@@ -1,0 +1,132 @@
+# CLAUDE.md
+
+This file provides guidance to Claude Code (claude.ai/code) when working with code in this repository.
+
+Loreforge is a self-hosted campaign wiki for one tabletop group: DMs document the world, and each player sees exactly what has been revealed to them.
+- **Source of truth:** `docs/SPEC.md`, the product brief, verbatim.
+- **Decisions:** `docs/DECISIONS.md` (ADRs). **Status:** `docs/PROGRESS.md`. **UI design:** `docs/DESIGN.md`.
+- **Product name:** lives only in `brand.json`.
+
+## Commands (available from M1)
+
+This Windows machine's shells don't inherit PATH. Start every PowerShell command with:
+`$env:Path = [Environment]::GetEnvironmentVariable("Path","Machine") + ";" + [Environment]::GetEnvironmentVariable("Path","User")`
+
+**Checks**
+- Full definition of done: `cargo xtask ci`. `--quick` skips e2e and the Docker build.
+- Format and lint: `cargo fmt --check`, then `cargo clippy --all-targets --all-features -- -D warnings`.
+
+**Running**
+- Dev: `cargo run -p loreforge-server` (API on :8080) plus `npm run dev --prefix web` (:5173, proxies `/api`). Set `PUBLIC_URL=http://localhost:5173` so the CSRF Origin check passes.
+- Container: `docker compose up --build`. The one-time setup URL is printed in the logs.
+
+**Rust tests**
+- All: `cargo test --workspace`.
+- One integration test: `cargo test -p loreforge-server --test <file> -- <name>`.
+- Domain only: `cargo test -p loreforge-domain`.
+
+**Web**
+- `npm run lint|typecheck|test|build --prefix web`.
+- One Vitest: `npm test --prefix web -- <pattern>`.
+- e2e: `cargo xtask e2e`, or `npx playwright test <file>` inside `web/`.
+
+**Generated code**
+- After any endpoint or DTO change, run `cargo xtask openapi`. It regenerates `web/src/api/openapi.json`, `schema.gen.ts` and `web/src/kinds/meta.gen.ts`. Never hand-edit generated files.
+- After query or migration changes, run `cargo sqlx prepare --workspace -- --all-targets` against a migrated DB, and commit `.sqlx/`.
+
+## Repo map
+
+```
+crates/domain   pure logic (never axum/sqlx/tokio: enforced by crates/domain/deny.toml + tests/purity.rs)
+                audience, viewer, gated, dates, richtext/, visibility/ (Projected<T>), views/ (DTOs), kinds/, relations/, maps, policy
+crates/server   Axum: http/ (Reply, route builder, extractors, view-as, CSRF, limits), routes/, repo/ (SQLx),
+                services/ (incl. the derive service), jobs/, assets/, cli, config, migrations/, tests/ (actor matrix, canary)
+xtask           cross-platform runner: openapi, ci, e2e
+web             React SPA: routes/ (TanStack file routes), api/ (generated), kinds/ (registry), editor/ (TipTap), maps/, i18n/locales/{en,de}/, e2e/
+```
+
+## Visibility invariants (docs/SPEC.md §4, verbatim)
+
+```rust
+enum Audience { Dm, AllPlayers, Players(BTreeSet<UserId>) }
+// Nested elements store Option<Audience>; None = inherit from the container.
+```
+
+A viewer can see an element if the viewer is a DM, or if the element's **effective audience** is `AllPlayers` (and the viewer is an active player) or `Players(s)` with the viewer in `s`.
+
+- **INV-1 Server-side only.** Every authorization decision happens in the backend. The client never receives data the viewer may not see; hiding something in the UI is never a control.
+- **INV-2 One projection path.** All content leaves the server through the projection layer (`domain::visibility`), which takes a `Viewer` and produces view DTOs. Handlers can only return projected DTOs — storage/domain structs are never returned directly (enforce with types, e.g. a response helper that only accepts `Projected<T>`). DM responses use the same path, so there is exactly one code path.
+- **INV-3 Narrow-only.** Effective audience = intersection of an element's own audience with all its containers: universe → page → section/field → secret block; relation = own ∩ both endpoint pages; universe → map → floor/overlay and pin group → pin. A child can never widen its parent. Wherever the effective audience differs from the one that was set, the editor shows it.
+- **INV-4 Hidden = nonexistent.** For a viewer, a hidden object is indistinguishable from one that doesn't exist: 404 (never 403) for hidden pages, maps, layers, tiles and assets. No title, id, slug, count, timestamp, snippet, thumbnail or error message may reveal hidden content — in search, autocomplete, backlinks, navigation tree, breadcrumbs, child lists, relation lists, map pins and popovers, asset URLs, the "what's new" feed, ETags or `updatedAt`. Never sent to players at all: audience metadata (who else can see something), page `version`/revision counters, and tags that aren't marked player-visible.
+- **INV-5 Graceful references.** A mention of a page the viewer can't see renders as the plain-text label stored in the mention — no id, no href, no preview. Relations involving a hidden page are omitted entirely. A pin linked to a hidden page shows only the pin's own label and description and doesn't navigate.
+- **INV-6 Safe defaults.** New pages, maps, layers, pin groups and pins default to `Dm`. Publishing is an explicit action. The "DM" section group of every sheet is always DM-only and not configurable.
+- **INV-7 Content is data, not HTML.** Rich text is TipTap/ProseMirror JSON, validated server-side against an allowlist of node types, marks and attributes; anything else → 422. Never store or render raw HTML from content (no `dangerouslySetInnerHTML` for content). External links: `http`, `https`, `mailto` only.
+- **INV-8 Derived data is per viewer.** Search results, snippets, backlinks, change tracking and counts are computed from that viewer's projection, never from raw content.
+
+DM tools built on the same machinery:
+- **View as player:** DM requests may carry `X-View-As: <playerId>`; the server then projects for that player and rejects mutations. A non-DM sending the header gets a 400. The UI has a switcher in the header and a persistent banner while it's active.
+- **Reveal:** one-click "Reveal to all players" / "Reveal to…" on any section, field, secret block, relation, pin, pin group or layer, plus a DM-only "Still hidden" list per page and per map.
+
+## Conventions
+
+**Responses**
+- Handlers return only `Reply<T>` built from a `Projected<T>`. Every `/api` route is registered through the route builder in `server::http`, which records the OpenAPI entry.
+- `axum::Json` and `Html` are clippy-banned outside `http::`.
+- Non-content responses use the pinned `NonContent` list.
+
+**Hidden things**
+- Look them up with one `find_visible(viewer, id)` query carrying the whole effective-audience predicate. A hidden object then gets the same 404 as a missing one.
+- Never return 403 for hidden things, and never touch the filesystem before the check.
+- Hidden and empty serialize identically: the slot is omitted.
+- Players never receive:
+  - audience data
+  - `version` or revisions
+  - createdAt/createdBy/updatedBy, or the raw updatedAt
+  - tags that aren't player-visible
+
+**Derived tables** (page_refs, asset_refs, viewer_page_state, search)
+- They store only slot-local audiences.
+- Every read joins the owner's *live* visibility.
+- Narrowing happens inside the write transaction; jobs only refresh or widen.
+
+**Storage**
+- STRICT tables. UUIDv7 ids are BLOBs, with `id as "id: Uuid"` overrides.
+- Timestamps are INTEGER unix ms. JSON is TEXT with `CHECK(json_valid(...))`.
+- Audience = `audience_kind` + a sorted JSON array of player-id strings. `Players(∅)` normalizes to `Dm`.
+- Writes go through the single writer connection (`BEGIN IMMEDIATE`); write functions take `&mut SqliteConnection`.
+- Dynamic SQL only via `AssertSqlSafe`, with allowlisted identifiers.
+
+**Library versions**
+- sqlx 0.9, tower-http 0.7, argon2 0.6, rand 0.10, TipTap 3 and Vitest 5 all differ from older tutorials. Check the docs for the pinned version.
+- TypeScript is pinned to 6.0.x.
+
+**Rich text and UI**
+- Rich text is TipTap JSON, validated server-side per profile (`Full`, `PinDescription`).
+- Never render content as HTML: `react/no-danger` is an error.
+- All `@tiptap/*` packages are exact-pinned to one version. Never add `@tiptap-pro`.
+- All UI copy lives in `web/src/i18n/locales/{en,de}`, in sentence case with plain active verbs. en and de must have identical keys.
+- New pages, maps, layers, pin groups, pins, relations and universes default to a `Dm` audience. Publishing is explicit.
+- No inline `<script>` or `style=` attributes. The CSP is `script-src 'self'; style-src 'self'`, and e2e fails on any violation.
+
+**Process**
+- Conventional commits.
+- Keep `docs/PROGRESS.md` current, and add an ADR to `docs/DECISIONS.md` for every non-obvious choice.
+
+## How to add a page kind
+
+1. **Domain module.** Create `crates/domain/src/kinds/<kind>.rs` with:
+   - a sheet struct made of sections holding `Gated<T>` fields (the DM group uses the fixed DM-only section type)
+   - `FieldMeta` for every field: key, type, group, defaultAudience, relationRule, options
+   - `validate`, and `project` (conditional sections such as Divine are decided here, never in the UI)
+   - the allowed parents
+2. **Registry.** Register the kind in `crates/domain/src/kinds/mod.rs`. Add relation kinds and rules in `crates/domain/src/relations/` if needed, and record them in the field → relation-kind table in `docs/DECISIONS.md`.
+3. **Migration.** Only if new tables or columns are needed. `pages.kind` is TEXT with no CHECK constraint.
+4. **Generate.** Run `cargo xtask openapi` to regenerate `schema.gen.ts` and `meta.gen.ts`.
+5. **Web module.** Add `web/src/kinds/<kind>/` with a View and an Editor built from the shared field components, and register it in `web/src/kinds/registry.ts`.
+6. **Locale keys.** Add `kinds.<kind>.*` (groups, and for each field its label, prompt and options) in **both** en and de. Write original guiding questions.
+7. **Leak canary.** Add hand-written entitlement rows and sentinels for every new hideable slot in `crates/server/tests/` fixtures.
+8. **Tests.**
+   - domain: unit tests + proptests (projection, hidden = empty, non-interference)
+   - integration: actor matrix (DM, player A, player B, view-as, anonymous)
+   - Vitest for the views; Playwright if a user flow changes
+   - finish with `cargo xtask ci`

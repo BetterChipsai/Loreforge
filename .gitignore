@@ -1,0 +1,29 @@
+# Rust
+/target/
+**/*.rs.bk
+
+# Web
+/web/node_modules/
+/web/dist/
+/web/.vite/
+/web/.vitest/
+/web/test-results/
+/web/playwright-report/
+/web/blob-report/
+/web/playwright/.cache/
+
+# Local data / env
+/data/
+/tmp/
+.env
+.env.*
+!.env.example
+*.db
+*.db-shm
+*.db-wal
+
+# Editors / OS
+.vscode/
+.idea/
+.DS_Store
+Thumbs.db

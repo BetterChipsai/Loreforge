@@ -1,0 +1,231 @@
+# Architecture decision records
+
+Short ADRs for every non-obvious choice. Format: context → decision → consequences. Status is *accepted* unless stated otherwise. The milestone tag shows where each decision takes effect.
+
+## Foundations
+
+### ADR-001 React for the frontend (M1)
+**Context.** §2 asks for an SPA with rich custom editor nodes, graphs later, and interactive maps.
+
+**Decision.** React + TypeScript (strict) + Vite, for four reasons:
+- TipTap's first-party React node views, used for interactive secret blocks and page chips inside the editor.
+- React Flow (@xyflow/react) for the later family-tree and relationship graphs (§13).
+- react-leaflet is mature.
+- A static SPA means production needs no Node runtime: one Rust binary serves everything.
+
+### ADR-002 Axum for the HTTP server (M1)
+**Decision.** Axum 0.8 on Tokio. It is maintained by the Tokio team, and the tower middleware ecosystem covers tracing, compression, security headers, body limits and rate limiting without custom glue.
+
+**Consequence.** We stay on axum 0.8.9 until utoipa-axum and tower_governor support 0.9.
+
+### ADR-003 Small groups (≤ ~12 players) (M0)
+**Context.** §3 assumes at most about 12 players, and §7 precomputes per-viewer projections on every save.
+
+**Decision.** We accept O(pages × viewers) derived data:
+- per-viewer `viewer_page_state` rows
+- one FTS5 table per viewer key (DM + each player)
+
+**Consequences.**
+- A save recomputes at most about 13 projections.
+- Instances with far more players aren't a v1 goal.
+- The README states the assumption.
+
+### ADR-004 Local-only git; CI mirrored locally (M0)
+**Context.** There's no git remote and no GitHub CLI on the dev machine. The user chose local-only versioning.
+
+**Decision.** `.github/workflows/ci.yml` is still written (§2). "CI passes" means that `cargo xtask ci` runs the same checks locally and `actionlint` validates the workflow file. We push if a remote is added later.
+
+### ADR-005 cargo-deny instead of cargo-audit (M1)
+**Decision.** Run `cargo deny check` for advisories, licenses, bans and sources. A second, domain-scoped bans run enforces domain purity.
+
+**Why.** cargo-deny uses the same RustSec advisory database; cargo-audit only adds binary scanning. Dropping it saves a tool install with no loss of coverage.
+
+### ADR-006 TypeScript pinned to 6.0.x (M1)
+**Context.** TypeScript 7 (Go-native, stable since 2026-07) has no JS compiler API until 7.1. typescript-eslint and openapi-typescript need that API.
+
+**Decision.** Pin `typescript@~6.0.3`. tsconfig is written TS 7-ready: no `baseUrl`, explicit `types`, `moduleResolution: bundler`.
+
+**Revisit** when TS 7.1 ships its API.
+
+### ADR-007 npm as the package manager (M1)
+**Decision.** npm with a committed lockfile, `npm ci`, and `.npmrc` `engine-strict=true` + `min-release-age=3`. Stale peer ranges are fixed with scoped `overrides`, never `legacy-peer-deps`.
+
+**Why.** Single package, already installed, and no postinstall scripts needed. pnpm offers no decisive advantage here.
+
+### ADR-008 Leaflet 1.9.4 + react-leaflet 5 (M6)
+Leaflet 2.0 is alpha only (ESM-only, no global `L`) and react-leaflet 5 supports Leaflet 1.x only. We stay on 1.9.4 and keep Leaflet usage behind a small map module, so a later migration stays cheap.
+
+### ADR-009 TipTap exact pins, MIT only (M3)
+Every `@tiptap/*` package peers an exact version, so all of them are pinned to one exact version (3.31.3 at planning time) and upgraded together. Paid `@tiptap-pro/*` packages are forbidden, and `cargo xtask ci` fails if one appears.
+
+### ADR-010 React Compiler off (M1)
+The compiler needs a Babel path (the native Oxc path is experimental). We ship without it and keep the react-hooks v7 lint rules, which include the compiler rules.
+
+## Storage
+
+### ADR-011 Storage conventions (M1)
+- **STRICT tables.** Types come from inline sqlx overrides (`id as "id: Uuid"`); server row structs convert to domain types.
+- **IDs.** UUIDv7 ids are 16-byte BLOBs (the native `uuid::Uuid` mapping in sqlx).
+- **Timestamps.** INTEGER unix milliseconds. sqlx's TEXT timestamps have variable precision, which breaks ordering.
+- **JSON.** TEXT with `CHECK(json_valid(...))`, read via `Json<T>`.
+- **Page kinds.** `pages.kind` is TEXT validated in the domain, with no CHECK constraint, so new kinds need no STRICT table rebuild.
+- **Page seq.** Pages also carry `seq INTEGER PRIMARY KEY`, a stable rowid for FTS.
+- **Credentials.** Kept in `password_credentials`, separate from `users`, so OIDC (§13) can be added without a table rebuild.
+
+### ADR-012 Single writer, read-only readers (M1)
+**Decision.**
+- One writer connection plus a `read_only` reader pool.
+- Writes use `BEGIN IMMEDIATE`. Write-path functions take `&mut SqliteConnection` (never a pool), so derivation reads uncommitted state inside the same transaction.
+- The writer has a short acquire timeout, and a test catches nested acquisition.
+- Throttled `last_seen` writes are batched through a channel.
+- CLI write commands against a live server rely on WAL + `busy_timeout` + `BEGIN IMMEDIATE`.
+
+### ADR-013 Audience storage (M3)
+**Decision.**
+- Row-level audiences are stored as `audience_kind` ∈ {dm, all, players}, guarded by a CHECK constraint, plus a sorted JSON array of player-id strings. The array is present only for `players`.
+- `Players(∅)` normalizes to `Dm`.
+- A `PlayerIdText` helper binds ids as text for `json_each` comparisons.
+- Nested audiences (sections, fields, secret blocks, relation notes) live inside the JSON documents as `Option<Audience>`.
+
+### ADR-014 Stored JSON evolves leniently (M3)
+Stored documents (sheets, rich text, revision snapshots) deserialize leniently (`#[serde(default)]`, no `deny_unknown_fields`) and carry a `schemaVersion` with upgrade functions. Input DTOs are strict.
+
+## Visibility
+
+### ADR-015 Compiler-enforced projection (INV-2) (M1–M3)
+- **Where DTOs live.** All view DTOs are in `domain::views` (`ToSchema` behind the `openapi` feature). `Projected<T>` has a domain-private constructor, and the domain provides the list and envelope combinators.
+- **Index rows.** Per-viewer index rows go through `Projected::from_viewer_index`. Asset and tile bytes need a domain-issued `AccessGrant`.
+- **Route registration.** Every `/api` route is registered through one builder that records the OpenAPI entry and requires `Result<Reply<T>, ApiError>`. clippy bans `axum::Json`, `Html` and raw `.route(` outside `server::http`.
+- **NonContent.** An explicit list, pinned by a test: health, setup/login/session/me, errors, job status.
+- **DMs.** DM extras (effective-audience indicators, `targetDeleted` flags) travel in a side structure, so the property "DM projection == stored content" stays testable.
+
+### ADR-016 One SQL lookup for visibility (INV-4) (M3)
+- **Lookup.** `find_visible(viewer, id)` embeds the full effective-audience predicate: universe ∩ page ∩ not deleted, and group ∩ floor ∩ map ∩ universe for pins. A hidden object and a missing one follow the same path and get a byte-identical 404, with no filesystem access before the check.
+- **Lists.** They use the same generated predicate, and the projector re-checks every row; a mismatch logs an error and fails closed.
+- **Pagination.** Pagination and counts come after filtering. Players get dense ordering, never raw position or order values.
+- **Sheet fields.** Filters and sorts over sheet fields run on the projection, never on raw JSON.
+
+### ADR-017 Hidden = empty (INV-4) (M3/M4)
+Hidden slots and empty slots serialize identically: the key is omitted, and an empty section, list or doc is dropped. A non-interference proptest proves that changing anything a viewer can't see never changes that viewer's projection bytes.
+
+### ADR-018 Players see revealed secret blocks as plain content (M3)
+A secret block a player may see is unwrapped into ordinary content for that player: no label, no audience, no styling hint. The DM view styles secret blocks distinctly (lock, audience chips). This avoids leaking "this was gated" metadata to players.
+
+### ADR-019 Derived data is narrow-only (INV-8) (M3/M5/M7)
+- **What's stored.** `page_refs`, `asset_refs`, `viewer_page_state` and the search index store only slot-local audiences (secret block ∩ field ∩ section inside the owner). Search text comes only from the owner's own projected content.
+- **Reads.** Every read joins the owner's live visibility, so a stale row can only hide something, never leak it.
+- **Narrowing.** Page delete, page or universe narrowing, deactivation and demotion are applied synchronously in the write transaction. Jobs only refresh or widen, in chunks of ≤50 pages.
+- **DM rows** share one role key, `dm`.
+- **Tests** pause the job runner after narrowing mutations and re-run the canary.
+
+### ADR-020 Trashed mention targets stay intact for DMs (M3)
+**Players.** A mention of a trashed or hidden page becomes plain text.
+
+**DMs.** The mention node is kept with a `targetDeleted` flag. The editor highlights it and saves it back unchanged, so restoring the page restores the live mention. Relation writes are per-row (create, update, delete by id), so a trashed endpoint's relations are never lost by a sheet save.
+
+### ADR-021 UUIDv7 creation-time residual accepted (M3)
+UUIDv7 ids encode their creation time to the millisecond, so a player can infer when a revealed page was first created. We accept this. Explicit `createdAt`, `createdBy` and `updatedBy` fields are never sent to players.
+
+### ADR-022 Default audiences (INV-6) (M3–M6)
+- **Dm by default:** pages, maps, layers, pin groups and pins (brief), plus universes and relations.
+- **Tags:** DM-only unless flagged player-visible.
+- **`secretBlock`:** requires a non-null audience; "Make secret…" defaults it to Dm.
+- **Copying:** quick-create and "Create page from pin" never copy an audience.
+
+The effective-audience indicator explains when a Dm universe narrows its pages.
+
+## Content
+
+### ADR-023 Relation-backed fields and relation audiences (M4)
+**Decision.**
+- A relation-backed sheet field (place of birth, residence, ruler, capital…) has no audience of its own. Its audience control and Reveal edit the relation row.
+- A relation's effective audience = own ∩ both endpoint pages ∩ the backing section/field slot on each endpoint. It's applied everywhere: both relation panels, derived lists and search.
+- Derived lists (family, siblings, characters here) use only relations visible to the viewer. Traversing through hidden pages is allowed only for tree placement.
+
+**Still open.** The field → relation-kind mapping table is added in M4.
+
+### ADR-024 Cardinality vs trash (M4)
+Cardinality limits (e.g. at most one "born in") count only relations whose endpoints aren't trashed. If restoring a page would violate a limit, the restore goes through, and the conflict appears in that page's DM-only "Still hidden"/attention list for the DM to resolve. It is never silently deleted.
+
+### ADR-025 Revision restore restores content only (M3)
+Restoring a revision restores title, summary, body, sheet and tags. Relations are not part of snapshots. A restore that would widen any audience needs explicit confirmation.
+
+### ADR-026 In-world dates keep their parts (M4)
+`InWorldDate` stores `{sortKey, display, parts{year, month?, day?}, calendarId?}` with `sortKey = year*10000 + month*100 + day`. That's monotonic for negative years too. Keeping the parts lets §13 calendars recompute keys later.
+
+### ADR-027 Pin descriptions don't create backlinks (M6)
+Pin descriptions use the restricted `PinDescription` rich-text profile. Mentions in them render per INV-5 but create no backlinks; pages show "On maps" for pins that link to them instead.
+
+## Security
+
+### ADR-028 Secure cookie only under https (deviation from §11) (M2)
+**Context.** §11 asks for `HttpOnly; Secure; SameSite=Lax`. Browsers drop Secure cookies over plain http on non-loopback hosts, which would break login on LAN installs.
+
+**Decision.**
+- Under an https `PUBLIC_URL`: `Secure` plus the `__Host-` prefix.
+- On plain http: no Secure flag, and a prominent startup warning unless the host is loopback.
+- The README documents TLS via Caddy as the supported setup.
+
+### ADR-029 Proxy-aware rate limiting (`TRUSTED_PROXIES`) (M2)
+**Context.** tower_governor's `SmartIpKeyExtractor` trusts the leftmost `X-Forwarded-For` entry, which is spoofable.
+
+**Decision.**
+- A custom key extractor honours forwarding headers only when the peer IP is inside a new `TRUSTED_PROXIES` CIDR list (default empty), and then takes the rightmost untrusted hop.
+- Per-username throttling is a generous backoff keyed by (username, IP prefix), so nobody can lock the DM out.
+- argon2 runs behind a global semaphore (4 permits; a queue timeout returns 429).
+- The compose file sets `TRUSTED_PROXIES` for the Caddy network.
+
+### ADR-030 CSRF via Origin; dev `PUBLIC_URL` (M2)
+State-changing requests need `Origin` equal to `PUBLIC_URL`'s origin.
+- **Dev:** `PUBLIC_URL=http://localhost:5173`, the Vite origin that proxies `/api`.
+- **e2e:** Playwright's exact baseURL.
+
+### ADR-031 Tokens in URL fragments (M2)
+Setup, invite and reset tokens (256-bit, stored as SHA-256) travel in the URL fragment, and the SPA POSTs them. That keeps them out of server and proxy access logs. Using a reset link revokes the user's sessions.
+
+### ADR-032 CSP with a per-request style nonce (M1)
+**CSP:** `default-src 'self'; script-src 'self'; style-src 'self' 'nonce-…'; img-src 'self' blob:; connect-src 'self'; form-action 'self'; object-src 'none'; base-uri 'none'; frame-ancestors 'none'`.
+
+**How it works.**
+- **Nonce.** `index.html` is templated per request with a style nonce, which the SPA passes to `get-nonce` (Radix scroll-lock) and TipTap.
+- **TipTap.** `injectCSS:false`, with its CSS bundled. Tables use `resizable:true`, so widths go through the CSSOM.
+- **Styling.** No inline `style=` attributes; a pre-paint `theme-init.js` file replaces an inline script.
+- **Verification.** e2e fails on any `securitypolicyviolation`.
+
+**Status:** the details get verified in the M1 spike.
+
+### ADR-033 Hidden `healthcheck` subcommand (M1)
+The runtime image has no curl. The Docker `HEALTHCHECK` runs `loreforge healthcheck`, a hidden subcommand that GETs `/api/v1/health` on the configured bind address.
+
+### ADR-034 `seed-demo` is dev-only (M4)
+`seed-demo` sits behind the `dev-tools` Cargo feature. It's enabled for dev and e2e builds, not in the release Docker image, and it refuses to run against a non-empty database.
+
+### ADR-035 ASCII usernames (M2)
+Usernames are ASCII letters, digits, `_`, `-` and `.`, compared case-insensitively via lowercase normalization. That avoids NOCASE's ASCII-only folding surprises with Unicode.
+
+## Assets and maps
+
+### ADR-036 Derivative formats (M5)
+- **Formats.** Derivatives and tiles are re-encoded as JPEG (q≈82), or PNG when there's alpha. The `image` crate encodes WebP only losslessly; lossy WebP needs C libwebp, so it's deferred.
+- **Animation.** Animated GIF and WebP get first-frame derivatives, because only re-encoded derivatives may be served.
+- **Decoding.** 16-bit PNGs are reduced to 8-bit. Every large decode shares one semaphore.
+
+### ADR-037 Map memory budget (M6)
+Tiles are built level by level from one native decode, with a pixel budget of ≤110 MP. Peak memory is about 1.25× the decoded base (≈375–500 MB for 10000²), so the documented minimum is 1 GB RAM. Row-streamed decoding stays a later option. We measure peak RSS per format in M6.
+
+## Search and feed
+
+### ADR-038 One FTS5 table per viewer key (M7)
+**Context.** FTS5 bm25 statistics are table-wide. A shared table would let hidden content influence a player's ranking and timing.
+
+**Decision.** One FTS5 table per viewer key (`dm` + each player, ≤13), keyed by `pages.seq`, with `unicode61 remove_diacritics 2` and prefix indexes. Tables are named from an allowlisted integer slot.
+
+### ADR-039 "New for you" semantics (M7)
+`feed_since` = the start of the player's previous visit (a visit starts after ≥30 min of inactivity). It moves forward only through an explicit POST "Mark all read", which view-as rejects. The clock is injectable in tests.
+
+## Admin
+
+### ADR-040 Admin "settings" is read-only instance info (M8)
+**Shows:** PUBLIC_URL, upload limits, session TTL, version and disk usage.
+
+**Doesn't edit:** configuration stays in env vars (§2). Universe management lives in admin → universes (M3).
