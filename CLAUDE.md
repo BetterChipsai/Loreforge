@@ -7,18 +7,19 @@ Loreforge is a self-hosted campaign wiki for one tabletop group: DMs document th
 - **Decisions:** `docs/DECISIONS.md` (ADRs). **Status:** `docs/PROGRESS.md`. **UI design:** `docs/DESIGN.md`.
 - **Product name:** lives only in `brand.json`.
 
-## Commands (available from M1)
+## Commands
 
 This Windows machine's shells don't inherit PATH. Start every PowerShell command with:
 `$env:Path = [Environment]::GetEnvironmentVariable("Path","Machine") + ";" + [Environment]::GetEnvironmentVariable("Path","User")`
 
 **Checks**
-- Full definition of done: `cargo xtask ci`. `--quick` skips e2e and the Docker build.
-- Format and lint: `cargo fmt --check`, then `cargo clippy --all-targets --all-features -- -D warnings`.
+- Full definition of done: `cargo xtask ci`. `--quick` skips e2e, the Docker build and actionlint.
+- Format and lint: `cargo fmt --all --check`, then `cargo clippy --workspace --all-targets --all-features -- -D warnings`.
+- Builds use the committed `.sqlx/` offline data whenever `DATABASE_URL` is unset.
 
 **Running**
 - Dev: `cargo run -p loreforge-server` (API on :8080) plus `npm run dev --prefix web` (:5173, proxies `/api`). Set `PUBLIC_URL=http://localhost:5173` so the CSRF Origin check passes.
-- Container: `docker compose up --build`. The one-time setup URL is printed in the logs.
+- Container: `docker compose up --build` (from M2 the one-time setup URL is printed in the logs).
 
 **Rust tests**
 - All: `cargo test --workspace`.
@@ -31,10 +32,12 @@ This Windows machine's shells don't inherit PATH. Start every PowerShell command
 - e2e: `cargo xtask e2e`, or `npx playwright test <file>` inside `web/`.
 
 **Generated code**
-- After any endpoint or DTO change, run `cargo xtask openapi`. It regenerates `web/src/api/openapi.json`, `schema.gen.ts` and `web/src/kinds/meta.gen.ts`. Never hand-edit generated files.
-- After query or migration changes, run `cargo sqlx prepare --workspace -- --all-targets` against a migrated DB, and commit `.sqlx/`.
+- After any endpoint or DTO change, run `cargo xtask openapi`. It regenerates `web/src/api/openapi.json` and `schema.gen.ts` (and, from M4, `web/src/kinds/meta.gen.ts`). Never hand-edit generated files.
+- After query or migration changes, run `cargo xtask sqlx-prepare` (migrates a scratch DB, then runs `cargo sqlx prepare`) and commit `.sqlx/`.
+- While writing new queries, point `DATABASE_URL` at a migrated schema DB so the macros check against it online:
+  `sqlx database create; sqlx migrate run --source crates/server/migrations` with `DATABASE_URL=sqlite:target/sqlx/schema.db`.
 
-## Repo map
+## Repo map (target layout; modules appear with their milestone)
 
 ```
 crates/domain   pure logic (never axum/sqlx/tokio: enforced by crates/domain/deny.toml + tests/purity.rs)
@@ -70,7 +73,7 @@ DM tools built on the same machinery:
 ## Conventions
 
 **Responses**
-- Handlers return only `Reply<T>` built from a `Projected<T>`. Every `/api` route is registered through the route builder in `server::http`, which records the OpenAPI entry.
+- Handlers return only `Reply<T>` built from a `Projected<T>`. Every `/api` route is registered with `api_routes!` (in `server::http::routing`), which records the OpenAPI entry and type-checks the reply; `tests/route_registration.rs` enforces it.
 - `axum::Json` and `Html` are clippy-banned outside `http::`.
 - Non-content responses use the pinned `NonContent` list.
 
@@ -102,11 +105,11 @@ DM tools built on the same machinery:
 
 **Rich text and UI**
 - Rich text is TipTap JSON, validated server-side per profile (`Full`, `PinDescription`).
-- Never render content as HTML: `react/no-danger` is an error.
+- Never render content as HTML: ESLint `no-restricted-syntax` rejects `dangerouslySetInnerHTML`, `innerHTML`/`outerHTML` writes and `insertAdjacentHTML`.
 - All `@tiptap/*` packages are exact-pinned to one version. Never add `@tiptap-pro`.
 - All UI copy lives in `web/src/i18n/locales/{en,de}`, in sentence case with plain active verbs. en and de must have identical keys.
 - New pages, maps, layers, pin groups, pins, relations and universes default to a `Dm` audience. Publishing is explicit.
-- No inline `<script>` or `style=` attributes. The CSP is `script-src 'self'; style-src 'self'`, and e2e fails on any violation.
+- No inline `<script>` or `style=` attributes in markup. The CSP is `script-src 'self'; style-src 'self' 'nonce-…'` (per-request nonce handed to Radix via `get-nonce`), and e2e fails on any violation.
 
 **Process**
 - Conventional commits.

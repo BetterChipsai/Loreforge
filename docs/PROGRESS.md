@@ -9,33 +9,43 @@ A milestone is done only when `cargo xtask ci` is green:
 - the leak canary
 - the Docker build
 
-## M0: Plan ✅
+## M0: Plan ✅ (2026-09-23)
 - [x] Confirm the working directory is empty (2026-09-22)
 - [x] Research current library versions and APIs
 - [x] Milestone plan approved by the product owner
 - [x] `docs/SPEC.md` (the brief, verbatim)
 - [x] `CLAUDE.md`, `docs/DECISIONS.md`, `docs/PROGRESS.md`
 
-## M1: Skeleton and pipeline
-- [ ] Compile spike: sqlx 0.9 conventions, argon2 0.6, tower-http 0.7, utoipa-axum route builder, CSP nonce
-- [ ] Workspace: domain (purity bans + test), server, xtask
-- [ ] Server:
-  - [ ] env config
-  - [ ] CLI (`serve`, `migrate`, `healthcheck`)
-  - [ ] SQLite pools + migrations + FTS5 check
-  - [ ] tracing and graceful shutdown
-  - [ ] tower-http layers
-  - [ ] health endpoint and OpenAPI
-  - [ ] embedded SPA
-- [ ] `docs/DESIGN.md`
-- [ ] Web shell:
-  - [ ] router, query client
-  - [ ] i18n en/de
-  - [ ] theme tokens (dark/light)
-  - [ ] generated API client
-- [ ] Tooling: `cargo xtask openapi|ci|e2e`, Playwright smoke (desktop + mobile, axe, CSP)
-- [ ] Packaging: Dockerfile, docker-compose + Caddy profile, `ci.yml` + actionlint
-- [ ] Done: `docker compose up` serves the shell on :8080, the health check is green, CI passes
+## M1: Skeleton and pipeline ✅ (2026-09-24)
+- [x] **Compile spike:** sqlx 0.9 (STRICT + BLOB UUID + JSON + unix ms), argon2 0.6, sha2/getrandom/base64, FTS5 + trigram on SQLite 3.51.3
+- [x] **Workspace:** `crates/domain` (purity: cargo-deny bans + cargo-tree test), `crates/server`, `xtask`
+- [x] **Server:**
+  - [x] env config with fail-fast validation (ADR-041, ADR-048)
+  - [x] CLI: `serve`, `migrate`, hidden `healthcheck` and `openapi`
+  - [x] SQLite writer + read-only reader pools, embedded migrations, FTS5 self-check
+  - [x] tracing
+  - [x] graceful shutdown (0.6 s under Docker)
+- [x] **HTTP:**
+  - [x] `Reply<Projected<T>>` + `api_routes!` + clippy bans + guard tests (ADR-015, ADR-050)
+  - [x] one error shape; JSON 404/405 under `/api`
+  - [x] conditional GET
+  - [x] security headers + CSP
+  - [x] embedded SPA with a per-request nonce
+- [x] **OpenAPI 3.1** at `/api/v1/openapi.json`; generated TypeScript client with a staleness check
+- [x] **`docs/DESIGN.md`**
+- [x] **Web shell:**
+  - [x] TanStack Router + Query
+  - [x] i18n en/de (typed, parity tests)
+  - [x] theme tokens and switcher (dark/light/system)
+  - [x] app shell with mobile drawer, error and not-found pages, per-page titles, focus on navigation
+- [x] **Tooling:** `cargo xtask openapi | sqlx-prepare | ci | e2e`
+- [x] **Playwright smoke test:** desktop + mobile, axe (WCAG 2.2 AA), CSP-violation guard, proven to catch a missing nonce
+- [x] **Packaging:** Dockerfile (node → rust → trixie-slim, non-root, `/data`, HEALTHCHECK), docker-compose + Caddy `tls` profile, `ci.yml` + actionlint
+- [x] **Done-criterion checks run:**
+  - [x] `docker compose up` serves the shell on :8080
+  - [x] the container reports `healthy`
+  - [x] `cargo xtask ci` is green (17 steps)
+- Leak canary: **not applicable to M1**, because no content endpoints exist yet. `tests/canary_guard.rs` fails closed as soon as a GET endpoint appears that isn't classified.
 
 ## M2: Accounts and auth
 - [ ] Setup token + first DM
@@ -46,6 +56,7 @@ A milestone is done only when `cargo xtask ci` is green:
 - [ ] CLI user commands
 - [ ] Screens: setup, login, invite acceptance, account settings, player management
 - [ ] Actor-matrix harness + canary skeleton
+- [ ] JSON body limits per route group (first body-accepting endpoints)
 - [ ] Done: integration tests for every flow; e2e has the DM invite a player who logs in
 
 ## M3: Visibility core, universes, generic pages

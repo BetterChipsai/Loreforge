@@ -76,7 +76,7 @@ The compiler needs a Babel path (the native Oxc path is experimental). We ship w
 **Decision.**
 - One writer connection plus a `read_only` reader pool.
 - Writes use `BEGIN IMMEDIATE`. Write-path functions take `&mut SqliteConnection` (never a pool), so derivation reads uncommitted state inside the same transaction.
-- The writer has a short acquire timeout, and a test catches nested acquisition.
+- The writer has a short acquire timeout (2 s, `db::WRITER_ACQUIRE_TIMEOUT`), and `tests/db.rs` proves that a nested acquisition fails fast instead of hanging.
 - Throttled `last_seen` writes are batched through a channel.
 - CLI write commands against a live server rely on WAL + `busy_timeout` + `BEGIN IMMEDIATE`.
 
@@ -192,7 +192,7 @@ Setup, invite and reset tokens (256-bit, stored as SHA-256) travel in the URL fr
 - **Styling.** No inline `style=` attributes; a pre-paint `theme-init.js` file replaces an inline script.
 - **Verification.** e2e fails on any `securitypolicyviolation`.
 
-**Status:** the details get verified in the M1 spike.
+**Status:** verified in M1 (see ADR-045). The e2e guard catches a missing nonce.
 
 ### ADR-033 Hidden `healthcheck` subcommand (M1)
 The runtime image has no curl. The Docker `HEALTHCHECK` runs `loreforge healthcheck`, a hidden subcommand that GETs `/api/v1/health` on the configured bind address.
@@ -224,6 +224,68 @@ Tiles are built level by level from one native decode, with a pixel budget of �
 `feed_since` = the start of the player's previous visit (a visit starts after ≥30 min of inactivity). It moves forward only through an explicit POST "Mark all read", which view-as rejects. The clock is injectable in tests.
 
 ## Admin
+
+## Decisions made while building M1
+
+### ADR-041 Extra configuration: `LOG_FORMAT`, and `PUBLIC_URL` must be an origin (M1)
+**`LOG_FORMAT`.** The env vars from §2 get one addition: `LOG_FORMAT=pretty|json`, default `pretty`. JSON logs suit log shippers; pretty logs suit people.
+
+**`PUBLIC_URL`.** It must be a bare origin (`https://wiki.example.com`): no path, query or credentials. Loreforge doesn't support running under a sub-path in v1, and the CSRF check compares origins exactly.
+
+Invalid configuration fails at startup with the variable's name.
+
+### ADR-042 Hand-written UI primitives on radix-ui instead of the shadcn CLI (M1)
+We write our own small component wrappers (Button, DropdownMenu, …) on the unified `radix-ui` package, styled with our tokens.
+
+**Why not the shadcn CLI.** It fetches from its registry at install time, now defaults to Base UI, and generates `.dark`-class theming we'd have to rewrite anyway. §2 allows shadcn only as an optional base, so writing the ~50 lines per component ourselves keeps them under our control.
+
+**Deduplication.** `get-nonce` must stay deduplicated, so our `setNonce` reaches Radix's scroll-lock styles. `npm ls get-nonce` shows a single copy.
+
+### ADR-043 The OpenAPI document comes from a hidden `openapi` subcommand (M1)
+`loreforge openapi` prints the document that the running server serves. `cargo xtask openapi` feeds it to openapi-typescript.
+
+**Why xtask doesn't link the server crate.** Doing so would make xtask uncompilable whenever `.sqlx` is stale, which is exactly when `cargo xtask sqlx-prepare` is needed.
+
+### ADR-044 Conditional GET is a middleware (M1)
+`If-None-Match` is handled by a middleware that runs *after* the handler, comparing against the ETag computed from the exact response bytes. A hidden resource therefore always yields its 404, never a 304 (INV-4). ETags are weak, because compression may re-encode bodies.
+
+### ADR-045 Separate CSPs for documents and API responses (M1)
+- **HTML documents** get the full policy with a per-request style nonce, and `Cache-Control: no-store`, because the nonce is single-use.
+- **Every other response** gets `default-src 'none'; frame-ancestors 'none'; base-uri 'none'; form-action 'none'`.
+
+The e2e fixture fails on any `securitypolicyviolation`. We confirmed it catches a missing nonce: removing `setNonce` makes the mobile navigation-drawer test fail, because the modal dialog's scroll lock inserts a `<style>`. Dropdown menus are non-modal (ADR-051), so they insert none.
+
+### ADR-051 Dropdown menus are non-modal (M1)
+**Why.** Radix's modal DropdownMenu sets `aria-hidden` on the whole app while open (axe `aria-hidden-focus`).
+
+**Decision.** Our `DropdownMenu` wrapper defaults to `modal={false}`. Focus still moves into the menu and returns to the trigger. Dialogs (the mobile drawer, and later confirmations) stay modal.
+
+**Testing.** Axe audits run after running animations finish, because mid-fade opacity skews contrast measurements.
+
+### ADR-046 npm `min-release-age=3` and version floors (M1)
+**Decision.** We keep npm's `min-release-age=3` as supply-chain protection. Version floors in `package.json` are set to the newest release that is at least three days old.
+
+**Consequence.** A fresh `npm install` never resolves a package published in the last three days.
+
+### ADR-047 Test tsconfig (M1)
+Unit tests have their own `tsconfig.test.json`, with Node types (for example `node:fs` in the contrast test), so Node globals never leak into browser code.
+
+### ADR-048 `BIND_ADDR` defaults to loopback (M1)
+**Decision.** Outside the container the server binds `127.0.0.1:8080` by default. The Docker image sets `BIND_ADDR=0.0.0.0:8080` explicitly.
+
+**Why.** A developer's `cargo run` should not expose an unauthenticated dev server to the LAN. Anyone running Loreforge natively for others sets `BIND_ADDR` on purpose.
+
+### ADR-049 Storage identifiers never follow the brand (M1)
+`brand.json` holds only the human-facing product name. The database file is the fixed constant `loreforge.db` (`config::DATABASE_FILE`), and future cookie names are fixed constants too. Renaming the product must never orphan an existing database or log everyone out.
+
+### ADR-050 Guard rails beyond clippy (M1)
+Clippy bans raw route registration (`Router::route`, `route_service`, `nest_service`, fallbacks) and `axum::Json`/`Html` outside `server::http`. Three things clippy can't express are enforced by tests:
+
+- **Direct `utoipa_axum::routes!` use.** `tests/route_registration.rs` fails on any use outside `api_routes!`. Clippy attributes macro lints to the call site, so an `#[allow]` inside our macro can't exempt the sanctioned use.
+- **Lifting the bans.** The same test fails if `#[allow(clippy::disallowed_*)]` appears outside `src/http` and `src/app.rs`.
+- **Unclassified GET endpoints.** `tests/canary_guard.rs` fails closed: every GET operation in the OpenAPI document must be either a registered non-content operation or covered by the leak canary. The first content endpoint therefore can't ship without canary coverage.
+
+Non-content view types hold only `&'static str`, so they structurally can't carry database content.
 
 ### ADR-040 Admin "settings" is read-only instance info (M8)
 **Shows:** PUBLIC_URL, upload limits, session TTL, version and disk usage.
