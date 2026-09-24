@@ -1,0 +1,58 @@
+# Loreforge with Docker Compose.
+#
+#   docker compose up --build              # http://localhost:8080
+#   docker compose --profile tls up -d     # adds Caddy with automatic HTTPS for LOREFORGE_DOMAIN
+#
+# For the TLS profile, set in a .env file next to this one:
+#   LOREFORGE_DOMAIN=wiki.example.com
+#   PUBLIC_URL=https://wiki.example.com
+#   TRUSTED_PROXIES=172.28.0.10            # trust X-Forwarded-For only from the Caddy container
+#   LOREFORGE_PORT=127.0.0.1:8080          # keep the plain-http port off the network
+
+services:
+  loreforge:
+    build: .
+    image: loreforge:latest
+    restart: unless-stopped
+    ports:
+      - "${LOREFORGE_PORT:-8080}:8080"
+    environment:
+      PUBLIC_URL: ${PUBLIC_URL:-http://localhost:8080}
+      TRUSTED_PROXIES: ${TRUSTED_PROXIES:-}
+      MAX_UPLOAD_MB: ${MAX_UPLOAD_MB:-20}
+      MAX_MAP_UPLOAD_MB: ${MAX_MAP_UPLOAD_MB:-200}
+      SESSION_TTL_DAYS: ${SESSION_TTL_DAYS:-30}
+      RUST_LOG: ${RUST_LOG:-info}
+    volumes:
+      - loreforge-data:/data
+
+  caddy:
+    profiles: ["tls"]
+    image: caddy:2
+    restart: unless-stopped
+    depends_on:
+      - loreforge
+    ports:
+      - "80:80"
+      - "443:443"
+    environment:
+      LOREFORGE_DOMAIN: ${LOREFORGE_DOMAIN:-wiki.example.com}
+    volumes:
+      - ./deploy/Caddyfile:/etc/caddy/Caddyfile:ro
+      - caddy-data:/data
+      - caddy-config:/config
+    networks:
+      default:
+        # A fixed address, so TRUSTED_PROXIES can name exactly this proxy.
+        ipv4_address: 172.28.0.10
+
+networks:
+  default:
+    ipam:
+      config:
+        - subnet: ${LOREFORGE_SUBNET:-172.28.0.0/24}
+
+volumes:
+  loreforge-data:
+  caddy-data:
+  caddy-config:

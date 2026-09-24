@@ -1,0 +1,5 @@
+# Caddy terminates TLS (automatic certificates) and forwards to Loreforge on the compose network.
+{$LOREFORGE_DOMAIN} {
+	encode zstd gzip
+	reverse_proxy loreforge:8080
+}
