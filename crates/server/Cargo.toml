@@ -1,0 +1,52 @@
+[package]
+name = "loreforge-server"
+description = "Loreforge HTTP server, persistence, background jobs and CLI."
+version.workspace = true
+edition.workspace = true
+rust-version.workspace = true
+license.workspace = true
+publish.workspace = true
+
+[[bin]]
+name = "loreforge"
+path = "src/main.rs"
+
+[lib]
+name = "loreforge_server"
+path = "src/lib.rs"
+
+[features]
+default = []
+# Developer-only commands such as `seed-demo`. Not enabled in the release Docker image.
+dev-tools = []
+
+[dependencies]
+loreforge-domain = { workspace = true, features = ["openapi"] }
+axum.workspace = true
+tower.workspace = true
+tower-http.workspace = true
+tokio.workspace = true
+tokio-util.workspace = true
+utoipa.workspace = true
+utoipa-axum.workspace = true
+rust-embed.workspace = true
+sqlx.workspace = true
+serde.workspace = true
+serde_json.workspace = true
+thiserror.workspace = true
+clap.workspace = true
+tracing.workspace = true
+tracing-subscriber.workspace = true
+url.workspace = true
+ipnet.workspace = true
+getrandom.workspace = true
+sha2.workspace = true
+base64.workspace = true
+
+[dev-dependencies]
+tempfile.workspace = true
+http-body-util.workspace = true
+tower.workspace = true
+
+[lints]
+workspace = true

@@ -1,0 +1,69 @@
+//! Application state and the top-level router.
+
+use std::sync::Arc;
+
+use axum::Router;
+use axum::body::Bytes;
+use axum::http::{HeaderValue, header};
+use axum::response::{IntoResponse, Response};
+use axum::routing::{any, get};
+use tokio_util::sync::CancellationToken;
+
+use crate::config::Config;
+use crate::db::Db;
+use crate::http;
+use crate::{openapi, spa};
+
+#[derive(Debug, Clone)]
+pub struct AppState {
+    pub config: Arc<Config>,
+    pub db: Db,
+    /// Cancelled when the server shuts down; background jobs watch it.
+    pub shutdown: CancellationToken,
+}
+
+impl AppState {
+    pub fn new(config: Config, db: Db, shutdown: CancellationToken) -> Self {
+        Self {
+            config: Arc::new(config),
+            db,
+            shutdown,
+        }
+    }
+}
+
+/// Builds the complete router: the versioned API, its OpenAPI document, JSON 404s for unknown
+/// API paths, and the embedded single-page app for everything else.
+pub fn build_router(state: AppState) -> Router {
+    let (api, document) = crate::routes::api().split_for_parts();
+    let document = openapi::finalize(document);
+    let spec: Bytes = serde_json::to_vec(&document)
+        .expect("the OpenAPI document serializes")
+        .into();
+
+    // The routes below are infrastructure, not content handlers, so they are registered directly.
+    #[allow(clippy::disallowed_methods)]
+    let router = Router::new()
+        .merge(api)
+        .route(
+            "/api/v1/openapi.json",
+            get(move || std::future::ready(openapi_json(spec.clone()))),
+        )
+        .route("/api", any(http::error::api_not_found))
+        .route("/api/{*rest}", any(http::error::api_not_found))
+        .method_not_allowed_fallback(http::error::method_not_allowed)
+        .fallback(spa::serve);
+
+    http::middleware::apply(router, &state.config).with_state(state)
+}
+
+fn openapi_json(spec: Bytes) -> Response {
+    (
+        [
+            (header::CONTENT_TYPE, HeaderValue::from_static("application/json")),
+            (header::CACHE_CONTROL, HeaderValue::from_static("no-cache")),
+        ],
+        spec,
+    )
+        .into_response()
+}

@@ -1,0 +1,18 @@
+//! API route tree. Each area module exposes `router()`; paths are relative to `/api/v1`.
+
+use utoipa::OpenApi;
+use utoipa_axum::router::OpenApiRouter;
+
+use crate::app::AppState;
+use crate::openapi::ApiDoc;
+
+pub mod health;
+
+/// The full API, nested under `/api/v1`, with its OpenAPI document.
+pub fn api() -> OpenApiRouter<AppState> {
+    OpenApiRouter::with_openapi(ApiDoc::openapi()).nest("/api/v1", v1())
+}
+
+fn v1() -> OpenApiRouter<AppState> {
+    OpenApiRouter::new().merge(health::router())
+}

@@ -1,0 +1,199 @@
+//! M1: health, error shape, OpenAPI document, SPA serving and baseline security headers.
+
+#![allow(clippy::unwrap_used)]
+
+mod common;
+
+use axum::body::Body;
+use axum::http::{Method, Request, StatusCode};
+use common::{TestApp, body_bytes, body_json, header};
+
+#[tokio::test]
+async fn health_reports_ok_with_cache_headers() {
+    let app = TestApp::new().await;
+    let response = app.get("/api/v1/health").await;
+
+    assert_eq!(response.status(), StatusCode::OK);
+    assert_eq!(header(&response, "content-type"), Some("application/json"));
+    assert_eq!(header(&response, "cache-control"), Some("private, no-cache"));
+    assert_eq!(header(&response, "vary"), Some("Cookie, X-View-As"));
+    assert!(header(&response, "etag").unwrap().starts_with("W/\""));
+    assert!(header(&response, "x-request-id").is_some());
+
+    let body = body_json(response).await;
+    assert_eq!(body["status"], "ok");
+    assert_eq!(
+        body["product"],
+        loreforge_domain::brand::brand().product_name.as_str()
+    );
+    assert!(body["version"].is_string());
+}
+
+#[tokio::test]
+async fn matching_if_none_match_returns_304() {
+    let app = TestApp::new().await;
+    let first = app.get("/api/v1/health").await;
+    let etag = header(&first, "etag").unwrap().to_owned();
+
+    let second = app
+        .send(
+            Request::get("/api/v1/health")
+                .header("if-none-match", &etag)
+                .body(Body::empty())
+                .unwrap(),
+        )
+        .await;
+    assert_eq!(second.status(), StatusCode::NOT_MODIFIED);
+    assert_eq!(header(&second, "etag"), Some(etag.as_str()));
+    assert!(body_bytes(second).await.is_empty());
+
+    let stale = app
+        .send(
+            Request::get("/api/v1/health")
+                .header("if-none-match", "W/\"stale\"")
+                .body(Body::empty())
+                .unwrap(),
+        )
+        .await;
+    assert_eq!(stale.status(), StatusCode::OK);
+}
+
+#[tokio::test]
+async fn unknown_api_paths_return_the_json_error_shape() {
+    let app = TestApp::new().await;
+    for uri in ["/api/v1/nope", "/api/nope", "/api", "/api/", "/api/v2/health"] {
+        let response = app.get(uri).await;
+        assert_eq!(response.status(), StatusCode::NOT_FOUND, "{uri}");
+        assert_eq!(header(&response, "cache-control"), Some("no-store"));
+        let body = body_json(response).await;
+        assert_eq!(body["error"]["code"], "not_found", "{uri}");
+        assert!(body["error"]["message"].is_string());
+    }
+}
+
+#[tokio::test]
+async fn wrong_method_returns_json_405() {
+    let app = TestApp::new().await;
+    let response = app
+        .send(
+            Request::builder()
+                .method(Method::DELETE)
+                .uri("/api/v1/health")
+                .body(Body::empty())
+                .unwrap(),
+        )
+        .await;
+    assert_eq!(response.status(), StatusCode::METHOD_NOT_ALLOWED);
+    assert_eq!(body_json(response).await["error"]["code"], "method_not_allowed");
+}
+
+#[tokio::test]
+async fn openapi_document_lists_the_health_operation() {
+    let app = TestApp::new().await;
+    let response = app.get("/api/v1/openapi.json").await;
+    assert_eq!(response.status(), StatusCode::OK);
+    let doc = body_json(response).await;
+    assert!(doc["openapi"].as_str().unwrap().starts_with("3.1"));
+    assert_eq!(
+        doc["info"]["title"],
+        format!("{} API", loreforge_domain::brand::brand().product_name)
+    );
+    assert_eq!(doc["paths"]["/api/v1/health"]["get"]["operationId"], "getHealth");
+}
+
+#[tokio::test]
+async fn spa_index_carries_a_fresh_csp_nonce() {
+    let app = TestApp::new().await;
+    let mut nonces = Vec::new();
+    for uri in ["/", "/some/client/route"] {
+        let response = app.get(uri).await;
+        assert_eq!(response.status(), StatusCode::OK, "{uri}");
+        assert_eq!(
+            header(&response, "content-type"),
+            Some("text/html; charset=utf-8")
+        );
+        assert_eq!(header(&response, "cache-control"), Some("no-store"));
+        let csp = header(&response, "content-security-policy").unwrap().to_owned();
+        assert!(csp.contains("script-src 'self';"), "{csp}");
+        assert!(csp.contains("frame-ancestors 'none'"), "{csp}");
+        let nonce = csp
+            .split("'nonce-")
+            .nth(1)
+            .and_then(|rest| rest.split('\'').next())
+            .unwrap()
+            .to_owned();
+        let html = String::from_utf8(body_bytes(response).await).unwrap();
+        assert!(html.contains(&nonce), "the document must embed its nonce");
+        assert!(!html.contains("__LOREFORGE_NONCE__"));
+        nonces.push(nonce);
+    }
+    assert_ne!(nonces[0], nonces[1], "nonces are single-use");
+}
+
+#[tokio::test]
+async fn missing_static_files_are_404_not_the_spa() {
+    let app = TestApp::new().await;
+    for uri in ["/assets/does-not-exist.js", "/favicon-missing.svg"] {
+        let response = app.get(uri).await;
+        assert_eq!(response.status(), StatusCode::NOT_FOUND, "{uri}");
+    }
+    // Client routes may contain dots (e.g. slugs); they still get the SPA.
+    let response = app.get("/p/0199/mr.-smith").await;
+    assert_eq!(response.status(), StatusCode::OK);
+}
+
+#[tokio::test]
+async fn unsafe_paths_never_reach_the_filesystem() {
+    let app = TestApp::new().await;
+    // Raw backslashes and colons are accepted by the HTTP parser, so the handler must reject them.
+    for raw in [
+        "/\\\\attacker\\share\\x",
+        "/C:/Windows/win.ini",
+        "/a//b",
+        "/assets/../x",
+    ] {
+        let response = app.send(Request::get(raw).body(Body::empty()).unwrap()).await;
+        assert_eq!(response.status(), StatusCode::NOT_FOUND, "{raw}");
+    }
+}
+
+#[tokio::test]
+async fn non_get_on_the_spa_is_405_with_allow() {
+    let app = TestApp::new().await;
+    let response = app
+        .send(
+            Request::builder()
+                .method(Method::POST)
+                .uri("/some/page")
+                .body(Body::empty())
+                .unwrap(),
+        )
+        .await;
+    assert_eq!(response.status(), StatusCode::METHOD_NOT_ALLOWED);
+    assert_eq!(header(&response, "allow"), Some("GET, HEAD"));
+}
+
+#[tokio::test]
+async fn security_headers_are_present() {
+    let app = TestApp::new().await;
+    let response = app.get("/api/v1/health").await;
+    assert_eq!(header(&response, "x-content-type-options"), Some("nosniff"));
+    assert_eq!(header(&response, "x-frame-options"), Some("DENY"));
+    assert_eq!(
+        header(&response, "referrer-policy"),
+        Some("strict-origin-when-cross-origin")
+    );
+    assert!(
+        header(&response, "content-security-policy")
+            .unwrap()
+            .contains("default-src 'none'")
+    );
+    assert!(header(&response, "strict-transport-security").is_none());
+
+    let tls = TestApp::with_env(&[("PUBLIC_URL", "https://wiki.example.com")]).await;
+    let response = tls.get("/api/v1/health").await;
+    assert_eq!(
+        header(&response, "strict-transport-security"),
+        Some("max-age=31536000")
+    );
+}
