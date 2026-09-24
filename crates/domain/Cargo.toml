@@ -1,0 +1,29 @@
+[package]
+name = "loreforge-domain"
+description = "Pure domain logic for Loreforge: audiences, viewers, content model and the visibility projection."
+version.workspace = true
+edition.workspace = true
+rust-version.workspace = true
+license.workspace = true
+publish.workspace = true
+
+[features]
+default = []
+# Derives utoipa::ToSchema on view DTOs so the server can publish them in its OpenAPI document.
+openapi = ["dep:utoipa"]
+
+# This crate must never depend on axum, sqlx or tokio (see deny.toml and tests/purity.rs).
+[dependencies]
+serde.workspace = true
+serde_json.workspace = true
+thiserror.workspace = true
+uuid.workspace = true
+time.workspace = true
+url.workspace = true
+utoipa = { version = "5.5.0", default-features = false, features = ["macros", "uuid", "time", "preserve_order"], optional = true }
+
+[dev-dependencies]
+proptest.workspace = true
+
+[lints]
+workspace = true

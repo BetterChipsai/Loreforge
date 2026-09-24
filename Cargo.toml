@@ -1,0 +1,76 @@
+[workspace]
+resolver = "3"
+members = ["crates/domain", "crates/server", "xtask"]
+default-members = ["crates/domain", "crates/server"]
+
+[workspace.package]
+version = "0.1.0"
+edition = "2024"
+rust-version = "1.94"
+license = "AGPL-3.0-or-later"
+publish = false
+
+[workspace.dependencies]
+loreforge-domain = { path = "crates/domain" }
+
+axum = { version = "0.8.9", features = ["macros", "multipart"] }
+tower = { version = "0.5.3", features = ["util"] }
+tower-http = { version = "0.7.1", features = [
+    "trace",
+    "compression-gzip",
+    "compression-br",
+    "set-header",
+    "limit",
+    "request-id",
+    "catch-panic",
+    "sensitive-headers",
+] }
+tokio = { version = "1.53.1", features = ["rt-multi-thread", "macros", "net", "signal", "fs", "sync", "time", "io-util"] }
+tokio-util = "0.7"
+utoipa = { version = "5.5.0", features = ["axum_extras", "uuid", "time", "preserve_order"] }
+utoipa-axum = "0.2.0"
+# debug-embed: embed files in debug builds too, so no request path ever reaches the filesystem.
+rust-embed = { version = "8.12.0", features = ["mime-guess", "debug-embed"] }
+sqlx = { version = "0.9.0", default-features = false, features = ["runtime-tokio", "sqlite", "macros", "migrate", "uuid", "json", "time"] }
+
+serde = { version = "1.0.229", features = ["derive"] }
+serde_json = "1.0.151"
+thiserror = "2.0.20"
+clap = { version = "4.6.7", features = ["derive", "env"] }
+tracing = "0.1.44"
+tracing-subscriber = { version = "0.3.23", features = ["env-filter", "json"] }
+uuid = { version = "1.26.1", features = ["v7", "serde"] }
+time = { version = "0.3.55", features = ["serde", "formatting", "parsing", "macros"] }
+url = "2"
+ipnet = "2"
+getrandom = "0.4.3"
+sha2 = "0.11.0"
+base64 = "0.23.1"
+
+proptest = "1.11.0"
+tempfile = "3"
+http-body-util = "0.1"
+
+[workspace.lints.rust]
+unsafe_code = "forbid"
+
+[workspace.lints.clippy]
+dbg_macro = "warn"
+todo = "warn"
+unwrap_used = "warn"
+
+[profile.dev.package.sha2]
+opt-level = 3
+
+[profile.release]
+lto = "thin"
+codegen-units = 1
+strip = true
+
+# Release-like binary for end-to-end tests, without LTO so it links quickly.
+[profile.e2e]
+inherits = "release"
+lto = false
+codegen-units = 16
+incremental = true
+strip = false

@@ -1,0 +1,22 @@
+# INV-2: content leaves the server only as Projected<T> through http::Reply, and every /api route is
+# registered with api_routes! (which type-checks the handler). The items below are only allowed inside
+# crates/server/src/http and the router assembly in app.rs, each with an explicit #[allow].
+disallowed-types = [
+    { path = "axum::Json", reason = "return http::Reply<Projected<T>> instead (INV-2)" },
+    { path = "axum::response::Html", reason = "HTML is only served by the SPA handler (INV-2)" },
+]
+# Using utoipa_axum::routes! directly (bypassing api_routes!) is caught by
+# crates/server/tests/route_registration.rs: clippy attributes macro lints to the call site, so an
+# allow inside api_routes! cannot exempt the sanctioned use.
+disallowed-methods = [
+    { path = "axum::routing::Router::route", reason = "register /api routes with api_routes! (INV-2)" },
+    { path = "axum::routing::Router::route_service", reason = "register /api routes with api_routes! (INV-2)" },
+    { path = "axum::routing::Router::nest_service", reason = "register /api routes with api_routes! (INV-2)" },
+    { path = "axum::routing::Router::fallback", reason = "only the router assembly in app.rs sets fallbacks" },
+    { path = "axum::routing::Router::fallback_service", reason = "only the router assembly in app.rs sets fallbacks" },
+    { path = "utoipa_axum::router::OpenApiRouter::route", reason = "use .routes(api_routes!(...)) (INV-2)" },
+    { path = "utoipa_axum::router::OpenApiRouter::route_service", reason = "use .routes(api_routes!(...)) (INV-2)" },
+    { path = "utoipa_axum::router::OpenApiRouter::nest_service", reason = "use .routes(api_routes!(...)) (INV-2)" },
+    { path = "utoipa_axum::router::OpenApiRouter::fallback", reason = "only the router assembly in app.rs sets fallbacks" },
+    { path = "utoipa_axum::router::OpenApiRouter::fallback_service", reason = "only the router assembly in app.rs sets fallbacks" },
+]

@@ -1,0 +1,26 @@
+# Domain purity (SPEC §2): loreforge-domain must not depend on HTTP, database or async-runtime crates.
+# Run: cargo deny --manifest-path crates/domain/Cargo.toml --config crates/domain/deny.toml check bans
+
+[graph]
+exclude-dev = true
+all-features = true
+
+[bans]
+multiple-versions = "allow"
+wildcards = "allow"
+deny = [
+    { crate = "axum", reason = "loreforge-domain must stay pure (no HTTP)" },
+    { crate = "axum-core", reason = "loreforge-domain must stay pure (no HTTP)" },
+    { crate = "hyper", reason = "loreforge-domain must stay pure (no HTTP)" },
+    { crate = "tower", reason = "loreforge-domain must stay pure (no HTTP)" },
+    { crate = "tower-http", reason = "loreforge-domain must stay pure (no HTTP)" },
+    { crate = "sqlx", reason = "loreforge-domain must stay pure (no database)" },
+    { crate = "sqlx-core", reason = "loreforge-domain must stay pure (no database)" },
+    { crate = "hyper-util", reason = "loreforge-domain must stay pure (no HTTP)" },
+    { crate = "rusqlite", reason = "loreforge-domain must stay pure (no database)" },
+    { crate = "libsqlite3-sys", reason = "loreforge-domain must stay pure (no database)" },
+    { crate = "tokio", reason = "loreforge-domain must stay pure (no async runtime)" },
+    { crate = "mio", reason = "loreforge-domain must stay pure (no I/O reactor)" },
+    { crate = "async-std", reason = "loreforge-domain must stay pure (no async runtime)" },
+    { crate = "smol", reason = "loreforge-domain must stay pure (no async runtime)" },
+]
