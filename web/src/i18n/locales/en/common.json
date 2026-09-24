@@ -1,0 +1,43 @@
+{
+  "app": {
+    "skipToContent": "Skip to content"
+  },
+  "nav": {
+    "label": "Main navigation",
+    "open": "Open navigation",
+    "close": "Close navigation",
+    "title": "Navigation",
+    "empty": "Nothing here yet. Your world starts with its first page."
+  },
+  "theme": {
+    "label": "Theme",
+    "system": "Match system",
+    "light": "Light",
+    "dark": "Dark"
+  },
+  "language": {
+    "label": "Language",
+    "en": "English",
+    "de": "Deutsch"
+  },
+  "home": {
+    "title": "Welcome to {{product}}",
+    "intro": "Document your world, reveal it to your players one secret at a time, and look anything up at the table.",
+    "status": {
+      "label": "Server",
+      "checking": "Checking the server…",
+      "ok": "Running, version {{version}}",
+      "error": "The server isn't answering. Check that it's running, then reload this page."
+    }
+  },
+  "notFound": {
+    "title": "Page not found",
+    "body": "There's nothing at this address.",
+    "home": "Go to the home page"
+  },
+  "error": {
+    "title": "Something went wrong",
+    "body": "This page could not be shown. Try again, and if it keeps happening, reload the app.",
+    "retry": "Try again"
+  }
+}

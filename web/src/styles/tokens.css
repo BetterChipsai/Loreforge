@@ -1,0 +1,34 @@
+/*
+ * Design tokens (docs/DESIGN.md). Hex values here are the source for the contrast test
+ * (src/styles/contrast.test.ts); keep one `--name: #rrggbb;` per line.
+ */
+:root,
+[data-theme='light'] {
+  --bg: #f2f3f0; /* Fog */
+  --surface: #fbfbf9; /* Chalk */
+  --ink: #1b212b; /* Ink */
+  --muted: #5a6370; /* Pewter */
+  --wax: #a3324f; /* Wax: the seal on gated content */
+  --verdigris: #23706a; /* Verdigris: focus and links */
+  --control-border: #7f8791; /* ≥ 3:1 against bg and surface (WCAG 1.4.11) */
+  --line: rgb(27 33 43 / 0.14);
+  --line-strong: rgb(27 33 43 / 0.28);
+  --wax-tint: rgb(163 50 79 / 0.06);
+  --on-ink: #fbfbf9;
+  color-scheme: light;
+}
+
+[data-theme='dark'] {
+  --bg: #13171e; /* Night */
+  --surface: #1b2029;
+  --ink: #e6e8e3;
+  --muted: #9aa3ae;
+  --wax: #e0708c;
+  --verdigris: #6fc2b9;
+  --control-border: #6b7480;
+  --line: rgb(230 232 227 / 0.16);
+  --line-strong: rgb(230 232 227 / 0.3);
+  --wax-tint: rgb(224 112 140 / 0.1);
+  --on-ink: #13171e;
+  color-scheme: dark;
+}

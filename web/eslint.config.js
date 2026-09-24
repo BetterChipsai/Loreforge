@@ -1,0 +1,74 @@
+import js from '@eslint/js'
+import pluginQuery from '@tanstack/eslint-plugin-query'
+import { defineConfig, globalIgnores } from 'eslint/config'
+import jsxA11y from 'eslint-plugin-jsx-a11y'
+import reactHooks from 'eslint-plugin-react-hooks'
+import reactRefresh from 'eslint-plugin-react-refresh'
+import globals from 'globals'
+import tseslint from 'typescript-eslint'
+
+export default defineConfig([
+  globalIgnores([
+    'dist',
+    'src/api/schema.gen.ts',
+    'src/routeTree.gen.ts',
+    'playwright-report',
+    'test-results',
+    'public/theme-init.js',
+  ]),
+  {
+    files: ['**/*.{ts,tsx}'],
+    extends: [
+      js.configs.recommended,
+      tseslint.configs.recommendedTypeChecked,
+      reactHooks.configs.flat.recommended,
+      jsxA11y.flatConfigs.recommended,
+      pluginQuery.configs['flat/recommended'],
+      reactRefresh.configs.vite,
+    ],
+    languageOptions: {
+      globals: globals.browser,
+      parserOptions: { projectService: true, tsconfigRootDir: import.meta.dirname },
+    },
+    rules: {
+      // INV-7: content is data, never HTML.
+      'no-restricted-syntax': [
+        'error',
+        {
+          selector: "JSXAttribute[name.name='dangerouslySetInnerHTML']",
+          message: 'Never render content as HTML (INV-7).',
+        },
+        {
+          selector: "Property[key.name='dangerouslySetInnerHTML']",
+          message: 'Never render content as HTML (INV-7).',
+        },
+        {
+          selector: 'AssignmentExpression[left.property.name=/^(innerHTML|outerHTML)$/]',
+          message: 'Never write HTML strings into the DOM (INV-7).',
+        },
+        {
+          selector: 'CallExpression[callee.property.name=/^(insertAdjacentHTML|write|writeln)$/]',
+          message: 'Never write HTML strings into the DOM (INV-7).',
+        },
+      ],
+      // ADR-009: only MIT TipTap packages.
+      'no-restricted-imports': [
+        'error',
+        {
+          patterns: [
+            { group: ['@tiptap-pro/*'], message: 'Paid TipTap packages are not allowed (ADR-009).' },
+          ],
+        },
+      ],
+    },
+  },
+  {
+    // TanStack Router route files export `Route`; the router plugin handles their hot reload.
+    files: ['src/routes/**/*.tsx'],
+    rules: { 'react-refresh/only-export-components': 'off' },
+  },
+  {
+    files: ['e2e/**/*.ts', 'playwright.config.ts', 'vite.config.ts'],
+    languageOptions: { globals: globals.node },
+  },
+])

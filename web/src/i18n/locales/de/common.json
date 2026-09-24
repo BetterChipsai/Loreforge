@@ -1,0 +1,43 @@
+{
+  "app": {
+    "skipToContent": "Zum Inhalt springen"
+  },
+  "nav": {
+    "label": "Hauptnavigation",
+    "open": "Navigation öffnen",
+    "close": "Navigation schließen",
+    "title": "Navigation",
+    "empty": "Hier ist noch nichts. Deine Welt beginnt mit ihrer ersten Seite."
+  },
+  "theme": {
+    "label": "Farbschema",
+    "system": "Systemeinstellung",
+    "light": "Hell",
+    "dark": "Dunkel"
+  },
+  "language": {
+    "label": "Sprache",
+    "en": "English",
+    "de": "Deutsch"
+  },
+  "home": {
+    "title": "Willkommen bei {{product}}",
+    "intro": "Dokumentiere deine Welt, enthülle sie deinen Spielern Geheimnis für Geheimnis und schlage am Spieltisch alles nach.",
+    "status": {
+      "label": "Server",
+      "checking": "Server wird geprüft …",
+      "ok": "Läuft, Version {{version}}",
+      "error": "Der Server antwortet nicht. Prüfe, ob er läuft, und lade die Seite dann neu."
+    }
+  },
+  "notFound": {
+    "title": "Seite nicht gefunden",
+    "body": "Unter dieser Adresse gibt es nichts.",
+    "home": "Zur Startseite"
+  },
+  "error": {
+    "title": "Etwas ist schiefgelaufen",
+    "body": "Diese Seite konnte nicht angezeigt werden. Versuche es erneut; wenn das Problem bleibt, lade die App neu.",
+    "retry": "Erneut versuchen"
+  }
+}

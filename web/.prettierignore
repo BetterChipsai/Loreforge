@@ -1,0 +1,8 @@
+dist
+node_modules
+playwright-report
+test-results
+src/api/schema.gen.ts
+src/api/openapi.json
+src/routeTree.gen.ts
+package-lock.json

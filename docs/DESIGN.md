@@ -1,0 +1,164 @@
+# Design
+
+## Concept: a field codex at the table
+
+Loreforge gets used in two situations. The DM preps at a desk. Everyone else looks something up, mid-session, on a phone or laptop in a dim room.
+
+The interface should feel like a well-kept field notebook: cool paper, dark ink, a precise hand. It doesn't imitate parchment or play dress-up. Reading comes first.
+
+The one memorable element is **how hidden content looks to the DM**. Anything players can't see carries a *seal*: a wax-coloured margin rule with a small lock and the names of whoever can see it. That is the product's core promise (per-player visibility) made visible. Everything else stays quiet: ink, paper, hairlines.
+
+What we avoid (SPEC §10):
+- fake-parchment cream with terracotta
+- near-black with a single neon accent
+- identical rounded cards with the same soft shadow everywhere
+- ALL-CAPS eyebrow labels
+
+We use sentence case everywhere, hairline rules instead of shadows, and square-ish corners (4 px) instead of pill cards.
+
+## Three principles
+
+1. **Answer the table in five seconds.** Put the answer first: title, summary and the infobox's quick facts sit above the fold on a phone. Long-form prose sits in a comfortable measure (65–75 characters). Nothing essential lives behind a hover on touch devices.
+2. **Secrets look like secrets, and only to the DM.** The seal (wax colour, lock, audience chips) marks every DM-only or partially shared element in the DM's view, including the effective audience when a container narrows it. Players never see a hint that anything was hidden. Their view is just the text.
+3. **Quiet by default.** One chromatic colour carries meaning (Wax = gated), and one functional colour (Verdigris) handles focus and links. Everything else is Ink on Fog. Hierarchy comes from typography and spacing, not boxes and shadows.
+
+## Colour
+
+Six named colours. Semantic tokens map onto them per theme (see `web/src/styles/tokens.css`).
+
+| Name | Light | Dark | Role |
+|---|---|---|---|
+| **Fog** | `#F2F3F0` | `#13171E` | Page background (in dark mode this becomes "Night") |
+| **Chalk** | `#FBFBF9` | `#1B2029` | Raised surfaces: sidebar, infobox, menus, inputs |
+| **Ink** | `#1B212B` | `#E6E8E3` | Primary text and primary buttons |
+| **Pewter** | `#5A6370` | `#9AA3AE` | Secondary text, captions, icons |
+| **Wax** | `#A3324F` | `#E0708C` | The seal: DM-only / partially shared content, audience chips |
+| **Verdigris** | `#23706A` | `#6FC2B9` | Focus rings, links on hover, positive states |
+
+Lines and borders:
+- Decorative hairlines are Ink at low opacity (`--line`: 14 % light / 16 % dark).
+- Control boundaries that identify an interactive element (inputs, secondary buttons) use `--control-border` (`#7F8791` light / `#6B7480` dark). It reaches at least 3:1 against Fog and Chalk, meeting WCAG 1.4.11.
+
+Errors use Wax's shape with a distinct warning icon and text, never colour alone.
+
+Contrast (WCAG AA, checked by `web/src/styles/contrast.test.ts`):
+- Ink on Fog/Chalk ≥ 12:1.
+- Pewter on Fog/Chalk ≥ 4.5:1.
+- Wax on Fog/Chalk ≥ 4.5:1.
+- Verdigris on Fog/Chalk ≥ 4.5:1.
+- The same pairs hold in the dark theme.
+
+## Type
+
+| Role | Face | Notes |
+|---|---|---|
+| Long-form (article bodies, summaries, prompts in view mode) | **Source Serif 4** (variable) | Optical sizing; generous 1.6 line height |
+| UI (navigation, forms, buttons, infobox labels) | **IBM Plex Sans** | Humanist, clear at small sizes, good German glyph coverage |
+| Data (in-world dates, stat-like values, ids in admin) | **IBM Plex Mono** | Used sparingly |
+
+All fonts are self-hosted from `@fontsource` packages: no CDN, no external requests.
+
+**Type scale** (ratio 1.2, base 16 px UI / 17 px reading):
+
+| Token | Size | Use |
+|---|---|---|
+| `text-xs` | 12.5 px | Chips, metadata |
+| `text-sm` | 14 px | Secondary UI, captions |
+| `text-base` | 16 px | UI default |
+| `text-read` | 17 px | Article body (serif) |
+| `text-lg` | 19 px | Section headings (h3), infobox title |
+| `text-xl` | 23 px | h2 |
+| `text-2xl` | 28 px | Page title on phones |
+| `text-3xl` | 34 px | Page title on wide screens |
+
+Headings in articles use the serif, semibold, and sentence case. There are no letter-spaced capital labels. Group labels use Plex Sans at `text-sm`, medium weight, in Pewter.
+
+## Space, shape, motion
+
+- **Spacing:** a 4 px grid. The reading column caps at `68ch`.
+- **Corners:** 4 px radius on controls and 6 px on popovers. No large rounded cards.
+- **Elevation:** hairline borders; popovers and menus get a single subtle shadow.
+- **Motion:** 120–160 ms ease-out for menus and popovers. Nothing animates on page load. With `prefers-reduced-motion`, transitions (including Leaflet zoom and fade) are disabled.
+- **Focus:** a 2 px Verdigris ring with a 2 px offset, always visible for keyboard focus (`:focus-visible`).
+
+## The seal (DM view only)
+
+```
+│▌ 🔒 Only you · Mira, Tobin                     ← audience chips in Wax
+│▌ The innkeeper is the missing heir. He knows
+│▌ the party saw the signet ring…
+```
+
+- A 3 px Wax rule on the left edge, a faint Wax-tinted background (6 % light / 10 % dark), a lock icon and chips naming the audience.
+- If the effective audience is narrower than the audience that was set, the chip reads "Effectively: Mira (narrowed by page)".
+- The same treatment marks gated sheet fields and sections, relations and map pins/layers in the editors.
+- Players never receive gated metadata, so the seal simply never renders for them.
+
+## Wireframes
+
+### Page view (wide)
+
+```
+┌──────────────────────────────────────────────────────────────────────────────┐
+│ Loreforge  [Universe ▾]           [Search… Ctrl K]        [View as ▾] [◐] [☺]│
+├───────────────┬──────────────────────────────────────────────┬───────────────┤
+│ Articles      │ Regions › The Vale › Emberfall               │ ┌───────────┐ │
+│  ▸ Lore       │                                              │ │ portrait  │ │
+│  ▸ House rules│ Emberfall                                    │ └───────────┘ │
+│ Regions       │ A mining town that never sleeps. (summary)   │ Emberfall     │
+│  ▾ The Vale   │                                              │ Town · Vale   │
+│    Emberfall  │ Overview ─────────────────────────────────── │ Status Stable │
+│ Characters    │ Serif body text at a comfortable measure…    │ Pop. 2,400    │
+│ Sessions      │ │▌🔒 Only Mira                                │ Ruler Aldric  │
+│ Maps          │ │▌ Secret text shown sealed to the DM…       │ Services …    │
+│               │ Architecture ─────────────────────────────── │               │
+│               │ …                                            │ On maps (2)   │
+│               │ Characters here · Sessions · Referenced by   │               │
+└───────────────┴──────────────────────────────────────────────┴───────────────┘
+```
+
+On phones the sidebar becomes a drawer, and the infobox moves above the article (portrait, then quick facts).
+
+### Page editor
+
+```
+┌──────────────────────────────────────────────────────────────────────────────┐
+│ Emberfall · Site            Saved ✓            [Audience: All players ▾] [Done]│
+├──────────────────────────────────────────────────────────────────────────────┤
+│ Title [Emberfall            ]   Summary [A mining town that…   ] (visible to │
+│ Quick facts: Type [Town ▾] Status [Stable ▾] Ruler [@Aldric   ] …  everyone)│
+├─ Common │ Settlement │ Structure │ More prompts │ DM ─────────────────────────┤
+│ Overview                                            [Audience: inherit ▾]    │
+│ ┌──────────────────────────────────────────────────────────────────────────┐ │
+│ │ Rich text…  type / for blocks, @ or [[ to link a page                    │ │
+│ └──────────────────────────────────────────────────────────────────────────┘ │
+│ Sensory impressions — What would a newcomer notice first?  [inherit ▾]       │
+│ ┌──────────────────────────────────────────────────────────────────────────┐ │
+└──────────────────────────────────────────────────────────────────────────────┘
+```
+
+### Map view
+
+```
+┌──────────────────────────────────────────────────────────────────────────────┐
+│ ← The Vale        Map of the Vale                       [Find a pin…]  [Edit]│
+├───────────────────────────────────────────────────────────────┬──────────────┤
+│                                                               │ Floors       │
+│        ●Emberfall          ▲Old Tower                         │ (•) Surface  │
+│                  ◆ Crossing                                   │ ( ) Mines    │
+│                                                               │ Overlays     │
+│   [+]                                                         │ [x] Borders ▭│
+│   [−]              ●Hollow Pass                               │ Pin groups   │
+│                                                               │ [x] Towns    │
+│                                                               │ [ ] Rumours  │
+└───────────────────────────────────────────────────────────────┴──────────────┘
+```
+
+On phones the legend becomes a bottom sheet. Pins are at least 32 px touch targets.
+
+## Copy
+
+- Sentence case and plain active verbs: "Reveal to all players", "Save changes", "Invite a player".
+- Errors say what happened and how to fix it: "This invite link has expired. Ask your DM for a new one."
+- Empty states invite the next action: "No regions yet. Create the first one to start mapping your world."
+- All copy lives in `web/src/i18n/locales/{en,de}`. German is written natively, not machine-literal.
