@@ -1,0 +1,239 @@
+//! Text and reference extraction (SPEC §5.2): revision diffs, backlinks and (from M7) search.
+
+use std::collections::{BTreeMap, BTreeSet};
+
+use uuid::Uuid;
+
+use super::model::{Block, Doc, Inline};
+use crate::audience::Audience;
+
+/// A page referenced from a document, with the audience of the slot it sits in *inside* the
+/// document: `None` for plain content (inherits the container), the secret block's audience
+/// otherwise. When a page is mentioned in several slots, their audiences are merged (union).
+///
+/// Only slot-local audiences are stored (ADR-019); readers intersect them with the owner's live
+/// visibility, so a stale row can hide a backlink but never reveal one.
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub struct MentionRef {
+    pub target: Uuid,
+    pub slot: Option<Audience>,
+}
+
+/// Every mentioned page, once, with its merged slot audience.
+pub fn extract_refs(doc: &Doc) -> Vec<MentionRef> {
+    let mut merged: BTreeMap<Uuid, Option<Audience>> = BTreeMap::new();
+    for block in &doc.blocks {
+        let (slot, blocks) = match block {
+            Block::Secret(secret) => (Some(&secret.audience), secret.content.as_slice()),
+            other => (None, std::slice::from_ref(other)),
+        };
+        let mut targets = BTreeSet::new();
+        collect_mentions(blocks, &mut targets);
+        for target in targets {
+            merged
+                .entry(target)
+                .and_modify(|existing| {
+                    *existing = match (existing.take(), slot) {
+                        // Plain content is visible to the whole container: the widest slot.
+                        (None, _) | (_, None) => None,
+                        (Some(a), Some(b)) => Some(a.union(b)),
+                    };
+                })
+                .or_insert_with(|| slot.cloned());
+        }
+    }
+    merged
+        .into_iter()
+        .map(|(target, slot)| MentionRef { target, slot })
+        .collect()
+}
+
+/// Ids of every mentioned page (for resolving previews and DM highlights).
+pub fn mentioned_pages(doc: &Doc) -> BTreeSet<Uuid> {
+    let mut targets = BTreeSet::new();
+    collect_mentions(&doc.blocks, &mut targets);
+    targets
+}
+
+fn collect_mentions(blocks: &[Block], out: &mut BTreeSet<Uuid>) {
+    for block in blocks {
+        match block {
+            Block::Paragraph(content) | Block::Heading { content, .. } => {
+                for inline in content {
+                    if let Inline::Mention(mention) = inline {
+                        out.insert(mention.page_id);
+                    }
+                }
+            }
+            Block::BulletList(items) | Block::OrderedList { items, .. } => {
+                for item in items {
+                    collect_mentions(&item.0, out);
+                }
+            }
+            Block::Blockquote(content) => collect_mentions(content, out),
+            Block::Table(rows) => {
+                for cell in rows.iter().flat_map(|row| &row.0) {
+                    collect_mentions(&cell.content, out);
+                }
+            }
+            Block::Secret(secret) => collect_mentions(&secret.content, out),
+            Block::HorizontalRule => {}
+        }
+    }
+}
+
+/// The document as lines of plain text, one per paragraph-like block, for diffs and search.
+/// Secret blocks are introduced by a marker line naming their audience kind.
+pub fn extract_text_lines(doc: &Doc) -> Vec<String> {
+    let mut lines = Vec::new();
+    for block in &doc.blocks {
+        block_lines(block, "", &mut lines);
+    }
+    lines
+}
+
+fn block_lines(block: &Block, prefix: &str, out: &mut Vec<String>) {
+    match block {
+        Block::Paragraph(content) => out.push(format!("{prefix}{}", inline_text(content))),
+        Block::Heading { level, content } => {
+            out.push(format!(
+                "{prefix}{} {}",
+                "#".repeat(usize::from(*level)),
+                inline_text(content)
+            ));
+        }
+        Block::BulletList(items) => {
+            for item in items {
+                for (index, inner) in item.0.iter().enumerate() {
+                    let marker = if index == 0 { "- " } else { "  " };
+                    block_lines(inner, &format!("{prefix}{marker}"), out);
+                }
+            }
+        }
+        Block::OrderedList { start, items } => {
+            for (number, item) in (*start..).zip(items) {
+                for (index, inner) in item.0.iter().enumerate() {
+                    let marker = if index == 0 {
+                        format!("{number}. ")
+                    } else {
+                        "   ".to_owned()
+                    };
+                    block_lines(inner, &format!("{prefix}{marker}"), out);
+                }
+            }
+        }
+        Block::Blockquote(content) => {
+            for inner in content {
+                block_lines(inner, &format!("{prefix}> "), out);
+            }
+        }
+        Block::HorizontalRule => out.push(format!("{prefix}---")),
+        Block::Table(rows) => {
+            for row in rows {
+                let cells: Vec<String> = row
+                    .0
+                    .iter()
+                    .map(|cell| {
+                        let mut inner = Vec::new();
+                        for block in &cell.content {
+                            block_lines(block, "", &mut inner);
+                        }
+                        inner.join(" ")
+                    })
+                    .collect();
+                out.push(format!("{prefix}| {} |", cells.join(" | ")));
+            }
+        }
+        Block::Secret(secret) => {
+            let label = secret.label.as_deref().unwrap_or("");
+            out.push(
+                format!("{prefix}[secret: {}] {label}", secret.audience.kind_str())
+                    .trim_end()
+                    .to_owned(),
+            );
+            for inner in &secret.content {
+                block_lines(inner, &format!("{prefix}  "), out);
+            }
+        }
+    }
+}
+
+fn inline_text(inlines: &[Inline]) -> String {
+    let mut text = String::new();
+    for inline in inlines {
+        match inline {
+            Inline::Text { text: run, .. } => text.push_str(run),
+            Inline::HardBreak { .. } => text.push(' '),
+            Inline::Mention(mention) => text.push_str(&mention.label),
+        }
+    }
+    text
+}
+
+#[cfg(test)]
+#[allow(clippy::unwrap_used)]
+mod tests {
+    use serde_json::json;
+
+    use super::*;
+    use crate::richtext::{Profile, validate};
+
+    const A: Uuid = Uuid::from_u128(1);
+    const B: Uuid = Uuid::from_u128(2);
+    const P: Uuid = Uuid::from_u128(0x10);
+    const Q: Uuid = Uuid::from_u128(0x11);
+
+    fn mention(page: Uuid) -> serde_json::Value {
+        json!({"type": "paragraph", "content": [{"type": "pageMention", "attrs": {"pageId": page, "label": "x"}}]})
+    }
+
+    fn secret(players: &[Uuid], inner: serde_json::Value) -> serde_json::Value {
+        json!({"type": "secretBlock", "attrs": {"id": null, "audience": {"kind": "players", "players": players}, "label": null}, "content": [inner]})
+    }
+
+    #[test]
+    fn refs_carry_slot_local_audiences_merged_per_target() {
+        let doc = validate(
+            &json!({"type": "doc", "content": [
+                secret(&[A], mention(P)),
+                secret(&[B], mention(P)),
+                secret(&[A], mention(Q)),
+                mention(Q),
+            ]}),
+            Profile::Full,
+        )
+        .unwrap();
+        assert_eq!(
+            extract_refs(&doc),
+            vec![
+                MentionRef {
+                    target: P,
+                    slot: Some(Audience::players([A, B]))
+                },
+                MentionRef {
+                    target: Q,
+                    slot: None
+                },
+            ]
+        );
+    }
+
+    #[test]
+    fn text_lines_cover_every_block() {
+        let doc = validate(
+            &json!({"type": "doc", "content": [
+                {"type": "heading", "attrs": {"level": 2}, "content": [{"type": "text", "text": "Title"}]},
+                {"type": "bulletList", "content": [{"type": "listItem", "content": [
+                    {"type": "paragraph", "content": [{"type": "text", "text": "one"}]}
+                ]}]},
+                secret(&[A], json!({"type": "paragraph", "content": [{"type": "text", "text": "hidden"}]})),
+            ]}),
+            Profile::Full,
+        )
+        .unwrap();
+        assert_eq!(
+            extract_text_lines(&doc),
+            vec!["## Title", "- one", "[secret: players]", "  hidden"]
+        );
+    }
+}

@@ -1,0 +1,462 @@
+use std::collections::HashMap;
+
+use proptest::prelude::*;
+use serde_json::{Value, json};
+use time::OffsetDateTime;
+use uuid::Uuid;
+
+use super::*;
+use crate::accounts::Role;
+use crate::audience::Audience;
+use crate::richtext::{Profile, validate};
+use crate::universes::UniverseRecord;
+use crate::viewer::Viewer;
+
+const A: Uuid = Uuid::from_u128(1);
+const B: Uuid = Uuid::from_u128(2);
+const DM: Uuid = Uuid::from_u128(99);
+const UNIVERSE: Uuid = Uuid::from_u128(0x500);
+
+fn dm() -> Viewer {
+    Viewer::new(DM, Role::Dm)
+}
+
+fn player(id: Uuid) -> Viewer {
+    Viewer::new(id, Role::Player)
+}
+
+fn universe(audience: Audience) -> UniverseRecord {
+    UniverseRecord {
+        id: UNIVERSE,
+        name: "Aldermoor".into(),
+        summary: None,
+        audience,
+        home_page_id: None,
+        created_at: OffsetDateTime::UNIX_EPOCH,
+        updated_at: OffsetDateTime::UNIX_EPOCH,
+    }
+}
+
+fn node(id: u128, parent: Option<u128>, audience: Audience) -> PageNode {
+    PageNode {
+        id: Uuid::from_u128(id),
+        parent_id: parent.map(Uuid::from_u128),
+        kind: PageKind::Generic,
+        title: format!("Page {id}"),
+        slug: format!("page-{id}"),
+        audience,
+        deleted: false,
+    }
+}
+
+fn doc(content: Value) -> Doc {
+    validate(&json!({"type": "doc", "content": content}), Profile::Full).unwrap()
+}
+
+fn paragraph(text: &str) -> Value {
+    json!({"type": "paragraph", "content": [{"type": "text", "text": text}]})
+}
+
+fn secret(players: &[Uuid], text: &str) -> Value {
+    json!({"type": "secretBlock", "attrs": {"id": null, "audience": {"kind": "players", "players": players}, "label": "for some"},
+           "content": [paragraph(text)]})
+}
+
+fn mention(page: u128, label: &str) -> Value {
+    json!({"type": "paragraph", "content": [{"type": "pageMention", "attrs": {"pageId": Uuid::from_u128(page), "label": label}}]})
+}
+
+fn record(id: u128, audience: Audience, body: Doc) -> PageRecord {
+    PageRecord {
+        id: Uuid::from_u128(id),
+        universe_id: UNIVERSE,
+        kind: PageKind::Generic,
+        title: format!("Page {id}"),
+        slug: format!("page-{id}"),
+        summary: Some("A summary".into()),
+        parent_id: None,
+        audience,
+        body,
+        tags: vec![
+            TagRecord {
+                id: Uuid::from_u128(0x700),
+                name: "Lore".into(),
+                player_visible: true,
+            },
+            TagRecord {
+                id: Uuid::from_u128(0x701),
+                name: "zqdmonlytag".into(),
+                player_visible: false,
+            },
+        ],
+        version: 7,
+        created_at: OffsetDateTime::UNIX_EPOCH,
+        created_by: Some(DM),
+        updated_at: OffsetDateTime::UNIX_EPOCH,
+        updated_by: Some(DM),
+        deleted: false,
+    }
+}
+
+struct Fixture {
+    universe: UniverseRecord,
+    nodes: Vec<PageNode>,
+    backlinks: Vec<BacklinkCandidate>,
+    mentions: Vec<MentionCandidate>,
+    names: HashMap<Uuid, String>,
+}
+
+impl Fixture {
+    fn new(universe_audience: Audience, nodes: Vec<PageNode>) -> Self {
+        Self {
+            universe: universe(universe_audience),
+            nodes,
+            backlinks: Vec::new(),
+            mentions: Vec::new(),
+            names: HashMap::from([(DM, "zqdmdisplayname".to_owned())]),
+        }
+    }
+
+    fn project(&self, viewer: &Viewer, page: &PageRecord) -> Option<Value> {
+        let tree = PageTree::new(viewer, UNIVERSE, &self.universe.audience, self.nodes.clone());
+        let ctx = PageContext {
+            universe: &self.universe,
+            tree: &tree,
+            backlinks: &self.backlinks,
+            mentions: &self.mentions,
+            names: &self.names,
+        };
+        project_page(viewer, page, &ctx).map(|view| serde_json::to_value(view.get()).unwrap())
+    }
+}
+
+#[test]
+fn input_rules() {
+    assert_eq!(Title::parse("  The   Tower \n").unwrap().as_str(), "The Tower");
+    assert!(Title::parse("   ").is_err());
+    assert!(Title::parse(&"x".repeat(201)).is_err());
+    assert_eq!(parse_summary(Some("  ")).unwrap(), None);
+    assert!(parse_summary(Some(&"x".repeat(301))).is_err());
+    assert_eq!(TagName::parse(" Lore ").unwrap().key(), "lore");
+    assert_eq!(slugify("Die Brücke über den Fluss!"), "die-brucke-uber-den-fluss");
+    assert_eq!(slugify("!!!"), "page");
+    assert!(slugify(&"long title ".repeat(20)).len() <= 80);
+}
+
+#[test]
+fn a_page_is_visible_only_within_its_universe_and_never_from_the_trash() {
+    let fixture = Fixture::new(Audience::players([A]), vec![]);
+    let page = record(1, Audience::AllPlayers, doc(json!([paragraph("open")])));
+    assert!(fixture.project(&player(A), &page).is_some());
+    assert!(
+        fixture.project(&player(B), &page).is_none(),
+        "the universe narrows the page"
+    );
+    let mut trashed = page.clone();
+    trashed.deleted = true;
+    assert!(
+        fixture.project(&dm(), &trashed).is_none(),
+        "trashed pages are hidden from DMs too"
+    );
+}
+
+#[test]
+fn players_never_receive_dm_metadata_or_hidden_tags() {
+    let fixture = Fixture::new(Audience::AllPlayers, vec![]);
+    let page = record(1, Audience::AllPlayers, doc(json!([paragraph("open")])));
+    let view = fixture.project(&player(A), &page).unwrap();
+    let text = view.to_string();
+    for denied in [
+        "\"dm\"",
+        "version",
+        "audience",
+        "zqdmonlytag",
+        "zqdmdisplayname",
+        "playerVisible",
+        "createdAt",
+    ] {
+        assert!(!text.contains(denied), "{denied} in {text}");
+    }
+    assert_eq!(view["tags"], json!([{"name": "Lore"}]));
+
+    let dm_view = fixture.project(&dm(), &page).unwrap();
+    assert_eq!(dm_view["dm"]["version"], 7);
+    assert_eq!(dm_view["dm"]["createdBy"], "zqdmdisplayname");
+    assert_eq!(
+        dm_view["tags"][1],
+        json!({"name": "zqdmonlytag", "playerVisible": false})
+    );
+}
+
+#[test]
+fn hidden_ancestors_are_skipped_in_breadcrumbs_and_child_lists() {
+    // 10 (all) → 11 (DM only) → 12 (all) → 13 (for B only)
+    let nodes = vec![
+        node(10, None, Audience::AllPlayers),
+        node(11, Some(10), Audience::Dm),
+        node(12, Some(11), Audience::AllPlayers),
+        node(13, Some(12), Audience::players([B])),
+    ];
+    let fixture = Fixture::new(Audience::AllPlayers, nodes);
+    let page = PageRecord {
+        parent_id: Some(Uuid::from_u128(11)),
+        ..record(12, Audience::AllPlayers, doc(json!([])))
+    };
+    let for_a = fixture.project(&player(A), &page).unwrap();
+    assert_eq!(
+        for_a["ancestors"],
+        json!([{"id": Uuid::from_u128(10), "title": "Page 10", "slug": "page-10", "kind": "generic"}])
+    );
+    assert!(for_a.get("children").is_none());
+    let for_b = fixture.project(&player(B), &page).unwrap();
+    assert_eq!(for_b["children"][0]["id"], json!(Uuid::from_u128(13)));
+    let for_dm = fixture.project(&dm(), &page).unwrap();
+    assert_eq!(for_dm["ancestors"].as_array().unwrap().len(), 2);
+
+    let tree = PageTree::new(&player(A), UNIVERSE, &Audience::AllPlayers, fixture.nodes.clone());
+    assert_eq!(
+        tree.visible_parent(Uuid::from_u128(12)),
+        Some(Uuid::from_u128(10))
+    );
+    assert!(tree.would_cycle(Uuid::from_u128(10), Uuid::from_u128(13)));
+    assert!(!tree.would_cycle(Uuid::from_u128(13), Uuid::from_u128(10)));
+}
+
+#[test]
+fn a_tree_built_for_someone_else_is_refused() {
+    let fixture = Fixture::new(Audience::AllPlayers, vec![]);
+    let page = record(1, Audience::AllPlayers, doc(json!([])));
+    let dm_tree = PageTree::new(&dm(), UNIVERSE, &Audience::AllPlayers, vec![]);
+    let ctx = PageContext {
+        universe: &fixture.universe,
+        tree: &dm_tree,
+        backlinks: &[],
+        mentions: &[],
+        names: &fixture.names,
+    };
+    assert!(project_page(&player(A), &page, &ctx).is_none());
+    assert!(project_tree(&player(A), &fixture.universe, &dm_tree).is_none());
+}
+
+#[test]
+fn backlinks_respect_the_audience_of_the_mentioning_slot() {
+    let mut fixture = Fixture::new(Audience::AllPlayers, vec![]);
+    fixture.backlinks = vec![
+        BacklinkCandidate {
+            source: node(20, None, Audience::AllPlayers),
+            universe_audience: Audience::AllPlayers,
+            slot: Some(Audience::players([A])),
+        },
+        BacklinkCandidate {
+            source: node(21, None, Audience::Dm),
+            universe_audience: Audience::AllPlayers,
+            slot: None,
+        },
+    ];
+    let page = record(1, Audience::AllPlayers, doc(json!([])));
+    let ids = |view: &Value| -> Vec<Value> {
+        view.get("backlinks")
+            .and_then(Value::as_array)
+            .map(|links| links.iter().map(|link| link["id"].clone()).collect())
+            .unwrap_or_default()
+    };
+    assert_eq!(
+        ids(&fixture.project(&player(A), &page).unwrap()),
+        vec![json!(Uuid::from_u128(20))]
+    );
+    assert!(ids(&fixture.project(&player(B), &page).unwrap()).is_empty());
+    assert_eq!(ids(&fixture.project(&dm(), &page).unwrap()).len(), 2);
+}
+
+#[test]
+fn mentions_of_hidden_pages_degrade_and_previews_follow_the_projection() {
+    let mut fixture = Fixture::new(Audience::AllPlayers, vec![]);
+    fixture.mentions = vec![
+        MentionCandidate {
+            node: node(30, None, Audience::AllPlayers),
+            universe_audience: Audience::AllPlayers,
+            summary: Some("visible summary".into()),
+        },
+        MentionCandidate {
+            node: node(31, None, Audience::Dm),
+            universe_audience: Audience::AllPlayers,
+            summary: Some("zqhiddensummary".into()),
+        },
+    ];
+    let body = doc(json!([
+        mention(31, "The Pale King"),
+        json!({"type": "secretBlock", "attrs": {"id": null, "audience": {"kind": "players", "players": [A]}, "label": null},
+               "content": [mention(30, "Bridge")]}),
+        mention(32, "Gone"),
+    ]));
+    let page = record(1, Audience::AllPlayers, body);
+
+    let for_b = fixture.project(&player(B), &page).unwrap();
+    let text = for_b.to_string();
+    assert!(text.contains("The Pale King"));
+    for denied in [
+        Uuid::from_u128(31).to_string(),
+        Uuid::from_u128(30).to_string(),
+        "zqhiddensummary".into(),
+    ] {
+        assert!(!text.contains(&denied), "{denied}");
+    }
+    assert!(
+        for_b.get("mentions").is_none(),
+        "the only visible target sits in a block B can't see"
+    );
+
+    let for_a = fixture.project(&player(A), &page).unwrap();
+    assert_eq!(for_a["mentions"][0]["summary"], "visible summary");
+
+    let for_dm = fixture.project(&dm(), &page).unwrap();
+    let statuses: HashMap<String, String> = for_dm["dm"]["mentions"]
+        .as_array()
+        .unwrap()
+        .iter()
+        .map(|m| {
+            (
+                m["pageId"].as_str().unwrap().to_owned(),
+                m["status"].as_str().unwrap().to_owned(),
+            )
+        })
+        .collect();
+    assert_eq!(statuses[&Uuid::from_u128(31).to_string()], "narrower");
+    assert_eq!(statuses[&Uuid::from_u128(30).to_string()], "ok");
+    assert_eq!(statuses[&Uuid::from_u128(32).to_string()], "missing");
+}
+
+#[test]
+fn the_dm_sees_what_is_still_hidden() {
+    let fixture = Fixture::new(Audience::AllPlayers, vec![]);
+    let page = record(
+        1,
+        Audience::AllPlayers,
+        doc(json!([
+            paragraph("open"),
+            secret(
+                &[A],
+                "The innkeeper is a spy and has been for a very long time, since before the war began."
+            ),
+        ])),
+    );
+    let view = fixture.project(&dm(), &page).unwrap();
+    let hidden = view["dm"]["stillHidden"].as_array().unwrap();
+    assert_eq!(hidden.len(), 1);
+    assert_eq!(hidden[0]["kind"], "secretBlock");
+    assert!(hidden[0]["excerpt"].as_str().unwrap().ends_with('…'));
+}
+
+#[test]
+fn search_matches_only_visible_titles() {
+    let candidate = |id: u128, title: &str, audience: Audience| SearchCandidate {
+        node: PageNode {
+            title: title.into(),
+            ..node(id, None, audience)
+        },
+        universe_id: UNIVERSE,
+        universe_audience: Audience::AllPlayers,
+        summary: None,
+    };
+    let candidates = vec![
+        candidate(1, "Über den Nebel", Audience::AllPlayers),
+        candidate(2, "The Misty Uber Road", Audience::AllPlayers),
+        candidate(3, "Uberwald (secret)", Audience::Dm),
+    ];
+    let hits = project_search(&player(A), "uber", &candidates, 10);
+    let titles: Vec<&str> = hits.get().iter().map(|hit| hit.title.as_str()).collect();
+    assert_eq!(titles, ["Über den Nebel", "The Misty Uber Road"]);
+    assert_eq!(project_search(&dm(), "uber", &candidates, 10).get().len(), 3);
+    assert!(project_search(&dm(), "  ", &candidates, 10).get().is_empty());
+}
+
+#[test]
+fn restoring_widens_when_hidden_text_would_become_visible() {
+    let current = doc(json!([paragraph("open"), secret(&[A], "the secret")]));
+    // An older version where the secret was still plain text.
+    let older = doc(json!([paragraph("open"), paragraph("the secret")]));
+    assert!(restore_widens(&current, &older));
+    // Restoring removed text, or text that is equally hidden, doesn't widen anything.
+    let removed = doc(json!([paragraph("open")]));
+    assert!(!restore_widens(&current, &removed));
+    assert!(!restore_widens(&current, &current));
+    // Text that never existed in the current version is restored content, not a widening.
+    let other = doc(json!([paragraph("something new")]));
+    assert!(!restore_widens(&current, &other));
+    // A block whose audience grew widens.
+    let wider = doc(json!([paragraph("open"), secret(&[A, B], "the secret")]));
+    assert!(restore_widens(&current, &wider));
+}
+
+#[test]
+fn diffs_show_what_restoring_changes() {
+    let current = RevisionSnapshot::new("Tower".into(), None, doc(json!([paragraph("new line")])), vec![]);
+    let old = RevisionSnapshot::new(
+        "Tower".into(),
+        Some("sum".into()),
+        doc(json!([paragraph("old line")])),
+        vec![],
+    );
+    let diff = diff_snapshots(&current, &old);
+    let render: Vec<String> = diff
+        .iter()
+        .map(|line| format!("{:?} {}", line.kind, line.text))
+        .collect();
+    assert_eq!(
+        render,
+        [
+            "Unchanged # Tower",
+            "Removed new line",
+            "Added > sum",
+            "Added old line"
+        ]
+    );
+}
+
+// ---- non-interference ---------------------------------------------------------------------
+
+fn arb_audience() -> impl Strategy<Value = Audience> {
+    prop_oneof![
+        Just(Audience::Dm),
+        Just(Audience::AllPlayers),
+        Just(Audience::players([A])),
+        Just(Audience::players([B])),
+        Just(Audience::players([A, B])),
+    ]
+}
+
+proptest! {
+    /// Changing anything a player can't see never changes that player's page bytes: DM-only
+    /// metadata, tags that aren't player-visible, and secret blocks hidden from them.
+    #[test]
+    fn hidden_changes_never_reach_a_player(
+        block_audience in arb_audience(),
+        page_audience in arb_audience(),
+        universe_audience in arb_audience(),
+        version in 1i64..100,
+        viewer_is_a in any::<bool>(),
+        edited in "[a-z]{1,10}",
+    ) {
+        let viewer = player(if viewer_is_a { A } else { B });
+        let fixture = Fixture::new(universe_audience.clone(), vec![]);
+        let body = |text: &str| doc(json!([
+            paragraph("open"),
+            {"type": "secretBlock", "attrs": {"id": Uuid::from_u128(0x900), "audience": block_audience, "label": text},
+             "content": [paragraph(text)]},
+        ]));
+        let page = record(1, page_audience.clone(), body("original"));
+        let before = fixture.project(&viewer, &page).map(|view| view.to_string());
+
+        let page_effective = effective_audience(&universe_audience, &page_audience);
+        let block_hidden = !Audience::narrow(Some(&block_audience), &page_effective).admits(&viewer);
+        let mut changed = page.clone();
+        changed.version = version;
+        changed.updated_by = Some(Uuid::now_v7());
+        changed.tags[1].name = edited.clone();
+        if block_hidden {
+            changed.body = body(&edited);
+        }
+        let after = fixture.project(&viewer, &changed).map(|view| view.to_string());
+        prop_assert_eq!(before, after);
+    }
+}

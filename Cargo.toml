@@ -50,6 +50,9 @@ argon2 = "0.6.0"
 governor = "0.10.4"
 rpassword = "7.5.4"
 
+similar = "3.2.0"
+deunicode = "1.6.2"
+
 proptest = "1.11.0"
 tempfile = "3"
 http-body-util = "0.1"

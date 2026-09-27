@@ -5,7 +5,12 @@
 //! projection layer returns.
 
 pub mod accounts;
+pub mod audience;
 pub mod brand;
+pub mod pages;
+pub mod policy;
+pub mod richtext;
+pub mod universes;
 pub mod viewer;
 pub mod views;
 pub mod visibility;
