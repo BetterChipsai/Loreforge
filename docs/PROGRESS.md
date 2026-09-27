@@ -66,21 +66,22 @@ A milestone is done only when `cargo xtask ci` is green:
 - [x] **Review fixes:** the session cookie slides with the session; losing DM rights voids issued links (ADR-058); mutations re-check the actor under the write lock (ADR-059); IPv6 clients are keyed per /64; published error codes (ADR-060); documented shared failures (ADR-061); CLI commands tested; accessible form errors, dialogs and focus handling
 - [x] **Done:** integration tests for every flow, including a deactivated player getting 401 on the next request; e2e runs the real first-run setup, then the DM invites a player who registers, signs out and signs in again (desktop + mobile)
 
-## M3: Visibility core, universes, generic pages
-- [ ] Domain:
-  - [ ] audiences
-  - [ ] rich text (validate/project/extract)
-  - [ ] projection, proptests
-- [ ] Universes
-- [ ] Generic pages: tree, breadcrumbs
-- [ ] Editor:
-  - [ ] TipTap with mentions, secret blocks, slash menu
-  - [ ] link sanitizing
-  - [ ] autosave + concurrency
-- [ ] Revisions, trash, backlinks
-- [ ] View as player, reveal actions, effective-audience indicators
-- [ ] Leak canary + differential suites
-- [ ] Done: the secret-block e2e for players A/B
+## M3: Visibility core, universes, generic pages ✅ (2026-09-27)
+- [x] **Domain:**
+  - [x] audiences (intersection, union, narrowing; proptests for the laws)
+  - [x] rich text: allowlist validation per profile, projection, extraction (proptests: never contains excluded content, idempotent, DM == stored, non-interference)
+  - [x] page, universe, tree, search and revision projectors; `policy`
+- [x] **Universes:** CRUD with a DM-only default, home page, switcher and "All universes" (ADR-063)
+- [x] **Generic pages:** `/p/{id}/{slug}`, articles tree, breadcrumbs, child lists (ADR-065)
+- [x] **Editor:**
+  - [x] TipTap 3 with `@`/`[[` mentions (quick-create), secret blocks, slash menu, "Make secret…"
+  - [x] link sanitizing on both ends (ADR-070)
+  - [x] debounced autosave with `version`, 409 with reload or overwrite
+- [x] **Revisions, trash, backlinks:** coalescing, diff and restore with widening confirmation (ADR-067); trash with 30-day purge (ADR-073); backlinks per viewer (ADR-064)
+- [x] **DM tools:** view as player (ADR-068), reveal actions (ADR-066), effective-audience indicators, "Still hidden", tags (ADR-072)
+- [x] **Leak canary + differential suites:** sentinels in every M3 slot incl. hidden ids and slugs, searches per sentinel, conditional requests; probes, view-as parity, invisible mutations, key denylist
+- [x] **Golden corpus:** the editor's output validates on the server (ADR-070)
+- [x] **Done:** e2e (desktop + mobile): the DM writes a page with a secret block for player A; A sees it, B doesn't and none of B's API responses contain it; a mention of a hidden page is plain text for B; the hidden page is a 404 for B
 
 ## M4: Sheets and relations
 - [ ] Character, Region, Site, Session log kinds (en/de prompts)

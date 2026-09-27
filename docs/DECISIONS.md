@@ -355,6 +355,52 @@ Operations that need a session declare the cookie security scheme (`security(("s
 ### ADR-062 End-to-end runs relax the credential rate limits (M2)
 Every browser in a Playwright run comes from 127.0.0.1, so the production limits would make longer flows fail at random. Builds with the `dev-tools` feature, which include the e2e binary but never the release image, honour `LOREFORGE_DEV_RELAXED_RATE_LIMITS=1`. The limits themselves are covered by the Rust integration tests.
 
+## Decisions made while building M3
+
+### ADR-063 Universes (M3)
+- **Default:** a new universe is DM-only (ADR-022), and its audience narrows every page in it.
+- **Home page:** optional, and it must be a page of the same universe. Players only see it if they can see that page.
+- **Deleting:** only an empty universe can be deleted, trashed pages included (409 `universe_not_empty`). Pages never move between universes in v1.
+
+### ADR-064 Mentions, previews and backlinks (M3)
+- **Players** get a hover preview (title, summary) only for mentions that survive projection. A mention inside a secret block they can't see adds nothing, not even a preview entry.
+- **DMs** get a status per mentioned page in the `dm` block: `ok`, `narrower` (some viewers of the mention can't see the target), `deleted` (in the trash) or `missing`. The editor and page view mark them.
+- **Backlinks** come from `page_refs`, which store one row per (source, target) with the union of the slot-local audiences. Every read intersects them with the source's live visibility (ADR-019).
+
+### ADR-065 Trees are built per request (M3)
+The navigation tree, breadcrumbs and child lists come from one query for the universe's page skeleton (id, parent, kind, title, slug, audience, trashed), filtered by the domain for the viewer. That is O(pages) per request, which is fine at the ≤5,000 pages we plan for (M8 checks it). A page whose ancestors are hidden hangs under its nearest visible ancestor. Cycles are rejected on write and never followed on read.
+
+### ADR-066 Reveal is an ordinary save (M3)
+"Reveal to all players" and "Reveal to…" change an audience and save the page with its `version`, like any other edit: the page's own audience, or one secret block's `audience` attribute in the body. There is no separate reveal endpoint, so there is only one write path to authorize and test. A stale version gets the usual 409.
+
+### ADR-067 Revisions in practice (M3)
+- **Coalescing:** a save by the same author within 10 minutes of the latest revision's creation updates that revision. A save that changes no content (e.g. only the audience or the parent) adds nothing. Creating and restoring always start a new revision.
+- **Widening check:** restoring asks for confirmation if any player (each one named in either version, plus one named in neither) would see a line of text that exists in the current version but is hidden from them now. This catches both a secret block whose audience grew and text that was made secret after the revision.
+
+### ADR-068 View as player (M3)
+- **Mechanism:** a middleware validates `X-View-As` on every `/api` request: signed-in DM, target an active player, GET or HEAD only. The `CurrentViewer` extractor then yields the player as the viewer.
+- **DM-only reads** (users, invites, revisions, trash, tags) refuse a DM viewing as a player with the player's 403, so every answer matches the player's byte for byte (tested for every GET).
+- **`/auth/me`** keeps answering with the real account, so the UI knows who is viewing.
+- **In the SPA**, the choice lives per tab (sessionStorage). Content query keys start with `['v', viewer]`, and the header comes from the same value as the key.
+
+### ADR-069 Secret block ids (M3)
+Secret blocks carry an `id` attribute, so revisions can tell a widened block from a new one (ADR-067) and the DM can reveal a block by id. The editor assigns ids (and replaces duplicates after copy and paste) in an `appendTransaction` plugin. The server assigns an id to a block without one and replaces a duplicate.
+
+### ADR-070 Editor schema details (M3)
+- **Table alignment:** TipTap 3.31 serializes a cell `align` attribute that renders as a `style` attribute, which the CSP forbids. The editor's cells drop the attribute; the server accepts only `align: null`.
+- **Link attributes:** `target`, `rel`, `class` and `title` are accepted with their defaults and dropped. The renderer always sets `rel="noopener noreferrer nofollow"`.
+- **Styles:** `injectCSS: false`; the essential ProseMirror rules live in our stylesheet. Tables use TipTap's resizable table view, which sizes columns through the CSSOM (allowed by the CSP).
+- **Golden corpus:** `web/src/editor/golden.test.ts` records what the real editor emits, and `crates/domain/tests/golden.rs` validates every document against the allowlist. A TipTap upgrade that would make saves fail breaks CI instead.
+
+### ADR-071 Title search until M7 (M3)
+`GET /search` has its final shape, but until M7 it matches titles only, in the domain, over the pages the viewer can see: case- and accent-insensitive (via deunicode), titles starting with the query first, then word starts, then substrings. `mode=full` is accepted and searches titles too.
+
+### ADR-072 Tags are global (M3)
+Tags are shared by all universes and matched case-insensitively. A new tag is DM-only; the DM marks it player-visible in admin → tags. Players only ever receive player-visible tags, and never the flag itself.
+
+### ADR-073 Trash semantics (M3)
+Trashing hides a page from everyone, DMs included, outside the trash view. Its children stay where they are and hang under their nearest visible ancestor. Purging (by the DM, or by the hourly job after 30 days) moves the children up to the purged page's parent, removes its revisions, tags and outgoing references, and clears it as a universe's home page. Mentions of a purged page render as text, with status `missing` for DMs.
+
 ### ADR-040 Admin "settings" is read-only instance info (M8)
 **Shows:** PUBLIC_URL, upload limits, session TTL, version and disk usage.
 

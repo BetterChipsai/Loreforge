@@ -34,6 +34,7 @@ This Windows machine's shells don't inherit PATH. Start every PowerShell command
 
 **Generated code**
 - After any endpoint or DTO change, run `cargo xtask openapi`. It regenerates `web/src/api/openapi.json` and `schema.gen.ts` (and, from M4, `web/src/kinds/meta.gen.ts`). Never hand-edit generated files.
+- After changing the editor's extensions, regenerate the golden corpus (`UPDATE_GOLDEN=1 npm test --prefix web -- golden`); `crates/domain/tests/golden.rs` validates it against the allowlist.
 - After query or migration changes, run `cargo xtask sqlx-prepare` (migrates a scratch DB, then runs `cargo sqlx prepare`) and commit `.sqlx/`.
 - While writing new queries, point `DATABASE_URL` at a migrated schema DB so the macros check against it online:
   `sqlx database create; sqlx migrate run --source crates/server/migrations` with `DATABASE_URL=sqlite:target/sqlx/schema.db`.
