@@ -256,6 +256,9 @@ fn e2e() -> Result {
         "loreforge-server",
         "--bin",
         "loreforge",
+        // Relaxed rate limits for the shared test address (LOREFORGE_DEV_RELAXED_RATE_LIMITS).
+        "--features",
+        "dev-tools",
     ]))?;
     let binary = root().join("target").join("e2e").join(if cfg!(windows) {
         "loreforge.exe"

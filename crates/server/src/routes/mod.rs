@@ -6,7 +6,11 @@ use utoipa_axum::router::OpenApiRouter;
 use crate::app::AppState;
 use crate::openapi::ApiDoc;
 
+pub mod account;
+pub mod auth;
 pub mod health;
+pub mod invites;
+pub mod users;
 
 /// The full API, nested under `/api/v1`, with its OpenAPI document.
 pub fn api() -> OpenApiRouter<AppState> {
@@ -14,5 +18,10 @@ pub fn api() -> OpenApiRouter<AppState> {
 }
 
 fn v1() -> OpenApiRouter<AppState> {
-    OpenApiRouter::new().merge(health::router())
+    OpenApiRouter::new()
+        .merge(health::router())
+        .merge(auth::router())
+        .merge(account::router())
+        .merge(users::router())
+        .merge(invites::router())
 }

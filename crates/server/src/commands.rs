@@ -3,14 +3,23 @@
 use std::net::{Ipv4Addr, Ipv6Addr, SocketAddr};
 use std::time::Duration;
 
+use loreforge_domain::accounts::{DisplayName, Role, Username, validate_password};
 use loreforge_domain::brand::brand;
 use tokio::io::{AsyncReadExt, AsyncWriteExt};
 use tokio::net::{TcpListener, TcpStream};
 use tokio_util::sync::CancellationToken;
 
 use crate::app::{AppState, build_router};
+use crate::auth::limits::RateLimitConfig;
+use crate::auth::password::Passwords;
+use crate::auth::tokens::Token;
+use crate::cli::{CreateUserArgs, ResetPasswordArgs, RoleArg};
+use crate::clock::{DAY_MS, now_ms};
 use crate::config::Config;
 use crate::db::{Db, DbError};
+use crate::http::ApiError;
+use crate::repo::{resets, sessions, users};
+use crate::services::accounts::{NewAccount, insert_account};
 
 #[derive(Debug, thiserror::Error)]
 pub enum CommandError {
@@ -24,6 +33,22 @@ pub enum CommandError {
     },
     #[error("server error: {0}")]
     Serve(#[source] std::io::Error),
+    #[error("{0}")]
+    Input(String),
+    #[error("database error: {0}")]
+    Sqlx(#[from] sqlx::Error),
+}
+
+impl From<ApiError> for CommandError {
+    fn from(err: ApiError) -> Self {
+        Self::Input(err.message().to_owned())
+    }
+}
+
+impl From<loreforge_domain::accounts::AccountInputError> for CommandError {
+    fn from(err: loreforge_domain::accounts::AccountInputError) -> Self {
+        Self::Input(err.to_string())
+    }
 }
 
 /// `loreforge serve`: runs the HTTP server until SIGTERM or Ctrl+C.
@@ -41,7 +66,18 @@ pub async fn serve(config: Config) -> Result<(), CommandError> {
     let shutdown = CancellationToken::new();
     let bind_addr = config.bind_addr;
     let public_url = config.public_url.clone();
-    let state = AppState::new(config, db.clone(), shutdown.clone());
+    let public_origin = config.public_origin.clone();
+    let state = AppState::with_rate_limits(config, db.clone(), shutdown.clone(), rate_limits());
+
+    // First run (SPEC §3): only the logged link can create the first DM account.
+    if users::count(&db.reader).await? == 0 {
+        let token = state.setup.arm();
+        tracing::warn!(
+            "No accounts exist yet. Create the first DM account here: {public_origin}/setup#token={}",
+            token.raw()
+        );
+    }
+    spawn_housekeeping(state.clone());
     let app = build_router(state);
 
     let listener = TcpListener::bind(bind_addr)
@@ -64,6 +100,179 @@ pub async fn serve(config: Config) -> Result<(), CommandError> {
     shutdown.cancel();
     db.close().await;
     result.map_err(CommandError::Serve)
+}
+
+/// The credential rate limits. Builds with the `dev-tools` feature (dev and end-to-end tests, never
+/// the release image) can relax them with `LOREFORGE_DEV_RELAXED_RATE_LIMITS=1`, because every
+/// browser in an e2e run shares one address.
+fn rate_limits() -> RateLimitConfig {
+    #[cfg(feature = "dev-tools")]
+    if std::env::var_os("LOREFORGE_DEV_RELAXED_RATE_LIMITS").is_some_and(|value| value == "1") {
+        tracing::warn!("credential rate limits are relaxed (LOREFORGE_DEV_RELAXED_RATE_LIMITS=1)");
+        return RateLimitConfig::relaxed();
+    }
+    RateLimitConfig::default()
+}
+
+/// Periodic cleanup: idle rate-limit keys every minute, expired sessions every hour.
+fn spawn_housekeeping(state: AppState) {
+    tokio::spawn(async move {
+        let mut ticker = tokio::time::interval(Duration::from_secs(60));
+        let mut ticks: u64 = 0;
+        loop {
+            tokio::select! {
+                () = state.shutdown.cancelled() => break,
+                _ = ticker.tick() => {}
+            }
+            state.limits.housekeeping();
+            ticks += 1;
+            if ticks % 60 == 1
+                && let Ok(mut conn) = state.db.writer.acquire().await
+            {
+                match sessions::delete_expired(&mut conn, now_ms()).await {
+                    Ok(removed) if removed > 0 => tracing::debug!(removed, "expired sessions removed"),
+                    Ok(_) => {}
+                    Err(err) => tracing::warn!(error = %err, "could not remove expired sessions"),
+                }
+            }
+        }
+    });
+}
+
+/// `loreforge create-user`: creates an account directly (e.g. the first DM on a headless server).
+pub async fn create_user(config: Config, args: CreateUserArgs) -> Result<(), CommandError> {
+    // Validate the names before asking for a password.
+    Username::parse(&args.username)?;
+    let password = read_password(args.password_stdin)?;
+    let db = Db::open(&config.database_path()).await?;
+    let result = create_account(&db, &args, password).await;
+    db.close().await;
+    println!("{}", result?);
+    Ok(())
+}
+
+/// The work of `create-user`, on an open database. Returns the confirmation to print.
+pub async fn create_account(
+    db: &Db,
+    args: &CreateUserArgs,
+    password: String,
+) -> Result<String, CommandError> {
+    let username = Username::parse(&args.username)?;
+    let display_name = DisplayName::parse(args.display_name.as_deref().unwrap_or(&args.username))?;
+    let role = match args.role {
+        RoleArg::Dm => Role::Dm,
+        RoleArg::Player => Role::Player,
+    };
+    validate_password(&password)?;
+    let password_hash = Passwords::new().hash(password).await?;
+
+    let mut tx = db.write().await?;
+    if role == Role::Player && users::count(&mut *tx).await? == 0 {
+        // A player as the only account would leave nobody able to manage the instance, and the
+        // setup link stops working once any account exists.
+        return Err(CommandError::Input(
+            "The first account must be a DM. Run the command again with --role dm.".to_owned(),
+        ));
+    }
+    let user = insert_account(
+        &mut tx,
+        &NewAccount {
+            username,
+            display_name,
+            role,
+            password_hash,
+        },
+    )
+    .await?;
+    tx.commit().await?;
+    Ok(format!(
+        "Created the {} account \"{}\".",
+        role.as_str(),
+        user.username
+    ))
+}
+
+/// `loreforge reset-password`: prints a one-time reset link, or sets the password from stdin.
+pub async fn reset_password(config: Config, args: ResetPasswordArgs) -> Result<(), CommandError> {
+    let username = Username::parse(&args.username)?;
+    let password = if args.password_stdin {
+        Some(read_password(true)?)
+    } else {
+        None
+    };
+    let db = Db::open(&config.database_path()).await?;
+    let result = reset_account_password(&db, &config, &username, password).await;
+    db.close().await;
+    println!("{}", result?);
+    Ok(())
+}
+
+/// The work of `reset-password`, on an open database: sets `new_password` directly, or creates a
+/// one-time reset link when it is `None`. Returns the text to print.
+pub async fn reset_account_password(
+    db: &Db,
+    config: &Config,
+    username: &Username,
+    new_password: Option<String>,
+) -> Result<String, CommandError> {
+    let user = users::find_by_username(&db.reader, username.as_str())
+        .await?
+        .ok_or_else(|| {
+            CommandError::Input(format!("There is no account named \"{}\".", username.as_str()))
+        })?;
+    let now = now_ms();
+
+    if let Some(password) = new_password {
+        validate_password(&password)?;
+        let password_hash = Passwords::new().hash(password).await?;
+        let mut tx = db.write().await?;
+        users::set_password(&mut tx, user.id, &password_hash, now).await?;
+        resets::invalidate_for_user(&mut tx, user.id, now).await?;
+        sessions::delete_for_user(&mut tx, user.id).await?;
+        tx.commit().await?;
+        return Ok(format!(
+            "Password changed for \"{}\"; all of their sessions have ended.",
+            user.username
+        ));
+    }
+
+    if !user.active {
+        // Reset links only work for active accounts (the web API refuses the same case).
+        return Err(CommandError::Input(format!(
+            "The account \"{}\" is deactivated. Reactivate it first, then create a reset link.",
+            user.username
+        )));
+    }
+    let token = Token::generate();
+    let mut tx = db.write().await?;
+    resets::invalidate_for_user(&mut tx, user.id, now).await?;
+    resets::insert(&mut tx, &token.hash(), user.id, None, now, now + DAY_MS).await?;
+    tx.commit().await?;
+    Ok(format!(
+        "One-time reset link for \"{}\" (valid for 24 hours):\n{}/reset-password#token={}",
+        user.username,
+        config.public_origin,
+        token.raw()
+    ))
+}
+
+/// Reads a password from the first line of stdin, or prompts twice without echo.
+fn read_password(from_stdin: bool) -> Result<String, CommandError> {
+    if from_stdin {
+        let mut line = String::new();
+        std::io::stdin()
+            .read_line(&mut line)
+            .map_err(|err| CommandError::Input(format!("could not read the password from stdin: {err}")))?;
+        return Ok(line.trim_end_matches(['\r', '\n']).to_owned());
+    }
+    let first = rpassword::prompt_password("New password: ")
+        .map_err(|err| CommandError::Input(format!("could not read the password: {err}")))?;
+    let second = rpassword::prompt_password("Repeat the password: ")
+        .map_err(|err| CommandError::Input(format!("could not read the password: {err}")))?;
+    if first != second {
+        return Err(CommandError::Input("The passwords do not match.".to_owned()));
+    }
+    Ok(first)
 }
 
 /// `loreforge migrate`: opening the database applies every pending migration.

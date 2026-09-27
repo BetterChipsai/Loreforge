@@ -83,6 +83,13 @@ impl Db {
         Ok(Self { writer, reader })
     }
 
+    /// Starts a write transaction on the single writer connection. `BEGIN IMMEDIATE` takes the
+    /// write lock up front, so a concurrent CLI process waits (busy timeout) instead of failing
+    /// mid-transaction (ADR-012).
+    pub async fn write(&self) -> Result<sqlx::Transaction<'static, sqlx::Sqlite>, sqlx::Error> {
+        self.writer.begin_with("BEGIN IMMEDIATE").await
+    }
+
     /// Cheap query proving the database answers.
     pub async fn ping(&self) -> Result<(), sqlx::Error> {
         sqlx::query_scalar!(r#"SELECT 1 AS "one!: i64""#)

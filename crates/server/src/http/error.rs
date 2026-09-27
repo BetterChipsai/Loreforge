@@ -1,20 +1,56 @@
-//! The single error shape (SPEC §2): `{ "error": { "code": "...", "message": "..." } }`.
+//! The single error shape (SPEC §2): `{ "error": { "code": "...", "message": "...", "field"?: "..." } }`.
 //! Messages are fixed English strings; details and sources are logged, never sent.
 
 use std::error::Error as StdError;
 
 use axum::http::{HeaderValue, StatusCode, header};
 use axum::response::{IntoResponse, Response};
+use loreforge_domain::accounts::AccountInputError;
 use loreforge_domain::views::{ErrorBody, ErrorEnvelope};
 use loreforge_domain::visibility::Projected;
 
 type BoxError = Box<dyn StdError + Send + Sync>;
+
+/// Every `code` an error body can carry. Published as an enum in the OpenAPI document, so the web
+/// client can prove it has a localized message for each (`web/src/lib/errors.test.ts`), and pinned
+/// against the codes used in the source by `tests/error_codes.rs`.
+pub const ERROR_CODES: &[&str] = &[
+    // Generic (this module and `ApiJson`).
+    "not_found",
+    "method_not_allowed",
+    "unauthenticated",
+    "forbidden",
+    "csrf_rejected",
+    "invalid_credentials",
+    "rate_limited",
+    "busy",
+    "internal",
+    "unavailable",
+    "unsupported_media_type",
+    "invalid_json",
+    "invalid_body",
+    "payload_too_large",
+    // Accounts (domain input validation and routes).
+    "invalid_username",
+    "invalid_display_name",
+    "invalid_password",
+    "invalid_setup_token",
+    "already_set_up",
+    "username_taken",
+    "wrong_password",
+    "last_dm",
+    "user_inactive",
+    "reset_invalid",
+    "invite_invalid",
+];
 
 #[derive(Debug)]
 pub struct ApiError {
     status: StatusCode,
     code: &'static str,
     message: &'static str,
+    field: Option<&'static str>,
+    retry_after_secs: Option<u64>,
     source: Option<BoxError>,
 }
 
@@ -24,6 +60,8 @@ impl ApiError {
             status,
             code,
             message,
+            field: None,
+            retry_after_secs: None,
             source: None,
         }
     }
@@ -39,6 +77,79 @@ impl ApiError {
             "method_not_allowed",
             "This method is not allowed here.",
         )
+    }
+
+    pub const fn unauthenticated() -> Self {
+        Self::new(
+            StatusCode::UNAUTHORIZED,
+            "unauthenticated",
+            "Please sign in to continue.",
+        )
+    }
+
+    /// The signed-in user's role does not allow this action. Role checks run before any lookup,
+    /// so this never depends on whether a target object exists.
+    pub const fn forbidden() -> Self {
+        Self::new(
+            StatusCode::FORBIDDEN,
+            "forbidden",
+            "Your account is not allowed to do this.",
+        )
+    }
+
+    pub const fn csrf_rejected() -> Self {
+        Self::new(
+            StatusCode::FORBIDDEN,
+            "csrf_rejected",
+            "This request did not come from this site.",
+        )
+    }
+
+    pub const fn invalid_credentials() -> Self {
+        Self::new(
+            StatusCode::UNAUTHORIZED,
+            "invalid_credentials",
+            "That username and password don't match.",
+        )
+    }
+
+    pub fn rate_limited(retry_after_secs: u64) -> Self {
+        Self {
+            retry_after_secs: Some(retry_after_secs.max(1)),
+            ..Self::new(
+                StatusCode::TOO_MANY_REQUESTS,
+                "rate_limited",
+                "Too many attempts. Please wait a moment and try again.",
+            )
+        }
+    }
+
+    /// The password hasher is saturated; the client should retry shortly.
+    pub fn busy() -> Self {
+        Self {
+            retry_after_secs: Some(2),
+            ..Self::new(
+                StatusCode::TOO_MANY_REQUESTS,
+                "busy",
+                "The server is busy. Please try again in a moment.",
+            )
+        }
+    }
+
+    pub const fn conflict(code: &'static str, message: &'static str) -> Self {
+        Self::new(StatusCode::CONFLICT, code, message)
+    }
+
+    pub const fn bad_request(code: &'static str, message: &'static str) -> Self {
+        Self::new(StatusCode::BAD_REQUEST, code, message)
+    }
+
+    /// A request field failed validation.
+    pub fn invalid_field(code: &'static str, message: &'static str, field: &'static str) -> Self {
+        Self {
+            field: Some(field),
+            ..Self::new(StatusCode::UNPROCESSABLE_ENTITY, code, message)
+        }
     }
 
     pub fn internal(source: impl Into<BoxError>) -> Self {
@@ -70,11 +181,28 @@ impl ApiError {
     pub fn code(&self) -> &'static str {
         self.code
     }
+
+    pub fn message(&self) -> &'static str {
+        self.message
+    }
 }
 
 impl From<sqlx::Error> for ApiError {
     fn from(err: sqlx::Error) -> Self {
         Self::internal(err)
+    }
+}
+
+impl From<AccountInputError> for ApiError {
+    fn from(err: AccountInputError) -> Self {
+        let message = match err {
+            AccountInputError::InvalidUsername => {
+                "Usernames are 3–32 characters: letters a–z, digits, dots, underscores or hyphens."
+            }
+            AccountInputError::InvalidDisplayName => "Display names are 1–64 characters.",
+            AccountInputError::InvalidPassword => "Passwords are 10–256 characters.",
+        };
+        Self::invalid_field(err.code(), message, err.field())
     }
 }
 
@@ -91,12 +219,13 @@ impl IntoResponse for ApiError {
             error: ErrorBody {
                 code: self.code,
                 message: self.message,
+                field: self.field,
             },
         });
         let body = serde_json::to_vec(envelope.get()).unwrap_or_else(|_| {
             br#"{"error":{"code":"internal","message":"Something went wrong on the server."}}"#.to_vec()
         });
-        (
+        let mut response = (
             self.status,
             [
                 (header::CONTENT_TYPE, HeaderValue::from_static("application/json")),
@@ -104,7 +233,13 @@ impl IntoResponse for ApiError {
             ],
             body,
         )
-            .into_response()
+            .into_response();
+        if let Some(seconds) = self.retry_after_secs {
+            response
+                .headers_mut()
+                .insert(header::RETRY_AFTER, HeaderValue::from(seconds));
+        }
+        response
     }
 }
 

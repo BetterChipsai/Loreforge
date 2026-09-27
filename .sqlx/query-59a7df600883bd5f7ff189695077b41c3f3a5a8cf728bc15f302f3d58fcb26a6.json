@@ -1,0 +1,12 @@
+{
+  "db_name": "SQLite",
+  "query": "UPDATE password_resets SET used_at = ? WHERE token_hash = ? AND used_at IS NULL",
+  "describe": {
+    "columns": [],
+    "parameters": {
+      "Right": 2
+    },
+    "nullable": []
+  },
+  "hash": "59a7df600883bd5f7ff189695077b41c3f3a5a8cf728bc15f302f3d58fcb26a6"
+}

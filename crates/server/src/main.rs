@@ -10,7 +10,7 @@ async fn main() -> ExitCode {
     let cli = Cli::parse();
     let command = cli.command.unwrap_or(Command::Serve);
 
-    if let Command::Openapi = command {
+    if matches!(command, Command::Openapi) {
         return match serde_json::to_string_pretty(&openapi::document()) {
             Ok(json) => {
                 println!("{json}");
@@ -31,7 +31,7 @@ async fn main() -> ExitCode {
         }
     };
 
-    if let Command::Healthcheck = command {
+    if matches!(command, Command::Healthcheck) {
         return if commands::healthcheck(&config).await {
             ExitCode::SUCCESS
         } else {
@@ -41,13 +41,21 @@ async fn main() -> ExitCode {
 
     telemetry::init(config.log_format, &config.log_filter);
 
+    // Account commands talk to a person at a terminal: errors go to stderr as plain text.
+    let interactive = matches!(command, Command::CreateUser(_) | Command::ResetPassword(_));
     let result = match command {
         Command::Serve => commands::serve(config).await,
         Command::Migrate => commands::migrate(config).await,
+        Command::CreateUser(args) => commands::create_user(config, args).await,
+        Command::ResetPassword(args) => commands::reset_password(config, args).await,
         Command::Healthcheck | Command::Openapi => unreachable!("handled above"),
     };
     match result {
         Ok(()) => ExitCode::SUCCESS,
+        Err(err) if interactive => {
+            eprintln!("{err}");
+            ExitCode::FAILURE
+        }
         Err(err) => {
             tracing::error!(error = %err, "fatal error");
             ExitCode::FAILURE

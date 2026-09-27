@@ -1,4 +1,4 @@
-use clap::{Parser, Subcommand};
+use clap::{Args, Parser, Subcommand, ValueEnum};
 
 /// Self-hosted campaign wiki server.
 ///
@@ -11,16 +11,51 @@ pub struct Cli {
     pub command: Option<Command>,
 }
 
-#[derive(Debug, Clone, Copy, Subcommand)]
+#[derive(Debug, Subcommand)]
 pub enum Command {
     /// Run the web server (the default when no command is given).
     Serve,
     /// Apply pending database migrations and exit.
     Migrate,
+    /// Create an account. Passwords are read from stdin (--password-stdin) or prompted for.
+    CreateUser(CreateUserArgs),
+    /// Reset an account's password: print a one-time reset link, or set a new password directly
+    /// with --password-stdin. Either way the account's sessions end.
+    ResetPassword(ResetPasswordArgs),
     /// Exit successfully if a local server answers its health endpoint (used by the container HEALTHCHECK).
     #[command(hide = true)]
     Healthcheck,
     /// Print the OpenAPI document as JSON (used to generate the web client).
     #[command(hide = true)]
     Openapi,
+}
+
+#[derive(Debug, Clone, Copy, PartialEq, Eq, ValueEnum)]
+pub enum RoleArg {
+    Dm,
+    Player,
+}
+
+#[derive(Debug, Args)]
+pub struct CreateUserArgs {
+    /// Login name: 3–32 characters, letters a–z, digits, '.', '_' or '-'.
+    #[arg(long)]
+    pub username: String,
+    /// Name shown to others (defaults to the username).
+    #[arg(long)]
+    pub display_name: Option<String>,
+    #[arg(long, value_enum, default_value_t = RoleArg::Player)]
+    pub role: RoleArg,
+    /// Read the password from the first line of standard input instead of prompting.
+    #[arg(long)]
+    pub password_stdin: bool,
+}
+
+#[derive(Debug, Args)]
+pub struct ResetPasswordArgs {
+    #[arg(long)]
+    pub username: String,
+    /// Set the new password from the first line of standard input instead of printing a link.
+    #[arg(long)]
+    pub password_stdin: bool,
 }

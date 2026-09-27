@@ -2,7 +2,7 @@
 //! [`Projected<T>`], serializes it, and derives the ETag from the exact bytes sent, so the ETag can
 //! never reflect anything the body doesn't (INV-4).
 
-use axum::http::{HeaderValue, StatusCode, header};
+use axum::http::{HeaderMap, HeaderName, HeaderValue, StatusCode, header};
 use axum::response::{IntoResponse, Response};
 use base64::prelude::*;
 use loreforge_domain::visibility::Projected;
@@ -14,6 +14,7 @@ use super::error::ApiError;
 pub struct Reply<T> {
     status: StatusCode,
     body: Projected<T>,
+    headers: HeaderMap,
 }
 
 impl<T: Serialize> Reply<T> {
@@ -21,6 +22,7 @@ impl<T: Serialize> Reply<T> {
         Self {
             status: StatusCode::OK,
             body,
+            headers: HeaderMap::new(),
         }
     }
 
@@ -28,7 +30,14 @@ impl<T: Serialize> Reply<T> {
         Self {
             status: StatusCode::CREATED,
             body,
+            headers: HeaderMap::new(),
         }
+    }
+
+    /// Adds a response header (used for `Set-Cookie`). May be called repeatedly.
+    pub fn with_header(mut self, name: HeaderName, value: HeaderValue) -> Self {
+        self.headers.append(name, value);
+        self
     }
 }
 
@@ -39,7 +48,7 @@ impl<T: Serialize> IntoResponse for Reply<T> {
             Err(err) => return ApiError::internal(err).into_response(),
         };
         let etag = weak_etag(&bytes);
-        (
+        let mut response = (
             self.status,
             [
                 (header::CONTENT_TYPE, HeaderValue::from_static("application/json")),
@@ -52,20 +61,42 @@ impl<T: Serialize> IntoResponse for Reply<T> {
             ],
             bytes,
         )
-            .into_response()
+            .into_response();
+        for (name, value) in self.headers {
+            if let Some(name) = name {
+                response.headers_mut().append(name, value);
+            }
+        }
+        response
     }
 }
 
 /// A `204 No Content` reply for mutations that return nothing.
-pub struct NoContent;
+#[derive(Default)]
+pub struct NoContent {
+    headers: HeaderMap,
+}
+
+impl NoContent {
+    pub fn new() -> Self {
+        Self::default()
+    }
+
+    pub fn with_header(mut self, name: HeaderName, value: HeaderValue) -> Self {
+        self.headers.append(name, value);
+        self
+    }
+}
 
 impl IntoResponse for NoContent {
     fn into_response(self) -> Response {
-        (
+        let mut response = (
             StatusCode::NO_CONTENT,
             [(header::CACHE_CONTROL, HeaderValue::from_static("no-store"))],
         )
-            .into_response()
+            .into_response();
+        response.headers_mut().extend(self.headers);
+        response
     }
 }
 

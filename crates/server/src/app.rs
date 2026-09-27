@@ -4,15 +4,23 @@ use std::sync::Arc;
 
 use axum::Router;
 use axum::body::Bytes;
+use axum::extract::DefaultBodyLimit;
 use axum::http::{HeaderValue, header};
 use axum::response::{IntoResponse, Response};
 use axum::routing::{any, get};
 use tokio_util::sync::CancellationToken;
 
+use crate::auth::limits::{RateLimitConfig, RateLimits};
+use crate::auth::password::Passwords;
+use crate::auth::session;
 use crate::config::Config;
 use crate::db::Db;
 use crate::http;
+use crate::setup::SetupGate;
 use crate::{openapi, spa};
+
+/// JSON request bodies are small; upload routes set their own, larger limits (M5, M6).
+const JSON_BODY_LIMIT: usize = 1024 * 1024;
 
 #[derive(Debug, Clone)]
 pub struct AppState {
@@ -20,14 +28,29 @@ pub struct AppState {
     pub db: Db,
     /// Cancelled when the server shuts down; background jobs watch it.
     pub shutdown: CancellationToken,
+    pub setup: Arc<SetupGate>,
+    pub limits: Arc<RateLimits>,
+    pub passwords: Passwords,
 }
 
 impl AppState {
     pub fn new(config: Config, db: Db, shutdown: CancellationToken) -> Self {
+        Self::with_rate_limits(config, db, shutdown, RateLimitConfig::default())
+    }
+
+    pub fn with_rate_limits(
+        config: Config,
+        db: Db,
+        shutdown: CancellationToken,
+        rate_limits: RateLimitConfig,
+    ) -> Self {
         Self {
             config: Arc::new(config),
             db,
             shutdown,
+            setup: Arc::new(SetupGate::default()),
+            limits: Arc::new(RateLimits::new(rate_limits)),
+            passwords: Passwords::new(),
         }
     }
 }
@@ -52,7 +75,13 @@ pub fn build_router(state: AppState) -> Router {
         .route("/api", any(http::error::api_not_found))
         .route("/api/{*rest}", any(http::error::api_not_found))
         .method_not_allowed_fallback(http::error::method_not_allowed)
-        .fallback(spa::serve);
+        .fallback(spa::serve)
+        .layer(DefaultBodyLimit::max(JSON_BODY_LIMIT))
+        .layer(axum::middleware::from_fn(session::refresh_cookie))
+        .layer(axum::middleware::from_fn_with_state(
+            state.clone(),
+            http::csrf::require_same_origin,
+        ));
 
     http::middleware::apply(router, &state.config).with_state(state)
 }

@@ -1,13 +1,18 @@
 //! Loreforge server: HTTP API, persistence, background jobs and the CLI.
 
 pub mod app;
+pub mod auth;
 pub mod cli;
+pub mod clock;
 pub mod commands;
 pub mod config;
 pub mod db;
 pub mod http;
 pub mod openapi;
+pub mod repo;
 pub mod routes;
+pub mod services;
+pub mod setup;
 pub mod telemetry;
 
 mod spa;

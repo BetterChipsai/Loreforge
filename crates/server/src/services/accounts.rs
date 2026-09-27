@@ -1,0 +1,118 @@
+//! Account use cases: creating accounts and signing people in.
+
+use axum::http::header;
+use loreforge_domain::accounts::{DisplayName, MeView, Role, UserRecord, Username, project_me};
+use loreforge_domain::viewer::Viewer;
+use sqlx::SqliteConnection;
+use uuid::Uuid;
+
+use crate::app::AppState;
+use crate::auth::tokens::Token;
+use crate::auth::{AuthSession, session};
+use crate::clock::{datetime, now_ms};
+use crate::http::{ApiError, Reply};
+use crate::repo::{sessions, users};
+
+/// A validated account to create. The password is already hashed, so the caller can hash it
+/// before opening the write transaction (argon2 must not hold the single writer).
+pub struct NewAccount {
+    pub username: Username,
+    pub display_name: DisplayName,
+    pub role: Role,
+    pub password_hash: String,
+}
+
+pub fn username_taken() -> ApiError {
+    ApiError::conflict(
+        "username_taken",
+        "That username is already taken. Choose another one.",
+    )
+}
+
+/// Inserts the account and its password inside the caller's transaction.
+pub async fn insert_account(
+    conn: &mut SqliteConnection,
+    account: &NewAccount,
+) -> Result<UserRecord, ApiError> {
+    if users::username_taken(&mut *conn, account.username.as_str()).await? {
+        return Err(username_taken());
+    }
+    let id = Uuid::now_v7();
+    let now = now_ms();
+    users::insert(
+        &mut *conn,
+        id,
+        account.username.as_str(),
+        account.display_name.as_str(),
+        account.role,
+        now,
+    )
+    .await?;
+    users::set_password(&mut *conn, id, &account.password_hash, now).await?;
+    Ok(UserRecord {
+        id,
+        username: account.username.as_str().to_owned(),
+        display_name: account.display_name.as_str().to_owned(),
+        role: account.role,
+        active: true,
+        created_at: datetime(now),
+        last_seen_at: None,
+    })
+}
+
+/// Loads a user as a domain record.
+pub async fn load_user(
+    conn: impl sqlx::SqliteExecutor<'_>,
+    id: Uuid,
+) -> Result<Option<UserRecord>, ApiError> {
+    match users::find(conn, id).await? {
+        None => Ok(None),
+        Some(row) => row
+            .into_record()
+            .map(Some)
+            .ok_or_else(|| ApiError::internal("user with an unknown role")),
+    }
+}
+
+/// Opens the write transaction for a DM action and re-checks, under the write lock, that the actor
+/// is still a signed-in, active DM. A demotion, deactivation or sign-out that committed while this
+/// request waited for the writer then wins.
+pub async fn begin_dm_write(
+    state: &AppState,
+    auth: &AuthSession,
+) -> Result<sqlx::Transaction<'static, sqlx::Sqlite>, ApiError> {
+    let mut tx = state.db.write().await?;
+    let role = live_role(&mut tx, auth).await?;
+    if role != Role::Dm {
+        return Err(ApiError::forbidden());
+    }
+    Ok(tx)
+}
+
+/// Opens the write transaction for a change to the actor's own account, re-checking under the
+/// write lock that their session is still live.
+pub async fn begin_account_write(
+    state: &AppState,
+    auth: &AuthSession,
+) -> Result<sqlx::Transaction<'static, sqlx::Sqlite>, ApiError> {
+    let mut tx = state.db.write().await?;
+    live_role(&mut tx, auth).await?;
+    Ok(tx)
+}
+
+async fn live_role(conn: &mut SqliteConnection, auth: &AuthSession) -> Result<Role, ApiError> {
+    let row = sessions::find_active(&mut *conn, &auth.token_hash, now_ms())
+        .await?
+        .ok_or_else(ApiError::unauthenticated)?;
+    Role::parse(&row.role).ok_or_else(|| ApiError::internal("user with an unknown role"))
+}
+
+/// The response after signing in: the user's own account plus the session cookie.
+pub fn signed_in(state: &AppState, token: &Token, user: &UserRecord) -> Result<Reply<MeView>, ApiError> {
+    let viewer = Viewer::new(user.id, user.role);
+    let me = project_me(&viewer, user).map_err(|_| ApiError::internal("projecting own account"))?;
+    Ok(Reply::ok(me).with_header(
+        header::SET_COOKIE,
+        session::set_cookie(&state.config, token.raw()),
+    ))
+}

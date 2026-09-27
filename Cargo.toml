@@ -46,6 +46,9 @@ ipnet = "2"
 getrandom = "0.4.3"
 sha2 = "0.11.0"
 base64 = "0.23.1"
+argon2 = "0.6.0"
+governor = "0.10.4"
+rpassword = "7.5.4"
 
 proptest = "1.11.0"
 tempfile = "3"
@@ -59,7 +62,14 @@ dbg_macro = "warn"
 todo = "warn"
 unwrap_used = "warn"
 
+# Password hashing is ~20x slower unoptimized; keep debug tests fast.
 [profile.dev.package.sha2]
+opt-level = 3
+
+[profile.dev.package.argon2]
+opt-level = 3
+
+[profile.dev.package.blake2]
 opt-level = 3
 
 [profile.release]

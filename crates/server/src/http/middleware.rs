@@ -114,9 +114,11 @@ pub async fn conditional_get(request: Request, next: Next) -> Response {
         header::CACHE_CONTROL,
         header::VARY,
         header::CONTENT_LOCATION,
+        // A refreshed session cookie (sliding expiry) must survive a 304.
+        header::SET_COOKIE,
     ] {
-        if let Some(value) = response.headers().get(&name) {
-            not_modified.headers_mut().insert(name, value.clone());
+        for value in response.headers().get_all(&name) {
+            not_modified.headers_mut().append(name.clone(), value.clone());
         }
     }
     not_modified

@@ -1,0 +1,12 @@
+{
+  "db_name": "SQLite",
+  "query": "INSERT INTO invites (id, token_hash, preset_display_name, created_by, created_at, expires_at)\n           VALUES (?, ?, ?, ?, ?, ?)",
+  "describe": {
+    "columns": [],
+    "parameters": {
+      "Right": 6
+    },
+    "nullable": []
+  },
+  "hash": "424ad9d877b00a8223d8bcffe1fa35d38d25dbf9912ed29657ba9743ea3f941c"
+}
