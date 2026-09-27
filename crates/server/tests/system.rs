@@ -74,15 +74,8 @@ async fn unknown_api_paths_return_the_json_error_shape() {
 #[tokio::test]
 async fn wrong_method_returns_json_405() {
     let app = TestApp::new().await;
-    let response = app
-        .send(
-            Request::builder()
-                .method(Method::DELETE)
-                .uri("/api/v1/health")
-                .body(Body::empty())
-                .unwrap(),
-        )
-        .await;
+    // Same-origin, as a browser would send it (a cross-origin DELETE is a CSRF 403 first).
+    let response = app.call(Method::DELETE, "/api/v1/health", None, None).await;
     assert_eq!(response.status(), StatusCode::METHOD_NOT_ALLOWED);
     assert_eq!(body_json(response).await["error"]["code"], "method_not_allowed");
 }

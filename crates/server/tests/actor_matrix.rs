@@ -1,0 +1,294 @@
+//! The actor matrix (SPEC §11): every operation in the OpenAPI document is classified by who may
+//! call it and exercised as anonymous, player and DM. Adding an operation without classifying it
+//! here fails the build, so the matrix grows with the API.
+
+#![allow(clippy::unwrap_used)]
+
+mod common;
+
+use std::collections::BTreeSet;
+
+use axum::body::Body;
+use axum::http::{Method, Request, StatusCode};
+use common::{Actor, World, body_json};
+use loreforge_server::openapi;
+use serde_json::json;
+use uuid::Uuid;
+
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+enum Access {
+    /// Callable without a session (health, setup, sign-in, token-holder endpoints).
+    Public,
+    /// Any signed-in account.
+    Authenticated,
+    /// DMs only; players get 403 before any lookup.
+    Dm,
+}
+
+const OPERATIONS: &[(&str, Access)] = &[
+    ("getHealth", Access::Public),
+    ("getSetupStatus", Access::Public),
+    ("completeSetup", Access::Public),
+    ("login", Access::Public),
+    ("logout", Access::Public),
+    ("inspectPasswordReset", Access::Public),
+    ("completePasswordReset", Access::Public),
+    ("inspectInvite", Access::Public),
+    ("acceptInvite", Access::Public),
+    ("logoutEverywhere", Access::Authenticated),
+    ("getMe", Access::Authenticated),
+    ("updateAccount", Access::Authenticated),
+    ("changePassword", Access::Authenticated),
+    ("listUsers", Access::Dm),
+    ("updateUser", Access::Dm),
+    ("deactivateUser", Access::Dm),
+    ("reactivateUser", Access::Dm),
+    ("promoteUser", Access::Dm),
+    ("demoteUser", Access::Dm),
+    ("createPasswordResetLink", Access::Dm),
+    ("listInvites", Access::Dm),
+    ("createInvite", Access::Dm),
+    ("revokeInvite", Access::Dm),
+];
+
+#[derive(Debug, Clone)]
+struct Operation {
+    id: String,
+    method: Method,
+    path: String,
+    access: Access,
+    /// Whether the document declares the session security scheme.
+    needs_session: bool,
+    /// Whether the document declares a JSON request body.
+    request_body: bool,
+    /// Status codes the document lists for this operation.
+    documented: BTreeSet<u16>,
+}
+
+impl Operation {
+    fn uri(&self, id: Uuid) -> String {
+        self.path.replace("{id}", &id.to_string())
+    }
+
+    fn has_body(&self) -> bool {
+        matches!(self.method, Method::POST | Method::PATCH | Method::PUT)
+    }
+
+    /// Every status the matrix observes must be in the OpenAPI document.
+    fn assert_documented(&self, status: StatusCode) {
+        assert!(
+            self.documented.contains(&status.as_u16()),
+            "{} ({} {}) returned {status}, which its OpenAPI entry doesn't list",
+            self.id,
+            self.method,
+            self.path
+        );
+    }
+}
+
+fn operations() -> Vec<Operation> {
+    let document = serde_json::to_value(openapi::document()).unwrap();
+    let mut found = Vec::new();
+    for (path, item) in document["paths"].as_object().unwrap() {
+        for (method, operation) in item.as_object().unwrap() {
+            let Ok(method) = method.to_uppercase().parse::<Method>() else {
+                continue;
+            };
+            let id = operation["operationId"].as_str().unwrap().to_owned();
+            let access = OPERATIONS
+                .iter()
+                .find(|(name, _)| *name == id)
+                .map(|(_, access)| *access);
+            let Some(access) = access else {
+                panic!("operation {id} ({method} {path}) is not classified in tests/actor_matrix.rs");
+            };
+            let needs_session = operation["security"]
+                .as_array()
+                .is_some_and(|requirements| !requirements.is_empty());
+            let documented = operation["responses"]
+                .as_object()
+                .unwrap()
+                .keys()
+                .map(|status| status.parse().unwrap())
+                .collect();
+            let request_body = operation["requestBody"].is_object();
+            found.push(Operation {
+                id,
+                method,
+                path: path.clone(),
+                access,
+                needs_session,
+                request_body,
+                documented,
+            });
+        }
+    }
+    found
+}
+
+async fn call(
+    world: &World,
+    operation: &Operation,
+    actor: Option<&Actor>,
+    target: Uuid,
+) -> axum::http::Response<Body> {
+    let body = operation.has_body().then(|| json!({}));
+    world
+        .app
+        .call(
+            operation.method.clone(),
+            &operation.uri(target),
+            actor.map(|actor| actor.cookie.as_str()),
+            body,
+        )
+        .await
+}
+
+#[test]
+fn every_operation_is_classified_exactly_once() {
+    let documented: BTreeSet<String> = operations().into_iter().map(|op| op.id).collect();
+    let classified: BTreeSet<String> = OPERATIONS.iter().map(|(id, _)| (*id).to_owned()).collect();
+    assert_eq!(
+        documented, classified,
+        "OPERATIONS must list exactly the documented operations"
+    );
+}
+
+#[test]
+fn the_document_marks_exactly_the_protected_operations() {
+    for operation in operations() {
+        assert_eq!(
+            operation.needs_session,
+            operation.access != Access::Public,
+            "{}: declare `security((\"session\" = []))` exactly on operations that need a session",
+            operation.id
+        );
+    }
+}
+
+#[tokio::test]
+async fn anonymous_callers_are_rejected_from_protected_operations() {
+    let world = World::new().await;
+    for operation in operations().iter().filter(|op| op.access != Access::Public) {
+        let response = call(&world, operation, None, world.b.id).await;
+        assert_eq!(
+            response.status(),
+            StatusCode::UNAUTHORIZED,
+            "{} {}",
+            operation.method,
+            operation.path
+        );
+        operation.assert_documented(response.status());
+        assert_eq!(
+            body_json(response).await["error"]["code"],
+            "unauthenticated",
+            "{}",
+            operation.id
+        );
+    }
+}
+
+#[tokio::test]
+async fn deactivated_accounts_are_signed_out_of_every_protected_operation() {
+    let world = World::new().await;
+    world
+        .app
+        .call(
+            Method::POST,
+            &format!("/api/v1/users/{}/deactivate", world.b.id),
+            Some(&world.dm.cookie),
+            None,
+        )
+        .await;
+    for operation in operations().iter().filter(|op| op.access != Access::Public) {
+        let response = call(&world, operation, Some(&world.b), world.a.id).await;
+        assert_eq!(response.status(), StatusCode::UNAUTHORIZED, "{}", operation.id);
+        assert_eq!(body_json(response).await["error"]["code"], "unauthenticated");
+    }
+}
+
+#[tokio::test]
+async fn players_are_rejected_from_dm_operations_without_side_effects() {
+    let world = World::new().await;
+    let before = world.app.snapshot().await;
+    for operation in operations().iter().filter(|op| op.access == Access::Dm) {
+        for player in [&world.a, &world.b] {
+            // The same answer for an existing target, the player themself, and an unknown id.
+            for target in [world.b.id, world.a.id, world.dm.id, Uuid::now_v7()] {
+                let response = call(&world, operation, Some(player), target).await;
+                assert_eq!(
+                    response.status(),
+                    StatusCode::FORBIDDEN,
+                    "{} {}",
+                    operation.method,
+                    operation.path
+                );
+                operation.assert_documented(response.status());
+                assert_eq!(
+                    body_json(response).await["error"]["code"],
+                    "forbidden",
+                    "{}",
+                    operation.id
+                );
+            }
+        }
+    }
+    assert_eq!(
+        before,
+        world.app.snapshot().await,
+        "a rejected request changed data"
+    );
+}
+
+#[tokio::test]
+async fn unsafe_methods_need_a_same_origin_header_for_every_actor() {
+    let world = World::new().await;
+    let before = world.app.snapshot().await;
+    for operation in operations().iter().filter(|op| op.method != Method::GET) {
+        for actor in [None, Some(&world.a), Some(&world.dm)] {
+            let mut request = Request::builder()
+                .method(operation.method.clone())
+                .uri(operation.uri(world.b.id))
+                .header("content-type", "application/json");
+            if let Some(actor) = actor {
+                request = request.header("cookie", &actor.cookie);
+            }
+            let response = world.app.send(request.body(Body::from("{}")).unwrap()).await;
+            assert_eq!(
+                response.status(),
+                StatusCode::FORBIDDEN,
+                "{} {}",
+                operation.method,
+                operation.path
+            );
+            operation.assert_documented(response.status());
+            assert_eq!(body_json(response).await["error"]["code"], "csrf_rejected");
+        }
+    }
+    assert_eq!(
+        before,
+        world.app.snapshot().await,
+        "a rejected request changed data"
+    );
+}
+
+#[tokio::test]
+async fn malformed_bodies_get_documented_errors() {
+    let world = World::new().await;
+    for operation in operations().iter().filter(|op| op.request_body) {
+        let response = world
+            .app
+            .send(
+                Request::builder()
+                    .method(operation.method.clone())
+                    .uri(operation.uri(world.b.id))
+                    .header("origin", common::ORIGIN)
+                    .header("cookie", &world.dm.cookie)
+                    .header("content-type", "application/json")
+                    .body(Body::from("{not json"))
+                    .unwrap(),
+            )
+            .await;
+        operation.assert_documented(response.status());
+    }
+}

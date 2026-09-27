@@ -1,49 +1,87 @@
-//! Shared helpers for integration tests: a fresh app on a temporary SQLite database.
+//! Shared helpers for integration tests: a fresh app on a temporary SQLite database, request
+//! helpers that behave like a browser on `PUBLIC_URL`, and a test world (DM, players A and B)
+//! built through the real setup and invite flows.
 
-#![allow(dead_code, clippy::unwrap_used)]
+#![allow(dead_code, clippy::unwrap_used, clippy::missing_panics_doc)]
 
 use std::collections::HashMap;
+use std::net::SocketAddr;
 
 use axum::Router;
 use axum::body::Body;
-use axum::http::{Request, Response};
+use axum::extract::connect_info::MockConnectInfo;
+use axum::http::{Method, Request, Response, StatusCode};
 use http_body_util::BodyExt;
 use loreforge_server::app::{AppState, build_router};
+use loreforge_server::auth::limits::RateLimitConfig;
 use loreforge_server::config::Config;
 use loreforge_server::db::Db;
+use serde_json::{Value, json};
 use tempfile::TempDir;
 use tokio_util::sync::CancellationToken;
 use tower::ServiceExt;
+use uuid::Uuid;
+
+pub const ORIGIN: &str = "http://localhost:8080";
+pub const PASSWORD: &str = "correct horse battery staple";
 
 pub struct TestApp {
     pub router: Router,
+    pub state: AppState,
     pub db: Db,
     // Keeps the temporary data directory alive for the duration of the test.
     _data_dir: TempDir,
 }
 
+pub struct Options<'a> {
+    pub env: &'a [(&'a str, &'a str)],
+    pub rate_limits: RateLimitConfig,
+    pub peer: SocketAddr,
+}
+
+impl Default for Options<'_> {
+    fn default() -> Self {
+        Self {
+            env: &[],
+            rate_limits: RateLimitConfig::relaxed(),
+            peer: SocketAddr::from(([198, 51, 100, 1], 50_000)),
+        }
+    }
+}
+
 impl TestApp {
     pub async fn new() -> Self {
-        Self::with_env(&[]).await
+        Self::with_options(Options::default()).await
     }
 
-    pub async fn with_env(extra: &[(&str, &str)]) -> Self {
+    pub async fn with_env(env: &[(&str, &str)]) -> Self {
+        Self::with_options(Options {
+            env,
+            ..Options::default()
+        })
+        .await
+    }
+
+    pub async fn with_options(options: Options<'_>) -> Self {
         let data_dir = tempfile::tempdir().unwrap();
         let mut vars: HashMap<String, String> = HashMap::from([
             (
                 "DATA_DIR".to_owned(),
                 data_dir.path().to_string_lossy().into_owned(),
             ),
-            ("PUBLIC_URL".to_owned(), "http://localhost:8080".to_owned()),
+            ("PUBLIC_URL".to_owned(), ORIGIN.to_owned()),
         ]);
-        for (key, value) in extra {
+        for (key, value) in options.env {
             vars.insert((*key).to_owned(), (*value).to_owned());
         }
         let config = Config::from_lookup(|key| vars.get(key).cloned()).unwrap();
         let db = Db::open(&config.database_path()).await.unwrap();
-        let state = AppState::new(config, db.clone(), CancellationToken::new());
+        let state =
+            AppState::with_rate_limits(config, db.clone(), CancellationToken::new(), options.rate_limits);
+        let router = build_router(state.clone()).layer(MockConnectInfo(options.peer));
         Self {
-            router: build_router(state),
+            router,
+            state,
             db,
             _data_dir: data_dir,
         }
@@ -56,16 +94,188 @@ impl TestApp {
     pub async fn get(&self, uri: &str) -> Response<Body> {
         self.send(Request::get(uri).body(Body::empty()).unwrap()).await
     }
+
+    /// A request as a browser on `PUBLIC_URL` would send it (same-origin `Origin` header).
+    pub async fn call(
+        &self,
+        method: Method,
+        uri: &str,
+        cookie: Option<&str>,
+        body: Option<Value>,
+    ) -> Response<Body> {
+        let mut builder = Request::builder()
+            .method(method.clone())
+            .uri(uri)
+            .header("origin", ORIGIN);
+        if let Some(cookie) = cookie {
+            builder = builder.header("cookie", cookie);
+        }
+        let body = match body {
+            Some(json) => {
+                builder = builder.header("content-type", "application/json");
+                Body::from(serde_json::to_vec(&json).unwrap())
+            }
+            None => Body::empty(),
+        };
+        self.send(builder.body(body).unwrap()).await
+    }
+
+    pub async fn get_as(&self, uri: &str, cookie: &str) -> Response<Body> {
+        self.call(Method::GET, uri, Some(cookie), None).await
+    }
+
+    pub async fn post(&self, uri: &str, cookie: Option<&str>, body: Value) -> Response<Body> {
+        self.call(Method::POST, uri, cookie, Some(body)).await
+    }
+
+    /// Completes first-run setup and returns the DM.
+    pub async fn setup_dm(&self, username: &str) -> Actor {
+        let token = self.state.setup.arm();
+        let response = self
+            .post(
+                "/api/v1/auth/setup",
+                None,
+                json!({
+                    "token": token.raw(),
+                    "username": username,
+                    "displayName": format!("DM {username}"),
+                    "password": PASSWORD,
+                }),
+            )
+            .await;
+        Actor::from_sign_in(response, username).await
+    }
+
+    /// Creates an invite as `dm` and accepts it as a new player.
+    pub async fn invite_player(&self, dm: &Actor, username: &str, display_name: &str) -> Actor {
+        let created = self.post("/api/v1/invites", Some(&dm.cookie), json!({})).await;
+        assert_eq!(created.status(), StatusCode::CREATED);
+        let token = invite_token(&body_json(created).await);
+        let response = self
+            .post(
+                "/api/v1/invites/accept",
+                None,
+                json!({
+                    "token": token,
+                    "username": username,
+                    "displayName": display_name,
+                    "password": PASSWORD,
+                }),
+            )
+            .await;
+        Actor::from_sign_in(response, username).await
+    }
+
+    /// Signs in and returns a fresh session cookie.
+    pub async fn login(&self, username: &str, password: &str) -> Response<Body> {
+        self.post(
+            "/api/v1/auth/login",
+            None,
+            json!({ "username": username, "password": password }),
+        )
+        .await
+    }
+
+    /// A deterministic dump of the account tables, to prove a rejected request changed nothing.
+    pub async fn snapshot(&self) -> Vec<String> {
+        let mut rows = Vec::new();
+        for query in [
+            "SELECT hex(id) || '|' || username || '|' || display_name || '|' || role || '|' || active FROM users ORDER BY id",
+            "SELECT hex(user_id) || '|' || password_hash FROM password_credentials ORDER BY user_id",
+            "SELECT hex(token_hash) || '|' || hex(user_id) FROM sessions ORDER BY token_hash",
+            "SELECT hex(id) || '|' || coalesce(used_at, '') || '|' || coalesce(revoked_at, '') FROM invites ORDER BY id",
+            "SELECT hex(token_hash) || '|' || coalesce(used_at, '') FROM password_resets ORDER BY token_hash",
+        ] {
+            let found: Vec<String> = sqlx::query_scalar(sqlx::AssertSqlSafe(query))
+                .fetch_all(&self.db.reader)
+                .await
+                .unwrap();
+            rows.extend(found);
+        }
+        rows
+    }
+}
+
+/// A signed-in person in a test.
+#[derive(Debug, Clone)]
+pub struct Actor {
+    pub id: Uuid,
+    pub username: String,
+    /// The `Cookie` header value carrying the session.
+    pub cookie: String,
+}
+
+impl Actor {
+    pub async fn from_sign_in(response: Response<Body>, username: &str) -> Self {
+        if response.status() != StatusCode::OK {
+            let status = response.status();
+            let body = String::from_utf8_lossy(&body_bytes(response).await).into_owned();
+            panic!("sign-in for {username} failed with {status}: {body}");
+        }
+        let cookie = session_cookie(&response).expect("sign-in sets the session cookie");
+        let me = body_json(response).await;
+        Self {
+            id: me["id"].as_str().unwrap().parse().unwrap(),
+            username: username.to_owned(),
+            cookie,
+        }
+    }
+}
+
+/// The `name=value` part of the session `Set-Cookie`, usable as a `Cookie` header.
+pub fn session_cookie(response: &Response<Body>) -> Option<String> {
+    response
+        .headers()
+        .get_all("set-cookie")
+        .iter()
+        .filter_map(|value| value.to_str().ok())
+        .find(|value| value.contains("lf_session="))
+        .and_then(|value| value.split(';').next())
+        .map(str::to_owned)
+}
+
+/// Extracts the raw token from a created invite's `url` (`…/invite#token=…`).
+pub fn invite_token(created: &Value) -> String {
+    token_from_url(created["url"].as_str().unwrap())
+}
+
+pub fn token_from_url(url: &str) -> String {
+    url.split("#token=").nth(1).unwrap().to_owned()
 }
 
 pub async fn body_bytes(response: Response<Body>) -> Vec<u8> {
     response.into_body().collect().await.unwrap().to_bytes().to_vec()
 }
 
-pub async fn body_json(response: Response<Body>) -> serde_json::Value {
+pub async fn body_json(response: Response<Body>) -> Value {
     serde_json::from_slice(&body_bytes(response).await).unwrap()
 }
 
 pub fn header<'a>(response: &'a Response<Body>, name: &str) -> Option<&'a str> {
     response.headers().get(name).and_then(|value| value.to_str().ok())
+}
+
+/// Asserts the status and the error code of an error response.
+pub async fn assert_error(response: Response<Body>, status: StatusCode, code: &str) {
+    assert_eq!(response.status(), status);
+    let body = body_json(response).await;
+    assert_eq!(body["error"]["code"], code, "{body}");
+}
+
+/// A world with a DM and two players, built through the real flows.
+pub struct World {
+    pub app: TestApp,
+    pub dm: Actor,
+    pub a: Actor,
+    pub b: Actor,
+}
+
+impl World {
+    pub async fn new() -> Self {
+        let app = TestApp::new().await;
+        let dm = app.setup_dm("gamemaster").await;
+        let a = app.invite_player(&dm, "player-a", "Player A").await;
+        let b = app.invite_player(&dm, "player-b", "Player B").await;
+        Self { app, dm, a, b }
+    }
 }
