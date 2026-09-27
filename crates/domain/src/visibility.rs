@@ -11,7 +11,6 @@ pub struct Projected<T>(T);
 
 impl<T> Projected<T> {
     /// Only projectors inside this crate may wrap content.
-    #[allow(dead_code)] // Used by the content projectors that arrive with M3.
     pub(crate) fn new(value: T) -> Self {
         Self(value)
     }
@@ -48,7 +47,7 @@ macro_rules! non_content {
     };
 }
 
-non_content!(HealthView, ErrorEnvelope);
+non_content!(HealthView, ErrorEnvelope, SetupStatusView);
 
 #[cfg(test)]
 mod tests {
@@ -56,6 +55,9 @@ mod tests {
 
     #[test]
     fn non_content_list_is_pinned() {
-        assert_eq!(NON_CONTENT_TYPES, &["HealthView", "ErrorEnvelope"]);
+        assert_eq!(
+            NON_CONTENT_TYPES,
+            &["HealthView", "ErrorEnvelope", "SetupStatusView"]
+        );
     }
 }

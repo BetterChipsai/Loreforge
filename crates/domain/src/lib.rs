@@ -4,6 +4,8 @@
 //! no HTTP, no database, no async runtime. The server feeds it rows and sends out only what the
 //! projection layer returns.
 
+pub mod accounts;
 pub mod brand;
+pub mod viewer;
 pub mod views;
 pub mod visibility;

@@ -39,4 +39,15 @@ pub struct ErrorBody {
     pub code: &'static str,
     /// Short English description. Never contains internals.
     pub message: &'static str,
+    /// For validation errors: the request field at fault (camelCase).
+    #[serde(skip_serializing_if = "Option::is_none")]
+    pub field: Option<&'static str>,
+}
+
+/// Whether the instance still needs its first DM account (SPEC §3 first run).
+#[derive(Debug, Clone, Serialize)]
+#[cfg_attr(feature = "openapi", derive(utoipa::ToSchema))]
+#[serde(rename_all = "camelCase")]
+pub struct SetupStatusView {
+    pub needs_setup: bool,
 }
