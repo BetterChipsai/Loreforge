@@ -48,16 +48,23 @@ A milestone is done only when `cargo xtask ci` is green:
 - Leak canary: **not applicable to M1**, because no content endpoints exist yet. `tests/canary_guard.rs` fails closed as soon as a GET endpoint appears that isn't classified.
 
 ## M2: Accounts and auth
-- [ ] Setup token + first DM
-- [ ] Login/logout, sessions
-- [ ] CSRF, rate limiting
-- [ ] Invites, player registration
-- [ ] Deactivate/reset/promote
-- [ ] CLI user commands
-- [ ] Screens: setup, login, invite acceptance, account settings, player management
-- [ ] Actor-matrix harness + canary skeleton
-- [ ] JSON body limits per route group (first body-accepting endpoints)
-- [ ] Done: integration tests for every flow; e2e has the DM invite a player who logs in
+- [x] **Setup:** one-time setup URL logged at first start; the first DM is created atomically (ADR-031, ADR-057)
+- [x] **Login/logout:** logout everywhere; argon2id behind a semaphore; 256-bit sessions stored hashed, with sliding expiry (ADR-054)
+- [x] **CSRF and rate limiting:** CSRF by exact `Origin`; per-IP and per-account rate limits with proxy-aware client IPs (ADR-052)
+- [x] **Invites and registration:** 7 days, single use, optional preset name; player registration
+- [x] **DM account management:** rename, deactivate/reactivate, promote/demote with a last-DM guard, one-time reset links
+- [x] **Self-service:** display name, password change
+- [x] **CLI:** `create-user`, `reset-password` (stdin or a hidden prompt; reset link or direct set)
+- [x] **Screens:**
+  - [x] setup, login, invite acceptance, password reset
+  - [x] account settings, players & invites
+  - [x] user menu, route guards, localized error messages (en/de)
+- [x] **Test harnesses:**
+  - [x] actor matrix (every operation × anonymous/player/DM, CSRF, no side effects)
+  - [x] leak-canary skeleton with a hand-written entitlement table and a positive control
+- [x] **Body limits:** 1 MiB JSON body limit
+- [x] **Review fixes:** the session cookie slides with the session; losing DM rights voids issued links (ADR-058); mutations re-check the actor under the write lock (ADR-059); IPv6 clients are keyed per /64; published error codes (ADR-060); documented shared failures (ADR-061); CLI commands tested; accessible form errors, dialogs and focus handling
+- [x] **Done:** integration tests for every flow, including a deactivated player getting 401 on the next request; e2e runs the real first-run setup, then the DM invites a player who registers, signs out and signs in again (desktop + mobile)
 
 ## M3: Visibility core, universes, generic pages
 - [ ] Domain:

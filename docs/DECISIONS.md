@@ -77,7 +77,7 @@ The compiler needs a Babel path (the native Oxc path is experimental). We ship w
 - One writer connection plus a `read_only` reader pool.
 - Writes use `BEGIN IMMEDIATE`. Write-path functions take `&mut SqliteConnection` (never a pool), so derivation reads uncommitted state inside the same transaction.
 - The writer has a short acquire timeout (2 s, `db::WRITER_ACQUIRE_TIMEOUT`), and `tests/db.rs` proves that a nested acquisition fails fast instead of hanging.
-- Throttled `last_seen` writes are batched through a channel.
+- Session touches (sliding expiry and `last_seen`) happen at most once per session per hour. The request that is due waits at most 50 ms for the writer; if it is busy, a later request does the touch (M2 review: the planned batching channel was unnecessary at this rate).
 - CLI write commands against a live server rely on WAL + `busy_timeout` + `BEGIN IMMEDIATE`.
 
 ### ADR-013 Audience storage (M3)
@@ -96,7 +96,7 @@ Stored documents (sheets, rich text, revision snapshots) deserialize leniently (
 - **Where DTOs live.** All view DTOs are in `domain::views` (`ToSchema` behind the `openapi` feature). `Projected<T>` has a domain-private constructor, and the domain provides the list and envelope combinators.
 - **Index rows.** Per-viewer index rows go through `Projected::from_viewer_index`. Asset and tile bytes need a domain-issued `AccessGrant`.
 - **Route registration.** Every `/api` route is registered through one builder that records the OpenAPI entry and requires `Result<Reply<T>, ApiError>`. clippy bans `axum::Json`, `Html` and raw `.route(` outside `server::http`.
-- **NonContent.** An explicit list, pinned by a test: health, setup/login/session/me, errors, job status.
+- **NonContent.** An explicit list, pinned by a test: `HealthView`, `ErrorEnvelope`, `SetupStatusView`. Everything else, including sign-in replies and `me`, goes through a projector.
 - **DMs.** DM extras (effective-audience indicators, `targetDeleted` flags) travel in a side structure, so the property "DM projection == stored content" stays testable.
 
 ### ADR-016 One SQL lookup for visibility (INV-4) (M3)
@@ -286,6 +286,74 @@ Clippy bans raw route registration (`Router::route`, `route_service`, `nest_serv
 - **Unclassified GET endpoints.** `tests/canary_guard.rs` fails closed: every GET operation in the OpenAPI document must be either a registered non-content operation or covered by the leak canary. The first content endpoint therefore can't ship without canary coverage.
 
 Non-content view types hold only `&'static str`, so they structurally can't carry database content.
+
+## Decisions made while building M2
+
+### ADR-052 Keyed rate limits with `governor` directly (M2)
+Login, setup, invite acceptance and password reset call `state.limits.check_ip(ip)` inside the handler, using `governor` keyed limiters. There is no tower_governor layer.
+
+**Why.** It keeps the limits testable (quotas come from config, and tests pass `RateLimitConfig::relaxed()` or the defaults), lets login add the per-(username, /24 or /64) key after parsing the body, and keeps one dependency fewer.
+
+**Quotas:**
+- Per client: 30 per minute, burst 10. A client is one IPv4 address or one IPv6 /64 (a subscriber controls a whole /64); IPv4-mapped IPv6 addresses count as IPv4.
+- Per account and network: burst 5, then 1 per minute.
+
+Both return 429 with `Retry-After`. `ClientIp` implements ADR-029: forwarding headers count only from `TRUSTED_PROXIES`, using the rightmost untrusted hop. Idle keys are pruned every minute.
+
+### ADR-053 Credential rules and failure behaviour (M2)
+- **Passwords:** 10–256 characters, counted in characters; there are no composition rules (NIST 800-63B).
+- **Usernames:** 3–32 characters of ASCII `a–z 0–9 . _ -`, lowercased (ADR-035).
+- **Display names:** 1–64 characters, with whitespace collapsed.
+- **Failures look the same:** a deactivated account signing in gets exactly the same `invalid_credentials` answer as a wrong password. Unknown usernames spend an argon2 verification on a dummy hash.
+- **Tokens:** invite, reset and setup tokens that are malformed, unknown, used or expired all get one error per kind (`invite_invalid`, `reset_invalid`, `invalid_setup_token`), so tokens can't be probed.
+- **Role checks:** they run before any lookup. A player gets the same 403 whether or not the target exists, and malformed ids get the same 404 as unknown ones (`ApiPath`).
+
+### ADR-054 Session lifecycle details (M2)
+- **Cookie:** `lf_session`, or `__Host-lf_session` under https (ADR-028).
+- **Sliding expiry:** at most one write per session per hour. The same request re-sends the cookie with a fresh `Max-Age` (also on a 304), so the browser keeps it as long as the server keeps the session. `users.last_seen_at` moves with each touch and at sign-in, for the DM's account list.
+- **What ends sessions:**
+  - deactivation, demotion and a completed password reset end all of the account's sessions
+  - a password change ends all but the current one
+  - promotion ends none, because roles are read fresh on every request
+- **Logout** sends `Clear-Site-Data: "cache"`. The SPA clears its query cache whenever the identity changes, and returns to sign-in when any request reports `unauthenticated`.
+- **Housekeeping:** expired sessions are deleted hourly.
+
+### ADR-055 One-time tokens in the SPA (M2)
+**Reading the token.** Setup, invite and reset pages read `#token=…` through `useFragmentToken()`, which:
+- captures the token into component state and then replaces the history entry without the fragment
+- also follows same-document fragment changes, for a link pasted into an open tab
+
+**The flow.** The page first calls the matching `…/inspect` endpoint (POST, rate-limited) to show the invite's suggested name or the reset link's username, then submits.
+
+### ADR-056 Zod runs without eval (M2)
+**Why.** Zod 4 probes `new Function` to compile fast parsers. Our CSP (`script-src 'self'`, no `'unsafe-eval'`) blocks the probe, and the e2e CSP guard caught it.
+
+**Decision.** `src/lib/zod.ts` sets `z.config({ jitless: true })`, and it is imported first in `main.tsx`.
+
+### ADR-057 End-to-end tests use the real first run (M2)
+**How it works.**
+1. Playwright starts the release-like binary with its log redirected to a file.
+2. A `setup` project reads the logged one-time setup URL, creates the DM through the UI and saves the session as `storageState`.
+3. The desktop and mobile projects depend on it.
+
+**Isolation.** Each test that needs another person opens a fresh browser context.
+
+### ADR-058 Losing DM rights voids the links a DM issued (M2)
+Demotion and deactivation void every unused reset link and open invite the account created, in the same transaction. Deactivation also voids the account's own reset links, so a link issued before a deactivation never works after a reactivation. A password change voids open reset links too.
+
+**Why.** Any DM can create a reset link for any account, including another DM's. Without this, a co-DM who kept a link could take over a DM account within 24 hours of being demoted, and nobody could see the link.
+
+### ADR-059 Mutations re-check the actor under the write lock (M2)
+The session extractor checks the role before the handler runs, but a request can wait for the single writer while a demotion, deactivation or sign-out commits. Mutations therefore open their transaction with `begin_dm_write` or `begin_account_write`, which re-read the actor's session and role inside `BEGIN IMMEDIATE`. Of two DMs demoting each other at once, exactly one succeeds.
+
+### ADR-060 Error codes are a published contract (M2)
+`http::error::ERROR_CODES` lists every code an error body can carry. `tests/error_codes.rs` pins it against the codes used in the source, the OpenAPI document publishes it as an enum on `ErrorBody.code`, and a Vitest test checks that every code has a message. A new code can't ship without a translation.
+
+### ADR-061 The OpenAPI document lists shared failures (M2)
+Operations that need a session declare the cookie security scheme (`security(("session" = []))`); the actor matrix checks that exactly the protected operations do. `openapi::finalize` then adds the failures every operation of a kind can return: 401 for protected operations, the CSRF 403 for unsafe methods, and 400/413/415/422 for JSON bodies. The actor matrix asserts that every status it observes is documented.
+
+### ADR-062 End-to-end runs relax the credential rate limits (M2)
+Every browser in a Playwright run comes from 127.0.0.1, so the production limits would make longer flows fail at random. Builds with the `dev-tools` feature, which include the e2e binary but never the release image, honour `LOREFORGE_DEV_RELAXED_RATE_LIMITS=1`. The limits themselves are covered by the Rust integration tests.
 
 ### ADR-040 Admin "settings" is read-only instance info (M8)
 **Shows:** PUBLIC_URL, upload limits, session TTL, version and disk usage.

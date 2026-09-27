@@ -19,7 +19,8 @@ This Windows machine's shells don't inherit PATH. Start every PowerShell command
 
 **Running**
 - Dev: `cargo run -p loreforge-server` (API on :8080) plus `npm run dev --prefix web` (:5173, proxies `/api`). Set `PUBLIC_URL=http://localhost:5173` so the CSRF Origin check passes.
-- Container: `docker compose up --build` (from M2 the one-time setup URL is printed in the logs).
+- Container: `docker compose up --build`; the one-time setup URL for the first DM is printed in the logs.
+- Accounts from the shell: `loreforge create-user --username <name> --role dm|player` and `loreforge reset-password --username <name>` (prints a one-time link; `--password-stdin` sets it directly). In Docker, prefix `docker compose exec loreforge`.
 
 **Rust tests**
 - All: `cargo test --workspace`.
@@ -42,7 +43,8 @@ This Windows machine's shells don't inherit PATH. Start every PowerShell command
 ```
 crates/domain   pure logic (never axum/sqlx/tokio: enforced by crates/domain/deny.toml + tests/purity.rs)
                 audience, viewer, gated, dates, richtext/, visibility/ (Projected<T>), views/ (DTOs), kinds/, relations/, maps, policy
-crates/server   Axum: http/ (Reply, route builder, extractors, view-as, CSRF, limits), routes/, repo/ (SQLx),
+crates/server   Axum: http/ (Reply, route builder, extractors, view-as, CSRF), auth/ (sessions, passwords, tokens,
+                rate limits), routes/, repo/ (SQLx),
                 services/ (incl. the derive service), jobs/, assets/, cli, config, migrations/, tests/ (actor matrix, canary)
 xtask           cross-platform runner: openapi, ci, e2e
 web             React SPA: routes/ (TanStack file routes), api/ (generated), kinds/ (registry), editor/ (TipTap), maps/, i18n/locales/{en,de}/, e2e/
@@ -76,6 +78,8 @@ DM tools built on the same machinery:
 - Handlers return only `Reply<T>` built from a `Projected<T>`. Every `/api` route is registered with `api_routes!` (in `server::http::routing`), which records the OpenAPI entry and type-checks the reply; `tests/route_registration.rs` enforces it.
 - `axum::Json` and `Html` are clippy-banned outside `http::`.
 - Non-content responses use the pinned `NonContent` list.
+- Session-protected operations declare `security(("session" = []))` in `utoipa::path` (the actor matrix checks it). Error codes are listed in `http::error::ERROR_CODES`, with a message in both locale files.
+- Mutations open their transaction with `begin_dm_write` / `begin_account_write`, which re-check the actor under the write lock.
 
 **Hidden things**
 - Look them up with one `find_visible(viewer, id)` query carrying the whole effective-audience predicate. A hidden object then gets the same 404 as a missing one.

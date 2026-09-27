@@ -10,7 +10,19 @@ A self-hosted, open-source campaign wiki for one tabletop group. The DM document
 docker compose up --build
 ```
 
-Open http://localhost:8080. Accounts arrive with milestone M2. From then on, the server prints a one-time setup link in `docker compose logs` on first start.
+On first start the server prints a one-time setup link in `docker compose logs loreforge`. Open it to create the first DM account; only that link can do this. Then invite your players from **Players & invites**.
+
+### Accounts from the command line
+
+If the only DM is locked out, or you prefer a terminal:
+
+```sh
+docker compose exec loreforge loreforge reset-password --username <name>     # prints a one-time reset link
+docker compose exec -T loreforge loreforge reset-password --username <name> --password-stdin < password.txt
+docker compose exec loreforge loreforge create-user --username <name> --role dm
+```
+
+A reset ends all of that account's sessions. The first account created this way must be a DM.
 
 ## Development
 
