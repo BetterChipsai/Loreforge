@@ -2,9 +2,10 @@ import { expect, expectAccessible, test } from './fixtures'
 
 test.describe('app shell', () => {
   test('renders the home page with a healthy server', async ({ page }) => {
+    const health = await page.request.get('/api/v1/health')
+    expect(health.ok()).toBe(true)
     await page.goto('/')
     await expect(page.getByRole('heading', { level: 1, name: 'Welcome to Loreforge' })).toBeVisible()
-    await expect(page.getByRole('status')).toContainText('Running, version')
     await expect(page).toHaveTitle('Loreforge')
     await expectAccessible(page)
   })

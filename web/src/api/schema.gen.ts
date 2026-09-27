@@ -260,6 +260,255 @@ export interface paths {
         patch?: never;
         trace?: never;
     };
+    "/api/v1/pages": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get?: never;
+        put?: never;
+        /** Creates a page. It starts DM-only unless an audience is given (INV-6). */
+        post: operations["createPage"];
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/api/v1/pages/{id}": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        /** A page as the viewer may see it. */
+        get: operations["getPage"];
+        put?: never;
+        post?: never;
+        /** Moves a page to the trash. It is hidden from everyone until restored, and purged after 30 days. */
+        delete: operations["trashPage"];
+        options?: never;
+        head?: never;
+        /** Changes a page. Send the `version` the change is based on; a stale one gets 409. */
+        patch: operations["updatePage"];
+        trace?: never;
+    };
+    "/api/v1/pages/{id}/revisions": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        /** A page's revisions, newest first (DM only). */
+        get: operations["listRevisions"];
+        put?: never;
+        post?: never;
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/api/v1/pages/{id}/revisions/{revisionId}": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        /** One revision, with what restoring it would change (DM only). */
+        get: operations["getRevision"];
+        put?: never;
+        post?: never;
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/api/v1/pages/{id}/revisions/{revisionId}/restore": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get?: never;
+        put?: never;
+        /**
+         * Restores a revision's title, summary, body and tags (ADR-025). If that would show hidden
+         *     content to any player, the DM must confirm (`confirmWidening`), or the answer is 409.
+         */
+        post: operations["restoreRevision"];
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/api/v1/search": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        /** Pages whose titles match the query, among those the viewer can see. */
+        get: operations["searchPages"];
+        put?: never;
+        post?: never;
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/api/v1/tags": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        /** Every tag with how many pages use it (DM only). */
+        get: operations["listTags"];
+        put?: never;
+        post?: never;
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/api/v1/tags/{id}": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get?: never;
+        put?: never;
+        post?: never;
+        delete?: never;
+        options?: never;
+        head?: never;
+        /** Renames a tag or changes whether players see it. */
+        patch: operations["updateTag"];
+        trace?: never;
+    };
+    "/api/v1/trash": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        /** The pages in the trash, most recently deleted first. */
+        get: operations["listTrash"];
+        put?: never;
+        post?: never;
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/api/v1/trash/{id}": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get?: never;
+        put?: never;
+        post?: never;
+        /** Deletes a trashed page for good, with its revisions. */
+        delete: operations["purgePage"];
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/api/v1/trash/{id}/restore": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get?: never;
+        put?: never;
+        /** Takes a page out of the trash; its mentions, backlinks and place in the tree come back. */
+        post: operations["restorePage"];
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/api/v1/universes": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        /** The universes the viewer can see. */
+        get: operations["listUniverses"];
+        put?: never;
+        /** Creates a universe. It starts DM-only unless an audience is given. */
+        post: operations["createUniverse"];
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/api/v1/universes/{id}": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        /** One universe. */
+        get: operations["getUniverse"];
+        put?: never;
+        post?: never;
+        /** Deletes an empty universe (no pages, not even in the trash). */
+        delete: operations["deleteUniverse"];
+        options?: never;
+        head?: never;
+        /** Renames a universe, changes its audience or sets its home page. */
+        patch: operations["updateUniverse"];
+        trace?: never;
+    };
+    "/api/v1/universes/{id}/tree": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        /**
+         * The navigation tree of a universe: every page the viewer can see, each under its nearest
+         *     visible ancestor.
+         */
+        get: operations["getPageTree"];
+        put?: never;
+        post?: never;
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
     "/api/v1/users": {
         parameters: {
             query?: never;
@@ -392,6 +641,22 @@ export interface components {
             displayName: string;
             password: string;
         };
+        /**
+         * @description JSON form of an audience: `{"kind":"dm"}`, `{"kind":"allPlayers"}` or
+         *     `{"kind":"players","players":["…"]}`. Each variant carries a single-value tag, which keeps
+         *     the generated TypeScript a clean discriminated union.
+         */
+        Audience: {
+            /** @enum {string} */
+            kind: "dm";
+        } | {
+            /** @enum {string} */
+            kind: "allPlayers";
+        } | {
+            players: string[];
+            /** @enum {string} */
+            kind: "players";
+        };
         ChangePasswordRequest: {
             currentPassword: string;
             newPassword: string;
@@ -399,17 +664,40 @@ export interface components {
         CreateInviteRequest: {
             presetDisplayName?: string | null;
         };
+        CreatePageRequest: {
+            /** Format: uuid */
+            universeId: string;
+            title: string;
+            kind?: null | components["schemas"]["PageKind"];
+            /** Format: uuid */
+            parentId?: string | null;
+            summary?: string | null;
+            body?: null | components["schemas"]["RichTextDoc"];
+            audience?: null | components["schemas"]["Audience"];
+            tags?: string[] | null;
+        };
+        CreateUniverseRequest: {
+            name: string;
+            summary?: string | null;
+            audience?: null | components["schemas"]["Audience"];
+        };
         /** @description A freshly created invite with its one-time link. */
         CreatedInviteView: {
             invite: components["schemas"]["InviteView"];
             url: string;
+        };
+        /** @enum {string} */
+        DiffKind: "unchanged" | "added" | "removed";
+        DiffLineView: {
+            kind: components["schemas"]["DiffKind"];
+            text: string;
         };
         ErrorBody: {
             /**
              * @description Stable machine-readable code, e.g. `not_found`. Clients localize by code.
              * @enum {string}
              */
-            code: "not_found" | "method_not_allowed" | "unauthenticated" | "forbidden" | "csrf_rejected" | "invalid_credentials" | "rate_limited" | "busy" | "internal" | "unavailable" | "unsupported_media_type" | "invalid_json" | "invalid_body" | "payload_too_large" | "invalid_username" | "invalid_display_name" | "invalid_password" | "invalid_setup_token" | "already_set_up" | "username_taken" | "wrong_password" | "last_dm" | "user_inactive" | "reset_invalid" | "invite_invalid";
+            code: "not_found" | "method_not_allowed" | "unauthenticated" | "forbidden" | "csrf_rejected" | "invalid_credentials" | "rate_limited" | "busy" | "internal" | "unavailable" | "unsupported_media_type" | "invalid_json" | "invalid_body" | "payload_too_large" | "invalid_username" | "invalid_display_name" | "invalid_password" | "invalid_setup_token" | "already_set_up" | "username_taken" | "wrong_password" | "last_dm" | "user_inactive" | "reset_invalid" | "invite_invalid" | "invalid_title" | "invalid_summary" | "invalid_tag" | "invalid_universe_name" | "rich_text_invalid" | "rich_text_unsafe_link" | "rich_text_too_large" | "version_conflict" | "invalid_parent" | "invalid_universe" | "invalid_home_page" | "unknown_player" | "universe_not_empty" | "restore_widens" | "tag_exists" | "invalid_query" | "view_as_not_allowed" | "view_as_invalid" | "view_as_read_only";
             /** @description Short English description. Never contains internals. */
             message: string;
             /** @description For validation errors: the request field at fault (camelCase). */
@@ -427,6 +715,8 @@ export interface components {
             product: string;
             version: string;
         };
+        /** @enum {string} */
+        HiddenKind: "page" | "secretBlock";
         /** @description What the holder of an invite link may learn before registering. */
         InviteInfoView: {
             presetDisplayName?: string | null;
@@ -457,6 +747,84 @@ export interface components {
             displayName: string;
             role: components["schemas"]["Role"];
         };
+        /**
+         * @description How a mention's target looks from the DM's side (ADR-020).
+         * @enum {string}
+         */
+        MentionStatus: "ok" | "narrower" | "deleted" | "missing";
+        MentionStatusView: {
+            /** Format: uuid */
+            pageId: string;
+            status: components["schemas"]["MentionStatus"];
+        };
+        /** @description A mentioned page the viewer can see, for hover previews (SPEC §5.2). */
+        MentionTargetView: {
+            /** Format: uuid */
+            id: string;
+            title: string;
+            slug: string;
+            kind: components["schemas"]["PageKind"];
+            summary?: string | null;
+        };
+        /** @description What only DMs see about a page. */
+        PageDmView: {
+            /**
+             * Format: int64
+             * @description For optimistic concurrency: send it back with every change (409 when stale).
+             */
+            version: number;
+            audience: components["schemas"]["Audience"];
+            /** @description The page's audience narrowed by its universe's. */
+            effectiveAudience: components["schemas"]["Audience"];
+            universeAudience: components["schemas"]["Audience"];
+            /**
+             * Format: uuid
+             * @description The stored parent, even if players can't see it.
+             */
+            parentId?: string | null;
+            /** Format: date-time */
+            createdAt: string;
+            /** Format: date-time */
+            updatedAt: string;
+            createdBy?: string | null;
+            updatedBy?: string | null;
+            secretBlocks: components["schemas"]["SecretBlockView"][];
+            mentions: components["schemas"]["MentionStatusView"][];
+            stillHidden: components["schemas"]["StillHiddenView"][];
+        };
+        /**
+         * @description The kinds of page. Characters, regions, sites and session logs arrive in M4.
+         * @enum {string}
+         */
+        PageKind: "generic";
+        /** @description A link to a page the viewer can see. */
+        PageLinkView: {
+            /** Format: uuid */
+            id: string;
+            title: string;
+            slug: string;
+            kind: components["schemas"]["PageKind"];
+        };
+        /** @description A page as one viewer may see it. */
+        PageView: {
+            /** Format: uuid */
+            id: string;
+            universe: components["schemas"]["UniverseLinkView"];
+            kind: components["schemas"]["PageKind"];
+            title: string;
+            slug: string;
+            summary?: string | null;
+            body?: null | components["schemas"]["RichTextDoc"];
+            tags?: components["schemas"]["TagView"][];
+            /** @description Visible ancestors, root first (breadcrumbs). */
+            ancestors?: components["schemas"]["PageLinkView"][];
+            children?: components["schemas"]["PageLinkView"][];
+            /** @description Pages that mention this one where the viewer can see the mention ("Referenced by"). */
+            backlinks?: components["schemas"]["PageLinkView"][];
+            /** @description The pages mentioned in the visible body that the viewer can see, for hover previews. */
+            mentions?: components["schemas"]["MentionTargetView"][];
+            dm?: null | components["schemas"]["PageDmView"];
+        };
         /** @description What the holder of a reset link may learn before choosing a new password. */
         ResetInfoView: {
             username: string;
@@ -474,8 +842,64 @@ export interface components {
         ResetTokenRequest: {
             token: string;
         };
+        RestoreRevisionRequest: {
+            /** Format: int64 */
+            version: number;
+            /** @description Set after the DM confirmed that restoring may show hidden content to players. */
+            confirmWidening?: boolean;
+        };
+        RevisionDetailView: {
+            /** Format: uuid */
+            id: string;
+            /** Format: date-time */
+            createdAt: string;
+            /** Format: date-time */
+            updatedAt: string;
+            author?: string | null;
+            title: string;
+            summary?: string | null;
+            body: components["schemas"]["RichTextDoc"];
+            tags: string[];
+            /** @description What restoring this revision would change, line by line, from the current content. */
+            changes: components["schemas"]["DiffLineView"][];
+            /** @description Restoring would let some player see content that is hidden from them now. */
+            widensAudience: boolean;
+        };
+        RevisionSummaryView: {
+            /** Format: uuid */
+            id: string;
+            /** Format: date-time */
+            createdAt: string;
+            /**
+             * Format: date-time
+             * @description Autosaves by the same person within 10 minutes update one revision.
+             */
+            updatedAt: string;
+            author?: string | null;
+            title: string;
+        };
+        /** @description A TipTap/ProseMirror JSON document restricted to the rich-text allowlist (SPEC §5.2). */
+        RichTextDoc: {
+            [key: string]: unknown;
+        };
         /** @enum {string} */
         Role: "dm" | "player";
+        SearchHitView: {
+            /** Format: uuid */
+            id: string;
+            title: string;
+            slug: string;
+            kind: components["schemas"]["PageKind"];
+            /** Format: uuid */
+            universeId: string;
+            summary?: string | null;
+        };
+        /** @description A secret block's effective audience, for the editor's indicator (INV-3). */
+        SecretBlockView: {
+            /** Format: uuid */
+            id: string;
+            effectiveAudience: components["schemas"]["Audience"];
+        };
         SetupRequest: {
             /** @description The token from the setup link printed in the server log. */
             token: string;
@@ -487,8 +911,128 @@ export interface components {
         SetupStatusView: {
             needsSetup: boolean;
         };
+        /** @description An element of the page that not every player can see yet (the DM's "Still hidden" list). */
+        StillHiddenView: {
+            kind: components["schemas"]["HiddenKind"];
+            /**
+             * Format: uuid
+             * @description The page's or the secret block's id.
+             */
+            id: string;
+            label?: string | null;
+            /** @description The start of the hidden text, to recognize it by. */
+            excerpt?: string | null;
+            effectiveAudience: components["schemas"]["Audience"];
+        };
+        /** @description A tag in DM tag management. */
+        TagAdminView: {
+            /** Format: uuid */
+            id: string;
+            name: string;
+            playerVisible: boolean;
+            /**
+             * Format: int64
+             * @description How many pages (trashed ones included) carry the tag.
+             */
+            pages: number;
+        };
+        /** @description A tag. `playerVisible` is only sent to DMs; players only ever receive player-visible tags. */
+        TagView: {
+            name: string;
+            playerVisible?: boolean | null;
+        };
+        /** @description A page in the trash (DM only). */
+        TrashedPageView: {
+            /** Format: uuid */
+            id: string;
+            title: string;
+            kind: components["schemas"]["PageKind"];
+            universe: components["schemas"]["UniverseLinkView"];
+            /** Format: date-time */
+            deletedAt: string;
+            /**
+             * Format: date-time
+             * @description When the page is deleted for good.
+             */
+            purgeAt: string;
+            deletedBy?: string | null;
+        };
+        /** @description A page in the navigation tree. */
+        TreeNodeView: {
+            /** Format: uuid */
+            id: string;
+            title: string;
+            slug: string;
+            kind: components["schemas"]["PageKind"];
+            /**
+             * Format: uuid
+             * @description The nearest visible ancestor; absent at the root.
+             */
+            parentId?: string | null;
+        };
+        /** @description What only DMs see about a universe. */
+        UniverseDmView: {
+            audience: components["schemas"]["Audience"];
+            /**
+             * Format: uuid
+             * @description The stored home page, even when players can't see it.
+             */
+            homePageId?: string | null;
+            /** Format: date-time */
+            createdAt: string;
+            /** Format: date-time */
+            updatedAt: string;
+        };
+        UniverseLinkView: {
+            /** Format: uuid */
+            id: string;
+            name: string;
+        };
+        /** @description A universe as one viewer may see it. */
+        UniverseView: {
+            /** Format: uuid */
+            id: string;
+            name: string;
+            summary?: string | null;
+            homePage?: null | components["schemas"]["PageLinkView"];
+            dm?: null | components["schemas"]["UniverseDmView"];
+        };
         UpdateAccountRequest: {
             displayName: string;
+        };
+        UpdatePageRequest: {
+            /**
+             * Format: int64
+             * @description The version this change is based on (409 `version_conflict` if the page moved on).
+             */
+            version: number;
+            title?: string | null;
+            /** @description `null` removes the summary. */
+            summary?: string | null;
+            body?: null | components["schemas"]["RichTextDoc"];
+            tags?: string[] | null;
+            /**
+             * Format: uuid
+             * @description `null` moves the page to the top level.
+             */
+            parentId?: string | null;
+            audience?: null | components["schemas"]["Audience"];
+        };
+        UpdateTagRequest: {
+            name?: string | null;
+            /** @description Whether players see this tag on the pages they can see. */
+            playerVisible?: boolean | null;
+        };
+        UpdateUniverseRequest: {
+            name?: string | null;
+            /** @description `null` removes the summary. */
+            summary?: string | null;
+            audience?: null | components["schemas"]["Audience"];
+            /**
+             * Format: uuid
+             * @description A page of this universe, or `null` for none.
+             */
+            homePageId?: string | null;
         };
         UpdateUserRequest: {
             username?: string | null;
@@ -538,7 +1082,7 @@ export interface operations {
                     "application/json": components["schemas"]["MeView"];
                 };
             };
-            /** @description The request body is not valid JSON. */
+            /** @description The request body is not valid JSON. Also: `X-View-As` was sent by someone who isn't a DM, or doesn't name an active player. */
             400: {
                 headers: {
                     [name: string]: unknown;
@@ -556,7 +1100,7 @@ export interface operations {
                     "application/json": components["schemas"]["ErrorEnvelope"];
                 };
             };
-            /** @description The request did not come from this site (its Origin doesn't match PUBLIC_URL). */
+            /** @description The request did not come from this site (its Origin doesn't match PUBLIC_URL), or a DM viewing as a player tried to change something (view-as is read-only). */
             403: {
                 headers: {
                     [name: string]: unknown;
@@ -614,7 +1158,7 @@ export interface operations {
                 };
                 content?: never;
             };
-            /** @description The request body is not valid JSON. */
+            /** @description The request body is not valid JSON. Also: `X-View-As` was sent by someone who isn't a DM, or doesn't name an active player. */
             400: {
                 headers: {
                     [name: string]: unknown;
@@ -632,7 +1176,7 @@ export interface operations {
                     "application/json": components["schemas"]["ErrorEnvelope"];
                 };
             };
-            /** @description The request did not come from this site (its Origin doesn't match PUBLIC_URL). */
+            /** @description The request did not come from this site (its Origin doesn't match PUBLIC_URL), or a DM viewing as a player tried to change something (view-as is read-only). */
             403: {
                 headers: {
                     [name: string]: unknown;
@@ -701,7 +1245,7 @@ export interface operations {
                     "application/json": components["schemas"]["MeView"];
                 };
             };
-            /** @description The request body is not valid JSON. */
+            /** @description The request body is not valid JSON. Also: `X-View-As` was sent by someone who isn't a DM, or doesn't name an active player. */
             400: {
                 headers: {
                     [name: string]: unknown;
@@ -719,7 +1263,7 @@ export interface operations {
                     "application/json": components["schemas"]["ErrorEnvelope"];
                 };
             };
-            /** @description The request did not come from this site (its Origin doesn't match PUBLIC_URL). */
+            /** @description The request did not come from this site (its Origin doesn't match PUBLIC_URL), or a DM viewing as a player tried to change something (view-as is read-only). */
             403: {
                 headers: {
                     [name: string]: unknown;
@@ -782,7 +1326,16 @@ export interface operations {
                 };
                 content?: never;
             };
-            /** @description The request did not come from this site (its Origin doesn't match PUBLIC_URL). */
+            /** @description `X-View-As` was sent by someone who isn't a DM, or doesn't name an active player. */
+            400: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorEnvelope"];
+                };
+            };
+            /** @description The request did not come from this site (its Origin doesn't match PUBLIC_URL), or a DM viewing as a player tried to change something (view-as is read-only). */
             403: {
                 headers: {
                     [name: string]: unknown;
@@ -809,6 +1362,15 @@ export interface operations {
                 };
                 content?: never;
             };
+            /** @description `X-View-As` was sent by someone who isn't a DM, or doesn't name an active player. */
+            400: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorEnvelope"];
+                };
+            };
             /** @description Not signed in. */
             401: {
                 headers: {
@@ -818,7 +1380,7 @@ export interface operations {
                     "application/json": components["schemas"]["ErrorEnvelope"];
                 };
             };
-            /** @description The request did not come from this site (its Origin doesn't match PUBLIC_URL). */
+            /** @description The request did not come from this site (its Origin doesn't match PUBLIC_URL), or a DM viewing as a player tried to change something (view-as is read-only). */
             403: {
                 headers: {
                     [name: string]: unknown;
@@ -845,6 +1407,15 @@ export interface operations {
                 };
                 content: {
                     "application/json": components["schemas"]["MeView"];
+                };
+            };
+            /** @description `X-View-As` was sent by someone who isn't a DM, or doesn't name an active player. */
+            400: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorEnvelope"];
                 };
             };
             /** @description Not signed in. */
@@ -880,7 +1451,7 @@ export interface operations {
                     "application/json": components["schemas"]["MeView"];
                 };
             };
-            /** @description The link is not valid. */
+            /** @description The link is not valid. Also: `X-View-As` was sent by someone who isn't a DM, or doesn't name an active player. */
             400: {
                 headers: {
                     [name: string]: unknown;
@@ -889,7 +1460,7 @@ export interface operations {
                     "application/json": components["schemas"]["ErrorEnvelope"];
                 };
             };
-            /** @description The request did not come from this site (its Origin doesn't match PUBLIC_URL). */
+            /** @description The request did not come from this site (its Origin doesn't match PUBLIC_URL), or a DM viewing as a player tried to change something (view-as is read-only). */
             403: {
                 headers: {
                     [name: string]: unknown;
@@ -958,7 +1529,7 @@ export interface operations {
                     "application/json": components["schemas"]["ResetInfoView"];
                 };
             };
-            /** @description The link is not valid (unknown, used or expired). */
+            /** @description The link is not valid (unknown, used or expired). Also: `X-View-As` was sent by someone who isn't a DM, or doesn't name an active player. */
             400: {
                 headers: {
                     [name: string]: unknown;
@@ -967,7 +1538,7 @@ export interface operations {
                     "application/json": components["schemas"]["ErrorEnvelope"];
                 };
             };
-            /** @description The request did not come from this site (its Origin doesn't match PUBLIC_URL). */
+            /** @description The request did not come from this site (its Origin doesn't match PUBLIC_URL), or a DM viewing as a player tried to change something (view-as is read-only). */
             403: {
                 headers: {
                     [name: string]: unknown;
@@ -1036,7 +1607,7 @@ export interface operations {
                     "application/json": components["schemas"]["MeView"];
                 };
             };
-            /** @description The setup token is not valid. */
+            /** @description The setup token is not valid. Also: `X-View-As` was sent by someone who isn't a DM, or doesn't name an active player. */
             400: {
                 headers: {
                     [name: string]: unknown;
@@ -1045,7 +1616,7 @@ export interface operations {
                     "application/json": components["schemas"]["ErrorEnvelope"];
                 };
             };
-            /** @description The request did not come from this site (its Origin doesn't match PUBLIC_URL). */
+            /** @description The request did not come from this site (its Origin doesn't match PUBLIC_URL), or a DM viewing as a player tried to change something (view-as is read-only). */
             403: {
                 headers: {
                     [name: string]: unknown;
@@ -1119,6 +1690,15 @@ export interface operations {
                     "application/json": components["schemas"]["SetupStatusView"];
                 };
             };
+            /** @description `X-View-As` was sent by someone who isn't a DM, or doesn't name an active player. */
+            400: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorEnvelope"];
+                };
+            };
         };
     };
     getHealth: {
@@ -1137,6 +1717,15 @@ export interface operations {
                 };
                 content: {
                     "application/json": components["schemas"]["HealthView"];
+                };
+            };
+            /** @description `X-View-As` was sent by someone who isn't a DM, or doesn't name an active player. */
+            400: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorEnvelope"];
                 };
             };
             /** @description The database is not reachable. */
@@ -1166,6 +1755,15 @@ export interface operations {
                 };
                 content: {
                     "application/json": components["schemas"]["InviteView"][];
+                };
+            };
+            /** @description `X-View-As` was sent by someone who isn't a DM, or doesn't name an active player. */
+            400: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorEnvelope"];
                 };
             };
             /** @description Not signed in, or the session has ended. */
@@ -1210,7 +1808,7 @@ export interface operations {
                     "application/json": components["schemas"]["CreatedInviteView"];
                 };
             };
-            /** @description The request body is not valid JSON. */
+            /** @description The request body is not valid JSON. Also: `X-View-As` was sent by someone who isn't a DM, or doesn't name an active player. */
             400: {
                 headers: {
                     [name: string]: unknown;
@@ -1228,7 +1826,7 @@ export interface operations {
                     "application/json": components["schemas"]["ErrorEnvelope"];
                 };
             };
-            /** @description Only DMs manage invites. Also returned when the request did not come from this site (its Origin doesn't match PUBLIC_URL). */
+            /** @description Only DMs manage invites. Also: The request did not come from this site (its Origin doesn't match PUBLIC_URL), or a DM viewing as a player tried to change something (view-as is read-only). */
             403: {
                 headers: {
                     [name: string]: unknown;
@@ -1288,7 +1886,7 @@ export interface operations {
                     "application/json": components["schemas"]["MeView"];
                 };
             };
-            /** @description The invite is not valid. */
+            /** @description The invite is not valid. Also: `X-View-As` was sent by someone who isn't a DM, or doesn't name an active player. */
             400: {
                 headers: {
                     [name: string]: unknown;
@@ -1297,7 +1895,7 @@ export interface operations {
                     "application/json": components["schemas"]["ErrorEnvelope"];
                 };
             };
-            /** @description The request did not come from this site (its Origin doesn't match PUBLIC_URL). */
+            /** @description The request did not come from this site (its Origin doesn't match PUBLIC_URL), or a DM viewing as a player tried to change something (view-as is read-only). */
             403: {
                 headers: {
                     [name: string]: unknown;
@@ -1375,7 +1973,7 @@ export interface operations {
                     "application/json": components["schemas"]["InviteInfoView"];
                 };
             };
-            /** @description The invite is not valid (unknown, used, revoked or expired). */
+            /** @description The invite is not valid (unknown, used, revoked or expired). Also: `X-View-As` was sent by someone who isn't a DM, or doesn't name an active player. */
             400: {
                 headers: {
                     [name: string]: unknown;
@@ -1384,7 +1982,7 @@ export interface operations {
                     "application/json": components["schemas"]["ErrorEnvelope"];
                 };
             };
-            /** @description The request did not come from this site (its Origin doesn't match PUBLIC_URL). */
+            /** @description The request did not come from this site (its Origin doesn't match PUBLIC_URL), or a DM viewing as a player tried to change something (view-as is read-only). */
             403: {
                 headers: {
                     [name: string]: unknown;
@@ -1450,6 +2048,15 @@ export interface operations {
                 };
                 content?: never;
             };
+            /** @description `X-View-As` was sent by someone who isn't a DM, or doesn't name an active player. */
+            400: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorEnvelope"];
+                };
+            };
             /** @description Not signed in, or the session has ended. */
             401: {
                 headers: {
@@ -1459,7 +2066,7 @@ export interface operations {
                     "application/json": components["schemas"]["ErrorEnvelope"];
                 };
             };
-            /** @description Only DMs manage invites. Also returned when the request did not come from this site (its Origin doesn't match PUBLIC_URL). */
+            /** @description Only DMs manage invites. Also: The request did not come from this site (its Origin doesn't match PUBLIC_URL), or a DM viewing as a player tried to change something (view-as is read-only). */
             403: {
                 headers: {
                     [name: string]: unknown;
@@ -1469,6 +2076,1240 @@ export interface operations {
                 };
             };
             /** @description No open invite with this id. */
+            404: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorEnvelope"];
+                };
+            };
+        };
+    };
+    createPage: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        requestBody: {
+            content: {
+                "application/json": components["schemas"]["CreatePageRequest"];
+            };
+        };
+        responses: {
+            /** @description The new page. */
+            201: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["PageView"];
+                };
+            };
+            /** @description The request body is not valid JSON. Also: `X-View-As` was sent by someone who isn't a DM, or doesn't name an active player. */
+            400: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorEnvelope"];
+                };
+            };
+            /** @description Not signed in, or the session has ended. */
+            401: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorEnvelope"];
+                };
+            };
+            /** @description Only DMs create pages. Also: The request did not come from this site (its Origin doesn't match PUBLIC_URL), or a DM viewing as a player tried to change something (view-as is read-only). */
+            403: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorEnvelope"];
+                };
+            };
+            /** @description The request body is too large. */
+            413: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorEnvelope"];
+                };
+            };
+            /** @description The request body is not JSON. */
+            415: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorEnvelope"];
+                };
+            };
+            /** @description A field is missing, has the wrong type, or is invalid. */
+            422: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorEnvelope"];
+                };
+            };
+        };
+    };
+    getPage: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                /** @description Page id */
+                id: string;
+            };
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description The page. */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["PageView"];
+                };
+            };
+            /** @description `X-View-As` was sent by someone who isn't a DM, or doesn't name an active player. */
+            400: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorEnvelope"];
+                };
+            };
+            /** @description Not signed in, or the session has ended. */
+            401: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorEnvelope"];
+                };
+            };
+            /** @description No such page, or the viewer can't see it. */
+            404: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorEnvelope"];
+                };
+            };
+        };
+    };
+    trashPage: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                /** @description Page id */
+                id: string;
+            };
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description In the trash. */
+            204: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content?: never;
+            };
+            /** @description `X-View-As` was sent by someone who isn't a DM, or doesn't name an active player. */
+            400: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorEnvelope"];
+                };
+            };
+            /** @description Not signed in, or the session has ended. */
+            401: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorEnvelope"];
+                };
+            };
+            /** @description Only DMs delete pages. Also: The request did not come from this site (its Origin doesn't match PUBLIC_URL), or a DM viewing as a player tried to change something (view-as is read-only). */
+            403: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorEnvelope"];
+                };
+            };
+            /** @description No such page (or it is already in the trash). */
+            404: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorEnvelope"];
+                };
+            };
+        };
+    };
+    updatePage: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                /** @description Page id */
+                id: string;
+            };
+            cookie?: never;
+        };
+        requestBody: {
+            content: {
+                "application/json": components["schemas"]["UpdatePageRequest"];
+            };
+        };
+        responses: {
+            /** @description The updated page. */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["PageView"];
+                };
+            };
+            /** @description The request body is not valid JSON. Also: `X-View-As` was sent by someone who isn't a DM, or doesn't name an active player. */
+            400: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorEnvelope"];
+                };
+            };
+            /** @description Not signed in, or the session has ended. */
+            401: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorEnvelope"];
+                };
+            };
+            /** @description Only DMs change pages. Also: The request did not come from this site (its Origin doesn't match PUBLIC_URL), or a DM viewing as a player tried to change something (view-as is read-only). */
+            403: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorEnvelope"];
+                };
+            };
+            /** @description No such page (or it is in the trash). */
+            404: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorEnvelope"];
+                };
+            };
+            /** @description The page changed since `version`. */
+            409: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorEnvelope"];
+                };
+            };
+            /** @description The request body is too large. */
+            413: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorEnvelope"];
+                };
+            };
+            /** @description The request body is not JSON. */
+            415: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorEnvelope"];
+                };
+            };
+            /** @description A field is missing, has the wrong type, or is invalid. */
+            422: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorEnvelope"];
+                };
+            };
+        };
+    };
+    listRevisions: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                /** @description Page id */
+                id: string;
+            };
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description Revisions. */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["RevisionSummaryView"][];
+                };
+            };
+            /** @description `X-View-As` was sent by someone who isn't a DM, or doesn't name an active player. */
+            400: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorEnvelope"];
+                };
+            };
+            /** @description Not signed in, or the session has ended. */
+            401: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorEnvelope"];
+                };
+            };
+            /** @description Only DMs see revisions. */
+            403: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorEnvelope"];
+                };
+            };
+            /** @description No such page. */
+            404: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorEnvelope"];
+                };
+            };
+        };
+    };
+    getRevision: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                /** @description Page id */
+                id: string;
+                /** @description Revision id */
+                revisionId: string;
+            };
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description The revision. */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["RevisionDetailView"];
+                };
+            };
+            /** @description `X-View-As` was sent by someone who isn't a DM, or doesn't name an active player. */
+            400: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorEnvelope"];
+                };
+            };
+            /** @description Not signed in, or the session has ended. */
+            401: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorEnvelope"];
+                };
+            };
+            /** @description Only DMs see revisions. */
+            403: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorEnvelope"];
+                };
+            };
+            /** @description No such page or revision. */
+            404: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorEnvelope"];
+                };
+            };
+        };
+    };
+    restoreRevision: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                /** @description Page id */
+                id: string;
+                /** @description Revision id */
+                revisionId: string;
+            };
+            cookie?: never;
+        };
+        requestBody: {
+            content: {
+                "application/json": components["schemas"]["RestoreRevisionRequest"];
+            };
+        };
+        responses: {
+            /** @description The page with the revision's content. */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["PageView"];
+                };
+            };
+            /** @description The request body is not valid JSON. Also: `X-View-As` was sent by someone who isn't a DM, or doesn't name an active player. */
+            400: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorEnvelope"];
+                };
+            };
+            /** @description Not signed in, or the session has ended. */
+            401: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorEnvelope"];
+                };
+            };
+            /** @description Only DMs restore revisions. Also: The request did not come from this site (its Origin doesn't match PUBLIC_URL), or a DM viewing as a player tried to change something (view-as is read-only). */
+            403: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorEnvelope"];
+                };
+            };
+            /** @description No such page or revision. */
+            404: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorEnvelope"];
+                };
+            };
+            /** @description The page changed since `version`, or the restore needs confirmation. */
+            409: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorEnvelope"];
+                };
+            };
+            /** @description The request body is too large. */
+            413: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorEnvelope"];
+                };
+            };
+            /** @description The request body is not JSON. */
+            415: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorEnvelope"];
+                };
+            };
+            /** @description A field is missing, has the wrong type, or is invalid. */
+            422: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorEnvelope"];
+                };
+            };
+        };
+    };
+    searchPages: {
+        parameters: {
+            query?: {
+                /** @description What to look for. Matching ignores case and accents. */
+                q?: string;
+                mode?: "titles" | "full";
+                /** @description Only pages of this kind. */
+                kind?: "generic";
+                /** @description Only pages of this universe. */
+                universe?: string;
+                /** @description At most this many hits (1–50, default 20). */
+                limit?: number;
+            };
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description Matching pages, best first. */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["SearchHitView"][];
+                };
+            };
+            /** @description `X-View-As` was sent by someone who isn't a DM, or doesn't name an active player. */
+            400: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorEnvelope"];
+                };
+            };
+            /** @description Not signed in, or the session has ended. */
+            401: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorEnvelope"];
+                };
+            };
+        };
+    };
+    listTags: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description Tags, by name. */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["TagAdminView"][];
+                };
+            };
+            /** @description `X-View-As` was sent by someone who isn't a DM, or doesn't name an active player. */
+            400: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorEnvelope"];
+                };
+            };
+            /** @description Not signed in, or the session has ended. */
+            401: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorEnvelope"];
+                };
+            };
+            /** @description Only DMs manage tags. */
+            403: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorEnvelope"];
+                };
+            };
+        };
+    };
+    updateTag: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                /** @description Tag id */
+                id: string;
+            };
+            cookie?: never;
+        };
+        requestBody: {
+            content: {
+                "application/json": components["schemas"]["UpdateTagRequest"];
+            };
+        };
+        responses: {
+            /** @description The updated tag. */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["TagAdminView"];
+                };
+            };
+            /** @description The request body is not valid JSON. Also: `X-View-As` was sent by someone who isn't a DM, or doesn't name an active player. */
+            400: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorEnvelope"];
+                };
+            };
+            /** @description Not signed in, or the session has ended. */
+            401: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorEnvelope"];
+                };
+            };
+            /** @description Only DMs manage tags. Also: The request did not come from this site (its Origin doesn't match PUBLIC_URL), or a DM viewing as a player tried to change something (view-as is read-only). */
+            403: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorEnvelope"];
+                };
+            };
+            /** @description No such tag. */
+            404: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorEnvelope"];
+                };
+            };
+            /** @description Another tag has that name. */
+            409: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorEnvelope"];
+                };
+            };
+            /** @description The request body is too large. */
+            413: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorEnvelope"];
+                };
+            };
+            /** @description The request body is not JSON. */
+            415: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorEnvelope"];
+                };
+            };
+            /** @description A field is missing, has the wrong type, or is invalid. */
+            422: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorEnvelope"];
+                };
+            };
+        };
+    };
+    listTrash: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description Trashed pages. */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["TrashedPageView"][];
+                };
+            };
+            /** @description `X-View-As` was sent by someone who isn't a DM, or doesn't name an active player. */
+            400: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorEnvelope"];
+                };
+            };
+            /** @description Not signed in, or the session has ended. */
+            401: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorEnvelope"];
+                };
+            };
+            /** @description Only DMs see the trash. */
+            403: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorEnvelope"];
+                };
+            };
+        };
+    };
+    purgePage: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                /** @description Page id */
+                id: string;
+            };
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description Deleted for good. */
+            204: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content?: never;
+            };
+            /** @description `X-View-As` was sent by someone who isn't a DM, or doesn't name an active player. */
+            400: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorEnvelope"];
+                };
+            };
+            /** @description Not signed in, or the session has ended. */
+            401: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorEnvelope"];
+                };
+            };
+            /** @description Only DMs purge pages. Also: The request did not come from this site (its Origin doesn't match PUBLIC_URL), or a DM viewing as a player tried to change something (view-as is read-only). */
+            403: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorEnvelope"];
+                };
+            };
+            /** @description No such page in the trash. */
+            404: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorEnvelope"];
+                };
+            };
+        };
+    };
+    restorePage: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                /** @description Page id */
+                id: string;
+            };
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description The restored page. */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["PageView"];
+                };
+            };
+            /** @description `X-View-As` was sent by someone who isn't a DM, or doesn't name an active player. */
+            400: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorEnvelope"];
+                };
+            };
+            /** @description Not signed in, or the session has ended. */
+            401: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorEnvelope"];
+                };
+            };
+            /** @description Only DMs restore pages. Also: The request did not come from this site (its Origin doesn't match PUBLIC_URL), or a DM viewing as a player tried to change something (view-as is read-only). */
+            403: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorEnvelope"];
+                };
+            };
+            /** @description No such page in the trash. */
+            404: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorEnvelope"];
+                };
+            };
+        };
+    };
+    listUniverses: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description Universes, by name. */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["UniverseView"][];
+                };
+            };
+            /** @description `X-View-As` was sent by someone who isn't a DM, or doesn't name an active player. */
+            400: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorEnvelope"];
+                };
+            };
+            /** @description Not signed in, or the session has ended. */
+            401: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorEnvelope"];
+                };
+            };
+        };
+    };
+    createUniverse: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        requestBody: {
+            content: {
+                "application/json": components["schemas"]["CreateUniverseRequest"];
+            };
+        };
+        responses: {
+            /** @description The new universe. */
+            201: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["UniverseView"];
+                };
+            };
+            /** @description The request body is not valid JSON. Also: `X-View-As` was sent by someone who isn't a DM, or doesn't name an active player. */
+            400: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorEnvelope"];
+                };
+            };
+            /** @description Not signed in, or the session has ended. */
+            401: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorEnvelope"];
+                };
+            };
+            /** @description Only DMs create universes. Also: The request did not come from this site (its Origin doesn't match PUBLIC_URL), or a DM viewing as a player tried to change something (view-as is read-only). */
+            403: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorEnvelope"];
+                };
+            };
+            /** @description The request body is too large. */
+            413: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorEnvelope"];
+                };
+            };
+            /** @description The request body is not JSON. */
+            415: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorEnvelope"];
+                };
+            };
+            /** @description A field is missing, has the wrong type, or is invalid. */
+            422: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorEnvelope"];
+                };
+            };
+        };
+    };
+    getUniverse: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                /** @description Universe id */
+                id: string;
+            };
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description The universe. */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["UniverseView"];
+                };
+            };
+            /** @description `X-View-As` was sent by someone who isn't a DM, or doesn't name an active player. */
+            400: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorEnvelope"];
+                };
+            };
+            /** @description Not signed in, or the session has ended. */
+            401: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorEnvelope"];
+                };
+            };
+            /** @description No such universe, or the viewer can't see it. */
+            404: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorEnvelope"];
+                };
+            };
+        };
+    };
+    deleteUniverse: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                /** @description Universe id */
+                id: string;
+            };
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description Deleted. */
+            204: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content?: never;
+            };
+            /** @description `X-View-As` was sent by someone who isn't a DM, or doesn't name an active player. */
+            400: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorEnvelope"];
+                };
+            };
+            /** @description Not signed in, or the session has ended. */
+            401: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorEnvelope"];
+                };
+            };
+            /** @description Only DMs delete universes. Also: The request did not come from this site (its Origin doesn't match PUBLIC_URL), or a DM viewing as a player tried to change something (view-as is read-only). */
+            403: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorEnvelope"];
+                };
+            };
+            /** @description No such universe. */
+            404: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorEnvelope"];
+                };
+            };
+            /** @description The universe still has pages. */
+            409: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorEnvelope"];
+                };
+            };
+        };
+    };
+    updateUniverse: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                /** @description Universe id */
+                id: string;
+            };
+            cookie?: never;
+        };
+        requestBody: {
+            content: {
+                "application/json": components["schemas"]["UpdateUniverseRequest"];
+            };
+        };
+        responses: {
+            /** @description The updated universe. */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["UniverseView"];
+                };
+            };
+            /** @description The request body is not valid JSON. Also: `X-View-As` was sent by someone who isn't a DM, or doesn't name an active player. */
+            400: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorEnvelope"];
+                };
+            };
+            /** @description Not signed in, or the session has ended. */
+            401: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorEnvelope"];
+                };
+            };
+            /** @description Only DMs change universes. Also: The request did not come from this site (its Origin doesn't match PUBLIC_URL), or a DM viewing as a player tried to change something (view-as is read-only). */
+            403: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorEnvelope"];
+                };
+            };
+            /** @description No such universe. */
+            404: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorEnvelope"];
+                };
+            };
+            /** @description The request body is too large. */
+            413: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorEnvelope"];
+                };
+            };
+            /** @description The request body is not JSON. */
+            415: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorEnvelope"];
+                };
+            };
+            /** @description A field is missing, has the wrong type, or is invalid. */
+            422: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorEnvelope"];
+                };
+            };
+        };
+    };
+    getPageTree: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                /** @description Universe id */
+                id: string;
+            };
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description Visible pages, by title. */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["TreeNodeView"][];
+                };
+            };
+            /** @description `X-View-As` was sent by someone who isn't a DM, or doesn't name an active player. */
+            400: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorEnvelope"];
+                };
+            };
+            /** @description Not signed in, or the session has ended. */
+            401: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorEnvelope"];
+                };
+            };
+            /** @description No such universe, or the viewer can't see it. */
             404: {
                 headers: {
                     [name: string]: unknown;
@@ -1495,6 +3336,15 @@ export interface operations {
                 };
                 content: {
                     "application/json": components["schemas"]["UserAdminView"][];
+                };
+            };
+            /** @description `X-View-As` was sent by someone who isn't a DM, or doesn't name an active player. */
+            400: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorEnvelope"];
                 };
             };
             /** @description Not signed in. */
@@ -1542,7 +3392,7 @@ export interface operations {
                     "application/json": components["schemas"]["UserAdminView"];
                 };
             };
-            /** @description The request body is not valid JSON. */
+            /** @description The request body is not valid JSON. Also: `X-View-As` was sent by someone who isn't a DM, or doesn't name an active player. */
             400: {
                 headers: {
                     [name: string]: unknown;
@@ -1560,7 +3410,7 @@ export interface operations {
                     "application/json": components["schemas"]["ErrorEnvelope"];
                 };
             };
-            /** @description Only DMs manage accounts. Also returned when the request did not come from this site (its Origin doesn't match PUBLIC_URL). */
+            /** @description Only DMs manage accounts. Also: The request did not come from this site (its Origin doesn't match PUBLIC_URL), or a DM viewing as a player tried to change something (view-as is read-only). */
             403: {
                 headers: {
                     [name: string]: unknown;
@@ -1637,6 +3487,15 @@ export interface operations {
                     "application/json": components["schemas"]["UserAdminView"];
                 };
             };
+            /** @description `X-View-As` was sent by someone who isn't a DM, or doesn't name an active player. */
+            400: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorEnvelope"];
+                };
+            };
             /** @description Not signed in, or the session has ended. */
             401: {
                 headers: {
@@ -1646,7 +3505,7 @@ export interface operations {
                     "application/json": components["schemas"]["ErrorEnvelope"];
                 };
             };
-            /** @description Only DMs manage accounts. Also returned when the request did not come from this site (its Origin doesn't match PUBLIC_URL). */
+            /** @description Only DMs manage accounts. Also: The request did not come from this site (its Origin doesn't match PUBLIC_URL), or a DM viewing as a player tried to change something (view-as is read-only). */
             403: {
                 headers: {
                     [name: string]: unknown;
@@ -1696,6 +3555,15 @@ export interface operations {
                     "application/json": components["schemas"]["UserAdminView"];
                 };
             };
+            /** @description `X-View-As` was sent by someone who isn't a DM, or doesn't name an active player. */
+            400: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorEnvelope"];
+                };
+            };
             /** @description Not signed in, or the session has ended. */
             401: {
                 headers: {
@@ -1705,7 +3573,7 @@ export interface operations {
                     "application/json": components["schemas"]["ErrorEnvelope"];
                 };
             };
-            /** @description Only DMs manage accounts. Also returned when the request did not come from this site (its Origin doesn't match PUBLIC_URL). */
+            /** @description Only DMs manage accounts. Also: The request did not come from this site (its Origin doesn't match PUBLIC_URL), or a DM viewing as a player tried to change something (view-as is read-only). */
             403: {
                 headers: {
                     [name: string]: unknown;
@@ -1755,6 +3623,15 @@ export interface operations {
                     "application/json": components["schemas"]["ResetLinkView"];
                 };
             };
+            /** @description `X-View-As` was sent by someone who isn't a DM, or doesn't name an active player. */
+            400: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorEnvelope"];
+                };
+            };
             /** @description Not signed in, or the session has ended. */
             401: {
                 headers: {
@@ -1764,7 +3641,7 @@ export interface operations {
                     "application/json": components["schemas"]["ErrorEnvelope"];
                 };
             };
-            /** @description Only DMs manage accounts. Also returned when the request did not come from this site (its Origin doesn't match PUBLIC_URL). */
+            /** @description Only DMs manage accounts. Also: The request did not come from this site (its Origin doesn't match PUBLIC_URL), or a DM viewing as a player tried to change something (view-as is read-only). */
             403: {
                 headers: {
                     [name: string]: unknown;
@@ -1814,6 +3691,15 @@ export interface operations {
                     "application/json": components["schemas"]["UserAdminView"];
                 };
             };
+            /** @description `X-View-As` was sent by someone who isn't a DM, or doesn't name an active player. */
+            400: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorEnvelope"];
+                };
+            };
             /** @description Not signed in, or the session has ended. */
             401: {
                 headers: {
@@ -1823,7 +3709,7 @@ export interface operations {
                     "application/json": components["schemas"]["ErrorEnvelope"];
                 };
             };
-            /** @description Only DMs manage accounts. Also returned when the request did not come from this site (its Origin doesn't match PUBLIC_URL). */
+            /** @description Only DMs manage accounts. Also: The request did not come from this site (its Origin doesn't match PUBLIC_URL), or a DM viewing as a player tried to change something (view-as is read-only). */
             403: {
                 headers: {
                     [name: string]: unknown;
@@ -1864,6 +3750,15 @@ export interface operations {
                     "application/json": components["schemas"]["UserAdminView"];
                 };
             };
+            /** @description `X-View-As` was sent by someone who isn't a DM, or doesn't name an active player. */
+            400: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorEnvelope"];
+                };
+            };
             /** @description Not signed in, or the session has ended. */
             401: {
                 headers: {
@@ -1873,7 +3768,7 @@ export interface operations {
                     "application/json": components["schemas"]["ErrorEnvelope"];
                 };
             };
-            /** @description Only DMs manage accounts. Also returned when the request did not come from this site (its Origin doesn't match PUBLIC_URL). */
+            /** @description Only DMs manage accounts. Also: The request did not come from this site (its Origin doesn't match PUBLIC_URL), or a DM viewing as a player tried to change something (view-as is read-only). */
             403: {
                 headers: {
                     [name: string]: unknown;

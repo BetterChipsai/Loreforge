@@ -9,6 +9,7 @@ import { MobileNav } from './MobileNav'
 import { SidebarNav } from './SidebarNav'
 import { ThemeSwitcher } from './ThemeSwitcher'
 import { UserMenu } from './UserMenu'
+import { ViewAsBanner, ViewAsSwitcher } from './ViewAs'
 
 export function AppShell({ children }: { children: ReactNode }) {
   const { t } = useTranslation()
@@ -27,11 +28,13 @@ export function AppShell({ children }: { children: ReactNode }) {
           {brand.productName}
         </Link>
         <div className="ml-auto flex items-center gap-1">
+          <ViewAsSwitcher />
           <LanguageSwitcher />
           <ThemeSwitcher />
           <UserMenu />
         </div>
       </header>
+      <ViewAsBanner />
       <div className="mx-auto flex max-w-screen-2xl">
         <aside className="sticky top-14 hidden h-[calc(100dvh-3.5rem)] w-64 shrink-0 overflow-y-auto border-r border-line md:block">
           <SidebarNav />

@@ -74,7 +74,8 @@ export default defineConfig([
   },
   {
     // TanStack Router route files export `Route`; the router plugin handles their hot reload.
-    files: ['src/routes/**/*.tsx'],
+    // Route files and editor extensions export route/extension objects next to their components.
+    files: ['src/routes/**/*.tsx', 'src/editor/**/*.tsx'],
     rules: { 'react-refresh/only-export-components': 'off' },
   },
   {

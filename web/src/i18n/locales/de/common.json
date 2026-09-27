@@ -15,9 +15,19 @@
     "open": "Navigation öffnen",
     "close": "Navigation schließen",
     "title": "Navigation",
-    "empty": "Hier ist noch nichts. Deine Welt beginnt mit ihrer ersten Seite.",
     "adminSection": "Spielleitung",
-    "players": "Spieler und Einladungen"
+    "players": "Spieler und Einladungen",
+    "universe": "Universum",
+    "noUniverses": "Mit dir wurde noch nichts geteilt.",
+    "noUniversesDm": "Noch keine Universen.",
+    "allUniverses": "Alle Universen",
+    "articles": "Artikel",
+    "noPages": "Noch keine Seiten.",
+    "expand": "Seiten unter {{title}} zeigen",
+    "collapse": "Seiten unter {{title}} ausblenden",
+    "universes": "Universen",
+    "tags": "Schlagwörter",
+    "trash": "Papierkorb"
   },
   "theme": {
     "label": "Farbschema",
@@ -45,13 +55,11 @@
   },
   "home": {
     "title": "Willkommen bei {{product}}",
-    "intro": "Dokumentiere deine Welt, enthülle sie deinen Spielern Geheimnis für Geheimnis und schlage am Spieltisch alles nach.",
-    "status": {
-      "label": "Server",
-      "checking": "Server wird geprüft …",
-      "ok": "Läuft, Version {{version}}",
-      "error": "Der Server antwortet nicht. Prüfe, ob er läuft, und lade die Seite dann neu."
-    }
+    "intro": "Das Kompendium eurer Kampagne. Wähle ein Universum, um loszulesen.",
+    "universes": "Universen",
+    "empty": "Mit dir wurde noch nichts geteilt. Deine SL gibt im Lauf der Kampagne Seiten frei.",
+    "emptyDm": "Noch keine Universen. Lege das erste an, um zu schreiben.",
+    "createUniverse": "Universum anlegen"
   },
   "notFound": {
     "title": "Seite nicht gefunden",
@@ -180,6 +188,42 @@
         "body": "Schicke diesen Link an {{name}}. Er funktioniert einmal, 24 Stunden lang, und ersetzt alle früheren Links.",
         "link": "Link zum Zurücksetzen"
       }
+    },
+    "universes": {
+      "title": "Universen",
+      "intro": "Ein Universum ist eine Welt, eine Ebene oder ein Setting. Jede Seite gehört zu genau einem. Die Sichtbarkeit des Universums schränkt alles darin ein.",
+      "create": "Universum anlegen",
+      "createTitle": "Universum anlegen",
+      "editTitle": "{{name}} bearbeiten",
+      "empty": "Noch keine Universen.",
+      "edit": "Bearbeiten",
+      "delete": "Löschen",
+      "deleteTitle": "{{name}} löschen?",
+      "deleteBody": "Nur leere Universen lassen sich löschen. Verschiebe zuerst die Seiten und leere sie aus dem Papierkorb.",
+      "name": "Name",
+      "summary": "Zusammenfassung",
+      "summaryHint": "Eine Zeile über dieses Universum, sichtbar für alle, die es sehen.",
+      "audience": "Wer dieses Universum sieht",
+      "homePage": "Startseite",
+      "noHomePage": "Keine Startseite"
+    },
+    "trash": {
+      "title": "Papierkorb",
+      "intro": "Seiten im Papierkorb sind für alle verborgen. Stelle sie wieder her, sonst werden sie nach 30 Tagen endgültig gelöscht.",
+      "empty": "Der Papierkorb ist leer.",
+      "meta": "{{universe}} · gelöscht {{deleted}} · endgültig gelöscht {{purge}}",
+      "restore": "Wiederherstellen",
+      "purge": "Endgültig löschen",
+      "purgeTitle": "{{title}} endgültig löschen?",
+      "purgeBody": "Die Seite und ihre Versionen sind dann weg. Seiten darunter rücken eine Ebene nach oben."
+    },
+    "tags": {
+      "title": "Schlagwörter",
+      "intro": "Schlagwörter helfen der SL beim Ordnen. Spieler sehen nur die, die du für sie freigibst.",
+      "empty": "Noch keine Schlagwörter. Du vergibst sie beim Bearbeiten einer Seite.",
+      "pages_one": "Auf {{count}} Seite",
+      "pages_other": "Auf {{count}} Seiten",
+      "playerVisible": "Spieler sehen dieses Schlagwort"
     }
   },
   "errors": {
@@ -209,6 +253,189 @@
     "invalid_json": "Die Anfrage konnte nicht gelesen werden. Lade die Seite neu und versuche es erneut.",
     "invalid_body": "Die Anfrage konnte nicht gelesen werden. Lade die Seite neu und versuche es erneut.",
     "unsupported_media_type": "Die Anfrage konnte nicht gelesen werden. Lade die Seite neu und versuche es erneut.",
-    "payload_too_large": "Das ist zu groß zum Senden."
+    "payload_too_large": "Das ist zu groß zum Senden.",
+    "invalid_title": "Titel sind 1–200 Zeichen lang.",
+    "invalid_summary": "Zusammenfassungen sind höchstens 300 Zeichen lang.",
+    "invalid_tag": "Schlagwörter sind 1–40 Zeichen lang, und eine Seite hat höchstens 50.",
+    "invalid_universe_name": "Namen von Universen sind 1–100 Zeichen lang.",
+    "rich_text_invalid": "Der Text enthält eine Formatierung, die nicht unterstützt wird. Mach die letzte Änderung rückgängig und versuch es erneut.",
+    "rich_text_unsafe_link": "Links müssen mit http://, https:// oder mailto: beginnen.",
+    "rich_text_too_large": "Der Text ist zu lang oder zu tief verschachtelt.",
+    "version_conflict": "Jemand anderes hat diese Seite geändert. Lade sie neu, um die Änderungen zu sehen.",
+    "invalid_parent": "Wähle eine passende übergeordnete Seite im selben Universum, nicht diese Seite und keine darunter.",
+    "invalid_universe": "Wähle ein vorhandenes Universum.",
+    "invalid_home_page": "Die Startseite muss zu diesem Universum gehören.",
+    "unknown_player": "Die Sichtbarkeit nennt jemanden, der kein Spieler ist. Wähle aus der Liste.",
+    "universe_not_empty": "Dieses Universum enthält noch Seiten. Verschiebe sie und leere sie aus dem Papierkorb, bevor du es löschst.",
+    "restore_widens": "Diese Version würde Spielern verborgene Inhalte zeigen. Bestätige, um sie trotzdem wiederherzustellen.",
+    "tag_exists": "Ein anderes Schlagwort heißt schon so.",
+    "invalid_query": "Die Suche war nicht verständlich. Versuch es mit anderen Wörtern.",
+    "view_as_not_allowed": "Nur die SL kann das Wiki als Spieler ansehen.",
+    "view_as_invalid": "Die Ansicht als dieser Spieler geht nicht. Wähle einen aktiven Spieler.",
+    "view_as_read_only": "Die Spieleransicht ist schreibgeschützt. Wechsle zurück zu deiner Ansicht, um etwas zu ändern."
+  },
+  "universe": {
+    "openHome": "Startseite öffnen: {{title}}",
+    "pages": "Seiten",
+    "empty": "Hier ist für dich noch nichts sichtbar.",
+    "emptyDm": "Noch keine Seiten. Lege die erste an."
+  },
+  "audience": {
+    "dmOnly": "Nur SL",
+    "allPlayers": "Alle Spieler",
+    "specificPlayers": "Bestimmte Spieler",
+    "unknownPlayer": "ein ehemaliger Spieler",
+    "visibleTo": "Sichtbar für {{audience}}",
+    "effectively": "Tatsächlich: {{audience}}",
+    "narrowedTo": "Tatsächlich sichtbar für {{audience}}: Universum oder Seite schränken das ein.",
+    "noPlayers": "Noch keine Spieler. Lade jemanden unter „Spieler & Einladungen“ ein.",
+    "nobodyYet": "Wähle mindestens einen Spieler. Bis dahin sieht das nur die SL.",
+    "deactivated": "{{name}} (deaktiviert)"
+  },
+  "mention": {
+    "ok": "Alle, die das sehen, können die verlinkte Seite öffnen.",
+    "narrower": "Manche Spieler, die das sehen, sehen die verlinkte Seite nicht. Für sie ist es einfacher Text.",
+    "deleted": "Die verlinkte Seite liegt im Papierkorb. Stelle sie wieder her, dann kehrt der Link zurück.",
+    "missing": "Die verlinkte Seite gibt es nicht mehr."
+  },
+  "reveal": {
+    "toAll": "Allen Spielern zeigen",
+    "to": "Zeigen für …",
+    "apply": "Sichtbarkeit speichern",
+    "pageToAll": "Seite allen Spielern zeigen"
+  },
+  "stillHidden": {
+    "title": "Noch verborgen",
+    "none": "Alle Spieler, die diese Seite sehen, sehen sie vollständig.",
+    "page": "Diese Seite",
+    "secretBlock": "Geheimer Abschnitt"
+  },
+  "viewAs": {
+    "menu": "Das Wiki als Spieler ansehen",
+    "button": "Ansicht als",
+    "title": "Ansicht als Spieler",
+    "noPlayers": "Noch keine aktiven Spieler",
+    "current": "(aktuell)",
+    "stop": "Zurück zu meiner Ansicht",
+    "stopShort": "Spieleransicht beenden",
+    "bannerLabel": "Ansicht als Spieler",
+    "banner": "Du siehst das Wiki genau so, wie {{name}} es sieht. Ändern kannst du hier nichts."
+  },
+  "page": {
+    "new": "Neue Seite",
+    "newChild": "Neue Seite darunter",
+    "newTitle": "Seite anlegen",
+    "newIntro": "Neue Seiten sieht nur die SL, bis du sie veröffentlichst.",
+    "title": "Titel",
+    "create": "Seite anlegen",
+    "breadcrumbs": "Wo diese Seite liegt",
+    "tags": "Schlagwörter",
+    "tagsHint": "Mit Enter oder Komma hinzufügen. Schlagwörter sind für die SL, außer du gibst sie für Spieler frei.",
+    "removeTag": "Schlagwort {{tag}} entfernen",
+    "tagDmOnly": "Dieses Schlagwort sieht nur die SL",
+    "empty": "Hier steht noch nichts.",
+    "emptyDm": "Diese Seite hat noch keinen Text. Bearbeite sie, um loszuschreiben.",
+    "children": "Seiten darunter",
+    "backlinks": "Verweise hierher",
+    "visibleToAll": "Alle Spieler sehen diese Seite.",
+    "edit": "Bearbeiten",
+    "trash": "In den Papierkorb",
+    "trashTitle": "{{title}} in den Papierkorb legen?",
+    "trashBody": "Die Seite verschwindet für alle, Erwähnungen werden zu einfachem Text. 30 Tage lang kannst du sie aus dem Papierkorb wiederherstellen.",
+    "summary": "Zusammenfassung",
+    "summaryHint": "Alle, die diese Seite sehen, sehen auch die Zusammenfassung, auch in Vorschauen. Noch {{left}} Zeichen.",
+    "audience": "Wer diese Seite sieht",
+    "parent": "Übergeordnete Seite",
+    "noParent": "Keine (oberste Ebene)",
+    "body": "Text"
+  },
+  "editor": {
+    "placeholder": "Schreib los. / für Blöcke, @ oder [[ für einen Seitenlink.",
+    "help": "Tippe / für Überschriften, Listen, Tabellen und geheime Abschnitte. Tippe @ oder [[, um eine Seite zu verlinken.",
+    "toolbar": "Formatierung",
+    "bold": "Fett",
+    "italic": "Kursiv",
+    "underline": "Unterstrichen",
+    "strike": "Durchgestrichen",
+    "highlight": "Hervorheben",
+    "link": "Link",
+    "linkAddress": "Linkadresse",
+    "linkInvalid": "Links müssen mit http://, https:// oder mailto: beginnen.",
+    "linkApply": "Link setzen",
+    "linkRemove": "Link entfernen",
+    "heading2": "Überschrift",
+    "heading3": "Zwischenüberschrift",
+    "bulletList": "Aufzählung",
+    "orderedList": "Nummerierte Liste",
+    "blockquote": "Zitat",
+    "makeSecret": "Geheim machen …",
+    "undo": "Rückgängig",
+    "redo": "Wiederholen",
+    "editing": "Bearbeiten",
+    "done": "Fertig",
+    "viewPage": "Seite ansehen",
+    "documentTitle": "{{title}} bearbeiten",
+    "viewingAs": "Du siehst das Wiki gerade als Spieler, dabei kannst du nichts ändern. Wechsle zurück zu deiner Ansicht, um zu bearbeiten.",
+    "mention": {
+      "label": "Seite verlinken",
+      "empty": "Tippe, um eine Seite zu finden.",
+      "create": "Seite „{{title}}“ anlegen"
+    },
+    "slash": {
+      "label": "Block einfügen",
+      "empty": "Kein passender Block.",
+      "heading2": "Überschrift",
+      "heading2Hint": "Eine Abschnittsüberschrift",
+      "heading3": "Zwischenüberschrift",
+      "heading3Hint": "Eine kleinere Überschrift",
+      "heading4": "Kleine Überschrift",
+      "heading4Hint": "Die kleinste Überschrift",
+      "bulletList": "Aufzählung",
+      "bulletListHint": "Eine einfache Liste",
+      "orderedList": "Nummerierte Liste",
+      "orderedListHint": "Eine Liste mit Nummern",
+      "blockquote": "Zitat",
+      "blockquoteHint": "Ein Zitat oder ein Handout",
+      "table": "Tabelle",
+      "tableHint": "Drei mal drei, mit Kopfzeile",
+      "horizontalRule": "Trennlinie",
+      "horizontalRuleHint": "Eine Linie zwischen Abschnitten",
+      "secret": "Geheim",
+      "secretHint": "Inhalt, den nur ausgewählte Spieler sehen"
+    },
+    "secret": {
+      "audience": "Wer das sieht",
+      "whoSees": "Wer diesen Abschnitt sieht",
+      "label": "Bezeichnung (sieht nur die SL)",
+      "labelPlaceholder": "Zum Beispiel: Was der Wirt weiß",
+      "remove": "Geheimnis aufheben",
+      "alreadySecret": "Das steht schon in einem geheimen Abschnitt.",
+      "made": "Geheimer Abschnitt angelegt, sichtbar nur für die SL. Wer ihn sonst sieht, legst du in seiner Kopfzeile fest.",
+      "cannot": "Geheime Abschnitte können nur ganze Absätze der obersten Ebene umfassen, nicht Text in Listen oder Tabellen."
+    },
+    "conflict": {
+      "title": "Jemand anderes hat diese Seite geändert",
+      "body": "Lade ihre Fassung neu (deine ungespeicherten Änderungen gehen verloren) oder überschreibe sie mit deiner.",
+      "reload": "Ihre Fassung laden",
+      "overwrite": "Mit meiner überschreiben"
+    },
+    "state": {
+      "saved": "Gespeichert",
+      "pending": "Ungespeicherte Änderungen",
+      "saving": "Wird gespeichert …",
+      "error": "Speichern fehlgeschlagen. Behebe das Problem oben und schreib weiter.",
+      "conflict": "Nicht gespeichert: Die Seite wurde anderswo geändert"
+    }
+  },
+  "revisions": {
+    "open": "Versionen",
+    "title": "Versionen von {{title}}",
+    "list": "Versionen, neueste zuerst",
+    "changes": "Das Wiederherstellen dieser Version würde ändern:",
+    "added": "Hinzugefügt:",
+    "removed": "Entfernt:",
+    "unchanged": "Unverändert:",
+    "confirmWidening": "Beim Wiederherstellen sehen Spieler Inhalte, die ihnen jetzt verborgen sind. Trotzdem wiederherstellen.",
+    "restore": "Diese Version wiederherstellen"
   }
 }

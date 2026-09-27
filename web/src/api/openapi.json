@@ -38,7 +38,7 @@
             }
           },
           "400": {
-            "description": "The request body is not valid JSON.",
+            "description": "The request body is not valid JSON. Also: `X-View-As` was sent by someone who isn't a DM, or doesn't name an active player.",
             "content": {
               "application/json": {
                 "schema": {
@@ -58,7 +58,7 @@
             }
           },
           "403": {
-            "description": "The request did not come from this site (its Origin doesn't match PUBLIC_URL).",
+            "description": "The request did not come from this site (its Origin doesn't match PUBLIC_URL), or a DM viewing as a player tried to change something (view-as is read-only).",
             "content": {
               "application/json": {
                 "schema": {
@@ -127,7 +127,7 @@
             "description": "Password changed; other sessions ended."
           },
           "400": {
-            "description": "The request body is not valid JSON.",
+            "description": "The request body is not valid JSON. Also: `X-View-As` was sent by someone who isn't a DM, or doesn't name an active player.",
             "content": {
               "application/json": {
                 "schema": {
@@ -147,7 +147,7 @@
             }
           },
           "403": {
-            "description": "The request did not come from this site (its Origin doesn't match PUBLIC_URL).",
+            "description": "The request did not come from this site (its Origin doesn't match PUBLIC_URL), or a DM viewing as a player tried to change something (view-as is read-only).",
             "content": {
               "application/json": {
                 "schema": {
@@ -233,7 +233,7 @@
             }
           },
           "400": {
-            "description": "The request body is not valid JSON.",
+            "description": "The request body is not valid JSON. Also: `X-View-As` was sent by someone who isn't a DM, or doesn't name an active player.",
             "content": {
               "application/json": {
                 "schema": {
@@ -253,7 +253,7 @@
             }
           },
           "403": {
-            "description": "The request did not come from this site (its Origin doesn't match PUBLIC_URL).",
+            "description": "The request did not come from this site (its Origin doesn't match PUBLIC_URL), or a DM viewing as a player tried to change something (view-as is read-only).",
             "content": {
               "application/json": {
                 "schema": {
@@ -316,8 +316,18 @@
           "204": {
             "description": "Signed out; the session cookie is cleared."
           },
+          "400": {
+            "description": "`X-View-As` was sent by someone who isn't a DM, or doesn't name an active player.",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorEnvelope"
+                }
+              }
+            }
+          },
           "403": {
-            "description": "The request did not come from this site (its Origin doesn't match PUBLIC_URL).",
+            "description": "The request did not come from this site (its Origin doesn't match PUBLIC_URL), or a DM viewing as a player tried to change something (view-as is read-only).",
             "content": {
               "application/json": {
                 "schema": {
@@ -340,6 +350,16 @@
           "204": {
             "description": "All sessions ended; the session cookie is cleared."
           },
+          "400": {
+            "description": "`X-View-As` was sent by someone who isn't a DM, or doesn't name an active player.",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorEnvelope"
+                }
+              }
+            }
+          },
           "401": {
             "description": "Not signed in.",
             "content": {
@@ -351,7 +371,7 @@
             }
           },
           "403": {
-            "description": "The request did not come from this site (its Origin doesn't match PUBLIC_URL).",
+            "description": "The request did not come from this site (its Origin doesn't match PUBLIC_URL), or a DM viewing as a player tried to change something (view-as is read-only).",
             "content": {
               "application/json": {
                 "schema": {
@@ -382,6 +402,16 @@
               "application/json": {
                 "schema": {
                   "$ref": "#/components/schemas/MeView"
+                }
+              }
+            }
+          },
+          "400": {
+            "description": "`X-View-As` was sent by someone who isn't a DM, or doesn't name an active player.",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorEnvelope"
                 }
               }
             }
@@ -433,7 +463,7 @@
             }
           },
           "400": {
-            "description": "The link is not valid.",
+            "description": "The link is not valid. Also: `X-View-As` was sent by someone who isn't a DM, or doesn't name an active player.",
             "content": {
               "application/json": {
                 "schema": {
@@ -443,7 +473,7 @@
             }
           },
           "403": {
-            "description": "The request did not come from this site (its Origin doesn't match PUBLIC_URL).",
+            "description": "The request did not come from this site (its Origin doesn't match PUBLIC_URL), or a DM viewing as a player tried to change something (view-as is read-only).",
             "content": {
               "application/json": {
                 "schema": {
@@ -524,7 +554,7 @@
             }
           },
           "400": {
-            "description": "The link is not valid (unknown, used or expired).",
+            "description": "The link is not valid (unknown, used or expired). Also: `X-View-As` was sent by someone who isn't a DM, or doesn't name an active player.",
             "content": {
               "application/json": {
                 "schema": {
@@ -534,7 +564,7 @@
             }
           },
           "403": {
-            "description": "The request did not come from this site (its Origin doesn't match PUBLIC_URL).",
+            "description": "The request did not come from this site (its Origin doesn't match PUBLIC_URL), or a DM viewing as a player tried to change something (view-as is read-only).",
             "content": {
               "application/json": {
                 "schema": {
@@ -615,7 +645,7 @@
             }
           },
           "400": {
-            "description": "The setup token is not valid.",
+            "description": "The setup token is not valid. Also: `X-View-As` was sent by someone who isn't a DM, or doesn't name an active player.",
             "content": {
               "application/json": {
                 "schema": {
@@ -625,7 +655,7 @@
             }
           },
           "403": {
-            "description": "The request did not come from this site (its Origin doesn't match PUBLIC_URL).",
+            "description": "The request did not come from this site (its Origin doesn't match PUBLIC_URL), or a DM viewing as a player tried to change something (view-as is read-only).",
             "content": {
               "application/json": {
                 "schema": {
@@ -704,6 +734,16 @@
                 }
               }
             }
+          },
+          "400": {
+            "description": "`X-View-As` was sent by someone who isn't a DM, or doesn't name an active player.",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorEnvelope"
+                }
+              }
+            }
           }
         }
       }
@@ -722,6 +762,16 @@
               "application/json": {
                 "schema": {
                   "$ref": "#/components/schemas/HealthView"
+                }
+              }
+            }
+          },
+          "400": {
+            "description": "`X-View-As` was sent by someone who isn't a DM, or doesn't name an active player.",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorEnvelope"
                 }
               }
             }
@@ -756,6 +806,16 @@
                   "items": {
                     "$ref": "#/components/schemas/InviteView"
                   }
+                }
+              }
+            }
+          },
+          "400": {
+            "description": "`X-View-As` was sent by someone who isn't a DM, or doesn't name an active player.",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorEnvelope"
                 }
               }
             }
@@ -815,7 +875,7 @@
             }
           },
           "400": {
-            "description": "The request body is not valid JSON.",
+            "description": "The request body is not valid JSON. Also: `X-View-As` was sent by someone who isn't a DM, or doesn't name an active player.",
             "content": {
               "application/json": {
                 "schema": {
@@ -835,7 +895,7 @@
             }
           },
           "403": {
-            "description": "Only DMs manage invites. Also returned when the request did not come from this site (its Origin doesn't match PUBLIC_URL).",
+            "description": "Only DMs manage invites. Also: The request did not come from this site (its Origin doesn't match PUBLIC_URL), or a DM viewing as a player tried to change something (view-as is read-only).",
             "content": {
               "application/json": {
                 "schema": {
@@ -911,7 +971,7 @@
             }
           },
           "400": {
-            "description": "The invite is not valid.",
+            "description": "The invite is not valid. Also: `X-View-As` was sent by someone who isn't a DM, or doesn't name an active player.",
             "content": {
               "application/json": {
                 "schema": {
@@ -921,7 +981,7 @@
             }
           },
           "403": {
-            "description": "The request did not come from this site (its Origin doesn't match PUBLIC_URL).",
+            "description": "The request did not come from this site (its Origin doesn't match PUBLIC_URL), or a DM viewing as a player tried to change something (view-as is read-only).",
             "content": {
               "application/json": {
                 "schema": {
@@ -1012,7 +1072,7 @@
             }
           },
           "400": {
-            "description": "The invite is not valid (unknown, used, revoked or expired).",
+            "description": "The invite is not valid (unknown, used, revoked or expired). Also: `X-View-As` was sent by someone who isn't a DM, or doesn't name an active player.",
             "content": {
               "application/json": {
                 "schema": {
@@ -1022,7 +1082,7 @@
             }
           },
           "403": {
-            "description": "The request did not come from this site (its Origin doesn't match PUBLIC_URL).",
+            "description": "The request did not come from this site (its Origin doesn't match PUBLIC_URL), or a DM viewing as a player tried to change something (view-as is read-only).",
             "content": {
               "application/json": {
                 "schema": {
@@ -1097,6 +1157,16 @@
           "204": {
             "description": "Revoked."
           },
+          "400": {
+            "description": "`X-View-As` was sent by someone who isn't a DM, or doesn't name an active player.",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorEnvelope"
+                }
+              }
+            }
+          },
           "401": {
             "description": "Not signed in, or the session has ended.",
             "content": {
@@ -1108,7 +1178,7 @@
             }
           },
           "403": {
-            "description": "Only DMs manage invites. Also returned when the request did not come from this site (its Origin doesn't match PUBLIC_URL).",
+            "description": "Only DMs manage invites. Also: The request did not come from this site (its Origin doesn't match PUBLIC_URL), or a DM viewing as a player tried to change something (view-as is read-only).",
             "content": {
               "application/json": {
                 "schema": {
@@ -1119,6 +1189,1650 @@
           },
           "404": {
             "description": "No open invite with this id.",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorEnvelope"
+                }
+              }
+            }
+          }
+        },
+        "security": [
+          {
+            "session": []
+          }
+        ]
+      }
+    },
+    "/api/v1/pages": {
+      "post": {
+        "tags": [
+          "pages"
+        ],
+        "summary": "Creates a page. It starts DM-only unless an audience is given (INV-6).",
+        "operationId": "createPage",
+        "requestBody": {
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/CreatePageRequest"
+              }
+            }
+          },
+          "required": true
+        },
+        "responses": {
+          "201": {
+            "description": "The new page.",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/PageView"
+                }
+              }
+            }
+          },
+          "400": {
+            "description": "The request body is not valid JSON. Also: `X-View-As` was sent by someone who isn't a DM, or doesn't name an active player.",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorEnvelope"
+                }
+              }
+            }
+          },
+          "401": {
+            "description": "Not signed in, or the session has ended.",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorEnvelope"
+                }
+              }
+            }
+          },
+          "403": {
+            "description": "Only DMs create pages. Also: The request did not come from this site (its Origin doesn't match PUBLIC_URL), or a DM viewing as a player tried to change something (view-as is read-only).",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorEnvelope"
+                }
+              }
+            }
+          },
+          "413": {
+            "description": "The request body is too large.",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorEnvelope"
+                }
+              }
+            }
+          },
+          "415": {
+            "description": "The request body is not JSON.",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorEnvelope"
+                }
+              }
+            }
+          },
+          "422": {
+            "description": "A field is missing, has the wrong type, or is invalid.",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorEnvelope"
+                }
+              }
+            }
+          }
+        },
+        "security": [
+          {
+            "session": []
+          }
+        ]
+      }
+    },
+    "/api/v1/pages/{id}": {
+      "get": {
+        "tags": [
+          "pages"
+        ],
+        "summary": "A page as the viewer may see it.",
+        "operationId": "getPage",
+        "parameters": [
+          {
+            "name": "id",
+            "in": "path",
+            "description": "Page id",
+            "required": true,
+            "schema": {
+              "type": "string",
+              "format": "uuid"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "description": "The page.",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/PageView"
+                }
+              }
+            }
+          },
+          "400": {
+            "description": "`X-View-As` was sent by someone who isn't a DM, or doesn't name an active player.",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorEnvelope"
+                }
+              }
+            }
+          },
+          "401": {
+            "description": "Not signed in, or the session has ended.",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorEnvelope"
+                }
+              }
+            }
+          },
+          "404": {
+            "description": "No such page, or the viewer can't see it.",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorEnvelope"
+                }
+              }
+            }
+          }
+        },
+        "security": [
+          {
+            "session": []
+          }
+        ]
+      },
+      "delete": {
+        "tags": [
+          "pages"
+        ],
+        "summary": "Moves a page to the trash. It is hidden from everyone until restored, and purged after 30 days.",
+        "operationId": "trashPage",
+        "parameters": [
+          {
+            "name": "id",
+            "in": "path",
+            "description": "Page id",
+            "required": true,
+            "schema": {
+              "type": "string",
+              "format": "uuid"
+            }
+          }
+        ],
+        "responses": {
+          "204": {
+            "description": "In the trash."
+          },
+          "400": {
+            "description": "`X-View-As` was sent by someone who isn't a DM, or doesn't name an active player.",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorEnvelope"
+                }
+              }
+            }
+          },
+          "401": {
+            "description": "Not signed in, or the session has ended.",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorEnvelope"
+                }
+              }
+            }
+          },
+          "403": {
+            "description": "Only DMs delete pages. Also: The request did not come from this site (its Origin doesn't match PUBLIC_URL), or a DM viewing as a player tried to change something (view-as is read-only).",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorEnvelope"
+                }
+              }
+            }
+          },
+          "404": {
+            "description": "No such page (or it is already in the trash).",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorEnvelope"
+                }
+              }
+            }
+          }
+        },
+        "security": [
+          {
+            "session": []
+          }
+        ]
+      },
+      "patch": {
+        "tags": [
+          "pages"
+        ],
+        "summary": "Changes a page. Send the `version` the change is based on; a stale one gets 409.",
+        "operationId": "updatePage",
+        "parameters": [
+          {
+            "name": "id",
+            "in": "path",
+            "description": "Page id",
+            "required": true,
+            "schema": {
+              "type": "string",
+              "format": "uuid"
+            }
+          }
+        ],
+        "requestBody": {
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/UpdatePageRequest"
+              }
+            }
+          },
+          "required": true
+        },
+        "responses": {
+          "200": {
+            "description": "The updated page.",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/PageView"
+                }
+              }
+            }
+          },
+          "400": {
+            "description": "The request body is not valid JSON. Also: `X-View-As` was sent by someone who isn't a DM, or doesn't name an active player.",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorEnvelope"
+                }
+              }
+            }
+          },
+          "401": {
+            "description": "Not signed in, or the session has ended.",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorEnvelope"
+                }
+              }
+            }
+          },
+          "403": {
+            "description": "Only DMs change pages. Also: The request did not come from this site (its Origin doesn't match PUBLIC_URL), or a DM viewing as a player tried to change something (view-as is read-only).",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorEnvelope"
+                }
+              }
+            }
+          },
+          "404": {
+            "description": "No such page (or it is in the trash).",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorEnvelope"
+                }
+              }
+            }
+          },
+          "409": {
+            "description": "The page changed since `version`.",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorEnvelope"
+                }
+              }
+            }
+          },
+          "413": {
+            "description": "The request body is too large.",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorEnvelope"
+                }
+              }
+            }
+          },
+          "415": {
+            "description": "The request body is not JSON.",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorEnvelope"
+                }
+              }
+            }
+          },
+          "422": {
+            "description": "A field is missing, has the wrong type, or is invalid.",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorEnvelope"
+                }
+              }
+            }
+          }
+        },
+        "security": [
+          {
+            "session": []
+          }
+        ]
+      }
+    },
+    "/api/v1/pages/{id}/revisions": {
+      "get": {
+        "tags": [
+          "pages"
+        ],
+        "summary": "A page's revisions, newest first (DM only).",
+        "operationId": "listRevisions",
+        "parameters": [
+          {
+            "name": "id",
+            "in": "path",
+            "description": "Page id",
+            "required": true,
+            "schema": {
+              "type": "string",
+              "format": "uuid"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "description": "Revisions.",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "type": "array",
+                  "items": {
+                    "$ref": "#/components/schemas/RevisionSummaryView"
+                  }
+                }
+              }
+            }
+          },
+          "400": {
+            "description": "`X-View-As` was sent by someone who isn't a DM, or doesn't name an active player.",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorEnvelope"
+                }
+              }
+            }
+          },
+          "401": {
+            "description": "Not signed in, or the session has ended.",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorEnvelope"
+                }
+              }
+            }
+          },
+          "403": {
+            "description": "Only DMs see revisions.",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorEnvelope"
+                }
+              }
+            }
+          },
+          "404": {
+            "description": "No such page.",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorEnvelope"
+                }
+              }
+            }
+          }
+        },
+        "security": [
+          {
+            "session": []
+          }
+        ]
+      }
+    },
+    "/api/v1/pages/{id}/revisions/{revisionId}": {
+      "get": {
+        "tags": [
+          "pages"
+        ],
+        "summary": "One revision, with what restoring it would change (DM only).",
+        "operationId": "getRevision",
+        "parameters": [
+          {
+            "name": "id",
+            "in": "path",
+            "description": "Page id",
+            "required": true,
+            "schema": {
+              "type": "string",
+              "format": "uuid"
+            }
+          },
+          {
+            "name": "revisionId",
+            "in": "path",
+            "description": "Revision id",
+            "required": true,
+            "schema": {
+              "type": "string",
+              "format": "uuid"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "description": "The revision.",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/RevisionDetailView"
+                }
+              }
+            }
+          },
+          "400": {
+            "description": "`X-View-As` was sent by someone who isn't a DM, or doesn't name an active player.",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorEnvelope"
+                }
+              }
+            }
+          },
+          "401": {
+            "description": "Not signed in, or the session has ended.",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorEnvelope"
+                }
+              }
+            }
+          },
+          "403": {
+            "description": "Only DMs see revisions.",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorEnvelope"
+                }
+              }
+            }
+          },
+          "404": {
+            "description": "No such page or revision.",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorEnvelope"
+                }
+              }
+            }
+          }
+        },
+        "security": [
+          {
+            "session": []
+          }
+        ]
+      }
+    },
+    "/api/v1/pages/{id}/revisions/{revisionId}/restore": {
+      "post": {
+        "tags": [
+          "pages"
+        ],
+        "summary": "Restores a revision's title, summary, body and tags (ADR-025). If that would show hidden\ncontent to any player, the DM must confirm (`confirmWidening`), or the answer is 409.",
+        "operationId": "restoreRevision",
+        "parameters": [
+          {
+            "name": "id",
+            "in": "path",
+            "description": "Page id",
+            "required": true,
+            "schema": {
+              "type": "string",
+              "format": "uuid"
+            }
+          },
+          {
+            "name": "revisionId",
+            "in": "path",
+            "description": "Revision id",
+            "required": true,
+            "schema": {
+              "type": "string",
+              "format": "uuid"
+            }
+          }
+        ],
+        "requestBody": {
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/RestoreRevisionRequest"
+              }
+            }
+          },
+          "required": true
+        },
+        "responses": {
+          "200": {
+            "description": "The page with the revision's content.",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/PageView"
+                }
+              }
+            }
+          },
+          "400": {
+            "description": "The request body is not valid JSON. Also: `X-View-As` was sent by someone who isn't a DM, or doesn't name an active player.",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorEnvelope"
+                }
+              }
+            }
+          },
+          "401": {
+            "description": "Not signed in, or the session has ended.",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorEnvelope"
+                }
+              }
+            }
+          },
+          "403": {
+            "description": "Only DMs restore revisions. Also: The request did not come from this site (its Origin doesn't match PUBLIC_URL), or a DM viewing as a player tried to change something (view-as is read-only).",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorEnvelope"
+                }
+              }
+            }
+          },
+          "404": {
+            "description": "No such page or revision.",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorEnvelope"
+                }
+              }
+            }
+          },
+          "409": {
+            "description": "The page changed since `version`, or the restore needs confirmation.",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorEnvelope"
+                }
+              }
+            }
+          },
+          "413": {
+            "description": "The request body is too large.",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorEnvelope"
+                }
+              }
+            }
+          },
+          "415": {
+            "description": "The request body is not JSON.",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorEnvelope"
+                }
+              }
+            }
+          },
+          "422": {
+            "description": "A field is missing, has the wrong type, or is invalid.",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorEnvelope"
+                }
+              }
+            }
+          }
+        },
+        "security": [
+          {
+            "session": []
+          }
+        ]
+      }
+    },
+    "/api/v1/search": {
+      "get": {
+        "tags": [
+          "search"
+        ],
+        "summary": "Pages whose titles match the query, among those the viewer can see.",
+        "operationId": "searchPages",
+        "parameters": [
+          {
+            "name": "q",
+            "in": "query",
+            "description": "What to look for. Matching ignores case and accents.",
+            "required": false,
+            "schema": {
+              "type": "string"
+            }
+          },
+          {
+            "name": "mode",
+            "in": "query",
+            "required": false,
+            "schema": {
+              "type": "string",
+              "enum": [
+                "titles",
+                "full"
+              ]
+            }
+          },
+          {
+            "name": "kind",
+            "in": "query",
+            "description": "Only pages of this kind.",
+            "required": false,
+            "schema": {
+              "type": "string",
+              "description": "The kinds of page. Characters, regions, sites and session logs arrive in M4.",
+              "enum": [
+                "generic"
+              ]
+            }
+          },
+          {
+            "name": "universe",
+            "in": "query",
+            "description": "Only pages of this universe.",
+            "required": false,
+            "schema": {
+              "type": "string",
+              "format": "uuid"
+            }
+          },
+          {
+            "name": "limit",
+            "in": "query",
+            "description": "At most this many hits (1–50, default 20).",
+            "required": false,
+            "schema": {
+              "type": "integer",
+              "format": "int32",
+              "minimum": 0
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "description": "Matching pages, best first.",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "type": "array",
+                  "items": {
+                    "$ref": "#/components/schemas/SearchHitView"
+                  }
+                }
+              }
+            }
+          },
+          "400": {
+            "description": "`X-View-As` was sent by someone who isn't a DM, or doesn't name an active player.",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorEnvelope"
+                }
+              }
+            }
+          },
+          "401": {
+            "description": "Not signed in, or the session has ended.",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorEnvelope"
+                }
+              }
+            }
+          }
+        },
+        "security": [
+          {
+            "session": []
+          }
+        ]
+      }
+    },
+    "/api/v1/tags": {
+      "get": {
+        "tags": [
+          "tags"
+        ],
+        "summary": "Every tag with how many pages use it (DM only).",
+        "operationId": "listTags",
+        "responses": {
+          "200": {
+            "description": "Tags, by name.",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "type": "array",
+                  "items": {
+                    "$ref": "#/components/schemas/TagAdminView"
+                  }
+                }
+              }
+            }
+          },
+          "400": {
+            "description": "`X-View-As` was sent by someone who isn't a DM, or doesn't name an active player.",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorEnvelope"
+                }
+              }
+            }
+          },
+          "401": {
+            "description": "Not signed in, or the session has ended.",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorEnvelope"
+                }
+              }
+            }
+          },
+          "403": {
+            "description": "Only DMs manage tags.",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorEnvelope"
+                }
+              }
+            }
+          }
+        },
+        "security": [
+          {
+            "session": []
+          }
+        ]
+      }
+    },
+    "/api/v1/tags/{id}": {
+      "patch": {
+        "tags": [
+          "tags"
+        ],
+        "summary": "Renames a tag or changes whether players see it.",
+        "operationId": "updateTag",
+        "parameters": [
+          {
+            "name": "id",
+            "in": "path",
+            "description": "Tag id",
+            "required": true,
+            "schema": {
+              "type": "string",
+              "format": "uuid"
+            }
+          }
+        ],
+        "requestBody": {
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/UpdateTagRequest"
+              }
+            }
+          },
+          "required": true
+        },
+        "responses": {
+          "200": {
+            "description": "The updated tag.",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/TagAdminView"
+                }
+              }
+            }
+          },
+          "400": {
+            "description": "The request body is not valid JSON. Also: `X-View-As` was sent by someone who isn't a DM, or doesn't name an active player.",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorEnvelope"
+                }
+              }
+            }
+          },
+          "401": {
+            "description": "Not signed in, or the session has ended.",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorEnvelope"
+                }
+              }
+            }
+          },
+          "403": {
+            "description": "Only DMs manage tags. Also: The request did not come from this site (its Origin doesn't match PUBLIC_URL), or a DM viewing as a player tried to change something (view-as is read-only).",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorEnvelope"
+                }
+              }
+            }
+          },
+          "404": {
+            "description": "No such tag.",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorEnvelope"
+                }
+              }
+            }
+          },
+          "409": {
+            "description": "Another tag has that name.",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorEnvelope"
+                }
+              }
+            }
+          },
+          "413": {
+            "description": "The request body is too large.",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorEnvelope"
+                }
+              }
+            }
+          },
+          "415": {
+            "description": "The request body is not JSON.",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorEnvelope"
+                }
+              }
+            }
+          },
+          "422": {
+            "description": "A field is missing, has the wrong type, or is invalid.",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorEnvelope"
+                }
+              }
+            }
+          }
+        },
+        "security": [
+          {
+            "session": []
+          }
+        ]
+      }
+    },
+    "/api/v1/trash": {
+      "get": {
+        "tags": [
+          "pages"
+        ],
+        "summary": "The pages in the trash, most recently deleted first.",
+        "operationId": "listTrash",
+        "responses": {
+          "200": {
+            "description": "Trashed pages.",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "type": "array",
+                  "items": {
+                    "$ref": "#/components/schemas/TrashedPageView"
+                  }
+                }
+              }
+            }
+          },
+          "400": {
+            "description": "`X-View-As` was sent by someone who isn't a DM, or doesn't name an active player.",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorEnvelope"
+                }
+              }
+            }
+          },
+          "401": {
+            "description": "Not signed in, or the session has ended.",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorEnvelope"
+                }
+              }
+            }
+          },
+          "403": {
+            "description": "Only DMs see the trash.",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorEnvelope"
+                }
+              }
+            }
+          }
+        },
+        "security": [
+          {
+            "session": []
+          }
+        ]
+      }
+    },
+    "/api/v1/trash/{id}": {
+      "delete": {
+        "tags": [
+          "pages"
+        ],
+        "summary": "Deletes a trashed page for good, with its revisions.",
+        "operationId": "purgePage",
+        "parameters": [
+          {
+            "name": "id",
+            "in": "path",
+            "description": "Page id",
+            "required": true,
+            "schema": {
+              "type": "string",
+              "format": "uuid"
+            }
+          }
+        ],
+        "responses": {
+          "204": {
+            "description": "Deleted for good."
+          },
+          "400": {
+            "description": "`X-View-As` was sent by someone who isn't a DM, or doesn't name an active player.",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorEnvelope"
+                }
+              }
+            }
+          },
+          "401": {
+            "description": "Not signed in, or the session has ended.",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorEnvelope"
+                }
+              }
+            }
+          },
+          "403": {
+            "description": "Only DMs purge pages. Also: The request did not come from this site (its Origin doesn't match PUBLIC_URL), or a DM viewing as a player tried to change something (view-as is read-only).",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorEnvelope"
+                }
+              }
+            }
+          },
+          "404": {
+            "description": "No such page in the trash.",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorEnvelope"
+                }
+              }
+            }
+          }
+        },
+        "security": [
+          {
+            "session": []
+          }
+        ]
+      }
+    },
+    "/api/v1/trash/{id}/restore": {
+      "post": {
+        "tags": [
+          "pages"
+        ],
+        "summary": "Takes a page out of the trash; its mentions, backlinks and place in the tree come back.",
+        "operationId": "restorePage",
+        "parameters": [
+          {
+            "name": "id",
+            "in": "path",
+            "description": "Page id",
+            "required": true,
+            "schema": {
+              "type": "string",
+              "format": "uuid"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "description": "The restored page.",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/PageView"
+                }
+              }
+            }
+          },
+          "400": {
+            "description": "`X-View-As` was sent by someone who isn't a DM, or doesn't name an active player.",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorEnvelope"
+                }
+              }
+            }
+          },
+          "401": {
+            "description": "Not signed in, or the session has ended.",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorEnvelope"
+                }
+              }
+            }
+          },
+          "403": {
+            "description": "Only DMs restore pages. Also: The request did not come from this site (its Origin doesn't match PUBLIC_URL), or a DM viewing as a player tried to change something (view-as is read-only).",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorEnvelope"
+                }
+              }
+            }
+          },
+          "404": {
+            "description": "No such page in the trash.",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorEnvelope"
+                }
+              }
+            }
+          }
+        },
+        "security": [
+          {
+            "session": []
+          }
+        ]
+      }
+    },
+    "/api/v1/universes": {
+      "get": {
+        "tags": [
+          "universes"
+        ],
+        "summary": "The universes the viewer can see.",
+        "operationId": "listUniverses",
+        "responses": {
+          "200": {
+            "description": "Universes, by name.",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "type": "array",
+                  "items": {
+                    "$ref": "#/components/schemas/UniverseView"
+                  }
+                }
+              }
+            }
+          },
+          "400": {
+            "description": "`X-View-As` was sent by someone who isn't a DM, or doesn't name an active player.",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorEnvelope"
+                }
+              }
+            }
+          },
+          "401": {
+            "description": "Not signed in, or the session has ended.",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorEnvelope"
+                }
+              }
+            }
+          }
+        },
+        "security": [
+          {
+            "session": []
+          }
+        ]
+      },
+      "post": {
+        "tags": [
+          "universes"
+        ],
+        "summary": "Creates a universe. It starts DM-only unless an audience is given.",
+        "operationId": "createUniverse",
+        "requestBody": {
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/CreateUniverseRequest"
+              }
+            }
+          },
+          "required": true
+        },
+        "responses": {
+          "201": {
+            "description": "The new universe.",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/UniverseView"
+                }
+              }
+            }
+          },
+          "400": {
+            "description": "The request body is not valid JSON. Also: `X-View-As` was sent by someone who isn't a DM, or doesn't name an active player.",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorEnvelope"
+                }
+              }
+            }
+          },
+          "401": {
+            "description": "Not signed in, or the session has ended.",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorEnvelope"
+                }
+              }
+            }
+          },
+          "403": {
+            "description": "Only DMs create universes. Also: The request did not come from this site (its Origin doesn't match PUBLIC_URL), or a DM viewing as a player tried to change something (view-as is read-only).",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorEnvelope"
+                }
+              }
+            }
+          },
+          "413": {
+            "description": "The request body is too large.",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorEnvelope"
+                }
+              }
+            }
+          },
+          "415": {
+            "description": "The request body is not JSON.",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorEnvelope"
+                }
+              }
+            }
+          },
+          "422": {
+            "description": "A field is missing, has the wrong type, or is invalid.",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorEnvelope"
+                }
+              }
+            }
+          }
+        },
+        "security": [
+          {
+            "session": []
+          }
+        ]
+      }
+    },
+    "/api/v1/universes/{id}": {
+      "get": {
+        "tags": [
+          "universes"
+        ],
+        "summary": "One universe.",
+        "operationId": "getUniverse",
+        "parameters": [
+          {
+            "name": "id",
+            "in": "path",
+            "description": "Universe id",
+            "required": true,
+            "schema": {
+              "type": "string",
+              "format": "uuid"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "description": "The universe.",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/UniverseView"
+                }
+              }
+            }
+          },
+          "400": {
+            "description": "`X-View-As` was sent by someone who isn't a DM, or doesn't name an active player.",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorEnvelope"
+                }
+              }
+            }
+          },
+          "401": {
+            "description": "Not signed in, or the session has ended.",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorEnvelope"
+                }
+              }
+            }
+          },
+          "404": {
+            "description": "No such universe, or the viewer can't see it.",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorEnvelope"
+                }
+              }
+            }
+          }
+        },
+        "security": [
+          {
+            "session": []
+          }
+        ]
+      },
+      "delete": {
+        "tags": [
+          "universes"
+        ],
+        "summary": "Deletes an empty universe (no pages, not even in the trash).",
+        "operationId": "deleteUniverse",
+        "parameters": [
+          {
+            "name": "id",
+            "in": "path",
+            "description": "Universe id",
+            "required": true,
+            "schema": {
+              "type": "string",
+              "format": "uuid"
+            }
+          }
+        ],
+        "responses": {
+          "204": {
+            "description": "Deleted."
+          },
+          "400": {
+            "description": "`X-View-As` was sent by someone who isn't a DM, or doesn't name an active player.",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorEnvelope"
+                }
+              }
+            }
+          },
+          "401": {
+            "description": "Not signed in, or the session has ended.",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorEnvelope"
+                }
+              }
+            }
+          },
+          "403": {
+            "description": "Only DMs delete universes. Also: The request did not come from this site (its Origin doesn't match PUBLIC_URL), or a DM viewing as a player tried to change something (view-as is read-only).",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorEnvelope"
+                }
+              }
+            }
+          },
+          "404": {
+            "description": "No such universe.",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorEnvelope"
+                }
+              }
+            }
+          },
+          "409": {
+            "description": "The universe still has pages.",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorEnvelope"
+                }
+              }
+            }
+          }
+        },
+        "security": [
+          {
+            "session": []
+          }
+        ]
+      },
+      "patch": {
+        "tags": [
+          "universes"
+        ],
+        "summary": "Renames a universe, changes its audience or sets its home page.",
+        "operationId": "updateUniverse",
+        "parameters": [
+          {
+            "name": "id",
+            "in": "path",
+            "description": "Universe id",
+            "required": true,
+            "schema": {
+              "type": "string",
+              "format": "uuid"
+            }
+          }
+        ],
+        "requestBody": {
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/UpdateUniverseRequest"
+              }
+            }
+          },
+          "required": true
+        },
+        "responses": {
+          "200": {
+            "description": "The updated universe.",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/UniverseView"
+                }
+              }
+            }
+          },
+          "400": {
+            "description": "The request body is not valid JSON. Also: `X-View-As` was sent by someone who isn't a DM, or doesn't name an active player.",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorEnvelope"
+                }
+              }
+            }
+          },
+          "401": {
+            "description": "Not signed in, or the session has ended.",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorEnvelope"
+                }
+              }
+            }
+          },
+          "403": {
+            "description": "Only DMs change universes. Also: The request did not come from this site (its Origin doesn't match PUBLIC_URL), or a DM viewing as a player tried to change something (view-as is read-only).",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorEnvelope"
+                }
+              }
+            }
+          },
+          "404": {
+            "description": "No such universe.",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorEnvelope"
+                }
+              }
+            }
+          },
+          "413": {
+            "description": "The request body is too large.",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorEnvelope"
+                }
+              }
+            }
+          },
+          "415": {
+            "description": "The request body is not JSON.",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorEnvelope"
+                }
+              }
+            }
+          },
+          "422": {
+            "description": "A field is missing, has the wrong type, or is invalid.",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorEnvelope"
+                }
+              }
+            }
+          }
+        },
+        "security": [
+          {
+            "session": []
+          }
+        ]
+      }
+    },
+    "/api/v1/universes/{id}/tree": {
+      "get": {
+        "tags": [
+          "universes"
+        ],
+        "summary": "The navigation tree of a universe: every page the viewer can see, each under its nearest\nvisible ancestor.",
+        "operationId": "getPageTree",
+        "parameters": [
+          {
+            "name": "id",
+            "in": "path",
+            "description": "Universe id",
+            "required": true,
+            "schema": {
+              "type": "string",
+              "format": "uuid"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "description": "Visible pages, by title.",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "type": "array",
+                  "items": {
+                    "$ref": "#/components/schemas/TreeNodeView"
+                  }
+                }
+              }
+            }
+          },
+          "400": {
+            "description": "`X-View-As` was sent by someone who isn't a DM, or doesn't name an active player.",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorEnvelope"
+                }
+              }
+            }
+          },
+          "401": {
+            "description": "Not signed in, or the session has ended.",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorEnvelope"
+                }
+              }
+            }
+          },
+          "404": {
+            "description": "No such universe, or the viewer can't see it.",
             "content": {
               "application/json": {
                 "schema": {
@@ -1152,6 +2866,16 @@
                   "items": {
                     "$ref": "#/components/schemas/UserAdminView"
                   }
+                }
+              }
+            }
+          },
+          "400": {
+            "description": "`X-View-As` was sent by someone who isn't a DM, or doesn't name an active player.",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorEnvelope"
                 }
               }
             }
@@ -1225,7 +2949,7 @@
             }
           },
           "400": {
-            "description": "The request body is not valid JSON.",
+            "description": "The request body is not valid JSON. Also: `X-View-As` was sent by someone who isn't a DM, or doesn't name an active player.",
             "content": {
               "application/json": {
                 "schema": {
@@ -1245,7 +2969,7 @@
             }
           },
           "403": {
-            "description": "Only DMs manage accounts. Also returned when the request did not come from this site (its Origin doesn't match PUBLIC_URL).",
+            "description": "Only DMs manage accounts. Also: The request did not come from this site (its Origin doesn't match PUBLIC_URL), or a DM viewing as a player tried to change something (view-as is read-only).",
             "content": {
               "application/json": {
                 "schema": {
@@ -1342,6 +3066,16 @@
               }
             }
           },
+          "400": {
+            "description": "`X-View-As` was sent by someone who isn't a DM, or doesn't name an active player.",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorEnvelope"
+                }
+              }
+            }
+          },
           "401": {
             "description": "Not signed in, or the session has ended.",
             "content": {
@@ -1353,7 +3087,7 @@
             }
           },
           "403": {
-            "description": "Only DMs manage accounts. Also returned when the request did not come from this site (its Origin doesn't match PUBLIC_URL).",
+            "description": "Only DMs manage accounts. Also: The request did not come from this site (its Origin doesn't match PUBLIC_URL), or a DM viewing as a player tried to change something (view-as is read-only).",
             "content": {
               "application/json": {
                 "schema": {
@@ -1420,6 +3154,16 @@
               }
             }
           },
+          "400": {
+            "description": "`X-View-As` was sent by someone who isn't a DM, or doesn't name an active player.",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorEnvelope"
+                }
+              }
+            }
+          },
           "401": {
             "description": "Not signed in, or the session has ended.",
             "content": {
@@ -1431,7 +3175,7 @@
             }
           },
           "403": {
-            "description": "Only DMs manage accounts. Also returned when the request did not come from this site (its Origin doesn't match PUBLIC_URL).",
+            "description": "Only DMs manage accounts. Also: The request did not come from this site (its Origin doesn't match PUBLIC_URL), or a DM viewing as a player tried to change something (view-as is read-only).",
             "content": {
               "application/json": {
                 "schema": {
@@ -1498,6 +3242,16 @@
               }
             }
           },
+          "400": {
+            "description": "`X-View-As` was sent by someone who isn't a DM, or doesn't name an active player.",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorEnvelope"
+                }
+              }
+            }
+          },
           "401": {
             "description": "Not signed in, or the session has ended.",
             "content": {
@@ -1509,7 +3263,7 @@
             }
           },
           "403": {
-            "description": "Only DMs manage accounts. Also returned when the request did not come from this site (its Origin doesn't match PUBLIC_URL).",
+            "description": "Only DMs manage accounts. Also: The request did not come from this site (its Origin doesn't match PUBLIC_URL), or a DM viewing as a player tried to change something (view-as is read-only).",
             "content": {
               "application/json": {
                 "schema": {
@@ -1576,6 +3330,16 @@
               }
             }
           },
+          "400": {
+            "description": "`X-View-As` was sent by someone who isn't a DM, or doesn't name an active player.",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorEnvelope"
+                }
+              }
+            }
+          },
           "401": {
             "description": "Not signed in, or the session has ended.",
             "content": {
@@ -1587,7 +3351,7 @@
             }
           },
           "403": {
-            "description": "Only DMs manage accounts. Also returned when the request did not come from this site (its Origin doesn't match PUBLIC_URL).",
+            "description": "Only DMs manage accounts. Also: The request did not come from this site (its Origin doesn't match PUBLIC_URL), or a DM viewing as a player tried to change something (view-as is read-only).",
             "content": {
               "application/json": {
                 "schema": {
@@ -1644,6 +3408,16 @@
               }
             }
           },
+          "400": {
+            "description": "`X-View-As` was sent by someone who isn't a DM, or doesn't name an active player.",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorEnvelope"
+                }
+              }
+            }
+          },
           "401": {
             "description": "Not signed in, or the session has ended.",
             "content": {
@@ -1655,7 +3429,7 @@
             }
           },
           "403": {
-            "description": "Only DMs manage accounts. Also returned when the request did not come from this site (its Origin doesn't match PUBLIC_URL).",
+            "description": "Only DMs manage accounts. Also: The request did not come from this site (its Origin doesn't match PUBLIC_URL), or a DM viewing as a player tried to change something (view-as is read-only).",
             "content": {
               "application/json": {
                 "schema": {
@@ -1709,6 +3483,61 @@
         },
         "additionalProperties": false
       },
+      "Audience": {
+        "oneOf": [
+          {
+            "type": "object",
+            "required": [
+              "kind"
+            ],
+            "properties": {
+              "kind": {
+                "type": "string",
+                "enum": [
+                  "dm"
+                ]
+              }
+            }
+          },
+          {
+            "type": "object",
+            "required": [
+              "kind"
+            ],
+            "properties": {
+              "kind": {
+                "type": "string",
+                "enum": [
+                  "allPlayers"
+                ]
+              }
+            }
+          },
+          {
+            "type": "object",
+            "required": [
+              "players",
+              "kind"
+            ],
+            "properties": {
+              "players": {
+                "type": "array",
+                "items": {
+                  "type": "string",
+                  "format": "uuid"
+                }
+              },
+              "kind": {
+                "type": "string",
+                "enum": [
+                  "players"
+                ]
+              }
+            }
+          }
+        ],
+        "description": "JSON form of an audience: `{\"kind\":\"dm\"}`, `{\"kind\":\"allPlayers\"}` or\n`{\"kind\":\"players\",\"players\":[\"…\"]}`. Each variant carries a single-value tag, which keeps\nthe generated TypeScript a clean discriminated union."
+      },
       "ChangePasswordRequest": {
         "type": "object",
         "required": [
@@ -1737,6 +3566,107 @@
         },
         "additionalProperties": false
       },
+      "CreatePageRequest": {
+        "type": "object",
+        "required": [
+          "universeId",
+          "title"
+        ],
+        "properties": {
+          "universeId": {
+            "type": "string",
+            "format": "uuid"
+          },
+          "title": {
+            "type": "string"
+          },
+          "kind": {
+            "oneOf": [
+              {
+                "type": "null"
+              },
+              {
+                "$ref": "#/components/schemas/PageKind",
+                "description": "Defaults to a generic article."
+              }
+            ]
+          },
+          "parentId": {
+            "type": [
+              "string",
+              "null"
+            ],
+            "format": "uuid"
+          },
+          "summary": {
+            "type": [
+              "string",
+              "null"
+            ]
+          },
+          "body": {
+            "oneOf": [
+              {
+                "type": "null"
+              },
+              {
+                "$ref": "#/components/schemas/RichTextDoc",
+                "description": "TipTap JSON (SPEC §5.2); defaults to an empty document."
+              }
+            ]
+          },
+          "audience": {
+            "oneOf": [
+              {
+                "type": "null"
+              },
+              {
+                "$ref": "#/components/schemas/Audience",
+                "description": "Defaults to DM-only (INV-6): publishing is explicit."
+              }
+            ]
+          },
+          "tags": {
+            "type": [
+              "array",
+              "null"
+            ],
+            "items": {
+              "type": "string"
+            }
+          }
+        },
+        "additionalProperties": false
+      },
+      "CreateUniverseRequest": {
+        "type": "object",
+        "required": [
+          "name"
+        ],
+        "properties": {
+          "name": {
+            "type": "string"
+          },
+          "summary": {
+            "type": [
+              "string",
+              "null"
+            ]
+          },
+          "audience": {
+            "oneOf": [
+              {
+                "type": "null"
+              },
+              {
+                "$ref": "#/components/schemas/Audience",
+                "description": "Defaults to DM-only (ADR-022): publishing is explicit."
+              }
+            ]
+          }
+        },
+        "additionalProperties": false
+      },
       "CreatedInviteView": {
         "type": "object",
         "description": "A freshly created invite with its one-time link.",
@@ -1749,6 +3679,29 @@
             "$ref": "#/components/schemas/InviteView"
           },
           "url": {
+            "type": "string"
+          }
+        }
+      },
+      "DiffKind": {
+        "type": "string",
+        "enum": [
+          "unchanged",
+          "added",
+          "removed"
+        ]
+      },
+      "DiffLineView": {
+        "type": "object",
+        "required": [
+          "kind",
+          "text"
+        ],
+        "properties": {
+          "kind": {
+            "$ref": "#/components/schemas/DiffKind"
+          },
+          "text": {
             "type": "string"
           }
         }
@@ -1788,7 +3741,26 @@
               "last_dm",
               "user_inactive",
               "reset_invalid",
-              "invite_invalid"
+              "invite_invalid",
+              "invalid_title",
+              "invalid_summary",
+              "invalid_tag",
+              "invalid_universe_name",
+              "rich_text_invalid",
+              "rich_text_unsafe_link",
+              "rich_text_too_large",
+              "version_conflict",
+              "invalid_parent",
+              "invalid_universe",
+              "invalid_home_page",
+              "unknown_player",
+              "universe_not_empty",
+              "restore_widens",
+              "tag_exists",
+              "invalid_query",
+              "view_as_not_allowed",
+              "view_as_invalid",
+              "view_as_read_only"
             ]
           },
           "message": {
@@ -1841,6 +3813,13 @@
             "type": "string"
           }
         }
+      },
+      "HiddenKind": {
+        "type": "string",
+        "enum": [
+          "page",
+          "secretBlock"
+        ]
       },
       "InviteInfoView": {
         "type": "object",
@@ -1940,6 +3919,261 @@
           }
         }
       },
+      "MentionStatus": {
+        "type": "string",
+        "description": "How a mention's target looks from the DM's side (ADR-020).",
+        "enum": [
+          "ok",
+          "narrower",
+          "deleted",
+          "missing"
+        ]
+      },
+      "MentionStatusView": {
+        "type": "object",
+        "required": [
+          "pageId",
+          "status"
+        ],
+        "properties": {
+          "pageId": {
+            "type": "string",
+            "format": "uuid"
+          },
+          "status": {
+            "$ref": "#/components/schemas/MentionStatus"
+          }
+        }
+      },
+      "MentionTargetView": {
+        "type": "object",
+        "description": "A mentioned page the viewer can see, for hover previews (SPEC §5.2).",
+        "required": [
+          "id",
+          "title",
+          "slug",
+          "kind"
+        ],
+        "properties": {
+          "id": {
+            "type": "string",
+            "format": "uuid"
+          },
+          "title": {
+            "type": "string"
+          },
+          "slug": {
+            "type": "string"
+          },
+          "kind": {
+            "$ref": "#/components/schemas/PageKind"
+          },
+          "summary": {
+            "type": [
+              "string",
+              "null"
+            ]
+          }
+        }
+      },
+      "PageDmView": {
+        "type": "object",
+        "description": "What only DMs see about a page.",
+        "required": [
+          "version",
+          "audience",
+          "effectiveAudience",
+          "universeAudience",
+          "createdAt",
+          "updatedAt",
+          "secretBlocks",
+          "mentions",
+          "stillHidden"
+        ],
+        "properties": {
+          "version": {
+            "type": "integer",
+            "format": "int64",
+            "description": "For optimistic concurrency: send it back with every change (409 when stale)."
+          },
+          "audience": {
+            "$ref": "#/components/schemas/Audience"
+          },
+          "effectiveAudience": {
+            "$ref": "#/components/schemas/Audience",
+            "description": "The page's audience narrowed by its universe's."
+          },
+          "universeAudience": {
+            "$ref": "#/components/schemas/Audience"
+          },
+          "parentId": {
+            "type": [
+              "string",
+              "null"
+            ],
+            "format": "uuid",
+            "description": "The stored parent, even if players can't see it."
+          },
+          "createdAt": {
+            "type": "string",
+            "format": "date-time"
+          },
+          "updatedAt": {
+            "type": "string",
+            "format": "date-time"
+          },
+          "createdBy": {
+            "type": [
+              "string",
+              "null"
+            ]
+          },
+          "updatedBy": {
+            "type": [
+              "string",
+              "null"
+            ]
+          },
+          "secretBlocks": {
+            "type": "array",
+            "items": {
+              "$ref": "#/components/schemas/SecretBlockView"
+            }
+          },
+          "mentions": {
+            "type": "array",
+            "items": {
+              "$ref": "#/components/schemas/MentionStatusView"
+            }
+          },
+          "stillHidden": {
+            "type": "array",
+            "items": {
+              "$ref": "#/components/schemas/StillHiddenView"
+            }
+          }
+        }
+      },
+      "PageKind": {
+        "type": "string",
+        "description": "The kinds of page. Characters, regions, sites and session logs arrive in M4.",
+        "enum": [
+          "generic"
+        ]
+      },
+      "PageLinkView": {
+        "type": "object",
+        "description": "A link to a page the viewer can see.",
+        "required": [
+          "id",
+          "title",
+          "slug",
+          "kind"
+        ],
+        "properties": {
+          "id": {
+            "type": "string",
+            "format": "uuid"
+          },
+          "title": {
+            "type": "string"
+          },
+          "slug": {
+            "type": "string"
+          },
+          "kind": {
+            "$ref": "#/components/schemas/PageKind"
+          }
+        }
+      },
+      "PageView": {
+        "type": "object",
+        "description": "A page as one viewer may see it.",
+        "required": [
+          "id",
+          "universe",
+          "kind",
+          "title",
+          "slug"
+        ],
+        "properties": {
+          "id": {
+            "type": "string",
+            "format": "uuid"
+          },
+          "universe": {
+            "$ref": "#/components/schemas/UniverseLinkView"
+          },
+          "kind": {
+            "$ref": "#/components/schemas/PageKind"
+          },
+          "title": {
+            "type": "string"
+          },
+          "slug": {
+            "type": "string"
+          },
+          "summary": {
+            "type": [
+              "string",
+              "null"
+            ]
+          },
+          "body": {
+            "oneOf": [
+              {
+                "type": "null"
+              },
+              {
+                "$ref": "#/components/schemas/RichTextDoc"
+              }
+            ]
+          },
+          "tags": {
+            "type": "array",
+            "items": {
+              "$ref": "#/components/schemas/TagView"
+            }
+          },
+          "ancestors": {
+            "type": "array",
+            "items": {
+              "$ref": "#/components/schemas/PageLinkView"
+            },
+            "description": "Visible ancestors, root first (breadcrumbs)."
+          },
+          "children": {
+            "type": "array",
+            "items": {
+              "$ref": "#/components/schemas/PageLinkView"
+            }
+          },
+          "backlinks": {
+            "type": "array",
+            "items": {
+              "$ref": "#/components/schemas/PageLinkView"
+            },
+            "description": "Pages that mention this one where the viewer can see the mention (\"Referenced by\")."
+          },
+          "mentions": {
+            "type": "array",
+            "items": {
+              "$ref": "#/components/schemas/MentionTargetView"
+            },
+            "description": "The pages mentioned in the visible body that the viewer can see, for hover previews."
+          },
+          "dm": {
+            "oneOf": [
+              {
+                "type": "null"
+              },
+              {
+                "$ref": "#/components/schemas/PageDmView"
+              }
+            ]
+          }
+        }
+      },
       "ResetInfoView": {
         "type": "object",
         "description": "What the holder of a reset link may learn before choosing a new password.",
@@ -1997,12 +4231,181 @@
         },
         "additionalProperties": false
       },
+      "RestoreRevisionRequest": {
+        "type": "object",
+        "required": [
+          "version"
+        ],
+        "properties": {
+          "version": {
+            "type": "integer",
+            "format": "int64"
+          },
+          "confirmWidening": {
+            "type": "boolean",
+            "description": "Set after the DM confirmed that restoring may show hidden content to players."
+          }
+        },
+        "additionalProperties": false
+      },
+      "RevisionDetailView": {
+        "type": "object",
+        "required": [
+          "id",
+          "createdAt",
+          "updatedAt",
+          "title",
+          "body",
+          "tags",
+          "changes",
+          "widensAudience"
+        ],
+        "properties": {
+          "id": {
+            "type": "string",
+            "format": "uuid"
+          },
+          "createdAt": {
+            "type": "string",
+            "format": "date-time"
+          },
+          "updatedAt": {
+            "type": "string",
+            "format": "date-time"
+          },
+          "author": {
+            "type": [
+              "string",
+              "null"
+            ]
+          },
+          "title": {
+            "type": "string"
+          },
+          "summary": {
+            "type": [
+              "string",
+              "null"
+            ]
+          },
+          "body": {
+            "$ref": "#/components/schemas/RichTextDoc"
+          },
+          "tags": {
+            "type": "array",
+            "items": {
+              "type": "string"
+            }
+          },
+          "changes": {
+            "type": "array",
+            "items": {
+              "$ref": "#/components/schemas/DiffLineView"
+            },
+            "description": "What restoring this revision would change, line by line, from the current content."
+          },
+          "widensAudience": {
+            "type": "boolean",
+            "description": "Restoring would let some player see content that is hidden from them now."
+          }
+        }
+      },
+      "RevisionSummaryView": {
+        "type": "object",
+        "required": [
+          "id",
+          "createdAt",
+          "updatedAt",
+          "title"
+        ],
+        "properties": {
+          "id": {
+            "type": "string",
+            "format": "uuid"
+          },
+          "createdAt": {
+            "type": "string",
+            "format": "date-time"
+          },
+          "updatedAt": {
+            "type": "string",
+            "format": "date-time",
+            "description": "Autosaves by the same person within 10 minutes update one revision."
+          },
+          "author": {
+            "type": [
+              "string",
+              "null"
+            ]
+          },
+          "title": {
+            "type": "string"
+          }
+        }
+      },
+      "RichTextDoc": {
+        "type": "object",
+        "description": "A TipTap/ProseMirror JSON document restricted to the rich-text allowlist (SPEC §5.2).",
+        "additionalProperties": true
+      },
       "Role": {
         "type": "string",
         "enum": [
           "dm",
           "player"
         ]
+      },
+      "SearchHitView": {
+        "type": "object",
+        "required": [
+          "id",
+          "title",
+          "slug",
+          "kind",
+          "universeId"
+        ],
+        "properties": {
+          "id": {
+            "type": "string",
+            "format": "uuid"
+          },
+          "title": {
+            "type": "string"
+          },
+          "slug": {
+            "type": "string"
+          },
+          "kind": {
+            "$ref": "#/components/schemas/PageKind"
+          },
+          "universeId": {
+            "type": "string",
+            "format": "uuid"
+          },
+          "summary": {
+            "type": [
+              "string",
+              "null"
+            ]
+          }
+        }
+      },
+      "SecretBlockView": {
+        "type": "object",
+        "description": "A secret block's effective audience, for the editor's indicator (INV-3).",
+        "required": [
+          "id",
+          "effectiveAudience"
+        ],
+        "properties": {
+          "id": {
+            "type": "string",
+            "format": "uuid"
+          },
+          "effectiveAudience": {
+            "$ref": "#/components/schemas/Audience"
+          }
+        }
       },
       "SetupRequest": {
         "type": "object",
@@ -2041,6 +4444,251 @@
           }
         }
       },
+      "StillHiddenView": {
+        "type": "object",
+        "description": "An element of the page that not every player can see yet (the DM's \"Still hidden\" list).",
+        "required": [
+          "kind",
+          "id",
+          "effectiveAudience"
+        ],
+        "properties": {
+          "kind": {
+            "$ref": "#/components/schemas/HiddenKind"
+          },
+          "id": {
+            "type": "string",
+            "format": "uuid",
+            "description": "The page's or the secret block's id."
+          },
+          "label": {
+            "type": [
+              "string",
+              "null"
+            ]
+          },
+          "excerpt": {
+            "type": [
+              "string",
+              "null"
+            ],
+            "description": "The start of the hidden text, to recognize it by."
+          },
+          "effectiveAudience": {
+            "$ref": "#/components/schemas/Audience"
+          }
+        }
+      },
+      "TagAdminView": {
+        "type": "object",
+        "description": "A tag in DM tag management.",
+        "required": [
+          "id",
+          "name",
+          "playerVisible",
+          "pages"
+        ],
+        "properties": {
+          "id": {
+            "type": "string",
+            "format": "uuid"
+          },
+          "name": {
+            "type": "string"
+          },
+          "playerVisible": {
+            "type": "boolean"
+          },
+          "pages": {
+            "type": "integer",
+            "format": "int64",
+            "description": "How many pages (trashed ones included) carry the tag."
+          }
+        }
+      },
+      "TagView": {
+        "type": "object",
+        "description": "A tag. `playerVisible` is only sent to DMs; players only ever receive player-visible tags.",
+        "required": [
+          "name"
+        ],
+        "properties": {
+          "name": {
+            "type": "string"
+          },
+          "playerVisible": {
+            "type": [
+              "boolean",
+              "null"
+            ]
+          }
+        }
+      },
+      "TrashedPageView": {
+        "type": "object",
+        "description": "A page in the trash (DM only).",
+        "required": [
+          "id",
+          "title",
+          "kind",
+          "universe",
+          "deletedAt",
+          "purgeAt"
+        ],
+        "properties": {
+          "id": {
+            "type": "string",
+            "format": "uuid"
+          },
+          "title": {
+            "type": "string"
+          },
+          "kind": {
+            "$ref": "#/components/schemas/PageKind"
+          },
+          "universe": {
+            "$ref": "#/components/schemas/UniverseLinkView"
+          },
+          "deletedAt": {
+            "type": "string",
+            "format": "date-time"
+          },
+          "purgeAt": {
+            "type": "string",
+            "format": "date-time",
+            "description": "When the page is deleted for good."
+          },
+          "deletedBy": {
+            "type": [
+              "string",
+              "null"
+            ]
+          }
+        }
+      },
+      "TreeNodeView": {
+        "type": "object",
+        "description": "A page in the navigation tree.",
+        "required": [
+          "id",
+          "title",
+          "slug",
+          "kind"
+        ],
+        "properties": {
+          "id": {
+            "type": "string",
+            "format": "uuid"
+          },
+          "title": {
+            "type": "string"
+          },
+          "slug": {
+            "type": "string"
+          },
+          "kind": {
+            "$ref": "#/components/schemas/PageKind"
+          },
+          "parentId": {
+            "type": [
+              "string",
+              "null"
+            ],
+            "format": "uuid",
+            "description": "The nearest visible ancestor; absent at the root."
+          }
+        }
+      },
+      "UniverseDmView": {
+        "type": "object",
+        "description": "What only DMs see about a universe.",
+        "required": [
+          "audience",
+          "createdAt",
+          "updatedAt"
+        ],
+        "properties": {
+          "audience": {
+            "$ref": "#/components/schemas/Audience"
+          },
+          "homePageId": {
+            "type": [
+              "string",
+              "null"
+            ],
+            "format": "uuid",
+            "description": "The stored home page, even when players can't see it."
+          },
+          "createdAt": {
+            "type": "string",
+            "format": "date-time"
+          },
+          "updatedAt": {
+            "type": "string",
+            "format": "date-time"
+          }
+        }
+      },
+      "UniverseLinkView": {
+        "type": "object",
+        "required": [
+          "id",
+          "name"
+        ],
+        "properties": {
+          "id": {
+            "type": "string",
+            "format": "uuid"
+          },
+          "name": {
+            "type": "string"
+          }
+        }
+      },
+      "UniverseView": {
+        "type": "object",
+        "description": "A universe as one viewer may see it.",
+        "required": [
+          "id",
+          "name"
+        ],
+        "properties": {
+          "id": {
+            "type": "string",
+            "format": "uuid"
+          },
+          "name": {
+            "type": "string"
+          },
+          "summary": {
+            "type": [
+              "string",
+              "null"
+            ]
+          },
+          "homePage": {
+            "oneOf": [
+              {
+                "type": "null"
+              },
+              {
+                "$ref": "#/components/schemas/PageLinkView",
+                "description": "The home page, if the viewer can see it."
+              }
+            ]
+          },
+          "dm": {
+            "oneOf": [
+              {
+                "type": "null"
+              },
+              {
+                "$ref": "#/components/schemas/UniverseDmView"
+              }
+            ]
+          }
+        }
+      },
       "UpdateAccountRequest": {
         "type": "object",
         "required": [
@@ -2049,6 +4697,126 @@
         "properties": {
           "displayName": {
             "type": "string"
+          }
+        },
+        "additionalProperties": false
+      },
+      "UpdatePageRequest": {
+        "type": "object",
+        "required": [
+          "version"
+        ],
+        "properties": {
+          "version": {
+            "type": "integer",
+            "format": "int64",
+            "description": "The version this change is based on (409 `version_conflict` if the page moved on)."
+          },
+          "title": {
+            "type": [
+              "string",
+              "null"
+            ]
+          },
+          "summary": {
+            "type": [
+              "string",
+              "null"
+            ],
+            "description": "`null` removes the summary."
+          },
+          "body": {
+            "oneOf": [
+              {
+                "type": "null"
+              },
+              {
+                "$ref": "#/components/schemas/RichTextDoc"
+              }
+            ]
+          },
+          "tags": {
+            "type": [
+              "array",
+              "null"
+            ],
+            "items": {
+              "type": "string"
+            }
+          },
+          "parentId": {
+            "type": [
+              "string",
+              "null"
+            ],
+            "format": "uuid",
+            "description": "`null` moves the page to the top level."
+          },
+          "audience": {
+            "oneOf": [
+              {
+                "type": "null"
+              },
+              {
+                "$ref": "#/components/schemas/Audience"
+              }
+            ]
+          }
+        },
+        "additionalProperties": false
+      },
+      "UpdateTagRequest": {
+        "type": "object",
+        "properties": {
+          "name": {
+            "type": [
+              "string",
+              "null"
+            ]
+          },
+          "playerVisible": {
+            "type": [
+              "boolean",
+              "null"
+            ],
+            "description": "Whether players see this tag on the pages they can see."
+          }
+        },
+        "additionalProperties": false
+      },
+      "UpdateUniverseRequest": {
+        "type": "object",
+        "properties": {
+          "name": {
+            "type": [
+              "string",
+              "null"
+            ]
+          },
+          "summary": {
+            "type": [
+              "string",
+              "null"
+            ],
+            "description": "`null` removes the summary."
+          },
+          "audience": {
+            "oneOf": [
+              {
+                "type": "null"
+              },
+              {
+                "$ref": "#/components/schemas/Audience"
+              }
+            ]
+          },
+          "homePageId": {
+            "type": [
+              "string",
+              "null"
+            ],
+            "format": "uuid",
+            "description": "A page of this universe, or `null` for none."
           }
         },
         "additionalProperties": false
@@ -2142,6 +4910,22 @@
     {
       "name": "invites",
       "description": "Player invites."
+    },
+    {
+      "name": "universes",
+      "description": "Universes and their navigation trees."
+    },
+    {
+      "name": "pages",
+      "description": "Pages, revisions and the trash."
+    },
+    {
+      "name": "search",
+      "description": "Search over the pages the viewer can see."
+    },
+    {
+      "name": "tags",
+      "description": "Tag management for DMs."
     }
   ]
 }

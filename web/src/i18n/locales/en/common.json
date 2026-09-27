@@ -15,9 +15,19 @@
     "open": "Open navigation",
     "close": "Close navigation",
     "title": "Navigation",
-    "empty": "Nothing here yet. Your world starts with its first page.",
     "adminSection": "Game master",
-    "players": "Players & invites"
+    "players": "Players & invites",
+    "universe": "Universe",
+    "noUniverses": "Nothing has been shared with you yet.",
+    "noUniversesDm": "No universes yet.",
+    "allUniverses": "All universes",
+    "articles": "Articles",
+    "noPages": "No pages yet.",
+    "expand": "Show pages under {{title}}",
+    "collapse": "Hide pages under {{title}}",
+    "universes": "Universes",
+    "tags": "Tags",
+    "trash": "Trash"
   },
   "theme": {
     "label": "Theme",
@@ -45,13 +55,11 @@
   },
   "home": {
     "title": "Welcome to {{product}}",
-    "intro": "Document your world, reveal it to your players one secret at a time, and look anything up at the table.",
-    "status": {
-      "label": "Server",
-      "checking": "Checking the server…",
-      "ok": "Running, version {{version}}",
-      "error": "The server isn't answering. Check that it's running, then reload this page."
-    }
+    "intro": "Your campaign codex. Pick a universe to start reading.",
+    "universes": "Universes",
+    "empty": "Nothing has been shared with you yet. Your DM reveals pages as the campaign goes on.",
+    "emptyDm": "No universes yet. Create the first one to start writing.",
+    "createUniverse": "Create a universe"
   },
   "notFound": {
     "title": "Page not found",
@@ -180,6 +188,42 @@
         "body": "Send this link to {{name}}. It works once, for 24 hours, and replaces any earlier link.",
         "link": "Reset link"
       }
+    },
+    "universes": {
+      "title": "Universes",
+      "intro": "A universe holds a world, plane or setting. Every page belongs to one. A universe’s audience narrows everything in it.",
+      "create": "Create universe",
+      "createTitle": "Create a universe",
+      "editTitle": "Edit {{name}}",
+      "empty": "No universes yet.",
+      "edit": "Edit",
+      "delete": "Delete",
+      "deleteTitle": "Delete {{name}}?",
+      "deleteBody": "Only empty universes can be deleted. Move its pages away and empty them from the trash first.",
+      "name": "Name",
+      "summary": "Summary",
+      "summaryHint": "One line about this universe, shown to everyone who can see it.",
+      "audience": "Who can see this universe",
+      "homePage": "Home page",
+      "noHomePage": "No home page"
+    },
+    "trash": {
+      "title": "Trash",
+      "intro": "Pages in the trash are hidden from everyone. Restore them, or they are deleted for good after 30 days.",
+      "empty": "The trash is empty.",
+      "meta": "{{universe}} · deleted {{deleted}} · deleted for good {{purge}}",
+      "restore": "Restore",
+      "purge": "Delete for good",
+      "purgeTitle": "Delete {{title}} for good?",
+      "purgeBody": "The page and its revisions are gone for good. Pages under it move up one level."
+    },
+    "tags": {
+      "title": "Tags",
+      "intro": "Tags help DMs organize pages. Players only see tags you mark player-visible.",
+      "empty": "No tags yet. Add them while editing a page.",
+      "pages_one": "On {{count}} page",
+      "pages_other": "On {{count}} pages",
+      "playerVisible": "Players see this tag"
     }
   },
   "errors": {
@@ -209,6 +253,189 @@
     "invalid_json": "The request could not be read. Reload the page and try again.",
     "invalid_body": "The request could not be read. Reload the page and try again.",
     "unsupported_media_type": "The request could not be read. Reload the page and try again.",
-    "payload_too_large": "That is too large to send."
+    "payload_too_large": "That is too large to send.",
+    "invalid_title": "Titles are 1–200 characters.",
+    "invalid_summary": "Summaries are at most 300 characters.",
+    "invalid_tag": "Tags are 1–40 characters, and a page has at most 50.",
+    "invalid_universe_name": "Universe names are 1–100 characters.",
+    "rich_text_invalid": "The text contains formatting that isn’t supported. Undo the last change and try again.",
+    "rich_text_unsafe_link": "Links must start with http://, https:// or mailto:.",
+    "rich_text_too_large": "The text is too long or too deeply nested.",
+    "version_conflict": "Someone else changed this page. Reload it to see their changes.",
+    "invalid_parent": "Choose a parent page of a fitting kind in the same universe, not this page or one below it.",
+    "invalid_universe": "Choose an existing universe.",
+    "invalid_home_page": "The home page must be a page of this universe.",
+    "unknown_player": "The audience names someone who isn’t a player. Choose from the list.",
+    "universe_not_empty": "This universe still has pages. Move them away and empty them from the trash first.",
+    "restore_widens": "Restoring this revision would show hidden content to players. Confirm to restore anyway.",
+    "tag_exists": "Another tag already has that name.",
+    "invalid_query": "The search couldn’t be understood. Try different words.",
+    "view_as_not_allowed": "Only DMs can view the wiki as a player.",
+    "view_as_invalid": "That player can’t be viewed as. Choose an active player.",
+    "view_as_read_only": "Viewing as a player is read-only. Switch back to your own view to make changes."
+  },
+  "universe": {
+    "openHome": "Open the home page: {{title}}",
+    "pages": "Pages",
+    "empty": "Nothing here is visible to you yet.",
+    "emptyDm": "No pages yet. Create the first one."
+  },
+  "audience": {
+    "dmOnly": "DM only",
+    "allPlayers": "All players",
+    "specificPlayers": "Specific players",
+    "unknownPlayer": "a former player",
+    "visibleTo": "Visible to {{audience}}",
+    "effectively": "Effectively: {{audience}}",
+    "narrowedTo": "Effectively visible to {{audience}}: the universe or page narrows this.",
+    "noPlayers": "No players yet. Invite someone from Players & invites.",
+    "nobodyYet": "Tick at least one player. Until then, only DMs can see this.",
+    "deactivated": "{{name}} (deactivated)"
+  },
+  "mention": {
+    "ok": "Everyone who can see this can open the linked page.",
+    "narrower": "Some players who can see this can’t see the linked page. For them it’s plain text.",
+    "deleted": "The linked page is in the trash. Restore it to bring the link back.",
+    "missing": "The linked page no longer exists."
+  },
+  "reveal": {
+    "toAll": "Reveal to all players",
+    "to": "Reveal to…",
+    "apply": "Save audience",
+    "pageToAll": "Reveal page to all players"
+  },
+  "stillHidden": {
+    "title": "Still hidden",
+    "none": "Every player who can see this page sees all of it.",
+    "page": "This page",
+    "secretBlock": "Secret block"
+  },
+  "viewAs": {
+    "menu": "View the wiki as a player",
+    "button": "View as",
+    "title": "View as player",
+    "noPlayers": "No active players yet",
+    "current": "(current)",
+    "stop": "Back to my own view",
+    "stopShort": "Stop viewing as player",
+    "bannerLabel": "Viewing as a player",
+    "banner": "You’re viewing the wiki as {{name}}. You see exactly what they see, and nothing can be changed."
+  },
+  "page": {
+    "new": "New page",
+    "newChild": "New page under this one",
+    "newTitle": "Create a page",
+    "newIntro": "New pages are visible only to DMs until you publish them.",
+    "title": "Title",
+    "create": "Create page",
+    "breadcrumbs": "Where this page sits",
+    "tags": "Tags",
+    "tagsHint": "Press Enter or a comma to add a tag. Tags are for DMs unless marked player-visible.",
+    "removeTag": "Remove tag {{tag}}",
+    "tagDmOnly": "Only DMs see this tag",
+    "empty": "There’s nothing written here yet.",
+    "emptyDm": "This page has no text yet. Edit it to start writing.",
+    "children": "Pages under this one",
+    "backlinks": "Referenced by",
+    "visibleToAll": "All players can see this page.",
+    "edit": "Edit",
+    "trash": "Move to trash",
+    "trashTitle": "Move {{title}} to the trash?",
+    "trashBody": "The page disappears for everyone, and mentions of it turn into plain text. You can restore it from the trash for 30 days.",
+    "summary": "Summary",
+    "summaryHint": "Everyone who can see this page sees the summary, including in previews. {{left}} characters left.",
+    "audience": "Who can see this page",
+    "parent": "Parent page",
+    "noParent": "None (top level)",
+    "body": "Text"
+  },
+  "editor": {
+    "placeholder": "Start writing. Type / for blocks, @ or [[ to link a page.",
+    "help": "Type / for headings, lists, tables and secret blocks. Type @ or [[ to link a page.",
+    "toolbar": "Formatting",
+    "bold": "Bold",
+    "italic": "Italic",
+    "underline": "Underline",
+    "strike": "Strikethrough",
+    "highlight": "Highlight",
+    "link": "Link",
+    "linkAddress": "Link address",
+    "linkInvalid": "Links must start with http://, https:// or mailto:.",
+    "linkApply": "Apply link",
+    "linkRemove": "Remove link",
+    "heading2": "Heading",
+    "heading3": "Subheading",
+    "bulletList": "Bulleted list",
+    "orderedList": "Numbered list",
+    "blockquote": "Quote",
+    "makeSecret": "Make secret…",
+    "undo": "Undo",
+    "redo": "Redo",
+    "editing": "Editing",
+    "done": "Done",
+    "viewPage": "View the page",
+    "documentTitle": "Editing {{title}}",
+    "viewingAs": "You’re viewing the wiki as a player, which is read-only. Switch back to your own view to edit.",
+    "mention": {
+      "label": "Link a page",
+      "empty": "Type to find a page.",
+      "create": "Create page “{{title}}”"
+    },
+    "slash": {
+      "label": "Insert a block",
+      "empty": "No matching block.",
+      "heading2": "Heading",
+      "heading2Hint": "A section heading",
+      "heading3": "Subheading",
+      "heading3Hint": "A smaller heading",
+      "heading4": "Minor heading",
+      "heading4Hint": "The smallest heading",
+      "bulletList": "Bulleted list",
+      "bulletListHint": "A simple list",
+      "orderedList": "Numbered list",
+      "orderedListHint": "A list with numbers",
+      "blockquote": "Quote",
+      "blockquoteHint": "A quotation or a handout",
+      "table": "Table",
+      "tableHint": "Three by three, with a header row",
+      "horizontalRule": "Divider",
+      "horizontalRuleHint": "A line between sections",
+      "secret": "Secret",
+      "secretHint": "Content only chosen players can see"
+    },
+    "secret": {
+      "audience": "Who sees this",
+      "whoSees": "Who can see this block",
+      "label": "Label (only DMs see it)",
+      "labelPlaceholder": "For example: what the innkeeper knows",
+      "remove": "Remove secret",
+      "alreadySecret": "This is already inside a secret block.",
+      "made": "Made a secret block, visible to DMs only. Choose who else sees it in its header.",
+      "cannot": "Secret blocks can only wrap whole top-level paragraphs, not text inside lists or tables."
+    },
+    "conflict": {
+      "title": "Someone else changed this page",
+      "body": "Reload to see their version (your unsaved changes are lost), or overwrite it with yours.",
+      "reload": "Reload their version",
+      "overwrite": "Overwrite with mine"
+    },
+    "state": {
+      "saved": "Saved",
+      "pending": "Unsaved changes",
+      "saving": "Saving…",
+      "error": "Couldn’t save. Fix the problem above and keep editing.",
+      "conflict": "Not saved: the page changed elsewhere"
+    }
+  },
+  "revisions": {
+    "open": "Revisions",
+    "title": "Revisions of {{title}}",
+    "list": "Revisions, newest first",
+    "changes": "Restoring this revision would change:",
+    "added": "Added:",
+    "removed": "Removed:",
+    "unchanged": "Unchanged:",
+    "confirmWidening": "Restoring shows content to players that is hidden from them now. Restore anyway.",
+    "restore": "Restore this revision"
   }
 }
