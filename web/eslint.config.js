@@ -51,6 +51,16 @@ export default defineConfig([
           message: 'Never write HTML strings into the DOM (INV-7).',
         },
       ],
+      // TanStack Router's control flow throws redirect() / notFound() objects by design.
+      '@typescript-eslint/only-throw-error': [
+        'error',
+        {
+          allow: [
+            { from: 'package', package: '@tanstack/router-core', name: 'Redirect' },
+            { from: 'package', package: '@tanstack/router-core', name: 'NotFoundError' },
+          ],
+        },
+      ],
       // ADR-009: only MIT TipTap packages.
       'no-restricted-imports': [
         'error',

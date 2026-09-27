@@ -37,6 +37,17 @@ export function DropdownMenuContent({
   )
 }
 
+const itemClass =
+  'relative flex cursor-default items-center gap-2 rounded-sm px-2 py-1.5 text-sm outline-hidden select-none data-[disabled]:opacity-50 data-[highlighted]:bg-ink/6 data-[highlighted]:outline-2 data-[highlighted]:-outline-offset-2 data-[highlighted]:outline-verdigris [&_svg]:size-4 [&_svg]:shrink-0'
+
+export function DropdownMenuItem({ className, ...props }: ComponentProps<typeof Primitive.Item>) {
+  return <Primitive.Item className={cn(itemClass, className)} {...props} />
+}
+
+export function DropdownMenuSeparator({ className, ...props }: ComponentProps<typeof Primitive.Separator>) {
+  return <Primitive.Separator className={cn('my-1 h-px bg-line', className)} {...props} />
+}
+
 export function DropdownMenuLabel({ className, ...props }: ComponentProps<typeof Primitive.Label>) {
   return (
     <Primitive.Label className={cn('px-2 py-1.5 text-xs font-medium text-muted', className)} {...props} />

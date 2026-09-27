@@ -2,12 +2,22 @@
   "app": {
     "skipToContent": "Zum Inhalt springen"
   },
+  "common": {
+    "close": "Schließen",
+    "cancel": "Abbrechen",
+    "copy": "Kopieren",
+    "copied": "Kopiert",
+    "save": "Änderungen speichern",
+    "loading": "Wird geladen …"
+  },
   "nav": {
     "label": "Hauptnavigation",
     "open": "Navigation öffnen",
     "close": "Navigation schließen",
     "title": "Navigation",
-    "empty": "Hier ist noch nichts. Deine Welt beginnt mit ihrer ersten Seite."
+    "empty": "Hier ist noch nichts. Deine Welt beginnt mit ihrer ersten Seite.",
+    "adminSection": "Spielleitung",
+    "players": "Spieler und Einladungen"
   },
   "theme": {
     "label": "Farbschema",
@@ -19,6 +29,19 @@
     "label": "Sprache",
     "en": "English",
     "de": "Deutsch"
+  },
+  "user": {
+    "menu": "Kontomenü für {{name}}",
+    "account": "Kontoeinstellungen",
+    "signOut": "Abmelden",
+    "signOutFailed": {
+      "title": "Du bist noch angemeldet",
+      "retry": "Erneut abmelden"
+    },
+    "role": {
+      "dm": "SL",
+      "player": "Spieler"
+    }
   },
   "home": {
     "title": "Willkommen bei {{product}}",
@@ -39,5 +62,153 @@
     "title": "Etwas ist schiefgelaufen",
     "body": "Diese Seite konnte nicht angezeigt werden. Versuche es erneut; wenn das Problem bleibt, lade die App neu.",
     "retry": "Erneut versuchen"
+  },
+  "auth": {
+    "username": "Benutzername",
+    "usernameHint": "3–32 Zeichen: Buchstaben a–z, Ziffern, Punkte, Unterstriche oder Bindestriche.",
+    "displayName": "Anzeigename",
+    "displayNameHint": "So sehen dich die anderen am Tisch.",
+    "password": "Passwort",
+    "passwordHint": "Mindestens 10 Zeichen. Ein paar zufällige Wörter eignen sich gut.",
+    "confirmPassword": "Passwort wiederholen",
+    "passwordMismatch": "Die Passwörter stimmen nicht überein.",
+    "signInInstead": "Stattdessen anmelden",
+    "login": {
+      "title": "Anmelden",
+      "intro": "Melde dich bei deiner Kampagne an.",
+      "submit": "Anmelden",
+      "needsSetup": "Diese Instanz hat noch keine Konten. Öffne den Einrichtungslink aus dem Server-Log, um das erste SL-Konto anzulegen."
+    },
+    "setup": {
+      "title": "{{product}} einrichten",
+      "intro": "Lege das erste SL-Konto an. Deine Spieler kannst du danach einladen.",
+      "submit": "SL-Konto anlegen",
+      "missingToken": "Öffne den Einrichtungslink aus dem Server-Log. Er enthält einen Einmalcode, der zeigt, dass du diesen Server betreibst."
+    },
+    "invite": {
+      "title": "Der Kampagne beitreten",
+      "intro": "Deine Spielleitung hat dich eingeladen. Wähle einen Benutzernamen und ein Passwort, um dein Konto anzulegen.",
+      "submit": "Konto anlegen",
+      "checking": "Einladung wird geprüft …",
+      "missingToken": "Diese Seite braucht den vollständigen Einladungslink, den dir deine Spielleitung geschickt hat."
+    },
+    "reset": {
+      "title": "Neues Passwort wählen",
+      "intro": "Neues Passwort für {{username}}. Deine anderen Geräte werden abgemeldet.",
+      "submit": "Neues Passwort speichern",
+      "checking": "Link wird geprüft …",
+      "missingToken": "Diese Seite braucht den vollständigen Link, den dir deine Spielleitung geschickt hat."
+    }
+  },
+  "account": {
+    "title": "Kontoeinstellungen",
+    "signedInAs": "Angemeldet als {{username}}",
+    "profile": {
+      "title": "Profil",
+      "saved": "Dein Anzeigename ist gespeichert."
+    },
+    "password": {
+      "title": "Passwort",
+      "current": "Aktuelles Passwort",
+      "new": "Neues Passwort",
+      "submit": "Passwort ändern",
+      "saved": "Dein Passwort ist geändert. Deine anderen Geräte wurden abgemeldet."
+    },
+    "sessions": {
+      "title": "Angemeldete Geräte",
+      "intro": "Auf einem Gerät angemeldet, das du nicht mehr nutzt? Melde dich überall ab, um alle Sitzungen zu beenden, auch diese.",
+      "action": "Überall abmelden",
+      "confirmTitle": "Überall abmelden?",
+      "confirmBody": "Alle Geräte, die bei deinem Konto angemeldet sind, werden abgemeldet, auch dieses."
+    }
+  },
+  "admin": {
+    "players": {
+      "title": "Spieler und Einladungen",
+      "invite": {
+        "title": "Spieler einladen",
+        "intro": "Erstelle einen Einmallink und schicke ihn deinem Spieler. Er gilt 7 Tage.",
+        "preset": "Vorgeschlagener Anzeigename (optional)",
+        "presetHint": "Der Spieler kann ihn beim Beitreten ändern.",
+        "submit": "Einladungslink erstellen",
+        "created": "Einladungslink erstellt. Kopiere ihn jetzt, er wird nur einmal angezeigt.",
+        "link": "Einladungslink"
+      },
+      "open": {
+        "title": "Offene Einladungen",
+        "empty": "Keine offenen Einladungen. Erstelle oben eine, um einen Spieler hinzuzuholen.",
+        "expires": "Läuft ab am {{date}}",
+        "for": "Für {{name}}",
+        "anyone": "Kein vorgeschlagener Name",
+        "revoke": "Widerrufen",
+        "revokeLabel": "Einladung vom {{date}} widerrufen"
+      },
+      "accounts": {
+        "title": "Konten",
+        "you": "du",
+        "deactivated": "Deaktiviert",
+        "lastSeen": "Zuletzt aktiv am {{date}}",
+        "neverSeen": "Seit dem Beitritt nicht angemeldet",
+        "actions": "Aktionen für {{name}}",
+        "rename": "Umbenennen",
+        "deactivate": "Deaktivieren",
+        "reactivate": "Reaktivieren",
+        "promote": "Zur SL machen",
+        "demote": "Zum Spieler machen",
+        "resetLink": "Link zum Zurücksetzen des Passworts erstellen"
+      },
+      "rename": {
+        "title": "{{name}} umbenennen"
+      },
+      "promote": {
+        "title": "{{name}} zur SL machen?",
+        "body": "{{name}} sieht dann alles, auch jedes Geheimnis, und kann Konten verwalten. Ein späteres Zurückstufen macht nicht rückgängig, was bereits gesehen wurde.",
+        "confirm": "Zur SL machen"
+      },
+      "deactivate": {
+        "title": "{{name}} deaktivieren?",
+        "body": "{{name}} wird überall abgemeldet und kann sich erst wieder anmelden, wenn du das Konto reaktivierst.",
+        "confirm": "Deaktivieren"
+      },
+      "demote": {
+        "title": "{{name}} zum Spieler machen?",
+        "body": "{{name}} verliert den SL-Zugang und wird überall abgemeldet.",
+        "confirm": "Zum Spieler machen"
+      },
+      "reset": {
+        "title": "Link zum Zurücksetzen für {{name}}",
+        "body": "Schicke diesen Link an {{name}}. Er funktioniert einmal, 24 Stunden lang, und ersetzt alle früheren Links.",
+        "link": "Link zum Zurücksetzen"
+      }
+    }
+  },
+  "errors": {
+    "network": "Der Server ist nicht erreichbar. Prüfe deine Verbindung und versuche es erneut.",
+    "unknown": "Etwas ist schiefgelaufen. Bitte versuche es erneut.",
+    "internal": "Auf dem Server ist etwas schiefgelaufen. Bitte versuche es erneut.",
+    "unavailable": "Der Server ist noch nicht bereit. Versuche es gleich noch einmal.",
+    "not_found": "Das wurde nicht gefunden. Vielleicht wurde es entfernt.",
+    "method_not_allowed": "Diese Aktion ist nicht verfügbar.",
+    "unauthenticated": "Du bist nicht mehr angemeldet. Melde dich erneut an, um weiterzumachen.",
+    "forbidden": "Dein Konto darf das nicht.",
+    "csrf_rejected": "Die Anfrage wurde blockiert, weil sie nicht von dieser Seite kam. Lade die Seite neu und versuche es erneut.",
+    "invalid_credentials": "Benutzername und Passwort passen nicht zusammen. Prüfe beides und versuche es erneut.",
+    "rate_limited": "Zu viele Versuche. Warte eine Minute und versuche es dann erneut.",
+    "busy": "Der Server ist ausgelastet. Versuche es gleich noch einmal.",
+    "already_set_up": "Diese Instanz hat bereits ein Konto. Melde dich stattdessen an.",
+    "invalid_setup_token": "Dieser Einrichtungslink ist ungültig. Nutze den Link aus dem Server-Log; nach einem Neustart erscheint dort ein neuer.",
+    "invite_invalid": "Dieser Einladungslink ist nicht mehr gültig. Bitte deine Spielleitung um einen neuen.",
+    "reset_invalid": "Dieser Link ist nicht mehr gültig. Bitte deine Spielleitung um einen neuen.",
+    "username_taken": "Dieser Benutzername ist schon vergeben. Wähle einen anderen.",
+    "last_dm": "Das ist die einzige aktive Spielleitung. Mache zuerst ein anderes Konto zur SL.",
+    "user_inactive": "Reaktiviere das Konto, bevor du einen Link zum Zurücksetzen erstellst.",
+    "wrong_password": "Dein aktuelles Passwort ist nicht korrekt.",
+    "invalid_username": "Benutzernamen haben 3–32 Zeichen: Buchstaben a–z, Ziffern, Punkte, Unterstriche oder Bindestriche.",
+    "invalid_display_name": "Anzeigenamen haben 1–64 Zeichen.",
+    "invalid_password": "Passwörter haben 10–256 Zeichen.",
+    "invalid_json": "Die Anfrage konnte nicht gelesen werden. Lade die Seite neu und versuche es erneut.",
+    "invalid_body": "Die Anfrage konnte nicht gelesen werden. Lade die Seite neu und versuche es erneut.",
+    "unsupported_media_type": "Die Anfrage konnte nicht gelesen werden. Lade die Seite neu und versuche es erneut.",
+    "payload_too_large": "Das ist zu groß zum Senden."
   }
 }

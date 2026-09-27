@@ -8,6 +8,7 @@ import { LanguageSwitcher } from './LanguageSwitcher'
 import { MobileNav } from './MobileNav'
 import { SidebarNav } from './SidebarNav'
 import { ThemeSwitcher } from './ThemeSwitcher'
+import { UserMenu } from './UserMenu'
 
 export function AppShell({ children }: { children: ReactNode }) {
   const { t } = useTranslation()
@@ -28,6 +29,7 @@ export function AppShell({ children }: { children: ReactNode }) {
         <div className="ml-auto flex items-center gap-1">
           <LanguageSwitcher />
           <ThemeSwitcher />
+          <UserMenu />
         </div>
       </header>
       <div className="mx-auto flex max-w-screen-2xl">

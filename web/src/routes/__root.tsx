@@ -2,7 +2,7 @@ import type { QueryClient } from '@tanstack/react-query'
 import { createRootRouteWithContext, Outlet, useRouter } from '@tanstack/react-router'
 import { useEffect } from 'react'
 
-import { AppShell } from '@/components/AppShell'
+import { AuthLayout } from '@/components/AuthLayout'
 import { NotFound } from '@/components/NotFound'
 import { RouteError } from '@/components/RouteError'
 
@@ -12,25 +12,21 @@ export interface RouterContext {
 
 export const Route = createRootRouteWithContext<RouterContext>()({
   component: RootLayout,
-  notFoundComponent: NotFound,
-  errorComponent: RouteErrorInShell,
+  notFoundComponent: () => (
+    <AuthLayout>
+      <NotFound />
+    </AuthLayout>
+  ),
+  errorComponent: (props) => (
+    <AuthLayout>
+      <RouteError {...props} />
+    </AuthLayout>
+  ),
 })
 
 function RootLayout() {
   useFocusMainOnNavigation()
-  return (
-    <AppShell>
-      <Outlet />
-    </AppShell>
-  )
-}
-
-function RouteErrorInShell(props: Parameters<typeof RouteError>[0]) {
-  return (
-    <AppShell>
-      <RouteError {...props} />
-    </AppShell>
-  )
+  return <Outlet />
 }
 
 /**

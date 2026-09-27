@@ -33,7 +33,7 @@ export function MobileNav() {
               </Button>
             </Dialog.Close>
           </div>
-          <SidebarNav />
+          <SidebarNav onNavigate={() => setOpen(false)} />
         </Dialog.Content>
       </Dialog.Portal>
     </Dialog.Root>

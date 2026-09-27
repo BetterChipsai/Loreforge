@@ -6,7 +6,7 @@ import { $api } from '@/api/client'
 import { brand } from '@/lib/brand'
 import { useDocumentTitle } from '@/lib/useDocumentTitle'
 
-export const Route = createFileRoute('/')({
+export const Route = createFileRoute('/_app/')({
   component: HomePage,
 })
 

@@ -2,12 +2,22 @@
   "app": {
     "skipToContent": "Skip to content"
   },
+  "common": {
+    "close": "Close",
+    "cancel": "Cancel",
+    "copy": "Copy",
+    "copied": "Copied",
+    "save": "Save changes",
+    "loading": "Loading…"
+  },
   "nav": {
     "label": "Main navigation",
     "open": "Open navigation",
     "close": "Close navigation",
     "title": "Navigation",
-    "empty": "Nothing here yet. Your world starts with its first page."
+    "empty": "Nothing here yet. Your world starts with its first page.",
+    "adminSection": "Game master",
+    "players": "Players & invites"
   },
   "theme": {
     "label": "Theme",
@@ -19,6 +29,19 @@
     "label": "Language",
     "en": "English",
     "de": "Deutsch"
+  },
+  "user": {
+    "menu": "Account menu for {{name}}",
+    "account": "Account settings",
+    "signOut": "Sign out",
+    "signOutFailed": {
+      "title": "You're still signed in",
+      "retry": "Try signing out again"
+    },
+    "role": {
+      "dm": "DM",
+      "player": "Player"
+    }
   },
   "home": {
     "title": "Welcome to {{product}}",
@@ -39,5 +62,153 @@
     "title": "Something went wrong",
     "body": "This page could not be shown. Try again, and if it keeps happening, reload the app.",
     "retry": "Try again"
+  },
+  "auth": {
+    "username": "Username",
+    "usernameHint": "3–32 characters: letters a–z, digits, dots, underscores or hyphens.",
+    "displayName": "Display name",
+    "displayNameHint": "How the others see you at the table.",
+    "password": "Password",
+    "passwordHint": "At least 10 characters. A few random words work well.",
+    "confirmPassword": "Repeat the password",
+    "passwordMismatch": "The passwords don't match.",
+    "signInInstead": "Sign in instead",
+    "login": {
+      "title": "Sign in",
+      "intro": "Sign in to your campaign.",
+      "submit": "Sign in",
+      "needsSetup": "This instance has no accounts yet. Open the setup link printed in the server log to create the first DM account."
+    },
+    "setup": {
+      "title": "Set up {{product}}",
+      "intro": "Create the first DM account. You can invite your players afterwards.",
+      "submit": "Create DM account",
+      "missingToken": "Open the setup link printed in the server log. It contains a one-time code that proves you run this server."
+    },
+    "invite": {
+      "title": "Join the campaign",
+      "intro": "Your DM invited you. Choose a username and a password to create your account.",
+      "submit": "Create account",
+      "checking": "Checking your invite…",
+      "missingToken": "This page needs the full invite link your DM sent you."
+    },
+    "reset": {
+      "title": "Choose a new password",
+      "intro": "Setting a new password for {{username}}. Your other devices will be signed out.",
+      "submit": "Set new password",
+      "checking": "Checking your link…",
+      "missingToken": "This page needs the full reset link your DM sent you."
+    }
+  },
+  "account": {
+    "title": "Account settings",
+    "signedInAs": "Signed in as {{username}}",
+    "profile": {
+      "title": "Profile",
+      "saved": "Your display name is saved."
+    },
+    "password": {
+      "title": "Password",
+      "current": "Current password",
+      "new": "New password",
+      "submit": "Change password",
+      "saved": "Your password is changed. Your other devices were signed out."
+    },
+    "sessions": {
+      "title": "Signed-in devices",
+      "intro": "Signed in on a device you no longer use? Sign out everywhere to end every session, including this one.",
+      "action": "Sign out everywhere",
+      "confirmTitle": "Sign out everywhere?",
+      "confirmBody": "Every device signed in to your account will be signed out, including this one."
+    }
+  },
+  "admin": {
+    "players": {
+      "title": "Players & invites",
+      "invite": {
+        "title": "Invite a player",
+        "intro": "Create a single-use link and send it to your player. It works for 7 days.",
+        "preset": "Suggested display name (optional)",
+        "presetHint": "The player can change it when they join.",
+        "submit": "Create invite link",
+        "created": "Invite link created. Copy it now: it is shown only once.",
+        "link": "Invite link"
+      },
+      "open": {
+        "title": "Open invites",
+        "empty": "No open invites. Create one above to bring a player in.",
+        "expires": "Expires {{date}}",
+        "for": "For {{name}}",
+        "anyone": "No suggested name",
+        "revoke": "Revoke",
+        "revokeLabel": "Revoke the invite created {{date}}"
+      },
+      "accounts": {
+        "title": "Accounts",
+        "you": "you",
+        "deactivated": "Deactivated",
+        "lastSeen": "Last seen {{date}}",
+        "neverSeen": "Not signed in since joining",
+        "actions": "Actions for {{name}}",
+        "rename": "Rename",
+        "deactivate": "Deactivate",
+        "reactivate": "Reactivate",
+        "promote": "Make DM",
+        "demote": "Make player",
+        "resetLink": "Create password reset link"
+      },
+      "rename": {
+        "title": "Rename {{name}}"
+      },
+      "promote": {
+        "title": "Make {{name}} a DM?",
+        "body": "{{name}} will see everything, including every secret, and can manage accounts. Making them a player again later can't undo what they have seen.",
+        "confirm": "Make DM"
+      },
+      "deactivate": {
+        "title": "Deactivate {{name}}?",
+        "body": "{{name}} is signed out everywhere and can't sign in until you reactivate the account.",
+        "confirm": "Deactivate"
+      },
+      "demote": {
+        "title": "Make {{name}} a player?",
+        "body": "{{name}} loses DM access and is signed out everywhere.",
+        "confirm": "Make player"
+      },
+      "reset": {
+        "title": "Password reset link for {{name}}",
+        "body": "Send this link to {{name}}. It works once, for 24 hours, and replaces any earlier link.",
+        "link": "Reset link"
+      }
+    }
+  },
+  "errors": {
+    "network": "The server could not be reached. Check your connection and try again.",
+    "unknown": "Something went wrong. Please try again.",
+    "internal": "Something went wrong on the server. Please try again.",
+    "unavailable": "The server is not ready yet. Try again in a moment.",
+    "not_found": "This could not be found. It may have been removed.",
+    "method_not_allowed": "This action is not available.",
+    "unauthenticated": "You're no longer signed in. Sign in again to continue.",
+    "forbidden": "Your account is not allowed to do this.",
+    "csrf_rejected": "The request was blocked because it didn't come from this site. Reload the page and try again.",
+    "invalid_credentials": "That username and password don't match. Check both and try again.",
+    "rate_limited": "Too many attempts. Wait a minute, then try again.",
+    "busy": "The server is busy. Try again in a moment.",
+    "already_set_up": "This instance already has an account. Sign in instead.",
+    "invalid_setup_token": "This setup link is not valid. Use the link printed in the server log; restarting the server prints a new one.",
+    "invite_invalid": "This invite link is no longer valid. Ask your DM for a new one.",
+    "reset_invalid": "This reset link is no longer valid. Ask your DM for a new one.",
+    "username_taken": "That username is already taken. Choose another one.",
+    "last_dm": "This is the only active DM. Make another account a DM first.",
+    "user_inactive": "Reactivate the account before creating a reset link.",
+    "wrong_password": "Your current password is not correct.",
+    "invalid_username": "Usernames are 3–32 characters: letters a–z, digits, dots, underscores or hyphens.",
+    "invalid_display_name": "Display names are 1–64 characters.",
+    "invalid_password": "Passwords are 10–256 characters.",
+    "invalid_json": "The request could not be read. Reload the page and try again.",
+    "invalid_body": "The request could not be read. Reload the page and try again.",
+    "unsupported_media_type": "The request could not be read. Reload the page and try again.",
+    "payload_too_large": "That is too large to send."
   }
 }

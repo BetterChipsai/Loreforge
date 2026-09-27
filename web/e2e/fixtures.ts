@@ -8,37 +8,46 @@ declare global {
 }
 
 /**
- * Every test fails if the page reports a Content-Security-Policy violation (ADR-032): the CSP is
- * part of the product, so a blocked style or script is a bug even when nothing looks broken.
+ * Records Content-Security-Policy violations on a page. Returns a function that yields everything
+ * recorded so far. The CSP is part of the product (ADR-032), so a blocked style or script is a bug
+ * even when nothing looks broken.
  */
+export async function watchCsp(page: Page): Promise<() => Promise<string[]>> {
+  await page.addInitScript(() => {
+    window.__cspViolations = []
+    document.addEventListener('securitypolicyviolation', (event) => {
+      window.__cspViolations?.push(`${event.violatedDirective}: ${event.blockedURI || 'inline'}`)
+    })
+  })
+  const consoleViolations: string[] = []
+  page.on('console', (message) => {
+    if (message.type() === 'error' && /Content Security Policy/i.test(message.text())) {
+      consoleViolations.push(message.text())
+    }
+  })
+  return async () => {
+    const reported = page.isClosed()
+      ? []
+      : await page.evaluate(() => window.__cspViolations ?? []).catch(() => [])
+    return [...reported, ...consoleViolations]
+  }
+}
+
+/** Every test fails if its page reports a CSP violation. */
 export const test = base.extend<{ cspGuard: void }>({
   cspGuard: [
     async ({ page }, use) => {
-      await page.addInitScript(() => {
-        window.__cspViolations = []
-        document.addEventListener('securitypolicyviolation', (event) => {
-          window.__cspViolations?.push(`${event.violatedDirective}: ${event.blockedURI || 'inline'}`)
-        })
-      })
-      const consoleViolations: string[] = []
-      page.on('console', (message) => {
-        if (message.type() === 'error' && /Content Security Policy/i.test(message.text())) {
-          consoleViolations.push(message.text())
-        }
-      })
-
+      const violations = await watchCsp(page)
       await use()
-
-      const reported = page.isClosed()
-        ? []
-        : await page.evaluate(() => window.__cspViolations ?? []).catch(() => [])
-      expect([...reported, ...consoleViolations], 'Content-Security-Policy violations').toEqual([])
+      expect(await violations(), 'Content-Security-Policy violations').toEqual([])
     },
     { auto: true },
   ],
 })
 
 export { expect }
+
+export const PASSWORD = 'correct horse battery staple'
 
 /** Fails on serious or critical WCAG 2.2 A/AA violations (SPEC §10 quality floor). */
 export async function expectAccessible(page: Page) {
