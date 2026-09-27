@@ -1,0 +1,496 @@
+//! The leak-canary fixture (SPEC §11): a world with a unique sentinel in every hideable slot, a
+//! hand-written table of who may see each one, and the machinery to call every GET operation in
+//! the OpenAPI document with every id and query the fixture knows.
+//!
+//! The entitlement table is written out by hand, independently of the code under test, so a bug
+//! in the visibility logic can't also bend the expectations.
+
+use std::collections::{BTreeMap, BTreeSet};
+
+use axum::body::Body;
+use axum::http::{Method, Request, Response, StatusCode};
+use loreforge_server::openapi;
+use serde_json::{Value, json};
+use uuid::Uuid;
+
+use super::{
+    Actor, ORIGIN, World, body_bytes, body_json, dm_only, doc, everyone, mention, only, paragraph,
+    token_from_url,
+};
+
+/// Who is looking. DMs are entitled to everything.
+#[derive(Debug, Clone, Copy, PartialEq, Eq, PartialOrd, Ord)]
+pub enum Who {
+    Anonymous,
+    PlayerA,
+    PlayerB,
+}
+
+pub struct Secret {
+    pub value: String,
+    /// Viewers (besides DMs) entitled to see this value.
+    pub entitled: Vec<Who>,
+}
+
+/// Ids the fixture created, by what they are.
+#[derive(Debug, Default, Clone)]
+pub struct Ids {
+    pub universe_open: Uuid,
+    pub universe_dm: Uuid,
+    pub universe_a: Uuid,
+    pub page_open: Uuid,
+    pub page_dm: Uuid,
+    pub page_a: Uuid,
+    pub page_child: Uuid,
+    pub page_trashed: Uuid,
+    pub page_in_dm_universe: Uuid,
+    pub page_in_a_universe: Uuid,
+    pub revisions: Vec<Uuid>,
+    pub tags: Vec<Uuid>,
+    pub invite: Uuid,
+    /// Ids that name nothing, fixed for the whole run so transcripts can be compared.
+    pub unknown: Uuid,
+    pub unknown_revision: Uuid,
+}
+
+pub struct Fixture {
+    pub world: World,
+    pub secrets: Vec<Secret>,
+    pub ids: Ids,
+}
+
+/// Sentinels are single lowercase tokens, so matching is a simple case-insensitive search.
+fn sentinel(name: &str) -> String {
+    format!("zq{name}zq")
+}
+
+fn secret_block(audience: Value, text: &str, label: &str) -> Value {
+    json!({"type": "secretBlock", "attrs": {"id": null, "audience": audience, "label": label}, "content": [paragraph(text)]})
+}
+
+impl Fixture {
+    pub async fn new() -> Self {
+        let world = World::new().await;
+        let (a, b) = (world.a.id, world.b.id);
+        let mut secrets: Vec<Secret> = Vec::new();
+        let mut hide = |value: String, entitled: &[Who]| {
+            secrets.push(Secret {
+                value: value.to_lowercase(),
+                entitled: entitled.to_vec(),
+            });
+            value
+        };
+        use Who::{PlayerA, PlayerB};
+
+        // Universes: one for everyone, one DM-only, one for A.
+        let universe_open = world.universe("Aldermoor", everyone()).await;
+        let universe_dm = world
+            .universe(&hide(sentinel("universedm"), &[]), dm_only())
+            .await;
+        let universe_a = world
+            .universe(&hide(sentinel("universea"), &[PlayerA]), only(&[a]))
+            .await;
+        world
+            .app
+            .call(
+                Method::PATCH,
+                &format!("/api/v1/universes/{universe_dm}"),
+                Some(&world.dm.cookie),
+                Some(json!({"summary": hide(sentinel("universedmsummary"), &[])})),
+            )
+            .await;
+
+        // Pages in the open universe, each level narrowing in turn.
+        let page_dm = world
+            .page(
+                universe_open,
+                &hide(sentinel("pagedmtitle"), &[]),
+                dm_only(),
+                doc(vec![paragraph(&hide(sentinel("pagedmbody"), &[]))]),
+                None,
+            )
+            .await;
+        world
+            .update_page(page_dm, json!({"summary": hide(sentinel("pagedmsummary"), &[])}))
+            .await;
+        let page_a = world
+            .page(
+                universe_open,
+                &hide(sentinel("pageatitle"), &[PlayerA]),
+                only(&[a]),
+                doc(vec![paragraph(&hide(sentinel("pageabody"), &[PlayerA]))]),
+                None,
+            )
+            .await;
+        // A visible page below a hidden one: it hangs under the root for players.
+        let page_child = world
+            .page(
+                universe_open,
+                "Toll house",
+                everyone(),
+                doc(vec![]),
+                Some(page_dm),
+            )
+            .await;
+        let page_trashed = world
+            .page(
+                universe_open,
+                &hide(sentinel("trashedtitle"), &[]),
+                everyone(),
+                doc(vec![]),
+                None,
+            )
+            .await;
+
+        let body = doc(vec![
+            paragraph("The square is busy."),
+            secret_block(
+                only(&[a]),
+                &hide(sentinel("secretfora"), &[PlayerA]),
+                &hide(sentinel("labelfora"), &[]),
+            ),
+            secret_block(
+                only(&[b]),
+                &hide(sentinel("secretforb"), &[PlayerB]),
+                &hide(sentinel("labelforb"), &[]),
+            ),
+            secret_block(
+                dm_only(),
+                &hide(sentinel("secretfordm"), &[]),
+                &hide(sentinel("labelfordm"), &[]),
+            ),
+            mention(page_dm, "a stranger"),
+            mention(page_a, "the watcher"),
+            mention(page_trashed, "the old bridge"),
+        ]);
+        let page_open = world
+            .page(universe_open, "Market square", everyone(), body, None)
+            .await;
+        world
+            .update_page(
+                page_open,
+                json!({"tags": ["Lore", hide(sentinel("dmtag"), &[])], "summary": "A busy square."}),
+            )
+            .await;
+        world
+            .app
+            .call(
+                Method::DELETE,
+                &format!("/api/v1/pages/{page_trashed}"),
+                Some(&world.dm.cookie),
+                None,
+            )
+            .await;
+        let page_in_dm_universe = world
+            .page(
+                universe_dm,
+                &hide(sentinel("inuniversedm"), &[]),
+                everyone(),
+                doc(vec![]),
+                None,
+            )
+            .await;
+        let page_in_a_universe = world
+            .page(
+                universe_a,
+                &hide(sentinel("inuniversea"), &[PlayerA]),
+                everyone(),
+                doc(vec![]),
+                None,
+            )
+            .await;
+        // The open universe's home page is hidden from players.
+        world
+            .app
+            .call(
+                Method::PATCH,
+                &format!("/api/v1/universes/{universe_open}"),
+                Some(&world.dm.cookie),
+                Some(json!({"homePageId": page_dm})),
+            )
+            .await;
+
+        // A revision holding content that is gone from the page (players never see revisions).
+        sqlx::query("UPDATE page_revisions SET created_at = created_at - 3600000")
+            .execute(&world.app.db.writer)
+            .await
+            .unwrap();
+        let old = doc(vec![paragraph(&hide(sentinel("oldrevision"), &[]))]);
+        world.update_page(page_open, json!({"body": old})).await;
+        let current = world
+            .app
+            .get_as(&format!("/api/v1/pages/{page_open}/revisions"), &world.dm.cookie)
+            .await;
+        let revisions: Vec<Uuid> = body_json(current)
+            .await
+            .as_array()
+            .unwrap()
+            .iter()
+            .map(|revision| revision["id"].as_str().unwrap().parse().unwrap())
+            .collect();
+        // Put the rich body back, so the page carries every sentinel again.
+        sqlx::query("UPDATE page_revisions SET created_at = created_at - 3600000")
+            .execute(&world.app.db.writer)
+            .await
+            .unwrap();
+        let restore_to = revisions[1];
+        let version = world.version(page_open).await;
+        world
+            .app
+            .post(
+                &format!("/api/v1/pages/{page_open}/revisions/{restore_to}/restore"),
+                Some(&world.dm.cookie),
+                json!({"version": version, "confirmWidening": true}),
+            )
+            .await;
+
+        // Account data from M2: an invite preset, B's name (B sees it) and the one-time tokens.
+        let invite = body_json(
+            world
+                .app
+                .post(
+                    "/api/v1/invites",
+                    Some(&world.dm.cookie),
+                    json!({"presetDisplayName": hide(sentinel("invitepreset"), &[])}),
+                )
+                .await,
+        )
+        .await;
+        hide(token_from_url(invite["url"].as_str().unwrap()), &[]);
+        world
+            .app
+            .call(
+                Method::PATCH,
+                &format!("/api/v1/users/{b}"),
+                Some(&world.dm.cookie),
+                Some(json!({"displayName": hide(sentinel("playerbname"), &[PlayerB])})),
+            )
+            .await;
+        let reset = body_json(
+            world
+                .app
+                .call(
+                    Method::POST,
+                    &format!("/api/v1/users/{b}/password-reset"),
+                    Some(&world.dm.cookie),
+                    None,
+                )
+                .await,
+        )
+        .await;
+        hide(token_from_url(reset["url"].as_str().unwrap()), &[]);
+
+        // Hidden ids must not appear either.
+        for (id, entitled) in [
+            (universe_dm, &[][..]),
+            (universe_a, &[PlayerA][..]),
+            (page_dm, &[][..]),
+            (page_a, &[PlayerA][..]),
+            (page_trashed, &[][..]),
+            (page_in_dm_universe, &[][..]),
+            (page_in_a_universe, &[PlayerA][..]),
+        ] {
+            hide(id.to_string(), entitled);
+        }
+
+        let tags = body_json(world.app.get_as("/api/v1/tags", &world.dm.cookie).await)
+            .await
+            .as_array()
+            .unwrap()
+            .iter()
+            .map(|tag| tag["id"].as_str().unwrap().parse().unwrap())
+            .collect();
+        let ids = Ids {
+            universe_open,
+            universe_dm,
+            universe_a,
+            page_open,
+            page_dm,
+            page_a,
+            page_child,
+            page_trashed,
+            page_in_dm_universe,
+            page_in_a_universe,
+            revisions,
+            tags,
+            invite: invite["invite"]["id"].as_str().unwrap().parse().unwrap(),
+            unknown: Uuid::now_v7(),
+            unknown_revision: Uuid::now_v7(),
+        };
+        Self { world, secrets, ids }
+    }
+
+    pub fn actor(&self, who: Who) -> Option<&Actor> {
+        match who {
+            Who::Anonymous => None,
+            Who::PlayerA => Some(&self.world.a),
+            Who::PlayerB => Some(&self.world.b),
+        }
+    }
+
+    /// Every id a path parameter could take, hidden or not, plus unknown ones.
+    pub fn all_ids(&self) -> Vec<Uuid> {
+        let ids = &self.ids;
+        let mut all = vec![
+            ids.universe_open,
+            ids.universe_dm,
+            ids.universe_a,
+            ids.page_open,
+            ids.page_dm,
+            ids.page_a,
+            ids.page_child,
+            ids.page_trashed,
+            ids.page_in_dm_universe,
+            ids.page_in_a_universe,
+            ids.invite,
+            self.world.dm.id,
+            self.world.a.id,
+            self.world.b.id,
+            ids.unknown,
+        ];
+        all.extend(&ids.revisions);
+        all.extend(&ids.tags);
+        all
+    }
+
+    /// Every GET request to make: each GET operation with every id for its path parameters and,
+    /// for search, a query per sentinel and per universe.
+    pub fn get_requests(&self) -> Vec<(String, String)> {
+        let document = serde_json::to_value(openapi::document()).unwrap();
+        let ids = self.all_ids();
+        let mut requests = Vec::new();
+        for (path, item) in document["paths"].as_object().unwrap() {
+            let Some(get) = item.get("get") else { continue };
+            let operation = get["operationId"].as_str().unwrap().to_owned();
+            let mut uris = vec![path.clone()];
+            if path.contains("{id}") {
+                uris = ids
+                    .iter()
+                    .map(|id| path.replace("{id}", &id.to_string()))
+                    .collect();
+            }
+            if path.contains("{revisionId}") {
+                let mut expanded = Vec::new();
+                for uri in &uris {
+                    for revision in self
+                        .ids
+                        .revisions
+                        .iter()
+                        .copied()
+                        .chain([self.ids.unknown_revision])
+                    {
+                        expanded.push(uri.replace("{revisionId}", &revision.to_string()));
+                    }
+                }
+                uris = expanded;
+            }
+            if operation == "searchPages" {
+                uris = self.search_queries();
+            }
+            for uri in uris {
+                requests.push((operation.clone(), uri));
+            }
+        }
+        requests
+    }
+
+    fn search_queries(&self) -> Vec<String> {
+        let mut queries: BTreeSet<String> = ["", "a", "e", "zq", "market"]
+            .iter()
+            .map(|q| (*q).to_owned())
+            .collect();
+        for secret in &self.secrets {
+            queries.insert(secret.value.chars().take(12).collect());
+        }
+        let mut uris: Vec<String> = queries
+            .iter()
+            .map(|q| format!("/api/v1/search?q={}&mode=full&limit=50", urlencode(q)))
+            .collect();
+        for universe in [
+            self.ids.universe_open,
+            self.ids.universe_dm,
+            self.ids.universe_a,
+            self.ids.unknown,
+        ] {
+            uris.push(format!("/api/v1/search?q=zq&universe={universe}&kind=generic"));
+        }
+        uris
+    }
+
+    /// The transcript of every GET request as `who` (optionally a DM viewing as a player).
+    pub async fn transcripts(&self, cookie: Option<&str>, view_as: Option<Uuid>) -> BTreeMap<String, String> {
+        let mut all = BTreeMap::new();
+        for (_, uri) in self.get_requests() {
+            let response = self.request(&uri, cookie, view_as, None).await;
+            all.insert(uri, transcript(response).await);
+        }
+        all
+    }
+
+    pub async fn request(
+        &self,
+        uri: &str,
+        cookie: Option<&str>,
+        view_as: Option<Uuid>,
+        if_none_match: Option<&str>,
+    ) -> Response<Body> {
+        let mut builder = Request::get(uri).header("origin", ORIGIN);
+        if let Some(cookie) = cookie {
+            builder = builder.header("cookie", cookie);
+        }
+        if let Some(view_as) = view_as {
+            builder = builder.header("x-view-as", view_as.to_string());
+        }
+        if let Some(etag) = if_none_match {
+            builder = builder.header("if-none-match", etag);
+        }
+        self.world.app.send(builder.body(Body::empty()).unwrap()).await
+    }
+
+    /// Sentinels in `transcripts` that `who` is not entitled to.
+    pub fn leaks(&self, who: Who, transcripts: &BTreeMap<String, String>) -> Vec<String> {
+        let mut found = Vec::new();
+        for (uri, text) in transcripts {
+            for secret in self
+                .secrets
+                .iter()
+                .filter(|secret| !secret.entitled.contains(&who))
+            {
+                if text.contains(secret.value.as_str()) {
+                    found.push(format!("{who:?}: {uri} leaks {}", secret.value));
+                }
+            }
+        }
+        found
+    }
+}
+
+fn urlencode(text: &str) -> String {
+    text.bytes()
+        .map(|byte| match byte {
+            b'a'..=b'z' | b'A'..=b'Z' | b'0'..=b'9' | b'-' | b'_' | b'.' => (byte as char).to_string(),
+            _ => format!("%{byte:02X}"),
+        })
+        .collect()
+}
+
+/// Headers that differ per request by design and carry no content.
+pub const VOLATILE_HEADERS: &[&str] = &["x-request-id", "date"];
+
+/// Status line, headers and body of a response, lowercased, without per-request headers.
+pub async fn transcript(response: Response<Body>) -> String {
+    let status: StatusCode = response.status();
+    let mut text = format!("{status}\n");
+    let mut headers: Vec<(String, String)> = response
+        .headers()
+        .iter()
+        .filter(|(name, _)| !VOLATILE_HEADERS.contains(&name.as_str()))
+        .map(|(name, value)| (name.to_string(), value.to_str().unwrap_or("").to_owned()))
+        .collect();
+    headers.sort();
+    for (name, value) in headers {
+        text.push_str(&format!("{name}: {value}\n"));
+    }
+    text.push_str(&String::from_utf8_lossy(&body_bytes(response).await));
+    text.to_lowercase()
+}

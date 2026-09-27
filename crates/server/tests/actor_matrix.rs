@@ -49,6 +49,25 @@ const OPERATIONS: &[(&str, Access)] = &[
     ("listInvites", Access::Dm),
     ("createInvite", Access::Dm),
     ("revokeInvite", Access::Dm),
+    ("listUniverses", Access::Authenticated),
+    ("getUniverse", Access::Authenticated),
+    ("getPageTree", Access::Authenticated),
+    ("getPage", Access::Authenticated),
+    ("searchPages", Access::Authenticated),
+    ("createUniverse", Access::Dm),
+    ("updateUniverse", Access::Dm),
+    ("deleteUniverse", Access::Dm),
+    ("createPage", Access::Dm),
+    ("updatePage", Access::Dm),
+    ("trashPage", Access::Dm),
+    ("listRevisions", Access::Dm),
+    ("getRevision", Access::Dm),
+    ("restoreRevision", Access::Dm),
+    ("listTrash", Access::Dm),
+    ("restorePage", Access::Dm),
+    ("purgePage", Access::Dm),
+    ("listTags", Access::Dm),
+    ("updateTag", Access::Dm),
 ];
 
 #[derive(Debug, Clone)]
@@ -67,7 +86,9 @@ struct Operation {
 
 impl Operation {
     fn uri(&self, id: Uuid) -> String {
-        self.path.replace("{id}", &id.to_string())
+        self.path
+            .replace("{id}", &id.to_string())
+            .replace("{revisionId}", &id.to_string())
     }
 
     fn has_body(&self) -> bool {
@@ -290,5 +311,116 @@ async fn malformed_bodies_get_documented_errors() {
             )
             .await;
         operation.assert_documented(response.status());
+    }
+}
+
+#[tokio::test]
+async fn only_dms_may_view_as_a_player() {
+    let world = World::new().await;
+    let before = world.app.snapshot().await;
+    for operation in operations() {
+        for actor in [None, Some(&world.a)] {
+            let body = operation.has_body().then(|| json!({}));
+            let response = world
+                .app
+                .call_viewing_as(
+                    operation.method.clone(),
+                    &operation.uri(world.b.id),
+                    actor.map(|actor| actor.cookie.as_str()),
+                    &world.b.id.to_string(),
+                    body,
+                )
+                .await;
+            assert_eq!(response.status(), StatusCode::BAD_REQUEST, "{}", operation.id);
+            operation.assert_documented(response.status());
+            assert_eq!(body_json(response).await["error"]["code"], "view_as_not_allowed");
+        }
+    }
+    assert_eq!(
+        before,
+        world.app.snapshot().await,
+        "a rejected request changed data"
+    );
+}
+
+#[tokio::test]
+async fn viewing_as_a_player_is_read_only() {
+    let world = World::new().await;
+    let before = world.app.snapshot().await;
+    for operation in operations().iter().filter(|op| op.method != Method::GET) {
+        let body = operation.has_body().then(|| json!({}));
+        let response = world
+            .app
+            .call_viewing_as(
+                operation.method.clone(),
+                &operation.uri(world.b.id),
+                Some(&world.dm.cookie),
+                &world.a.id.to_string(),
+                body,
+            )
+            .await;
+        assert_eq!(response.status(), StatusCode::FORBIDDEN, "{}", operation.id);
+        operation.assert_documented(response.status());
+        assert_eq!(body_json(response).await["error"]["code"], "view_as_read_only");
+    }
+    assert_eq!(
+        before,
+        world.app.snapshot().await,
+        "a rejected request changed data"
+    );
+}
+
+#[tokio::test]
+async fn view_as_needs_an_active_player() {
+    let world = World::new().await;
+    world
+        .app
+        .call(
+            Method::POST,
+            &format!("/api/v1/users/{}/deactivate", world.b.id),
+            Some(&world.dm.cookie),
+            None,
+        )
+        .await;
+    for target in [
+        world.dm.id.to_string(),
+        world.b.id.to_string(),
+        Uuid::now_v7().to_string(),
+        "not-an-id".to_owned(),
+    ] {
+        let response = world
+            .app
+            .call_viewing_as(
+                Method::GET,
+                "/api/v1/universes",
+                Some(&world.dm.cookie),
+                &target,
+                None,
+            )
+            .await;
+        assert_eq!(response.status(), StatusCode::BAD_REQUEST, "{target}");
+        assert_eq!(body_json(response).await["error"]["code"], "view_as_invalid");
+    }
+}
+
+#[tokio::test]
+async fn dm_only_reads_refuse_a_dm_viewing_as_a_player() {
+    let world = World::new().await;
+    for operation in operations()
+        .iter()
+        .filter(|op| op.access == Access::Dm && op.method == Method::GET)
+    {
+        let response = world
+            .app
+            .call_viewing_as(
+                Method::GET,
+                &operation.uri(world.b.id),
+                Some(&world.dm.cookie),
+                &world.a.id.to_string(),
+                None,
+            )
+            .await;
+        assert_eq!(response.status(), StatusCode::FORBIDDEN, "{}", operation.id);
+        assert_eq!(body_json(response).await["error"]["code"], "forbidden");
     }
 }

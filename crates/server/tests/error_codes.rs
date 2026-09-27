@@ -7,6 +7,8 @@ use std::fs;
 use std::path::{Path, PathBuf};
 
 use loreforge_domain::accounts::AccountInputError;
+use loreforge_domain::pages::ContentInputError;
+use loreforge_domain::richtext::RichTextError;
 use loreforge_server::http::error::ERROR_CODES;
 use loreforge_server::openapi;
 
@@ -56,6 +58,10 @@ fn the_published_codes_are_exactly_the_ones_in_use() {
     ] {
         used.insert(input.code().to_owned());
     }
+    for input in ContentInputError::ALL {
+        used.insert(input.code().to_owned());
+    }
+    used.extend(RichTextError::CODES.iter().map(|code| (*code).to_owned()));
     let listed: BTreeSet<String> = ERROR_CODES.iter().map(|code| (*code).to_owned()).collect();
     assert_eq!(
         listed, used,

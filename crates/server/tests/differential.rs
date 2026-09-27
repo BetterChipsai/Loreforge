@@ -1,0 +1,216 @@
+//! Differential suites (SPEC §4, §11), on the leak-canary fixture:
+//! - probes: a hidden object and a missing one answer byte-identically;
+//! - view-as parity: a DM viewing as player A gets exactly A's responses;
+//! - invisible mutations: changes a player can't see leave every one of their responses
+//!   byte-identical;
+//! - key denylist: player responses never carry DM-only fields.
+
+#![allow(clippy::unwrap_used)]
+
+mod common;
+
+use axum::http::Method;
+use common::canary::{Fixture, transcript};
+use common::{dm_only, doc, everyone, mention, only, paragraph};
+use serde_json::{Value, json};
+
+#[tokio::test]
+async fn hidden_and_missing_objects_answer_identically() {
+    let fixture = Fixture::new().await;
+    let ids = &fixture.ids;
+    let hidden_from_b = [
+        ids.universe_dm,
+        ids.universe_a,
+        ids.page_dm,
+        ids.page_a,
+        ids.page_trashed,
+        ids.page_in_dm_universe,
+        ids.page_in_a_universe,
+    ];
+    let cookie = fixture.world.b.cookie.clone();
+    for (_, uri) in fixture.get_requests() {
+        let unknown = ids.unknown.to_string();
+        if !uri.contains(&unknown) {
+            continue;
+        }
+        let missing = transcript(fixture.request(&uri, Some(&cookie), None, None).await).await;
+        for hidden in hidden_from_b {
+            let probe = uri.replace(&unknown, &hidden.to_string());
+            let answer = transcript(fixture.request(&probe, Some(&cookie), None, None).await).await;
+            assert_eq!(answer, missing, "{probe} differs from {uri}");
+        }
+    }
+}
+
+#[tokio::test]
+async fn viewing_as_a_player_matches_that_player_exactly() {
+    let fixture = Fixture::new().await;
+    let world = &fixture.world;
+    for (operation, uri) in fixture.get_requests() {
+        // The session's own account is the one thing that stays the DM's.
+        if operation == "getMe" {
+            continue;
+        }
+        let as_player = transcript(fixture.request(&uri, Some(&world.a.cookie), None, None).await).await;
+        let viewing_as = transcript(
+            fixture
+                .request(&uri, Some(&world.dm.cookie), Some(world.a.id), None)
+                .await,
+        )
+        .await;
+        assert_eq!(viewing_as, as_player, "{uri}");
+    }
+}
+
+#[tokio::test]
+async fn changes_a_player_cannot_see_leave_their_responses_untouched() {
+    let fixture = Fixture::new().await;
+    let world = &fixture.world;
+    let ids = &fixture.ids;
+    let before = fixture.transcripts(Some(&world.b.cookie), None).await;
+
+    // Rewrite what only A and DMs see on the open page; B's secret and the rest stay the same.
+    let open = world
+        .app
+        .get_as(&format!("/api/v1/pages/{}", ids.page_open), &world.dm.cookie)
+        .await;
+    let open = common::body_json(open).await;
+    let mut blocks: Vec<Value> = open["body"]["content"].as_array().unwrap().clone();
+    for block in &mut blocks {
+        if block["type"] == "secretBlock" && block["attrs"]["audience"] != only(&[world.b.id]) {
+            block["content"] = json!([paragraph("zqrewrittenzq")]);
+            block["attrs"]["label"] = json!("changed");
+        }
+    }
+    blocks.push(
+        json!({"type": "secretBlock", "attrs": {"id": null, "audience": only(&[world.a.id]), "label": null},
+                       "content": [paragraph("a new secret for a")]}),
+    );
+    let changed = world
+        .update_page(ids.page_open, json!({"body": doc(blocks)}))
+        .await;
+    assert_eq!(changed.status(), 200);
+    world
+        .update_page(
+            ids.page_open,
+            json!({"tags": ["Lore", "zqdmtagzq", "another dm tag"]}),
+        )
+        .await;
+
+    // Hidden pages change, move, narrow or go to the trash; new hidden pages mention visible ones.
+    world
+        .update_page(
+            ids.page_dm,
+            json!({"title": "Renamed", "body": doc(vec![paragraph("new body")])}),
+        )
+        .await;
+    world
+        .update_page(ids.page_dm, json!({"audience": only(&[world.a.id])}))
+        .await;
+    world
+        .page(
+            ids.universe_open,
+            "Hidden newcomer",
+            dm_only(),
+            doc(vec![mention(ids.page_open, "the square")]),
+            None,
+        )
+        .await;
+    world
+        .page(
+            ids.universe_open,
+            "For A",
+            only(&[world.a.id]),
+            doc(vec![]),
+            Some(ids.page_child),
+        )
+        .await;
+    world
+        .app
+        .call(
+            Method::DELETE,
+            &format!("/api/v1/pages/{}", ids.page_a),
+            Some(&world.dm.cookie),
+            None,
+        )
+        .await;
+    world
+        .app
+        .call(
+            Method::PATCH,
+            &format!("/api/v1/universes/{}", ids.universe_dm),
+            Some(&world.dm.cookie),
+            Some(json!({"name": "Renamed realm", "summary": "changed"})),
+        )
+        .await;
+    world
+        .page(ids.universe_dm, "Deep secret", everyone(), doc(vec![]), None)
+        .await;
+    world
+        .app
+        .post("/api/v1/invites", Some(&world.dm.cookie), json!({}))
+        .await;
+
+    let after = fixture.transcripts(Some(&world.b.cookie), None).await;
+    assert_eq!(before.len(), after.len());
+    for (uri, text) in &before {
+        assert_eq!(after.get(uri), Some(text), "{uri} changed for player B");
+    }
+}
+
+fn keys(value: &Value, out: &mut Vec<String>) {
+    match value {
+        Value::Object(map) => {
+            for (key, inner) in map {
+                out.push(key.clone());
+                keys(inner, out);
+            }
+        }
+        Value::Array(items) => items.iter().for_each(|item| keys(item, out)),
+        _ => {}
+    }
+}
+
+#[tokio::test]
+async fn player_responses_never_carry_dm_fields() {
+    let fixture = Fixture::new().await;
+    const DENIED: &[&str] = &[
+        "dm",
+        "version",
+        "audience",
+        "effectiveAudience",
+        "universeAudience",
+        "createdAt",
+        "createdBy",
+        "updatedAt",
+        "updatedBy",
+        "playerVisible",
+        "secretBlocks",
+        "stillHidden",
+    ];
+    for who in [&fixture.world.a, &fixture.world.b] {
+        for (uri, text) in fixture.transcripts(Some(&who.cookie), None).await {
+            // Health is registered non-content; its `version` is the application version.
+            if uri == "/api/v1/health" {
+                continue;
+            }
+            let Some(start) = text.find(['{', '[']) else {
+                continue;
+            };
+            let Ok(json) = serde_json::from_str::<Value>(&text[start..]) else {
+                continue;
+            };
+            let mut found = Vec::new();
+            keys(&json, &mut found);
+            let denied: Vec<&String> = found
+                .iter()
+                .filter(|key| DENIED.iter().any(|denied| denied.eq_ignore_ascii_case(key)))
+                .collect();
+            assert!(denied.is_empty(), "{uri} sends {denied:?} to a player");
+            assert!(
+                !text.contains("secretblock"),
+                "{uri} sends a secret-block wrapper to a player"
+            );
+        }
+    }
+}

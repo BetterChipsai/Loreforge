@@ -14,7 +14,20 @@ use loreforge_server::openapi;
 const NON_CONTENT_OPERATIONS: &[&str] = &["getHealth", "getSetupStatus"];
 
 /// GET operations whose data slots carry sentinels in `tests/canary.rs`.
-const CANARY_COVERED_OPERATIONS: &[&str] = &["getMe", "listUsers", "listInvites"];
+const CANARY_COVERED_OPERATIONS: &[&str] = &[
+    "getMe",
+    "listUsers",
+    "listInvites",
+    "listUniverses",
+    "getUniverse",
+    "getPageTree",
+    "getPage",
+    "searchPages",
+    "listRevisions",
+    "getRevision",
+    "listTrash",
+    "listTags",
+];
 
 #[test]
 fn every_get_operation_is_classified() {

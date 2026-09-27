@@ -4,6 +4,8 @@
 
 #![allow(dead_code, clippy::unwrap_used, clippy::missing_panics_doc)]
 
+pub mod canary;
+
 use std::collections::HashMap;
 use std::net::SocketAddr;
 
@@ -120,6 +122,33 @@ impl TestApp {
         self.send(builder.body(body).unwrap()).await
     }
 
+    /// A request as someone viewing the wiki as another account (`X-View-As`).
+    pub async fn call_viewing_as(
+        &self,
+        method: Method,
+        uri: &str,
+        cookie: Option<&str>,
+        view_as: &str,
+        body: Option<Value>,
+    ) -> Response<Body> {
+        let mut builder = Request::builder()
+            .method(method)
+            .uri(uri)
+            .header("origin", ORIGIN)
+            .header("x-view-as", view_as);
+        if let Some(cookie) = cookie {
+            builder = builder.header("cookie", cookie);
+        }
+        let body = match body {
+            Some(json) => {
+                builder = builder.header("content-type", "application/json");
+                Body::from(serde_json::to_vec(&json).unwrap())
+            }
+            None => Body::empty(),
+        };
+        self.send(builder.body(body).unwrap()).await
+    }
+
     pub async fn get_as(&self, uri: &str, cookie: &str) -> Response<Body> {
         self.call(Method::GET, uri, Some(cookie), None).await
     }
@@ -185,6 +214,12 @@ impl TestApp {
             "SELECT hex(token_hash) || '|' || hex(user_id) FROM sessions ORDER BY token_hash",
             "SELECT hex(id) || '|' || coalesce(used_at, '') || '|' || coalesce(revoked_at, '') FROM invites ORDER BY id",
             "SELECT hex(token_hash) || '|' || coalesce(used_at, '') FROM password_resets ORDER BY token_hash",
+            "SELECT hex(id) || '|' || name || '|' || coalesce(summary, '') || '|' || audience_kind || coalesce(audience_players, '') || '|' || coalesce(hex(home_page_id), '') FROM universes ORDER BY id",
+            "SELECT hex(id) || '|' || title || '|' || coalesce(summary, '') || '|' || coalesce(hex(parent_id), '') || '|' || audience_kind || coalesce(audience_players, '') || '|' || body || '|' || version || '|' || coalesce(deleted_at, '') FROM pages ORDER BY id",
+            "SELECT hex(id) || '|' || name || '|' || player_visible FROM tags ORDER BY id",
+            "SELECT hex(page_id) || '|' || hex(tag_id) FROM page_tags ORDER BY page_id, tag_id",
+            "SELECT hex(id) || '|' || updated_at || '|' || snapshot FROM page_revisions ORDER BY id",
+            "SELECT hex(source_page_id) || '|' || hex(target_page_id) || '|' || coalesce(slot_audience_kind, '') FROM page_refs ORDER BY source_page_id, target_page_id",
         ] {
             let found: Vec<String> = sqlx::query_scalar(sqlx::AssertSqlSafe(query))
                 .fetch_all(&self.db.reader)
@@ -278,4 +313,101 @@ impl World {
         let b = app.invite_player(&dm, "player-b", "Player B").await;
         Self { app, dm, a, b }
     }
+}
+
+/// Builds world content through the API, as the DM.
+impl World {
+    /// Creates a universe with the given audience and returns its id.
+    pub async fn universe(&self, name: &str, audience: Value) -> Uuid {
+        let response = self
+            .app
+            .post(
+                "/api/v1/universes",
+                Some(&self.dm.cookie),
+                json!({"name": name, "audience": audience}),
+            )
+            .await;
+        assert_eq!(response.status(), StatusCode::CREATED, "creating universe {name}");
+        body_json(response).await["id"].as_str().unwrap().parse().unwrap()
+    }
+
+    /// Creates a page and returns its id.
+    pub async fn page(
+        &self,
+        universe: Uuid,
+        title: &str,
+        audience: Value,
+        body: Value,
+        parent: Option<Uuid>,
+    ) -> Uuid {
+        let response = self
+            .app
+            .post(
+                "/api/v1/pages",
+                Some(&self.dm.cookie),
+                json!({"universeId": universe, "title": title, "audience": audience, "body": body, "parentId": parent}),
+            )
+            .await;
+        let status = response.status();
+        let created = body_json(response).await;
+        assert_eq!(status, StatusCode::CREATED, "creating page {title}: {created}");
+        created["id"].as_str().unwrap().parse().unwrap()
+    }
+
+    /// The page's current version, as the DM sees it.
+    pub async fn version(&self, page: Uuid) -> i64 {
+        let view = body_json(
+            self.app
+                .get_as(&format!("/api/v1/pages/{page}"), &self.dm.cookie)
+                .await,
+        )
+        .await;
+        view["dm"]["version"].as_i64().unwrap()
+    }
+
+    /// Applies a change to a page as the DM, based on its current version.
+    pub async fn update_page(&self, page: Uuid, mut change: Value) -> Response<Body> {
+        change["version"] = json!(self.version(page).await);
+        self.app
+            .call(
+                Method::PATCH,
+                &format!("/api/v1/pages/{page}"),
+                Some(&self.dm.cookie),
+                Some(change),
+            )
+            .await
+    }
+}
+
+/// Audience JSON shapes.
+pub fn everyone() -> Value {
+    json!({"kind": "allPlayers"})
+}
+
+pub fn dm_only() -> Value {
+    json!({"kind": "dm"})
+}
+
+pub fn only(players: &[Uuid]) -> Value {
+    json!({"kind": "players", "players": players})
+}
+
+/// Rich-text building blocks (TipTap JSON).
+pub fn doc(content: Vec<Value>) -> Value {
+    json!({"type": "doc", "content": content})
+}
+
+pub fn paragraph(text: &str) -> Value {
+    json!({"type": "paragraph", "content": [{"type": "text", "text": text}]})
+}
+
+pub fn secret(audience: Value, text: &str) -> Value {
+    json!({"type": "secretBlock", "attrs": {"id": null, "audience": audience, "label": null}, "content": [paragraph(text)]})
+}
+
+pub fn mention(page: Uuid, label: &str) -> Value {
+    json!({"type": "paragraph", "content": [
+        {"type": "text", "text": "See "},
+        {"type": "pageMention", "attrs": {"pageId": page, "label": label}}
+    ]})
 }
