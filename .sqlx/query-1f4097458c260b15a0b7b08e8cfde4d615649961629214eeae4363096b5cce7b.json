@@ -1,0 +1,12 @@
+{
+  "db_name": "SQLite",
+  "query": "UPDATE universes\n           SET name = ?, summary = ?, audience_kind = ?, audience_players = ?, home_page_id = ?, updated_at = ?\n           WHERE id = ?",
+  "describe": {
+    "columns": [],
+    "parameters": {
+      "Right": 7
+    },
+    "nullable": []
+  },
+  "hash": "1f4097458c260b15a0b7b08e8cfde4d615649961629214eeae4363096b5cce7b"
+}

@@ -1,0 +1,98 @@
+{
+  "db_name": "SQLite",
+  "query": "SELECT p.id AS \"id: Uuid\", p.title, p.kind, p.universe_id AS \"universe_id: Uuid\",\n                  u.name AS universe_name, p.deleted_at AS \"deleted_at!: i64\", p.deleted_by AS \"deleted_by?: Uuid\"\n           FROM pages p JOIN universes u ON u.id = p.universe_id\n           WHERE p.deleted_at IS NOT NULL\n           ORDER BY p.deleted_at DESC, p.id",
+  "describe": {
+    "columns": [
+      {
+        "name": "id: Uuid",
+        "ordinal": 0,
+        "type_info": "Blob",
+        "origin": {
+          "Table": {
+            "table": "pages",
+            "name": "id"
+          }
+        }
+      },
+      {
+        "name": "title",
+        "ordinal": 1,
+        "type_info": "Text",
+        "origin": {
+          "Table": {
+            "table": "pages",
+            "name": "title"
+          }
+        }
+      },
+      {
+        "name": "kind",
+        "ordinal": 2,
+        "type_info": "Text",
+        "origin": {
+          "Table": {
+            "table": "pages",
+            "name": "kind"
+          }
+        }
+      },
+      {
+        "name": "universe_id: Uuid",
+        "ordinal": 3,
+        "type_info": "Blob",
+        "origin": {
+          "Table": {
+            "table": "pages",
+            "name": "universe_id"
+          }
+        }
+      },
+      {
+        "name": "universe_name",
+        "ordinal": 4,
+        "type_info": "Text",
+        "origin": {
+          "Table": {
+            "table": "universes",
+            "name": "name"
+          }
+        }
+      },
+      {
+        "name": "deleted_at!: i64",
+        "ordinal": 5,
+        "type_info": "Integer",
+        "origin": {
+          "Table": {
+            "table": "pages",
+            "name": "deleted_at"
+          }
+        }
+      },
+      {
+        "name": "deleted_by?: Uuid",
+        "ordinal": 6,
+        "type_info": "Blob",
+        "origin": {
+          "Table": {
+            "table": "pages",
+            "name": "deleted_by"
+          }
+        }
+      }
+    ],
+    "parameters": {
+      "Right": 0
+    },
+    "nullable": [
+      false,
+      false,
+      false,
+      false,
+      false,
+      true,
+      true
+    ]
+  },
+  "hash": "fe9ec5cb5cc428f78b99576a9fb728764c126bd3f580945932ea5ff8589cc95d"
+}

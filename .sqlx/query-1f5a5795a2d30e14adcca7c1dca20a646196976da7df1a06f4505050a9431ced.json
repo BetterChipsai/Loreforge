@@ -1,0 +1,12 @@
+{
+  "db_name": "SQLite",
+  "query": "INSERT INTO page_refs (source_page_id, target_page_id, slot_audience_kind, slot_audience_players)\n               VALUES (?, ?, ?, ?)",
+  "describe": {
+    "columns": [],
+    "parameters": {
+      "Right": 4
+    },
+    "nullable": []
+  },
+  "hash": "1f5a5795a2d30e14adcca7c1dca20a646196976da7df1a06f4505050a9431ced"
+}

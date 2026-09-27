@@ -1,0 +1,21 @@
+{
+  "db_name": "SQLite",
+  "query": "SELECT count(*) AS \"n!: i64\" FROM users\n           WHERE role = 'player' AND id IN (SELECT unhex(value) FROM json_each(?))",
+  "describe": {
+    "columns": [
+      {
+        "name": "n!: i64",
+        "ordinal": 0,
+        "type_info": "Integer",
+        "origin": "Expression"
+      }
+    ],
+    "parameters": {
+      "Right": 1
+    },
+    "nullable": [
+      false
+    ]
+  },
+  "hash": "0ed870b244ba28c7e7ac79de3049114b2ff2f8eb87690cc545ab29b9e0a9b502"
+}

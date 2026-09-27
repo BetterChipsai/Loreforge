@@ -114,7 +114,8 @@ fn rate_limits() -> RateLimitConfig {
     RateLimitConfig::default()
 }
 
-/// Periodic cleanup: idle rate-limit keys every minute, expired sessions every hour.
+/// Periodic cleanup: idle rate-limit keys every minute; expired sessions and trashed pages older
+/// than 30 days every hour.
 fn spawn_housekeeping(state: AppState) {
     tokio::spawn(async move {
         let mut ticker = tokio::time::interval(Duration::from_secs(60));
@@ -133,6 +134,13 @@ fn spawn_housekeeping(state: AppState) {
                     Ok(removed) if removed > 0 => tracing::debug!(removed, "expired sessions removed"),
                     Ok(_) => {}
                     Err(err) => tracing::warn!(error = %err, "could not remove expired sessions"),
+                }
+            }
+            if ticks % 60 == 1 {
+                match crate::services::content::purge_expired_trash(&state.db, now_ms()).await {
+                    Ok(purged) if purged > 0 => tracing::info!(purged, "expired pages purged from the trash"),
+                    Ok(_) => {}
+                    Err(err) => tracing::warn!(code = err.code(), "could not purge the trash"),
                 }
             }
         }

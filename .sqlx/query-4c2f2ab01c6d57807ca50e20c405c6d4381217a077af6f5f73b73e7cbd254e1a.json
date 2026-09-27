@@ -1,0 +1,12 @@
+{
+  "db_name": "SQLite",
+  "query": "UPDATE page_revisions SET snapshot = ?, updated_at = ? WHERE id = ?",
+  "describe": {
+    "columns": [],
+    "parameters": {
+      "Right": 3
+    },
+    "nullable": []
+  },
+  "hash": "4c2f2ab01c6d57807ca50e20c405c6d4381217a077af6f5f73b73e7cbd254e1a"
+}

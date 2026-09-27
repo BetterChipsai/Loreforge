@@ -1,0 +1,12 @@
+{
+  "db_name": "SQLite",
+  "query": "INSERT OR IGNORE INTO page_tags (page_id, tag_id) VALUES (?, ?)",
+  "describe": {
+    "columns": [],
+    "parameters": {
+      "Right": 2
+    },
+    "nullable": []
+  },
+  "hash": "909f8549cd3a2b11644975f08d6662c5a7f9d5f399e5adcd3f22ce0cfe5d36d6"
+}

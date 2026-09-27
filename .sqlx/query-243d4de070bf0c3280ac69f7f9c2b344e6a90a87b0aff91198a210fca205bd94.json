@@ -1,0 +1,86 @@
+{
+  "db_name": "SQLite",
+  "query": "SELECT r.id AS \"id: Uuid\", r.page_id AS \"page_id: Uuid\", r.created_at, r.updated_at,\n                  u.display_name AS \"author?\", r.snapshot\n           FROM page_revisions r LEFT JOIN users u ON u.id = r.author_id\n           WHERE r.page_id = ?\n           ORDER BY r.created_at DESC, r.id DESC",
+  "describe": {
+    "columns": [
+      {
+        "name": "id: Uuid",
+        "ordinal": 0,
+        "type_info": "Blob",
+        "origin": {
+          "Table": {
+            "table": "page_revisions",
+            "name": "id"
+          }
+        }
+      },
+      {
+        "name": "page_id: Uuid",
+        "ordinal": 1,
+        "type_info": "Blob",
+        "origin": {
+          "Table": {
+            "table": "page_revisions",
+            "name": "page_id"
+          }
+        }
+      },
+      {
+        "name": "created_at",
+        "ordinal": 2,
+        "type_info": "Integer",
+        "origin": {
+          "Table": {
+            "table": "page_revisions",
+            "name": "created_at"
+          }
+        }
+      },
+      {
+        "name": "updated_at",
+        "ordinal": 3,
+        "type_info": "Integer",
+        "origin": {
+          "Table": {
+            "table": "page_revisions",
+            "name": "updated_at"
+          }
+        }
+      },
+      {
+        "name": "author?",
+        "ordinal": 4,
+        "type_info": "Text",
+        "origin": {
+          "Table": {
+            "table": "users",
+            "name": "display_name"
+          }
+        }
+      },
+      {
+        "name": "snapshot",
+        "ordinal": 5,
+        "type_info": "Text",
+        "origin": {
+          "Table": {
+            "table": "page_revisions",
+            "name": "snapshot"
+          }
+        }
+      }
+    ],
+    "parameters": {
+      "Right": 1
+    },
+    "nullable": [
+      false,
+      false,
+      false,
+      false,
+      true,
+      false
+    ]
+  },
+  "hash": "243d4de070bf0c3280ac69f7f9c2b344e6a90a87b0aff91198a210fca205bd94"
+}

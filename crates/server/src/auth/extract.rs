@@ -103,7 +103,9 @@ impl FromRequestParts<AppState> for RequireDm {
 
     async fn from_request_parts(parts: &mut Parts, state: &AppState) -> Result<Self, Self::Rejection> {
         let session = <AuthSession as FromRequestParts<AppState>>::from_request_parts(parts, state).await?;
-        if session.role == Role::Dm {
+        // A DM viewing as a player gets exactly what that player would: DM-only endpoints refuse.
+        let viewing_as = parts.extensions.get::<crate::http::view_as::ViewAs>().is_some();
+        if session.role == Role::Dm && !viewing_as {
             Ok(Self(session))
         } else {
             Err(ApiError::forbidden())

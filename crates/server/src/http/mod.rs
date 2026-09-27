@@ -9,8 +9,10 @@ pub mod middleware;
 pub mod path;
 pub mod reply;
 pub mod routing;
+pub mod view_as;
 
 pub use error::ApiError;
 pub use json::ApiJson;
 pub use path::ApiPath;
 pub use reply::{NoContent, Reply};
+pub use view_as::CurrentViewer;

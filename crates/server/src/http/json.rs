@@ -48,3 +48,13 @@ fn map_rejection(rejection: &JsonRejection) -> ApiError {
         _ => ApiError::bad_request("invalid_body", "The request body could not be read."),
     }
 }
+
+/// For PATCH fields that can be cleared: absent → `None` (unchanged), `null` → `Some(None)`
+/// (clear), a value → `Some(Some(value))`. Use with `#[serde(default, deserialize_with = …)]`.
+pub fn double_option<'de, T, D>(deserializer: D) -> Result<Option<Option<T>>, D::Error>
+where
+    T: serde::Deserialize<'de>,
+    D: serde::Deserializer<'de>,
+{
+    <Option<T> as serde::Deserialize>::deserialize(deserializer).map(Some)
+}

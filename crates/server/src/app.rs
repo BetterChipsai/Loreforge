@@ -77,6 +77,11 @@ pub fn build_router(state: AppState) -> Router {
         .method_not_allowed_fallback(http::error::method_not_allowed)
         .fallback(spa::serve)
         .layer(DefaultBodyLimit::max(JSON_BODY_LIMIT))
+        // Runs after the CSRF check and inside the cookie refresh (its session lookup may slide it).
+        .layer(axum::middleware::from_fn_with_state(
+            state.clone(),
+            http::view_as::view_as,
+        ))
         .layer(axum::middleware::from_fn(session::refresh_cookie))
         .layer(axum::middleware::from_fn_with_state(
             state.clone(),

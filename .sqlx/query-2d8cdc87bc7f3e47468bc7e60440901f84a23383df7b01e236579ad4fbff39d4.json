@@ -1,0 +1,12 @@
+{
+  "db_name": "SQLite",
+  "query": "INSERT INTO tags (id, name, name_key, player_visible, created_at) VALUES (?, ?, ?, 0, ?)\n           ON CONFLICT (name_key) DO NOTHING",
+  "describe": {
+    "columns": [],
+    "parameters": {
+      "Right": 4
+    },
+    "nullable": []
+  },
+  "hash": "2d8cdc87bc7f3e47468bc7e60440901f84a23383df7b01e236579ad4fbff39d4"
+}

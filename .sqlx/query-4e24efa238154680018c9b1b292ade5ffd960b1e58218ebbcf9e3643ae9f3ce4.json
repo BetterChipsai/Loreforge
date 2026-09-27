@@ -1,0 +1,12 @@
+{
+  "db_name": "SQLite",
+  "query": "DELETE FROM page_refs WHERE source_page_id = ?",
+  "describe": {
+    "columns": [],
+    "parameters": {
+      "Right": 1
+    },
+    "nullable": []
+  },
+  "hash": "4e24efa238154680018c9b1b292ade5ffd960b1e58218ebbcf9e3643ae9f3ce4"
+}

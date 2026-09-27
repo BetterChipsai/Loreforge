@@ -10,6 +10,10 @@ pub mod account;
 pub mod auth;
 pub mod health;
 pub mod invites;
+pub mod pages;
+pub mod search;
+pub mod tags;
+pub mod universes;
 pub mod users;
 
 /// The full API, nested under `/api/v1`, with its OpenAPI document.
@@ -24,4 +28,8 @@ fn v1() -> OpenApiRouter<AppState> {
         .merge(account::router())
         .merge(users::router())
         .merge(invites::router())
+        .merge(universes::router())
+        .merge(pages::router())
+        .merge(search::router())
+        .merge(tags::router())
 }

@@ -1,0 +1,62 @@
+{
+  "db_name": "SQLite",
+  "query": "SELECT id AS \"id: Uuid\", author_id AS \"author_id?: Uuid\", created_at, snapshot\n           FROM page_revisions WHERE page_id = ?\n           ORDER BY created_at DESC, id DESC LIMIT 1",
+  "describe": {
+    "columns": [
+      {
+        "name": "id: Uuid",
+        "ordinal": 0,
+        "type_info": "Blob",
+        "origin": {
+          "Table": {
+            "table": "page_revisions",
+            "name": "id"
+          }
+        }
+      },
+      {
+        "name": "author_id?: Uuid",
+        "ordinal": 1,
+        "type_info": "Blob",
+        "origin": {
+          "Table": {
+            "table": "page_revisions",
+            "name": "author_id"
+          }
+        }
+      },
+      {
+        "name": "created_at",
+        "ordinal": 2,
+        "type_info": "Integer",
+        "origin": {
+          "Table": {
+            "table": "page_revisions",
+            "name": "created_at"
+          }
+        }
+      },
+      {
+        "name": "snapshot",
+        "ordinal": 3,
+        "type_info": "Text",
+        "origin": {
+          "Table": {
+            "table": "page_revisions",
+            "name": "snapshot"
+          }
+        }
+      }
+    ],
+    "parameters": {
+      "Right": 1
+    },
+    "nullable": [
+      false,
+      true,
+      false,
+      false
+    ]
+  },
+  "hash": "60d9cb65f11c4cab3685d22748c262dc112acbcf3dbfba4794b1ba04d13b0939"
+}

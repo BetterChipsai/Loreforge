@@ -1,0 +1,12 @@
+{
+  "db_name": "SQLite",
+  "query": "UPDATE pages SET deleted_at = ?, deleted_by = ?, version = version + 1\n           WHERE id = ? AND deleted_at IS NULL",
+  "describe": {
+    "columns": [],
+    "parameters": {
+      "Right": 3
+    },
+    "nullable": []
+  },
+  "hash": "9073049c4f9091ade6372becd95dcf04267360521c42a039ed65a4b131927507"
+}

@@ -23,6 +23,10 @@ pub const SESSION_SCHEME: &str = "session";
         (name = "account", description = "The signed-in user's own account."),
         (name = "users", description = "Account management for DMs."),
         (name = "invites", description = "Player invites."),
+        (name = "universes", description = "Universes and their navigation trees."),
+        (name = "pages", description = "Pages, revisions and the trash."),
+        (name = "search", description = "Search over the pages the viewer can see."),
+        (name = "tags", description = "Tag management for DMs."),
     ),
 )]
 pub struct ApiDoc;
@@ -88,52 +92,46 @@ fn add_shared_responses(operation: &mut Operation, safe: bool) {
         .as_ref()
         .is_some_and(|requirements| !requirements.is_empty());
     if needs_session {
-        ensure(
-            operation,
-            "401",
-            "Not signed in, or the session has ended.",
-            false,
-        );
-    }
-    if !safe {
-        // A 403 that the handler documents (e.g. "only DMs") gets the second cause appended.
-        ensure(
-            operation,
-            "403",
-            "Also returned when the request did not come from this site (its Origin doesn't match PUBLIC_URL).",
-            true,
-        );
+        ensure(operation, "401", "Not signed in, or the session has ended.", None);
     }
     if operation.request_body.is_some() {
-        ensure(operation, "400", "The request body is not valid JSON.", false);
-        ensure(operation, "413", "The request body is too large.", false);
-        ensure(operation, "415", "The request body is not JSON.", false);
+        ensure(operation, "400", "The request body is not valid JSON.", None);
+        ensure(operation, "413", "The request body is too large.", None);
+        ensure(operation, "415", "The request body is not JSON.", None);
         ensure(
             operation,
             "422",
             "A field is missing, has the wrong type, or is invalid.",
-            false,
+            None,
         );
+    }
+    // Any API request may carry `X-View-As` (SPEC §4).
+    const VIEW_AS: &str = "`X-View-As` was sent by someone who isn't a DM, or doesn't name an active player.";
+    ensure(operation, "400", VIEW_AS, Some(VIEW_AS));
+    if !safe {
+        // A 403 the handler documents (e.g. "only DMs") gets these causes appended.
+        const REFUSED: &str = "The request did not come from this site (its Origin doesn't match PUBLIC_URL), \
+                               or a DM viewing as a player tried to change something (view-as is read-only).";
+        ensure(operation, "403", REFUSED, Some(REFUSED));
     }
 }
 
-/// Adds the error response if the operation doesn't document it yet; with `append`, an existing
-/// description is extended instead of left alone.
-fn ensure(operation: &mut Operation, status: &str, description: &str, append: bool) {
+/// Adds the error response with `fresh` as its description when the operation doesn't document
+/// it yet; otherwise appends `appended` (if given) to the existing description.
+fn ensure(operation: &mut Operation, status: &str, fresh: &str, appended: Option<&str>) {
     let responses = &mut operation.responses.responses;
     match responses.get_mut(status) {
         Some(RefOr::T(existing)) => {
-            if append && !existing.description.contains(description) {
-                existing.description = format!("{} {description}", existing.description);
+            if let Some(appended) = appended
+                && !existing.description.contains(appended)
+            {
+                existing.description = format!("{} Also: {appended}", existing.description);
             }
         }
         Some(RefOr::Ref(_)) => {}
         None => {
-            let description = description
-                .strip_prefix("Also returned when the request")
-                .map_or_else(|| description.to_owned(), |rest| format!("The request{rest}"));
             let response = ResponseBuilder::new()
-                .description(description)
+                .description(fresh)
                 .content(
                     "application/json",
                     ContentBuilder::new()

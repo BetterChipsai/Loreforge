@@ -1,0 +1,12 @@
+{
+  "db_name": "SQLite",
+  "query": "UPDATE tags SET name = ?, name_key = ?, player_visible = ? WHERE id = ?",
+  "describe": {
+    "columns": [],
+    "parameters": {
+      "Right": 4
+    },
+    "nullable": []
+  },
+  "hash": "005f300431fca00b2e8e69b4c3e8b93c55aae4c7df134e2cbaea9570e96e986c"
+}

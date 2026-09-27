@@ -245,3 +245,36 @@ pub async fn set_role(
     .await?;
     Ok(())
 }
+
+/// How many of `ids` are player accounts (active or not), for validating audience lists.
+pub async fn count_players(exec: impl SqliteExecutor<'_>, ids: &[Uuid]) -> Result<i64, sqlx::Error> {
+    let hex: Vec<String> = ids.iter().map(|id| id.simple().to_string()).collect();
+    let ids = serde_json::to_string(&hex).expect("a list of strings serializes");
+    sqlx::query_scalar!(
+        r#"SELECT count(*) AS "n!: i64" FROM users
+           WHERE role = 'player' AND id IN (SELECT unhex(value) FROM json_each(?))"#,
+        ids
+    )
+    .fetch_one(exec)
+    .await
+}
+
+/// Whether `id` is an active player (the only accounts a DM may view as).
+pub async fn is_active_player(exec: impl SqliteExecutor<'_>, id: Uuid) -> Result<bool, sqlx::Error> {
+    sqlx::query_scalar!(
+        r#"SELECT EXISTS (SELECT 1 FROM users WHERE id = ? AND role = 'player' AND active = 1) AS "yes!: bool""#,
+        id
+    )
+    .fetch_one(exec)
+    .await
+}
+
+/// Display names of every account, for author fields in DM views.
+pub async fn display_names(
+    exec: impl SqliteExecutor<'_>,
+) -> Result<std::collections::HashMap<Uuid, String>, sqlx::Error> {
+    let rows = sqlx::query!(r#"SELECT id AS "id: Uuid", display_name FROM users"#)
+        .fetch_all(exec)
+        .await?;
+    Ok(rows.into_iter().map(|row| (row.id, row.display_name)).collect())
+}

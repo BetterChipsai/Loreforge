@@ -1,0 +1,21 @@
+{
+  "db_name": "SQLite",
+  "query": "SELECT EXISTS (SELECT 1 FROM users WHERE id = ? AND role = 'player' AND active = 1) AS \"yes!: bool\"",
+  "describe": {
+    "columns": [
+      {
+        "name": "yes!: bool",
+        "ordinal": 0,
+        "type_info": "Integer",
+        "origin": "Expression"
+      }
+    ],
+    "parameters": {
+      "Right": 1
+    },
+    "nullable": [
+      false
+    ]
+  },
+  "hash": "21d33f733565777b0412a047e11bfad4f9cfcca9a2e1f4302377d680d49c5a28"
+}

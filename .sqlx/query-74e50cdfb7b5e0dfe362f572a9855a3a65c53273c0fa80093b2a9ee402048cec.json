@@ -1,0 +1,57 @@
+{
+  "db_name": "SQLite",
+  "query": "SELECT t.id AS \"id: Uuid\", t.name, t.player_visible AS \"player_visible: bool\",\n                  count(pt.page_id) AS \"pages!: i64\"\n           FROM tags t LEFT JOIN page_tags pt ON pt.tag_id = t.id\n           GROUP BY t.id\n           ORDER BY lower(t.name), t.id",
+  "describe": {
+    "columns": [
+      {
+        "name": "id: Uuid",
+        "ordinal": 0,
+        "type_info": "Blob",
+        "origin": {
+          "Table": {
+            "table": "tags",
+            "name": "id"
+          }
+        }
+      },
+      {
+        "name": "name",
+        "ordinal": 1,
+        "type_info": "Text",
+        "origin": {
+          "Table": {
+            "table": "tags",
+            "name": "name"
+          }
+        }
+      },
+      {
+        "name": "player_visible: bool",
+        "ordinal": 2,
+        "type_info": "Integer",
+        "origin": {
+          "Table": {
+            "table": "tags",
+            "name": "player_visible"
+          }
+        }
+      },
+      {
+        "name": "pages!: i64",
+        "ordinal": 3,
+        "type_info": "Integer",
+        "origin": "Expression"
+      }
+    ],
+    "parameters": {
+      "Right": 0
+    },
+    "nullable": [
+      false,
+      false,
+      false,
+      false
+    ]
+  },
+  "hash": "74e50cdfb7b5e0dfe362f572a9855a3a65c53273c0fa80093b2a9ee402048cec"
+}

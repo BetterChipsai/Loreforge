@@ -1,0 +1,182 @@
+{
+  "db_name": "SQLite",
+  "query": "SELECT u.id AS \"id: Uuid\", u.name, u.summary, u.audience_kind, u.audience_players,\n                  u.home_page_id AS \"home_page_id?: Uuid\", u.created_at, u.updated_at,\n                  hp.title AS \"home_title?\", hp.slug AS \"home_slug?\", hp.kind AS \"home_kind?\",\n                  hp.audience_kind AS \"home_audience_kind?\", hp.audience_players AS \"home_audience_players?\",\n                  hp.deleted_at AS \"home_deleted_at?\"\n           FROM universes u LEFT JOIN pages hp ON hp.id = u.home_page_id AND hp.universe_id = u.id\n           WHERE u.id = ?3\n             AND (?1 OR u.audience_kind = 'all'\n                  OR (u.audience_kind = 'players'\n                      AND EXISTS (SELECT 1 FROM json_each(u.audience_players) WHERE value = ?2)))",
+  "describe": {
+    "columns": [
+      {
+        "name": "id: Uuid",
+        "ordinal": 0,
+        "type_info": "Blob",
+        "origin": {
+          "Table": {
+            "table": "universes",
+            "name": "id"
+          }
+        }
+      },
+      {
+        "name": "name",
+        "ordinal": 1,
+        "type_info": "Text",
+        "origin": {
+          "Table": {
+            "table": "universes",
+            "name": "name"
+          }
+        }
+      },
+      {
+        "name": "summary",
+        "ordinal": 2,
+        "type_info": "Text",
+        "origin": {
+          "Table": {
+            "table": "universes",
+            "name": "summary"
+          }
+        }
+      },
+      {
+        "name": "audience_kind",
+        "ordinal": 3,
+        "type_info": "Text",
+        "origin": {
+          "Table": {
+            "table": "universes",
+            "name": "audience_kind"
+          }
+        }
+      },
+      {
+        "name": "audience_players",
+        "ordinal": 4,
+        "type_info": "Text",
+        "origin": {
+          "Table": {
+            "table": "universes",
+            "name": "audience_players"
+          }
+        }
+      },
+      {
+        "name": "home_page_id?: Uuid",
+        "ordinal": 5,
+        "type_info": "Blob",
+        "origin": {
+          "Table": {
+            "table": "universes",
+            "name": "home_page_id"
+          }
+        }
+      },
+      {
+        "name": "created_at",
+        "ordinal": 6,
+        "type_info": "Integer",
+        "origin": {
+          "Table": {
+            "table": "universes",
+            "name": "created_at"
+          }
+        }
+      },
+      {
+        "name": "updated_at",
+        "ordinal": 7,
+        "type_info": "Integer",
+        "origin": {
+          "Table": {
+            "table": "universes",
+            "name": "updated_at"
+          }
+        }
+      },
+      {
+        "name": "home_title?",
+        "ordinal": 8,
+        "type_info": "Text",
+        "origin": {
+          "Table": {
+            "table": "pages",
+            "name": "title"
+          }
+        }
+      },
+      {
+        "name": "home_slug?",
+        "ordinal": 9,
+        "type_info": "Text",
+        "origin": {
+          "Table": {
+            "table": "pages",
+            "name": "slug"
+          }
+        }
+      },
+      {
+        "name": "home_kind?",
+        "ordinal": 10,
+        "type_info": "Text",
+        "origin": {
+          "Table": {
+            "table": "pages",
+            "name": "kind"
+          }
+        }
+      },
+      {
+        "name": "home_audience_kind?",
+        "ordinal": 11,
+        "type_info": "Text",
+        "origin": {
+          "Table": {
+            "table": "pages",
+            "name": "audience_kind"
+          }
+        }
+      },
+      {
+        "name": "home_audience_players?",
+        "ordinal": 12,
+        "type_info": "Text",
+        "origin": {
+          "Table": {
+            "table": "pages",
+            "name": "audience_players"
+          }
+        }
+      },
+      {
+        "name": "home_deleted_at?",
+        "ordinal": 13,
+        "type_info": "Integer",
+        "origin": {
+          "Table": {
+            "table": "pages",
+            "name": "deleted_at"
+          }
+        }
+      }
+    ],
+    "parameters": {
+      "Right": 3
+    },
+    "nullable": [
+      false,
+      false,
+      true,
+      false,
+      true,
+      true,
+      false,
+      false,
+      true,
+      true,
+      true,
+      true,
+      true,
+      true
+    ]
+  },
+  "hash": "c50b60e2648ee6c3d795a35c0bc5450a28a63c3e1eca80a724d4328c8c851929"
+}

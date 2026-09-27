@@ -1,0 +1,12 @@
+{
+  "db_name": "SQLite",
+  "query": "INSERT INTO universes (id, name, summary, audience_kind, audience_players, created_at, created_by, updated_at)\n           VALUES (?, ?, ?, ?, ?, ?, ?, ?)",
+  "describe": {
+    "columns": [],
+    "parameters": {
+      "Right": 8
+    },
+    "nullable": []
+  },
+  "hash": "533bb5c1406bec629283e7fe8b73f014c465a36beca573f6f3c29231742a6427"
+}

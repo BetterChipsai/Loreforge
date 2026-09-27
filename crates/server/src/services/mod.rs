@@ -1,3 +1,4 @@
 //! Use cases shared by HTTP handlers and the CLI.
 
 pub mod accounts;
+pub mod content;

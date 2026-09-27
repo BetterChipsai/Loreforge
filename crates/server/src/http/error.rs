@@ -6,6 +6,7 @@ use std::error::Error as StdError;
 use axum::http::{HeaderValue, StatusCode, header};
 use axum::response::{IntoResponse, Response};
 use loreforge_domain::accounts::AccountInputError;
+use loreforge_domain::pages::ContentInputError;
 use loreforge_domain::views::{ErrorBody, ErrorEnvelope};
 use loreforge_domain::visibility::Projected;
 
@@ -42,6 +43,27 @@ pub const ERROR_CODES: &[&str] = &[
     "user_inactive",
     "reset_invalid",
     "invite_invalid",
+    // Content (M3).
+    "invalid_title",
+    "invalid_summary",
+    "invalid_tag",
+    "invalid_universe_name",
+    "rich_text_invalid",
+    "rich_text_unsafe_link",
+    "rich_text_too_large",
+    "version_conflict",
+    "invalid_parent",
+    "invalid_universe",
+    "invalid_home_page",
+    "unknown_player",
+    "universe_not_empty",
+    "restore_widens",
+    "tag_exists",
+    "invalid_query",
+    // View as player.
+    "view_as_not_allowed",
+    "view_as_invalid",
+    "view_as_read_only",
 ];
 
 #[derive(Debug)]
@@ -201,6 +223,18 @@ impl From<AccountInputError> for ApiError {
             }
             AccountInputError::InvalidDisplayName => "Display names are 1–64 characters.",
             AccountInputError::InvalidPassword => "Passwords are 10–256 characters.",
+        };
+        Self::invalid_field(err.code(), message, err.field())
+    }
+}
+
+impl From<ContentInputError> for ApiError {
+    fn from(err: ContentInputError) -> Self {
+        let message = match err {
+            ContentInputError::InvalidTitle => "Titles are 1–200 characters.",
+            ContentInputError::InvalidSummary => "Summaries are at most 300 characters.",
+            ContentInputError::InvalidTag => "Tags are 1–40 characters.",
+            ContentInputError::InvalidUniverseName => "Universe names are 1–100 characters.",
         };
         Self::invalid_field(err.code(), message, err.field())
     }
