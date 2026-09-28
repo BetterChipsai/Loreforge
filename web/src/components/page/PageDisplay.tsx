@@ -15,6 +15,7 @@ import {
   pageHref,
   updatePage,
 } from '@/api/content'
+import { updateRelation } from '@/api/relations'
 import { usePlayers } from '@/api/users'
 import type { ViewerScope } from '@/api/viewer'
 import { AudienceControl, SealLabel } from '@/components/audience'
@@ -23,6 +24,12 @@ import { RichText } from '@/components/RichText'
 import { Alert } from '@/components/ui/alert'
 import { Button } from '@/components/ui/button'
 import { ConfirmDialog } from '@/components/ui/dialog'
+import { DerivedLists } from '@/kinds/DerivedLists'
+import { kindMeta } from '@/kinds/meta'
+import { RelationsPanel } from '@/kinds/relations/RelationsPanel'
+import { type SheetData, sheetData, sheetRequest, slotOf, withSectionAudience, withSlot } from '@/kinds/sheet'
+import { type DmTools as SheetDmTools, SheetView } from '@/kinds/SheetView'
+import { useKindText } from '@/kinds/text'
 import { ALL_PLAYERS } from '@/lib/audience'
 import { useErrorMessage } from '@/lib/errors'
 
@@ -38,9 +45,14 @@ export function PageDisplay({ page, scope }: { page: PageView; scope: ViewerScop
   const { players, names } = usePlayers(Boolean(dm))
 
   const save = useMutation({
-    mutationFn: (change: { audience?: Audience; body?: JSONContent }) => {
+    mutationFn: (change: { audience?: Audience; body?: JSONContent; sheet?: SheetData }) => {
       if (!dm) throw new Error('only DMs change pages')
-      return updatePage(page.id, { version: dm.version, ...change })
+      const { sheet, ...rest } = change
+      return updatePage(page.id, {
+        version: dm.version,
+        ...rest,
+        ...(sheet ? { sheet: sheetRequest(page.kind, sheet) } : {}),
+      })
     },
     // The saved view carries the new version, so a quick second reveal doesn't conflict.
     onSuccess: (view) => queryClient.setQueryData(contentKeys.page(scope, page.id), view),
@@ -56,7 +68,12 @@ export function PageDisplay({ page, scope }: { page: PageView; scope: ViewerScop
     ...(dm
       ? {
           mentionStatus: new Map(dm.mentions.map((mention) => [mention.pageId, mention.status])),
-          secretEffective: new Map(dm.secretBlocks.map((block) => [block.id, block.effectiveAudience])),
+          // The body's blocks; blocks inside sheet fields are keyed by their field (slot).
+          secretEffective: new Map(
+            dm.secretBlocks
+              .filter((block) => !block.slot)
+              .map((block) => [block.id, block.effectiveAudience]),
+          ),
           names,
           secretActions: ({ id, audience }: { id: string; audience: Audience }) => (
             <RevealActions
@@ -70,6 +87,23 @@ export function PageDisplay({ page, scope }: { page: PageView; scope: ViewerScop
         }
       : {}),
   }
+
+  const sheetDm: SheetDmTools | undefined = dm
+    ? {
+        pageEffective: dm.effectiveAudience,
+        names,
+        pending: save.isPending,
+        onSave: (sheet) => save.mutate({ sheet }),
+      }
+    : undefined
+  // Relation-backed fields and "Still hidden" reveals need the relation's version.
+  const revealRelation = useMutation({
+    mutationFn: (id: string) => {
+      const version = page.relations?.find((relation) => relation.id === id)?.dm?.version ?? 0
+      return updateRelation(id, { version, audience: ALL_PLAYERS })
+    },
+    onSettled: () => contentChanged(queryClient),
+  })
 
   return (
     <div className="flex flex-col gap-10 xl:flex-row xl:items-start">
@@ -132,11 +166,16 @@ export function PageDisplay({ page, scope }: { page: PageView; scope: ViewerScop
           </Alert>
         ) : null}
 
+        {page.sheet ? <SheetView page={page} context={context} dm={sheetDm} part="infobox" /> : null}
         {page.body ? (
           <RichText doc={page.body} context={context} className="mt-8" />
-        ) : (
+        ) : page.sheet ? null : (
           <p className="mt-8 text-muted">{dm ? t('page.emptyDm') : t('page.empty')}</p>
         )}
+        {page.sheet ? <SheetView page={page} context={context} dm={sheetDm} part="sections" /> : null}
+        <div className="clear-both" />
+        <RelationsPanel page={page} players={players} names={names} />
+        <DerivedLists page={page} />
 
         {page.children?.length ? (
           <section aria-labelledby="page-children" className="mt-12 border-t border-line pt-4">
@@ -154,9 +193,9 @@ export function PageDisplay({ page, scope }: { page: PageView; scope: ViewerScop
             </ul>
           </section>
         ) : null}
-        {dm ? (
+        {dm && kindMeta(page.kind).allowedChildren.length ? (
           <div className="mt-6">
-            <NewPageButton universeId={page.universe.id} parentId={page.id} />
+            <NewPageButton universeId={page.universe.id} parent={{ id: page.id, kind: page.kind }} />
           </div>
         ) : null}
 
@@ -182,9 +221,21 @@ export function PageDisplay({ page, scope }: { page: PageView; scope: ViewerScop
         <StillHidden
           page={page}
           names={names}
-          pending={save.isPending}
+          pending={save.isPending || revealRelation.isPending}
           onRevealPage={() => save.mutate({ audience: ALL_PLAYERS })}
           onRevealBlock={(id) => revealBlock(id, ALL_PLAYERS)}
+          onRevealSlot={(group, field) => {
+            const sheet = sheetData(page.sheet)
+            if (!field) return save.mutate({ sheet: withSectionAudience(sheet, group, undefined) })
+            const meta = kindMeta(page.kind)
+              .groups.find((candidate) => candidate.key === group)
+              ?.fields.find((candidate) => candidate.key === field)
+            const slot = slotOf(sheet, group, field)
+            // Inherit, unless the field is DM-only by default (ADR-076).
+            const audience = meta?.defaultAudience === 'dm' ? ALL_PLAYERS : undefined
+            save.mutate({ sheet: withSlot(sheet, group, field, { ...slot, audience }) })
+          }}
+          onRevealRelation={(id) => revealRelation.mutate(id)}
         />
       ) : null}
     </div>
@@ -341,15 +392,46 @@ function StillHidden({
   pending,
   onRevealPage,
   onRevealBlock,
+  onRevealSlot,
+  onRevealRelation,
 }: {
   page: PageView
   names: Map<string, string>
   pending: boolean
   onRevealPage: () => void
   onRevealBlock: (id: string) => void
+  onRevealSlot: (group: string, field: string | undefined) => void
+  onRevealRelation: (id: string) => void
 }) {
   const { t } = useTranslation()
+  const text = useKindText()
   const items = page.dm?.stillHidden ?? []
+  const title = (item: (typeof items)[number]) => {
+    switch (item.kind) {
+      case 'page':
+        return t('stillHidden.page')
+      case 'secretBlock':
+        return item.label ?? t('stillHidden.secretBlock')
+      case 'section':
+        return text.group(page.kind, item.slot?.group ?? '')
+      case 'field':
+        return text.fieldLabel(page.kind, item.slot?.field ?? '')
+      case 'relation':
+        return t('stillHidden.relation')
+      case 'relationNote':
+        return text.note(item.slot?.field ?? '')
+    }
+  }
+  const reveal = (item: (typeof items)[number]) => {
+    if (item.kind === 'page') return onRevealPage()
+    if (item.kind === 'secretBlock' && !item.slot) return onRevealBlock(item.id)
+    if (item.kind === 'section' || item.kind === 'field')
+      return onRevealSlot(item.slot?.group ?? '', item.slot?.field ?? undefined)
+    if (item.kind === 'relation') return onRevealRelation(item.id)
+  }
+  // Blocks inside sheet fields and relation notes are revealed where they are edited.
+  const oneClick = (item: (typeof items)[number]) =>
+    item.kind !== 'relationNote' && !(item.kind === 'secretBlock' && item.slot)
   return (
     <aside aria-labelledby="still-hidden" className="w-full shrink-0 xl:sticky xl:top-20 xl:w-72">
       <h2 id="still-hidden" className="flex items-center gap-2 text-sm font-medium text-muted">
@@ -361,22 +443,20 @@ function StillHidden({
       ) : (
         <ul className="mt-2 flex flex-col gap-2">
           {items.map((item) => (
-            <li key={item.id} className="seal text-sm">
-              <p className="font-medium">
-                {item.kind === 'page' ? t('stillHidden.page') : (item.label ?? t('stillHidden.secretBlock'))}
-              </p>
+            <li
+              key={`${item.kind}:${item.id}:${item.slot?.group ?? ''}:${item.slot?.field ?? ''}`}
+              className="seal text-sm"
+            >
+              <p className="font-medium">{title(item)}</p>
               {item.excerpt ? <p className="font-serif text-muted">{item.excerpt}</p> : null}
               <SealLabel audience={item.audience} effective={item.effectiveAudience} names={names} />
               {item.audience.kind === 'allPlayers' ? (
                 // Only its container can reveal it further; a reveal here would change nothing.
                 <p className="text-muted">{t('stillHidden.narrowed')}</p>
+              ) : !oneClick(item) ? (
+                <p className="text-muted">{t('stillHidden.revealInEditor')}</p>
               ) : (
-                <Button
-                  variant="secondary"
-                  size="sm"
-                  disabled={pending}
-                  onClick={() => (item.kind === 'page' ? onRevealPage() : onRevealBlock(item.id))}
-                >
+                <Button variant="secondary" size="sm" disabled={pending} onClick={() => reveal(item)}>
                   <Eye aria-hidden />
                   {t('reveal.toAll')}
                 </Button>

@@ -1,4 +1,4 @@
-import type { Audience } from '@/api/content'
+import type { Audience, UpdatePageRequest } from '@/api/content'
 import { DM_ONLY, intersectAudience } from '@/lib/audience'
 
 import { conditionFor, type FieldMeta, type GroupMeta, kindMeta, type PageKind } from './meta'
@@ -19,6 +19,14 @@ export function sheetData(sheet: unknown): SheetData {
   const copy = { ...(sheet as Record<string, SectionData>) }
   delete copy.kind
   return copy
+}
+
+/**
+ * The sheet as a request body. The generated union is checked by the server field by field
+ * (ADR-075), so the client works on the loose shape and tags it with its kind here.
+ */
+export function sheetRequest(kind: PageKind, sheet: SheetData): UpdatePageRequest['sheet'] {
+  return { ...sheet, kind } as unknown as UpdatePageRequest['sheet']
 }
 
 export function slotOf(sheet: SheetData, group: string, field: string): Slot | undefined {

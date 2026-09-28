@@ -35,6 +35,9 @@ import { ConfirmDialog, Dialog, DialogClose, DialogContent } from '@/components/
 import { Field } from '@/components/ui/field'
 import { Input } from '@/components/ui/input'
 import { RichTextEditor } from '@/editor/RichTextEditor'
+import { kindMeta, type PageKind } from '@/kinds/meta'
+import { SheetEditor } from '@/kinds/SheetEditor'
+import { type SheetData, sheetData, sheetRequest } from '@/kinds/sheet'
 import { ALL_PLAYERS, intersectAudience, sameAudience } from '@/lib/audience'
 import { useErrorMessage } from '@/lib/errors'
 
@@ -42,22 +45,28 @@ import { useErrorMessage } from '@/lib/errors'
 const AUTOSAVE_MS = 1200
 
 interface Draft {
+  /** Fixed for the page's life (ADR-083); tags the sheet on save. */
+  kind: PageKind
   title: string
   summary: string
   tags: string[]
   audience: Audience
   parentId: string | null
   body: JSONContent
+  /** The kind's sheet (absent for generic articles). */
+  sheet: SheetData | undefined
 }
 
 function draftOf(page: PageView): Draft {
   return {
+    kind: page.kind,
     title: page.title,
     summary: page.summary ?? '',
     tags: (page.tags ?? []).map((tag) => tag.name),
     audience: page.dm?.audience ?? { kind: 'dm' },
     parentId: page.dm?.parentId ?? null,
     body: page.body ?? { type: 'doc', content: [{ type: 'paragraph' }] },
+    sheet: page.sheet ? sheetData(page.sheet) : undefined,
   }
 }
 
@@ -70,6 +79,9 @@ function changes(saved: Draft, current: Draft): Omit<UpdatePageRequest, 'version
   if (!sameAudience(current.audience, saved.audience)) patch.audience = current.audience
   if (current.parentId !== saved.parentId) patch.parentId = current.parentId
   if (JSON.stringify(current.body) !== JSON.stringify(saved.body)) patch.body = current.body
+  // The whole sheet goes back; the server's normalization is stateless (ADR-075).
+  if (current.sheet && JSON.stringify(current.sheet) !== JSON.stringify(saved.sheet))
+    patch.sheet = sheetRequest(saved.kind, current.sheet)
   return patch
 }
 
@@ -226,6 +238,12 @@ export function PageEditor({
     [players, names, dm, effective],
   )
   const failureMessage = failure ? toMessage(failure) : undefined
+  // Relations change without touching the page's version, so the editor reads them live (ADR-078).
+  const livePage = useQuery(pageQuery(scope, initial.id)).data
+  const sheetError =
+    failureMessage?.field?.startsWith('sheet') === true
+      ? { field: failureMessage.field, message: failureMessage.message }
+      : undefined
 
   const quickCreate = async (title: string) => {
     const page = await unwrap(
@@ -250,7 +268,7 @@ export function PageEditor({
         </div>
       </div>
 
-      {state === 'error' && failureMessage && !failureMessage.field ? (
+      {state === 'error' && failureMessage && (!failureMessage.field || failureMessage.field === 'sheet') ? (
         <Alert tone="error">{failureMessage.message}</Alert>
       ) : null}
 
@@ -294,6 +312,7 @@ export function PageEditor({
             scope={scope}
             universeId={initial.universe.id}
             pageId={initial.id}
+            kind={initial.kind}
             value={draft.parentId}
             error={failureMessage?.field === 'parentId' ? failureMessage.message : undefined}
             onChange={(parentId) => change({ parentId })}
@@ -305,6 +324,21 @@ export function PageEditor({
           />
         </div>
       </div>
+
+      {draft.sheet ? (
+        <SheetEditor
+          kind={initial.kind}
+          sheet={draft.sheet}
+          onChange={(sheet) => change({ sheet })}
+          pageEffective={effective}
+          players={players}
+          names={names}
+          env={env}
+          onQuickCreate={quickCreate}
+          livePage={livePage}
+          error={sheetError}
+        />
+      ) : null}
 
       <div className="flex flex-col gap-2">
         <h2 id={ids.body} className="text-sm font-medium">
@@ -411,11 +445,15 @@ function SaveIndicator({ state, message }: { state: SaveState; message: string |
   )
 }
 
-/** The parent page: any page of the same universe except this one and those below it. */
+/**
+ * The parent page ("Located in" for regions and sites, ADR-083): a page of the same universe of an
+ * allowed kind, never this one or one below it. Kinds without parents show nothing.
+ */
 function ParentSelect({
   scope,
   universeId,
   pageId,
+  kind,
   value,
   error,
   onChange,
@@ -423,12 +461,14 @@ function ParentSelect({
   scope: ViewerScope
   universeId: string
   pageId: string
+  kind: PageKind
   value: string | null
   error: string | undefined
   onChange: (parentId: string | null) => void
 }) {
   const { t } = useTranslation()
-  const tree = useQuery(treeQuery(scope, universeId))
+  const allowed = kindMeta(kind).allowedParents
+  const tree = useQuery({ ...treeQuery(scope, universeId), enabled: allowed.length > 0 })
   const options = useMemo(() => {
     const nodes = tree.data ?? []
     const children = new Map<string | undefined, typeof nodes>()
@@ -437,20 +477,27 @@ function ParentSelect({
       siblings.push(node)
       children.set(node.parentId ?? undefined, siblings)
     }
-    const out: { id: string; label: string }[] = []
+    const out: { id: string; label: string; disabled: boolean }[] = []
     const walk = (parent: string | undefined, depth: number) => {
       for (const node of children.get(parent) ?? []) {
         if (node.id === pageId) continue // not the page itself, nor anything below it
-        out.push({ id: node.id, label: `${' '.repeat(depth)}${node.title}` })
+        // Pages of other kinds stay in the list (for indentation) but can't be chosen.
+        out.push({
+          id: node.id,
+          label: `${' '.repeat(depth)}${node.title}`,
+          disabled: !allowed.includes(node.kind),
+        })
         walk(node.id, depth + 1)
       }
     }
     walk(undefined, 0)
     return out
-  }, [tree.data, pageId])
+  }, [tree.data, pageId, allowed])
 
+  if (allowed.length === 0) return null
+  const label = allowed.includes('generic') ? t('page.parent') : t('page.locatedIn')
   return (
-    <Field label={t('page.parent')} error={error}>
+    <Field label={label} error={error}>
       <select
         className="h-10 rounded-sm border border-control-border bg-surface px-2 text-sm"
         value={value ?? ''}
@@ -458,7 +505,7 @@ function ParentSelect({
       >
         <option value="">{t('page.noParent')}</option>
         {options.map((option) => (
-          <option key={option.id} value={option.id}>
+          <option key={option.id} value={option.id} disabled={option.disabled}>
             {option.label}
           </option>
         ))}

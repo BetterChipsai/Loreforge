@@ -1,0 +1,234 @@
+import { useMutation, useQueryClient } from '@tanstack/react-query'
+import { Link } from '@tanstack/react-router'
+import { Eye, Pencil, Plus, Trash2 } from 'lucide-react'
+import { useRef, useState } from 'react'
+import { useTranslation } from 'react-i18next'
+
+import { contentChanged, type PageView, pageHref } from '@/api/content'
+import { deleteRelation, type RelationView, updateRelation } from '@/api/relations'
+import type { User } from '@/api/users'
+import { SealLabel } from '@/components/audience'
+import { Alert } from '@/components/ui/alert'
+import { Button } from '@/components/ui/button'
+import { ConfirmDialog } from '@/components/ui/dialog'
+import { ALL_PLAYERS } from '@/lib/audience'
+import { useErrorMessage } from '@/lib/errors'
+
+import type { InWorldDate } from '../fields/values'
+import { PANEL_GROUPS, relationMeta } from '../meta'
+import { useKindText } from '../text'
+import { AttitudeMeter } from './AttitudeMeter'
+import { RelationDialog, type RelationPreset } from './RelationDialog'
+
+/** How a relation reads from this page: its custom label, or the catalogue's label. */
+function useRelationLabel() {
+  const { t } = useTranslation()
+  const text = useKindText()
+  return (relation: RelationView) =>
+    relation.kind === 'custom'
+      ? (relation.label ?? t('relation.customKind'))
+      : text.relation(relation.kind, relation.direction)
+}
+
+/**
+ * The relations panel (SPEC §6.1 "Relationships"): every relation the viewer can see, grouped as
+ * Family / Friends & allies / Rivals & enemies / Groups / Places / Other, with attitude meters.
+ */
+export function RelationsPanel({
+  page,
+  players,
+  names,
+}: {
+  page: PageView
+  /** DM only (edit dialogs). */
+  players: User[]
+  names: Map<string, string>
+}) {
+  const { t } = useTranslation()
+  const text = useKindText()
+  const dm = Boolean(page.dm)
+  const [adding, setAdding] = useState(false)
+  const addButton = useRef<HTMLButtonElement>(null)
+  const relations = page.relations ?? []
+  if (relations.length === 0 && !dm) return null
+  return (
+    <section aria-labelledby="page-relations" className="mt-12 border-t border-line pt-4">
+      <div className="flex items-center justify-between gap-2">
+        <h2 id="page-relations" className="text-sm font-medium text-muted">
+          {t('relation.title')}
+        </h2>
+        {dm ? (
+          <Button ref={addButton} variant="secondary" size="sm" onClick={() => setAdding(true)}>
+            <Plus aria-hidden />
+            {t('relation.add')}
+          </Button>
+        ) : null}
+      </div>
+      {relations.length === 0 ? <p className="mt-2 text-sm text-muted">{t('relation.none')}</p> : null}
+      {PANEL_GROUPS.map((group) => {
+        const inGroup = relations.filter((relation) => relationMeta(relation.kind).group === group)
+        if (inGroup.length === 0) return null
+        return (
+          <div key={group} className="mt-4">
+            <h3 className="text-xs font-medium text-muted">{text.panelGroup(group)}</h3>
+            <ul className="mt-1 flex flex-col divide-y divide-line">
+              {inGroup.map((relation) => (
+                <RelationItem
+                  key={relation.id}
+                  page={page}
+                  relation={relation}
+                  players={players}
+                  names={names}
+                />
+              ))}
+            </ul>
+          </div>
+        )
+      })}
+      {adding ? (
+        <RelationDialog
+          page={page}
+          players={players}
+          names={names}
+          onClose={() => setAdding(false)}
+          returnFocusTo={addButton}
+        />
+      ) : null}
+    </section>
+  )
+}
+
+function RelationItem({
+  page,
+  relation,
+  players,
+  names,
+}: {
+  page: PageView
+  relation: RelationView
+  players: User[]
+  names: Map<string, string>
+}) {
+  const { t } = useTranslation()
+  const text = useKindText()
+  const label = useRelationLabel()
+  const queryClient = useQueryClient()
+  const toMessage = useErrorMessage()
+  const [editing, setEditing] = useState(false)
+  const [deleting, setDeleting] = useState(false)
+  const editButton = useRef<HTMLButtonElement>(null)
+  const dm = relation.dm
+  const reveal = useMutation({
+    mutationFn: () => updateRelation(relation.id, { version: dm?.version ?? 0, audience: ALL_PLAYERS }),
+    onSettled: () => contentChanged(queryClient),
+  })
+  const remove = useMutation({
+    mutationFn: () => deleteRelation(relation.id),
+    onSuccess: () => {
+      contentChanged(queryClient)
+      setDeleting(false)
+    },
+  })
+  const notes = Object.entries(
+    (relation.notes ?? {}) as Record<string, { value?: string; audience?: unknown }>,
+  ).filter(([, slot]) => slot.value)
+  return (
+    <li className="flex flex-col gap-1 py-2 text-sm">
+      <div className="flex flex-wrap items-baseline justify-between gap-x-3 gap-y-1">
+        <span>
+          <span className="text-muted">{label(relation)}</span>{' '}
+          <Link {...pageHref(relation.other)} className="font-medium underline-offset-2 hover:underline">
+            {relation.other.title}
+          </Link>
+          {relation.descriptor ? <span className="text-muted"> · {relation.descriptor}</span> : null}
+        </span>
+        <span className="flex flex-wrap items-center gap-3">
+          {relation.attitude?.towardOther !== undefined && relation.attitude.towardOther !== null ? (
+            <AttitudeMeter value={relation.attitude.towardOther} label={t('relation.towardShort')} />
+          ) : null}
+          {relation.attitude?.fromOther !== undefined && relation.attitude.fromOther !== null ? (
+            <AttitudeMeter value={relation.attitude.fromOther} label={t('relation.fromShort')} />
+          ) : null}
+        </span>
+      </div>
+      {relation.since || relation.until ? (
+        <span className="text-xs text-muted">
+          {[
+            relation.since
+              ? t('relation.sinceDate', { date: (relation.since as InWorldDate).display })
+              : null,
+            relation.until
+              ? t('relation.untilDate', { date: (relation.until as InWorldDate).display })
+              : null,
+          ]
+            .filter(Boolean)
+            .join(' · ')}
+        </span>
+      ) : null}
+      {notes.length ? (
+        <dl className="grid grid-cols-[minmax(0,1fr)_minmax(0,2fr)] gap-x-3 gap-y-1 text-xs">
+          {notes.map(([key, slot]) => (
+            <div key={key} className="contents">
+              <dt className="text-muted">{text.note(key)}</dt>
+              <dd className="whitespace-pre-line">{slot.value}</dd>
+            </div>
+          ))}
+        </dl>
+      ) : null}
+      {dm ? (
+        <div className="flex flex-wrap items-center gap-2">
+          <SealLabel audience={dm.audience} effective={dm.effectiveAudience} names={names} />
+          {dm.audience.kind !== 'allPlayers' ? (
+            <Button
+              variant="ghost"
+              size="sm"
+              className="h-7 text-xs"
+              disabled={reveal.isPending}
+              onClick={() => reveal.mutate()}
+            >
+              <Eye aria-hidden />
+              {t('reveal.toAll')}
+            </Button>
+          ) : null}
+          <Button
+            ref={editButton}
+            variant="ghost"
+            size="sm"
+            className="h-7 text-xs"
+            onClick={() => setEditing(true)}
+          >
+            <Pencil aria-hidden />
+            {t('relation.edit')}
+          </Button>
+          <Button variant="ghost" size="sm" className="h-7 text-xs" onClick={() => setDeleting(true)}>
+            <Trash2 aria-hidden />
+            {t('relation.delete')}
+          </Button>
+          {reveal.error ? <Alert tone="error">{toMessage(reveal.error).message}</Alert> : null}
+        </div>
+      ) : null}
+      {editing ? (
+        <RelationDialog
+          page={page}
+          relation={relation}
+          players={players}
+          names={names}
+          onClose={() => setEditing(false)}
+          returnFocusTo={editButton}
+        />
+      ) : null}
+      <ConfirmDialog
+        open={deleting}
+        onOpenChange={setDeleting}
+        title={t('relation.deleteTitle', { label: label(relation), page: relation.other.title })}
+        description={t('relation.deleteBody')}
+        confirmLabel={t('relation.delete')}
+        pending={remove.isPending}
+        error={remove.error ? toMessage(remove.error).message : undefined}
+        onConfirm={() => remove.mutate()}
+      />
+    </li>
+  )
+}
+
+export type { RelationPreset }

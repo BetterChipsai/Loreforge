@@ -19,3 +19,6 @@ if (!window.matchMedia) {
     dispatchEvent: () => false,
   })
 }
+
+// jsdom logs "not implemented" for scrolling; the router restores scroll on navigation.
+window.scrollTo = () => undefined

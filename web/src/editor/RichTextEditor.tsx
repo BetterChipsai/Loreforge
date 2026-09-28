@@ -38,6 +38,7 @@ export function RichTextEditor({
   env,
   onQuickCreate,
   toolbarClassName = 'top-14',
+  placeholder,
 }: {
   content: JSONContent | null | undefined
   onChange: (doc: JSONContent) => void
@@ -47,13 +48,15 @@ export function RichTextEditor({
   onQuickCreate: (title: string) => Promise<{ id: string; title: string }>
   /** Where the toolbar sticks, below whatever else sticks above the editor. */
   toolbarClassName?: string
+  /** Shown while the document is empty (e.g. a sheet prompt's guiding question). */
+  placeholder?: string
 }) {
   const { t } = useTranslation()
   const [problem, setProblem] = useState('')
   // The editor is built once; these refs keep its callbacks current.
-  const latest = useRef({ onChange, onQuickCreate, t })
+  const latest = useRef({ onChange, onQuickCreate, t, placeholder })
   useLayoutEffect(() => {
-    latest.current = { onChange, onQuickCreate, t }
+    latest.current = { onChange, onQuickCreate, t, placeholder }
   })
 
   const extensions = useMemo(
@@ -62,7 +65,7 @@ export function RichTextEditor({
       // editor calls them, never during render.
       // eslint-disable-next-line react-hooks/refs
       buildExtensions({
-        placeholder: () => latest.current.t('editor.placeholder'),
+        placeholder: () => latest.current.placeholder ?? latest.current.t('editor.placeholder'),
         mention: {
           search: async (q, signal) => {
             const hits = await unwrap(

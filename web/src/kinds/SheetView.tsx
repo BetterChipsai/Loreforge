@@ -1,0 +1,317 @@
+import { Link } from '@tanstack/react-router'
+import { Eye } from 'lucide-react'
+import { useTranslation } from 'react-i18next'
+
+import { type Audience, type PageView, pageHref } from '@/api/content'
+import type { RelationView } from '@/api/relations'
+import { SealLabel } from '@/components/audience'
+import type { RichTextContext } from '@/components/RichText'
+import { Button } from '@/components/ui/button'
+import { ALL_PLAYERS, sameAudience } from '@/lib/audience'
+import { cn } from '@/lib/cn'
+
+import { FieldValue } from './fields/FieldValue'
+import { type AccountNames, isBlockField } from './fields/values'
+import { conditionFor, type FieldMeta, type GroupMeta, kindMeta, type RelationFieldMeta } from './meta'
+import { kindModule } from './registry'
+import { relationsOf } from './relations/select'
+import {
+  conditionMet,
+  effectiveAudience,
+  sectionHasValues,
+  type SheetData,
+  sheetData,
+  slotOf,
+  withSectionAudience,
+  withSlot,
+} from './sheet'
+import { useKindText } from './text'
+
+export interface DmTools {
+  pageEffective: Audience
+  names: Map<string, string>
+  pending: boolean
+  /** Saves the whole sheet (a reveal is an ordinary save, ADR-066). */
+  onSave: (sheet: SheetData) => void
+}
+
+/**
+ * A page's sheet in read mode (SPEC §6): the infobox (quick facts) beside the article, then the
+ * section groups in order. Hidden and empty slots are simply absent from what the server sent.
+ */
+export function SheetView({
+  page,
+  context,
+  dm,
+  part = 'all',
+}: {
+  page: PageView
+  context: RichTextContext
+  /** DM only: seals and reveals. */
+  dm?: DmTools | undefined
+  /** The infobox goes before the page body, the sections after it. */
+  part?: 'infobox' | 'sections' | 'all'
+}) {
+  const kind = page.kind
+  const meta = kindMeta(kind)
+  const sheet = sheetData(page.sheet)
+  const infobox = kindModule(kind).infobox
+  const accounts: AccountNames = new Map(
+    (page.accounts ?? []).map((account) => [account.id, account.displayName]),
+  )
+  const relations = page.relations ?? []
+  const groups = meta.groups.filter((group) => group.key !== infobox)
+  const infoboxGroup = meta.groups.find((group) => group.key === infobox)
+  return (
+    <>
+      {part !== 'sections' && (infoboxGroup || meta.allowedParents.length) ? (
+        <Infobox
+          page={page}
+          group={infoboxGroup}
+          sheet={sheet}
+          context={context}
+          accounts={accounts}
+          relations={relations}
+          dm={dm}
+        />
+      ) : null}
+      {(part === 'infobox' ? [] : groups).map((group) => (
+        <Section
+          key={group.key}
+          page={page}
+          group={group}
+          sheet={sheet}
+          context={context}
+          accounts={accounts}
+          relations={relations}
+          dm={dm}
+        />
+      ))}
+    </>
+  )
+}
+
+function relationFieldsIn(page: PageView, group: string): readonly RelationFieldMeta[] {
+  return kindMeta(page.kind).relationFields.filter((field) => field.group === group)
+}
+
+function RelationLinks({ relations }: { relations: RelationView[] }) {
+  return (
+    <span className="flex flex-wrap gap-x-2">
+      {relations.map((relation, index) => (
+        <span key={relation.id}>
+          <Link {...pageHref(relation.other)} className="underline underline-offset-2 hover:text-ink">
+            {relation.other.title}
+          </Link>
+          {relation.descriptor ? <span className="text-muted"> ({relation.descriptor})</span> : null}
+          {index < relations.length - 1 ? ',' : null}
+        </span>
+      ))}
+    </span>
+  )
+}
+
+interface SectionProps {
+  page: PageView
+  group: GroupMeta
+  sheet: SheetData
+  context: RichTextContext
+  accounts: AccountNames
+  relations: readonly RelationView[]
+  dm?: DmTools | undefined
+}
+
+/** The seal and reveal for one section or field, for DMs, when not all players see it. */
+function DmSeal({
+  page,
+  group,
+  field,
+  sheet,
+  dm,
+}: {
+  page: PageView
+  group: GroupMeta
+  field?: FieldMeta
+  sheet: SheetData
+  dm: DmTools
+}) {
+  const { t } = useTranslation()
+  const text = useKindText()
+  if (group.dmOnly) return null
+  const effective = effectiveAudience(page.kind, sheet, dm.pageEffective, group.key, field)
+  const container = field
+    ? effectiveAudience(page.kind, sheet, dm.pageEffective, group.key)
+    : dm.pageEffective
+  if (effective.kind === 'allPlayers' || sameAudience(effective, container)) return null
+  const condition = conditionFor(page.kind, group.key, field?.key)
+  const closed = condition && !conditionMet(page.kind, sheet, group.key, field?.key)
+  const own = field
+    ? (slotOf(sheet, group.key, field.key)?.audience ?? effective)
+    : (sheet[group.key]?.audience ?? effective)
+  const reveal = () =>
+    dm.onSave(
+      field
+        ? withSlot(sheet, group.key, field.key, {
+            ...slotOf(sheet, group.key, field.key),
+            // Inherit unless the field is DM-only by default (ADR-076).
+            ...(field.defaultAudience === 'dm' ? { audience: ALL_PLAYERS } : { audience: undefined }),
+          })
+        : withSectionAudience(sheet, group.key, undefined),
+    )
+  return (
+    <span className="flex flex-wrap items-center gap-2">
+      <SealLabel audience={own} effective={effective} names={dm.names} />
+      {closed && condition ? (
+        <span className="text-xs text-muted">
+          {t('sheet.conditionClosed', {
+            field: text.fieldLabel(page.kind, condition.when[1]),
+            value: text.option(page.kind, condition.when[1], condition.equals),
+          })}
+        </span>
+      ) : (
+        <Button variant="ghost" size="sm" className="h-7 text-xs" disabled={dm.pending} onClick={reveal}>
+          <Eye aria-hidden />
+          {t('reveal.toAll')}
+        </Button>
+      )}
+    </span>
+  )
+}
+
+function Infobox({
+  page,
+  group,
+  sheet,
+  context,
+  accounts,
+  relations,
+  dm,
+}: Omit<SectionProps, 'group'> & { group: GroupMeta | undefined }) {
+  const { t } = useTranslation()
+  const text = useKindText()
+  const kind = page.kind
+  const parent = kindMeta(kind).allowedParents.length ? page.ancestors?.at(-1) : undefined
+  const rows: { key: string; label: string; value: React.ReactNode; field?: FieldMeta }[] = []
+  if (parent) {
+    rows.push({
+      key: 'locatedIn',
+      label: t('page.locatedIn'),
+      value: (
+        <Link {...pageHref(parent)} className="underline underline-offset-2 hover:text-ink">
+          {parent.title}
+        </Link>
+      ),
+    })
+  }
+  if (group) {
+    for (const field of group.fields) {
+      const value = slotOf(sheet, group.key, field.key)?.value
+      if (value === undefined) continue
+      rows.push({
+        key: field.key,
+        label: text.fieldLabel(kind, field.key),
+        value: <FieldValue kind={kind} field={field} value={value} context={context} accounts={accounts} />,
+        field,
+      })
+    }
+    for (const field of relationFieldsIn(page, group.key)) {
+      const shown = relationsOf(field, relations)
+      if (shown.length === 0) continue
+      rows.push({
+        key: field.key,
+        label: text.fieldLabel(kind, field.key),
+        value: <RelationLinks relations={shown} />,
+      })
+    }
+  }
+  if (rows.length === 0 && !dm) return null
+  return (
+    <aside
+      aria-label={t('sheet.infobox', { kind: text.kindName(kind) })}
+      className="mt-6 rounded-sm border border-line bg-surface p-4 xl:float-right xl:mb-4 xl:ml-8 xl:w-80"
+    >
+      <p className="mb-2 text-xs font-medium text-muted">{text.kindName(kind)}</p>
+      {group && dm ? <DmSeal page={page} group={group} sheet={sheet} dm={dm} /> : null}
+      <dl className="grid grid-cols-[minmax(0,2fr)_minmax(0,3fr)] gap-x-3 gap-y-2 text-sm">
+        {rows.map((row) => (
+          <div key={row.key} className="contents">
+            <dt className="text-muted">{row.label}</dt>
+            <dd className="min-w-0">
+              {row.value}
+              {dm && row.field && group ? (
+                <DmSeal page={page} group={group} field={row.field} sheet={sheet} dm={dm} />
+              ) : null}
+            </dd>
+          </div>
+        ))}
+      </dl>
+    </aside>
+  )
+}
+
+function Section({ page, group, sheet, context, accounts, relations, dm }: SectionProps) {
+  const text = useKindText()
+  const kind = page.kind
+  const relationFields = relationFieldsIn(page, group.key).filter(
+    (field) => relationsOf(field, relations).length,
+  )
+  if (!sectionHasValues(sheet, group) && relationFields.length === 0) return null
+  const headingId = `section-${group.key}`
+  const inline = group.fields.filter((field) => !isBlockField(field))
+  const blocks = group.fields.filter(isBlockField)
+  return (
+    <section
+      aria-labelledby={headingId}
+      className={cn('mt-10', group.dmOnly && 'seal')}
+      data-dm-section={group.dmOnly ? '' : undefined}
+    >
+      <div className="flex flex-wrap items-center justify-between gap-2 border-b border-line pb-1">
+        <h2 id={headingId} className="font-serif text-xl font-semibold">
+          {text.group(kind, group.key)}
+        </h2>
+        {dm ? <DmSeal page={page} group={group} sheet={sheet} dm={dm} /> : null}
+      </div>
+      {inline.some((field) => slotOf(sheet, group.key, field.key)?.value !== undefined) ||
+      relationFields.length ? (
+        <dl className="mt-3 grid grid-cols-[minmax(0,1fr)_minmax(0,2fr)] gap-x-4 gap-y-2 text-sm">
+          {inline.map((field) => {
+            const value = slotOf(sheet, group.key, field.key)?.value
+            if (value === undefined) return null
+            return (
+              <div key={field.key} className="contents">
+                <dt className="text-muted">{text.fieldLabel(kind, field.key)}</dt>
+                <dd>
+                  <FieldValue kind={kind} field={field} value={value} context={context} accounts={accounts} />
+                  {dm ? <DmSeal page={page} group={group} field={field} sheet={sheet} dm={dm} /> : null}
+                </dd>
+              </div>
+            )
+          })}
+          {relationFields.map((field) => (
+            <div key={field.key} className="contents">
+              <dt className="text-muted">{text.fieldLabel(kind, field.key)}</dt>
+              <dd>
+                <RelationLinks relations={relationsOf(field, relations)} />
+              </dd>
+            </div>
+          ))}
+        </dl>
+      ) : null}
+      {blocks.map((field) => {
+        const value = slotOf(sheet, group.key, field.key)?.value
+        if (value === undefined) return null
+        return (
+          <div key={field.key} className="mt-5">
+            <div className="flex flex-wrap items-center justify-between gap-2">
+              <h3 className="text-sm font-medium text-muted">{text.fieldLabel(kind, field.key)}</h3>
+              {dm ? <DmSeal page={page} group={group} field={field} sheet={sheet} dm={dm} /> : null}
+            </div>
+            <div className="mt-1">
+              <FieldValue kind={kind} field={field} value={value} context={context} accounts={accounts} />
+            </div>
+          </div>
+        )
+      })}
+    </section>
+  )
+}
