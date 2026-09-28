@@ -1,0 +1,21 @@
+{
+  "db_name": "SQLite",
+  "query": "SELECT COUNT(*) AS \"count!: i64\"\n           FROM relations r\n           JOIN pages s ON s.id = r.source_page_id\n           JOIN pages t ON t.id = r.target_page_id\n           WHERE r.kind = ?2 AND s.deleted_at IS NULL AND t.deleted_at IS NULL\n             AND ((?3 AND r.source_page_id = ?1) OR (NOT ?3 AND r.target_page_id = ?1))",
+  "describe": {
+    "columns": [
+      {
+        "name": "count!: i64",
+        "ordinal": 0,
+        "type_info": "Integer",
+        "origin": "Expression"
+      }
+    ],
+    "parameters": {
+      "Right": 3
+    },
+    "nullable": [
+      false
+    ]
+  },
+  "hash": "06b8e1af36a4faf3c7f280899febc1f24349dd0a86c8883523cc00d8957e6749"
+}

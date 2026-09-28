@@ -1,0 +1,110 @@
+{
+  "db_name": "SQLite",
+  "query": "SELECT p.id AS \"id: Uuid\", p.parent_id AS \"parent_id?: Uuid\", p.kind, p.title, p.slug,\n                  p.audience_kind, p.audience_players, p.sheet\n           FROM pages p JOIN universes u ON u.id = p.universe_id\n           WHERE p.deleted_at IS NULL AND p.universe_id = ?3\n             AND (?4 IS NULL OR p.kind = ?4)\n             AND (?1 OR (\n                 (u.audience_kind = 'all' OR (u.audience_kind = 'players'\n                     AND EXISTS (SELECT 1 FROM json_each(u.audience_players) WHERE value = ?2)))\n                 AND (p.audience_kind = 'all' OR (p.audience_kind = 'players'\n                     AND EXISTS (SELECT 1 FROM json_each(p.audience_players) WHERE value = ?2)))))",
+  "describe": {
+    "columns": [
+      {
+        "name": "id: Uuid",
+        "ordinal": 0,
+        "type_info": "Blob",
+        "origin": {
+          "Table": {
+            "table": "pages",
+            "name": "id"
+          }
+        }
+      },
+      {
+        "name": "parent_id?: Uuid",
+        "ordinal": 1,
+        "type_info": "Blob",
+        "origin": {
+          "Table": {
+            "table": "pages",
+            "name": "parent_id"
+          }
+        }
+      },
+      {
+        "name": "kind",
+        "ordinal": 2,
+        "type_info": "Text",
+        "origin": {
+          "Table": {
+            "table": "pages",
+            "name": "kind"
+          }
+        }
+      },
+      {
+        "name": "title",
+        "ordinal": 3,
+        "type_info": "Text",
+        "origin": {
+          "Table": {
+            "table": "pages",
+            "name": "title"
+          }
+        }
+      },
+      {
+        "name": "slug",
+        "ordinal": 4,
+        "type_info": "Text",
+        "origin": {
+          "Table": {
+            "table": "pages",
+            "name": "slug"
+          }
+        }
+      },
+      {
+        "name": "audience_kind",
+        "ordinal": 5,
+        "type_info": "Text",
+        "origin": {
+          "Table": {
+            "table": "pages",
+            "name": "audience_kind"
+          }
+        }
+      },
+      {
+        "name": "audience_players",
+        "ordinal": 6,
+        "type_info": "Text",
+        "origin": {
+          "Table": {
+            "table": "pages",
+            "name": "audience_players"
+          }
+        }
+      },
+      {
+        "name": "sheet",
+        "ordinal": 7,
+        "type_info": "Text",
+        "origin": {
+          "Table": {
+            "table": "pages",
+            "name": "sheet"
+          }
+        }
+      }
+    ],
+    "parameters": {
+      "Right": 4
+    },
+    "nullable": [
+      false,
+      true,
+      false,
+      false,
+      false,
+      false,
+      true,
+      true
+    ]
+  },
+  "hash": "cf87179a368ef816b38969c552d22bedc8c1684e81670cbab1cdca49df2340c8"
+}

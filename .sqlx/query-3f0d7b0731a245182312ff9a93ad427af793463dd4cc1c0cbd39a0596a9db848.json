@@ -1,0 +1,482 @@
+{
+  "db_name": "SQLite",
+  "query": "SELECT r.id AS \"id: Uuid\", r.source_page_id AS \"source_page_id: Uuid\",\n                  r.target_page_id AS \"target_page_id: Uuid\", r.kind, r.custom_label, r.custom_inverse,\n                  r.descriptor, r.attitude_forward, r.attitude_backward, r.since, r.until, r.notes,\n                  r.audience_kind, r.audience_players, r.version, r.created_at, r.updated_at,\n                  s.parent_id AS \"s_parent_id?: Uuid\", s.kind AS s_kind, s.title AS s_title, s.slug AS s_slug,\n                  s.audience_kind AS s_audience_kind, s.audience_players AS s_audience_players,\n                  s.deleted_at AS s_deleted_at,\n                  su.audience_kind AS su_audience_kind, su.audience_players AS su_audience_players,\n                  sg.audience_kind AS \"sg_audience_kind?\", sg.audience_players AS \"sg_audience_players?\",\n                  t.parent_id AS \"t_parent_id?: Uuid\", t.kind AS t_kind, t.title AS t_title, t.slug AS t_slug,\n                  t.audience_kind AS t_audience_kind, t.audience_players AS t_audience_players,\n                  t.deleted_at AS t_deleted_at,\n                  tu.audience_kind AS tu_audience_kind, tu.audience_players AS tu_audience_players,\n                  tg.audience_kind AS \"tg_audience_kind?\", tg.audience_players AS \"tg_audience_players?\"\n           FROM relations r\n           JOIN pages s ON s.id = r.source_page_id\n           JOIN universes su ON su.id = s.universe_id\n           JOIN pages t ON t.id = r.target_page_id\n           JOIN universes tu ON tu.id = t.universe_id\n           LEFT JOIN relation_gates sg ON sg.page_id = r.source_page_id AND sg.kind = r.kind AND sg.side = 'source'\n           LEFT JOIN relation_gates tg ON tg.page_id = r.target_page_id AND tg.kind = r.kind AND tg.side = 'target'\n           WHERE r.id = ?1",
+  "describe": {
+    "columns": [
+      {
+        "name": "id: Uuid",
+        "ordinal": 0,
+        "type_info": "Blob",
+        "origin": {
+          "Table": {
+            "table": "relations",
+            "name": "id"
+          }
+        }
+      },
+      {
+        "name": "source_page_id: Uuid",
+        "ordinal": 1,
+        "type_info": "Blob",
+        "origin": {
+          "Table": {
+            "table": "relations",
+            "name": "source_page_id"
+          }
+        }
+      },
+      {
+        "name": "target_page_id: Uuid",
+        "ordinal": 2,
+        "type_info": "Blob",
+        "origin": {
+          "Table": {
+            "table": "relations",
+            "name": "target_page_id"
+          }
+        }
+      },
+      {
+        "name": "kind",
+        "ordinal": 3,
+        "type_info": "Text",
+        "origin": {
+          "Table": {
+            "table": "relations",
+            "name": "kind"
+          }
+        }
+      },
+      {
+        "name": "custom_label",
+        "ordinal": 4,
+        "type_info": "Text",
+        "origin": {
+          "Table": {
+            "table": "relations",
+            "name": "custom_label"
+          }
+        }
+      },
+      {
+        "name": "custom_inverse",
+        "ordinal": 5,
+        "type_info": "Text",
+        "origin": {
+          "Table": {
+            "table": "relations",
+            "name": "custom_inverse"
+          }
+        }
+      },
+      {
+        "name": "descriptor",
+        "ordinal": 6,
+        "type_info": "Text",
+        "origin": {
+          "Table": {
+            "table": "relations",
+            "name": "descriptor"
+          }
+        }
+      },
+      {
+        "name": "attitude_forward",
+        "ordinal": 7,
+        "type_info": "Integer",
+        "origin": {
+          "Table": {
+            "table": "relations",
+            "name": "attitude_forward"
+          }
+        }
+      },
+      {
+        "name": "attitude_backward",
+        "ordinal": 8,
+        "type_info": "Integer",
+        "origin": {
+          "Table": {
+            "table": "relations",
+            "name": "attitude_backward"
+          }
+        }
+      },
+      {
+        "name": "since",
+        "ordinal": 9,
+        "type_info": "Text",
+        "origin": {
+          "Table": {
+            "table": "relations",
+            "name": "since"
+          }
+        }
+      },
+      {
+        "name": "until",
+        "ordinal": 10,
+        "type_info": "Text",
+        "origin": {
+          "Table": {
+            "table": "relations",
+            "name": "until"
+          }
+        }
+      },
+      {
+        "name": "notes",
+        "ordinal": 11,
+        "type_info": "Text",
+        "origin": {
+          "Table": {
+            "table": "relations",
+            "name": "notes"
+          }
+        }
+      },
+      {
+        "name": "audience_kind",
+        "ordinal": 12,
+        "type_info": "Text",
+        "origin": {
+          "Table": {
+            "table": "relations",
+            "name": "audience_kind"
+          }
+        }
+      },
+      {
+        "name": "audience_players",
+        "ordinal": 13,
+        "type_info": "Text",
+        "origin": {
+          "Table": {
+            "table": "relations",
+            "name": "audience_players"
+          }
+        }
+      },
+      {
+        "name": "version",
+        "ordinal": 14,
+        "type_info": "Integer",
+        "origin": {
+          "Table": {
+            "table": "relations",
+            "name": "version"
+          }
+        }
+      },
+      {
+        "name": "created_at",
+        "ordinal": 15,
+        "type_info": "Integer",
+        "origin": {
+          "Table": {
+            "table": "relations",
+            "name": "created_at"
+          }
+        }
+      },
+      {
+        "name": "updated_at",
+        "ordinal": 16,
+        "type_info": "Integer",
+        "origin": {
+          "Table": {
+            "table": "relations",
+            "name": "updated_at"
+          }
+        }
+      },
+      {
+        "name": "s_parent_id?: Uuid",
+        "ordinal": 17,
+        "type_info": "Blob",
+        "origin": {
+          "Table": {
+            "table": "pages",
+            "name": "parent_id"
+          }
+        }
+      },
+      {
+        "name": "s_kind",
+        "ordinal": 18,
+        "type_info": "Text",
+        "origin": {
+          "Table": {
+            "table": "pages",
+            "name": "kind"
+          }
+        }
+      },
+      {
+        "name": "s_title",
+        "ordinal": 19,
+        "type_info": "Text",
+        "origin": {
+          "Table": {
+            "table": "pages",
+            "name": "title"
+          }
+        }
+      },
+      {
+        "name": "s_slug",
+        "ordinal": 20,
+        "type_info": "Text",
+        "origin": {
+          "Table": {
+            "table": "pages",
+            "name": "slug"
+          }
+        }
+      },
+      {
+        "name": "s_audience_kind",
+        "ordinal": 21,
+        "type_info": "Text",
+        "origin": {
+          "Table": {
+            "table": "pages",
+            "name": "audience_kind"
+          }
+        }
+      },
+      {
+        "name": "s_audience_players",
+        "ordinal": 22,
+        "type_info": "Text",
+        "origin": {
+          "Table": {
+            "table": "pages",
+            "name": "audience_players"
+          }
+        }
+      },
+      {
+        "name": "s_deleted_at",
+        "ordinal": 23,
+        "type_info": "Integer",
+        "origin": {
+          "Table": {
+            "table": "pages",
+            "name": "deleted_at"
+          }
+        }
+      },
+      {
+        "name": "su_audience_kind",
+        "ordinal": 24,
+        "type_info": "Text",
+        "origin": {
+          "Table": {
+            "table": "universes",
+            "name": "audience_kind"
+          }
+        }
+      },
+      {
+        "name": "su_audience_players",
+        "ordinal": 25,
+        "type_info": "Text",
+        "origin": {
+          "Table": {
+            "table": "universes",
+            "name": "audience_players"
+          }
+        }
+      },
+      {
+        "name": "sg_audience_kind?",
+        "ordinal": 26,
+        "type_info": "Text",
+        "origin": {
+          "Table": {
+            "table": "relation_gates",
+            "name": "audience_kind"
+          }
+        }
+      },
+      {
+        "name": "sg_audience_players?",
+        "ordinal": 27,
+        "type_info": "Text",
+        "origin": {
+          "Table": {
+            "table": "relation_gates",
+            "name": "audience_players"
+          }
+        }
+      },
+      {
+        "name": "t_parent_id?: Uuid",
+        "ordinal": 28,
+        "type_info": "Blob",
+        "origin": {
+          "Table": {
+            "table": "pages",
+            "name": "parent_id"
+          }
+        }
+      },
+      {
+        "name": "t_kind",
+        "ordinal": 29,
+        "type_info": "Text",
+        "origin": {
+          "Table": {
+            "table": "pages",
+            "name": "kind"
+          }
+        }
+      },
+      {
+        "name": "t_title",
+        "ordinal": 30,
+        "type_info": "Text",
+        "origin": {
+          "Table": {
+            "table": "pages",
+            "name": "title"
+          }
+        }
+      },
+      {
+        "name": "t_slug",
+        "ordinal": 31,
+        "type_info": "Text",
+        "origin": {
+          "Table": {
+            "table": "pages",
+            "name": "slug"
+          }
+        }
+      },
+      {
+        "name": "t_audience_kind",
+        "ordinal": 32,
+        "type_info": "Text",
+        "origin": {
+          "Table": {
+            "table": "pages",
+            "name": "audience_kind"
+          }
+        }
+      },
+      {
+        "name": "t_audience_players",
+        "ordinal": 33,
+        "type_info": "Text",
+        "origin": {
+          "Table": {
+            "table": "pages",
+            "name": "audience_players"
+          }
+        }
+      },
+      {
+        "name": "t_deleted_at",
+        "ordinal": 34,
+        "type_info": "Integer",
+        "origin": {
+          "Table": {
+            "table": "pages",
+            "name": "deleted_at"
+          }
+        }
+      },
+      {
+        "name": "tu_audience_kind",
+        "ordinal": 35,
+        "type_info": "Text",
+        "origin": {
+          "Table": {
+            "table": "universes",
+            "name": "audience_kind"
+          }
+        }
+      },
+      {
+        "name": "tu_audience_players",
+        "ordinal": 36,
+        "type_info": "Text",
+        "origin": {
+          "Table": {
+            "table": "universes",
+            "name": "audience_players"
+          }
+        }
+      },
+      {
+        "name": "tg_audience_kind?",
+        "ordinal": 37,
+        "type_info": "Text",
+        "origin": {
+          "Table": {
+            "table": "relation_gates",
+            "name": "audience_kind"
+          }
+        }
+      },
+      {
+        "name": "tg_audience_players?",
+        "ordinal": 38,
+        "type_info": "Text",
+        "origin": {
+          "Table": {
+            "table": "relation_gates",
+            "name": "audience_players"
+          }
+        }
+      }
+    ],
+    "parameters": {
+      "Right": 1
+    },
+    "nullable": [
+      false,
+      false,
+      false,
+      false,
+      true,
+      true,
+      true,
+      true,
+      true,
+      true,
+      true,
+      false,
+      false,
+      true,
+      false,
+      false,
+      false,
+      true,
+      false,
+      false,
+      false,
+      false,
+      true,
+      true,
+      false,
+      true,
+      true,
+      true,
+      true,
+      false,
+      false,
+      false,
+      false,
+      true,
+      true,
+      false,
+      true,
+      true,
+      true
+    ]
+  },
+  "hash": "3f0d7b0731a245182312ff9a93ad427af793463dd4cc1c0cbd39a0596a9db848"
+}

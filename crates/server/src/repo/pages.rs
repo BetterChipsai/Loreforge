@@ -3,6 +3,7 @@
 //! (ADR-016). The domain projectors check every row again.
 
 use loreforge_domain::audience::Audience;
+use loreforge_domain::kinds::Sheet;
 use loreforge_domain::pages::{PageKind, PageNode, PageRecord, TagRecord};
 use loreforge_domain::richtext::Doc;
 use sqlx::{SqliteConnection, SqliteExecutor};
@@ -25,6 +26,7 @@ pub struct PageRow {
     pub audience_kind: String,
     pub audience_players: Option<String>,
     pub body: String,
+    pub sheet: Option<String>,
     pub version: i64,
     pub created_at: i64,
     pub created_by: Option<Uuid>,
@@ -37,19 +39,32 @@ fn kind(value: &str) -> Result<PageKind, ApiError> {
     PageKind::parse(value).ok_or_else(|| ApiError::internal(format!("unknown page kind {value:?}")))
 }
 
+/// A stored sheet, read back through the domain (and its rich-text validator).
+pub fn load_sheet(kind: PageKind, stored: Option<&str>) -> Result<Option<Sheet>, ApiError> {
+    match stored {
+        Some(stored) => Sheet::from_stored(kind, stored)
+            .map(Some)
+            .map_err(ApiError::internal),
+        // A page of a kind with a sheet that was never filled in reads as an empty sheet.
+        None => Ok(Sheet::empty(kind)),
+    }
+}
+
 impl PageRow {
     pub fn into_record(self, tags: Vec<TagRecord>) -> Result<PageRecord, ApiError> {
         let body: Doc = serde_json::from_str(&self.body).map_err(ApiError::internal)?;
+        let kind = kind(&self.kind)?;
         Ok(PageRecord {
             id: self.id,
             universe_id: self.universe_id,
-            kind: kind(&self.kind)?,
+            kind,
             title: self.title,
             slug: self.slug,
             summary: self.summary,
             parent_id: self.parent_id,
             audience: audience::load(&self.audience_kind, self.audience_players.as_deref())?,
             body,
+            sheet: load_sheet(kind, self.sheet.as_deref())?,
             tags,
             version: self.version,
             created_at: datetime(self.created_at),
@@ -70,7 +85,7 @@ pub async fn find_visible(
     sqlx::query_as!(
         PageRow,
         r#"SELECT p.id AS "id: Uuid", p.universe_id AS "universe_id: Uuid", p.kind, p.title, p.slug, p.summary,
-                  p.parent_id AS "parent_id?: Uuid", p.audience_kind, p.audience_players, p.body, p.version,
+                  p.parent_id AS "parent_id?: Uuid", p.audience_kind, p.audience_players, p.body, p.sheet, p.version,
                   p.created_at, p.created_by AS "created_by?: Uuid", p.updated_at,
                   p.updated_by AS "updated_by?: Uuid", p.deleted_at
            FROM pages p JOIN universes u ON u.id = p.universe_id
@@ -93,7 +108,7 @@ pub async fn find_in_trash(exec: impl SqliteExecutor<'_>, id: Uuid) -> Result<Op
     sqlx::query_as!(
         PageRow,
         r#"SELECT id AS "id: Uuid", universe_id AS "universe_id: Uuid", kind, title, slug, summary,
-                  parent_id AS "parent_id?: Uuid", audience_kind, audience_players, body, version,
+                  parent_id AS "parent_id?: Uuid", audience_kind, audience_players, body, sheet, version,
                   created_at, created_by AS "created_by?: Uuid", updated_at,
                   updated_by AS "updated_by?: Uuid", deleted_at
            FROM pages WHERE id = ? AND deleted_at IS NOT NULL"#,
@@ -287,8 +302,93 @@ pub async fn search_candidates(
     .await
 }
 
+/// A page for a list (SPEC §10 sidebar lists: characters, sessions…).
+#[derive(Debug)]
+pub struct ListRow {
+    pub id: Uuid,
+    pub parent_id: Option<Uuid>,
+    pub kind: String,
+    pub title: String,
+    pub slug: String,
+    pub audience_kind: String,
+    pub audience_players: Option<String>,
+    pub sheet: Option<String>,
+}
+
+impl ListRow {
+    pub fn node(&self) -> Result<PageNode, ApiError> {
+        Ok(PageNode {
+            id: self.id,
+            parent_id: self.parent_id,
+            kind: kind(&self.kind)?,
+            title: self.title.clone(),
+            slug: self.slug.clone(),
+            audience: audience::load(&self.audience_kind, self.audience_players.as_deref())?,
+            deleted: false,
+        })
+    }
+}
+
+/// The pages of one universe the viewer may see, optionally of one kind. Filters on sheet
+/// values run on each viewer's projection afterwards, never here (ADR-016).
+pub async fn list_visible(
+    exec: impl SqliteExecutor<'_>,
+    viewer: &ViewerKey,
+    universe: Uuid,
+    kind: Option<&str>,
+) -> Result<Vec<ListRow>, sqlx::Error> {
+    sqlx::query_as!(
+        ListRow,
+        r#"SELECT p.id AS "id: Uuid", p.parent_id AS "parent_id?: Uuid", p.kind, p.title, p.slug,
+                  p.audience_kind, p.audience_players, p.sheet
+           FROM pages p JOIN universes u ON u.id = p.universe_id
+           WHERE p.deleted_at IS NULL AND p.universe_id = ?3
+             AND (?4 IS NULL OR p.kind = ?4)
+             AND (?1 OR (
+                 (u.audience_kind = 'all' OR (u.audience_kind = 'players'
+                     AND EXISTS (SELECT 1 FROM json_each(u.audience_players) WHERE value = ?2)))
+                 AND (p.audience_kind = 'all' OR (p.audience_kind = 'players'
+                     AND EXISTS (SELECT 1 FROM json_each(p.audience_players) WHERE value = ?2)))))"#,
+        viewer.is_dm,
+        viewer.player,
+        universe,
+        kind
+    )
+    .fetch_all(exec)
+    .await
+}
+
+/// The stored sheets of some pages (for session numbers), whoever may see them. Callers only ever
+/// hand these to the domain, which projects them per viewer.
+#[derive(Debug)]
+pub struct SheetRow {
+    pub id: Uuid,
+    pub kind: String,
+    pub sheet: Option<String>,
+}
+
+impl SheetRow {
+    pub fn into_sheet(self) -> Result<(Uuid, Option<Sheet>), ApiError> {
+        Ok((self.id, load_sheet(kind(&self.kind)?, self.sheet.as_deref())?))
+    }
+}
+
+pub async fn sheets_of(exec: impl SqliteExecutor<'_>, ids: &[Uuid]) -> Result<Vec<SheetRow>, sqlx::Error> {
+    if ids.is_empty() {
+        return Ok(Vec::new());
+    }
+    let ids = id_list(ids);
+    sqlx::query_as!(
+        SheetRow,
+        r#"SELECT id AS "id: Uuid", kind, sheet FROM pages WHERE id IN (SELECT unhex(value) FROM json_each(?))"#,
+        ids
+    )
+    .fetch_all(exec)
+    .await
+}
+
 /// A JSON array of hex ids for `IN (SELECT unhex(value) FROM json_each(?))`.
-fn id_list(ids: &[Uuid]) -> String {
+pub(crate) fn id_list(ids: &[Uuid]) -> String {
     let hex: Vec<String> = ids.iter().map(|id| id.simple().to_string()).collect();
     serde_json::to_string(&hex).expect("a list of strings serializes")
 }
@@ -304,6 +404,7 @@ pub struct PageWrite<'a> {
     pub parent_id: Option<Uuid>,
     pub audience: &'a Audience,
     pub body: &'a Doc,
+    pub sheet: Option<&'a Sheet>,
     pub version: i64,
     pub by: Uuid,
     pub now: i64,
@@ -312,11 +413,12 @@ pub struct PageWrite<'a> {
 pub async fn insert(conn: &mut SqliteConnection, page: &PageWrite<'_>) -> Result<(), ApiError> {
     let stored = audience::store(page.audience);
     let body = serde_json::to_string(page.body).map_err(ApiError::internal)?;
+    let sheet = page.sheet.map(Sheet::to_stored);
     let kind = page.kind.as_str();
     sqlx::query!(
         r#"INSERT INTO pages (id, universe_id, kind, title, slug, summary, parent_id, audience_kind,
-                              audience_players, body, version, created_at, created_by, updated_at, updated_by)
-           VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)"#,
+                              audience_players, body, sheet, version, created_at, created_by, updated_at, updated_by)
+           VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)"#,
         page.id,
         page.universe_id,
         kind,
@@ -327,6 +429,7 @@ pub async fn insert(conn: &mut SqliteConnection, page: &PageWrite<'_>) -> Result
         stored.kind,
         stored.players,
         body,
+        sheet,
         page.version,
         page.now,
         page.by,
@@ -347,10 +450,11 @@ pub async fn update(
 ) -> Result<bool, ApiError> {
     let stored = audience::store(page.audience);
     let body = serde_json::to_string(page.body).map_err(ApiError::internal)?;
+    let sheet = page.sheet.map(Sheet::to_stored);
     let result = sqlx::query!(
         r#"UPDATE pages
            SET title = ?, slug = ?, summary = ?, parent_id = ?, audience_kind = ?, audience_players = ?,
-               body = ?, version = ?, updated_at = ?, updated_by = ?
+               body = ?, sheet = ?, version = ?, updated_at = ?, updated_by = ?
            WHERE id = ? AND version = ? AND deleted_at IS NULL"#,
         page.title,
         page.slug,
@@ -359,6 +463,7 @@ pub async fn update(
         stored.kind,
         stored.players,
         body,
+        sheet,
         page.version,
         page.now,
         page.by,

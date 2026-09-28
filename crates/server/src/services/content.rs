@@ -2,13 +2,17 @@
 //! validating writes, recording revisions and purging the trash.
 
 use std::collections::{BTreeSet, HashMap};
+use std::sync::{LazyLock, Mutex};
 
 use loreforge_domain::audience::Audience;
+use loreforge_domain::kinds::{Sheet, SheetInputError};
 use loreforge_domain::pages::{
     BacklinkCandidate, MentionCandidate, PageContext, PageKind, PageRecord, PageTree, PageView,
-    RevisionSnapshot, project_page,
+    RevisionSnapshot, SessionCandidate, project_page, resident_kinds,
 };
+use loreforge_domain::relations::{RelationCandidate, RelationKind};
 use loreforge_domain::richtext::{self, Doc, Profile, RichTextError, extract_refs, mentioned_pages};
+use loreforge_domain::sheets::merge_refs;
 use loreforge_domain::universes::{HomePageCandidate, UniverseRecord};
 use loreforge_domain::viewer::Viewer;
 use loreforge_domain::visibility::Projected;
@@ -20,7 +24,7 @@ use crate::clock::DAY_MS;
 use crate::db::Db;
 use crate::http::ApiError;
 use crate::repo::audience::ViewerKey;
-use crate::repo::{pages, revisions, tags, universes, users};
+use crate::repo::{pages, relations, revisions, tags, universes, users};
 
 /// Autosaves by the same author within this window update one revision (SPEC §5.1).
 const COALESCE_MS: i64 = 10 * 60 * 1000;
@@ -82,7 +86,12 @@ pub async fn page_view(
     let tree = load_tree(conn, viewer, &universe).await?;
     let key = ViewerKey::of(viewer);
 
-    let targets: Vec<Uuid> = mentioned_pages(&page.body).into_iter().collect();
+    // Mentions from the body and every sheet field (hidden ones too: the projector decides).
+    let mut targets: BTreeSet<Uuid> = mentioned_pages(&page.body);
+    if let Some(sheet) = &page.sheet {
+        targets.extend(sheet.refs().into_iter().map(|reference| reference.target));
+    }
+    let targets: Vec<Uuid> = targets.into_iter().collect();
     let mentions = pages::mention_targets(&mut *conn, &key, &targets)
         .await?
         .into_iter()
@@ -94,21 +103,92 @@ pub async fn page_view(
             })
         })
         .collect::<Result<Vec<_>, ApiError>>()?;
-    let backlinks = pages::backlink_candidates(&mut *conn, &key, id)
+    let backlink_rows = pages::backlink_candidates(&mut *conn, &key, id).await?;
+    let mut backlinks = Vec::with_capacity(backlink_rows.len());
+    let mut sessions: Vec<(SessionCandidate, Uuid)> = Vec::new();
+    for row in backlink_rows {
+        let candidate = BacklinkCandidate {
+            source: row.node()?,
+            universe_audience: row.universe_audience()?,
+            slot: row.slot()?,
+        };
+        if candidate.source.kind == PageKind::SessionLog {
+            sessions.push((
+                SessionCandidate {
+                    node: candidate.source.clone(),
+                    universe_audience: candidate.universe_audience.clone(),
+                    sheet: None,
+                    mention: Some(candidate.slot.clone()),
+                },
+                candidate.source.id,
+            ));
+        }
+        backlinks.push(candidate);
+    }
+
+    let relations = relations::touching(&mut *conn, id)
         .await?
         .into_iter()
-        .map(|row| {
-            Ok(BacklinkCandidate {
-                source: row.node()?,
-                universe_audience: row.universe_audience()?,
-                slot: row.slot()?,
-            })
+        .map(relations::RelationRow::into_candidate)
+        .collect::<Result<Vec<RelationCandidate>, ApiError>>()?;
+    // Sessions featuring the page through a relation (the projector checks the relation).
+    for candidate in &relations {
+        if candidate.record.kind == RelationKind::FeaturesCharacter
+            && candidate.record.target == id
+            && !sessions
+                .iter()
+                .any(|(_, session)| *session == candidate.record.source)
+        {
+            sessions.push((
+                SessionCandidate {
+                    node: candidate.source.node.clone(),
+                    universe_audience: candidate.source.universe_audience.clone(),
+                    sheet: None,
+                    mention: None,
+                },
+                candidate.record.source,
+            ));
+        }
+    }
+    let session_ids: Vec<Uuid> = sessions.iter().map(|(_, id)| *id).collect();
+    let mut sheets: HashMap<Uuid, Option<Sheet>> = pages::sheets_of(&mut *conn, &session_ids)
+        .await?
+        .into_iter()
+        .map(pages::SheetRow::into_sheet)
+        .collect::<Result<_, _>>()?;
+    let sessions: Vec<SessionCandidate> = sessions
+        .into_iter()
+        .map(|(mut session, id)| {
+            session.sheet = sheets.remove(&id).flatten();
+            session
         })
-        .collect::<Result<Vec<_>, ApiError>>()?;
+        .collect();
+
+    // Characters placed here or below, as this viewer's tree places pages.
+    let kinds = resident_kinds(page.kind);
+    let residents = if kinds.is_empty() {
+        Vec::new()
+    } else {
+        let mut places = tree.descendants(id);
+        places.push(id);
+        relations::pointing_at(&mut *conn, &places, kinds)
+            .await?
+            .into_iter()
+            .map(relations::RelationRow::into_candidate)
+            .collect::<Result<Vec<_>, ApiError>>()?
+    };
+
+    // DMs see authors' names; everyone sees names of accounts in fields they may see (the
+    // projector drops the others), so only those accounts' names are ever loaded for players.
+    let accounts: Vec<Uuid> = page
+        .sheet
+        .as_ref()
+        .map(|sheet| sheet.accounts().into_iter().collect())
+        .unwrap_or_default();
     let names = if viewer.is_dm() {
         users::display_names(&mut *conn).await?
     } else {
-        HashMap::new()
+        users::display_names_of(&mut *conn, &accounts).await?
     };
 
     let ctx = PageContext {
@@ -116,6 +196,9 @@ pub async fn page_view(
         tree: &tree,
         backlinks: &backlinks,
         mentions: &mentions,
+        relations: &relations,
+        residents: &residents,
+        sessions: &sessions,
         names: &names,
     };
     project_page(viewer, &page, &ctx).ok_or_else(|| {
@@ -155,6 +238,74 @@ async fn check_players(
         }
     }
     Ok(())
+}
+
+/// Checks that every player id a save adds (in sheet audiences and account fields) is a player
+/// account. Ids already stored are not checked again, so a later promotion or deactivation never
+/// blocks saving unchanged content (ADR-074).
+pub async fn check_new_players(
+    conn: &mut SqliteConnection,
+    before: &BTreeSet<Uuid>,
+    after: &BTreeSet<Uuid>,
+) -> Result<(), ApiError> {
+    let added: Vec<Uuid> = after.difference(before).copied().collect();
+    if added.is_empty() {
+        return Ok(());
+    }
+    let found = users::count_players(&mut *conn, &added).await?;
+    if usize::try_from(found).ok() != Some(added.len()) {
+        return Err(ApiError::invalid_field(
+            "unknown_player",
+            "An audience or account field names an account that isn't a player.",
+            "sheet",
+        ));
+    }
+    Ok(())
+}
+
+/// `sheet.<group>.<field>` as a `'static` error field. There are finitely many fields, so each
+/// path is built once and kept.
+fn sheet_path(group: &'static str, field: &'static str) -> &'static str {
+    static PATHS: LazyLock<Mutex<HashMap<(&'static str, &'static str), &'static str>>> =
+        LazyLock::new(|| Mutex::new(HashMap::new()));
+    let mut paths = PATHS.lock().unwrap_or_else(std::sync::PoisonError::into_inner);
+    paths
+        .entry((group, field))
+        .or_insert_with(|| Box::leak(format!("sheet.{group}.{field}").into_boxed_str()))
+}
+
+fn sheet_error(err: SheetInputError) -> ApiError {
+    match err {
+        SheetInputError::WrongKind => ApiError::invalid_field(
+            "invalid_sheet",
+            "The sheet doesn't match the page's kind.",
+            "sheet",
+        ),
+        SheetInputError::Shape { path } => {
+            tracing::debug!(%path, "sheet rejected");
+            ApiError::invalid_field(
+                "invalid_sheet",
+                "The sheet has fields this kind of page doesn't have.",
+                "sheet",
+            )
+        }
+        SheetInputError::RichText { group, field, error } => {
+            rich_text_error(&error, sheet_path(group, field))
+        }
+        SheetInputError::Field(error) => ApiError::invalid_field(
+            error.error.code(),
+            error.error.message(),
+            sheet_path(error.group, error.field),
+        ),
+    }
+}
+
+/// The sheet for a page of `kind`: the one sent, or an empty one. Generic articles take none.
+pub fn parse_sheet(kind: PageKind, value: Option<Value>) -> Result<Option<Sheet>, ApiError> {
+    match value {
+        None => Ok(Sheet::empty(kind)),
+        Some(value) => Sheet::parse(kind, value).map(Some).map_err(sheet_error),
+    }
 }
 
 /// Validates rich text for a page body (INV-7).
@@ -224,6 +375,7 @@ pub fn snapshot_of(page: &PageRecord) -> RevisionSnapshot {
         page.summary.clone(),
         page.body.clone(),
         page.tags.iter().map(|tag| tag.name.clone()).collect(),
+        page.sheet.clone(),
     )
 }
 
@@ -252,9 +404,18 @@ pub async fn record_revision(
     revisions::insert(conn, page.id, author, now, &snapshot).await
 }
 
-/// Keeps the mention index in step with a page's body (slot-local audiences only, ADR-019).
+/// Keeps a page's derived rows in step with its content, inside the write transaction so any
+/// narrowing takes effect at once (ADR-019): the mention index (body and sheet, slot-local
+/// audiences only) and the gates its sheet puts on its relations (ADR-023).
 pub async fn refresh_refs(conn: &mut SqliteConnection, page: &PageRecord) -> Result<(), ApiError> {
-    pages::replace_refs(conn, page.id, &extract_refs(&page.body)).await?;
+    let mut refs = extract_refs(&page.body);
+    let mut gates = Vec::new();
+    if let Some(sheet) = &page.sheet {
+        refs.extend(sheet.refs());
+        gates = sheet.relation_gates();
+    }
+    pages::replace_refs(&mut *conn, page.id, &merge_refs(refs)).await?;
+    relations::replace_gates(conn, page.id, &gates).await?;
     Ok(())
 }
 

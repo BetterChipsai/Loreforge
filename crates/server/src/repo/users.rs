@@ -269,6 +269,25 @@ pub async fn is_active_player(exec: impl SqliteExecutor<'_>, id: Uuid) -> Result
     .await
 }
 
+/// Display names of some accounts (those named in a page's account fields).
+pub async fn display_names_of(
+    exec: impl SqliteExecutor<'_>,
+    ids: &[Uuid],
+) -> Result<std::collections::HashMap<Uuid, String>, sqlx::Error> {
+    if ids.is_empty() {
+        return Ok(std::collections::HashMap::new());
+    }
+    let hex: Vec<String> = ids.iter().map(|id| id.simple().to_string()).collect();
+    let ids = serde_json::to_string(&hex).expect("a list of strings serializes");
+    let rows = sqlx::query!(
+        r#"SELECT id AS "id: Uuid", display_name FROM users WHERE id IN (SELECT unhex(value) FROM json_each(?))"#,
+        ids
+    )
+    .fetch_all(exec)
+    .await?;
+    Ok(rows.into_iter().map(|row| (row.id, row.display_name)).collect())
+}
+
 /// Display names of every account, for author fields in DM views.
 pub async fn display_names(
     exec: impl SqliteExecutor<'_>,

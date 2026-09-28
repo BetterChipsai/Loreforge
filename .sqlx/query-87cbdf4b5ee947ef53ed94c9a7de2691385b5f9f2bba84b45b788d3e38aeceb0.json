@@ -1,6 +1,6 @@
 {
   "db_name": "SQLite",
-  "query": "SELECT p.id AS \"id: Uuid\", p.universe_id AS \"universe_id: Uuid\", p.kind, p.title, p.slug, p.summary,\n                  p.parent_id AS \"parent_id?: Uuid\", p.audience_kind, p.audience_players, p.body, p.version,\n                  p.created_at, p.created_by AS \"created_by?: Uuid\", p.updated_at,\n                  p.updated_by AS \"updated_by?: Uuid\", p.deleted_at\n           FROM pages p JOIN universes u ON u.id = p.universe_id\n           WHERE p.id = ?3 AND p.deleted_at IS NULL\n             AND (?1 OR (\n                 (u.audience_kind = 'all' OR (u.audience_kind = 'players'\n                     AND EXISTS (SELECT 1 FROM json_each(u.audience_players) WHERE value = ?2)))\n                 AND (p.audience_kind = 'all' OR (p.audience_kind = 'players'\n                     AND EXISTS (SELECT 1 FROM json_each(p.audience_players) WHERE value = ?2)))))",
+  "query": "SELECT p.id AS \"id: Uuid\", p.universe_id AS \"universe_id: Uuid\", p.kind, p.title, p.slug, p.summary,\n                  p.parent_id AS \"parent_id?: Uuid\", p.audience_kind, p.audience_players, p.body, p.sheet, p.version,\n                  p.created_at, p.created_by AS \"created_by?: Uuid\", p.updated_at,\n                  p.updated_by AS \"updated_by?: Uuid\", p.deleted_at\n           FROM pages p JOIN universes u ON u.id = p.universe_id\n           WHERE p.id = ?3 AND p.deleted_at IS NULL\n             AND (?1 OR (\n                 (u.audience_kind = 'all' OR (u.audience_kind = 'players'\n                     AND EXISTS (SELECT 1 FROM json_each(u.audience_players) WHERE value = ?2)))\n                 AND (p.audience_kind = 'all' OR (p.audience_kind = 'players'\n                     AND EXISTS (SELECT 1 FROM json_each(p.audience_players) WHERE value = ?2)))))",
   "describe": {
     "columns": [
       {
@@ -114,8 +114,19 @@
         }
       },
       {
-        "name": "version",
+        "name": "sheet",
         "ordinal": 10,
+        "type_info": "Text",
+        "origin": {
+          "Table": {
+            "table": "pages",
+            "name": "sheet"
+          }
+        }
+      },
+      {
+        "name": "version",
+        "ordinal": 11,
         "type_info": "Integer",
         "origin": {
           "Table": {
@@ -126,7 +137,7 @@
       },
       {
         "name": "created_at",
-        "ordinal": 11,
+        "ordinal": 12,
         "type_info": "Integer",
         "origin": {
           "Table": {
@@ -137,7 +148,7 @@
       },
       {
         "name": "created_by?: Uuid",
-        "ordinal": 12,
+        "ordinal": 13,
         "type_info": "Blob",
         "origin": {
           "Table": {
@@ -148,7 +159,7 @@
       },
       {
         "name": "updated_at",
-        "ordinal": 13,
+        "ordinal": 14,
         "type_info": "Integer",
         "origin": {
           "Table": {
@@ -159,7 +170,7 @@
       },
       {
         "name": "updated_by?: Uuid",
-        "ordinal": 14,
+        "ordinal": 15,
         "type_info": "Blob",
         "origin": {
           "Table": {
@@ -170,7 +181,7 @@
       },
       {
         "name": "deleted_at",
-        "ordinal": 15,
+        "ordinal": 16,
         "type_info": "Integer",
         "origin": {
           "Table": {
@@ -194,6 +205,7 @@
       false,
       true,
       false,
+      true,
       false,
       false,
       true,
@@ -202,5 +214,5 @@
       true
     ]
   },
-  "hash": "8e92cc3636620156b2793cce25e7365419ac281208ab51df472b34bc7e138f72"
+  "hash": "87cbdf4b5ee947ef53ed94c9a7de2691385b5f9f2bba84b45b788d3e38aeceb0"
 }

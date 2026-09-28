@@ -1,0 +1,38 @@
+{
+  "db_name": "SQLite",
+  "query": "SELECT source_page_id AS \"source: Uuid\", target_page_id AS \"target: Uuid\"\n           FROM relations\n           WHERE kind = ?1 AND ((source_page_id = ?2 AND target_page_id = ?3)\n                             OR (source_page_id = ?3 AND target_page_id = ?2))",
+  "describe": {
+    "columns": [
+      {
+        "name": "source: Uuid",
+        "ordinal": 0,
+        "type_info": "Blob",
+        "origin": {
+          "Table": {
+            "table": "relations",
+            "name": "source_page_id"
+          }
+        }
+      },
+      {
+        "name": "target: Uuid",
+        "ordinal": 1,
+        "type_info": "Blob",
+        "origin": {
+          "Table": {
+            "table": "relations",
+            "name": "target_page_id"
+          }
+        }
+      }
+    ],
+    "parameters": {
+      "Right": 3
+    },
+    "nullable": [
+      false,
+      false
+    ]
+  },
+  "hash": "f3897c117a46820165fc3d2b4596da34f5ac95144818eaa9ed07acea7c046ad7"
+}

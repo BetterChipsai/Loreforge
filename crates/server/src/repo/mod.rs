@@ -4,6 +4,7 @@
 pub mod audience;
 pub mod invites;
 pub mod pages;
+pub mod relations;
 pub mod resets;
 pub mod revisions;
 pub mod sessions;

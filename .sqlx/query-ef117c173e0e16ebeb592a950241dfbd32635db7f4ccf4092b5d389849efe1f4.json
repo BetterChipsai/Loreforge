@@ -1,0 +1,12 @@
+{
+  "db_name": "SQLite",
+  "query": "INSERT INTO relation_gates (page_id, kind, side, audience_kind, audience_players)\n               VALUES (?, ?, ?, ?, ?)",
+  "describe": {
+    "columns": [],
+    "parameters": {
+      "Right": 5
+    },
+    "nullable": []
+  },
+  "hash": "ef117c173e0e16ebeb592a950241dfbd32635db7f4ccf4092b5d389849efe1f4"
+}

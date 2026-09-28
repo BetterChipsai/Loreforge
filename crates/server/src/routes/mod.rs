@@ -11,6 +11,7 @@ pub mod auth;
 pub mod health;
 pub mod invites;
 pub mod pages;
+pub mod relations;
 pub mod search;
 pub mod tags;
 pub mod universes;
@@ -30,6 +31,7 @@ fn v1() -> OpenApiRouter<AppState> {
         .merge(invites::router())
         .merge(universes::router())
         .merge(pages::router())
+        .merge(relations::router())
         .merge(search::router())
         .merge(tags::router())
 }

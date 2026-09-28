@@ -1,0 +1,12 @@
+{
+  "db_name": "SQLite",
+  "query": "INSERT INTO pages (id, universe_id, kind, title, slug, summary, parent_id, audience_kind,\n                              audience_players, body, sheet, version, created_at, created_by, updated_at, updated_by)\n           VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)",
+  "describe": {
+    "columns": [],
+    "parameters": {
+      "Right": 16
+    },
+    "nullable": []
+  },
+  "hash": "23155e406cd26d3f512de43926a1797b36f59326021aecef8a924a8f07a15931"
+}

@@ -1,14 +1,17 @@
 //! Universes (SPEC §3): top-level containers with their own audience and an optional home page.
 //! A hidden universe answers exactly like a missing one (INV-4).
 
-use axum::extract::State;
+use axum::extract::{Query, State};
 use loreforge_domain::audience::Audience;
-use loreforge_domain::pages::{TreeNodeView, parse_summary, parse_universe_name, project_tree};
+use loreforge_domain::pages::{
+    ListCandidate, ListFilter, PageKind, PageListItemView, TreeNodeView, parse_summary, parse_universe_name,
+    project_page_list, project_tree,
+};
 use loreforge_domain::policy::authorize_content_write;
 use loreforge_domain::universes::{UniverseView, project_universe, project_universes};
 use loreforge_domain::views::ErrorEnvelope;
 use serde::Deserialize;
-use utoipa::ToSchema;
+use utoipa::{IntoParams, ToSchema};
 use utoipa_axum::router::OpenApiRouter;
 use uuid::Uuid;
 
@@ -20,6 +23,7 @@ use crate::http::json::double_option;
 use crate::http::{ApiError, ApiJson, ApiPath, CurrentViewer, NoContent, Reply};
 use crate::repo::audience::ViewerKey;
 use crate::repo::universes::{self, NewUniverse, UniverseUpdate};
+use crate::repo::{pages, tags};
 use crate::services::accounts::begin_dm_write;
 use crate::services::content::{load_page, load_tree, load_universe, validate_audience};
 
@@ -28,6 +32,7 @@ pub fn router() -> OpenApiRouter<AppState> {
         .routes(api_routes!(list_universes, create_universe))
         .routes(api_routes!(get_universe, update_universe, delete_universe))
         .routes(api_routes!(get_page_tree))
+        .routes(api_routes!(list_pages))
 }
 
 #[derive(Debug, Deserialize, ToSchema)]
@@ -122,6 +127,85 @@ pub async fn get_page_tree(
         .ok_or_else(ApiError::not_found)?;
     let tree = load_tree(&mut tx, &current.viewer, &universe).await?;
     project_tree(&current.viewer, &universe, &tree)
+        .map(Reply::ok)
+        .ok_or_else(ApiError::not_found)
+}
+
+#[derive(Debug, Deserialize, IntoParams)]
+#[serde(rename_all = "camelCase", deny_unknown_fields)]
+#[into_params(parameter_in = Query)]
+pub struct ListPagesQuery {
+    /// Only pages of this kind.
+    #[param(inline)]
+    pub kind: Option<PageKind>,
+    /// Only pages whose type (characters, regions, sites) is this option key or free value, as the
+    /// viewer may see it.
+    #[serde(rename = "type")]
+    #[param(rename = "type")]
+    pub type_: Option<String>,
+    /// Only pages whose status (characters, sites) is this option key or free value, as the viewer
+    /// may see it.
+    pub status: Option<String>,
+    /// Only pages with this tag (among the tags the viewer may see).
+    pub tag: Option<String>,
+}
+
+/// A universe's pages the viewer can see, with their visible quick facts: e.g. characters with
+/// filters, sessions by number (SPEC §10). Filters match only what the viewer may see.
+#[utoipa::path(
+    get, path = "/universes/{id}/pages", tag = "universes", operation_id = "listPages",
+    security(("session" = [])),
+    params(("id" = Uuid, Path, description = "Universe id"), ListPagesQuery),
+    responses(
+        (status = 200, description = "Matching pages: session logs by number, the rest by title.", body = Vec<PageListItemView>),
+        (status = 404, description = "No such universe, or the viewer can't see it.", body = ErrorEnvelope),
+        (status = 422, description = "The list parameters are not valid.", body = ErrorEnvelope),
+    ),
+)]
+pub async fn list_pages(
+    State(state): State<AppState>,
+    current: CurrentViewer,
+    ApiPath(id): ApiPath<Uuid>,
+    query: Result<Query<ListPagesQuery>, axum::extract::rejection::QueryRejection>,
+) -> Result<Reply<Vec<PageListItemView>>, ApiError> {
+    let Query(query) = query.map_err(|_| {
+        ApiError::new(
+            axum::http::StatusCode::UNPROCESSABLE_ENTITY,
+            "invalid_query",
+            "The list parameters are not valid.",
+        )
+    })?;
+    let viewer = current.viewer;
+    let mut tx = state.db.reader.begin().await?;
+    let (universe, _) = load_universe(&mut tx, &viewer, id)
+        .await?
+        .ok_or_else(ApiError::not_found)?;
+    let rows = pages::list_visible(
+        &mut *tx,
+        &ViewerKey::of(&viewer),
+        id,
+        query.kind.map(PageKind::as_str),
+    )
+    .await?;
+    let mut tags = tags::for_universe(&mut *tx, id).await?;
+    let candidates = rows
+        .into_iter()
+        .map(|row| {
+            let node = row.node()?;
+            Ok(ListCandidate {
+                sheet: pages::load_sheet(node.kind, row.sheet.as_deref())?,
+                tags: tags.remove(&node.id).unwrap_or_default(),
+                node,
+            })
+        })
+        .collect::<Result<Vec<_>, ApiError>>()?;
+    let filter = ListFilter {
+        kind: query.kind,
+        type_: query.type_,
+        status: query.status,
+        tag: query.tag,
+    };
+    project_page_list(&viewer, &universe, &candidates, &filter)
         .map(Reply::ok)
         .ok_or_else(ApiError::not_found)
 }

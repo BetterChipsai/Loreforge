@@ -350,6 +350,47 @@ export interface paths {
         patch?: never;
         trace?: never;
     };
+    "/api/v1/relations": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get?: never;
+        put?: never;
+        /**
+         * Creates a relation between two pages outside the trash. It starts DM-only unless an audience
+         *     is given (INV-6).
+         */
+        post: operations["createRelation"];
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/api/v1/relations/{id}": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get?: never;
+        put?: never;
+        post?: never;
+        /** Deletes a relation (from both pages at once). */
+        delete: operations["deleteRelation"];
+        options?: never;
+        head?: never;
+        /**
+         * Changes a relation's content or audience. Its kind and pages stay; to change those, delete it
+         *     and create another.
+         */
+        patch: operations["updateRelation"];
+        trace?: never;
+    };
     "/api/v1/search": {
         parameters: {
             query?: never;
@@ -487,6 +528,26 @@ export interface paths {
         head?: never;
         /** Renames a universe, changes its audience or sets its home page. */
         patch: operations["updateUniverse"];
+        trace?: never;
+    };
+    "/api/v1/universes/{id}/pages": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        /**
+         * A universe's pages the viewer can see, with their visible quick facts: e.g. characters with
+         *     filters, sessions by number (SPEC §10). Filters match only what the viewer may see.
+         */
+        get: operations["listPages"];
+        put?: never;
+        post?: never;
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
         trace?: never;
     };
     "/api/v1/universes/{id}/tree": {
@@ -641,6 +702,25 @@ export interface components {
             displayName: string;
             password: string;
         };
+        /** @description A player account named in a visible sheet field (SPEC §6.1, §6.4), by display name. */
+        AccountLinkView: {
+            /** Format: uuid */
+            id: string;
+            displayName: string;
+        };
+        /** @description Attitudes relative to the viewed page (SPEC §5.3: −3…+3 each way). */
+        AttitudeView: {
+            /**
+             * Format: int32
+             * @description The viewed page's attitude toward the other page.
+             */
+            towardOther?: number | null;
+            /**
+             * Format: int32
+             * @description The other page's attitude toward the viewed page.
+             */
+            fromOther?: number | null;
+        };
         /**
          * @description JSON form of an audience: `{"kind":"dm"}`, `{"kind":"allPlayers"}` or
          *     `{"kind":"players","players":["…"]}`. Each variant carries a single-value tag, which keeps
@@ -661,6 +741,37 @@ export interface components {
             currentPassword: string;
             newPassword: string;
         };
+        /** @description Divine (only when the character type is deity). */
+        CharacterDivine: {
+            /** @description Absent: inherits the page's audience. Only ever sent to DMs. */
+            audience?: components["schemas"]["Audience"];
+            divineDomains?: components["schemas"]["GatedRichText"];
+        };
+        /** @description DM (always DM-only): roleplaying notes, secrets and plot hooks, notes. */
+        CharacterDm: {
+            dmNotes?: components["schemas"]["GatedRichText"];
+        };
+        /** @description Quick facts (the infobox). */
+        CharacterQuickFacts: {
+            /** @description Absent: inherits the page's audience. Only ever sent to DMs. */
+            audience?: components["schemas"]["Audience"];
+            characterType?: components["schemas"]["GatedChoice"];
+            status?: components["schemas"]["GatedChoice"];
+        };
+        /** @description The character sheet (SPEC §6.1). */
+        CharacterSheet: {
+            quickFacts?: components["schemas"]["CharacterQuickFacts"];
+            divine?: components["schemas"]["CharacterDivine"];
+            dm?: components["schemas"]["CharacterDm"];
+        };
+        /** @description A chosen option: one of the field's option keys, or (for fields that allow it) a free value. */
+        Choice: {
+            /** @description An option key from the field's metadata. */
+            key: string;
+        } | {
+            /** @description "Other", with a free value. */
+            other: string;
+        };
         CreateInviteRequest: {
             presetDisplayName?: string | null;
         };
@@ -675,6 +786,37 @@ export interface components {
             body?: null | components["schemas"]["RichTextDoc"];
             audience?: null | components["schemas"]["Audience"];
             tags?: string[] | null;
+            sheet?: null | components["schemas"]["Sheet"];
+        };
+        CreateRelationRequest: {
+            /**
+             * Format: uuid
+             * @description Read from here with the kind's forward label ("parent of").
+             */
+            sourcePageId: string;
+            /** Format: uuid */
+            targetPageId: string;
+            kind: components["schemas"]["RelationKind"];
+            /** @description Custom relations: the label read from the source. */
+            customLabel?: string | null;
+            /** @description Custom relations: the label read from the target. */
+            customInverse?: string | null;
+            /** @description Free text such as "older brother". */
+            descriptor?: string | null;
+            /**
+             * Format: int32
+             * @description The source's attitude toward the target, −3…+3.
+             */
+            attitudeForward?: number | null;
+            /**
+             * Format: int32
+             * @description The target's attitude toward the source, −3…+3.
+             */
+            attitudeBackward?: number | null;
+            since?: null | components["schemas"]["InWorldDate"];
+            until?: null | components["schemas"]["InWorldDate"];
+            notes?: null | components["schemas"]["RelationNotes"];
+            audience?: null | components["schemas"]["Audience"];
         };
         CreateUniverseRequest: {
             name: string;
@@ -686,18 +828,42 @@ export interface components {
             invite: components["schemas"]["InviteView"];
             url: string;
         };
+        /** @description The structured form of a date. Months and days are optional ("the year 1492"). */
+        DateParts: {
+            /** Format: int64 */
+            year: number;
+            /** Format: int32 */
+            month?: number | null;
+            /** Format: int32 */
+            day?: number | null;
+        };
+        /**
+         * @description Lists derived from what the viewer can see (SPEC §6: family, sessions, characters here…).
+         *     Family is read from `relations` directly.
+         */
+        DerivedView: {
+            /** @description Session logs mentioning or featuring the page, by number. */
+            sessions?: components["schemas"]["SessionLinkView"][];
+            /** @description Regions and sites: characters born, living, currently or working here or below. */
+            residents?: components["schemas"]["ResidentView"][];
+        };
         /** @enum {string} */
         DiffKind: "unchanged" | "added" | "removed";
         DiffLineView: {
             kind: components["schemas"]["DiffKind"];
             text: string;
         };
+        /**
+         * @description Which way a relation reads from the viewed page.
+         * @enum {string}
+         */
+        Direction: "outgoing" | "incoming";
         ErrorBody: {
             /**
              * @description Stable machine-readable code, e.g. `not_found`. Clients localize by code.
              * @enum {string}
              */
-            code: "not_found" | "method_not_allowed" | "unauthenticated" | "forbidden" | "csrf_rejected" | "invalid_credentials" | "rate_limited" | "busy" | "internal" | "unavailable" | "unsupported_media_type" | "invalid_json" | "invalid_body" | "payload_too_large" | "invalid_username" | "invalid_display_name" | "invalid_password" | "invalid_setup_token" | "already_set_up" | "username_taken" | "wrong_password" | "last_dm" | "user_inactive" | "reset_invalid" | "invite_invalid" | "invalid_title" | "invalid_summary" | "invalid_tag" | "invalid_universe_name" | "rich_text_invalid" | "rich_text_unsafe_link" | "rich_text_too_large" | "version_conflict" | "invalid_parent" | "invalid_universe" | "invalid_home_page" | "unknown_player" | "universe_not_empty" | "restore_widens" | "tag_exists" | "invalid_query" | "view_as_not_allowed" | "view_as_invalid" | "view_as_read_only";
+            code: "not_found" | "method_not_allowed" | "unauthenticated" | "forbidden" | "csrf_rejected" | "invalid_credentials" | "rate_limited" | "busy" | "internal" | "unavailable" | "unsupported_media_type" | "invalid_json" | "invalid_body" | "payload_too_large" | "invalid_username" | "invalid_display_name" | "invalid_password" | "invalid_setup_token" | "already_set_up" | "username_taken" | "wrong_password" | "last_dm" | "user_inactive" | "reset_invalid" | "invite_invalid" | "invalid_title" | "invalid_summary" | "invalid_tag" | "invalid_universe_name" | "rich_text_invalid" | "rich_text_unsafe_link" | "rich_text_too_large" | "version_conflict" | "invalid_parent" | "invalid_universe" | "invalid_home_page" | "unknown_player" | "universe_not_empty" | "restore_widens" | "tag_exists" | "invalid_query" | "invalid_sheet" | "invalid_text" | "invalid_number" | "unknown_option" | "invalid_list" | "invalid_date" | "invalid_relation_page" | "relation_to_self" | "relation_source_kind" | "relation_target_kind" | "relation_target_rule" | "relation_cardinality" | "relation_exists" | "invalid_relation_label" | "invalid_descriptor" | "invalid_attitude" | "invalid_note" | "view_as_not_allowed" | "view_as_invalid" | "view_as_read_only";
             /** @description Short English description. Never contains internals. */
             message: string;
             /** @description For validation errors: the request field at fault (camelCase). */
@@ -706,6 +872,80 @@ export interface components {
         /** @description The one error shape used by every endpoint (SPEC §2). */
         ErrorEnvelope: {
             error: components["schemas"]["ErrorBody"];
+        };
+        /** @description A quick fact shown in page lists (e.g. a character's status), as the viewer may see it. */
+        FactValue: {
+            choice: components["schemas"]["Choice"];
+        } | {
+            /** Format: int64 */
+            number: number;
+        } | {
+            text: string;
+        };
+        /** @description A list fact as the viewer may see it (from an already projected sheet). */
+        FactView: {
+            /** @description `group.field`, e.g. `quickFacts.status`. */
+            key: string;
+            value: components["schemas"]["FactValue"];
+        };
+        /** @description Gated player accounts. */
+        GatedAccounts: {
+            /** @description Absent: the field is empty, or hidden from the viewer. */
+            value?: string[];
+            /** @description Absent: none set. Only ever sent to DMs. */
+            audience?: components["schemas"]["Audience"];
+        };
+        /** @description A gated choice (with "Other"). */
+        GatedChoice: {
+            /** @description Absent: the field is empty, or hidden from the viewer. */
+            value?: components["schemas"]["Choice"];
+            /** @description Absent: none set. Only ever sent to DMs. */
+            audience?: components["schemas"]["Audience"];
+        };
+        /** @description A gated in-world date. */
+        GatedDate: {
+            /** @description Absent: the field is empty, or hidden from the viewer. */
+            value?: components["schemas"]["InWorldDate"];
+            /** @description Absent: none set. Only ever sent to DMs. */
+            audience?: components["schemas"]["Audience"];
+        };
+        /** @description A gated choice among grouped options. */
+        GatedGroupedChoice: {
+            /** @description Absent: the field is empty, or hidden from the viewer. */
+            value?: components["schemas"]["Choice"];
+            /** @description Absent: none set. Only ever sent to DMs. */
+            audience?: components["schemas"]["Audience"];
+        };
+        /** @description A gated multi-line plain text. */
+        GatedLongText: {
+            /** @description Absent: the field is empty, or hidden from the viewer. */
+            value?: string;
+            /** @description Absent: none set. Only ever sent to DMs. */
+            audience?: components["schemas"]["Audience"];
+        };
+        /** @description A gated whole number. */
+        GatedNumber: {
+            /**
+             * Format: int64
+             * @description Absent: the field is empty, or hidden from the viewer.
+             */
+            value?: number;
+            /** @description Absent: none set. Only ever sent to DMs. */
+            audience?: components["schemas"]["Audience"];
+        };
+        /** @description A gated real-world date (YYYY-MM-DD). */
+        GatedRealDate: {
+            /** @description Absent: the field is empty, or hidden from the viewer. */
+            value?: components["schemas"]["RealDate"];
+            /** @description Absent: none set. Only ever sent to DMs. */
+            audience?: components["schemas"]["Audience"];
+        };
+        /** @description A gated rich-text prompt. */
+        GatedRichText: {
+            /** @description Absent: the field is empty, or hidden from the viewer. */
+            value?: components["schemas"]["RichTextDoc"];
+            /** @description Absent: none set. Only ever sent to DMs. */
+            audience?: components["schemas"]["Audience"];
         };
         /** @enum {string} */
         HealthStatus: "ok";
@@ -716,7 +956,18 @@ export interface components {
             version: string;
         };
         /** @enum {string} */
-        HiddenKind: "page" | "secretBlock";
+        HiddenKind: "page" | "secretBlock" | "section" | "field" | "relation" | "relationNote";
+        /** @description A date in the world's own calendar. */
+        InWorldDate: {
+            /**
+             * Format: int64
+             * @description Orders dates. Computed from `parts` when they are given.
+             */
+            sortKey: number;
+            /** @description How the date reads, e.g. "3rd of Mirtul, 1492 DR". */
+            display: string;
+            parts?: null | components["schemas"]["DateParts"];
+        };
         /** @description What the holder of an invite link may learn before registering. */
         InviteInfoView: {
             presetDisplayName?: string | null;
@@ -791,12 +1042,17 @@ export interface components {
             secretBlocks: components["schemas"]["SecretBlockView"][];
             mentions: components["schemas"]["MentionStatusView"][];
             stillHidden: components["schemas"]["StillHiddenView"][];
+            /**
+             * @description Relations beyond their kind's limit (e.g. two birthplaces after a restore from the trash);
+             *     never resolved silently.
+             */
+            relationConflicts: string[];
         };
         /**
-         * @description The kinds of page. Characters, regions, sites and session logs arrive in M4.
+         * @description The kinds of page (SPEC §5.1). Every kind but the generic article has a typed sheet (§6).
          * @enum {string}
          */
-        PageKind: "generic";
+        PageKind: "generic" | "character" | "region" | "site" | "sessionLog";
         /** @description A link to a page the viewer can see. */
         PageLinkView: {
             /** Format: uuid */
@@ -804,6 +1060,17 @@ export interface components {
             title: string;
             slug: string;
             kind: components["schemas"]["PageKind"];
+        };
+        /** @description A page in a list, as the viewer may see it. */
+        PageListItemView: {
+            /** Format: uuid */
+            id: string;
+            title: string;
+            slug: string;
+            kind: components["schemas"]["PageKind"];
+            /** @description Quick facts the viewer may see (e.g. `quickFacts.status`). */
+            facts?: components["schemas"]["FactView"][];
+            tags?: components["schemas"]["TagView"][];
         };
         /** @description A page as one viewer may see it. */
         PageView: {
@@ -815,15 +1082,93 @@ export interface components {
             slug: string;
             summary?: string | null;
             body?: null | components["schemas"]["RichTextDoc"];
+            sheet?: null | components["schemas"]["Sheet"];
             tags?: components["schemas"]["TagView"][];
             /** @description Visible ancestors, root first (breadcrumbs). */
             ancestors?: components["schemas"]["PageLinkView"][];
             children?: components["schemas"]["PageLinkView"][];
             /** @description Pages that mention this one where the viewer can see the mention ("Referenced by"). */
             backlinks?: components["schemas"]["PageLinkView"][];
-            /** @description The pages mentioned in the visible body that the viewer can see, for hover previews. */
+            /** @description The pages mentioned in the visible body and sheet that the viewer can see, for previews. */
             mentions?: components["schemas"]["MentionTargetView"][];
+            /** @description Visible relations, from this page's side. */
+            relations?: components["schemas"]["RelationView"][];
+            derived?: components["schemas"]["DerivedView"];
+            /** @description Accounts named in visible account fields. */
+            accounts?: components["schemas"]["AccountLinkView"][];
             dm?: null | components["schemas"]["PageDmView"];
+        };
+        /**
+         * Format: date
+         * @description A real-world date (`YYYY-MM-DD`).
+         */
+        RealDate: string;
+        /** @description DM (always DM-only): the truth behind the rumors, secrets, notes. */
+        RegionDm: {
+            dmNotes?: components["schemas"]["GatedRichText"];
+        };
+        /** @description Quick facts (the infobox). */
+        RegionQuickFacts: {
+            /** @description Absent: inherits the page's audience. Only ever sent to DMs. */
+            audience?: components["schemas"]["Audience"];
+            regionType?: components["schemas"]["GatedChoice"];
+        };
+        /** @description The region sheet (SPEC §6.2). */
+        RegionSheet: {
+            quickFacts?: components["schemas"]["RegionQuickFacts"];
+            dm?: components["schemas"]["RegionDm"];
+        };
+        /** @description What only DMs see about a relation: its audiences and the raw stored orientation, for editing. */
+        RelationDmView: {
+            /** Format: int64 */
+            version: number;
+            audience: components["schemas"]["Audience"];
+            /** @description Own ∩ both pages ∩ the sections showing it on each page. */
+            effectiveAudience: components["schemas"]["Audience"];
+            /** Format: uuid */
+            sourcePageId: string;
+            /** Format: uuid */
+            targetPageId: string;
+            customLabel?: string | null;
+            customInverse?: string | null;
+            /** Format: int32 */
+            attitudeForward?: number | null;
+            /** Format: int32 */
+            attitudeBackward?: number | null;
+        };
+        /**
+         * @description The relation kinds. Stored by [`RelationKind::key`]; the direction is always source → target
+         *     as read with the forward label ("A parent of B").
+         * @enum {string}
+         */
+        RelationKind: "parentOf" | "siblingOf" | "spouseOf" | "partnerOf" | "relativeOf" | "friendOf" | "allyOf" | "rivalOf" | "enemyOf" | "mentorOf" | "employerOf" | "serves" | "memberOf" | "leaderOf" | "rules" | "owns" | "founded" | "bornIn" | "diedIn" | "residesIn" | "currentlyAt" | "worksAt" | "capitalOf" | "borders" | "precededBy" | "worships" | "ofSpecies" | "notableAt" | "presentAt" | "featuresCharacter" | "custom";
+        /**
+         * @description The notes on a relation (SPEC §5.3), each with its own audience inside the relation's.
+         *     Shared secrets stay DM-only until explicitly shared.
+         */
+        RelationNotes: {
+            nicknames?: components["schemas"]["GatedLongText"];
+            reason?: components["schemas"]["GatedLongText"];
+            commonalities?: components["schemas"]["GatedLongText"];
+            acquaintances?: components["schemas"]["GatedLongText"];
+            legalStatus?: components["schemas"]["GatedLongText"];
+            sharedSecrets?: components["schemas"]["GatedLongText"];
+        };
+        /** @description A relation as one viewer sees it from one page. */
+        RelationView: {
+            /** Format: uuid */
+            id: string;
+            kind: components["schemas"]["RelationKind"];
+            direction: components["schemas"]["Direction"];
+            /** @description Custom relations: the label for this direction. */
+            label?: string | null;
+            other: components["schemas"]["PageLinkView"];
+            descriptor?: string | null;
+            attitude?: null | components["schemas"]["AttitudeView"];
+            since?: null | components["schemas"]["InWorldDate"];
+            until?: null | components["schemas"]["InWorldDate"];
+            notes?: components["schemas"]["RelationNotes"];
+            dm?: null | components["schemas"]["RelationDmView"];
         };
         /** @description What the holder of a reset link may learn before choosing a new password. */
         ResetInfoView: {
@@ -841,6 +1186,16 @@ export interface components {
         };
         ResetTokenRequest: {
             token: string;
+        };
+        /**
+         * @description A character tied to a place or somewhere below it (SPEC §6.2 "notable characters", §6.3
+         *     "characters here").
+         */
+        ResidentView: {
+            character: components["schemas"]["PageLinkView"];
+            /** @description This page, or the page below it the relation points at. */
+            place: components["schemas"]["PageLinkView"];
+            kinds: components["schemas"]["RelationKind"][];
         };
         RestoreRevisionRequest: {
             /** Format: int64 */
@@ -898,7 +1253,46 @@ export interface components {
         SecretBlockView: {
             /** Format: uuid */
             id: string;
+            slot?: null | components["schemas"]["SlotRef"];
             effectiveAudience: components["schemas"]["Audience"];
+        };
+        /** @description A session log listed on a page it concerns (SPEC §6.4). */
+        SessionLinkView: {
+            page: components["schemas"]["PageLinkView"];
+            /**
+             * Format: int64
+             * @description The session number, when the viewer may see it.
+             */
+            number?: number | null;
+        };
+        /** @description DM prep and notes (always DM-only). */
+        SessionLogDm: {
+            prep?: components["schemas"]["GatedRichText"];
+        };
+        /** @description When the session was played and who was there. */
+        SessionLogSession: {
+            /** @description Absent: inherits the page's audience. Only ever sent to DMs. */
+            audience?: components["schemas"]["Audience"];
+            number?: components["schemas"]["GatedNumber"];
+            playedOn?: components["schemas"]["GatedRealDate"];
+            inWorldStart?: components["schemas"]["GatedDate"];
+            inWorldEnd?: components["schemas"]["GatedDate"];
+            attendees?: components["schemas"]["GatedAccounts"];
+        };
+        /** @description The session log sheet (SPEC §6.4). */
+        SessionLogSheet: {
+            session?: components["schemas"]["SessionLogSession"];
+            story?: components["schemas"]["SessionLogStory"];
+            dm?: components["schemas"]["SessionLogDm"];
+        };
+        /** @description The story of the session. */
+        SessionLogStory: {
+            /** @description Absent: inherits the page's audience. Only ever sent to DMs. */
+            audience?: components["schemas"]["Audience"];
+            recap?: components["schemas"]["GatedRichText"];
+            highlights?: components["schemas"]["GatedRichText"];
+            loot?: components["schemas"]["GatedRichText"];
+            openThreads?: components["schemas"]["GatedRichText"];
         };
         SetupRequest: {
             /** @description The token from the setup link printed in the server log. */
@@ -911,20 +1305,56 @@ export interface components {
         SetupStatusView: {
             needsSetup: boolean;
         };
+        /** @description A page's sheet, tagged with its kind. Generic articles have none. */
+        Sheet: (components["schemas"]["CharacterSheet"] & {
+            /** @enum {string} */
+            kind: "character";
+        }) | (components["schemas"]["RegionSheet"] & {
+            /** @enum {string} */
+            kind: "region";
+        }) | (components["schemas"]["SiteSheet"] & {
+            /** @enum {string} */
+            kind: "site";
+        }) | (components["schemas"]["SessionLogSheet"] & {
+            /** @enum {string} */
+            kind: "sessionLog";
+        });
+        /** @description DM (always DM-only): secrets, notes. */
+        SiteDm: {
+            dmNotes?: components["schemas"]["GatedRichText"];
+        };
+        /** @description Quick facts (the infobox). */
+        SiteQuickFacts: {
+            /** @description Absent: inherits the page's audience. Only ever sent to DMs. */
+            audience?: components["schemas"]["Audience"];
+            siteType?: components["schemas"]["GatedGroupedChoice"];
+            currentStatus?: components["schemas"]["GatedChoice"];
+        };
+        /** @description The site sheet (SPEC §6.3). */
+        SiteSheet: {
+            quickFacts?: components["schemas"]["SiteQuickFacts"];
+            dm?: components["schemas"]["SiteDm"];
+        };
+        /** @description Where in a sheet something sits. */
+        SlotRef: {
+            group: string;
+            field?: string | null;
+        };
         /** @description An element of the page that not every player can see yet (the DM's "Still hidden" list). */
         StillHiddenView: {
             kind: components["schemas"]["HiddenKind"];
             /**
              * Format: uuid
-             * @description The page's or the secret block's id.
+             * @description The page's, secret block's or relation's id.
              */
             id: string;
+            slot?: null | components["schemas"]["SlotRef"];
             label?: string | null;
             /** @description The start of the hidden text, to recognize it by. */
             excerpt?: string | null;
             /**
              * @description The audience set on the element itself. When it is already all players, a container
-             *     (the universe or the page) is what hides it.
+             *     (the universe, the page or a section) is what hides it.
              */
             audience: components["schemas"]["Audience"];
             effectiveAudience: components["schemas"]["Audience"];
@@ -1021,6 +1451,25 @@ export interface components {
              * @description `null` moves the page to the top level.
              */
             parentId?: string | null;
+            audience?: null | components["schemas"]["Audience"];
+            sheet?: null | components["schemas"]["Sheet"];
+        };
+        UpdateRelationRequest: {
+            /**
+             * Format: int64
+             * @description The version this change is based on (409 `version_conflict` if it moved on).
+             */
+            version: number;
+            customLabel?: string | null;
+            customInverse?: string | null;
+            descriptor?: string | null;
+            /** Format: int32 */
+            attitudeForward?: number | null;
+            /** Format: int32 */
+            attitudeBackward?: number | null;
+            since?: null | components["schemas"]["InWorldDate"];
+            until?: null | components["schemas"]["InWorldDate"];
+            notes?: null | components["schemas"]["RelationNotes"];
             audience?: null | components["schemas"]["Audience"];
         };
         UpdateTagRequest: {
@@ -2665,6 +3114,249 @@ export interface operations {
             };
         };
     };
+    createRelation: {
+        parameters: {
+            query?: never;
+            header?: {
+                /** @description DMs only: the id of an active player to view the wiki as. Requests become read-only. */
+                "X-View-As"?: string;
+            };
+            path?: never;
+            cookie?: never;
+        };
+        requestBody: {
+            content: {
+                "application/json": components["schemas"]["CreateRelationRequest"];
+            };
+        };
+        responses: {
+            /** @description The new relation, from its source's side. */
+            201: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["RelationView"];
+                };
+            };
+            /** @description The request body is not valid JSON. Also: `X-View-As` was sent by someone who isn't a DM, or doesn't name an active player. */
+            400: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorEnvelope"];
+                };
+            };
+            /** @description Not signed in, or the session has ended. */
+            401: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorEnvelope"];
+                };
+            };
+            /** @description Only DMs create relations. Also: The request did not come from this site (its Origin doesn't match PUBLIC_URL), or a DM viewing as a player tried to change something (view-as is read-only). */
+            403: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorEnvelope"];
+                };
+            };
+            /** @description The request body is too large. */
+            413: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorEnvelope"];
+                };
+            };
+            /** @description The request body is not JSON. */
+            415: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorEnvelope"];
+                };
+            };
+            /** @description The pages, kind or content don't fit. */
+            422: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorEnvelope"];
+                };
+            };
+        };
+    };
+    deleteRelation: {
+        parameters: {
+            query?: never;
+            header?: {
+                /** @description DMs only: the id of an active player to view the wiki as. Requests become read-only. */
+                "X-View-As"?: string;
+            };
+            path: {
+                /** @description Relation id */
+                id: string;
+            };
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description Deleted. */
+            204: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content?: never;
+            };
+            /** @description `X-View-As` was sent by someone who isn't a DM, or doesn't name an active player. */
+            400: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorEnvelope"];
+                };
+            };
+            /** @description Not signed in, or the session has ended. */
+            401: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorEnvelope"];
+                };
+            };
+            /** @description Only DMs delete relations. Also: The request did not come from this site (its Origin doesn't match PUBLIC_URL), or a DM viewing as a player tried to change something (view-as is read-only). */
+            403: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorEnvelope"];
+                };
+            };
+            /** @description No such relation. */
+            404: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorEnvelope"];
+                };
+            };
+        };
+    };
+    updateRelation: {
+        parameters: {
+            query?: never;
+            header?: {
+                /** @description DMs only: the id of an active player to view the wiki as. Requests become read-only. */
+                "X-View-As"?: string;
+            };
+            path: {
+                /** @description Relation id */
+                id: string;
+            };
+            cookie?: never;
+        };
+        requestBody: {
+            content: {
+                "application/json": components["schemas"]["UpdateRelationRequest"];
+            };
+        };
+        responses: {
+            /** @description The relation, from its source's side. */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["RelationView"];
+                };
+            };
+            /** @description The request body is not valid JSON. Also: `X-View-As` was sent by someone who isn't a DM, or doesn't name an active player. */
+            400: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorEnvelope"];
+                };
+            };
+            /** @description Not signed in, or the session has ended. */
+            401: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorEnvelope"];
+                };
+            };
+            /** @description Only DMs change relations. Also: The request did not come from this site (its Origin doesn't match PUBLIC_URL), or a DM viewing as a player tried to change something (view-as is read-only). */
+            403: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorEnvelope"];
+                };
+            };
+            /** @description No such relation. */
+            404: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorEnvelope"];
+                };
+            };
+            /** @description The relation changed since `version`. */
+            409: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorEnvelope"];
+                };
+            };
+            /** @description The request body is too large. */
+            413: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorEnvelope"];
+                };
+            };
+            /** @description The request body is not JSON. */
+            415: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorEnvelope"];
+                };
+            };
+            /** @description The content doesn't fit. */
+            422: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorEnvelope"];
+                };
+            };
+        };
+    };
     searchPages: {
         parameters: {
             query?: {
@@ -2672,7 +3364,7 @@ export interface operations {
                 q?: string;
                 mode?: "titles" | "full";
                 /** @description Only pages of this kind. */
-                kind?: "generic";
+                kind?: "generic" | "character" | "region" | "site" | "sessionLog";
                 /** @description Only pages of this universe. */
                 universe?: string;
                 /** @description At most this many hits (1–50, default 20). */
@@ -3376,6 +4068,83 @@ export interface operations {
                 };
             };
             /** @description A field is missing, has the wrong type, or is invalid. */
+            422: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorEnvelope"];
+                };
+            };
+        };
+    };
+    listPages: {
+        parameters: {
+            query?: {
+                /** @description Only pages of this kind. */
+                kind?: "generic" | "character" | "region" | "site" | "sessionLog";
+                /**
+                 * @description Only pages whose type (characters, regions, sites) is this option key or free value, as the
+                 *     viewer may see it.
+                 */
+                type?: string;
+                /**
+                 * @description Only pages whose status (characters, sites) is this option key or free value, as the viewer
+                 *     may see it.
+                 */
+                status?: string;
+                /** @description Only pages with this tag (among the tags the viewer may see). */
+                tag?: string;
+            };
+            header?: {
+                /** @description DMs only: the id of an active player to view the wiki as. Requests become read-only. */
+                "X-View-As"?: string;
+            };
+            path: {
+                /** @description Universe id */
+                id: string;
+            };
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description Matching pages: session logs by number, the rest by title. */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["PageListItemView"][];
+                };
+            };
+            /** @description `X-View-As` was sent by someone who isn't a DM, or doesn't name an active player. */
+            400: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorEnvelope"];
+                };
+            };
+            /** @description Not signed in, or the session has ended. */
+            401: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorEnvelope"];
+                };
+            };
+            /** @description No such universe, or the viewer can't see it. */
+            404: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorEnvelope"];
+                };
+            };
+            /** @description The list parameters are not valid. */
             422: {
                 headers: {
                     [name: string]: unknown;

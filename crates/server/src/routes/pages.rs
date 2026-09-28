@@ -27,8 +27,9 @@ use crate::repo::pages::{self, PageWrite};
 use crate::repo::{revisions, tags, users};
 use crate::services::accounts::begin_dm_write;
 use crate::services::content::{
-    TRASH_RETENTION_MS, check_parent, load_page, load_universe, page_view, record_revision, refresh_refs,
-    resolve_tags, snapshot_of, validate_audience, validate_body, validate_body_audiences,
+    TRASH_RETENTION_MS, check_new_players, check_parent, load_page, load_universe, page_view, parse_sheet,
+    record_revision, refresh_refs, resolve_tags, snapshot_of, validate_audience, validate_body,
+    validate_body_audiences,
 };
 
 pub fn router() -> OpenApiRouter<AppState> {
@@ -58,6 +59,9 @@ pub struct CreatePageRequest {
     /// Defaults to DM-only (INV-6): publishing is explicit.
     pub audience: Option<Audience>,
     pub tags: Option<Vec<String>>,
+    /// The kind's sheet (SPEC §6); defaults to an empty one. Generic articles have none.
+    #[schema(value_type = Option<loreforge_domain::kinds::Sheet>)]
+    pub sheet: Option<Value>,
 }
 
 #[derive(Debug, Deserialize, ToSchema)]
@@ -78,6 +82,9 @@ pub struct UpdatePageRequest {
     #[schema(value_type = Option<Uuid>, nullable)]
     pub parent_id: Option<Option<Uuid>>,
     pub audience: Option<Audience>,
+    /// The whole sheet, replacing the stored one (the page view's `sheet` can be sent back as is).
+    #[schema(value_type = Option<loreforge_domain::kinds::Sheet>)]
+    pub sheet: Option<Value>,
 }
 
 #[derive(Debug, Deserialize, ToSchema)]
@@ -123,6 +130,7 @@ async fn save(
             parent_id: page.parent_id,
             audience: &page.audience,
             body: &page.body,
+            sheet: page.sheet.as_ref(),
             version: page.version,
             by: auth.user_id,
             now,
@@ -169,6 +177,7 @@ pub async fn create_page(
         .unwrap_or_default();
     let kind = request.kind.unwrap_or(PageKind::Generic);
     let audience = request.audience.unwrap_or_default();
+    let sheet = parse_sheet(kind, request.sheet)?;
 
     let mut tx = begin_dm_write(&state, &auth).await?;
     let (universe, _) = load_universe(&mut tx, &viewer, request.universe_id)
@@ -178,6 +187,9 @@ pub async fn create_page(
         })?;
     validate_audience(&mut tx, &audience).await?;
     validate_body_audiences(&mut tx, &body).await?;
+    if let Some(sheet) = &sheet {
+        check_new_players(&mut tx, &std::collections::BTreeSet::new(), &sheet.player_ids()).await?;
+    }
     if let Some(parent) = request.parent_id {
         check_parent(&mut tx, &viewer, &universe, None, kind, parent).await?;
     }
@@ -196,6 +208,7 @@ pub async fn create_page(
             parent_id: request.parent_id,
             audience: &audience,
             body: &body,
+            sheet: sheet.as_ref(),
             version: 1,
             by: auth.user_id,
             now,
@@ -284,6 +297,17 @@ pub async fn update_page(
     if let Some(audience) = request.audience {
         validate_audience(&mut tx, &audience).await?;
         page.audience = audience;
+    }
+    if let Some(value) = request.sheet {
+        let sheet = parse_sheet(page.kind, Some(value))?;
+        let before = page
+            .sheet
+            .as_ref()
+            .map(|sheet| sheet.player_ids())
+            .unwrap_or_default();
+        let after = sheet.as_ref().map(|sheet| sheet.player_ids()).unwrap_or_default();
+        check_new_players(&mut tx, &before, &after).await?;
+        page.sheet = sheet;
     }
     if let Some(parent) = request.parent_id {
         if let Some(parent) = parent {
@@ -524,7 +548,7 @@ pub async fn restore_revision(
         return Err(version_conflict());
     }
     let snapshot = revision.snapshot;
-    if !request.confirm_widening && restore_widens(&page.body, &snapshot.body) {
+    if !request.confirm_widening && restore_widens(&snapshot_of(&page), &snapshot) {
         return Err(ApiError::conflict(
             "restore_widens",
             "Restoring this revision would show hidden content to players. Confirm to restore anyway.",
@@ -534,6 +558,12 @@ pub async fn restore_revision(
     page.title = snapshot.title;
     page.summary = snapshot.summary;
     page.body = snapshot.body;
+    // A kind never changes, so a snapshot's sheet always fits; an M3 snapshot has none.
+    if let Some(sheet) = snapshot.sheet.map(|stored| stored.0)
+        && sheet.kind() == page.kind
+    {
+        page.sheet = Some(sheet);
+    }
     save(
         &mut tx,
         &auth,

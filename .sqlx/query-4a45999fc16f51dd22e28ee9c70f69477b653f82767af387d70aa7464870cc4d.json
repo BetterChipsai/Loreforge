@@ -1,0 +1,12 @@
+{
+  "db_name": "SQLite",
+  "query": "INSERT INTO relations (id, source_page_id, target_page_id, kind, custom_label, custom_inverse,\n                                  descriptor, attitude_forward, attitude_backward, since, until, notes,\n                                  audience_kind, audience_players, version, created_at, created_by,\n                                  updated_at, updated_by)\n           VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)",
+  "describe": {
+    "columns": [],
+    "parameters": {
+      "Right": 19
+    },
+    "nullable": []
+  },
+  "hash": "4a45999fc16f51dd22e28ee9c70f69477b653f82767af387d70aa7464870cc4d"
+}

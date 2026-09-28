@@ -33,6 +33,31 @@ pub async fn for_page(exec: impl SqliteExecutor<'_>, page_id: Uuid) -> Result<Ve
     Ok(rows.into_iter().map(TagRecord::from).collect())
 }
 
+/// The tags of every page of a universe, by page (for page lists).
+pub async fn for_universe(
+    exec: impl SqliteExecutor<'_>,
+    universe_id: Uuid,
+) -> Result<std::collections::HashMap<Uuid, Vec<TagRecord>>, sqlx::Error> {
+    let rows = sqlx::query!(
+        r#"SELECT pt.page_id AS "page_id: Uuid", t.id AS "id: Uuid", t.name, t.player_visible AS "player_visible: bool"
+           FROM page_tags pt JOIN tags t ON t.id = pt.tag_id JOIN pages p ON p.id = pt.page_id
+           WHERE p.universe_id = ?
+           ORDER BY lower(t.name), t.id"#,
+        universe_id
+    )
+    .fetch_all(exec)
+    .await?;
+    let mut out: std::collections::HashMap<Uuid, Vec<TagRecord>> = std::collections::HashMap::new();
+    for row in rows {
+        out.entry(row.page_id).or_default().push(TagRecord {
+            id: row.id,
+            name: row.name,
+            player_visible: row.player_visible,
+        });
+    }
+    Ok(out)
+}
+
 /// The tag with this name (case-insensitive), created DM-only if it doesn't exist yet.
 pub async fn ensure(conn: &mut SqliteConnection, name: &TagName, now: i64) -> Result<Uuid, sqlx::Error> {
     let key = name.key();

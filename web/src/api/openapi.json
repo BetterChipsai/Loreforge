@@ -2133,6 +2133,331 @@
         ]
       }
     },
+    "/api/v1/relations": {
+      "post": {
+        "tags": [
+          "relations"
+        ],
+        "summary": "Creates a relation between two pages outside the trash. It starts DM-only unless an audience\nis given (INV-6).",
+        "operationId": "createRelation",
+        "parameters": [
+          {
+            "name": "X-View-As",
+            "in": "header",
+            "description": "DMs only: the id of an active player to view the wiki as. Requests become read-only.",
+            "required": false,
+            "schema": {
+              "type": "string",
+              "format": "uuid"
+            }
+          }
+        ],
+        "requestBody": {
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/CreateRelationRequest"
+              }
+            }
+          },
+          "required": true
+        },
+        "responses": {
+          "201": {
+            "description": "The new relation, from its source's side.",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/RelationView"
+                }
+              }
+            }
+          },
+          "400": {
+            "description": "The request body is not valid JSON. Also: `X-View-As` was sent by someone who isn't a DM, or doesn't name an active player.",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorEnvelope"
+                }
+              }
+            }
+          },
+          "401": {
+            "description": "Not signed in, or the session has ended.",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorEnvelope"
+                }
+              }
+            }
+          },
+          "403": {
+            "description": "Only DMs create relations. Also: The request did not come from this site (its Origin doesn't match PUBLIC_URL), or a DM viewing as a player tried to change something (view-as is read-only).",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorEnvelope"
+                }
+              }
+            }
+          },
+          "413": {
+            "description": "The request body is too large.",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorEnvelope"
+                }
+              }
+            }
+          },
+          "415": {
+            "description": "The request body is not JSON.",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorEnvelope"
+                }
+              }
+            }
+          },
+          "422": {
+            "description": "The pages, kind or content don't fit.",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorEnvelope"
+                }
+              }
+            }
+          }
+        },
+        "security": [
+          {
+            "session": []
+          }
+        ]
+      }
+    },
+    "/api/v1/relations/{id}": {
+      "delete": {
+        "tags": [
+          "relations"
+        ],
+        "summary": "Deletes a relation (from both pages at once).",
+        "operationId": "deleteRelation",
+        "parameters": [
+          {
+            "name": "id",
+            "in": "path",
+            "description": "Relation id",
+            "required": true,
+            "schema": {
+              "type": "string",
+              "format": "uuid"
+            }
+          },
+          {
+            "name": "X-View-As",
+            "in": "header",
+            "description": "DMs only: the id of an active player to view the wiki as. Requests become read-only.",
+            "required": false,
+            "schema": {
+              "type": "string",
+              "format": "uuid"
+            }
+          }
+        ],
+        "responses": {
+          "204": {
+            "description": "Deleted."
+          },
+          "400": {
+            "description": "`X-View-As` was sent by someone who isn't a DM, or doesn't name an active player.",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorEnvelope"
+                }
+              }
+            }
+          },
+          "401": {
+            "description": "Not signed in, or the session has ended.",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorEnvelope"
+                }
+              }
+            }
+          },
+          "403": {
+            "description": "Only DMs delete relations. Also: The request did not come from this site (its Origin doesn't match PUBLIC_URL), or a DM viewing as a player tried to change something (view-as is read-only).",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorEnvelope"
+                }
+              }
+            }
+          },
+          "404": {
+            "description": "No such relation.",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorEnvelope"
+                }
+              }
+            }
+          }
+        },
+        "security": [
+          {
+            "session": []
+          }
+        ]
+      },
+      "patch": {
+        "tags": [
+          "relations"
+        ],
+        "summary": "Changes a relation's content or audience. Its kind and pages stay; to change those, delete it\nand create another.",
+        "operationId": "updateRelation",
+        "parameters": [
+          {
+            "name": "id",
+            "in": "path",
+            "description": "Relation id",
+            "required": true,
+            "schema": {
+              "type": "string",
+              "format": "uuid"
+            }
+          },
+          {
+            "name": "X-View-As",
+            "in": "header",
+            "description": "DMs only: the id of an active player to view the wiki as. Requests become read-only.",
+            "required": false,
+            "schema": {
+              "type": "string",
+              "format": "uuid"
+            }
+          }
+        ],
+        "requestBody": {
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/UpdateRelationRequest"
+              }
+            }
+          },
+          "required": true
+        },
+        "responses": {
+          "200": {
+            "description": "The relation, from its source's side.",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/RelationView"
+                }
+              }
+            }
+          },
+          "400": {
+            "description": "The request body is not valid JSON. Also: `X-View-As` was sent by someone who isn't a DM, or doesn't name an active player.",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorEnvelope"
+                }
+              }
+            }
+          },
+          "401": {
+            "description": "Not signed in, or the session has ended.",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorEnvelope"
+                }
+              }
+            }
+          },
+          "403": {
+            "description": "Only DMs change relations. Also: The request did not come from this site (its Origin doesn't match PUBLIC_URL), or a DM viewing as a player tried to change something (view-as is read-only).",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorEnvelope"
+                }
+              }
+            }
+          },
+          "404": {
+            "description": "No such relation.",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorEnvelope"
+                }
+              }
+            }
+          },
+          "409": {
+            "description": "The relation changed since `version`.",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorEnvelope"
+                }
+              }
+            }
+          },
+          "413": {
+            "description": "The request body is too large.",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorEnvelope"
+                }
+              }
+            }
+          },
+          "415": {
+            "description": "The request body is not JSON.",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorEnvelope"
+                }
+              }
+            }
+          },
+          "422": {
+            "description": "The content doesn't fit.",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorEnvelope"
+                }
+              }
+            }
+          }
+        },
+        "security": [
+          {
+            "session": []
+          }
+        ]
+      }
+    },
     "/api/v1/search": {
       "get": {
         "tags": [
@@ -2169,9 +2494,13 @@
             "required": false,
             "schema": {
               "type": "string",
-              "description": "The kinds of page. Characters, regions, sites and session logs arrive in M4.",
+              "description": "The kinds of page (SPEC §5.1). Every kind but the generic article has a typed sheet (§6).",
               "enum": [
-                "generic"
+                "generic",
+                "character",
+                "region",
+                "site",
+                "sessionLog"
               ]
             }
           },
@@ -3168,6 +3497,141 @@
         ]
       }
     },
+    "/api/v1/universes/{id}/pages": {
+      "get": {
+        "tags": [
+          "universes"
+        ],
+        "summary": "A universe's pages the viewer can see, with their visible quick facts: e.g. characters with\nfilters, sessions by number (SPEC §10). Filters match only what the viewer may see.",
+        "operationId": "listPages",
+        "parameters": [
+          {
+            "name": "id",
+            "in": "path",
+            "description": "Universe id",
+            "required": true,
+            "schema": {
+              "type": "string",
+              "format": "uuid"
+            }
+          },
+          {
+            "name": "kind",
+            "in": "query",
+            "description": "Only pages of this kind.",
+            "required": false,
+            "schema": {
+              "type": "string",
+              "description": "The kinds of page (SPEC §5.1). Every kind but the generic article has a typed sheet (§6).",
+              "enum": [
+                "generic",
+                "character",
+                "region",
+                "site",
+                "sessionLog"
+              ]
+            }
+          },
+          {
+            "name": "type",
+            "in": "query",
+            "description": "Only pages whose type (characters, regions, sites) is this option key or free value, as the\nviewer may see it.",
+            "required": false,
+            "schema": {
+              "type": "string"
+            }
+          },
+          {
+            "name": "status",
+            "in": "query",
+            "description": "Only pages whose status (characters, sites) is this option key or free value, as the viewer\nmay see it.",
+            "required": false,
+            "schema": {
+              "type": "string"
+            }
+          },
+          {
+            "name": "tag",
+            "in": "query",
+            "description": "Only pages with this tag (among the tags the viewer may see).",
+            "required": false,
+            "schema": {
+              "type": "string"
+            }
+          },
+          {
+            "name": "X-View-As",
+            "in": "header",
+            "description": "DMs only: the id of an active player to view the wiki as. Requests become read-only.",
+            "required": false,
+            "schema": {
+              "type": "string",
+              "format": "uuid"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "description": "Matching pages: session logs by number, the rest by title.",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "type": "array",
+                  "items": {
+                    "$ref": "#/components/schemas/PageListItemView"
+                  }
+                }
+              }
+            }
+          },
+          "400": {
+            "description": "`X-View-As` was sent by someone who isn't a DM, or doesn't name an active player.",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorEnvelope"
+                }
+              }
+            }
+          },
+          "401": {
+            "description": "Not signed in, or the session has ended.",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorEnvelope"
+                }
+              }
+            }
+          },
+          "404": {
+            "description": "No such universe, or the viewer can't see it.",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorEnvelope"
+                }
+              }
+            }
+          },
+          "422": {
+            "description": "The list parameters are not valid.",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorEnvelope"
+                }
+              }
+            }
+          }
+        },
+        "security": [
+          {
+            "session": []
+          }
+        ]
+      }
+    },
     "/api/v1/universes/{id}/tree": {
       "get": {
         "tags": [
@@ -3955,6 +4419,45 @@
         },
         "additionalProperties": false
       },
+      "AccountLinkView": {
+        "type": "object",
+        "description": "A player account named in a visible sheet field (SPEC §6.1, §6.4), by display name.",
+        "required": [
+          "id",
+          "displayName"
+        ],
+        "properties": {
+          "id": {
+            "type": "string",
+            "format": "uuid"
+          },
+          "displayName": {
+            "type": "string"
+          }
+        }
+      },
+      "AttitudeView": {
+        "type": "object",
+        "description": "Attitudes relative to the viewed page (SPEC §5.3: −3…+3 each way).",
+        "properties": {
+          "towardOther": {
+            "type": [
+              "integer",
+              "null"
+            ],
+            "format": "int32",
+            "description": "The viewed page's attitude toward the other page."
+          },
+          "fromOther": {
+            "type": [
+              "integer",
+              "null"
+            ],
+            "format": "int32",
+            "description": "The other page's attitude toward the viewed page."
+          }
+        }
+      },
       "Audience": {
         "oneOf": [
           {
@@ -4025,6 +4528,94 @@
           }
         },
         "additionalProperties": false
+      },
+      "CharacterDivine": {
+        "type": "object",
+        "description": "Divine (only when the character type is deity).",
+        "properties": {
+          "audience": {
+            "$ref": "#/components/schemas/Audience",
+            "description": "Absent: inherits the page's audience. Only ever sent to DMs."
+          },
+          "divineDomains": {
+            "$ref": "#/components/schemas/GatedRichText"
+          }
+        },
+        "additionalProperties": false
+      },
+      "CharacterDm": {
+        "type": "object",
+        "description": "DM (always DM-only): roleplaying notes, secrets and plot hooks, notes.",
+        "properties": {
+          "dmNotes": {
+            "$ref": "#/components/schemas/GatedRichText"
+          }
+        },
+        "additionalProperties": false
+      },
+      "CharacterQuickFacts": {
+        "type": "object",
+        "description": "Quick facts (the infobox).",
+        "properties": {
+          "audience": {
+            "$ref": "#/components/schemas/Audience",
+            "description": "Absent: inherits the page's audience. Only ever sent to DMs."
+          },
+          "characterType": {
+            "$ref": "#/components/schemas/GatedChoice"
+          },
+          "status": {
+            "$ref": "#/components/schemas/GatedChoice"
+          }
+        },
+        "additionalProperties": false
+      },
+      "CharacterSheet": {
+        "type": "object",
+        "description": "The character sheet (SPEC §6.1).",
+        "properties": {
+          "quickFacts": {
+            "$ref": "#/components/schemas/CharacterQuickFacts"
+          },
+          "divine": {
+            "$ref": "#/components/schemas/CharacterDivine"
+          },
+          "dm": {
+            "$ref": "#/components/schemas/CharacterDm"
+          }
+        },
+        "additionalProperties": false
+      },
+      "Choice": {
+        "oneOf": [
+          {
+            "type": "object",
+            "description": "An option key from the field's metadata.",
+            "required": [
+              "key"
+            ],
+            "properties": {
+              "key": {
+                "type": "string",
+                "description": "An option key from the field's metadata."
+              }
+            }
+          },
+          {
+            "type": "object",
+            "description": "\"Other\", with a free value.",
+            "required": [
+              "other"
+            ],
+            "properties": {
+              "other": {
+                "type": "string",
+                "description": "\"Other\", with a free value."
+              }
+            }
+          }
+        ],
+        "description": "A chosen option: one of the field's option keys, or (for fields that allow it) a free value."
       },
       "CreateInviteRequest": {
         "type": "object",
@@ -4106,6 +4697,118 @@
             "items": {
               "type": "string"
             }
+          },
+          "sheet": {
+            "oneOf": [
+              {
+                "type": "null"
+              },
+              {
+                "$ref": "#/components/schemas/Sheet",
+                "description": "The kind's sheet (SPEC §6); defaults to an empty one. Generic articles have none."
+              }
+            ]
+          }
+        },
+        "additionalProperties": false
+      },
+      "CreateRelationRequest": {
+        "type": "object",
+        "required": [
+          "sourcePageId",
+          "targetPageId",
+          "kind"
+        ],
+        "properties": {
+          "sourcePageId": {
+            "type": "string",
+            "format": "uuid",
+            "description": "Read from here with the kind's forward label (\"parent of\")."
+          },
+          "targetPageId": {
+            "type": "string",
+            "format": "uuid"
+          },
+          "kind": {
+            "$ref": "#/components/schemas/RelationKind"
+          },
+          "customLabel": {
+            "type": [
+              "string",
+              "null"
+            ],
+            "description": "Custom relations: the label read from the source."
+          },
+          "customInverse": {
+            "type": [
+              "string",
+              "null"
+            ],
+            "description": "Custom relations: the label read from the target."
+          },
+          "descriptor": {
+            "type": [
+              "string",
+              "null"
+            ],
+            "description": "Free text such as \"older brother\"."
+          },
+          "attitudeForward": {
+            "type": [
+              "integer",
+              "null"
+            ],
+            "format": "int32",
+            "description": "The source's attitude toward the target, −3…+3."
+          },
+          "attitudeBackward": {
+            "type": [
+              "integer",
+              "null"
+            ],
+            "format": "int32",
+            "description": "The target's attitude toward the source, −3…+3."
+          },
+          "since": {
+            "oneOf": [
+              {
+                "type": "null"
+              },
+              {
+                "$ref": "#/components/schemas/InWorldDate"
+              }
+            ]
+          },
+          "until": {
+            "oneOf": [
+              {
+                "type": "null"
+              },
+              {
+                "$ref": "#/components/schemas/InWorldDate"
+              }
+            ]
+          },
+          "notes": {
+            "oneOf": [
+              {
+                "type": "null"
+              },
+              {
+                "$ref": "#/components/schemas/RelationNotes"
+              }
+            ]
+          },
+          "audience": {
+            "oneOf": [
+              {
+                "type": "null"
+              },
+              {
+                "$ref": "#/components/schemas/Audience",
+                "description": "Defaults to DM-only (INV-6): publishing is explicit."
+              }
+            ]
           }
         },
         "additionalProperties": false
@@ -4155,6 +4858,56 @@
           }
         }
       },
+      "DateParts": {
+        "type": "object",
+        "description": "The structured form of a date. Months and days are optional (\"the year 1492\").",
+        "required": [
+          "year"
+        ],
+        "properties": {
+          "year": {
+            "type": "integer",
+            "format": "int64"
+          },
+          "month": {
+            "type": [
+              "integer",
+              "null"
+            ],
+            "format": "int32",
+            "minimum": 0
+          },
+          "day": {
+            "type": [
+              "integer",
+              "null"
+            ],
+            "format": "int32",
+            "minimum": 0
+          }
+        },
+        "additionalProperties": false
+      },
+      "DerivedView": {
+        "type": "object",
+        "description": "Lists derived from what the viewer can see (SPEC §6: family, sessions, characters here…).\nFamily is read from `relations` directly.",
+        "properties": {
+          "sessions": {
+            "type": "array",
+            "items": {
+              "$ref": "#/components/schemas/SessionLinkView"
+            },
+            "description": "Session logs mentioning or featuring the page, by number."
+          },
+          "residents": {
+            "type": "array",
+            "items": {
+              "$ref": "#/components/schemas/ResidentView"
+            },
+            "description": "Regions and sites: characters born, living, currently or working here or below."
+          }
+        }
+      },
       "DiffKind": {
         "type": "string",
         "enum": [
@@ -4177,6 +4930,14 @@
             "type": "string"
           }
         }
+      },
+      "Direction": {
+        "type": "string",
+        "description": "Which way a relation reads from the viewed page.",
+        "enum": [
+          "outgoing",
+          "incoming"
+        ]
       },
       "ErrorBody": {
         "type": "object",
@@ -4230,6 +4991,23 @@
               "restore_widens",
               "tag_exists",
               "invalid_query",
+              "invalid_sheet",
+              "invalid_text",
+              "invalid_number",
+              "unknown_option",
+              "invalid_list",
+              "invalid_date",
+              "invalid_relation_page",
+              "relation_to_self",
+              "relation_source_kind",
+              "relation_target_kind",
+              "relation_target_rule",
+              "relation_cardinality",
+              "relation_exists",
+              "invalid_relation_label",
+              "invalid_descriptor",
+              "invalid_attitude",
+              "invalid_note",
               "view_as_not_allowed",
               "view_as_invalid",
               "view_as_read_only"
@@ -4257,6 +5035,179 @@
         "properties": {
           "error": {
             "$ref": "#/components/schemas/ErrorBody"
+          }
+        }
+      },
+      "FactValue": {
+        "oneOf": [
+          {
+            "type": "object",
+            "required": [
+              "choice"
+            ],
+            "properties": {
+              "choice": {
+                "$ref": "#/components/schemas/Choice"
+              }
+            }
+          },
+          {
+            "type": "object",
+            "required": [
+              "number"
+            ],
+            "properties": {
+              "number": {
+                "type": "integer",
+                "format": "int64"
+              }
+            }
+          },
+          {
+            "type": "object",
+            "required": [
+              "text"
+            ],
+            "properties": {
+              "text": {
+                "type": "string"
+              }
+            }
+          }
+        ],
+        "description": "A quick fact shown in page lists (e.g. a character's status), as the viewer may see it."
+      },
+      "FactView": {
+        "type": "object",
+        "description": "A list fact as the viewer may see it (from an already projected sheet).",
+        "required": [
+          "key",
+          "value"
+        ],
+        "properties": {
+          "key": {
+            "type": "string",
+            "description": "`group.field`, e.g. `quickFacts.status`."
+          },
+          "value": {
+            "$ref": "#/components/schemas/FactValue"
+          }
+        }
+      },
+      "GatedAccounts": {
+        "type": "object",
+        "description": "Gated player accounts.",
+        "properties": {
+          "value": {
+            "type": "array",
+            "items": {
+              "type": "string",
+              "format": "uuid"
+            },
+            "description": "Absent: the field is empty, or hidden from the viewer."
+          },
+          "audience": {
+            "$ref": "#/components/schemas/Audience",
+            "description": "Absent: none set. Only ever sent to DMs."
+          }
+        }
+      },
+      "GatedChoice": {
+        "type": "object",
+        "description": "A gated choice (with \"Other\").",
+        "properties": {
+          "value": {
+            "$ref": "#/components/schemas/Choice",
+            "description": "Absent: the field is empty, or hidden from the viewer."
+          },
+          "audience": {
+            "$ref": "#/components/schemas/Audience",
+            "description": "Absent: none set. Only ever sent to DMs."
+          }
+        }
+      },
+      "GatedDate": {
+        "type": "object",
+        "description": "A gated in-world date.",
+        "properties": {
+          "value": {
+            "$ref": "#/components/schemas/InWorldDate",
+            "description": "Absent: the field is empty, or hidden from the viewer."
+          },
+          "audience": {
+            "$ref": "#/components/schemas/Audience",
+            "description": "Absent: none set. Only ever sent to DMs."
+          }
+        }
+      },
+      "GatedGroupedChoice": {
+        "type": "object",
+        "description": "A gated choice among grouped options.",
+        "properties": {
+          "value": {
+            "$ref": "#/components/schemas/Choice",
+            "description": "Absent: the field is empty, or hidden from the viewer."
+          },
+          "audience": {
+            "$ref": "#/components/schemas/Audience",
+            "description": "Absent: none set. Only ever sent to DMs."
+          }
+        }
+      },
+      "GatedLongText": {
+        "type": "object",
+        "description": "A gated multi-line plain text.",
+        "properties": {
+          "value": {
+            "type": "string",
+            "description": "Absent: the field is empty, or hidden from the viewer."
+          },
+          "audience": {
+            "$ref": "#/components/schemas/Audience",
+            "description": "Absent: none set. Only ever sent to DMs."
+          }
+        }
+      },
+      "GatedNumber": {
+        "type": "object",
+        "description": "A gated whole number.",
+        "properties": {
+          "value": {
+            "type": "integer",
+            "format": "int64",
+            "description": "Absent: the field is empty, or hidden from the viewer."
+          },
+          "audience": {
+            "$ref": "#/components/schemas/Audience",
+            "description": "Absent: none set. Only ever sent to DMs."
+          }
+        }
+      },
+      "GatedRealDate": {
+        "type": "object",
+        "description": "A gated real-world date (YYYY-MM-DD).",
+        "properties": {
+          "value": {
+            "$ref": "#/components/schemas/RealDate",
+            "description": "Absent: the field is empty, or hidden from the viewer."
+          },
+          "audience": {
+            "$ref": "#/components/schemas/Audience",
+            "description": "Absent: none set. Only ever sent to DMs."
+          }
+        }
+      },
+      "GatedRichText": {
+        "type": "object",
+        "description": "A gated rich-text prompt.",
+        "properties": {
+          "value": {
+            "$ref": "#/components/schemas/RichTextDoc",
+            "description": "Absent: the field is empty, or hidden from the viewer."
+          },
+          "audience": {
+            "$ref": "#/components/schemas/Audience",
+            "description": "Absent: none set. Only ever sent to DMs."
           }
         }
       },
@@ -4290,8 +5241,42 @@
         "type": "string",
         "enum": [
           "page",
-          "secretBlock"
+          "secretBlock",
+          "section",
+          "field",
+          "relation",
+          "relationNote"
         ]
+      },
+      "InWorldDate": {
+        "type": "object",
+        "description": "A date in the world's own calendar.",
+        "required": [
+          "sortKey",
+          "display"
+        ],
+        "properties": {
+          "sortKey": {
+            "type": "integer",
+            "format": "int64",
+            "description": "Orders dates. Computed from `parts` when they are given."
+          },
+          "display": {
+            "type": "string",
+            "description": "How the date reads, e.g. \"3rd of Mirtul, 1492 DR\"."
+          },
+          "parts": {
+            "oneOf": [
+              {
+                "type": "null"
+              },
+              {
+                "$ref": "#/components/schemas/DateParts"
+              }
+            ]
+          }
+        },
+        "additionalProperties": false
       },
       "InviteInfoView": {
         "type": "object",
@@ -4460,7 +5445,8 @@
           "updatedAt",
           "secretBlocks",
           "mentions",
-          "stillHidden"
+          "stillHidden",
+          "relationConflicts"
         ],
         "properties": {
           "version": {
@@ -4523,14 +5509,26 @@
             "items": {
               "$ref": "#/components/schemas/StillHiddenView"
             }
+          },
+          "relationConflicts": {
+            "type": "array",
+            "items": {
+              "type": "string",
+              "format": "uuid"
+            },
+            "description": "Relations beyond their kind's limit (e.g. two birthplaces after a restore from the trash);\nnever resolved silently."
           }
         }
       },
       "PageKind": {
         "type": "string",
-        "description": "The kinds of page. Characters, regions, sites and session logs arrive in M4.",
+        "description": "The kinds of page (SPEC §5.1). Every kind but the generic article has a typed sheet (§6).",
         "enum": [
-          "generic"
+          "generic",
+          "character",
+          "region",
+          "site",
+          "sessionLog"
         ]
       },
       "PageLinkView": {
@@ -4555,6 +5553,44 @@
           },
           "kind": {
             "$ref": "#/components/schemas/PageKind"
+          }
+        }
+      },
+      "PageListItemView": {
+        "type": "object",
+        "description": "A page in a list, as the viewer may see it.",
+        "required": [
+          "id",
+          "title",
+          "slug",
+          "kind"
+        ],
+        "properties": {
+          "id": {
+            "type": "string",
+            "format": "uuid"
+          },
+          "title": {
+            "type": "string"
+          },
+          "slug": {
+            "type": "string"
+          },
+          "kind": {
+            "$ref": "#/components/schemas/PageKind"
+          },
+          "facts": {
+            "type": "array",
+            "items": {
+              "$ref": "#/components/schemas/FactView"
+            },
+            "description": "Quick facts the viewer may see (e.g. `quickFacts.status`)."
+          },
+          "tags": {
+            "type": "array",
+            "items": {
+              "$ref": "#/components/schemas/TagView"
+            }
           }
         }
       },
@@ -4601,6 +5637,17 @@
               }
             ]
           },
+          "sheet": {
+            "oneOf": [
+              {
+                "type": "null"
+              },
+              {
+                "$ref": "#/components/schemas/Sheet",
+                "description": "The kind's sheet, with only what the viewer may see."
+              }
+            ]
+          },
           "tags": {
             "type": "array",
             "items": {
@@ -4632,7 +5679,24 @@
             "items": {
               "$ref": "#/components/schemas/MentionTargetView"
             },
-            "description": "The pages mentioned in the visible body that the viewer can see, for hover previews."
+            "description": "The pages mentioned in the visible body and sheet that the viewer can see, for previews."
+          },
+          "relations": {
+            "type": "array",
+            "items": {
+              "$ref": "#/components/schemas/RelationView"
+            },
+            "description": "Visible relations, from this page's side."
+          },
+          "derived": {
+            "$ref": "#/components/schemas/DerivedView"
+          },
+          "accounts": {
+            "type": "array",
+            "items": {
+              "$ref": "#/components/schemas/AccountLinkView"
+            },
+            "description": "Accounts named in visible account fields."
           },
           "dm": {
             "oneOf": [
@@ -4641,6 +5705,249 @@
               },
               {
                 "$ref": "#/components/schemas/PageDmView"
+              }
+            ]
+          }
+        }
+      },
+      "RealDate": {
+        "type": "string",
+        "format": "date",
+        "description": "A real-world date (`YYYY-MM-DD`)."
+      },
+      "RegionDm": {
+        "type": "object",
+        "description": "DM (always DM-only): the truth behind the rumors, secrets, notes.",
+        "properties": {
+          "dmNotes": {
+            "$ref": "#/components/schemas/GatedRichText"
+          }
+        },
+        "additionalProperties": false
+      },
+      "RegionQuickFacts": {
+        "type": "object",
+        "description": "Quick facts (the infobox).",
+        "properties": {
+          "audience": {
+            "$ref": "#/components/schemas/Audience",
+            "description": "Absent: inherits the page's audience. Only ever sent to DMs."
+          },
+          "regionType": {
+            "$ref": "#/components/schemas/GatedChoice"
+          }
+        },
+        "additionalProperties": false
+      },
+      "RegionSheet": {
+        "type": "object",
+        "description": "The region sheet (SPEC §6.2).",
+        "properties": {
+          "quickFacts": {
+            "$ref": "#/components/schemas/RegionQuickFacts"
+          },
+          "dm": {
+            "$ref": "#/components/schemas/RegionDm"
+          }
+        },
+        "additionalProperties": false
+      },
+      "RelationDmView": {
+        "type": "object",
+        "description": "What only DMs see about a relation: its audiences and the raw stored orientation, for editing.",
+        "required": [
+          "version",
+          "audience",
+          "effectiveAudience",
+          "sourcePageId",
+          "targetPageId"
+        ],
+        "properties": {
+          "version": {
+            "type": "integer",
+            "format": "int64"
+          },
+          "audience": {
+            "$ref": "#/components/schemas/Audience"
+          },
+          "effectiveAudience": {
+            "$ref": "#/components/schemas/Audience",
+            "description": "Own ∩ both pages ∩ the sections showing it on each page."
+          },
+          "sourcePageId": {
+            "type": "string",
+            "format": "uuid"
+          },
+          "targetPageId": {
+            "type": "string",
+            "format": "uuid"
+          },
+          "customLabel": {
+            "type": [
+              "string",
+              "null"
+            ]
+          },
+          "customInverse": {
+            "type": [
+              "string",
+              "null"
+            ]
+          },
+          "attitudeForward": {
+            "type": [
+              "integer",
+              "null"
+            ],
+            "format": "int32"
+          },
+          "attitudeBackward": {
+            "type": [
+              "integer",
+              "null"
+            ],
+            "format": "int32"
+          }
+        }
+      },
+      "RelationKind": {
+        "type": "string",
+        "description": "The relation kinds. Stored by [`RelationKind::key`]; the direction is always source → target\nas read with the forward label (\"A parent of B\").",
+        "enum": [
+          "parentOf",
+          "siblingOf",
+          "spouseOf",
+          "partnerOf",
+          "relativeOf",
+          "friendOf",
+          "allyOf",
+          "rivalOf",
+          "enemyOf",
+          "mentorOf",
+          "employerOf",
+          "serves",
+          "memberOf",
+          "leaderOf",
+          "rules",
+          "owns",
+          "founded",
+          "bornIn",
+          "diedIn",
+          "residesIn",
+          "currentlyAt",
+          "worksAt",
+          "capitalOf",
+          "borders",
+          "precededBy",
+          "worships",
+          "ofSpecies",
+          "notableAt",
+          "presentAt",
+          "featuresCharacter",
+          "custom"
+        ]
+      },
+      "RelationNotes": {
+        "type": "object",
+        "description": "The notes on a relation (SPEC §5.3), each with its own audience inside the relation's.\nShared secrets stay DM-only until explicitly shared.",
+        "properties": {
+          "nicknames": {
+            "$ref": "#/components/schemas/GatedLongText"
+          },
+          "reason": {
+            "$ref": "#/components/schemas/GatedLongText"
+          },
+          "commonalities": {
+            "$ref": "#/components/schemas/GatedLongText"
+          },
+          "acquaintances": {
+            "$ref": "#/components/schemas/GatedLongText"
+          },
+          "legalStatus": {
+            "$ref": "#/components/schemas/GatedLongText"
+          },
+          "sharedSecrets": {
+            "$ref": "#/components/schemas/GatedLongText"
+          }
+        },
+        "additionalProperties": false
+      },
+      "RelationView": {
+        "type": "object",
+        "description": "A relation as one viewer sees it from one page.",
+        "required": [
+          "id",
+          "kind",
+          "direction",
+          "other"
+        ],
+        "properties": {
+          "id": {
+            "type": "string",
+            "format": "uuid"
+          },
+          "kind": {
+            "$ref": "#/components/schemas/RelationKind"
+          },
+          "direction": {
+            "$ref": "#/components/schemas/Direction"
+          },
+          "label": {
+            "type": [
+              "string",
+              "null"
+            ],
+            "description": "Custom relations: the label for this direction."
+          },
+          "other": {
+            "$ref": "#/components/schemas/PageLinkView"
+          },
+          "descriptor": {
+            "type": [
+              "string",
+              "null"
+            ]
+          },
+          "attitude": {
+            "oneOf": [
+              {
+                "type": "null"
+              },
+              {
+                "$ref": "#/components/schemas/AttitudeView"
+              }
+            ]
+          },
+          "since": {
+            "oneOf": [
+              {
+                "type": "null"
+              },
+              {
+                "$ref": "#/components/schemas/InWorldDate"
+              }
+            ]
+          },
+          "until": {
+            "oneOf": [
+              {
+                "type": "null"
+              },
+              {
+                "$ref": "#/components/schemas/InWorldDate"
+              }
+            ]
+          },
+          "notes": {
+            "$ref": "#/components/schemas/RelationNotes"
+          },
+          "dm": {
+            "oneOf": [
+              {
+                "type": "null"
+              },
+              {
+                "$ref": "#/components/schemas/RelationDmView"
               }
             ]
           }
@@ -4702,6 +6009,30 @@
           }
         },
         "additionalProperties": false
+      },
+      "ResidentView": {
+        "type": "object",
+        "description": "A character tied to a place or somewhere below it (SPEC §6.2 \"notable characters\", §6.3\n\"characters here\").",
+        "required": [
+          "character",
+          "place",
+          "kinds"
+        ],
+        "properties": {
+          "character": {
+            "$ref": "#/components/schemas/PageLinkView"
+          },
+          "place": {
+            "$ref": "#/components/schemas/PageLinkView",
+            "description": "This page, or the page below it the relation points at."
+          },
+          "kinds": {
+            "type": "array",
+            "items": {
+              "$ref": "#/components/schemas/RelationKind"
+            }
+          }
+        }
       },
       "RestoreRevisionRequest": {
         "type": "object",
@@ -4874,10 +6205,116 @@
             "type": "string",
             "format": "uuid"
           },
+          "slot": {
+            "oneOf": [
+              {
+                "type": "null"
+              },
+              {
+                "$ref": "#/components/schemas/SlotRef",
+                "description": "The sheet field holding the block; absent for the page body."
+              }
+            ]
+          },
           "effectiveAudience": {
             "$ref": "#/components/schemas/Audience"
           }
         }
+      },
+      "SessionLinkView": {
+        "type": "object",
+        "description": "A session log listed on a page it concerns (SPEC §6.4).",
+        "required": [
+          "page"
+        ],
+        "properties": {
+          "page": {
+            "$ref": "#/components/schemas/PageLinkView"
+          },
+          "number": {
+            "type": [
+              "integer",
+              "null"
+            ],
+            "format": "int64",
+            "description": "The session number, when the viewer may see it."
+          }
+        }
+      },
+      "SessionLogDm": {
+        "type": "object",
+        "description": "DM prep and notes (always DM-only).",
+        "properties": {
+          "prep": {
+            "$ref": "#/components/schemas/GatedRichText"
+          }
+        },
+        "additionalProperties": false
+      },
+      "SessionLogSession": {
+        "type": "object",
+        "description": "When the session was played and who was there.",
+        "properties": {
+          "audience": {
+            "$ref": "#/components/schemas/Audience",
+            "description": "Absent: inherits the page's audience. Only ever sent to DMs."
+          },
+          "number": {
+            "$ref": "#/components/schemas/GatedNumber"
+          },
+          "playedOn": {
+            "$ref": "#/components/schemas/GatedRealDate"
+          },
+          "inWorldStart": {
+            "$ref": "#/components/schemas/GatedDate"
+          },
+          "inWorldEnd": {
+            "$ref": "#/components/schemas/GatedDate"
+          },
+          "attendees": {
+            "$ref": "#/components/schemas/GatedAccounts"
+          }
+        },
+        "additionalProperties": false
+      },
+      "SessionLogSheet": {
+        "type": "object",
+        "description": "The session log sheet (SPEC §6.4).",
+        "properties": {
+          "session": {
+            "$ref": "#/components/schemas/SessionLogSession"
+          },
+          "story": {
+            "$ref": "#/components/schemas/SessionLogStory"
+          },
+          "dm": {
+            "$ref": "#/components/schemas/SessionLogDm"
+          }
+        },
+        "additionalProperties": false
+      },
+      "SessionLogStory": {
+        "type": "object",
+        "description": "The story of the session.",
+        "properties": {
+          "audience": {
+            "$ref": "#/components/schemas/Audience",
+            "description": "Absent: inherits the page's audience. Only ever sent to DMs."
+          },
+          "recap": {
+            "$ref": "#/components/schemas/GatedRichText"
+          },
+          "highlights": {
+            "$ref": "#/components/schemas/GatedRichText"
+          },
+          "loot": {
+            "$ref": "#/components/schemas/GatedRichText"
+          },
+          "openThreads": {
+            "$ref": "#/components/schemas/GatedRichText"
+          }
+        },
+        "additionalProperties": false
       },
       "SetupRequest": {
         "type": "object",
@@ -4916,6 +6353,153 @@
           }
         }
       },
+      "Sheet": {
+        "oneOf": [
+          {
+            "allOf": [
+              {
+                "$ref": "#/components/schemas/CharacterSheet"
+              },
+              {
+                "type": "object",
+                "required": [
+                  "kind"
+                ],
+                "properties": {
+                  "kind": {
+                    "type": "string",
+                    "enum": [
+                      "character"
+                    ]
+                  }
+                }
+              }
+            ]
+          },
+          {
+            "allOf": [
+              {
+                "$ref": "#/components/schemas/RegionSheet"
+              },
+              {
+                "type": "object",
+                "required": [
+                  "kind"
+                ],
+                "properties": {
+                  "kind": {
+                    "type": "string",
+                    "enum": [
+                      "region"
+                    ]
+                  }
+                }
+              }
+            ]
+          },
+          {
+            "allOf": [
+              {
+                "$ref": "#/components/schemas/SiteSheet"
+              },
+              {
+                "type": "object",
+                "required": [
+                  "kind"
+                ],
+                "properties": {
+                  "kind": {
+                    "type": "string",
+                    "enum": [
+                      "site"
+                    ]
+                  }
+                }
+              }
+            ]
+          },
+          {
+            "allOf": [
+              {
+                "$ref": "#/components/schemas/SessionLogSheet"
+              },
+              {
+                "type": "object",
+                "required": [
+                  "kind"
+                ],
+                "properties": {
+                  "kind": {
+                    "type": "string",
+                    "enum": [
+                      "sessionLog"
+                    ]
+                  }
+                }
+              }
+            ]
+          }
+        ],
+        "description": "A page's sheet, tagged with its kind. Generic articles have none."
+      },
+      "SiteDm": {
+        "type": "object",
+        "description": "DM (always DM-only): secrets, notes.",
+        "properties": {
+          "dmNotes": {
+            "$ref": "#/components/schemas/GatedRichText"
+          }
+        },
+        "additionalProperties": false
+      },
+      "SiteQuickFacts": {
+        "type": "object",
+        "description": "Quick facts (the infobox).",
+        "properties": {
+          "audience": {
+            "$ref": "#/components/schemas/Audience",
+            "description": "Absent: inherits the page's audience. Only ever sent to DMs."
+          },
+          "siteType": {
+            "$ref": "#/components/schemas/GatedGroupedChoice"
+          },
+          "currentStatus": {
+            "$ref": "#/components/schemas/GatedChoice"
+          }
+        },
+        "additionalProperties": false
+      },
+      "SiteSheet": {
+        "type": "object",
+        "description": "The site sheet (SPEC §6.3).",
+        "properties": {
+          "quickFacts": {
+            "$ref": "#/components/schemas/SiteQuickFacts"
+          },
+          "dm": {
+            "$ref": "#/components/schemas/SiteDm"
+          }
+        },
+        "additionalProperties": false
+      },
+      "SlotRef": {
+        "type": "object",
+        "description": "Where in a sheet something sits.",
+        "required": [
+          "group"
+        ],
+        "properties": {
+          "group": {
+            "type": "string"
+          },
+          "field": {
+            "type": [
+              "string",
+              "null"
+            ]
+          }
+        }
+      },
       "StillHiddenView": {
         "type": "object",
         "description": "An element of the page that not every player can see yet (the DM's \"Still hidden\" list).",
@@ -4932,7 +6516,18 @@
           "id": {
             "type": "string",
             "format": "uuid",
-            "description": "The page's or the secret block's id."
+            "description": "The page's, secret block's or relation's id."
+          },
+          "slot": {
+            "oneOf": [
+              {
+                "type": "null"
+              },
+              {
+                "$ref": "#/components/schemas/SlotRef",
+                "description": "Where in the sheet (sections, fields, their secret blocks) or in a relation's notes\n(`group` = \"notes\")."
+              }
+            ]
           },
           "label": {
             "type": [
@@ -4949,7 +6544,7 @@
           },
           "audience": {
             "$ref": "#/components/schemas/Audience",
-            "description": "The audience set on the element itself. When it is already all players, a container\n(the universe or the page) is what hides it."
+            "description": "The audience set on the element itself. When it is already all players, a container\n(the universe, the page or a section) is what hides it."
           },
           "effectiveAudience": {
             "$ref": "#/components/schemas/Audience"
@@ -5228,6 +6823,104 @@
             ],
             "format": "uuid",
             "description": "`null` moves the page to the top level."
+          },
+          "audience": {
+            "oneOf": [
+              {
+                "type": "null"
+              },
+              {
+                "$ref": "#/components/schemas/Audience"
+              }
+            ]
+          },
+          "sheet": {
+            "oneOf": [
+              {
+                "type": "null"
+              },
+              {
+                "$ref": "#/components/schemas/Sheet",
+                "description": "The whole sheet, replacing the stored one (the page view's `sheet` can be sent back as is)."
+              }
+            ]
+          }
+        },
+        "additionalProperties": false
+      },
+      "UpdateRelationRequest": {
+        "type": "object",
+        "required": [
+          "version"
+        ],
+        "properties": {
+          "version": {
+            "type": "integer",
+            "format": "int64",
+            "description": "The version this change is based on (409 `version_conflict` if it moved on)."
+          },
+          "customLabel": {
+            "type": [
+              "string",
+              "null"
+            ]
+          },
+          "customInverse": {
+            "type": [
+              "string",
+              "null"
+            ]
+          },
+          "descriptor": {
+            "type": [
+              "string",
+              "null"
+            ]
+          },
+          "attitudeForward": {
+            "type": [
+              "integer",
+              "null"
+            ],
+            "format": "int32"
+          },
+          "attitudeBackward": {
+            "type": [
+              "integer",
+              "null"
+            ],
+            "format": "int32"
+          },
+          "since": {
+            "oneOf": [
+              {
+                "type": "null"
+              },
+              {
+                "$ref": "#/components/schemas/InWorldDate"
+              }
+            ]
+          },
+          "until": {
+            "oneOf": [
+              {
+                "type": "null"
+              },
+              {
+                "$ref": "#/components/schemas/InWorldDate"
+              }
+            ]
+          },
+          "notes": {
+            "oneOf": [
+              {
+                "type": "null"
+              },
+              {
+                "$ref": "#/components/schemas/RelationNotes",
+                "description": "All six notes, replacing the stored ones."
+              }
+            ]
           },
           "audience": {
             "oneOf": [

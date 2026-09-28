@@ -22,6 +22,18 @@ async fn main() -> ExitCode {
             }
         };
     }
+    if matches!(command, Command::KindsMeta) {
+        return match serde_json::to_string_pretty(&loreforge_domain::kinds::meta()) {
+            Ok(json) => {
+                println!("{json}");
+                ExitCode::SUCCESS
+            }
+            Err(err) => {
+                eprintln!("failed to serialize the kinds metadata: {err}");
+                ExitCode::FAILURE
+            }
+        };
+    }
 
     let config = match Config::from_env() {
         Ok(config) => config,
@@ -48,7 +60,7 @@ async fn main() -> ExitCode {
         Command::Migrate => commands::migrate(config).await,
         Command::CreateUser(args) => commands::create_user(config, args).await,
         Command::ResetPassword(args) => commands::reset_password(config, args).await,
-        Command::Healthcheck | Command::Openapi => unreachable!("handled above"),
+        Command::Healthcheck | Command::Openapi | Command::KindsMeta => unreachable!("handled above"),
     };
     match result {
         Ok(()) => ExitCode::SUCCESS,

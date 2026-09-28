@@ -1,0 +1,62 @@
+{
+  "db_name": "SQLite",
+  "query": "SELECT pt.page_id AS \"page_id: Uuid\", t.id AS \"id: Uuid\", t.name, t.player_visible AS \"player_visible: bool\"\n           FROM page_tags pt JOIN tags t ON t.id = pt.tag_id JOIN pages p ON p.id = pt.page_id\n           WHERE p.universe_id = ?\n           ORDER BY lower(t.name), t.id",
+  "describe": {
+    "columns": [
+      {
+        "name": "page_id: Uuid",
+        "ordinal": 0,
+        "type_info": "Blob",
+        "origin": {
+          "Table": {
+            "table": "page_tags",
+            "name": "page_id"
+          }
+        }
+      },
+      {
+        "name": "id: Uuid",
+        "ordinal": 1,
+        "type_info": "Blob",
+        "origin": {
+          "Table": {
+            "table": "tags",
+            "name": "id"
+          }
+        }
+      },
+      {
+        "name": "name",
+        "ordinal": 2,
+        "type_info": "Text",
+        "origin": {
+          "Table": {
+            "table": "tags",
+            "name": "name"
+          }
+        }
+      },
+      {
+        "name": "player_visible: bool",
+        "ordinal": 3,
+        "type_info": "Integer",
+        "origin": {
+          "Table": {
+            "table": "tags",
+            "name": "player_visible"
+          }
+        }
+      }
+    ],
+    "parameters": {
+      "Right": 1
+    },
+    "nullable": [
+      false,
+      false,
+      false,
+      false
+    ]
+  },
+  "hash": "f5b5bbf40199df31e040cba2045b97f7d3c69db9054dbd9eec4e06dbec9c9866"
+}

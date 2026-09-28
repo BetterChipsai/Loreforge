@@ -28,6 +28,9 @@ pub enum Command {
     /// Print the OpenAPI document as JSON (used to generate the web client).
     #[command(hide = true)]
     Openapi,
+    /// Print the page kinds' metadata as JSON (used to generate the web app's kind registry).
+    #[command(hide = true)]
+    KindsMeta,
 }
 
 #[derive(Debug, Clone, Copy, PartialEq, Eq, ValueEnum)]
