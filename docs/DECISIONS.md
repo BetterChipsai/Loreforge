@@ -142,7 +142,38 @@ The effective-audience indicator explains when a Dm universe narrows its pages.
 - A relation's effective audience = own ∩ both endpoint pages ∩ the backing section/field slot on each endpoint. It's applied everywhere: both relation panels, derived lists and search.
 - Derived lists (family, siblings, characters here) use only relations visible to the viewer. Traversing through hidden pages is allowed only for tree placement.
 
-**Still open.** The field → relation-kind mapping table is added in M4.
+**How (M4).**
+- The gates are stored in `relation_gates(page, kind, side, audience)`.
+  - Each row is the slot-local audience of the section holding the backing field on that page, narrowed by its conditions (ADR-077).
+  - The rows are rewritten with the page in its write transaction (ADR-019).
+  - No row means no gate. Symmetric kinds are gated at both ends.
+- Readers load a relation with both pages, their universes and both gates. The domain decides visibility (`RelationCandidate::effective`), and `tests/predicates.rs` checks it against an independent rule.
+- Each (relation kind, side) is backed by fields in one section per kind (checked by `kinds::tests`).
+- The Character "Relationships" group has no audience of its own: each relation's audience is its control.
+
+**Field → relation kind** (the side is the page's end of the relation):
+
+| Kind | Field (group) | Relation kinds | Side | Limit |
+|---|---|---|---|---|
+| Character | placeOfBirth (quickFacts) | bornIn | source | 1 |
+| Character | placeOfDeath (quickFacts) | diedIn | source | 1 |
+| Character | currentLocation (quickFacts) | currentlyAt | source | 1 |
+| Character | residence (quickFacts) | residesIn | source | — |
+| Character | affiliations (quickFacts) | memberOf, leaderOf | source | — |
+| Character | species (quickFacts) | ofSpecies | source | — |
+| Character | worshippers (divine) | worships | target | — |
+| Region | ruler (quickFacts) | rules | target | — |
+| Region | capital (quickFacts) | capitalOf | target | 1 |
+| Region | precededBy / succeededBy (quickFacts) | precededBy | source / target | — |
+| Region | borders (quickFacts) | borders (symmetric) | either | — |
+| Site | rulerOwner (quickFacts) | rules, owns (other end: character) | target | — |
+| Site | rulingOrganization (quickFacts) | rules (other end: generic) | target | — |
+| Site | founder (quickFacts) | founded | target | — |
+| Site | notableNpcs (quickFacts) | notableAt | target | — |
+| Site | factionsPresent (quickFacts) | presentAt | target | — |
+| Session log | pcsPresent (session) | featuresCharacter | source | — |
+
+"Located in" is the page's parent (ADR-083), not a relation. Generic pages stand in for organizations, factions and species until those kinds exist (§13). The catalogue's endpoints allow them wherever a group or a species is meant.
 
 ### ADR-024 Cardinality vs trash (M4)
 Cardinality limits (e.g. at most one "born in") count only relations whose endpoints aren't trashed. If restoring a page would violate a limit, the restore goes through, and the conflict appears in that page's DM-only "Still hidden"/attention list for the DM to resolve. It is never silently deleted.
@@ -411,6 +442,99 @@ Trashing hides a page from everyone, DMs included, outside the trash view. Its c
 - **The editor saves before leaving.** Navigating away saves first and asks before dropping changes that couldn't be saved; "Done" waits until nothing is pending. "Overwrite with mine" re-reads the page from the server. A failed background refetch keeps the loaded page (and editor) on screen.
 - **View-as is read-only on admin screens too:** they show the read-only notice instead of their tools.
 - **Deferred:** the canary doesn't yet scan responses to player-callable mutations (players can't mutate content until §13 edit rights); it will when they can.
+
+## Decisions made while building M4
+
+### ADR-075 Typed sheets from two declarative macros (M4)
+- **Shape.** Each kind is a typed module (SPEC §5.1): `section!` declares a group as a struct of `Gated<V>` fields plus its `FIELDS` metadata, and `sheet!` lists the groups in order.
+  - `dm pub struct` declares the fixed DM group, which has no audience (INV-6).
+  - `plain pub struct` declares gated fields without a group audience (relation notes).
+- **Generic operations.** Code in `domain::sheets` works on every kind through the `AnySection`/`AnySlot` trait objects: validate, project, refs, "Still hidden", restore units, list facts and relation gates.
+- **`Gated<T>` holds an optional value**, so a DM can set who may see a field before filling it in. A slot with neither value nor audience is omitted. For players, a slot without a visible value is omitted too (ADR-017).
+- **Stored and sent forms.**
+  - Stored as `{"v": 1, "data": …}` in `pages.sheet`; the version gets upgrade functions.
+  - Sent as `PageView.sheet`: a union tagged by `kind`, with boxed variants.
+  - The editor sends the whole sheet back with the page `version`. The server strips a matching `kind` tag and deserializes strictly with `serde_path_to_error`.
+  - Rich-text fields are checked first, so their error codes survive.
+  - Errors name the field as `sheet.<group>.<field>`.
+- **Server normalization is stateless:** the same input always gives the same stored sheet. The editor never rebases its draft on the reply, so any rule that depended on the stored state would be undone by the next autosave. Slot-granular patches are left for §13 player edits.
+- **OpenAPI.**
+  - Each field points at a named, concrete schema per value type (`GatedText`, `GatedRichText`…). utoipa's generic naming collides for `Vec`s and loses `InWorldDate`.
+  - Structs carry a literal `rename_all = "camelCase"`, which utoipa honours; renames passed through macro fragments are ignored.
+  - Tests check that schema keys equal metadata keys, and that every schema a sheet reaches is named `<Kind>…` or is shared.
+- **Value types.**
+  - Numbers are `i64` within ±10¹⁵, below JavaScript's 2⁵³.
+  - Real-world dates are `RealDate(String)`, canonical `YYYY-MM-DD`.
+  - Neither `f64` nor `time::Date` appears in DTOs; the DTOs keep deriving `Eq`.
+- **Metadata export.** `loreforge kinds-meta` emits groups, fields, relation fields, conditions, list facts, containment and the relation catalogue. `cargo xtask openapi` writes it to `web/src/kinds/meta.gen.ts` and checks it for staleness.
+
+### ADR-076 Fields that default to DM-only never inherit (M4)
+SPEC §5.3 and §6.4 make two slots DM-only by default: a session's "open threads" and a relation's "shared secrets" (`@dm` in `section!`).
+- A value sent without an audience is stored as DM-only on every save.
+- Readers also resolve a missing audience to DM-only.
+- Sharing takes an explicit audience; "all players" means "whoever can see the section", exactly like inherit.
+- The editor offers no "inherit" for these slots. Like "Make secret…" (ADR-022), the control starts at DM only.
+
+### ADR-077 Conditional sections are gates, not projection tricks (M4)
+A kind declares conditions as data, e.g. Divine only while `quickFacts.characterType` is `deity`.
+- **Every generic function applies a condition as one more container:** projection, refs (backlinks), "Still hidden", restore units and relation gates.
+- **When the condition is met:** the slot is narrowed by the deciding field's own audience, so a type hidden from a player also hides Divine from them.
+- **When the condition is unmet:** the slot is DM-only.
+- **The DM still receives the stored data** (DM projection == stored), and the editor explains why players don't see it.
+- **Tests:** a refs/projection agreement proptest and an independent oracle check this for every kind.
+
+### ADR-078 Relation writes are per row and never touch the pages (M4)
+- **Writes.** Relations are created, changed and deleted one row at a time (`/relations`, DM only, `begin_dm_write`).
+  - They never change either page's `version`, revisions or `updatedAt`, so an open page editor stays valid.
+  - The relation's own `version` guards concurrent edits.
+  - Kind and ends are fixed after creation: change them by deleting and re-creating.
+- **Checks on create:**
+  - the catalogue's endpoint kinds and target rules (a worshipped page must be a deity)
+  - no relation to itself
+  - no duplicate: a unique index, plus a domain check for the reverse direction of symmetric kinds
+  - cardinality, counting only relations whose ends are out of the trash (ADR-024)
+- **Defaults.** New relations are DM-only (ADR-022). Notes validate like sheet fields.
+
+### ADR-079 Lists and derived lists come from each viewer's projection (M4)
+- **`GET /universes/{id}/pages?kind&type&status&tag`** projects every candidate for the viewer, then filters on that projection's list facts (ADR-016).
+  - A hidden status neither shows nor matches.
+  - A DM-only tag answers exactly like an unknown one.
+- **Session numbers are gated** like any field (SPEC §6: "every field and section has an audience control").
+  - Lists and a page's derived `sessions` sort by the number each viewer may see; unnumbered or hidden numbers come last, then by title.
+  - A gap in visible numbers can hint that a session exists; the DM chooses numbers, and we accept this.
+- **Derived lists:**
+  - `sessions` (session logs mentioning the page in a visible slot, or featuring it through a visible relation)
+  - `residents` (characters born, living, currently or working here, or at any page below, as the viewer's tree places pages)
+  - Family is read from `relations` by the client, which only ever receives visible relations.
+
+### ADR-080 Account fields (M4)
+- **Allowed values.** Account fields hold ids of player accounts, active or not.
+- **When ids are checked.** The server checks only ids a save adds, for sheet audiences, secret blocks and account values alike, so a deactivation or promotion never blocks saving unchanged content (ADR-074).
+- **What viewers receive.** A visible account field discloses that account's id and current display name (`PageView.accounts`) and nothing else. Names are loaded only for accounts named in the page's sheet.
+
+### ADR-081 The canary covers sheets by metadata and a hand-written rule (M4)
+- **Planting.** `tests/common/canary_sheets.rs` plants a sheet per kind from the kinds' metadata, so new fields are covered without edits:
+  - section audiences rotate {inherit, A, DM}; field audiences rotate {inherit, A, B, DM}
+  - every field gets a sentinel suited to its type
+  - every rich-text field also holds a secret block for B
+  - account fields name a third player whose name is a sentinel
+- **The rule for who may see each slot is written out by hand:** page ∩ section ∩ condition ∩ field, with DM defaults and the DM group.
+- **Values that can't carry a token** (option keys, attitudes, date sort keys) are covered by the invisible-mutation suite, which changes every value B may not see.
+- **Relations** isolate one hiding mode each: own audience, a hidden or trashed end, another universe, notes, custom labels and a gate.
+- **Positive controls:** each player must receive every sentinel they're entitled to, and the DM every sentinel except those hidden from everyone (a relation to a trashed page, checked again after a restore).
+- **The schema walk** now also collects numbers and booleans. Section and field audiences, field values and option keys are classified by rule.
+
+### ADR-082 Per-kind locale files (M4)
+- **Where labels live.** Kind labels, groups, field labels, guiding prompts and options live in `web/src/i18n/locales/{en,de}/kinds/<kind>.json`. Relation labels live in `relations.json` and character traits in `traits.json`.
+- **How they load.** They're merged into the `kinds`, `relations` and `traits` keys at start-up.
+- **One owner per file.** Each kind's module and locale files belong to that kind alone, so kinds can be built in parallel.
+- **Tests** check en/de parity and that every metadata key has its label, prompt and option texts.
+
+### ADR-083 Containment, "located in" and kind choice (M4)
+- **"Located in" is the page's parent (SPEC §5.1).** It has no field and no relation of its own.
+- **The parent picker** offers only allowed parents (`allowedParents` in the metadata) and is hidden for characters and session logs.
+- **A page's kind is chosen when it is created and never changes.** "New page" offers the kinds that fit the parent.
+- **Mention quick-create** makes a generic page, which is always valid.
 
 ### ADR-040 Admin "settings" is read-only instance info (M8)
 **Shows:** PUBLIC_URL, upload limits, session TTL, version and disk usage.
