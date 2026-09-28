@@ -3,7 +3,13 @@
   "plural": "Characters",
   "groups": {
     "quickFacts": "Quick facts",
+    "naming": "Names",
+    "appearance": "Appearance",
+    "personality": "Personality",
+    "mindHistory": "Mind & history",
+    "social": "Social",
     "divine": "Divine",
+    "possessions": "Possessions & abilities",
     "dm": "DM"
   },
   "fields": {
@@ -17,6 +23,9 @@
         "sentientObject": "Sentient object"
       }
     },
+    "playerAccount": {
+      "label": "Played by"
+    },
     "status": {
       "label": "Status",
       "options": {
@@ -27,9 +36,478 @@
         "unknown": "Unknown"
       }
     },
+    "species": {
+      "label": "Species"
+    },
+    "speciesText": {
+      "label": "Species (free text)"
+    },
+    "ethnicity": {
+      "label": "Ethnicity or culture"
+    },
+    "sex": {
+      "label": "Sex"
+    },
+    "gender": {
+      "label": "Gender"
+    },
+    "pronouns": {
+      "label": "Pronouns"
+    },
+    "age": {
+      "label": "Age"
+    },
+    "dateOfBirth": {
+      "label": "Date of birth"
+    },
+    "placeOfBirth": {
+      "label": "Place of birth"
+    },
+    "dateOfDeath": {
+      "label": "Date of death"
+    },
+    "placeOfDeath": {
+      "label": "Place of death"
+    },
+    "circumstancesOfDeath": {
+      "label": "Circumstances of death"
+    },
+    "currentLocation": {
+      "label": "Current location"
+    },
+    "residence": {
+      "label": "Residence"
+    },
+    "occupation": {
+      "label": "Occupation or class"
+    },
+    "level": {
+      "label": "Level or power rating"
+    },
+    "alignment": {
+      "label": "Alignment",
+      "options": {
+        "lawfulGood": "Lawful good",
+        "neutralGood": "Neutral good",
+        "chaoticGood": "Chaotic good",
+        "lawfulNeutral": "Lawful neutral",
+        "neutral": "Neutral",
+        "chaoticNeutral": "Chaotic neutral",
+        "lawfulEvil": "Lawful evil",
+        "neutralEvil": "Neutral evil",
+        "chaoticEvil": "Chaotic evil",
+        "unaligned": "Unaligned"
+      }
+    },
+    "titles": {
+      "label": "Titles"
+    },
+    "affiliations": {
+      "label": "Affiliations"
+    },
+    "languages": {
+      "label": "Languages"
+    },
+    "height": {
+      "label": "Height"
+    },
+    "weight": {
+      "label": "Weight"
+    },
+    "build": {
+      "label": "Build"
+    },
+    "eyes": {
+      "label": "Eyes"
+    },
+    "hair": {
+      "label": "Hair"
+    },
+    "skin": {
+      "label": "Skin"
+    },
+    "distinguishingMarks": {
+      "label": "Distinguishing marks"
+    },
+    "honorific": {
+      "label": "Honorific or prefix"
+    },
+    "givenName": {
+      "label": "Given name"
+    },
+    "middleNames": {
+      "label": "Middle names"
+    },
+    "familyName": {
+      "label": "Family name"
+    },
+    "birthName": {
+      "label": "Birth or maiden name"
+    },
+    "suffix": {
+      "label": "Suffix"
+    },
+    "epithet": {
+      "label": "Epithet"
+    },
+    "otherNames": {
+      "label": "Other names & aliases"
+    },
+    "pronunciation": {
+      "label": "Pronunciation"
+    },
+    "epigraph": {
+      "label": "Epigraph quote"
+    },
+    "physicalCondition": {
+      "label": "General physical condition",
+      "prompt": "How healthy, fit and strong are they, and what has their body been through?"
+    },
+    "bodyFeatures": {
+      "label": "Body features",
+      "prompt": "What stands out about their build, their posture and the way they move?"
+    },
+    "facialFeatures": {
+      "label": "Facial features",
+      "prompt": "What would someone remember about this face after meeting it once?"
+    },
+    "identifyingCharacteristics": {
+      "label": "Identifying characteristics",
+      "prompt": "Which scars, tattoos or marks would let a stranger pick them out of a crowd?"
+    },
+    "physicalQuirks": {
+      "label": "Physical quirks",
+      "prompt": "Which habits of the body give them away: a limp, a twitch, a way of standing?"
+    },
+    "specialAbilities": {
+      "label": "Special abilities",
+      "prompt": "What can their body do that most people's can't?"
+    },
+    "apparel": {
+      "label": "Apparel & accessories",
+      "prompt": "What do they usually wear, and what does it say about them?"
+    },
+    "specializedEquipment": {
+      "label": "Specialized equipment",
+      "prompt": "Which tools of their trade do they never leave behind?"
+    },
+    "traits": {
+      "label": "Traits",
+      "options": {
+        "absentMinded": "Absent-minded",
+        "adventurous": "Adventurous",
+        "affectionate": "Affectionate",
+        "aggressive": "Aggressive",
+        "aloof": "Aloof",
+        "ambitious": "Ambitious",
+        "analytical": "Analytical",
+        "anxious": "Anxious",
+        "apathetic": "Apathetic",
+        "arrogant": "Arrogant",
+        "bitter": "Bitter",
+        "blunt": "Blunt",
+        "boastful": "Boastful",
+        "brave": "Brave",
+        "calm": "Calm",
+        "carefree": "Carefree",
+        "cautious": "Cautious",
+        "charismatic": "Charismatic",
+        "charming": "Charming",
+        "cheerful": "Cheerful",
+        "cold": "Cold",
+        "compassionate": "Compassionate",
+        "competitive": "Competitive",
+        "condescending": "Condescending",
+        "confident": "Confident",
+        "conscientious": "Conscientious",
+        "considerate": "Considerate",
+        "courteous": "Courteous",
+        "cowardly": "Cowardly",
+        "creative": "Creative",
+        "cruel": "Cruel",
+        "cunning": "Cunning",
+        "curious": "Curious",
+        "cynical": "Cynical",
+        "deceitful": "Deceitful",
+        "determined": "Determined",
+        "devout": "Devout",
+        "diligent": "Diligent",
+        "diplomatic": "Diplomatic",
+        "disciplined": "Disciplined",
+        "dishonest": "Dishonest",
+        "domineering": "Domineering",
+        "dramatic": "Dramatic",
+        "dreamy": "Dreamy",
+        "eccentric": "Eccentric",
+        "empathetic": "Empathetic",
+        "energetic": "Energetic",
+        "enigmatic": "Enigmatic",
+        "envious": "Envious",
+        "extroverted": "Extroverted",
+        "fair": "Fair",
+        "fanatical": "Fanatical",
+        "foolish": "Foolish",
+        "forgiving": "Forgiving",
+        "formal": "Formal",
+        "friendly": "Friendly",
+        "frugal": "Frugal",
+        "funny": "Funny",
+        "generous": "Generous",
+        "gentle": "Gentle",
+        "gluttonous": "Gluttonous",
+        "gossipy": "Gossipy",
+        "grateful": "Grateful",
+        "greedy": "Greedy",
+        "grumpy": "Grumpy",
+        "gullible": "Gullible",
+        "helpful": "Helpful",
+        "honest": "Honest",
+        "honorable": "Honorable",
+        "hotHeaded": "Hot-headed",
+        "humble": "Humble",
+        "hypocritical": "Hypocritical",
+        "idealistic": "Idealistic",
+        "imaginative": "Imaginative",
+        "impatient": "Impatient",
+        "impulsive": "Impulsive",
+        "indecisive": "Indecisive",
+        "independent": "Independent",
+        "insecure": "Insecure",
+        "introverted": "Introverted",
+        "irresponsible": "Irresponsible",
+        "jealous": "Jealous",
+        "kind": "Kind",
+        "laconic": "Laconic",
+        "lazy": "Lazy",
+        "loyal": "Loyal",
+        "manipulative": "Manipulative",
+        "melancholic": "Melancholic",
+        "merciful": "Merciful",
+        "mischievous": "Mischievous",
+        "moody": "Moody",
+        "naive": "Naive",
+        "nostalgic": "Nostalgic",
+        "obedient": "Obedient",
+        "observant": "Observant",
+        "obsessive": "Obsessive",
+        "openMinded": "Open-minded",
+        "optimistic": "Optimistic",
+        "organized": "Organized",
+        "overconfident": "Overconfident",
+        "passionate": "Passionate",
+        "patient": "Patient",
+        "pessimistic": "Pessimistic",
+        "petty": "Petty",
+        "playful": "Playful",
+        "possessive": "Possessive",
+        "pragmatic": "Pragmatic",
+        "prejudiced": "Prejudiced",
+        "principled": "Principled",
+        "protective": "Protective",
+        "proud": "Proud",
+        "quarrelsome": "Quarrelsome",
+        "rebellious": "Rebellious",
+        "reckless": "Reckless",
+        "resentful": "Resentful",
+        "reserved": "Reserved",
+        "resilient": "Resilient",
+        "resourceful": "Resourceful",
+        "responsible": "Responsible",
+        "restless": "Restless",
+        "rude": "Rude",
+        "ruthless": "Ruthless",
+        "sarcastic": "Sarcastic",
+        "secretive": "Secretive",
+        "selfish": "Selfish",
+        "selfless": "Selfless",
+        "sensitive": "Sensitive",
+        "serious": "Serious",
+        "shy": "Shy",
+        "skeptical": "Skeptical",
+        "solitary": "Solitary",
+        "spiteful": "Spiteful",
+        "spontaneous": "Spontaneous",
+        "stingy": "Stingy",
+        "stoic": "Stoic",
+        "stubborn": "Stubborn",
+        "studious": "Studious",
+        "superstitious": "Superstitious",
+        "suspicious": "Suspicious",
+        "tactless": "Tactless",
+        "talkative": "Talkative",
+        "tolerant": "Tolerant",
+        "traditional": "Traditional",
+        "treacherous": "Treacherous",
+        "trustworthy": "Trustworthy",
+        "unpredictable": "Unpredictable",
+        "vain": "Vain",
+        "vengeful": "Vengeful",
+        "violent": "Violent",
+        "warm": "Warm",
+        "whimsical": "Whimsical",
+        "wise": "Wise",
+        "withdrawn": "Withdrawn",
+        "witty": "Witty"
+      }
+    },
+    "motivation": {
+      "label": "Motivation",
+      "prompt": "What do they want most, and how far would they go to get it?"
+    },
+    "savviesIneptitudes": {
+      "label": "Savvies & ineptitudes",
+      "prompt": "What comes to them without effort, and what do they fumble every single time?"
+    },
+    "likesDislikes": {
+      "label": "Likes & dislikes",
+      "prompt": "What makes their eyes light up, and what can't they stand?"
+    },
+    "virtues": {
+      "label": "Virtues & personality perks",
+      "prompt": "Which of their qualities do their friends rely on?"
+    },
+    "vices": {
+      "label": "Vices & personality flaws",
+      "prompt": "Which flaws land them in trouble, or in bad company?"
+    },
+    "quirks": {
+      "label": "Quirks",
+      "prompt": "Which odd little habits would the party notice after one day on the road together?"
+    },
+    "hygiene": {
+      "label": "Hygiene",
+      "prompt": "How well groomed or neglected are they, and why?"
+    },
+    "personalHistory": {
+      "label": "Personal history",
+      "prompt": "Which events turned them into the person they are today?"
+    },
+    "education": {
+      "label": "Education",
+      "prompt": "Who taught them, and what did they have to learn the hard way?"
+    },
+    "employment": {
+      "label": "Employment",
+      "prompt": "How have they earned their keep so far, and for whom?"
+    },
+    "accomplishments": {
+      "label": "Accomplishments & achievements",
+      "prompt": "What are they proudest of, and who else knows about it?"
+    },
+    "failures": {
+      "label": "Failures & embarrassments",
+      "prompt": "Which mistakes still keep them awake at night?"
+    },
+    "mentalTrauma": {
+      "label": "Mental trauma",
+      "prompt": "Which wounds does their mind carry, and what tears them open again?"
+    },
+    "intellectualCharacteristics": {
+      "label": "Intellectual characteristics",
+      "prompt": "How does their mind work: quick, thorough, clever or stubborn?"
+    },
+    "morality": {
+      "label": "Morality & philosophy",
+      "prompt": "Where do they draw the line between right and wrong, and who taught them to draw it there?"
+    },
+    "taboos": {
+      "label": "Taboos",
+      "prompt": "What would they never do, say or touch, whatever the reason?"
+    },
+    "genderIdentity": {
+      "label": "Gender identity",
+      "prompt": "How do they understand their own gender, and how does their world respond to it?"
+    },
+    "sexuality": {
+      "label": "Sexuality",
+      "prompt": "Whom are they drawn to, and how openly can they live it?"
+    },
+    "reign": {
+      "label": "Reign",
+      "prompt": "If they rule, how did they come to power, and how do they use it?"
+    },
+    "contacts": {
+      "label": "Contacts & connections",
+      "prompt": "Who owes them a favor, and whom could they turn to in a crisis?"
+    },
+    "familyTies": {
+      "label": "Family ties",
+      "prompt": "How do they get along with their family, and what do they owe each other?"
+    },
+    "religiousViews": {
+      "label": "Religious views",
+      "prompt": "Which powers do they pray to, curse or simply ignore?"
+    },
+    "socialAptitude": {
+      "label": "Social aptitude",
+      "prompt": "How do they fare in a crowded hall, a tense negotiation or a quiet talk?"
+    },
+    "mannerisms": {
+      "label": "Mannerisms",
+      "prompt": "Which gestures and habits show up as soon as they talk to someone?"
+    },
+    "hobbies": {
+      "label": "Hobbies & pets",
+      "prompt": "How do they spend their free hours, and who keeps them company?"
+    },
+    "speech": {
+      "label": "Speech",
+      "prompt": "What do they sound like: their voice, their accent, the phrases they keep repeating?"
+    },
+    "wealth": {
+      "label": "Wealth & financial state",
+      "prompt": "How much do they have, where does it come from, and where does it go?"
+    },
     "divineDomains": {
       "label": "Divine domains",
       "prompt": "Over which parts of life, nature or fate does this deity hold sway?"
+    },
+    "artifacts": {
+      "label": "Artifacts",
+      "prompt": "Which relics carry this deity's power, and where are they now?"
+    },
+    "holyBooks": {
+      "label": "Holy books & codes",
+      "prompt": "Which scriptures or laws do the faithful follow, and who first wrote them down?"
+    },
+    "symbols": {
+      "label": "Symbols & sigils",
+      "prompt": "How do the faithful mark their devotion on walls, bodies and banners?"
+    },
+    "tenets": {
+      "label": "Tenets of faith",
+      "prompt": "What does this deity demand of the faithful, and what does it forbid?"
+    },
+    "holidays": {
+      "label": "Holidays",
+      "prompt": "Which days are holy, and how are they celebrated?"
+    },
+    "divineGoals": {
+      "label": "Divine goals & aspirations",
+      "prompt": "What does this deity want to bring about in the world?"
+    },
+    "worshippers": {
+      "label": "Worshippers"
+    },
+    "notableItems": {
+      "label": "Notable items & equipment",
+      "prompt": "Which belongings would they risk their life to get back?"
+    },
+    "spellsPowers": {
+      "label": "Spells & powers",
+      "prompt": "Which magic or supernatural gifts can they call on, and at what price?"
+    },
+    "skillsStats": {
+      "label": "Skills & stats",
+      "prompt": "What are they good at in game terms, and which numbers matter at the table?"
+    },
+    "roleplaying": {
+      "label": "Roleplaying notes",
+      "prompt": "How do you play them at the table: voice, gestures, and what they want from the party?"
+    },
+    "secrets": {
+      "label": "Secrets & plot hooks",
+      "prompt": "What are they hiding, and how could it pull the party into a story?"
     },
     "dmNotes": {
       "label": "DM notes",

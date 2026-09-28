@@ -3,7 +3,13 @@
   "plural": "Figuren",
   "groups": {
     "quickFacts": "Kurzinfo",
+    "naming": "Namen",
+    "appearance": "Aussehen",
+    "personality": "Persönlichkeit",
+    "mindHistory": "Geist & Werdegang",
+    "social": "Soziales",
     "divine": "Göttliches",
+    "possessions": "Besitz & Fähigkeiten",
     "dm": "SL"
   },
   "fields": {
@@ -17,6 +23,9 @@
         "sentientObject": "Beseelter Gegenstand"
       }
     },
+    "playerAccount": {
+      "label": "Gespielt von"
+    },
     "status": {
       "label": "Status",
       "options": {
@@ -27,9 +36,478 @@
         "unknown": "Unbekannt"
       }
     },
+    "species": {
+      "label": "Spezies"
+    },
+    "speciesText": {
+      "label": "Spezies (Freitext)"
+    },
+    "ethnicity": {
+      "label": "Volk oder Kultur"
+    },
+    "sex": {
+      "label": "Biologisches Geschlecht"
+    },
+    "gender": {
+      "label": "Gender"
+    },
+    "pronouns": {
+      "label": "Pronomen"
+    },
+    "age": {
+      "label": "Alter"
+    },
+    "dateOfBirth": {
+      "label": "Geburtsdatum"
+    },
+    "placeOfBirth": {
+      "label": "Geburtsort"
+    },
+    "dateOfDeath": {
+      "label": "Todesdatum"
+    },
+    "placeOfDeath": {
+      "label": "Sterbeort"
+    },
+    "circumstancesOfDeath": {
+      "label": "Todesumstände"
+    },
+    "currentLocation": {
+      "label": "Aktueller Aufenthaltsort"
+    },
+    "residence": {
+      "label": "Wohnort"
+    },
+    "occupation": {
+      "label": "Beruf oder Klasse"
+    },
+    "level": {
+      "label": "Stufe oder Machtniveau"
+    },
+    "alignment": {
+      "label": "Gesinnung",
+      "options": {
+        "lawfulGood": "Rechtschaffen gut",
+        "neutralGood": "Neutral gut",
+        "chaoticGood": "Chaotisch gut",
+        "lawfulNeutral": "Rechtschaffen neutral",
+        "neutral": "Neutral",
+        "chaoticNeutral": "Chaotisch neutral",
+        "lawfulEvil": "Rechtschaffen böse",
+        "neutralEvil": "Neutral böse",
+        "chaoticEvil": "Chaotisch böse",
+        "unaligned": "Gesinnungslos"
+      }
+    },
+    "titles": {
+      "label": "Titel"
+    },
+    "affiliations": {
+      "label": "Zugehörigkeiten"
+    },
+    "languages": {
+      "label": "Sprachen"
+    },
+    "height": {
+      "label": "Größe"
+    },
+    "weight": {
+      "label": "Gewicht"
+    },
+    "build": {
+      "label": "Statur"
+    },
+    "eyes": {
+      "label": "Augen"
+    },
+    "hair": {
+      "label": "Haare"
+    },
+    "skin": {
+      "label": "Haut"
+    },
+    "distinguishingMarks": {
+      "label": "Besondere Kennzeichen"
+    },
+    "honorific": {
+      "label": "Anrede oder Präfix"
+    },
+    "givenName": {
+      "label": "Vorname"
+    },
+    "middleNames": {
+      "label": "Weitere Vornamen"
+    },
+    "familyName": {
+      "label": "Familienname"
+    },
+    "birthName": {
+      "label": "Geburtsname"
+    },
+    "suffix": {
+      "label": "Namenszusatz"
+    },
+    "epithet": {
+      "label": "Beiname"
+    },
+    "otherNames": {
+      "label": "Weitere Namen & Decknamen"
+    },
+    "pronunciation": {
+      "label": "Aussprache"
+    },
+    "epigraph": {
+      "label": "Einleitendes Zitat"
+    },
+    "physicalCondition": {
+      "label": "Körperliche Verfassung",
+      "prompt": "Wie gesund, fit und kräftig ist diese Figur, und was hat ihr Körper schon durchgemacht?"
+    },
+    "bodyFeatures": {
+      "label": "Körpermerkmale",
+      "prompt": "Was fällt an ihrer Statur, ihrer Haltung und ihren Bewegungen auf?"
+    },
+    "facialFeatures": {
+      "label": "Gesichtszüge",
+      "prompt": "Was bleibt von diesem Gesicht nach einer einzigen Begegnung im Gedächtnis?"
+    },
+    "identifyingCharacteristics": {
+      "label": "Erkennungsmerkmale",
+      "prompt": "An welchen Narben, Tätowierungen oder Malen würde ein Fremder sie in einer Menge erkennen?"
+    },
+    "physicalQuirks": {
+      "label": "Körperliche Eigenheiten",
+      "prompt": "Welche Angewohnheiten ihres Körpers verraten sie: ein Hinken, ein Zucken, eine bestimmte Art zu stehen?"
+    },
+    "specialAbilities": {
+      "label": "Besondere Fähigkeiten",
+      "prompt": "Was kann ihr Körper, das die meisten anderen nicht können?"
+    },
+    "apparel": {
+      "label": "Kleidung & Accessoires",
+      "prompt": "Was trägt sie gewöhnlich, und was verrät das über sie?"
+    },
+    "specializedEquipment": {
+      "label": "Spezielle Ausrüstung",
+      "prompt": "Welches Werkzeug ihres Handwerks lässt sie nie zurück?"
+    },
+    "traits": {
+      "label": "Wesenszüge",
+      "options": {
+        "absentMinded": "Zerstreut",
+        "adventurous": "Abenteuerlustig",
+        "affectionate": "Liebevoll",
+        "aggressive": "Aggressiv",
+        "aloof": "Distanziert",
+        "ambitious": "Ehrgeizig",
+        "analytical": "Analytisch",
+        "anxious": "Ängstlich",
+        "apathetic": "Teilnahmslos",
+        "arrogant": "Arrogant",
+        "bitter": "Verbittert",
+        "blunt": "Unverblümt",
+        "boastful": "Prahlerisch",
+        "brave": "Mutig",
+        "calm": "Gelassen",
+        "carefree": "Unbekümmert",
+        "cautious": "Vorsichtig",
+        "charismatic": "Charismatisch",
+        "charming": "Charmant",
+        "cheerful": "Fröhlich",
+        "cold": "Kaltherzig",
+        "compassionate": "Mitfühlend",
+        "competitive": "Konkurrenzbetont",
+        "condescending": "Herablassend",
+        "confident": "Selbstsicher",
+        "conscientious": "Gewissenhaft",
+        "considerate": "Rücksichtsvoll",
+        "courteous": "Höflich",
+        "cowardly": "Feige",
+        "creative": "Kreativ",
+        "cruel": "Grausam",
+        "cunning": "Gerissen",
+        "curious": "Neugierig",
+        "cynical": "Zynisch",
+        "deceitful": "Hinterlistig",
+        "determined": "Entschlossen",
+        "devout": "Fromm",
+        "diligent": "Fleißig",
+        "diplomatic": "Diplomatisch",
+        "disciplined": "Diszipliniert",
+        "dishonest": "Unehrlich",
+        "domineering": "Herrschsüchtig",
+        "dramatic": "Theatralisch",
+        "dreamy": "Verträumt",
+        "eccentric": "Exzentrisch",
+        "empathetic": "Einfühlsam",
+        "energetic": "Tatkräftig",
+        "enigmatic": "Rätselhaft",
+        "envious": "Neidisch",
+        "extroverted": "Extrovertiert",
+        "fair": "Gerecht",
+        "fanatical": "Fanatisch",
+        "foolish": "Töricht",
+        "forgiving": "Versöhnlich",
+        "formal": "Förmlich",
+        "friendly": "Freundlich",
+        "frugal": "Sparsam",
+        "funny": "Witzig",
+        "generous": "Großzügig",
+        "gentle": "Sanft",
+        "gluttonous": "Gefräßig",
+        "gossipy": "Klatschsüchtig",
+        "grateful": "Dankbar",
+        "greedy": "Gierig",
+        "grumpy": "Mürrisch",
+        "gullible": "Leichtgläubig",
+        "helpful": "Hilfsbereit",
+        "honest": "Ehrlich",
+        "honorable": "Ehrenhaft",
+        "hotHeaded": "Hitzköpfig",
+        "humble": "Bescheiden",
+        "hypocritical": "Scheinheilig",
+        "idealistic": "Idealistisch",
+        "imaginative": "Fantasievoll",
+        "impatient": "Ungeduldig",
+        "impulsive": "Impulsiv",
+        "indecisive": "Unentschlossen",
+        "independent": "Unabhängig",
+        "insecure": "Unsicher",
+        "introverted": "Introvertiert",
+        "irresponsible": "Verantwortungslos",
+        "jealous": "Eifersüchtig",
+        "kind": "Gütig",
+        "laconic": "Wortkarg",
+        "lazy": "Faul",
+        "loyal": "Loyal",
+        "manipulative": "Manipulativ",
+        "melancholic": "Melancholisch",
+        "merciful": "Barmherzig",
+        "mischievous": "Schelmisch",
+        "moody": "Launisch",
+        "naive": "Naiv",
+        "nostalgic": "Nostalgisch",
+        "obedient": "Gehorsam",
+        "observant": "Aufmerksam",
+        "obsessive": "Besessen",
+        "openMinded": "Aufgeschlossen",
+        "optimistic": "Optimistisch",
+        "organized": "Ordentlich",
+        "overconfident": "Übermütig",
+        "passionate": "Leidenschaftlich",
+        "patient": "Geduldig",
+        "pessimistic": "Pessimistisch",
+        "petty": "Kleinlich",
+        "playful": "Verspielt",
+        "possessive": "Besitzergreifend",
+        "pragmatic": "Pragmatisch",
+        "prejudiced": "Voreingenommen",
+        "principled": "Prinzipientreu",
+        "protective": "Beschützend",
+        "proud": "Stolz",
+        "quarrelsome": "Streitsüchtig",
+        "rebellious": "Rebellisch",
+        "reckless": "Leichtsinnig",
+        "resentful": "Nachtragend",
+        "reserved": "Zurückhaltend",
+        "resilient": "Widerstandsfähig",
+        "resourceful": "Einfallsreich",
+        "responsible": "Verantwortungsbewusst",
+        "restless": "Rastlos",
+        "rude": "Unhöflich",
+        "ruthless": "Skrupellos",
+        "sarcastic": "Sarkastisch",
+        "secretive": "Geheimniskrämerisch",
+        "selfish": "Selbstsüchtig",
+        "selfless": "Selbstlos",
+        "sensitive": "Empfindsam",
+        "serious": "Ernst",
+        "shy": "Schüchtern",
+        "skeptical": "Skeptisch",
+        "solitary": "Einzelgängerisch",
+        "spiteful": "Gehässig",
+        "spontaneous": "Spontan",
+        "stingy": "Geizig",
+        "stoic": "Stoisch",
+        "stubborn": "Stur",
+        "studious": "Lernbegierig",
+        "superstitious": "Abergläubisch",
+        "suspicious": "Misstrauisch",
+        "tactless": "Taktlos",
+        "talkative": "Gesprächig",
+        "tolerant": "Tolerant",
+        "traditional": "Traditionsbewusst",
+        "treacherous": "Verräterisch",
+        "trustworthy": "Vertrauenswürdig",
+        "unpredictable": "Unberechenbar",
+        "vain": "Eitel",
+        "vengeful": "Rachsüchtig",
+        "violent": "Gewalttätig",
+        "warm": "Herzlich",
+        "whimsical": "Skurril",
+        "wise": "Weise",
+        "withdrawn": "In sich gekehrt",
+        "witty": "Schlagfertig"
+      }
+    },
+    "motivation": {
+      "label": "Antrieb",
+      "prompt": "Was will sie am meisten, und wie weit würde sie dafür gehen?"
+    },
+    "savviesIneptitudes": {
+      "label": "Begabungen & Ungeschick",
+      "prompt": "Was fällt ihr mühelos zu, und woran scheitert sie jedes Mal aufs Neue?"
+    },
+    "likesDislikes": {
+      "label": "Vorlieben & Abneigungen",
+      "prompt": "Was bringt ihre Augen zum Leuchten, und was kann sie nicht ausstehen?"
+    },
+    "virtues": {
+      "label": "Tugenden & Stärken",
+      "prompt": "Auf welche ihrer Eigenschaften verlassen sich ihre Freunde?"
+    },
+    "vices": {
+      "label": "Laster & Charakterschwächen",
+      "prompt": "Welche Schwächen bringen sie in Schwierigkeiten oder in schlechte Gesellschaft?"
+    },
+    "quirks": {
+      "label": "Marotten",
+      "prompt": "Welche kleinen Eigenarten würde die Gruppe nach einem gemeinsamen Reisetag bemerken?"
+    },
+    "hygiene": {
+      "label": "Körperpflege",
+      "prompt": "Wie gepflegt oder vernachlässigt ist sie, und warum?"
+    },
+    "personalHistory": {
+      "label": "Lebensgeschichte",
+      "prompt": "Welche Ereignisse haben diese Figur zu der gemacht, die sie heute ist?"
+    },
+    "education": {
+      "label": "Bildung",
+      "prompt": "Wer hat sie unterrichtet, und was musste sie auf die harte Tour lernen?"
+    },
+    "employment": {
+      "label": "Beruflicher Werdegang",
+      "prompt": "Womit und für wen hat sie bisher ihren Lebensunterhalt verdient?"
+    },
+    "accomplishments": {
+      "label": "Leistungen & Erfolge",
+      "prompt": "Worauf ist sie am meisten stolz, und wer weiß noch davon?"
+    },
+    "failures": {
+      "label": "Fehlschläge & Peinlichkeiten",
+      "prompt": "Welche Fehler rauben ihr bis heute den Schlaf?"
+    },
+    "mentalTrauma": {
+      "label": "Seelische Wunden",
+      "prompt": "Welche Wunden trägt ihre Seele, und was reißt sie wieder auf?"
+    },
+    "intellectualCharacteristics": {
+      "label": "Geistige Eigenschaften",
+      "prompt": "Wie arbeitet ihr Verstand: schnell, gründlich, gewitzt oder stur?"
+    },
+    "morality": {
+      "label": "Moral & Weltanschauung",
+      "prompt": "Wo zieht sie die Grenze zwischen Recht und Unrecht, und wer hat ihr beigebracht, sie dort zu ziehen?"
+    },
+    "taboos": {
+      "label": "Tabus",
+      "prompt": "Was würde sie niemals tun, sagen oder anfassen, ganz gleich aus welchem Grund?"
+    },
+    "genderIdentity": {
+      "label": "Geschlechtsidentität",
+      "prompt": "Wie versteht sie ihr eigenes Geschlecht, und wie geht ihre Welt damit um?"
+    },
+    "sexuality": {
+      "label": "Sexualität",
+      "prompt": "Zu wem fühlt sie sich hingezogen, und wie offen kann sie das leben?"
+    },
+    "reign": {
+      "label": "Herrschaft",
+      "prompt": "Falls sie herrscht: Wie kam sie an die Macht, und wie nutzt sie sie?"
+    },
+    "contacts": {
+      "label": "Kontakte & Verbindungen",
+      "prompt": "Wer schuldet ihr einen Gefallen, und an wen kann sie sich in einer Krise wenden?"
+    },
+    "familyTies": {
+      "label": "Familienbande",
+      "prompt": "Wie versteht sie sich mit ihrer Familie, und was schulden sie einander?"
+    },
+    "religiousViews": {
+      "label": "Glaube",
+      "prompt": "Zu welchen Mächten betet sie, welche verflucht sie, und welche sind ihr gleichgültig?"
+    },
+    "socialAptitude": {
+      "label": "Soziales Geschick",
+      "prompt": "Wie schlägt sie sich in einem vollen Saal, einer angespannten Verhandlung oder einem ruhigen Gespräch?"
+    },
+    "mannerisms": {
+      "label": "Gesten & Gewohnheiten",
+      "prompt": "Welche Gesten und Angewohnheiten zeigen sich, sobald sie mit jemandem spricht?"
+    },
+    "hobbies": {
+      "label": "Hobbys & Haustiere",
+      "prompt": "Womit verbringt sie ihre freien Stunden, und wer leistet ihr dabei Gesellschaft?"
+    },
+    "speech": {
+      "label": "Sprechweise",
+      "prompt": "Wie klingt sie: ihre Stimme, ihr Akzent, die Sprüche, die sie ständig wiederholt?"
+    },
+    "wealth": {
+      "label": "Vermögen & Finanzen",
+      "prompt": "Wie viel besitzt sie, woher stammt es, und wohin fließt es?"
+    },
     "divineDomains": {
       "label": "Göttliche Bereiche",
       "prompt": "Über welche Bereiche des Lebens, der Natur oder des Schicksals wacht diese Gottheit?"
+    },
+    "artifacts": {
+      "label": "Artefakte",
+      "prompt": "Welche Relikte tragen die Macht dieser Gottheit, und wo befinden sie sich heute?"
+    },
+    "holyBooks": {
+      "label": "Heilige Schriften & Gebote",
+      "prompt": "Welchen Schriften oder Geboten folgen die Gläubigen, und wer hat sie als Erstes niedergeschrieben?"
+    },
+    "symbols": {
+      "label": "Symbole & Siegel",
+      "prompt": "Wie zeigen die Gläubigen ihre Hingabe an Wänden, auf der Haut und auf Bannern?"
+    },
+    "tenets": {
+      "label": "Glaubensgrundsätze",
+      "prompt": "Was verlangt diese Gottheit von ihren Gläubigen, und was verbietet sie?"
+    },
+    "holidays": {
+      "label": "Feiertage",
+      "prompt": "Welche Tage sind heilig, und wie werden sie begangen?"
+    },
+    "divineGoals": {
+      "label": "Göttliche Ziele",
+      "prompt": "Was will diese Gottheit in der Welt bewirken?"
+    },
+    "worshippers": {
+      "label": "Gläubige"
+    },
+    "notableItems": {
+      "label": "Besondere Gegenstände & Ausrüstung",
+      "prompt": "Für welche Besitztümer würde sie ihr Leben riskieren, um sie zurückzubekommen?"
+    },
+    "spellsPowers": {
+      "label": "Zauber & Kräfte",
+      "prompt": "Auf welche Magie oder übernatürlichen Gaben kann sie zurückgreifen, und zu welchem Preis?"
+    },
+    "skillsStats": {
+      "label": "Fertigkeiten & Werte",
+      "prompt": "Worin ist sie nach den Spielregeln gut, und welche Werte zählen am Tisch?"
+    },
+    "roleplaying": {
+      "label": "Hinweise zum Ausspielen",
+      "prompt": "Wie spielst du sie am Tisch: Stimme, Gesten, und was will sie von der Gruppe?"
+    },
+    "secrets": {
+      "label": "Geheimnisse & Aufhänger",
+      "prompt": "Was verbirgt sie, und wie könnte das die Gruppe in eine Geschichte hineinziehen?"
     },
     "dmNotes": {
       "label": "SL-Notizen",
