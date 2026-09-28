@@ -1,0 +1,202 @@
+//! The visibility predicate is written out in SQL in several queries (ADR-016): page lookup,
+//! search candidates, backlink candidates, mention targets and the tree skeleton. This test builds
+//! every combination of universe audience × page audience × trash, and checks that each endpoint
+//! backed by those queries shows each viewer exactly the pages an independent, hand-written rule
+//! says they may see.
+
+#![allow(clippy::unwrap_used)]
+
+mod common;
+
+use std::collections::BTreeSet;
+
+use axum::http::{Method, StatusCode};
+use common::{Actor, World, body_json, doc, everyone, mention, only};
+use serde_json::{Value, json};
+use uuid::Uuid;
+
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+enum Aud {
+    Dm,
+    All,
+    A,
+    B,
+    AB,
+}
+
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+enum Who {
+    Dm,
+    A,
+    B,
+}
+
+/// The rule, written independently of the code under test (SPEC §4).
+fn admits(audience: Aud, who: Who) -> bool {
+    match (audience, who) {
+        (_, Who::Dm) | (Aud::All, _) => true,
+        (Aud::Dm, _) => false,
+        (Aud::A, Who::A) | (Aud::B, Who::B) | (Aud::AB, Who::A | Who::B) => true,
+        (Aud::A, Who::B) | (Aud::B, Who::A) => false,
+    }
+}
+
+fn json_audience(audience: Aud, world: &World) -> Value {
+    match audience {
+        Aud::Dm => json!({"kind": "dm"}),
+        Aud::All => everyone(),
+        Aud::A => only(&[world.a.id]),
+        Aud::B => only(&[world.b.id]),
+        Aud::AB => only(&[world.a.id, world.b.id]),
+    }
+}
+
+struct Probe {
+    id: Uuid,
+    universe: Uuid,
+    universe_audience: Aud,
+    audience: Aud,
+    trashed: bool,
+}
+
+impl Probe {
+    fn visible_to(&self, who: Who) -> bool {
+        !self.trashed && admits(self.universe_audience, who) && admits(self.audience, who)
+    }
+}
+
+fn ids(values: &Value, key: &str) -> BTreeSet<Uuid> {
+    values
+        .get(key)
+        .or(Some(values))
+        .and_then(Value::as_array)
+        .map(|items| {
+            items
+                .iter()
+                .map(|item| item["id"].as_str().unwrap().parse().unwrap())
+                .collect()
+        })
+        .unwrap_or_default()
+}
+
+#[tokio::test]
+async fn every_query_agrees_with_the_visibility_rule() {
+    let world = World::new().await;
+    let app = &world.app;
+    let open = world.universe("Open", everyone()).await;
+    let target = world.page(open, "Target", everyone(), doc(vec![]), None).await;
+
+    let mut probes = Vec::new();
+    for universe_audience in [Aud::All, Aud::A, Aud::Dm] {
+        let universe = world
+            .universe(
+                &format!("{universe_audience:?}"),
+                json_audience(universe_audience, &world),
+            )
+            .await;
+        for audience in [Aud::Dm, Aud::All, Aud::A, Aud::B, Aud::AB] {
+            for trashed in [false, true] {
+                let id = world
+                    .page(
+                        universe,
+                        &format!("probe {universe_audience:?} {audience:?} {trashed}"),
+                        json_audience(audience, &world),
+                        doc(vec![mention(target, "the target")]),
+                        None,
+                    )
+                    .await;
+                if trashed {
+                    app.call(
+                        Method::DELETE,
+                        &format!("/api/v1/pages/{id}"),
+                        Some(&world.dm.cookie),
+                        None,
+                    )
+                    .await;
+                }
+                probes.push(Probe {
+                    id,
+                    universe,
+                    universe_audience,
+                    audience,
+                    trashed,
+                });
+            }
+        }
+    }
+    let hub_body = doc(probes.iter().map(|probe| mention(probe.id, "a probe")).collect());
+    let hub = world.page(open, "Hub", everyone(), hub_body, None).await;
+
+    let viewers: [(Who, &Actor); 3] = [(Who::Dm, &world.dm), (Who::A, &world.a), (Who::B, &world.b)];
+    for (who, actor) in viewers {
+        let expected: BTreeSet<Uuid> = probes
+            .iter()
+            .filter(|probe| probe.visible_to(who))
+            .map(|probe| probe.id)
+            .collect();
+
+        // Page lookup (find_visible).
+        for probe in &probes {
+            let status = app
+                .get_as(&format!("/api/v1/pages/{}", probe.id), &actor.cookie)
+                .await
+                .status();
+            let expected_status = if probe.visible_to(who) {
+                StatusCode::OK
+            } else {
+                StatusCode::NOT_FOUND
+            };
+            assert_eq!(
+                status, expected_status,
+                "{who:?} page {:?} in {:?}",
+                probe.audience, probe.universe_audience
+            );
+        }
+
+        // Search candidates.
+        let hits = body_json(app.get_as("/api/v1/search?q=probe&limit=50", &actor.cookie).await).await;
+        assert_eq!(ids(&hits, ""), expected, "{who:?} search");
+
+        // Backlink candidates: every probe mentions the target.
+        let target_view = body_json(
+            app.get_as(&format!("/api/v1/pages/{target}"), &actor.cookie)
+                .await,
+        )
+        .await;
+        assert_eq!(ids(&target_view, "backlinks"), expected, "{who:?} backlinks");
+
+        // Mention targets: the hub mentions every probe.
+        let hub_view = body_json(app.get_as(&format!("/api/v1/pages/{hub}"), &actor.cookie).await).await;
+        assert_eq!(ids(&hub_view, "mentions"), expected, "{who:?} mention previews");
+
+        // Tree skeletons, per universe.
+        for universe_audience in [Aud::All, Aud::A, Aud::Dm] {
+            let universe = probes
+                .iter()
+                .find(|probe| probe.universe_audience == universe_audience)
+                .unwrap()
+                .universe;
+            let response = app
+                .get_as(&format!("/api/v1/universes/{universe}/tree"), &actor.cookie)
+                .await;
+            if !admits(universe_audience, who) {
+                assert_eq!(
+                    response.status(),
+                    StatusCode::NOT_FOUND,
+                    "{who:?} tree of {universe_audience:?}"
+                );
+                continue;
+            }
+            let in_universe: BTreeSet<Uuid> = probes
+                .iter()
+                .filter(|probe| probe.universe == universe && probe.visible_to(who))
+                .map(|probe| probe.id)
+                .collect();
+            assert_eq!(
+                ids(&body_json(response).await, ""),
+                in_universe,
+                "{who:?} tree of {universe_audience:?}"
+            );
+        }
+    }
+}

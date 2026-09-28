@@ -584,3 +584,175 @@ async fn search_finds_only_visible_titles() {
     let (status, _) = get(&world, "/api/v1/search?q=x&limit=nope", &world.a.cookie).await;
     assert_eq!(status, StatusCode::UNPROCESSABLE_ENTITY);
 }
+
+#[tokio::test]
+async fn purging_from_the_trash_moves_children_up_and_clears_the_home_page() {
+    let world = World::new().await;
+    let app = &world.app;
+    let universe = world.universe("Aldermoor", everyone()).await;
+    let parent = world.page(universe, "Lore", everyone(), doc(vec![]), None).await;
+    let middle = world
+        .page(universe, "Songs", everyone(), doc(vec![]), Some(parent))
+        .await;
+    let child = world
+        .page(universe, "Ballads", everyone(), doc(vec![]), Some(middle))
+        .await;
+    app.call(
+        Method::PATCH,
+        &format!("/api/v1/universes/{universe}"),
+        Some(&world.dm.cookie),
+        Some(json!({"homePageId": middle})),
+    )
+    .await;
+    app.call(
+        Method::DELETE,
+        &format!("/api/v1/pages/{middle}"),
+        Some(&world.dm.cookie),
+        None,
+    )
+    .await;
+
+    // A trashed home page can't be chosen again, and neither can another universe's page.
+    assert_error(
+        app.call(
+            Method::PATCH,
+            &format!("/api/v1/universes/{universe}"),
+            Some(&world.dm.cookie),
+            Some(json!({"homePageId": middle})),
+        )
+        .await,
+        StatusCode::UNPROCESSABLE_ENTITY,
+        "invalid_home_page",
+    )
+    .await;
+    let elsewhere = world.universe("Elsewhere", everyone()).await;
+    let foreign = world
+        .page(elsewhere, "Foreign", everyone(), doc(vec![]), None)
+        .await;
+    assert_error(
+        app.call(
+            Method::PATCH,
+            &format!("/api/v1/universes/{universe}"),
+            Some(&world.dm.cookie),
+            Some(json!({"homePageId": foreign})),
+        )
+        .await,
+        StatusCode::UNPROCESSABLE_ENTITY,
+        "invalid_home_page",
+    )
+    .await;
+
+    let purged = app
+        .call(
+            Method::DELETE,
+            &format!("/api/v1/trash/{middle}"),
+            Some(&world.dm.cookie),
+            None,
+        )
+        .await;
+    assert_eq!(purged.status(), StatusCode::NO_CONTENT);
+    let (_, ballads) = page(&world, child, &world.dm.cookie).await;
+    assert_eq!(ballads["dm"]["parentId"], json!(parent), "children move up");
+    let (_, home) = get(&world, &format!("/api/v1/universes/{universe}"), &world.dm.cookie).await;
+    assert!(home["dm"].get("homePageId").is_none(), "the home page is cleared");
+    // Purging something that isn't in the trash is a 404.
+    assert_error(
+        app.call(
+            Method::DELETE,
+            &format!("/api/v1/trash/{parent}"),
+            Some(&world.dm.cookie),
+            None,
+        )
+        .await,
+        StatusCode::NOT_FOUND,
+        "not_found",
+    )
+    .await;
+}
+
+#[tokio::test]
+async fn tag_names_stay_unique() {
+    let world = World::new().await;
+    let universe = world.universe("Aldermoor", everyone()).await;
+    let id = world.page(universe, "Tower", everyone(), doc(vec![]), None).await;
+    world.update_page(id, json!({"tags": ["Lore", "Rumor"]})).await;
+    let (_, tags) = get(&world, "/api/v1/tags", &world.dm.cookie).await;
+    let rumor = tags
+        .as_array()
+        .unwrap()
+        .iter()
+        .find(|tag| tag["name"] == "Rumor")
+        .unwrap()["id"]
+        .as_str()
+        .unwrap()
+        .to_owned();
+    assert_error(
+        world
+            .app
+            .call(
+                Method::PATCH,
+                &format!("/api/v1/tags/{rumor}"),
+                Some(&world.dm.cookie),
+                Some(json!({"name": "LORE"})),
+            )
+            .await,
+        StatusCode::CONFLICT,
+        "tag_exists",
+    )
+    .await;
+    let renamed = world
+        .app
+        .call(
+            Method::PATCH,
+            &format!("/api/v1/tags/{rumor}"),
+            Some(&world.dm.cookie),
+            Some(json!({"name": "Rumours"})),
+        )
+        .await;
+    assert_eq!(body_json(renamed).await["name"], "Rumours");
+}
+
+#[tokio::test]
+async fn secret_blocks_may_only_name_players() {
+    let world = World::new().await;
+    let universe = world.universe("Aldermoor", everyone()).await;
+    let id = world.page(universe, "Tower", everyone(), doc(vec![]), None).await;
+    for audience in [only(&[world.dm.id]), only(&[Uuid::now_v7()])] {
+        let response = world
+            .update_page(id, json!({"body": doc(vec![secret(audience, "x")])}))
+            .await;
+        assert_eq!(response.status(), StatusCode::UNPROCESSABLE_ENTITY);
+        let error = body_json(response).await;
+        assert_eq!(error["error"]["code"], "unknown_player");
+        assert_eq!(error["error"]["field"], "body");
+    }
+    let ok = world
+        .update_page(id, json!({"body": doc(vec![secret(only(&[world.a.id]), "x")])}))
+        .await;
+    assert_eq!(ok.status(), StatusCode::OK);
+}
+
+#[tokio::test]
+async fn universes_can_be_renamed_after_a_listed_player_is_promoted() {
+    let world = World::new().await;
+    let universe = world.universe("Aldermoor", only(&[world.a.id])).await;
+    world
+        .app
+        .call(
+            Method::POST,
+            &format!("/api/v1/users/{}/promote", world.a.id),
+            Some(&world.dm.cookie),
+            None,
+        )
+        .await;
+    let renamed = world
+        .app
+        .call(
+            Method::PATCH,
+            &format!("/api/v1/universes/{universe}"),
+            Some(&world.dm.cookie),
+            Some(json!({"name": "Aldermoor Reborn"})),
+        )
+        .await;
+    assert_eq!(renamed.status(), StatusCode::OK);
+}

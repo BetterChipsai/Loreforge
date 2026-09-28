@@ -52,9 +52,16 @@ async fn each_player_sees_their_own_secrets() {
                 "zqpageatitlezq",
                 "zquniverseazq",
                 "zqinuniverseazq",
+                "zqpageasummaryzq",
+                "zquniverseasummaryzq",
+                "zqmentionlabelforazq",
+                "zqsharedtagzq",
             ][..],
         ),
-        (Who::PlayerB, &["zqsecretforbzq", "zqplayerbnamezq"][..]),
+        (
+            Who::PlayerB,
+            &["zqsecretforbzq", "zqplayerbnamezq", "zqsharedtagzq"][..],
+        ),
     ] {
         let cookie = fixture.actor(who).map(|actor| actor.cookie.clone());
         let joined: String = fixture
@@ -102,6 +109,40 @@ async fn conditional_requests_reveal_nothing() {
             assert_eq!(conditional.status(), StatusCode::NOT_MODIFIED, "{uri}");
         } else {
             assert_eq!(transcript(conditional).await, plain, "{uri}");
+        }
+    }
+}
+
+#[tokio::test]
+async fn another_viewers_etags_match_only_identical_content() {
+    // An ETag is a hash of the exact bytes a viewer receives (INV-4), so a DM's validator may
+    // only produce a 304 for a player when the player's content is byte-identical.
+    let fixture = Fixture::new().await;
+    let dm = fixture.world.dm.cookie.clone();
+    let player = fixture.world.b.cookie.clone();
+    for (_, uri) in fixture.get_requests() {
+        let dm_response = fixture.request(&uri, Some(&dm), None, None).await;
+        let Some(etag) = dm_response
+            .headers()
+            .get("etag")
+            .and_then(|value| value.to_str().ok())
+            .map(str::to_owned)
+        else {
+            continue;
+        };
+        let dm_body = common::body_bytes(dm_response).await;
+        let plain = fixture.request(&uri, Some(&player), None, None).await;
+        let plain_status = plain.status();
+        let plain_body = common::body_bytes(plain).await;
+        let conditional = fixture.request(&uri, Some(&player), None, Some(&etag)).await;
+        if conditional.status() == StatusCode::NOT_MODIFIED {
+            assert_eq!(plain_status, StatusCode::OK, "{uri}");
+            assert_eq!(
+                plain_body, dm_body,
+                "{uri}: a DM validator matched different content"
+            );
+        } else {
+            assert_eq!(conditional.status(), plain_status, "{uri}");
         }
     }
 }

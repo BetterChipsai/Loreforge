@@ -99,6 +99,15 @@ impl Fixture {
                 Some(json!({"summary": hide(sentinel("universedmsummary"), &[])})),
             )
             .await;
+        world
+            .app
+            .call(
+                Method::PATCH,
+                &format!("/api/v1/universes/{universe_a}"),
+                Some(&world.dm.cookie),
+                Some(json!({"summary": hide(sentinel("universeasummary"), &[PlayerA])})),
+            )
+            .await;
 
         // Pages in the open universe, each level narrowing in turn.
         let page_dm = world
@@ -120,6 +129,12 @@ impl Fixture {
                 only(&[a]),
                 doc(vec![paragraph(&hide(sentinel("pageabody"), &[PlayerA]))]),
                 None,
+            )
+            .await;
+        world
+            .update_page(
+                page_a,
+                json!({"summary": hide(sentinel("pageasummary"), &[PlayerA])}),
             )
             .await;
         // A visible page below a hidden one: it hangs under the root for players.
@@ -159,6 +174,8 @@ impl Fixture {
                 &hide(sentinel("secretfordm"), &[]),
                 &hide(sentinel("labelfordm"), &[]),
             ),
+            json!({"type": "secretBlock", "attrs": {"id": null, "audience": only(&[a]), "label": null},
+                   "content": [mention(page_child, &hide(sentinel("mentionlabelfora"), &[PlayerA]))]}),
             mention(page_dm, "a stranger"),
             mention(page_a, "the watcher"),
             mention(page_trashed, "the old bridge"),
@@ -169,7 +186,30 @@ impl Fixture {
         world
             .update_page(
                 page_open,
-                json!({"tags": ["Lore", hide(sentinel("dmtag"), &[])], "summary": "A busy square."}),
+                json!({"tags": [
+                    "Lore",
+                    hide(sentinel("dmtag"), &[]),
+                    hide(sentinel("sharedtag"), &[PlayerA, PlayerB]),
+                ], "summary": "A busy square."}),
+            )
+            .await;
+        let all_tags = body_json(world.app.get_as("/api/v1/tags", &world.dm.cookie).await).await;
+        let shared = all_tags
+            .as_array()
+            .unwrap()
+            .iter()
+            .find(|tag| tag["name"] == sentinel("sharedtag"))
+            .unwrap()["id"]
+            .as_str()
+            .unwrap()
+            .to_owned();
+        world
+            .app
+            .call(
+                Method::PATCH,
+                &format!("/api/v1/tags/{shared}"),
+                Some(&world.dm.cookie),
+                Some(json!({"playerVisible": true})),
             )
             .await;
         world

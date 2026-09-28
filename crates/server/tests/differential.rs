@@ -18,26 +18,29 @@ use serde_json::{Value, json};
 async fn hidden_and_missing_objects_answer_identically() {
     let fixture = Fixture::new().await;
     let ids = &fixture.ids;
-    let hidden_from_b = [
+    let hidden_from_a = vec![
         ids.universe_dm,
-        ids.universe_a,
         ids.page_dm,
-        ids.page_a,
         ids.page_trashed,
         ids.page_in_dm_universe,
-        ids.page_in_a_universe,
     ];
-    let cookie = fixture.world.b.cookie.clone();
-    for (_, uri) in fixture.get_requests() {
-        let unknown = ids.unknown.to_string();
-        if !uri.contains(&unknown) {
-            continue;
-        }
-        let missing = transcript(fixture.request(&uri, Some(&cookie), None, None).await).await;
-        for hidden in hidden_from_b {
-            let probe = uri.replace(&unknown, &hidden.to_string());
-            let answer = transcript(fixture.request(&probe, Some(&cookie), None, None).await).await;
-            assert_eq!(answer, missing, "{probe} differs from {uri}");
+    let mut hidden_from_b = hidden_from_a.clone();
+    hidden_from_b.extend([ids.universe_a, ids.page_a, ids.page_in_a_universe]);
+    let unknown = ids.unknown.to_string();
+    for (cookie, hidden_ids) in [
+        (fixture.world.a.cookie.clone(), hidden_from_a),
+        (fixture.world.b.cookie.clone(), hidden_from_b),
+    ] {
+        for (_, uri) in fixture.get_requests() {
+            if !uri.contains(&unknown) {
+                continue;
+            }
+            let missing = transcript(fixture.request(&uri, Some(&cookie), None, None).await).await;
+            for hidden in &hidden_ids {
+                let probe = uri.replace(&unknown, &hidden.to_string());
+                let answer = transcript(fixture.request(&probe, Some(&cookie), None, None).await).await;
+                assert_eq!(answer, missing, "{probe} differs from {uri}");
+            }
         }
     }
 }
@@ -51,14 +54,16 @@ async fn viewing_as_a_player_matches_that_player_exactly() {
         if operation == "getMe" {
             continue;
         }
-        let as_player = transcript(fixture.request(&uri, Some(&world.a.cookie), None, None).await).await;
-        let viewing_as = transcript(
-            fixture
-                .request(&uri, Some(&world.dm.cookie), Some(world.a.id), None)
-                .await,
-        )
-        .await;
-        assert_eq!(viewing_as, as_player, "{uri}");
+        for player in [&world.a, &world.b] {
+            let as_player = transcript(fixture.request(&uri, Some(&player.cookie), None, None).await).await;
+            let viewing_as = transcript(
+                fixture
+                    .request(&uri, Some(&world.dm.cookie), Some(player.id), None)
+                    .await,
+            )
+            .await;
+            assert_eq!(viewing_as, as_player, "{uri} as {}", player.username);
+        }
     }
 }
 
@@ -82,10 +87,12 @@ async fn changes_a_player_cannot_see_leave_their_responses_untouched() {
             block["attrs"]["label"] = json!("changed");
         }
     }
-    blocks.push(
-        json!({"type": "secretBlock", "attrs": {"id": null, "audience": only(&[world.a.id]), "label": null},
-                       "content": [paragraph("a new secret for a")]}),
-    );
+    // A new block for A that mentions a page B can see: no preview or backlink may appear for B.
+    blocks.push(json!({
+        "type": "secretBlock",
+        "attrs": {"id": null, "audience": only(&[world.a.id]), "label": null},
+        "content": [paragraph("a new secret for a"), mention(ids.page_child, "the toll house")],
+    }));
     let changed = world
         .update_page(ids.page_open, json!({"body": doc(blocks)}))
         .await;
@@ -93,7 +100,7 @@ async fn changes_a_player_cannot_see_leave_their_responses_untouched() {
     world
         .update_page(
             ids.page_open,
-            json!({"tags": ["Lore", "zqdmtagzq", "another dm tag"]}),
+            json!({"tags": ["Lore", "zqdmtagzq", "zqsharedtagzq", "another dm tag"]}),
         )
         .await;
 
