@@ -516,7 +516,9 @@
     "sameAsPage": "Alle, die die Seite sehen",
     "sameAsSection": "Alle, die den Abschnitt sehen",
     "noRelations": "Noch keine.",
-    "removeRelation": "Beziehung zu {{page}} entfernen"
+    "removeRelation": "Beziehung zu {{page}} entfernen",
+    "sessionNumber": "Sitzung {{number}}",
+    "dateRange": "{{start}} bis {{end}}"
   },
   "relation": {
     "title": "Beziehungen",
@@ -571,6 +573,7 @@
     "notableCharacters": "Bekannte Figuren",
     "charactersHere": "Figuren hier",
     "sessions": "Sitzungen",
-    "sessionNumbered": "Sitzung {{number}}: {{title}}"
+    "sessionNumbered": "Sitzung {{number}}: {{title}}",
+    "mentioned": "In dieser Sitzung erwähnt"
   }
 }

@@ -26,6 +26,7 @@ import { Button } from '@/components/ui/button'
 import { ConfirmDialog } from '@/components/ui/dialog'
 import { DerivedLists } from '@/kinds/DerivedLists'
 import { kindMeta } from '@/kinds/meta'
+import { kindModule } from '@/kinds/registry'
 import { RelationsPanel } from '@/kinds/relations/RelationsPanel'
 import { type SheetData, sheetData, sheetRequest, slotOf, withSectionAudience, withSlot } from '@/kinds/sheet'
 import { type DmTools as SheetDmTools, SheetView } from '@/kinds/SheetView'
@@ -131,6 +132,7 @@ export function PageDisplay({ page, scope }: { page: PageView; scope: ViewerScop
         </nav>
         <header>
           <h1 className="font-serif text-2xl font-semibold md:text-3xl">{page.title}</h1>
+          <KindSubtitle page={page} />
           {page.summary ? (
             <p className="mt-2 max-w-[68ch] font-serif text-read text-muted">{page.summary}</p>
           ) : null}
@@ -466,5 +468,16 @@ function StillHidden({
         </ul>
       )}
     </aside>
+  )
+}
+
+/** The kind's line under the title (an epithet, a session's number and dates…), from the viewer's sheet. */
+function KindSubtitle({ page }: { page: PageView }) {
+  const Subtitle = kindModule(page.kind).Subtitle
+  if (!Subtitle || !page.sheet) return null
+  return (
+    <div className="mt-1 text-sm text-muted">
+      <Subtitle page={page} sheet={sheetData(page.sheet)} />
+    </div>
   )
 }

@@ -83,6 +83,15 @@ export function DerivedLists({ page }: { page: PageView }) {
           </ul>
         </section>
       ) : null}
+      {page.kind === 'sessionLog' && page.mentions?.length ? (
+        // SPEC §6.4: the pages this session mentions that the viewer can see.
+        <section aria-labelledby="page-mentioned" className="mt-10 border-t border-line pt-4">
+          <h2 id="page-mentioned" className="text-sm font-medium text-muted">
+            {t('derived.mentioned')}
+          </h2>
+          <PageLinks pages={page.mentions} />
+        </section>
+      ) : null}
       {derived?.sessions?.length ? (
         <section aria-labelledby="page-sessions" className="mt-10 border-t border-line pt-4">
           <h2 id="page-sessions" className="text-sm font-medium text-muted">

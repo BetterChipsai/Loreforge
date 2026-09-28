@@ -516,7 +516,9 @@
     "sameAsPage": "Everyone who can see the page",
     "sameAsSection": "Everyone who can see the section",
     "noRelations": "None yet.",
-    "removeRelation": "Remove the relation to {{page}}"
+    "removeRelation": "Remove the relation to {{page}}",
+    "sessionNumber": "Session {{number}}",
+    "dateRange": "{{start}} to {{end}}"
   },
   "relation": {
     "title": "Relationships",
@@ -571,6 +573,7 @@
     "notableCharacters": "Notable characters",
     "charactersHere": "Characters here",
     "sessions": "Sessions",
-    "sessionNumbered": "Session {{number}}: {{title}}"
+    "sessionNumbered": "Session {{number}}: {{title}}",
+    "mentioned": "Mentioned in this session"
   }
 }
