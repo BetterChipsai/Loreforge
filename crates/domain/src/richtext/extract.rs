@@ -82,6 +82,47 @@ fn collect_mentions(blocks: &[Block], out: &mut BTreeSet<Uuid>) {
     }
 }
 
+/// The inline text of every paragraph, heading and table cell (and secret-block labels), without
+/// list numbers, quote markers or other structure. Moving text between a paragraph, a list, a
+/// quote or a table doesn't change its units, so comparisons see through reorganizing.
+pub fn extract_text_units(doc: &Doc) -> Vec<String> {
+    let mut units = Vec::new();
+    collect_units(&doc.blocks, &mut units);
+    units
+}
+
+fn collect_units(blocks: &[Block], out: &mut Vec<String>) {
+    for block in blocks {
+        match block {
+            Block::Paragraph(content) | Block::Heading { content, .. } => {
+                let text = inline_text(content);
+                let text = text.trim();
+                if !text.is_empty() {
+                    out.push(text.to_owned());
+                }
+            }
+            Block::BulletList(items) | Block::OrderedList { items, .. } => {
+                for item in items {
+                    collect_units(&item.0, out);
+                }
+            }
+            Block::Blockquote(content) => collect_units(content, out),
+            Block::Table(rows) => {
+                for cell in rows.iter().flat_map(|row| &row.0) {
+                    collect_units(&cell.content, out);
+                }
+            }
+            Block::Secret(secret) => {
+                if let Some(label) = &secret.label {
+                    out.push(label.clone());
+                }
+                collect_units(&secret.content, out);
+            }
+            Block::HorizontalRule => {}
+        }
+    }
+}
+
 /// The document as lines of plain text, one per paragraph-like block, for diffs and search.
 /// Secret blocks are introduced by a marker line naming their audience kind.
 pub fn extract_text_lines(doc: &Doc) -> Vec<String> {

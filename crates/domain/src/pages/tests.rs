@@ -388,6 +388,56 @@ fn restoring_widens_when_hidden_text_would_become_visible() {
     assert!(restore_widens(&current, &wider));
 }
 
+fn ordered(items: &[&str]) -> Value {
+    json!({"type": "orderedList", "attrs": {"start": 1}, "content": items.iter().map(|item| {
+        json!({"type": "listItem", "content": [paragraph(item)]})
+    }).collect::<Vec<_>>()})
+}
+
+#[test]
+fn restoring_sees_through_lists_quotes_and_labels() {
+    // "Beta" moved from a numbered list into a DM-only block, renumbered there.
+    let current = doc(json!([
+        ordered(&["Alpha"]),
+        {"type": "secretBlock", "attrs": {"id": null, "audience": {"kind": "dm"}, "label": null}, "content": [ordered(&["Beta"])]},
+    ]));
+    let older = doc(json!([ordered(&["Alpha", "Beta"])]));
+    assert!(restore_widens(&current, &older), "renumbered list item");
+
+    // A quote made secret, restored as a plain paragraph.
+    let current = doc(json!([
+        {"type": "secretBlock", "attrs": {"id": null, "audience": {"kind": "dm"}, "label": null},
+         "content": [{"type": "blockquote", "content": [paragraph("the oath")]}]},
+    ]));
+    assert!(
+        restore_widens(&current, &doc(json!([paragraph("the oath")]))),
+        "quote to paragraph"
+    );
+
+    // A secret block's label (DM-only) restored as text.
+    let current = doc(json!([
+        {"type": "secretBlock", "attrs": {"id": null, "audience": {"kind": "dm"}, "label": "The heir lives"},
+         "content": [paragraph("details")]},
+    ]));
+    assert!(
+        restore_widens(&current, &doc(json!([paragraph("The heir lives")]))),
+        "label"
+    );
+
+    // Table cells count one by one.
+    let current = doc(json!([
+        {"type": "secretBlock", "attrs": {"id": null, "audience": {"kind": "dm"}, "label": null},
+         "content": [paragraph("vault code")]},
+    ]));
+    let table = doc(
+        json!([{"type": "table", "content": [{"type": "tableRow", "content": [
+            {"type": "tableCell", "attrs": {"colspan": 1, "rowspan": 1, "colwidth": null}, "content": [paragraph("vault code")]},
+            {"type": "tableCell", "attrs": {"colspan": 1, "rowspan": 1, "colwidth": null}, "content": [paragraph("other")]}
+        ]}]}]),
+    );
+    assert!(restore_widens(&current, &table), "table cell");
+}
+
 #[test]
 fn diffs_show_what_restoring_changes() {
     let current = RevisionSnapshot::new("Tower".into(), None, doc(json!([paragraph("new line")])), vec![]);

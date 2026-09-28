@@ -101,7 +101,7 @@ fn rejects_unknown_nodes_marks_and_attributes() {
     rejects(
         &doc(vec![paragraph(vec![
             json!({"type": "text", "text": "x", "marks": [
-                {"type": "link", "attrs": {"href": "https://a.example", "class": "evil"}}
+                {"type": "link", "attrs": {"href": "https://a.example", "onclick": "evil()"}}
             ]}),
         ])]),
         "rich_text_invalid",
@@ -200,6 +200,83 @@ fn pin_descriptions_allow_only_simple_formatting() {
 }
 
 #[test]
+fn mentions_keep_their_formatting_even_when_hidden() {
+    let hidden = Uuid::from_u128(0x103);
+    let value = doc(vec![paragraph(vec![
+        json!({"type": "text", "text": "Ask ", "marks": [{"type": "bold"}]}),
+        json!({"type": "pageMention", "attrs": {"pageId": hidden, "label": "the heir"}, "marks": [{"type": "bold"}]}),
+    ])]);
+    let parsed = validate(&value, Profile::Full).unwrap();
+    assert_eq!(validate(&parsed.to_json(), Profile::Full).unwrap(), parsed);
+    // For a player who can't see the target, the label reads exactly like bold text typed there.
+    let typed = validate(
+        &doc(vec![paragraph(vec![
+            json!({"type": "text", "text": "Ask the heir", "marks": [{"type": "bold"}]}),
+        ])]),
+        Profile::Full,
+    )
+    .unwrap();
+    let player = Viewer::new(A, Role::Player);
+    assert_eq!(
+        project(&parsed, &player, &Audience::AllPlayers, &mention_visible),
+        typed
+    );
+}
+
+#[test]
+fn attributes_pasted_from_other_sites_are_dropped() {
+    // TipTap copies these verbatim from pasted HTML (<a class target title>, <ol type>).
+    let value = doc(vec![
+        paragraph(vec![
+            json!({"type": "text", "text": "wiki", "marks": [{"type": "link", "attrs": {
+                "href": "https://en.wikipedia.org/wiki/Tea", "target": "_self", "rel": null,
+                "class": "external text", "title": 2024
+            }}]}),
+        ]),
+        json!({"type": "orderedList", "attrs": {"start": 1, "type": "a"}, "content": [
+            {"type": "listItem", "content": [paragraph(vec![text("x")])]}
+        ]}),
+        json!({"type": "orderedList", "attrs": {"start": 1, "type": 1}, "content": [
+            {"type": "listItem", "content": [paragraph(vec![text("y")])]}
+        ]}),
+    ]);
+    let parsed = validate(&value, Profile::Full).unwrap();
+    let canonical = parsed.to_json().to_string();
+    for dropped in ["external text", "_self", "2024", "\"type\":\"a\""] {
+        assert!(!canonical.contains(dropped), "{dropped} kept in {canonical}");
+    }
+    // Structured values are never accepted, even where strings are dropped.
+    rejects(
+        &doc(vec![paragraph(vec![
+            json!({"type": "text", "text": "x", "marks": [
+                {"type": "link", "attrs": {"href": "https://a.example", "class": {"x": 1}}}
+            ]}),
+        ])]),
+        "rich_text_invalid",
+    );
+}
+
+#[test]
+fn the_document_node_takes_no_attributes() {
+    rejects(
+        &json!({"type": "doc", "attrs": {"x": 1}, "content": [paragraph(vec![text("a")])]}),
+        "rich_text_invalid",
+    );
+}
+
+#[test]
+fn secret_block_player_lists_are_capped() {
+    let players: Vec<Uuid> = (0..101).map(Uuid::from_u128).collect();
+    rejects(
+        &doc(vec![
+            json!({"type": "secretBlock", "attrs": {"audience": {"kind": "players", "players": players}},
+                         "content": [paragraph(vec![text("x")])]}),
+        ]),
+        "rich_text_too_large",
+    );
+}
+
+#[test]
 fn oversized_documents_are_rejected() {
     let mut value = paragraph(vec![text("deep")]);
     for _ in 0..40 {
@@ -227,8 +304,8 @@ fn arb_audience() -> impl Strategy<Value = Audience> {
 
 /// A plain block with a mention of one of four pages (two of them hidden from players).
 fn arb_plain_block() -> impl Strategy<Value = Block> {
-    (0u128..4, "[a-z ]{1,12}").prop_map(|(page, words)| {
-        Block::Paragraph(vec![
+    (0u128..4, "[a-z ]{1,12}", 0u8..6, any::<bool>()).prop_map(|(page, words, shape, bold)| {
+        let inlines = vec![
             Inline::Text {
                 text: words,
                 marks: Marks::default(),
@@ -236,8 +313,33 @@ fn arb_plain_block() -> impl Strategy<Value = Block> {
             Inline::Mention(Mention {
                 page_id: Uuid::from_u128(0x100 + page),
                 label: format!("page{page}"),
+                marks: Marks {
+                    bold,
+                    ..Marks::default()
+                },
             }),
-        ])
+        ];
+        let paragraph = Block::Paragraph(inlines.clone());
+        match shape {
+            0 => paragraph,
+            1 => Block::Heading {
+                level: 2,
+                content: inlines,
+            },
+            2 => Block::BulletList(vec![ListItem(vec![paragraph])]),
+            3 => Block::OrderedList {
+                start: 3,
+                items: vec![ListItem(vec![paragraph])],
+            },
+            4 => Block::Blockquote(vec![paragraph]),
+            _ => Block::Table(vec![TableRow(vec![TableCell {
+                header: false,
+                colspan: 1,
+                rowspan: 1,
+                colwidth: None,
+                content: vec![paragraph],
+            }])]),
+        }
     })
 }
 
@@ -299,6 +401,34 @@ fn mention_visible(page: Uuid) -> bool {
 }
 
 proptest! {
+    #[test]
+    fn refs_carry_the_widest_slot_of_each_target(doc in arb_doc()) {
+        // Plain content inherits the container (None); otherwise the union of the blocks' audiences.
+        let mut plain = std::collections::BTreeSet::new();
+        let mut slots: std::collections::BTreeMap<Uuid, Audience> = std::collections::BTreeMap::new();
+        for block in &doc.blocks {
+            let single = Doc { blocks: vec![block.clone()] };
+            for target in mentioned_pages(&single) {
+                match block {
+                    Block::Secret(secret) => {
+                        let merged = slots.get(&target).map_or_else(|| secret.audience.clone(), |slot| slot.union(&secret.audience));
+                        slots.insert(target, merged);
+                    }
+                    _ => {
+                        plain.insert(target);
+                    }
+                }
+            }
+        }
+        for reference in extract_refs(&doc) {
+            if plain.contains(&reference.target) {
+                prop_assert_eq!(reference.slot, None);
+            } else {
+                prop_assert_eq!(reference.slot.as_ref(), slots.get(&reference.target));
+            }
+        }
+    }
+
     #[test]
     fn canonical_documents_round_trip(doc in arb_doc()) {
         prop_assert_eq!(validate(&doc.to_json(), Profile::Full).unwrap(), doc);

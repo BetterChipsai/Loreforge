@@ -10,7 +10,7 @@ use uuid::Uuid;
 
 use crate::accounts::{NotPermitted, Role};
 use crate::audience::Audience;
-use crate::richtext::{self, Block, Doc, extract_text_lines};
+use crate::richtext::{self, Doc, extract_text_lines, extract_text_units};
 use crate::viewer::Viewer;
 use crate::visibility::Projected;
 
@@ -153,11 +153,12 @@ pub fn restore_widens(current: &Doc, restored: &Doc) -> bool {
             players.extend(ids.iter().copied());
         }
     }
-    let existing: HashSet<String> = extract_text_lines(&unwrap_secrets(current)).into_iter().collect();
+    // Everything the current version holds, hidden or not, secret-block labels included.
+    let existing: HashSet<String> = extract_text_units(current).into_iter().collect();
     let all_visible = |_: Uuid| true;
     players.into_iter().any(|id| {
         let player = Viewer::new(id, Role::Player);
-        let seen_now: HashSet<String> = extract_text_lines(&richtext::project(
+        let seen_now: HashSet<String> = extract_text_units(&richtext::project(
             current,
             &player,
             &Audience::AllPlayers,
@@ -165,27 +166,15 @@ pub fn restore_widens(current: &Doc, restored: &Doc) -> bool {
         ))
         .into_iter()
         .collect();
-        extract_text_lines(&richtext::project(
+        extract_text_units(&richtext::project(
             restored,
             &player,
             &Audience::AllPlayers,
             &all_visible,
         ))
         .into_iter()
-        .any(|line| !line.trim().is_empty() && !seen_now.contains(&line) && existing.contains(&line))
+        .any(|unit| !seen_now.contains(&unit) && existing.contains(&unit))
     })
-}
-
-/// The document with every secret block's content spliced in as plain content.
-fn unwrap_secrets(doc: &Doc) -> Doc {
-    let mut blocks = Vec::with_capacity(doc.blocks.len());
-    for block in &doc.blocks {
-        match block {
-            Block::Secret(secret) => blocks.extend(secret.content.iter().cloned()),
-            other => blocks.push(other.clone()),
-        }
-    }
-    Doc { blocks }
 }
 
 pub fn project_revisions(

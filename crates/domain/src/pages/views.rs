@@ -125,6 +125,9 @@ pub struct StillHiddenView {
     /// The start of the hidden text, to recognize it by.
     #[serde(skip_serializing_if = "Option::is_none")]
     pub excerpt: Option<String>,
+    /// The audience set on the element itself. When it is already all players, a container
+    /// (the universe or the page) is what hides it.
+    pub audience: Audience,
     pub effective_audience: Audience,
 }
 
@@ -383,6 +386,7 @@ fn dm_view(
             id: page.id,
             label: None,
             excerpt: None,
+            audience: page.audience.clone(),
             effective_audience: page_audience.clone(),
         });
     }
@@ -397,6 +401,7 @@ fn dm_view(
                 id: secret.id,
                 label: secret.label.clone(),
                 excerpt: excerpt(&lines),
+                audience: secret.audience.clone(),
                 effective_audience: effective,
             });
         }

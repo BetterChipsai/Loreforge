@@ -11,7 +11,7 @@
 
 use uuid::Uuid;
 
-use super::model::{Block, Doc, Inline, ListItem, Marks, TableCell, TableRow};
+use super::model::{Block, Doc, Inline, ListItem, TableCell, TableRow};
 use super::validate::push_inline;
 use crate::audience::Audience;
 use crate::viewer::Viewer;
@@ -103,9 +103,10 @@ fn project_inlines(inlines: &[Inline], mentions: &impl MentionVisibility) -> Vec
     let mut projected = Vec::with_capacity(inlines.len());
     for inline in inlines {
         let next = match inline {
+            // The label keeps the mention's formatting, so it reads like text typed that way.
             Inline::Mention(mention) if !mentions.is_visible(mention.page_id) => Inline::Text {
                 text: mention.label.clone(),
-                marks: Marks::default(),
+                marks: mention.marks.clone(),
             },
             other => other.clone(),
         };

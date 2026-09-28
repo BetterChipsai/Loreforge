@@ -78,6 +78,8 @@ pub enum Inline {
 pub struct Mention {
     pub page_id: Uuid,
     pub label: String,
+    /// Formatting applied over the mention (e.g. a bold sentence that contains it).
+    pub marks: Marks,
 }
 
 /// The marks on a run of text.
@@ -238,11 +240,18 @@ fn inlines_json(inlines: &[Inline]) -> Vec<Value> {
                 }
                 Value::Object(object)
             }
-            Inline::Mention(mention) => node(
-                "pageMention",
-                Some(json!({ "pageId": mention.page_id, "label": mention.label })),
-                None,
-            ),
+            Inline::Mention(mention) => {
+                let mut object = Map::new();
+                object.insert("type".to_owned(), Value::from("pageMention"));
+                object.insert(
+                    "attrs".to_owned(),
+                    json!({ "pageId": mention.page_id, "label": mention.label }),
+                );
+                if let Some(marks) = mention.marks.to_json() {
+                    object.insert("marks".to_owned(), marks);
+                }
+                Value::Object(object)
+            }
         })
         .collect()
 }

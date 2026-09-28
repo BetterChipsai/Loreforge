@@ -38,6 +38,7 @@ const MAX_SECRET_LABEL_CHARS: usize = 100;
 const MAX_HREF_CHARS: usize = 2_048;
 const MAX_SPAN: u64 = 100;
 const MAX_COLWIDTH: u64 = 10_000;
+const MAX_AUDIENCE_PLAYERS: usize = 100;
 
 /// Why a document was rejected. `code` is stable and safe to send; `path` is for logs.
 #[derive(Debug, Clone, PartialEq, Eq)]
@@ -83,6 +84,7 @@ pub fn validate(value: &Value, profile: Profile) -> Result<Doc, RichTextError> {
         secret_ids: HashSet::new(),
     };
     let object = validator.node(value, "$", "doc")?;
+    attrs(object, "$", &[])?;
     let blocks = validator.children(object, "$", 0, Context::Doc)?;
     Ok(Doc { blocks })
 }
@@ -205,7 +207,7 @@ impl Validator {
                 let attrs = attrs(
                     object,
                     path,
-                    &[("start", AttrRule::Keep), ("type", AttrRule::Null)],
+                    &[("start", AttrRule::Keep), ("type", AttrRule::AnyScalar)],
                 )?;
                 let start = match attrs.get("start") {
                     None | Some(Value::Null) => 1,
@@ -259,6 +261,12 @@ impl Validator {
                     .filter(|value| !value.is_null())
                     .and_then(|value| serde_json::from_value(value.clone()).ok())
                     .ok_or_else(|| invalid(path))?;
+                if audience
+                    .player_ids()
+                    .is_some_and(|ids| ids.len() > MAX_AUDIENCE_PLAYERS)
+                {
+                    return Err(error("rich_text_too_large", path));
+                }
                 let label = match attrs.get("label") {
                     None | Some(Value::Null) => None,
                     Some(Value::String(label)) => {
@@ -429,8 +437,7 @@ impl Validator {
                         &child_path,
                         &[("pageId", AttrRule::Keep), ("label", AttrRule::Keep)],
                     )?;
-                    no_marks_or_text(child_object, &child_path)?;
-                    if child_object.contains_key("content") {
+                    if child_object.contains_key("content") || child_object.contains_key("text") {
                         return Err(invalid(&child_path));
                     }
                     let page_id = attrs
@@ -450,6 +457,7 @@ impl Validator {
                     Inline::Mention(Mention {
                         page_id,
                         label: label.to_owned(),
+                        marks: self.marks(child_object, &child_path)?,
                     })
                 }
                 _ => return Err(invalid(&child_path)),
@@ -484,18 +492,19 @@ impl Validator {
                     &[
                         ("href", AttrRule::Keep),
                         ("target", AttrRule::Keep),
-                        ("rel", AttrRule::AnyString),
-                        ("class", AttrRule::Null),
-                        ("title", AttrRule::AnyString),
+                        ("rel", AttrRule::AnyScalar),
+                        ("class", AttrRule::AnyScalar),
+                        ("title", AttrRule::AnyScalar),
                     ],
                 )?;
                 let href = attrs
                     .get("href")
                     .and_then(Value::as_str)
                     .ok_or_else(|| invalid(&mark_path))?;
+                // Any other target (e.g. a pasted "_self") just opens in the same tab.
                 let new_tab = match attrs.get("target") {
                     None | Some(Value::Null) => false,
-                    Some(Value::String(target)) if target == "_blank" => true,
+                    Some(Value::String(target)) => target == "_blank",
                     Some(_) => return Err(invalid(&mark_path)),
                 };
                 if marks.link.is_some() {
@@ -590,8 +599,9 @@ enum AttrRule {
     Keep,
     /// Must be null (TipTap emits it with a null default); dropped.
     Null,
-    /// Null or any string; dropped (e.g. link `rel`, which the renderer always sets itself).
-    AnyString,
+    /// Null, a string, number or boolean; dropped. For attributes TipTap copies verbatim from
+    /// pasted HTML (link `class`/`title`/`rel`, list `type`), which we never store.
+    AnyScalar,
 }
 
 /// Checks a node's `attrs` against the allowed keys. Returns the attrs to read (empty if none).
@@ -612,7 +622,11 @@ fn attrs(
         let ok = match rule {
             AttrRule::Keep => true,
             AttrRule::Null => value.is_null(),
-            AttrRule::AnyString => value.is_null() || value.as_str().is_some_and(|s| s.len() <= 512),
+            AttrRule::AnyScalar => match value {
+                Value::Null | Value::Bool(_) | Value::Number(_) => true,
+                Value::String(s) => s.len() <= 512,
+                Value::Array(_) | Value::Object(_) => false,
+            },
         };
         if !ok {
             return Err(invalid(path));
