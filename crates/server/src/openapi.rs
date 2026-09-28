@@ -3,8 +3,10 @@
 
 use loreforge_domain::brand::brand;
 use utoipa::OpenApi;
-use utoipa::openapi::path::Operation;
+use utoipa::openapi::Required;
+use utoipa::openapi::path::{Operation, ParameterBuilder, ParameterIn};
 use utoipa::openapi::schema::Schema;
+use utoipa::openapi::schema::{KnownFormat, ObjectBuilder, SchemaFormat, Type};
 use utoipa::openapi::security::{ApiKey, ApiKeyValue, SecurityScheme};
 use utoipa::openapi::{ContentBuilder, License, OpenApi as OpenApiDocument, Ref, RefOr, ResponseBuilder};
 
@@ -65,6 +67,7 @@ pub(crate) fn finalize(mut document: OpenApiDocument) -> OpenApiDocument {
         ] {
             if let Some(operation) = operation {
                 add_shared_responses(operation, safe);
+                add_view_as_header(operation);
             }
         }
     }
@@ -114,6 +117,25 @@ fn add_shared_responses(operation: &mut Operation, safe: bool) {
                                or a DM viewing as a player tried to change something (view-as is read-only).";
         ensure(operation, "403", REFUSED, Some(REFUSED));
     }
+}
+
+/// Every API request may carry `X-View-As` (SPEC §4): a DM then sees exactly what that player
+/// sees, read-only.
+fn add_view_as_header(operation: &mut Operation) {
+    let parameter = ParameterBuilder::new()
+        .name("X-View-As")
+        .parameter_in(ParameterIn::Header)
+        .required(Required::False)
+        .description(Some(
+            "DMs only: the id of an active player to view the wiki as. Requests become read-only.",
+        ))
+        .schema(Some(
+            ObjectBuilder::new()
+                .schema_type(Type::String)
+                .format(Some(SchemaFormat::KnownFormat(KnownFormat::Uuid))),
+        ))
+        .build();
+    operation.parameters.get_or_insert_with(Vec::new).push(parameter);
 }
 
 /// Adds the error response with `fresh` as its description when the operation doesn't document

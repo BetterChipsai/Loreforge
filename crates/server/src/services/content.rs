@@ -127,6 +127,22 @@ pub async fn page_view(
 
 /// Checks that every player named in an audience is a player account.
 pub async fn validate_audience(conn: &mut SqliteConnection, audience: &Audience) -> Result<(), ApiError> {
+    check_players(conn, audience, "audience").await
+}
+
+/// Checks the audiences of every secret block in a body the same way (only player accounts).
+pub async fn validate_body_audiences(conn: &mut SqliteConnection, body: &Doc) -> Result<(), ApiError> {
+    for secret in body.secret_blocks() {
+        check_players(&mut *conn, &secret.audience, "body").await?;
+    }
+    Ok(())
+}
+
+async fn check_players(
+    conn: &mut SqliteConnection,
+    audience: &Audience,
+    field: &'static str,
+) -> Result<(), ApiError> {
     if let Some(ids) = audience.player_ids() {
         let ids: Vec<Uuid> = ids.iter().copied().collect();
         let found = users::count_players(&mut *conn, &ids).await?;
@@ -134,7 +150,7 @@ pub async fn validate_audience(conn: &mut SqliteConnection, audience: &Audience)
             return Err(ApiError::invalid_field(
                 "unknown_player",
                 "The audience names an account that isn't a player.",
-                "audience",
+                field,
             ));
         }
     }

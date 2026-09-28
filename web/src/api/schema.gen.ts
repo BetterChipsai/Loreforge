@@ -922,6 +922,11 @@ export interface components {
             label?: string | null;
             /** @description The start of the hidden text, to recognize it by. */
             excerpt?: string | null;
+            /**
+             * @description The audience set on the element itself. When it is already all players, a container
+             *     (the universe or the page) is what hides it.
+             */
+            audience: components["schemas"]["Audience"];
             effectiveAudience: components["schemas"]["Audience"];
         };
         /** @description A tag in DM tag management. */
@@ -1063,7 +1068,10 @@ export interface operations {
     updateAccount: {
         parameters: {
             query?: never;
-            header?: never;
+            header?: {
+                /** @description DMs only: the id of an active player to view the wiki as. Requests become read-only. */
+                "X-View-As"?: string;
+            };
             path?: never;
             cookie?: never;
         };
@@ -1141,7 +1149,10 @@ export interface operations {
     changePassword: {
         parameters: {
             query?: never;
-            header?: never;
+            header?: {
+                /** @description DMs only: the id of an active player to view the wiki as. Requests become read-only. */
+                "X-View-As"?: string;
+            };
             path?: never;
             cookie?: never;
         };
@@ -1226,7 +1237,10 @@ export interface operations {
     login: {
         parameters: {
             query?: never;
-            header?: never;
+            header?: {
+                /** @description DMs only: the id of an active player to view the wiki as. Requests become read-only. */
+                "X-View-As"?: string;
+            };
             path?: never;
             cookie?: never;
         };
@@ -1313,7 +1327,10 @@ export interface operations {
     logout: {
         parameters: {
             query?: never;
-            header?: never;
+            header?: {
+                /** @description DMs only: the id of an active player to view the wiki as. Requests become read-only. */
+                "X-View-As"?: string;
+            };
             path?: never;
             cookie?: never;
         };
@@ -1349,7 +1366,10 @@ export interface operations {
     logoutEverywhere: {
         parameters: {
             query?: never;
-            header?: never;
+            header?: {
+                /** @description DMs only: the id of an active player to view the wiki as. Requests become read-only. */
+                "X-View-As"?: string;
+            };
             path?: never;
             cookie?: never;
         };
@@ -1394,7 +1414,10 @@ export interface operations {
     getMe: {
         parameters: {
             query?: never;
-            header?: never;
+            header?: {
+                /** @description DMs only: the id of an active player to view the wiki as. Requests become read-only. */
+                "X-View-As"?: string;
+            };
             path?: never;
             cookie?: never;
         };
@@ -1432,7 +1455,10 @@ export interface operations {
     completePasswordReset: {
         parameters: {
             query?: never;
-            header?: never;
+            header?: {
+                /** @description DMs only: the id of an active player to view the wiki as. Requests become read-only. */
+                "X-View-As"?: string;
+            };
             path?: never;
             cookie?: never;
         };
@@ -1510,7 +1536,10 @@ export interface operations {
     inspectPasswordReset: {
         parameters: {
             query?: never;
-            header?: never;
+            header?: {
+                /** @description DMs only: the id of an active player to view the wiki as. Requests become read-only. */
+                "X-View-As"?: string;
+            };
             path?: never;
             cookie?: never;
         };
@@ -1588,7 +1617,10 @@ export interface operations {
     completeSetup: {
         parameters: {
             query?: never;
-            header?: never;
+            header?: {
+                /** @description DMs only: the id of an active player to view the wiki as. Requests become read-only. */
+                "X-View-As"?: string;
+            };
             path?: never;
             cookie?: never;
         };
@@ -1675,7 +1707,10 @@ export interface operations {
     getSetupStatus: {
         parameters: {
             query?: never;
-            header?: never;
+            header?: {
+                /** @description DMs only: the id of an active player to view the wiki as. Requests become read-only. */
+                "X-View-As"?: string;
+            };
             path?: never;
             cookie?: never;
         };
@@ -1704,7 +1739,10 @@ export interface operations {
     getHealth: {
         parameters: {
             query?: never;
-            header?: never;
+            header?: {
+                /** @description DMs only: the id of an active player to view the wiki as. Requests become read-only. */
+                "X-View-As"?: string;
+            };
             path?: never;
             cookie?: never;
         };
@@ -1742,7 +1780,10 @@ export interface operations {
     listInvites: {
         parameters: {
             query?: never;
-            header?: never;
+            header?: {
+                /** @description DMs only: the id of an active player to view the wiki as. Requests become read-only. */
+                "X-View-As"?: string;
+            };
             path?: never;
             cookie?: never;
         };
@@ -1789,7 +1830,10 @@ export interface operations {
     createInvite: {
         parameters: {
             query?: never;
-            header?: never;
+            header?: {
+                /** @description DMs only: the id of an active player to view the wiki as. Requests become read-only. */
+                "X-View-As"?: string;
+            };
             path?: never;
             cookie?: never;
         };
@@ -1867,7 +1911,10 @@ export interface operations {
     acceptInvite: {
         parameters: {
             query?: never;
-            header?: never;
+            header?: {
+                /** @description DMs only: the id of an active player to view the wiki as. Requests become read-only. */
+                "X-View-As"?: string;
+            };
             path?: never;
             cookie?: never;
         };
@@ -1954,7 +2001,10 @@ export interface operations {
     inspectInvite: {
         parameters: {
             query?: never;
-            header?: never;
+            header?: {
+                /** @description DMs only: the id of an active player to view the wiki as. Requests become read-only. */
+                "X-View-As"?: string;
+            };
             path?: never;
             cookie?: never;
         };
@@ -2032,7 +2082,10 @@ export interface operations {
     revokeInvite: {
         parameters: {
             query?: never;
-            header?: never;
+            header?: {
+                /** @description DMs only: the id of an active player to view the wiki as. Requests become read-only. */
+                "X-View-As"?: string;
+            };
             path: {
                 /** @description Invite id */
                 id: string;
@@ -2089,7 +2142,10 @@ export interface operations {
     createPage: {
         parameters: {
             query?: never;
-            header?: never;
+            header?: {
+                /** @description DMs only: the id of an active player to view the wiki as. Requests become read-only. */
+                "X-View-As"?: string;
+            };
             path?: never;
             cookie?: never;
         };
@@ -2167,7 +2223,10 @@ export interface operations {
     getPage: {
         parameters: {
             query?: never;
-            header?: never;
+            header?: {
+                /** @description DMs only: the id of an active player to view the wiki as. Requests become read-only. */
+                "X-View-As"?: string;
+            };
             path: {
                 /** @description Page id */
                 id: string;
@@ -2217,7 +2276,10 @@ export interface operations {
     trashPage: {
         parameters: {
             query?: never;
-            header?: never;
+            header?: {
+                /** @description DMs only: the id of an active player to view the wiki as. Requests become read-only. */
+                "X-View-As"?: string;
+            };
             path: {
                 /** @description Page id */
                 id: string;
@@ -2274,7 +2336,10 @@ export interface operations {
     updatePage: {
         parameters: {
             query?: never;
-            header?: never;
+            header?: {
+                /** @description DMs only: the id of an active player to view the wiki as. Requests become read-only. */
+                "X-View-As"?: string;
+            };
             path: {
                 /** @description Page id */
                 id: string;
@@ -2373,7 +2438,10 @@ export interface operations {
     listRevisions: {
         parameters: {
             query?: never;
-            header?: never;
+            header?: {
+                /** @description DMs only: the id of an active player to view the wiki as. Requests become read-only. */
+                "X-View-As"?: string;
+            };
             path: {
                 /** @description Page id */
                 id: string;
@@ -2432,7 +2500,10 @@ export interface operations {
     getRevision: {
         parameters: {
             query?: never;
-            header?: never;
+            header?: {
+                /** @description DMs only: the id of an active player to view the wiki as. Requests become read-only. */
+                "X-View-As"?: string;
+            };
             path: {
                 /** @description Page id */
                 id: string;
@@ -2493,7 +2564,10 @@ export interface operations {
     restoreRevision: {
         parameters: {
             query?: never;
-            header?: never;
+            header?: {
+                /** @description DMs only: the id of an active player to view the wiki as. Requests become read-only. */
+                "X-View-As"?: string;
+            };
             path: {
                 /** @description Page id */
                 id: string;
@@ -2604,7 +2678,10 @@ export interface operations {
                 /** @description At most this many hits (1–50, default 20). */
                 limit?: number;
             };
-            header?: never;
+            header?: {
+                /** @description DMs only: the id of an active player to view the wiki as. Requests become read-only. */
+                "X-View-As"?: string;
+            };
             path?: never;
             cookie?: never;
         };
@@ -2637,12 +2714,24 @@ export interface operations {
                     "application/json": components["schemas"]["ErrorEnvelope"];
                 };
             };
+            /** @description The search parameters are not valid. */
+            422: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorEnvelope"];
+                };
+            };
         };
     };
     listTags: {
         parameters: {
             query?: never;
-            header?: never;
+            header?: {
+                /** @description DMs only: the id of an active player to view the wiki as. Requests become read-only. */
+                "X-View-As"?: string;
+            };
             path?: never;
             cookie?: never;
         };
@@ -2689,7 +2778,10 @@ export interface operations {
     updateTag: {
         parameters: {
             query?: never;
-            header?: never;
+            header?: {
+                /** @description DMs only: the id of an active player to view the wiki as. Requests become read-only. */
+                "X-View-As"?: string;
+            };
             path: {
                 /** @description Tag id */
                 id: string;
@@ -2788,7 +2880,10 @@ export interface operations {
     listTrash: {
         parameters: {
             query?: never;
-            header?: never;
+            header?: {
+                /** @description DMs only: the id of an active player to view the wiki as. Requests become read-only. */
+                "X-View-As"?: string;
+            };
             path?: never;
             cookie?: never;
         };
@@ -2835,7 +2930,10 @@ export interface operations {
     purgePage: {
         parameters: {
             query?: never;
-            header?: never;
+            header?: {
+                /** @description DMs only: the id of an active player to view the wiki as. Requests become read-only. */
+                "X-View-As"?: string;
+            };
             path: {
                 /** @description Page id */
                 id: string;
@@ -2892,7 +2990,10 @@ export interface operations {
     restorePage: {
         parameters: {
             query?: never;
-            header?: never;
+            header?: {
+                /** @description DMs only: the id of an active player to view the wiki as. Requests become read-only. */
+                "X-View-As"?: string;
+            };
             path: {
                 /** @description Page id */
                 id: string;
@@ -2951,7 +3052,10 @@ export interface operations {
     listUniverses: {
         parameters: {
             query?: never;
-            header?: never;
+            header?: {
+                /** @description DMs only: the id of an active player to view the wiki as. Requests become read-only. */
+                "X-View-As"?: string;
+            };
             path?: never;
             cookie?: never;
         };
@@ -2989,7 +3093,10 @@ export interface operations {
     createUniverse: {
         parameters: {
             query?: never;
-            header?: never;
+            header?: {
+                /** @description DMs only: the id of an active player to view the wiki as. Requests become read-only. */
+                "X-View-As"?: string;
+            };
             path?: never;
             cookie?: never;
         };
@@ -3067,7 +3174,10 @@ export interface operations {
     getUniverse: {
         parameters: {
             query?: never;
-            header?: never;
+            header?: {
+                /** @description DMs only: the id of an active player to view the wiki as. Requests become read-only. */
+                "X-View-As"?: string;
+            };
             path: {
                 /** @description Universe id */
                 id: string;
@@ -3117,7 +3227,10 @@ export interface operations {
     deleteUniverse: {
         parameters: {
             query?: never;
-            header?: never;
+            header?: {
+                /** @description DMs only: the id of an active player to view the wiki as. Requests become read-only. */
+                "X-View-As"?: string;
+            };
             path: {
                 /** @description Universe id */
                 id: string;
@@ -3183,7 +3296,10 @@ export interface operations {
     updateUniverse: {
         parameters: {
             query?: never;
-            header?: never;
+            header?: {
+                /** @description DMs only: the id of an active player to view the wiki as. Requests become read-only. */
+                "X-View-As"?: string;
+            };
             path: {
                 /** @description Universe id */
                 id: string;
@@ -3273,7 +3389,10 @@ export interface operations {
     getPageTree: {
         parameters: {
             query?: never;
-            header?: never;
+            header?: {
+                /** @description DMs only: the id of an active player to view the wiki as. Requests become read-only. */
+                "X-View-As"?: string;
+            };
             path: {
                 /** @description Universe id */
                 id: string;
@@ -3323,7 +3442,10 @@ export interface operations {
     listUsers: {
         parameters: {
             query?: never;
-            header?: never;
+            header?: {
+                /** @description DMs only: the id of an active player to view the wiki as. Requests become read-only. */
+                "X-View-As"?: string;
+            };
             path?: never;
             cookie?: never;
         };
@@ -3370,7 +3492,10 @@ export interface operations {
     updateUser: {
         parameters: {
             query?: never;
-            header?: never;
+            header?: {
+                /** @description DMs only: the id of an active player to view the wiki as. Requests become read-only. */
+                "X-View-As"?: string;
+            };
             path: {
                 /** @description Account id */
                 id: string;
@@ -3469,7 +3594,10 @@ export interface operations {
     deactivateUser: {
         parameters: {
             query?: never;
-            header?: never;
+            header?: {
+                /** @description DMs only: the id of an active player to view the wiki as. Requests become read-only. */
+                "X-View-As"?: string;
+            };
             path: {
                 /** @description Account id */
                 id: string;
@@ -3537,7 +3665,10 @@ export interface operations {
     demoteUser: {
         parameters: {
             query?: never;
-            header?: never;
+            header?: {
+                /** @description DMs only: the id of an active player to view the wiki as. Requests become read-only. */
+                "X-View-As"?: string;
+            };
             path: {
                 /** @description Account id */
                 id: string;
@@ -3605,7 +3736,10 @@ export interface operations {
     createPasswordResetLink: {
         parameters: {
             query?: never;
-            header?: never;
+            header?: {
+                /** @description DMs only: the id of an active player to view the wiki as. Requests become read-only. */
+                "X-View-As"?: string;
+            };
             path: {
                 /** @description Account id */
                 id: string;
@@ -3673,7 +3807,10 @@ export interface operations {
     promoteUser: {
         parameters: {
             query?: never;
-            header?: never;
+            header?: {
+                /** @description DMs only: the id of an active player to view the wiki as. Requests become read-only. */
+                "X-View-As"?: string;
+            };
             path: {
                 /** @description Account id */
                 id: string;
@@ -3732,7 +3869,10 @@ export interface operations {
     reactivateUser: {
         parameters: {
             query?: never;
-            header?: never;
+            header?: {
+                /** @description DMs only: the id of an active player to view the wiki as. Requests become read-only. */
+                "X-View-As"?: string;
+            };
             path: {
                 /** @description Account id */
                 id: string;

@@ -50,7 +50,10 @@ pub struct SearchQuery {
     get, path = "/search", tag = "search", operation_id = "searchPages",
     security(("session" = [])),
     params(SearchQuery),
-    responses((status = 200, description = "Matching pages, best first.", body = Vec<SearchHitView>)),
+    responses(
+        (status = 200, description = "Matching pages, best first.", body = Vec<SearchHitView>),
+        (status = 422, description = "The search parameters are not valid.", body = loreforge_domain::views::ErrorEnvelope),
+    ),
 )]
 pub async fn search_pages(
     State(state): State<AppState>,

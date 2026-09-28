@@ -16,6 +16,18 @@
         ],
         "summary": "Changes the signed-in user's display name.",
         "operationId": "updateAccount",
+        "parameters": [
+          {
+            "name": "X-View-As",
+            "in": "header",
+            "description": "DMs only: the id of an active player to view the wiki as. Requests become read-only.",
+            "required": false,
+            "schema": {
+              "type": "string",
+              "format": "uuid"
+            }
+          }
+        ],
         "requestBody": {
           "content": {
             "application/json": {
@@ -112,6 +124,18 @@
         ],
         "summary": "Changes the signed-in user's password and signs out their other sessions.",
         "operationId": "changePassword",
+        "parameters": [
+          {
+            "name": "X-View-As",
+            "in": "header",
+            "description": "DMs only: the id of an active player to view the wiki as. Requests become read-only.",
+            "required": false,
+            "schema": {
+              "type": "string",
+              "format": "uuid"
+            }
+          }
+        ],
         "requestBody": {
           "content": {
             "application/json": {
@@ -211,6 +235,18 @@
         ],
         "summary": "Signs in with username and password.",
         "operationId": "login",
+        "parameters": [
+          {
+            "name": "X-View-As",
+            "in": "header",
+            "description": "DMs only: the id of an active player to view the wiki as. Requests become read-only.",
+            "required": false,
+            "schema": {
+              "type": "string",
+              "format": "uuid"
+            }
+          }
+        ],
         "requestBody": {
           "content": {
             "application/json": {
@@ -312,6 +348,18 @@
         ],
         "summary": "Ends the current session.",
         "operationId": "logout",
+        "parameters": [
+          {
+            "name": "X-View-As",
+            "in": "header",
+            "description": "DMs only: the id of an active player to view the wiki as. Requests become read-only.",
+            "required": false,
+            "schema": {
+              "type": "string",
+              "format": "uuid"
+            }
+          }
+        ],
         "responses": {
           "204": {
             "description": "Signed out; the session cookie is cleared."
@@ -346,6 +394,18 @@
         ],
         "summary": "Ends every session of the signed-in account, on all devices.",
         "operationId": "logoutEverywhere",
+        "parameters": [
+          {
+            "name": "X-View-As",
+            "in": "header",
+            "description": "DMs only: the id of an active player to view the wiki as. Requests become read-only.",
+            "required": false,
+            "schema": {
+              "type": "string",
+              "format": "uuid"
+            }
+          }
+        ],
         "responses": {
           "204": {
             "description": "All sessions ended; the session cookie is cleared."
@@ -395,6 +455,18 @@
         ],
         "summary": "The signed-in account.",
         "operationId": "getMe",
+        "parameters": [
+          {
+            "name": "X-View-As",
+            "in": "header",
+            "description": "DMs only: the id of an active player to view the wiki as. Requests become read-only.",
+            "required": false,
+            "schema": {
+              "type": "string",
+              "format": "uuid"
+            }
+          }
+        ],
         "responses": {
           "200": {
             "description": "The signed-in account.",
@@ -441,6 +513,18 @@
         ],
         "summary": "Sets a new password with a one-time reset link, ends all other sessions and signs in.",
         "operationId": "completePasswordReset",
+        "parameters": [
+          {
+            "name": "X-View-As",
+            "in": "header",
+            "description": "DMs only: the id of an active player to view the wiki as. Requests become read-only.",
+            "required": false,
+            "schema": {
+              "type": "string",
+              "format": "uuid"
+            }
+          }
+        ],
         "requestBody": {
           "content": {
             "application/json": {
@@ -532,6 +616,18 @@
         ],
         "summary": "Tells the holder of a reset link which account it is for.",
         "operationId": "inspectPasswordReset",
+        "parameters": [
+          {
+            "name": "X-View-As",
+            "in": "header",
+            "description": "DMs only: the id of an active player to view the wiki as. Requests become read-only.",
+            "required": false,
+            "schema": {
+              "type": "string",
+              "format": "uuid"
+            }
+          }
+        ],
         "requestBody": {
           "content": {
             "application/json": {
@@ -623,6 +719,18 @@
         ],
         "summary": "Creates the first DM account with the one-time setup token and signs them in.",
         "operationId": "completeSetup",
+        "parameters": [
+          {
+            "name": "X-View-As",
+            "in": "header",
+            "description": "DMs only: the id of an active player to view the wiki as. Requests become read-only.",
+            "required": false,
+            "schema": {
+              "type": "string",
+              "format": "uuid"
+            }
+          }
+        ],
         "requestBody": {
           "content": {
             "application/json": {
@@ -724,6 +832,18 @@
         ],
         "summary": "Whether the instance still needs its first DM account.",
         "operationId": "getSetupStatus",
+        "parameters": [
+          {
+            "name": "X-View-As",
+            "in": "header",
+            "description": "DMs only: the id of an active player to view the wiki as. Requests become read-only.",
+            "required": false,
+            "schema": {
+              "type": "string",
+              "format": "uuid"
+            }
+          }
+        ],
         "responses": {
           "200": {
             "description": "Setup state.",
@@ -755,6 +875,18 @@
         ],
         "summary": "Reports whether the server and its database are up. Used by the container health check.",
         "operationId": "getHealth",
+        "parameters": [
+          {
+            "name": "X-View-As",
+            "in": "header",
+            "description": "DMs only: the id of an active player to view the wiki as. Requests become read-only.",
+            "required": false,
+            "schema": {
+              "type": "string",
+              "format": "uuid"
+            }
+          }
+        ],
         "responses": {
           "200": {
             "description": "The server and its database are up.",
@@ -796,6 +928,18 @@
         ],
         "summary": "Open invites (unused, not revoked, not expired).",
         "operationId": "listInvites",
+        "parameters": [
+          {
+            "name": "X-View-As",
+            "in": "header",
+            "description": "DMs only: the id of an active player to view the wiki as. Requests become read-only.",
+            "required": false,
+            "schema": {
+              "type": "string",
+              "format": "uuid"
+            }
+          }
+        ],
         "responses": {
           "200": {
             "description": "Open invites, newest first.",
@@ -853,6 +997,18 @@
         ],
         "summary": "Creates a single-use invite link, valid for 7 days. The link is shown only in this response.",
         "operationId": "createInvite",
+        "parameters": [
+          {
+            "name": "X-View-As",
+            "in": "header",
+            "description": "DMs only: the id of an active player to view the wiki as. Requests become read-only.",
+            "required": false,
+            "schema": {
+              "type": "string",
+              "format": "uuid"
+            }
+          }
+        ],
         "requestBody": {
           "content": {
             "application/json": {
@@ -949,6 +1105,18 @@
         ],
         "summary": "Creates a player account from an invite and signs the new player in.",
         "operationId": "acceptInvite",
+        "parameters": [
+          {
+            "name": "X-View-As",
+            "in": "header",
+            "description": "DMs only: the id of an active player to view the wiki as. Requests become read-only.",
+            "required": false,
+            "schema": {
+              "type": "string",
+              "format": "uuid"
+            }
+          }
+        ],
         "requestBody": {
           "content": {
             "application/json": {
@@ -1050,6 +1218,18 @@
         ],
         "summary": "Tells the holder of an invite link whether it is valid, and any display name the DM suggested.",
         "operationId": "inspectInvite",
+        "parameters": [
+          {
+            "name": "X-View-As",
+            "in": "header",
+            "description": "DMs only: the id of an active player to view the wiki as. Requests become read-only.",
+            "required": false,
+            "schema": {
+              "type": "string",
+              "format": "uuid"
+            }
+          }
+        ],
         "requestBody": {
           "content": {
             "application/json": {
@@ -1151,6 +1331,16 @@
               "type": "string",
               "format": "uuid"
             }
+          },
+          {
+            "name": "X-View-As",
+            "in": "header",
+            "description": "DMs only: the id of an active player to view the wiki as. Requests become read-only.",
+            "required": false,
+            "schema": {
+              "type": "string",
+              "format": "uuid"
+            }
           }
         ],
         "responses": {
@@ -1212,6 +1402,18 @@
         ],
         "summary": "Creates a page. It starts DM-only unless an audience is given (INV-6).",
         "operationId": "createPage",
+        "parameters": [
+          {
+            "name": "X-View-As",
+            "in": "header",
+            "description": "DMs only: the id of an active player to view the wiki as. Requests become read-only.",
+            "required": false,
+            "schema": {
+              "type": "string",
+              "format": "uuid"
+            }
+          }
+        ],
         "requestBody": {
           "content": {
             "application/json": {
@@ -1318,6 +1520,16 @@
               "type": "string",
               "format": "uuid"
             }
+          },
+          {
+            "name": "X-View-As",
+            "in": "header",
+            "description": "DMs only: the id of an active player to view the wiki as. Requests become read-only.",
+            "required": false,
+            "schema": {
+              "type": "string",
+              "format": "uuid"
+            }
           }
         ],
         "responses": {
@@ -1380,6 +1592,16 @@
             "in": "path",
             "description": "Page id",
             "required": true,
+            "schema": {
+              "type": "string",
+              "format": "uuid"
+            }
+          },
+          {
+            "name": "X-View-As",
+            "in": "header",
+            "description": "DMs only: the id of an active player to view the wiki as. Requests become read-only.",
+            "required": false,
             "schema": {
               "type": "string",
               "format": "uuid"
@@ -1449,6 +1671,16 @@
             "in": "path",
             "description": "Page id",
             "required": true,
+            "schema": {
+              "type": "string",
+              "format": "uuid"
+            }
+          },
+          {
+            "name": "X-View-As",
+            "in": "header",
+            "description": "DMs only: the id of an active player to view the wiki as. Requests become read-only.",
+            "required": false,
             "schema": {
               "type": "string",
               "format": "uuid"
@@ -1581,6 +1813,16 @@
               "type": "string",
               "format": "uuid"
             }
+          },
+          {
+            "name": "X-View-As",
+            "in": "header",
+            "description": "DMs only: the id of an active player to view the wiki as. Requests become read-only.",
+            "required": false,
+            "schema": {
+              "type": "string",
+              "format": "uuid"
+            }
           }
         ],
         "responses": {
@@ -1672,6 +1914,16 @@
               "type": "string",
               "format": "uuid"
             }
+          },
+          {
+            "name": "X-View-As",
+            "in": "header",
+            "description": "DMs only: the id of an active player to view the wiki as. Requests become read-only.",
+            "required": false,
+            "schema": {
+              "type": "string",
+              "format": "uuid"
+            }
           }
         ],
         "responses": {
@@ -1756,6 +2008,16 @@
             "in": "path",
             "description": "Revision id",
             "required": true,
+            "schema": {
+              "type": "string",
+              "format": "uuid"
+            }
+          },
+          {
+            "name": "X-View-As",
+            "in": "header",
+            "description": "DMs only: the id of an active player to view the wiki as. Requests become read-only.",
+            "required": false,
             "schema": {
               "type": "string",
               "format": "uuid"
@@ -1933,6 +2195,16 @@
               "format": "int32",
               "minimum": 0
             }
+          },
+          {
+            "name": "X-View-As",
+            "in": "header",
+            "description": "DMs only: the id of an active player to view the wiki as. Requests become read-only.",
+            "required": false,
+            "schema": {
+              "type": "string",
+              "format": "uuid"
+            }
           }
         ],
         "responses": {
@@ -1968,6 +2240,16 @@
                 }
               }
             }
+          },
+          "422": {
+            "description": "The search parameters are not valid.",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorEnvelope"
+                }
+              }
+            }
           }
         },
         "security": [
@@ -1984,6 +2266,18 @@
         ],
         "summary": "Every tag with how many pages use it (DM only).",
         "operationId": "listTags",
+        "parameters": [
+          {
+            "name": "X-View-As",
+            "in": "header",
+            "description": "DMs only: the id of an active player to view the wiki as. Requests become read-only.",
+            "required": false,
+            "schema": {
+              "type": "string",
+              "format": "uuid"
+            }
+          }
+        ],
         "responses": {
           "200": {
             "description": "Tags, by name.",
@@ -2049,6 +2343,16 @@
             "in": "path",
             "description": "Tag id",
             "required": true,
+            "schema": {
+              "type": "string",
+              "format": "uuid"
+            }
+          },
+          {
+            "name": "X-View-As",
+            "in": "header",
+            "description": "DMs only: the id of an active player to view the wiki as. Requests become read-only.",
+            "required": false,
             "schema": {
               "type": "string",
               "format": "uuid"
@@ -2171,6 +2475,18 @@
         ],
         "summary": "The pages in the trash, most recently deleted first.",
         "operationId": "listTrash",
+        "parameters": [
+          {
+            "name": "X-View-As",
+            "in": "header",
+            "description": "DMs only: the id of an active player to view the wiki as. Requests become read-only.",
+            "required": false,
+            "schema": {
+              "type": "string",
+              "format": "uuid"
+            }
+          }
+        ],
         "responses": {
           "200": {
             "description": "Trashed pages.",
@@ -2236,6 +2552,16 @@
             "in": "path",
             "description": "Page id",
             "required": true,
+            "schema": {
+              "type": "string",
+              "format": "uuid"
+            }
+          },
+          {
+            "name": "X-View-As",
+            "in": "header",
+            "description": "DMs only: the id of an active player to view the wiki as. Requests become read-only.",
+            "required": false,
             "schema": {
               "type": "string",
               "format": "uuid"
@@ -2311,6 +2637,16 @@
               "type": "string",
               "format": "uuid"
             }
+          },
+          {
+            "name": "X-View-As",
+            "in": "header",
+            "description": "DMs only: the id of an active player to view the wiki as. Requests become read-only.",
+            "required": false,
+            "schema": {
+              "type": "string",
+              "format": "uuid"
+            }
           }
         ],
         "responses": {
@@ -2379,6 +2715,18 @@
         ],
         "summary": "The universes the viewer can see.",
         "operationId": "listUniverses",
+        "parameters": [
+          {
+            "name": "X-View-As",
+            "in": "header",
+            "description": "DMs only: the id of an active player to view the wiki as. Requests become read-only.",
+            "required": false,
+            "schema": {
+              "type": "string",
+              "format": "uuid"
+            }
+          }
+        ],
         "responses": {
           "200": {
             "description": "Universes, by name.",
@@ -2426,6 +2774,18 @@
         ],
         "summary": "Creates a universe. It starts DM-only unless an audience is given.",
         "operationId": "createUniverse",
+        "parameters": [
+          {
+            "name": "X-View-As",
+            "in": "header",
+            "description": "DMs only: the id of an active player to view the wiki as. Requests become read-only.",
+            "required": false,
+            "schema": {
+              "type": "string",
+              "format": "uuid"
+            }
+          }
+        ],
         "requestBody": {
           "content": {
             "application/json": {
@@ -2532,6 +2892,16 @@
               "type": "string",
               "format": "uuid"
             }
+          },
+          {
+            "name": "X-View-As",
+            "in": "header",
+            "description": "DMs only: the id of an active player to view the wiki as. Requests become read-only.",
+            "required": false,
+            "schema": {
+              "type": "string",
+              "format": "uuid"
+            }
           }
         ],
         "responses": {
@@ -2594,6 +2964,16 @@
             "in": "path",
             "description": "Universe id",
             "required": true,
+            "schema": {
+              "type": "string",
+              "format": "uuid"
+            }
+          },
+          {
+            "name": "X-View-As",
+            "in": "header",
+            "description": "DMs only: the id of an active player to view the wiki as. Requests become read-only.",
+            "required": false,
             "schema": {
               "type": "string",
               "format": "uuid"
@@ -2673,6 +3053,16 @@
             "in": "path",
             "description": "Universe id",
             "required": true,
+            "schema": {
+              "type": "string",
+              "format": "uuid"
+            }
+          },
+          {
+            "name": "X-View-As",
+            "in": "header",
+            "description": "DMs only: the id of an active player to view the wiki as. Requests become read-only.",
+            "required": false,
             "schema": {
               "type": "string",
               "format": "uuid"
@@ -2795,6 +3185,16 @@
               "type": "string",
               "format": "uuid"
             }
+          },
+          {
+            "name": "X-View-As",
+            "in": "header",
+            "description": "DMs only: the id of an active player to view the wiki as. Requests become read-only.",
+            "required": false,
+            "schema": {
+              "type": "string",
+              "format": "uuid"
+            }
           }
         ],
         "responses": {
@@ -2856,6 +3256,18 @@
         ],
         "summary": "All accounts, for DM account management.",
         "operationId": "listUsers",
+        "parameters": [
+          {
+            "name": "X-View-As",
+            "in": "header",
+            "description": "DMs only: the id of an active player to view the wiki as. Requests become read-only.",
+            "required": false,
+            "schema": {
+              "type": "string",
+              "format": "uuid"
+            }
+          }
+        ],
         "responses": {
           "200": {
             "description": "Every account.",
@@ -2921,6 +3333,16 @@
             "in": "path",
             "description": "Account id",
             "required": true,
+            "schema": {
+              "type": "string",
+              "format": "uuid"
+            }
+          },
+          {
+            "name": "X-View-As",
+            "in": "header",
+            "description": "DMs only: the id of an active player to view the wiki as. Requests become read-only.",
+            "required": false,
             "schema": {
               "type": "string",
               "format": "uuid"
@@ -3053,6 +3475,16 @@
               "type": "string",
               "format": "uuid"
             }
+          },
+          {
+            "name": "X-View-As",
+            "in": "header",
+            "description": "DMs only: the id of an active player to view the wiki as. Requests become read-only.",
+            "required": false,
+            "schema": {
+              "type": "string",
+              "format": "uuid"
+            }
           }
         ],
         "responses": {
@@ -3137,6 +3569,16 @@
             "in": "path",
             "description": "Account id",
             "required": true,
+            "schema": {
+              "type": "string",
+              "format": "uuid"
+            }
+          },
+          {
+            "name": "X-View-As",
+            "in": "header",
+            "description": "DMs only: the id of an active player to view the wiki as. Requests become read-only.",
+            "required": false,
             "schema": {
               "type": "string",
               "format": "uuid"
@@ -3229,6 +3671,16 @@
               "type": "string",
               "format": "uuid"
             }
+          },
+          {
+            "name": "X-View-As",
+            "in": "header",
+            "description": "DMs only: the id of an active player to view the wiki as. Requests become read-only.",
+            "required": false,
+            "schema": {
+              "type": "string",
+              "format": "uuid"
+            }
           }
         ],
         "responses": {
@@ -3317,6 +3769,16 @@
               "type": "string",
               "format": "uuid"
             }
+          },
+          {
+            "name": "X-View-As",
+            "in": "header",
+            "description": "DMs only: the id of an active player to view the wiki as. Requests become read-only.",
+            "required": false,
+            "schema": {
+              "type": "string",
+              "format": "uuid"
+            }
           }
         ],
         "responses": {
@@ -3391,6 +3853,16 @@
             "in": "path",
             "description": "Account id",
             "required": true,
+            "schema": {
+              "type": "string",
+              "format": "uuid"
+            }
+          },
+          {
+            "name": "X-View-As",
+            "in": "header",
+            "description": "DMs only: the id of an active player to view the wiki as. Requests become read-only.",
+            "required": false,
             "schema": {
               "type": "string",
               "format": "uuid"
@@ -4450,6 +4922,7 @@
         "required": [
           "kind",
           "id",
+          "audience",
           "effectiveAudience"
         ],
         "properties": {
@@ -4473,6 +4946,10 @@
               "null"
             ],
             "description": "The start of the hidden text, to recognize it by."
+          },
+          "audience": {
+            "$ref": "#/components/schemas/Audience",
+            "description": "The audience set on the element itself. When it is already all players, a container\n(the universe or the page) is what hides it."
           },
           "effectiveAudience": {
             "$ref": "#/components/schemas/Audience"

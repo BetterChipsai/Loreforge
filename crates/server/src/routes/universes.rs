@@ -201,8 +201,14 @@ pub async fn update_universe(
     let (universe, _) = load_universe(&mut tx, &viewer, id)
         .await?
         .ok_or_else(ApiError::not_found)?;
-    let audience = request.audience.unwrap_or_else(|| universe.audience.clone());
-    validate_audience(&mut tx, &audience).await?;
+    // Only a changed audience is checked: a listed player promoted later mustn't block a rename.
+    let audience = match request.audience {
+        Some(audience) => {
+            validate_audience(&mut tx, &audience).await?;
+            audience
+        }
+        None => universe.audience.clone(),
+    };
     let home_page_id = match request.home_page_id {
         None => universe.home_page_id,
         Some(None) => None,

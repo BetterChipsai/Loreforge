@@ -28,7 +28,7 @@ use crate::repo::{revisions, tags, users};
 use crate::services::accounts::begin_dm_write;
 use crate::services::content::{
     TRASH_RETENTION_MS, check_parent, load_page, load_universe, page_view, record_revision, refresh_refs,
-    resolve_tags, snapshot_of, validate_audience, validate_body,
+    resolve_tags, snapshot_of, validate_audience, validate_body, validate_body_audiences,
 };
 
 pub fn router() -> OpenApiRouter<AppState> {
@@ -177,6 +177,7 @@ pub async fn create_page(
             ApiError::invalid_field("invalid_universe", "Choose an existing universe.", "universeId")
         })?;
     validate_audience(&mut tx, &audience).await?;
+    validate_body_audiences(&mut tx, &body).await?;
     if let Some(parent) = request.parent_id {
         check_parent(&mut tx, &viewer, &universe, None, kind, parent).await?;
     }
@@ -277,6 +278,7 @@ pub async fn update_page(
         page.summary = summary;
     }
     if let Some(body) = body {
+        validate_body_audiences(&mut tx, &body).await?;
         page.body = body;
     }
     if let Some(audience) = request.audience {
