@@ -43,7 +43,8 @@ This Windows machine's shells don't inherit PATH. Start every PowerShell command
 
 ```
 crates/domain   pure logic (never axum/sqlx/tokio: enforced by crates/domain/deny.toml + tests/purity.rs)
-                audience, viewer, gated, dates, richtext/, visibility/ (Projected<T>), views/ (DTOs), kinds/, relations/, maps, policy
+                audience, viewer, richtext/, visibility (Projected<T>), views (account DTOs), pages/ (tree, revisions,
+                search, views), universes, policy; later gated, dates, kinds/, relations/, maps
 crates/server   Axum: http/ (Reply, route builder, extractors, view-as, CSRF), auth/ (sessions, passwords, tokens,
                 rate limits), routes/, repo/ (SQLx),
                 services/ (incl. the derive service), jobs/, assets/, cli, config, migrations/, tests/ (actor matrix, canary)

@@ -80,7 +80,8 @@ A milestone is done only when `cargo xtask ci` is green:
 - [x] **Revisions, trash, backlinks:** coalescing, diff and restore with widening confirmation (ADR-067); trash with 30-day purge (ADR-073); backlinks per viewer (ADR-064)
 - [x] **DM tools:** view as player (ADR-068), reveal actions (ADR-066), effective-audience indicators, "Still hidden", tags (ADR-072)
 - [x] **Leak canary + differential suites:** sentinels in every M3 slot incl. hidden ids and slugs, searches per sentinel, conditional requests; probes, view-as parity, invisible mutations, key denylist
-- [x] **Golden corpus:** the editor's output validates on the server (ADR-070)
+- [x] **Golden corpus:** the editor's output validates on the server, pasted HTML included (ADR-070)
+- [x] **Review fixes (ADR-074):** formatted mentions, paste tolerance, isolating secret blocks, text-unit widening checks, player-only secret audiences, a schema walk and a cross-viewer ETag test for the canary, both players in the differential suites, a predicate agreement test, save-before-leaving and a fresh overwrite in the editor, accessible suggestion lists, read-only admin screens under view-as
 - [x] **Done:** e2e (desktop + mobile): the DM writes a page with a secret block for player A; A sees it, B doesn't and none of B's API responses contain it; a mention of a hidden page is plain text for B; the hidden page is a 404 for B
 
 ## M4: Sheets and relations

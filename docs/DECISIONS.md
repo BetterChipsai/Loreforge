@@ -84,7 +84,7 @@ The compiler needs a Babel path (the native Oxc path is experimental). We ship w
 **Decision.**
 - Row-level audiences are stored as `audience_kind` ∈ {dm, all, players}, guarded by a CHECK constraint, plus a sorted JSON array of player-id strings. The array is present only for `players`.
 - `Players(∅)` normalizes to `Dm`.
-- A `PlayerIdText` helper binds ids as text for `json_each` comparisons.
+- `repo::audience::ViewerKey` binds a viewer as `(is_dm, player id as text)` for the hand-written predicates, which compare it against `json_each` of the stored array.
 - Nested audiences (sections, fields, secret blocks, relation notes) live inside the JSON documents as `Option<Audience>`.
 
 ### ADR-014 Stored JSON evolves leniently (M3)
@@ -93,15 +93,15 @@ Stored documents (sheets, rich text, revision snapshots) deserialize leniently (
 ## Visibility
 
 ### ADR-015 Compiler-enforced projection (INV-2) (M1–M3)
-- **Where DTOs live.** All view DTOs are in `domain::views` (`ToSchema` behind the `openapi` feature). `Projected<T>` has a domain-private constructor, and the domain provides the list and envelope combinators.
+- **Where DTOs live.** View DTOs are in the domain, next to their projectors: `domain::views` (accounts), `domain::pages::views` and `domain::universes` (`ToSchema` behind the `openapi` feature). `Projected<T>` has a domain-private constructor, and the domain provides the list and envelope combinators.
 - **Index rows.** Per-viewer index rows go through `Projected::from_viewer_index`. Asset and tile bytes need a domain-issued `AccessGrant`.
 - **Route registration.** Every `/api` route is registered through one builder that records the OpenAPI entry and requires `Result<Reply<T>, ApiError>`. clippy bans `axum::Json`, `Html` and raw `.route(` outside `server::http`.
 - **NonContent.** An explicit list, pinned by a test: `HealthView`, `ErrorEnvelope`, `SetupStatusView`. Everything else, including sign-in replies and `me`, goes through a projector.
-- **DMs.** DM extras (effective-audience indicators, `targetDeleted` flags) travel in a side structure, so the property "DM projection == stored content" stays testable.
+- **DMs.** DM extras (effective-audience indicators, mention statuses) travel in a side structure (`dm`), so the property "DM projection == stored content" stays testable.
 
 ### ADR-016 One SQL lookup for visibility (INV-4) (M3)
 - **Lookup.** `find_visible(viewer, id)` embeds the full effective-audience predicate: universe ∩ page ∩ not deleted, and group ∩ floor ∩ map ∩ universe for pins. A hidden object and a missing one follow the same path and get a byte-identical 404, with no filesystem access before the check.
-- **Lists.** They use the same generated predicate, and the projector re-checks every row; a mismatch logs an error and fails closed.
+- **Lists.** The predicate is written out by hand in each query that needs it (page lookup, search and backlink candidates, mention targets, the tree skeleton), binding the viewer through `ViewerKey`. `tests/predicates.rs` checks every one against an independent rule for every combination of universe audience, page audience and trash. The domain re-checks every row: lists drop what it refuses, and a single page view logs the disagreement as an error and answers 404.
 - **Pagination.** Pagination and counts come after filtering. Players get dense ordering, never raw position or order values.
 - **Sheet fields.** Filters and sorts over sheet fields run on the projection, never on raw JSON.
 
@@ -121,7 +121,7 @@ A secret block a player may see is unwrapped into ordinary content for that play
 ### ADR-020 Trashed mention targets stay intact for DMs (M3)
 **Players.** A mention of a trashed or hidden page becomes plain text.
 
-**DMs.** The mention node is kept with a `targetDeleted` flag. The editor highlights it and saves it back unchanged, so restoring the page restores the live mention. Relation writes are per-row (create, update, delete by id), so a trashed endpoint's relations are never lost by a sheet save.
+**DMs.** The mention node is kept unchanged, and `dm.mentions` reports its target's status as `deleted` (ADR-064). The editor highlights it and saves it back unchanged, so restoring the page restores the live mention. Relation writes are per-row (create, update, delete by id), so a trashed endpoint's relations are never lost by a sheet save.
 
 ### ADR-021 UUIDv7 creation-time residual accepted (M3)
 UUIDv7 ids encode their creation time to the millisecond, so a player can infer when a revealed page was first created. We accept this. Explicit `createdAt`, `createdBy` and `updatedBy` fields are never sent to players.
@@ -388,7 +388,7 @@ Secret blocks carry an `id` attribute, so revisions can tell a widened block fro
 
 ### ADR-070 Editor schema details (M3)
 - **Table alignment:** TipTap 3.31 serializes a cell `align` attribute that renders as a `style` attribute, which the CSP forbids. The editor's cells drop the attribute; the server accepts only `align: null`.
-- **Link attributes:** `target`, `rel`, `class` and `title` are accepted with their defaults and dropped. The renderer always sets `rel="noopener noreferrer nofollow"`.
+- **Link attributes:** the editor never parses `target`, `rel`, `class` or `title` from pasted HTML (they keep their defaults), and ordered lists never take a numbering `type`. The server tolerates any scalar there and drops it; `target: "_blank"` alone means "new tab". The renderer always sets `rel="noopener noreferrer nofollow"`.
 - **Styles:** `injectCSS: false`; the essential ProseMirror rules live in our stylesheet. Tables use TipTap's resizable table view, which sizes columns through the CSSOM (allowed by the CSP).
 - **Golden corpus:** `web/src/editor/golden.test.ts` records what the real editor emits, and `crates/domain/tests/golden.rs` validates every document against the allowlist. A TipTap upgrade that would make saves fail breaks CI instead.
 
@@ -400,6 +400,17 @@ Tags are shared by all universes and matched case-insensitively. A new tag is DM
 
 ### ADR-073 Trash semantics (M3)
 Trashing hides a page from everyone, DMs included, outside the trash view. Its children stay where they are and hang under their nearest visible ancestor. Purging (by the DM, or by the hourly job after 30 days) moves the children up to the purged page's parent, removes its revisions, tags and outgoing references, and clears it as a universe's home page. Mentions of a purged page render as text, with status `missing` for DMs.
+
+### ADR-074 What the M3 review changed (M3)
+- **Mentions keep their formatting.** A mention may carry marks (bold across a mention is common); a hidden mention becomes text with the same marks.
+- **Paste tolerance.** Attributes other sites put on links and lists are dropped by the editor and tolerated by the server (ADR-070), so a paste never makes a whole save fail. The golden corpus includes pasted HTML.
+- **Secret blocks are isolating.** Backspace or Delete at a block's edge never moves text across the seal or joins two blocks: either would change who sees that text without an explicit reveal (INV-6). Only "Remove secret" unwraps a block.
+- **Widening checks compare text units.** `restore_widens` compares the inline text of each paragraph, heading and table cell (and secret-block labels), without list, quote or number prefixes, so reorganizing text doesn't hide a widening restore.
+- **Secret-block audiences name players.** Like page and universe audiences, every id in a body's secret-block audience must be an active player (422 `unknown_player`, field `body`), at most 100 per block. Universe and page updates validate an audience only when the request changes it, so a listed player's promotion doesn't block renaming.
+- **Canary coverage is checked.** A schema walk lists every string property of every canary-covered response, and each must either carry a planted sentinel or be declared harmless with a reason (`tests/canary_guard.rs`). Another test checks that a DM's ETag produces a 304 for a player only when the player's content is byte-identical.
+- **The editor saves before leaving.** Navigating away saves first and asks before dropping changes that couldn't be saved; "Done" waits until nothing is pending. "Overwrite with mine" re-reads the page from the server. A failed background refetch keeps the loaded page (and editor) on screen.
+- **View-as is read-only on admin screens too:** they show the read-only notice instead of their tools.
+- **Deferred:** the canary doesn't yet scan responses to player-callable mutations (players can't mutate content until §13 edit rights); it will when they can.
 
 ### ADR-040 Admin "settings" is read-only instance info (M8)
 **Shows:** PUBLIC_URL, upload limits, session TTL, version and disk usage.
