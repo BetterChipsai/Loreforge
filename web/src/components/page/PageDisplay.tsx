@@ -7,7 +7,14 @@ import { useRef, useState } from 'react'
 import { useTranslation } from 'react-i18next'
 
 import { fetchClient, unwrap } from '@/api/client'
-import { type Audience, contentChanged, type PageView, pageHref, updatePage } from '@/api/content'
+import {
+  type Audience,
+  contentChanged,
+  contentKeys,
+  type PageView,
+  pageHref,
+  updatePage,
+} from '@/api/content'
 import { usePlayers } from '@/api/users'
 import type { ViewerScope } from '@/api/viewer'
 import { AudienceControl, SealLabel } from '@/components/audience'
@@ -35,6 +42,8 @@ export function PageDisplay({ page, scope }: { page: PageView; scope: ViewerScop
       if (!dm) throw new Error('only DMs change pages')
       return updatePage(page.id, { version: dm.version, ...change })
     },
+    // The saved view carries the new version, so a quick second reveal doesn't conflict.
+    onSuccess: (view) => queryClient.setQueryData(contentKeys.page(scope, page.id), view),
     onSettled: () => contentChanged(queryClient),
   })
 
@@ -357,16 +366,21 @@ function StillHidden({
                 {item.kind === 'page' ? t('stillHidden.page') : (item.label ?? t('stillHidden.secretBlock'))}
               </p>
               {item.excerpt ? <p className="font-serif text-muted">{item.excerpt}</p> : null}
-              <SealLabel audience={item.effectiveAudience} names={names} />
-              <Button
-                variant="secondary"
-                size="sm"
-                disabled={pending}
-                onClick={() => (item.kind === 'page' ? onRevealPage() : onRevealBlock(item.id))}
-              >
-                <Eye aria-hidden />
-                {t('reveal.toAll')}
-              </Button>
+              <SealLabel audience={item.audience} effective={item.effectiveAudience} names={names} />
+              {item.audience.kind === 'allPlayers' ? (
+                // Only its container can reveal it further; a reveal here would change nothing.
+                <p className="text-muted">{t('stillHidden.narrowed')}</p>
+              ) : (
+                <Button
+                  variant="secondary"
+                  size="sm"
+                  disabled={pending}
+                  onClick={() => (item.kind === 'page' ? onRevealPage() : onRevealBlock(item.id))}
+                >
+                  <Eye aria-hidden />
+                  {t('reveal.toAll')}
+                </Button>
+              )}
             </li>
           ))}
         </ul>

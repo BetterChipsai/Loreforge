@@ -199,7 +199,7 @@
       "edit": "Bearbeiten",
       "delete": "Löschen",
       "deleteTitle": "{{name}} löschen?",
-      "deleteBody": "Nur leere Universen lassen sich löschen. Verschiebe zuerst die Seiten und leere sie aus dem Papierkorb.",
+      "deleteBody": "Nur leere Universen lassen sich löschen. Lege zuerst seine Seiten in den Papierkorb und lösche sie dort endgültig.",
       "name": "Name",
       "summary": "Zusammenfassung",
       "summaryHint": "Eine Zeile über dieses Universum, sichtbar für alle, die es sehen.",
@@ -211,7 +211,7 @@
       "title": "Papierkorb",
       "intro": "Seiten im Papierkorb sind für alle verborgen. Stelle sie wieder her, sonst werden sie nach 30 Tagen endgültig gelöscht.",
       "empty": "Der Papierkorb ist leer.",
-      "meta": "{{universe}} · gelöscht {{deleted}} · endgültig gelöscht {{purge}}",
+      "meta": "{{universe}} · gelöscht {{deleted}} · wird am {{purge}} endgültig gelöscht",
       "restore": "Wiederherstellen",
       "purge": "Endgültig löschen",
       "purgeTitle": "{{title}} endgültig löschen?",
@@ -266,7 +266,7 @@
     "invalid_universe": "Wähle ein vorhandenes Universum.",
     "invalid_home_page": "Die Startseite muss zu diesem Universum gehören.",
     "unknown_player": "Die Sichtbarkeit nennt jemanden, der kein Spieler ist. Wähle aus der Liste.",
-    "universe_not_empty": "Dieses Universum enthält noch Seiten. Verschiebe sie und leere sie aus dem Papierkorb, bevor du es löschst.",
+    "universe_not_empty": "Dieses Universum enthält noch Seiten. Lege sie in den Papierkorb und lösche sie dort endgültig.",
     "restore_widens": "Diese Version würde Spielern verborgene Inhalte zeigen. Bestätige, um sie trotzdem wiederherzustellen.",
     "tag_exists": "Ein anderes Schlagwort heißt schon so.",
     "invalid_query": "Die Suche war nicht verständlich. Versuch es mit anderen Wörtern.",
@@ -288,7 +288,7 @@
     "visibleTo": "Sichtbar für {{audience}}",
     "effectively": "Tatsächlich: {{audience}}",
     "narrowedTo": "Tatsächlich sichtbar für {{audience}}: Universum oder Seite schränken das ein.",
-    "noPlayers": "Noch keine Spieler. Lade jemanden unter „Spieler & Einladungen“ ein.",
+    "noPlayers": "Noch keine Spieler. Lade jemanden unter „Spieler und Einladungen“ ein.",
     "nobodyYet": "Wähle mindestens einen Spieler. Bis dahin sieht das nur die SL.",
     "deactivated": "{{name}} (deaktiviert)"
   },
@@ -308,7 +308,8 @@
     "title": "Noch verborgen",
     "none": "Alle Spieler, die diese Seite sehen, sehen sie vollständig.",
     "page": "Diese Seite",
-    "secretBlock": "Geheimer Abschnitt"
+    "secretBlock": "Geheimer Abschnitt",
+    "narrowed": "Das ist bereits für alle Spieler freigegeben. Die Seite oder das Universum darum schränkt noch ein, wer es sieht."
   },
   "viewAs": {
     "menu": "Das Wiki als Spieler ansehen",
@@ -379,7 +380,8 @@
     "mention": {
       "label": "Seite verlinken",
       "empty": "Tippe, um eine Seite zu finden.",
-      "create": "Seite „{{title}}“ anlegen"
+      "create": "Seite „{{title}}“ anlegen",
+      "createFailed": "Die Seite „{{title}}“ konnte nicht angelegt werden. Dein Text steht wieder an seiner Stelle, du kannst es noch einmal versuchen."
     },
     "slash": {
       "label": "Block einfügen",
@@ -417,7 +419,8 @@
       "title": "Jemand anderes hat diese Seite geändert",
       "body": "Lade ihre Fassung neu (deine ungespeicherten Änderungen gehen verloren) oder überschreibe sie mit deiner.",
       "reload": "Ihre Fassung laden",
-      "overwrite": "Mit meiner überschreiben"
+      "overwrite": "Mit meiner überschreiben",
+      "keepEditing": "Weiter bearbeiten"
     },
     "state": {
       "saved": "Gespeichert",
@@ -425,6 +428,15 @@
       "saving": "Wird gespeichert …",
       "error": "Speichern fehlgeschlagen. Behebe das Problem oben und schreib weiter.",
       "conflict": "Nicht gespeichert: Die Seite wurde anderswo geändert"
+    },
+    "suggestions": {
+      "results_one": "{{count}} Treffer",
+      "results_other": "{{count}} Treffer"
+    },
+    "leave": {
+      "title": "Ohne Speichern verlassen?",
+      "body": "Deine letzten Änderungen konnten nicht gespeichert werden. Wenn du jetzt gehst, sind sie verloren.",
+      "leave": "Trotzdem verlassen"
     }
   },
   "revisions": {

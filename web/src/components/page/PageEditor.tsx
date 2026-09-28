@@ -1,8 +1,17 @@
 import type { JSONContent } from '@tiptap/core'
 import { useQuery, useQueryClient } from '@tanstack/react-query'
-import { Link, useRouter } from '@tanstack/react-router'
+import { Link, useBlocker, useRouter } from '@tanstack/react-router'
 import { Check, CircleAlert, LoaderCircle, X } from 'lucide-react'
-import { type KeyboardEvent, useEffect, useId, useLayoutEffect, useMemo, useRef, useState } from 'react'
+import {
+  type KeyboardEvent,
+  useCallback,
+  useEffect,
+  useId,
+  useLayoutEffect,
+  useMemo,
+  useRef,
+  useState,
+} from 'react'
 import { useTranslation } from 'react-i18next'
 
 import { ApiRequestError, fetchClient, unwrap } from '@/api/client'
@@ -22,11 +31,11 @@ import type { ViewerScope } from '@/api/viewer'
 import { AudienceControl } from '@/components/audience'
 import { Alert } from '@/components/ui/alert'
 import { Button } from '@/components/ui/button'
-import { Dialog, DialogContent } from '@/components/ui/dialog'
+import { ConfirmDialog, Dialog, DialogClose, DialogContent } from '@/components/ui/dialog'
 import { Field } from '@/components/ui/field'
 import { Input } from '@/components/ui/input'
 import { RichTextEditor } from '@/editor/RichTextEditor'
-import { intersectAudience, sameAudience } from '@/lib/audience'
+import { ALL_PLAYERS, intersectAudience, sameAudience } from '@/lib/audience'
 import { useErrorMessage } from '@/lib/errors'
 
 /** How long typing must pause before an autosave (SPEC §6: debounced autosave). */
@@ -68,7 +77,8 @@ type SaveState = 'saved' | 'pending' | 'saving' | 'error' | 'conflict'
 
 /**
  * The page editor (SPEC §5.1, §6): fields plus the rich-text body, saved automatically with the
- * page `version` (409 on conflict, with reload or overwrite).
+ * page `version` (409 on conflict, with reload or overwrite). Leaving saves first, and asks before
+ * dropping changes that couldn't be saved.
  */
 export function PageEditor({
   initial,
@@ -90,28 +100,31 @@ export function PageEditor({
   const [server, setServer] = useState<PageView>(initial)
   const [state, setState] = useState<SaveState>('saved')
   const [failure, setFailure] = useState<unknown>(null)
+  const [conflictOpen, setConflictOpen] = useState(false)
+  const [overwriteFailure, setOverwriteFailure] = useState<unknown>(null)
 
   const latest = useRef(draft)
   const saved = useRef<Draft>(draftOf(initial))
   const version = useRef(initial.dm?.version ?? 0)
   const timer = useRef<number | undefined>(undefined)
-  const inFlight = useRef<Promise<void> | null>(null)
-  const again = useRef(false)
+  const inFlight = useRef<Promise<boolean> | null>(null)
+  const discarded = useRef(false)
   useLayoutEffect(() => {
     latest.current = draft
   })
 
-  const flush = async (): Promise<void> => {
+  const dirty = () => Object.keys(changes(saved.current, latest.current)).length > 0
+
+  /** Saves what changed since the last save; resolves `false` if that failed. */
+  const flush = async (): Promise<boolean> => {
     window.clearTimeout(timer.current)
-    if (inFlight.current) {
-      again.current = true
-      return inFlight.current
-    }
+    // One save at a time: edits made meanwhile go out in the next one.
+    while (inFlight.current) await inFlight.current
     const current = latest.current
     const patch = changes(saved.current, current)
     if (Object.keys(patch).length === 0) {
       setState('saved')
-      return
+      return true
     }
     setState('saving')
     const run = (async () => {
@@ -124,19 +137,27 @@ export function PageEditor({
         queryClient.setQueryData(contentKeys.page(scope, initial.id), view)
         contentChanged(queryClient)
         setState(latest.current === current ? 'saved' : 'pending')
+        return true
       } catch (error) {
+        const conflict = error instanceof ApiRequestError && error.code === 'version_conflict'
         setFailure(error)
-        setState(error instanceof ApiRequestError && error.code === 'version_conflict' ? 'conflict' : 'error')
+        setState(conflict ? 'conflict' : 'error')
+        if (conflict) setConflictOpen(true)
+        return false
       } finally {
         inFlight.current = null
       }
     })()
     inFlight.current = run
-    await run
-    if (again.current) {
-      again.current = false
-      await flush()
+    return run
+  }
+
+  /** Saves until nothing is left to save; `false` if a save failed. */
+  const settle = async (): Promise<boolean> => {
+    while (dirty() || inFlight.current) {
+      if (!(await flush())) return false
     }
+    return true
   }
 
   const change = (patch: Partial<Draft>) => {
@@ -146,45 +167,59 @@ export function PageEditor({
     timer.current = window.setTimeout(() => void flush(), AUTOSAVE_MS)
   }
 
-  // Save what's left when leaving the editor, and warn before closing the tab with changes.
+  // Leaving the editor in the app saves first; if that fails, the DM decides. Closing the tab
+  // with unsaved changes gets the browser's own warning.
+  const settleRef = useRef(settle)
   const flushRef = useRef(flush)
   useLayoutEffect(() => {
+    settleRef.current = settle
     flushRef.current = flush
   })
-  useEffect(() => {
-    const warn = (event: BeforeUnloadEvent) => {
-      if (Object.keys(changes(saved.current, latest.current)).length > 0) event.preventDefault()
-    }
-    window.addEventListener('beforeunload', warn)
-    return () => {
-      window.removeEventListener('beforeunload', warn)
-      void flushRef.current()
-    }
-  }, [])
+  const shouldBlockFn = useCallback(async () => !(await settleRef.current()), [])
+  const enableBeforeUnload = useCallback(
+    () => Object.keys(changes(saved.current, latest.current)).length > 0 || inFlight.current !== null,
+    [],
+  )
+  const blocker = useBlocker({ shouldBlockFn, enableBeforeUnload, withResolver: true })
+  // A last save when the editor goes away without navigating (e.g. switching to view-as).
+  useEffect(
+    () => () => {
+      if (!discarded.current) void flushRef.current()
+    },
+    [],
+  )
 
   const overwrite = async () => {
-    const fresh = await queryClient.fetchQuery(pageQuery(scope, initial.id))
-    version.current = fresh.dm?.version ?? version.current
-    saved.current = draftOf(fresh)
-    setState('pending')
+    setOverwriteFailure(null)
+    try {
+      // Read the page again (not the cache), so the save carries their latest version.
+      const fresh = await queryClient.fetchQuery({ ...pageQuery(scope, initial.id), staleTime: 0 })
+      version.current = fresh.dm?.version ?? version.current
+      saved.current = draftOf(fresh)
+    } catch (error) {
+      setOverwriteFailure(error)
+      return
+    }
+    setConflictOpen(false)
     await flush()
   }
 
   const done = async () => {
-    await flush()
-    if (Object.keys(changes(saved.current, latest.current)).length === 0) {
+    if (await settle()) {
       void router.navigate({ to: '/p/$pageId/{-$slug}', params: { pageId: initial.id, slug: server.slug } })
     }
   }
 
   const dm = server.dm
-  const universeAudience = dm?.universeAudience ?? { kind: 'allPlayers' }
-  const effective = intersectAudience(draft.audience, universeAudience)
+  const universeAudience = dm?.universeAudience
+  const effective = useMemo(
+    () => intersectAudience(draft.audience, universeAudience ?? ALL_PLAYERS),
+    [draft.audience, universeAudience],
+  )
   const env = useMemo(
     () => ({
       players,
       names,
-      secretEffective: new Map((dm?.secretBlocks ?? []).map((block) => [block.id, block.effectiveAudience])),
       pageEffective: effective,
       mentionStatus: new Map((dm?.mentions ?? []).map((mention) => [mention.pageId, mention.status])),
     }),
@@ -202,11 +237,12 @@ export function PageEditor({
 
   return (
     <div className="flex max-w-4xl flex-col gap-6">
-      <div className="sticky top-14 z-20 -mx-4 flex flex-wrap items-center justify-between gap-3 border-b border-line bg-bg/95 px-4 py-2 backdrop-blur-sm md:-mx-10 md:px-10">
-        <p className="text-sm text-muted">
+      {/* The save bar has a fixed height, so the formatting toolbar can stick right below it. */}
+      <div className="sticky top-14 z-20 -mx-4 flex h-12 items-center justify-between gap-3 border-b border-line bg-bg/95 px-4 backdrop-blur-sm md:-mx-10 md:px-10">
+        <p className="min-w-0 truncate text-sm text-muted">
           {t('editor.editing')} · <span className="text-ink">{server.universe.name}</span>
         </p>
-        <div className="flex items-center gap-3">
+        <div className="flex shrink-0 items-center gap-3">
           <SaveIndicator state={state} message={failureMessage?.message} />
           <Button variant="primary" size="sm" onClick={() => void done()}>
             {t('editor.done')}
@@ -282,13 +318,29 @@ export function PageEditor({
           env={env}
           onQuickCreate={quickCreate}
           onChange={(body) => change({ body })}
+          toolbarClassName="top-[6.5rem]"
         />
       </div>
 
-      <Dialog open={state === 'conflict'} onOpenChange={() => undefined}>
+      {/* Closing the dialog means "keep editing": nothing is saved until the DM chooses. */}
+      <Dialog open={conflictOpen} onOpenChange={setConflictOpen}>
         <DialogContent title={t('editor.conflict.title')} description={t('editor.conflict.body')}>
+          {overwriteFailure ? (
+            <Alert tone="error" className="mb-4">
+              {toMessage(overwriteFailure).message}
+            </Alert>
+          ) : null}
           <div className="flex flex-wrap justify-end gap-2">
-            <Button variant="secondary" onClick={onReload}>
+            <DialogClose asChild>
+              <Button variant="secondary">{t('editor.conflict.keepEditing')}</Button>
+            </DialogClose>
+            <Button
+              variant="secondary"
+              onClick={() => {
+                discarded.current = true
+                onReload()
+              }}
+            >
               {t('editor.conflict.reload')}
             </Button>
             <Button variant="primary" onClick={() => void overwrite()}>
@@ -297,6 +349,19 @@ export function PageEditor({
           </div>
         </DialogContent>
       </Dialog>
+      <ConfirmDialog
+        open={blocker.status === 'blocked'}
+        onOpenChange={(open) => {
+          if (!open) blocker.reset?.()
+        }}
+        title={t('editor.leave.title')}
+        description={t('editor.leave.body')}
+        confirmLabel={t('editor.leave.leave')}
+        onConfirm={() => {
+          discarded.current = true
+          blocker.proceed?.()
+        }}
+      />
       <p className="text-sm text-muted">
         <Link
           to="/p/$pageId/{-$slug}"

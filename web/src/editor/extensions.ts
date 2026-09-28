@@ -1,6 +1,8 @@
 import type { AnyExtension } from '@tiptap/core'
 import { Document } from '@tiptap/extension-document'
 import { Highlight } from '@tiptap/extension-highlight'
+import { Link } from '@tiptap/extension-link'
+import { OrderedList } from '@tiptap/extension-list'
 import { TableCell, TableHeader, TableKit } from '@tiptap/extension-table'
 import { Placeholder } from '@tiptap/extensions'
 import { StarterKit } from '@tiptap/starter-kit'
@@ -28,6 +30,36 @@ const Header = TableHeader.extend({
   },
 })
 
+/** Pasted links keep only their address: another site's `class`, `target`, `rel` or `title`
+ * means nothing here, so they get the same defaults as links made in the editor. */
+const SafeLink = Link.extend({
+  addAttributes() {
+    const attributes = { ...this.parent?.() }
+    for (const name of ['target', 'rel', 'class', 'title']) {
+      // `null` from parseHTML means "use the default".
+      attributes[name] = { ...attributes[name], parseHTML: () => null }
+    }
+    return attributes
+  },
+})
+
+/** Ordered lists keep their start number (a whole number, from 0) but no numbering style. */
+const NumberedList = OrderedList.extend({
+  addAttributes() {
+    return {
+      ...this.parent?.(),
+      start: {
+        default: 1,
+        parseHTML: (element) => {
+          const start = Number(element.getAttribute('start') ?? 1)
+          return Number.isInteger(start) && start >= 0 && start <= 2 ** 31 ? start : 1
+        },
+      },
+      type: { default: null, parseHTML: () => null },
+    }
+  },
+})
+
 export interface ExtensionOptions {
   placeholder?: string | (() => string)
   mention?: Partial<PageMentionOptions>
@@ -36,22 +68,24 @@ export interface ExtensionOptions {
 
 /**
  * The editor's schema. It mirrors the server's allowlist (SPEC §5.2, `domain::richtext`), and
- * `golden.test.ts` proves that what it emits validates there.
+ * `golden.test.ts` proves that what it emits validates there, pasted HTML included.
  */
 export function buildExtensions(options: ExtensionOptions = {}): AnyExtension[] {
   return [
     StarterKit.configure({
       document: false,
       codeBlock: false,
+      link: false,
+      orderedList: false,
       heading: { levels: [2, 3, 4] },
-      link: {
-        openOnClick: false,
-        autolink: true,
-        defaultProtocol: 'https',
-        isAllowedUri: (url) => SAFE_LINK.test(url),
-        shouldAutoLink: (url) => SAFE_LINK.test(url) || /^[\w.-]+\.[a-z]{2,}/i.test(url),
-      },
     }),
+    // Only explicit http(s) and mailto addresses become links, typed or pasted.
+    SafeLink.configure({
+      openOnClick: false,
+      autolink: true,
+      isAllowedUri: (url) => SAFE_LINK.test(url),
+    }),
+    NumberedList,
     // Secret blocks are allowed only at the top level, so they never nest (SPEC §5.2).
     Document.extend({ content: '(block | secret)+' }),
     TableKit.configure({ table: { resizable: true }, tableCell: false, tableHeader: false }),

@@ -40,7 +40,8 @@ function UniverseHome() {
       </p>
     )
   }
-  if (universe.isError) {
+  // A failed background refetch keeps showing what was loaded.
+  if (universe.isLoadingError) {
     if (universe.error instanceof ApiRequestError && universe.error.status === 404) return <NotFound />
     return <Alert tone="error">{toMessage(universe.error).message}</Alert>
   }

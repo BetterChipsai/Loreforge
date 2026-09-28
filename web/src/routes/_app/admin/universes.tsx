@@ -13,7 +13,7 @@ import { Button } from '@/components/ui/button'
 import { ConfirmDialog, Dialog, DialogContent } from '@/components/ui/dialog'
 import { Field } from '@/components/ui/field'
 import { Input } from '@/components/ui/input'
-import { DM_ONLY } from '@/lib/audience'
+import { DM_ONLY, sameAudience } from '@/lib/audience'
 import { useErrorMessage } from '@/lib/errors'
 import { useFocusOnError } from '@/lib/useFocusOnError'
 import { useDocumentTitle } from '@/lib/useDocumentTitle'
@@ -119,8 +119,12 @@ function UniverseDialog({
   const [name, setName] = useState(universe?.name ?? '')
   const [summary, setSummary] = useState(universe?.summary ?? '')
   const [audience, setAudience] = useState<Audience>(universe?.dm?.audience ?? DM_ONLY)
-  const [homePageId, setHomePageId] = useState<string>(universe?.dm?.homePageId ?? '')
+  // The home page is sent only when the DM picks one: a stored home page in the trash (which the
+  // list can't offer) then stays as it is.
+  const [homePageId, setHomePageId] = useState<string | null>(null)
   const tree = useQuery({ ...treeQuery(scope, universe?.id ?? ''), enabled: Boolean(universe) })
+  const stored = universe?.dm?.homePageId ?? ''
+  const shownHomePage = homePageId ?? ((tree.data ?? []).some((node) => node.id === stored) ? stored : '')
 
   const save = useMutation({
     mutationFn: () =>
@@ -131,8 +135,9 @@ function UniverseDialog({
               body: {
                 name,
                 summary: summary.trim() ? summary : null,
-                audience,
-                homePageId: homePageId || null,
+                // Unchanged, the audience isn't sent: it may name someone who has since become a DM.
+                ...(universe.dm && sameAudience(audience, universe.dm.audience) ? {} : { audience }),
+                ...(homePageId === null ? {} : { homePageId: homePageId || null }),
               },
             }),
           )
@@ -191,7 +196,7 @@ function UniverseDialog({
             >
               <select
                 className="h-10 rounded-sm border border-control-border bg-surface px-2 text-sm"
-                value={homePageId}
+                value={shownHomePage}
                 onChange={(event) => setHomePageId(event.target.value)}
               >
                 <option value="">{t('admin.universes.noHomePage')}</option>

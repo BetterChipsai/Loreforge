@@ -81,7 +81,7 @@ test('a secret block reaches only the player it is for', async ({ page, browser 
   await blockAudience.getByLabel(mira.name).check()
   await page.keyboard.press('Escape')
   await page.getByRole('group', { name: 'Who can see this page' }).getByLabel('All players').check()
-  await expect(page.getByRole('status').filter({ hasText: 'Saved' })).toBeVisible({ timeout: 10_000 })
+  await expect(page.getByRole('status').filter({ hasText: /^Saved$/ })).toBeVisible({ timeout: 10_000 })
   await page.getByRole('button', { name: 'Done' }).click()
 
   // The DM sees the block sealed, with its audience.

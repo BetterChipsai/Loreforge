@@ -49,7 +49,8 @@ function PageRoute() {
       </p>
     )
   }
-  if (page.isError) {
+  // A failed background refetch keeps showing what was loaded.
+  if (page.isLoadingError) {
     // Hidden and missing pages look the same (INV-4).
     if (page.error instanceof ApiRequestError && page.error.status === 404) return <NotFound />
     return <Alert tone="error">{toMessage(page.error).message}</Alert>

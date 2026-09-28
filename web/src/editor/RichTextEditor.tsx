@@ -37,6 +37,7 @@ export function RichTextEditor({
   labelledBy,
   env,
   onQuickCreate,
+  toolbarClassName = 'top-14',
 }: {
   content: JSONContent | null | undefined
   onChange: (doc: JSONContent) => void
@@ -44,8 +45,11 @@ export function RichTextEditor({
   env: EditorEnvironment
   /** Creates a DM-only page for a mention and returns it. */
   onQuickCreate: (title: string) => Promise<{ id: string; title: string }>
+  /** Where the toolbar sticks, below whatever else sticks above the editor. */
+  toolbarClassName?: string
 }) {
   const { t } = useTranslation()
+  const [problem, setProblem] = useState('')
   // The editor is built once; these refs keep its callbacks current.
   const latest = useRef({ onChange, onQuickCreate, t })
   useLayoutEffect(() => {
@@ -71,16 +75,20 @@ export function RichTextEditor({
             }))
           },
           create: (title) => latest.current.onQuickCreate(title),
+          notify: setProblem,
           labels: () => ({
             label: latest.current.t('editor.mention.label'),
             empty: latest.current.t('editor.mention.empty'),
+            results: (count) => latest.current.t('editor.suggestions.results', { count }),
             create: (title) => latest.current.t('editor.mention.create', { title }),
+            createFailed: (title) => latest.current.t('editor.mention.createFailed', { title }),
           }),
         },
         slash: {
           labels: () => ({
             label: latest.current.t('editor.slash.label'),
             empty: latest.current.t('editor.slash.empty'),
+            results: (count) => latest.current.t('editor.suggestions.results', { count }),
             command: (key) => latest.current.t(`editor.slash.${key as SlashKey}`),
             hint: (key) => latest.current.t(`editor.slash.${key as SlashKey}Hint`),
           }),
@@ -103,13 +111,21 @@ export function RichTextEditor({
         class: 'prose-codex editor-surface font-serif text-read',
       },
     },
-    onUpdate: ({ editor: current }) => latest.current.onChange(current.getJSON()),
+    onUpdate: ({ editor: current }) => {
+      setProblem('')
+      latest.current.onChange(current.getJSON())
+    },
   })
 
   return (
     <EditorEnvironmentContext.Provider value={env}>
       <div className="rounded-sm border border-control-border bg-surface">
-        <Toolbar editor={editor} />
+        <Toolbar editor={editor} className={toolbarClassName} />
+        {problem ? (
+          <p role="alert" className="border-b border-line px-3 py-2 font-sans text-sm text-wax">
+            {problem}
+          </p>
+        ) : null}
         <EditorContent editor={editor} />
       </div>
     </EditorEnvironmentContext.Provider>
@@ -157,7 +173,7 @@ function ToolButton({
   )
 }
 
-function Toolbar({ editor }: { editor: Editor }) {
+function Toolbar({ editor, className }: { editor: Editor; className: string }) {
   const { t } = useTranslation()
   const [notice, setNotice] = useState('')
   const state = useEditorState({
@@ -194,7 +210,10 @@ function Toolbar({ editor }: { editor: Editor }) {
     <div
       role="toolbar"
       aria-label={t('editor.toolbar')}
-      className="sticky top-14 z-10 flex flex-wrap items-center gap-0.5 border-b border-line bg-surface px-1 py-1"
+      className={cn(
+        'sticky z-10 flex flex-wrap items-center gap-0.5 border-b border-line bg-surface px-1 py-1',
+        className,
+      )}
     >
       <ToolButton label={t('editor.bold')} active={state.bold} onClick={() => chain().toggleBold().run()}>
         <Bold aria-hidden />

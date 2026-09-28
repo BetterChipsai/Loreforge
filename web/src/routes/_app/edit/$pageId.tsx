@@ -5,11 +5,11 @@ import { useTranslation } from 'react-i18next'
 
 import { ApiRequestError } from '@/api/client'
 import { contentKeys, pageQuery } from '@/api/content'
-import { setViewAs, useViewerScope } from '@/api/viewer'
+import { useViewerScope } from '@/api/viewer'
 import { NotFound } from '@/components/NotFound'
 import { PageEditor } from '@/components/page/PageEditor'
 import { Alert } from '@/components/ui/alert'
-import { Button } from '@/components/ui/button'
+import { ViewingAsNotice } from '@/components/ViewingAsNotice'
 import { useErrorMessage } from '@/lib/errors'
 import { useDocumentTitle } from '@/lib/useDocumentTitle'
 
@@ -31,18 +31,7 @@ function EditRoute() {
   const page = useQuery({ ...pageQuery(scope, pageId), enabled: scope.isDm, refetchOnWindowFocus: false })
   useDocumentTitle(page.data ? t('editor.documentTitle', { title: page.data.title }) : undefined)
 
-  if (!scope.isDm) {
-    return (
-      <div className="flex max-w-xl flex-col gap-4">
-        <Alert>{t('editor.viewingAs')}</Alert>
-        <div>
-          <Button variant="secondary" onClick={() => setViewAs(null)}>
-            {t('viewAs.stop')}
-          </Button>
-        </div>
-      </div>
-    )
-  }
+  if (!scope.isDm) return <ViewingAsNotice />
   if (page.isPending) {
     return (
       <p role="status" className="text-muted">
@@ -50,7 +39,8 @@ function EditRoute() {
       </p>
     )
   }
-  if (page.isError) {
+  // A failed refetch keeps what was loaded: the editor (and its unsaved edits) stays.
+  if (page.isLoadingError) {
     if (page.error instanceof ApiRequestError && page.error.status === 404) return <NotFound />
     return <Alert tone="error">{toMessage(page.error).message}</Alert>
   }

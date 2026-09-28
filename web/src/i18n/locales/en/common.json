@@ -199,7 +199,7 @@
       "edit": "Edit",
       "delete": "Delete",
       "deleteTitle": "Delete {{name}}?",
-      "deleteBody": "Only empty universes can be deleted. Move its pages away and empty them from the trash first.",
+      "deleteBody": "Only empty universes can be deleted. Move its pages to the trash and delete them for good there first.",
       "name": "Name",
       "summary": "Summary",
       "summaryHint": "One line about this universe, shown to everyone who can see it.",
@@ -211,7 +211,7 @@
       "title": "Trash",
       "intro": "Pages in the trash are hidden from everyone. Restore them, or they are deleted for good after 30 days.",
       "empty": "The trash is empty.",
-      "meta": "{{universe}} · deleted {{deleted}} · deleted for good {{purge}}",
+      "meta": "{{universe}} · deleted {{deleted}} · deleted for good on {{purge}}",
       "restore": "Restore",
       "purge": "Delete for good",
       "purgeTitle": "Delete {{title}} for good?",
@@ -266,7 +266,7 @@
     "invalid_universe": "Choose an existing universe.",
     "invalid_home_page": "The home page must be a page of this universe.",
     "unknown_player": "The audience names someone who isn’t a player. Choose from the list.",
-    "universe_not_empty": "This universe still has pages. Move them away and empty them from the trash first.",
+    "universe_not_empty": "This universe still has pages. Move them to the trash and delete them for good there first.",
     "restore_widens": "Restoring this revision would show hidden content to players. Confirm to restore anyway.",
     "tag_exists": "Another tag already has that name.",
     "invalid_query": "The search couldn’t be understood. Try different words.",
@@ -308,7 +308,8 @@
     "title": "Still hidden",
     "none": "Every player who can see this page sees all of it.",
     "page": "This page",
-    "secretBlock": "Secret block"
+    "secretBlock": "Secret block",
+    "narrowed": "This is already set for all players. The page or universe around it still narrows who sees it."
   },
   "viewAs": {
     "menu": "View the wiki as a player",
@@ -379,7 +380,8 @@
     "mention": {
       "label": "Link a page",
       "empty": "Type to find a page.",
-      "create": "Create page “{{title}}”"
+      "create": "Create page “{{title}}”",
+      "createFailed": "Couldn’t create the page “{{title}}”. Your text is back where it was, so you can try again."
     },
     "slash": {
       "label": "Insert a block",
@@ -417,7 +419,8 @@
       "title": "Someone else changed this page",
       "body": "Reload to see their version (your unsaved changes are lost), or overwrite it with yours.",
       "reload": "Reload their version",
-      "overwrite": "Overwrite with mine"
+      "overwrite": "Overwrite with mine",
+      "keepEditing": "Keep editing"
     },
     "state": {
       "saved": "Saved",
@@ -425,6 +428,15 @@
       "saving": "Saving…",
       "error": "Couldn’t save. Fix the problem above and keep editing.",
       "conflict": "Not saved: the page changed elsewhere"
+    },
+    "suggestions": {
+      "results_one": "{{count}} match",
+      "results_other": "{{count}} matches"
+    },
+    "leave": {
+      "title": "Leave without saving?",
+      "body": "Your latest changes couldn’t be saved. If you leave now, they’re lost.",
+      "leave": "Leave anyway"
     }
   },
   "revisions": {

@@ -1,5 +1,5 @@
 import { Extension, mergeAttributes, Node, type Editor, type Range } from '@tiptap/core'
-import { PluginKey } from '@tiptap/pm/state'
+import { PluginKey, type Transaction } from '@tiptap/pm/state'
 import { NodeViewWrapper, ReactNodeViewRenderer, ReactRenderer, type ReactNodeViewProps } from '@tiptap/react'
 import { Suggestion, type SuggestionOptions, type SuggestionProps } from '@tiptap/suggestion'
 import {
@@ -15,7 +15,7 @@ import {
   Quote,
   Table,
 } from 'lucide-react'
-import { type ReactNode, type Ref, useImperativeHandle, useState } from 'react'
+import { type ReactNode, type Ref, useId, useImperativeHandle, useLayoutEffect, useState } from 'react'
 import { useTranslation } from 'react-i18next'
 
 import { cn } from '@/lib/cn'
@@ -35,16 +35,24 @@ export interface SuggestionListHandle {
   onKeyDown: (event: KeyboardEvent) => boolean
 }
 
-interface SuggestionListProps {
-  ref?: Ref<SuggestionListHandle>
-  entries: SuggestionEntry[]
+interface ListLabels {
   label: string
   empty: string
+  results: (count: number) => string
+}
+
+interface SuggestionListProps extends Omit<ListLabels, 'results'> {
+  ref?: Ref<SuggestionListHandle>
+  entries: SuggestionEntry[]
+  results: string
+  /** The editor's element: it keeps focus and points at the active option. */
+  owner: HTMLElement
   onPick: (index: number) => void
 }
 
 /** The popup list for mentions and the slash menu, driven from the editor's keyboard. */
-function SuggestionList({ ref, entries, label, empty, onPick }: SuggestionListProps) {
+function SuggestionList({ ref, entries, label, empty, results, owner, onPick }: SuggestionListProps) {
+  const listId = useId()
   const [selected, setSelected] = useState(0)
   const [shownFor, setShownFor] = useState(entries)
   // Start from the top whenever the entries change (derived during render).
@@ -52,16 +60,36 @@ function SuggestionList({ ref, entries, label, empty, onPick }: SuggestionListPr
     setShownFor(entries)
     setSelected(0)
   }
+  const optionId = (index: number) => `${listId}-option-${index}`
+  const active = selected < entries.length ? selected : undefined
+
+  // Focus stays in the editor, so the editor names the list and its active option.
+  useLayoutEffect(() => {
+    if (active === undefined) {
+      owner.removeAttribute('aria-controls')
+      owner.removeAttribute('aria-activedescendant')
+    } else {
+      owner.setAttribute('aria-controls', listId)
+      owner.setAttribute('aria-activedescendant', optionId(active))
+    }
+  })
+  useLayoutEffect(
+    () => () => {
+      owner.removeAttribute('aria-controls')
+      owner.removeAttribute('aria-activedescendant')
+    },
+    [owner],
+  )
 
   useImperativeHandle(ref, () => ({
     onKeyDown: (event) => {
       if (entries.length === 0) return false
       if (event.key === 'ArrowDown') {
-        setSelected((index) => (index + 1) % entries.length)
+        setSelected((current) => (current + 1) % entries.length)
         return true
       }
       if (event.key === 'ArrowUp') {
-        setSelected((index) => (index + entries.length - 1) % entries.length)
+        setSelected((current) => (current + entries.length - 1) % entries.length)
         return true
       }
       if (event.key === 'Enter' || event.key === 'Tab') {
@@ -73,32 +101,40 @@ function SuggestionList({ ref, entries, label, empty, onPick }: SuggestionListPr
   }))
 
   return (
-    <div
-      role="listbox"
-      aria-label={label}
-      className="flex max-h-72 w-72 flex-col overflow-y-auto rounded-md border border-line bg-surface p-1 font-sans text-sm text-ink shadow-popover"
-    >
-      {entries.length === 0 ? <p className="px-2 py-1.5 text-muted">{empty}</p> : null}
-      {entries.map((entry, index) => (
-        <button
-          key={entry.key}
-          type="button"
-          role="option"
-          aria-selected={index === selected}
-          className={cn(
-            'flex items-start gap-2 rounded-sm px-2 py-1.5 text-left [&_svg]:mt-0.5 [&_svg]:size-4 [&_svg]:shrink-0',
-            index === selected && 'bg-ink/8',
-          )}
-          onMouseDown={(event) => event.preventDefault()}
-          onClick={() => onPick(index)}
-        >
-          {entry.icon}
-          <span className="min-w-0">
-            <span className="block truncate">{entry.label}</span>
-            {entry.hint ? <span className="block truncate text-xs text-muted">{entry.hint}</span> : null}
-          </span>
-        </button>
-      ))}
+    <div className="flex max-h-72 w-72 flex-col overflow-y-auto rounded-md border border-line bg-surface p-1 font-sans text-sm text-ink shadow-popover">
+      <p role="status" className="sr-only">
+        {entries.length ? results : empty}
+      </p>
+      {entries.length === 0 ? (
+        <p className="px-2 py-1.5 text-muted" aria-hidden>
+          {empty}
+        </p>
+      ) : (
+        <div role="listbox" id={listId} aria-label={label} className="flex flex-col">
+          {entries.map((entry, entryIndex) => (
+            <button
+              key={entry.key}
+              id={optionId(entryIndex)}
+              type="button"
+              role="option"
+              tabIndex={-1}
+              aria-selected={entryIndex === selected}
+              className={cn(
+                'flex items-start gap-2 rounded-sm px-2 py-1.5 text-left [&_svg]:mt-0.5 [&_svg]:size-4 [&_svg]:shrink-0',
+                entryIndex === selected && 'bg-ink/8',
+              )}
+              onMouseDown={(event) => event.preventDefault()}
+              onClick={() => onPick(entryIndex)}
+            >
+              {entry.icon}
+              <span className="min-w-0">
+                <span className="block truncate">{entry.label}</span>
+                {entry.hint ? <span className="block truncate text-xs text-muted">{entry.hint}</span> : null}
+              </span>
+            </button>
+          ))}
+        </div>
+      )}
     </div>
   )
 }
@@ -106,19 +142,24 @@ function SuggestionList({ ref, entries, label, empty, onPick }: SuggestionListPr
 /** Wires a suggestion plugin to the React list, positioned by TipTap's floating-ui `mount`. */
 function listRenderer<I>(
   toEntries: (items: I[]) => SuggestionEntry[],
-  labels: () => { label: string; empty: string },
+  labels: () => ListLabels,
 ): NonNullable<SuggestionOptions<I, I>['render']> {
   return () => {
     let renderer: ReactRenderer<SuggestionListHandle, SuggestionListProps> | null = null
     let unmount: (() => void) | null = null
-    const propsFor = (props: SuggestionProps<I, I>): SuggestionListProps => ({
-      entries: toEntries(props.items),
-      ...labels(),
-      onPick: (index) => {
-        const item = props.items[index]
-        if (item !== undefined) props.command(item)
-      },
-    })
+    const propsFor = (props: SuggestionProps<I, I>): SuggestionListProps => {
+      const { results, ...rest } = labels()
+      return {
+        entries: toEntries(props.items),
+        ...rest,
+        results: results(props.items.length),
+        owner: props.editor.view.dom,
+        onPick: (picked) => {
+          const item = props.items[picked]
+          if (item !== undefined) props.command(item)
+        },
+      }
+    }
     return {
       onStart: (props) => {
         renderer = new ReactRenderer(SuggestionList, {
@@ -148,25 +189,63 @@ export interface MentionHit {
   hint?: string
 }
 
-type MentionItem = { kind: 'page'; hit: MentionHit } | { kind: 'create'; title: string }
+export type MentionItem = { kind: 'page'; hit: MentionHit } | { kind: 'create'; title: string }
+
+/** Page titles are at most this long (the server's limit), so longer queries offer no create. */
+const MAX_TITLE = 200
 
 export interface PageMentionOptions {
   /** Pages matching the query that the author can see. */
   search: (query: string, signal: AbortSignal) => Promise<MentionHit[]>
   /** Quick-creates a page (DM-only, never copying an audience) and returns it. */
   create: (title: string) => Promise<MentionHit>
-  labels: () => { label: string; empty: string; create: (title: string) => string }
+  /** Tells the author something went wrong (the editor shows it). */
+  notify: (message: string) => void
+  labels: () => ListLabels & { create: (title: string) => string; createFailed: (title: string) => string }
 }
 
-function insertMention(editor: Editor, range: Range, page: MentionHit) {
-  editor
-    .chain()
-    .focus()
-    .insertContentAt(range, [
-      { type: 'pageMention', attrs: { pageId: page.id, label: page.title } },
-      { type: 'text', text: ' ' },
-    ])
-    .run()
+/** The picker's entries: the matching pages, then "create" unless a page has exactly that title. */
+export function mentionItems(query: string, hits: MentionHit[]): MentionItem[] {
+  const title = query.trim()
+  const items: MentionItem[] = hits.map((hit) => ({ kind: 'page', hit }))
+  const exact = hits.some((hit) => hit.title.toLowerCase() === title.toLowerCase())
+  if (title && !exact && title.length <= MAX_TITLE) items.push({ kind: 'create', title })
+  return items
+}
+
+function mentionContent(page: MentionHit) {
+  return [
+    { type: 'pageMention', attrs: { pageId: page.id, label: page.title } },
+    { type: 'text', text: ' ' },
+  ]
+}
+
+/**
+ * Quick-creates a page and mentions it where its title was typed. The typed trigger goes first,
+ * which closes the picker (so a second Enter can't create a second page). The position follows
+ * whatever is typed while the request runs, and a failure puts the typed text back.
+ */
+async function quickCreate(editor: Editor, range: Range, title: string, options: PageMentionOptions) {
+  const typed = editor.state.doc.textBetween(range.from, range.to)
+  editor.chain().focus().deleteRange(range).run()
+  let at = range.from
+  const follow = ({ transaction }: { transaction: Transaction }) => {
+    at = transaction.mapping.map(at, -1)
+  }
+  editor.on('transaction', follow)
+  try {
+    const page = await options.create(title)
+    if (editor.isDestroyed) return
+    const { selection } = editor.state
+    const cursorHere = selection.empty && selection.from === at
+    editor.commands.insertContentAt(at, mentionContent(page), { updateSelection: cursorHere })
+  } catch {
+    if (editor.isDestroyed) return
+    editor.commands.insertContentAt(at, { type: 'text', text: typed }, { updateSelection: false })
+    options.notify(options.labels().createFailed(title))
+  } finally {
+    editor.off('transaction', follow)
+  }
 }
 
 /**
@@ -184,7 +263,14 @@ export const PageMention = Node.create<PageMentionOptions>({
     return {
       search: () => Promise.resolve([]),
       create: () => Promise.reject(new Error('quick-create is not configured')),
-      labels: () => ({ label: '', empty: '', create: (title) => title }),
+      notify: () => undefined,
+      labels: () => ({
+        label: '',
+        empty: '',
+        results: (count) => String(count),
+        create: (title) => title,
+        createFailed: (title) => title,
+      }),
     }
   },
 
@@ -231,19 +317,18 @@ export const PageMention = Node.create<PageMentionOptions>({
         pluginKey: new PluginKey(key),
         char,
         allowSpaces,
+        // `[[Title]]` is finished once it's closed: the picker stops there.
+        allow: ({ state, range }) => !state.doc.textBetween(range.from, range.to).includes(']]'),
         items: async ({ query, signal }) => {
           const hits = query.trim() ? await options.search(query.trim(), signal).catch(() => []) : []
-          const items: MentionItem[] = hits.map((hit) => ({ kind: 'page', hit }))
-          const exact = hits.some((hit) => hit.title.toLowerCase() === query.trim().toLowerCase())
-          if (query.trim() && !exact) items.push({ kind: 'create', title: query.trim() })
-          return items
+          return mentionItems(query, hits)
         },
         command: ({ editor, range, props }) => {
           if (props.kind === 'page') {
-            insertMention(editor, range, props.hit)
+            editor.chain().focus().insertContentAt(range, mentionContent(props.hit)).run()
             return
           }
-          void options.create(props.title).then((page) => insertMention(editor, range, page))
+          void quickCreate(editor, range, props.title, options)
         },
         render: listRenderer<MentionItem>(
           (items) =>
@@ -289,7 +374,7 @@ function MentionView({ node }: ReactNodeViewProps) {
 
 // ---- slash commands ---------------------------------------------------------------------------
 
-interface SlashCommand {
+export interface SlashCommand {
   key: string
   icon: ReactNode
   run: (editor: Editor, range: Range) => void
@@ -345,12 +430,19 @@ const SLASH_COMMANDS: SlashCommand[] = [
 ]
 
 export interface SlashOptions {
-  labels: () => {
-    label: string
-    empty: string
+  labels: () => ListLabels & {
     command: (key: string) => string
     hint: (key: string) => string
   }
+}
+
+/** The slash commands whose key or (translated) name contains the query. */
+export function slashItems(query: string, name: (key: string) => string): SlashCommand[] {
+  const needle = query.toLowerCase()
+  return SLASH_COMMANDS.filter(
+    (command) =>
+      command.key.toLowerCase().includes(needle) || name(command.key).toLowerCase().includes(needle),
+  )
 }
 
 /** The slash menu (SPEC §5.2): `/secret`, headings, lists, table and more. */
@@ -358,7 +450,15 @@ export const SlashCommands = Extension.create<SlashOptions>({
   name: 'slashCommands',
 
   addOptions() {
-    return { labels: () => ({ label: '', empty: '', command: (key) => key, hint: () => '' }) }
+    return {
+      labels: () => ({
+        label: '',
+        empty: '',
+        results: (count) => String(count),
+        command: (key) => key,
+        hint: () => '',
+      }),
+    }
   },
 
   addProseMirrorPlugins() {
@@ -368,15 +468,7 @@ export const SlashCommands = Extension.create<SlashOptions>({
         editor: this.editor,
         pluginKey: new PluginKey('slashCommands'),
         char: '/',
-        items: ({ query }) => {
-          const labels = options.labels()
-          const needle = query.toLowerCase()
-          return SLASH_COMMANDS.filter(
-            (command) =>
-              command.key.toLowerCase().includes(needle) ||
-              labels.command(command.key).toLowerCase().includes(needle),
-          )
-        },
+        items: ({ query }) => slashItems(query, options.labels().command),
         command: ({ editor, range, props }) => props.run(editor, range),
         render: listRenderer<SlashCommand>(
           (items) =>

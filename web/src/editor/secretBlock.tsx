@@ -44,12 +44,15 @@ function parseAudience(value: string | null): Audience {
 /**
  * A block of content with its own audience (SPEC §5.2). It sits only at the top level of a
  * document (its group, `secret`, is only allowed by the document node), so blocks never nest.
+ * It is isolating: Backspace or Delete at its edge never moves text across the seal or joins two
+ * blocks, since either would change who sees that text without an explicit reveal (INV-6).
  */
 export const SecretBlock = Node.create({
   name: 'secretBlock',
   group: 'secret',
   content: 'block+',
   defining: true,
+  isolating: true,
 
   addAttributes() {
     return {
@@ -145,10 +148,8 @@ function SecretBlockView({ node, updateAttributes, editor, getPos }: ReactNodeVi
   const { t } = useTranslation()
   const env = useEditorEnvironment()
   const audience = (node.attrs.audience as Audience | null) ?? DM_ONLY
-  const id = typeof node.attrs.id === 'string' ? node.attrs.id : ''
-  const effective =
-    env.secretEffective.get(id) ??
-    (env.pageEffective ? intersectAudience(audience, env.pageEffective) : undefined)
+  // Computed from the draft, not the last save, so it follows every change at once (INV-3).
+  const effective = env.pageEffective ? intersectAudience(audience, env.pageEffective) : undefined
   const label = typeof node.attrs.label === 'string' ? node.attrs.label : ''
 
   // Replaces the whole block with its content: the text stays, the seal goes.

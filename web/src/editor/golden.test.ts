@@ -117,6 +117,29 @@ function corpus(): Record<string, JSONContent> {
     .run()
   docs.mention = mention.getJSON()
 
+  // Formatting that covers a mention marks the mention too.
+  const boldMention = editor()
+  boldMention
+    .chain()
+    .insertContent('Ask ')
+    .insertContent([{ type: 'pageMention', attrs: { pageId: PAGE, label: 'the innkeeper' } }])
+    .selectAll()
+    .toggleBold()
+    .toggleItalic()
+    .run()
+  docs.formattedMention = boldMention.getJSON()
+
+  // HTML as other sites and word processors put it on the clipboard.
+  const pasted = editor()
+  pasted.commands.insertContent(
+    '<p><a class="external text" target="_self" rel="nofollow" title="Lore" href="https://example.com/a">' +
+      'a link</a> and <a href="javascript:alert(1)">a script</a></p>' +
+      '<ol type="a" start="3"><li><p>lettered</p></li></ol>' +
+      '<ol start="-2"><li style="list-style-type: lower-roman"><p>roman</p></li></ol>' +
+      '<table><tr><th style="text-align: right">head</th></tr><tr><td align="center">cell</td></tr></table>',
+  )
+  docs.pasted = pasted.getJSON()
+
   return docs
 }
 
@@ -133,6 +156,28 @@ describe('golden corpus', () => {
     if (process.env.UPDATE_GOLDEN) writeFileSync(GOLDEN, `${JSON.stringify(docs, null, 2)}\n`)
     const golden = JSON.parse(readFileSync(GOLDEN, 'utf8')) as Record<string, JSONContent>
     expect(docs).toEqual(golden)
+  })
+
+  it('drops what other sites put on pasted links and lists', () => {
+    const pasted = corpus().pasted
+    const text = JSON.stringify(pasted)
+    for (const foreign of [
+      'external',
+      '_self',
+      'Lore',
+      'javascript',
+      'lower-roman',
+      '"a"',
+      'right',
+      'center',
+    ]) {
+      expect(text).not.toContain(foreign)
+    }
+    const lists = (pasted?.content ?? []).filter((node) => node.type === 'orderedList')
+    expect(lists.map((list) => list.attrs)).toEqual([
+      { start: 3, type: null },
+      { start: 1, type: null },
+    ])
   })
 
   it('keeps secret blocks at the top level and gives each an id', () => {

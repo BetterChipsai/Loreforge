@@ -13,6 +13,7 @@ import { Route as AppRouteImport } from './routes/_app'
 import { Route as AuthRouteImport } from './routes/_auth'
 import { Route as AppIndexRouteImport } from './routes/_app/index'
 import { Route as AppAccountRouteImport } from './routes/_app/account'
+import { Route as AppAdminRouteRouteImport } from './routes/_app/admin/route'
 import { Route as AuthInviteRouteImport } from './routes/_auth/invite'
 import { Route as AuthLoginRouteImport } from './routes/_auth/login'
 import { Route as AuthResetPasswordRouteImport } from './routes/_auth/reset-password'
@@ -43,6 +44,11 @@ const AppAccountRoute = AppAccountRouteImport.update({
   path: '/account',
   getParentRoute: () => AppRoute,
 } as any)
+const AppAdminRouteRoute = AppAdminRouteRouteImport.update({
+  id: '/admin',
+  path: '/admin',
+  getParentRoute: () => AppRoute,
+} as any)
 const AuthInviteRoute = AuthInviteRouteImport.update({
   id: '/invite',
   path: '/invite',
@@ -64,24 +70,24 @@ const AuthSetupRoute = AuthSetupRouteImport.update({
   getParentRoute: () => AuthRoute,
 } as any)
 const AppAdminPlayersRoute = AppAdminPlayersRouteImport.update({
-  id: '/admin/players',
-  path: '/admin/players',
-  getParentRoute: () => AppRoute,
+  id: '/players',
+  path: '/players',
+  getParentRoute: () => AppAdminRouteRoute,
 } as any)
 const AppAdminTagsRoute = AppAdminTagsRouteImport.update({
-  id: '/admin/tags',
-  path: '/admin/tags',
-  getParentRoute: () => AppRoute,
+  id: '/tags',
+  path: '/tags',
+  getParentRoute: () => AppAdminRouteRoute,
 } as any)
 const AppAdminTrashRoute = AppAdminTrashRouteImport.update({
-  id: '/admin/trash',
-  path: '/admin/trash',
-  getParentRoute: () => AppRoute,
+  id: '/trash',
+  path: '/trash',
+  getParentRoute: () => AppAdminRouteRoute,
 } as any)
 const AppAdminUniversesRoute = AppAdminUniversesRouteImport.update({
-  id: '/admin/universes',
-  path: '/admin/universes',
-  getParentRoute: () => AppRoute,
+  id: '/universes',
+  path: '/universes',
+  getParentRoute: () => AppAdminRouteRoute,
 } as any)
 const AppEditPageIdRoute = AppEditPageIdRouteImport.update({
   id: '/edit/$pageId',
@@ -102,6 +108,7 @@ const AppPPageIdChar123SlugChar125Route =
 
 export interface FileRoutesByFullPath {
   '/': typeof AppIndexRoute
+  '/admin': typeof AppAdminRouteRouteWithChildren
   '/account': typeof AppAccountRoute
   '/invite': typeof AuthInviteRoute
   '/login': typeof AuthLoginRoute
@@ -117,6 +124,7 @@ export interface FileRoutesByFullPath {
 }
 export interface FileRoutesByTo {
   '/': typeof AppIndexRoute
+  '/admin': typeof AppAdminRouteRouteWithChildren
   '/account': typeof AppAccountRoute
   '/invite': typeof AuthInviteRoute
   '/login': typeof AuthLoginRoute
@@ -134,6 +142,7 @@ export interface FileRoutesById {
   __root__: typeof rootRouteImport
   '/_app': typeof AppRouteWithChildren
   '/_auth': typeof AuthRouteWithChildren
+  '/_app/admin': typeof AppAdminRouteRouteWithChildren
   '/_app/account': typeof AppAccountRoute
   '/_auth/invite': typeof AuthInviteRoute
   '/_auth/login': typeof AuthLoginRoute
@@ -152,6 +161,7 @@ export interface FileRouteTypes {
   fileRoutesByFullPath: FileRoutesByFullPath
   fullPaths:
     | '/'
+    | '/admin'
     | '/account'
     | '/invite'
     | '/login'
@@ -167,6 +177,7 @@ export interface FileRouteTypes {
   fileRoutesByTo: FileRoutesByTo
   to:
     | '/'
+    | '/admin'
     | '/account'
     | '/invite'
     | '/login'
@@ -183,6 +194,7 @@ export interface FileRouteTypes {
     | '__root__'
     | '/_app'
     | '/_auth'
+    | '/_app/admin'
     | '/_app/account'
     | '/_auth/invite'
     | '/_auth/login'
@@ -233,6 +245,13 @@ declare module '@tanstack/react-router' {
       preLoaderRoute: typeof AppAccountRouteImport
       parentRoute: typeof AppRoute
     }
+    '/_app/admin': {
+      id: '/_app/admin'
+      path: '/admin'
+      fullPath: '/admin'
+      preLoaderRoute: typeof AppAdminRouteRouteImport
+      parentRoute: typeof AppRoute
+    }
     '/_auth/invite': {
       id: '/_auth/invite'
       path: '/invite'
@@ -263,31 +282,31 @@ declare module '@tanstack/react-router' {
     }
     '/_app/admin/players': {
       id: '/_app/admin/players'
-      path: '/admin/players'
+      path: '/players'
       fullPath: '/admin/players'
       preLoaderRoute: typeof AppAdminPlayersRouteImport
-      parentRoute: typeof AppRoute
+      parentRoute: typeof AppAdminRouteRoute
     }
     '/_app/admin/tags': {
       id: '/_app/admin/tags'
-      path: '/admin/tags'
+      path: '/tags'
       fullPath: '/admin/tags'
       preLoaderRoute: typeof AppAdminTagsRouteImport
-      parentRoute: typeof AppRoute
+      parentRoute: typeof AppAdminRouteRoute
     }
     '/_app/admin/trash': {
       id: '/_app/admin/trash'
-      path: '/admin/trash'
+      path: '/trash'
       fullPath: '/admin/trash'
       preLoaderRoute: typeof AppAdminTrashRouteImport
-      parentRoute: typeof AppRoute
+      parentRoute: typeof AppAdminRouteRoute
     }
     '/_app/admin/universes': {
       id: '/_app/admin/universes'
-      path: '/admin/universes'
+      path: '/universes'
       fullPath: '/admin/universes'
       preLoaderRoute: typeof AppAdminUniversesRouteImport
-      parentRoute: typeof AppRoute
+      parentRoute: typeof AppAdminRouteRoute
     }
     '/_app/edit/$pageId': {
       id: '/_app/edit/$pageId'
@@ -313,25 +332,37 @@ declare module '@tanstack/react-router' {
   }
 }
 
-interface AppRouteChildren {
-  AppAccountRoute: typeof AppAccountRoute
-  AppIndexRoute: typeof AppIndexRoute
+interface AppAdminRouteRouteChildren {
   AppAdminPlayersRoute: typeof AppAdminPlayersRoute
   AppAdminTagsRoute: typeof AppAdminTagsRoute
   AppAdminTrashRoute: typeof AppAdminTrashRoute
   AppAdminUniversesRoute: typeof AppAdminUniversesRoute
+}
+
+const AppAdminRouteRouteChildren: AppAdminRouteRouteChildren = {
+  AppAdminPlayersRoute: AppAdminPlayersRoute,
+  AppAdminTagsRoute: AppAdminTagsRoute,
+  AppAdminTrashRoute: AppAdminTrashRoute,
+  AppAdminUniversesRoute: AppAdminUniversesRoute,
+}
+
+const AppAdminRouteRouteWithChildren = AppAdminRouteRoute._addFileChildren(
+  AppAdminRouteRouteChildren,
+)
+
+interface AppRouteChildren {
+  AppAdminRouteRoute: typeof AppAdminRouteRouteWithChildren
+  AppAccountRoute: typeof AppAccountRoute
+  AppIndexRoute: typeof AppIndexRoute
   AppEditPageIdRoute: typeof AppEditPageIdRoute
   AppUUniverseIdRoute: typeof AppUUniverseIdRoute
   AppPPageIdChar123SlugChar125Route: typeof AppPPageIdChar123SlugChar125Route
 }
 
 const AppRouteChildren: AppRouteChildren = {
+  AppAdminRouteRoute: AppAdminRouteRouteWithChildren,
   AppAccountRoute: AppAccountRoute,
   AppIndexRoute: AppIndexRoute,
-  AppAdminPlayersRoute: AppAdminPlayersRoute,
-  AppAdminTagsRoute: AppAdminTagsRoute,
-  AppAdminTrashRoute: AppAdminTrashRoute,
-  AppAdminUniversesRoute: AppAdminUniversesRoute,
   AppEditPageIdRoute: AppEditPageIdRoute,
   AppUUniverseIdRoute: AppUUniverseIdRoute,
   AppPPageIdChar123SlugChar125Route: AppPPageIdChar123SlugChar125Route,
