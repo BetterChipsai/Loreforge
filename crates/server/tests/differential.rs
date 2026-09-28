@@ -158,11 +158,110 @@ async fn changes_a_player_cannot_see_leave_their_responses_untouched() {
         .post("/api/v1/invites", Some(&world.dm.cookie), json!({}))
         .await;
 
+    // Every sheet value B may not see changes: text, option keys, numbers, dates, accounts, and
+    // the character type deciding Divine (planned in canary_sheets.rs).
+    for (page, changed) in &fixture.sheet_changes {
+        let response = world.update_page(*page, json!({"sheet": changed})).await;
+        assert_eq!(response.status(), 200, "{}", common::body_json(response).await);
+    }
+    // Relations B can't see appear, change and lose notes; notes hidden from B change.
+    world
+        .relation(
+            json!({"sourcePageId": ids.page_child, "targetPageId": ids.page_open, "kind": "enemyOf",
+                         "descriptor": "a new grudge", "attitudeForward": -3}),
+        )
+        .await;
+    world
+        .relation(
+            json!({"sourcePageId": ids.page_child, "targetPageId": ids.page_dm, "kind": "allyOf",
+                         "audience": everyone(), "descriptor": "to a hidden page"}),
+        )
+        .await;
+    let relations = relations_by_id(world, ids.page_open).await;
+    let [dm_only_relation, a_only, hidden_end, _, notes, _, gated, ..] = ids.relations[..] else {
+        panic!("the fixture's relations changed")
+    };
+    for (id, change) in [
+        (
+            dm_only_relation,
+            json!({"descriptor": "changed", "attitudeBackward": 3}),
+        ),
+        (
+            a_only,
+            json!({"descriptor": "changed", "attitudeForward": 1, "until": null}),
+        ),
+        (hidden_end, json!({"descriptor": "changed"})),
+        (
+            notes,
+            json!({"notes": {
+                "nicknames": {"value": "zqnotenicknameszq"},
+                "reason": {"value": "changed", "audience": only(&[world.a.id])},
+                "commonalities": {"value": "zqnotecommonalitieszq", "audience": only(&[world.b.id])},
+                "acquaintances": {"value": "changed", "audience": dm_only()},
+                "legalStatus": {"value": "zqnotelegalstatuszq"},
+                "sharedSecrets": {"value": "changed"},
+            }}),
+        ),
+    ] {
+        let mut change = change;
+        change["version"] = relations[&id]["dm"]["version"].clone();
+        let response = world
+            .app
+            .call(
+                Method::PATCH,
+                &format!("/api/v1/relations/{id}"),
+                Some(&world.dm.cookie),
+                Some(change),
+            )
+            .await;
+        assert_eq!(response.status(), 200, "{}", common::body_json(response).await);
+    }
+    // The gated relation (visible to A through its section) changes too.
+    let gated_view = relations_by_id(world, ids.gate_session).await;
+    let version = gated_view[&gated]["dm"]["version"].clone();
+    world
+        .app
+        .call(
+            Method::PATCH,
+            &format!("/api/v1/relations/{gated}"),
+            Some(&world.dm.cookie),
+            Some(json!({"version": version, "descriptor": "changed", "attitudeForward": 2})),
+        )
+        .await;
+
     let after = fixture.transcripts(Some(&world.b.cookie), None).await;
     assert_eq!(before.len(), after.len());
     for (uri, text) in &before {
         assert_eq!(after.get(uri), Some(text), "{uri} changed for player B");
     }
+}
+
+/// The relations on a page as the DM sees them, by id.
+async fn relations_by_id(
+    world: &common::World,
+    page: uuid::Uuid,
+) -> std::collections::HashMap<uuid::Uuid, Value> {
+    let view = common::body_json(
+        world
+            .app
+            .get_as(&format!("/api/v1/pages/{page}"), &world.dm.cookie)
+            .await,
+    )
+    .await;
+    view["relations"]
+        .as_array()
+        .map(|relations| {
+            relations
+                .iter()
+                .map(|relation| {
+                    (
+                        relation["id"].as_str().unwrap().parse().unwrap(),
+                        relation.clone(),
+                    )
+                })
+                .collect()
+        })
+        .unwrap_or_default()
 }
 
 fn keys(value: &Value, out: &mut Vec<String>) {

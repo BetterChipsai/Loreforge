@@ -29,48 +29,68 @@ async fn the_canary_can_see_what_dms_see() {
     // Positive control: the same scan as a DM finds every planted sentinel, so the negative test
     // can't pass vacuously (for example because every endpoint errored).
     let fixture = Fixture::new().await;
-    let transcripts = fixture.transcripts(Some(&fixture.world.dm.cookie), None).await;
+    let world = &fixture.world;
+    let transcripts = fixture.transcripts(Some(&world.dm.cookie), None).await;
     let joined: String = transcripts.values().map(String::as_str).collect();
     for secret in &fixture.secrets {
-        // One-time tokens are only ever shown at creation, even to DMs.
+        // One-time tokens are only ever shown at creation, even to DMs; a relation to a trashed
+        // page is hidden from everyone until the page comes back (SPEC §5.1).
         let only_at_creation =
             !secret.value.starts_with("zq") && uuid::Uuid::parse_str(&secret.value).is_err();
-        if !only_at_creation {
+        if !only_at_creation && !fixture.hidden_from_dms.contains(&secret.value) {
             assert!(joined.contains(&secret.value), "DM scan misses {}", secret.value);
         }
+    }
+    // Restoring the trashed page brings its relation back.
+    world
+        .app
+        .call(
+            Method::POST,
+            &format!("/api/v1/trash/{}/restore", fixture.ids.page_trashed),
+            Some(&world.dm.cookie),
+            None,
+        )
+        .await;
+    let open = transcript(
+        world
+            .app
+            .get_as(
+                &format!("/api/v1/pages/{}", fixture.ids.page_open),
+                &world.dm.cookie,
+            )
+            .await,
+    )
+    .await;
+    for value in &fixture.hidden_from_dms {
+        assert!(
+            open.contains(value.as_str()),
+            "{value} doesn't come back with its page"
+        );
     }
 }
 
 #[tokio::test]
 async fn each_player_sees_their_own_secrets() {
+    // Positive control for players: every sentinel a player is entitled to reaches them, so the
+    // entitlement table can't pass by being too strict or by endpoints failing for players.
     let fixture = Fixture::new().await;
-    for (who, expected) in [
-        (
-            Who::PlayerA,
-            &[
-                "zqsecretforazq",
-                "zqpageatitlezq",
-                "zquniverseazq",
-                "zqinuniverseazq",
-                "zqpageasummaryzq",
-                "zquniverseasummaryzq",
-                "zqmentionlabelforazq",
-                "zqsharedtagzq",
-            ][..],
-        ),
-        (
-            Who::PlayerB,
-            &["zqsecretforbzq", "zqplayerbnamezq", "zqsharedtagzq"][..],
-        ),
-    ] {
+    for who in [Who::PlayerA, Who::PlayerB] {
         let cookie = fixture.actor(who).map(|actor| actor.cookie.clone());
         let joined: String = fixture
             .transcripts(cookie.as_deref(), None)
             .await
             .into_values()
             .collect();
-        for value in expected {
-            assert!(joined.contains(value), "{who:?} should see {value}");
+        for secret in fixture
+            .secrets
+            .iter()
+            .filter(|secret| secret.entitled.contains(&who))
+        {
+            assert!(
+                joined.contains(&secret.value),
+                "{who:?} should see {}",
+                secret.value
+            );
         }
     }
 }

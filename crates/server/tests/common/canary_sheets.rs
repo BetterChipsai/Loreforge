@@ -1,0 +1,276 @@
+//! Sheets for the leak canary, planned from every kind's metadata, so a field added to any kind
+//! is planted and checked without touching the canary (SPEC §11: "every section and field").
+//!
+//! Who may see each slot is decided here by a rule written out by hand from SPEC §4 and §6
+//! (page ∩ section ∩ condition ∩ field, DM defaults, the DM group), independently of the code
+//! under test. Values that can't carry a unique token (option keys) are covered by the
+//! invisible-mutation suite instead: [`PlannedSheet::changed_for_b`] changes every value B may
+//! not see.
+
+use loreforge_domain::fields::{DefaultAudience, FieldMeta, FieldType};
+use loreforge_domain::kinds::{KindMeta, meta};
+use loreforge_domain::pages::PageKind;
+use serde_json::{Value, json};
+use uuid::Uuid;
+
+use super::canary::Who;
+use super::{doc, paragraph};
+
+/// The kinds with sheets, in planting order.
+pub const SHEET_KINDS: [PageKind; 4] = [
+    PageKind::Character,
+    PageKind::Region,
+    PageKind::Site,
+    PageKind::SessionLog,
+];
+
+/// An audience in the rotation.
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+enum Rot {
+    Inherit,
+    A,
+    B,
+    Dm,
+}
+
+impl Rot {
+    fn admits(self, who: Who, inherit: bool) -> bool {
+        match self {
+            Self::Inherit => inherit,
+            Self::A => who == Who::PlayerA,
+            Self::B => who == Who::PlayerB,
+            Self::Dm => false,
+        }
+    }
+
+    fn json(self, a: Uuid, b: Uuid) -> Option<Value> {
+        match self {
+            Self::Inherit => None,
+            Self::A => Some(json!({"kind": "players", "players": [a]})),
+            Self::B => Some(json!({"kind": "players", "players": [b]})),
+            Self::Dm => Some(json!({"kind": "dm"})),
+        }
+    }
+}
+
+struct Slot {
+    group: &'static str,
+    field: &'static FieldMeta,
+    dm_group: bool,
+    section: Rot,
+    own: Rot,
+}
+
+pub struct PlannedSheet {
+    pub kind: PageKind,
+    pub sheet: Value,
+    /// Sentinels with the players (besides DMs) who may see them.
+    pub secrets: Vec<(String, Vec<Who>)>,
+    /// Who may see at least one account field (and so the planted account's name).
+    pub account_seen_by: Vec<Who>,
+    /// The sheet with every value B may not see changed.
+    pub changed_for_b: Value,
+    /// List filter queries worth trying (`type=…`, `status=…`), including hidden values.
+    pub filter_queries: Vec<String>,
+}
+
+fn kind_meta(kind: PageKind) -> KindMeta {
+    meta().kinds.into_iter().find(|meta| meta.kind == kind).unwrap()
+}
+
+fn token(parts: &[&str]) -> String {
+    let joined: String = parts
+        .concat()
+        .chars()
+        .filter(char::is_ascii_alphanumeric)
+        .collect();
+    format!("zq{}zq", joined.to_lowercase())
+}
+
+const PLAYERS: [Who; 2] = [Who::PlayerA, Who::PlayerB];
+
+/// Plans one kind's sheet. `counter` numbers slots across kinds, so rotations and numeric
+/// sentinels differ from kind to kind.
+pub fn plan(kind: PageKind, a: Uuid, b: Uuid, account: Uuid, counter: &mut usize) -> PlannedSheet {
+    let meta = kind_meta(kind);
+    let conditioned: Vec<&str> = meta.conditions.iter().map(|condition| condition.group).collect();
+    let deciding: Vec<(&str, &str, &str)> = meta
+        .conditions
+        .iter()
+        .map(|condition| (condition.when.0, condition.when.1, condition.equals))
+        .collect();
+
+    let mut slots = Vec::new();
+    let mut section_index = 0;
+    for group in meta.groups {
+        let section = if group.dm_only || conditioned.contains(&group.key) {
+            // Conditioned sections inherit, so only the condition can hide them.
+            Rot::Inherit
+        } else {
+            section_index += 1;
+            [Rot::Inherit, Rot::A, Rot::Dm][(section_index - 1) % 3]
+        };
+        for field in group.fields {
+            *counter += 1;
+            let own = if deciding
+                .iter()
+                .any(|(g, f, _)| *g == group.key && *f == field.key)
+            {
+                // The deciding field is A's only: B must lose the conditioned section by it.
+                Rot::A
+            } else {
+                [Rot::Inherit, Rot::A, Rot::B, Rot::Dm][*counter % 4]
+            };
+            slots.push((
+                *counter,
+                Slot {
+                    group: group.key,
+                    field,
+                    dm_group: group.dm_only,
+                    section,
+                    own,
+                },
+            ));
+        }
+    }
+
+    // The rule, from SPEC §4 and §6, for a slot alone (no conditions yet).
+    let slot_sees = |slot: &Slot, who: Who| {
+        !slot.dm_group
+            && slot.section.admits(who, true)
+            && slot
+                .own
+                .admits(who, slot.field.default_audience == DefaultAudience::Inherit)
+    };
+    let find = |group: &str, field: &str| {
+        slots
+            .iter()
+            .find(|(_, slot)| slot.group == group && slot.field.key == field)
+    };
+    let sees = |slot: &Slot, who: Who| {
+        slot_sees(slot, who)
+            && meta
+                .conditions
+                .iter()
+                .filter(|c| c.group == slot.group && c.field.is_none_or(|f| f == slot.field.key))
+                .all(|c| find(c.when.0, c.when.1).is_some_and(|(_, deciding)| slot_sees(deciding, who)))
+    };
+    let entitled = |slot: &Slot| -> Vec<Who> { PLAYERS.into_iter().filter(|who| sees(slot, *who)).collect() };
+
+    let mut sheet = serde_json::Map::new();
+    let mut changed = serde_json::Map::new();
+    let mut secrets = Vec::new();
+    let mut account_seen_by: Vec<Who> = Vec::new();
+    let mut filter_queries = Vec::new();
+    for group in meta.groups {
+        let mut section = serde_json::Map::new();
+        let mut changed_section = serde_json::Map::new();
+        if let Some((_, first)) = slots.iter().find(|(_, slot)| slot.group == group.key)
+            && let Some(audience) = first.section.json(a, b)
+        {
+            section.insert("audience".into(), audience.clone());
+            changed_section.insert("audience".into(), audience);
+        }
+        for (n, slot) in slots.iter().filter(|(_, slot)| slot.group == group.key) {
+            let field = slot.field;
+            let name = token(&[kind.as_str(), group.key, field.key]);
+            let who = entitled(slot);
+            let deciding_key = deciding
+                .iter()
+                .find(|(g, f, _)| *g == group.key && *f == field.key)
+                .map(|(_, _, equals)| *equals);
+            let (value, other) = match field.ty {
+                FieldType::Text | FieldType::LongText => {
+                    secrets.push((name.clone(), who.clone()));
+                    (json!(name), json!("zqchangedzq"))
+                }
+                FieldType::RichText => {
+                    let inner = token(&[kind.as_str(), group.key, field.key, "secret"]);
+                    secrets.push((name.clone(), who.clone()));
+                    let inner_who: Vec<Who> = who.iter().copied().filter(|w| *w == Who::PlayerB).collect();
+                    secrets.push((inner.clone(), inner_who));
+                    let value = doc(vec![
+                        paragraph(&name),
+                        json!({"type": "secretBlock", "attrs": {"id": null, "audience": {"kind": "players", "players": [b]}, "label": null},
+                               "content": [paragraph(&inner)]}),
+                    ]);
+                    (value, doc(vec![paragraph("zqchangedzq")]))
+                }
+                FieldType::Number => {
+                    let number = 918_273_000 + i64::try_from(*n).unwrap();
+                    secrets.push((number.to_string(), who.clone()));
+                    (json!(number), json!(number + 1))
+                }
+                FieldType::Select | FieldType::MultiSelect => {
+                    let other_key = field.options[1 % field.options.len()];
+                    let choice = if let Some(key) = deciding_key {
+                        json!({"key": key})
+                    } else if field.custom {
+                        secrets.push((name.clone(), who.clone()));
+                        json!({"other": name})
+                    } else {
+                        json!({"key": field.options[0]})
+                    };
+                    for key in field.options.iter().take(3) {
+                        filter_queries.push((*key).to_owned());
+                    }
+                    if let Some(other) = choice.get("other").and_then(Value::as_str) {
+                        filter_queries.push(other.to_owned());
+                    }
+                    let alternative = json!({"key": other_key});
+                    if field.ty == FieldType::MultiSelect {
+                        (json!([choice]), json!([alternative]))
+                    } else {
+                        (choice, alternative)
+                    }
+                }
+                FieldType::List => {
+                    secrets.push((name.clone(), who.clone()));
+                    (json!([name]), json!(["zqchangedzq"]))
+                }
+                FieldType::Date => {
+                    secrets.push((name.clone(), who.clone()));
+                    (
+                        json!({"sortKey": 0, "display": name}),
+                        json!({"sortKey": 99, "display": "zqchangedzq"}),
+                    )
+                }
+                FieldType::RealDate => {
+                    let date = format!("1{:03}-07-19", n % 1000);
+                    secrets.push((date.clone(), who.clone()));
+                    (json!(date), json!("1999-01-01"))
+                }
+                FieldType::Account => {
+                    account_seen_by.extend(who.iter().copied());
+                    (json!(account), json!(a))
+                }
+                FieldType::Accounts => {
+                    account_seen_by.extend(who.iter().copied());
+                    (json!([account]), json!([a]))
+                }
+            };
+            let mut planted = json!({"value": value});
+            if let Some(audience) = slot.own.json(a, b) {
+                planted["audience"] = audience;
+            }
+            let mut mutated = planted.clone();
+            if !sees(slot, Who::PlayerB) {
+                mutated["value"] = other;
+            }
+            section.insert(field.key.into(), planted);
+            changed_section.insert(field.key.into(), mutated);
+        }
+        sheet.insert(group.key.into(), Value::Object(section));
+        changed.insert(group.key.into(), Value::Object(changed_section));
+    }
+    account_seen_by.sort();
+    account_seen_by.dedup();
+    PlannedSheet {
+        kind,
+        sheet: Value::Object(sheet),
+        secrets,
+        account_seen_by,
+        changed_for_b: Value::Object(changed),
+        filter_queries,
+    }
+}

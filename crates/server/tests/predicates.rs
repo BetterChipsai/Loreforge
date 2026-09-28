@@ -80,6 +80,141 @@ fn ids(values: &Value, key: &str) -> BTreeSet<Uuid> {
 }
 
 #[tokio::test]
+async fn relations_agree_with_the_visibility_rule() {
+    // A relation is visible to a viewer iff its own audience, both endpoint pages (each narrowed
+    // by its universe, never trashed) and any gate admit the viewer (INV-3, INV-5).
+    let world = World::new().await;
+    let app = &world.app;
+    let open = world.universe("Open", everyone()).await;
+    let hub = world
+        .typed_page(open, "site", "Hub", everyone(), json!({}), None)
+        .await;
+
+    struct RelationProbe {
+        id: Uuid,
+        end_universe: Aud,
+        end_page: Aud,
+        trashed: bool,
+        own: Aud,
+    }
+    impl RelationProbe {
+        fn visible_to(&self, who: Who) -> bool {
+            !self.trashed
+                && admits(self.end_universe, who)
+                && admits(self.end_page, who)
+                && admits(self.own, who)
+        }
+    }
+
+    let mut probes = Vec::new();
+    // The far end varies (universe × page audience × trash); the relation is for everyone.
+    for universe_audience in [Aud::All, Aud::A, Aud::Dm] {
+        let universe = world
+            .universe(
+                &format!("{universe_audience:?}"),
+                json_audience(universe_audience, &world),
+            )
+            .await;
+        for audience in [Aud::Dm, Aud::All, Aud::A, Aud::B, Aud::AB] {
+            for trashed in [false, true] {
+                let character = world
+                    .typed_page(
+                        universe,
+                        "character",
+                        &format!("c {universe_audience:?} {audience:?} {trashed}"),
+                        json_audience(audience, &world),
+                        json!({}),
+                        None,
+                    )
+                    .await;
+                let id = world
+                    .relation(
+                        json!({"sourcePageId": character, "targetPageId": hub, "kind": "residesIn",
+                                     "audience": everyone()}),
+                    )
+                    .await;
+                if trashed {
+                    app.call(
+                        Method::DELETE,
+                        &format!("/api/v1/pages/{character}"),
+                        Some(&world.dm.cookie),
+                        None,
+                    )
+                    .await;
+                }
+                probes.push(RelationProbe {
+                    id,
+                    end_universe: universe_audience,
+                    end_page: audience,
+                    trashed,
+                    own: Aud::All,
+                });
+            }
+        }
+    }
+    // Both ends visible to all; the relation's own audience varies.
+    for own in [Aud::Dm, Aud::All, Aud::A, Aud::B, Aud::AB] {
+        let character = world
+            .typed_page(
+                open,
+                "character",
+                &format!("own {own:?}"),
+                everyone(),
+                json!({}),
+                None,
+            )
+            .await;
+        let id = world
+            .relation(
+                json!({"sourcePageId": character, "targetPageId": hub, "kind": "worksAt",
+                             "audience": json_audience(own, &world)}),
+            )
+            .await;
+        probes.push(RelationProbe {
+            id,
+            end_universe: Aud::All,
+            end_page: Aud::All,
+            trashed: false,
+            own,
+        });
+    }
+
+    let viewers: [(Who, &Actor); 3] = [(Who::Dm, &world.dm), (Who::A, &world.a), (Who::B, &world.b)];
+    for (who, actor) in viewers {
+        let expected: BTreeSet<Uuid> = probes
+            .iter()
+            .filter(|probe| probe.visible_to(who))
+            .map(|probe| probe.id)
+            .collect();
+        let view = body_json(app.get_as(&format!("/api/v1/pages/{hub}"), &actor.cookie).await).await;
+        assert_eq!(ids(&view, "relations"), expected, "{who:?} relations on the hub");
+        // Derived: every visible residesIn/worksAt relation names its character among the residents.
+        let residents: BTreeSet<Uuid> = view["derived"]["residents"]
+            .as_array()
+            .map(|items| {
+                items
+                    .iter()
+                    .map(|item| item["character"]["id"].as_str().unwrap().parse().unwrap())
+                    .collect()
+            })
+            .unwrap_or_default();
+        let expected_residents = view["relations"]
+            .as_array()
+            .map(|items| {
+                items
+                    .iter()
+                    .map(|item| item["other"]["id"].as_str().unwrap().parse().unwrap())
+                    .collect()
+            })
+            .unwrap_or_default();
+        assert_eq!(
+            residents, expected_residents,
+            "{who:?} residents follow visible relations"
+        );
+    }
+}
+
+#[tokio::test]
 async fn every_query_agrees_with_the_visibility_rule() {
     let world = World::new().await;
     let app = &world.app;

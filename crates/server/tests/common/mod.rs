@@ -5,6 +5,7 @@
 #![allow(dead_code, clippy::unwrap_used, clippy::missing_panics_doc)]
 
 pub mod canary;
+pub mod canary_sheets;
 
 use std::collections::HashMap;
 use std::net::SocketAddr;
@@ -352,6 +353,57 @@ impl World {
         let created = body_json(response).await;
         assert_eq!(status, StatusCode::CREATED, "creating page {title}: {created}");
         created["id"].as_str().unwrap().parse().unwrap()
+    }
+
+    /// Creates a page of a kind with a sheet, and returns its id.
+    pub async fn typed_page(
+        &self,
+        universe: Uuid,
+        kind: &str,
+        title: &str,
+        audience: Value,
+        sheet: Value,
+        parent: Option<Uuid>,
+    ) -> Uuid {
+        let response = self
+            .app
+            .post(
+                "/api/v1/pages",
+                Some(&self.dm.cookie),
+                json!({"universeId": universe, "kind": kind, "title": title, "audience": audience,
+                       "sheet": sheet, "parentId": parent}),
+            )
+            .await;
+        let status = response.status();
+        let created = body_json(response).await;
+        assert_eq!(status, StatusCode::CREATED, "creating {kind} {title}: {created}");
+        created["id"].as_str().unwrap().parse().unwrap()
+    }
+
+    /// Creates a relation as the DM and returns its id.
+    pub async fn relation(&self, request: Value) -> Uuid {
+        let response = self
+            .app
+            .post("/api/v1/relations", Some(&self.dm.cookie), request.clone())
+            .await;
+        let status = response.status();
+        let created = body_json(response).await;
+        assert_eq!(
+            status,
+            StatusCode::CREATED,
+            "creating relation {request}: {created}"
+        );
+        created["id"].as_str().unwrap().parse().unwrap()
+    }
+
+    /// A page as `cookie` sees it (`None` for a 404).
+    pub async fn view(&self, page: Uuid, cookie: &str) -> Option<Value> {
+        let response = self.app.get_as(&format!("/api/v1/pages/{page}"), cookie).await;
+        if response.status() == StatusCode::NOT_FOUND {
+            return None;
+        }
+        assert_eq!(response.status(), StatusCode::OK);
+        Some(body_json(response).await)
     }
 
     /// The page's current version, as the DM sees it.

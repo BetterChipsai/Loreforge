@@ -9,10 +9,12 @@ use std::collections::{BTreeMap, BTreeSet};
 
 use axum::body::Body;
 use axum::http::{Method, Request, Response, StatusCode};
+use loreforge_domain::pages::PageKind;
 use loreforge_server::openapi;
 use serde_json::{Value, json};
 use uuid::Uuid;
 
+use super::canary_sheets::{self, SHEET_KINDS};
 use super::{
     Actor, ORIGIN, World, body_bytes, body_json, dm_only, doc, everyone, mention, only, paragraph,
     token_from_url,
@@ -48,6 +50,11 @@ pub struct Ids {
     pub revisions: Vec<Uuid>,
     pub tags: Vec<Uuid>,
     pub invite: Uuid,
+    /// One page per kind with a sheet, planned by `canary_sheets`.
+    pub sheet_pages: Vec<(PageKind, Uuid)>,
+    /// A session whose "session" section is A's only, gating its relation.
+    pub gate_session: Uuid,
+    pub relations: Vec<Uuid>,
     /// Ids that name nothing, fixed for the whole run so transcripts can be compared.
     pub unknown: Uuid,
     pub unknown_revision: Uuid,
@@ -57,6 +64,12 @@ pub struct Fixture {
     pub world: World,
     pub secrets: Vec<Secret>,
     pub ids: Ids,
+    /// For each sheet page, its sheet with every value B may not see changed.
+    pub sheet_changes: Vec<(Uuid, Value)>,
+    /// Values worth trying as list filters (option keys and planted free values).
+    pub filter_queries: Vec<String>,
+    /// Sentinels that even DMs can't see outside the trash (a relation to a trashed page).
+    pub hidden_from_dms: Vec<String>,
 }
 
 /// Sentinels are single lowercase tokens, so matching is a simple case-insensitive search.
@@ -212,6 +225,96 @@ impl Fixture {
                 Some(json!({"playerVisible": true})),
             )
             .await;
+        // Sheets of every kind, planned from the kinds' metadata (see canary_sheets.rs). A third
+        // player, named only in account fields, has a sentinel name.
+        let account_name = sentinel("plantedaccount");
+        let account = world
+            .app
+            .invite_player(&world.dm, "player-c", &account_name)
+            .await;
+        let mut counter = 0;
+        let mut sheet_pages = Vec::new();
+        let mut sheet_changes = Vec::new();
+        let mut filter_queries: BTreeSet<String> = BTreeSet::new();
+        let mut account_seen_by: BTreeSet<Who> = BTreeSet::new();
+        for kind in SHEET_KINDS {
+            let planned = canary_sheets::plan(kind, a, b, account.id, &mut counter);
+            for (value, who) in &planned.secrets {
+                hide(value.clone(), who);
+            }
+            account_seen_by.extend(planned.account_seen_by.iter().copied());
+            filter_queries.extend(planned.filter_queries.iter().cloned());
+            let page = world
+                .typed_page(
+                    universe_open,
+                    kind.as_str(),
+                    &format!("Sheet {}", kind.as_str()),
+                    everyone(),
+                    planned.sheet,
+                    None,
+                )
+                .await;
+            sheet_pages.push((kind, page));
+            sheet_changes.push((page, planned.changed_for_b));
+        }
+        let account_seen_by: Vec<Who> = account_seen_by.into_iter().collect();
+        hide(account_name, &account_seen_by);
+        hide(account.id.to_string(), &account_seen_by);
+        let sheet_character = sheet_pages[0].1;
+
+        // Relations, each isolating one way of being hidden (SPEC §5.3, INV-3, INV-5).
+        let relation = |request: Value| {
+            let world = &world;
+            async move { world.relation(request).await }
+        };
+        let relation_dm = relation(
+            json!({"sourcePageId": page_open, "targetPageId": page_child, "kind": "allyOf",
+            "descriptor": hide(sentinel("reldmdescriptor"), &[]), "audience": dm_only(),
+            "since": {"sortKey": 0, "display": hide(sentinel("reldmsince"), &[])}}),
+        )
+        .await;
+        let relation_a = relation(json!({"sourcePageId": page_open, "targetPageId": page_child, "kind": "rivalOf",
+            "descriptor": hide(sentinel("reladescriptor"), &[PlayerA]), "audience": only(&[a]), "attitudeForward": -2,
+            "until": {"sortKey": 0, "display": hide(sentinel("relauntil"), &[PlayerA])}}))
+        .await;
+        let relation_hidden_end = relation(
+            json!({"sourcePageId": page_open, "targetPageId": page_dm, "kind": "enemyOf",
+            "descriptor": hide(sentinel("relhiddenend"), &[]), "audience": everyone()}),
+        )
+        .await;
+        let relation_trashed_end = relation(
+            json!({"sourcePageId": page_open, "targetPageId": page_trashed, "kind": "allyOf",
+            "descriptor": hide(sentinel("reltrashedend"), &[]), "audience": everyone()}),
+        )
+        .await;
+        let relation_notes = relation(json!({"sourcePageId": page_open, "targetPageId": page_child, "kind": "friendOf",
+            "audience": everyone(), "notes": {
+                "nicknames": {"value": hide(sentinel("notenicknames"), &[PlayerA, PlayerB])},
+                "reason": {"value": hide(sentinel("notereason"), &[PlayerA]), "audience": only(&[a])},
+                "commonalities": {"value": hide(sentinel("notecommonalities"), &[PlayerB]), "audience": only(&[b])},
+                "acquaintances": {"value": hide(sentinel("noteacquaintances"), &[]), "audience": dm_only()},
+                "legalStatus": {"value": hide(sentinel("notelegalstatus"), &[PlayerA, PlayerB])},
+                "sharedSecrets": {"value": hide(sentinel("notesharedsecrets"), &[])},
+            }}))
+        .await;
+        let relation_custom = relation(json!({"sourcePageId": page_child, "targetPageId": page_open, "kind": "custom",
+            "customLabel": hide(sentinel("relcustomlabel"), &[PlayerA, PlayerB]),
+            "customInverse": hide(sentinel("relcustominverse"), &[PlayerA, PlayerB]), "audience": everyone()}))
+        .await;
+        // A session whose "session" section (showing "PCs present") is A's only gates the relation.
+        let gate_session = world
+            .typed_page(
+                universe_open,
+                "sessionLog",
+                "Gate session",
+                everyone(),
+                json!({"session": {"audience": only(&[a])}}),
+                None,
+            )
+            .await;
+        let relation_gated = relation(json!({"sourcePageId": gate_session, "targetPageId": sheet_character,
+            "kind": "featuresCharacter", "descriptor": hide(sentinel("relgated"), &[PlayerA]), "audience": everyone()}))
+        .await;
         world
             .app
             .call(
@@ -239,6 +342,41 @@ impl Fixture {
                 None,
             )
             .await;
+        let relation_dm_universe = world
+            .relation(
+                json!({"sourcePageId": page_open, "targetPageId": page_in_dm_universe, "kind": "allyOf",
+                "descriptor": hide(sentinel("reldmuniverse"), &[]), "audience": everyone()}),
+            )
+            .await;
+        let relation_a_universe = world
+            .relation(
+                json!({"sourcePageId": page_open, "targetPageId": page_in_a_universe, "kind": "allyOf",
+                "descriptor": hide(sentinel("relauniverse"), &[PlayerA]), "audience": everyone()}),
+            )
+            .await;
+        for (id, entitled) in [
+            (relation_dm, &[][..]),
+            (relation_a, &[PlayerA][..]),
+            (relation_hidden_end, &[][..]),
+            (relation_trashed_end, &[][..]),
+            (relation_dm_universe, &[][..]),
+            (relation_a_universe, &[PlayerA][..]),
+            (relation_gated, &[PlayerA][..]),
+        ] {
+            hide(id.to_string(), entitled);
+        }
+        let relations = vec![
+            relation_dm,
+            relation_a,
+            relation_hidden_end,
+            relation_trashed_end,
+            relation_notes,
+            relation_custom,
+            relation_gated,
+            relation_dm_universe,
+            relation_a_universe,
+        ];
+
         // The open universe's home page is hidden from players.
         world
             .app
@@ -354,10 +492,20 @@ impl Fixture {
             revisions,
             tags,
             invite: invite["invite"]["id"].as_str().unwrap().parse().unwrap(),
+            sheet_pages,
+            gate_session,
+            relations,
             unknown: Uuid::now_v7(),
             unknown_revision: Uuid::now_v7(),
         };
-        Self { world, secrets, ids }
+        Self {
+            world,
+            secrets,
+            ids,
+            sheet_changes,
+            filter_queries: filter_queries.into_iter().collect(),
+            hidden_from_dms: vec![sentinel("reltrashedend"), relation_trashed_end.to_string()],
+        }
     }
 
     pub fn actor(&self, who: Who) -> Option<&Actor> {
@@ -383,11 +531,13 @@ impl Fixture {
             ids.page_in_dm_universe,
             ids.page_in_a_universe,
             ids.invite,
+            ids.gate_session,
             self.world.dm.id,
             self.world.a.id,
             self.world.b.id,
             ids.unknown,
         ];
+        all.extend(ids.sheet_pages.iter().map(|(_, page)| *page));
         all.extend(&ids.revisions);
         all.extend(&ids.tags);
         all
@@ -427,11 +577,35 @@ impl Fixture {
             if operation == "searchPages" {
                 uris = self.search_queries();
             }
+            if operation == "listPages" {
+                uris.extend(self.list_queries());
+            }
             for uri in uris {
                 requests.push((operation.clone(), uri));
             }
         }
         requests
+    }
+
+    /// Filtered lists: every kind, every planted type or status value (hidden ones included, so
+    /// a filter that matches a hidden value shows up as a difference), and every tag name.
+    fn list_queries(&self) -> Vec<String> {
+        let mut uris = Vec::new();
+        for universe in [self.ids.universe_open, self.ids.universe_a, self.ids.universe_dm] {
+            let base = format!("/api/v1/universes/{universe}/pages");
+            for kind in PageKind::ALL {
+                uris.push(format!("{base}?kind={}", kind.as_str()));
+            }
+            for value in &self.filter_queries {
+                for filter in ["type", "status"] {
+                    uris.push(format!("{base}?{filter}={}", urlencode(value)));
+                }
+            }
+            for tag in ["lore", "zqdmtagzq", "zqsharedtagzq", "no such tag"] {
+                uris.push(format!("{base}?tag={}", urlencode(tag)));
+            }
+        }
+        uris
     }
 
     fn search_queries(&self) -> Vec<String> {

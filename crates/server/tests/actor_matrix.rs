@@ -68,6 +68,10 @@ const OPERATIONS: &[(&str, Access)] = &[
     ("purgePage", Access::Dm),
     ("listTags", Access::Dm),
     ("updateTag", Access::Dm),
+    ("listPages", Access::Authenticated),
+    ("createRelation", Access::Dm),
+    ("updateRelation", Access::Dm),
+    ("deleteRelation", Access::Dm),
 ];
 
 #[derive(Debug, Clone)]

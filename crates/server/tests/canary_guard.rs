@@ -27,6 +27,7 @@ const CANARY_COVERED_OPERATIONS: &[&str] = &[
     "getRevision",
     "listTrash",
     "listTags",
+    "listPages",
 ];
 
 #[test]
@@ -102,12 +103,29 @@ const SENTINEL_SLOTS: &[&str] = &[
     "MeView.displayName",
     "UserAdminView.displayName",
     "InviteView.presetDisplayName",
+    // Sheets, relations and lists (M4). Sheet fields are covered by rule (see `by_rule`).
+    "AccountLinkView.displayName",
+    "AccountLinkView.id",
+    "PageListItemView.id",
+    "PageListItemView.title",
+    "PageListItemView.slug",
+    "InWorldDate.display",
+    "FactView.value.choice.other",
+    "FactView.value.text",
+    "FactView.value.number",
+    "RelationView.id",
+    "RelationView.descriptor",
+    "RelationView.label",
 ];
 
 const DM_BLOCK: &str = "inside the DM-only `dm` block; differential.rs checks players never receive it";
 const DM_ONLY_OPERATION: &str = "only returned by DM-only operations, which answer players with 403";
 const ENUM: &str = "an enum value, never world content";
 const ACCOUNT: &str = "account data of the caller or, for DMs, of all accounts (M2 canary)";
+const DIFFERENTIAL: &str = "not a unique token; differential.rs changes it where B can't see it and checks that B's \
+     responses stay byte-identical";
+const METADATA: &str = "a key from the kinds' public metadata, never world content";
+const DERIVED: &str = "a copy of a value covered elsewhere, through the same projection";
 
 /// Response properties that can't hold hidden world content, with the reason.
 const NOT_HIDEABLE: &[(&str, &str)] = &[
@@ -166,7 +184,85 @@ const NOT_HIDEABLE: &[(&str, &str)] = &[
     ("InviteView.createdBy", ACCOUNT),
     ("InviteView.createdAt", ACCOUNT),
     ("InviteView.expiresAt", ACCOUNT),
+    // M4.
+    ("PageListItemView.kind", ENUM),
+    ("PageView.sheet.kind", ENUM),
+    ("RelationView.kind", ENUM),
+    ("RelationView.direction", ENUM),
+    ("ResidentView.kinds", ENUM),
+    ("FactView.key", METADATA),
+    ("FactView.value.choice.key", DIFFERENTIAL),
+    ("PageDmView.relationConflicts", DM_BLOCK),
+    ("RelationDmView.audience", DM_BLOCK),
+    ("RelationDmView.effectiveAudience", DM_BLOCK),
+    ("RelationDmView.sourcePageId", DM_BLOCK),
+    ("RelationDmView.targetPageId", DM_BLOCK),
+    ("RelationDmView.customLabel", DM_BLOCK),
+    ("RelationDmView.customInverse", DM_BLOCK),
+    ("SlotRef.group", DM_BLOCK),
+    ("SlotRef.field", DM_BLOCK),
+    ("PageDmView.version", DM_BLOCK),
+    ("RelationDmView.version", DM_BLOCK),
+    ("RelationDmView.attitudeForward", DM_BLOCK),
+    ("RelationDmView.attitudeBackward", DM_BLOCK),
+    ("AttitudeView.towardOther", DIFFERENTIAL),
+    ("AttitudeView.fromOther", DIFFERENTIAL),
+    ("InWorldDate.sortKey", DIFFERENTIAL),
+    ("DateParts.year", DIFFERENTIAL),
+    ("DateParts.month", DIFFERENTIAL),
+    ("DateParts.day", DIFFERENTIAL),
+    ("SessionLinkView.number", DERIVED),
+    ("RevisionDetailView.widensAudience", DM_ONLY_OPERATION),
+    ("TagAdminView.pages", DM_ONLY_OPERATION),
+    ("TagAdminView.playerVisible", DM_ONLY_OPERATION),
+    (
+        "TagView.playerVisible",
+        "only ever sent to DMs; the key denylist in differential.rs checks it",
+    ),
+    ("UserAdminView.active", ACCOUNT),
 ];
+
+const SLOT_AUDIENCE: &str = "a section's or field's own audience: stripped for players (the key denylist in \
+     differential.rs checks it)";
+const PLANTED: &str = "a sheet value: canary_sheets.rs plants a sentinel in every field of every kind";
+
+/// Sheet schemas are classified by rule, so a new kind or field needs no entry here: section
+/// audiences and field audiences are stripped for players, field values are planted by the
+/// metadata-driven canary, and option keys are covered by the invisible-mutation suite.
+fn by_rule(property: &str, sections: &BTreeSet<String>) -> Option<&'static str> {
+    let (owner, rest) = property.split_once('.')?;
+    if rest == "audience" && (sections.contains(owner) || owner.starts_with("Gated")) {
+        return Some(SLOT_AUDIENCE);
+    }
+    if owner.starts_with("Gated") {
+        return Some(if rest.ends_with(".key") {
+            DIFFERENTIAL
+        } else {
+            PLANTED
+        });
+    }
+    None
+}
+
+/// The section schemas of every sheet (the properties of each `*Sheet` schema).
+fn section_schemas(document: &Value) -> BTreeSet<String> {
+    let mut out = BTreeSet::new();
+    for (name, schema) in document["components"]["schemas"].as_object().unwrap() {
+        if !name.ends_with("Sheet") {
+            continue;
+        }
+        for property in schema["properties"]
+            .as_object()
+            .into_iter()
+            .flat_map(|p| p.values())
+        {
+            if let Some(reference) = property.get("$ref").and_then(Value::as_str) {
+                out.insert(reference.rsplit('/').next().unwrap().to_owned());
+            }
+        }
+    }
+    out
+}
 
 use std::collections::BTreeSet;
 
@@ -215,7 +311,10 @@ fn walk(
         Some(Value::Array(kinds)) => kinds.iter().filter_map(Value::as_str).collect(),
         _ => Vec::new(),
     };
-    if types.contains(&"string") {
+    if ["string", "integer", "number", "boolean"]
+        .iter()
+        .any(|kind| types.contains(kind))
+    {
         out.insert(owner.to_owned());
     }
     if let Some(properties) = schema.get("properties").and_then(Value::as_object) {
@@ -250,7 +349,11 @@ fn every_response_string_is_covered_by_a_sentinel_or_declared_harmless() {
         .map(|slot| (*slot).to_owned())
         .chain(NOT_HIDEABLE.iter().map(|(slot, _)| (*slot).to_owned()))
         .collect();
-    let unclassified: Vec<&String> = found.difference(&classified).collect();
+    let sections = section_schemas(&document);
+    let unclassified: Vec<&String> = found
+        .difference(&classified)
+        .filter(|property| by_rule(property, &sections).is_none())
+        .collect();
     let stale: Vec<&String> = classified.difference(&found).collect();
     assert!(
         unclassified.is_empty(),
