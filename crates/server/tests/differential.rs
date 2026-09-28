@@ -178,7 +178,7 @@ async fn changes_a_player_cannot_see_leave_their_responses_untouched() {
         )
         .await;
     let relations = relations_by_id(world, ids.page_open).await;
-    let [dm_only_relation, a_only, hidden_end, _, notes, _, gated, ..] = ids.relations[..] else {
+    let [dm_only_relation, a_only, hidden_end, _, notes, ..] = ids.relations[..] else {
         panic!("the fixture's relations changed")
     };
     for (id, change) in [
@@ -216,18 +216,20 @@ async fn changes_a_player_cannot_see_leave_their_responses_untouched() {
             .await;
         assert_eq!(response.status(), 200, "{}", common::body_json(response).await);
     }
-    // The gated relation (visible to A through its section) changes too.
-    let gated_view = relations_by_id(world, ids.gate_session).await;
-    let version = gated_view[&gated]["dm"]["version"].clone();
-    world
-        .app
-        .call(
-            Method::PATCH,
-            &format!("/api/v1/relations/{gated}"),
-            Some(&world.dm.cookie),
-            Some(json!({"version": version, "descriptor": "changed", "attitudeForward": 2})),
-        )
-        .await;
+    // The gated relations (visible to A through their sections) change too.
+    for (gated, gate) in &ids.gated_relations {
+        let version = relations_by_id(world, *gate).await[gated]["dm"]["version"].clone();
+        let response = world
+            .app
+            .call(
+                Method::PATCH,
+                &format!("/api/v1/relations/{gated}"),
+                Some(&world.dm.cookie),
+                Some(json!({"version": version, "descriptor": "changed", "attitudeForward": 2})),
+            )
+            .await;
+        assert_eq!(response.status(), 200, "{}", common::body_json(response).await);
+    }
 
     let after = fixture.transcripts(Some(&world.b.cookie), None).await;
     assert_eq!(before.len(), after.len());

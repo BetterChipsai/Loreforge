@@ -9,7 +9,9 @@ use std::collections::{BTreeMap, BTreeSet};
 
 use axum::body::Body;
 use axum::http::{Method, Request, Response, StatusCode};
+use loreforge_domain::kinds::meta;
 use loreforge_domain::pages::PageKind;
+use loreforge_domain::relations::{Endpoints, Side};
 use loreforge_server::openapi;
 use serde_json::{Value, json};
 use uuid::Uuid;
@@ -52,8 +54,10 @@ pub struct Ids {
     pub invite: Uuid,
     /// One page per kind with a sheet, planned by `canary_sheets`.
     pub sheet_pages: Vec<(PageKind, Uuid)>,
-    /// A session whose "session" section is A's only, gating its relation.
-    pub gate_session: Uuid,
+    /// Pages whose sections gate the relations of relation-backed fields, and their other ends.
+    pub gate_pages: Vec<Uuid>,
+    /// Each gated relation (visible to A only, through its section) with the page gating it.
+    pub gated_relations: Vec<(Uuid, Uuid)>,
     pub relations: Vec<Uuid>,
     /// Ids that name nothing, fixed for the whole run so transcripts can be compared.
     pub unknown: Uuid,
@@ -260,7 +264,6 @@ impl Fixture {
         let account_seen_by: Vec<Who> = account_seen_by.into_iter().collect();
         hide(account_name, &account_seen_by);
         hide(account.id.to_string(), &account_seen_by);
-        let sheet_character = sheet_pages[0].1;
 
         // Relations, each isolating one way of being hidden (SPEC §5.3, INV-3, INV-5).
         let relation = |request: Value| {
@@ -301,20 +304,73 @@ impl Fixture {
             "customLabel": hide(sentinel("relcustomlabel"), &[PlayerA, PlayerB]),
             "customInverse": hide(sentinel("relcustominverse"), &[PlayerA, PlayerB]), "audience": everyone()}))
         .await;
-        // A session whose "session" section (showing "PCs present") is A's only gates the relation.
-        let gate_session = world
-            .typed_page(
-                universe_open,
-                "sessionLog",
-                "Gate session",
-                everyone(),
-                json!({"session": {"audience": only(&[a])}}),
-                None,
-            )
-            .await;
-        let relation_gated = relation(json!({"sourcePageId": gate_session, "targetPageId": sheet_character,
-            "kind": "featuresCharacter", "descriptor": hide(sentinel("relgated"), &[PlayerA]), "audience": everyone()}))
-        .await;
+        // Every relation-backed field gates its relations by the section holding it (ADR-023),
+        // planned from the metadata so new fields are covered: a page of the kind whose backing
+        // section is A's only, related to an open page of an allowed kind by an open relation.
+        let mut relations_gated = Vec::new();
+        let mut gate_pages = Vec::new();
+        for kind in meta().kinds {
+            for field in kind.relation_fields {
+                let mut sheet = serde_json::Map::new();
+                sheet.insert(field.group.into(), json!({"audience": only(&[a])}));
+                // A conditioned section (Divine) must be open by its deciding field, for everyone.
+                for condition in kind.conditions.iter().filter(|c| c.group == field.group) {
+                    let deciding = sheet.entry(condition.when.0).or_insert_with(|| json!({}));
+                    deciding[condition.when.1] = json!({"value": {"key": condition.equals}});
+                }
+                let gate = world
+                    .typed_page(
+                        universe_open,
+                        kind.kind.as_str(),
+                        &format!("Gate {}", field.key),
+                        everyone(),
+                        Value::Object(sheet),
+                        None,
+                    )
+                    .await;
+                let other_kind = match field.other {
+                    Endpoints::Only(kinds) => kinds[0],
+                    Endpoints::Any => PageKind::Generic,
+                };
+                let other = if other_kind == PageKind::Generic {
+                    world
+                        .page(
+                            universe_open,
+                            &format!("Other end of {}", field.key),
+                            everyone(),
+                            doc(vec![]),
+                            None,
+                        )
+                        .await
+                } else {
+                    world
+                        .typed_page(
+                            universe_open,
+                            other_kind.as_str(),
+                            &format!("Other end of {}", field.key),
+                            everyone(),
+                            json!({}),
+                            None,
+                        )
+                        .await
+                };
+                let (source, target) = match field.side {
+                    Side::Source => (gate, other),
+                    Side::Target => (other, gate),
+                };
+                let name = format!("relgate{}{}", kind.kind.as_str(), field.key).to_lowercase();
+                let id = relation(json!({"sourcePageId": source, "targetPageId": target,
+                    "kind": field.kinds[0], "descriptor": hide(sentinel(&name), &[PlayerA]),
+                    "audience": everyone()}))
+                .await;
+                relations_gated.push((id, gate));
+                gate_pages.extend([gate, other]);
+            }
+        }
+        assert!(
+            !relations_gated.is_empty(),
+            "the canary plants a relation for every relation-backed field"
+        );
         world
             .app
             .call(
@@ -361,21 +417,23 @@ impl Fixture {
             (relation_trashed_end, &[][..]),
             (relation_dm_universe, &[][..]),
             (relation_a_universe, &[PlayerA][..]),
-            (relation_gated, &[PlayerA][..]),
         ] {
             hide(id.to_string(), entitled);
         }
-        let relations = vec![
+        for (id, _) in &relations_gated {
+            hide(id.to_string(), &[PlayerA]);
+        }
+        let mut relations = vec![
             relation_dm,
             relation_a,
             relation_hidden_end,
             relation_trashed_end,
             relation_notes,
             relation_custom,
-            relation_gated,
             relation_dm_universe,
             relation_a_universe,
         ];
+        relations.extend(relations_gated.iter().map(|(id, _)| *id));
 
         // The open universe's home page is hidden from players.
         world
@@ -493,7 +551,8 @@ impl Fixture {
             tags,
             invite: invite["invite"]["id"].as_str().unwrap().parse().unwrap(),
             sheet_pages,
-            gate_session,
+            gate_pages,
+            gated_relations: relations_gated,
             relations,
             unknown: Uuid::now_v7(),
             unknown_revision: Uuid::now_v7(),
@@ -531,13 +590,13 @@ impl Fixture {
             ids.page_in_dm_universe,
             ids.page_in_a_universe,
             ids.invite,
-            ids.gate_session,
             self.world.dm.id,
             self.world.a.id,
             self.world.b.id,
             ids.unknown,
         ];
         all.extend(ids.sheet_pages.iter().map(|(_, page)| *page));
+        all.extend(ids.gate_pages.iter().copied());
         all.extend(&ids.revisions);
         all.extend(&ids.tags);
         all
