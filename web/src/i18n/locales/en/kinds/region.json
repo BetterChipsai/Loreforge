@@ -1,8 +1,17 @@
 {
   "name": "Region",
   "plural": "Regions",
+  "subtitle": {
+    "pronounced": "Pronounced {{pronunciation}}"
+  },
   "groups": {
     "quickFacts": "Quick facts",
+    "land": "Land",
+    "people": "People",
+    "power": "Power",
+    "economyTravel": "Economy & travel",
+    "lore": "Lore",
+    "atTheTable": "At the table",
     "dm": "DM"
   },
   "fields": {
@@ -30,9 +39,173 @@
         "underground": "Underground or underdark"
       }
     },
+    "otherNames": {
+      "label": "Other names"
+    },
+    "pronunciation": {
+      "label": "Pronunciation"
+    },
+    "ruler": {
+      "label": "Ruler or governing body"
+    },
+    "capital": {
+      "label": "Capital"
+    },
+    "population": {
+      "label": "Population"
+    },
+    "demonym": {
+      "label": "Demonym"
+    },
+    "peoplesCultures": {
+      "label": "Peoples & cultures"
+    },
+    "languages": {
+      "label": "Languages"
+    },
+    "religions": {
+      "label": "Religions"
+    },
+    "currency": {
+      "label": "Currency"
+    },
+    "area": {
+      "label": "Area or size"
+    },
+    "climate": {
+      "label": "Climate"
+    },
+    "terrain": {
+      "label": "Terrain"
+    },
+    "dangerLevel": {
+      "label": "Danger level",
+      "options": {
+        "safe": "Safe",
+        "low": "Low",
+        "moderate": "Moderate",
+        "high": "High",
+        "deadly": "Deadly"
+      }
+    },
+    "founded": {
+      "label": "Founded"
+    },
+    "dissolved": {
+      "label": "Dissolved or ended"
+    },
+    "precededBy": {
+      "label": "Preceded by"
+    },
+    "succeededBy": {
+      "label": "Succeeded by"
+    },
+    "borders": {
+      "label": "Borders"
+    },
+    "geography": {
+      "label": "Geography",
+      "prompt": "What would a traveler see crossing this land from one edge to the other?"
+    },
+    "climateSeasons": {
+      "label": "Climate & seasons",
+      "prompt": "How does the weather change through the year, and which season do the locals dread?"
+    },
+    "ecosystem": {
+      "label": "Ecosystem",
+      "prompt": "How do the living things here depend on one another, and what would upset that balance?"
+    },
+    "faunaFlora": {
+      "label": "Fauna & flora",
+      "prompt": "Which animals and plants would a visitor notice first, and which should they keep away from?"
+    },
+    "phenomena": {
+      "label": "Localized phenomena",
+      "prompt": "What strange weather, magic or natural wonder happens here and nowhere else?"
+    },
+    "naturalResources": {
+      "label": "Natural resources",
+      "prompt": "What does the land offer that others would trade, fight or travel far for?"
+    },
+    "demographics": {
+      "label": "Demographics",
+      "prompt": "Who lives here, in what numbers, and who holds the most sway?"
+    },
+    "cultureTraditions": {
+      "label": "Culture & traditions",
+      "prompt": "Which customs, festivals or manners give an outsider away at once?"
+    },
+    "religion": {
+      "label": "Religion",
+      "prompt": "Whom do people pray to here, and how does faith shape their daily lives?"
+    },
+    "languagesDialects": {
+      "label": "Languages & dialects",
+      "prompt": "What do people speak here, and what gives away where someone grew up?"
+    },
+    "governmentPolitics": {
+      "label": "Government & politics",
+      "prompt": "Who makes the decisions here, and who would like to?"
+    },
+    "lawOrder": {
+      "label": "Law & order",
+      "prompt": "Which laws surprise visitors, and how are they enforced?"
+    },
+    "militaryDefenses": {
+      "label": "Military & defenses",
+      "prompt": "Who protects this region, and where are its weak points?"
+    },
+    "factions": {
+      "label": "Factions & organizations",
+      "prompt": "Which groups pull the strings here, and what do they want?"
+    },
+    "foreignRelations": {
+      "label": "Foreign relations",
+      "prompt": "Who are this region's friends, rivals and old grudges beyond its borders?"
+    },
+    "industryTrade": {
+      "label": "Industry & trade",
+      "prompt": "What do people make, buy and sell here, and who profits most?"
+    },
+    "infrastructure": {
+      "label": "Infrastructure",
+      "prompt": "Which roads, bridges, wells or harbors keep daily life running, and who maintains them?"
+    },
+    "travelRoutes": {
+      "label": "Roads & travel routes",
+      "prompt": "How do travelers get through, how long does it take, and what waits for them on the way?"
+    },
+    "history": {
+      "label": "History",
+      "prompt": "Which events shaped this region, and which are still remembered with bitterness?"
+    },
+    "mythsLegends": {
+      "label": "Myths & legends",
+      "prompt": "Which stories do the locals tell by the fire, and how much truth is in them?"
+    },
+    "tourismReputation": {
+      "label": "Tourism & reputation",
+      "prompt": "What is this region known for abroad, and does it deserve that reputation?"
+    },
+    "rumorsHooks": {
+      "label": "Rumors & adventure hooks",
+      "prompt": "What could the party overhear in a tavern here that might start an adventure?"
+    },
+    "currentEvents": {
+      "label": "Current events",
+      "prompt": "What is happening here right now that the party could get caught up in?"
+    },
+    "truthBehindRumors": {
+      "label": "The truth behind the rumors",
+      "prompt": "Which rumors are true, which are false, and who started them?"
+    },
+    "secrets": {
+      "label": "Secrets",
+      "prompt": "What is really going on here that the players haven't discovered yet?"
+    },
     "dmNotes": {
       "label": "DM notes",
-      "prompt": "What is really going on here that the players haven't discovered yet?"
+      "prompt": "What do you want to remember the next time the party passes through?"
     }
   }
 }

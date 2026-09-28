@@ -1,15 +1,24 @@
 {
   "name": "Region",
   "plural": "Regionen",
+  "subtitle": {
+    "pronounced": "Gesprochen {{pronunciation}}"
+  },
   "groups": {
     "quickFacts": "Kurzinfo",
+    "land": "Land",
+    "people": "Bevölkerung",
+    "power": "Macht",
+    "economyTravel": "Wirtschaft & Reisen",
+    "lore": "Überlieferung",
+    "atTheTable": "Am Spieltisch",
     "dm": "SL"
   },
   "fields": {
     "regionType": {
       "label": "Art",
       "options": {
-        "plane": "Ebene",
+        "plane": "Existenzebene",
         "world": "Welt",
         "continent": "Kontinent",
         "islandArchipelago": "Insel oder Archipel",
@@ -30,9 +39,173 @@
         "underground": "Unterwelt oder Unterreich"
       }
     },
+    "otherNames": {
+      "label": "Andere Namen"
+    },
+    "pronunciation": {
+      "label": "Aussprache"
+    },
+    "ruler": {
+      "label": "Herrschaft oder Regierung"
+    },
+    "capital": {
+      "label": "Hauptstadt"
+    },
+    "population": {
+      "label": "Einwohnerzahl"
+    },
+    "demonym": {
+      "label": "Einwohnerbezeichnung"
+    },
+    "peoplesCultures": {
+      "label": "Völker & Kulturen"
+    },
+    "languages": {
+      "label": "Sprachen"
+    },
+    "religions": {
+      "label": "Religionen"
+    },
+    "currency": {
+      "label": "Währung"
+    },
+    "area": {
+      "label": "Fläche oder Ausdehnung"
+    },
+    "climate": {
+      "label": "Klima"
+    },
+    "terrain": {
+      "label": "Gelände"
+    },
+    "dangerLevel": {
+      "label": "Gefahrenstufe",
+      "options": {
+        "safe": "Sicher",
+        "low": "Gering",
+        "moderate": "Mäßig",
+        "high": "Hoch",
+        "deadly": "Tödlich"
+      }
+    },
+    "founded": {
+      "label": "Gegründet"
+    },
+    "dissolved": {
+      "label": "Aufgelöst oder untergegangen"
+    },
+    "precededBy": {
+      "label": "Vorgänger"
+    },
+    "succeededBy": {
+      "label": "Nachfolger"
+    },
+    "borders": {
+      "label": "Grenzt an"
+    },
+    "geography": {
+      "label": "Geografie",
+      "prompt": "Was sähe jemand, der dieses Land von einem Ende zum anderen durchquert?"
+    },
+    "climateSeasons": {
+      "label": "Klima & Jahreszeiten",
+      "prompt": "Wie ändert sich das Wetter im Lauf des Jahres, und welche Jahreszeit fürchten die Einheimischen?"
+    },
+    "ecosystem": {
+      "label": "Ökosystem",
+      "prompt": "Wie hängen die Lebewesen hier voneinander ab, und was würde dieses Gleichgewicht ins Wanken bringen?"
+    },
+    "faunaFlora": {
+      "label": "Tiere & Pflanzen",
+      "prompt": "Welche Tiere und Pflanzen fallen Reisenden zuerst auf, und um welche sollten sie besser einen Bogen machen?"
+    },
+    "phenomena": {
+      "label": "Örtliche Phänomene",
+      "prompt": "Welches seltsame Wetter, welche Magie oder welches Naturwunder gibt es nur hier?"
+    },
+    "naturalResources": {
+      "label": "Natürliche Ressourcen",
+      "prompt": "Was bietet das Land, wofür andere handeln, kämpfen oder weit reisen würden?"
+    },
+    "demographics": {
+      "label": "Demografie",
+      "prompt": "Wer lebt hier, wie viele sind es, und wer hat das meiste zu sagen?"
+    },
+    "cultureTraditions": {
+      "label": "Kultur & Traditionen",
+      "prompt": "An welchen Bräuchen, Festen oder Umgangsformen erkennt man Fremde sofort?"
+    },
+    "religion": {
+      "label": "Religion",
+      "prompt": "Zu wem beten die Menschen hier, und wie prägt der Glaube ihren Alltag?"
+    },
+    "languagesDialects": {
+      "label": "Sprachen & Dialekte",
+      "prompt": "Was spricht man hier, und woran hört man, wo jemand aufgewachsen ist?"
+    },
+    "governmentPolitics": {
+      "label": "Regierung & Politik",
+      "prompt": "Wer trifft hier die Entscheidungen, und wer würde es gern tun?"
+    },
+    "lawOrder": {
+      "label": "Recht & Ordnung",
+      "prompt": "Welche Gesetze überraschen Fremde, und wer setzt sie wie durch?"
+    },
+    "militaryDefenses": {
+      "label": "Militär & Verteidigung",
+      "prompt": "Wer schützt diese Region, und wo liegen ihre Schwachstellen?"
+    },
+    "factions": {
+      "label": "Fraktionen & Organisationen",
+      "prompt": "Welche Gruppen ziehen hier die Fäden, und was wollen sie erreichen?"
+    },
+    "foreignRelations": {
+      "label": "Außenbeziehungen",
+      "prompt": "Wer sind jenseits der Grenzen die Freunde, Rivalen und alten Feinde dieser Region?"
+    },
+    "industryTrade": {
+      "label": "Gewerbe & Handel",
+      "prompt": "Was wird hier hergestellt, gekauft und verkauft, und wer verdient am meisten daran?"
+    },
+    "infrastructure": {
+      "label": "Infrastruktur",
+      "prompt": "Welche Straßen, Brücken, Brunnen oder Häfen halten den Alltag am Laufen, und wer kümmert sich um sie?"
+    },
+    "travelRoutes": {
+      "label": "Straßen & Reiserouten",
+      "prompt": "Wie kommen Reisende hindurch, wie lange brauchen sie, und was erwartet sie unterwegs?"
+    },
+    "history": {
+      "label": "Geschichte",
+      "prompt": "Welche Ereignisse haben diese Region geprägt, und an welche erinnert man sich noch mit Groll?"
+    },
+    "mythsLegends": {
+      "label": "Mythen & Legenden",
+      "prompt": "Welche Geschichten erzählen sich die Einheimischen am Feuer, und wie viel Wahres steckt darin?"
+    },
+    "tourismReputation": {
+      "label": "Tourismus & Ruf",
+      "prompt": "Wofür ist diese Region anderswo bekannt, und hat sie diesen Ruf verdient?"
+    },
+    "rumorsHooks": {
+      "label": "Gerüchte & Abenteueraufhänger",
+      "prompt": "Was könnte die Gruppe hier in einer Taverne aufschnappen, das ein Abenteuer ins Rollen bringt?"
+    },
+    "currentEvents": {
+      "label": "Aktuelle Ereignisse",
+      "prompt": "Was geschieht hier gerade, in das die Gruppe hineingeraten könnte?"
+    },
+    "truthBehindRumors": {
+      "label": "Die Wahrheit hinter den Gerüchten",
+      "prompt": "Welche Gerüchte stimmen, welche nicht, und wer hat sie in die Welt gesetzt?"
+    },
+    "secrets": {
+      "label": "Geheimnisse",
+      "prompt": "Was geht hier wirklich vor, das die Spieler noch nicht entdeckt haben?"
+    },
     "dmNotes": {
       "label": "SL-Notizen",
-      "prompt": "Was geht hier wirklich vor, das die Spieler noch nicht entdeckt haben?"
+      "prompt": "Woran willst du denken, wenn die Gruppe das nächste Mal hier vorbeikommt?"
     }
   }
 }
