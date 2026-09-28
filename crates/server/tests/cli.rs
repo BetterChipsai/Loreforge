@@ -175,3 +175,76 @@ async fn reset_links_are_refused_for_unknown_and_deactivated_accounts() {
     assert!(unknown.to_string().contains("no account"), "{unknown}");
     db.close().await;
 }
+
+/// `seed-demo` (dev-tools builds, ADR-034) fills only an empty instance, through the API; its
+/// secrets reach only the players they are for, and without a password it prints reset links.
+#[cfg(feature = "dev-tools")]
+#[tokio::test]
+async fn seed_demo_fills_only_an_empty_instance() {
+    use loreforge_server::seed::seed;
+
+    let app = TestApp::new().await;
+    let db = cli_db(&app).await;
+    let output = seed(&db, &app.state.config, Some(PASSWORD.into())).await.unwrap();
+    assert!(output.contains("2 universes"), "{output}");
+    let again = seed(&db, &app.state.config, Some(PASSWORD.into()))
+        .await
+        .unwrap_err();
+    assert!(again.to_string().contains("empty instance"), "{again}");
+
+    let sign_in = |name: &'static str| {
+        let app = &app;
+        async move { Actor::from_sign_in(app.login(name, PASSWORD).await, name).await }
+    };
+    let (dm, mira, tobin) = (
+        sign_in("gamemaster").await,
+        sign_in("mira").await,
+        sign_in("tobin").await,
+    );
+    let universes = |cookie: String| {
+        let app = &app;
+        async move { body_json(app.get_as("/api/v1/universes", &cookie).await).await }
+    };
+    assert_eq!(universes(dm.cookie.clone()).await.as_array().unwrap().len(), 2);
+    let shared = universes(tobin.cookie.clone()).await;
+    assert_eq!(
+        shared.as_array().unwrap().len(),
+        1,
+        "the draft universe is the DM's"
+    );
+    let coast = shared[0]["id"].as_str().unwrap().to_owned();
+    let tree = body_json(
+        app.get_as(&format!("/api/v1/universes/{coast}/tree"), &dm.cookie)
+            .await,
+    )
+    .await;
+    let id_of = |title: &str| {
+        tree.as_array()
+            .unwrap()
+            .iter()
+            .find(|node| node["title"] == title)
+            .unwrap_or_else(|| panic!("{title} is in the demo"))["id"]
+            .as_str()
+            .unwrap()
+            .to_owned()
+    };
+    let harrow = format!("/api/v1/pages/{}", id_of("Old Harrow"));
+    let text =
+        |response| async move { String::from_utf8(common::body_bytes(response).await.to_vec()).unwrap() };
+    let for_mira = text(app.get_as(&harrow, &mira.cookie).await).await;
+    let for_tobin = text(app.get_as(&harrow, &tobin.cookie).await).await;
+    assert!(for_mira.contains("owes Mira"), "Mira sees her secret");
+    assert!(!for_tobin.contains("owes Mira"), "Tobin doesn't");
+    assert!(!for_mira.contains("smugglers") && !for_tobin.contains("smugglers"));
+    let pale_king = format!("/api/v1/pages/{}", id_of("The Pale King"));
+    assert_eq!(
+        app.get_as(&pale_king, &mira.cookie).await.status(),
+        StatusCode::NOT_FOUND
+    );
+
+    // Without a password, every account gets a one-time reset link.
+    let fresh = TestApp::new().await;
+    let fresh_db = cli_db(&fresh).await;
+    let output = seed(&fresh_db, &fresh.state.config, None).await.unwrap();
+    assert_eq!(output.matches("/reset-password#token=").count(), 4, "{output}");
+}

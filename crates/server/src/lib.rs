@@ -11,6 +11,8 @@ pub mod http;
 pub mod openapi;
 pub mod repo;
 pub mod routes;
+#[cfg(feature = "dev-tools")]
+pub mod seed;
 pub mod services;
 pub mod setup;
 pub mod telemetry;

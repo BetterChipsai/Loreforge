@@ -265,7 +265,7 @@ pub async fn reset_account_password(
 }
 
 /// Reads a password from the first line of stdin, or prompts twice without echo.
-fn read_password(from_stdin: bool) -> Result<String, CommandError> {
+pub(crate) fn read_password(from_stdin: bool) -> Result<String, CommandError> {
     if from_stdin {
         let mut line = String::new();
         std::io::stdin()

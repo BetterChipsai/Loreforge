@@ -31,6 +31,10 @@ pub enum Command {
     /// Print the page kinds' metadata as JSON (used to generate the web app's kind registry).
     #[command(hide = true)]
     KindsMeta,
+    /// Fill an empty instance with a demo campaign and demo accounts (development builds only).
+    /// Prints one-time sign-in links, or gives every account the password from stdin.
+    #[cfg(feature = "dev-tools")]
+    SeedDemo(SeedDemoArgs),
 }
 
 #[derive(Debug, Clone, Copy, PartialEq, Eq, ValueEnum)]
@@ -50,6 +54,14 @@ pub struct CreateUserArgs {
     #[arg(long, value_enum, default_value_t = RoleArg::Player)]
     pub role: RoleArg,
     /// Read the password from the first line of standard input instead of prompting.
+    #[arg(long)]
+    pub password_stdin: bool,
+}
+
+#[cfg(feature = "dev-tools")]
+#[derive(Debug, Args)]
+pub struct SeedDemoArgs {
+    /// Give every demo account the password on the first line of standard input.
     #[arg(long)]
     pub password_stdin: bool,
 }

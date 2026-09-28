@@ -231,6 +231,8 @@ The runtime image has no curl. The Docker `HEALTHCHECK` runs `loreforge healthch
 ### ADR-034 `seed-demo` is dev-only (M4)
 `seed-demo` sits behind the `dev-tools` Cargo feature. It's enabled for dev and e2e builds, not in the release Docker image, and it refuses to run against a non-empty database.
 
+How (M4): the accounts (`gamemaster`, `mira`, `tobin`, `sela`) are created directly; everything else goes through the public API as the DM on an in-process router, so references, relation gates, revisions and the other derived tables are written the way real edits write them. The accounts get unguessable passwords and the command prints a one-time reset link for each, unless `--password-stdin` gives them all one password.
+
 ### ADR-035 ASCII usernames (M2)
 Usernames are ASCII letters, digits, `_`, `-` and `.`, compared case-insensitively via lowercase normalization. That avoids NOCASE's ASCII-only folding surprises with Unicode.
 
