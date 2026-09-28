@@ -1,0 +1,81 @@
+{
+  "name": "Site",
+  "plural": "Sites",
+  "groups": {
+    "quickFacts": "Quick facts",
+    "dm": "DM"
+  },
+  "fields": {
+    "siteType": {
+      "label": "Type",
+      "optionGroups": {
+        "settlement": "Settlement",
+        "structure": "Structure",
+        "adventureSite": "Adventure site",
+        "landmark": "Landmark"
+      },
+      "options": {
+        "camp": "Camp",
+        "caravan": "Caravan",
+        "hamlet": "Hamlet",
+        "village": "Village",
+        "town": "Town",
+        "city": "City",
+        "metropolis": "Metropolis",
+        "capital": "Capital",
+        "district": "District, quarter or ward",
+        "outpost": "Outpost",
+        "tradePost": "Trade post",
+        "fortress": "Fortress or citadel",
+        "castle": "Castle or keep",
+        "tower": "Tower",
+        "palace": "Palace",
+        "manor": "Manor or house",
+        "temple": "Temple or shrine",
+        "monastery": "Monastery",
+        "tavern": "Tavern or inn",
+        "shop": "Shop",
+        "market": "Market",
+        "guildhall": "Guildhall",
+        "library": "Library or academy",
+        "prison": "Prison",
+        "harbor": "Harbor or docks",
+        "bridge": "Bridge",
+        "monument": "Monument",
+        "street": "Street or square",
+        "room": "Room",
+        "otherStructure": "Other structure",
+        "dungeon": "Dungeon",
+        "cave": "Cave",
+        "ruin": "Ruin",
+        "lair": "Lair",
+        "tomb": "Tomb or crypt",
+        "mine": "Mine",
+        "portal": "Portal or gate",
+        "battlefield": "Battlefield",
+        "naturalLandmark": "Natural landmark",
+        "magicalSite": "Magical site",
+        "otherLandmark": "Other landmark"
+      }
+    },
+    "currentStatus": {
+      "label": "Current status",
+      "options": {
+        "thriving": "Thriving",
+        "stable": "Stable",
+        "declining": "Declining",
+        "besieged": "Besieged",
+        "occupied": "Occupied",
+        "abandoned": "Abandoned",
+        "ruined": "Ruined",
+        "destroyed": "Destroyed",
+        "hidden": "Hidden",
+        "unknown": "Unknown"
+      }
+    },
+    "dmNotes": {
+      "label": "DM notes",
+      "prompt": "What lies behind the doors the players haven't opened yet?"
+    }
+  }
+}

@@ -1,0 +1,39 @@
+{
+  "name": "Figur",
+  "plural": "Figuren",
+  "groups": {
+    "quickFacts": "Kurzinfo",
+    "divine": "Göttliches",
+    "dm": "SL"
+  },
+  "fields": {
+    "characterType": {
+      "label": "Art",
+      "options": {
+        "npc": "Nichtspielerfigur",
+        "playerCharacter": "Spielerfigur",
+        "deity": "Gottheit",
+        "creature": "Kreatur oder Gefährte",
+        "sentientObject": "Beseelter Gegenstand"
+      }
+    },
+    "status": {
+      "label": "Status",
+      "options": {
+        "alive": "Lebendig",
+        "dead": "Tot",
+        "undead": "Untot",
+        "missing": "Verschollen",
+        "unknown": "Unbekannt"
+      }
+    },
+    "divineDomains": {
+      "label": "Göttliche Bereiche",
+      "prompt": "Über welche Bereiche des Lebens, der Natur oder des Schicksals wacht diese Gottheit?"
+    },
+    "dmNotes": {
+      "label": "SL-Notizen",
+      "prompt": "Was musst du dir über diese Figur merken, das die Spieler nicht wissen dürfen?"
+    }
+  }
+}

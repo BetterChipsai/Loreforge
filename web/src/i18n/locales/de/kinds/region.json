@@ -1,0 +1,38 @@
+{
+  "name": "Region",
+  "plural": "Regionen",
+  "groups": {
+    "quickFacts": "Kurzinfo",
+    "dm": "SL"
+  },
+  "fields": {
+    "regionType": {
+      "label": "Art",
+      "options": {
+        "plane": "Ebene",
+        "world": "Welt",
+        "continent": "Kontinent",
+        "islandArchipelago": "Insel oder Archipel",
+        "oceanSea": "Ozean oder Meer",
+        "lake": "See",
+        "kingdomNation": "Königreich oder Nation",
+        "provinceDuchyCounty": "Provinz, Herzogtum oder Grafschaft",
+        "wilderness": "Wildnis",
+        "forest": "Wald",
+        "mountainRange": "Gebirge",
+        "hills": "Hügelland",
+        "plains": "Ebene oder Steppe",
+        "desert": "Wüste",
+        "swampMarsh": "Sumpf oder Moor",
+        "valley": "Tal",
+        "coast": "Küste",
+        "riverSystem": "Flusssystem",
+        "underground": "Unterwelt oder Unterreich"
+      }
+    },
+    "dmNotes": {
+      "label": "SL-Notizen",
+      "prompt": "Was geht hier wirklich vor, das die Spieler noch nicht entdeckt haben?"
+    }
+  }
+}

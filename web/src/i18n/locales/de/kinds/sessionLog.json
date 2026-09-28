@@ -1,0 +1,49 @@
+{
+  "name": "Sitzungsprotokoll",
+  "plural": "Sitzungsprotokolle",
+  "groups": {
+    "session": "Sitzung",
+    "story": "Was geschah",
+    "dm": "SL-Vorbereitung & Notizen"
+  },
+  "fields": {
+    "number": {
+      "label": "Sitzungsnummer"
+    },
+    "playedOn": {
+      "label": "Gespielt am"
+    },
+    "inWorldStart": {
+      "label": "Beginn in der Spielwelt"
+    },
+    "inWorldEnd": {
+      "label": "Ende in der Spielwelt"
+    },
+    "attendees": {
+      "label": "Teilnehmende"
+    },
+    "pcsPresent": {
+      "label": "Anwesende Figuren"
+    },
+    "recap": {
+      "label": "Zusammenfassung",
+      "prompt": "Was müsste jemand wissen, der diese Sitzung verpasst hat, bevor es weitergeht?"
+    },
+    "highlights": {
+      "label": "Höhepunkte & Zitate",
+      "prompt": "Welche Momente oder Sätze wird die Runde noch in Monaten erzählen?"
+    },
+    "loot": {
+      "label": "Beute & Belohnungen",
+      "prompt": "Was hat die Gruppe gewonnen, und wer trägt es jetzt bei sich?"
+    },
+    "openThreads": {
+      "label": "Offene Fäden",
+      "prompt": "Welche Fragen, Versprechen oder Gefahren sind für das nächste Mal offen geblieben?"
+    },
+    "prep": {
+      "label": "SL-Vorbereitung & Notizen",
+      "prompt": "Was hattest du geplant, was hast du improvisiert, und was solltest du als Nächstes vorbereiten?"
+    }
+  }
+}

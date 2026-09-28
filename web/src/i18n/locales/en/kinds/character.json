@@ -1,0 +1,39 @@
+{
+  "name": "Character",
+  "plural": "Characters",
+  "groups": {
+    "quickFacts": "Quick facts",
+    "divine": "Divine",
+    "dm": "DM"
+  },
+  "fields": {
+    "characterType": {
+      "label": "Type",
+      "options": {
+        "npc": "Non-player character",
+        "playerCharacter": "Player character",
+        "deity": "Deity",
+        "creature": "Creature or companion",
+        "sentientObject": "Sentient object"
+      }
+    },
+    "status": {
+      "label": "Status",
+      "options": {
+        "alive": "Alive",
+        "dead": "Dead",
+        "undead": "Undead",
+        "missing": "Missing",
+        "unknown": "Unknown"
+      }
+    },
+    "divineDomains": {
+      "label": "Divine domains",
+      "prompt": "Over which parts of life, nature or fate does this deity hold sway?"
+    },
+    "dmNotes": {
+      "label": "DM notes",
+      "prompt": "What do you need to remember about this character that the players must not know?"
+    }
+  }
+}

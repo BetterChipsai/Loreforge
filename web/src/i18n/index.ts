@@ -3,16 +3,52 @@ import LanguageDetector from 'i18next-browser-languagedetector'
 import { initReactI18next } from 'react-i18next'
 
 import deCommon from './locales/de/common.json'
+import deCharacter from './locales/de/kinds/character.json'
+import deGeneric from './locales/de/kinds/generic.json'
+import deRegion from './locales/de/kinds/region.json'
+import deSessionLog from './locales/de/kinds/sessionLog.json'
+import deSite from './locales/de/kinds/site.json'
+import deRelations from './locales/de/relations.json'
 import enCommon from './locales/en/common.json'
+import enCharacter from './locales/en/kinds/character.json'
+import enGeneric from './locales/en/kinds/generic.json'
+import enRegion from './locales/en/kinds/region.json'
+import enSessionLog from './locales/en/kinds/sessionLog.json'
+import enSite from './locales/en/kinds/site.json'
+import enRelations from './locales/en/relations.json'
 
 export const defaultNS = 'common'
 export const supportedLanguages = ['en', 'de'] as const
 export type Language = (typeof supportedLanguages)[number]
 export const LANGUAGE_STORAGE_KEY = 'lf-lang'
 
+/**
+ * UI copy (`common`), plus one file per page kind (`kinds`, ADR-082) and the relation catalogue
+ * (`relations`). Kind files are owned by their kind's module.
+ */
 export const resources = {
-  en: { common: enCommon },
-  de: { common: deCommon },
+  en: {
+    common: enCommon,
+    kinds: {
+      generic: enGeneric,
+      character: enCharacter,
+      region: enRegion,
+      site: enSite,
+      sessionLog: enSessionLog,
+    },
+    relations: enRelations,
+  },
+  de: {
+    common: deCommon,
+    kinds: {
+      generic: deGeneric,
+      character: deCharacter,
+      region: deRegion,
+      site: deSite,
+      sessionLog: deSessionLog,
+    },
+    relations: deRelations,
+  },
 } as const
 
 void i18n
@@ -21,7 +57,7 @@ void i18n
   .init({
     resources,
     defaultNS,
-    ns: [defaultNS],
+    ns: [defaultNS, 'kinds', 'relations'],
     fallbackLng: 'en',
     supportedLngs: supportedLanguages,
     nonExplicitSupportedLngs: true,

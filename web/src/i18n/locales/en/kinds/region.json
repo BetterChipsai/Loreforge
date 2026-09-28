@@ -1,0 +1,38 @@
+{
+  "name": "Region",
+  "plural": "Regions",
+  "groups": {
+    "quickFacts": "Quick facts",
+    "dm": "DM"
+  },
+  "fields": {
+    "regionType": {
+      "label": "Type",
+      "options": {
+        "plane": "Plane",
+        "world": "World",
+        "continent": "Continent",
+        "islandArchipelago": "Island or archipelago",
+        "oceanSea": "Ocean or sea",
+        "lake": "Lake",
+        "kingdomNation": "Kingdom or nation",
+        "provinceDuchyCounty": "Province, duchy or county",
+        "wilderness": "Wilderness",
+        "forest": "Forest",
+        "mountainRange": "Mountain range",
+        "hills": "Hills",
+        "plains": "Plains",
+        "desert": "Desert",
+        "swampMarsh": "Swamp or marsh",
+        "valley": "Valley",
+        "coast": "Coast",
+        "riverSystem": "River system",
+        "underground": "Underground or underdark"
+      }
+    },
+    "dmNotes": {
+      "label": "DM notes",
+      "prompt": "What is really going on here that the players haven't discovered yet?"
+    }
+  }
+}

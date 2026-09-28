@@ -1,0 +1,49 @@
+{
+  "name": "Session log",
+  "plural": "Session logs",
+  "groups": {
+    "session": "Session",
+    "story": "What happened",
+    "dm": "DM prep & notes"
+  },
+  "fields": {
+    "number": {
+      "label": "Session number"
+    },
+    "playedOn": {
+      "label": "Played on"
+    },
+    "inWorldStart": {
+      "label": "In-world start"
+    },
+    "inWorldEnd": {
+      "label": "In-world end"
+    },
+    "attendees": {
+      "label": "Attendees"
+    },
+    "pcsPresent": {
+      "label": "Characters present"
+    },
+    "recap": {
+      "label": "Recap",
+      "prompt": "What would a player who missed this session need to know before the next one?"
+    },
+    "highlights": {
+      "label": "Highlights & quotes",
+      "prompt": "Which moments or lines will the table still be retelling months from now?"
+    },
+    "loot": {
+      "label": "Loot & rewards",
+      "prompt": "What did the party gain, and who ended up carrying it?"
+    },
+    "openThreads": {
+      "label": "Open threads",
+      "prompt": "Which questions, promises or dangers were left hanging for next time?"
+    },
+    "prep": {
+      "label": "DM prep & notes",
+      "prompt": "What did you plan, what did you improvise, and what should you prepare next?"
+    }
+  }
+}

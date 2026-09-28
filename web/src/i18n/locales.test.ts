@@ -15,8 +15,9 @@ function flatten(tree: Tree, prefix = ''): Map<string, string> {
 }
 
 describe('locales', () => {
-  const en = flatten(resources.en.common)
-  const de = flatten(resources.de.common)
+  // Every namespace: common UI copy, the kinds' files and the relation catalogue.
+  const en = flatten(resources.en)
+  const de = flatten(resources.de)
 
   it('English and German define exactly the same keys', () => {
     expect([...de.keys()].sort()).toEqual([...en.keys()].sort())

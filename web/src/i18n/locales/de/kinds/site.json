@@ -1,0 +1,81 @@
+{
+  "name": "Ort",
+  "plural": "Orte",
+  "groups": {
+    "quickFacts": "Kurzinfo",
+    "dm": "SL"
+  },
+  "fields": {
+    "siteType": {
+      "label": "Art",
+      "optionGroups": {
+        "settlement": "Siedlung",
+        "structure": "Bauwerk",
+        "adventureSite": "Abenteuerort",
+        "landmark": "Wahrzeichen"
+      },
+      "options": {
+        "camp": "Lager",
+        "caravan": "Karawane",
+        "hamlet": "Weiler",
+        "village": "Dorf",
+        "town": "Kleinstadt",
+        "city": "Stadt",
+        "metropolis": "Metropole",
+        "capital": "Hauptstadt",
+        "district": "Viertel oder Bezirk",
+        "outpost": "Außenposten",
+        "tradePost": "Handelsposten",
+        "fortress": "Festung oder Zitadelle",
+        "castle": "Burg oder Bergfried",
+        "tower": "Turm",
+        "palace": "Palast",
+        "manor": "Gutshaus oder Haus",
+        "temple": "Tempel oder Schrein",
+        "monastery": "Kloster",
+        "tavern": "Taverne oder Gasthaus",
+        "shop": "Laden",
+        "market": "Markt",
+        "guildhall": "Gildenhaus",
+        "library": "Bibliothek oder Akademie",
+        "prison": "Gefängnis",
+        "harbor": "Hafen oder Docks",
+        "bridge": "Brücke",
+        "monument": "Denkmal",
+        "street": "Straße oder Platz",
+        "room": "Raum",
+        "otherStructure": "Anderes Bauwerk",
+        "dungeon": "Verlies",
+        "cave": "Höhle",
+        "ruin": "Ruine",
+        "lair": "Hort",
+        "tomb": "Grab oder Gruft",
+        "mine": "Mine",
+        "portal": "Portal oder Tor",
+        "battlefield": "Schlachtfeld",
+        "naturalLandmark": "Naturwahrzeichen",
+        "magicalSite": "Magischer Ort",
+        "otherLandmark": "Anderes Wahrzeichen"
+      }
+    },
+    "currentStatus": {
+      "label": "Aktueller Zustand",
+      "options": {
+        "thriving": "Blühend",
+        "stable": "Stabil",
+        "declining": "Im Niedergang",
+        "besieged": "Belagert",
+        "occupied": "Besetzt",
+        "abandoned": "Verlassen",
+        "ruined": "Verfallen",
+        "destroyed": "Zerstört",
+        "hidden": "Verborgen",
+        "unknown": "Unbekannt"
+      }
+    },
+    "dmNotes": {
+      "label": "SL-Notizen",
+      "prompt": "Was liegt hinter den Türen, die die Spieler noch nicht geöffnet haben?"
+    }
+  }
+}

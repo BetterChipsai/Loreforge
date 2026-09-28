@@ -1,0 +1,57 @@
+{
+  "kinds": {
+    "parentOf": { "forward": "Elternteil von", "inverse": "Kind von" },
+    "siblingOf": { "forward": "Geschwister von", "inverse": "Geschwister von" },
+    "spouseOf": { "forward": "verheiratet mit", "inverse": "verheiratet mit" },
+    "partnerOf": { "forward": "Partner von", "inverse": "Partner von" },
+    "relativeOf": { "forward": "verwandt mit", "inverse": "verwandt mit" },
+    "friendOf": { "forward": "befreundet mit", "inverse": "befreundet mit" },
+    "allyOf": { "forward": "verbündet mit", "inverse": "verbündet mit" },
+    "rivalOf": { "forward": "Rivale von", "inverse": "Rivale von" },
+    "enemyOf": { "forward": "verfeindet mit", "inverse": "verfeindet mit" },
+    "mentorOf": { "forward": "Mentor von", "inverse": "Schüler von" },
+    "employerOf": { "forward": "beschäftigt", "inverse": "beschäftigt bei" },
+    "serves": { "forward": "dient", "inverse": "bedient von" },
+    "memberOf": { "forward": "Mitglied von", "inverse": "hat als Mitglied" },
+    "leaderOf": { "forward": "führt", "inverse": "geführt von" },
+    "rules": { "forward": "herrscht über", "inverse": "beherrscht von" },
+    "owns": { "forward": "besitzt", "inverse": "im Besitz von" },
+    "founded": { "forward": "gründete", "inverse": "gegründet von" },
+    "bornIn": { "forward": "geboren in", "inverse": "Geburtsort von" },
+    "diedIn": { "forward": "gestorben in", "inverse": "Sterbeort von" },
+    "residesIn": { "forward": "wohnt in", "inverse": "Wohnort von" },
+    "currentlyAt": { "forward": "derzeit in", "inverse": "derzeitiger Aufenthaltsort von" },
+    "worksAt": { "forward": "arbeitet in", "inverse": "Arbeitsort von" },
+    "capitalOf": { "forward": "Hauptstadt von", "inverse": "hat als Hauptstadt" },
+    "borders": { "forward": "grenzt an", "inverse": "grenzt an" },
+    "precededBy": { "forward": "Nachfolger von", "inverse": "Vorgänger von" },
+    "worships": { "forward": "verehrt", "inverse": "verehrt von" },
+    "ofSpecies": { "forward": "von der Art", "inverse": "Art von" },
+    "notableAt": { "forward": "bekannt in", "inverse": "bekannte Person" },
+    "presentAt": { "forward": "vertreten in", "inverse": "hat vertreten" },
+    "featuresCharacter": { "forward": "mit", "inverse": "tritt auf in" },
+    "custom": { "forward": "eigene", "inverse": "eigene" }
+  },
+  "panelGroups": {
+    "family": "Familie",
+    "friendsAllies": "Freunde & Verbündete",
+    "rivalsEnemies": "Rivalen & Feinde",
+    "groups": "Gruppen",
+    "places": "Orte",
+    "other": "Weiteres"
+  },
+  "notes": {
+    "nicknames": "Spitznamen & Kosenamen",
+    "reason": "Was sie verbindet",
+    "commonalities": "Gemeinsamkeiten & Interessen",
+    "acquaintances": "Gemeinsame Bekannte",
+    "legalStatus": "Rechtsstatus",
+    "sharedSecrets": "Gemeinsame Geheimnisse"
+  },
+  "residentKinds": {
+    "bornIn": "hier geboren",
+    "residesIn": "wohnt hier",
+    "currentlyAt": "gerade hier",
+    "worksAt": "arbeitet hier"
+  }
+}

@@ -1,0 +1,73 @@
+import { describe, expect, it } from 'vitest'
+
+import { resources } from '@/i18n'
+
+import { ALL_KINDS, kindMeta, PANEL_GROUPS, relationKinds } from './meta'
+
+type Tree = { [key: string]: string | Tree }
+
+function lookup(tree: unknown, path: string): unknown {
+  return path.split('.').reduce<unknown>((node, key) => (node as Tree | undefined)?.[key], tree)
+}
+
+/** Every key the kind and relation UIs build at run time, for one kind. */
+function expectedKeys(kind: (typeof ALL_KINDS)[number]): string[] {
+  const meta = kindMeta(kind)
+  const keys = [`kinds.${kind}.name`, `kinds.${kind}.plural`]
+  for (const group of meta.groups) {
+    keys.push(`kinds.${kind}.groups.${group.key}`)
+    for (const field of group.fields) {
+      keys.push(`kinds.${kind}.fields.${field.key}.label`)
+      if (field.type === 'richText') keys.push(`kinds.${kind}.fields.${field.key}.prompt`)
+      for (const option of field.options ?? [])
+        keys.push(`kinds.${kind}.fields.${field.key}.options.${option}`)
+      for (const group of field.optionGroups ?? [])
+        keys.push(`kinds.${kind}.fields.${field.key}.optionGroups.${group.key}`)
+    }
+  }
+  for (const field of meta.relationFields) keys.push(`kinds.${kind}.fields.${field.key}.label`)
+  return keys
+}
+
+describe('kind and relation labels', () => {
+  for (const language of ['en', 'de'] as const) {
+    it(`${language}: every kind, group, field, prompt and option has a label`, () => {
+      const missing = ALL_KINDS.flatMap(expectedKeys).filter((key) => {
+        const value = lookup(resources[language], key)
+        return typeof value !== 'string' || value.trim() === ''
+      })
+      expect(missing).toEqual([])
+    })
+
+    it(`${language}: every relation kind reads both ways, with groups and notes`, () => {
+      const keys = relationKinds().flatMap((meta) => [
+        `relations.kinds.${meta.kind}.forward`,
+        `relations.kinds.${meta.kind}.inverse`,
+      ])
+      keys.push(...PANEL_GROUPS.map((group) => `relations.panelGroups.${group}`))
+      for (const note of [
+        'nicknames',
+        'reason',
+        'commonalities',
+        'acquaintances',
+        'legalStatus',
+        'sharedSecrets',
+      ])
+        keys.push(`relations.notes.${note}`)
+      for (const kind of ['bornIn', 'residesIn', 'currentlyAt', 'worksAt'])
+        keys.push(`relations.residentKinds.${kind}`)
+      const missing = keys.filter((key) => typeof lookup(resources[language], key) !== 'string')
+      expect(missing).toEqual([])
+    })
+  }
+
+  it('lists every relation kind in exactly one panel group', () => {
+    for (const meta of relationKinds()) expect(PANEL_GROUPS).toContain(meta.group)
+  })
+
+  it('exports containment from the Rust rules', () => {
+    expect(kindMeta('site').allowedParents).toEqual(['region', 'site'])
+    expect(kindMeta('character').allowedParents).toEqual([])
+    expect(kindMeta('region').allowedChildren).toEqual(['region', 'site'])
+  })
+})

@@ -1,0 +1,57 @@
+{
+  "kinds": {
+    "parentOf": { "forward": "parent of", "inverse": "child of" },
+    "siblingOf": { "forward": "sibling of", "inverse": "sibling of" },
+    "spouseOf": { "forward": "spouse of", "inverse": "spouse of" },
+    "partnerOf": { "forward": "partner of", "inverse": "partner of" },
+    "relativeOf": { "forward": "relative of", "inverse": "relative of" },
+    "friendOf": { "forward": "friend of", "inverse": "friend of" },
+    "allyOf": { "forward": "ally of", "inverse": "ally of" },
+    "rivalOf": { "forward": "rival of", "inverse": "rival of" },
+    "enemyOf": { "forward": "enemy of", "inverse": "enemy of" },
+    "mentorOf": { "forward": "mentor of", "inverse": "student of" },
+    "employerOf": { "forward": "employer of", "inverse": "employed by" },
+    "serves": { "forward": "serves", "inverse": "served by" },
+    "memberOf": { "forward": "member of", "inverse": "has member" },
+    "leaderOf": { "forward": "leader of", "inverse": "led by" },
+    "rules": { "forward": "rules", "inverse": "ruled by" },
+    "owns": { "forward": "owns", "inverse": "owned by" },
+    "founded": { "forward": "founded", "inverse": "founded by" },
+    "bornIn": { "forward": "born in", "inverse": "birthplace of" },
+    "diedIn": { "forward": "died in", "inverse": "place of death of" },
+    "residesIn": { "forward": "resides in", "inverse": "residence of" },
+    "currentlyAt": { "forward": "currently at", "inverse": "current location of" },
+    "worksAt": { "forward": "works at", "inverse": "workplace of" },
+    "capitalOf": { "forward": "capital of", "inverse": "has capital" },
+    "borders": { "forward": "borders", "inverse": "borders" },
+    "precededBy": { "forward": "preceded by", "inverse": "succeeded by" },
+    "worships": { "forward": "worships", "inverse": "worshipped by" },
+    "ofSpecies": { "forward": "of the species", "inverse": "species of" },
+    "notableAt": { "forward": "notable at", "inverse": "notable person" },
+    "presentAt": { "forward": "present at", "inverse": "has present" },
+    "featuresCharacter": { "forward": "features", "inverse": "appears in" },
+    "custom": { "forward": "custom", "inverse": "custom" }
+  },
+  "panelGroups": {
+    "family": "Family",
+    "friendsAllies": "Friends & allies",
+    "rivalsEnemies": "Rivals & enemies",
+    "groups": "Groups",
+    "places": "Places",
+    "other": "Other"
+  },
+  "notes": {
+    "nicknames": "Nicknames & pet names",
+    "reason": "Why they are connected",
+    "commonalities": "Commonalities & shared interests",
+    "acquaintances": "Shared acquaintances",
+    "legalStatus": "Legal status",
+    "sharedSecrets": "Shared secrets"
+  },
+  "residentKinds": {
+    "bornIn": "born here",
+    "residesIn": "lives here",
+    "currentlyAt": "here now",
+    "worksAt": "works here"
+  }
+}
