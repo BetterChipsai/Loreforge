@@ -85,9 +85,11 @@ A milestone is done only when `cargo xtask ci` is green:
 - [x] **Done:** e2e (desktop + mobile): the DM writes a page with a secret block for player A; A sees it, B doesn't and none of B's API responses contain it; a mention of a hidden page is plain text for B; the hidden page is a 404 for B
 
 ## M4: Sheets and relations
-- [ ] Character, Region, Site, Session log kinds (en/de prompts)
-- [ ] Relations: rules, attitude, notes, relation-backed fields
-- [ ] Derived lists
+- [x] **Sheet machinery:** typed sections of gated fields, stateless validation, projection and conditions (ADR-075–077); list facts (ADR-079); accounts (ADR-080); `meta.gen.ts`
+- [x] **Relations:** catalogue, per-page gates, cardinality, attitudes, notes; writes never touch page versions (ADR-023, ADR-078)
+- [x] **Web skeleton:** shared sheet view and editor, field inputs, relations panel and dialog, derived lists, "Still hidden" for slots and relations, sidebar (regions & sites, characters with filters, sessions, articles)
+- [x] **Session log** complete; Character, Region and Site as stubs
+- [ ] Character, Region and Site sheets in full (en/de prompts, relation-backed fields)
 - [ ] `seed-demo`
 - [ ] Done: Region → Site → Character chain correct for the DM, A and B; the canary covers every new field
 

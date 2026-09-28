@@ -131,8 +131,8 @@ DM tools built on the same machinery:
 2. **Registry.** Register the kind in `crates/domain/src/kinds/mod.rs`. Add relation kinds and rules in `crates/domain/src/relations/` if needed, and record them in the field → relation-kind table in `docs/DECISIONS.md`.
 3. **Migration.** Only if new tables or columns are needed. `pages.kind` is TEXT with no CHECK constraint.
 4. **Generate.** Run `cargo xtask openapi` to regenerate `schema.gen.ts` and `meta.gen.ts`.
-5. **Web module.** Add `web/src/kinds/<kind>/` with a View and an Editor built from the shared field components, and register it in `web/src/kinds/registry.ts`.
-6. **Locale keys.** Add `kinds.<kind>.*` (groups, and for each field its label, prompt and options) in **both** en and de. Write original guiding questions.
+5. **Web module.** The shared `SheetView`/`SheetEditor` render every kind from `meta.gen.ts`. Add `web/src/kinds/<kind>/index.ts` exporting a `KindModule` (icon, infobox group, optional `Subtitle` and `primaryGroups`) and register it in `web/src/kinds/registry.ts`.
+6. **Locale keys.** Add `web/src/i18n/locales/{en,de}/kinds/<kind>.json` (name, plural, groups, and for each field its label, prompt, options and option groups) in **both** languages; new relation kinds go in `relations.json`. Write original guiding questions. `kinds/meta.test.ts` fails on any missing key.
 7. **Leak canary.** Add hand-written entitlement rows and sentinels for every new hideable slot in `crates/server/tests/` fixtures.
 8. **Tests.**
    - domain: unit tests + proptests (projection, hidden = empty, non-interference)
