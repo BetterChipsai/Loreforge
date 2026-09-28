@@ -3,6 +3,10 @@
   "plural": "Sites",
   "groups": {
     "quickFacts": "Quick facts",
+    "common": "General",
+    "settlement": "Settlement",
+    "structure": "Structure",
+    "adventureSite": "Adventure site",
     "dm": "DM"
   },
   "fields": {
@@ -58,6 +62,12 @@
         "otherLandmark": "Other landmark"
       }
     },
+    "otherNames": {
+      "label": "Other names"
+    },
+    "pronunciation": {
+      "label": "Pronunciation"
+    },
     "currentStatus": {
       "label": "Current status",
       "options": {
@@ -73,9 +83,214 @@
         "unknown": "Unknown"
       }
     },
+    "population": {
+      "label": "Population"
+    },
+    "demonym": {
+      "label": "Demonym"
+    },
+    "size": {
+      "label": "Size"
+    },
+    "rulerOwner": {
+      "label": "Ruler or owner"
+    },
+    "rulingOrganization": {
+      "label": "Ruling organization"
+    },
+    "founded": {
+      "label": "Founded"
+    },
+    "founder": {
+      "label": "Founded by"
+    },
+    "destroyed": {
+      "label": "Destroyed or abandoned"
+    },
+    "governmentType": {
+      "label": "Government type"
+    },
+    "services": {
+      "label": "Services available",
+      "options": {
+        "inn": "Inn",
+        "tavern": "Tavern",
+        "temple": "Temple",
+        "healer": "Healer",
+        "smith": "Smith",
+        "generalStore": "General store",
+        "market": "Market",
+        "stables": "Stables",
+        "moneylender": "Moneylender",
+        "library": "Library",
+        "magicShop": "Magic shop",
+        "guildOffice": "Guild office",
+        "shipyard": "Shipyard"
+      }
+    },
+    "notableNpcs": {
+      "label": "Notable NPCs"
+    },
+    "factionsPresent": {
+      "label": "Factions present"
+    },
+    "dangerLevel": {
+      "label": "Danger level",
+      "options": {
+        "safe": "Safe",
+        "low": "Low",
+        "moderate": "Moderate",
+        "high": "High",
+        "deadly": "Deadly"
+      }
+    },
+    "levelRange": {
+      "label": "Level range"
+    },
+    "explorationStatus": {
+      "label": "Exploration status",
+      "options": {
+        "unknown": "Unknown",
+        "rumored": "Rumored",
+        "visited": "Visited",
+        "cleared": "Cleared"
+      }
+    },
+    "sensoryImpressions": {
+      "label": "Sensory impressions",
+      "prompt": "What strikes travelers first when they arrive: the view, the noise, the smell?"
+    },
+    "architecture": {
+      "label": "Architecture",
+      "prompt": "How are its buildings made, and what do their shapes and materials say about who built them?"
+    },
+    "history": {
+      "label": "History",
+      "prompt": "Which events shaped this place, and which of them do people here still talk about?"
+    },
+    "reputation": {
+      "label": "Tourism & reputation",
+      "prompt": "What is it known for far away, and why would anyone make the journey?"
+    },
+    "rumorsHooks": {
+      "label": "Rumors & hooks",
+      "prompt": "What is whispered here, and which whisper could pull the party in?"
+    },
+    "demographics": {
+      "label": "Demographics",
+      "prompt": "Who lives here, in what numbers, and who arrived most recently?"
+    },
+    "government": {
+      "label": "Government",
+      "prompt": "Who makes the decisions here, and how do ordinary people get heard?"
+    },
+    "defenses": {
+      "label": "Defenses",
+      "prompt": "What protects the place, and where is it weakest?"
+    },
+    "industryTrade": {
+      "label": "Industry & trade",
+      "prompt": "What does the place make, buy and sell, and who gets rich from it?"
+    },
+    "infrastructure": {
+      "label": "Infrastructure",
+      "prompt": "How do water, roads, light and waste work here, and what breaks down first?"
+    },
+    "districts": {
+      "label": "Districts",
+      "prompt": "Which quarters make up the settlement, and how does each one feel to walk through?"
+    },
+    "assets": {
+      "label": "Assets",
+      "prompt": "What wealth, stores or holdings does the settlement control, and who guards them?"
+    },
+    "guildsFactions": {
+      "label": "Guilds & factions",
+      "prompt": "Which groups compete for influence here, and what does each of them want?"
+    },
+    "pointsOfInterest": {
+      "label": "Points of interest",
+      "prompt": "Which spots should a visitor not miss, and which should they avoid?"
+    },
+    "geography": {
+      "label": "Geography",
+      "prompt": "What is the land around it like, and how did it decide where the settlement grew?"
+    },
+    "naturalResources": {
+      "label": "Natural resources",
+      "prompt": "What does the surrounding land provide, and how long will it last?"
+    },
+    "purpose": {
+      "label": "Purpose & function",
+      "prompt": "What was it built for, and is that still what it's used for?"
+    },
+    "layout": {
+      "label": "Design & layout",
+      "prompt": "How is it laid out, and how does a visitor find their way through it?"
+    },
+    "structureEntries": {
+      "label": "Entries & exits",
+      "prompt": "How do people get in and out, openly and otherwise?"
+    },
+    "structureDenizens": {
+      "label": "Denizens",
+      "prompt": "Who lives or works here, and who is only passing through?"
+    },
+    "contents": {
+      "label": "Contents & furnishings",
+      "prompt": "What fills its rooms, and what would a visitor notice first?"
+    },
+    "valuables": {
+      "label": "Valuables",
+      "prompt": "What here is worth taking, and who would miss it?"
+    },
+    "structureHazards": {
+      "label": "Hazards & traps",
+      "prompt": "What could hurt an intruder, whether by design or by neglect?"
+    },
+    "structureProperties": {
+      "label": "Special properties",
+      "prompt": "What about this building defies the ordinary: magic, curses, odd rules of nature?"
+    },
+    "alterations": {
+      "label": "Alterations over time",
+      "prompt": "How has it been rebuilt, extended or damaged over the years?"
+    },
+    "origin": {
+      "label": "Origin & purpose",
+      "prompt": "Who made this place, or what formed it, and to what end?"
+    },
+    "adventureEntries": {
+      "label": "Entries & exits",
+      "prompt": "Where can the party get in, and how could they get out in a hurry?"
+    },
+    "adventureDenizens": {
+      "label": "Denizens",
+      "prompt": "What creatures dwell here now, and how do they get along with each other?"
+    },
+    "encounters": {
+      "label": "Encounters",
+      "prompt": "What might the party run into, and what sets each encounter off?"
+    },
+    "adventureHazards": {
+      "label": "Hazards & traps",
+      "prompt": "Which dangers lie in wait here besides the inhabitants?"
+    },
+    "treasure": {
+      "label": "Treasure",
+      "prompt": "What rewards are hidden here, and what stands between them and the party?"
+    },
+    "adventureProperties": {
+      "label": "Special properties",
+      "prompt": "Which strange rules hold inside this place that don't hold outside it?"
+    },
+    "secrets": {
+      "label": "Secrets",
+      "prompt": "What lies behind the doors the players haven't opened yet?"
+    },
     "dmNotes": {
       "label": "DM notes",
-      "prompt": "What lies behind the doors the players haven't opened yet?"
+      "prompt": "What do you want at hand when the party walks in: names, prices, reactions?"
     }
   }
 }

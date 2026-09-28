@@ -3,6 +3,10 @@
   "plural": "Orte",
   "groups": {
     "quickFacts": "Kurzinfo",
+    "common": "Allgemein",
+    "settlement": "Siedlung",
+    "structure": "Bauwerk",
+    "adventureSite": "Abenteuerort",
     "dm": "SL"
   },
   "fields": {
@@ -58,6 +62,12 @@
         "otherLandmark": "Anderes Wahrzeichen"
       }
     },
+    "otherNames": {
+      "label": "Andere Namen"
+    },
+    "pronunciation": {
+      "label": "Aussprache"
+    },
     "currentStatus": {
       "label": "Aktueller Zustand",
       "options": {
@@ -73,9 +83,214 @@
         "unknown": "Unbekannt"
       }
     },
+    "population": {
+      "label": "Einwohnerzahl"
+    },
+    "demonym": {
+      "label": "Bezeichnung der Einwohner"
+    },
+    "size": {
+      "label": "Größe"
+    },
+    "rulerOwner": {
+      "label": "Herrscher oder Eigentümer"
+    },
+    "rulingOrganization": {
+      "label": "Herrschende Organisation"
+    },
+    "founded": {
+      "label": "Gegründet"
+    },
+    "founder": {
+      "label": "Gegründet von"
+    },
+    "destroyed": {
+      "label": "Zerstört oder verlassen"
+    },
+    "governmentType": {
+      "label": "Regierungsform"
+    },
+    "services": {
+      "label": "Angebote vor Ort",
+      "options": {
+        "inn": "Gasthaus",
+        "tavern": "Taverne",
+        "temple": "Tempel",
+        "healer": "Heilkundige",
+        "smith": "Schmiede",
+        "generalStore": "Gemischtwarenladen",
+        "market": "Markt",
+        "stables": "Stallungen",
+        "moneylender": "Geldverleih",
+        "library": "Bibliothek",
+        "magicShop": "Zauberladen",
+        "guildOffice": "Gildenkontor",
+        "shipyard": "Werft"
+      }
+    },
+    "notableNpcs": {
+      "label": "Wichtige NSC"
+    },
+    "factionsPresent": {
+      "label": "Vertretene Fraktionen"
+    },
+    "dangerLevel": {
+      "label": "Gefahrenstufe",
+      "options": {
+        "safe": "Sicher",
+        "low": "Gering",
+        "moderate": "Mäßig",
+        "high": "Hoch",
+        "deadly": "Tödlich"
+      }
+    },
+    "levelRange": {
+      "label": "Stufenbereich"
+    },
+    "explorationStatus": {
+      "label": "Erkundungsstand",
+      "options": {
+        "unknown": "Unbekannt",
+        "rumored": "Nur Gerüchte",
+        "visited": "Besucht",
+        "cleared": "Gesäubert"
+      }
+    },
+    "sensoryImpressions": {
+      "label": "Sinneseindrücke",
+      "prompt": "Was fällt Reisenden bei der Ankunft zuerst auf: der Anblick, der Lärm, der Geruch?"
+    },
+    "architecture": {
+      "label": "Architektur",
+      "prompt": "Wie sind die Gebäude gebaut, und was verraten Formen und Baustoffe über ihre Erbauer?"
+    },
+    "history": {
+      "label": "Geschichte",
+      "prompt": "Welche Ereignisse haben diesen Ort geprägt, und über welche reden die Leute hier noch heute?"
+    },
+    "reputation": {
+      "label": "Tourismus & Ruf",
+      "prompt": "Wofür ist der Ort in der Ferne bekannt, und warum sollte jemand die Reise auf sich nehmen?"
+    },
+    "rumorsHooks": {
+      "label": "Gerüchte & Aufhänger",
+      "prompt": "Was wird hier getuschelt, und welches Gerücht könnte die Gruppe hineinziehen?"
+    },
+    "demographics": {
+      "label": "Bevölkerung",
+      "prompt": "Wer lebt hier, in welcher Zahl, und wer ist zuletzt dazugekommen?"
+    },
+    "government": {
+      "label": "Regierung",
+      "prompt": "Wer trifft hier die Entscheidungen, und wie verschaffen sich einfache Leute Gehör?"
+    },
+    "defenses": {
+      "label": "Verteidigung",
+      "prompt": "Was schützt den Ort, und wo ist er am verwundbarsten?"
+    },
+    "industryTrade": {
+      "label": "Handwerk & Handel",
+      "prompt": "Was wird hier hergestellt, gekauft und verkauft, und wer wird damit reich?"
+    },
+    "infrastructure": {
+      "label": "Infrastruktur",
+      "prompt": "Wie funktionieren Wasser, Wege, Licht und Abfall hier, und was fällt zuerst aus?"
+    },
+    "districts": {
+      "label": "Viertel",
+      "prompt": "Aus welchen Vierteln besteht die Siedlung, und wie fühlt es sich an, durch jedes zu gehen?"
+    },
+    "assets": {
+      "label": "Besitztümer",
+      "prompt": "Über welche Reichtümer, Vorräte oder Güter verfügt die Siedlung, und wer bewacht sie?"
+    },
+    "guildsFactions": {
+      "label": "Gilden & Fraktionen",
+      "prompt": "Welche Gruppen ringen hier um Einfluss, und was will jede von ihnen?"
+    },
+    "pointsOfInterest": {
+      "label": "Sehenswertes",
+      "prompt": "Welche Orte sollten Besucher nicht verpassen, und welche lieber meiden?"
+    },
+    "geography": {
+      "label": "Geografie",
+      "prompt": "Wie ist das Land ringsum, und wie hat es bestimmt, wo die Siedlung gewachsen ist?"
+    },
+    "naturalResources": {
+      "label": "Natürliche Ressourcen",
+      "prompt": "Was liefert das Umland, und wie lange reicht es noch?"
+    },
+    "purpose": {
+      "label": "Zweck & Funktion",
+      "prompt": "Wofür wurde es gebaut, und dient es heute noch diesem Zweck?"
+    },
+    "layout": {
+      "label": "Gestaltung & Grundriss",
+      "prompt": "Wie ist es aufgeteilt, und wie findet man sich darin zurecht?"
+    },
+    "structureEntries": {
+      "label": "Ein- & Ausgänge",
+      "prompt": "Wie kommt man hinein und hinaus, ganz offen und auf anderen Wegen?"
+    },
+    "structureDenizens": {
+      "label": "Bewohner",
+      "prompt": "Wer lebt oder arbeitet hier, und wer ist nur auf der Durchreise?"
+    },
+    "contents": {
+      "label": "Inhalt & Einrichtung",
+      "prompt": "Was füllt die Räume, und was fällt Besuchern zuerst ins Auge?"
+    },
+    "valuables": {
+      "label": "Wertsachen",
+      "prompt": "Was lohnt sich hier mitzunehmen, und wer würde es vermissen?"
+    },
+    "structureHazards": {
+      "label": "Gefahren & Fallen",
+      "prompt": "Was könnte Eindringlingen schaden, ob mit Absicht oder aus Verwahrlosung?"
+    },
+    "structureProperties": {
+      "label": "Besondere Eigenschaften",
+      "prompt": "Was an diesem Gebäude sprengt das Gewöhnliche: Magie, Flüche, seltsame Naturgesetze?"
+    },
+    "alterations": {
+      "label": "Veränderungen im Lauf der Zeit",
+      "prompt": "Wie wurde es über die Jahre umgebaut, erweitert oder beschädigt?"
+    },
+    "origin": {
+      "label": "Ursprung & Zweck",
+      "prompt": "Wer hat diesen Ort geschaffen oder was hat ihn geformt, und wozu?"
+    },
+    "adventureEntries": {
+      "label": "Ein- & Ausgänge",
+      "prompt": "Wo kann die Gruppe hinein, und wie kommt sie im Notfall schnell wieder heraus?"
+    },
+    "adventureDenizens": {
+      "label": "Bewohner",
+      "prompt": "Welche Kreaturen hausen jetzt hier, und wie kommen sie miteinander aus?"
+    },
+    "encounters": {
+      "label": "Begegnungen",
+      "prompt": "Worauf könnte die Gruppe stoßen, und was löst jede Begegnung aus?"
+    },
+    "adventureHazards": {
+      "label": "Gefahren & Fallen",
+      "prompt": "Welche Gefahren lauern hier außer den Bewohnern?"
+    },
+    "treasure": {
+      "label": "Schätze",
+      "prompt": "Welche Belohnungen sind hier versteckt, und was steht zwischen ihnen und der Gruppe?"
+    },
+    "adventureProperties": {
+      "label": "Besondere Eigenschaften",
+      "prompt": "Welche seltsamen Regeln gelten an diesem Ort, die draußen nicht gelten?"
+    },
+    "secrets": {
+      "label": "Geheimnisse",
+      "prompt": "Was liegt hinter den Türen, die die Spieler noch nicht geöffnet haben?"
+    },
     "dmNotes": {
       "label": "SL-Notizen",
-      "prompt": "Was liegt hinter den Türen, die die Spieler noch nicht geöffnet haben?"
+      "prompt": "Was willst du griffbereit haben, wenn die Gruppe hereinkommt: Namen, Preise, Reaktionen?"
     }
   }
 }
