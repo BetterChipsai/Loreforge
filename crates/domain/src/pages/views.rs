@@ -1,10 +1,10 @@
 //! Page views and their projectors (INV-2, INV-4, INV-5, INV-8).
 //!
 //! Hidden and empty slots are omitted alike (ADR-017). DM-only facts (version, audiences,
-//! timestamps, authors, secret-block and mention diagnostics) travel in the separate `dm` block,
-//! which is only ever filled for a DM viewer (ADR-015).
+//! timestamps, authors, secret-block, mention and relation diagnostics) travel in the separate
+//! `dm` block, which is only ever filled for a DM viewer (ADR-015).
 
-use std::collections::{BTreeSet, HashMap};
+use std::collections::{BTreeMap, BTreeSet, HashMap};
 
 use serde::Serialize;
 use time::OffsetDateTime;
@@ -14,7 +14,13 @@ use super::tree::{PageNode, PageTree};
 use super::{PageKind, PageRecord, effective_audience, page_visible};
 use crate::accounts::NotPermitted;
 use crate::audience::Audience;
+use crate::fields::SectionFields;
+use crate::kinds::Sheet;
+use crate::relations::{
+    RelationCandidate, RelationKind, RelationNotes, RelationView, project_relation, sort_relations,
+};
 use crate::richtext::{self, Doc, extract_refs, extract_text_lines, mentioned_pages};
+use crate::sheets::{SlotRef, merge_refs};
 use crate::universes::UniverseRecord;
 use crate::viewer::Viewer;
 use crate::visibility::Projected;
@@ -31,7 +37,7 @@ pub struct PageLinkView {
 }
 
 impl PageLinkView {
-    fn from_node(node: &PageNode) -> Self {
+    pub fn from_node(node: &PageNode) -> Self {
         Self {
             id: node.id,
             title: node.title.clone(),
@@ -101,6 +107,9 @@ pub struct MentionStatusView {
 #[serde(rename_all = "camelCase")]
 pub struct SecretBlockView {
     pub id: Uuid,
+    /// The sheet field holding the block; absent for the page body.
+    #[serde(skip_serializing_if = "Option::is_none")]
+    pub slot: Option<SlotRef>,
     pub effective_audience: Audience,
 }
 
@@ -110,6 +119,10 @@ pub struct SecretBlockView {
 pub enum HiddenKind {
     Page,
     SecretBlock,
+    Section,
+    Field,
+    Relation,
+    RelationNote,
 }
 
 /// An element of the page that not every player can see yet (the DM's "Still hidden" list).
@@ -118,15 +131,19 @@ pub enum HiddenKind {
 #[serde(rename_all = "camelCase")]
 pub struct StillHiddenView {
     pub kind: HiddenKind,
-    /// The page's or the secret block's id.
+    /// The page's, secret block's or relation's id.
     pub id: Uuid,
+    /// Where in the sheet (sections, fields, their secret blocks) or in a relation's notes
+    /// (`group` = "notes").
+    #[serde(skip_serializing_if = "Option::is_none")]
+    pub slot: Option<SlotRef>,
     #[serde(skip_serializing_if = "Option::is_none")]
     pub label: Option<String>,
     /// The start of the hidden text, to recognize it by.
     #[serde(skip_serializing_if = "Option::is_none")]
     pub excerpt: Option<String>,
     /// The audience set on the element itself. When it is already all players, a container
-    /// (the universe or the page) is what hides it.
+    /// (the universe, the page or a section) is what hides it.
     pub audience: Audience,
     pub effective_audience: Audience,
 }
@@ -156,6 +173,61 @@ pub struct PageDmView {
     pub secret_blocks: Vec<SecretBlockView>,
     pub mentions: Vec<MentionStatusView>,
     pub still_hidden: Vec<StillHiddenView>,
+    /// Relations beyond their kind's limit (e.g. two birthplaces after a restore from the trash);
+    /// never resolved silently.
+    pub relation_conflicts: Vec<Uuid>,
+}
+
+/// A player account named in a visible sheet field (SPEC §6.1, §6.4), by display name.
+#[derive(Debug, Clone, PartialEq, Eq, Serialize)]
+#[cfg_attr(feature = "openapi", derive(utoipa::ToSchema))]
+#[serde(rename_all = "camelCase")]
+pub struct AccountLinkView {
+    pub id: Uuid,
+    pub display_name: String,
+}
+
+/// A session log listed on a page it concerns (SPEC §6.4).
+#[derive(Debug, Clone, PartialEq, Eq, Serialize)]
+#[cfg_attr(feature = "openapi", derive(utoipa::ToSchema))]
+#[serde(rename_all = "camelCase")]
+pub struct SessionLinkView {
+    pub page: PageLinkView,
+    /// The session number, when the viewer may see it.
+    #[serde(skip_serializing_if = "Option::is_none")]
+    pub number: Option<i64>,
+}
+
+/// A character tied to a place or somewhere below it (SPEC §6.2 "notable characters", §6.3
+/// "characters here").
+#[derive(Debug, Clone, PartialEq, Eq, Serialize)]
+#[cfg_attr(feature = "openapi", derive(utoipa::ToSchema))]
+#[serde(rename_all = "camelCase")]
+pub struct ResidentView {
+    pub character: PageLinkView,
+    /// This page, or the page below it the relation points at.
+    pub place: PageLinkView,
+    pub kinds: Vec<RelationKind>,
+}
+
+/// Lists derived from what the viewer can see (SPEC §6: family, sessions, characters here…).
+/// Family is read from `relations` directly.
+#[derive(Debug, Clone, Default, PartialEq, Eq, Serialize)]
+#[cfg_attr(feature = "openapi", derive(utoipa::ToSchema))]
+#[serde(rename_all = "camelCase")]
+pub struct DerivedView {
+    /// Session logs mentioning or featuring the page, by number.
+    #[serde(skip_serializing_if = "Vec::is_empty")]
+    pub sessions: Vec<SessionLinkView>,
+    /// Regions and sites: characters born, living, currently or working here or below.
+    #[serde(skip_serializing_if = "Vec::is_empty")]
+    pub residents: Vec<ResidentView>,
+}
+
+impl DerivedView {
+    pub fn is_empty(&self) -> bool {
+        self.sessions.is_empty() && self.residents.is_empty()
+    }
 }
 
 /// A page as one viewer may see it.
@@ -172,6 +244,9 @@ pub struct PageView {
     pub summary: Option<String>,
     #[serde(skip_serializing_if = "Option::is_none")]
     pub body: Option<Doc>,
+    /// The kind's sheet, with only what the viewer may see.
+    #[serde(skip_serializing_if = "Option::is_none")]
+    pub sheet: Option<Sheet>,
     #[serde(skip_serializing_if = "Vec::is_empty")]
     pub tags: Vec<TagView>,
     /// Visible ancestors, root first (breadcrumbs).
@@ -182,9 +257,17 @@ pub struct PageView {
     /// Pages that mention this one where the viewer can see the mention ("Referenced by").
     #[serde(skip_serializing_if = "Vec::is_empty")]
     pub backlinks: Vec<PageLinkView>,
-    /// The pages mentioned in the visible body that the viewer can see, for hover previews.
+    /// The pages mentioned in the visible body and sheet that the viewer can see, for previews.
     #[serde(skip_serializing_if = "Vec::is_empty")]
     pub mentions: Vec<MentionTargetView>,
+    /// Visible relations, from this page's side.
+    #[serde(skip_serializing_if = "Vec::is_empty")]
+    pub relations: Vec<RelationView>,
+    #[serde(skip_serializing_if = "DerivedView::is_empty")]
+    pub derived: DerivedView,
+    /// Accounts named in visible account fields.
+    #[serde(skip_serializing_if = "Vec::is_empty")]
+    pub accounts: Vec<AccountLinkView>,
     #[serde(skip_serializing_if = "Option::is_none")]
     pub dm: Option<PageDmView>,
 }
@@ -198,12 +281,23 @@ pub struct BacklinkCandidate {
     pub slot: Option<Audience>,
 }
 
-/// A page mentioned in the projected page's body.
+/// A page mentioned in the projected page's body or sheet.
 #[derive(Debug, Clone)]
 pub struct MentionCandidate {
     pub node: PageNode,
     pub universe_audience: Audience,
     pub summary: Option<String>,
+}
+
+/// A session log that mentions the projected page, or might feature it through a relation.
+#[derive(Debug, Clone)]
+pub struct SessionCandidate {
+    pub node: PageNode,
+    pub universe_audience: Audience,
+    /// The session's sheet (for its number, as each viewer may see it).
+    pub sheet: Option<Sheet>,
+    /// The slot-local audience of its mention of the page, if it mentions it (ADR-019).
+    pub mention: Option<Option<Audience>>,
 }
 
 /// Everything around a page that its view needs. The tree must be built for the same viewer and
@@ -212,10 +306,33 @@ pub struct PageContext<'a> {
     pub universe: &'a UniverseRecord,
     pub tree: &'a PageTree,
     pub backlinks: &'a [BacklinkCandidate],
-    /// Mentioned pages that exist (in or out of the trash).
+    /// Mentioned pages (body and sheet) that exist, in or out of the trash.
     pub mentions: &'a [MentionCandidate],
-    /// Display names of accounts, for the DM's author fields.
+    /// Every relation with the page at either end.
+    pub relations: &'a [RelationCandidate],
+    /// Place relations ([`resident_kinds`]) pointing at the page or at pages stored below it.
+    pub residents: &'a [RelationCandidate],
+    /// Session logs mentioning the page, and those at the other end of its relations.
+    pub sessions: &'a [SessionCandidate],
+    /// Display names of accounts: authors, and accounts named in the sheet.
     pub names: &'a HashMap<Uuid, String>,
+}
+
+/// The relation kinds that make a character show up on a place (SPEC §6.2, §6.3).
+pub const fn resident_kinds(kind: PageKind) -> &'static [RelationKind] {
+    match kind {
+        PageKind::Region => &[
+            RelationKind::BornIn,
+            RelationKind::ResidesIn,
+            RelationKind::CurrentlyAt,
+        ],
+        PageKind::Site => &[
+            RelationKind::ResidesIn,
+            RelationKind::CurrentlyAt,
+            RelationKind::WorksAt,
+        ],
+        _ => &[],
+    }
 }
 
 /// Projects a page for `viewer`. `None` when the viewer may not see it, which the caller answers
@@ -250,9 +367,16 @@ pub fn project_page(
     let is_visible = |id: Uuid| target_visible.get(&id).copied().unwrap_or(false);
 
     let body = richtext::project(&page.body, viewer, &page_audience, &is_visible);
-    // Previews only for mentions that survived projection: a mention inside a hidden secret block
-    // must not reveal itself through the preview list.
-    let shown = mentioned_pages(&body);
+    let sheet = page
+        .sheet
+        .as_ref()
+        .map(|sheet| sheet.project(viewer, &page_audience, &is_visible));
+    // Previews only for mentions that survived projection: a mention inside a hidden slot must
+    // not reveal itself through the preview list.
+    let mut shown = mentioned_pages(&body);
+    if let Some(sheet) = &sheet {
+        shown.extend(sheet.refs().into_iter().map(|reference| reference.target));
+    }
     let mut mentions: Vec<MentionTargetView> = ctx
         .mentions
         .iter()
@@ -302,6 +426,34 @@ pub fn project_page(
             .then_with(|| a.id.cmp(&b.id))
     });
 
+    let mut relations: Vec<RelationView> = ctx
+        .relations
+        .iter()
+        .filter_map(|candidate| project_relation(viewer, page.id, candidate))
+        .collect();
+    sort_relations(&mut relations);
+
+    let derived = DerivedView {
+        sessions: sessions(viewer, page, ctx),
+        residents: residents(viewer, page, ctx),
+    };
+
+    let accounts = sheet
+        .as_ref()
+        .map(|sheet| {
+            sheet
+                .accounts()
+                .into_iter()
+                .filter_map(|id| {
+                    ctx.names.get(&id).map(|name| AccountLinkView {
+                        id,
+                        display_name: name.clone(),
+                    })
+                })
+                .collect()
+        })
+        .unwrap_or_default();
+
     let dm = viewer
         .is_dm()
         .then(|| dm_view(page, universe, &page_audience, ctx));
@@ -317,6 +469,7 @@ pub fn project_page(
         slug: page.slug.clone(),
         summary: page.summary.clone(),
         body: (!body.is_blank()).then_some(body),
+        sheet,
         tags,
         ancestors: ctx
             .tree
@@ -332,8 +485,118 @@ pub fn project_page(
             .collect(),
         backlinks: backlinks.into_iter().map(PageLinkView::from_node).collect(),
         mentions,
+        relations,
+        derived,
+        accounts,
         dm,
     }))
+}
+
+/// Session logs the viewer can see that mention the page (in a slot they can see) or feature it
+/// through a relation they can see, by the session number as they may see it.
+fn sessions(viewer: &Viewer, page: &PageRecord, ctx: &PageContext<'_>) -> Vec<SessionLinkView> {
+    let featured: BTreeSet<Uuid> = ctx
+        .relations
+        .iter()
+        .filter(|candidate| candidate.record.kind == RelationKind::FeaturesCharacter)
+        .filter(|candidate| candidate.record.target == page.id && candidate.visible_to(viewer))
+        .map(|candidate| candidate.record.source)
+        .collect();
+    let mut out: Vec<SessionLinkView> = Vec::new();
+    for session in ctx.sessions {
+        let node = &session.node;
+        if node.id == page.id
+            || node.kind != PageKind::SessionLog
+            || !page_visible(viewer, &session.universe_audience, &node.audience, node.deleted)
+            || out.iter().any(|link| link.page.id == node.id)
+        {
+            continue;
+        }
+        let session_audience = effective_audience(&session.universe_audience, &node.audience);
+        let mentions = session
+            .mention
+            .as_ref()
+            .is_some_and(|slot| Audience::narrow(slot.as_ref(), &session_audience).admits(viewer));
+        if !mentions && !featured.contains(&node.id) {
+            continue;
+        }
+        let none_visible = |_: Uuid| false;
+        let number = session.sheet.as_ref().and_then(|sheet| {
+            sheet
+                .project(viewer, &session_audience, &none_visible)
+                .session_number()
+        });
+        out.push(SessionLinkView {
+            page: PageLinkView::from_node(node),
+            number,
+        });
+    }
+    // Numbered sessions first by number; the rest by title (a hidden number sorts like none).
+    out.sort_by(|a, b| {
+        (
+            a.number.is_none(),
+            a.number,
+            a.page.title.to_lowercase(),
+            a.page.id,
+        )
+            .cmp(&(
+                b.number.is_none(),
+                b.number,
+                b.page.title.to_lowercase(),
+                b.page.id,
+            ))
+    });
+    out
+}
+
+/// Characters with a visible place relation to the page or to a page below it in the viewer's
+/// tree, one entry per character and place.
+fn residents(viewer: &Viewer, page: &PageRecord, ctx: &PageContext<'_>) -> Vec<ResidentView> {
+    let kinds = resident_kinds(page.kind);
+    if kinds.is_empty() {
+        return Vec::new();
+    }
+    let mut places: BTreeSet<Uuid> = ctx.tree.descendants(page.id).into_iter().collect();
+    places.insert(page.id);
+    let mut grouped: BTreeMap<(Uuid, Uuid), (PageLinkView, PageLinkView, BTreeSet<RelationKind>)> =
+        BTreeMap::new();
+    for candidate in ctx.residents {
+        let record = &candidate.record;
+        if !kinds.contains(&record.kind)
+            || !places.contains(&record.target)
+            || candidate.source.node.kind != PageKind::Character
+            || !candidate.visible_to(viewer)
+        {
+            continue;
+        }
+        grouped
+            .entry((record.source, record.target))
+            .or_insert_with(|| {
+                (
+                    PageLinkView::from_node(&candidate.source.node),
+                    PageLinkView::from_node(&candidate.target.node),
+                    BTreeSet::new(),
+                )
+            })
+            .2
+            .insert(record.kind);
+    }
+    let mut out: Vec<ResidentView> = grouped
+        .into_values()
+        .map(|(character, place, kinds)| ResidentView {
+            character,
+            place,
+            kinds: kinds.into_iter().collect(),
+        })
+        .collect();
+    out.sort_by(|a, b| {
+        (a.character.title.to_lowercase(), a.character.id, a.place.id).cmp(&(
+            b.character.title.to_lowercase(),
+            b.character.id,
+            b.place.id,
+        ))
+    });
+    out
 }
 
 fn dm_view(
@@ -347,7 +610,11 @@ fn dm_view(
         .iter()
         .map(|target| (target.node.id, target))
         .collect();
-    let mentions = extract_refs(&page.body)
+    let mut refs = extract_refs(&page.body);
+    if let Some(sheet) = &page.sheet {
+        refs.extend(sheet.refs());
+    }
+    let mentions = merge_refs(refs)
         .into_iter()
         .map(|mention| {
             let status = match targets.get(&mention.target) {
@@ -370,11 +637,12 @@ fn dm_view(
         })
         .collect();
 
-    let secret_blocks: Vec<SecretBlockView> = page
+    let mut secret_blocks: Vec<SecretBlockView> = page
         .body
         .secret_blocks()
         .map(|secret| SecretBlockView {
             id: secret.id,
+            slot: None,
             effective_audience: Audience::narrow(Some(&secret.audience), page_audience),
         })
         .collect();
@@ -384,6 +652,7 @@ fn dm_view(
         still_hidden.push(StillHiddenView {
             kind: HiddenKind::Page,
             id: page.id,
+            slot: None,
             label: None,
             excerpt: None,
             audience: page.audience.clone(),
@@ -399,11 +668,83 @@ fn dm_view(
             still_hidden.push(StillHiddenView {
                 kind: HiddenKind::SecretBlock,
                 id: secret.id,
+                slot: None,
                 label: secret.label.clone(),
                 excerpt: excerpt(&lines),
                 audience: secret.audience.clone(),
                 effective_audience: effective,
             });
+        }
+    }
+    if let Some(sheet) = &page.sheet {
+        secret_blocks.extend(
+            sheet
+                .secret_blocks(page_audience)
+                .into_iter()
+                .map(|block| SecretBlockView {
+                    id: block.id,
+                    slot: Some(block.slot),
+                    effective_audience: block.effective,
+                }),
+        );
+        for hidden in sheet.hidden_slots(page_audience) {
+            let kind = match (hidden.block, hidden.slot.field) {
+                (Some(_), _) => HiddenKind::SecretBlock,
+                (None, Some(_)) => HiddenKind::Field,
+                (None, None) => HiddenKind::Section,
+            };
+            still_hidden.push(StillHiddenView {
+                kind,
+                id: hidden.block.unwrap_or(page.id),
+                slot: Some(hidden.slot),
+                label: hidden.label,
+                excerpt: excerpt(&hidden.text),
+                audience: hidden.audience,
+                effective_audience: hidden.effective,
+            });
+        }
+    }
+    for candidate in ctx.relations {
+        let Some(effective) = candidate.effective() else {
+            continue;
+        };
+        let other = if candidate.record.source == page.id {
+            &candidate.target
+        } else {
+            &candidate.source
+        };
+        if effective != Audience::AllPlayers {
+            still_hidden.push(StillHiddenView {
+                kind: HiddenKind::Relation,
+                id: candidate.record.id,
+                slot: None,
+                label: None,
+                excerpt: Some(other.node.title.clone()),
+                audience: candidate.record.audience.clone(),
+                effective_audience: effective.clone(),
+            });
+        }
+        let notes = &candidate.record.content.notes;
+        for (meta, slot) in RelationNotes::FIELDS.iter().zip(SectionFields::slots(notes)) {
+            if !slot.has_value() {
+                continue;
+            }
+            let own = meta.resolve(slot.own_audience());
+            let note_effective = Audience::narrow(own.as_ref(), &effective);
+            if note_effective != Audience::AllPlayers && note_effective != effective {
+                still_hidden.push(StillHiddenView {
+                    kind: HiddenKind::RelationNote,
+                    id: candidate.record.id,
+                    slot: Some(SlotRef {
+                        group: "notes",
+                        field: Some(meta.key),
+                    }),
+                    label: None,
+                    excerpt: excerpt(&slot.text_units()),
+                    audience: own.unwrap_or(Audience::AllPlayers),
+                    effective_audience: note_effective,
+                });
+            }
         }
     }
 
@@ -420,7 +761,43 @@ fn dm_view(
         secret_blocks,
         mentions,
         still_hidden,
+        relation_conflicts: relation_conflicts(page.id, ctx.relations),
     }
+}
+
+/// Relations beyond their kind's cardinality at this page, counting only relations whose ends
+/// are out of the trash.
+fn relation_conflicts(page: Uuid, relations: &[RelationCandidate]) -> Vec<Uuid> {
+    let mut by_slot: BTreeMap<(RelationKind, bool), Vec<Uuid>> = BTreeMap::new();
+    for candidate in relations {
+        if candidate.effective().is_none() {
+            continue;
+        }
+        let record = &candidate.record;
+        let meta = record.kind.meta();
+        if record.source == page && meta.source_max.is_some() {
+            by_slot.entry((record.kind, true)).or_default().push(record.id);
+        }
+        if record.target == page && meta.target_max.is_some() {
+            by_slot.entry((record.kind, false)).or_default().push(record.id);
+        }
+    }
+    let mut out = Vec::new();
+    for ((kind, as_source), mut ids) in by_slot {
+        let meta = kind.meta();
+        let max = if as_source {
+            meta.source_max
+        } else {
+            meta.target_max
+        };
+        if ids.len() > usize::from(max.unwrap_or(u8::MAX)) {
+            ids.sort();
+            out.extend(ids);
+        }
+    }
+    out.sort();
+    out.dedup();
+    out
 }
 
 /// The first non-empty line, cut at a word boundary to about 80 characters.

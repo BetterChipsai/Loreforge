@@ -7,9 +7,15 @@
 pub mod accounts;
 pub mod audience;
 pub mod brand;
+pub mod dates;
+pub mod fields;
+pub mod gated;
+pub mod kinds;
 pub mod pages;
 pub mod policy;
+pub mod relations;
 pub mod richtext;
+pub mod sheets;
 pub mod universes;
 pub mod viewer;
 pub mod views;

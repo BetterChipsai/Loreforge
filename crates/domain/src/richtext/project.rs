@@ -29,7 +29,12 @@ impl<F: Fn(Uuid) -> bool> MentionVisibility for F {
 
 /// Projects `doc` for `viewer`. `container` is the effective audience of the slot holding the
 /// document (e.g. page ∩ universe); the caller has already checked that it admits the viewer.
-pub fn project(doc: &Doc, viewer: &Viewer, container: &Audience, mentions: &impl MentionVisibility) -> Doc {
+pub fn project(
+    doc: &Doc,
+    viewer: &Viewer,
+    container: &Audience,
+    mentions: &(impl MentionVisibility + ?Sized),
+) -> Doc {
     if viewer.is_dm() {
         return doc.clone();
     }
@@ -50,7 +55,7 @@ pub fn project(doc: &Doc, viewer: &Viewer, container: &Audience, mentions: &impl
     Doc { blocks }
 }
 
-fn project_block(block: &Block, mentions: &impl MentionVisibility) -> Block {
+fn project_block(block: &Block, mentions: &(impl MentionVisibility + ?Sized)) -> Block {
     match block {
         Block::Paragraph(content) => Block::Paragraph(project_inlines(content, mentions)),
         Block::Heading { level, content } => Block::Heading {
@@ -85,21 +90,21 @@ fn project_block(block: &Block, mentions: &impl MentionVisibility) -> Block {
     }
 }
 
-fn project_blocks(blocks: &[Block], mentions: &impl MentionVisibility) -> Vec<Block> {
+fn project_blocks(blocks: &[Block], mentions: &(impl MentionVisibility + ?Sized)) -> Vec<Block> {
     blocks
         .iter()
         .map(|block| project_block(block, mentions))
         .collect()
 }
 
-fn project_items(items: &[ListItem], mentions: &impl MentionVisibility) -> Vec<ListItem> {
+fn project_items(items: &[ListItem], mentions: &(impl MentionVisibility + ?Sized)) -> Vec<ListItem> {
     items
         .iter()
         .map(|item| ListItem(project_blocks(&item.0, mentions)))
         .collect()
 }
 
-fn project_inlines(inlines: &[Inline], mentions: &impl MentionVisibility) -> Vec<Inline> {
+fn project_inlines(inlines: &[Inline], mentions: &(impl MentionVisibility + ?Sized)) -> Vec<Inline> {
     let mut projected = Vec::with_capacity(inlines.len());
     for inline in inlines {
         let next = match inline {

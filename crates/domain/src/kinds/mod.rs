@@ -1,0 +1,411 @@
+//! Page kinds (SPEC §5.1, §6): the registry of typed sheets.
+//!
+//! Each kind with a sheet is an explicit, typed module (`character`, `region`, `site`,
+//! `session_log`) declared with [`section!`](crate::section) and [`sheet!`](crate::sheet). This
+//! module ties them together: the [`Sheet`] enum, dispatch to the generic operations in
+//! [`crate::sheets`], the stored format, and the metadata exported to the web app.
+
+pub mod character;
+pub mod region;
+pub mod session_log;
+pub mod site;
+
+use std::collections::BTreeSet;
+
+use serde::Serialize;
+use serde_json::{Value, json};
+use uuid::Uuid;
+
+pub use character::CharacterSheet;
+pub use region::RegionSheet;
+pub use session_log::SessionLogSheet;
+pub use site::SiteSheet;
+
+use crate::audience::Audience;
+use crate::fields::{FactValue, FieldType, GroupMeta};
+use crate::pages::PageKind;
+use crate::relations::{CATALOGUE, RelationField, RelationKindMeta};
+use crate::richtext::{self, MentionRef, MentionVisibility, Profile, RichTextError};
+use crate::sheets::{
+    self, Condition, FactView, HiddenSlot, ListFact, RelationGate, SheetError, SheetSecretBlock, SheetSpec,
+};
+use crate::viewer::Viewer;
+
+/// A page's sheet, tagged with its kind. Generic articles have none.
+#[derive(Debug, Clone, PartialEq, Eq, Serialize)]
+#[cfg_attr(feature = "openapi", derive(utoipa::ToSchema))]
+#[serde(tag = "kind", rename_all = "camelCase")]
+pub enum Sheet {
+    Character(Box<CharacterSheet>),
+    Region(Box<RegionSheet>),
+    Site(Box<SiteSheet>),
+    SessionLog(Box<SessionLogSheet>),
+}
+
+/// Runs `$body` with `$s` bound to the typed sheet, whatever its kind.
+macro_rules! with_sheet {
+    ($sheet:expr, $s:ident => $body:expr) => {
+        match $sheet {
+            Sheet::Character(inner) => {
+                let $s = &**inner;
+                $body
+            }
+            Sheet::Region(inner) => {
+                let $s = &**inner;
+                $body
+            }
+            Sheet::Site(inner) => {
+                let $s = &**inner;
+                $body
+            }
+            Sheet::SessionLog(inner) => {
+                let $s = &**inner;
+                $body
+            }
+        }
+    };
+}
+
+/// Like [`with_sheet!`], for a body that yields a sheet of the same kind.
+macro_rules! map_sheet {
+    ($sheet:expr, $s:ident => $body:expr) => {
+        match $sheet {
+            Sheet::Character(inner) => {
+                let $s = &**inner;
+                Sheet::Character(Box::new($body))
+            }
+            Sheet::Region(inner) => {
+                let $s = &**inner;
+                Sheet::Region(Box::new($body))
+            }
+            Sheet::Site(inner) => {
+                let $s = &**inner;
+                Sheet::Site(Box::new($body))
+            }
+            Sheet::SessionLog(inner) => {
+                let $s = &**inner;
+                Sheet::SessionLog(Box::new($body))
+            }
+        }
+    };
+}
+
+/// Why a sheet from a request was rejected.
+#[derive(Debug, Clone, PartialEq, Eq, thiserror::Error)]
+pub enum SheetInputError {
+    /// The sheet is for another kind (or the page kind has no sheet).
+    #[error("the sheet doesn't match the page's kind")]
+    WrongKind,
+    /// The JSON doesn't have the sheet's shape (unknown field, wrong type…).
+    #[error("the sheet is malformed at {path}")]
+    Shape { path: String },
+    /// A rich-text field failed the allowlist.
+    #[error("{group}.{field}: {error:?}")]
+    RichText {
+        group: &'static str,
+        field: &'static str,
+        error: RichTextError,
+    },
+    #[error(transparent)]
+    Field(#[from] SheetError),
+}
+
+/// A stored sheet that can't be read back (a bug or a missing upgrade; never the client's fault).
+#[derive(Debug, Clone, PartialEq, Eq, thiserror::Error)]
+#[error("stored sheet for {kind:?} is unreadable: {reason}")]
+pub struct StoredSheetError {
+    pub kind: PageKind,
+    pub reason: String,
+}
+
+/// The version of the stored sheet format. Older versions get upgrade functions here.
+const STORED_VERSION: u64 = 1;
+
+fn parse_as<S: SheetSpec>(value: Value) -> Result<S, SheetInputError> {
+    // Rich text first, so its specific error code and the field survive (ADR-060).
+    for group in S::GROUPS {
+        for field in group
+            .fields
+            .iter()
+            .filter(|field| field.ty == FieldType::RichText)
+        {
+            let input = value.get(group.key).and_then(|section| section.get(field.key));
+            if let Some(doc) = input
+                .and_then(|slot| slot.get("value"))
+                .filter(|doc| !doc.is_null())
+            {
+                richtext::validate(doc, Profile::Full).map_err(|error| SheetInputError::RichText {
+                    group: group.key,
+                    field: field.key,
+                    error,
+                })?;
+            }
+        }
+    }
+    let sheet: S = serde_path_to_error::deserialize(value).map_err(|error| SheetInputError::Shape {
+        path: error.path().to_string(),
+    })?;
+    Ok(sheets::validate_sheet(sheet)?)
+}
+
+fn load_as<S: SheetSpec>(kind: PageKind, data: Value) -> Result<S, StoredSheetError> {
+    serde_path_to_error::deserialize(data).map_err(|error| StoredSheetError {
+        kind,
+        reason: format!("{} at {}", error.inner(), error.path()),
+    })
+}
+
+impl Sheet {
+    /// An empty sheet for a kind that has one.
+    pub fn empty(kind: PageKind) -> Option<Self> {
+        match kind {
+            PageKind::Generic => None,
+            PageKind::Character => Some(Self::Character(Box::default())),
+            PageKind::Region => Some(Self::Region(Box::default())),
+            PageKind::Site => Some(Self::Site(Box::default())),
+            PageKind::SessionLog => Some(Self::SessionLog(Box::default())),
+        }
+    }
+
+    pub fn kind(&self) -> PageKind {
+        match self {
+            Self::Character(_) => PageKind::Character,
+            Self::Region(_) => PageKind::Region,
+            Self::Site(_) => PageKind::Site,
+            Self::SessionLog(_) => PageKind::SessionLog,
+        }
+    }
+
+    /// Parses and validates a sheet sent for a page of `kind`. The `kind` tag may be sent (as the
+    /// page view has it) but must match.
+    pub fn parse(kind: PageKind, value: Value) -> Result<Self, SheetInputError> {
+        let Value::Object(mut map) = value else {
+            return Err(SheetInputError::Shape { path: ".".to_owned() });
+        };
+        match map.remove("kind") {
+            None => {}
+            Some(Value::String(tag)) if tag == kind.as_str() => {}
+            Some(_) => return Err(SheetInputError::WrongKind),
+        }
+        let value = Value::Object(map);
+        Ok(match kind {
+            PageKind::Generic => return Err(SheetInputError::WrongKind),
+            PageKind::Character => Self::Character(Box::new(parse_as(value)?)),
+            PageKind::Region => Self::Region(Box::new(parse_as(value)?)),
+            PageKind::Site => Self::Site(Box::new(parse_as(value)?)),
+            PageKind::SessionLog => Self::SessionLog(Box::new(parse_as(value)?)),
+        })
+    }
+
+    /// The stored form: `{"v": 1, "data": {…}}`.
+    pub fn to_stored(&self) -> String {
+        let data = with_sheet!(self, s => serde_json::to_value(s).unwrap_or(Value::Null));
+        json!({"v": STORED_VERSION, "data": data}).to_string()
+    }
+
+    /// Reads a stored sheet back (through the rich-text validator, like every stored document).
+    pub fn from_stored(kind: PageKind, stored: &str) -> Result<Self, StoredSheetError> {
+        let error = |reason: String| StoredSheetError { kind, reason };
+        let mut value: Value = serde_json::from_str(stored).map_err(|err| error(err.to_string()))?;
+        let version = value.get("v").and_then(Value::as_u64);
+        if version != Some(STORED_VERSION) {
+            return Err(error(format!("unknown version {version:?}")));
+        }
+        let data = value.get_mut("data").map(Value::take).unwrap_or(Value::Null);
+        Ok(match kind {
+            PageKind::Generic => return Err(error("generic pages have no sheet".to_owned())),
+            PageKind::Character => Self::Character(Box::new(load_as(kind, data)?)),
+            PageKind::Region => Self::Region(Box::new(load_as(kind, data)?)),
+            PageKind::Site => Self::Site(Box::new(load_as(kind, data)?)),
+            PageKind::SessionLog => Self::SessionLog(Box::new(load_as(kind, data)?)),
+        })
+    }
+
+    /// The sheet as `viewer` may see it inside a page with effective audience `page`.
+    #[must_use]
+    pub fn project(&self, viewer: &Viewer, page: &Audience, mentions: &dyn MentionVisibility) -> Self {
+        map_sheet!(self, s => sheets::project_sheet(s, viewer, page, mentions))
+    }
+
+    /// Mentions in rich-text fields, with slot-local audiences.
+    pub fn refs(&self) -> Vec<MentionRef> {
+        with_sheet!(self, s => sheets::sheet_refs(s))
+    }
+
+    /// Player ids named in audiences and account fields.
+    pub fn player_ids(&self) -> BTreeSet<Uuid> {
+        with_sheet!(self, s => sheets::sheet_player_ids(s))
+    }
+
+    /// Accounts referenced by account fields.
+    pub fn accounts(&self) -> BTreeSet<Uuid> {
+        with_sheet!(self, s => sheets::sheet_accounts(s))
+    }
+
+    pub fn hidden_slots(&self, page: &Audience) -> Vec<HiddenSlot> {
+        with_sheet!(self, s => sheets::hidden_slots(s, page))
+    }
+
+    pub fn secret_blocks(&self, page: &Audience) -> Vec<SheetSecretBlock> {
+        with_sheet!(self, s => sheets::sheet_secret_blocks(s, page))
+    }
+
+    pub fn visible_units(
+        &self,
+        viewer: &Viewer,
+        page: &Audience,
+        mentions: &dyn MentionVisibility,
+    ) -> Vec<String> {
+        with_sheet!(self, s => sheets::visible_units(s, viewer, page, mentions))
+    }
+
+    pub fn all_units(&self) -> Vec<String> {
+        with_sheet!(self, s => sheets::all_units(s))
+    }
+
+    /// Readable lines for revision diffs (values and the audiences set on slots).
+    pub fn diff_lines(&self) -> Vec<String> {
+        with_sheet!(self, s => sheets::diff_lines(s))
+    }
+
+    /// List facts of an already projected sheet.
+    pub fn facts(&self) -> Vec<FactView> {
+        with_sheet!(self, s => sheets::list_facts(s))
+    }
+
+    /// The projected fact answering a list filter (`type`, `status`), if visible.
+    pub fn filter_value(&self, filter: &str) -> Option<FactValue> {
+        let facts = self.facts();
+        let key = self
+            .list_facts()
+            .iter()
+            .find(|fact| fact.filter == Some(filter))?;
+        let key = format!("{}.{}", key.group, key.field);
+        facts
+            .into_iter()
+            .find(|fact| fact.key == key)
+            .map(|fact| fact.value)
+    }
+
+    fn list_facts(&self) -> &'static [ListFact] {
+        match self {
+            Self::Character(_) => CharacterSheet::LIST_FACTS,
+            Self::Region(_) => RegionSheet::LIST_FACTS,
+            Self::Site(_) => SiteSheet::LIST_FACTS,
+            Self::SessionLog(_) => SessionLogSheet::LIST_FACTS,
+        }
+    }
+
+    /// The gates this page puts on its relations (ADR-023).
+    pub fn relation_gates(&self) -> Vec<RelationGate> {
+        with_sheet!(self, s => sheets::relation_gates(s))
+    }
+
+    /// Whether this is a deity (the target rule of `worships`).
+    pub fn is_deity(&self) -> bool {
+        matches!(self, Self::Character(sheet) if sheet.is_deity())
+    }
+
+    /// A session's number, if set.
+    pub fn session_number(&self) -> Option<i64> {
+        match self {
+            Self::SessionLog(sheet) => sheet.number(),
+            _ => None,
+        }
+    }
+}
+
+/// A sheet in its stored form plus its kind (`{"kind", "v", "data"}`), for documents that hold a
+/// sheet outside a page row, such as revision snapshots.
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub struct StoredSheet(pub Sheet);
+
+impl Serialize for StoredSheet {
+    fn serialize<S: serde::Serializer>(&self, serializer: S) -> Result<S::Ok, S::Error> {
+        let mut stored: Value =
+            serde_json::from_str(&self.0.to_stored()).map_err(serde::ser::Error::custom)?;
+        stored["kind"] = Value::String(self.0.kind().as_str().to_owned());
+        stored.serialize(serializer)
+    }
+}
+
+impl<'de> serde::Deserialize<'de> for StoredSheet {
+    fn deserialize<D: serde::Deserializer<'de>>(deserializer: D) -> Result<Self, D::Error> {
+        use serde::de::Error;
+        let value = Value::deserialize(deserializer)?;
+        let kind = value
+            .get("kind")
+            .and_then(Value::as_str)
+            .and_then(PageKind::parse)
+            .ok_or_else(|| D::Error::custom("a stored sheet needs its kind"))?;
+        Sheet::from_stored(kind, &value.to_string())
+            .map(Self)
+            .map_err(D::Error::custom)
+    }
+}
+
+/// Static facts about one kind, exported to the web app (`meta.gen.ts`).
+#[derive(Debug, Clone, Serialize)]
+#[serde(rename_all = "camelCase")]
+pub struct KindMeta {
+    pub kind: PageKind,
+    pub groups: &'static [GroupMeta],
+    pub relation_fields: &'static [RelationField],
+    pub conditions: &'static [Condition],
+    pub list_facts: &'static [ListFact],
+    /// Containment (SPEC §5.1): the kinds a page of this kind may sit under.
+    pub allowed_parents: Vec<PageKind>,
+    pub allowed_children: Vec<PageKind>,
+}
+
+/// Everything the web app needs to render and edit sheets and relations.
+#[derive(Debug, Clone, Serialize)]
+#[serde(rename_all = "camelCase")]
+pub struct KindsMeta {
+    pub kinds: Vec<KindMeta>,
+    pub relations: &'static [RelationKindMeta],
+}
+
+fn kind_meta<S: SheetSpec>(kind: PageKind) -> KindMeta {
+    let mut meta = kind_meta_base(kind);
+    meta.groups = S::GROUPS;
+    meta.relation_fields = S::RELATION_FIELDS;
+    meta.conditions = S::CONDITIONS;
+    meta.list_facts = S::LIST_FACTS;
+    meta
+}
+
+fn kind_meta_base(kind: PageKind) -> KindMeta {
+    KindMeta {
+        kind,
+        groups: &[],
+        relation_fields: &[],
+        conditions: &[],
+        list_facts: &[],
+        allowed_parents: PageKind::ALL
+            .into_iter()
+            .filter(|parent| kind.allows_parent(*parent))
+            .collect(),
+        allowed_children: PageKind::ALL
+            .into_iter()
+            .filter(|child| child.allows_parent(kind))
+            .collect(),
+    }
+}
+
+/// The metadata of every kind and the relation catalogue.
+pub fn meta() -> KindsMeta {
+    KindsMeta {
+        kinds: vec![
+            kind_meta_base(PageKind::Generic),
+            kind_meta::<CharacterSheet>(PageKind::Character),
+            kind_meta::<RegionSheet>(PageKind::Region),
+            kind_meta::<SiteSheet>(PageKind::Site),
+            kind_meta::<SessionLogSheet>(PageKind::SessionLog),
+        ],
+        relations: CATALOGUE,
+    }
+}
+
+#[cfg(test)]
+mod tests;

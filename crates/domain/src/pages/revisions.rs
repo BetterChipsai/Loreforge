@@ -10,6 +10,7 @@ use uuid::Uuid;
 
 use crate::accounts::{NotPermitted, Role};
 use crate::audience::Audience;
+use crate::kinds::{Sheet, StoredSheet};
 use crate::richtext::{self, Doc, extract_text_lines, extract_text_units};
 use crate::viewer::Viewer;
 use crate::visibility::Projected;
@@ -33,17 +34,31 @@ pub struct RevisionSnapshot {
     pub body: Doc,
     #[serde(default)]
     pub tags: Vec<String>,
+    /// The sheet of kinds that have one (absent in snapshots of generic pages).
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub sheet: Option<StoredSheet>,
 }
 
 impl RevisionSnapshot {
-    pub fn new(title: String, summary: Option<String>, body: Doc, tags: Vec<String>) -> Self {
+    pub fn new(
+        title: String,
+        summary: Option<String>,
+        body: Doc,
+        tags: Vec<String>,
+        sheet: Option<Sheet>,
+    ) -> Self {
         Self {
             schema_version: SNAPSHOT_SCHEMA,
             title,
             summary,
             body,
             tags,
+            sheet: sheet.map(StoredSheet),
         }
+    }
+
+    pub fn sheet(&self) -> Option<&Sheet> {
+        self.sheet.as_ref().map(|stored| &stored.0)
     }
 
     fn lines(&self) -> Vec<String> {
@@ -55,6 +70,9 @@ impl RevisionSnapshot {
             lines.push(format!("Tags: {}", self.tags.join(", ")));
         }
         lines.extend(extract_text_lines(&self.body));
+        if let Some(sheet) = self.sheet() {
+            lines.extend(sheet.diff_lines());
+        }
         lines
     }
 }
@@ -143,37 +161,46 @@ pub fn diff_snapshots(from: &RevisionSnapshot, to: &RevisionSnapshot) -> Vec<Dif
         .collect()
 }
 
-/// Whether replacing `current` with `restored` would let any player see text that is hidden
-/// from them now. Checked per player named in either document, plus a player named in neither.
-/// Text that doesn't exist in `current` at all is restored content, not a widening.
-pub fn restore_widens(current: &Doc, restored: &Doc) -> bool {
+/// What `player` can see of a snapshot's content, as units: body text, sheet text, and sheet
+/// values keyed by their slot.
+fn visible_units(snapshot: &RevisionSnapshot, player: &Viewer) -> HashSet<String> {
+    let all_visible = |_: Uuid| true;
+    let body = richtext::project(&snapshot.body, player, &Audience::AllPlayers, &all_visible);
+    let mut units: HashSet<String> = extract_text_units(&body).into_iter().collect();
+    if let Some(sheet) = snapshot.sheet() {
+        units.extend(sheet.visible_units(player, &Audience::AllPlayers, &all_visible));
+    }
+    units
+}
+
+/// Whether replacing `current` with `restored` would let any player see content that is hidden
+/// from them now: text of the body or the sheet, or a sheet value in the same slot. Checked per
+/// player named in either version (secret blocks, sheet audiences and account fields), plus a
+/// player named in neither. Content that doesn't exist in `current` at all is restored content,
+/// not a widening.
+pub fn restore_widens(current: &RevisionSnapshot, restored: &RevisionSnapshot) -> bool {
     let mut players: BTreeSet<Uuid> = BTreeSet::from([Uuid::nil()]);
-    for secret in current.secret_blocks().chain(restored.secret_blocks()) {
-        if let Some(ids) = secret.audience.player_ids() {
-            players.extend(ids.iter().copied());
+    for snapshot in [current, restored] {
+        for secret in snapshot.body.secret_blocks() {
+            if let Some(ids) = secret.audience.player_ids() {
+                players.extend(ids.iter().copied());
+            }
+        }
+        if let Some(sheet) = snapshot.sheet() {
+            players.extend(sheet.player_ids());
         }
     }
     // Everything the current version holds, hidden or not, secret-block labels included.
-    let existing: HashSet<String> = extract_text_units(current).into_iter().collect();
-    let all_visible = |_: Uuid| true;
+    let mut existing: HashSet<String> = extract_text_units(&current.body).into_iter().collect();
+    if let Some(sheet) = current.sheet() {
+        existing.extend(sheet.all_units());
+    }
     players.into_iter().any(|id| {
         let player = Viewer::new(id, Role::Player);
-        let seen_now: HashSet<String> = extract_text_units(&richtext::project(
-            current,
-            &player,
-            &Audience::AllPlayers,
-            &all_visible,
-        ))
-        .into_iter()
-        .collect();
-        extract_text_units(&richtext::project(
-            restored,
-            &player,
-            &Audience::AllPlayers,
-            &all_visible,
-        ))
-        .into_iter()
-        .any(|unit| !seen_now.contains(&unit) && existing.contains(&unit))
+        let seen_now = visible_units(current, &player);
+        visible_units(restored, &player)
+            .into_iter()
+            .any(|unit| !seen_now.contains(&unit) && existing.contains(&unit))
     })
 }
 
@@ -214,6 +241,6 @@ pub fn project_revision(
         body: snapshot.body.clone(),
         tags: snapshot.tags.clone(),
         changes: diff_snapshots(current, snapshot),
-        widens_audience: restore_widens(&current.body, &snapshot.body),
+        widens_audience: restore_widens(current, snapshot),
     }))
 }

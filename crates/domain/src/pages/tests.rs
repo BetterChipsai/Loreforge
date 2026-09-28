@@ -77,6 +77,7 @@ fn record(id: u128, audience: Audience, body: Doc) -> PageRecord {
         parent_id: None,
         audience,
         body,
+        sheet: None,
         tags: vec![
             TagRecord {
                 id: Uuid::from_u128(0x700),
@@ -124,6 +125,9 @@ impl Fixture {
             tree: &tree,
             backlinks: &self.backlinks,
             mentions: &self.mentions,
+            relations: &[],
+            residents: &[],
+            sessions: &[],
             names: &self.names,
         };
         project_page(viewer, page, &ctx).map(|view| serde_json::to_value(view.get()).unwrap())
@@ -232,6 +236,9 @@ fn a_tree_built_for_someone_else_is_refused() {
         tree: &dm_tree,
         backlinks: &[],
         mentions: &[],
+        relations: &[],
+        residents: &[],
+        sessions: &[],
         names: &fixture.names,
     };
     assert!(project_page(&player(A), &page, &ctx).is_none());
@@ -370,22 +377,28 @@ fn search_matches_only_visible_titles() {
     assert!(project_search(&dm(), "  ", &candidates, 10).get().is_empty());
 }
 
+/// Whether restoring `restored` over `current` widens anything (body only).
+fn widens(current: &Doc, restored: &Doc) -> bool {
+    let snapshot = |body: &Doc| RevisionSnapshot::new("Tower".into(), None, body.clone(), vec![], None);
+    restore_widens(&snapshot(current), &snapshot(restored))
+}
+
 #[test]
 fn restoring_widens_when_hidden_text_would_become_visible() {
     let current = doc(json!([paragraph("open"), secret(&[A], "the secret")]));
     // An older version where the secret was still plain text.
     let older = doc(json!([paragraph("open"), paragraph("the secret")]));
-    assert!(restore_widens(&current, &older));
+    assert!(widens(&current, &older));
     // Restoring removed text, or text that is equally hidden, doesn't widen anything.
     let removed = doc(json!([paragraph("open")]));
-    assert!(!restore_widens(&current, &removed));
-    assert!(!restore_widens(&current, &current));
+    assert!(!widens(&current, &removed));
+    assert!(!widens(&current, &current));
     // Text that never existed in the current version is restored content, not a widening.
     let other = doc(json!([paragraph("something new")]));
-    assert!(!restore_widens(&current, &other));
+    assert!(!widens(&current, &other));
     // A block whose audience grew widens.
     let wider = doc(json!([paragraph("open"), secret(&[A, B], "the secret")]));
-    assert!(restore_widens(&current, &wider));
+    assert!(widens(&current, &wider));
 }
 
 fn ordered(items: &[&str]) -> Value {
@@ -402,7 +415,7 @@ fn restoring_sees_through_lists_quotes_and_labels() {
         {"type": "secretBlock", "attrs": {"id": null, "audience": {"kind": "dm"}, "label": null}, "content": [ordered(&["Beta"])]},
     ]));
     let older = doc(json!([ordered(&["Alpha", "Beta"])]));
-    assert!(restore_widens(&current, &older), "renumbered list item");
+    assert!(widens(&current, &older), "renumbered list item");
 
     // A quote made secret, restored as a plain paragraph.
     let current = doc(json!([
@@ -410,7 +423,7 @@ fn restoring_sees_through_lists_quotes_and_labels() {
          "content": [{"type": "blockquote", "content": [paragraph("the oath")]}]},
     ]));
     assert!(
-        restore_widens(&current, &doc(json!([paragraph("the oath")]))),
+        widens(&current, &doc(json!([paragraph("the oath")]))),
         "quote to paragraph"
     );
 
@@ -420,7 +433,7 @@ fn restoring_sees_through_lists_quotes_and_labels() {
          "content": [paragraph("details")]},
     ]));
     assert!(
-        restore_widens(&current, &doc(json!([paragraph("The heir lives")]))),
+        widens(&current, &doc(json!([paragraph("The heir lives")]))),
         "label"
     );
 
@@ -435,17 +448,75 @@ fn restoring_sees_through_lists_quotes_and_labels() {
             {"type": "tableCell", "attrs": {"colspan": 1, "rowspan": 1, "colwidth": null}, "content": [paragraph("other")]}
         ]}]}]),
     );
-    assert!(restore_widens(&current, &table), "table cell");
+    assert!(widens(&current, &table), "table cell");
+}
+
+#[test]
+fn restoring_a_sheet_asks_before_showing_hidden_values() {
+    use crate::kinds::Sheet;
+    let snapshot = |sheet: Value| {
+        let sheet = Sheet::parse(PageKind::Character, sheet).unwrap();
+        RevisionSnapshot::new("Aldric".into(), None, Doc::default(), vec![], Some(sheet))
+    };
+    let dead_for_dm =
+        json!({"quickFacts": {"status": {"value": {"key": "dead"}, "audience": {"kind": "dm"}}}});
+    let dead_for_all = json!({"quickFacts": {"status": {"value": {"key": "dead"}}}});
+    let dead_for_b = json!({"quickFacts": {"status": {"value": {"key": "dead"}, "audience": {"kind": "players", "players": [B]}}}});
+    // A select key (not text) whose audience grows is a widening, for everyone or one player.
+    assert!(restore_widens(
+        &snapshot(dead_for_dm.clone()),
+        &snapshot(dead_for_all.clone())
+    ));
+    assert!(restore_widens(
+        &snapshot(dead_for_dm.clone()),
+        &snapshot(dead_for_b)
+    ));
+    // Narrowing is not.
+    assert!(!restore_widens(
+        &snapshot(dead_for_all),
+        &snapshot(dead_for_dm.clone())
+    ));
+    // A different value in the same slot is restored content, not a widening.
+    let alive = json!({"quickFacts": {"status": {"value": {"key": "alive"}}}});
+    assert!(!restore_widens(&snapshot(dead_for_dm.clone()), &snapshot(alive)));
+    // Text moved from the DM group into a visible field is caught too.
+    let in_dm =
+        json!({"dm": {"dmNotes": {"value": {"type": "doc", "content": [paragraph("the heir lives")]}}}});
+    let in_divine = json!({
+        "quickFacts": {"characterType": {"value": {"key": "deity"}}},
+        "divine": {"divineDomains": {"value": {"type": "doc", "content": [paragraph("the heir lives")]}}},
+    });
+    assert!(restore_widens(&snapshot(in_dm), &snapshot(in_divine)));
+    // Diffs show sheet values and audiences.
+    let lines: Vec<String> = diff_snapshots(&snapshot(json!({})), &snapshot(dead_for_dm))
+        .into_iter()
+        .map(|line| line.text)
+        .collect();
+    assert!(
+        lines.contains(&"quickFacts.status: key:dead".to_owned()),
+        "{lines:?}"
+    );
+    assert!(
+        lines.contains(&"[quickFacts.status] visible to DM only".to_owned()),
+        "{lines:?}"
+    );
 }
 
 #[test]
 fn diffs_show_what_restoring_changes() {
-    let current = RevisionSnapshot::new("Tower".into(), None, doc(json!([paragraph("new line")])), vec![]);
+    let current = RevisionSnapshot::new(
+        "Tower".into(),
+        None,
+        doc(json!([paragraph("new line")])),
+        vec![],
+        None,
+    );
     let old = RevisionSnapshot::new(
         "Tower".into(),
         Some("sum".into()),
         doc(json!([paragraph("old line")])),
         vec![],
+        None,
     );
     let diff = diff_snapshots(&current, &old);
     let render: Vec<String> = diff

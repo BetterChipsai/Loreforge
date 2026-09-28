@@ -1,0 +1,775 @@
+//! Laws every kind's sheet must obey. The generators build sheets from each kind's metadata alone,
+//! so a field added to any kind is covered without touching these tests.
+
+#![allow(clippy::unwrap_used)]
+
+use std::collections::BTreeSet;
+
+use proptest::prelude::*;
+use serde_json::{Value, json};
+use uuid::Uuid;
+
+use super::*;
+use crate::accounts::Role;
+use crate::fields::{DefaultAudience, FieldMeta};
+use crate::relations::{Endpoints, Side};
+
+const PLAYER_A: Uuid = Uuid::from_u128(0xA);
+const PLAYER_B: Uuid = Uuid::from_u128(0xB);
+const PAGES: [Uuid; 3] = [
+    Uuid::from_u128(0x100),
+    Uuid::from_u128(0x101),
+    Uuid::from_u128(0x102),
+];
+
+fn dm() -> Viewer {
+    Viewer::new(Uuid::from_u128(0xD), Role::Dm)
+}
+
+fn player(id: Uuid) -> Viewer {
+    Viewer::new(id, Role::Player)
+}
+
+const KINDS: [PageKind; 4] = [
+    PageKind::Character,
+    PageKind::Region,
+    PageKind::Site,
+    PageKind::SessionLog,
+];
+
+fn kind_meta_of(kind: PageKind) -> KindMeta {
+    meta().kinds.into_iter().find(|meta| meta.kind == kind).unwrap()
+}
+
+// ---- metadata -------------------------------------------------------------------------------
+
+#[test]
+fn metadata_is_consistent_for_every_kind() {
+    for kind in KINDS {
+        let meta = kind_meta_of(kind);
+        let mut groups = BTreeSet::new();
+        let mut fields = BTreeSet::new();
+        for group in meta.groups {
+            assert!(groups.insert(group.key), "{kind:?}: group {} twice", group.key);
+            for field in group.fields {
+                assert!(fields.insert(field.key), "{kind:?}: field {} twice", field.key);
+                if matches!(field.ty, FieldType::Select | FieldType::MultiSelect) {
+                    assert!(
+                        !field.options.is_empty(),
+                        "{kind:?}.{}: a select needs options",
+                        field.key
+                    );
+                }
+                let grouped: Vec<&str> = field
+                    .option_groups
+                    .iter()
+                    .flat_map(|group| group.options.iter().copied())
+                    .collect();
+                assert!(
+                    grouped.is_empty() || grouped == field.options,
+                    "{kind:?}.{}: groups must list the options",
+                    field.key
+                );
+            }
+        }
+        assert_eq!(
+            meta.groups.iter().filter(|group| group.dm_only).count(),
+            1,
+            "{kind:?}: exactly one DM group (INV-6)"
+        );
+        assert_eq!(
+            meta.groups.last().map(|group| group.dm_only),
+            Some(true),
+            "{kind:?}: the DM group comes last"
+        );
+
+        for field in meta.relation_fields {
+            assert!(fields.insert(field.key), "{kind:?}: field {} twice", field.key);
+            let group = meta.groups.iter().find(|group| group.key == field.group);
+            let group = group.unwrap_or_else(|| panic!("{kind:?}.{}: unknown group", field.key));
+            assert!(
+                !group.dm_only,
+                "{kind:?}.{}: relation fields can't sit in the DM group",
+                field.key
+            );
+            if let Some(after) = field.after {
+                let known = group.fields.iter().any(|other| other.key == after)
+                    || meta
+                        .relation_fields
+                        .iter()
+                        .any(|other| other.key == after && other.group == field.group);
+                assert!(known, "{kind:?}.{}: `after` names an unknown field", field.key);
+            }
+            assert!(
+                !field.kinds.is_empty(),
+                "{kind:?}.{}: no relation kind",
+                field.key
+            );
+            for relation in field.kinds {
+                let catalogue = relation.meta();
+                let (this_end, other_end) = match field.side {
+                    Side::Source => (catalogue.sources, catalogue.targets),
+                    Side::Target => (catalogue.targets, catalogue.sources),
+                };
+                let symmetric = catalogue.symmetric && catalogue.sources.allows(kind);
+                assert!(
+                    this_end.allows(kind) || symmetric,
+                    "{kind:?}.{}: {relation:?} can't have this kind at {:?}",
+                    field.key,
+                    field.side
+                );
+                if let Endpoints::Only(others) = field.other {
+                    assert!(
+                        others.iter().all(|other| other_end.allows(*other)),
+                        "{kind:?}.{}: `other` exceeds the catalogue",
+                        field.key
+                    );
+                }
+            }
+        }
+        // One section per (relation kind, side), so each relation has one gate per page.
+        let mut backed = std::collections::BTreeMap::new();
+        for field in meta.relation_fields {
+            for relation in field.kinds {
+                let previous = backed.insert((*relation, field.side), field.group);
+                assert!(
+                    previous.is_none_or(|group| group == field.group),
+                    "{kind:?}: {relation:?} backed in two sections"
+                );
+            }
+        }
+
+        for condition in meta.conditions {
+            let group = meta
+                .groups
+                .iter()
+                .find(|group| group.key == condition.group)
+                .unwrap();
+            assert!(!group.dm_only);
+            if let Some(field) = condition.field {
+                assert!(
+                    group.field(field).is_some(),
+                    "{kind:?}: condition on unknown field"
+                );
+            }
+            let when = meta
+                .groups
+                .iter()
+                .find(|group| group.key == condition.when.0)
+                .unwrap();
+            let (_, deciding) = when.field(condition.when.1).unwrap();
+            assert_eq!(
+                deciding.ty,
+                FieldType::Select,
+                "{kind:?}: conditions depend on a select"
+            );
+            assert!(
+                deciding.options.contains(&condition.equals),
+                "{kind:?}: condition on an unknown option"
+            );
+        }
+
+        let mut filters = BTreeSet::new();
+        for fact in meta.list_facts {
+            let group = meta.groups.iter().find(|group| group.key == fact.group).unwrap();
+            assert!(
+                group.field(fact.field).is_some(),
+                "{kind:?}: list fact on unknown field"
+            );
+            assert!(
+                !group.dm_only,
+                "{kind:?}: list facts can't come from the DM group"
+            );
+            if let Some(filter) = fact.filter {
+                assert!(filters.insert(filter), "{kind:?}: filter {filter} twice");
+            }
+        }
+    }
+}
+
+#[test]
+fn containment_follows_the_brief() {
+    let parents = |kind| kind_meta_of(kind).allowed_parents;
+    assert_eq!(parents(PageKind::Region), [PageKind::Region]);
+    assert_eq!(parents(PageKind::Site), [PageKind::Region, PageKind::Site]);
+    assert!(parents(PageKind::Character).is_empty());
+    assert!(parents(PageKind::SessionLog).is_empty());
+    assert_eq!(
+        kind_meta_of(PageKind::Generic).allowed_parents,
+        [PageKind::Generic]
+    );
+}
+
+#[cfg(feature = "openapi")]
+#[test]
+fn sheet_schemas_carry_their_kind_prefix() {
+    use utoipa::ToSchema;
+    const SHARED: &[&str] = &[
+        "Audience",
+        "Choice",
+        "DateParts",
+        "InWorldDate",
+        "RealDate",
+        "RichTextDoc",
+    ];
+    let mut seen: std::collections::BTreeMap<String, Value> = std::collections::BTreeMap::new();
+    let mut check =
+        |prefix: &str, schemas: Vec<(String, utoipa::openapi::RefOr<utoipa::openapi::schema::Schema>)>| {
+            for (name, schema) in schemas {
+                let json = serde_json::to_value(&schema).unwrap();
+                assert!(
+                    name.starts_with(prefix) || name.starts_with("Gated") || SHARED.contains(&name.as_str()),
+                    "schema {name} reached from the {prefix} sheet must be named {prefix}…"
+                );
+                if let Some(previous) = seen.insert(name.clone(), json.clone()) {
+                    assert_eq!(previous, json, "two different schemas named {name}");
+                }
+            }
+        };
+    let collect = |f: fn(&mut Vec<(String, utoipa::openapi::RefOr<utoipa::openapi::schema::Schema>)>)| {
+        let mut out = Vec::new();
+        f(&mut out);
+        out
+    };
+    check("Character", collect(CharacterSheet::schemas));
+    check("Region", collect(RegionSheet::schemas));
+    check("Site", collect(SiteSheet::schemas));
+    check("SessionLog", collect(SessionLogSheet::schemas));
+}
+
+#[cfg(feature = "openapi")]
+#[test]
+fn published_schemas_use_the_metadata_keys() {
+    use utoipa::ToSchema;
+    fn check<S: SheetSpec + ToSchema>(kind: PageKind) {
+        let mut schemas = Vec::new();
+        S::schemas(&mut schemas);
+        let schemas: std::collections::BTreeMap<String, Value> = schemas
+            .into_iter()
+            .map(|(name, schema)| (name, serde_json::to_value(schema).unwrap()))
+            .collect();
+        let sheet = serde_json::to_value(S::schema()).unwrap();
+        let keys = |schema: &Value| -> BTreeSet<String> {
+            schema["properties"]
+                .as_object()
+                .unwrap()
+                .keys()
+                .filter(|key| *key != "audience")
+                .cloned()
+                .collect()
+        };
+        let groups: BTreeSet<String> = S::GROUPS.iter().map(|group| group.key.to_owned()).collect();
+        assert_eq!(keys(&sheet), groups, "{kind:?}: sheet schema keys");
+        for group in S::GROUPS {
+            let reference = sheet["properties"][group.key]["$ref"].as_str().unwrap();
+            let section = &schemas[reference.rsplit('/').next().unwrap()];
+            let fields: BTreeSet<String> = group.fields.iter().map(|field| field.key.to_owned()).collect();
+            assert_eq!(
+                keys(section),
+                fields,
+                "{kind:?}.{}: section schema keys",
+                group.key
+            );
+        }
+    }
+    check::<CharacterSheet>(PageKind::Character);
+    check::<RegionSheet>(PageKind::Region);
+    check::<SiteSheet>(PageKind::Site);
+    check::<SessionLogSheet>(PageKind::SessionLog);
+}
+
+// ---- generators -----------------------------------------------------------------------------
+
+fn arb_audience() -> impl Strategy<Value = Option<Value>> {
+    prop_oneof![
+        3 => Just(None),
+        1 => Just(Some(json!({"kind": "dm"}))),
+        1 => Just(Some(json!({"kind": "allPlayers"}))),
+        1 => Just(Some(json!({"kind": "players", "players": [PLAYER_A]}))),
+        1 => Just(Some(json!({"kind": "players", "players": [PLAYER_B]}))),
+        1 => Just(Some(json!({"kind": "players", "players": [PLAYER_A, PLAYER_B]}))),
+    ]
+}
+
+fn arb_word() -> impl Strategy<Value = String> {
+    prop::sample::select(vec![
+        "amber", "brine", "cinder", "dusk", "ember", "frost", "gale", "hollow",
+    ])
+    .prop_map(str::to_owned)
+}
+
+fn arb_doc() -> impl Strategy<Value = Value> {
+    let paragraph = (arb_word(), prop::option::of(prop::sample::select(PAGES.to_vec())))
+        .prop_map(|(word, mention)| {
+            let mut content = vec![json!({"type": "text", "text": word})];
+            if let Some(page) = mention {
+                content.push(json!({"type": "pageMention", "attrs": {"pageId": page, "label": "a page"}}));
+            }
+            json!({"type": "paragraph", "content": content})
+        })
+        .boxed();
+    let block = prop_oneof![
+        3 => paragraph.clone(),
+        1 => (paragraph, arb_audience()).prop_map(|(inner, audience)| json!({
+            "type": "secretBlock",
+            "attrs": {"id": null, "audience": audience.unwrap_or(json!({"kind": "dm"})), "label": null},
+            "content": [inner],
+        })),
+    ];
+    prop::collection::vec(block, 1..3).prop_map(|content| json!({"type": "doc", "content": content}))
+}
+
+fn arb_choice(field: &'static FieldMeta) -> BoxedStrategy<Value> {
+    let keys = prop::sample::select(field.options.to_vec()).prop_map(|key| json!({"key": key}));
+    if field.custom {
+        prop_oneof![3 => keys, 1 => arb_word().prop_map(|word| json!({"other": word}))].boxed()
+    } else {
+        keys.boxed()
+    }
+}
+
+fn arb_value(field: &'static FieldMeta) -> BoxedStrategy<Value> {
+    match field.ty {
+        FieldType::Text | FieldType::LongText => arb_word().prop_map(Value::String).boxed(),
+        FieldType::RichText => arb_doc().boxed(),
+        FieldType::Number => (-50_i64..50).prop_map(|n| json!(n)).boxed(),
+        FieldType::Select => arb_choice(field),
+        FieldType::MultiSelect => prop::collection::vec(arb_choice(field), 1..3)
+            .prop_map(Value::Array)
+            .boxed(),
+        FieldType::List => prop::collection::vec(arb_word(), 1..3)
+            .prop_map(|words| json!(words))
+            .boxed(),
+        FieldType::Date => (arb_word(), -20_i64..20)
+            .prop_map(|(word, year)| json!({"sortKey": 0, "display": word, "parts": {"year": year}}))
+            .boxed(),
+        FieldType::RealDate => (1_u8..28)
+            .prop_map(|day| json!(format!("2026-02-{day:02}")))
+            .boxed(),
+        FieldType::Account => prop::sample::select(vec![PLAYER_A, PLAYER_B])
+            .prop_map(|id| json!(id))
+            .boxed(),
+        FieldType::Accounts => prop::sample::subsequence(vec![PLAYER_A, PLAYER_B], 1..=2)
+            .prop_map(|ids| json!(ids))
+            .boxed(),
+    }
+}
+
+fn arb_slot(field: &'static FieldMeta) -> BoxedStrategy<Option<Value>> {
+    prop_oneof![
+        2 => Just(None),
+        3 => (arb_value(field), arb_audience()).prop_map(|(value, audience)| {
+            let mut slot = json!({"value": value});
+            if let Some(audience) = audience {
+                slot["audience"] = audience;
+            }
+            Some(slot)
+        }),
+        1 => arb_audience().prop_map(|audience| audience.map(|audience| json!({"audience": audience}))),
+    ]
+    .boxed()
+}
+
+fn arb_section(group: &'static GroupMeta) -> BoxedStrategy<Value> {
+    let slots: Vec<BoxedStrategy<Option<Value>>> = group.fields.iter().map(arb_slot).collect();
+    let audience = if group.dm_only {
+        Just(None).boxed()
+    } else {
+        arb_audience().boxed()
+    };
+    (slots, audience)
+        .prop_map(move |(slots, audience)| {
+            let mut section = serde_json::Map::new();
+            if let Some(audience) = audience {
+                section.insert("audience".to_owned(), audience);
+            }
+            for (field, slot) in group.fields.iter().zip(slots) {
+                if let Some(slot) = slot {
+                    section.insert(field.key.to_owned(), slot);
+                }
+            }
+            Value::Object(section)
+        })
+        .boxed()
+}
+
+fn arb_sheet(kind: PageKind) -> BoxedStrategy<Value> {
+    let groups = kind_meta_of(kind).groups;
+    let sections: Vec<BoxedStrategy<Value>> = groups.iter().map(arb_section).collect();
+    sections
+        .prop_map(move |sections| {
+            let mut sheet = serde_json::Map::new();
+            for (group, section) in groups.iter().zip(sections) {
+                sheet.insert(group.key.to_owned(), section);
+            }
+            Value::Object(sheet)
+        })
+        .boxed()
+}
+
+fn arb_page() -> impl Strategy<Value = Audience> {
+    prop::sample::select(vec![
+        Audience::AllPlayers,
+        Audience::Dm,
+        Audience::players([PLAYER_A]),
+        Audience::players([PLAYER_A, PLAYER_B]),
+    ])
+}
+
+// ---- an independent oracle --------------------------------------------------------------------
+
+fn parse_audience(value: Option<&Value>) -> Option<Audience> {
+    value.map(|value| {
+        serde_json::from_value::<Audience>(value.clone())
+            .unwrap()
+            .normalized()
+    })
+}
+
+fn admits(audience: Option<&Audience>, viewer: &Viewer) -> bool {
+    audience.is_none_or(|audience| audience.admits(viewer))
+}
+
+/// Whether `viewer` may see the value of `group.field` in the stored `sheet` JSON, by the rule
+/// written out from the brief: page ∩ section ∩ conditions ∩ field (with DM defaults), and the DM
+/// group for DMs only. Written independently of `crate::sheets`.
+fn oracle_sees(
+    kind: PageKind,
+    sheet: &Value,
+    page: &Audience,
+    group: &str,
+    field: &str,
+    viewer: &Viewer,
+) -> bool {
+    if viewer.is_dm() {
+        return true;
+    }
+    let meta = kind_meta_of(kind);
+    let local = |group_key: &str, field_key: &str| -> (bool, Option<String>) {
+        let group_meta = meta.groups.iter().find(|group| group.key == group_key).unwrap();
+        let (_, field_meta) = group_meta.field(field_key).unwrap();
+        let section = &sheet[group_key];
+        let slot = &section[field_key];
+        let own = parse_audience(slot.get("audience")).or(match field_meta.default_audience {
+            DefaultAudience::Dm => Some(Audience::Dm),
+            DefaultAudience::Inherit => None,
+        });
+        let visible = !group_meta.dm_only
+            && admits(parse_audience(section.get("audience")).as_ref(), viewer)
+            && admits(own.as_ref(), viewer);
+        let key = slot
+            .get("value")
+            .and_then(|value| value.get("key"))
+            .and_then(Value::as_str)
+            .map(str::to_owned);
+        (visible, key)
+    };
+    if !page.admits(viewer) {
+        return false;
+    }
+    let (visible, _) = local(group, field);
+    if !visible {
+        return false;
+    }
+    for condition in meta.conditions {
+        if condition.group == group && (condition.field.is_none() || condition.field == Some(field)) {
+            let (deciding_visible, key) = local(condition.when.0, condition.when.1);
+            if key.as_deref() != Some(condition.equals) || !deciding_visible {
+                return false;
+            }
+        }
+    }
+    true
+}
+
+fn all_visible(_: Uuid) -> bool {
+    true
+}
+
+fn mentioned(value: &Value, out: &mut BTreeSet<Uuid>) {
+    match value {
+        Value::Object(map) => {
+            if map.get("type") == Some(&json!("pageMention")) {
+                out.insert(serde_json::from_value(map["attrs"]["pageId"].clone()).unwrap());
+            }
+            map.values().for_each(|inner| mentioned(inner, out));
+        }
+        Value::Array(items) => items.iter().for_each(|inner| mentioned(inner, out)),
+        _ => {}
+    }
+}
+
+fn arb_case() -> impl Strategy<Value = (PageKind, Value, Audience)> {
+    prop::sample::select(KINDS.to_vec()).prop_flat_map(|kind| (Just(kind), arb_sheet(kind), arb_page()))
+}
+
+proptest! {
+    #![proptest_config(ProptestConfig { cases: 96, ..ProptestConfig::default() })]
+
+    #[test]
+    fn stored_sheets_round_trip((kind, json, _page) in arb_case()) {
+        let sheet = Sheet::parse(kind, json).unwrap();
+        prop_assert_eq!(&Sheet::from_stored(kind, &sheet.to_stored()).unwrap(), &sheet);
+        // What the DM receives can be sent back unchanged (the editor's whole-sheet save).
+        let echoed = serde_json::to_value(sheet.project(&dm(), &Audience::AllPlayers, &all_visible)).unwrap();
+        prop_assert_eq!(&Sheet::parse(kind, echoed).unwrap(), &sheet);
+        // Validation is idempotent: re-saving a stored sheet changes nothing.
+        let again = serde_json::to_value(&sheet).unwrap();
+        prop_assert_eq!(&Sheet::parse(kind, again).unwrap(), &sheet);
+    }
+
+    #[test]
+    fn players_see_exactly_what_the_oracle_allows((kind, json, page) in arb_case()) {
+        let sheet = Sheet::parse(kind, json).unwrap();
+        let stored = serde_json::to_value(&sheet).unwrap();
+        for viewer in [player(PLAYER_A), player(PLAYER_B)] {
+            let projected = serde_json::to_value(sheet.project(&viewer, &page, &all_visible)).unwrap();
+            let serialized = projected.to_string();
+            prop_assert!(!serialized.contains("\"audience\""), "players never receive audiences");
+            for group in kind_meta_of(kind).groups {
+                for field in group.fields {
+                    let has_value = stored[group.key][field.key].get("value").is_some();
+                    let shown = projected[group.key][field.key].get("value").is_some();
+                    if !has_value {
+                        prop_assert!(!shown);
+                        continue;
+                    }
+                    let entitled = oracle_sees(kind, &stored, &page, group.key, field.key, &viewer);
+                    if !entitled {
+                        prop_assert!(!shown, "{}.{} leaked to {:?}", group.key, field.key, viewer.user_id);
+                    } else if field.ty != FieldType::RichText {
+                        prop_assert!(shown, "{}.{} missing for {:?}", group.key, field.key, viewer.user_id);
+                    }
+                }
+            }
+            // Projecting twice changes nothing, except for fields that default to DM-only: a
+            // player's view carries no audiences, so such a field reads as DM-only when projected
+            // again. (Stored sheets never lack their audience: every write resolves the default.)
+            let twice = sheet.project(&viewer, &page, &all_visible).project(&viewer, &page, &all_visible);
+            let without_dm_defaults = |mut value: Value| {
+                for group in kind_meta_of(kind).groups {
+                    for field in group.fields.iter().filter(|field| field.default_audience == DefaultAudience::Dm) {
+                        if let Some(section) = value.get_mut(group.key).and_then(Value::as_object_mut) {
+                            section.remove(field.key);
+                            if section.is_empty() {
+                                value.as_object_mut().unwrap().remove(group.key);
+                            }
+                        }
+                    }
+                }
+                value
+            };
+            prop_assert_eq!(
+                without_dm_defaults(serde_json::to_value(twice).unwrap()),
+                without_dm_defaults(projected.clone())
+            );
+        }
+        prop_assert_eq!(sheet.project(&dm(), &page, &all_visible), sheet);
+    }
+
+    #[test]
+    fn references_agree_with_the_projection((kind, json, page) in arb_case()) {
+        let sheet = Sheet::parse(kind, json).unwrap();
+        for viewer in [dm(), player(PLAYER_A), player(PLAYER_B)] {
+            let from_refs: BTreeSet<Uuid> = sheet
+                .refs()
+                .into_iter()
+                .filter(|reference| Audience::narrow(reference.slot.as_ref(), &page).admits(&viewer))
+                .map(|reference| reference.target)
+                .collect();
+            let mut from_projection = BTreeSet::new();
+            if page.admits(&viewer) {
+                mentioned(&serde_json::to_value(sheet.project(&viewer, &page, &all_visible)).unwrap(), &mut from_projection);
+            }
+            prop_assert_eq!(from_refs, from_projection);
+        }
+    }
+
+    #[test]
+    fn changes_a_player_cannot_see_leave_their_view_untouched(
+        (kind, json, page) in arb_case(),
+        pick in any::<prop::sample::Index>(),
+        replacement in any::<prop::sample::Index>(),
+    ) {
+        let groups = kind_meta_of(kind).groups;
+        let slots: Vec<(&GroupMeta, &FieldMeta)> =
+            groups.iter().flat_map(|group| group.fields.iter().map(move |field| (group, field))).collect();
+        let (group, field) = slots[pick.index(slots.len())];
+        let sheet = Sheet::parse(kind, json.clone()).unwrap();
+        let stored = serde_json::to_value(&sheet).unwrap();
+        for viewer in [player(PLAYER_A), player(PLAYER_B)] {
+            if oracle_sees(kind, &stored, &page, group.key, field.key, &viewer) {
+                continue;
+            }
+            // Replace the hidden value with another one (or remove it).
+            let mut changed = stored.clone();
+            let slot = &mut changed[group.key][field.key];
+            let mut runner = proptest::test_runner::TestRunner::deterministic();
+            let other = arb_value(field).new_tree(&mut runner).unwrap().current();
+            if replacement.index(2) == 0 {
+                *slot = json!({"value": other, "audience": stored[group.key][field.key].get("audience").cloned().unwrap_or(Value::Null)});
+                if slot["audience"].is_null() {
+                    slot.as_object_mut().unwrap().remove("audience");
+                }
+            } else if let Some(object) = slot.as_object_mut() {
+                object.remove("value");
+            }
+            let Ok(changed) = Sheet::parse(kind, changed) else { continue };
+            prop_assert_eq!(
+                serde_json::to_value(changed.project(&viewer, &page, &all_visible)).unwrap(),
+                serde_json::to_value(sheet.project(&viewer, &page, &all_visible)).unwrap(),
+                "changing {}.{} (hidden) changed what {:?} sees", group.key, field.key, viewer.user_id
+            );
+        }
+    }
+}
+
+// ---- specific rules -------------------------------------------------------------------------
+
+fn doc(text: &str, mention: Option<Uuid>) -> Value {
+    let mut content = vec![json!({"type": "text", "text": text})];
+    if let Some(page) = mention {
+        content.push(json!({"type": "pageMention", "attrs": {"pageId": page, "label": "x"}}));
+    }
+    json!({"type": "doc", "content": [{"type": "paragraph", "content": content}]})
+}
+
+#[test]
+fn divine_is_only_for_deities_and_follows_the_type_field() {
+    let divine = json!({"divineDomains": {"value": doc("storms", Some(PAGES[0]))}});
+    let npc = json!({"quickFacts": {"characterType": {"value": {"key": "npc"}}}, "divine": divine.clone()});
+    let sheet = Sheet::parse(PageKind::Character, npc).unwrap();
+    let seen =
+        serde_json::to_value(sheet.project(&player(PLAYER_A), &Audience::AllPlayers, &all_visible)).unwrap();
+    assert!(seen.get("divine").is_none(), "not a deity: no Divine for players");
+    assert_eq!(
+        sheet.refs()[0].slot,
+        Some(Audience::Dm),
+        "…and no backlink either"
+    );
+    assert!(
+        sheet.hidden_slots(&Audience::AllPlayers).is_empty(),
+        "a closed condition isn't 'still hidden'"
+    );
+    // The DM keeps it (DM projection == stored).
+    assert_eq!(sheet.project(&dm(), &Audience::AllPlayers, &all_visible), sheet);
+
+    let deity_for_a = json!({
+        "quickFacts": {"characterType": {"value": {"key": "deity"}, "audience": {"kind": "players", "players": [PLAYER_A]}}},
+        "divine": divine,
+    });
+    let sheet = Sheet::parse(PageKind::Character, deity_for_a).unwrap();
+    let for_a =
+        serde_json::to_value(sheet.project(&player(PLAYER_A), &Audience::AllPlayers, &all_visible)).unwrap();
+    let for_b =
+        serde_json::to_value(sheet.project(&player(PLAYER_B), &Audience::AllPlayers, &all_visible)).unwrap();
+    assert!(for_a["divine"]["divineDomains"].get("value").is_some());
+    assert!(
+        for_b.get("divine").is_none(),
+        "B can't see the type, so B can't see Divine"
+    );
+    assert_eq!(sheet.refs()[0].slot, Some(Audience::players([PLAYER_A])));
+    assert!(sheet.is_deity());
+}
+
+#[test]
+fn open_threads_stay_dm_only_until_shared() {
+    let draft = json!({"story": {"openThreads": {"value": doc("the lich", None)}, "recap": {"value": doc("we won", None)}}});
+    let first = Sheet::parse(PageKind::SessionLog, draft.clone()).unwrap();
+    // The editor re-sends its draft (still without an audience): nothing widens.
+    let second = Sheet::parse(PageKind::SessionLog, draft).unwrap();
+    assert_eq!(first, second);
+    let seen =
+        serde_json::to_value(second.project(&player(PLAYER_A), &Audience::AllPlayers, &all_visible)).unwrap();
+    assert!(seen["story"].get("openThreads").is_none());
+    assert!(seen["story"]["recap"].get("value").is_some());
+    let shared = json!({"story": {"openThreads": {"value": doc("the lich", None), "audience": {"kind": "allPlayers"}}}});
+    let shared = Sheet::parse(PageKind::SessionLog, shared).unwrap();
+    let seen =
+        serde_json::to_value(shared.project(&player(PLAYER_A), &Audience::AllPlayers, &all_visible)).unwrap();
+    assert!(seen["story"]["openThreads"].get("value").is_some());
+}
+
+#[test]
+fn input_errors_name_the_field() {
+    let long = json!({"story": {"recap": {"value": {"type": "doc", "content": [{"type": "script"}]}}}});
+    match Sheet::parse(PageKind::SessionLog, long) {
+        Err(SheetInputError::RichText { group, field, error }) => {
+            assert_eq!((group, field), ("story", "recap"));
+            assert_eq!(error.code, "rich_text_invalid");
+        }
+        other => panic!("{other:?}"),
+    }
+    let bad_option = json!({"quickFacts": {"characterType": {"value": {"key": "dragon"}}}});
+    assert!(matches!(
+        Sheet::parse(PageKind::Character, bad_option),
+        Err(SheetInputError::Field(SheetError {
+            group: "quickFacts",
+            field: "characterType",
+            ..
+        }))
+    ));
+    let unknown = json!({"quickFacts": {"favouriteColour": {"value": "red"}}});
+    assert!(matches!(
+        Sheet::parse(PageKind::Character, unknown),
+        Err(SheetInputError::Shape { .. })
+    ));
+    assert_eq!(
+        Sheet::parse(PageKind::Region, json!({"kind": "site"})),
+        Err(SheetInputError::WrongKind)
+    );
+    assert!(Sheet::parse(PageKind::Region, json!({"kind": "region"})).is_ok());
+    assert_eq!(
+        Sheet::parse(PageKind::Generic, json!({})),
+        Err(SheetInputError::WrongKind)
+    );
+}
+
+#[test]
+fn relation_fields_gate_their_relations_by_section() {
+    let only_a =
+        json!({"session": {"audience": {"kind": "players", "players": [PLAYER_A]}, "number": {"value": 3}}});
+    let sheet = Sheet::parse(PageKind::SessionLog, only_a).unwrap();
+    assert_eq!(
+        sheet.relation_gates(),
+        vec![RelationGate {
+            kind: crate::relations::RelationKind::FeaturesCharacter,
+            side: Side::Source,
+            audience: Audience::players([PLAYER_A]),
+        }]
+    );
+    let open = Sheet::parse(PageKind::SessionLog, json!({"session": {"number": {"value": 3}}})).unwrap();
+    assert!(
+        open.relation_gates().is_empty(),
+        "a section that narrows nothing adds no gate"
+    );
+    assert_eq!(open.session_number(), Some(3));
+}
+
+#[test]
+fn list_facts_come_from_the_projection() {
+    let sheet = json!({"quickFacts": {
+        "characterType": {"value": {"key": "npc"}},
+        "status": {"value": {"key": "dead"}, "audience": {"kind": "players", "players": [PLAYER_A]}},
+    }});
+    let sheet = Sheet::parse(PageKind::Character, sheet).unwrap();
+    let for_b = sheet.project(&player(PLAYER_B), &Audience::AllPlayers, &all_visible);
+    assert_eq!(for_b.filter_value("status"), None);
+    assert!(for_b.filter_value("type").is_some());
+    let for_a = sheet.project(&player(PLAYER_A), &Audience::AllPlayers, &all_visible);
+    assert_eq!(
+        for_a.filter_value("status"),
+        Some(FactValue::Choice(crate::fields::Choice::Key("dead".to_owned())))
+    );
+}
+
+#[test]
+fn player_ids_cover_audiences_and_accounts() {
+    let sheet = json!({"session": {
+        "audience": {"kind": "players", "players": [PLAYER_A]},
+        "attendees": {"value": [PLAYER_B]},
+    }});
+    let sheet = Sheet::parse(PageKind::SessionLog, sheet).unwrap();
+    assert_eq!(sheet.player_ids(), BTreeSet::from([PLAYER_A, PLAYER_B]));
+    assert_eq!(sheet.accounts(), BTreeSet::from([PLAYER_B]));
+}

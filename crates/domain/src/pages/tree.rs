@@ -125,6 +125,30 @@ impl PageTree {
             .collect()
     }
 
+    /// Visible pages below `id` at any depth, as this viewer's tree places them (a visible page
+    /// under hidden ones counts as below their nearest visible ancestor).
+    pub fn descendants(&self, id: Uuid) -> Vec<Uuid> {
+        let mut children: HashMap<Uuid, Vec<Uuid>> = HashMap::new();
+        for &node in &self.visible {
+            if let Some(parent) = self.visible_parent(node) {
+                children.entry(parent).or_default().push(node);
+            }
+        }
+        let mut out = Vec::new();
+        let mut queue = vec![id];
+        let mut seen = HashSet::from([id]);
+        while let Some(current) = queue.pop() {
+            for &child in children.get(&current).map(Vec::as_slice).unwrap_or_default() {
+                if seen.insert(child) {
+                    out.push(child);
+                    queue.push(child);
+                }
+            }
+        }
+        out.sort();
+        out
+    }
+
     /// Whether making `parent` the parent of `page` would create a cycle (checked on the stored
     /// tree, hidden pages included).
     pub fn would_cycle(&self, page: Uuid, parent: Uuid) -> bool {

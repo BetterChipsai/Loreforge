@@ -3,6 +3,7 @@
 //! A page's effective audience is its own audience narrowed by its universe's (INV-3). A trashed
 //! page is hidden from everyone, DMs included, outside the trash view (SPEC §5.1).
 
+mod lists;
 mod revisions;
 mod search;
 mod tree;
@@ -12,6 +13,7 @@ use serde::{Deserialize, Serialize};
 use time::OffsetDateTime;
 use uuid::Uuid;
 
+pub use lists::{ListCandidate, ListFilter, PageListItemView, project_page_list};
 pub use revisions::{
     DiffKind, DiffLineView, RevisionDetailView, RevisionRecord, RevisionSnapshot, RevisionSummaryView,
     diff_snapshots, project_revision, project_revisions, restore_widens,
@@ -19,41 +21,61 @@ pub use revisions::{
 pub use search::{SearchCandidate, SearchHitView, project_search};
 pub use tree::{PageNode, PageTree};
 pub use views::{
-    BacklinkCandidate, HiddenKind, MentionCandidate, MentionStatus, MentionStatusView, MentionTargetView,
-    PageContext, PageDmView, PageLinkView, PageView, SecretBlockView, StillHiddenView, TagAdminView, TagView,
+    AccountLinkView, BacklinkCandidate, DerivedView, HiddenKind, MentionCandidate, MentionStatus,
+    MentionStatusView, MentionTargetView, PageContext, PageDmView, PageLinkView, PageView, ResidentView,
+    SecretBlockView, SessionCandidate, SessionLinkView, StillHiddenView, TagAdminView, TagView,
     TrashedPageView, TreeNodeView, UniverseLinkView, project_page, project_tag, project_tags, project_trash,
-    project_tree,
+    project_tree, resident_kinds,
 };
 
 use crate::audience::Audience;
 use crate::richtext::Doc;
 use crate::viewer::Viewer;
 
-/// The kinds of page. Characters, regions, sites and session logs arrive in M4.
-#[derive(Debug, Clone, Copy, PartialEq, Eq, Hash, Serialize, Deserialize)]
+/// The kinds of page (SPEC §5.1). Every kind but the generic article has a typed sheet (§6).
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Hash, PartialOrd, Ord, Serialize, Deserialize)]
 #[cfg_attr(feature = "openapi", derive(utoipa::ToSchema))]
 #[serde(rename_all = "camelCase")]
 pub enum PageKind {
     Generic,
+    Character,
+    Region,
+    Site,
+    SessionLog,
 }
 
 impl PageKind {
+    pub const ALL: [Self; 5] = [
+        Self::Generic,
+        Self::Character,
+        Self::Region,
+        Self::Site,
+        Self::SessionLog,
+    ];
+
     pub const fn as_str(self) -> &'static str {
         match self {
             Self::Generic => "generic",
+            Self::Character => "character",
+            Self::Region => "region",
+            Self::Site => "site",
+            Self::SessionLog => "sessionLog",
         }
     }
 
     pub fn parse(value: &str) -> Option<Self> {
-        match value {
-            "generic" => Some(Self::Generic),
-            _ => None,
-        }
+        Self::ALL.into_iter().find(|kind| kind.as_str() == value)
     }
 
-    /// Containment rules (SPEC §5.1): generic articles nest under generic articles.
+    /// Containment rules (SPEC §5.1): Region → Region; Site → Region or Site; Generic → Generic.
+    /// Characters and session logs have no parent: they connect through relations.
     pub const fn allows_parent(self, parent: Self) -> bool {
-        matches!((self, parent), (Self::Generic, Self::Generic))
+        matches!(
+            (self, parent),
+            (Self::Generic, Self::Generic)
+                | (Self::Region, Self::Region)
+                | (Self::Site, Self::Region | Self::Site)
+        )
     }
 }
 
@@ -205,6 +227,8 @@ pub struct PageRecord {
     pub parent_id: Option<Uuid>,
     pub audience: Audience,
     pub body: Doc,
+    /// The kind's sheet (`None` for generic articles).
+    pub sheet: Option<crate::kinds::Sheet>,
     pub tags: Vec<TagRecord>,
     pub version: i64,
     pub created_at: OffsetDateTime,
