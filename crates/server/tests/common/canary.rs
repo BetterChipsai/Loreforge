@@ -241,8 +241,11 @@ impl Fixture {
         let mut sheet_changes = Vec::new();
         let mut filter_queries: BTreeSet<String> = BTreeSet::new();
         let mut account_seen_by: BTreeSet<Who> = BTreeSet::new();
-        for kind in SHEET_KINDS {
-            let planned = canary_sheets::plan(kind, a, b, account.id, &mut counter);
+        for (kind, variant) in SHEET_KINDS
+            .into_iter()
+            .flat_map(|kind| (0..canary_sheets::variants(kind)).map(move |variant| (kind, variant)))
+        {
+            let planned = canary_sheets::plan(kind, variant, a, b, account.id, &mut counter);
             for (value, who) in &planned.secrets {
                 hide(value.clone(), who);
             }
@@ -252,7 +255,7 @@ impl Fixture {
                 .typed_page(
                     universe_open,
                     kind.as_str(),
-                    &format!("Sheet {}", kind.as_str()),
+                    &format!("Sheet {} {variant}", kind.as_str()),
                     everyone(),
                     planned.sheet,
                     None,

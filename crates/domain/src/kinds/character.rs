@@ -196,9 +196,7 @@ section! {
     pub struct CharacterQuickFacts {
         character_type "characterType": Select(CHARACTER_TYPES),
         status "status": Select(STATUSES),
-        /// Only for player characters (a field condition): who plays them. Kept third so the leak
-        /// canary's audience rotation plants it DM-only: the canary plants the type that opens
-        /// Divine (deity), which closes this field, and its rule doesn't read the type's value.
+        /// Only for player characters (a field condition): who plays them.
         player_account "playerAccount": Account,
         /// A species without a page of its own (the `species` relation links one that has).
         species_text "speciesText": Text,
@@ -350,7 +348,6 @@ sheet! {
 const PLACES: Endpoints = Endpoints::Only(&[PageKind::Region, PageKind::Site]);
 
 impl SheetSpec for CharacterSheet {
-    // The Divine condition comes first: the leak canary plants the first condition's value.
     const CONDITIONS: &'static [Condition] = &[
         Condition {
             group: "divine",
@@ -590,13 +587,6 @@ mod tests {
                 "dm"
             ]
         );
-        // The canary relies on the account being the third slot (see `CharacterQuickFacts`).
-        let quick: Vec<&str> = CharacterSheet::GROUPS[0]
-            .fields
-            .iter()
-            .map(|field| field.key)
-            .collect();
-        assert_eq!(quick[..3], ["characterType", "status", "playerAccount"]);
         let dm_group = CharacterSheet::GROUPS.last().unwrap();
         assert!(dm_group.dm_only);
         let dm_fields: Vec<&str> = dm_group.fields.iter().map(|field| field.key).collect();

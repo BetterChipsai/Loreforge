@@ -78,6 +78,30 @@ fn kind_meta(kind: PageKind) -> KindMeta {
     meta().kinds.into_iter().find(|meta| meta.kind == kind).unwrap()
 }
 
+/// Each deciding field with the values its conditions open on, in declaration order (a
+/// character's type opens Divine on "deity" and the player account on "player character").
+fn deciding_values(meta: &KindMeta) -> Vec<((&'static str, &'static str), Vec<&'static str>)> {
+    let mut deciding: Vec<((&str, &str), Vec<&str>)> = Vec::new();
+    for condition in meta.conditions {
+        match deciding.iter_mut().find(|(when, _)| *when == condition.when) {
+            Some((_, values)) if !values.contains(&condition.equals) => values.push(condition.equals),
+            Some(_) => {}
+            None => deciding.push((condition.when, vec![condition.equals])),
+        }
+    }
+    deciding
+}
+
+/// How many sheets of a kind the canary plants so that every condition is open in one of them:
+/// sheet `variant` gives each deciding field its `variant`-th value (cycling).
+pub fn variants(kind: PageKind) -> usize {
+    deciding_values(&kind_meta(kind))
+        .iter()
+        .map(|(_, values)| values.len())
+        .max()
+        .unwrap_or(1)
+}
+
 fn token(parts: &[&str]) -> String {
     let joined: String = parts
         .concat()
@@ -89,16 +113,31 @@ fn token(parts: &[&str]) -> String {
 
 const PLAYERS: [Who; 2] = [Who::PlayerA, Who::PlayerB];
 
-/// Plans one kind's sheet. `counter` numbers slots across kinds, so rotations and numeric
-/// sentinels differ from kind to kind.
-pub fn plan(kind: PageKind, a: Uuid, b: Uuid, account: Uuid, counter: &mut usize) -> PlannedSheet {
+/// Plans one sheet of a kind (see [`variants`]). `counter` numbers slots across kinds and
+/// variants, so rotations and numeric sentinels differ from sheet to sheet.
+pub fn plan(
+    kind: PageKind,
+    variant: usize,
+    a: Uuid,
+    b: Uuid,
+    account: Uuid,
+    counter: &mut usize,
+) -> PlannedSheet {
     let meta = kind_meta(kind);
-    let conditioned: Vec<&str> = meta.conditions.iter().map(|condition| condition.group).collect();
-    let deciding: Vec<(&str, &str, &str)> = meta
+    let conditioned: Vec<&str> = meta
         .conditions
         .iter()
-        .map(|condition| (condition.when.0, condition.when.1, condition.equals))
+        .filter(|condition| condition.field.is_none())
+        .map(|condition| condition.group)
         .collect();
+    let deciding = deciding_values(&meta);
+    // The value planted in a deciding field of this sheet.
+    let planted = |group: &str, field: &str| {
+        deciding
+            .iter()
+            .find(|((g, f), _)| *g == group && *f == field)
+            .map(|(_, values)| values[variant % values.len()])
+    };
 
     let mut slots = Vec::new();
     let mut section_index = 0;
@@ -112,10 +151,7 @@ pub fn plan(kind: PageKind, a: Uuid, b: Uuid, account: Uuid, counter: &mut usize
         };
         for field in group.fields {
             *counter += 1;
-            let own = if deciding
-                .iter()
-                .any(|(g, f, _)| *g == group.key && *f == field.key)
-            {
+            let own = if planted(group.key, field.key).is_some() {
                 // The deciding field is A's only: B must lose the conditioned section by it.
                 Rot::A
             } else {
@@ -134,7 +170,8 @@ pub fn plan(kind: PageKind, a: Uuid, b: Uuid, account: Uuid, counter: &mut usize
         }
     }
 
-    // The rule, from SPEC §4 and §6, for a slot alone (no conditions yet).
+    // The rule, from SPEC §4 and §6, for a slot alone (no conditions yet). A condition then also
+    // needs its value planted, and its deciding field visible.
     let slot_sees = |slot: &Slot, who: Who| {
         !slot.dm_group
             && slot.section.admits(who, true)
@@ -153,7 +190,10 @@ pub fn plan(kind: PageKind, a: Uuid, b: Uuid, account: Uuid, counter: &mut usize
                 .conditions
                 .iter()
                 .filter(|c| c.group == slot.group && c.field.is_none_or(|f| f == slot.field.key))
-                .all(|c| find(c.when.0, c.when.1).is_some_and(|(_, deciding)| slot_sees(deciding, who)))
+                .all(|c| {
+                    planted(c.when.0, c.when.1) == Some(c.equals)
+                        && find(c.when.0, c.when.1).is_some_and(|(_, deciding)| slot_sees(deciding, who))
+                })
     };
     let entitled = |slot: &Slot| -> Vec<Who> { PLAYERS.into_iter().filter(|who| sees(slot, *who)).collect() };
 
@@ -173,19 +213,21 @@ pub fn plan(kind: PageKind, a: Uuid, b: Uuid, account: Uuid, counter: &mut usize
         }
         for (n, slot) in slots.iter().filter(|(_, slot)| slot.group == group.key) {
             let field = slot.field;
-            let name = token(&[kind.as_str(), group.key, field.key]);
+            let variant_tag = if variant == 0 {
+                String::new()
+            } else {
+                variant.to_string()
+            };
+            let name = token(&[kind.as_str(), &variant_tag, group.key, field.key]);
             let who = entitled(slot);
-            let deciding_key = deciding
-                .iter()
-                .find(|(g, f, _)| *g == group.key && *f == field.key)
-                .map(|(_, _, equals)| *equals);
+            let deciding_key = planted(group.key, field.key);
             let (value, other) = match field.ty {
                 FieldType::Text | FieldType::LongText => {
                     secrets.push((name.clone(), who.clone()));
                     (json!(name), json!("zqchangedzq"))
                 }
                 FieldType::RichText => {
-                    let inner = token(&[kind.as_str(), group.key, field.key, "secret"]);
+                    let inner = token(&[kind.as_str(), &variant_tag, group.key, field.key, "secret"]);
                     secrets.push((name.clone(), who.clone()));
                     let inner_who: Vec<Who> = who.iter().copied().filter(|w| *w == Who::PlayerB).collect();
                     secrets.push((inner.clone(), inner_who));
