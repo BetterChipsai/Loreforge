@@ -49,7 +49,7 @@ test('a secret block reaches only the player it is for', async ({ page, browser 
   await page.keyboard.press('Escape')
   await page.getByRole('group', { name: 'Who can see this page' }).getByLabel('All players').check()
   await expect(page.getByRole('status').filter({ hasText: /^Saved$/ })).toBeVisible({ timeout: 10_000 })
-  await page.getByRole('button', { name: 'Done' }).click()
+  await page.getByRole('button', { name: 'Done', exact: true }).click()
 
   // The DM sees the block sealed, with its audience.
   await expect(page.getByRole('heading', { level: 1, name: `Gilded Goose ${run}` })).toBeVisible()

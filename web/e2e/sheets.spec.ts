@@ -18,7 +18,7 @@ async function createPage(page: Page, button: string, kind: string, title: strin
 async function publishAndLeave(page: Page) {
   await page.getByRole('group', { name: 'Who can see this page' }).getByLabel('All players').check()
   await expect(page.getByRole('status').filter({ hasText: /^Saved$/ })).toBeVisible({ timeout: 10_000 })
-  await page.getByRole('button', { name: 'Done' }).click()
+  await page.getByRole('button', { name: 'Done', exact: true }).click()
   await expect(page).not.toHaveURL(/\/edit\//)
 }
 
@@ -75,8 +75,10 @@ test('a region, site and character show each viewer their own relations', async 
   await publishAndLeave(page)
   await page.goto(`/u/${universe.id}`)
   const characterId = await createPage(page, 'New page', 'Character', character)
-  await page.getByRole('combobox', { name: 'Type' }).selectOption({ label: 'Non-player character' })
-  await page.getByRole('combobox', { name: 'Status' }).selectOption({ label: 'Alive' })
+  await page
+    .getByRole('combobox', { name: 'Type', exact: true })
+    .selectOption({ label: 'Non-player character' })
+  await page.getByRole('combobox', { name: 'Status', exact: true }).selectOption({ label: 'Alive' })
   // The status is Mira's to know.
   await page.getByRole('button', { name: /^Who can see Status/ }).click()
   await page.getByLabel('Choose who can see it').check()
