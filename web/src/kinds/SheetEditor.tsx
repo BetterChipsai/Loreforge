@@ -19,6 +19,7 @@ import { SlotAudience } from './fields/SlotAudience'
 import {
   conditionFor,
   type FieldMeta,
+  groupEntries,
   type GroupMeta,
   kindMeta,
   type PageKind,
@@ -143,22 +144,7 @@ function GroupEditor(props: SheetEditorProps & { group: GroupMeta }) {
   const { kind, group, sheet, onChange, pageEffective, players, names } = props
   const sectionEffective = effectiveAudience(kind, sheet, pageEffective, group.key)
   const condition = conditionFor(kind, group.key)
-  const relationFields = kindMeta(kind).relationFields.filter((field) => field.group === group.key)
-  // Relation fields sit after the field they name (or first).
-  const order: ({ field: FieldMeta } | { relation: RelationFieldMeta })[] = []
-  for (const field of relationFields.filter((field) => field.after === null)) order.push({ relation: field })
-  for (const field of group.fields) {
-    order.push({ field })
-    for (const relation of relationFields.filter((candidate) => candidate.after === field.key))
-      order.push({ relation })
-  }
-  for (const relation of relationFields.filter(
-    (field) =>
-      field.after !== null &&
-      !group.fields.some((candidate) => candidate.key === field.after) &&
-      !relationFields.some((candidate) => candidate.key === field.after),
-  ))
-    order.push({ relation })
+  const order = groupEntries(kind, group.key)
 
   return (
     <div className="flex flex-col gap-5">
@@ -209,6 +195,9 @@ function FieldEditor(props: SheetEditorProps & { group: GroupMeta; field: FieldM
   const slot = slotOf(sheet, group.key, field.key)
   const effective = effectiveAudience(kind, sheet, pageEffective, group.key, field)
   const fieldError = error?.field === `sheet.${group.key}.${field.key}` ? error.message : undefined
+  // A field-level condition (a player character's account) explains itself while closed.
+  const condition = conditionFor(kind, group.key, field.key)
+  const closed = condition?.field === field.key && !conditionMet(kind, sheet, group.key, field.key)
   return (
     <div className="flex flex-col gap-1.5">
       <div className="flex flex-wrap items-center justify-between gap-2">
@@ -228,6 +217,14 @@ function FieldEditor(props: SheetEditorProps & { group: GroupMeta; field: FieldM
           />
         )}
       </div>
+      {closed ? (
+        <p className="text-xs text-muted">
+          {t('sheet.conditionHint', {
+            field: text.fieldLabel(kind, condition.when[1]),
+            value: text.option(kind, condition.when[1], condition.equals),
+          })}
+        </p>
+      ) : null}
       <FieldInput
         kind={kind}
         field={field}

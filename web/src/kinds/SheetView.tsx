@@ -12,7 +12,7 @@ import { cn } from '@/lib/cn'
 
 import { FieldValue } from './fields/FieldValue'
 import { type AccountNames, isBlockField } from './fields/values'
-import { conditionFor, type FieldMeta, type GroupMeta, kindMeta, type RelationFieldMeta } from './meta'
+import { conditionFor, type FieldMeta, type GroupMeta, groupEntries, kindMeta, type PageKind } from './meta'
 import { kindModule } from './registry'
 import { relationsOf } from './relations/select'
 import {
@@ -91,8 +91,28 @@ export function SheetView({
   )
 }
 
-function relationFieldsIn(page: PageView, group: string): readonly RelationFieldMeta[] {
-  return kindMeta(page.kind).relationFields.filter((field) => field.group === group)
+type FactRow = { key: string; field: FieldMeta; value: unknown } | { key: string; relations: RelationView[] }
+
+/**
+ * The facts of a group with a value the viewer can see, in display order (relation-backed fields
+ * after the field they name). Rich and long text stay in the section body unless `all`.
+ */
+function factRows(
+  kind: PageKind,
+  group: GroupMeta,
+  sheet: SheetData,
+  relations: readonly RelationView[],
+  all: boolean,
+): FactRow[] {
+  return groupEntries(kind, group.key).flatMap((entry): FactRow[] => {
+    if ('relation' in entry) {
+      const shown = relationsOf(entry.relation, relations)
+      return shown.length ? [{ key: entry.relation.key, relations: shown }] : []
+    }
+    if (!all && isBlockField(entry.field)) return []
+    const value = slotOf(sheet, group.key, entry.field.key)?.value
+    return value === undefined ? [] : [{ key: entry.field.key, field: entry.field, value }]
+  })
 }
 
 function RelationLinks({ relations }: { relations: RelationView[] }) {
@@ -203,26 +223,18 @@ function Infobox({
       ),
     })
   }
-  if (group) {
-    for (const field of group.fields) {
-      const value = slotOf(sheet, group.key, field.key)?.value
-      if (value === undefined) continue
-      rows.push({
-        key: field.key,
-        label: text.fieldLabel(kind, field.key),
-        value: <FieldValue kind={kind} field={field} value={value} context={context} accounts={accounts} />,
-        field,
-      })
-    }
-    for (const field of relationFieldsIn(page, group.key)) {
-      const shown = relationsOf(field, relations)
-      if (shown.length === 0) continue
-      rows.push({
-        key: field.key,
-        label: text.fieldLabel(kind, field.key),
-        value: <RelationLinks relations={shown} />,
-      })
-    }
+  for (const row of group ? factRows(kind, group, sheet, relations, true) : []) {
+    rows.push({
+      key: row.key,
+      label: text.fieldLabel(kind, row.key),
+      value:
+        'relations' in row ? (
+          <RelationLinks relations={row.relations} />
+        ) : (
+          <FieldValue kind={kind} field={row.field} value={row.value} context={context} accounts={accounts} />
+        ),
+      ...('field' in row ? { field: row.field } : {}),
+    })
   }
   if (rows.length === 0 && !dm) return null
   return (
@@ -252,12 +264,9 @@ function Infobox({
 function Section({ page, group, sheet, context, accounts, relations, dm }: SectionProps) {
   const text = useKindText()
   const kind = page.kind
-  const relationFields = relationFieldsIn(page, group.key).filter(
-    (field) => relationsOf(field, relations).length,
-  )
-  if (!sectionHasValues(sheet, group) && relationFields.length === 0) return null
+  const inline = factRows(kind, group, sheet, relations, false)
+  if (!sectionHasValues(sheet, group) && inline.length === 0) return null
   const headingId = `section-${group.key}`
-  const inline = group.fields.filter((field) => !isBlockField(field))
   const blocks = group.fields.filter(isBlockField)
   return (
     <section
@@ -271,27 +280,26 @@ function Section({ page, group, sheet, context, accounts, relations, dm }: Secti
         </h2>
         {dm ? <DmSeal page={page} group={group} sheet={sheet} dm={dm} /> : null}
       </div>
-      {inline.some((field) => slotOf(sheet, group.key, field.key)?.value !== undefined) ||
-      relationFields.length ? (
+      {inline.length ? (
         <dl className="mt-3 grid grid-cols-[minmax(0,1fr)_minmax(0,2fr)] gap-x-4 gap-y-2 text-sm">
-          {inline.map((field) => {
-            const value = slotOf(sheet, group.key, field.key)?.value
-            if (value === undefined) return null
-            return (
-              <div key={field.key} className="contents">
-                <dt className="text-muted">{text.fieldLabel(kind, field.key)}</dt>
-                <dd>
-                  <FieldValue kind={kind} field={field} value={value} context={context} accounts={accounts} />
-                  {dm ? <DmSeal page={page} group={group} field={field} sheet={sheet} dm={dm} /> : null}
-                </dd>
-              </div>
-            )
-          })}
-          {relationFields.map((field) => (
-            <div key={field.key} className="contents">
-              <dt className="text-muted">{text.fieldLabel(kind, field.key)}</dt>
+          {inline.map((row) => (
+            <div key={row.key} className="contents">
+              <dt className="text-muted">{text.fieldLabel(kind, row.key)}</dt>
               <dd>
-                <RelationLinks relations={relationsOf(field, relations)} />
+                {'relations' in row ? (
+                  <RelationLinks relations={row.relations} />
+                ) : (
+                  <>
+                    <FieldValue
+                      kind={kind}
+                      field={row.field}
+                      value={row.value}
+                      context={context}
+                      accounts={accounts}
+                    />
+                    {dm ? <DmSeal page={page} group={group} field={row.field} sheet={sheet} dm={dm} /> : null}
+                  </>
+                )}
               </dd>
             </div>
           ))}

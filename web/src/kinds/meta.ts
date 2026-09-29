@@ -131,6 +131,46 @@ export function relationKindsBetween(from: PageKind, to: PageKind): readonly Rel
   return RELATIONS.filter((meta) => allows(meta.sources, from) && allows(meta.targets, to))
 }
 
+/** A stored field or a relation-backed field of a group, in display order. */
+export type GroupEntry = { field: FieldMeta } | { relation: RelationFieldMeta }
+
+/**
+ * A group's fields in display order: each relation-backed field right after the field its `after`
+ * names (stored or relation-backed, SPEC order), or first when it names none. A field whose
+ * `after` names nothing in the group goes last, so no field is ever dropped.
+ */
+export function groupEntries(kind: PageKind, groupKey: string): GroupEntry[] {
+  const meta = kindMeta(kind)
+  return orderEntries(
+    meta.groups.find((group) => group.key === groupKey)?.fields ?? [],
+    meta.relationFields.filter((field) => field.group === groupKey),
+  )
+}
+
+/** The ordering behind {@link groupEntries}, for one group's fields. */
+export function orderEntries(
+  fields: readonly FieldMeta[],
+  relations: readonly RelationFieldMeta[],
+): GroupEntry[] {
+  const out: GroupEntry[] = []
+  const placed = new Set<string>()
+  const placeAfter = (key: string | null) => {
+    for (const relation of relations) {
+      if (relation.after !== key || placed.has(relation.key)) continue
+      placed.add(relation.key)
+      out.push({ relation })
+      placeAfter(relation.key)
+    }
+  }
+  placeAfter(null)
+  for (const field of fields) {
+    out.push({ field })
+    placeAfter(field.key)
+  }
+  for (const relation of relations) if (!placed.has(relation.key)) out.push({ relation })
+  return out
+}
+
 /** The field a condition hides a group or field behind, if any. */
 export function conditionFor(kind: PageKind, group: string, field?: string): ConditionMeta | undefined {
   return kindMeta(kind).conditions.find(

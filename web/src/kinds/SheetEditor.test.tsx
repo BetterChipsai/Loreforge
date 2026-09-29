@@ -91,6 +91,16 @@ describe('SheetEditor', () => {
     ).toBeVisible()
   })
 
+  it('explains a closed field condition next to the field (a player character’s account)', async () => {
+    const user = userEvent.setup()
+    renderEditor('character')
+    expect(screen.getByText(/players see this only while type is “player character”/i)).toBeInTheDocument()
+    await user.selectOptions(screen.getByRole('combobox', { name: 'Type' }), 'Player character')
+    expect(
+      screen.queryByText(/players see this only while type is “player character”/i),
+    ).not.toBeInTheDocument()
+  })
+
   it('offers no "same as section" for fields that default to DM only (ADR-076)', async () => {
     const user = userEvent.setup()
     renderEditor('sessionLog')
