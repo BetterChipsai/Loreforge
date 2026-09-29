@@ -4529,15 +4529,68 @@
         },
         "additionalProperties": false
       },
+      "CharacterAppearance": {
+        "type": "object",
+        "description": "Appearance.",
+        "properties": {
+          "audience": {
+            "$ref": "#/components/schemas/Audience",
+            "description": "Absent: inherits the page's audience. Only ever sent to DMs."
+          },
+          "physicalCondition": {
+            "$ref": "#/components/schemas/GatedRichText"
+          },
+          "bodyFeatures": {
+            "$ref": "#/components/schemas/GatedRichText"
+          },
+          "facialFeatures": {
+            "$ref": "#/components/schemas/GatedRichText"
+          },
+          "identifyingCharacteristics": {
+            "$ref": "#/components/schemas/GatedRichText"
+          },
+          "physicalQuirks": {
+            "$ref": "#/components/schemas/GatedRichText"
+          },
+          "specialAbilities": {
+            "$ref": "#/components/schemas/GatedRichText"
+          },
+          "apparel": {
+            "$ref": "#/components/schemas/GatedRichText"
+          },
+          "specializedEquipment": {
+            "$ref": "#/components/schemas/GatedRichText"
+          }
+        },
+        "additionalProperties": false
+      },
       "CharacterDivine": {
         "type": "object",
-        "description": "Divine (only when the character type is deity).",
+        "description": "Divine (only when the character type is deity). Worshippers are relation-backed.",
         "properties": {
           "audience": {
             "$ref": "#/components/schemas/Audience",
             "description": "Absent: inherits the page's audience. Only ever sent to DMs."
           },
           "divineDomains": {
+            "$ref": "#/components/schemas/GatedRichText"
+          },
+          "artifacts": {
+            "$ref": "#/components/schemas/GatedRichText"
+          },
+          "holyBooks": {
+            "$ref": "#/components/schemas/GatedRichText"
+          },
+          "symbols": {
+            "$ref": "#/components/schemas/GatedRichText"
+          },
+          "tenets": {
+            "$ref": "#/components/schemas/GatedRichText"
+          },
+          "holidays": {
+            "$ref": "#/components/schemas/GatedRichText"
+          },
+          "divineGoals": {
             "$ref": "#/components/schemas/GatedRichText"
           }
         },
@@ -4547,7 +4600,153 @@
         "type": "object",
         "description": "DM (always DM-only): roleplaying notes, secrets and plot hooks, notes.",
         "properties": {
+          "roleplaying": {
+            "$ref": "#/components/schemas/GatedRichText"
+          },
+          "secrets": {
+            "$ref": "#/components/schemas/GatedRichText"
+          },
           "dmNotes": {
+            "$ref": "#/components/schemas/GatedRichText"
+          }
+        },
+        "additionalProperties": false
+      },
+      "CharacterMindHistory": {
+        "type": "object",
+        "description": "Mind and history.",
+        "properties": {
+          "audience": {
+            "$ref": "#/components/schemas/Audience",
+            "description": "Absent: inherits the page's audience. Only ever sent to DMs."
+          },
+          "personalHistory": {
+            "$ref": "#/components/schemas/GatedRichText"
+          },
+          "education": {
+            "$ref": "#/components/schemas/GatedRichText"
+          },
+          "employment": {
+            "$ref": "#/components/schemas/GatedRichText"
+          },
+          "accomplishments": {
+            "$ref": "#/components/schemas/GatedRichText"
+          },
+          "failures": {
+            "$ref": "#/components/schemas/GatedRichText"
+          },
+          "mentalTrauma": {
+            "$ref": "#/components/schemas/GatedRichText"
+          },
+          "intellectualCharacteristics": {
+            "$ref": "#/components/schemas/GatedRichText"
+          },
+          "morality": {
+            "$ref": "#/components/schemas/GatedRichText"
+          },
+          "taboos": {
+            "$ref": "#/components/schemas/GatedRichText"
+          },
+          "genderIdentity": {
+            "$ref": "#/components/schemas/GatedRichText"
+          },
+          "sexuality": {
+            "$ref": "#/components/schemas/GatedRichText"
+          }
+        },
+        "additionalProperties": false
+      },
+      "CharacterNaming": {
+        "type": "object",
+        "description": "Naming (SPEC §6.1 \"Naming & header\"). The display title is the page title.",
+        "properties": {
+          "audience": {
+            "$ref": "#/components/schemas/Audience",
+            "description": "Absent: inherits the page's audience. Only ever sent to DMs."
+          },
+          "honorific": {
+            "$ref": "#/components/schemas/GatedText"
+          },
+          "givenName": {
+            "$ref": "#/components/schemas/GatedText"
+          },
+          "middleNames": {
+            "$ref": "#/components/schemas/GatedText"
+          },
+          "familyName": {
+            "$ref": "#/components/schemas/GatedText"
+          },
+          "birthName": {
+            "$ref": "#/components/schemas/GatedText"
+          },
+          "suffix": {
+            "$ref": "#/components/schemas/GatedText"
+          },
+          "epithet": {
+            "$ref": "#/components/schemas/GatedText"
+          },
+          "otherNames": {
+            "$ref": "#/components/schemas/GatedList"
+          },
+          "pronunciation": {
+            "$ref": "#/components/schemas/GatedText"
+          },
+          "epigraph": {
+            "$ref": "#/components/schemas/GatedLongText"
+          }
+        },
+        "additionalProperties": false
+      },
+      "CharacterPersonality": {
+        "type": "object",
+        "description": "Personality, with a traits tag list (curated keys or the DM's own).",
+        "properties": {
+          "audience": {
+            "$ref": "#/components/schemas/Audience",
+            "description": "Absent: inherits the page's audience. Only ever sent to DMs."
+          },
+          "traits": {
+            "$ref": "#/components/schemas/GatedTags"
+          },
+          "motivation": {
+            "$ref": "#/components/schemas/GatedRichText"
+          },
+          "savviesIneptitudes": {
+            "$ref": "#/components/schemas/GatedRichText"
+          },
+          "likesDislikes": {
+            "$ref": "#/components/schemas/GatedRichText"
+          },
+          "virtues": {
+            "$ref": "#/components/schemas/GatedRichText"
+          },
+          "vices": {
+            "$ref": "#/components/schemas/GatedRichText"
+          },
+          "quirks": {
+            "$ref": "#/components/schemas/GatedRichText"
+          },
+          "hygiene": {
+            "$ref": "#/components/schemas/GatedRichText"
+          }
+        },
+        "additionalProperties": false
+      },
+      "CharacterPossessions": {
+        "type": "object",
+        "description": "Possessions and abilities (free text; statblocks are SPEC §13).",
+        "properties": {
+          "audience": {
+            "$ref": "#/components/schemas/Audience",
+            "description": "Absent: inherits the page's audience. Only ever sent to DMs."
+          },
+          "notableItems": {
+            "$ref": "#/components/schemas/GatedRichText"
+          },
+          "spellsPowers": {
+            "$ref": "#/components/schemas/GatedRichText"
+          },
+          "skillsStats": {
             "$ref": "#/components/schemas/GatedRichText"
           }
         },
@@ -4555,7 +4754,7 @@
       },
       "CharacterQuickFacts": {
         "type": "object",
-        "description": "Quick facts (the infobox).",
+        "description": "Quick facts (the infobox). Species, birth and death places, whereabouts and affiliations\nare relation-backed fields placed among these (see `RELATION_FIELDS`).",
         "properties": {
           "audience": {
             "$ref": "#/components/schemas/Audience",
@@ -4566,6 +4765,74 @@
           },
           "status": {
             "$ref": "#/components/schemas/GatedChoice"
+          },
+          "playerAccount": {
+            "$ref": "#/components/schemas/GatedAccount",
+            "description": "Only for player characters (a field condition): who plays them."
+          },
+          "speciesText": {
+            "$ref": "#/components/schemas/GatedText",
+            "description": "A species without a page of its own (the `species` relation links one that has)."
+          },
+          "ethnicity": {
+            "$ref": "#/components/schemas/GatedText"
+          },
+          "sex": {
+            "$ref": "#/components/schemas/GatedText"
+          },
+          "gender": {
+            "$ref": "#/components/schemas/GatedText"
+          },
+          "pronouns": {
+            "$ref": "#/components/schemas/GatedText"
+          },
+          "age": {
+            "$ref": "#/components/schemas/GatedText"
+          },
+          "dateOfBirth": {
+            "$ref": "#/components/schemas/GatedDate"
+          },
+          "dateOfDeath": {
+            "$ref": "#/components/schemas/GatedDate"
+          },
+          "circumstancesOfDeath": {
+            "$ref": "#/components/schemas/GatedText"
+          },
+          "occupation": {
+            "$ref": "#/components/schemas/GatedText"
+          },
+          "level": {
+            "$ref": "#/components/schemas/GatedText"
+          },
+          "alignment": {
+            "$ref": "#/components/schemas/GatedChoice"
+          },
+          "titles": {
+            "$ref": "#/components/schemas/GatedList"
+          },
+          "languages": {
+            "$ref": "#/components/schemas/GatedList"
+          },
+          "height": {
+            "$ref": "#/components/schemas/GatedText"
+          },
+          "weight": {
+            "$ref": "#/components/schemas/GatedText"
+          },
+          "build": {
+            "$ref": "#/components/schemas/GatedText"
+          },
+          "eyes": {
+            "$ref": "#/components/schemas/GatedText"
+          },
+          "hair": {
+            "$ref": "#/components/schemas/GatedText"
+          },
+          "skin": {
+            "$ref": "#/components/schemas/GatedText"
+          },
+          "distinguishingMarks": {
+            "$ref": "#/components/schemas/GatedText"
           }
         },
         "additionalProperties": false
@@ -4577,11 +4844,67 @@
           "quickFacts": {
             "$ref": "#/components/schemas/CharacterQuickFacts"
           },
+          "naming": {
+            "$ref": "#/components/schemas/CharacterNaming"
+          },
+          "appearance": {
+            "$ref": "#/components/schemas/CharacterAppearance"
+          },
+          "personality": {
+            "$ref": "#/components/schemas/CharacterPersonality"
+          },
+          "mindHistory": {
+            "$ref": "#/components/schemas/CharacterMindHistory"
+          },
+          "social": {
+            "$ref": "#/components/schemas/CharacterSocial"
+          },
           "divine": {
             "$ref": "#/components/schemas/CharacterDivine"
           },
+          "possessions": {
+            "$ref": "#/components/schemas/CharacterPossessions"
+          },
           "dm": {
             "$ref": "#/components/schemas/CharacterDm"
+          }
+        },
+        "additionalProperties": false
+      },
+      "CharacterSocial": {
+        "type": "object",
+        "description": "Social life.",
+        "properties": {
+          "audience": {
+            "$ref": "#/components/schemas/Audience",
+            "description": "Absent: inherits the page's audience. Only ever sent to DMs."
+          },
+          "reign": {
+            "$ref": "#/components/schemas/GatedRichText"
+          },
+          "contacts": {
+            "$ref": "#/components/schemas/GatedRichText"
+          },
+          "familyTies": {
+            "$ref": "#/components/schemas/GatedRichText"
+          },
+          "religiousViews": {
+            "$ref": "#/components/schemas/GatedRichText"
+          },
+          "socialAptitude": {
+            "$ref": "#/components/schemas/GatedRichText"
+          },
+          "mannerisms": {
+            "$ref": "#/components/schemas/GatedRichText"
+          },
+          "hobbies": {
+            "$ref": "#/components/schemas/GatedRichText"
+          },
+          "speech": {
+            "$ref": "#/components/schemas/GatedRichText"
+          },
+          "wealth": {
+            "$ref": "#/components/schemas/GatedRichText"
           }
         },
         "additionalProperties": false
@@ -5094,6 +5417,21 @@
           }
         }
       },
+      "GatedAccount": {
+        "type": "object",
+        "description": "A gated player account.",
+        "properties": {
+          "value": {
+            "type": "string",
+            "format": "uuid",
+            "description": "Absent: the field is empty, or hidden from the viewer."
+          },
+          "audience": {
+            "$ref": "#/components/schemas/Audience",
+            "description": "Absent: none set. Only ever sent to DMs."
+          }
+        }
+      },
       "GatedAccounts": {
         "type": "object",
         "description": "Gated player accounts.",
@@ -5140,12 +5478,43 @@
           }
         }
       },
+      "GatedFixedChoice": {
+        "type": "object",
+        "description": "A gated choice among fixed options.",
+        "properties": {
+          "value": {
+            "$ref": "#/components/schemas/Choice",
+            "description": "Absent: the field is empty, or hidden from the viewer."
+          },
+          "audience": {
+            "$ref": "#/components/schemas/Audience",
+            "description": "Absent: none set. Only ever sent to DMs."
+          }
+        }
+      },
       "GatedGroupedChoice": {
         "type": "object",
         "description": "A gated choice among grouped options.",
         "properties": {
           "value": {
             "$ref": "#/components/schemas/Choice",
+            "description": "Absent: the field is empty, or hidden from the viewer."
+          },
+          "audience": {
+            "$ref": "#/components/schemas/Audience",
+            "description": "Absent: none set. Only ever sent to DMs."
+          }
+        }
+      },
+      "GatedList": {
+        "type": "object",
+        "description": "A gated list of short strings.",
+        "properties": {
+          "value": {
+            "type": "array",
+            "items": {
+              "type": "string"
+            },
             "description": "Absent: the field is empty, or hidden from the viewer."
           },
           "audience": {
@@ -5203,6 +5572,37 @@
         "properties": {
           "value": {
             "$ref": "#/components/schemas/RichTextDoc",
+            "description": "Absent: the field is empty, or hidden from the viewer."
+          },
+          "audience": {
+            "$ref": "#/components/schemas/Audience",
+            "description": "Absent: none set. Only ever sent to DMs."
+          }
+        }
+      },
+      "GatedTags": {
+        "type": "object",
+        "description": "Gated tags (options or free values).",
+        "properties": {
+          "value": {
+            "type": "array",
+            "items": {
+              "$ref": "#/components/schemas/Choice"
+            },
+            "description": "Absent: the field is empty, or hidden from the viewer."
+          },
+          "audience": {
+            "$ref": "#/components/schemas/Audience",
+            "description": "Absent: none set. Only ever sent to DMs."
+          }
+        }
+      },
+      "GatedText": {
+        "type": "object",
+        "description": "A gated line of plain text.",
+        "properties": {
+          "value": {
+            "type": "string",
             "description": "Absent: the field is empty, or hidden from the viewer."
           },
           "audience": {
@@ -5715,11 +6115,152 @@
         "format": "date",
         "description": "A real-world date (`YYYY-MM-DD`)."
       },
+      "RegionAtTheTable": {
+        "type": "object",
+        "description": "At the table: what the party can hear and chase right now.",
+        "properties": {
+          "audience": {
+            "$ref": "#/components/schemas/Audience",
+            "description": "Absent: inherits the page's audience. Only ever sent to DMs."
+          },
+          "rumorsHooks": {
+            "$ref": "#/components/schemas/GatedRichText"
+          },
+          "currentEvents": {
+            "$ref": "#/components/schemas/GatedRichText"
+          }
+        },
+        "additionalProperties": false
+      },
       "RegionDm": {
         "type": "object",
         "description": "DM (always DM-only): the truth behind the rumors, secrets, notes.",
         "properties": {
+          "truthBehindRumors": {
+            "$ref": "#/components/schemas/GatedRichText"
+          },
+          "secrets": {
+            "$ref": "#/components/schemas/GatedRichText"
+          },
           "dmNotes": {
+            "$ref": "#/components/schemas/GatedRichText"
+          }
+        },
+        "additionalProperties": false
+      },
+      "RegionEconomyTravel": {
+        "type": "object",
+        "description": "Economy & travel.",
+        "properties": {
+          "audience": {
+            "$ref": "#/components/schemas/Audience",
+            "description": "Absent: inherits the page's audience. Only ever sent to DMs."
+          },
+          "industryTrade": {
+            "$ref": "#/components/schemas/GatedRichText"
+          },
+          "infrastructure": {
+            "$ref": "#/components/schemas/GatedRichText"
+          },
+          "travelRoutes": {
+            "$ref": "#/components/schemas/GatedRichText"
+          }
+        },
+        "additionalProperties": false
+      },
+      "RegionLand": {
+        "type": "object",
+        "description": "Land: the physical world.",
+        "properties": {
+          "audience": {
+            "$ref": "#/components/schemas/Audience",
+            "description": "Absent: inherits the page's audience. Only ever sent to DMs."
+          },
+          "geography": {
+            "$ref": "#/components/schemas/GatedRichText"
+          },
+          "climateSeasons": {
+            "$ref": "#/components/schemas/GatedRichText"
+          },
+          "ecosystem": {
+            "$ref": "#/components/schemas/GatedRichText"
+          },
+          "faunaFlora": {
+            "$ref": "#/components/schemas/GatedRichText"
+          },
+          "phenomena": {
+            "$ref": "#/components/schemas/GatedRichText"
+          },
+          "naturalResources": {
+            "$ref": "#/components/schemas/GatedRichText"
+          }
+        },
+        "additionalProperties": false
+      },
+      "RegionLore": {
+        "type": "object",
+        "description": "Lore: the past, and what people say about it.",
+        "properties": {
+          "audience": {
+            "$ref": "#/components/schemas/Audience",
+            "description": "Absent: inherits the page's audience. Only ever sent to DMs."
+          },
+          "history": {
+            "$ref": "#/components/schemas/GatedRichText"
+          },
+          "mythsLegends": {
+            "$ref": "#/components/schemas/GatedRichText"
+          },
+          "tourismReputation": {
+            "$ref": "#/components/schemas/GatedRichText"
+          }
+        },
+        "additionalProperties": false
+      },
+      "RegionPeople": {
+        "type": "object",
+        "description": "People: who lives here and how.",
+        "properties": {
+          "audience": {
+            "$ref": "#/components/schemas/Audience",
+            "description": "Absent: inherits the page's audience. Only ever sent to DMs."
+          },
+          "demographics": {
+            "$ref": "#/components/schemas/GatedRichText"
+          },
+          "cultureTraditions": {
+            "$ref": "#/components/schemas/GatedRichText"
+          },
+          "religion": {
+            "$ref": "#/components/schemas/GatedRichText"
+          },
+          "languagesDialects": {
+            "$ref": "#/components/schemas/GatedRichText"
+          }
+        },
+        "additionalProperties": false
+      },
+      "RegionPower": {
+        "type": "object",
+        "description": "Power: who rules, and how order is kept.",
+        "properties": {
+          "audience": {
+            "$ref": "#/components/schemas/Audience",
+            "description": "Absent: inherits the page's audience. Only ever sent to DMs."
+          },
+          "governmentPolitics": {
+            "$ref": "#/components/schemas/GatedRichText"
+          },
+          "lawOrder": {
+            "$ref": "#/components/schemas/GatedRichText"
+          },
+          "militaryDefenses": {
+            "$ref": "#/components/schemas/GatedRichText"
+          },
+          "factions": {
+            "$ref": "#/components/schemas/GatedRichText"
+          },
+          "foreignRelations": {
             "$ref": "#/components/schemas/GatedRichText"
           }
         },
@@ -5735,6 +6276,48 @@
           },
           "regionType": {
             "$ref": "#/components/schemas/GatedChoice"
+          },
+          "otherNames": {
+            "$ref": "#/components/schemas/GatedList"
+          },
+          "pronunciation": {
+            "$ref": "#/components/schemas/GatedText"
+          },
+          "population": {
+            "$ref": "#/components/schemas/GatedText"
+          },
+          "demonym": {
+            "$ref": "#/components/schemas/GatedText"
+          },
+          "peoplesCultures": {
+            "$ref": "#/components/schemas/GatedList"
+          },
+          "languages": {
+            "$ref": "#/components/schemas/GatedList"
+          },
+          "religions": {
+            "$ref": "#/components/schemas/GatedList"
+          },
+          "currency": {
+            "$ref": "#/components/schemas/GatedText"
+          },
+          "area": {
+            "$ref": "#/components/schemas/GatedText"
+          },
+          "climate": {
+            "$ref": "#/components/schemas/GatedText"
+          },
+          "terrain": {
+            "$ref": "#/components/schemas/GatedText"
+          },
+          "dangerLevel": {
+            "$ref": "#/components/schemas/GatedFixedChoice"
+          },
+          "founded": {
+            "$ref": "#/components/schemas/GatedDate"
+          },
+          "dissolved": {
+            "$ref": "#/components/schemas/GatedDate"
           }
         },
         "additionalProperties": false
@@ -5745,6 +6328,24 @@
         "properties": {
           "quickFacts": {
             "$ref": "#/components/schemas/RegionQuickFacts"
+          },
+          "land": {
+            "$ref": "#/components/schemas/RegionLand"
+          },
+          "people": {
+            "$ref": "#/components/schemas/RegionPeople"
+          },
+          "power": {
+            "$ref": "#/components/schemas/RegionPower"
+          },
+          "economyTravel": {
+            "$ref": "#/components/schemas/RegionEconomyTravel"
+          },
+          "lore": {
+            "$ref": "#/components/schemas/RegionLore"
+          },
+          "atTheTable": {
+            "$ref": "#/components/schemas/RegionAtTheTable"
           },
           "dm": {
             "$ref": "#/components/schemas/RegionDm"
@@ -6442,10 +7043,71 @@
         ],
         "description": "A page's sheet, tagged with its kind. Generic articles have none."
       },
+      "SiteAdventureSite": {
+        "type": "object",
+        "description": "Adventure site prompts.",
+        "properties": {
+          "audience": {
+            "$ref": "#/components/schemas/Audience",
+            "description": "Absent: inherits the page's audience. Only ever sent to DMs."
+          },
+          "origin": {
+            "$ref": "#/components/schemas/GatedRichText"
+          },
+          "adventureEntries": {
+            "$ref": "#/components/schemas/GatedRichText"
+          },
+          "adventureDenizens": {
+            "$ref": "#/components/schemas/GatedRichText"
+          },
+          "encounters": {
+            "$ref": "#/components/schemas/GatedRichText"
+          },
+          "adventureHazards": {
+            "$ref": "#/components/schemas/GatedRichText"
+          },
+          "treasure": {
+            "$ref": "#/components/schemas/GatedRichText"
+          },
+          "adventureProperties": {
+            "$ref": "#/components/schemas/GatedRichText"
+          }
+        },
+        "additionalProperties": false
+      },
+      "SiteCommon": {
+        "type": "object",
+        "description": "Prompts for every site (the overview is the page body).",
+        "properties": {
+          "audience": {
+            "$ref": "#/components/schemas/Audience",
+            "description": "Absent: inherits the page's audience. Only ever sent to DMs."
+          },
+          "sensoryImpressions": {
+            "$ref": "#/components/schemas/GatedRichText"
+          },
+          "architecture": {
+            "$ref": "#/components/schemas/GatedRichText"
+          },
+          "history": {
+            "$ref": "#/components/schemas/GatedRichText"
+          },
+          "reputation": {
+            "$ref": "#/components/schemas/GatedRichText"
+          },
+          "rumorsHooks": {
+            "$ref": "#/components/schemas/GatedRichText"
+          }
+        },
+        "additionalProperties": false
+      },
       "SiteDm": {
         "type": "object",
         "description": "DM (always DM-only): secrets, notes.",
         "properties": {
+          "secrets": {
+            "$ref": "#/components/schemas/GatedRichText"
+          },
           "dmNotes": {
             "$ref": "#/components/schemas/GatedRichText"
           }
@@ -6454,7 +7116,7 @@
       },
       "SiteQuickFacts": {
         "type": "object",
-        "description": "Quick facts (the infobox).",
+        "description": "Quick facts (the infobox). Ruler or owner, ruling organization, founder, notable NPCs and\nfactions present are relation-backed fields ([`SiteSheet::RELATION_FIELDS`]).",
         "properties": {
           "audience": {
             "$ref": "#/components/schemas/Audience",
@@ -6463,8 +7125,88 @@
           "siteType": {
             "$ref": "#/components/schemas/GatedGroupedChoice"
           },
+          "otherNames": {
+            "$ref": "#/components/schemas/GatedList"
+          },
+          "pronunciation": {
+            "$ref": "#/components/schemas/GatedText"
+          },
           "currentStatus": {
             "$ref": "#/components/schemas/GatedChoice"
+          },
+          "population": {
+            "$ref": "#/components/schemas/GatedText"
+          },
+          "demonym": {
+            "$ref": "#/components/schemas/GatedText"
+          },
+          "size": {
+            "$ref": "#/components/schemas/GatedText"
+          },
+          "founded": {
+            "$ref": "#/components/schemas/GatedDate"
+          },
+          "destroyed": {
+            "$ref": "#/components/schemas/GatedDate"
+          },
+          "governmentType": {
+            "$ref": "#/components/schemas/GatedText"
+          },
+          "services": {
+            "$ref": "#/components/schemas/GatedTags"
+          },
+          "dangerLevel": {
+            "$ref": "#/components/schemas/GatedFixedChoice"
+          },
+          "levelRange": {
+            "$ref": "#/components/schemas/GatedText"
+          },
+          "explorationStatus": {
+            "$ref": "#/components/schemas/GatedFixedChoice"
+          }
+        },
+        "additionalProperties": false
+      },
+      "SiteSettlement": {
+        "type": "object",
+        "description": "Settlement prompts.",
+        "properties": {
+          "audience": {
+            "$ref": "#/components/schemas/Audience",
+            "description": "Absent: inherits the page's audience. Only ever sent to DMs."
+          },
+          "demographics": {
+            "$ref": "#/components/schemas/GatedRichText"
+          },
+          "government": {
+            "$ref": "#/components/schemas/GatedRichText"
+          },
+          "defenses": {
+            "$ref": "#/components/schemas/GatedRichText"
+          },
+          "industryTrade": {
+            "$ref": "#/components/schemas/GatedRichText"
+          },
+          "infrastructure": {
+            "$ref": "#/components/schemas/GatedRichText"
+          },
+          "districts": {
+            "$ref": "#/components/schemas/GatedRichText"
+          },
+          "assets": {
+            "$ref": "#/components/schemas/GatedRichText"
+          },
+          "guildsFactions": {
+            "$ref": "#/components/schemas/GatedRichText"
+          },
+          "pointsOfInterest": {
+            "$ref": "#/components/schemas/GatedRichText"
+          },
+          "geography": {
+            "$ref": "#/components/schemas/GatedRichText"
+          },
+          "naturalResources": {
+            "$ref": "#/components/schemas/GatedRichText"
           }
         },
         "additionalProperties": false
@@ -6476,8 +7218,58 @@
           "quickFacts": {
             "$ref": "#/components/schemas/SiteQuickFacts"
           },
+          "common": {
+            "$ref": "#/components/schemas/SiteCommon"
+          },
+          "settlement": {
+            "$ref": "#/components/schemas/SiteSettlement"
+          },
+          "structure": {
+            "$ref": "#/components/schemas/SiteStructure"
+          },
+          "adventureSite": {
+            "$ref": "#/components/schemas/SiteAdventureSite"
+          },
           "dm": {
             "$ref": "#/components/schemas/SiteDm"
+          }
+        },
+        "additionalProperties": false
+      },
+      "SiteStructure": {
+        "type": "object",
+        "description": "Structure prompts. Prompts that the adventure site group repeats carry their group's name,\nbecause field keys are unique across a sheet.",
+        "properties": {
+          "audience": {
+            "$ref": "#/components/schemas/Audience",
+            "description": "Absent: inherits the page's audience. Only ever sent to DMs."
+          },
+          "purpose": {
+            "$ref": "#/components/schemas/GatedRichText"
+          },
+          "layout": {
+            "$ref": "#/components/schemas/GatedRichText"
+          },
+          "structureEntries": {
+            "$ref": "#/components/schemas/GatedRichText"
+          },
+          "structureDenizens": {
+            "$ref": "#/components/schemas/GatedRichText"
+          },
+          "contents": {
+            "$ref": "#/components/schemas/GatedRichText"
+          },
+          "valuables": {
+            "$ref": "#/components/schemas/GatedRichText"
+          },
+          "structureHazards": {
+            "$ref": "#/components/schemas/GatedRichText"
+          },
+          "structureProperties": {
+            "$ref": "#/components/schemas/GatedRichText"
+          },
+          "alterations": {
+            "$ref": "#/components/schemas/GatedRichText"
           }
         },
         "additionalProperties": false

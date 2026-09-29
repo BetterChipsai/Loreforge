@@ -741,28 +741,148 @@ export interface components {
             currentPassword: string;
             newPassword: string;
         };
-        /** @description Divine (only when the character type is deity). */
+        /** @description Appearance. */
+        CharacterAppearance: {
+            /** @description Absent: inherits the page's audience. Only ever sent to DMs. */
+            audience?: components["schemas"]["Audience"];
+            physicalCondition?: components["schemas"]["GatedRichText"];
+            bodyFeatures?: components["schemas"]["GatedRichText"];
+            facialFeatures?: components["schemas"]["GatedRichText"];
+            identifyingCharacteristics?: components["schemas"]["GatedRichText"];
+            physicalQuirks?: components["schemas"]["GatedRichText"];
+            specialAbilities?: components["schemas"]["GatedRichText"];
+            apparel?: components["schemas"]["GatedRichText"];
+            specializedEquipment?: components["schemas"]["GatedRichText"];
+        };
+        /** @description Divine (only when the character type is deity). Worshippers are relation-backed. */
         CharacterDivine: {
             /** @description Absent: inherits the page's audience. Only ever sent to DMs. */
             audience?: components["schemas"]["Audience"];
             divineDomains?: components["schemas"]["GatedRichText"];
+            artifacts?: components["schemas"]["GatedRichText"];
+            holyBooks?: components["schemas"]["GatedRichText"];
+            symbols?: components["schemas"]["GatedRichText"];
+            tenets?: components["schemas"]["GatedRichText"];
+            holidays?: components["schemas"]["GatedRichText"];
+            divineGoals?: components["schemas"]["GatedRichText"];
         };
         /** @description DM (always DM-only): roleplaying notes, secrets and plot hooks, notes. */
         CharacterDm: {
+            roleplaying?: components["schemas"]["GatedRichText"];
+            secrets?: components["schemas"]["GatedRichText"];
             dmNotes?: components["schemas"]["GatedRichText"];
         };
-        /** @description Quick facts (the infobox). */
+        /** @description Mind and history. */
+        CharacterMindHistory: {
+            /** @description Absent: inherits the page's audience. Only ever sent to DMs. */
+            audience?: components["schemas"]["Audience"];
+            personalHistory?: components["schemas"]["GatedRichText"];
+            education?: components["schemas"]["GatedRichText"];
+            employment?: components["schemas"]["GatedRichText"];
+            accomplishments?: components["schemas"]["GatedRichText"];
+            failures?: components["schemas"]["GatedRichText"];
+            mentalTrauma?: components["schemas"]["GatedRichText"];
+            intellectualCharacteristics?: components["schemas"]["GatedRichText"];
+            morality?: components["schemas"]["GatedRichText"];
+            taboos?: components["schemas"]["GatedRichText"];
+            genderIdentity?: components["schemas"]["GatedRichText"];
+            sexuality?: components["schemas"]["GatedRichText"];
+        };
+        /** @description Naming (SPEC §6.1 "Naming & header"). The display title is the page title. */
+        CharacterNaming: {
+            /** @description Absent: inherits the page's audience. Only ever sent to DMs. */
+            audience?: components["schemas"]["Audience"];
+            honorific?: components["schemas"]["GatedText"];
+            givenName?: components["schemas"]["GatedText"];
+            middleNames?: components["schemas"]["GatedText"];
+            familyName?: components["schemas"]["GatedText"];
+            birthName?: components["schemas"]["GatedText"];
+            suffix?: components["schemas"]["GatedText"];
+            epithet?: components["schemas"]["GatedText"];
+            otherNames?: components["schemas"]["GatedList"];
+            pronunciation?: components["schemas"]["GatedText"];
+            epigraph?: components["schemas"]["GatedLongText"];
+        };
+        /** @description Personality, with a traits tag list (curated keys or the DM's own). */
+        CharacterPersonality: {
+            /** @description Absent: inherits the page's audience. Only ever sent to DMs. */
+            audience?: components["schemas"]["Audience"];
+            traits?: components["schemas"]["GatedTags"];
+            motivation?: components["schemas"]["GatedRichText"];
+            savviesIneptitudes?: components["schemas"]["GatedRichText"];
+            likesDislikes?: components["schemas"]["GatedRichText"];
+            virtues?: components["schemas"]["GatedRichText"];
+            vices?: components["schemas"]["GatedRichText"];
+            quirks?: components["schemas"]["GatedRichText"];
+            hygiene?: components["schemas"]["GatedRichText"];
+        };
+        /** @description Possessions and abilities (free text; statblocks are SPEC §13). */
+        CharacterPossessions: {
+            /** @description Absent: inherits the page's audience. Only ever sent to DMs. */
+            audience?: components["schemas"]["Audience"];
+            notableItems?: components["schemas"]["GatedRichText"];
+            spellsPowers?: components["schemas"]["GatedRichText"];
+            skillsStats?: components["schemas"]["GatedRichText"];
+        };
+        /**
+         * @description Quick facts (the infobox). Species, birth and death places, whereabouts and affiliations
+         *     are relation-backed fields placed among these (see `RELATION_FIELDS`).
+         */
         CharacterQuickFacts: {
             /** @description Absent: inherits the page's audience. Only ever sent to DMs. */
             audience?: components["schemas"]["Audience"];
             characterType?: components["schemas"]["GatedChoice"];
             status?: components["schemas"]["GatedChoice"];
+            /** @description Only for player characters (a field condition): who plays them. */
+            playerAccount?: components["schemas"]["GatedAccount"];
+            /** @description A species without a page of its own (the `species` relation links one that has). */
+            speciesText?: components["schemas"]["GatedText"];
+            ethnicity?: components["schemas"]["GatedText"];
+            sex?: components["schemas"]["GatedText"];
+            gender?: components["schemas"]["GatedText"];
+            pronouns?: components["schemas"]["GatedText"];
+            age?: components["schemas"]["GatedText"];
+            dateOfBirth?: components["schemas"]["GatedDate"];
+            dateOfDeath?: components["schemas"]["GatedDate"];
+            circumstancesOfDeath?: components["schemas"]["GatedText"];
+            occupation?: components["schemas"]["GatedText"];
+            level?: components["schemas"]["GatedText"];
+            alignment?: components["schemas"]["GatedChoice"];
+            titles?: components["schemas"]["GatedList"];
+            languages?: components["schemas"]["GatedList"];
+            height?: components["schemas"]["GatedText"];
+            weight?: components["schemas"]["GatedText"];
+            build?: components["schemas"]["GatedText"];
+            eyes?: components["schemas"]["GatedText"];
+            hair?: components["schemas"]["GatedText"];
+            skin?: components["schemas"]["GatedText"];
+            distinguishingMarks?: components["schemas"]["GatedText"];
         };
         /** @description The character sheet (SPEC §6.1). */
         CharacterSheet: {
             quickFacts?: components["schemas"]["CharacterQuickFacts"];
+            naming?: components["schemas"]["CharacterNaming"];
+            appearance?: components["schemas"]["CharacterAppearance"];
+            personality?: components["schemas"]["CharacterPersonality"];
+            mindHistory?: components["schemas"]["CharacterMindHistory"];
+            social?: components["schemas"]["CharacterSocial"];
             divine?: components["schemas"]["CharacterDivine"];
+            possessions?: components["schemas"]["CharacterPossessions"];
             dm?: components["schemas"]["CharacterDm"];
+        };
+        /** @description Social life. */
+        CharacterSocial: {
+            /** @description Absent: inherits the page's audience. Only ever sent to DMs. */
+            audience?: components["schemas"]["Audience"];
+            reign?: components["schemas"]["GatedRichText"];
+            contacts?: components["schemas"]["GatedRichText"];
+            familyTies?: components["schemas"]["GatedRichText"];
+            religiousViews?: components["schemas"]["GatedRichText"];
+            socialAptitude?: components["schemas"]["GatedRichText"];
+            mannerisms?: components["schemas"]["GatedRichText"];
+            hobbies?: components["schemas"]["GatedRichText"];
+            speech?: components["schemas"]["GatedRichText"];
+            wealth?: components["schemas"]["GatedRichText"];
         };
         /** @description A chosen option: one of the field's option keys, or (for fields that allow it) a free value. */
         Choice: {
@@ -888,6 +1008,16 @@ export interface components {
             key: string;
             value: components["schemas"]["FactValue"];
         };
+        /** @description A gated player account. */
+        GatedAccount: {
+            /**
+             * Format: uuid
+             * @description Absent: the field is empty, or hidden from the viewer.
+             */
+            value?: string;
+            /** @description Absent: none set. Only ever sent to DMs. */
+            audience?: components["schemas"]["Audience"];
+        };
         /** @description Gated player accounts. */
         GatedAccounts: {
             /** @description Absent: the field is empty, or hidden from the viewer. */
@@ -909,10 +1039,24 @@ export interface components {
             /** @description Absent: none set. Only ever sent to DMs. */
             audience?: components["schemas"]["Audience"];
         };
+        /** @description A gated choice among fixed options. */
+        GatedFixedChoice: {
+            /** @description Absent: the field is empty, or hidden from the viewer. */
+            value?: components["schemas"]["Choice"];
+            /** @description Absent: none set. Only ever sent to DMs. */
+            audience?: components["schemas"]["Audience"];
+        };
         /** @description A gated choice among grouped options. */
         GatedGroupedChoice: {
             /** @description Absent: the field is empty, or hidden from the viewer. */
             value?: components["schemas"]["Choice"];
+            /** @description Absent: none set. Only ever sent to DMs. */
+            audience?: components["schemas"]["Audience"];
+        };
+        /** @description A gated list of short strings. */
+        GatedList: {
+            /** @description Absent: the field is empty, or hidden from the viewer. */
+            value?: string[];
             /** @description Absent: none set. Only ever sent to DMs. */
             audience?: components["schemas"]["Audience"];
         };
@@ -944,6 +1088,20 @@ export interface components {
         GatedRichText: {
             /** @description Absent: the field is empty, or hidden from the viewer. */
             value?: components["schemas"]["RichTextDoc"];
+            /** @description Absent: none set. Only ever sent to DMs. */
+            audience?: components["schemas"]["Audience"];
+        };
+        /** @description Gated tags (options or free values). */
+        GatedTags: {
+            /** @description Absent: the field is empty, or hidden from the viewer. */
+            value?: components["schemas"]["Choice"][];
+            /** @description Absent: none set. Only ever sent to DMs. */
+            audience?: components["schemas"]["Audience"];
+        };
+        /** @description A gated line of plain text. */
+        GatedText: {
+            /** @description Absent: the field is empty, or hidden from the viewer. */
+            value?: string;
             /** @description Absent: none set. Only ever sent to DMs. */
             audience?: components["schemas"]["Audience"];
         };
@@ -1103,19 +1261,94 @@ export interface components {
          * @description A real-world date (`YYYY-MM-DD`).
          */
         RealDate: string;
+        /** @description At the table: what the party can hear and chase right now. */
+        RegionAtTheTable: {
+            /** @description Absent: inherits the page's audience. Only ever sent to DMs. */
+            audience?: components["schemas"]["Audience"];
+            rumorsHooks?: components["schemas"]["GatedRichText"];
+            currentEvents?: components["schemas"]["GatedRichText"];
+        };
         /** @description DM (always DM-only): the truth behind the rumors, secrets, notes. */
         RegionDm: {
+            truthBehindRumors?: components["schemas"]["GatedRichText"];
+            secrets?: components["schemas"]["GatedRichText"];
             dmNotes?: components["schemas"]["GatedRichText"];
+        };
+        /** @description Economy & travel. */
+        RegionEconomyTravel: {
+            /** @description Absent: inherits the page's audience. Only ever sent to DMs. */
+            audience?: components["schemas"]["Audience"];
+            industryTrade?: components["schemas"]["GatedRichText"];
+            infrastructure?: components["schemas"]["GatedRichText"];
+            travelRoutes?: components["schemas"]["GatedRichText"];
+        };
+        /** @description Land: the physical world. */
+        RegionLand: {
+            /** @description Absent: inherits the page's audience. Only ever sent to DMs. */
+            audience?: components["schemas"]["Audience"];
+            geography?: components["schemas"]["GatedRichText"];
+            climateSeasons?: components["schemas"]["GatedRichText"];
+            ecosystem?: components["schemas"]["GatedRichText"];
+            faunaFlora?: components["schemas"]["GatedRichText"];
+            phenomena?: components["schemas"]["GatedRichText"];
+            naturalResources?: components["schemas"]["GatedRichText"];
+        };
+        /** @description Lore: the past, and what people say about it. */
+        RegionLore: {
+            /** @description Absent: inherits the page's audience. Only ever sent to DMs. */
+            audience?: components["schemas"]["Audience"];
+            history?: components["schemas"]["GatedRichText"];
+            mythsLegends?: components["schemas"]["GatedRichText"];
+            tourismReputation?: components["schemas"]["GatedRichText"];
+        };
+        /** @description People: who lives here and how. */
+        RegionPeople: {
+            /** @description Absent: inherits the page's audience. Only ever sent to DMs. */
+            audience?: components["schemas"]["Audience"];
+            demographics?: components["schemas"]["GatedRichText"];
+            cultureTraditions?: components["schemas"]["GatedRichText"];
+            religion?: components["schemas"]["GatedRichText"];
+            languagesDialects?: components["schemas"]["GatedRichText"];
+        };
+        /** @description Power: who rules, and how order is kept. */
+        RegionPower: {
+            /** @description Absent: inherits the page's audience. Only ever sent to DMs. */
+            audience?: components["schemas"]["Audience"];
+            governmentPolitics?: components["schemas"]["GatedRichText"];
+            lawOrder?: components["schemas"]["GatedRichText"];
+            militaryDefenses?: components["schemas"]["GatedRichText"];
+            factions?: components["schemas"]["GatedRichText"];
+            foreignRelations?: components["schemas"]["GatedRichText"];
         };
         /** @description Quick facts (the infobox). */
         RegionQuickFacts: {
             /** @description Absent: inherits the page's audience. Only ever sent to DMs. */
             audience?: components["schemas"]["Audience"];
             regionType?: components["schemas"]["GatedChoice"];
+            otherNames?: components["schemas"]["GatedList"];
+            pronunciation?: components["schemas"]["GatedText"];
+            population?: components["schemas"]["GatedText"];
+            demonym?: components["schemas"]["GatedText"];
+            peoplesCultures?: components["schemas"]["GatedList"];
+            languages?: components["schemas"]["GatedList"];
+            religions?: components["schemas"]["GatedList"];
+            currency?: components["schemas"]["GatedText"];
+            area?: components["schemas"]["GatedText"];
+            climate?: components["schemas"]["GatedText"];
+            terrain?: components["schemas"]["GatedText"];
+            dangerLevel?: components["schemas"]["GatedFixedChoice"];
+            founded?: components["schemas"]["GatedDate"];
+            dissolved?: components["schemas"]["GatedDate"];
         };
         /** @description The region sheet (SPEC §6.2). */
         RegionSheet: {
             quickFacts?: components["schemas"]["RegionQuickFacts"];
+            land?: components["schemas"]["RegionLand"];
+            people?: components["schemas"]["RegionPeople"];
+            power?: components["schemas"]["RegionPower"];
+            economyTravel?: components["schemas"]["RegionEconomyTravel"];
+            lore?: components["schemas"]["RegionLore"];
+            atTheTable?: components["schemas"]["RegionAtTheTable"];
             dm?: components["schemas"]["RegionDm"];
         };
         /** @description What only DMs see about a relation: its audiences and the raw stored orientation, for editing. */
@@ -1319,21 +1552,96 @@ export interface components {
             /** @enum {string} */
             kind: "sessionLog";
         });
+        /** @description Adventure site prompts. */
+        SiteAdventureSite: {
+            /** @description Absent: inherits the page's audience. Only ever sent to DMs. */
+            audience?: components["schemas"]["Audience"];
+            origin?: components["schemas"]["GatedRichText"];
+            adventureEntries?: components["schemas"]["GatedRichText"];
+            adventureDenizens?: components["schemas"]["GatedRichText"];
+            encounters?: components["schemas"]["GatedRichText"];
+            adventureHazards?: components["schemas"]["GatedRichText"];
+            treasure?: components["schemas"]["GatedRichText"];
+            adventureProperties?: components["schemas"]["GatedRichText"];
+        };
+        /** @description Prompts for every site (the overview is the page body). */
+        SiteCommon: {
+            /** @description Absent: inherits the page's audience. Only ever sent to DMs. */
+            audience?: components["schemas"]["Audience"];
+            sensoryImpressions?: components["schemas"]["GatedRichText"];
+            architecture?: components["schemas"]["GatedRichText"];
+            history?: components["schemas"]["GatedRichText"];
+            reputation?: components["schemas"]["GatedRichText"];
+            rumorsHooks?: components["schemas"]["GatedRichText"];
+        };
         /** @description DM (always DM-only): secrets, notes. */
         SiteDm: {
+            secrets?: components["schemas"]["GatedRichText"];
             dmNotes?: components["schemas"]["GatedRichText"];
         };
-        /** @description Quick facts (the infobox). */
+        /**
+         * @description Quick facts (the infobox). Ruler or owner, ruling organization, founder, notable NPCs and
+         *     factions present are relation-backed fields ([`SiteSheet::RELATION_FIELDS`]).
+         */
         SiteQuickFacts: {
             /** @description Absent: inherits the page's audience. Only ever sent to DMs. */
             audience?: components["schemas"]["Audience"];
             siteType?: components["schemas"]["GatedGroupedChoice"];
+            otherNames?: components["schemas"]["GatedList"];
+            pronunciation?: components["schemas"]["GatedText"];
             currentStatus?: components["schemas"]["GatedChoice"];
+            population?: components["schemas"]["GatedText"];
+            demonym?: components["schemas"]["GatedText"];
+            size?: components["schemas"]["GatedText"];
+            founded?: components["schemas"]["GatedDate"];
+            destroyed?: components["schemas"]["GatedDate"];
+            governmentType?: components["schemas"]["GatedText"];
+            services?: components["schemas"]["GatedTags"];
+            dangerLevel?: components["schemas"]["GatedFixedChoice"];
+            levelRange?: components["schemas"]["GatedText"];
+            explorationStatus?: components["schemas"]["GatedFixedChoice"];
+        };
+        /** @description Settlement prompts. */
+        SiteSettlement: {
+            /** @description Absent: inherits the page's audience. Only ever sent to DMs. */
+            audience?: components["schemas"]["Audience"];
+            demographics?: components["schemas"]["GatedRichText"];
+            government?: components["schemas"]["GatedRichText"];
+            defenses?: components["schemas"]["GatedRichText"];
+            industryTrade?: components["schemas"]["GatedRichText"];
+            infrastructure?: components["schemas"]["GatedRichText"];
+            districts?: components["schemas"]["GatedRichText"];
+            assets?: components["schemas"]["GatedRichText"];
+            guildsFactions?: components["schemas"]["GatedRichText"];
+            pointsOfInterest?: components["schemas"]["GatedRichText"];
+            geography?: components["schemas"]["GatedRichText"];
+            naturalResources?: components["schemas"]["GatedRichText"];
         };
         /** @description The site sheet (SPEC §6.3). */
         SiteSheet: {
             quickFacts?: components["schemas"]["SiteQuickFacts"];
+            common?: components["schemas"]["SiteCommon"];
+            settlement?: components["schemas"]["SiteSettlement"];
+            structure?: components["schemas"]["SiteStructure"];
+            adventureSite?: components["schemas"]["SiteAdventureSite"];
             dm?: components["schemas"]["SiteDm"];
+        };
+        /**
+         * @description Structure prompts. Prompts that the adventure site group repeats carry their group's name,
+         *     because field keys are unique across a sheet.
+         */
+        SiteStructure: {
+            /** @description Absent: inherits the page's audience. Only ever sent to DMs. */
+            audience?: components["schemas"]["Audience"];
+            purpose?: components["schemas"]["GatedRichText"];
+            layout?: components["schemas"]["GatedRichText"];
+            structureEntries?: components["schemas"]["GatedRichText"];
+            structureDenizens?: components["schemas"]["GatedRichText"];
+            contents?: components["schemas"]["GatedRichText"];
+            valuables?: components["schemas"]["GatedRichText"];
+            structureHazards?: components["schemas"]["GatedRichText"];
+            structureProperties?: components["schemas"]["GatedRichText"];
+            alterations?: components["schemas"]["GatedRichText"];
         };
         /** @description Where in a sheet something sits. */
         SlotRef: {

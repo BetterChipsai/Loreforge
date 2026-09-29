@@ -50,6 +50,680 @@ export const KIND_META = {
               "custom": true,
               "max": 0,
               "defaultAudience": "inherit"
+            },
+            {
+              "key": "playerAccount",
+              "type": "account",
+              "custom": false,
+              "max": 0,
+              "defaultAudience": "inherit"
+            },
+            {
+              "key": "speciesText",
+              "type": "text",
+              "custom": false,
+              "max": 200,
+              "defaultAudience": "inherit"
+            },
+            {
+              "key": "ethnicity",
+              "type": "text",
+              "custom": false,
+              "max": 200,
+              "defaultAudience": "inherit"
+            },
+            {
+              "key": "sex",
+              "type": "text",
+              "custom": false,
+              "max": 200,
+              "defaultAudience": "inherit"
+            },
+            {
+              "key": "gender",
+              "type": "text",
+              "custom": false,
+              "max": 200,
+              "defaultAudience": "inherit"
+            },
+            {
+              "key": "pronouns",
+              "type": "text",
+              "custom": false,
+              "max": 200,
+              "defaultAudience": "inherit"
+            },
+            {
+              "key": "age",
+              "type": "text",
+              "custom": false,
+              "max": 200,
+              "defaultAudience": "inherit"
+            },
+            {
+              "key": "dateOfBirth",
+              "type": "date",
+              "custom": false,
+              "max": 0,
+              "defaultAudience": "inherit"
+            },
+            {
+              "key": "dateOfDeath",
+              "type": "date",
+              "custom": false,
+              "max": 0,
+              "defaultAudience": "inherit"
+            },
+            {
+              "key": "circumstancesOfDeath",
+              "type": "text",
+              "custom": false,
+              "max": 200,
+              "defaultAudience": "inherit"
+            },
+            {
+              "key": "occupation",
+              "type": "text",
+              "custom": false,
+              "max": 200,
+              "defaultAudience": "inherit"
+            },
+            {
+              "key": "level",
+              "type": "text",
+              "custom": false,
+              "max": 200,
+              "defaultAudience": "inherit"
+            },
+            {
+              "key": "alignment",
+              "type": "select",
+              "options": [
+                "lawfulGood",
+                "neutralGood",
+                "chaoticGood",
+                "lawfulNeutral",
+                "neutral",
+                "chaoticNeutral",
+                "lawfulEvil",
+                "neutralEvil",
+                "chaoticEvil",
+                "unaligned"
+              ],
+              "custom": true,
+              "max": 0,
+              "defaultAudience": "inherit"
+            },
+            {
+              "key": "titles",
+              "type": "list",
+              "custom": false,
+              "max": 50,
+              "defaultAudience": "inherit"
+            },
+            {
+              "key": "languages",
+              "type": "list",
+              "custom": false,
+              "max": 50,
+              "defaultAudience": "inherit"
+            },
+            {
+              "key": "height",
+              "type": "text",
+              "custom": false,
+              "max": 200,
+              "defaultAudience": "inherit"
+            },
+            {
+              "key": "weight",
+              "type": "text",
+              "custom": false,
+              "max": 200,
+              "defaultAudience": "inherit"
+            },
+            {
+              "key": "build",
+              "type": "text",
+              "custom": false,
+              "max": 200,
+              "defaultAudience": "inherit"
+            },
+            {
+              "key": "eyes",
+              "type": "text",
+              "custom": false,
+              "max": 200,
+              "defaultAudience": "inherit"
+            },
+            {
+              "key": "hair",
+              "type": "text",
+              "custom": false,
+              "max": 200,
+              "defaultAudience": "inherit"
+            },
+            {
+              "key": "skin",
+              "type": "text",
+              "custom": false,
+              "max": 200,
+              "defaultAudience": "inherit"
+            },
+            {
+              "key": "distinguishingMarks",
+              "type": "text",
+              "custom": false,
+              "max": 200,
+              "defaultAudience": "inherit"
+            }
+          ]
+        },
+        {
+          "key": "naming",
+          "dmOnly": false,
+          "fields": [
+            {
+              "key": "honorific",
+              "type": "text",
+              "custom": false,
+              "max": 200,
+              "defaultAudience": "inherit"
+            },
+            {
+              "key": "givenName",
+              "type": "text",
+              "custom": false,
+              "max": 200,
+              "defaultAudience": "inherit"
+            },
+            {
+              "key": "middleNames",
+              "type": "text",
+              "custom": false,
+              "max": 200,
+              "defaultAudience": "inherit"
+            },
+            {
+              "key": "familyName",
+              "type": "text",
+              "custom": false,
+              "max": 200,
+              "defaultAudience": "inherit"
+            },
+            {
+              "key": "birthName",
+              "type": "text",
+              "custom": false,
+              "max": 200,
+              "defaultAudience": "inherit"
+            },
+            {
+              "key": "suffix",
+              "type": "text",
+              "custom": false,
+              "max": 200,
+              "defaultAudience": "inherit"
+            },
+            {
+              "key": "epithet",
+              "type": "text",
+              "custom": false,
+              "max": 200,
+              "defaultAudience": "inherit"
+            },
+            {
+              "key": "otherNames",
+              "type": "list",
+              "custom": false,
+              "max": 50,
+              "defaultAudience": "inherit"
+            },
+            {
+              "key": "pronunciation",
+              "type": "text",
+              "custom": false,
+              "max": 200,
+              "defaultAudience": "inherit"
+            },
+            {
+              "key": "epigraph",
+              "type": "longText",
+              "custom": false,
+              "max": 4000,
+              "defaultAudience": "inherit"
+            }
+          ]
+        },
+        {
+          "key": "appearance",
+          "dmOnly": false,
+          "fields": [
+            {
+              "key": "physicalCondition",
+              "type": "richText",
+              "custom": false,
+              "max": 0,
+              "defaultAudience": "inherit"
+            },
+            {
+              "key": "bodyFeatures",
+              "type": "richText",
+              "custom": false,
+              "max": 0,
+              "defaultAudience": "inherit"
+            },
+            {
+              "key": "facialFeatures",
+              "type": "richText",
+              "custom": false,
+              "max": 0,
+              "defaultAudience": "inherit"
+            },
+            {
+              "key": "identifyingCharacteristics",
+              "type": "richText",
+              "custom": false,
+              "max": 0,
+              "defaultAudience": "inherit"
+            },
+            {
+              "key": "physicalQuirks",
+              "type": "richText",
+              "custom": false,
+              "max": 0,
+              "defaultAudience": "inherit"
+            },
+            {
+              "key": "specialAbilities",
+              "type": "richText",
+              "custom": false,
+              "max": 0,
+              "defaultAudience": "inherit"
+            },
+            {
+              "key": "apparel",
+              "type": "richText",
+              "custom": false,
+              "max": 0,
+              "defaultAudience": "inherit"
+            },
+            {
+              "key": "specializedEquipment",
+              "type": "richText",
+              "custom": false,
+              "max": 0,
+              "defaultAudience": "inherit"
+            }
+          ]
+        },
+        {
+          "key": "personality",
+          "dmOnly": false,
+          "fields": [
+            {
+              "key": "traits",
+              "type": "multiSelect",
+              "options": [
+                "absentMinded",
+                "adventurous",
+                "affectionate",
+                "aggressive",
+                "aloof",
+                "ambitious",
+                "analytical",
+                "anxious",
+                "apathetic",
+                "arrogant",
+                "bitter",
+                "blunt",
+                "boastful",
+                "brave",
+                "calm",
+                "carefree",
+                "cautious",
+                "charismatic",
+                "charming",
+                "cheerful",
+                "cold",
+                "compassionate",
+                "competitive",
+                "condescending",
+                "confident",
+                "conscientious",
+                "considerate",
+                "courteous",
+                "cowardly",
+                "creative",
+                "cruel",
+                "cunning",
+                "curious",
+                "cynical",
+                "deceitful",
+                "determined",
+                "devout",
+                "diligent",
+                "diplomatic",
+                "disciplined",
+                "dishonest",
+                "domineering",
+                "dramatic",
+                "dreamy",
+                "eccentric",
+                "empathetic",
+                "energetic",
+                "enigmatic",
+                "envious",
+                "extroverted",
+                "fair",
+                "fanatical",
+                "foolish",
+                "forgiving",
+                "formal",
+                "friendly",
+                "frugal",
+                "funny",
+                "generous",
+                "gentle",
+                "gluttonous",
+                "gossipy",
+                "grateful",
+                "greedy",
+                "grumpy",
+                "gullible",
+                "helpful",
+                "honest",
+                "honorable",
+                "hotHeaded",
+                "humble",
+                "hypocritical",
+                "idealistic",
+                "imaginative",
+                "impatient",
+                "impulsive",
+                "indecisive",
+                "independent",
+                "insecure",
+                "introverted",
+                "irresponsible",
+                "jealous",
+                "kind",
+                "laconic",
+                "lazy",
+                "loyal",
+                "manipulative",
+                "melancholic",
+                "merciful",
+                "mischievous",
+                "moody",
+                "naive",
+                "nostalgic",
+                "obedient",
+                "observant",
+                "obsessive",
+                "openMinded",
+                "optimistic",
+                "organized",
+                "overconfident",
+                "passionate",
+                "patient",
+                "pessimistic",
+                "petty",
+                "playful",
+                "possessive",
+                "pragmatic",
+                "prejudiced",
+                "principled",
+                "protective",
+                "proud",
+                "quarrelsome",
+                "rebellious",
+                "reckless",
+                "resentful",
+                "reserved",
+                "resilient",
+                "resourceful",
+                "responsible",
+                "restless",
+                "rude",
+                "ruthless",
+                "sarcastic",
+                "secretive",
+                "selfish",
+                "selfless",
+                "sensitive",
+                "serious",
+                "shy",
+                "skeptical",
+                "solitary",
+                "spiteful",
+                "spontaneous",
+                "stingy",
+                "stoic",
+                "stubborn",
+                "studious",
+                "superstitious",
+                "suspicious",
+                "tactless",
+                "talkative",
+                "tolerant",
+                "traditional",
+                "treacherous",
+                "trustworthy",
+                "unpredictable",
+                "vain",
+                "vengeful",
+                "violent",
+                "warm",
+                "whimsical",
+                "wise",
+                "withdrawn",
+                "witty"
+              ],
+              "custom": true,
+              "max": 200,
+              "defaultAudience": "inherit"
+            },
+            {
+              "key": "motivation",
+              "type": "richText",
+              "custom": false,
+              "max": 0,
+              "defaultAudience": "inherit"
+            },
+            {
+              "key": "savviesIneptitudes",
+              "type": "richText",
+              "custom": false,
+              "max": 0,
+              "defaultAudience": "inherit"
+            },
+            {
+              "key": "likesDislikes",
+              "type": "richText",
+              "custom": false,
+              "max": 0,
+              "defaultAudience": "inherit"
+            },
+            {
+              "key": "virtues",
+              "type": "richText",
+              "custom": false,
+              "max": 0,
+              "defaultAudience": "inherit"
+            },
+            {
+              "key": "vices",
+              "type": "richText",
+              "custom": false,
+              "max": 0,
+              "defaultAudience": "inherit"
+            },
+            {
+              "key": "quirks",
+              "type": "richText",
+              "custom": false,
+              "max": 0,
+              "defaultAudience": "inherit"
+            },
+            {
+              "key": "hygiene",
+              "type": "richText",
+              "custom": false,
+              "max": 0,
+              "defaultAudience": "inherit"
+            }
+          ]
+        },
+        {
+          "key": "mindHistory",
+          "dmOnly": false,
+          "fields": [
+            {
+              "key": "personalHistory",
+              "type": "richText",
+              "custom": false,
+              "max": 0,
+              "defaultAudience": "inherit"
+            },
+            {
+              "key": "education",
+              "type": "richText",
+              "custom": false,
+              "max": 0,
+              "defaultAudience": "inherit"
+            },
+            {
+              "key": "employment",
+              "type": "richText",
+              "custom": false,
+              "max": 0,
+              "defaultAudience": "inherit"
+            },
+            {
+              "key": "accomplishments",
+              "type": "richText",
+              "custom": false,
+              "max": 0,
+              "defaultAudience": "inherit"
+            },
+            {
+              "key": "failures",
+              "type": "richText",
+              "custom": false,
+              "max": 0,
+              "defaultAudience": "inherit"
+            },
+            {
+              "key": "mentalTrauma",
+              "type": "richText",
+              "custom": false,
+              "max": 0,
+              "defaultAudience": "inherit"
+            },
+            {
+              "key": "intellectualCharacteristics",
+              "type": "richText",
+              "custom": false,
+              "max": 0,
+              "defaultAudience": "inherit"
+            },
+            {
+              "key": "morality",
+              "type": "richText",
+              "custom": false,
+              "max": 0,
+              "defaultAudience": "inherit"
+            },
+            {
+              "key": "taboos",
+              "type": "richText",
+              "custom": false,
+              "max": 0,
+              "defaultAudience": "inherit"
+            },
+            {
+              "key": "genderIdentity",
+              "type": "richText",
+              "custom": false,
+              "max": 0,
+              "defaultAudience": "inherit"
+            },
+            {
+              "key": "sexuality",
+              "type": "richText",
+              "custom": false,
+              "max": 0,
+              "defaultAudience": "inherit"
+            }
+          ]
+        },
+        {
+          "key": "social",
+          "dmOnly": false,
+          "fields": [
+            {
+              "key": "reign",
+              "type": "richText",
+              "custom": false,
+              "max": 0,
+              "defaultAudience": "inherit"
+            },
+            {
+              "key": "contacts",
+              "type": "richText",
+              "custom": false,
+              "max": 0,
+              "defaultAudience": "inherit"
+            },
+            {
+              "key": "familyTies",
+              "type": "richText",
+              "custom": false,
+              "max": 0,
+              "defaultAudience": "inherit"
+            },
+            {
+              "key": "religiousViews",
+              "type": "richText",
+              "custom": false,
+              "max": 0,
+              "defaultAudience": "inherit"
+            },
+            {
+              "key": "socialAptitude",
+              "type": "richText",
+              "custom": false,
+              "max": 0,
+              "defaultAudience": "inherit"
+            },
+            {
+              "key": "mannerisms",
+              "type": "richText",
+              "custom": false,
+              "max": 0,
+              "defaultAudience": "inherit"
+            },
+            {
+              "key": "hobbies",
+              "type": "richText",
+              "custom": false,
+              "max": 0,
+              "defaultAudience": "inherit"
+            },
+            {
+              "key": "speech",
+              "type": "richText",
+              "custom": false,
+              "max": 0,
+              "defaultAudience": "inherit"
+            },
+            {
+              "key": "wealth",
+              "type": "richText",
+              "custom": false,
+              "max": 0,
+              "defaultAudience": "inherit"
             }
           ]
         },
@@ -63,6 +737,75 @@ export const KIND_META = {
               "custom": false,
               "max": 0,
               "defaultAudience": "inherit"
+            },
+            {
+              "key": "artifacts",
+              "type": "richText",
+              "custom": false,
+              "max": 0,
+              "defaultAudience": "inherit"
+            },
+            {
+              "key": "holyBooks",
+              "type": "richText",
+              "custom": false,
+              "max": 0,
+              "defaultAudience": "inherit"
+            },
+            {
+              "key": "symbols",
+              "type": "richText",
+              "custom": false,
+              "max": 0,
+              "defaultAudience": "inherit"
+            },
+            {
+              "key": "tenets",
+              "type": "richText",
+              "custom": false,
+              "max": 0,
+              "defaultAudience": "inherit"
+            },
+            {
+              "key": "holidays",
+              "type": "richText",
+              "custom": false,
+              "max": 0,
+              "defaultAudience": "inherit"
+            },
+            {
+              "key": "divineGoals",
+              "type": "richText",
+              "custom": false,
+              "max": 0,
+              "defaultAudience": "inherit"
+            }
+          ]
+        },
+        {
+          "key": "possessions",
+          "dmOnly": false,
+          "fields": [
+            {
+              "key": "notableItems",
+              "type": "richText",
+              "custom": false,
+              "max": 0,
+              "defaultAudience": "inherit"
+            },
+            {
+              "key": "spellsPowers",
+              "type": "richText",
+              "custom": false,
+              "max": 0,
+              "defaultAudience": "inherit"
+            },
+            {
+              "key": "skillsStats",
+              "type": "richText",
+              "custom": false,
+              "max": 0,
+              "defaultAudience": "inherit"
             }
           ]
         },
@@ -70,6 +813,20 @@ export const KIND_META = {
           "key": "dm",
           "dmOnly": true,
           "fields": [
+            {
+              "key": "roleplaying",
+              "type": "richText",
+              "custom": false,
+              "max": 0,
+              "defaultAudience": "inherit"
+            },
+            {
+              "key": "secrets",
+              "type": "richText",
+              "custom": false,
+              "max": 0,
+              "defaultAudience": "inherit"
+            },
             {
               "key": "dmNotes",
               "type": "richText",
@@ -80,7 +837,119 @@ export const KIND_META = {
           ]
         }
       ],
-      "relationFields": [],
+      "relationFields": [
+        {
+          "key": "species",
+          "group": "quickFacts",
+          "after": "playerAccount",
+          "kinds": [
+            "ofSpecies"
+          ],
+          "side": "source",
+          "max": null,
+          "other": {
+            "only": [
+              "generic"
+            ]
+          }
+        },
+        {
+          "key": "placeOfBirth",
+          "group": "quickFacts",
+          "after": "dateOfBirth",
+          "kinds": [
+            "bornIn"
+          ],
+          "side": "source",
+          "max": 1,
+          "other": {
+            "only": [
+              "region",
+              "site"
+            ]
+          }
+        },
+        {
+          "key": "placeOfDeath",
+          "group": "quickFacts",
+          "after": "dateOfDeath",
+          "kinds": [
+            "diedIn"
+          ],
+          "side": "source",
+          "max": 1,
+          "other": {
+            "only": [
+              "region",
+              "site"
+            ]
+          }
+        },
+        {
+          "key": "currentLocation",
+          "group": "quickFacts",
+          "after": "circumstancesOfDeath",
+          "kinds": [
+            "currentlyAt"
+          ],
+          "side": "source",
+          "max": 1,
+          "other": {
+            "only": [
+              "region",
+              "site"
+            ]
+          }
+        },
+        {
+          "key": "residence",
+          "group": "quickFacts",
+          "after": "circumstancesOfDeath",
+          "kinds": [
+            "residesIn"
+          ],
+          "side": "source",
+          "max": null,
+          "other": {
+            "only": [
+              "region",
+              "site"
+            ]
+          }
+        },
+        {
+          "key": "affiliations",
+          "group": "quickFacts",
+          "after": "titles",
+          "kinds": [
+            "memberOf",
+            "leaderOf"
+          ],
+          "side": "source",
+          "max": null,
+          "other": {
+            "only": [
+              "generic"
+            ]
+          }
+        },
+        {
+          "key": "worshippers",
+          "group": "divine",
+          "after": "divineGoals",
+          "kinds": [
+            "worships"
+          ],
+          "side": "target",
+          "max": null,
+          "other": {
+            "only": [
+              "character",
+              "generic"
+            ]
+          }
+        }
+      ],
       "conditions": [
         {
           "group": "divine",
@@ -90,6 +959,15 @@ export const KIND_META = {
             "characterType"
           ],
           "equals": "deity"
+        },
+        {
+          "group": "quickFacts",
+          "field": "playerAccount",
+          "when": [
+            "quickFacts",
+            "characterType"
+          ],
+          "equals": "playerCharacter"
         }
       ],
       "listFacts": [
@@ -141,6 +1019,308 @@ export const KIND_META = {
               "custom": true,
               "max": 0,
               "defaultAudience": "inherit"
+            },
+            {
+              "key": "otherNames",
+              "type": "list",
+              "custom": false,
+              "max": 50,
+              "defaultAudience": "inherit"
+            },
+            {
+              "key": "pronunciation",
+              "type": "text",
+              "custom": false,
+              "max": 100,
+              "defaultAudience": "inherit"
+            },
+            {
+              "key": "population",
+              "type": "text",
+              "custom": false,
+              "max": 100,
+              "defaultAudience": "inherit"
+            },
+            {
+              "key": "demonym",
+              "type": "text",
+              "custom": false,
+              "max": 100,
+              "defaultAudience": "inherit"
+            },
+            {
+              "key": "peoplesCultures",
+              "type": "list",
+              "custom": false,
+              "max": 50,
+              "defaultAudience": "inherit"
+            },
+            {
+              "key": "languages",
+              "type": "list",
+              "custom": false,
+              "max": 50,
+              "defaultAudience": "inherit"
+            },
+            {
+              "key": "religions",
+              "type": "list",
+              "custom": false,
+              "max": 50,
+              "defaultAudience": "inherit"
+            },
+            {
+              "key": "currency",
+              "type": "text",
+              "custom": false,
+              "max": 100,
+              "defaultAudience": "inherit"
+            },
+            {
+              "key": "area",
+              "type": "text",
+              "custom": false,
+              "max": 100,
+              "defaultAudience": "inherit"
+            },
+            {
+              "key": "climate",
+              "type": "text",
+              "custom": false,
+              "max": 100,
+              "defaultAudience": "inherit"
+            },
+            {
+              "key": "terrain",
+              "type": "text",
+              "custom": false,
+              "max": 100,
+              "defaultAudience": "inherit"
+            },
+            {
+              "key": "dangerLevel",
+              "type": "select",
+              "options": [
+                "safe",
+                "low",
+                "moderate",
+                "high",
+                "deadly"
+              ],
+              "custom": false,
+              "max": 0,
+              "defaultAudience": "inherit"
+            },
+            {
+              "key": "founded",
+              "type": "date",
+              "custom": false,
+              "max": 0,
+              "defaultAudience": "inherit"
+            },
+            {
+              "key": "dissolved",
+              "type": "date",
+              "custom": false,
+              "max": 0,
+              "defaultAudience": "inherit"
+            }
+          ]
+        },
+        {
+          "key": "land",
+          "dmOnly": false,
+          "fields": [
+            {
+              "key": "geography",
+              "type": "richText",
+              "custom": false,
+              "max": 0,
+              "defaultAudience": "inherit"
+            },
+            {
+              "key": "climateSeasons",
+              "type": "richText",
+              "custom": false,
+              "max": 0,
+              "defaultAudience": "inherit"
+            },
+            {
+              "key": "ecosystem",
+              "type": "richText",
+              "custom": false,
+              "max": 0,
+              "defaultAudience": "inherit"
+            },
+            {
+              "key": "faunaFlora",
+              "type": "richText",
+              "custom": false,
+              "max": 0,
+              "defaultAudience": "inherit"
+            },
+            {
+              "key": "phenomena",
+              "type": "richText",
+              "custom": false,
+              "max": 0,
+              "defaultAudience": "inherit"
+            },
+            {
+              "key": "naturalResources",
+              "type": "richText",
+              "custom": false,
+              "max": 0,
+              "defaultAudience": "inherit"
+            }
+          ]
+        },
+        {
+          "key": "people",
+          "dmOnly": false,
+          "fields": [
+            {
+              "key": "demographics",
+              "type": "richText",
+              "custom": false,
+              "max": 0,
+              "defaultAudience": "inherit"
+            },
+            {
+              "key": "cultureTraditions",
+              "type": "richText",
+              "custom": false,
+              "max": 0,
+              "defaultAudience": "inherit"
+            },
+            {
+              "key": "religion",
+              "type": "richText",
+              "custom": false,
+              "max": 0,
+              "defaultAudience": "inherit"
+            },
+            {
+              "key": "languagesDialects",
+              "type": "richText",
+              "custom": false,
+              "max": 0,
+              "defaultAudience": "inherit"
+            }
+          ]
+        },
+        {
+          "key": "power",
+          "dmOnly": false,
+          "fields": [
+            {
+              "key": "governmentPolitics",
+              "type": "richText",
+              "custom": false,
+              "max": 0,
+              "defaultAudience": "inherit"
+            },
+            {
+              "key": "lawOrder",
+              "type": "richText",
+              "custom": false,
+              "max": 0,
+              "defaultAudience": "inherit"
+            },
+            {
+              "key": "militaryDefenses",
+              "type": "richText",
+              "custom": false,
+              "max": 0,
+              "defaultAudience": "inherit"
+            },
+            {
+              "key": "factions",
+              "type": "richText",
+              "custom": false,
+              "max": 0,
+              "defaultAudience": "inherit"
+            },
+            {
+              "key": "foreignRelations",
+              "type": "richText",
+              "custom": false,
+              "max": 0,
+              "defaultAudience": "inherit"
+            }
+          ]
+        },
+        {
+          "key": "economyTravel",
+          "dmOnly": false,
+          "fields": [
+            {
+              "key": "industryTrade",
+              "type": "richText",
+              "custom": false,
+              "max": 0,
+              "defaultAudience": "inherit"
+            },
+            {
+              "key": "infrastructure",
+              "type": "richText",
+              "custom": false,
+              "max": 0,
+              "defaultAudience": "inherit"
+            },
+            {
+              "key": "travelRoutes",
+              "type": "richText",
+              "custom": false,
+              "max": 0,
+              "defaultAudience": "inherit"
+            }
+          ]
+        },
+        {
+          "key": "lore",
+          "dmOnly": false,
+          "fields": [
+            {
+              "key": "history",
+              "type": "richText",
+              "custom": false,
+              "max": 0,
+              "defaultAudience": "inherit"
+            },
+            {
+              "key": "mythsLegends",
+              "type": "richText",
+              "custom": false,
+              "max": 0,
+              "defaultAudience": "inherit"
+            },
+            {
+              "key": "tourismReputation",
+              "type": "richText",
+              "custom": false,
+              "max": 0,
+              "defaultAudience": "inherit"
+            }
+          ]
+        },
+        {
+          "key": "atTheTable",
+          "dmOnly": false,
+          "fields": [
+            {
+              "key": "rumorsHooks",
+              "type": "richText",
+              "custom": false,
+              "max": 0,
+              "defaultAudience": "inherit"
+            },
+            {
+              "key": "currentEvents",
+              "type": "richText",
+              "custom": false,
+              "max": 0,
+              "defaultAudience": "inherit"
             }
           ]
         },
@@ -148,6 +1328,20 @@ export const KIND_META = {
           "key": "dm",
           "dmOnly": true,
           "fields": [
+            {
+              "key": "truthBehindRumors",
+              "type": "richText",
+              "custom": false,
+              "max": 0,
+              "defaultAudience": "inherit"
+            },
+            {
+              "key": "secrets",
+              "type": "richText",
+              "custom": false,
+              "max": 0,
+              "defaultAudience": "inherit"
+            },
             {
               "key": "dmNotes",
               "type": "richText",
@@ -158,13 +1352,95 @@ export const KIND_META = {
           ]
         }
       ],
-      "relationFields": [],
+      "relationFields": [
+        {
+          "key": "ruler",
+          "group": "quickFacts",
+          "after": "pronunciation",
+          "kinds": [
+            "rules"
+          ],
+          "side": "target",
+          "max": null,
+          "other": {
+            "only": [
+              "character",
+              "generic"
+            ]
+          }
+        },
+        {
+          "key": "capital",
+          "group": "quickFacts",
+          "after": "pronunciation",
+          "kinds": [
+            "capitalOf"
+          ],
+          "side": "target",
+          "max": 1,
+          "other": {
+            "only": [
+              "site"
+            ]
+          }
+        },
+        {
+          "key": "precededBy",
+          "group": "quickFacts",
+          "after": "dissolved",
+          "kinds": [
+            "precededBy"
+          ],
+          "side": "source",
+          "max": null,
+          "other": {
+            "only": [
+              "region"
+            ]
+          }
+        },
+        {
+          "key": "succeededBy",
+          "group": "quickFacts",
+          "after": "dissolved",
+          "kinds": [
+            "precededBy"
+          ],
+          "side": "target",
+          "max": null,
+          "other": {
+            "only": [
+              "region"
+            ]
+          }
+        },
+        {
+          "key": "borders",
+          "group": "quickFacts",
+          "after": "dissolved",
+          "kinds": [
+            "borders"
+          ],
+          "side": "source",
+          "max": null,
+          "other": {
+            "only": [
+              "region"
+            ]
+          }
+        }
+      ],
       "conditions": [],
       "listFacts": [
         {
           "group": "quickFacts",
           "field": "regionType",
           "filter": "type"
+        },
+        {
+          "group": "quickFacts",
+          "field": "dangerLevel",
+          "filter": null
         }
       ],
       "allowedParents": [
@@ -296,6 +1572,20 @@ export const KIND_META = {
               "defaultAudience": "inherit"
             },
             {
+              "key": "otherNames",
+              "type": "list",
+              "custom": false,
+              "max": 50,
+              "defaultAudience": "inherit"
+            },
+            {
+              "key": "pronunciation",
+              "type": "text",
+              "custom": false,
+              "max": 100,
+              "defaultAudience": "inherit"
+            },
+            {
               "key": "currentStatus",
               "type": "select",
               "options": [
@@ -313,6 +1603,352 @@ export const KIND_META = {
               "custom": true,
               "max": 0,
               "defaultAudience": "inherit"
+            },
+            {
+              "key": "population",
+              "type": "text",
+              "custom": false,
+              "max": 100,
+              "defaultAudience": "inherit"
+            },
+            {
+              "key": "demonym",
+              "type": "text",
+              "custom": false,
+              "max": 100,
+              "defaultAudience": "inherit"
+            },
+            {
+              "key": "size",
+              "type": "text",
+              "custom": false,
+              "max": 100,
+              "defaultAudience": "inherit"
+            },
+            {
+              "key": "founded",
+              "type": "date",
+              "custom": false,
+              "max": 0,
+              "defaultAudience": "inherit"
+            },
+            {
+              "key": "destroyed",
+              "type": "date",
+              "custom": false,
+              "max": 0,
+              "defaultAudience": "inherit"
+            },
+            {
+              "key": "governmentType",
+              "type": "text",
+              "custom": false,
+              "max": 100,
+              "defaultAudience": "inherit"
+            },
+            {
+              "key": "services",
+              "type": "multiSelect",
+              "options": [
+                "inn",
+                "tavern",
+                "temple",
+                "healer",
+                "smith",
+                "generalStore",
+                "market",
+                "stables",
+                "moneylender",
+                "library",
+                "magicShop",
+                "guildOffice",
+                "shipyard"
+              ],
+              "custom": true,
+              "max": 200,
+              "defaultAudience": "inherit"
+            },
+            {
+              "key": "dangerLevel",
+              "type": "select",
+              "options": [
+                "safe",
+                "low",
+                "moderate",
+                "high",
+                "deadly"
+              ],
+              "custom": false,
+              "max": 0,
+              "defaultAudience": "inherit"
+            },
+            {
+              "key": "levelRange",
+              "type": "text",
+              "custom": false,
+              "max": 40,
+              "defaultAudience": "inherit"
+            },
+            {
+              "key": "explorationStatus",
+              "type": "select",
+              "options": [
+                "unknown",
+                "rumored",
+                "visited",
+                "cleared"
+              ],
+              "custom": false,
+              "max": 0,
+              "defaultAudience": "inherit"
+            }
+          ]
+        },
+        {
+          "key": "common",
+          "dmOnly": false,
+          "fields": [
+            {
+              "key": "sensoryImpressions",
+              "type": "richText",
+              "custom": false,
+              "max": 0,
+              "defaultAudience": "inherit"
+            },
+            {
+              "key": "architecture",
+              "type": "richText",
+              "custom": false,
+              "max": 0,
+              "defaultAudience": "inherit"
+            },
+            {
+              "key": "history",
+              "type": "richText",
+              "custom": false,
+              "max": 0,
+              "defaultAudience": "inherit"
+            },
+            {
+              "key": "reputation",
+              "type": "richText",
+              "custom": false,
+              "max": 0,
+              "defaultAudience": "inherit"
+            },
+            {
+              "key": "rumorsHooks",
+              "type": "richText",
+              "custom": false,
+              "max": 0,
+              "defaultAudience": "inherit"
+            }
+          ]
+        },
+        {
+          "key": "settlement",
+          "dmOnly": false,
+          "fields": [
+            {
+              "key": "demographics",
+              "type": "richText",
+              "custom": false,
+              "max": 0,
+              "defaultAudience": "inherit"
+            },
+            {
+              "key": "government",
+              "type": "richText",
+              "custom": false,
+              "max": 0,
+              "defaultAudience": "inherit"
+            },
+            {
+              "key": "defenses",
+              "type": "richText",
+              "custom": false,
+              "max": 0,
+              "defaultAudience": "inherit"
+            },
+            {
+              "key": "industryTrade",
+              "type": "richText",
+              "custom": false,
+              "max": 0,
+              "defaultAudience": "inherit"
+            },
+            {
+              "key": "infrastructure",
+              "type": "richText",
+              "custom": false,
+              "max": 0,
+              "defaultAudience": "inherit"
+            },
+            {
+              "key": "districts",
+              "type": "richText",
+              "custom": false,
+              "max": 0,
+              "defaultAudience": "inherit"
+            },
+            {
+              "key": "assets",
+              "type": "richText",
+              "custom": false,
+              "max": 0,
+              "defaultAudience": "inherit"
+            },
+            {
+              "key": "guildsFactions",
+              "type": "richText",
+              "custom": false,
+              "max": 0,
+              "defaultAudience": "inherit"
+            },
+            {
+              "key": "pointsOfInterest",
+              "type": "richText",
+              "custom": false,
+              "max": 0,
+              "defaultAudience": "inherit"
+            },
+            {
+              "key": "geography",
+              "type": "richText",
+              "custom": false,
+              "max": 0,
+              "defaultAudience": "inherit"
+            },
+            {
+              "key": "naturalResources",
+              "type": "richText",
+              "custom": false,
+              "max": 0,
+              "defaultAudience": "inherit"
+            }
+          ]
+        },
+        {
+          "key": "structure",
+          "dmOnly": false,
+          "fields": [
+            {
+              "key": "purpose",
+              "type": "richText",
+              "custom": false,
+              "max": 0,
+              "defaultAudience": "inherit"
+            },
+            {
+              "key": "layout",
+              "type": "richText",
+              "custom": false,
+              "max": 0,
+              "defaultAudience": "inherit"
+            },
+            {
+              "key": "structureEntries",
+              "type": "richText",
+              "custom": false,
+              "max": 0,
+              "defaultAudience": "inherit"
+            },
+            {
+              "key": "structureDenizens",
+              "type": "richText",
+              "custom": false,
+              "max": 0,
+              "defaultAudience": "inherit"
+            },
+            {
+              "key": "contents",
+              "type": "richText",
+              "custom": false,
+              "max": 0,
+              "defaultAudience": "inherit"
+            },
+            {
+              "key": "valuables",
+              "type": "richText",
+              "custom": false,
+              "max": 0,
+              "defaultAudience": "inherit"
+            },
+            {
+              "key": "structureHazards",
+              "type": "richText",
+              "custom": false,
+              "max": 0,
+              "defaultAudience": "inherit"
+            },
+            {
+              "key": "structureProperties",
+              "type": "richText",
+              "custom": false,
+              "max": 0,
+              "defaultAudience": "inherit"
+            },
+            {
+              "key": "alterations",
+              "type": "richText",
+              "custom": false,
+              "max": 0,
+              "defaultAudience": "inherit"
+            }
+          ]
+        },
+        {
+          "key": "adventureSite",
+          "dmOnly": false,
+          "fields": [
+            {
+              "key": "origin",
+              "type": "richText",
+              "custom": false,
+              "max": 0,
+              "defaultAudience": "inherit"
+            },
+            {
+              "key": "adventureEntries",
+              "type": "richText",
+              "custom": false,
+              "max": 0,
+              "defaultAudience": "inherit"
+            },
+            {
+              "key": "adventureDenizens",
+              "type": "richText",
+              "custom": false,
+              "max": 0,
+              "defaultAudience": "inherit"
+            },
+            {
+              "key": "encounters",
+              "type": "richText",
+              "custom": false,
+              "max": 0,
+              "defaultAudience": "inherit"
+            },
+            {
+              "key": "adventureHazards",
+              "type": "richText",
+              "custom": false,
+              "max": 0,
+              "defaultAudience": "inherit"
+            },
+            {
+              "key": "treasure",
+              "type": "richText",
+              "custom": false,
+              "max": 0,
+              "defaultAudience": "inherit"
+            },
+            {
+              "key": "adventureProperties",
+              "type": "richText",
+              "custom": false,
+              "max": 0,
+              "defaultAudience": "inherit"
             }
           ]
         },
@@ -320,6 +1956,13 @@ export const KIND_META = {
           "key": "dm",
           "dmOnly": true,
           "fields": [
+            {
+              "key": "secrets",
+              "type": "richText",
+              "custom": false,
+              "max": 0,
+              "defaultAudience": "inherit"
+            },
             {
               "key": "dmNotes",
               "type": "richText",
@@ -330,7 +1973,85 @@ export const KIND_META = {
           ]
         }
       ],
-      "relationFields": [],
+      "relationFields": [
+        {
+          "key": "rulerOwner",
+          "group": "quickFacts",
+          "after": "size",
+          "kinds": [
+            "rules",
+            "owns"
+          ],
+          "side": "target",
+          "max": null,
+          "other": {
+            "only": [
+              "character"
+            ]
+          }
+        },
+        {
+          "key": "rulingOrganization",
+          "group": "quickFacts",
+          "after": "size",
+          "kinds": [
+            "rules"
+          ],
+          "side": "target",
+          "max": null,
+          "other": {
+            "only": [
+              "generic"
+            ]
+          }
+        },
+        {
+          "key": "founder",
+          "group": "quickFacts",
+          "after": "founded",
+          "kinds": [
+            "founded"
+          ],
+          "side": "target",
+          "max": null,
+          "other": {
+            "only": [
+              "character",
+              "generic"
+            ]
+          }
+        },
+        {
+          "key": "notableNpcs",
+          "group": "quickFacts",
+          "after": "services",
+          "kinds": [
+            "notableAt"
+          ],
+          "side": "target",
+          "max": null,
+          "other": {
+            "only": [
+              "character"
+            ]
+          }
+        },
+        {
+          "key": "factionsPresent",
+          "group": "quickFacts",
+          "after": "services",
+          "kinds": [
+            "presentAt"
+          ],
+          "side": "target",
+          "max": null,
+          "other": {
+            "only": [
+              "generic"
+            ]
+          }
+        }
+      ],
       "conditions": [],
       "listFacts": [
         {
