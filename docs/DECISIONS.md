@@ -515,20 +515,20 @@ A kind declares conditions as data, e.g. Divine only while `quickFacts.character
 - **What viewers receive.** A visible account field discloses that account's id and current display name (`PageView.accounts`) and nothing else. Names are loaded only for accounts named in the page's sheet.
 
 ### ADR-081 The canary covers sheets by metadata and a hand-written rule (M4)
-- **Planting.** `tests/common/canary_sheets.rs` plants a sheet per kind from the kinds' metadata, so new fields are covered without edits:
+- **Planting.** `tests/common/canary_sheets.rs` plants sheets from the kinds' metadata, so new fields are covered without edits. A kind gets one sheet per value its conditions open on (a character's type opens Divine on "deity" and the player account on "player character"), so every condition is checked open and closed:
   - section audiences rotate {inherit, A, DM}; field audiences rotate {inherit, A, B, DM}
   - every field gets a sentinel suited to its type
   - every rich-text field also holds a secret block for B
   - account fields name a third player whose name is a sentinel
-- **The rule for who may see each slot is written out by hand:** page ∩ section ∩ condition ∩ field, with DM defaults and the DM group.
+- **The rule for who may see each slot is written out by hand:** page ∩ section ∩ condition ∩ field, with DM defaults and the DM group. A condition counts only when its value is the one planted.
 - **Values that can't carry a token** (option keys, attitudes, date sort keys) are covered by the invisible-mutation suite, which changes every value B may not see.
-- **Relations** isolate one hiding mode each: own audience, a hidden or trashed end, another universe, notes, custom labels and a gate.
+- **Relations** isolate one hiding mode each: own audience, a hidden or trashed end, another universe, notes and custom labels. Every relation-backed field of every kind gets its own gated relation, planned from the metadata.
 - **Positive controls:** each player must receive every sentinel they're entitled to, and the DM every sentinel except those hidden from everyone (a relation to a trashed page, checked again after a restore).
 - **The schema walk** now also collects numbers and booleans. Section and field audiences, field values and option keys are classified by rule.
 
 ### ADR-082 Per-kind locale files (M4)
-- **Where labels live.** Kind labels, groups, field labels, guiding prompts and options live in `web/src/i18n/locales/{en,de}/kinds/<kind>.json`. Relation labels live in `relations.json` and character traits in `traits.json`.
-- **How they load.** They're merged into the `kinds`, `relations` and `traits` keys at start-up.
+- **Where labels live.** Kind labels, groups, field labels, guiding prompts and options live in `web/src/i18n/locales/{en,de}/kinds/<kind>.json`. Relation labels live in `relations.json`. Character traits are the traits field's options in `kinds/character.json` (ADR-089).
+- **How they load.** They're merged into the `kinds` and `relations` namespaces at start-up.
 - **One owner per file.** Each kind's module and locale files belong to that kind alone, so kinds can be built in parallel.
 - **Tests** check en/de parity and that every metadata key has its label, prompt and option texts.
 
@@ -537,6 +537,107 @@ A kind declares conditions as data, e.g. Divine only while `quickFacts.character
 - **The parent picker** offers only allowed parents (`allowedParents` in the metadata) and is hidden for characters and session logs.
 - **A page's kind is chosen when it is created and never changes.** "New page" offers the kinds that fit the parent.
 - **Mention quick-create** makes a generic page, which is always valid.
+
+### ADR-084 The character sheet (M4)
+**Decision.**
+- **Groups, in order:** `quickFacts` (the infobox, always first), `naming`, `appearance`, `personality`, `mindHistory`, `social`, `divine`, `possessions`, `dm`.
+  - SPEC §6.1's "Overview" is the page body, and "Relationships" is the shared relations panel, where each relation's audience is its control (ADR-023). Neither is a group.
+  - The display title is the page title. The portrait comes in M5.
+- **Prompts:** every prompt SPEC §6.1 lists is its own rich-text field, with an original one-line guiding question in en and de.
+- **Short fields:**
+  - Quick facts and names are one-line text. Titles, languages, and other names & aliases are lists. Dates of birth and death are in-world dates. The epigraph is long text.
+  - Age, height, weight and "level or power rating" are text, not numbers: in-world values are often approximate or not numbers ("about forty", "ageless", "CR 12"), and nothing sorts by them.
+  - `circumstancesOfDeath` is one line in the infobox. The full story belongs in personal history.
+- **Tabs:** every group is a tab (no `primaryGroups`). Divine stays a tab for non-deities and explains its condition there, so a DM can prepare it before revealing the type.
+
+**Why.** It follows SPEC §6.1's order and wording while reusing the shared field types, and a predictable editor beats a clever one.
+
+### ADR-085 Species is a relation and a text (M4)
+**Decision.** `species` is relation-backed (`ofSpecies` → a generic page, ADR-023), and `speciesText` is a plain text field right after it. Both may be filled: the text refines the link ("half-elf, moon lineage") or stands alone for a species without a page. They aren't synchronized.
+
+**Why.**
+- SPEC says "relation or text".
+- A relation-backed field has no storage in the sheet, and its values are relation rows with their own audiences, so one slot can't hold "either". A union value would need a new field type and a second audience path.
+- Many tables won't write a page per species until a Species kind exists (§13).
+
+### ADR-086 Who plays a character (M4)
+**Decision.**
+- `quickFacts.playerAccount` is an Account field with a field-level condition: `characterType == playerCharacter` (ADR-077).
+- Players see the account, and its display name (ADR-080), only while the type is "player character" and the type itself is visible to them. The type's audience narrows the account. A closed condition is not "still hidden".
+- The DM keeps the stored account when the type changes. The editor explains the closed condition next to the field.
+- The canary plants one sheet per condition value (ADR-081), so both the open and the closed account are checked.
+
+**Why.** SPEC says "player character → linked player account". A field condition hides the account for other characters without an extra section.
+
+### ADR-087 No Character, Region or Site field is DM-only by default (M4)
+**Decision.** None of these kinds uses `@dm` (ADR-076). Their secrets, the truth behind rumors, roleplaying notes and DM notes live in the fixed DM group, which is always DM-only (INV-6). A Site's exploration status records what the party knows, so it inherits too. Domain tests assert that every field of these kinds inherits.
+
+**Why.** SPEC §6.1–6.3 name no DM-default field outside the DM group, unlike §5.3's shared secrets and §6.4's open threads. New pages are DM-only anyway (INV-6).
+
+### ADR-088 Alignment is a select with suggestions (M4)
+**Decision.** `alignment` offers the nine D&D alignments plus `unaligned`, with translated labels. "Other" takes any wording.
+
+**Why.** SPEC asks for "text with D&D-style suggestions". A custom select gives the suggestions, stores translatable keys for the common cases, and keeps any other system's wording.
+
+### ADR-089 Curated personality traits (M4)
+**Decision.**
+- `personality.traits` is a tags field: 154 curated trait keys (camelCase, alphabetical) plus free values, at most 200 per character.
+- Labels live in `kinds/character.json` under `fields.traits.options`, in en and de. They are unique per language (a test checks this), so the editor maps a typed label back to its key; free values stay as typed.
+
+**Why.** SPEC asks for about 150 curated traits in the locale files, with custom traits allowed. As the field's options they reuse the shared machinery: editor suggestions, label lookup and the `meta.test.ts` key checks. A separate `traits` namespace (as ADR-082 first planned) would need loader changes for no gain.
+
+### ADR-090 Relation-backed fields of characters, regions and sites (M4)
+**Decision.**
+- The fields are exactly ADR-023's rows. Limits mirror the catalogue (one "born in", one "died in", one "currently at", one capital), and the other end is what the catalogue allows, narrowed where ADR-023 says:
+  - Character: places (region or site) for birth, death, current location and residence; generic pages for species and affiliations; characters or generic pages for worshippers.
+  - Region: `ruler` (`rules`; a character, or a generic page standing in for a governing body), `capital` (a site), `precededBy` / `succeededBy` (one kind read from both ends; regions only, by the `SameKind` rule), `borders` (symmetric; lists and gates both ends).
+  - Site: `rulerOwner` (`rules`, `owns`; a character), `rulingOrganization` (`rules`; a generic page), `founder`, `notableNpcs`, `factionsPresent`. Both ruler fields use `rules` from the site's end, and the web tells them apart by the other page's kind. An organization that owns a site shows in the relations panel only.
+- **Gating.** Every relation-backed field of these kinds sits in `quickFacts` (the worshippers in `divine`), so that section's audience is the single gate per (kind, side).
+- **Placement.** Each field's `after` follows SPEC order (place of birth after date of birth, capital after pronunciation, founder after founded…). The editor and the read view share one ordering (`groupEntries`), which also places a relation field after another relation field, and never drops one.
+
+**Why.** One section per (kind, side) keeps one gate per page (ADR-023), and SPEC order reads naturally in both modes.
+
+### ADR-091 The region sheet (M4)
+**Decision.**
+- **Groups, in SPEC §6.2 order:** `quickFacts` (first), `land`, `people`, `power`, `economyTravel`, `lore`, `atTheTable`, and the DM group (`truthBehindRumors`, `secrets`, `dmNotes`). Every prompt SPEC lists is its own rich-text field (26 in all).
+- **Quick facts store plain values.** Population, demonym, currency, area, climate and terrain are one line of text (at most 100 characters), because region facts are estimates with units. Other names, peoples & cultures, languages and religions are lists. Founded and dissolved are in-world dates.
+- **Region type** keeps its keys and takes "Other". "underground/underdark" is the single key `underground`.
+- **Danger level** is a fixed scale (safe, low, moderate, high, deadly) with no "Other". It is a second list fact without a filter: `type` stays the region type, and regions have no `status`.
+- **No conditions and no `primaryGroups`:** a forest can have politics and a kingdom has fauna, so every group is a tab.
+- **Locale fixes:** German "plane" is "Existenzebene", so it no longer collides with "plains".
+
+**Why.** The sheet follows the brief one to one with the simplest value types that hold what DMs write, and list filters stay meaningful.
+
+### ADR-092 The site type arranges the editor and hides nothing (M4)
+**Decision.**
+- Sites declare no conditions. The site type's option group only picks the editor's default tabs, through the web module's `primaryGroups`: settlement → quick facts, common, settlement; structure → …, structure; adventure site → …, adventure site; landmark → quick facts, common. The DM group is always a tab; the rest sit under "More prompts".
+- With no type, or a free "Other" value, every group is a tab.
+- The web module maps the chosen key through the metadata's `optionGroups` (an option group opens the section group with the same key), so a new site type needs no web change.
+- Players see every group the DM filled in, whatever the type.
+
+**Why.** SPEC §6.3 says the group decides what the editor shows *by default*: a layout matter, not a visibility one. A condition (ADR-077) would hide those groups from players, so a village that falls into ruin would silently lose its settlement prompts; and a condition matches one key, never an option group. A domain test shows every group stays open for every type.
+
+### ADR-093 Site quick facts (M4)
+**Decision.**
+- `siteType`, `currentStatus` and `services` take free values ("Other"); `services` is a multi-select, so there is no `other` key. `siteType` keeps its `otherStructure` and `otherLandmark` keys, so such a site still gets its group's tabs.
+- `dangerLevel` (safe…deadly) and `explorationStatus` (unknown, rumored, visited, cleared) are fixed scales.
+- Population, size, government type and level range are text with length limits ("about 4,000", "twelve streets", "1–3").
+- Danger level and level range are ordinary quick facts for every site, although SPEC marks them "(adventure sites)": a condition can't match an option group, and a town can be dangerous too.
+
+**Why.** Each choice follows SPEC's wording; curated lists stay stable keys for list filters, and free values keep DMs from being boxed in where the brief is open-ended.
+
+### ADR-094 Prompts repeated across site groups get their own keys (M4)
+**Decision.** Structure and Adventure site share four prompts (entries & exits, denizens, hazards & traps, special properties). Each is its own field with a group prefix (`structureEntries` / `adventureEntries`…), sharing a label but with its own guiding question.
+
+**Why.** Field keys are unique per sheet, separate fields keep each group's text when the type changes, and a building's hazards are not a dungeon's.
+
+### ADR-095 Subtitles under the page title (M4)
+**Decision.** A kind module may render one line under the title, from the sheet the viewer already received, so hidden parts are simply absent. The page header supplies the styling.
+- Character: epithet · pronunciation.
+- Region: region type (or the DM's own value) · "Pronounced …".
+- Session log: the session number and the in-world date range.
+
+**Why.** These are what a reader needs before the infobox, and they are already projected per viewer.
 
 ### ADR-040 Admin "settings" is read-only instance info (M8)
 **Shows:** PUBLIC_URL, upload limits, session TTL, version and disk usage.

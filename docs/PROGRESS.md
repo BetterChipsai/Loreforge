@@ -88,10 +88,11 @@ A milestone is done only when `cargo xtask ci` is green:
 - [x] **Sheet machinery:** typed sections of gated fields, stateless validation, projection and conditions (ADR-075–077); list facts (ADR-079); accounts (ADR-080); `meta.gen.ts`
 - [x] **Relations:** catalogue, per-page gates, cardinality, attitudes, notes; writes never touch page versions (ADR-023, ADR-078)
 - [x] **Web skeleton:** shared sheet view and editor, field inputs, relations panel and dialog, derived lists, "Still hidden" for slots and relations, sidebar (regions & sites, characters with filters, sessions, articles)
-- [x] **Session log** complete; Character, Region and Site as stubs
-- [ ] Character, Region and Site sheets in full (en/de prompts, relation-backed fields)
-- [ ] `seed-demo`
-- [ ] Done: Region → Site → Character chain correct for the DM, A and B; the canary covers every new field
+- [x] **Kinds:** Character (with ~150 curated traits), Region, Site and Session log in full, with en/de prompts and relation-backed fields (ADR-084–095); subtitles under the title
+- [x] **Canary:** one sheet per condition value, and one gated relation per relation-backed field, both planned from metadata (ADR-081)
+- [x] **`seed-demo`** (dev-tools only, ADR-034)
+- [x] **Done:** e2e (desktop + mobile): a Region → Site → Character chain (born there for everyone, living there for A only) shows the right inverses and derived lists to the DM, A and B; the canary covers every new field
+- [ ] Review
 
 ## M5: Assets
 - [ ] Upload validation, derivatives with stripped metadata
