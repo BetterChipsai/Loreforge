@@ -236,6 +236,14 @@ async fn seed_demo_fills_only_an_empty_instance() {
     assert!(for_mira.contains("owes Mira"), "Mira sees her secret");
     assert!(!for_tobin.contains("owes Mira"), "Tobin doesn't");
     assert!(!for_mira.contains("smugglers") && !for_tobin.contains("smugglers"));
+    // A sheet section for two players, and a field only the DM sees.
+    let sela = sign_in("sela").await;
+    let for_sela = text(app.get_as(&harrow, &sela.cookie).await).await;
+    assert!(for_mira.contains("pirates") && for_tobin.contains("pirates"));
+    assert!(!for_sela.contains("pirates"));
+    for view in [&for_mira, &for_tobin, &for_sela] {
+        assert!(!view.contains("alignment"), "Harrow's alignment is the DM's");
+    }
     let pale_king = format!("/api/v1/pages/{}", id_of("The Pale King"));
     assert_eq!(
         app.get_as(&pale_king, &mira.cookie).await.status(),

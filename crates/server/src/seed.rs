@@ -381,6 +381,16 @@ enum Part<'a> {
     Mention(Uuid, &'a str),
 }
 
+/// A rich-text slot of one paragraph.
+fn prose(words: &str) -> Value {
+    json!({"value": doc(vec![text(words)])})
+}
+
+/// A plain slot.
+fn value(value: Value) -> Value {
+    json!({"value": value})
+}
+
 fn choice(key: &str) -> Value {
     json!({"value": {"key": key}})
 }
@@ -434,7 +444,22 @@ async fn campaign(client: &Client, players: &Players) -> Result<Counts, CommandE
             NewPage::new("region", "The Ember Reach", everyone())
                 .under(varros)
                 .summary("A coastal kingdom of lighthouses and smugglers.")
-                .sheet(json!({"quickFacts": {"regionType": choice("kingdomNation")}}))
+                .sheet(json!({
+                    "quickFacts": {
+                        "regionType": choice("kingdomNation"),
+                        "population": value(json!("about 60,000")),
+                        "demonym": value(json!("Reacher")),
+                        "languages": value(json!(["Common", "Old Varrosi"])),
+                        "dangerLevel": choice("low"),
+                    },
+                    "power": {"governmentPolitics": prose(
+                        "A queen rules from Port Emberly; the Ember Compact decides which ships may dock.",
+                    )},
+                    "atTheTable": {"rumorsHooks": prose("Lights have been seen in the drowned temple at low tide.")},
+                    "dm": {"truthBehindRumors": prose(
+                        "The lights are the Pale King's servants, searching the temple for the old flame.",
+                    )},
+                }))
                 .body(doc(vec![
                     text("Ruled from the lighthouse-city of Port Emberly, the Reach lives from the sea."),
                     secret(
@@ -460,7 +485,17 @@ async fn campaign(client: &Client, players: &Players) -> Result<Counts, CommandE
             NewPage::new("site", "Port Emberly", everyone())
                 .under(reach)
                 .summary("The lighthouse-city, capital of the Ember Reach.")
-                .sheet(json!({"quickFacts": {"siteType": choice("city"), "currentStatus": choice("thriving")}}))
+                .sheet(json!({
+                    "quickFacts": {
+                        "siteType": choice("city"),
+                        "currentStatus": choice("thriving"),
+                        "population": value(json!("about 12,000")),
+                        "services": value(json!([{"key": "market"}, {"key": "temple"}, {"key": "healer"}, {"key": "shipyard"}])),
+                        "dangerLevel": choice("low"),
+                    },
+                    "common": {"sensoryImpressions": prose("Gulls, tar and frying fish; the lighthouse bell every hour.")},
+                    "settlement": {"districts": prose("The Terraces, the Docks and the Lamp Quarter around the lighthouse.")},
+                }))
                 .body(doc(vec![text(
                     "Terraced streets climb from the harbor to the great lighthouse, whose fire never goes out.",
                 )])),
@@ -472,7 +507,17 @@ async fn campaign(client: &Client, players: &Players) -> Result<Counts, CommandE
             NewPage::new("site", "The Gilded Goose", everyone())
                 .under(port)
                 .summary("A dockside tavern with the best fish stew in the Reach.")
-                .sheet(json!({"quickFacts": {"siteType": choice("tavern"), "currentStatus": choice("stable")}}))
+                .sheet(json!({
+                    "quickFacts": {
+                        "siteType": choice("tavern"),
+                        "currentStatus": choice("stable"),
+                        "services": value(json!([{"key": "inn"}, {"key": "tavern"}])),
+                        // What the party knows, for the two who went down there.
+                        "explorationStatus": {"value": {"key": "visited"}, "audience": only(&[mira, tobin])},
+                    },
+                    "structure": {"layout": prose("A taproom, a kitchen, six rooms upstairs and a cellar nobody may enter.")},
+                    "dm": {"secrets": prose("The cellar tunnel leads to a smugglers' cove under the cliffs.")},
+                }))
                 .body(doc(vec![
                     text("Low beams, a roaring hearth and a landlord who remembers every face."),
                     secret(
@@ -489,9 +534,16 @@ async fn campaign(client: &Client, players: &Players) -> Result<Counts, CommandE
             NewPage::new("site", "Ashfall Ruins", dm_only())
                 .under(reach)
                 .summary("A drowned temple the tides uncover once a month.")
-                .sheet(
-                    json!({"quickFacts": {"siteType": choice("ruin"), "currentStatus": choice("hidden")}}),
-                ),
+                .sheet(json!({
+                    "quickFacts": {
+                        "siteType": choice("ruin"),
+                        "currentStatus": choice("hidden"),
+                        "dangerLevel": choice("deadly"),
+                        "levelRange": value(json!("5–8")),
+                        "explorationStatus": choice("rumored"),
+                    },
+                    "adventureSite": {"origin": prose("A temple of Seraphel, drowned when the sea broke the coast.")},
+                })),
         )
         .await?;
     b.relation(port, "capitalOf", reach, everyone(), json!({}))
@@ -536,31 +588,59 @@ async fn campaign(client: &Client, players: &Players) -> Result<Counts, CommandE
                 .summary("The Lady of the Lamp, goddess of safe harbors.")
                 .sheet(json!({
                     "quickFacts": {"characterType": choice("deity")},
-                    "divine": {"divineDomains": {"value": doc(vec![text("Light, harbors, homecoming.")])}},
+                    "naming": {"epithet": value(json!("the Lady of the Lamp"))},
+                    "divine": {
+                        "divineDomains": prose("Light, harbors, homecoming."),
+                        "symbols": prose("A lantern held above the waves."),
+                        "tenets": prose("Keep a light burning for those still at sea."),
+                    },
                 })),
         )
         .await?;
-    let pc = |title: &'static str, summary: &'static str| {
+    // Player characters, each linked to who plays them.
+    let pc = |title: &'static str, summary: &'static str, player: Uuid, occupation: &str| {
         NewPage::new("character", title, everyone())
             .summary(summary)
-            .sheet(json!({"quickFacts": {"characterType": choice("playerCharacter"), "status": choice("alive")}}))
+            .sheet(json!({
+                "quickFacts": {
+                    "characterType": choice("playerCharacter"),
+                    "status": choice("alive"),
+                    "playerAccount": value(json!(player)),
+                    "occupation": value(json!(occupation)),
+                },
+            }))
     };
     let mira_pc = b
         .page(
             coast,
-            pc("Mira Vell", "A cartographer looking for her lost grandmother."),
+            pc(
+                "Mira Vell",
+                "A cartographer looking for her lost grandmother.",
+                mira,
+                "Cartographer",
+            ),
         )
         .await?;
     let tobin_pc = b
         .page(
             coast,
-            pc("Tobin Ashgrove", "A former city watchman with a conscience."),
+            pc(
+                "Tobin Ashgrove",
+                "A former city watchman with a conscience.",
+                tobin,
+                "Watchman",
+            ),
         )
         .await?;
     let sela_pc = b
         .page(
             coast,
-            pc("Sela Brightwater", "A tide-priestess who hears the drowned."),
+            pc(
+                "Sela Brightwater",
+                "A tide-priestess who hears the drowned.",
+                sela,
+                "Tide-priestess",
+            ),
         )
         .await?;
     let npc = |title: &'static str, summary: &'static str| {
@@ -573,8 +653,28 @@ async fn campaign(client: &Client, players: &Players) -> Result<Counts, CommandE
             coast,
             npc("Old Harrow", "Landlord of the Gilded Goose.")
                 .sheet(json!({
-                    "quickFacts": {"characterType": choice("npc"), "status": choice("alive")},
-                    "dm": {"dmNotes": {"value": doc(vec![text("Gravelly voice, polishes the same mug when nervous.")])}},
+                    "quickFacts": {
+                        "characterType": choice("npc"),
+                        "status": choice("alive"),
+                        "occupation": value(json!("Innkeeper")),
+                        "age": value(json!("about sixty")),
+                        // Only the DM decides what he really is.
+                        "alignment": {"value": {"key": "neutral"}, "audience": dm_only()},
+                    },
+                    "naming": {"epithet": value(json!("the Quiet")), "pronunciation": value(json!("HAIR-oh"))},
+                    "personality": {
+                        "traits": value(json!([{"key": "observant"}, {"key": "secretive"}, {"key": "generous"}])),
+                        "motivation": prose("Keep his daughter safe and his debts hidden."),
+                    },
+                    // Mira and Tobin heard his story in session 2.
+                    "mindHistory": {
+                        "audience": only(&[mira, tobin]),
+                        "personalHistory": prose("He sailed with pirates before he bought the Goose."),
+                    },
+                    "dm": {
+                        "roleplaying": prose("Gravelly voice; polishes the same mug when nervous."),
+                        "secrets": prose("He passes the Compact's ship lists to smugglers."),
+                    },
                 }))
                 .body(doc(vec![
                     para(&[
@@ -605,7 +705,20 @@ async fn campaign(client: &Client, players: &Players) -> Result<Counts, CommandE
     let ione = b
         .page(
             coast,
-            npc("Sister Ione", "Keeper of the great lighthouse.")
+            npc("Sister Ione", "Keeper of the great lighthouse.").sheet(json!({
+                "quickFacts": {
+                    "characterType": choice("npc"),
+                    "status": choice("alive"),
+                    "speciesText": value(json!("Human")),
+                    "occupation": value(json!("Lighthouse keeper")),
+                },
+            })),
+        )
+        .await?;
+    let steward = b
+        .page(
+            coast,
+            npc("Steward Maren Ashe", "Rules the Reach in the queen's name.")
                 .sheet(json!({"quickFacts": {"characterType": choice("npc"), "status": choice("alive")}})),
         )
         .await?;
@@ -618,6 +731,19 @@ async fn campaign(client: &Client, players: &Players) -> Result<Counts, CommandE
         )
         .await?;
 
+    b.relation(
+        steward,
+        "rules",
+        reach,
+        everyone(),
+        json!({"descriptor": "as steward"}),
+    )
+    .await?;
+    b.relation(harrow, "notableAt", goose, everyone(), json!({}))
+        .await?;
+    b.relation(ione, "notableAt", port, everyone(), json!({})).await?;
+    b.relation(grimwood, "borders", reach, only(&[mira]), json!({}))
+        .await?;
     b.relation(harrow, "bornIn", port, everyone(), json!({})).await?;
     b.relation(harrow, "residesIn", goose, everyone(), json!({}))
         .await?;
