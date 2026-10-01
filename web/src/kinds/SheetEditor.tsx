@@ -1,6 +1,6 @@
 import { useMutation, useQueryClient } from '@tanstack/react-query'
 import { Link } from '@tanstack/react-router'
-import { Plus, X } from 'lucide-react'
+import { Pencil, Plus, X } from 'lucide-react'
 import { type ReactNode, useId, useRef, useState } from 'react'
 import { useTranslation } from 'react-i18next'
 
@@ -255,7 +255,10 @@ function RelationFieldEditor(props: SheetEditorProps & { group: GroupMeta; field
   const toMessage = useErrorMessage()
   const { kind, field, livePage, players, names } = props
   const [adding, setAdding] = useState(false)
+  const [editing, setEditing] = useState<RelationView | undefined>(undefined)
   const addButton = useRef<HTMLButtonElement>(null)
+  // The button that opened the edit dialog, so focus returns to it.
+  const editButton = useRef<HTMLButtonElement | null>(null)
   const relations: RelationView[] = livePage ? relationsOf(field, livePage.relations ?? []) : []
   const remove = useMutation({
     mutationFn: (id: string) => deleteRelation(id),
@@ -299,6 +302,18 @@ function RelationFieldEditor(props: SheetEditorProps & { group: GroupMeta; field
                     names={names}
                   />
                 ) : null}
+                {/* Its audience is the relation's own (ADR-023): change it in the relation's dialog. */}
+                <button
+                  type="button"
+                  className="rounded-sm p-1 hover:bg-ink/8"
+                  aria-label={t('sheet.editRelation', { page: relation.other.title })}
+                  onClick={(event) => {
+                    editButton.current = event.currentTarget
+                    setEditing(relation)
+                  }}
+                >
+                  <Pencil className="size-3.5" aria-hidden />
+                </button>
                 <button
                   type="button"
                   className="rounded-sm p-1 hover:bg-ink/8"
@@ -314,6 +329,16 @@ function RelationFieldEditor(props: SheetEditorProps & { group: GroupMeta; field
         </ul>
       )}
       {remove.error ? <Alert tone="error">{toMessage(remove.error).message}</Alert> : null}
+      {editing && livePage ? (
+        <RelationDialog
+          page={livePage}
+          relation={editing}
+          players={players}
+          names={names}
+          onClose={() => setEditing(undefined)}
+          returnFocusTo={editButton}
+        />
+      ) : null}
       {adding && livePage ? (
         <RelationDialog
           page={livePage}

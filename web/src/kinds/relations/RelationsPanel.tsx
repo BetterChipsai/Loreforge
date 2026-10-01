@@ -1,17 +1,17 @@
 import { useMutation, useQueryClient } from '@tanstack/react-query'
 import { Link } from '@tanstack/react-router'
-import { Eye, Pencil, Plus, Trash2 } from 'lucide-react'
+import { Pencil, Plus, Trash2 } from 'lucide-react'
 import { useRef, useState } from 'react'
 import { useTranslation } from 'react-i18next'
 
-import { contentChanged, type PageView, pageHref } from '@/api/content'
+import { type Audience, contentChanged, type PageView, pageHref } from '@/api/content'
 import { deleteRelation, type RelationView, updateRelation } from '@/api/relations'
 import type { User } from '@/api/users'
 import { SealLabel } from '@/components/audience'
+import { RevealActions } from '@/components/RevealActions'
 import { Alert } from '@/components/ui/alert'
 import { Button } from '@/components/ui/button'
 import { ConfirmDialog } from '@/components/ui/dialog'
-import { ALL_PLAYERS } from '@/lib/audience'
 import { useErrorMessage } from '@/lib/errors'
 
 import type { InWorldDate } from '../fields/values'
@@ -50,6 +50,8 @@ export function RelationsPanel({
   const [adding, setAdding] = useState(false)
   const addButton = useRef<HTMLButtonElement>(null)
   const relations = page.relations ?? []
+  // ADR-024: relations over their kind's limit since a restore, for the DM to resolve.
+  const conflicts = new Set(page.dm?.relationConflicts ?? [])
   if (relations.length === 0 && !dm) return null
   return (
     <section aria-labelledby="page-relations" className="mt-12 border-t border-line pt-4">
@@ -79,6 +81,7 @@ export function RelationsPanel({
                   relation={relation}
                   players={players}
                   names={names}
+                  conflict={conflicts.has(relation.id)}
                 />
               ))}
             </ul>
@@ -103,11 +106,13 @@ function RelationItem({
   relation,
   players,
   names,
+  conflict,
 }: {
   page: PageView
   relation: RelationView
   players: User[]
   names: Map<string, string>
+  conflict: boolean
 }) {
   const { t } = useTranslation()
   const text = useKindText()
@@ -119,7 +124,7 @@ function RelationItem({
   const editButton = useRef<HTMLButtonElement>(null)
   const dm = relation.dm
   const reveal = useMutation({
-    mutationFn: () => updateRelation(relation.id, { version: dm?.version ?? 0, audience: ALL_PLAYERS }),
+    mutationFn: (audience: Audience) => updateRelation(relation.id, { version: dm?.version ?? 0, audience }),
     onSettled: () => contentChanged(queryClient),
   })
   const remove = useMutation({
@@ -134,6 +139,11 @@ function RelationItem({
   ).filter(([, slot]) => slot.value)
   return (
     <li className="flex flex-col gap-1 py-2 text-sm">
+      {conflict ? (
+        <p role="note" className="text-xs text-wax">
+          {t('relation.conflict')}
+        </p>
+      ) : null}
       <div className="flex flex-wrap items-baseline justify-between gap-x-3 gap-y-1">
         <span>
           <span className="text-muted">{label(relation)}</span>{' '}
@@ -178,18 +188,15 @@ function RelationItem({
       {dm ? (
         <div className="flex flex-wrap items-center gap-2">
           <SealLabel audience={dm.audience} effective={dm.effectiveAudience} names={names} />
-          {dm.audience.kind !== 'allPlayers' ? (
-            <Button
-              variant="ghost"
-              size="sm"
-              className="h-7 text-xs"
-              disabled={reveal.isPending}
-              onClick={() => reveal.mutate()}
-            >
-              <Eye aria-hidden />
-              {t('reveal.toAll')}
-            </Button>
-          ) : null}
+          <RevealActions
+            audience={dm.audience}
+            effective={dm.effectiveAudience}
+            players={players}
+            pending={reveal.isPending}
+            legend={t('relation.audience')}
+            size="xs"
+            onReveal={(audience) => reveal.mutate(audience)}
+          />
           <Button
             ref={editButton}
             variant="ghost"

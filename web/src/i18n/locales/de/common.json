@@ -387,7 +387,9 @@
     "noParent": "Keine (oberste Ebene)",
     "body": "Text",
     "kind": "Seitenart",
-    "locatedIn": "Liegt in"
+    "locatedIn": "Liegt in",
+    "subRegions": "Unterregionen und Orte",
+    "subSites": "Orte darin"
   },
   "editor": {
     "placeholder": "Schreib los. / für Blöcke, @ oder [[ für einen Seitenlink.",
@@ -518,7 +520,8 @@
     "noRelations": "Noch keine.",
     "removeRelation": "Beziehung zu {{page}} entfernen",
     "sessionNumber": "Sitzung {{number}}",
-    "dateRange": "{{start}} bis {{end}}"
+    "dateRange": "{{start}} bis {{end}}",
+    "editRelation": "Beziehung zu {{page}} ändern"
   },
   "relation": {
     "title": "Beziehungen",
@@ -562,7 +565,12 @@
     "notes": "Notizen",
     "noteAudience": "Wer „{{note}}“ sieht",
     "sameAsRelation": "Alle, die die Beziehung sehen",
-    "audience": "Wer diese Beziehung sieht"
+    "audience": "Wer diese Beziehung sieht",
+    "conflictTitle_one": "Eine Beziehung überschreitet ihr Limit",
+    "conflictTitle_other": "{{count}} Beziehungen überschreiten ihr Limit",
+    "conflictBody": "Eine Seite wurde aus dem Papierkorb geholt. Jetzt hat diese Seite mehr als eine Beziehung einer Art, die nur eine erlaubt. Ändere oder lösche eine davon.",
+    "conflictLink": "Zu den Beziehungen",
+    "conflict": "Seit einer Wiederherstellung über dem Limit: Ändere oder lösche diese oder die andere."
   },
   "derived": {
     "family": "Familie",

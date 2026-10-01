@@ -387,7 +387,9 @@
     "noParent": "None (top level)",
     "body": "Text",
     "kind": "Kind of page",
-    "locatedIn": "Located in"
+    "locatedIn": "Located in",
+    "subRegions": "Sub-regions and sites",
+    "subSites": "Sites within"
   },
   "editor": {
     "placeholder": "Start writing. Type / for blocks, @ or [[ to link a page.",
@@ -518,7 +520,8 @@
     "noRelations": "None yet.",
     "removeRelation": "Remove the relation to {{page}}",
     "sessionNumber": "Session {{number}}",
-    "dateRange": "{{start}} to {{end}}"
+    "dateRange": "{{start}} to {{end}}",
+    "editRelation": "Change the relation to {{page}}"
   },
   "relation": {
     "title": "Relationships",
@@ -562,7 +565,12 @@
     "notes": "Notes",
     "noteAudience": "Who can see “{{note}}”",
     "sameAsRelation": "Everyone who can see the relationship",
-    "audience": "Who can see this relationship"
+    "audience": "Who can see this relationship",
+    "conflictTitle_one": "One relationship is over its limit",
+    "conflictTitle_other": "{{count}} relationships are over their limit",
+    "conflictBody": "A page came back from the trash, so this page now has more than one of a kind that allows one. Change or delete one of them.",
+    "conflictLink": "Go to the relationships",
+    "conflict": "Over its limit since a restore: change or delete this one or the other."
   },
   "derived": {
     "family": "Family",

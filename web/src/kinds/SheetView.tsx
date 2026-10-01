@@ -1,13 +1,13 @@
 import { Link } from '@tanstack/react-router'
-import { Eye } from 'lucide-react'
 import { useTranslation } from 'react-i18next'
 
 import { type Audience, type PageView, pageHref } from '@/api/content'
 import type { RelationView } from '@/api/relations'
+import type { User } from '@/api/users'
 import { SealLabel } from '@/components/audience'
+import { RevealActions } from '@/components/RevealActions'
 import type { RichTextContext } from '@/components/RichText'
-import { Button } from '@/components/ui/button'
-import { ALL_PLAYERS, sameAudience } from '@/lib/audience'
+import { sameAudience } from '@/lib/audience'
 import { cn } from '@/lib/cn'
 
 import { FieldValue } from './fields/FieldValue'
@@ -30,9 +30,14 @@ import { useKindText } from './text'
 export interface DmTools {
   pageEffective: Audience
   names: Map<string, string>
+  players: User[]
   pending: boolean
   /** Saves the whole sheet (a reveal is an ordinary save, ADR-066). */
   onSave: (sheet: SheetData) => void
+  /** The rich-text context of one field's document: its own secret blocks and their reveals. */
+  slotContext: (group: string, field: string) => RichTextContext
+  /** A relation-backed field's audience is its relation's (ADR-023). */
+  onRevealRelation: (id: string, audience: Audience) => void
 }
 
 /**
@@ -115,18 +120,36 @@ function factRows(
   })
 }
 
-function RelationLinks({ relations }: { relations: RelationView[] }) {
+function RelationLinks({ relations, dm }: { relations: RelationView[]; dm?: DmTools | undefined }) {
+  const { t } = useTranslation()
   return (
     <span className="flex flex-wrap gap-x-2">
-      {relations.map((relation, index) => (
-        <span key={relation.id}>
-          <Link {...pageHref(relation.other)} className="underline underline-offset-2 hover:text-ink">
-            {relation.other.title}
-          </Link>
-          {relation.descriptor ? <span className="text-muted"> ({relation.descriptor})</span> : null}
-          {index < relations.length - 1 ? ',' : null}
-        </span>
-      ))}
+      {relations.map((relation, index) => {
+        const own = relation.dm
+        return (
+          <span key={relation.id}>
+            <Link {...pageHref(relation.other)} className="underline underline-offset-2 hover:text-ink">
+              {relation.other.title}
+            </Link>
+            {relation.descriptor ? <span className="text-muted"> ({relation.descriptor})</span> : null}
+            {index < relations.length - 1 ? ',' : null}
+            {dm && own && own.effectiveAudience.kind !== 'allPlayers' ? (
+              <span className="flex flex-wrap items-center gap-2">
+                <SealLabel audience={own.audience} effective={own.effectiveAudience} names={dm.names} />
+                <RevealActions
+                  audience={own.audience}
+                  effective={own.effectiveAudience}
+                  players={dm.players}
+                  pending={dm.pending}
+                  legend={t('relation.audience')}
+                  size="xs"
+                  onReveal={(next) => dm.onRevealRelation(relation.id, next)}
+                />
+              </span>
+            ) : null}
+          </span>
+        )
+      })}
     </span>
   )
 }
@@ -168,16 +191,17 @@ function DmSeal({
   const own = field
     ? (slotOf(sheet, group.key, field.key)?.audience ?? effective)
     : (sheet[group.key]?.audience ?? effective)
-  const reveal = () =>
+  const reveal = (next: Audience) => {
+    // "Reveal to all players" opens the slot as far as its container goes: it inherits, unless the
+    // field is DM-only by default (ADR-076). "Reveal to…" sets the chosen audience.
+    const inherit = next.kind === 'allPlayers' && !(field?.defaultAudience === 'dm')
+    const audience = inherit ? undefined : next
     dm.onSave(
       field
-        ? withSlot(sheet, group.key, field.key, {
-            ...slotOf(sheet, group.key, field.key),
-            // Inherit unless the field is DM-only by default (ADR-076).
-            ...(field.defaultAudience === 'dm' ? { audience: ALL_PLAYERS } : { audience: undefined }),
-          })
-        : withSectionAudience(sheet, group.key, undefined),
+        ? withSlot(sheet, group.key, field.key, { ...slotOf(sheet, group.key, field.key), audience })
+        : withSectionAudience(sheet, group.key, audience),
     )
+  }
   return (
     <span className="flex flex-wrap items-center gap-2">
       <SealLabel audience={own} effective={effective} names={dm.names} />
@@ -189,10 +213,15 @@ function DmSeal({
           })}
         </span>
       ) : (
-        <Button variant="ghost" size="sm" className="h-7 text-xs" disabled={dm.pending} onClick={reveal}>
-          <Eye aria-hidden />
-          {t('reveal.toAll')}
-        </Button>
+        <RevealActions
+          audience={own}
+          effective={effective}
+          players={dm.players}
+          pending={dm.pending}
+          legend={t('sheet.whoSees')}
+          size="xs"
+          onReveal={reveal}
+        />
       )}
     </span>
   )
@@ -229,9 +258,15 @@ function Infobox({
       label: text.fieldLabel(kind, row.key),
       value:
         'relations' in row ? (
-          <RelationLinks relations={row.relations} />
+          <RelationLinks relations={row.relations} dm={dm} />
         ) : (
-          <FieldValue kind={kind} field={row.field} value={row.value} context={context} accounts={accounts} />
+          <FieldValue
+            kind={kind}
+            field={row.field}
+            value={row.value}
+            context={dm ? dm.slotContext(group?.key ?? '', row.field.key) : context}
+            accounts={accounts}
+          />
         ),
       ...('field' in row ? { field: row.field } : {}),
     })
@@ -287,14 +322,14 @@ function Section({ page, group, sheet, context, accounts, relations, dm }: Secti
               <dt className="text-muted">{text.fieldLabel(kind, row.key)}</dt>
               <dd>
                 {'relations' in row ? (
-                  <RelationLinks relations={row.relations} />
+                  <RelationLinks relations={row.relations} dm={dm} />
                 ) : (
                   <>
                     <FieldValue
                       kind={kind}
                       field={row.field}
                       value={row.value}
-                      context={context}
+                      context={dm ? dm.slotContext(group.key, row.field.key) : context}
                       accounts={accounts}
                     />
                     {dm ? <DmSeal page={page} group={group} field={row.field} sheet={sheet} dm={dm} /> : null}
@@ -315,7 +350,13 @@ function Section({ page, group, sheet, context, accounts, relations, dm }: Secti
               {dm ? <DmSeal page={page} group={group} field={field} sheet={sheet} dm={dm} /> : null}
             </div>
             <div className="mt-1">
-              <FieldValue kind={kind} field={field} value={value} context={context} accounts={accounts} />
+              <FieldValue
+                kind={kind}
+                field={field}
+                value={value}
+                context={dm ? dm.slotContext(group.key, field.key) : context}
+                accounts={accounts}
+              />
             </div>
           </div>
         )

@@ -1,8 +1,7 @@
 import type { JSONContent } from '@tiptap/core'
-import { useMutation, useQueryClient } from '@tanstack/react-query'
+import { useMutation, useQuery, useQueryClient } from '@tanstack/react-query'
 import { Link, useRouter } from '@tanstack/react-router'
 import { Eye, History, Lock, Pencil, Trash2, UsersRound } from 'lucide-react'
-import { Popover } from 'radix-ui'
 import { useRef, useState } from 'react'
 import { useTranslation } from 'react-i18next'
 
@@ -13,14 +12,17 @@ import {
   contentKeys,
   type PageView,
   pageHref,
+  type TreeNode,
+  treeQuery,
   updatePage,
 } from '@/api/content'
 import { updateRelation } from '@/api/relations'
 import { usePlayers } from '@/api/users'
 import type { ViewerScope } from '@/api/viewer'
-import { AudienceControl, SealLabel } from '@/components/audience'
+import { SealLabel } from '@/components/audience'
 import { NewPageButton } from '@/components/NewPageButton'
-import { RichText } from '@/components/RichText'
+import { RevealActions } from '@/components/RevealActions'
+import { RichText, type RichTextContext } from '@/components/RichText'
 import { Alert } from '@/components/ui/alert'
 import { Button } from '@/components/ui/button'
 import { ConfirmDialog } from '@/components/ui/dialog'
@@ -63,48 +65,69 @@ export function PageDisplay({ page, scope }: { page: PageView; scope: ViewerScop
   const revealBlock = (blockId: string, audience: Audience) => {
     if (page.body) save.mutate({ body: withSecretAudience(page.body, blockId, audience) })
   }
-
-  const context = {
-    mentions: page.mentions ?? [],
-    ...(dm
-      ? {
-          mentionStatus: new Map(dm.mentions.map((mention) => [mention.pageId, mention.status])),
-          // The body's blocks; blocks inside sheet fields are keyed by their field (slot).
-          secretEffective: new Map(
-            dm.secretBlocks
-              .filter((block) => !block.slot)
-              .map((block) => [block.id, block.effectiveAudience]),
-          ),
-          names,
-          secretActions: ({ id, audience }: { id: string; audience: Audience }) => (
-            <RevealActions
-              audience={audience}
-              effective={dm.secretBlocks.find((block) => block.id === id)?.effectiveAudience}
-              players={players}
-              pending={save.isPending}
-              onReveal={(next) => revealBlock(id, next)}
-            />
-          ),
-        }
-      : {}),
+  // A block inside a sheet field lives in that field's document (ids are unique per document).
+  const revealSheetBlock = (group: string, field: string, blockId: string, audience: Audience) => {
+    const sheet = sheetData(page.sheet)
+    const slot = slotOf(sheet, group, field)
+    if (!slot?.value) return
+    const value = withSecretAudience(slot.value, blockId, audience)
+    save.mutate({ sheet: withSlot(sheet, group, field, { ...slot, value }) })
   }
 
+  const baseContext: RichTextContext = {
+    mentions: page.mentions ?? [],
+    ...(dm
+      ? { mentionStatus: new Map(dm.mentions.map((mention) => [mention.pageId, mention.status])), names }
+      : {}),
+  }
+  /** The context of one document: the body (no slot) or a sheet field, with its own blocks. */
+  const documentContext = (
+    slot: { group: string; field: string } | undefined,
+    reveal: (blockId: string, audience: Audience) => void,
+  ): RichTextContext => {
+    if (!dm) return baseContext
+    const blocks = dm.secretBlocks.filter((block) =>
+      slot ? block.slot?.group === slot.group && block.slot.field === slot.field : !block.slot,
+    )
+    const effective = new Map(blocks.map((block) => [block.id, block.effectiveAudience]))
+    return {
+      ...baseContext,
+      secretEffective: effective,
+      secretActions: ({ id, audience }) => (
+        <RevealActions
+          audience={audience}
+          effective={effective.get(id)}
+          players={players}
+          pending={save.isPending}
+          onReveal={(next) => reveal(id, next)}
+        />
+      ),
+    }
+  }
+  const context = documentContext(undefined, revealBlock)
+
+  // Relation-backed fields and "Still hidden" reveals need the relation's version.
+  const revealRelation = useMutation({
+    mutationFn: ({ id, audience }: { id: string; audience: Audience }) => {
+      const version = page.relations?.find((relation) => relation.id === id)?.dm?.version ?? 0
+      return updateRelation(id, { version, audience })
+    },
+    onSettled: () => contentChanged(queryClient),
+  })
   const sheetDm: SheetDmTools | undefined = dm
     ? {
         pageEffective: dm.effectiveAudience,
         names,
-        pending: save.isPending,
+        players,
+        pending: save.isPending || revealRelation.isPending,
         onSave: (sheet) => save.mutate({ sheet }),
+        slotContext: (group, field) =>
+          documentContext({ group, field }, (blockId, audience) =>
+            revealSheetBlock(group, field, blockId, audience),
+          ),
+        onRevealRelation: (id, audience) => revealRelation.mutate({ id, audience }),
       }
     : undefined
-  // Relation-backed fields and "Still hidden" reveals need the relation's version.
-  const revealRelation = useMutation({
-    mutationFn: (id: string) => {
-      const version = page.relations?.find((relation) => relation.id === id)?.dm?.version ?? 0
-      return updateRelation(id, { version, audience: ALL_PLAYERS })
-    },
-    onSettled: () => contentChanged(queryClient),
-  })
 
   return (
     <div className="flex flex-col gap-10 xl:flex-row xl:items-start">
@@ -176,30 +199,15 @@ export function PageDisplay({ page, scope }: { page: PageView; scope: ViewerScop
         )}
         {page.sheet ? <SheetView page={page} context={context} dm={sheetDm} part="sections" /> : null}
         <div className="clear-both" />
-        <RelationsPanel page={page} players={players} names={names} />
-        <DerivedLists page={page} />
-
-        {page.children?.length ? (
-          <section aria-labelledby="page-children" className="mt-12 border-t border-line pt-4">
-            <h2 id="page-children" className="text-sm font-medium text-muted">
-              {t('page.children')}
-            </h2>
-            <ul className="mt-2 flex flex-col gap-1">
-              {page.children.map((child) => (
-                <li key={child.id}>
-                  <Link {...pageHref(child)} className="font-serif text-read hover:underline">
-                    {child.title}
-                  </Link>
-                </li>
-              ))}
-            </ul>
-          </section>
-        ) : null}
+        {/* SPEC §6: derived lists in order: children, relations (and what derives from them), sessions, backlinks. */}
+        <ChildPages page={page} scope={scope} />
         {dm && kindMeta(page.kind).allowedChildren.length ? (
           <div className="mt-6">
             <NewPageButton universeId={page.universe.id} parent={{ id: page.id, kind: page.kind }} />
           </div>
         ) : null}
+        <RelationsPanel page={page} players={players} names={names} />
+        <DerivedLists page={page} />
 
         {page.backlinks?.length ? (
           <section aria-labelledby="page-backlinks" className="mt-10 border-t border-line pt-4">
@@ -225,7 +233,11 @@ export function PageDisplay({ page, scope }: { page: PageView; scope: ViewerScop
           names={names}
           pending={save.isPending || revealRelation.isPending}
           onRevealPage={() => save.mutate({ audience: ALL_PLAYERS })}
-          onRevealBlock={(id) => revealBlock(id, ALL_PLAYERS)}
+          onRevealBlock={(id, slot) =>
+            slot?.field
+              ? revealSheetBlock(slot.group, slot.field, id, ALL_PLAYERS)
+              : revealBlock(id, ALL_PLAYERS)
+          }
           onRevealSlot={(group, field) => {
             const sheet = sheetData(page.sheet)
             if (!field) return save.mutate({ sheet: withSectionAudience(sheet, group, undefined) })
@@ -237,7 +249,7 @@ export function PageDisplay({ page, scope }: { page: PageView; scope: ViewerScop
             const audience = meta?.defaultAudience === 'dm' ? ALL_PLAYERS : undefined
             save.mutate({ sheet: withSlot(sheet, group, field, { ...slot, audience }) })
           }}
-          onRevealRelation={(id) => revealRelation.mutate(id)}
+          onRevealRelation={(id) => revealRelation.mutate({ id, audience: ALL_PLAYERS })}
         />
       ) : null}
     </div>
@@ -333,60 +345,6 @@ function DmTools({
   )
 }
 
-function RevealActions({
-  audience,
-  effective,
-  players,
-  pending,
-  onReveal,
-}: {
-  audience: Audience
-  effective: Audience | undefined
-  players: ReturnType<typeof usePlayers>['players']
-  pending: boolean
-  onReveal: (audience: Audience) => void
-}) {
-  const { t } = useTranslation()
-  const [draft, setDraft] = useState<Audience>(audience)
-  return (
-    <div className="flex flex-wrap gap-1">
-      {audience.kind !== 'allPlayers' ? (
-        <Button variant="ghost" size="sm" disabled={pending} onClick={() => onReveal(ALL_PLAYERS)}>
-          <Eye aria-hidden />
-          {t('reveal.toAll')}
-        </Button>
-      ) : null}
-      <Popover.Root onOpenChange={(open) => open && setDraft(audience)}>
-        <Popover.Trigger asChild>
-          <Button variant="ghost" size="sm">
-            {t('reveal.to')}
-          </Button>
-        </Popover.Trigger>
-        <Popover.Portal>
-          <Popover.Content
-            align="end"
-            sideOffset={6}
-            className="z-50 flex w-80 flex-col gap-3 rounded-md border border-line bg-surface p-4 text-ink shadow-popover data-[state=open]:animate-fade-in"
-          >
-            <AudienceControl
-              legend={t('editor.secret.whoSees')}
-              value={draft}
-              onChange={setDraft}
-              players={players}
-              effective={effective}
-            />
-            <Popover.Close asChild>
-              <Button variant="primary" size="sm" disabled={pending} onClick={() => onReveal(draft)}>
-                {t('reveal.apply')}
-              </Button>
-            </Popover.Close>
-          </Popover.Content>
-        </Popover.Portal>
-      </Popover.Root>
-    </div>
-  )
-}
-
 /** The DM's "Still hidden" list (SPEC §4): everything on the page not all players can see. */
 function StillHidden({
   page,
@@ -401,7 +359,7 @@ function StillHidden({
   names: Map<string, string>
   pending: boolean
   onRevealPage: () => void
-  onRevealBlock: (id: string) => void
+  onRevealBlock: (id: string, slot: { group: string; field?: string | null } | undefined) => void
   onRevealSlot: (group: string, field: string | undefined) => void
   onRevealRelation: (id: string) => void
 }) {
@@ -426,20 +384,30 @@ function StillHidden({
   }
   const reveal = (item: (typeof items)[number]) => {
     if (item.kind === 'page') return onRevealPage()
-    if (item.kind === 'secretBlock' && !item.slot) return onRevealBlock(item.id)
+    if (item.kind === 'secretBlock') return onRevealBlock(item.id, item.slot ?? undefined)
     if (item.kind === 'section' || item.kind === 'field')
       return onRevealSlot(item.slot?.group ?? '', item.slot?.field ?? undefined)
     if (item.kind === 'relation') return onRevealRelation(item.id)
   }
-  // Blocks inside sheet fields and relation notes are revealed where they are edited.
-  const oneClick = (item: (typeof items)[number]) =>
-    item.kind !== 'relationNote' && !(item.kind === 'secretBlock' && item.slot)
+  // Relation notes are revealed where they are edited (the relation's dialog).
+  const oneClick = (item: (typeof items)[number]) => item.kind !== 'relationNote'
+  // ADR-024: a restore can leave a relation over its kind's limit; the DM resolves it.
+  const conflicts = page.dm?.relationConflicts ?? []
   return (
     <aside aria-labelledby="still-hidden" className="w-full shrink-0 xl:sticky xl:top-20 xl:w-72">
       <h2 id="still-hidden" className="flex items-center gap-2 text-sm font-medium text-muted">
         <Lock className="size-4 text-wax" aria-hidden />
         {t('stillHidden.title')}
       </h2>
+      {conflicts.length ? (
+        <div role="note" className="mt-2 rounded-sm border border-wax/40 p-2 text-sm">
+          <p className="font-medium">{t('relation.conflictTitle', { count: conflicts.length })}</p>
+          <p className="text-muted">{t('relation.conflictBody')}</p>
+          <a href="#page-relations" className="underline underline-offset-2">
+            {t('relation.conflictLink')}
+          </a>
+        </div>
+      ) : null}
       {items.length === 0 ? (
         <p className="mt-2 text-sm text-muted">{t('stillHidden.none')}</p>
       ) : (
@@ -479,5 +447,55 @@ function KindSubtitle({ page }: { page: PageView }) {
     <div className="mt-1 text-sm text-muted">
       <Subtitle page={page} sheet={sheetData(page.sheet)} />
     </div>
+  )
+}
+
+/**
+ * The pages under this one (SPEC §6 derived lists). Regions and sites show their whole subtree as
+ * the viewer sees it ("sub-regions and sites"), each page under its nearest visible ancestor; other
+ * kinds list their children.
+ */
+function ChildPages({ page, scope }: { page: PageView; scope: ViewerScope }) {
+  const { t } = useTranslation()
+  const nested = page.kind === 'region' || page.kind === 'site'
+  const tree = useQuery({
+    ...treeQuery(scope, page.universe.id),
+    enabled: nested && Boolean(page.children?.length),
+  })
+  if (!page.children?.length) return null
+  const below = new Map<string, TreeNode[]>()
+  for (const node of tree.data ?? []) {
+    if (!node.parentId) continue
+    below.set(node.parentId, [...(below.get(node.parentId) ?? []), node])
+  }
+  const heading =
+    page.kind === 'region'
+      ? t('page.subRegions')
+      : page.kind === 'site'
+        ? t('page.subSites')
+        : t('page.children')
+  const list = (pages: readonly { id: string; title: string; slug: string }[], depth: number) => (
+    <ul
+      className={
+        depth === 0 ? 'mt-2 flex flex-col gap-1' : 'mt-1 ml-4 flex flex-col gap-1 border-l border-line pl-3'
+      }
+    >
+      {pages.map((child) => (
+        <li key={child.id}>
+          <Link {...pageHref(child)} className="font-serif text-read hover:underline">
+            {child.title}
+          </Link>
+          {nested && below.get(child.id)?.length ? list(below.get(child.id) ?? [], depth + 1) : null}
+        </li>
+      ))}
+    </ul>
+  )
+  return (
+    <section aria-labelledby="page-children" className="mt-12 border-t border-line pt-4">
+      <h2 id="page-children" className="text-sm font-medium text-muted">
+        {heading}
+      </h2>
+      {list(page.children, 0)}
+    </section>
   )
 }
