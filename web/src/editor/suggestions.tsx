@@ -8,6 +8,7 @@ import {
   Heading2,
   Heading3,
   Heading4,
+  ImagePlus,
   List,
   ListOrdered,
   Lock,
@@ -21,6 +22,7 @@ import { useTranslation } from 'react-i18next'
 import { cn } from '@/lib/cn'
 
 import { useEditorEnvironment } from './context'
+import { chooseImages } from './image'
 
 // ---- the popup list ---------------------------------------------------------------------------
 
@@ -418,6 +420,14 @@ const SLASH_COMMANDS: SlashCommand[] = [
       e.chain().focus().deleteRange(r).insertTable({ rows: 3, cols: 3, withHeaderRow: true }).run(),
   },
   {
+    key: 'image',
+    icon: <ImagePlus aria-hidden />,
+    run: (e, r) => {
+      e.chain().focus().deleteRange(r).run()
+      chooseImages(e, r.from)
+    },
+  },
+  {
     key: 'horizontalRule',
     icon: <Minus aria-hidden />,
     run: (e, r) => e.chain().focus().deleteRange(r).setHorizontalRule().run(),
@@ -445,7 +455,7 @@ export function slashItems(query: string, name: (key: string) => string): SlashC
   )
 }
 
-/** The slash menu (SPEC §5.2): `/secret`, headings, lists, table and more. */
+/** The slash menu (SPEC §5.2): `/secret`, headings, lists, table, image and more. */
 export const SlashCommands = Extension.create<SlashOptions>({
   name: 'slashCommands',
 

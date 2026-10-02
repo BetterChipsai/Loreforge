@@ -445,6 +445,8 @@
       "blockquoteHint": "Ein Zitat oder ein Handout",
       "table": "Tabelle",
       "tableHint": "Drei mal drei, mit Kopfzeile",
+      "image": "Bild",
+      "imageHint": "PNG, JPEG, WebP oder GIF hochladen",
       "horizontalRule": "Trennlinie",
       "horizontalRuleHint": "Eine Linie zwischen Abschnitten",
       "secret": "Geheim",
@@ -482,6 +484,27 @@
       "title": "Ohne Speichern verlassen?",
       "body": "Deine letzten Änderungen konnten nicht gespeichert werden. Wenn du jetzt gehst, sind sie verloren.",
       "leave": "Trotzdem verlassen"
+    },
+    "image": {
+      "insert": "Bild einfügen",
+      "settings": "Bildeinstellungen",
+      "alt": "Alternativtext",
+      "altHint": "Beschreibe das Bild für Spieler, die es nicht sehen können. Lass das Feld leer, wenn das Bild nur zur Zierde dient.",
+      "caption": "Bildunterschrift",
+      "size": "Größe",
+      "sizes": {
+        "small": "Klein",
+        "medium": "Mittel",
+        "full": "Volle Breite"
+      },
+      "remove": "Bild entfernen",
+      "unavailable": "Dieses Bild konnte nicht geladen werden.",
+      "uploading_one": "Das Bild wird hochgeladen …",
+      "uploading_other": "{{count}} Bilder werden hochgeladen …",
+      "inserted_one": "Bild eingefügt. Beschreibe es im Alternativtext.",
+      "inserted_other": "{{count}} Bilder eingefügt. Beschreibe jedes im Alternativtext.",
+      "uploadFailed": "„{{name}}“ konnte nicht hochgeladen werden. {{reason}}",
+      "notImage": "In den Text passen nur Bilder. Wähle PNG-, JPEG-, WebP- oder GIF-Dateien."
     }
   },
   "revisions": {

@@ -4,8 +4,10 @@ import { HoverCard } from 'radix-ui'
 import { Fragment, type ReactNode } from 'react'
 import { useTranslation } from 'react-i18next'
 
+import { assetUrl } from '@/api/assets'
 import { type Audience, pageHref } from '@/api/content'
 import type { components } from '@/api/schema.gen'
+import { IMAGE_SIZE_CLASS, readImageAttrs } from '@/editor/imageLayout'
 import { cn } from '@/lib/cn'
 
 import { SealLabel } from './audience'
@@ -135,9 +137,31 @@ function Block({ node, context }: { node: JSONContent; context: RichTextContext 
       )
     case 'secretBlock':
       return <Sealed node={node} context={context} />
+    case 'image':
+      return <Figure node={node} />
     default:
       return null
   }
+}
+
+/** An uploaded image (ADR-108). Without alt text it is decorative, so screen readers skip it. */
+function Figure({ node }: { node: JSONContent }) {
+  const image = readImageAttrs(node.attrs)
+  if (!image) return null
+  return (
+    <figure className={cn('my-4', IMAGE_SIZE_CLASS[image.size])}>
+      <img
+        src={assetUrl(image.assetId, 'display')}
+        alt={image.alt ?? ''}
+        loading="lazy"
+        decoding="async"
+        className="h-auto w-full rounded-sm"
+      />
+      {image.caption ? (
+        <figcaption className="mt-2 text-center font-sans text-sm text-muted">{image.caption}</figcaption>
+      ) : null}
+    </figure>
+  )
 }
 
 function Sealed({ node, context }: { node: JSONContent; context: RichTextContext }) {
@@ -248,6 +272,13 @@ function Mention({ node, context }: { node: JSONContent; context: RichTextContex
           sideOffset={6}
           className="z-50 w-72 rounded-md border border-line bg-surface p-3 font-sans text-sm text-ink shadow-popover data-[state=open]:animate-fade-in"
         >
+          {target.image ? (
+            <img
+              src={assetUrl(target.image.assetId, 'thumb')}
+              alt={target.image.alt || target.title}
+              className="mb-2 h-36 w-full rounded-sm object-cover"
+            />
+          ) : null}
           <p className="font-serif text-base font-semibold">{target.title}</p>
           {target.summary ? <p className="mt-1 text-muted">{target.summary}</p> : null}
         </HoverCard.Content>

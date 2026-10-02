@@ -1,3 +1,4 @@
+import { QueryClientContext } from '@tanstack/react-query'
 import type { JSONContent } from '@tiptap/core'
 import { EditorContent, useEditor, useEditorState, type Editor } from '@tiptap/react'
 import {
@@ -5,6 +6,7 @@ import {
   Heading2,
   Heading3,
   Highlighter,
+  ImagePlus,
   Italic,
   Link2,
   List,
@@ -17,19 +19,24 @@ import {
   Undo2,
 } from 'lucide-react'
 import { Popover } from 'radix-ui'
-import { type FormEvent, type ReactNode, useLayoutEffect, useMemo, useRef, useState } from 'react'
+import { type FormEvent, type ReactNode, useContext, useLayoutEffect, useMemo, useRef, useState } from 'react'
 import { useTranslation } from 'react-i18next'
 
+import { assetsChanged } from '@/api/assets'
 import { fetchClient, unwrap } from '@/api/client'
+import { meQueryOptions } from '@/api/session'
+import { scopeFor } from '@/api/viewer'
 import { Button } from '@/components/ui/button'
 import { cn } from '@/lib/cn'
+import { useErrorMessage } from '@/lib/errors'
 
 import { type EditorEnvironment, EditorEnvironmentContext } from './context'
 import { buildExtensions, SAFE_LINK } from './extensions'
+import { chooseImages, type ImageNotice } from './image'
 
 /**
- * The rich-text editor (SPEC §5.2): TipTap with page mentions (`@`, `[[`), secret blocks, a slash
- * menu and link sanitizing. It emits TipTap JSON; the server validates every save (INV-7).
+ * The rich-text editor (SPEC §5.2): TipTap with page mentions (`@`, `[[`), secret blocks, images,
+ * a slash menu and link sanitizing. It emits TipTap JSON; the server validates every save (INV-7).
  */
 export function RichTextEditor({
   content,
@@ -52,12 +59,19 @@ export function RichTextEditor({
   placeholder?: string
 }) {
   const { t } = useTranslation()
+  const toMessage = useErrorMessage()
+  // Absent only where the editor is shown on its own (tests); then there's no library to refresh.
+  const queryClient = useContext(QueryClientContext)
   const [problem, setProblem] = useState('')
+  const [uploading, setUploading] = useState(0)
+  const [imageNotice, setImageNotice] = useState('')
   // The editor is built once; these refs keep its callbacks current.
-  const latest = useRef({ onChange, onQuickCreate, t, placeholder })
+  const latest = useRef({ onChange, onQuickCreate, t, placeholder, toMessage, queryClient })
   useLayoutEffect(() => {
-    latest.current = { onChange, onQuickCreate, t, placeholder }
+    latest.current = { onChange, onQuickCreate, t, placeholder, toMessage, queryClient }
   })
+
+  const status = uploading ? t('editor.image.uploading', { count: uploading }) : imageNotice
 
   const extensions = useMemo(
     () =>
@@ -96,6 +110,36 @@ export function RichTextEditor({
             hint: (key) => latest.current.t(`editor.slash.${key as SlashKey}Hint`),
           }),
         },
+        image: {
+          notify: (notice: ImageNotice) => {
+            const current = latest.current
+            switch (notice.kind) {
+              case 'progress':
+                setUploading(notice.uploading)
+                break
+              case 'inserted':
+                setImageNotice(current.t('editor.image.inserted', { count: notice.count }))
+                break
+              case 'failed':
+                setProblem(
+                  current.t('editor.image.uploadFailed', {
+                    name: notice.file.name,
+                    reason: current.toMessage(notice.error).message,
+                  }),
+                )
+                break
+              case 'notImage':
+                setProblem(current.t('editor.image.notImage'))
+                break
+            }
+          },
+          // Only a DM edits, and never while viewing as a player, so the library is their own.
+          uploaded: () => {
+            const client = latest.current.queryClient
+            if (client)
+              void assetsChanged(client, scopeFor(client.getQueryData(meQueryOptions.queryKey), null))
+          },
+        },
       }),
     [],
   )
@@ -116,6 +160,7 @@ export function RichTextEditor({
     },
     onUpdate: ({ editor: current }) => {
       setProblem('')
+      setImageNotice('')
       latest.current.onChange(current.getJSON())
     },
   })
@@ -129,6 +174,12 @@ export function RichTextEditor({
             {problem}
           </p>
         ) : null}
+        <p
+          role="status"
+          className={status ? 'border-b border-line px-3 py-2 font-sans text-sm text-muted' : 'sr-only'}
+        >
+          {status}
+        </p>
         <EditorContent editor={editor} />
       </div>
     </EditorEnvironmentContext.Provider>
@@ -143,6 +194,7 @@ type SlashKey =
   | 'orderedList'
   | 'blockquote'
   | 'table'
+  | 'image'
   | 'horizontalRule'
   | 'secret'
 
@@ -285,6 +337,9 @@ function Toolbar({ editor, className }: { editor: Editor; className: string }) {
         onClick={() => chain().toggleBlockquote().run()}
       >
         <Quote aria-hidden />
+      </ToolButton>
+      <ToolButton label={t('editor.image.insert')} onClick={() => chooseImages(editor)}>
+        <ImagePlus aria-hidden />
       </ToolButton>
       <span className="mx-1 h-5 w-px bg-line" aria-hidden />
       <Button

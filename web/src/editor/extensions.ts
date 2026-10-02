@@ -7,6 +7,7 @@ import { TableCell, TableHeader, TableKit } from '@tiptap/extension-table'
 import { Placeholder } from '@tiptap/extensions'
 import { StarterKit } from '@tiptap/starter-kit'
 
+import { ImageBlock, type ImageOptions } from './image'
 import { SecretBlock } from './secretBlock'
 import { PageMention, type PageMentionOptions, SlashCommands, type SlashOptions } from './suggestions'
 
@@ -64,6 +65,7 @@ export interface ExtensionOptions {
   placeholder?: string | (() => string)
   mention?: Partial<PageMentionOptions>
   slash?: Partial<SlashOptions>
+  image?: Partial<ImageOptions>
 }
 
 /**
@@ -93,6 +95,9 @@ export function buildExtensions(options: ExtensionOptions = {}): AnyExtension[] 
     Header,
     Highlight.configure({ multicolor: false }),
     SecretBlock,
+    // Images are blocks, so they may stand at the top level and in secret blocks, lists, quotes
+    // and table cells alike (ADR-108).
+    ImageBlock.configure(options.image ?? {}),
     PageMention.configure(options.mention ?? {}),
     SlashCommands.configure(options.slash ?? {}),
     Placeholder.configure({

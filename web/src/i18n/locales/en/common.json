@@ -445,6 +445,8 @@
       "blockquoteHint": "A quotation or a handout",
       "table": "Table",
       "tableHint": "Three by three, with a header row",
+      "image": "Image",
+      "imageHint": "Upload a PNG, JPEG, WebP or GIF",
       "horizontalRule": "Divider",
       "horizontalRuleHint": "A line between sections",
       "secret": "Secret",
@@ -482,6 +484,27 @@
       "title": "Leave without saving?",
       "body": "Your latest changes couldn’t be saved. If you leave now, they’re lost.",
       "leave": "Leave anyway"
+    },
+    "image": {
+      "insert": "Insert image",
+      "settings": "Image settings",
+      "alt": "Alt text",
+      "altHint": "Describe the image for players who can’t see it. Leave it empty if it’s only decoration.",
+      "caption": "Caption",
+      "size": "Size",
+      "sizes": {
+        "small": "Small",
+        "medium": "Medium",
+        "full": "Full width"
+      },
+      "remove": "Remove image",
+      "unavailable": "This image couldn’t be loaded.",
+      "uploading_one": "Uploading the image…",
+      "uploading_other": "Uploading {{count}} images…",
+      "inserted_one": "Added the image. Describe it in its alt text.",
+      "inserted_other": "Added {{count}} images. Describe each one in its alt text.",
+      "uploadFailed": "Couldn’t upload “{{name}}”. {{reason}}",
+      "notImage": "Only images can go into the text. Choose PNG, JPEG, WebP or GIF files."
     }
   },
   "revisions": {
