@@ -38,6 +38,9 @@ pub struct AppState {
     pub assets: AssetStore,
     /// One large image decode at a time: decoding is the memory-hungry step (ADR-036).
     pub images: Arc<Semaphore>,
+    /// One map upload's header check at a time (a JPEG's reads the whole file), apart from
+    /// `images` so that an upload never waits for the build it supersedes (ADR-037).
+    pub image_headers: Arc<Semaphore>,
     /// Where map and layer images live.
     pub map_store: MapStore,
     /// Map uploads waiting to be processed, and their progress.
@@ -60,6 +63,7 @@ impl AppState {
         let state = Self {
             assets,
             images: Arc::new(Semaphore::new(1)),
+            image_headers: Arc::new(Semaphore::new(1)),
             map_store,
             map_jobs: MapJobs::new(),
             config: Arc::new(config),

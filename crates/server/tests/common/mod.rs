@@ -633,15 +633,8 @@ pub fn turned_jpeg(width: u32, height: u32, seed: u16) -> Vec<u8> {
     let mut plain = std::io::Cursor::new(Vec::new());
     image.write_to(&mut plain, image::ImageFormat::Jpeg).unwrap();
     let plain = plain.into_inner();
-    // A little-endian TIFF block with one directory entry: orientation (0x0112), SHORT, 6.
-    let mut exif = b"Exif\0\0II*\0".to_vec();
-    exif.extend_from_slice(&8u32.to_le_bytes());
-    exif.extend_from_slice(&1u16.to_le_bytes());
-    exif.extend_from_slice(&0x0112u16.to_le_bytes());
-    exif.extend_from_slice(&3u16.to_le_bytes());
-    exif.extend_from_slice(&1u32.to_le_bytes());
-    exif.extend_from_slice(&6u32.to_le_bytes());
-    exif.extend_from_slice(&0u32.to_le_bytes());
+    let mut exif = b"Exif\0\0".to_vec();
+    exif.extend_from_slice(&turn_clockwise_exif());
     // An APP1 segment right after the start-of-image marker, as cameras write it.
     let mut tagged = plain[..2].to_vec();
     tagged.extend_from_slice(&[0xFF, 0xE1]);
@@ -663,22 +656,53 @@ pub fn mention(page: Uuid, label: &str) -> Value {
     ]})
 }
 
+/// An EXIF block (TIFF, little-endian) whose one entry is orientation 6, "turn 90° clockwise".
+fn turn_clockwise_exif() -> Vec<u8> {
+    let mut exif = b"II*\0".to_vec();
+    exif.extend_from_slice(&8u32.to_le_bytes());
+    exif.extend_from_slice(&1u16.to_le_bytes());
+    exif.extend_from_slice(&0x0112u16.to_le_bytes());
+    exif.extend_from_slice(&3u16.to_le_bytes());
+    exif.extend_from_slice(&1u32.to_le_bytes());
+    exif.extend_from_slice(&6u32.to_le_bytes());
+    exif.extend_from_slice(&0u32.to_le_bytes());
+    exif
+}
+
+/// A valid RGBA PNG header claiming `width` × `height` pixels and tagged "turn 90° clockwise" (an
+/// eXIf chunk), with no pixel data behind it.
+pub fn turned_png_header(width: u32, height: u32) -> Vec<u8> {
+    let mut png = oversized_png(width, height);
+    // RGBA instead of RGB: the colour type in IHDR, and its checksum.
+    png[25] = 6;
+    let crc = crc32(&png[12..29]);
+    png[29..33].copy_from_slice(&crc.to_be_bytes());
+    let mut chunk = b"eXIf".to_vec();
+    chunk.extend_from_slice(&turn_clockwise_exif());
+    let mut exif = u32::try_from(chunk.len() - 4).unwrap().to_be_bytes().to_vec();
+    exif.extend_from_slice(&chunk);
+    exif.extend_from_slice(&crc32(&chunk).to_be_bytes());
+    png.splice(33..33, exif);
+    png
+}
+
+fn crc32(bytes: &[u8]) -> u32 {
+    let mut crc = 0xFFFF_FFFFu32;
+    for byte in bytes {
+        crc ^= u32::from(*byte);
+        for _ in 0..8 {
+            crc = if crc & 1 == 1 {
+                (crc >> 1) ^ 0xEDB8_8320
+            } else {
+                crc >> 1
+            };
+        }
+    }
+    !crc
+}
+
 /// A valid PNG header claiming `width` × `height` pixels, with no pixel data behind it.
 pub fn oversized_png(width: u32, height: u32) -> Vec<u8> {
-    fn crc32(bytes: &[u8]) -> u32 {
-        let mut crc = 0xFFFF_FFFFu32;
-        for byte in bytes {
-            crc ^= u32::from(*byte);
-            for _ in 0..8 {
-                crc = if crc & 1 == 1 {
-                    (crc >> 1) ^ 0xEDB8_8320
-                } else {
-                    crc >> 1
-                };
-            }
-        }
-        !crc
-    }
     let mut png = b"\x89PNG\r\n\x1a\n".to_vec();
     let mut ihdr = b"IHDR".to_vec();
     ihdr.extend_from_slice(&width.to_be_bytes());

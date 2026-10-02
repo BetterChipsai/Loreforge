@@ -9,7 +9,7 @@ use axum::http::{Method, StatusCode};
 use common::canary::transcript;
 use common::{
     World, assert_error, body_bytes, body_json, dm_only, doc, everyone, header, mention, only, oversized_png,
-    paragraph, test_map_png, test_png, turned_jpeg, upload_to,
+    paragraph, test_map_png, test_png, turned_jpeg, turned_png_header, upload_to,
 };
 use serde_json::{Value, json};
 use uuid::Uuid;
@@ -539,12 +539,7 @@ async fn pin_edits_keep_what_they_dont_change() {
     )
     .await;
     assert_eq!(response.status(), StatusCode::OK);
-    let response = patch(
-        &world,
-        &pins,
-        json!({"pinIds": [linked], "audience": everyone()}),
-    )
-    .await;
+    let response = patch(&world, &pins, json!({"pinIds": [linked], "audience": everyone()})).await;
     assert_eq!(response.status(), StatusCode::OK);
     let dm = body_json(response).await;
     assert_eq!(pin(&dm, linked).unwrap()["dm"]["link"]["page"], ferry.to_string());
@@ -666,10 +661,16 @@ async fn turned_photos_are_laid_out_upright() {
         .await;
     let view = world.map_view(map, &world.a.cookie).await.unwrap();
     assert_eq!(view["image"]["id"], image.to_string());
-    assert_eq!((view["image"]["width"].as_u64(), view["image"]["height"].as_u64()), (Some(40), Some(4200)));
+    assert_eq!(
+        (view["image"]["width"].as_u64(), view["image"]["height"].as_u64()),
+        (Some(40), Some(4200))
+    );
     assert_eq!(view["image"]["nativeZoom"], 5);
     let tile = |x: u32, y: u32| format!("/api/v1/map-images/{image}/tiles/5/{x}/{y}");
-    assert_eq!(status(&world, &tile(0, 16), &world.a.cookie).await, StatusCode::OK);
+    assert_eq!(
+        status(&world, &tile(0, 16), &world.a.cookie).await,
+        StatusCode::OK
+    );
     assert_eq!(
         status(&world, &tile(16, 0), &world.a.cookie).await,
         StatusCode::NOT_FOUND
@@ -740,6 +741,14 @@ async fn uploads_are_checked_before_processing() {
         )
         .await;
     }
+    // About 110 MP of RGBA fits the limits, but turned upright it needs a second copy beyond the
+    // decode budget (ADR-037): refused before anything is decoded.
+    assert_error(
+        upload(turned_png_header(10_500, 10_450), world.dm.cookie.clone()).await,
+        StatusCode::UNPROCESSABLE_ENTITY,
+        "image_needs_too_much_memory",
+    )
+    .await;
     // A 10000 × 10000 map is within the limits (SPEC §8): refused only for its missing pixels.
     let response = upload(oversized_png(10_000, 10_000), world.dm.cookie.clone()).await;
     assert_eq!(response.status(), StatusCode::ACCEPTED);

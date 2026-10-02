@@ -19,7 +19,8 @@ use image::codecs::jpeg::JpegEncoder;
 use image::codecs::png::{CompressionType, FilterType, PngEncoder};
 use image::metadata::Orientation;
 use image::{
-    DynamicImage, ImageDecoder, ImageEncoder, ImageError, ImageFormat as Codec, ImageReader, Limits,
+    ColorType, DynamicImage, ImageDecoder, ImageEncoder, ImageError, ImageFormat as Codec, ImageReader,
+    Limits,
 };
 use loreforge_domain::assets::{AccessGrant, ImageFormat};
 use serde::Deserialize;
@@ -69,6 +70,10 @@ pub enum UploadError {
     TooLarge,
     #[error("the map image is larger than the server accepts")]
     MapTooLarge,
+    /// Within the size limits, but decoding it would take more memory than the decode budget: a
+    /// progressive JPEG, a turned photo or a 16-bit image near the limits (ADR-037).
+    #[error("decoding the image would take more memory than the server allows")]
+    NeedsTooMuchMemory,
     #[error("could not read the upload: {0}")]
     Io(#[from] std::io::Error),
 }
@@ -108,6 +113,11 @@ impl From<UploadError> for ApiError {
             UploadError::MapTooLarge => Self::invalid_field(
                 "map_image_too_large",
                 "Map images may be at most 32768 pixels on a side and 110 megapixels in all.",
+                "file",
+            ),
+            UploadError::NeedsTooMuchMemory => Self::invalid_field(
+                "image_needs_too_much_memory",
+                "Processing this image would take more memory than the server allows. Save it as a PNG or a baseline JPEG, turned upright, or make it smaller.",
                 "file",
             ),
             UploadError::Io(err) => Self::internal(err),
@@ -184,16 +194,175 @@ fn check_webp_chunks(path: &Path) -> Result<(), UploadError> {
     Ok(())
 }
 
-/// Sniffs an upload and reads its size from the header alone, before any pixel is decoded.
-/// Refuses anything but the four formats, and images beyond `limits`.
-pub(crate) fn header(path: &Path, limits: &ImageLimits) -> Result<(Codec, u32, u32), UploadError> {
+/// The most a header may make the decoder allocate (metadata such as a compressed colour
+/// profile), so a small file can't take much memory before anything is decoded.
+const HEADER_ALLOC: u64 = 64 * 1024 * 1024;
+
+/// What an upload's header says, read before any pixel is decoded.
+#[derive(Debug, Clone, Copy)]
+pub(crate) struct Header {
+    pub codec: Codec,
+    /// As stored: turned upright (`orientation`), the sides may swap.
+    pub width: u32,
+    pub height: u32,
+    pub orientation: Orientation,
+    pub cost: DecodeCost,
+}
+
+/// The memory [`decode`] holds besides what the decoder allocates on its own, charged against the
+/// decode budget before anything is decoded (ADR-037).
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub(crate) struct DecodeCost {
+    /// While decoding: the decoded image, the whole file for JPEG and WebP (their decoders read it
+    /// first), and a progressive JPEG's coefficients.
+    pub decoding: u64,
+    /// The most held at once: while decoding; while converting to 8 bits (the decoded image and
+    /// its 8-bit copy); or while turning by 90° (the image and its turned copy).
+    pub held: u64,
+}
+
+/// Whether turning the image upright swaps its sides, which copies it.
+fn turns_sideways(orientation: Orientation) -> bool {
+    matches!(
+        orientation,
+        Orientation::Rotate90
+            | Orientation::Rotate270
+            | Orientation::Rotate90FlipH
+            | Orientation::Rotate270FlipH
+    )
+}
+
+/// What decoding an image of this header takes: `read_first` is what the decoder reads into memory
+/// before decoding (the file, for JPEG and WebP) and `coefficients` what a progressive JPEG keeps
+/// until its last scan.
+fn decode_cost(
+    (width, height): (u32, u32),
+    color: ColorType,
+    orientation: Orientation,
+    read_first: u64,
+    coefficients: u64,
+) -> DecodeCost {
+    let pixels = u64::from(width) * u64::from(height);
+    let decoded = pixels.saturating_mul(u64::from(color.bytes_per_pixel()));
+    let output = pixels * if color.has_alpha() { 4 } else { 3 };
+    let decoding = decoded.saturating_add(read_first).saturating_add(coefficients);
+    let converting = if matches!(color, ColorType::Rgb8 | ColorType::Rgba8) {
+        0
+    } else {
+        decoded.saturating_add(output)
+    };
+    let turning = if turns_sideways(orientation) {
+        2 * output
+    } else {
+        0
+    };
+    DecodeCost {
+        decoding,
+        held: decoding.max(converting).max(turning),
+    }
+}
+
+/// The memory a progressive JPEG's coefficients take while it decodes: a 16-bit value for every
+/// sample of every component, padded to whole MCUs, kept until the last scan. Baseline JPEGs decode
+/// a row of MCUs at a time: 0. Reads the markers up to the frame header only.
+fn jpeg_coefficients(path: &Path) -> Result<u64, UploadError> {
+    let broken = |_| UploadError::Unsupported;
+    let mut file = BufReader::new(std::fs::File::open(path)?);
+    let mut byte = [0u8; 1];
+    let mut start = [0u8; 2];
+    file.read_exact(&mut start).map_err(broken)?;
+    if start != [0xFF, 0xD8] {
+        return Err(UploadError::Unsupported);
+    }
+    loop {
+        // The next marker: anything up to an 0xFF (decoders skip stray bytes), fill bytes, a code.
+        file.read_exact(&mut byte).map_err(broken)?;
+        if byte[0] != 0xFF {
+            continue;
+        }
+        let mut code = 0xFF;
+        while code == 0xFF {
+            file.read_exact(&mut byte).map_err(broken)?;
+            code = byte[0];
+        }
+        match code {
+            // Stuffed zero, restart markers and TEM stand alone.
+            0x00 | 0x01 | 0xD0..=0xD7 => continue,
+            // The end, or a scan, before any frame header: nothing to charge.
+            0xD9 | 0xDA => return Ok(0),
+            _ => {}
+        }
+        let mut length = [0u8; 2];
+        file.read_exact(&mut length).map_err(broken)?;
+        let length = u16::from_be_bytes(length);
+        if length < 2 {
+            return Err(UploadError::Unsupported);
+        }
+        // Frame headers (SOF0–SOF15 but DHT, JPG and DAC); progressive ones are SOF2, 6, 10, 14.
+        let frame = matches!(code, 0xC0..=0xC3 | 0xC5..=0xC7 | 0xC9..=0xCB | 0xCD..=0xCF);
+        if !frame {
+            file.seek_relative(i64::from(length) - 2).map_err(broken)?;
+            continue;
+        }
+        if !matches!(code, 0xC2 | 0xC6 | 0xCA | 0xCE) {
+            return Ok(0);
+        }
+        let mut frame = vec![0u8; usize::from(length) - 2];
+        file.read_exact(&mut frame).map_err(broken)?;
+        return progressive_coefficients(&frame).ok_or(UploadError::Unsupported);
+    }
+}
+
+/// [`jpeg_coefficients`] from a progressive frame header: precision, height, width, then each
+/// component's id, sampling factors and table.
+fn progressive_coefficients(frame: &[u8]) -> Option<u64> {
+    let [
+        _,
+        height_high,
+        height_low,
+        width_high,
+        width_low,
+        count,
+        components @ ..,
+    ] = frame
+    else {
+        return None;
+    };
+    let height = u64::from(u16::from_be_bytes([*height_high, *height_low]));
+    let width = u64::from(u16::from_be_bytes([*width_high, *width_low]));
+    let sampling: Vec<(u64, u64)> = components
+        .as_chunks::<3>()
+        .0
+        .iter()
+        .take(usize::from(*count))
+        .map(|[_, factors, _]| (u64::from(factors >> 4), u64::from(factors & 0x0F)))
+        .collect();
+    if sampling.is_empty() || sampling.len() != usize::from(*count) {
+        return None;
+    }
+    let horizontal = sampling.iter().map(|(h, _)| *h).max()?.max(1);
+    let vertical = sampling.iter().map(|(_, v)| *v).max()?.max(1);
+    let mcus = width.div_ceil(8 * horizontal) * height.div_ceil(8 * vertical);
+    let samples: u64 = sampling.iter().map(|(h, v)| mcus * 64 * h * v).sum();
+    Some(samples * 2)
+}
+
+/// Sniffs an upload and reads its header, before any pixel is decoded. Refuses anything but the
+/// four formats, images beyond `limits`, and those whose decode would take more than its budget.
+pub(crate) fn header(path: &Path, limits: &ImageLimits) -> Result<Header, UploadError> {
     let codec = codec_of(path)?;
     if codec == Codec::WebP {
         check_webp_chunks(path)?;
     }
-    let (width, height) = ImageReader::with_format(BufReader::new(std::fs::File::open(path)?), codec)
-        .into_dimensions()
-        .map_err(|_| UploadError::Unsupported)?;
+    let mut reader = ImageReader::with_format(BufReader::new(std::fs::File::open(path)?), codec);
+    let mut header_limits = Limits::default();
+    header_limits.max_alloc = Some(HEADER_ALLOC);
+    reader.limits(header_limits);
+    let mut decoder = reader.into_decoder().map_err(|err| match err {
+        ImageError::Limits(_) => UploadError::NeedsTooMuchMemory,
+        _ => UploadError::Unsupported,
+    })?;
+    let (width, height) = decoder.dimensions();
     if width == 0 || height == 0 {
         return Err(UploadError::Unsupported);
     }
@@ -203,36 +372,54 @@ pub(crate) fn header(path: &Path, limits: &ImageLimits) -> Result<(Codec, u32, u
     {
         return Err((limits.too_large)());
     }
-    Ok((codec, width, height))
+    let color = decoder.color_type();
+    let orientation = decoder.orientation().unwrap_or(Orientation::NoTransforms);
+    drop(decoder);
+    let read_first = match codec {
+        Codec::Jpeg | Codec::WebP => std::fs::metadata(path)?.len(),
+        _ => 0,
+    };
+    let coefficients = if codec == Codec::Jpeg {
+        jpeg_coefficients(path)?
+    } else {
+        0
+    };
+    let cost = decode_cost((width, height), color, orientation, read_first, coefficients);
+    if cost.held > limits.max_decode_bytes {
+        return Err(UploadError::NeedsTooMuchMemory);
+    }
+    Ok(Header {
+        codec,
+        width,
+        height,
+        orientation,
+        cost,
+    })
 }
 
 /// Decodes a checked upload under `limits`: the first frame of an animation, 8 bits per channel
 /// (RGBA only if it has an alpha channel), turned upright. Blocking and memory-heavy: run it on a
 /// blocking thread while holding the image semaphore.
 pub(crate) fn decode(path: &Path, limits: &ImageLimits) -> Result<DynamicImage, UploadError> {
-    let (codec, _, _) = header(path, limits)?;
-    let mut reader = ImageReader::with_format(BufReader::new(std::fs::File::open(path)?), codec);
+    let header = header(path, limits)?;
+    let mut reader = ImageReader::with_format(BufReader::new(std::fs::File::open(path)?), header.codec);
     let mut decode_limits = Limits::default();
     decode_limits.max_image_width = Some(limits.max_side);
     decode_limits.max_image_height = Some(limits.max_side);
-    decode_limits.max_alloc = Some(limits.max_decode_bytes);
-    reader.limits(decode_limits.clone());
-    let mut decoder = reader.into_decoder().map_err(|_| UploadError::Unsupported)?;
     // `from_decoder` allocates the decoded image without charging the limits (unlike
-    // `ImageReader::decode`): charge it here, so what the decoder allocates besides, such as a GIF
-    // frame larger than its screen, must fit in the rest.
-    decode_limits
-        .reserve(decoder.total_bytes())
-        .map_err(|_| (limits.too_large)())?;
-    decoder
-        .set_limits(decode_limits)
-        .map_err(|_| (limits.too_large)())?;
-    let orientation = decoder.orientation().unwrap_or(Orientation::NoTransforms);
-    // The first frame of an animation; every other format has just one.
-    let image = DynamicImage::from_decoder(decoder).map_err(|err| match err {
-        ImageError::Limits(_) => (limits.too_large)(),
+    // `ImageReader::decode`), and the file and coefficients aren't charged either: the decoder
+    // gets the rest of the budget, so what it allocates besides (a colour profile, a GIF frame
+    // larger than its screen) must fit in that. Set before the decoder is made, since the PNG
+    // decoder keeps the limits it starts with.
+    decode_limits.max_alloc = Some(limits.max_decode_bytes.saturating_sub(header.cost.decoding));
+    reader.limits(decode_limits);
+    let too_much = |err: ImageError| match err {
+        ImageError::Limits(_) => UploadError::NeedsTooMuchMemory,
         _ => UploadError::Unsupported,
-    })?;
+    };
+    let decoder = reader.into_decoder().map_err(too_much)?;
+    // The first frame of an animation; every other format has just one.
+    let image = DynamicImage::from_decoder(decoder).map_err(too_much)?;
 
     // 8 bits per channel from here on (before turning, which copies the image); RGBA only if the
     // image has an alpha channel.
@@ -242,7 +429,7 @@ pub(crate) fn decode(path: &Path, limits: &ImageLimits) -> Result<DynamicImage, 
     } else {
         DynamicImage::ImageRgb8(image.into_rgb8())
     };
-    image.apply_orientation(orientation);
+    image.apply_orientation(header.orientation);
     Ok(image)
 }
 
@@ -778,7 +965,129 @@ mod tests {
         gif.push(0);
         // Image data (code size 2: a clear code and an end code), then the trailer.
         gif.extend_from_slice(&[2, 1, 0x2C, 0, 0x3B]);
-        assert!(matches!(derive(spooled(&gif).path()), Err(UploadError::TooLarge)));
+        assert!(matches!(
+            derive(spooled(&gif).path()),
+            Err(UploadError::NeedsTooMuchMemory)
+        ));
+    }
+
+    #[test]
+    fn decodes_are_charged_for_every_copy() {
+        const MB: u64 = 1_000_000;
+        let cost = |size, color, orientation, read_first, coefficients| {
+            decode_cost(size, color, orientation, read_first, coefficients)
+        };
+        let upright = Orientation::NoTransforms;
+        // 8-bit RGB(A): the decoded image is the output, nothing is copied.
+        assert_eq!(
+            cost((10_000, 10_000), ColorType::Rgba8, upright, 0, 0),
+            DecodeCost {
+                decoding: 400 * MB,
+                held: 400 * MB
+            }
+        );
+        // Turning by 90° copies the image; turning by 180° doesn't.
+        let turned = cost((10_000, 10_000), ColorType::Rgba8, Orientation::Rotate90, 0, 0);
+        assert_eq!(turned.held, 800 * MB);
+        assert_eq!(
+            cost((10_000, 10_000), ColorType::Rgba8, Orientation::Rotate180, 0, 0).held,
+            400 * MB
+        );
+        // 16 bits are converted to 8 while the 16-bit image is held; grey becomes RGB.
+        assert_eq!(
+            cost((10_000, 10_000), ColorType::Rgb16, upright, 0, 0).held,
+            900 * MB
+        );
+        assert_eq!(
+            cost((10_000, 10_000), ColorType::L8, upright, 0, 0).held,
+            400 * MB
+        );
+        // A JPEG is read whole first, and a progressive one keeps its coefficients.
+        let progressive = cost((10_000, 10_000), ColorType::Rgb8, upright, 50 * MB, 300 * MB);
+        assert_eq!(progressive.decoding, 650 * MB);
+        assert_eq!(progressive.held, 650 * MB);
+    }
+
+    /// SOI, an APP0 segment to skip, a frame header (`code`) of 1000 × 800 with three components,
+    /// then EOI.
+    fn jpeg_frame(code: u8, sampling: [u8; 3]) -> Vec<u8> {
+        let mut jpeg = vec![0xFF, 0xD8, 0xFF, 0xE0, 0, 4, 0, 0];
+        jpeg.extend_from_slice(&[0xFF, code, 0, 17, 8]);
+        jpeg.extend_from_slice(&800u16.to_be_bytes());
+        jpeg.extend_from_slice(&1000u16.to_be_bytes());
+        jpeg.push(3);
+        for (id, factors) in (1u8..).zip(sampling) {
+            jpeg.extend_from_slice(&[id, factors, 0]);
+        }
+        jpeg.extend_from_slice(&[0xFF, 0xD9]);
+        jpeg
+    }
+
+    #[test]
+    fn progressive_jpegs_are_charged_for_their_coefficients() {
+        // 4:2:0: luma in 2 × 2 blocks per MCU of 16 × 16 pixels, 63 × 50 MCUs.
+        let subsampled = jpeg_frame(0xC2, [0x22, 0x11, 0x11]);
+        assert_eq!(
+            jpeg_coefficients(spooled(&subsampled).path()).unwrap(),
+            63 * 50 * 64 * (4 + 1 + 1) * 2
+        );
+        // 4:4:4: every component at full resolution, 125 × 100 MCUs of 8 × 8.
+        let full = jpeg_frame(0xC2, [0x11, 0x11, 0x11]);
+        assert_eq!(
+            jpeg_coefficients(spooled(&full).path()).unwrap(),
+            125 * 100 * 64 * 3 * 2
+        );
+        // Baseline JPEGs decode a row at a time, the encoder's included.
+        assert_eq!(
+            jpeg_coefficients(spooled(&jpeg_frame(0xC0, [0x22, 0x11, 0x11])).path()).unwrap(),
+            0
+        );
+        let mut baseline = Cursor::new(Vec::new());
+        DynamicImage::ImageRgb8(RgbImage::new(32, 16))
+            .write_to(&mut baseline, Codec::Jpeg)
+            .unwrap();
+        assert_eq!(jpeg_coefficients(spooled(baseline.get_ref()).path()).unwrap(), 0);
+    }
+
+    /// A PNG header (RGBA, 8 bits) of `width` × `height` with an eXIf chunk saying "turn 90°
+    /// clockwise", and no pixel data.
+    fn turned_png_header(width: u32, height: u32) -> Vec<u8> {
+        let mut png = b"\x89PNG\r\n\x1a\n".to_vec();
+        let mut ihdr = width.to_be_bytes().to_vec();
+        ihdr.extend_from_slice(&height.to_be_bytes());
+        ihdr.extend_from_slice(&[8, 6, 0, 0, 0]);
+        for (kind, data) in [
+            (&b"IHDR"[..], ihdr),
+            (b"eXIf", exif_with_gps()),
+            (b"IDAT", vec![0x78, 0x9c]),
+            (b"IEND", vec![]),
+        ] {
+            let mut chunk = kind.to_vec();
+            chunk.extend_from_slice(&data);
+            png.extend_from_slice(&u32::try_from(data.len()).unwrap().to_be_bytes());
+            png.extend_from_slice(&chunk);
+            png.extend_from_slice(&crc32(&chunk).to_be_bytes());
+        }
+        png
+    }
+
+    #[test]
+    fn images_beyond_the_decode_budget_are_refused_before_decoding() {
+        // About 110 MP of RGBA fits the map limits and, upright, the budget (439 MB). Turned
+        // upright, it needs a second copy: 878 MB.
+        let limits = &crate::maps::MAP_LIMITS;
+        let header = header(spooled(&turned_png_header(10_500, 10_450)).path(), limits);
+        assert!(
+            matches!(header, Err(UploadError::NeedsTooMuchMemory)),
+            "{header:?}"
+        );
+        let turned_small = header_of(&turned_png_header(5_000, 5_000), limits);
+        assert_eq!(turned_small.orientation, Orientation::Rotate90);
+        assert_eq!((turned_small.width, turned_small.height), (5_000, 5_000));
+    }
+
+    fn header_of(bytes: &[u8], limits: &ImageLimits) -> Header {
+        header(spooled(bytes).path(), limits).unwrap()
     }
 
     #[tokio::test]

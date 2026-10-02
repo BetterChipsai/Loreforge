@@ -426,9 +426,18 @@ async fn accept_upload(
     let limit = state.config.max_map_upload_bytes;
     let mut multipart = upload_form(state, request, limit).await?;
     let (spool, _) = receive(&mut multipart, limit, &state.map_store.spool_dir()).await?;
+    // One header at a time: a JPEG's is read with the whole file. Not under the image semaphore,
+    // which a running build holds, so a new upload can supersede (and stop) that build.
+    let permit = state
+        .image_headers
+        .clone()
+        .acquire_owned()
+        .await
+        .map_err(ApiError::internal)?;
     let (spool, width, height) = tokio::task::spawn_blocking(move || {
+        let _permit = permit;
         let header = crate::assets::header(spool.path(), &MAP_LIMITS);
-        header.map(|(_, width, height)| (spool, width, height))
+        header.map(|header| (spool, header.width, header.height))
     })
     .await
     .map_err(ApiError::internal)??;

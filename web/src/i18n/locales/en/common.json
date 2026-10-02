@@ -314,6 +314,7 @@
     "upload_too_large": "That file is larger than this server accepts. Save a smaller copy and upload that.",
     "unsupported_image": "Upload a PNG, JPEG, WebP or GIF image that isn’t damaged.",
     "image_too_large": "That image is too large. Use one of at most 16384 pixels on a side and 50 megapixels.",
+    "image_needs_too_much_memory": "Processing this image would take more memory than the server allows. Save it as a PNG or a baseline (not progressive) JPEG, turned upright, or make it smaller.",
     "invalid_map_name": "Names are 1–100 characters on one line.",
     "invalid_pin_label": "Pin labels are 1–100 characters on one line.",
     "invalid_base_label": "The base image’s name is at most 100 characters on one line.",

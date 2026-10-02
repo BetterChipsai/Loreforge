@@ -61,10 +61,11 @@ impl From<std::io::Error> for BuildError {
 pub const INTERRUPTED: &str = "map_image_interrupted";
 
 /// Every code a failed map image can carry (the web localizes them like request errors).
-pub const FAILURE_CODES: [&str; 5] = [
+pub const FAILURE_CODES: [&str; 6] = [
     "unsupported_image",
     "image_too_large",
     "map_image_too_large",
+    "image_needs_too_much_memory",
     "internal",
     INTERRUPTED,
 ];
@@ -80,6 +81,7 @@ impl BuildError {
             Self::Upload(UploadError::Unsupported) => "unsupported_image",
             Self::Upload(UploadError::TooLarge) => "image_too_large",
             Self::Upload(UploadError::MapTooLarge) => "map_image_too_large",
+            Self::Upload(UploadError::NeedsTooMuchMemory) => "image_needs_too_much_memory",
             Self::Upload(UploadError::Io(_)) | Self::Cancelled => "internal",
         }
     }
@@ -454,11 +456,7 @@ impl MapJobs {
     /// running build stops at its next tile and gives the image semaphore back. Call it after the
     /// delete is committed; an id that isn't queued is ignored.
     pub fn cancel(&self, id: Uuid) {
-        let progress = self
-            .inner
-            .progress
-            .lock()
-            .unwrap_or_else(PoisonError::into_inner);
+        let progress = self.inner.progress.lock().unwrap_or_else(PoisonError::into_inner);
         if progress.contains_key(&id) {
             self.inner
                 .cancelled
@@ -479,11 +477,7 @@ impl MapJobs {
 
     fn finish(&self, id: Uuid) {
         {
-            let mut progress = self
-                .inner
-                .progress
-                .lock()
-                .unwrap_or_else(PoisonError::into_inner);
+            let mut progress = self.inner.progress.lock().unwrap_or_else(PoisonError::into_inner);
             progress.remove(&id);
             self.inner
                 .cancelled
@@ -602,7 +596,9 @@ async fn process(state: &AppState, id: Uuid) -> Result<(), ApiError> {
         // Stops for a shutdown, and for an upload superseded or deleted meanwhile, so the image
         // semaphore isn't held for a pyramid nobody will see.
         let cancelled = || shutdown.is_cancelled() || jobs.is_cancelled(id);
-        build(&source, &out, &cancelled, &|percent| jobs.set_progress(id, percent))
+        build(&source, &out, &cancelled, &|percent| {
+            jobs.set_progress(id, percent)
+        })
     })
     .await;
 
@@ -879,6 +875,7 @@ mod tests {
             BuildError::Upload(UploadError::Unsupported),
             BuildError::Upload(UploadError::TooLarge),
             BuildError::Upload(UploadError::MapTooLarge),
+            BuildError::Upload(UploadError::NeedsTooMuchMemory),
             BuildError::Upload(UploadError::Io(std::io::Error::other("disk"))),
             BuildError::Cancelled,
         ] {

@@ -314,6 +314,7 @@
     "upload_too_large": "Die Datei ist größer, als dieser Server annimmt. Speichere eine kleinere Kopie und lade diese hoch.",
     "unsupported_image": "Lade ein unbeschädigtes PNG-, JPEG-, WebP- oder GIF-Bild hoch.",
     "image_too_large": "Das Bild ist zu groß. Nimm eines mit höchstens 16384 Pixeln pro Seite und 50 Megapixeln.",
+    "image_needs_too_much_memory": "Dieses Bild zu verarbeiten bräuchte mehr Speicher, als der Server erlaubt. Speichere es als PNG oder als Baseline-JPEG (nicht progressiv), aufrecht gedreht, oder verkleinere es.",
     "invalid_map_name": "Namen haben 1–100 Zeichen in einer Zeile.",
     "invalid_pin_label": "Pin-Beschriftungen haben 1–100 Zeichen in einer Zeile.",
     "invalid_base_label": "Der Name des Grundbilds hat höchstens 100 Zeichen in einer Zeile.",

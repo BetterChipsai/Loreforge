@@ -86,6 +86,7 @@ pub const ERROR_CODES: &[&str] = &[
     "upload_too_large",
     "unsupported_image",
     "image_too_large",
+    "image_needs_too_much_memory",
     // Maps (M6).
     "invalid_map_name",
     "invalid_pin_label",
