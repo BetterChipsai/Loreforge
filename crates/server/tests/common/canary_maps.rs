@@ -2,7 +2,9 @@
 //! descriptions and their secret blocks, base labels, layer and group names, pin labels and
 //! descriptions, scale units), hidden ids, and the ETags of every image file, each with a
 //! hand-written list of who may see it. Each container level is the narrowing one in turn:
-//! universe, map, layer, group, floor and pin.
+//! universe, map, layer, group, floor and pin. Maps hidden by their own audience or their universe
+//! also reach visible pages: they depict an open region, their pins lead to the open page, open
+//! pins lead to them, and open regions name them as main map.
 
 use axum::http::StatusCode;
 use serde_json::{Value, json};
@@ -132,11 +134,25 @@ pub async fn plant(world: &World, universes: (Uuid, Uuid, Uuid), pages: (Uuid, U
         .await;
     plant.id(region, &[]);
     ids.push(region);
+    // An open region that maps hidden by their own audience or by their universe depict: its
+    // "Maps" must list only those its viewer may see.
+    let region_open = world
+        .typed_page(
+            open_universe,
+            "region",
+            "Region on hidden maps",
+            everyone(),
+            json!({}),
+            None,
+        )
+        .await;
+    ids.push(region_open);
 
     let map_dm = world
         .map_with(
             json!({"universeId": open_universe, "title": plant.hide("mapdmtitle", &[]),
-            "description": doc(vec![paragraph(&plant.hide("mapdmdesc", &[]))]), "audience": dm_only()}),
+            "description": doc(vec![paragraph(&plant.hide("mapdmdesc", &[]))]), "audience": dm_only(),
+            "depictsPageId": region_open}),
         )
         .await;
     let description = doc(vec![
@@ -333,19 +349,25 @@ pub async fn plant(world: &World, universes: (Uuid, Uuid, Uuid), pages: (Uuid, U
         )
         .await,
     );
+    // Its pin leads to the open page: that page's "On maps" must not show it.
     let dm_map_pin = world
         .map_part(
             map_dm,
             "pins",
-            json!({"x": 1, "y": 1, "label": plant.hide("mapdmpin", &[]), "audience": everyone()}),
+            json!({"x": 1, "y": 1, "label": plant.hide("mapdmpin", &[]), "audience": everyone(),
+                   "link": {"page": page_open}}),
         )
         .await;
     plant.id(dm_map_pin, &[]);
     ids.push(dm_map_pin);
 
-    // A's map; maps narrowed by their universe.
+    // A's map; maps narrowed by their universe. Each depicts the open region, and a pin on each
+    // leads to the open page.
     let map_a = world
-        .map(open_universe, &plant.hide("mapatitle", &[PlayerA]), only(&[a]))
+        .map_with(
+            json!({"universeId": open_universe, "title": plant.hide("mapatitle", &[PlayerA]),
+            "audience": only(&[a]), "depictsPageId": region_open}),
+        )
         .await;
     images.push(
         image(
@@ -362,14 +384,14 @@ pub async fn plant(world: &World, universes: (Uuid, Uuid, Uuid), pages: (Uuid, U
         .map_part(
             map_a,
             "pins",
-            json!({"x": 1, "y": 1, "label": plant.hide("mapapin", &[PlayerA]), "audience": everyone()}),
+            json!({"x": 1, "y": 1, "label": plant.hide("mapapin", &[PlayerA]), "audience": everyone(),
+                   "link": {"page": page_open}}),
         )
         .await;
     let map_in_a_universe = world
-        .map(
-            a_universe,
-            &plant.hide("mapuniverseatitle", &[PlayerA]),
-            everyone(),
+        .map_with(
+            json!({"universeId": a_universe, "title": plant.hide("mapuniverseatitle", &[PlayerA]),
+            "audience": everyone(), "depictsPageId": region_open}),
         )
         .await;
     images.push(
@@ -384,7 +406,10 @@ pub async fn plant(world: &World, universes: (Uuid, Uuid, Uuid), pages: (Uuid, U
         .await,
     );
     let map_in_dm_universe = world
-        .map(dm_universe, &plant.hide("mapuniversedmtitle", &[]), everyone())
+        .map_with(
+            json!({"universeId": dm_universe, "title": plant.hide("mapuniversedmtitle", &[]),
+            "audience": everyone(), "depictsPageId": region_open}),
+        )
         .await;
     images.push(
         image(
@@ -397,15 +422,61 @@ pub async fn plant(world: &World, universes: (Uuid, Uuid, Uuid), pages: (Uuid, U
         )
         .await,
     );
+    let universe_a_pin = world
+        .map_part(
+            map_in_a_universe,
+            "pins",
+            json!({"x": 1, "y": 1, "label": plant.hide("mapuniverseapin", &[PlayerA]),
+                   "audience": everyone(), "link": {"page": page_open}}),
+        )
+        .await;
+    let universe_dm_pin = world
+        .map_part(
+            map_in_dm_universe,
+            "pins",
+            json!({"x": 1, "y": 1, "label": plant.hide("mapuniversedmpin", &[]),
+                   "audience": everyone(), "link": {"page": page_open}}),
+        )
+        .await;
+    // Open pins on the open map leading to maps hidden by their universe: only their own labels
+    // show (INV-5).
+    let universe_links = [
+        world
+            .map_part(
+                map_open,
+                "pins",
+                json!({"x": 21, "y": 5, "label": plant.hide("mappinlinkuniversedm", &both),
+                       "link": {"map": map_in_dm_universe}, "audience": everyone()}),
+            )
+            .await,
+        world
+            .map_part(
+                map_open,
+                "pins",
+                json!({"x": 22, "y": 5, "label": plant.hide("mappinlinkuniversea", &both),
+                       "link": {"map": map_in_a_universe}, "audience": everyone()}),
+            )
+            .await,
+    ];
     for (id, who) in [
         (map_a, &[PlayerA][..]),
         (a_map_pin, &[PlayerA][..]),
         (map_in_a_universe, &[PlayerA][..]),
         (map_in_dm_universe, &[][..]),
+        (universe_a_pin, &[PlayerA][..]),
+        (universe_dm_pin, &[][..]),
     ] {
         plant.id(id, who);
     }
-    ids.extend([map_a, a_map_pin, map_in_a_universe, map_in_dm_universe]);
+    ids.extend([
+        map_a,
+        a_map_pin,
+        map_in_a_universe,
+        map_in_dm_universe,
+        universe_a_pin,
+        universe_dm_pin,
+    ]);
+    ids.extend(universe_links);
     probes.extend([
         (map_open, both.to_vec()),
         (map_dm, Vec::new()),
@@ -415,18 +486,25 @@ pub async fn plant(world: &World, universes: (Uuid, Uuid, Uuid), pages: (Uuid, U
     ]);
     probes.extend(plant.probes.iter().cloned());
 
-    // A region whose open main-map field names the DM-only map: the field reads as empty.
-    let hidden_main = world
-        .typed_page(
-            open_universe,
-            "region",
-            "Region with a secret map",
-            everyone(),
-            json!({"quickFacts": {"mainMap": {"value": map_dm}}}),
-            None,
-        )
-        .await;
-    ids.push(hidden_main);
+    // Regions whose open main-map field names the DM-only map, or an open map in a universe the
+    // viewer can't see: for them the field reads as empty.
+    for (title, main_map) in [
+        ("Region with a secret map", map_dm),
+        ("Region with a far map", map_in_dm_universe),
+        ("Region with A's far map", map_in_a_universe),
+    ] {
+        let hidden_main = world
+            .typed_page(
+                open_universe,
+                "region",
+                title,
+                everyone(),
+                json!({"quickFacts": {"mainMap": {"value": main_map}}}),
+                None,
+            )
+            .await;
+        ids.push(hidden_main);
+    }
 
     // Two open maps for the sheets' map fields: nothing secret in them.
     let field_maps = (

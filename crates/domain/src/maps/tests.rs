@@ -417,13 +417,23 @@ fn pin_links_show_only_while_their_target_is_visible() {
         page(41, only(&[A]), false),
         page(42, all.clone(), true),
     ];
-    world.maps = vec![MapCandidate {
-        id: Uuid::from_u128(50),
-        title: "Under the Vale".into(),
-        audience: only(&[A]),
-        universe_audience: all.clone(),
-        image: None,
-    }];
+    world.maps = vec![
+        MapCandidate {
+            id: Uuid::from_u128(50),
+            title: "Under the Vale".into(),
+            audience: only(&[A]),
+            universe_audience: all.clone(),
+            image: None,
+        },
+        // An open map in a universe only DMs see.
+        MapCandidate {
+            id: Uuid::from_u128(51),
+            title: "Beyond the stars".into(),
+            audience: all.clone(),
+            universe_audience: Audience::Dm,
+            image: None,
+        },
+    ];
     let link = |id: u128, link: PinLink| {
         let mut pin = pin(id, all.clone());
         pin.link = Some(link);
@@ -435,6 +445,7 @@ fn pin_links_show_only_while_their_target_is_visible() {
         link(3, PinLink::Page(Uuid::from_u128(42))),
         link(4, PinLink::Map(Uuid::from_u128(50))),
         link(5, PinLink::Page(Uuid::from_u128(77))),
+        link(6, PinLink::Map(Uuid::from_u128(51))),
     ];
     let open = universe(all.clone());
     let record = map(all.clone());
@@ -443,7 +454,7 @@ fn pin_links_show_only_while_their_target_is_visible() {
     let pins = view_b["pins"].as_array().unwrap();
     assert_eq!(
         pins.len(),
-        5,
+        6,
         "a pin with a hidden target still shows, without its link"
     );
     assert_eq!(pins[0]["linkPage"]["title"], "Page 40");
@@ -455,7 +466,7 @@ fn pin_links_show_only_while_their_target_is_visible() {
         );
     }
     let text = view_b.to_string();
-    for hidden in ["Page 41", "Page 42", "Under the Vale"] {
+    for hidden in ["Page 41", "Page 42", "Under the Vale", "Beyond the stars"] {
         assert!(!text.contains(hidden), "{hidden} leaks");
     }
 
@@ -466,6 +477,11 @@ fn pin_links_show_only_while_their_target_is_visible() {
         view_a["pins"][2].get("linkPage").is_none(),
         "a trashed page is hidden from everyone"
     );
+    assert!(
+        view_a["pins"][5].get("linkMap").is_none(),
+        "an open map in a hidden universe is hidden"
+    );
+    assert!(!view_a.to_string().contains("Beyond the stars"));
 
     // DMs see the stored link and its status, even for a trashed or missing target.
     let view_dm = world.project(&dm(), &open, &record).unwrap();
@@ -475,7 +491,11 @@ fn pin_links_show_only_while_their_target_is_visible() {
         .iter()
         .map(|pin| pin["dm"]["linkStatus"].as_str().unwrap())
         .collect();
-    assert_eq!(statuses, ["ok", "narrower", "deleted", "narrower", "missing"]);
+    assert_eq!(
+        statuses,
+        ["ok", "narrower", "deleted", "narrower", "missing", "narrower"]
+    );
+    assert_eq!(view_dm["pins"][5]["linkMap"]["title"], "Beyond the stars");
     assert!(view_dm["pins"][2].get("linkPage").is_none());
     assert_eq!(
         view_dm["pins"][2]["dm"]["link"]["page"],
@@ -627,6 +647,48 @@ fn placements_follow_the_pin_audience() {
         project_placements(&dm(), &[candidate(Audience::Dm, None, Audience::Dm)]).len(),
         1
     );
+    // An open pin on an open map in a universe the viewer can't see stays hidden too.
+    let in_universe = |universe: Audience| PlacementCandidate {
+        map: MapCandidate {
+            universe_audience: universe,
+            ..candidate(all.clone(), None, all.clone()).map
+        },
+        ..candidate(all.clone(), None, all.clone())
+    };
+    assert!(project_placements(&player(A), &[in_universe(Audience::Dm)]).is_empty());
+    assert!(project_placements(&player(A), &[in_universe(only(&[B]))]).is_empty());
+    assert_eq!(
+        project_placements(&player(B), &[in_universe(only(&[B]))]).len(),
+        1
+    );
+    assert_eq!(project_placements(&dm(), &[in_universe(Audience::Dm)]).len(), 1);
+}
+
+#[test]
+fn map_links_follow_the_universe_too() {
+    // Maps depicting a page or named in its fields: open maps in a hidden universe stay hidden.
+    let all = Audience::AllPlayers;
+    let candidate = |id: u128, universe: Audience| MapCandidate {
+        id: Uuid::from_u128(id),
+        title: format!("Map {id}"),
+        audience: all.clone(),
+        universe_audience: universe,
+        image: None,
+    };
+    let maps = [
+        candidate(1, all.clone()),
+        candidate(2, Audience::Dm),
+        candidate(3, only(&[B])),
+    ];
+    let titles = |viewer: &Viewer| -> Vec<String> {
+        visible_map_links(viewer, &maps)
+            .into_iter()
+            .map(|link| link.title)
+            .collect()
+    };
+    assert_eq!(titles(&player(A)), ["Map 1"]);
+    assert_eq!(titles(&player(B)), ["Map 1", "Map 3"]);
+    assert_eq!(titles(&dm()), ["Map 1", "Map 2", "Map 3"]);
 }
 
 fn arb_audience() -> impl Strategy<Value = Audience> {

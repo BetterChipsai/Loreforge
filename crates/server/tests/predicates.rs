@@ -643,4 +643,113 @@ async fn maps_agree_with_the_visibility_rule() {
             assert_eq!(response.status(), expected, "{who:?} layer image {audience:?}");
         }
     }
+
+    // Every map above (universe × map) reached from open places: it depicts an open region, a pin
+    // on it leads to an open site, an open pin on an open map leads to it, and an open region names
+    // it as its main map. Each shows exactly where the map itself may be seen.
+    let depicted = world
+        .typed_page(open, "region", "Depicted", everyone(), json!({}), None)
+        .await;
+    let pinned = world
+        .typed_page(open, "site", "Pinned", everyone(), json!({}), None)
+        .await;
+    let hub = world.map(open, "Hub", everyone()).await;
+    world.map_image(hub, 16, 16, seed).await;
+    // (map, universe audience, map audience, its pin, the hub's pin to it, the region naming it)
+    let mut reached: Vec<(Uuid, Aud, Aud, Uuid, Uuid, Uuid)> = Vec::new();
+    for (map, _, universe_audience, audience, _) in &maps {
+        let response = app
+            .call(
+                Method::PATCH,
+                &format!("/api/v1/maps/{map}"),
+                Some(&world.dm.cookie),
+                Some(json!({"depictsPageId": depicted})),
+            )
+            .await;
+        assert_eq!(response.status(), StatusCode::OK);
+        let pin = world
+            .map_part(
+                *map,
+                "pins",
+                json!({"x": 1, "y": 1, "label": "to the site", "link": {"page": pinned}, "audience": everyone()}),
+            )
+            .await;
+        let link = world
+            .map_part(
+                hub,
+                "pins",
+                json!({"x": 1, "y": 1, "label": "to the map", "link": {"map": map}, "audience": everyone()}),
+            )
+            .await;
+        let region = world
+            .typed_page(
+                open,
+                "region",
+                "Named",
+                everyone(),
+                json!({"quickFacts": {"mainMap": {"value": map}}}),
+                None,
+            )
+            .await;
+        reached.push((*map, *universe_audience, *audience, pin, link, region));
+    }
+    for (who, actor) in viewers {
+        let view = |path: String| async move { body_json(app.get_as(&path, &actor.cookie).await).await };
+        let visible = |universe: Aud, audience: Aud| admits(universe, who) && admits(audience, who);
+        let expected: BTreeSet<Uuid> = reached
+            .iter()
+            .filter(|r| visible(r.1, r.2))
+            .map(|r| r.0)
+            .collect();
+        let page = view(format!("/api/v1/pages/{depicted}")).await;
+        assert_eq!(ids(&page["derived"], "maps"), expected, "{who:?} maps depicting");
+        let expected_pins: BTreeSet<Uuid> = reached
+            .iter()
+            .filter(|r| visible(r.1, r.2))
+            .map(|r| r.3)
+            .collect();
+        let page = view(format!("/api/v1/pages/{pinned}")).await;
+        let placed: BTreeSet<Uuid> = page["derived"]["pins"]
+            .as_array()
+            .map(|items| {
+                items
+                    .iter()
+                    .map(|item| item["pinId"].as_str().unwrap().parse().unwrap())
+                    .collect()
+            })
+            .unwrap_or_default();
+        assert_eq!(placed, expected_pins, "{who:?} pins on the site");
+        let hub_view = view(format!("/api/v1/maps/{hub}")).await;
+        for (map, universe_audience, audience, _, link, region) in &reached {
+            let shown = visible(*universe_audience, *audience);
+            let pin = hub_view["pins"]
+                .as_array()
+                .unwrap()
+                .iter()
+                .find(|pin| pin["id"] == link.to_string())
+                .unwrap();
+            assert_eq!(
+                pin.get("linkMap").map(|target| target["id"].clone()),
+                shown.then(|| json!(map.to_string())),
+                "{who:?} hub pin to {universe_audience:?} {audience:?}"
+            );
+            let page = view(format!("/api/v1/pages/{region}")).await;
+            assert_eq!(
+                page.get("sheet")
+                    .and_then(|sheet| sheet["quickFacts"].get("mainMap"))
+                    .map(|field| field["value"].clone()),
+                shown.then(|| json!(map.to_string())),
+                "{who:?} main map {universe_audience:?} {audience:?}"
+            );
+            assert_eq!(
+                ids(&page, "maps"),
+                if shown {
+                    BTreeSet::from([*map])
+                } else {
+                    BTreeSet::new()
+                },
+                "{who:?} named maps {universe_audience:?} {audience:?}"
+            );
+        }
+    }
 }
