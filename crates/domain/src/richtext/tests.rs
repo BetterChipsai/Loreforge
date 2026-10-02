@@ -97,13 +97,35 @@ fn images_keep_their_asset_alt_caption_and_size() {
 }
 
 #[test]
+fn pasted_whitespace_in_image_text_reads_as_one_space() {
+    // A tab pasted from a spreadsheet cell, or a line break, must not fail every save.
+    let value = doc(vec![image(json!({
+        "assetId": ASSET, "alt": "North gate\tat dusk", "caption": " Seen from\r\n the  bay ",
+    }))]);
+    let parsed = validate(&value, Profile::Full).unwrap();
+    let images = parsed.images();
+    assert_eq!(images[0].alt.as_deref(), Some("North gate at dusk"));
+    assert_eq!(images[0].caption.as_deref(), Some("Seen from the bay"));
+    assert_eq!(
+        validate(
+            &doc(vec![image(json!({"assetId": ASSET, "alt": "\t\n"}))]),
+            Profile::Full
+        )
+        .unwrap()
+        .images()[0]
+            .alt,
+        None
+    );
+}
+
+#[test]
 fn malformed_images_are_rejected() {
     for attrs in [
         json!({"alt": "no asset"}),
         json!({"assetId": "not-a-uuid"}),
         json!({"assetId": Uuid::nil()}),
         json!({"assetId": ASSET, "size": "huge"}),
-        json!({"assetId": ASSET, "alt": "line\nbreak"}),
+        json!({"assetId": ASSET, "alt": "bell\u{7}"}),
         json!({"assetId": ASSET, "caption": 3}),
         json!({"assetId": ASSET, "src": "https://example.com/x.png"}),
     ] {
@@ -376,8 +398,9 @@ fn arb_plain_block() -> impl Strategy<Value = Block> {
         if shape == 6 {
             return Block::Image(Image {
                 asset_id: Uuid::from_u128(0x300 + page),
-                // Canonical alt text: trimmed, and none when blank.
-                alt: Some(words.trim().to_owned()).filter(|alt| !alt.is_empty()),
+                // Canonical alt text: whitespace runs read as one space, and none when blank.
+                alt: Some(words.split_whitespace().collect::<Vec<_>>().join(" "))
+                    .filter(|alt| !alt.is_empty()),
                 caption: bold.then(|| format!("caption{page}")),
                 size: if bold { ImageSize::Full } else { ImageSize::Small },
             });

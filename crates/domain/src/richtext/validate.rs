@@ -571,19 +571,20 @@ impl Validator {
     }
 }
 
-/// An image's alt text or caption: one line, trimmed; empty reads as none.
+/// An image's alt text or caption: one line, each run of whitespace (a pasted tab or line break)
+/// read as one space, like a page image's alt; empty reads as none.
 fn image_text(value: Option<&Value>, path: &str) -> Result<Option<String>, RichTextError> {
     match value {
         None | Some(Value::Null) => Ok(None),
         Some(Value::String(text)) => {
-            let text = text.trim();
+            let text = text.split_whitespace().collect::<Vec<_>>().join(" ");
             if text.chars().any(char::is_control) {
                 return Err(invalid(path));
             }
             if text.chars().count() > MAX_IMAGE_TEXT_CHARS {
                 return Err(error("rich_text_too_large", path));
             }
-            Ok((!text.is_empty()).then(|| text.to_owned()))
+            Ok((!text.is_empty()).then_some(text))
         }
         Some(_) => Err(invalid(path)),
     }
