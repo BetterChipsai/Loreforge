@@ -142,14 +142,42 @@ describe('PinPanel', () => {
 
     expect(await screen.findByRole('radio', { name: 'Danger' })).toBeChecked()
     await user.click(screen.getByRole('radio', { name: 'Tavern' }))
-    expect(updatePin).toHaveBeenLastCalledWith('a', { icon: 'beer' })
+    await waitFor(() => expect(updatePin).toHaveBeenLastCalledWith('a', { icon: 'beer' }))
     await user.click(screen.getByRole('radio', { name: 'Group’s: Castle' }))
-    expect(updatePin).toHaveBeenLastCalledWith('a', { icon: null })
+    await waitFor(() => expect(updatePin).toHaveBeenLastCalledWith('a', { icon: null }))
 
     await user.click(screen.getByRole('radio', { name: 'Sea blue' }))
-    expect(updatePin).toHaveBeenLastCalledWith('a', { color: 'sea' })
+    await waitFor(() => expect(updatePin).toHaveBeenLastCalledWith('a', { color: 'sea' }))
     await user.click(screen.getByRole('radio', { name: 'Group’s: Moss' }))
-    expect(updatePin).toHaveBeenLastCalledWith('a', { color: null })
+    await waitFor(() => expect(updatePin).toHaveBeenLastCalledWith('a', { color: null }))
+  })
+
+  it('saves the icon the arrow keys rest on, once, and shows it meanwhile', async () => {
+    const user = userEvent.setup()
+    renderPanel(testPin('a', { icon: 'skull' }))
+    await user.click(await screen.findByRole('radio', { name: 'Danger' }))
+    await user.keyboard('{ArrowRight}{ArrowRight}')
+    // Shown as chosen at once, without waiting for (or jumping back before) the reply.
+    expect(screen.getByRole('radio', { name: 'Fort' })).toBeChecked()
+    await waitFor(() => expect(updatePin).toHaveBeenCalledWith('a', { icon: 'shield' }))
+    expect(updatePin).toHaveBeenCalledTimes(1)
+  })
+
+  it('sends the panel’s saves one at a time, in order', async () => {
+    const user = userEvent.setup()
+    const replies: ((view: MapView) => void)[] = []
+    updatePin.mockImplementation(() => new Promise<MapView>((resolve) => replies.push(resolve)))
+    renderPanel(testPin('a'))
+    await user.click(await screen.findByRole('checkbox', { name: 'Show the label on the map' }))
+    const label = screen.getByRole('textbox', { name: 'Label' })
+    await user.clear(label)
+    await user.type(label, 'Old tower{Enter}')
+    // The label waits for the first save's reply.
+    expect(updatePin).toHaveBeenCalledTimes(1)
+    replies[0]?.(testMap())
+    await waitFor(() => expect(updatePin).toHaveBeenCalledTimes(2))
+    expect(updatePin).toHaveBeenLastCalledWith('a', { label: 'Old tower' })
+    replies[1]?.(testMap())
   })
 
   it('names the defaults for a pin without a group', async () => {

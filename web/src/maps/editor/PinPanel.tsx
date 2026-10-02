@@ -5,7 +5,15 @@ import { type KeyboardEvent, useCallback, useEffect, useId, useMemo, useRef, use
 import { useTranslation } from 'react-i18next'
 
 import { type Audience, contentChanged } from '@/api/content'
-import { deletePin, type MapView, type PinView, updatePin, type UpdatePinRequest } from '@/api/maps'
+import {
+  deletePin,
+  type MapView,
+  type PinColor,
+  type PinIcon,
+  type PinView,
+  updatePin,
+  type UpdatePinRequest,
+} from '@/api/maps'
 import type { User } from '@/api/users'
 import type { ViewerScope } from '@/api/viewer'
 import { AudienceControl, SealLabel } from '@/components/audience'
@@ -19,6 +27,8 @@ import { DM_ONLY, sameAudience } from '@/lib/audience'
 
 import { createPage } from './createPage'
 import { floorsOf, isBlankDoc, isSealed, parseCoordinate, pinEffective } from './editorModel'
+import { useDebounced, usePendingValue } from './panels/hooks'
+import { CHOICE_MS } from './panels/logic'
 import { PinLinkField } from './PinLinkField'
 import { PinLookFields } from './PinLookFields'
 import type { MapWrite } from './writes'
@@ -75,14 +85,29 @@ export function PinPanel({
     heading.current?.focus()
     onFocused()
   }, [focus, onFocused])
+  // The pin's writes go one at a time, in the order they were made: each reply is the whole map,
+  // so an older one landing last would undo a newer change.
+  const queue = useRef<Promise<unknown>>(Promise.resolve())
+  const queued = useCallback<MapWrite>(
+    (run, mapOf, done) => {
+      const next = queue.current.then(() => write(run, mapOf, done))
+      queue.current = next
+      return next
+    },
+    [write],
+  )
   const save = useCallback(
     (body: UpdatePinRequest) =>
-      write(
+      queued(
         () => updatePin(pin.id, body),
         (reply) => reply,
       ),
-    [pin.id, write],
+    [pin.id, queued],
   )
+  // Arrow keys run through icons and colours: shown at once, saved once they rest.
+  const debounced = useDebounced(CHOICE_MS)
+  const icon = usePendingValue<PinIcon | null>(pin.icon ?? null)
+  const color = usePendingValue<PinColor | null>(pin.color ?? null)
 
   const floors = floorsOf(map)
   const group = map.groups?.find((candidate) => candidate.id === pin.groupId)
@@ -101,7 +126,7 @@ export function PinPanel({
   const remove = async () => {
     setDeleting(true)
     setDeleteError(undefined)
-    const result = await write(
+    const result = await queued(
       () => deletePin(pin.id),
       (reply) => reply,
       t('status.pinDeleted', { label: pin.label }),
@@ -160,16 +185,30 @@ export function PinPanel({
       </label>
 
       <PinLookFields
-        icon={pin.icon ?? null}
-        color={pin.color ?? null}
+        icon={icon.value}
+        color={color.value}
         group={group}
-        onIcon={(icon) => void save({ icon })}
-        onColor={(color) => void save({ color })}
+        onIcon={(next) => {
+          icon.choose(next)
+          debounced('icon', () => {
+            void save({ icon: next }).then((result) => {
+              if (!result.ok) icon.clear()
+            })
+          })
+        }}
+        onColor={(next) => {
+          color.choose(next)
+          debounced('color', () => {
+            void save({ color: next }).then((result) => {
+              if (!result.ok) color.clear()
+            })
+          })
+        }}
       />
 
       <DescriptionField map={map} pin={pin} players={players} names={names} save={save} />
 
-      <PinLinkField map={map} pin={pin} scope={scope} write={write} />
+      <PinLinkField map={map} pin={pin} scope={scope} write={queued} />
 
       {floors.length > 0 ? (
         <Field label={t('pin.floor')}>

@@ -8,6 +8,9 @@ export const POLL_MS = 1500
 /** How long typing must pause before the settings save themselves (as in the page editor). */
 export const AUTOSAVE_MS = 1200
 
+/** How long arrow keys may pause on a colour or icon before it is saved. */
+export const CHOICE_MS = 400
+
 /**
  * The order after moving `id` one step up (`-1`) or down (`1`) among the ids `alike` accepts
  * (floors among floors, say), or `null` when it is already at that end.

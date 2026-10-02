@@ -26,7 +26,7 @@ import { useFocusOnError } from '@/lib/useFocusOnError'
 
 import type { MapPanelProps } from './contracts'
 import { type MapWrites, useDebounced, useMapWrites, usePendingValue } from './hooks'
-import { moved, pinsInGroup } from './logic'
+import { CHOICE_MS, moved, pinsInGroup } from './logic'
 import {
   ColorChoice,
   GroupBadge,
@@ -37,9 +37,6 @@ import {
   PanelHeading,
   PartAudience,
 } from './parts'
-
-/** How long arrow keys may pause on a colour or icon before it is saved. */
-const CHOICE_MS = 400
 
 /**
  * Pin groups (SPEC §8): the legend's toggles, in order. Each has a name, a colour and an icon its
