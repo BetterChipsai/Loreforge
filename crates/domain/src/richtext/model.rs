@@ -37,6 +37,44 @@ pub enum Block {
     Table(Vec<TableRow>),
     /// Only ever a direct child of the document; never nested.
     Secret(SecretBlock),
+    /// An uploaded image. Its file is served only to viewers who can see a slot using it
+    /// (`asset_refs`, SPEC §9).
+    Image(Image),
+}
+
+/// An image block (SPEC §5.2).
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub struct Image {
+    pub asset_id: Uuid,
+    /// The text read out in place of the image; `None` marks it as decorative.
+    pub alt: Option<String>,
+    pub caption: Option<String>,
+    pub size: ImageSize,
+}
+
+/// How wide an image shows in the text column.
+#[derive(Debug, Clone, Copy, Default, PartialEq, Eq)]
+pub enum ImageSize {
+    Small,
+    #[default]
+    Medium,
+    Full,
+}
+
+impl ImageSize {
+    pub const fn key(self) -> &'static str {
+        match self {
+            Self::Small => "small",
+            Self::Medium => "medium",
+            Self::Full => "full",
+        }
+    }
+
+    pub fn parse(key: &str) -> Option<Self> {
+        [Self::Small, Self::Medium, Self::Full]
+            .into_iter()
+            .find(|size| size.key() == key)
+    }
 }
 
 /// A block of content with its own audience (SPEC §5.2).
@@ -112,6 +150,13 @@ impl Doc {
             .all(|block| matches!(block, Block::Paragraph(content) if content.is_empty()))
     }
 
+    /// Every image in the document, secret blocks included, in document order.
+    pub fn images(&self) -> Vec<&Image> {
+        let mut images = Vec::new();
+        collect_images(&self.blocks, &mut images);
+        images
+    }
+
     /// Top-level secret blocks in document order.
     pub fn secret_blocks(&self) -> impl Iterator<Item = &SecretBlock> {
         self.blocks.iter().filter_map(|block| match block {
@@ -151,6 +196,27 @@ impl Marks {
             }
         }
         (!marks.is_empty()).then_some(Value::Array(marks))
+    }
+}
+
+pub(super) fn collect_images<'d>(blocks: &'d [Block], out: &mut Vec<&'d Image>) {
+    for block in blocks {
+        match block {
+            Block::Image(image) => out.push(image),
+            Block::BulletList(items) | Block::OrderedList { items, .. } => {
+                for item in items {
+                    collect_images(&item.0, out);
+                }
+            }
+            Block::Blockquote(content) => collect_images(content, out),
+            Block::Table(rows) => {
+                for cell in rows.iter().flat_map(|row| &row.0) {
+                    collect_images(&cell.content, out);
+                }
+            }
+            Block::Secret(secret) => collect_images(&secret.content, out),
+            Block::Paragraph(_) | Block::Heading { .. } | Block::HorizontalRule => {}
+        }
     }
 }
 
@@ -203,6 +269,16 @@ fn block_json(block: &Block) -> Value {
                 "label": secret.label,
             })),
             Some(blocks_json(&secret.content)),
+        ),
+        Block::Image(image) => node(
+            "image",
+            Some(json!({
+                "assetId": image.asset_id,
+                "alt": image.alt,
+                "caption": image.caption,
+                "size": image.size.key(),
+            })),
+            None,
         ),
     }
 }

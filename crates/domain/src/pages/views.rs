@@ -11,7 +11,7 @@ use time::OffsetDateTime;
 use uuid::Uuid;
 
 use super::tree::{PageNode, PageTree};
-use super::{PageKind, PageRecord, effective_audience, page_visible};
+use super::{PageImage, PageKind, PageRecord, effective_audience, page_visible};
 use crate::accounts::NotPermitted;
 use crate::audience::Audience;
 use crate::fields::SectionFields;
@@ -76,6 +76,9 @@ pub struct MentionTargetView {
     pub kind: PageKind,
     #[serde(skip_serializing_if = "Option::is_none")]
     pub summary: Option<String>,
+    /// The page's image, for the preview card.
+    #[serde(skip_serializing_if = "Option::is_none")]
+    pub image: Option<PageImage>,
 }
 
 /// How a mention's target looks from the DM's side (ADR-020).
@@ -242,6 +245,9 @@ pub struct PageView {
     pub slug: String,
     #[serde(skip_serializing_if = "Option::is_none")]
     pub summary: Option<String>,
+    /// The page's image: a portrait or cover, seen by everyone who sees the page (ADR-105).
+    #[serde(skip_serializing_if = "Option::is_none")]
+    pub image: Option<PageImage>,
     #[serde(skip_serializing_if = "Option::is_none")]
     pub body: Option<Doc>,
     /// The kind's sheet, with only what the viewer may see.
@@ -287,6 +293,7 @@ pub struct MentionCandidate {
     pub node: PageNode,
     pub universe_audience: Audience,
     pub summary: Option<String>,
+    pub image: Option<PageImage>,
 }
 
 /// A session log that mentions the projected page, or might feature it through a relation.
@@ -387,6 +394,7 @@ pub fn project_page(
             slug: target.node.slug.clone(),
             kind: target.node.kind,
             summary: target.summary.clone(),
+            image: target.image.clone(),
         })
         .collect();
     mentions.sort_by_key(|target| target.id);
@@ -468,6 +476,7 @@ pub fn project_page(
         title: page.title.clone(),
         slug: page.slug.clone(),
         summary: page.summary.clone(),
+        image: page.image.clone(),
         body: (!body.is_blank()).then_some(body),
         sheet,
         tags,

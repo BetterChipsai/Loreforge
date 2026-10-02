@@ -13,10 +13,11 @@ use uuid::Uuid;
 use crate::audience::Audience;
 use crate::dates::InWorldDate;
 use crate::gated::Gated;
-use crate::richtext::{self, Doc, MentionRef, MentionVisibility, SecretBlock};
+use crate::richtext::{self, Doc, ImageRef, MentionRef, MentionVisibility, SecretBlock};
 use crate::viewer::Viewer;
 
-/// The field types (SPEC §6 general rules). Image fields arrive in M5, map references in M6.
+/// The field types (SPEC §6 general rules). Map references arrive in M6. No kind has an image field
+/// of its own: a page's image is common to every kind (ADR-105), and rich-text fields take images.
 #[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize)]
 #[serde(rename_all = "camelCase")]
 pub enum FieldType {
@@ -245,6 +246,16 @@ pub trait FieldValue: Clone + PartialEq + Serialize + DeserializeOwned {
         Vec::new()
     }
 
+    /// Images used in the value, with slot audiences local to the value.
+    fn image_refs(&self) -> Vec<ImageRef> {
+        Vec::new()
+    }
+
+    /// Every image used in the value, hidden or not.
+    fn images(&self) -> Vec<Uuid> {
+        Vec::new()
+    }
+
     /// The value's readable text (excerpts, "is this text visible" checks).
     fn text_units(&self) -> Vec<String>;
 
@@ -335,6 +346,17 @@ impl FieldValue for Doc {
 
     fn refs(&self) -> Vec<MentionRef> {
         richtext::extract_refs(self)
+    }
+
+    fn image_refs(&self) -> Vec<ImageRef> {
+        richtext::extract_image_refs(self)
+    }
+
+    fn images(&self) -> Vec<Uuid> {
+        Doc::images(self)
+            .into_iter()
+            .map(|image| image.asset_id)
+            .collect()
     }
 
     fn text_units(&self) -> Vec<String> {
@@ -647,6 +669,10 @@ pub trait AnySlot {
     );
     /// Mentions inside the value, with slot audiences local to the field (field ∩ secret block).
     fn refs(&self, meta: &FieldMeta) -> Vec<MentionRef>;
+    /// Images inside the value, with slot audiences local to the field (field ∩ secret block).
+    fn image_refs(&self, meta: &FieldMeta) -> Vec<ImageRef>;
+    /// Every image inside the value, hidden or not.
+    fn images(&self) -> Vec<Uuid>;
     fn text_units(&self) -> Vec<String>;
     fn value_units(&self) -> Vec<String>;
     fn accounts(&self) -> Vec<Uuid>;
@@ -719,13 +745,28 @@ impl<V: FieldValue> AnySlot for Gated<V> {
             .into_iter()
             .map(|reference| MentionRef {
                 target: reference.target,
-                slot: match (&own, reference.slot) {
-                    (None, slot) => slot,
-                    (Some(own), None) => Some(own.clone()),
-                    (Some(own), Some(slot)) => Some(own.intersect(&slot)),
-                },
+                slot: within(own.as_ref(), reference.slot),
             })
             .collect()
+    }
+
+    fn image_refs(&self, meta: &FieldMeta) -> Vec<ImageRef> {
+        let Some(value) = &self.value else {
+            return Vec::new();
+        };
+        let own = meta.resolve(self.audience.as_ref());
+        value
+            .image_refs()
+            .into_iter()
+            .map(|reference| ImageRef {
+                asset: reference.asset,
+                slot: within(own.as_ref(), reference.slot),
+            })
+            .collect()
+    }
+
+    fn images(&self) -> Vec<Uuid> {
+        self.value.as_ref().map(FieldValue::images).unwrap_or_default()
     }
 
     fn text_units(&self) -> Vec<String> {
@@ -774,6 +815,15 @@ impl<V: FieldValue> AnySlot for Gated<V> {
 
     fn fact(&self) -> Option<FactValue> {
         self.value.as_ref().and_then(FieldValue::fact)
+    }
+}
+
+/// A slot-local audience inside a field with audience `own` (`None`: inherits).
+fn within(own: Option<&Audience>, slot: Option<Audience>) -> Option<Audience> {
+    match (own, slot) {
+        (None, slot) => slot,
+        (Some(own), None) => Some(own.clone()),
+        (Some(own), Some(slot)) => Some(own.intersect(&slot)),
     }
 }
 

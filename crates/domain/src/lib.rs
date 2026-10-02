@@ -5,6 +5,7 @@
 //! projection layer returns.
 
 pub mod accounts;
+pub mod assets;
 pub mod audience;
 pub mod brand;
 pub mod dates;

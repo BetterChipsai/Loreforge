@@ -66,6 +66,73 @@ fn accepts_what_the_editor_emits() {
     assert_eq!(validate(&parsed.to_json(), Profile::Full).unwrap(), parsed);
 }
 
+const ASSET: Uuid = Uuid::from_u128(0xa55e7);
+
+fn image(attrs: Value) -> Value {
+    json!({"type": "image", "attrs": attrs})
+}
+
+#[test]
+fn images_keep_their_asset_alt_caption_and_size() {
+    let value = doc(vec![
+        image(json!({"assetId": ASSET, "alt": " A tower ", "caption": "", "size": "full"})),
+        json!({"type": "bulletList", "content": [{"type": "listItem", "content": [
+            paragraph(vec![text("item")]),
+            image(json!({"assetId": ASSET, "alt": null, "caption": "Seen from the bay", "size": null})),
+        ]}]}),
+    ]);
+    let parsed = validate(&value, Profile::Full).unwrap();
+    let images = parsed.images();
+    assert_eq!(images.len(), 2);
+    assert_eq!(images[0].alt.as_deref(), Some("A tower"));
+    assert_eq!(images[0].caption, None);
+    assert_eq!(images[0].size, ImageSize::Full);
+    assert_eq!(images[1].alt, None);
+    assert_eq!(images[1].size, ImageSize::Medium);
+    assert_eq!(validate(&parsed.to_json(), Profile::Full).unwrap(), parsed);
+    assert_eq!(
+        extract_text_units(&parsed),
+        vec!["A tower", "item", "Seen from the bay"]
+    );
+}
+
+#[test]
+fn malformed_images_are_rejected() {
+    for attrs in [
+        json!({"alt": "no asset"}),
+        json!({"assetId": "not-a-uuid"}),
+        json!({"assetId": Uuid::nil()}),
+        json!({"assetId": ASSET, "size": "huge"}),
+        json!({"assetId": ASSET, "alt": "line\nbreak"}),
+        json!({"assetId": ASSET, "caption": 3}),
+        json!({"assetId": ASSET, "src": "https://example.com/x.png"}),
+    ] {
+        rejects(&doc(vec![image(attrs)]), "rich_text_invalid");
+    }
+    rejects(
+        &doc(vec![
+            json!({"type": "image", "attrs": {"assetId": ASSET}, "content": [text("x")]}),
+        ]),
+        "rich_text_invalid",
+    );
+    rejects(
+        &doc(vec![image(json!({"assetId": ASSET, "alt": "x".repeat(501)}))]),
+        "rich_text_too_large",
+    );
+    // Images sit between blocks, never inside a paragraph.
+    rejects(
+        &doc(vec![paragraph(vec![image(json!({"assetId": ASSET}))])]),
+        "rich_text_invalid",
+    );
+    // Pin descriptions take no images (SPEC §8).
+    let err = validate(
+        &doc(vec![image(json!({"assetId": ASSET}))]),
+        Profile::PinDescription,
+    )
+    .expect_err("pin descriptions take no images");
+    assert_eq!(err.code, "rich_text_invalid");
+}
+
 #[test]
 fn rejects_unknown_nodes_marks_and_attributes() {
     rejects(
@@ -302,9 +369,19 @@ fn arb_audience() -> impl Strategy<Value = Audience> {
     ]
 }
 
-/// A plain block with a mention of one of four pages (two of them hidden from players).
+/// A plain block with a mention of one of four pages (two of them hidden from players), or an
+/// image of one of four assets.
 fn arb_plain_block() -> impl Strategy<Value = Block> {
-    (0u128..4, "[a-z ]{1,12}", 0u8..6, any::<bool>()).prop_map(|(page, words, shape, bold)| {
+    (0u128..4, "[a-z ]{1,12}", 0u8..7, any::<bool>()).prop_map(|(page, words, shape, bold)| {
+        if shape == 6 {
+            return Block::Image(Image {
+                asset_id: Uuid::from_u128(0x300 + page),
+                // Canonical alt text: trimmed, and none when blank.
+                alt: Some(words.trim().to_owned()).filter(|alt| !alt.is_empty()),
+                caption: bold.then(|| format!("caption{page}")),
+                size: if bold { ImageSize::Full } else { ImageSize::Small },
+            });
+        }
         let inlines = vec![
             Inline::Text {
                 text: words,
@@ -373,11 +450,22 @@ fn arb_doc() -> impl Strategy<Value = Doc> {
                             text: sentinel(index),
                             marks: Marks::default(),
                         }]),
+                        Block::Image(Image {
+                            asset_id: secret_image(index),
+                            alt: None,
+                            caption: None,
+                            size: ImageSize::Medium,
+                        }),
                     ],
                 }),
             })
             .collect(),
     })
+}
+
+/// An image only the secret block at `index` uses.
+fn secret_image(index: usize) -> Uuid {
+    Uuid::from_u128(0x5000 + index as u128)
 }
 
 fn arb_player() -> impl Strategy<Value = Viewer> {
@@ -430,6 +518,35 @@ proptest! {
     }
 
     #[test]
+    fn image_refs_carry_the_widest_slot_of_each_asset(doc in arb_doc()) {
+        let mut plain = std::collections::BTreeSet::new();
+        let mut slots: std::collections::BTreeMap<Uuid, Audience> = std::collections::BTreeMap::new();
+        for block in &doc.blocks {
+            let single = Doc { blocks: vec![block.clone()] };
+            for image in single.images() {
+                match block {
+                    Block::Secret(secret) => {
+                        let merged = slots.get(&image.asset_id).map_or_else(|| secret.audience.clone(), |slot| slot.union(&secret.audience));
+                        slots.insert(image.asset_id, merged);
+                    }
+                    _ => {
+                        plain.insert(image.asset_id);
+                    }
+                }
+            }
+        }
+        let refs = extract_image_refs(&doc);
+        prop_assert_eq!(refs.len(), plain.union(&slots.keys().copied().collect()).count());
+        for reference in refs {
+            if plain.contains(&reference.asset) {
+                prop_assert_eq!(reference.slot, None);
+            } else {
+                prop_assert_eq!(reference.slot.as_ref(), slots.get(&reference.asset));
+            }
+        }
+    }
+
+    #[test]
     fn canonical_documents_round_trip(doc in arb_doc()) {
         prop_assert_eq!(validate(&doc.to_json(), Profile::Full).unwrap(), doc);
     }
@@ -444,6 +561,8 @@ proptest! {
             if let Block::Secret(secret) = block {
                 let visible = Audience::narrow(Some(&secret.audience), &container).admits(&viewer);
                 prop_assert_eq!(projected.contains(&sentinel(index)), visible, "block {}", index);
+                let image = secret_image(index).to_string();
+                prop_assert_eq!(projected.contains(&image), visible, "image in block {}", index);
             }
         }
         for hidden in [0x102u128, 0x103] {

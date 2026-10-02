@@ -90,14 +90,17 @@ pub enum ContentInputError {
     InvalidTag,
     #[error("universe names are 1–100 characters")]
     InvalidUniverseName,
+    #[error("image descriptions are at most 500 characters on one line")]
+    InvalidImage,
 }
 
 impl ContentInputError {
-    pub const ALL: [Self; 4] = [
+    pub const ALL: [Self; 5] = [
         Self::InvalidTitle,
         Self::InvalidSummary,
         Self::InvalidTag,
         Self::InvalidUniverseName,
+        Self::InvalidImage,
     ];
 
     pub const fn code(self) -> &'static str {
@@ -106,6 +109,7 @@ impl ContentInputError {
             Self::InvalidSummary => "invalid_summary",
             Self::InvalidTag => "invalid_tag",
             Self::InvalidUniverseName => "invalid_universe_name",
+            Self::InvalidImage => "invalid_image",
         }
     }
 
@@ -115,6 +119,7 @@ impl ContentInputError {
             Self::InvalidSummary => "summary",
             Self::InvalidTag => "tags",
             Self::InvalidUniverseName => "name",
+            Self::InvalidImage => "image",
         }
     }
 }
@@ -164,6 +169,32 @@ pub fn parse_summary(raw: Option<&str>) -> Result<Option<String>, ContentInputEr
         return Err(ContentInputError::InvalidSummary);
     }
     Ok(Some(value))
+}
+
+/// A page's image (SPEC §5.1 "portrait/cover image"): a character's portrait, a cover for other
+/// kinds. It has no audience of its own: whoever sees the page sees it, like the summary (ADR-105).
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
+#[cfg_attr(feature = "openapi", derive(utoipa::ToSchema))]
+#[serde(rename_all = "camelCase")]
+pub struct PageImage {
+    pub asset_id: Uuid,
+    /// Read out in place of the image. Absent: the page's title stands in.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub alt: Option<String>,
+}
+
+impl PageImage {
+    /// An image for a page, its description on one line of at most 500 characters (blank: none).
+    pub fn parse(asset_id: Uuid, alt: Option<&str>) -> Result<Self, ContentInputError> {
+        let alt = alt.map(collapse).filter(|alt| !alt.is_empty());
+        if alt
+            .as_ref()
+            .is_some_and(|alt| alt.chars().count() > 500 || alt.chars().any(char::is_control))
+        {
+            return Err(ContentInputError::InvalidImage);
+        }
+        Ok(Self { asset_id, alt })
+    }
 }
 
 /// A tag name. Tags are matched case-insensitively by [`TagName::key`].
@@ -224,6 +255,7 @@ pub struct PageRecord {
     pub title: String,
     pub slug: String,
     pub summary: Option<String>,
+    pub image: Option<PageImage>,
     pub parent_id: Option<Uuid>,
     pub audience: Audience,
     pub body: Doc,

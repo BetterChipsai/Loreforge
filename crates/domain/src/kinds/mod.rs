@@ -25,7 +25,7 @@ use crate::audience::Audience;
 use crate::fields::{FactValue, FieldError, FieldType, GroupMeta};
 use crate::pages::PageKind;
 use crate::relations::{CATALOGUE, RelationField, RelationKindMeta};
-use crate::richtext::{self, MentionRef, MentionVisibility, Profile, RichTextError};
+use crate::richtext::{self, ImageRef, MentionRef, MentionVisibility, Profile, RichTextError};
 use crate::sheets::{
     self, Condition, FactView, HiddenSlot, ListFact, RelationGate, SheetError, SheetSecretBlock, SheetSpec,
 };
@@ -278,6 +278,16 @@ impl Sheet {
     /// Mentions in rich-text fields, with slot-local audiences.
     pub fn refs(&self) -> Vec<MentionRef> {
         with_sheet!(self, s => sheets::sheet_refs(s))
+    }
+
+    /// Images in rich-text fields, with slot-local audiences.
+    pub fn image_refs(&self) -> Vec<ImageRef> {
+        with_sheet!(self, s => sheets::sheet_image_refs(s))
+    }
+
+    /// Every image in the sheet, hidden or not.
+    pub fn images(&self) -> BTreeSet<Uuid> {
+        with_sheet!(self, s => sheets::sheet_images(s))
     }
 
     /// Player ids named in audiences and account fields.

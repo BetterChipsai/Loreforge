@@ -4,7 +4,7 @@ use std::collections::{BTreeMap, BTreeSet};
 
 use uuid::Uuid;
 
-use super::model::{Block, Doc, Inline};
+use super::model::{Block, Doc, Inline, collect_images};
 use crate::audience::Audience;
 
 /// A page referenced from a document, with the audience of the slot it sits in *inside* the
@@ -48,6 +48,54 @@ pub fn extract_refs(doc: &Doc) -> Vec<MentionRef> {
         .collect()
 }
 
+/// An uploaded image used in a document (or a sheet, or as a page's image), with the audience of
+/// its slot inside the owner, merged per asset like [`MentionRef`]. A viewer may fetch the asset's
+/// files if some slot using it admits them (SPEC §9).
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub struct ImageRef {
+    pub asset: Uuid,
+    pub slot: Option<Audience>,
+}
+
+/// Every image used, once per asset, with its merged slot audience.
+pub fn extract_image_refs(doc: &Doc) -> Vec<ImageRef> {
+    let mut refs = Vec::new();
+    for block in &doc.blocks {
+        let (slot, blocks) = match block {
+            Block::Secret(secret) => (Some(&secret.audience), secret.content.as_slice()),
+            other => (None, std::slice::from_ref(other)),
+        };
+        let mut images = Vec::new();
+        collect_images(blocks, &mut images);
+        refs.extend(images.into_iter().map(|image| ImageRef {
+            asset: image.asset_id,
+            slot: slot.cloned(),
+        }));
+    }
+    merge_image_refs(refs)
+}
+
+/// Merges references to the same asset, keeping the widest slot: plain content (`None`) beats any
+/// audience, and two audiences combine by union (ADR-019).
+pub fn merge_image_refs(refs: impl IntoIterator<Item = ImageRef>) -> Vec<ImageRef> {
+    let mut merged: BTreeMap<Uuid, Option<Audience>> = BTreeMap::new();
+    for reference in refs {
+        merged
+            .entry(reference.asset)
+            .and_modify(|existing| {
+                *existing = match (existing.take(), &reference.slot) {
+                    (None, _) | (_, None) => None,
+                    (Some(a), Some(b)) => Some(a.union(b)),
+                };
+            })
+            .or_insert(reference.slot);
+    }
+    merged
+        .into_iter()
+        .map(|(asset, slot)| ImageRef { asset, slot })
+        .collect()
+}
+
 /// Ids of every mentioned page (for resolving previews and DM highlights).
 pub fn mentioned_pages(doc: &Doc) -> BTreeSet<Uuid> {
     let mut targets = BTreeSet::new();
@@ -77,7 +125,7 @@ fn collect_mentions(blocks: &[Block], out: &mut BTreeSet<Uuid>) {
                 }
             }
             Block::Secret(secret) => collect_mentions(&secret.content, out),
-            Block::HorizontalRule => {}
+            Block::HorizontalRule | Block::Image(_) => {}
         }
     }
 }
@@ -118,6 +166,7 @@ fn collect_units(blocks: &[Block], out: &mut Vec<String>) {
                 }
                 collect_units(&secret.content, out);
             }
+            Block::Image(image) => out.extend(image.alt.iter().chain(&image.caption).cloned()),
             Block::HorizontalRule => {}
         }
     }
@@ -169,6 +218,15 @@ fn block_lines(block: &Block, prefix: &str, out: &mut Vec<String>) {
             }
         }
         Block::HorizontalRule => out.push(format!("{prefix}---")),
+        Block::Image(image) => {
+            let alt = image.alt.as_deref().unwrap_or("");
+            let caption = image.caption.as_deref().unwrap_or("");
+            out.push(
+                format!("{prefix}[image {}: {alt}] {caption}", image.asset_id)
+                    .trim_end()
+                    .to_owned(),
+            );
+        }
         Block::Table(rows) => {
             for row in rows {
                 let cells: Vec<String> = row

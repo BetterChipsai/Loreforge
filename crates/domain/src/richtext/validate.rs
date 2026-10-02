@@ -12,7 +12,9 @@ use serde_json::{Map, Value};
 use url::Url;
 use uuid::Uuid;
 
-use super::model::{Block, Doc, Inline, Link, ListItem, Marks, Mention, SecretBlock, TableCell, TableRow};
+use super::model::{
+    Block, Doc, Image, ImageSize, Inline, Link, ListItem, Marks, Mention, SecretBlock, TableCell, TableRow,
+};
 use crate::audience::Audience;
 
 /// Which subset of the schema a document may use.
@@ -35,6 +37,7 @@ const MAX_NODES: usize = 50_000;
 const MAX_TEXT_CHARS: usize = 100_000;
 const MAX_LABEL_CHARS: usize = 200;
 const MAX_SECRET_LABEL_CHARS: usize = 100;
+const MAX_IMAGE_TEXT_CHARS: usize = 500;
 const MAX_HREF_CHARS: usize = 2_048;
 const MAX_SPAN: u64 = 100;
 const MAX_COLWIDTH: u64 = 10_000;
@@ -300,6 +303,39 @@ impl Validator {
                     content,
                 }))
             }
+            "image" if structure => {
+                let attrs = attrs(
+                    object,
+                    path,
+                    &[
+                        ("assetId", AttrRule::Keep),
+                        ("alt", AttrRule::Keep),
+                        ("caption", AttrRule::Keep),
+                        ("size", AttrRule::Keep),
+                    ],
+                )?;
+                no_marks_or_text(object, path)?;
+                if object.contains_key("content") {
+                    return Err(invalid(path));
+                }
+                let asset_id = attrs
+                    .get("assetId")
+                    .and_then(Value::as_str)
+                    .and_then(|id| Uuid::parse_str(id).ok())
+                    .filter(|id| !id.is_nil())
+                    .ok_or_else(|| invalid(path))?;
+                let size = match attrs.get("size") {
+                    None | Some(Value::Null) => ImageSize::default(),
+                    Some(Value::String(size)) => ImageSize::parse(size).ok_or_else(|| invalid(path))?,
+                    Some(_) => return Err(invalid(path)),
+                };
+                Ok(Block::Image(Image {
+                    asset_id,
+                    alt: image_text(attrs.get("alt"), path)?,
+                    caption: image_text(attrs.get("caption"), path)?,
+                    size,
+                }))
+            }
             _ => Err(invalid(path)),
         }
     }
@@ -532,6 +568,24 @@ impl Validator {
             *flag = true;
         }
         Ok(marks)
+    }
+}
+
+/// An image's alt text or caption: one line, trimmed; empty reads as none.
+fn image_text(value: Option<&Value>, path: &str) -> Result<Option<String>, RichTextError> {
+    match value {
+        None | Some(Value::Null) => Ok(None),
+        Some(Value::String(text)) => {
+            let text = text.trim();
+            if text.chars().any(char::is_control) {
+                return Err(invalid(path));
+            }
+            if text.chars().count() > MAX_IMAGE_TEXT_CHARS {
+                return Err(error("rich_text_too_large", path));
+            }
+            Ok((!text.is_empty()).then(|| text.to_owned()))
+        }
+        Some(_) => Err(invalid(path)),
     }
 }
 

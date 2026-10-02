@@ -69,6 +69,8 @@ fn project_block(block: &Block, mentions: &(impl MentionVisibility + ?Sized)) ->
         },
         Block::Blockquote(content) => Block::Blockquote(project_blocks(content, mentions)),
         Block::HorizontalRule => Block::HorizontalRule,
+        // Its file is served to whoever can see a slot using it, so the node stays as it is.
+        Block::Image(image) => Block::Image(image.clone()),
         Block::Table(rows) => Block::Table(
             rows.iter()
                 .map(|row| {

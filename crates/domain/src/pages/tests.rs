@@ -74,6 +74,7 @@ fn record(id: u128, audience: Audience, body: Doc) -> PageRecord {
         title: format!("Page {id}"),
         slug: format!("page-{id}"),
         summary: Some("A summary".into()),
+        image: None,
         parent_id: None,
         audience,
         body,
@@ -283,11 +284,13 @@ fn mentions_of_hidden_pages_degrade_and_previews_follow_the_projection() {
             node: node(30, None, Audience::AllPlayers),
             universe_audience: Audience::AllPlayers,
             summary: Some("visible summary".into()),
+            image: None,
         },
         MentionCandidate {
             node: node(31, None, Audience::Dm),
             universe_audience: Audience::AllPlayers,
             summary: Some("zqhiddensummary".into()),
+            image: None,
         },
     ];
     let body = doc(json!([
@@ -379,7 +382,7 @@ fn search_matches_only_visible_titles() {
 
 /// Whether restoring `restored` over `current` widens anything (body only).
 fn widens(current: &Doc, restored: &Doc) -> bool {
-    let snapshot = |body: &Doc| RevisionSnapshot::new("Tower".into(), None, body.clone(), vec![], None);
+    let snapshot = |body: &Doc| RevisionSnapshot::new("Tower".into(), None, body.clone(), vec![], None, None);
     restore_widens(&snapshot(current), &snapshot(restored))
 }
 
@@ -399,6 +402,34 @@ fn restoring_widens_when_hidden_text_would_become_visible() {
     // A block whose audience grew widens.
     let wider = doc(json!([paragraph("open"), secret(&[A, B], "the secret")]));
     assert!(widens(&current, &wider));
+}
+
+fn image_block(asset: Uuid) -> Value {
+    json!({"type": "image", "attrs": {"assetId": asset, "alt": null, "caption": null, "size": "medium"}})
+}
+
+#[test]
+fn restoring_widens_when_a_hidden_image_would_become_visible() {
+    let tower = Uuid::from_u128(0xa55e7);
+    let hidden = json!({"type": "secretBlock", "attrs": {"id": null, "audience": {"kind": "dm"}, "label": null},
+                        "content": [image_block(tower)]});
+    let current = doc(json!([paragraph("open"), hidden]));
+    // An older version showed the image openly: restoring it would show players the file.
+    assert!(widens(
+        &current,
+        &doc(json!([paragraph("open"), image_block(tower)]))
+    ));
+    assert!(!widens(&current, &doc(json!([paragraph("open")]))));
+    // As the page's image it is just as visible.
+    let snapshot = |image: Option<PageImage>| {
+        RevisionSnapshot::new("Tower".into(), None, current.clone(), vec![], image, None)
+    };
+    let as_cover = PageImage::parse(tower, None).unwrap();
+    assert!(restore_widens(&snapshot(None), &snapshot(Some(as_cover.clone()))));
+    assert!(!restore_widens(
+        &snapshot(Some(as_cover.clone())),
+        &snapshot(Some(as_cover))
+    ));
 }
 
 fn ordered(items: &[&str]) -> Value {
@@ -456,7 +487,7 @@ fn restoring_a_sheet_asks_before_showing_hidden_values() {
     use crate::kinds::Sheet;
     let snapshot = |sheet: Value| {
         let sheet = Sheet::parse(PageKind::Character, sheet).unwrap();
-        RevisionSnapshot::new("Aldric".into(), None, Doc::default(), vec![], Some(sheet))
+        RevisionSnapshot::new("Aldric".into(), None, Doc::default(), vec![], None, Some(sheet))
     };
     let dead_for_dm =
         json!({"quickFacts": {"status": {"value": {"key": "dead"}, "audience": {"kind": "dm"}}}});
@@ -509,7 +540,14 @@ fn restoring_a_sheet_asks_before_reopening_a_relation_gate() {
     const DEITY: u128 = 0x30;
     let snapshot = |sheet: Value| {
         let sheet = Sheet::parse(PageKind::Character, sheet).unwrap();
-        RevisionSnapshot::new("The Pale Lady".into(), None, Doc::default(), vec![], Some(sheet))
+        RevisionSnapshot::new(
+            "The Pale Lady".into(),
+            None,
+            Doc::default(),
+            vec![],
+            None,
+            Some(sheet),
+        )
     };
     let deity = |divine: Value| {
         snapshot(json!({"quickFacts": {"characterType": {"value": {"key": "deity"}}}, "divine": divine}))
@@ -584,7 +622,7 @@ fn restoring_a_sheet_asks_before_reopening_a_relation_gate() {
         )
     ));
     // A snapshot without a sheet keeps the current one, and so its gates.
-    let no_sheet = RevisionSnapshot::new("The Pale Lady".into(), None, Doc::default(), vec![], None);
+    let no_sheet = RevisionSnapshot::new("The Pale Lady".into(), None, Doc::default(), vec![], None, None);
     assert!(!restore_widens_relations(page, &closed, &no_sheet, &[everyone()]));
     // Relations elsewhere are not this page's to gate.
     assert!(!restore_widens_relations(
@@ -631,12 +669,14 @@ fn diffs_show_what_restoring_changes() {
         doc(json!([paragraph("new line")])),
         vec![],
         None,
+        None,
     );
     let old = RevisionSnapshot::new(
         "Tower".into(),
         Some("sum".into()),
         doc(json!([paragraph("old line")])),
         vec![],
+        None,
         None,
     );
     let diff = diff_snapshots(&current, &old);

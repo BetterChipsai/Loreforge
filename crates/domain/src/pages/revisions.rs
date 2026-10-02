@@ -18,6 +18,8 @@ use crate::richtext::{self, Doc, extract_text_lines, extract_text_units};
 use crate::viewer::Viewer;
 use crate::visibility::Projected;
 
+use super::PageImage;
+
 const SNAPSHOT_SCHEMA: u32 = 1;
 
 const fn snapshot_schema() -> u32 {
@@ -37,6 +39,8 @@ pub struct RevisionSnapshot {
     pub body: Doc,
     #[serde(default)]
     pub tags: Vec<String>,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub image: Option<PageImage>,
     /// The sheet of kinds that have one (absent in snapshots of generic pages).
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub sheet: Option<StoredSheet>,
@@ -48,6 +52,7 @@ impl RevisionSnapshot {
         summary: Option<String>,
         body: Doc,
         tags: Vec<String>,
+        image: Option<PageImage>,
         sheet: Option<Sheet>,
     ) -> Self {
         Self {
@@ -56,6 +61,7 @@ impl RevisionSnapshot {
             summary,
             body,
             tags,
+            image,
             sheet: sheet.map(StoredSheet),
         }
     }
@@ -71,6 +77,10 @@ impl RevisionSnapshot {
         }
         if !self.tags.is_empty() {
             lines.push(format!("Tags: {}", self.tags.join(", ")));
+        }
+        if let Some(image) = &self.image {
+            let alt = image.alt.as_deref().unwrap_or("");
+            lines.push(format!("Image {}: {alt}", image.asset_id).trim_end().to_owned());
         }
         lines.extend(extract_text_lines(&self.body));
         if let Some(sheet) = self.sheet() {
@@ -171,10 +181,23 @@ fn visible_units(snapshot: &RevisionSnapshot, player: &Viewer) -> HashSet<String
     let all_visible = |_: Uuid| true;
     let body = richtext::project(&snapshot.body, player, &Audience::AllPlayers, &all_visible);
     let mut units: HashSet<String> = extract_text_units(&body).into_iter().collect();
+    units.extend(image_units(&body, snapshot.image.as_ref()));
     if let Some(sheet) = snapshot.sheet() {
         units.extend(sheet.visible_units(player, &Audience::AllPlayers, &all_visible));
     }
     units
+}
+
+/// Images as units, unkeyed like text (the sheet's use the same form): an image moved from a
+/// hidden slot into the page's image, its body or its sheet reads as the same unit.
+fn image_units(body: &Doc, image: Option<&PageImage>) -> impl Iterator<Item = String> {
+    body.images()
+        .into_iter()
+        .map(|image| image.asset_id)
+        .chain(image.map(|image| image.asset_id))
+        .map(|id| format!("image:{id}"))
+        .collect::<Vec<_>>()
+        .into_iter()
 }
 
 /// Whether replacing `current` with `restored` would let any player see content that is hidden
@@ -196,6 +219,7 @@ pub fn restore_widens(current: &RevisionSnapshot, restored: &RevisionSnapshot) -
     }
     // Everything the current version holds, hidden or not, secret-block labels included.
     let mut existing: HashSet<String> = extract_text_units(&current.body).into_iter().collect();
+    existing.extend(image_units(&current.body, current.image.as_ref()));
     if let Some(sheet) = current.sheet() {
         existing.extend(sheet.all_units());
     }

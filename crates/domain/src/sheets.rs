@@ -15,9 +15,9 @@ use serde::de::DeserializeOwned;
 use uuid::Uuid;
 
 use crate::audience::Audience;
-use crate::fields::{AnySection, FactValue, FieldError, SheetSections};
+use crate::fields::{AnySection, AnySlot, FactValue, FieldError, FieldMeta, SheetSections};
 use crate::relations::{RelationField, RelationKind, Side};
-use crate::richtext::{MentionRef, MentionVisibility};
+use crate::richtext::{ImageRef, MentionRef, MentionVisibility, merge_image_refs};
 use crate::viewer::Viewer;
 
 /// A slot (a section, or a field in it) that is shown only while another field has a given
@@ -239,21 +239,50 @@ pub fn merge_refs(refs: impl IntoIterator<Item = MentionRef>) -> Vec<MentionRef>
 /// section ∩ conditions ∩ field ∩ secret block, and DM-only for the DM group.
 pub fn sheet_refs<S: SheetSpec>(sheet: &S) -> Vec<MentionRef> {
     let mut refs = Vec::new();
+    each_field(sheet, |slot, meta, outer| {
+        refs.extend(slot.refs(meta).into_iter().map(|reference| MentionRef {
+            target: reference.target,
+            slot: narrow_slot(outer, reference.slot.as_ref()),
+        }));
+    });
+    merge_refs(refs)
+}
+
+/// Images used in the sheet's rich-text fields, with slot audiences local to the page, narrowed
+/// like [`sheet_refs`].
+pub fn sheet_image_refs<S: SheetSpec>(sheet: &S) -> Vec<ImageRef> {
+    let mut refs = Vec::new();
+    each_field(sheet, |slot, meta, outer| {
+        refs.extend(slot.image_refs(meta).into_iter().map(|reference| ImageRef {
+            asset: reference.asset,
+            slot: narrow_slot(outer, reference.slot.as_ref()),
+        }));
+    });
+    merge_image_refs(refs)
+}
+
+/// Every image used in the sheet, hidden or not.
+pub fn sheet_images<S: SheetSpec>(sheet: &S) -> BTreeSet<Uuid> {
+    sheet
+        .sections()
+        .into_iter()
+        .flat_map(|section| section.slots())
+        .flat_map(|slot| slot.images())
+        .collect()
+}
+
+/// Calls `visit` with every field and the slot audience its section, the section's conditions and
+/// the field's own condition put on what it holds (DM-only for the DM group).
+fn each_field<S: SheetSpec>(sheet: &S, mut visit: impl FnMut(&dyn AnySlot, &FieldMeta, Option<&Audience>)) {
     for (group_index, section) in sheet.sections().into_iter().enumerate() {
         let group = &S::GROUPS[group_index];
         let section_slot = section_local(sheet, group_index, section);
         for (meta, slot) in group.fields.iter().zip(section.slots()) {
             let field_gate = gate(sheet, group.key, Some(meta.key)).audience();
             let outer = narrow_slot(section_slot.as_ref(), field_gate.as_ref());
-            for reference in slot.refs(meta) {
-                refs.push(MentionRef {
-                    target: reference.target,
-                    slot: narrow_slot(outer.as_ref(), reference.slot.as_ref()),
-                });
-            }
+            visit(slot, meta, outer.as_ref());
         }
     }
-    merge_refs(refs)
 }
 
 /// Player ids named anywhere in the sheet: section, field and secret-block audiences, and account
@@ -424,6 +453,8 @@ fn units<S: SheetSpec>(sheet: &S) -> Vec<String> {
     for (group, section) in S::GROUPS.iter().zip(sheet.sections()) {
         for (meta, slot) in group.fields.iter().zip(section.slots()) {
             out.extend(slot.text_units());
+            // Unkeyed like text, so an image moved out of a hidden slot is caught too.
+            out.extend(slot.images().into_iter().map(|id| format!("image:{id}")));
             out.extend(
                 slot.value_units()
                     .into_iter()

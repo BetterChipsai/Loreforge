@@ -10,8 +10,13 @@ mod model;
 mod project;
 mod validate;
 
-pub use extract::{MentionRef, extract_refs, extract_text_lines, extract_text_units, mentioned_pages};
-pub use model::{Block, Doc, Inline, Link, ListItem, Marks, Mention, SecretBlock, TableCell, TableRow};
+pub use extract::{
+    ImageRef, MentionRef, extract_image_refs, extract_refs, extract_text_lines, extract_text_units,
+    mentioned_pages, merge_image_refs,
+};
+pub use model::{
+    Block, Doc, Image, ImageSize, Inline, Link, ListItem, Marks, Mention, SecretBlock, TableCell, TableRow,
+};
 pub use project::{MentionVisibility, project};
 pub use validate::{Profile, RichTextError, validate};
 
