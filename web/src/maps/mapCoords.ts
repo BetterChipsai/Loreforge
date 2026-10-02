@@ -75,29 +75,51 @@ export interface TileOptions {
   tileSize: { x: number; y: number }
   /** Added to the map's zoom to get the image's own zoom level for the tile URL. */
   zoomOffset: number
+  /** The map zooms whose tiles exist: the image's levels 0..nativeZoom, less the offset. */
   minNativeZoom: number
   maxNativeZoom: number
+  /** The map's own zoom range: the layer shows (scaled) wherever the map can zoom. */
+  minZoom: number
+  maxZoom: number
   bounds: BoundsTuple
 }
 
 /**
- * `TileLayer` options that stretch a tiled image over the base image's bounds. For the base image
- * itself this is the plain pyramid (256 px tiles, no offset). For a layer of another size, one of
- * its tiles covers `256 · base / layer` map pixels, and its zoom level `k` belongs to the map zoom
- * `k - (layer.nativeZoom - base.nativeZoom)`, so the two pyramids line up at every zoom.
+ * `TileLayer` options that stretch a tiled image over the base image's bounds.
+ *
+ * At map zoom `z` the base image is `base.width · 2^(z - base.nativeZoom)` px wide on screen, and
+ * the image's level `k` is `image.width · 2^(k - image.nativeZoom)` px wide (tiles.rs
+ * `level_size`). The offset picks, for every map zoom, the level closest to the size on screen,
+ * so a larger layer doesn't fetch more tiles than the screen shows and a smaller one isn't blurred
+ * while a sharper level exists. With an aspect ratio other than the base's (SPEC §8 asks for the
+ * same), the axis that needs more detail decides. One tile then covers `256 · base / image ·
+ * 2^(image.nativeZoom - base.nativeZoom - offset)` map pixels on each axis, so the two pyramids
+ * line up. For the base image itself this is the plain pyramid: 256 px tiles, no offset.
  */
 export function tileOptions(base: MapSpace, image: TiledImage): TileOptions {
-  const zoomOffset = image.nativeZoom - base.nativeZoom
+  const levels = image.nativeZoom - base.nativeZoom
+  const detail = Math.min(image.width / base.width, image.height / base.height)
+  const zoomOffset = Math.round(levels - Math.log2(detail))
+  const scale = 2 ** (levels - zoomOffset)
+  const range = zoomRange(base)
   return {
-    tileSize: { x: (256 * base.width) / image.width, y: (256 * base.height) / image.height },
+    tileSize: {
+      x: ((256 * base.width) / image.width) * scale,
+      y: ((256 * base.height) / image.height) * scale,
+    },
     zoomOffset,
     minNativeZoom: -zoomOffset,
-    maxNativeZoom: base.nativeZoom,
+    maxNativeZoom: image.nativeZoom - zoomOffset,
+    minZoom: range.min,
+    maxZoom: range.max,
     bounds: imageBounds(base),
   }
 }
 
-/** The zoom range the viewer allows: out to see the whole map, in a little past native size. */
+/**
+ * The zoom range the viewer allows: out to see the whole map, in a little past native size. Below
+ * zoom 0 tiled images show their level 0 scaled down (Leaflet's tile layers stop at 0 otherwise).
+ */
 export function zoomRange(space: MapSpace): { min: number; max: number } {
   return { min: Math.min(-2, space.nativeZoom - 6), max: space.nativeZoom + 2 }
 }

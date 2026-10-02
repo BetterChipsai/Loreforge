@@ -56,32 +56,61 @@ function usePrefersReducedMotion(): boolean {
   return reduced
 }
 
+/**
+ * The pane every image of a map is drawn in, whether served whole or as tiles, so their `zIndex`
+ * alone decides the stacking: the base or floor at 1, the overlays above it in their order. Mount
+ * order never does (a new floor is added last, yet stays under the overlays).
+ */
+const IMAGE_PANE = 'tilePane'
+const GROUND_Z = 1
+
 /** One image of the map (base, floor or overlay), stretched to the base image's bounds. */
 function MapImageLayer({
   image,
   space,
   opacity = 1,
+  zIndex,
 }: {
   image: MapImage
   space: MapSpace
   opacity?: number
+  zIndex: number
 }) {
   const bounds = useMemo(() => imageBounds(space), [space])
   if (!image.tiled) {
-    return <ImageOverlay url={mapImageUrl(image.id, 'image')} bounds={bounds} opacity={opacity} />
+    return (
+      <ImageOverlay
+        url={mapImageUrl(image.id, 'image')}
+        bounds={bounds}
+        opacity={opacity}
+        zIndex={zIndex}
+        pane={IMAGE_PANE}
+      />
+    )
   }
-  return <Tiles image={image} space={space} opacity={opacity} />
+  return <Tiles image={image} space={space} opacity={opacity} zIndex={zIndex} />
 }
 
 /** A tiled image, through `QuietTileLayer`, so the CSP never sees a `data:` image. */
-function Tiles({ image, space, opacity }: { image: MapImage; space: MapSpace; opacity: number }) {
+function Tiles({
+  image,
+  space,
+  opacity,
+  zIndex,
+}: {
+  image: MapImage
+  space: MapSpace
+  opacity: number
+  zIndex: number
+}) {
   const leaflet = useMap()
   const layer = useRef<L.TileLayer | null>(null)
-  const latestOpacity = useRef(opacity)
+  const latest = useRef({ opacity, zIndex })
   useEffect(() => {
-    latestOpacity.current = opacity
+    latest.current = { opacity, zIndex }
     layer.current?.setOpacity(opacity)
-  }, [opacity])
+    layer.current?.setZIndex(zIndex)
+  }, [opacity, zIndex])
   // Keyed on what the tiles depend on, not on object identity: a refetched map that hands back new
   // objects for the same image must not tear the layer down (tiles would flicker on every write).
   const { id, width, height, nativeZoom } = image
@@ -96,9 +125,13 @@ function Tiles({ image, space, opacity }: { image: MapImage; space: MapSpace; op
       zoomOffset: options.zoomOffset,
       minNativeZoom: options.minNativeZoom,
       maxNativeZoom: options.maxNativeZoom,
+      minZoom: options.minZoom,
+      maxZoom: options.maxZoom,
       bounds: options.bounds,
       noWrap: true,
-      opacity: latestOpacity.current,
+      pane: IMAGE_PANE,
+      opacity: latest.current.opacity,
+      zIndex: latest.current.zIndex,
     }).addTo(leaflet)
     layer.current = created
     return () => {
@@ -167,8 +200,11 @@ export function MapCanvas({
     ? map.layers?.find((layer) => layer.id === floorId && layer.kind === 'floor')
     : undefined
   const ground = floor?.image ?? base
-  const overlays = (map.layers ?? []).filter(
-    (layer) => layer.kind === 'overlay' && overlayIds.has(layer.id) && layer.image,
+  // Each overlay keeps its place in the map's order, whichever others are on.
+  const overlays = (map.layers ?? []).flatMap((layer, index) =>
+    layer.kind === 'overlay' && overlayIds.has(layer.id) && layer.image
+      ? [{ layer, image: layer.image, zIndex: GROUND_Z + 1 + index }]
+      : [],
   )
   const range = zoomRange(space)
   const bounds = imageBounds(space)
@@ -197,12 +233,10 @@ export function MapCanvas({
         <ZoomControl position="topleft" zoomInTitle={t('zoomIn')} zoomOutTitle={t('zoomOut')} />
         <InitialView space={space} focus={focus} map={map} />
         <ClickHandler space={space} onMapClick={onMapClick} />
-        <MapImageLayer key={ground.id} image={ground} space={space} />
-        {overlays.map((layer) =>
-          layer.image ? (
-            <MapImageLayer key={layer.image.id} image={layer.image} space={space} opacity={layer.opacity} />
-          ) : null,
-        )}
+        <MapImageLayer key={ground.id} image={ground} space={space} zIndex={GROUND_Z} />
+        {overlays.map(({ layer, image, zIndex }) => (
+          <MapImageLayer key={image.id} image={image} space={space} opacity={layer.opacity} zIndex={zIndex} />
+        ))}
         {children}
       </MapContainer>
     </div>
