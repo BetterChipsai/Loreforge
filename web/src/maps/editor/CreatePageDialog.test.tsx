@@ -28,7 +28,7 @@ function Harness({ map, pin }: { map: MapView; pin: PinView }) {
   return (
     <>
       <p data-testid="status">{state.kind === 'saved' ? state.message : state.kind}</p>
-      <PinLinkField map={map} pin={pin} scope={dmScope} write={write} />
+      <PinLinkField map={map} pin={pin} label={pin.label} scope={dmScope} write={write} />
     </>
   )
 }

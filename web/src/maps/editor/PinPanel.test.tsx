@@ -326,6 +326,20 @@ describe('PinPanel link', () => {
     expect(await screen.findByText(text, { exact: false })).toBeInTheDocument()
   })
 
+  it('titles a page created from the pin like the label just typed, before its save is in', async () => {
+    const user = userEvent.setup()
+    updatePin.mockReturnValue(new Promise(() => undefined))
+    renderPanel(testPin('a', { label: 'New pin' }))
+    const label = await screen.findByRole('textbox', { name: 'Label' })
+    await user.clear(label)
+    await user.type(label, 'Tower of Dawn')
+    // Leaving the field saves the label; the button opens the dialog before the reply.
+    await user.click(screen.getByRole('button', { name: 'Create page from pin' }))
+    expect(updatePin).toHaveBeenCalledWith('a', { label: 'Tower of Dawn' })
+    const dialog = await screen.findByRole('dialog', { name: 'Create a page from this pin' })
+    expect(within(dialog).getByRole('textbox', { name: 'Title' })).toHaveValue('Tower of Dawn')
+  })
+
   it('links another map of the universe, never this one', async () => {
     const user = userEvent.setup()
     renderPanel(testPin('a'))

@@ -25,6 +25,7 @@ import type { MapWrite } from './writes'
 export function CreatePageDialog({
   map,
   pin,
+  title: initialTitle,
   write,
   onClose,
   onLinked,
@@ -32,6 +33,8 @@ export function CreatePageDialog({
 }: {
   map: MapView
   pin: PinView
+  /** The pin's label as the DM last set it, which its save may not have reached the cache with. */
+  title: string
   write: MapWrite
   onClose: () => void
   onLinked: () => void
@@ -42,7 +45,7 @@ export function CreatePageDialog({
   const toMessage = useErrorMessage()
   const queryClient = useQueryClient()
   const kindName = useId()
-  const [title, setTitle] = useState(pin.label)
+  const [title, setTitle] = useState(initialTitle)
   const [kind, setKind] = useState<PageKind>(PIN_PAGE_KIND)
   const [pending, setPending] = useState(false)
   const [error, setError] = useState<FormError>()

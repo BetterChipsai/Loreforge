@@ -21,11 +21,14 @@ import type { MapWrite } from './writes'
 export function PinLinkField({
   map,
   pin,
+  label,
   scope,
   write,
 }: {
   map: MapView
   pin: PinView
+  /** The pin's label as the DM last set it (its save may still be under way): a new page's title. */
+  label: string
   scope: ViewerScope
   write: MapWrite
 }) {
@@ -171,6 +174,7 @@ export function PinLinkField({
         <CreatePageDialog
           map={map}
           pin={pin}
+          title={label}
           write={write}
           returnFocusTo={createButton}
           onClose={() => setCreating(false)}

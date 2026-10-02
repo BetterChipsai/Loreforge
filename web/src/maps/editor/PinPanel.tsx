@@ -104,6 +104,9 @@ export function PinPanel({
       ),
     [pin.id, queued],
   )
+  // The label as the DM last set it, its save perhaps still under way: a page made from the pin
+  // takes this title (SPEC §8), not the one the cache still has.
+  const [label, setLabel] = useState(pin.label)
   // Arrow keys run through icons and colours: shown at once, saved once they rest.
   const debounced = useDebounced(CHOICE_MS)
   const icon = usePendingValue<PinIcon | null>(pin.icon ?? null)
@@ -170,6 +173,7 @@ export function PinPanel({
         pin={pin}
         focus={focus === 'label'}
         onFocused={onFocused}
+        onCommit={setLabel}
         save={save}
         invalidMessage={common('errors.invalid_pin_label')}
       />
@@ -208,7 +212,7 @@ export function PinPanel({
 
       <DescriptionField map={map} pin={pin} players={players} names={names} save={save} />
 
-      <PinLinkField map={map} pin={pin} scope={scope} write={queued} />
+      <PinLinkField map={map} pin={pin} label={label} scope={scope} write={queued} />
 
       {floors.length > 0 ? (
         <Field label={t('pin.floor')}>
@@ -282,12 +286,15 @@ function LabelField({
   pin,
   focus,
   onFocused,
+  onCommit,
   save,
   invalidMessage,
 }: {
   pin: PinView
   focus: boolean
   onFocused: () => void
+  /** A label is being saved. */
+  onCommit: (label: string) => void
   save: Save
   invalidMessage: string
 }) {
@@ -314,6 +321,7 @@ function LabelField({
     if (value === sent.current) return
     sent.current = value
     setError(undefined)
+    onCommit(value)
     const result = await save({ label: value })
     if (!result.ok) {
       sent.current = pin.label
