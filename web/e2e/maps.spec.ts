@@ -183,8 +183,7 @@ test('players see only their pins, and tiles of hidden maps and layers are missi
     (map) => Boolean(map.image),
     png(4200, 40, 5),
   )
-  const secretImage = (((await (await api.get(`/api/v1/maps/${secret.id}`)).json()) as MapJson).image?.id ??
-    '') as string
+  const secretImage = ((await (await api.get(`/api/v1/maps/${secret.id}`)).json()) as MapJson).image?.id ?? ''
 
   // Mira sees the map with the open pins only.
   const miraPage = await mira.context.newPage()
