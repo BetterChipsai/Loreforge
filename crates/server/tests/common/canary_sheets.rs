@@ -5,7 +5,10 @@
 //! (page ∩ section ∩ condition ∩ field, DM defaults, the DM group), independently of the code
 //! under test. Values that can't carry a unique token (option keys) are covered by the
 //! invisible-mutation suite instead: [`PlannedSheet::changed_for_b`] changes every value B may
-//! not see.
+//! not see. Account fields each name their own player (see [`account_slots`]), whose name and id
+//! are entitled exactly like the field.
+
+use std::collections::BTreeMap;
 
 use loreforge_domain::fields::{DefaultAudience, FieldMeta, FieldType};
 use loreforge_domain::kinds::{KindMeta, meta};
@@ -66,8 +69,6 @@ pub struct PlannedSheet {
     pub sheet: Value,
     /// Sentinels with the players (besides DMs) who may see them.
     pub secrets: Vec<(String, Vec<Who>)>,
-    /// Who may see at least one account field (and so the planted account's name).
-    pub account_seen_by: Vec<Who>,
     /// The sheet with every value B may not see changed.
     pub changed_for_b: Value,
     /// List filter queries worth trying (`type=…`, `status=…`), including hidden values.
@@ -111,16 +112,50 @@ fn token(parts: &[&str]) -> String {
     format!("zq{}zq", joined.to_lowercase())
 }
 
+fn variant_tag(variant: usize) -> String {
+    if variant == 0 {
+        String::new()
+    } else {
+        variant.to_string()
+    }
+}
+
+/// The sentinel planted in one slot of one sheet (and the key of its account, for account fields).
+fn slot_token(kind: PageKind, variant: usize, group: &str, field: &str) -> String {
+    token(&[kind.as_str(), &variant_tag(variant), group, field])
+}
+
+/// Every account field of one sheet, as `(slot token, display name)`: the fixture invites one
+/// player per slot under that sentinel name, so each account is entitled exactly like its field.
+pub fn account_slots(kind: PageKind, variant: usize) -> Vec<(String, String)> {
+    let mut out = Vec::new();
+    for group in kind_meta(kind).groups {
+        for field in group
+            .fields
+            .iter()
+            .filter(|field| matches!(field.ty, FieldType::Account | FieldType::Accounts))
+        {
+            let tag = variant_tag(variant);
+            out.push((
+                slot_token(kind, variant, group.key, field.key),
+                token(&["account", kind.as_str(), &tag, group.key, field.key]),
+            ));
+        }
+    }
+    out
+}
+
 const PLAYERS: [Who; 2] = [Who::PlayerA, Who::PlayerB];
 
 /// Plans one sheet of a kind (see [`variants`]). `counter` numbers slots across kinds and
-/// variants, so rotations and numeric sentinels differ from sheet to sheet.
+/// variants, so rotations and numeric sentinels differ from sheet to sheet. `accounts` holds the
+/// player invited for each account slot (see [`account_slots`]): its id and display name.
 pub fn plan(
     kind: PageKind,
     variant: usize,
     a: Uuid,
     b: Uuid,
-    account: Uuid,
+    accounts: &BTreeMap<String, (Uuid, String)>,
     counter: &mut usize,
 ) -> PlannedSheet {
     let meta = kind_meta(kind);
@@ -200,7 +235,6 @@ pub fn plan(
     let mut sheet = serde_json::Map::new();
     let mut changed = serde_json::Map::new();
     let mut secrets = Vec::new();
-    let mut account_seen_by: Vec<Who> = Vec::new();
     let mut filter_queries = Vec::new();
     for group in meta.groups {
         let mut section = serde_json::Map::new();
@@ -213,12 +247,8 @@ pub fn plan(
         }
         for (n, slot) in slots.iter().filter(|(_, slot)| slot.group == group.key) {
             let field = slot.field;
-            let variant_tag = if variant == 0 {
-                String::new()
-            } else {
-                variant.to_string()
-            };
-            let name = token(&[kind.as_str(), &variant_tag, group.key, field.key]);
+            let variant_tag = variant_tag(variant);
+            let name = slot_token(kind, variant, group.key, field.key);
             let who = entitled(slot);
             let deciding_key = planted(group.key, field.key);
             let (value, other) = match field.ty {
@@ -282,13 +312,16 @@ pub fn plan(
                     secrets.push((date.clone(), who.clone()));
                     (json!(date), json!("1999-01-01"))
                 }
-                FieldType::Account => {
-                    account_seen_by.extend(who.iter().copied());
-                    (json!(account), json!(a))
-                }
-                FieldType::Accounts => {
-                    account_seen_by.extend(who.iter().copied());
-                    (json!([account]), json!([a]))
+                FieldType::Account | FieldType::Accounts => {
+                    // This slot's own player: its name and id are entitled like the slot.
+                    let (account, display_name) = &accounts[&name];
+                    secrets.push((display_name.clone(), who.clone()));
+                    secrets.push((account.to_string(), who.clone()));
+                    if field.ty == FieldType::Account {
+                        (json!(account), json!(a))
+                    } else {
+                        (json!([account]), json!([a]))
+                    }
                 }
             };
             let mut planted = json!({"value": value});
@@ -305,13 +338,10 @@ pub fn plan(
         sheet.insert(group.key.into(), Value::Object(section));
         changed.insert(group.key.into(), Value::Object(changed_section));
     }
-    account_seen_by.sort();
-    account_seen_by.dedup();
     PlannedSheet {
         kind,
         sheet: Value::Object(sheet),
         secrets,
-        account_seen_by,
         changed_for_b: Value::Object(changed),
         filter_queries,
     }

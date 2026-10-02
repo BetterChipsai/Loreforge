@@ -54,6 +54,8 @@ pub struct Ids {
     pub invite: Uuid,
     /// One page per kind with a sheet, planned by `canary_sheets`.
     pub sheet_pages: Vec<(PageKind, Uuid)>,
+    /// A session log (number A's only) and the character it features.
+    pub session_pages: Vec<Uuid>,
     /// Pages whose sections gate the relations of relation-backed fields, and their other ends.
     pub gate_pages: Vec<Uuid>,
     /// Each gated relation (visible to A only, through its section) with the page gating it.
@@ -74,6 +76,8 @@ pub struct Fixture {
     pub filter_queries: Vec<String>,
     /// Sentinels that even DMs can't see outside the trash (a relation to a trashed page).
     pub hidden_from_dms: Vec<String>,
+    /// One-time tokens (invite and password-reset links): shown once at creation, even to DMs.
+    pub one_time: Vec<String>,
 }
 
 /// Sentinels are single lowercase tokens, so matching is a simple case-insensitive search.
@@ -229,27 +233,34 @@ impl Fixture {
                 Some(json!({"playerVisible": true})),
             )
             .await;
-        // Sheets of every kind, planned from the kinds' metadata (see canary_sheets.rs). A third
-        // player, named only in account fields, has a sentinel name.
-        let account_name = sentinel("plantedaccount");
-        let account = world
-            .app
-            .invite_player(&world.dm, "player-c", &account_name)
-            .await;
+        // Sheets of every kind, planned from the kinds' metadata (see canary_sheets.rs). Every
+        // account field names its own player, invited under a sentinel name, so each account's
+        // name and id are entitled exactly like the field naming it.
+        let sheets: Vec<(PageKind, usize)> = SHEET_KINDS
+            .into_iter()
+            .flat_map(|kind| (0..canary_sheets::variants(kind)).map(move |variant| (kind, variant)))
+            .collect();
+        let mut accounts: BTreeMap<String, (Uuid, String)> = BTreeMap::new();
+        for (kind, variant) in &sheets {
+            for (slot, display_name) in canary_sheets::account_slots(*kind, *variant) {
+                let username = format!("player-c{}", accounts.len());
+                let account = world.app.invite_player(&world.dm, &username, &display_name).await;
+                accounts.insert(slot, (account.id, display_name));
+            }
+        }
+        assert!(
+            accounts.len() >= 2,
+            "the canary plants an account in every account field"
+        );
         let mut counter = 0;
         let mut sheet_pages = Vec::new();
         let mut sheet_changes = Vec::new();
         let mut filter_queries: BTreeSet<String> = BTreeSet::new();
-        let mut account_seen_by: BTreeSet<Who> = BTreeSet::new();
-        for (kind, variant) in SHEET_KINDS
-            .into_iter()
-            .flat_map(|kind| (0..canary_sheets::variants(kind)).map(move |variant| (kind, variant)))
-        {
-            let planned = canary_sheets::plan(kind, variant, a, b, account.id, &mut counter);
+        for (kind, variant) in sheets {
+            let planned = canary_sheets::plan(kind, variant, a, b, &accounts, &mut counter);
             for (value, who) in &planned.secrets {
                 hide(value.clone(), who);
             }
-            account_seen_by.extend(planned.account_seen_by.iter().copied());
             filter_queries.extend(planned.filter_queries.iter().cloned());
             let page = world
                 .typed_page(
@@ -264,9 +275,6 @@ impl Fixture {
             sheet_pages.push((kind, page));
             sheet_changes.push((page, planned.changed_for_b));
         }
-        let account_seen_by: Vec<Who> = account_seen_by.into_iter().collect();
-        hide(account_name, &account_seen_by);
-        hide(account.id.to_string(), &account_seen_by);
 
         // Relations, each isolating one way of being hidden (SPEC §5.3, INV-3, INV-5).
         let relation = |request: Value| {
@@ -306,6 +314,66 @@ impl Fixture {
         let relation_custom = relation(json!({"sourcePageId": page_child, "targetPageId": page_open, "kind": "custom",
             "customLabel": hide(sentinel("relcustomlabel"), &[PlayerA, PlayerB]),
             "customInverse": hide(sentinel("relcustominverse"), &[PlayerA, PlayerB]), "audience": everyone()}))
+        .await;
+        // Custom labels of relations not everyone may see.
+        let relation_custom_a = relation(
+            json!({"sourcePageId": page_open, "targetPageId": page_child, "kind": "custom",
+            "customLabel": hide(sentinel("relcustomlabelfora"), &[PlayerA]),
+            "customInverse": hide(sentinel("relcustominversefora"), &[PlayerA]), "audience": only(&[a])}),
+        )
+        .await;
+        let relation_custom_dm = relation(
+            json!({"sourcePageId": page_open, "targetPageId": page_child, "kind": "custom",
+            "customLabel": hide(sentinel("relcustomlabelfordm"), &[]),
+            "customInverse": hide(sentinel("relcustominversefordm"), &[]), "audience": dm_only()}),
+        )
+        .await;
+
+        // Derived session lists: a session whose number only A may see features an open
+        // character, and mentions an open page only inside a block for A. B must see the
+        // session without its number on the character, and not at all on the mentioned page
+        // (the differential changes both where B can't see them).
+        let bard = world
+            .typed_page(
+                universe_open,
+                "character",
+                "Wandering bard",
+                everyone(),
+                json!({}),
+                None,
+            )
+            .await;
+        let session_number: i64 = 640_517_293;
+        let mention_label = hide(sentinel("sessionmentionfora"), &[PlayerA]);
+        let session_sheet = |number: i64, block_content: Value| {
+            json!({
+                "session": {"number": {"value": number, "audience": only(&[a])}},
+                "story": {"recap": {"value": doc(vec![
+                    paragraph("The bard sang at the toll house."),
+                    json!({"type": "secretBlock", "attrs": {"id": null, "audience": only(&[a]), "label": null},
+                           "content": [block_content]}),
+                ])}},
+            })
+        };
+        let session = world
+            .typed_page(
+                universe_open,
+                "sessionLog",
+                &hide(sentinel("sessiontitle"), &[PlayerA, PlayerB]),
+                everyone(),
+                session_sheet(session_number, mention(page_child, &mention_label)),
+                None,
+            )
+            .await;
+        hide(session_number.to_string(), &[PlayerA]);
+        sheet_changes.push((
+            session,
+            session_sheet(session_number + 1, paragraph("zqchangedzq")),
+        ));
+        let relation_featured = relation(
+            json!({"sourcePageId": session, "targetPageId": bard, "kind": "featuresCharacter",
+            "audience": everyone()}),
+        )
         .await;
         // Every relation-backed field gates its relations by the section holding it (ADR-023),
         // planned from the metadata so new fields are covered: a page of the kind whose backing
@@ -420,12 +488,15 @@ impl Fixture {
             (relation_trashed_end, &[][..]),
             (relation_dm_universe, &[][..]),
             (relation_a_universe, &[PlayerA][..]),
+            (relation_custom_a, &[PlayerA][..]),
+            (relation_custom_dm, &[][..]),
         ] {
             hide(id.to_string(), entitled);
         }
         for (id, _) in &relations_gated {
             hide(id.to_string(), &[PlayerA]);
         }
+        // The first five keep their places: differential.rs picks them by position.
         let mut relations = vec![
             relation_dm,
             relation_a,
@@ -435,6 +506,9 @@ impl Fixture {
             relation_custom,
             relation_dm_universe,
             relation_a_universe,
+            relation_custom_a,
+            relation_custom_dm,
+            relation_featured,
         ];
         relations.extend(relations_gated.iter().map(|(id, _)| *id));
 
@@ -495,7 +569,10 @@ impl Fixture {
                 .await,
         )
         .await;
-        hide(token_from_url(invite["url"].as_str().unwrap()), &[]);
+        let mut one_time = Vec::new();
+        let invite_token = token_from_url(invite["url"].as_str().unwrap());
+        one_time.push(invite_token.to_lowercase());
+        hide(invite_token, &[]);
         world
             .app
             .call(
@@ -517,7 +594,9 @@ impl Fixture {
                 .await,
         )
         .await;
-        hide(token_from_url(reset["url"].as_str().unwrap()), &[]);
+        let reset_token = token_from_url(reset["url"].as_str().unwrap());
+        one_time.push(reset_token.to_lowercase());
+        hide(reset_token, &[]);
 
         // Hidden ids must not appear either.
         for (id, entitled) in [
@@ -554,6 +633,7 @@ impl Fixture {
             tags,
             invite: invite["invite"]["id"].as_str().unwrap().parse().unwrap(),
             sheet_pages,
+            session_pages: vec![session, bard],
             gate_pages,
             gated_relations: relations_gated,
             relations,
@@ -567,6 +647,7 @@ impl Fixture {
             sheet_changes,
             filter_queries: filter_queries.into_iter().collect(),
             hidden_from_dms: vec![sentinel("reltrashedend"), relation_trashed_end.to_string()],
+            one_time,
         }
     }
 
@@ -599,6 +680,7 @@ impl Fixture {
             ids.unknown,
         ];
         all.extend(ids.sheet_pages.iter().map(|(_, page)| *page));
+        all.extend(ids.session_pages.iter().copied());
         all.extend(ids.gate_pages.iter().copied());
         all.extend(&ids.revisions);
         all.extend(&ids.tags);

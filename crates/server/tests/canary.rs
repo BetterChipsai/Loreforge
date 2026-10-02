@@ -32,12 +32,15 @@ async fn the_canary_can_see_what_dms_see() {
     let world = &fixture.world;
     let transcripts = fixture.transcripts(Some(&world.dm.cookie), None).await;
     let joined: String = transcripts.values().map(String::as_str).collect();
+    assert!(
+        !fixture.one_time.is_empty(),
+        "the fixture records its one-time tokens"
+    );
     for secret in &fixture.secrets {
         // One-time tokens are only ever shown at creation, even to DMs; a relation to a trashed
-        // page is hidden from everyone until the page comes back (SPEC §5.1).
-        let only_at_creation =
-            !secret.value.starts_with("zq") && uuid::Uuid::parse_str(&secret.value).is_err();
-        if !only_at_creation && !fixture.hidden_from_dms.contains(&secret.value) {
+        // page is hidden from everyone until the page comes back (SPEC §5.1). Everything else
+        // (numbers and real dates included) must reach the DM.
+        if !fixture.one_time.contains(&secret.value) && !fixture.hidden_from_dms.contains(&secret.value) {
             assert!(joined.contains(&secret.value), "DM scan misses {}", secret.value);
         }
     }

@@ -1,8 +1,8 @@
 //! The visibility predicate is written out in SQL in several queries (ADR-016): page lookup,
-//! search candidates, backlink candidates, mention targets and the tree skeleton. This test builds
-//! every combination of universe audience × page audience × trash, and checks that each endpoint
-//! backed by those queries shows each viewer exactly the pages an independent, hand-written rule
-//! says they may see.
+//! search candidates, backlink candidates, mention targets, the tree skeleton and page lists. This
+//! test builds every combination of universe audience × page audience × trash, and checks that
+//! each endpoint backed by those queries shows each viewer exactly the pages an independent,
+//! hand-written rule says they may see.
 
 #![allow(clippy::unwrap_used)]
 
@@ -320,6 +320,14 @@ async fn every_query_agrees_with_the_visibility_rule() {
                     StatusCode::NOT_FOUND,
                     "{who:?} tree of {universe_audience:?}"
                 );
+                let list = app
+                    .get_as(&format!("/api/v1/universes/{universe}/pages"), &actor.cookie)
+                    .await;
+                assert_eq!(
+                    list.status(),
+                    StatusCode::NOT_FOUND,
+                    "{who:?} list of {universe_audience:?}"
+                );
                 continue;
             }
             let in_universe: BTreeSet<Uuid> = probes
@@ -332,6 +340,29 @@ async fn every_query_agrees_with_the_visibility_rule() {
                 in_universe,
                 "{who:?} tree of {universe_audience:?}"
             );
+
+            // Page lists (list_visible), with and without a kind filter.
+            for query in ["", "?kind=generic"] {
+                let response = app
+                    .get_as(
+                        &format!("/api/v1/universes/{universe}/pages{query}"),
+                        &actor.cookie,
+                    )
+                    .await;
+                assert_eq!(response.status(), StatusCode::OK, "{who:?} list{query}");
+                assert_eq!(
+                    ids(&body_json(response).await, ""),
+                    in_universe,
+                    "{who:?} list{query} of {universe_audience:?}"
+                );
+            }
+            let other_kind = app
+                .get_as(
+                    &format!("/api/v1/universes/{universe}/pages?kind=character"),
+                    &actor.cookie,
+                )
+                .await;
+            assert!(ids(&body_json(other_kind).await, "").is_empty());
         }
     }
 }
