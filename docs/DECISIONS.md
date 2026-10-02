@@ -639,6 +639,54 @@ A kind declares conditions as data, e.g. Divine only while `quickFacts.character
 
 **Why.** These are what a reader needs before the infobox, and they are already projected per viewer.
 
+### ADR-096 The relation dialog shows the draft audience in its container (M4)
+**Decision.**
+- `RelationDmView` carries `containerAudience`: both endpoint pages (each narrowed by its universe) and the gates their sheets put on this kind (ADR-023), without the relation's own audience. It is DM-only, in the `dm` block.
+- The dialog shows `draft ∩ container`, and each note's effective audience is that, narrowed by the note's own audience.
+- For a new relation, the web works out the container itself: this page's effective audience, the picked page's (loaded as the DM), and both sheets' gates (`relationGate` in `kinds/sheet.ts` mirrors the server's `relation_gates`). The server's value after saving is authoritative.
+
+**Why.** INV-3: the editor shows the effective audience wherever it differs from the one set. The stored effective audience describes the saved state, not the choice being made: a DM who picked "All players" was told the relation was narrowed to "DM only", and new relations showed no narrowing at all.
+
+### ADR-097 Relation notes reveal in one click (M4)
+**Decision.** "Still hidden" gives a hidden relation note "Reveal to all players", like sections, fields and relations. Notes are saved all six at once (`UpdateRelationRequest.notes` replaces them), so the reveal sends the stored notes back with only that note's audience changed: an explicit "all players" for shared secrets (ADR-076), inherit for the others.
+
+**Why.** SPEC §4 lists relations among the things with a one-click reveal, and notes were the only exception.
+
+### ADR-098 Slots a met condition narrows explain instead of offering a reveal (M4)
+**Decision.** When a condition is met but the deciding field's audience still narrows a section or field (ADR-077, e.g. Divine on a deity whose type is DM-only), the slot's own audience is not what hides it. The read view offers Reveal only when the slot's own audience is set and isn't all players (a DM-default field counts as set, ADR-076). Otherwise the read view, "Still hidden" and the editor say "Players see this only if they can see {field}."
+
+**Why.** The reveal saved an identical sheet and the seal stayed, and "Still hidden" blamed the page or universe. Naming the deciding field tells the DM what to reveal instead.
+
+### ADR-099 Sheet tabs follow the tabs keyboard pattern (M4)
+**Decision.** The sheet editor's groups follow the WAI-ARIA tabs pattern with automatic activation: one tab in the Tab order; arrows, Home and End move focus and open the tab. Panels still mount only while open.
+
+**Why.** The groups announce themselves as tabs, so screen-reader users expect arrow keys; opening a panel is cheap, and lazy mounting keeps one group's editors alive.
+
+### ADR-100 A revision restore also checks the relation gates the sheet sets (M4)
+**Decision.** Restoring a revision (and `widensAudience` on the revision view) also compares the sheet's relation gates (ADR-023). The relations at the page, as stored, are checked twice: with their current gates, and with this page's end gate replaced by the one the restored sheet would set (none if it sets none). If any player would then see a relation hidden from them now, the restore needs `confirmWidening`. The players checked are one named nowhere and anyone named in a gate, a relation's audience or notes, or an end page or its universe. A snapshot without a sheet of the page's kind keeps the current sheet, and so its gates.
+
+**Why.** Section audiences and conditions are not content units, and relation-backed fields store nothing in the sheet, so the content check missed a restore that reopened Divine or a narrowed quick-facts section and showed players every relation it hid (ADR-025, INV-6).
+
+### ADR-101 Input errors name their field (M4)
+**Decision.**
+- A sheet that fails to deserialize is located from the serde path: inside a field of the kind, the error's `field` is `sheet.<group>.<field>`. A value that doesn't fit a Number or date field gets `invalid_number` or `invalid_date`; any other located error stays `invalid_sheet` at the field; anything else keeps `field: "sheet"`.
+- Date months and days are read as i64 and held to 1–99; a date without parts must keep its `sortKey` within ±10^15, the bound of sheet numbers, so the web reads it exactly.
+- Relation content errors name the request field they came from (`attitudeBackward`, `until`, `customInverse`…), and `unknown_player` names `notes` or `audience` for relations and `sheet` for pages.
+
+**Why.** ADR-060 and ADR-075 make the field part of the error contract, and the sheet editor highlights a field only for `sheet.<group>.<field>`.
+
+### ADR-102 A relation with a trashed end can't be changed or deleted (M4)
+**Decision.** `PATCH` and `DELETE /relations/{id}` answer 404 `not_found` while either end is in the trash, exactly like a missing relation; the relation comes back whole, and editable, when the page is restored.
+
+**Why.** Such a relation doesn't exist for anyone, DMs included (SPEC §5.1). Before, PATCH answered 500 and DELETE removed a relation that restoring the page should bring back (ADR-024).
+
+### ADR-103 What the M4 review changed (M4)
+A five-dimension review (leaks, domain, web, spec, tests) with an adversarial verifier per dimension found 37 issues; 33 were confirmed, none critical and none a direct leak to players. Besides ADR-096–102:
+- **Reveals:** secret blocks inside sheet fields reveal in their own field; sections, fields and relations offer "Reveal to…"; relation-backed values carry their relation's seal and reveal, and can be edited and removed (with confirmation) from the sheet editor.
+- **Visible states:** relations over their limit after a restore are flagged (ADR-024); regions and sites list their whole subtree; the pages under a page come before its relations (SPEC §6); kind subtitles render.
+- **Editor:** a save error no longer pulls the editor back to its tab on every keystroke; the relation dialog shows the right kind from either end; focus returns sensibly after dialogs and removals; sub-controls are named after their field.
+- **Tests:** the canary plants a hidden session number, the mention path into derived sessions, one account per account slot and hidden custom labels, and its DM control now checks numbers and dates; `predicates.rs` covers the page-list query; relation validation has negative tests for every rule; residents are tested at depth; sheet proptests open conditions often.
+
 ### ADR-040 Admin "settings" is read-only instance info (M8)
 **Shows:** PUBLIC_URL, upload limits, session TTL, version and disk usage.
 

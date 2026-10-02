@@ -92,7 +92,7 @@ A milestone is done only when `cargo xtask ci` is green:
 - [x] **Canary:** one sheet per condition value, and one gated relation per relation-backed field, both planned from metadata (ADR-081)
 - [x] **`seed-demo`** (dev-tools only, ADR-034)
 - [x] **Done:** e2e (desktop + mobile): a Region → Site → Character chain (born there for everyone, living there for A only) shows the right inverses and derived lists to the DM, A and B; the canary covers every new field
-- [ ] Review
+- [x] **Review (ADR-096–103):** 37 findings, 33 confirmed and fixed with regression tests, none critical; the restore check now covers relation gates
 
 ## M5: Assets
 - [ ] Upload validation, derivatives with stripped metadata
