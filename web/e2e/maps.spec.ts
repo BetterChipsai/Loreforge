@@ -203,11 +203,14 @@ test('players see only their pins, and tiles of hidden maps and layers are missi
   await expectAccessible(miraPage)
 
   // A pin linked to a hidden page shows only its own label and description, and leads nowhere.
-  await canvas.getByRole('button', { name: `Old ruin ${run}` }).click()
+  const ruinPin = canvas.getByRole('button', { name: `Old ruin ${run}` })
+  await ruinPin.click()
   await expect(miraPage.getByText('Crumbling walls.')).toBeVisible()
   await expect(miraPage).toHaveURL(new RegExp(`/maps/${mapId}`))
   await miraPage.keyboard.press('Escape')
   await expect(miraPage.getByText('Crumbling walls.')).toBeHidden()
+  // Focus goes back to the pin that opened it.
+  await expect(ruinPin).toBeFocused()
 
   // The pin linked to the Site opens it, from the keyboard too.
   const sitePin = canvas.getByRole('button', { name: siteTitle })
