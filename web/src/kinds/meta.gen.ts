@@ -1124,6 +1124,13 @@ export const KIND_META = {
               "custom": false,
               "max": 0,
               "defaultAudience": "inherit"
+            },
+            {
+              "key": "mainMap",
+              "type": "map",
+              "custom": false,
+              "max": 0,
+              "defaultAudience": "inherit"
             }
           ]
         },
@@ -1698,6 +1705,13 @@ export const KIND_META = {
                 "visited",
                 "cleared"
               ],
+              "custom": false,
+              "max": 0,
+              "defaultAudience": "inherit"
+            },
+            {
+              "key": "mainMap",
+              "type": "map",
               "custom": false,
               "max": 0,
               "defaultAudience": "inherit"

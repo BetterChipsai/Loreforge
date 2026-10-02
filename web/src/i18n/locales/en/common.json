@@ -313,7 +313,22 @@
     "invalid_upload": "Choose one image file to upload.",
     "upload_too_large": "That file is larger than this server accepts. Save a smaller copy and upload that.",
     "unsupported_image": "Upload a PNG, JPEG, WebP or GIF image that isn’t damaged.",
-    "image_too_large": "That image is too large. Use one of at most 16384 pixels on a side and 50 megapixels."
+    "image_too_large": "That image is too large. Use one of at most 16384 pixels on a side and 50 megapixels.",
+    "invalid_map_name": "Names are 1–100 characters on one line.",
+    "invalid_pin_label": "Pin labels are 1–100 characters on one line.",
+    "invalid_base_label": "The base image’s name is at most 100 characters on one line.",
+    "invalid_position": "Place the pin on the map.",
+    "invalid_opacity": "Choose an opacity between 0 and 100 %.",
+    "invalid_scale": "Give the scale as a distance above zero and a unit of 1–20 characters.",
+    "invalid_view": "The default view must point at the map.",
+    "invalid_depicts": "A map can show a region or a site. Choose one of those.",
+    "invalid_floor": "Choose a floor of this map.",
+    "invalid_group": "Choose a pin group of this map.",
+    "invalid_link": "Link the pin to an existing page, or to another map.",
+    "invalid_order": "The map changed meanwhile. Reload it and try again.",
+    "map_has_no_image": "Upload the map’s image and wait until it is ready before placing pins.",
+    "unknown_map": "That map doesn’t exist any more. Choose another one.",
+    "map_image_too_large": "That map image is too large. Use one of at most 32768 pixels on a side and 110 megapixels."
   },
   "universe": {
     "openHome": "Open the home page: {{title}}",

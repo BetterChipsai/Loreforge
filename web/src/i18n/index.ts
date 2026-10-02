@@ -9,6 +9,9 @@ import deGeneric from './locales/de/kinds/generic.json'
 import deRegion from './locales/de/kinds/region.json'
 import deSessionLog from './locales/de/kinds/sessionLog.json'
 import deSite from './locales/de/kinds/site.json'
+import deMapEditor from './locales/de/mapEditor.json'
+import deMaps from './locales/de/maps.json'
+import deMapViewer from './locales/de/mapViewer.json'
 import deRelations from './locales/de/relations.json'
 import enAssets from './locales/en/assets.json'
 import enCommon from './locales/en/common.json'
@@ -17,6 +20,9 @@ import enGeneric from './locales/en/kinds/generic.json'
 import enRegion from './locales/en/kinds/region.json'
 import enSessionLog from './locales/en/kinds/sessionLog.json'
 import enSite from './locales/en/kinds/site.json'
+import enMapEditor from './locales/en/mapEditor.json'
+import enMaps from './locales/en/maps.json'
+import enMapViewer from './locales/en/mapViewer.json'
 import enRelations from './locales/en/relations.json'
 
 export const defaultNS = 'common'
@@ -26,8 +32,9 @@ export const LANGUAGE_STORAGE_KEY = 'lf-lang'
 
 /**
  * UI copy (`common`), plus one file per page kind (`kinds`, ADR-082), the relation catalogue
- * (`relations`) and the page image with the image library (`assets`). Kind files are owned by
- * their kind's module.
+ * (`relations`), the page image with the image library (`assets`), and maps: what the viewer and
+ * the editor share (`maps`), the viewer (`mapViewer`) and the DM's editor (`mapEditor`). Kind files
+ * are owned by their kind's module.
  */
 export const resources = {
   en: {
@@ -41,6 +48,9 @@ export const resources = {
     },
     relations: enRelations,
     assets: enAssets,
+    maps: enMaps,
+    mapViewer: enMapViewer,
+    mapEditor: enMapEditor,
   },
   de: {
     common: deCommon,
@@ -53,6 +63,9 @@ export const resources = {
     },
     relations: deRelations,
     assets: deAssets,
+    maps: deMaps,
+    mapViewer: deMapViewer,
+    mapEditor: deMapEditor,
   },
 } as const
 
@@ -62,7 +75,7 @@ void i18n
   .init({
     resources,
     defaultNS,
-    ns: [defaultNS, 'kinds', 'relations', 'assets'],
+    ns: [defaultNS, 'kinds', 'relations', 'assets', 'maps', 'mapViewer', 'mapEditor'],
     fallbackLng: 'en',
     supportedLngs: supportedLanguages,
     nonExplicitSupportedLngs: true,

@@ -23,7 +23,10 @@ import { Route as AppAdminTagsRouteImport } from './routes/_app/admin/tags'
 import { Route as AppAdminTrashRouteImport } from './routes/_app/admin/trash'
 import { Route as AppAdminUniversesRouteImport } from './routes/_app/admin/universes'
 import { Route as AppEditPageIdRouteImport } from './routes/_app/edit/$pageId'
+import { Route as AppMapsIndexRouteImport } from './routes/_app/maps/index'
+import { Route as AppMapsMapIdRouteImport } from './routes/_app/maps/$mapId'
 import { Route as AppUUniverseIdRouteImport } from './routes/_app/u/$universeId'
+import { Route as AppMapsMapIdEditRouteImport } from './routes/_app/maps/$mapId_.edit'
 import { Route as AppPPageIdChar123SlugChar125RouteImport } from './routes/_app/p/$pageId/{-$slug}'
 
 const AppRoute = AppRouteImport.update({
@@ -94,9 +97,24 @@ const AppEditPageIdRoute = AppEditPageIdRouteImport.update({
   path: '/edit/$pageId',
   getParentRoute: () => AppRoute,
 } as any)
+const AppMapsIndexRoute = AppMapsIndexRouteImport.update({
+  id: '/maps/',
+  path: '/maps/',
+  getParentRoute: () => AppRoute,
+} as any)
+const AppMapsMapIdRoute = AppMapsMapIdRouteImport.update({
+  id: '/maps/$mapId',
+  path: '/maps/$mapId',
+  getParentRoute: () => AppRoute,
+} as any)
 const AppUUniverseIdRoute = AppUUniverseIdRouteImport.update({
   id: '/u/$universeId',
   path: '/u/$universeId',
+  getParentRoute: () => AppRoute,
+} as any)
+const AppMapsMapIdEditRoute = AppMapsMapIdEditRouteImport.update({
+  id: '/maps/$mapId_/edit',
+  path: '/maps/$mapId/edit',
   getParentRoute: () => AppRoute,
 } as any)
 const AppPPageIdChar123SlugChar125Route =
@@ -119,7 +137,10 @@ export interface FileRoutesByFullPath {
   '/admin/trash': typeof AppAdminTrashRoute
   '/admin/universes': typeof AppAdminUniversesRoute
   '/edit/$pageId': typeof AppEditPageIdRoute
+  '/maps/$mapId': typeof AppMapsMapIdRoute
   '/u/$universeId': typeof AppUUniverseIdRoute
+  '/maps/': typeof AppMapsIndexRoute
+  '/maps/$mapId/edit': typeof AppMapsMapIdEditRoute
   '/p/$pageId/{-$slug}': typeof AppPPageIdChar123SlugChar125Route
 }
 export interface FileRoutesByTo {
@@ -135,7 +156,10 @@ export interface FileRoutesByTo {
   '/admin/trash': typeof AppAdminTrashRoute
   '/admin/universes': typeof AppAdminUniversesRoute
   '/edit/$pageId': typeof AppEditPageIdRoute
+  '/maps/$mapId': typeof AppMapsMapIdRoute
   '/u/$universeId': typeof AppUUniverseIdRoute
+  '/maps': typeof AppMapsIndexRoute
+  '/maps/$mapId/edit': typeof AppMapsMapIdEditRoute
   '/p/$pageId/{-$slug}': typeof AppPPageIdChar123SlugChar125Route
 }
 export interface FileRoutesById {
@@ -154,7 +178,10 @@ export interface FileRoutesById {
   '/_app/admin/trash': typeof AppAdminTrashRoute
   '/_app/admin/universes': typeof AppAdminUniversesRoute
   '/_app/edit/$pageId': typeof AppEditPageIdRoute
+  '/_app/maps/$mapId': typeof AppMapsMapIdRoute
   '/_app/u/$universeId': typeof AppUUniverseIdRoute
+  '/_app/maps/': typeof AppMapsIndexRoute
+  '/_app/maps/$mapId_/edit': typeof AppMapsMapIdEditRoute
   '/_app/p/$pageId/{-$slug}': typeof AppPPageIdChar123SlugChar125Route
 }
 export interface FileRouteTypes {
@@ -172,7 +199,10 @@ export interface FileRouteTypes {
     | '/admin/trash'
     | '/admin/universes'
     | '/edit/$pageId'
+    | '/maps/$mapId'
     | '/u/$universeId'
+    | '/maps/'
+    | '/maps/$mapId/edit'
     | '/p/$pageId/{-$slug}'
   fileRoutesByTo: FileRoutesByTo
   to:
@@ -188,7 +218,10 @@ export interface FileRouteTypes {
     | '/admin/trash'
     | '/admin/universes'
     | '/edit/$pageId'
+    | '/maps/$mapId'
     | '/u/$universeId'
+    | '/maps'
+    | '/maps/$mapId/edit'
     | '/p/$pageId/{-$slug}'
   id:
     | '__root__'
@@ -206,7 +239,10 @@ export interface FileRouteTypes {
     | '/_app/admin/trash'
     | '/_app/admin/universes'
     | '/_app/edit/$pageId'
+    | '/_app/maps/$mapId'
     | '/_app/u/$universeId'
+    | '/_app/maps/'
+    | '/_app/maps/$mapId_/edit'
     | '/_app/p/$pageId/{-$slug}'
   fileRoutesById: FileRoutesById
 }
@@ -315,11 +351,32 @@ declare module '@tanstack/react-router' {
       preLoaderRoute: typeof AppEditPageIdRouteImport
       parentRoute: typeof AppRoute
     }
+    '/_app/maps/': {
+      id: '/_app/maps/'
+      path: '/maps'
+      fullPath: '/maps/'
+      preLoaderRoute: typeof AppMapsIndexRouteImport
+      parentRoute: typeof AppRoute
+    }
+    '/_app/maps/$mapId': {
+      id: '/_app/maps/$mapId'
+      path: '/maps/$mapId'
+      fullPath: '/maps/$mapId'
+      preLoaderRoute: typeof AppMapsMapIdRouteImport
+      parentRoute: typeof AppRoute
+    }
     '/_app/u/$universeId': {
       id: '/_app/u/$universeId'
       path: '/u/$universeId'
       fullPath: '/u/$universeId'
       preLoaderRoute: typeof AppUUniverseIdRouteImport
+      parentRoute: typeof AppRoute
+    }
+    '/_app/maps/$mapId_/edit': {
+      id: '/_app/maps/$mapId_/edit'
+      path: '/maps/$mapId/edit'
+      fullPath: '/maps/$mapId/edit'
+      preLoaderRoute: typeof AppMapsMapIdEditRouteImport
       parentRoute: typeof AppRoute
     }
     '/_app/p/$pageId/{-$slug}': {
@@ -355,7 +412,10 @@ interface AppRouteChildren {
   AppAccountRoute: typeof AppAccountRoute
   AppIndexRoute: typeof AppIndexRoute
   AppEditPageIdRoute: typeof AppEditPageIdRoute
+  AppMapsMapIdRoute: typeof AppMapsMapIdRoute
   AppUUniverseIdRoute: typeof AppUUniverseIdRoute
+  AppMapsIndexRoute: typeof AppMapsIndexRoute
+  AppMapsMapIdEditRoute: typeof AppMapsMapIdEditRoute
   AppPPageIdChar123SlugChar125Route: typeof AppPPageIdChar123SlugChar125Route
 }
 
@@ -364,7 +424,10 @@ const AppRouteChildren: AppRouteChildren = {
   AppAccountRoute: AppAccountRoute,
   AppIndexRoute: AppIndexRoute,
   AppEditPageIdRoute: AppEditPageIdRoute,
+  AppMapsMapIdRoute: AppMapsMapIdRoute,
   AppUUniverseIdRoute: AppUUniverseIdRoute,
+  AppMapsIndexRoute: AppMapsIndexRoute,
+  AppMapsMapIdEditRoute: AppMapsMapIdEditRoute,
   AppPPageIdChar123SlugChar125Route: AppPPageIdChar123SlugChar125Route,
 }
 

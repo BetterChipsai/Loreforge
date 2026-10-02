@@ -302,6 +302,238 @@ export interface paths {
         patch?: never;
         trace?: never;
     };
+    "/api/v1/map-images/{id}/image": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        /** A map or layer image of up to 4096 px, whole (larger ones are tiled). */
+        get: operations["getMapImage"];
+        put?: never;
+        post?: never;
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/api/v1/map-images/{id}/thumb": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        /** A map or layer image's thumbnail (at most 320 px). */
+        get: operations["getMapThumb"];
+        put?: never;
+        post?: never;
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/api/v1/map-images/{id}/tiles/{z}/{x}/{y}": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        /** One 256 px tile of a large map or layer image. */
+        get: operations["getMapTile"];
+        put?: never;
+        post?: never;
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/api/v1/map-layers/{id}": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get?: never;
+        put?: never;
+        post?: never;
+        /** Deletes a floor or overlay with its image. A floor's pins go with it. */
+        delete: operations["deleteLayer"];
+        options?: never;
+        head?: never;
+        /** Changes a floor or overlay. Reveal is an audience change like any other. */
+        patch: operations["updateLayer"];
+        trace?: never;
+    };
+    "/api/v1/map-layers/{id}/image": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get?: never;
+        /** Uploads or replaces a floor's or overlay's image (stretched to the base image's bounds). */
+        put: operations["uploadLayerImage"];
+        post?: never;
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/api/v1/maps": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get?: never;
+        put?: never;
+        /** Creates a map. It is DM-only until published (INV-6); upload its image next. */
+        post: operations["createMap"];
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/api/v1/maps/{id}": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        /** A map as the viewer may see it, with the layers, groups and pins they may see. */
+        get: operations["getMap"];
+        put?: never;
+        post?: never;
+        /**
+         * Deletes a map with its layers, groups, pins and images. Pins on other maps that led here lose
+         *     their link; map fields naming it read as empty.
+         */
+        delete: operations["deleteMap"];
+        options?: never;
+        head?: never;
+        /** Changes a map; send only what changes. Reveal is an audience change like any other. */
+        patch: operations["updateMap"];
+        trace?: never;
+    };
+    "/api/v1/maps/{id}/groups": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get?: never;
+        put?: never;
+        /** Adds a pin group (a legend toggle). */
+        post: operations["createPinGroup"];
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/api/v1/maps/{id}/groups/order": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get?: never;
+        /** Puts a map's pin groups in a new order (send every one of them). */
+        put: operations["orderPinGroups"];
+        post?: never;
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/api/v1/maps/{id}/image": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get?: never;
+        /**
+         * Uploads or replaces a map's image. It is processed in the background (tiled when larger than
+         *     4096 px); the map keeps its current image until the new one is ready, and pins keep their
+         *     relative positions.
+         */
+        put: operations["uploadMapImage"];
+        post?: never;
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/api/v1/maps/{id}/layers": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get?: never;
+        put?: never;
+        /** Adds a floor or an overlay; upload its image next. */
+        post: operations["createLayer"];
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/api/v1/maps/{id}/layers/order": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get?: never;
+        /** Puts a map's layers in a new order (send every one of them). */
+        put: operations["orderLayers"];
+        post?: never;
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/api/v1/maps/{id}/pins": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get?: never;
+        put?: never;
+        /** Adds a pin. The map needs its image first, since pins sit on its pixels. */
+        post: operations["createPin"];
+        delete?: never;
+        options?: never;
+        head?: never;
+        /** Changes many pins of a map at once: their group, their audience (bulk reveal), or both. */
+        patch: operations["updatePins"];
+        trace?: never;
+    };
     "/api/v1/pages": {
         parameters: {
             query?: never;
@@ -391,6 +623,48 @@ export interface paths {
         options?: never;
         head?: never;
         patch?: never;
+        trace?: never;
+    };
+    "/api/v1/pin-groups/{id}": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get?: never;
+        put?: never;
+        post?: never;
+        /**
+         * Deletes a pin group. Its pins stay, ungrouped, with their audiences narrowed by the group's, so
+         *     deleting a group never shows a pin to anyone new (INV-3).
+         */
+        delete: operations["deletePinGroup"];
+        options?: never;
+        head?: never;
+        /** Changes a pin group. Reveal is an audience change like any other. */
+        patch: operations["updatePinGroup"];
+        trace?: never;
+    };
+    "/api/v1/pins/{id}": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get?: never;
+        put?: never;
+        post?: never;
+        /** Deletes a pin. */
+        delete: operations["deletePin"];
+        options?: never;
+        head?: never;
+        /**
+         * Changes a pin; send only what changes (dragging sends `x` and `y`). Reveal is an audience
+         *     change like any other.
+         */
+        patch: operations["updatePin"];
         trace?: never;
     };
     "/api/v1/relations": {
@@ -571,6 +845,23 @@ export interface paths {
         head?: never;
         /** Renames a universe, changes its audience or sets its home page. */
         patch: operations["updateUniverse"];
+        trace?: never;
+    };
+    "/api/v1/universes/{id}/maps": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        /** The maps of a universe the viewer can see, by title. */
+        get: operations["listMaps"];
+        put?: never;
+        post?: never;
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
         trace?: never;
     };
     "/api/v1/universes/{id}/pages": {
@@ -959,6 +1250,33 @@ export interface components {
         CreateInviteRequest: {
             presetDisplayName?: string | null;
         };
+        CreateLayerRequest: {
+            kind: components["schemas"]["LayerKind"];
+            name: string;
+            audience?: null | components["schemas"]["Audience"];
+            /** @description Overlays: shown when the map opens. Floors: opens on this floor. Defaults to off. */
+            defaultOn?: boolean | null;
+            /**
+             * Format: double
+             * @description Overlays, 0–1; defaults to 1.
+             */
+            opacity?: number | null;
+        };
+        CreateMapRequest: {
+            /** Format: uuid */
+            universeId: string;
+            title: string;
+            description?: null | components["schemas"]["RichTextDoc"];
+            /** @description What the legend calls the base image when the map has floors. */
+            baseLabel?: string | null;
+            audience?: null | components["schemas"]["Audience"];
+            /**
+             * Format: uuid
+             * @description A region or site the map shows.
+             */
+            depictsPageId?: string | null;
+            scale?: null | components["schemas"]["MapScale"];
+        };
         CreatePageRequest: {
             /** Format: uuid */
             universeId: string;
@@ -972,6 +1290,38 @@ export interface components {
             audience?: null | components["schemas"]["Audience"];
             tags?: string[] | null;
             sheet?: null | components["schemas"]["Sheet"];
+        };
+        CreatePinGroupRequest: {
+            name: string;
+            color?: null | components["schemas"]["PinColor"];
+            icon?: null | components["schemas"]["PinIcon"];
+            audience?: null | components["schemas"]["Audience"];
+            /** @description Shown when the map opens; defaults to on. */
+            defaultOn?: boolean | null;
+        };
+        CreatePinRequest: {
+            /**
+             * Format: double
+             * @description Base-image pixels, origin top-left.
+             */
+            x: number;
+            /** Format: double */
+            y: number;
+            label: string;
+            /** @description Defaults to on. */
+            showLabel?: boolean | null;
+            icon?: null | components["schemas"]["PinIcon"];
+            color?: null | components["schemas"]["PinColor"];
+            description?: null | components["schemas"]["RichTextDoc"];
+            link?: null | components["schemas"]["PinLink"];
+            /**
+             * Format: uuid
+             * @description A floor of this map; absent: the base image.
+             */
+            floorId?: string | null;
+            /** Format: uuid */
+            groupId?: string | null;
+            audience?: null | components["schemas"]["Audience"];
         };
         CreateRelationRequest: {
             /**
@@ -1035,6 +1385,10 @@ export interface components {
             sessions?: components["schemas"]["SessionLinkView"][];
             /** @description Regions and sites: characters born, living, currently or working here or below. */
             residents?: components["schemas"]["ResidentView"][];
+            /** @description Maps depicting the page (SPEC §8 "depicts"), by title. */
+            maps?: components["schemas"]["MapLinkView"][];
+            /** @description Visible pins linking to the page ("On maps"), by map and label. */
+            pins?: components["schemas"]["PinPlacementView"][];
         };
         /** @enum {string} */
         DiffKind: "unchanged" | "added" | "removed";
@@ -1052,7 +1406,7 @@ export interface components {
              * @description Stable machine-readable code, e.g. `not_found`. Clients localize by code.
              * @enum {string}
              */
-            code: "not_found" | "method_not_allowed" | "unauthenticated" | "forbidden" | "csrf_rejected" | "invalid_credentials" | "rate_limited" | "busy" | "internal" | "unavailable" | "unsupported_media_type" | "invalid_json" | "invalid_body" | "payload_too_large" | "invalid_username" | "invalid_display_name" | "invalid_password" | "invalid_setup_token" | "already_set_up" | "username_taken" | "wrong_password" | "last_dm" | "user_inactive" | "reset_invalid" | "invite_invalid" | "invalid_title" | "invalid_summary" | "invalid_tag" | "invalid_universe_name" | "rich_text_invalid" | "rich_text_unsafe_link" | "rich_text_too_large" | "version_conflict" | "invalid_parent" | "invalid_universe" | "invalid_home_page" | "unknown_player" | "universe_not_empty" | "restore_widens" | "tag_exists" | "invalid_query" | "invalid_sheet" | "invalid_text" | "invalid_number" | "unknown_option" | "invalid_list" | "invalid_date" | "invalid_relation_page" | "relation_to_self" | "relation_source_kind" | "relation_target_kind" | "relation_target_rule" | "relation_cardinality" | "relation_exists" | "invalid_relation_label" | "invalid_descriptor" | "invalid_attitude" | "invalid_note" | "invalid_image" | "unknown_asset" | "invalid_upload" | "upload_too_large" | "unsupported_image" | "image_too_large" | "view_as_not_allowed" | "view_as_invalid" | "view_as_read_only";
+            code: "not_found" | "method_not_allowed" | "unauthenticated" | "forbidden" | "csrf_rejected" | "invalid_credentials" | "rate_limited" | "busy" | "internal" | "unavailable" | "unsupported_media_type" | "invalid_json" | "invalid_body" | "payload_too_large" | "invalid_username" | "invalid_display_name" | "invalid_password" | "invalid_setup_token" | "already_set_up" | "username_taken" | "wrong_password" | "last_dm" | "user_inactive" | "reset_invalid" | "invite_invalid" | "invalid_title" | "invalid_summary" | "invalid_tag" | "invalid_universe_name" | "rich_text_invalid" | "rich_text_unsafe_link" | "rich_text_too_large" | "version_conflict" | "invalid_parent" | "invalid_universe" | "invalid_home_page" | "unknown_player" | "universe_not_empty" | "restore_widens" | "tag_exists" | "invalid_query" | "invalid_sheet" | "invalid_text" | "invalid_number" | "unknown_option" | "invalid_list" | "invalid_date" | "invalid_relation_page" | "relation_to_self" | "relation_source_kind" | "relation_target_kind" | "relation_target_rule" | "relation_cardinality" | "relation_exists" | "invalid_relation_label" | "invalid_descriptor" | "invalid_attitude" | "invalid_note" | "invalid_image" | "unknown_asset" | "invalid_upload" | "upload_too_large" | "unsupported_image" | "image_too_large" | "invalid_map_name" | "invalid_pin_label" | "invalid_base_label" | "invalid_position" | "invalid_opacity" | "invalid_scale" | "invalid_view" | "invalid_depicts" | "invalid_floor" | "invalid_group" | "invalid_link" | "invalid_order" | "map_has_no_image" | "unknown_map" | "map_image_too_large" | "view_as_not_allowed" | "view_as_invalid" | "view_as_read_only";
             /** @description Short English description. Never contains internals. */
             message: string;
             /** @description For validation errors: the request field at fault (camelCase). */
@@ -1136,6 +1490,13 @@ export interface components {
             /** @description Absent: none set. Only ever sent to DMs. */
             audience?: components["schemas"]["Audience"];
         };
+        /** @description A gated map. */
+        GatedMap: {
+            /** @description Absent: the field is empty, or hidden from the viewer. */
+            value?: components["schemas"]["MapRef"];
+            /** @description Absent: none set. Only ever sent to DMs. */
+            audience?: components["schemas"]["Audience"];
+        };
         /** @description A gated whole number. */
         GatedNumber: {
             /**
@@ -1195,6 +1556,11 @@ export interface components {
          * @enum {string}
          */
         ImageFormat: "jpeg" | "png";
+        /**
+         * @description The processing state of a map or layer image.
+         * @enum {string}
+         */
+        ImageStatus: "processing" | "ready" | "failed";
         /** @description A date in the world's own calendar. */
         InWorldDate: {
             /**
@@ -1224,9 +1590,170 @@ export interface components {
             /** Format: date-time */
             expiresAt: string;
         };
+        /**
+         * @description Floors replace the base image, one at a time (e.g. dungeon levels); overlays stack on top of it
+         *     with their own opacity (e.g. borders). Both are stretched to the base image's bounds.
+         * @enum {string}
+         */
+        LayerKind: "floor" | "overlay";
+        /** @description A floor or overlay the viewer can see. */
+        LayerView: {
+            /** Format: uuid */
+            id: string;
+            kind: components["schemas"]["LayerKind"];
+            name: string;
+            /**
+             * @description Overlays: shown when the map opens. Floors: the first such floor opens instead of the base
+             *     image.
+             */
+            defaultOn: boolean;
+            /**
+             * Format: double
+             * @description Overlays' opacity, 0–1 (floors are always 1).
+             */
+            opacity: number;
+            image?: null | components["schemas"]["MapImageView"];
+            dm?: null | components["schemas"]["SlotDmView"];
+        };
         LoginRequest: {
             username: string;
             password: string;
+        };
+        /** @description What only DMs see about a map. */
+        MapDmView: {
+            audience: components["schemas"]["Audience"];
+            /** @description The map's audience narrowed by its universe's. */
+            effectiveAudience: components["schemas"]["Audience"];
+            universeAudience: components["schemas"]["Audience"];
+            /**
+             * Format: uuid
+             * @description The stored depicted page, even if players can't see it.
+             */
+            depictsPageId?: string | null;
+            pendingImage?: null | components["schemas"]["PendingImageView"];
+            /** Format: date-time */
+            createdAt: string;
+            /** Format: date-time */
+            updatedAt: string;
+            /** @description Secret blocks in the description, with their effective audiences. */
+            secretBlocks: components["schemas"]["SecretBlockView"][];
+            /** @description Mentions in the description and their status. */
+            mentions: components["schemas"]["MentionStatusView"][];
+            stillHidden: components["schemas"]["MapHiddenView"][];
+        };
+        /** @enum {string} */
+        MapHiddenKind: "map" | "layer" | "group" | "pin" | "secretBlock";
+        /**
+         * @description A part of the map that not every player can see (the DM's "Still hidden" list). Parts that
+         *     merely inherit a narrower container are left out: the container is listed.
+         */
+        MapHiddenView: {
+            kind: components["schemas"]["MapHiddenKind"];
+            /** Format: uuid */
+            id: string;
+            /** @description The layer's or group's name, the pin's label, or the secret block's label. */
+            label?: string | null;
+            /** @description The start of a hidden secret block's text. */
+            excerpt?: string | null;
+            audience: components["schemas"]["Audience"];
+            effectiveAudience: components["schemas"]["Audience"];
+        };
+        /**
+         * Format: binary
+         * @description The bytes of a map image file.
+         */
+        MapImageFile: string;
+        /**
+         * @description A ready map or layer image: its files are `/map-images/{id}/thumb`, and `/image` or
+         *     `/tiles/{z}/{x}/{y}`.
+         */
+        MapImageView: {
+            /** Format: uuid */
+            id: string;
+            /** Format: int32 */
+            width: number;
+            /** Format: int32 */
+            height: number;
+            format: components["schemas"]["ImageFormat"];
+            /**
+             * Format: int32
+             * @description The zoom at which one image pixel is one screen pixel, when zoom 0 shows the longer side in
+             *     about 256 px.
+             */
+            nativeZoom: number;
+            /** @description Served as 256 px tiles for zooms `0..=nativeZoom`; otherwise as one image. */
+            tiled: boolean;
+        };
+        /** @description A map the viewer can see, by name. */
+        MapLinkView: {
+            /** Format: uuid */
+            id: string;
+            title: string;
+        };
+        /** @description The reply to adding a layer, group or pin: its id, and the map as the DM now sees it. */
+        MapPartCreated: {
+            /** Format: uuid */
+            id: string;
+            map: components["schemas"]["MapView"];
+        };
+        /**
+         * Format: uuid
+         * @description A map named in a sheet field. Players get it only while they can see the map; a hidden or
+         *     deleted map reads as an empty field (INV-4).
+         */
+        MapRef: string;
+        /** @description Distance per base-image pixel (SPEC §8 "optional scale"), kept for a later measuring tool. */
+        MapScale: {
+            /**
+             * Format: double
+             * @description How far one base-image pixel is, in `unit`. Greater than zero.
+             */
+            distance: number;
+            /** @description For example "miles" or "km": 1–20 characters. */
+            unit: string;
+        };
+        /** @description A map in a universe's list of maps. */
+        MapSummaryView: {
+            /** Format: uuid */
+            id: string;
+            title: string;
+            depicts?: null | components["schemas"]["PageLinkView"];
+            image?: null | components["schemas"]["MapImageView"];
+            dm?: null | components["schemas"]["SlotDmView"];
+        };
+        /** @description A map as one viewer may see it. */
+        MapView: {
+            /** Format: uuid */
+            id: string;
+            universe: components["schemas"]["UniverseLinkView"];
+            title: string;
+            description?: null | components["schemas"]["RichTextDoc"];
+            /** @description What the legend calls the base image when there are floors. */
+            baseLabel?: string | null;
+            depicts?: null | components["schemas"]["PageLinkView"];
+            scale?: null | components["schemas"]["MapScale"];
+            defaultView?: null | components["schemas"]["MapViewport"];
+            image?: null | components["schemas"]["MapImageView"];
+            /** @description Floors and overlays the viewer can see, in order. */
+            layers?: components["schemas"]["LayerView"][];
+            /** @description Pin groups the viewer can see, in order. */
+            groups?: components["schemas"]["PinGroupView"][];
+            pins?: components["schemas"]["PinView"][];
+            /** @description Pages mentioned in the visible descriptions that the viewer can see, for previews. */
+            mentions?: components["schemas"]["MentionTargetView"][];
+            dm?: null | components["schemas"]["MapDmView"];
+        };
+        /**
+         * @description Where the map opens: a point in base-image pixels and a zoom relative to the native size
+         *     (0 = one image pixel per screen pixel, −1 = half that, …).
+         */
+        MapViewport: {
+            /** Format: double */
+            x: number;
+            /** Format: double */
+            y: number;
+            /** Format: double */
+            zoom: number;
         };
         /** @description The signed-in user's own account. */
         MeView: {
@@ -1255,6 +1782,10 @@ export interface components {
             kind: components["schemas"]["PageKind"];
             summary?: string | null;
             image?: null | components["schemas"]["PageImage"];
+        };
+        OrderRequest: {
+            /** @description Every layer (or group) of the map, in the new order. */
+            ids: string[];
         };
         /** @description What only DMs see about a page. */
         PageDmView: {
@@ -1353,7 +1884,99 @@ export interface components {
             derived?: components["schemas"]["DerivedView"];
             /** @description Accounts named in visible account fields. */
             accounts?: components["schemas"]["AccountLinkView"][];
+            /** @description Maps named in visible map fields. */
+            maps?: components["schemas"]["MapLinkView"][];
             dm?: null | components["schemas"]["PageDmView"];
+        };
+        /** @description An upload being processed, or one that failed (DM only). */
+        PendingImageView: {
+            /** Format: uuid */
+            id: string;
+            status: components["schemas"]["ImageStatus"];
+            /**
+             * Format: int32
+             * @description Percent done, while processing.
+             */
+            progress?: number | null;
+            /** @description Why it failed (an error code). */
+            error?: string | null;
+            /** Format: int32 */
+            width: number;
+            /** Format: int32 */
+            height: number;
+        };
+        /**
+         * @description Pin colours: a fixed palette the web app styles for both themes (no free colours, so no
+         *     inline styles under the CSP).
+         * @enum {string}
+         */
+        PinColor: "ink" | "wax" | "verdigris" | "ochre" | "moss" | "sea" | "plum" | "slate";
+        /** @description What only DMs see about a pin. */
+        PinDmView: {
+            audience: components["schemas"]["Audience"];
+            /** @description pin ∩ group ∩ floor ∩ map ∩ universe. */
+            effectiveAudience: components["schemas"]["Audience"];
+            link?: null | components["schemas"]["PinLink"];
+            linkStatus?: null | components["schemas"]["MentionStatus"];
+            /** @description Mentions in the description, with the same statuses. */
+            mentions?: components["schemas"]["MentionStatusView"][];
+        };
+        /** @description A pin group the viewer can see: a legend toggle. */
+        PinGroupView: {
+            /** Format: uuid */
+            id: string;
+            name: string;
+            color: components["schemas"]["PinColor"];
+            icon: components["schemas"]["PinIcon"];
+            defaultOn: boolean;
+            dm?: null | components["schemas"]["SlotDmView"];
+        };
+        /**
+         * @description Pin icons: a small set of Lucide icons (the web app maps each key to its icon).
+         * @enum {string}
+         */
+        PinIcon: "mapPin" | "castle" | "house" | "church" | "landmark" | "store" | "beer" | "bed" | "tent" | "mountain" | "trees" | "waves" | "anchor" | "ship" | "bridge" | "skull" | "swords" | "shield" | "crown" | "flag" | "gem" | "key" | "scroll" | "flame" | "eye" | "doorOpen" | "star" | "sparkles" | "bookOpen" | "hammer" | "pickaxe" | "ghost" | "footprints" | "compass" | "wheat" | "fish" | "coins" | "circle";
+        /** @description Where a pin leads (SPEC §8): a page, another map, or nowhere. */
+        PinLink: {
+            /** Format: uuid */
+            page: string;
+        } | {
+            /** Format: uuid */
+            map: string;
+        };
+        /** @description A visible pin that links to a page, as that page lists it ("On maps"). */
+        PinPlacementView: {
+            map: components["schemas"]["MapLinkView"];
+            /** Format: uuid */
+            pinId: string;
+            label: string;
+        };
+        /** @description A pin the viewer can see. */
+        PinView: {
+            /** Format: uuid */
+            id: string;
+            /**
+             * Format: double
+             * @description Base-image pixels, origin top-left.
+             */
+            x: number;
+            /** Format: double */
+            y: number;
+            label: string;
+            showLabel: boolean;
+            icon?: null | components["schemas"]["PinIcon"];
+            color?: null | components["schemas"]["PinColor"];
+            description?: null | components["schemas"]["RichTextDoc"];
+            /**
+             * Format: uuid
+             * @description The floor it sits on; absent: the base image.
+             */
+            floorId?: string | null;
+            /** Format: uuid */
+            groupId?: string | null;
+            linkPage?: null | components["schemas"]["MentionTargetView"];
+            linkMap?: null | components["schemas"]["MapLinkView"];
+            dm?: null | components["schemas"]["PinDmView"];
         };
         /**
          * Format: date
@@ -1438,6 +2061,7 @@ export interface components {
             dangerLevel?: components["schemas"]["GatedFixedChoice"];
             founded?: components["schemas"]["GatedDate"];
             dissolved?: components["schemas"]["GatedDate"];
+            mainMap?: components["schemas"]["GatedMap"];
         };
         /** @description The region sheet (SPEC §6.2). */
         RegionSheet: {
@@ -1707,6 +2331,7 @@ export interface components {
             dangerLevel?: components["schemas"]["GatedFixedChoice"];
             levelRange?: components["schemas"]["GatedText"];
             explorationStatus?: components["schemas"]["GatedFixedChoice"];
+            mainMap?: components["schemas"]["GatedMap"];
         };
         /** @description Settlement prompts. */
         SiteSettlement: {
@@ -1749,6 +2374,12 @@ export interface components {
             structureHazards?: components["schemas"]["GatedRichText"];
             structureProperties?: components["schemas"]["GatedRichText"];
             alterations?: components["schemas"]["GatedRichText"];
+        };
+        /** @description The audiences of a layer, group or summary, for the DM's editor. */
+        SlotDmView: {
+            audience: components["schemas"]["Audience"];
+            effectiveAudience: components["schemas"]["Audience"];
+            pendingImage?: null | components["schemas"]["PendingImageView"];
         };
         /** @description Where in a sheet something sits. */
         SlotRef: {
@@ -1850,6 +2481,23 @@ export interface components {
         UpdateAccountRequest: {
             displayName: string;
         };
+        UpdateLayerRequest: {
+            name?: string | null;
+            audience?: null | components["schemas"]["Audience"];
+            defaultOn?: boolean | null;
+            /** Format: double */
+            opacity?: number | null;
+        };
+        UpdateMapRequest: {
+            title?: string | null;
+            description?: null | components["schemas"]["RichTextDoc"];
+            baseLabel?: string | null;
+            audience?: null | components["schemas"]["Audience"];
+            /** Format: uuid */
+            depictsPageId?: string | null;
+            scale?: null | components["schemas"]["MapScale"];
+            defaultView?: null | components["schemas"]["MapViewport"];
+        };
         UpdatePageRequest: {
             /**
              * Format: int64
@@ -1869,6 +2517,40 @@ export interface components {
             parentId?: string | null;
             audience?: null | components["schemas"]["Audience"];
             sheet?: null | components["schemas"]["Sheet"];
+        };
+        UpdatePinGroupRequest: {
+            name?: string | null;
+            color?: null | components["schemas"]["PinColor"];
+            icon?: null | components["schemas"]["PinIcon"];
+            audience?: null | components["schemas"]["Audience"];
+            defaultOn?: boolean | null;
+        };
+        UpdatePinRequest: {
+            /** Format: double */
+            x?: number | null;
+            /** Format: double */
+            y?: number | null;
+            label?: string | null;
+            showLabel?: boolean | null;
+            icon?: null | components["schemas"]["PinIcon"];
+            color?: null | components["schemas"]["PinColor"];
+            description?: null | components["schemas"]["RichTextDoc"];
+            link?: null | components["schemas"]["PinLink"];
+            /** Format: uuid */
+            floorId?: string | null;
+            /** Format: uuid */
+            groupId?: string | null;
+            audience?: null | components["schemas"]["Audience"];
+        };
+        UpdatePinsRequest: {
+            /** @description Pins of this map (1–1000). */
+            pinIds: string[];
+            /**
+             * Format: uuid
+             * @description Moves every pin into this group; `null` ungroups them.
+             */
+            groupId?: string | null;
+            audience?: null | components["schemas"]["Audience"];
         };
         UpdateRelationRequest: {
             /**
@@ -1920,6 +2602,15 @@ export interface components {
             /**
              * Format: binary
              * @description One PNG, JPEG, WebP or GIF image of at most `MAX_UPLOAD_MB`. SVG is refused.
+             */
+            file: string;
+        };
+        /** @description The upload form. */
+        UploadMapImageForm: {
+            /**
+             * Format: binary
+             * @description One PNG, JPEG, WebP or GIF image of at most `MAX_MAP_UPLOAD_MB`, 32768 px on a side and 110
+             *     megapixels. SVG is refused.
              */
             file: string;
         };
@@ -3197,6 +3888,1342 @@ export interface operations {
             };
         };
     };
+    getMapImage: {
+        parameters: {
+            query?: never;
+            header?: {
+                /** @description DMs only: the id of an active player to view the wiki as. Requests become read-only. */
+                "X-View-As"?: string;
+            };
+            path: {
+                /** @description Map image id */
+                id: string;
+            };
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description The image (JPEG, or PNG when it has transparency). */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "image/jpeg": components["schemas"]["MapImageFile"];
+                    "image/png": components["schemas"]["MapImageFile"];
+                };
+            };
+            /** @description `X-View-As` was sent by someone who isn't a DM, or doesn't name an active player. */
+            400: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorEnvelope"];
+                };
+            };
+            /** @description Not signed in, or the session has ended. */
+            401: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorEnvelope"];
+                };
+            };
+            /** @description No such image, one that is tiled, or none the viewer can see. */
+            404: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorEnvelope"];
+                };
+            };
+        };
+    };
+    getMapThumb: {
+        parameters: {
+            query?: never;
+            header?: {
+                /** @description DMs only: the id of an active player to view the wiki as. Requests become read-only. */
+                "X-View-As"?: string;
+            };
+            path: {
+                /** @description Map image id */
+                id: string;
+            };
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description The thumbnail (JPEG, or PNG when it has transparency). */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "image/jpeg": components["schemas"]["MapImageFile"];
+                    "image/png": components["schemas"]["MapImageFile"];
+                };
+            };
+            /** @description `X-View-As` was sent by someone who isn't a DM, or doesn't name an active player. */
+            400: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorEnvelope"];
+                };
+            };
+            /** @description Not signed in, or the session has ended. */
+            401: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorEnvelope"];
+                };
+            };
+            /** @description No such image, or none the viewer can see. */
+            404: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorEnvelope"];
+                };
+            };
+        };
+    };
+    getMapTile: {
+        parameters: {
+            query?: never;
+            header?: {
+                /** @description DMs only: the id of an active player to view the wiki as. Requests become read-only. */
+                "X-View-As"?: string;
+            };
+            path: {
+                /** @description Map image id */
+                id: string;
+                /** @description Zoom, from 0 to the image's native zoom */
+                z: number;
+                /** @description Column */
+                x: number;
+                /** @description Row */
+                y: number;
+            };
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description The tile (JPEG, or PNG at the padded edges and for transparent images). */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "image/jpeg": components["schemas"]["MapImageFile"];
+                    "image/png": components["schemas"]["MapImageFile"];
+                };
+            };
+            /** @description `X-View-As` was sent by someone who isn't a DM, or doesn't name an active player. */
+            400: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorEnvelope"];
+                };
+            };
+            /** @description Not signed in, or the session has ended. */
+            401: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorEnvelope"];
+                };
+            };
+            /** @description No such tile, or none the viewer can see. */
+            404: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorEnvelope"];
+                };
+            };
+        };
+    };
+    deleteLayer: {
+        parameters: {
+            query?: never;
+            header?: {
+                /** @description DMs only: the id of an active player to view the wiki as. Requests become read-only. */
+                "X-View-As"?: string;
+            };
+            path: {
+                /** @description Layer id */
+                id: string;
+            };
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description The changed map. */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["MapView"];
+                };
+            };
+            /** @description `X-View-As` was sent by someone who isn't a DM, or doesn't name an active player. */
+            400: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorEnvelope"];
+                };
+            };
+            /** @description Not signed in, or the session has ended. */
+            401: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorEnvelope"];
+                };
+            };
+            /** @description Only DMs change maps. Also: The request did not come from this site (its Origin doesn't match PUBLIC_URL), or a DM viewing as a player tried to change something (view-as is read-only). */
+            403: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorEnvelope"];
+                };
+            };
+            /** @description No such layer. */
+            404: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorEnvelope"];
+                };
+            };
+        };
+    };
+    updateLayer: {
+        parameters: {
+            query?: never;
+            header?: {
+                /** @description DMs only: the id of an active player to view the wiki as. Requests become read-only. */
+                "X-View-As"?: string;
+            };
+            path: {
+                /** @description Layer id */
+                id: string;
+            };
+            cookie?: never;
+        };
+        requestBody: {
+            content: {
+                "application/json": components["schemas"]["UpdateLayerRequest"];
+            };
+        };
+        responses: {
+            /** @description The changed map. */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["MapView"];
+                };
+            };
+            /** @description The request body is not valid JSON. Also: `X-View-As` was sent by someone who isn't a DM, or doesn't name an active player. */
+            400: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorEnvelope"];
+                };
+            };
+            /** @description Not signed in, or the session has ended. */
+            401: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorEnvelope"];
+                };
+            };
+            /** @description Only DMs change maps. Also: The request did not come from this site (its Origin doesn't match PUBLIC_URL), or a DM viewing as a player tried to change something (view-as is read-only). */
+            403: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorEnvelope"];
+                };
+            };
+            /** @description No such layer. */
+            404: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorEnvelope"];
+                };
+            };
+            /** @description The request body is too large. */
+            413: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorEnvelope"];
+                };
+            };
+            /** @description The request body is not JSON. */
+            415: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorEnvelope"];
+                };
+            };
+            /** @description A field is missing, has the wrong type, or is invalid. */
+            422: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorEnvelope"];
+                };
+            };
+        };
+    };
+    uploadLayerImage: {
+        parameters: {
+            query?: never;
+            header?: {
+                /** @description DMs only: the id of an active player to view the wiki as. Requests become read-only. */
+                "X-View-As"?: string;
+            };
+            path: {
+                /** @description Layer id */
+                id: string;
+            };
+            cookie?: never;
+        };
+        requestBody: {
+            content: {
+                "multipart/form-data": components["schemas"]["UploadMapImageForm"];
+            };
+        };
+        responses: {
+            /** @description Accepted; processing has started. */
+            202: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["PendingImageView"];
+                };
+            };
+            /** @description No file in the `file` field. Also: `X-View-As` was sent by someone who isn't a DM, or doesn't name an active player. */
+            400: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorEnvelope"];
+                };
+            };
+            /** @description Not signed in, or the session has ended. */
+            401: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorEnvelope"];
+                };
+            };
+            /** @description Only DMs upload map images. Also: The request did not come from this site (its Origin doesn't match PUBLIC_URL), or a DM viewing as a player tried to change something (view-as is read-only). */
+            403: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorEnvelope"];
+                };
+            };
+            /** @description No such layer. */
+            404: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorEnvelope"];
+                };
+            };
+            /** @description The file is larger than `MAX_MAP_UPLOAD_MB`. */
+            413: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorEnvelope"];
+                };
+            };
+            /** @description Not a PNG, JPEG, WebP or GIF image, or one too large. */
+            422: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorEnvelope"];
+                };
+            };
+        };
+    };
+    createMap: {
+        parameters: {
+            query?: never;
+            header?: {
+                /** @description DMs only: the id of an active player to view the wiki as. Requests become read-only. */
+                "X-View-As"?: string;
+            };
+            path?: never;
+            cookie?: never;
+        };
+        requestBody: {
+            content: {
+                "application/json": components["schemas"]["CreateMapRequest"];
+            };
+        };
+        responses: {
+            /** @description The new map. */
+            201: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["MapView"];
+                };
+            };
+            /** @description The request body is not valid JSON. Also: `X-View-As` was sent by someone who isn't a DM, or doesn't name an active player. */
+            400: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorEnvelope"];
+                };
+            };
+            /** @description Not signed in, or the session has ended. */
+            401: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorEnvelope"];
+                };
+            };
+            /** @description Only DMs create maps. Also: The request did not come from this site (its Origin doesn't match PUBLIC_URL), or a DM viewing as a player tried to change something (view-as is read-only). */
+            403: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorEnvelope"];
+                };
+            };
+            /** @description The request body is too large. */
+            413: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorEnvelope"];
+                };
+            };
+            /** @description The request body is not JSON. */
+            415: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorEnvelope"];
+                };
+            };
+            /** @description A field is missing, has the wrong type, or is invalid. */
+            422: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorEnvelope"];
+                };
+            };
+        };
+    };
+    getMap: {
+        parameters: {
+            query?: never;
+            header?: {
+                /** @description DMs only: the id of an active player to view the wiki as. Requests become read-only. */
+                "X-View-As"?: string;
+            };
+            path: {
+                /** @description Map id */
+                id: string;
+            };
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description The map. */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["MapView"];
+                };
+            };
+            /** @description `X-View-As` was sent by someone who isn't a DM, or doesn't name an active player. */
+            400: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorEnvelope"];
+                };
+            };
+            /** @description Not signed in, or the session has ended. */
+            401: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorEnvelope"];
+                };
+            };
+            /** @description No such map, or the viewer can't see it. */
+            404: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorEnvelope"];
+                };
+            };
+        };
+    };
+    deleteMap: {
+        parameters: {
+            query?: never;
+            header?: {
+                /** @description DMs only: the id of an active player to view the wiki as. Requests become read-only. */
+                "X-View-As"?: string;
+            };
+            path: {
+                /** @description Map id */
+                id: string;
+            };
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description Deleted. */
+            204: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content?: never;
+            };
+            /** @description `X-View-As` was sent by someone who isn't a DM, or doesn't name an active player. */
+            400: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorEnvelope"];
+                };
+            };
+            /** @description Not signed in, or the session has ended. */
+            401: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorEnvelope"];
+                };
+            };
+            /** @description Only DMs delete maps. Also: The request did not come from this site (its Origin doesn't match PUBLIC_URL), or a DM viewing as a player tried to change something (view-as is read-only). */
+            403: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorEnvelope"];
+                };
+            };
+            /** @description No such map. */
+            404: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorEnvelope"];
+                };
+            };
+        };
+    };
+    updateMap: {
+        parameters: {
+            query?: never;
+            header?: {
+                /** @description DMs only: the id of an active player to view the wiki as. Requests become read-only. */
+                "X-View-As"?: string;
+            };
+            path: {
+                /** @description Map id */
+                id: string;
+            };
+            cookie?: never;
+        };
+        requestBody: {
+            content: {
+                "application/json": components["schemas"]["UpdateMapRequest"];
+            };
+        };
+        responses: {
+            /** @description The changed map. */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["MapView"];
+                };
+            };
+            /** @description The request body is not valid JSON. Also: `X-View-As` was sent by someone who isn't a DM, or doesn't name an active player. */
+            400: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorEnvelope"];
+                };
+            };
+            /** @description Not signed in, or the session has ended. */
+            401: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorEnvelope"];
+                };
+            };
+            /** @description Only DMs change maps. Also: The request did not come from this site (its Origin doesn't match PUBLIC_URL), or a DM viewing as a player tried to change something (view-as is read-only). */
+            403: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorEnvelope"];
+                };
+            };
+            /** @description No such map. */
+            404: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorEnvelope"];
+                };
+            };
+            /** @description The request body is too large. */
+            413: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorEnvelope"];
+                };
+            };
+            /** @description The request body is not JSON. */
+            415: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorEnvelope"];
+                };
+            };
+            /** @description A field is missing, has the wrong type, or is invalid. */
+            422: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorEnvelope"];
+                };
+            };
+        };
+    };
+    createPinGroup: {
+        parameters: {
+            query?: never;
+            header?: {
+                /** @description DMs only: the id of an active player to view the wiki as. Requests become read-only. */
+                "X-View-As"?: string;
+            };
+            path: {
+                /** @description Map id */
+                id: string;
+            };
+            cookie?: never;
+        };
+        requestBody: {
+            content: {
+                "application/json": components["schemas"]["CreatePinGroupRequest"];
+            };
+        };
+        responses: {
+            /** @description The new part and the changed map. */
+            201: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["MapPartCreated"];
+                };
+            };
+            /** @description The request body is not valid JSON. Also: `X-View-As` was sent by someone who isn't a DM, or doesn't name an active player. */
+            400: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorEnvelope"];
+                };
+            };
+            /** @description Not signed in, or the session has ended. */
+            401: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorEnvelope"];
+                };
+            };
+            /** @description Only DMs change maps. Also: The request did not come from this site (its Origin doesn't match PUBLIC_URL), or a DM viewing as a player tried to change something (view-as is read-only). */
+            403: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorEnvelope"];
+                };
+            };
+            /** @description No such map. */
+            404: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorEnvelope"];
+                };
+            };
+            /** @description The request body is too large. */
+            413: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorEnvelope"];
+                };
+            };
+            /** @description The request body is not JSON. */
+            415: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorEnvelope"];
+                };
+            };
+            /** @description A field is missing, has the wrong type, or is invalid. */
+            422: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorEnvelope"];
+                };
+            };
+        };
+    };
+    orderPinGroups: {
+        parameters: {
+            query?: never;
+            header?: {
+                /** @description DMs only: the id of an active player to view the wiki as. Requests become read-only. */
+                "X-View-As"?: string;
+            };
+            path: {
+                /** @description Map id */
+                id: string;
+            };
+            cookie?: never;
+        };
+        requestBody: {
+            content: {
+                "application/json": components["schemas"]["OrderRequest"];
+            };
+        };
+        responses: {
+            /** @description The changed map. */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["MapView"];
+                };
+            };
+            /** @description The request body is not valid JSON. Also: `X-View-As` was sent by someone who isn't a DM, or doesn't name an active player. */
+            400: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorEnvelope"];
+                };
+            };
+            /** @description Not signed in, or the session has ended. */
+            401: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorEnvelope"];
+                };
+            };
+            /** @description Only DMs change maps. Also: The request did not come from this site (its Origin doesn't match PUBLIC_URL), or a DM viewing as a player tried to change something (view-as is read-only). */
+            403: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorEnvelope"];
+                };
+            };
+            /** @description No such map. */
+            404: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorEnvelope"];
+                };
+            };
+            /** @description The request body is too large. */
+            413: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorEnvelope"];
+                };
+            };
+            /** @description The request body is not JSON. */
+            415: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorEnvelope"];
+                };
+            };
+            /** @description A field is missing, has the wrong type, or is invalid. */
+            422: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorEnvelope"];
+                };
+            };
+        };
+    };
+    uploadMapImage: {
+        parameters: {
+            query?: never;
+            header?: {
+                /** @description DMs only: the id of an active player to view the wiki as. Requests become read-only. */
+                "X-View-As"?: string;
+            };
+            path: {
+                /** @description Map id */
+                id: string;
+            };
+            cookie?: never;
+        };
+        requestBody: {
+            content: {
+                "multipart/form-data": components["schemas"]["UploadMapImageForm"];
+            };
+        };
+        responses: {
+            /** @description Accepted; processing has started. */
+            202: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["PendingImageView"];
+                };
+            };
+            /** @description No file in the `file` field. Also: `X-View-As` was sent by someone who isn't a DM, or doesn't name an active player. */
+            400: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorEnvelope"];
+                };
+            };
+            /** @description Not signed in, or the session has ended. */
+            401: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorEnvelope"];
+                };
+            };
+            /** @description Only DMs upload map images. Also: The request did not come from this site (its Origin doesn't match PUBLIC_URL), or a DM viewing as a player tried to change something (view-as is read-only). */
+            403: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorEnvelope"];
+                };
+            };
+            /** @description No such map. */
+            404: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorEnvelope"];
+                };
+            };
+            /** @description The file is larger than `MAX_MAP_UPLOAD_MB`. */
+            413: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorEnvelope"];
+                };
+            };
+            /** @description Not a PNG, JPEG, WebP or GIF image, or one too large. */
+            422: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorEnvelope"];
+                };
+            };
+        };
+    };
+    createLayer: {
+        parameters: {
+            query?: never;
+            header?: {
+                /** @description DMs only: the id of an active player to view the wiki as. Requests become read-only. */
+                "X-View-As"?: string;
+            };
+            path: {
+                /** @description Map id */
+                id: string;
+            };
+            cookie?: never;
+        };
+        requestBody: {
+            content: {
+                "application/json": components["schemas"]["CreateLayerRequest"];
+            };
+        };
+        responses: {
+            /** @description The new part and the changed map. */
+            201: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["MapPartCreated"];
+                };
+            };
+            /** @description The request body is not valid JSON. Also: `X-View-As` was sent by someone who isn't a DM, or doesn't name an active player. */
+            400: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorEnvelope"];
+                };
+            };
+            /** @description Not signed in, or the session has ended. */
+            401: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorEnvelope"];
+                };
+            };
+            /** @description Only DMs change maps. Also: The request did not come from this site (its Origin doesn't match PUBLIC_URL), or a DM viewing as a player tried to change something (view-as is read-only). */
+            403: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorEnvelope"];
+                };
+            };
+            /** @description No such map. */
+            404: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorEnvelope"];
+                };
+            };
+            /** @description The request body is too large. */
+            413: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorEnvelope"];
+                };
+            };
+            /** @description The request body is not JSON. */
+            415: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorEnvelope"];
+                };
+            };
+            /** @description A field is missing, has the wrong type, or is invalid. */
+            422: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorEnvelope"];
+                };
+            };
+        };
+    };
+    orderLayers: {
+        parameters: {
+            query?: never;
+            header?: {
+                /** @description DMs only: the id of an active player to view the wiki as. Requests become read-only. */
+                "X-View-As"?: string;
+            };
+            path: {
+                /** @description Map id */
+                id: string;
+            };
+            cookie?: never;
+        };
+        requestBody: {
+            content: {
+                "application/json": components["schemas"]["OrderRequest"];
+            };
+        };
+        responses: {
+            /** @description The changed map. */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["MapView"];
+                };
+            };
+            /** @description The request body is not valid JSON. Also: `X-View-As` was sent by someone who isn't a DM, or doesn't name an active player. */
+            400: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorEnvelope"];
+                };
+            };
+            /** @description Not signed in, or the session has ended. */
+            401: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorEnvelope"];
+                };
+            };
+            /** @description Only DMs change maps. Also: The request did not come from this site (its Origin doesn't match PUBLIC_URL), or a DM viewing as a player tried to change something (view-as is read-only). */
+            403: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorEnvelope"];
+                };
+            };
+            /** @description No such map. */
+            404: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorEnvelope"];
+                };
+            };
+            /** @description The request body is too large. */
+            413: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorEnvelope"];
+                };
+            };
+            /** @description The request body is not JSON. */
+            415: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorEnvelope"];
+                };
+            };
+            /** @description A field is missing, has the wrong type, or is invalid. */
+            422: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorEnvelope"];
+                };
+            };
+        };
+    };
+    createPin: {
+        parameters: {
+            query?: never;
+            header?: {
+                /** @description DMs only: the id of an active player to view the wiki as. Requests become read-only. */
+                "X-View-As"?: string;
+            };
+            path: {
+                /** @description Map id */
+                id: string;
+            };
+            cookie?: never;
+        };
+        requestBody: {
+            content: {
+                "application/json": components["schemas"]["CreatePinRequest"];
+            };
+        };
+        responses: {
+            /** @description The new part and the changed map. */
+            201: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["MapPartCreated"];
+                };
+            };
+            /** @description The request body is not valid JSON. Also: `X-View-As` was sent by someone who isn't a DM, or doesn't name an active player. */
+            400: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorEnvelope"];
+                };
+            };
+            /** @description Not signed in, or the session has ended. */
+            401: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorEnvelope"];
+                };
+            };
+            /** @description Only DMs change maps. Also: The request did not come from this site (its Origin doesn't match PUBLIC_URL), or a DM viewing as a player tried to change something (view-as is read-only). */
+            403: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorEnvelope"];
+                };
+            };
+            /** @description No such map. */
+            404: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorEnvelope"];
+                };
+            };
+            /** @description The request body is too large. */
+            413: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorEnvelope"];
+                };
+            };
+            /** @description The request body is not JSON. */
+            415: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorEnvelope"];
+                };
+            };
+            /** @description A field is missing, has the wrong type, or is invalid. */
+            422: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorEnvelope"];
+                };
+            };
+        };
+    };
+    updatePins: {
+        parameters: {
+            query?: never;
+            header?: {
+                /** @description DMs only: the id of an active player to view the wiki as. Requests become read-only. */
+                "X-View-As"?: string;
+            };
+            path: {
+                /** @description Map id */
+                id: string;
+            };
+            cookie?: never;
+        };
+        requestBody: {
+            content: {
+                "application/json": components["schemas"]["UpdatePinsRequest"];
+            };
+        };
+        responses: {
+            /** @description The changed map. */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["MapView"];
+                };
+            };
+            /** @description The request body is not valid JSON. Also: `X-View-As` was sent by someone who isn't a DM, or doesn't name an active player. */
+            400: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorEnvelope"];
+                };
+            };
+            /** @description Not signed in, or the session has ended. */
+            401: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorEnvelope"];
+                };
+            };
+            /** @description Only DMs change maps. Also: The request did not come from this site (its Origin doesn't match PUBLIC_URL), or a DM viewing as a player tried to change something (view-as is read-only). */
+            403: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorEnvelope"];
+                };
+            };
+            /** @description No such map, or a pin that isn't on it. */
+            404: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorEnvelope"];
+                };
+            };
+            /** @description The request body is too large. */
+            413: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorEnvelope"];
+                };
+            };
+            /** @description The request body is not JSON. */
+            415: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorEnvelope"];
+                };
+            };
+            /** @description A field is missing, has the wrong type, or is invalid. */
+            422: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorEnvelope"];
+                };
+            };
+        };
+    };
     createPage: {
         parameters: {
             query?: never;
@@ -3687,6 +5714,316 @@ export interface operations {
             };
             /** @description The page changed since `version`, or the restore needs confirmation. */
             409: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorEnvelope"];
+                };
+            };
+            /** @description The request body is too large. */
+            413: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorEnvelope"];
+                };
+            };
+            /** @description The request body is not JSON. */
+            415: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorEnvelope"];
+                };
+            };
+            /** @description A field is missing, has the wrong type, or is invalid. */
+            422: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorEnvelope"];
+                };
+            };
+        };
+    };
+    deletePinGroup: {
+        parameters: {
+            query?: never;
+            header?: {
+                /** @description DMs only: the id of an active player to view the wiki as. Requests become read-only. */
+                "X-View-As"?: string;
+            };
+            path: {
+                /** @description Pin group id */
+                id: string;
+            };
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description The changed map. */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["MapView"];
+                };
+            };
+            /** @description `X-View-As` was sent by someone who isn't a DM, or doesn't name an active player. */
+            400: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorEnvelope"];
+                };
+            };
+            /** @description Not signed in, or the session has ended. */
+            401: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorEnvelope"];
+                };
+            };
+            /** @description Only DMs change maps. Also: The request did not come from this site (its Origin doesn't match PUBLIC_URL), or a DM viewing as a player tried to change something (view-as is read-only). */
+            403: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorEnvelope"];
+                };
+            };
+            /** @description No such pin group. */
+            404: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorEnvelope"];
+                };
+            };
+        };
+    };
+    updatePinGroup: {
+        parameters: {
+            query?: never;
+            header?: {
+                /** @description DMs only: the id of an active player to view the wiki as. Requests become read-only. */
+                "X-View-As"?: string;
+            };
+            path: {
+                /** @description Pin group id */
+                id: string;
+            };
+            cookie?: never;
+        };
+        requestBody: {
+            content: {
+                "application/json": components["schemas"]["UpdatePinGroupRequest"];
+            };
+        };
+        responses: {
+            /** @description The changed map. */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["MapView"];
+                };
+            };
+            /** @description The request body is not valid JSON. Also: `X-View-As` was sent by someone who isn't a DM, or doesn't name an active player. */
+            400: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorEnvelope"];
+                };
+            };
+            /** @description Not signed in, or the session has ended. */
+            401: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorEnvelope"];
+                };
+            };
+            /** @description Only DMs change maps. Also: The request did not come from this site (its Origin doesn't match PUBLIC_URL), or a DM viewing as a player tried to change something (view-as is read-only). */
+            403: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorEnvelope"];
+                };
+            };
+            /** @description No such pin group. */
+            404: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorEnvelope"];
+                };
+            };
+            /** @description The request body is too large. */
+            413: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorEnvelope"];
+                };
+            };
+            /** @description The request body is not JSON. */
+            415: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorEnvelope"];
+                };
+            };
+            /** @description A field is missing, has the wrong type, or is invalid. */
+            422: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorEnvelope"];
+                };
+            };
+        };
+    };
+    deletePin: {
+        parameters: {
+            query?: never;
+            header?: {
+                /** @description DMs only: the id of an active player to view the wiki as. Requests become read-only. */
+                "X-View-As"?: string;
+            };
+            path: {
+                /** @description Pin id */
+                id: string;
+            };
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description The changed map. */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["MapView"];
+                };
+            };
+            /** @description `X-View-As` was sent by someone who isn't a DM, or doesn't name an active player. */
+            400: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorEnvelope"];
+                };
+            };
+            /** @description Not signed in, or the session has ended. */
+            401: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorEnvelope"];
+                };
+            };
+            /** @description Only DMs change maps. Also: The request did not come from this site (its Origin doesn't match PUBLIC_URL), or a DM viewing as a player tried to change something (view-as is read-only). */
+            403: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorEnvelope"];
+                };
+            };
+            /** @description No such pin. */
+            404: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorEnvelope"];
+                };
+            };
+        };
+    };
+    updatePin: {
+        parameters: {
+            query?: never;
+            header?: {
+                /** @description DMs only: the id of an active player to view the wiki as. Requests become read-only. */
+                "X-View-As"?: string;
+            };
+            path: {
+                /** @description Pin id */
+                id: string;
+            };
+            cookie?: never;
+        };
+        requestBody: {
+            content: {
+                "application/json": components["schemas"]["UpdatePinRequest"];
+            };
+        };
+        responses: {
+            /** @description The changed map. */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["MapView"];
+                };
+            };
+            /** @description The request body is not valid JSON. Also: `X-View-As` was sent by someone who isn't a DM, or doesn't name an active player. */
+            400: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorEnvelope"];
+                };
+            };
+            /** @description Not signed in, or the session has ended. */
+            401: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorEnvelope"];
+                };
+            };
+            /** @description Only DMs change maps. Also: The request did not come from this site (its Origin doesn't match PUBLIC_URL), or a DM viewing as a player tried to change something (view-as is read-only). */
+            403: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorEnvelope"];
+                };
+            };
+            /** @description No such pin. */
+            404: {
                 headers: {
                     [name: string]: unknown;
                 };
@@ -4583,7 +6920,7 @@ export interface operations {
                     "application/json": components["schemas"]["ErrorEnvelope"];
                 };
             };
-            /** @description The universe still has pages. */
+            /** @description The universe still has pages or maps. */
             409: {
                 headers: {
                     [name: string]: unknown;
@@ -4678,6 +7015,59 @@ export interface operations {
             };
             /** @description A field is missing, has the wrong type, or is invalid. */
             422: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorEnvelope"];
+                };
+            };
+        };
+    };
+    listMaps: {
+        parameters: {
+            query?: never;
+            header?: {
+                /** @description DMs only: the id of an active player to view the wiki as. Requests become read-only. */
+                "X-View-As"?: string;
+            };
+            path: {
+                /** @description Universe id */
+                id: string;
+            };
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description The maps. */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["MapSummaryView"][];
+                };
+            };
+            /** @description `X-View-As` was sent by someone who isn't a DM, or doesn't name an active player. */
+            400: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorEnvelope"];
+                };
+            };
+            /** @description Not signed in, or the session has ended. */
+            401: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorEnvelope"];
+                };
+            };
+            /** @description No such universe, or the viewer can't see it. */
+            404: {
                 headers: {
                     [name: string]: unknown;
                 };

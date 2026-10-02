@@ -88,6 +88,9 @@ export function FieldInput(props: FieldInputProps) {
       return <AccountInput {...props} />
     case 'accounts':
       return <AccountsInput {...props} />
+    case 'map':
+      // A map of the page's universe (SPEC §6.2, §6.3 "main map"). Placeholder until maps land.
+      return null
   }
 }
 

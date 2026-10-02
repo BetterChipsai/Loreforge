@@ -68,5 +68,8 @@ export function FieldValue({
             .join(', ')}
         </span>
       )
+    case 'map':
+      // A link to the map (named in the page view's `maps`). Placeholder until maps land.
+      return null
   }
 }

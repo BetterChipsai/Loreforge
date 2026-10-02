@@ -1,0 +1,106 @@
+/*
+ * Maps (SPEC §8): the Leaflet canvas in the codex palette, and pins. Pin colours are a fixed
+ * palette (ADR-110) chosen to read on any map image: white glyphs on a solid badge with a white
+ * ring, at least 3:1 against white (WCAG 1.4.11).
+ */
+.lf-map .leaflet-container {
+  background: var(--bg);
+  font: inherit;
+}
+
+.lf-map .leaflet-control-zoom a {
+  color: var(--ink);
+  background: var(--surface);
+  border-color: var(--line-strong);
+}
+
+.lf-map .leaflet-control-zoom a:focus-visible,
+.lf-map .leaflet-marker-icon:focus-visible {
+  outline: 2px solid var(--verdigris);
+  outline-offset: 2px;
+}
+
+/* The element Leaflet positions: no box of its own (Leaflet's default div icon draws one). */
+.lf-pin-icon {
+  background: none;
+  border: 0;
+  border-radius: 9999px;
+}
+
+.lf-pin {
+  position: relative;
+  display: flex;
+  width: 32px;
+  height: 32px;
+  align-items: center;
+  justify-content: center;
+}
+
+.lf-pin__badge {
+  display: grid;
+  width: 28px;
+  height: 28px;
+  place-items: center;
+  border-radius: 9999px;
+  background: var(--pin);
+  color: #ffffff;
+  box-shadow:
+    0 0 0 2px #ffffff,
+    0 1px 3px rgb(0 0 0 / 0.45);
+  transition: transform 120ms ease-out;
+}
+
+.lf-pin__label {
+  position: absolute;
+  top: 32px;
+  left: 50%;
+  transform: translateX(-50%);
+  white-space: nowrap;
+  border-radius: 3px;
+  background: rgb(19 23 30 / 0.78);
+  padding: 1px 6px;
+  color: #ffffff;
+  font-size: 12px;
+  font-weight: 600;
+  line-height: 1.4;
+}
+
+.lf-pin--highlighted .lf-pin__badge {
+  transform: scale(1.25);
+  box-shadow:
+    0 0 0 2px #ffffff,
+    0 0 0 5px var(--verdigris),
+    0 1px 3px rgb(0 0 0 / 0.45);
+}
+
+.lf-pin--selected .lf-pin__badge {
+  box-shadow:
+    0 0 0 2px #ffffff,
+    0 0 0 5px var(--wax),
+    0 1px 3px rgb(0 0 0 / 0.45);
+}
+
+.lf-pin--ink {
+  --pin: #1b212b;
+}
+.lf-pin--wax {
+  --pin: #a3324f;
+}
+.lf-pin--verdigris {
+  --pin: #23706a;
+}
+.lf-pin--ochre {
+  --pin: #96651f;
+}
+.lf-pin--moss {
+  --pin: #4a6a2c;
+}
+.lf-pin--sea {
+  --pin: #2c5d8c;
+}
+.lf-pin--plum {
+  --pin: #6b3f7a;
+}
+.lf-pin--slate {
+  --pin: #4f5a66;
+}

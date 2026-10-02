@@ -18,6 +18,7 @@ export type FieldType =
   | 'realDate'
   | 'account'
   | 'accounts'
+  | 'map'
 
 export interface OptionGroupMeta {
   readonly key: string

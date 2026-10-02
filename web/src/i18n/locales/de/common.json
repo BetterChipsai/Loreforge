@@ -313,7 +313,22 @@
     "invalid_upload": "Wähle eine Bilddatei zum Hochladen.",
     "upload_too_large": "Die Datei ist größer, als dieser Server annimmt. Speichere eine kleinere Kopie und lade diese hoch.",
     "unsupported_image": "Lade ein unbeschädigtes PNG-, JPEG-, WebP- oder GIF-Bild hoch.",
-    "image_too_large": "Das Bild ist zu groß. Nimm eines mit höchstens 16384 Pixeln pro Seite und 50 Megapixeln."
+    "image_too_large": "Das Bild ist zu groß. Nimm eines mit höchstens 16384 Pixeln pro Seite und 50 Megapixeln.",
+    "invalid_map_name": "Namen haben 1–100 Zeichen in einer Zeile.",
+    "invalid_pin_label": "Pin-Beschriftungen haben 1–100 Zeichen in einer Zeile.",
+    "invalid_base_label": "Der Name des Grundbilds hat höchstens 100 Zeichen in einer Zeile.",
+    "invalid_position": "Setze den Pin auf die Karte.",
+    "invalid_opacity": "Wähle eine Deckkraft zwischen 0 und 100 %.",
+    "invalid_scale": "Gib den Maßstab als Entfernung über null und eine Einheit mit 1–20 Zeichen an.",
+    "invalid_view": "Die Startansicht muss auf die Karte zeigen.",
+    "invalid_depicts": "Eine Karte kann eine Region oder einen Ort zeigen. Wähle eines davon.",
+    "invalid_floor": "Wähle eine Ebene dieser Karte.",
+    "invalid_group": "Wähle eine Pin-Gruppe dieser Karte.",
+    "invalid_link": "Verknüpfe den Pin mit einer bestehenden Seite oder einer anderen Karte.",
+    "invalid_order": "Die Karte hat sich inzwischen geändert. Lade sie neu und versuche es noch einmal.",
+    "map_has_no_image": "Lade das Bild der Karte hoch und warte, bis es bereit ist, bevor du Pins setzt.",
+    "unknown_map": "Diese Karte gibt es nicht mehr. Wähle eine andere.",
+    "map_image_too_large": "Das Kartenbild ist zu groß. Nimm eines mit höchstens 32768 Pixeln pro Seite und 110 Megapixeln."
   },
   "universe": {
     "openHome": "Startseite öffnen: {{title}}",
