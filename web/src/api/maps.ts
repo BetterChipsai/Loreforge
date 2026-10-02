@@ -85,14 +85,32 @@ export function mapHref(
 }
 
 /**
- * After a DM's write: the reply is the map as the DM now sees it, so it replaces the cached copy;
- * everything else derived from maps (lists, pages' "On maps") is refetched.
+ * Puts a map the DM's editor knows to be newer in the cache. A read under way began before it, so
+ * its answer is older: it is cancelled rather than let land on top (TanStack keeps whatever comes
+ * last). Cancelling first also makes this value the one a cancelled read goes back to.
+ */
+export function setMapData(
+  queryClient: QueryClient,
+  viewer: ViewerScope,
+  id: string,
+  update: MapView | ((current: MapView | undefined) => MapView | undefined),
+): void {
+  const key = mapKeys.map(viewer, id)
+  void queryClient.cancelQueries({ queryKey: key, exact: true })
+  queryClient.setQueryData<MapView>(key, update)
+}
+
+/**
+ * After a DM's write: the reply is the map as the DM now sees it, so it replaces the DM's cached
+ * copy; everything else derived from maps (lists, pages' "On maps", the map as a player sees it
+ * for "view as player") is refetched.
  */
 export function mapChanged(queryClient: QueryClient, viewer: ViewerScope, map?: MapView): void {
-  if (map) queryClient.setQueryData(mapKeys.map(viewer, map.id), map)
+  if (map) setMapData(queryClient, viewer, map.id, map)
   void queryClient.invalidateQueries({
     queryKey: contentKeys.all,
-    predicate: (query) => !map || query.queryKey[2] !== 'map' || query.queryKey[3] !== map.id,
+    predicate: (query) =>
+      !map || query.queryKey[1] !== viewer.key || query.queryKey[2] !== 'map' || query.queryKey[3] !== map.id,
   })
 }
 

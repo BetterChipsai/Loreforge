@@ -2,7 +2,7 @@ import '@/i18n'
 
 import { QueryClient, QueryClientProvider } from '@tanstack/react-query'
 import { createMemoryHistory, createRootRoute, createRouter, RouterProvider } from '@tanstack/react-router'
-import { render, screen, waitFor, within } from '@testing-library/react'
+import { act, render, screen, waitFor, within } from '@testing-library/react'
 import userEvent from '@testing-library/user-event'
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest'
 
@@ -238,6 +238,34 @@ describe('MapEditorPage', () => {
     ).toBeInTheDocument()
     const cached = client.getQueryData<MapView>(mapKeys.map(dmScope, 'map'))
     expect(cached?.pins?.find((pin) => pin.id === 'a')).toMatchObject({ x: 100, y: 50 })
+  })
+
+  it('keeps a dragged pin where it was put when an older read of the map answers', async () => {
+    const user = userEvent.setup()
+    let saved: (view: MapView) => void = () => undefined
+    api.updatePin.mockReturnValue(new Promise<MapView>((resolve) => (saved = resolve)))
+    const client = renderPage()
+    const drag = await screen.findByRole('button', { name: 'Drag Emberfall' })
+    // A read of the map that began before the drag (a poll, or a refetch after another write).
+    let answer: (view: MapView) => void = () => undefined
+    api.fetchMap.mockReturnValue(new Promise<MapView>((resolve) => (answer = resolve)))
+    void client.refetchQueries({ queryKey: mapKeys.map(dmScope, 'map') })
+    await user.click(drag)
+    await act(async () => {
+      answer(map)
+      await new Promise((resolve) => setTimeout(resolve, 0))
+    })
+    expect(screen.getByTestId('pin-a')).toHaveAttribute('data-x', '5')
+
+    const moved = testMap({
+      ...map,
+      pins: (map.pins ?? []).map((pin) => (pin.id === 'a' ? { ...pin, x: 5, y: 6 } : pin)),
+    })
+    await act(async () => {
+      saved(moved)
+      await new Promise((resolve) => setTimeout(resolve, 0))
+    })
+    expect(screen.getByTestId('pin-a')).toHaveAttribute('data-x', '5')
   })
 
   it('opens a pin from “Still hidden” on its floor', async () => {

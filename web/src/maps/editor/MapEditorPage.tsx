@@ -11,7 +11,7 @@ import {
   createPin,
   mapChanged,
   mapHref,
-  mapKeys,
+  setMapData,
   mapQuery,
   type MapView,
   type MapViewport,
@@ -235,18 +235,20 @@ function MapEditor({ map, scope }: { map: MapView; scope: ViewerScope }) {
     if (view) addPin(view.x, view.y)
   }
 
-  // A drag shows the pin at its new place at once; if the server refuses, it goes back.
+  // A drag shows the pin at its new place at once; if the server refuses, it goes back. A read of
+  // the map under way began before the drag, so it doesn't get to put the pin back.
   const movePin = useCallback(
     (pin: PinView, x: number, y: number) => {
-      const key = mapKeys.map(scope, map.id)
-      queryClient.setQueryData<MapView>(key, (current) => current && withPinMoved(current, pin.id, x, y))
+      setMapData(queryClient, scope, map.id, (current) => current && withPinMoved(current, pin.id, x, y))
       void write(
         () => updatePin(pin.id, { x, y }),
         (reply) => reply,
       ).then((result) => {
         if (result.ok) return
-        queryClient.setQueryData<MapView>(
-          key,
+        setMapData(
+          queryClient,
+          scope,
+          map.id,
           (current) => current && withPinMoved(current, pin.id, pin.x, pin.y),
         )
         announce({ kind: 'error', message: t('status.moveFailed', { reason: result.error.message }) })
