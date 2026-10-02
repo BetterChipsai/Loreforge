@@ -246,6 +246,40 @@ Usernames are ASCII letters, digits, `_`, `-` and `.`, compared case-insensitive
 ### ADR-037 Map memory budget (M6)
 Tiles are built level by level from one native decode, with a pixel budget of ≤110 MP. Peak memory is about 1.25× the decoded base (≈375–500 MB for 10000²), so the documented minimum is 1 GB RAM. Row-streamed decoding stays a later option. We measure peak RSS per format in M6.
 
+### ADR-105 One image per page, seen with the page (M5)
+**Decision.**
+- Every page has at most one image (SPEC §5.1 "portrait/cover image"): the web app calls it a portrait on characters and a cover elsewhere. It is the "portrait" of the character's Naming & header section (ADR-081), not a sheet field.
+- Like the summary, it has no audience of its own: whoever sees the page sees it. To keep a face secret, leave it empty and put the picture in a secret block.
+- It carries optional alt text (one line, ≤500 characters); without it the page title stands in. Mention previews carry it too.
+- No kind has an image field of its own, so there is no image field type yet; rich-text fields take images like page bodies.
+
+**Why.** One image per page covers the infobox, previews and (M6) pin hover cards. An own audience would need its own reveal, "Still hidden" entry and canary slot for a case a secret block already covers.
+
+### ADR-106 Uploads keep only re-encoded files (M5)
+**Decision.**
+- `POST /assets` (DM only) streams the `file` field to `DATA_DIR/assets/incoming/` and stops at `MAX_UPLOAD_MB` (413). The format is sniffed from the bytes: PNG, JPEG, WebP or GIF; nothing else, SVG included.
+- The header is read first: at most 16384 px per side and 50 MP (a 48 MP phone photo fits). The decode then runs under `image::Limits` (512 MiB) on a blocking thread, holding the one image semaphore.
+- The image is turned upright (EXIF orientation), reduced to 8 bits, then scaled (Lanczos3, `fast_image_resize`) to a display file (≤2048 px) and a thumbnail (≤320 px). Both are JPEG q82, or PNG if a pixel is actually transparent. Re-encoding drops all metadata.
+- Only those two files are kept, under `DATA_DIR/assets/<id>/`, named by id and size; the upload is deleted. The library row keeps the cleaned filename for the DM.
+- Assets are never deleted for now, so a page or revision that names one can rely on it. Saving a page that uses an unknown asset is a 422 `unknown_asset`.
+
+**Why.** SPEC §9 serves only derivatives, so the original (with its GPS tags) would be stored only to leak through a backup. The limits keep one decode within the 1 GB budget (ADR-037). Unused-image cleanup comes with the M8 admin tools.
+
+### ADR-107 Who may fetch an asset's files (M5)
+**Decision.**
+- `asset_refs(asset, page, slot audience)` lists every use: the page image (open to the page), images in the body (secret block audience) and in sheet fields (section ∩ conditions ∩ field ∩ secret block). It is rewritten in the page's write transaction, like `page_refs`.
+- `GET /assets/{id}/{variant}` loads the asset and its uses the viewer can see, with the full predicate in SQL, whether or not the asset exists. The domain's `grant_access` re-checks every use and issues an `AccessGrant`; `AssetFile`, the only reply that sends bytes, takes nothing else. DMs may fetch any asset; an unused one is DM-only.
+- Hidden and missing are the same 404, and the disk is read only after the grant. Files are sent `private, no-cache` with an ETag, so a browser revalidates each use and a narrowing applies at once.
+- An image is a restore unit (`image:<id>`, unkeyed like text): a revision that would show a hidden image needs `confirmWidening`.
+- The leak canary plants each file's ETag as a sentinel, entitled like the image, so a file served to the wrong viewer shows up in the scan.
+
+**Why.** SPEC §9 and INV-4. Joining the page's live visibility at read time means trashing, unpublishing or narrowing never leaves a stale grant behind (ADR-019).
+
+### ADR-108 Images are blocks in rich text (M5)
+**Decision.** The `image` node is a block with `assetId`, `alt`, `caption` (one line each, ≤500 characters, blank reads as none) and `size` (`small`, `medium` or `full`; default `medium`). It may stand wherever a block may, inside secret blocks, lists, quotes and table cells too, but not in pin descriptions. Players get it unchanged wherever they see its slot; its file follows ADR-107.
+
+**Why.** A block keeps captions and layout simple and fits SPEC §5.2's attributes. Nothing else in the node needs projecting: the slot decides, as for text.
+
 ## Search and feed
 
 ### ADR-038 One FTS5 table per viewer key (M7)

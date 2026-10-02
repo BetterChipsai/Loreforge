@@ -94,11 +94,14 @@ A milestone is done only when `cargo xtask ci` is green:
 - [x] **Done:** e2e (desktop + mobile): a Region → Site → Character chain (born there for everyone, living there for A only) shows the right inverses and derived lists to the DM, A and B; the canary covers every new field
 - [x] **Review (ADR-096–103):** 37 findings, 33 confirmed and fixed with regression tests, none critical; the restore check now covers relation gates
 
-## M5: Assets
-- [ ] Upload validation, derivatives with stripped metadata
-- [ ] `asset_refs` + access checks
-- [ ] Portraits/covers, editor images
-- [ ] Done: an image only in a hidden secret block → 404; a visible portrait loads
+## M5: Assets (in progress)
+- [x] Upload validation, derivatives with stripped metadata (ADR-106)
+- [x] `asset_refs` + access checks, canary and matrix coverage (ADR-107)
+- [x] Image blocks in rich text, the page image (ADR-105, ADR-108)
+- [ ] Web: portraits/covers, editor images (paste, drop, upload), image library
+- [x] Done (API): an image only in a hidden secret block → 404; a visible portrait loads (`tests/assets.rs`)
+- [ ] Done (e2e)
+- [ ] Review
 
 ## M6: Maps
 - [ ] Maps CRUD, tiling job, viewer
