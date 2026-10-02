@@ -1,0 +1,12 @@
+{
+  "db_name": "SQLite",
+  "query": "UPDATE pin_groups SET name = ?, color = ?, icon = ?, audience_kind = ?, audience_players = ?,\n                  default_on = ?\n           WHERE id = ?",
+  "describe": {
+    "columns": [],
+    "parameters": {
+      "Right": 7
+    },
+    "nullable": []
+  },
+  "hash": "209aae6371d759b79ac98eb4f5c3200161266638ca8d6407045077ba975724bf"
+}

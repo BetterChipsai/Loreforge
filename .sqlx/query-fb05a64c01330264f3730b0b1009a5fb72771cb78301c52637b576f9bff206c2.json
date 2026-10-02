@@ -1,0 +1,12 @@
+{
+  "db_name": "SQLite",
+  "query": "UPDATE pins SET x = ?, y = ?, label = ?, show_label = ?, icon = ?, color = ?, description = ?,\n                  link_page_id = ?, link_map_id = ?, floor_id = ?, group_id = ?, audience_kind = ?,\n                  audience_players = ?, updated_at = ?\n           WHERE id = ?",
+  "describe": {
+    "columns": [],
+    "parameters": {
+      "Right": 15
+    },
+    "nullable": []
+  },
+  "hash": "fb05a64c01330264f3730b0b1009a5fb72771cb78301c52637b576f9bff206c2"
+}

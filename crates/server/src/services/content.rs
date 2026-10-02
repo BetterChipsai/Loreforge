@@ -27,7 +27,7 @@ use crate::clock::DAY_MS;
 use crate::db::Db;
 use crate::http::ApiError;
 use crate::repo::audience::ViewerKey;
-use crate::repo::{assets, pages, relations, revisions, tags, universes, users};
+use crate::repo::{assets, maps, pages, relations, revisions, tags, universes, users};
 
 /// Autosaves by the same author within this window update one revision (SPEC §5.1).
 const COALESCE_MS: i64 = 10 * 60 * 1000;
@@ -95,18 +95,7 @@ pub async fn page_view(
         targets.extend(sheet.refs().into_iter().map(|reference| reference.target));
     }
     let targets: Vec<Uuid> = targets.into_iter().collect();
-    let mentions = pages::mention_targets(&mut *conn, &key, &targets)
-        .await?
-        .into_iter()
-        .map(|row| {
-            Ok(MentionCandidate {
-                node: row.node()?,
-                universe_audience: row.universe_audience()?,
-                image: row.image(),
-                summary: row.summary,
-            })
-        })
-        .collect::<Result<Vec<_>, ApiError>>()?;
+    let mentions = mention_candidates(&mut *conn, &key, &targets).await?;
     let backlink_rows = pages::backlink_candidates(&mut *conn, &key, id).await?;
     let mut backlinks = Vec::with_capacity(backlink_rows.len());
     let mut sessions: Vec<(SessionCandidate, Uuid)> = Vec::new();
@@ -191,6 +180,28 @@ pub async fn page_view(
         users::display_names_of(&mut *conn, &accounts).await?
     };
 
+    // Maps depicting the page, pins linking to it, and maps named in its map fields.
+    let depicting = maps::depicting(&mut *conn, &key, id)
+        .await?
+        .into_iter()
+        .map(maps::CandidateRow::into_candidate)
+        .collect::<Result<Vec<_>, _>>()?;
+    let placements = maps::placements(&mut *conn, &key, id)
+        .await?
+        .into_iter()
+        .map(maps::PlacementRow::into_candidate)
+        .collect::<Result<Vec<_>, _>>()?;
+    let named_maps: Vec<Uuid> = page
+        .sheet
+        .as_ref()
+        .map(|sheet| sheet.maps().into_iter().collect())
+        .unwrap_or_default();
+    let map_refs = maps::candidates(&mut *conn, &key, &named_maps)
+        .await?
+        .into_iter()
+        .map(maps::CandidateRow::into_candidate)
+        .collect::<Result<Vec<_>, _>>()?;
+
     let ctx = PageContext {
         universe: &universe,
         tree: &tree,
@@ -200,12 +211,53 @@ pub async fn page_view(
         residents: &residents,
         sessions: &sessions,
         names: &names,
+        depicting: &depicting,
+        placements: &placements,
+        map_refs: &map_refs,
     };
     project_page(viewer, &page, &ctx).ok_or_else(|| {
         // The SQL filter admitted the page but the projector refused it: fail closed.
         tracing::error!(page = %id, "visibility check disagrees with the SQL filter");
         ApiError::not_found()
     })
+}
+
+/// The pages among `ids` that exist, as mention targets: players get only pages they may see;
+/// DMs also get trashed ones, to flag references to them.
+pub async fn mention_candidates(
+    conn: &mut SqliteConnection,
+    key: &ViewerKey,
+    ids: &[Uuid],
+) -> Result<Vec<MentionCandidate>, ApiError> {
+    pages::mention_targets(&mut *conn, key, ids)
+        .await?
+        .into_iter()
+        .map(|row| {
+            Ok(MentionCandidate {
+                node: row.node()?,
+                universe_audience: row.universe_audience()?,
+                image: row.image(),
+                summary: row.summary,
+            })
+        })
+        .collect()
+}
+
+/// Checks that every map a sheet names exists (422 `unknown_map` otherwise).
+pub async fn check_maps(conn: &mut SqliteConnection, ids: BTreeSet<Uuid>) -> Result<(), ApiError> {
+    if ids.is_empty() {
+        return Ok(());
+    }
+    let wanted: Vec<Uuid> = ids.into_iter().collect();
+    let found = maps::existing(&mut *conn, &wanted).await?;
+    if found.len() != wanted.len() {
+        return Err(ApiError::invalid_field(
+            "unknown_map",
+            "A map field names a map that doesn't exist.",
+            "sheet",
+        ));
+    }
+    Ok(())
 }
 
 /// Every relation with `page` at either end, with both ends and their gates as stored (trashed
@@ -234,7 +286,7 @@ pub async fn validate_body_audiences(conn: &mut SqliteConnection, body: &Doc) ->
     Ok(())
 }
 
-async fn check_players(
+pub(crate) async fn check_players(
     conn: &mut SqliteConnection,
     audience: &Audience,
     field: &'static str,

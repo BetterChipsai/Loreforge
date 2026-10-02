@@ -1,0 +1,110 @@
+{
+  "db_name": "SQLite",
+  "query": "SELECT id AS \"id: Uuid\", map_id AS \"map_id: Uuid\", name, color, icon, audience_kind, audience_players,\n                  default_on AS \"default_on: bool\"\n           FROM pin_groups WHERE id = ?",
+  "describe": {
+    "columns": [
+      {
+        "name": "id: Uuid",
+        "ordinal": 0,
+        "type_info": "Blob",
+        "origin": {
+          "Table": {
+            "table": "pin_groups",
+            "name": "id"
+          }
+        }
+      },
+      {
+        "name": "map_id: Uuid",
+        "ordinal": 1,
+        "type_info": "Blob",
+        "origin": {
+          "Table": {
+            "table": "pin_groups",
+            "name": "map_id"
+          }
+        }
+      },
+      {
+        "name": "name",
+        "ordinal": 2,
+        "type_info": "Text",
+        "origin": {
+          "Table": {
+            "table": "pin_groups",
+            "name": "name"
+          }
+        }
+      },
+      {
+        "name": "color",
+        "ordinal": 3,
+        "type_info": "Text",
+        "origin": {
+          "Table": {
+            "table": "pin_groups",
+            "name": "color"
+          }
+        }
+      },
+      {
+        "name": "icon",
+        "ordinal": 4,
+        "type_info": "Text",
+        "origin": {
+          "Table": {
+            "table": "pin_groups",
+            "name": "icon"
+          }
+        }
+      },
+      {
+        "name": "audience_kind",
+        "ordinal": 5,
+        "type_info": "Text",
+        "origin": {
+          "Table": {
+            "table": "pin_groups",
+            "name": "audience_kind"
+          }
+        }
+      },
+      {
+        "name": "audience_players",
+        "ordinal": 6,
+        "type_info": "Text",
+        "origin": {
+          "Table": {
+            "table": "pin_groups",
+            "name": "audience_players"
+          }
+        }
+      },
+      {
+        "name": "default_on: bool",
+        "ordinal": 7,
+        "type_info": "Integer",
+        "origin": {
+          "Table": {
+            "table": "pin_groups",
+            "name": "default_on"
+          }
+        }
+      }
+    ],
+    "parameters": {
+      "Right": 1
+    },
+    "nullable": [
+      false,
+      false,
+      false,
+      false,
+      false,
+      false,
+      true,
+      false
+    ]
+  },
+  "hash": "38dc9c9c6d391bd63d37fd48271a054943161971213c848802940c1bbad063fe"
+}

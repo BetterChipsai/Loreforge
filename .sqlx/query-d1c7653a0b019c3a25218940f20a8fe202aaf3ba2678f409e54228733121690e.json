@@ -1,0 +1,194 @@
+{
+  "db_name": "SQLite",
+  "query": "SELECT m.id AS \"id: Uuid\", m.universe_id AS \"universe_id: Uuid\", m.title, m.description, m.base_label,\n                  m.audience_kind, m.audience_players, m.depicts_page_id AS \"depicts_page_id?: Uuid\",\n                  m.scale_distance, m.scale_unit, m.view_x, m.view_y, m.view_zoom, m.created_at, m.updated_at\n           FROM maps m\n           WHERE m.universe_id = ?3\n             AND (?1 OR m.audience_kind = 'all' OR (m.audience_kind = 'players'\n                 AND EXISTS (SELECT 1 FROM json_each(m.audience_players) WHERE value = ?2)))\n           ORDER BY m.title COLLATE NOCASE, m.id",
+  "describe": {
+    "columns": [
+      {
+        "name": "id: Uuid",
+        "ordinal": 0,
+        "type_info": "Blob",
+        "origin": {
+          "Table": {
+            "table": "maps",
+            "name": "id"
+          }
+        }
+      },
+      {
+        "name": "universe_id: Uuid",
+        "ordinal": 1,
+        "type_info": "Blob",
+        "origin": {
+          "Table": {
+            "table": "maps",
+            "name": "universe_id"
+          }
+        }
+      },
+      {
+        "name": "title",
+        "ordinal": 2,
+        "type_info": "Text",
+        "origin": {
+          "Table": {
+            "table": "maps",
+            "name": "title"
+          }
+        }
+      },
+      {
+        "name": "description",
+        "ordinal": 3,
+        "type_info": "Text",
+        "origin": {
+          "Table": {
+            "table": "maps",
+            "name": "description"
+          }
+        }
+      },
+      {
+        "name": "base_label",
+        "ordinal": 4,
+        "type_info": "Text",
+        "origin": {
+          "Table": {
+            "table": "maps",
+            "name": "base_label"
+          }
+        }
+      },
+      {
+        "name": "audience_kind",
+        "ordinal": 5,
+        "type_info": "Text",
+        "origin": {
+          "Table": {
+            "table": "maps",
+            "name": "audience_kind"
+          }
+        }
+      },
+      {
+        "name": "audience_players",
+        "ordinal": 6,
+        "type_info": "Text",
+        "origin": {
+          "Table": {
+            "table": "maps",
+            "name": "audience_players"
+          }
+        }
+      },
+      {
+        "name": "depicts_page_id?: Uuid",
+        "ordinal": 7,
+        "type_info": "Blob",
+        "origin": {
+          "Table": {
+            "table": "maps",
+            "name": "depicts_page_id"
+          }
+        }
+      },
+      {
+        "name": "scale_distance",
+        "ordinal": 8,
+        "type_info": "Float",
+        "origin": {
+          "Table": {
+            "table": "maps",
+            "name": "scale_distance"
+          }
+        }
+      },
+      {
+        "name": "scale_unit",
+        "ordinal": 9,
+        "type_info": "Text",
+        "origin": {
+          "Table": {
+            "table": "maps",
+            "name": "scale_unit"
+          }
+        }
+      },
+      {
+        "name": "view_x",
+        "ordinal": 10,
+        "type_info": "Float",
+        "origin": {
+          "Table": {
+            "table": "maps",
+            "name": "view_x"
+          }
+        }
+      },
+      {
+        "name": "view_y",
+        "ordinal": 11,
+        "type_info": "Float",
+        "origin": {
+          "Table": {
+            "table": "maps",
+            "name": "view_y"
+          }
+        }
+      },
+      {
+        "name": "view_zoom",
+        "ordinal": 12,
+        "type_info": "Float",
+        "origin": {
+          "Table": {
+            "table": "maps",
+            "name": "view_zoom"
+          }
+        }
+      },
+      {
+        "name": "created_at",
+        "ordinal": 13,
+        "type_info": "Integer",
+        "origin": {
+          "Table": {
+            "table": "maps",
+            "name": "created_at"
+          }
+        }
+      },
+      {
+        "name": "updated_at",
+        "ordinal": 14,
+        "type_info": "Integer",
+        "origin": {
+          "Table": {
+            "table": "maps",
+            "name": "updated_at"
+          }
+        }
+      }
+    ],
+    "parameters": {
+      "Right": 3
+    },
+    "nullable": [
+      false,
+      false,
+      false,
+      true,
+      true,
+      false,
+      true,
+      true,
+      true,
+      true,
+      true,
+      true,
+      true,
+      false,
+      false
+    ]
+  },
+  "hash": "d1c7653a0b019c3a25218940f20a8fe202aaf3ba2678f409e54228733121690e"
+}

@@ -340,7 +340,7 @@ pub async fn update_universe(
         (status = 204, description = "Deleted."),
         (status = 403, description = "Only DMs delete universes.", body = ErrorEnvelope),
         (status = 404, description = "No such universe.", body = ErrorEnvelope),
-        (status = 409, description = "The universe still has pages.", body = ErrorEnvelope),
+        (status = 409, description = "The universe still has pages or maps.", body = ErrorEnvelope),
     ),
 )]
 pub async fn delete_universe(
@@ -350,10 +350,10 @@ pub async fn delete_universe(
 ) -> Result<NoContent, ApiError> {
     authorize_content_write(&auth.viewer()).map_err(forbidden)?;
     let mut tx = begin_dm_write(&state, &auth).await?;
-    if universes::page_count(&mut *tx, id).await? > 0 {
+    if universes::content_count(&mut *tx, id).await? > 0 {
         return Err(ApiError::conflict(
             "universe_not_empty",
-            "Move or delete this universe's pages (and empty them from the trash) first.",
+            "Move or delete this universe's pages and maps (and empty the pages from the trash) first.",
         ));
     }
     if !universes::delete(&mut tx, id).await? {

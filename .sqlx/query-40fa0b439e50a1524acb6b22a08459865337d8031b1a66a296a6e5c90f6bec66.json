@@ -1,0 +1,12 @@
+{
+  "db_name": "SQLite",
+  "query": "UPDATE map_images SET status = 'ready', format = ? WHERE id = ?",
+  "describe": {
+    "columns": [],
+    "parameters": {
+      "Right": 2
+    },
+    "nullable": []
+  },
+  "hash": "40fa0b439e50a1524acb6b22a08459865337d8031b1a66a296a6e5c90f6bec66"
+}

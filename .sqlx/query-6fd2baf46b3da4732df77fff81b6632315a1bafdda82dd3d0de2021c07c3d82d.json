@@ -1,0 +1,12 @@
+{
+  "db_name": "SQLite",
+  "query": "UPDATE map_images SET status = 'failed', error = ? WHERE id = ? AND status = 'processing'",
+  "describe": {
+    "columns": [],
+    "parameters": {
+      "Right": 2
+    },
+    "nullable": []
+  },
+  "hash": "6fd2baf46b3da4732df77fff81b6632315a1bafdda82dd3d0de2021c07c3d82d"
+}

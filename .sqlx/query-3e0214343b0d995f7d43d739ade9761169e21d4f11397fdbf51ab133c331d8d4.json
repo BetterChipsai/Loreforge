@@ -1,0 +1,110 @@
+{
+  "db_name": "SQLite",
+  "query": "SELECT id AS \"id: Uuid\", map_id AS \"map_id: Uuid\", kind, name, audience_kind, audience_players,\n                  default_on AS \"default_on: bool\", opacity\n           FROM map_layers l\n           WHERE map_id = ?3\n             AND (?1 OR l.audience_kind = 'all' OR (l.audience_kind = 'players'\n                 AND EXISTS (SELECT 1 FROM json_each(l.audience_players) WHERE value = ?2)))\n           ORDER BY position, id",
+  "describe": {
+    "columns": [
+      {
+        "name": "id: Uuid",
+        "ordinal": 0,
+        "type_info": "Blob",
+        "origin": {
+          "Table": {
+            "table": "map_layers",
+            "name": "id"
+          }
+        }
+      },
+      {
+        "name": "map_id: Uuid",
+        "ordinal": 1,
+        "type_info": "Blob",
+        "origin": {
+          "Table": {
+            "table": "map_layers",
+            "name": "map_id"
+          }
+        }
+      },
+      {
+        "name": "kind",
+        "ordinal": 2,
+        "type_info": "Text",
+        "origin": {
+          "Table": {
+            "table": "map_layers",
+            "name": "kind"
+          }
+        }
+      },
+      {
+        "name": "name",
+        "ordinal": 3,
+        "type_info": "Text",
+        "origin": {
+          "Table": {
+            "table": "map_layers",
+            "name": "name"
+          }
+        }
+      },
+      {
+        "name": "audience_kind",
+        "ordinal": 4,
+        "type_info": "Text",
+        "origin": {
+          "Table": {
+            "table": "map_layers",
+            "name": "audience_kind"
+          }
+        }
+      },
+      {
+        "name": "audience_players",
+        "ordinal": 5,
+        "type_info": "Text",
+        "origin": {
+          "Table": {
+            "table": "map_layers",
+            "name": "audience_players"
+          }
+        }
+      },
+      {
+        "name": "default_on: bool",
+        "ordinal": 6,
+        "type_info": "Integer",
+        "origin": {
+          "Table": {
+            "table": "map_layers",
+            "name": "default_on"
+          }
+        }
+      },
+      {
+        "name": "opacity",
+        "ordinal": 7,
+        "type_info": "Float",
+        "origin": {
+          "Table": {
+            "table": "map_layers",
+            "name": "opacity"
+          }
+        }
+      }
+    ],
+    "parameters": {
+      "Right": 3
+    },
+    "nullable": [
+      false,
+      false,
+      false,
+      false,
+      false,
+      true,
+      false,
+      false
+    ]
+  },
+  "hash": "3e0214343b0d995f7d43d739ade9761169e21d4f11397fdbf51ab133c331d8d4"
+}

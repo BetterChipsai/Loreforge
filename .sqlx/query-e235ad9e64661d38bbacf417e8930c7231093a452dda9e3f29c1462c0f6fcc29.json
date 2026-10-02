@@ -1,0 +1,12 @@
+{
+  "db_name": "SQLite",
+  "query": "UPDATE pins SET x = x * ?, y = y * ? WHERE map_id = ?",
+  "describe": {
+    "columns": [],
+    "parameters": {
+      "Right": 3
+    },
+    "nullable": []
+  },
+  "hash": "e235ad9e64661d38bbacf417e8930c7231093a452dda9e3f29c1462c0f6fcc29"
+}

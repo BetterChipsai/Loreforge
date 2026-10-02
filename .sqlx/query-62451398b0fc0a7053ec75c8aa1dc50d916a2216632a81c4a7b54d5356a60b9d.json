@@ -1,0 +1,12 @@
+{
+  "db_name": "SQLite",
+  "query": "UPDATE maps SET updated_at = ?, updated_by = ? WHERE id = ?",
+  "describe": {
+    "columns": [],
+    "parameters": {
+      "Right": 3
+    },
+    "nullable": []
+  },
+  "hash": "62451398b0fc0a7053ec75c8aa1dc50d916a2216632a81c4a7b54d5356a60b9d"
+}

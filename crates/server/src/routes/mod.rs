@@ -11,6 +11,7 @@ pub mod assets;
 pub mod auth;
 pub mod health;
 pub mod invites;
+pub mod maps;
 pub mod pages;
 pub mod relations;
 pub mod search;
@@ -34,6 +35,7 @@ fn v1() -> OpenApiRouter<AppState> {
         .merge(pages::router())
         .merge(relations::router())
         .merge(assets::router())
+        .merge(maps::router())
         .merge(search::router())
         .merge(tags::router())
 }

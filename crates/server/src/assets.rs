@@ -37,7 +37,7 @@ const MAX_DECODE_BYTES: u64 = 512 * 1024 * 1024;
 /// The display file's longest side.
 const DISPLAY_SIDE: u32 = 2048;
 /// The thumbnail's longest side.
-const THUMB_SIDE: u32 = 320;
+pub(crate) const THUMB_SIDE: u32 = 320;
 const JPEG_QUALITY: u8 = 82;
 
 /// The two files kept for every asset.
@@ -67,9 +67,30 @@ pub enum UploadError {
     Unsupported,
     #[error("the image is larger than the server accepts")]
     TooLarge,
+    #[error("the map image is larger than the server accepts")]
+    MapTooLarge,
     #[error("could not read the upload: {0}")]
     Io(#[from] std::io::Error),
 }
+
+/// How large an image one kind of upload may be.
+#[derive(Debug, Clone, Copy)]
+pub(crate) struct ImageLimits {
+    pub max_side: u32,
+    pub max_pixels: u64,
+    /// The most memory the decode may allocate.
+    pub max_decode_bytes: u64,
+    /// The error for an image beyond these limits.
+    pub too_large: fn() -> UploadError,
+}
+
+/// Limits for uploaded assets (ADR-106).
+pub(crate) const ASSET_LIMITS: ImageLimits = ImageLimits {
+    max_side: MAX_SIDE,
+    max_pixels: MAX_PIXELS,
+    max_decode_bytes: MAX_DECODE_BYTES,
+    too_large: || UploadError::TooLarge,
+};
 
 impl From<UploadError> for ApiError {
     fn from(err: UploadError) -> Self {
@@ -84,6 +105,11 @@ impl From<UploadError> for ApiError {
                 "Images may be at most 16384 pixels on a side and 50 megapixels in all.",
                 "file",
             ),
+            UploadError::MapTooLarge => Self::invalid_field(
+                "map_image_too_large",
+                "Map images may be at most 32768 pixels on a side and 110 megapixels in all.",
+                "file",
+            ),
             UploadError::Io(err) => Self::internal(err),
         }
     }
@@ -91,7 +117,7 @@ impl From<UploadError> for ApiError {
 
 /// One re-encoded file.
 #[derive(Debug)]
-pub struct Encoded {
+pub(crate) struct Encoded {
     pub bytes: Vec<u8>,
     pub width: u32,
     pub height: u32,
@@ -101,8 +127,8 @@ pub struct Encoded {
 #[derive(Debug)]
 pub struct Derived {
     pub format: ImageFormat,
-    pub display: Encoded,
-    pub thumb: Encoded,
+    pub(crate) display: Encoded,
+    pub(crate) thumb: Encoded,
 }
 
 fn codec_of(path: &Path) -> Result<Codec, UploadError> {
@@ -158,41 +184,53 @@ fn check_webp_chunks(path: &Path) -> Result<(), UploadError> {
     Ok(())
 }
 
-/// Reads, checks and re-encodes an uploaded file. Blocking and memory-heavy: run it on a blocking
-/// thread while holding the image semaphore.
-pub fn derive(path: &Path) -> Result<Derived, UploadError> {
+/// Sniffs an upload and reads its size from the header alone, before any pixel is decoded.
+/// Refuses anything but the four formats, and images beyond `limits`.
+pub(crate) fn header(path: &Path, limits: &ImageLimits) -> Result<(Codec, u32, u32), UploadError> {
     let codec = codec_of(path)?;
     if codec == Codec::WebP {
         check_webp_chunks(path)?;
     }
-    // The header alone says how large the image is, before any pixel is decoded.
     let (width, height) = ImageReader::with_format(BufReader::new(std::fs::File::open(path)?), codec)
         .into_dimensions()
         .map_err(|_| UploadError::Unsupported)?;
     if width == 0 || height == 0 {
         return Err(UploadError::Unsupported);
     }
-    if width > MAX_SIDE || height > MAX_SIDE || u64::from(width) * u64::from(height) > MAX_PIXELS {
-        return Err(UploadError::TooLarge);
+    if width > limits.max_side
+        || height > limits.max_side
+        || u64::from(width) * u64::from(height) > limits.max_pixels
+    {
+        return Err((limits.too_large)());
     }
+    Ok((codec, width, height))
+}
+
+/// Decodes a checked upload under `limits`: the first frame of an animation, 8 bits per channel
+/// (RGBA only if it has an alpha channel), turned upright. Blocking and memory-heavy: run it on a
+/// blocking thread while holding the image semaphore.
+pub(crate) fn decode(path: &Path, limits: &ImageLimits) -> Result<DynamicImage, UploadError> {
+    let (codec, _, _) = header(path, limits)?;
     let mut reader = ImageReader::with_format(BufReader::new(std::fs::File::open(path)?), codec);
-    let mut limits = Limits::default();
-    limits.max_image_width = Some(MAX_SIDE);
-    limits.max_image_height = Some(MAX_SIDE);
-    limits.max_alloc = Some(MAX_DECODE_BYTES);
-    reader.limits(limits.clone());
+    let mut decode_limits = Limits::default();
+    decode_limits.max_image_width = Some(limits.max_side);
+    decode_limits.max_image_height = Some(limits.max_side);
+    decode_limits.max_alloc = Some(limits.max_decode_bytes);
+    reader.limits(decode_limits.clone());
     let mut decoder = reader.into_decoder().map_err(|_| UploadError::Unsupported)?;
     // `from_decoder` allocates the decoded image without charging the limits (unlike
     // `ImageReader::decode`): charge it here, so what the decoder allocates besides, such as a GIF
     // frame larger than its screen, must fit in the rest.
-    limits
+    decode_limits
         .reserve(decoder.total_bytes())
-        .map_err(|_| UploadError::TooLarge)?;
-    decoder.set_limits(limits).map_err(|_| UploadError::TooLarge)?;
+        .map_err(|_| (limits.too_large)())?;
+    decoder
+        .set_limits(decode_limits)
+        .map_err(|_| (limits.too_large)())?;
     let orientation = decoder.orientation().unwrap_or(Orientation::NoTransforms);
     // The first frame of an animation; every other format has just one.
     let image = DynamicImage::from_decoder(decoder).map_err(|err| match err {
-        ImageError::Limits(_) => UploadError::TooLarge,
+        ImageError::Limits(_) => (limits.too_large)(),
         _ => UploadError::Unsupported,
     })?;
 
@@ -205,16 +243,28 @@ pub fn derive(path: &Path) -> Result<Derived, UploadError> {
         DynamicImage::ImageRgb8(image.into_rgb8())
     };
     image.apply_orientation(orientation);
-    let display = fit(&image, DISPLAY_SIDE)?;
-    let thumb = fit(&display, THUMB_SIDE)?;
-    // PNG keeps real transparency; anything opaque becomes a (much smaller) JPEG.
+    Ok(image)
+}
+
+/// JPEG, or PNG when a pixel is actually transparent: PNG keeps real transparency, and anything
+/// opaque becomes a (much smaller) JPEG.
+pub(crate) fn format_for(image: &DynamicImage) -> ImageFormat {
     let transparent =
-        matches!(&display, DynamicImage::ImageRgba8(pixels) if pixels.pixels().any(|pixel| pixel[3] < 255));
-    let format = if transparent {
+        matches!(image, DynamicImage::ImageRgba8(pixels) if pixels.pixels().any(|pixel| pixel[3] < 255));
+    if transparent {
         ImageFormat::Png
     } else {
         ImageFormat::Jpeg
-    };
+    }
+}
+
+/// Reads, checks and re-encodes an uploaded file. Blocking and memory-heavy: run it on a blocking
+/// thread while holding the image semaphore.
+pub fn derive(path: &Path) -> Result<Derived, UploadError> {
+    let image = decode(path, &ASSET_LIMITS)?;
+    let display = fit(&image, DISPLAY_SIDE)?;
+    let thumb = fit(&display, THUMB_SIDE)?;
+    let format = format_for(&display);
     Ok(Derived {
         format,
         display: encode(&display, format)?,
@@ -223,7 +273,7 @@ pub fn derive(path: &Path) -> Result<Derived, UploadError> {
 }
 
 /// The image scaled down to fit `side` × `side` (never up).
-fn fit(image: &DynamicImage, side: u32) -> Result<DynamicImage, UploadError> {
+pub(crate) fn fit(image: &DynamicImage, side: u32) -> Result<DynamicImage, UploadError> {
     let (width, height) = (image.width(), image.height());
     if width <= side && height <= side {
         return Ok(image.clone());
@@ -235,7 +285,15 @@ fn fit(image: &DynamicImage, side: u32) -> Result<DynamicImage, UploadError> {
         let result = (f64::from(value) * scale).round() as u32;
         result.clamp(1, side)
     };
-    let (new_width, new_height) = (scaled(width), scaled(height));
+    resize(image, scaled(width), scaled(height))
+}
+
+/// The image scaled to exactly `new_width` × `new_height` (Lanczos3).
+pub(crate) fn resize(
+    image: &DynamicImage,
+    new_width: u32,
+    new_height: u32,
+) -> Result<DynamicImage, UploadError> {
     let pixel_type = match image {
         DynamicImage::ImageRgba8(_) => PixelType::U8x4,
         _ => PixelType::U8x3,
@@ -258,7 +316,7 @@ fn fit(image: &DynamicImage, side: u32) -> Result<DynamicImage, UploadError> {
     resized.ok_or(UploadError::Unsupported)
 }
 
-fn encode(image: &DynamicImage, format: ImageFormat) -> Result<Encoded, UploadError> {
+pub(crate) fn encode(image: &DynamicImage, format: ImageFormat) -> Result<Encoded, UploadError> {
     let mut bytes = Cursor::new(Vec::new());
     let (width, height) = (image.width(), image.height());
     let result = match format {

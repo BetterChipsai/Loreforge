@@ -99,6 +99,19 @@ opt-level = 3
 [profile.dev.package.image-webp]
 opt-level = 3
 
+# PNG encoding (thumbnails, map tiles, the demo pictures) compresses through these.
+[profile.dev.package.miniz_oxide]
+opt-level = 3
+
+[profile.dev.package.flate2]
+opt-level = 3
+
+[profile.dev.package.crc32fast]
+opt-level = 3
+
+[profile.dev.package.simd-adler32]
+opt-level = 3
+
 [profile.release]
 lto = "thin"
 codegen-units = 1

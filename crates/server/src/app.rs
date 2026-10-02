@@ -18,10 +18,11 @@ use crate::auth::session;
 use crate::config::Config;
 use crate::db::Db;
 use crate::http;
+use crate::maps::{MapJobs, MapStore};
 use crate::setup::SetupGate;
 use crate::{openapi, spa};
 
-/// JSON request bodies are small; upload routes set their own, larger limits (M5, M6).
+/// JSON request bodies are small; upload routes set their own, larger limits (ADR-106, ADR-111).
 const JSON_BODY_LIMIT: usize = 1024 * 1024;
 
 #[derive(Debug, Clone)]
@@ -37,6 +38,10 @@ pub struct AppState {
     pub assets: AssetStore,
     /// One large image decode at a time: decoding is the memory-hungry step (ADR-036).
     pub images: Arc<Semaphore>,
+    /// Where map and layer images live.
+    pub map_store: MapStore,
+    /// Map uploads waiting to be processed, and their progress.
+    pub map_jobs: MapJobs,
 }
 
 impl AppState {
@@ -51,16 +56,22 @@ impl AppState {
         rate_limits: RateLimitConfig,
     ) -> Self {
         let assets = AssetStore::new(&config.data_dir);
-        Self {
+        let map_store = MapStore::new(&config.data_dir);
+        let state = Self {
             assets,
             images: Arc::new(Semaphore::new(1)),
+            map_store,
+            map_jobs: MapJobs::new(),
             config: Arc::new(config),
             db,
             shutdown,
             setup: Arc::new(SetupGate::default()),
             limits: Arc::new(RateLimits::new(rate_limits)),
             passwords: Passwords::new(),
-        }
+        };
+        // The worker for map uploads; it stops with the server.
+        MapJobs::start(&state);
+        state
     }
 }
 

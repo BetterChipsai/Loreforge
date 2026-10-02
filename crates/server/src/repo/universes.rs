@@ -165,10 +165,11 @@ pub async fn update(
     Ok(())
 }
 
-/// Pages in the universe, trashed ones included.
-pub async fn page_count(exec: impl SqliteExecutor<'_>, id: Uuid) -> Result<i64, sqlx::Error> {
+/// Pages (trashed ones included) and maps in the universe.
+pub async fn content_count(exec: impl SqliteExecutor<'_>, id: Uuid) -> Result<i64, sqlx::Error> {
     sqlx::query_scalar!(
-        r#"SELECT count(*) AS "n!: i64" FROM pages WHERE universe_id = ?"#,
+        r#"SELECT (SELECT count(*) FROM pages WHERE universe_id = ?1)
+                + (SELECT count(*) FROM maps WHERE universe_id = ?1) AS "n!: i64""#,
         id
     )
     .fetch_one(exec)

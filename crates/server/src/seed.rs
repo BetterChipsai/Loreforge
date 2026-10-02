@@ -103,9 +103,9 @@ pub async fn seed(db: &Db, config: &Config, password: Option<String>) -> Result<
     client.send(Method::POST, "/api/v1/auth/logout", None).await?;
 
     let mut out = format!(
-        "Seeded the demo campaign: {} universes, {} pages, {} relations and {} images.\n\
+        "Seeded the demo campaign: {} universes, {} pages, {} relations, {} images and {} maps with {} pins.\n\
          Accounts: gamemaster (DM); mira, tobin and sela (players).\n",
-        counts.universes, counts.pages, counts.relations, counts.images
+        counts.universes, counts.pages, counts.relations, counts.images, counts.maps, counts.pins
     );
     if shared {
         out.push_str("Every demo account uses the password you entered.");
@@ -132,11 +132,14 @@ struct Counts {
     pages: usize,
     relations: usize,
     images: usize,
+    maps: usize,
+    pins: usize,
 }
 
 /// Requests to the in-process API, as a browser on `PUBLIC_URL` would send them.
 struct Client {
     router: Router,
+    state: AppState,
     origin: String,
     cookie: Option<String>,
 }
@@ -146,7 +149,8 @@ impl Client {
         let state = AppState::new(config.clone(), db.clone(), CancellationToken::new());
         let peer = SocketAddr::from((Ipv4Addr::LOCALHOST, 0));
         Self {
-            router: build_router(state).layer(MockConnectInfo(peer)),
+            router: build_router(state.clone()).layer(MockConnectInfo(peer)),
+            state,
             origin: config.public_origin.clone(),
             cookie: None,
         }
@@ -195,6 +199,25 @@ impl Client {
 
     /// Uploads a picture as the browser's image upload does, and returns its id.
     async fn upload(&self, filename: &str, png: &[u8]) -> Result<Uuid, CommandError> {
+        self.upload_to(Method::POST, "/api/v1/assets", filename, png)
+            .await
+    }
+
+    /// Uploads a map's or layer's image and waits until it is processed.
+    async fn map_image(&self, uri: &str, png: &[u8]) -> Result<(), CommandError> {
+        self.upload_to(Method::PUT, uri, "map.png", png).await?;
+        self.state.map_jobs.wait_idle().await;
+        Ok(())
+    }
+
+    /// Sends a file in a multipart form (field `file`), and returns the id in the reply.
+    async fn upload_to(
+        &self,
+        method: Method,
+        uri: &str,
+        filename: &str,
+        png: &[u8],
+    ) -> Result<Uuid, CommandError> {
         let boundary = "loreforge-seed-demo";
         let mut body = format!(
             "--{boundary}\r\nContent-Disposition: form-data; name=\"file\"; filename=\"{filename}\"\r\n\
@@ -205,12 +228,7 @@ impl Client {
         body.extend_from_slice(format!("\r\n--{boundary}--\r\n").as_bytes());
         let content_type = format!("multipart/form-data; boundary={boundary}");
         let response = self
-            .exchange(
-                Method::POST,
-                "/api/v1/assets",
-                Some(&content_type),
-                Body::from(body),
-            )
+            .exchange(method, uri, Some(&content_type), Body::from(body))
             .await?;
         let bytes = to_bytes(response.into_body(), 1 << 20)
             .await
@@ -376,6 +394,19 @@ impl Builder<'_> {
     async fn picture(&mut self, filename: &str, png: &[u8]) -> Result<Uuid, CommandError> {
         self.counts.images += 1;
         self.client.upload(filename, png).await
+    }
+
+    async fn map(&mut self, body: Value) -> Result<Uuid, CommandError> {
+        self.counts.maps += 1;
+        self.client.id("/api/v1/maps", body).await
+    }
+
+    /// Adds a layer, group or pin (`part` is `layers`, `groups` or `pins`).
+    async fn map_part(&mut self, map: Uuid, part: &str, body: Value) -> Result<Uuid, CommandError> {
+        if part == "pins" {
+            self.counts.pins += 1;
+        }
+        self.client.id(&format!("/api/v1/maps/{map}/{part}"), body).await
     }
 
     async fn relation(
@@ -969,6 +1000,20 @@ async fn campaign(client: &Client, players: &Players) -> Result<Counts, CommandE
             .await?;
     }
 
+    maps(
+        &mut b,
+        Places {
+            coast,
+            reach,
+            port,
+            goose,
+            ruins,
+            grimwood,
+        },
+        mira,
+    )
+    .await?;
+
     b.page(
         draft,
         NewPage::new("generic", "The sunken crown", dm_only())
@@ -980,6 +1025,172 @@ async fn campaign(client: &Client, players: &Players) -> Result<Counts, CommandE
     .await?;
 
     Ok(b.counts)
+}
+
+/// The places the demo maps show.
+struct Places {
+    coast: Uuid,
+    reach: Uuid,
+    port: Uuid,
+    goose: Uuid,
+    ruins: Uuid,
+    grimwood: Uuid,
+}
+
+/// Two maps (SPEC §8): the Ember Reach, large enough to be tiled, with towns, rumours for Mira and
+/// the DM's notes; and the Gilded Goose's floor plan, whose cellar only the DM sees.
+async fn maps(b: &mut Builder<'_>, places: Places, mira: Uuid) -> Result<(), CommandError> {
+    use Part::{Mention, Text};
+    let Places {
+        coast,
+        reach,
+        port,
+        goose,
+        ruins,
+        grimwood,
+    } = places;
+
+    let goose_map = b
+        .map(json!({
+            "universeId": coast, "title": "The Gilded Goose", "audience": everyone(),
+            "depictsPageId": goose, "baseLabel": "Taproom",
+            "description": doc(vec![text("Floor plan of the tavern, drawn by Tobin from memory.")]),
+        }))
+        .await?;
+    b.client
+        .map_image(
+            &format!("/api/v1/maps/{goose_map}/image"),
+            &pictures::floor_plan(0),
+        )
+        .await?;
+    let upstairs = b
+        .map_part(
+            goose_map,
+            "layers",
+            json!({"kind": "floor", "name": "Upstairs", "audience": everyone()}),
+        )
+        .await?;
+    let cellar = b
+        .map_part(
+            goose_map,
+            "layers",
+            json!({"kind": "floor", "name": "Cellar", "audience": dm_only()}),
+        )
+        .await?;
+    for (layer, plan) in [(upstairs, 1), (cellar, 2)] {
+        b.client
+            .map_image(
+                &format!("/api/v1/map-layers/{layer}/image"),
+                &pictures::floor_plan(plan),
+            )
+            .await?;
+    }
+    b.map_part(
+        goose_map,
+        "pins",
+        json!({"x": 300, "y": 420, "label": "Hearth", "icon": "flame", "color": "ochre", "audience": everyone(),
+               "description": doc(vec![text("The landlord's chair stands beside it.")])}),
+    )
+    .await?;
+    b.map_part(
+        goose_map,
+        "pins",
+        json!({"x": 880, "y": 250, "label": "Room 4", "icon": "bed", "floorId": upstairs, "audience": only(&[mira]),
+               "description": doc(vec![text("Where Mira found the note under the floorboard.")])}),
+    )
+    .await?;
+    b.map_part(
+        goose_map,
+        "pins",
+        json!({"x": 1040, "y": 640, "label": "Tunnel to the cove", "icon": "doorOpen", "color": "wax",
+               "floorId": cellar, "audience": everyone()}),
+    )
+    .await?;
+
+    let reach_map = b
+        .map(json!({
+            "universeId": coast, "title": "The Ember Reach", "audience": everyone(), "depictsPageId": reach,
+            "scale": {"distance": 0.05, "unit": "miles"},
+            "description": doc(vec![
+                para(&[Text("The coast from "), Mention(port, "Port Emberly"), Text(" to the salt marshes.")]),
+                secret(dm_only(), "Not on any chart", vec![text("The drowned temple lies off the southern cliffs.")]),
+            ]),
+        }))
+        .await?;
+    b.client
+        .map_image(
+            &format!("/api/v1/maps/{reach_map}/image"),
+            &pictures::reach_map(4400, 2800),
+        )
+        .await?;
+    let borders = b
+        .map_part(
+            reach_map,
+            "layers",
+            json!({"kind": "overlay", "name": "Borders", "audience": everyone(), "defaultOn": true, "opacity": 0.7}),
+        )
+        .await?;
+    b.client
+        .map_image(
+            &format!("/api/v1/map-layers/{borders}/image"),
+            &pictures::borders(1100, 700),
+        )
+        .await?;
+    let towns = b
+        .map_part(
+            reach_map,
+            "groups",
+            json!({"name": "Towns", "icon": "castle", "color": "sea", "audience": everyone()}),
+        )
+        .await?;
+    let rumours = b
+        .map_part(
+            reach_map,
+            "groups",
+            json!({"name": "Rumours", "icon": "eye", "color": "plum", "audience": only(&[mira])}),
+        )
+        .await?;
+    let notes = b
+        .map_part(
+            reach_map,
+            "groups",
+            json!({"name": "DM notes", "icon": "key", "color": "wax", "defaultOn": true}),
+        )
+        .await?;
+    for pin in [
+        json!({"x": 2060, "y": 1290, "label": "Port Emberly", "groupId": towns, "link": {"page": port},
+               "audience": everyone()}),
+        json!({"x": 2120, "y": 1340, "label": "The Gilded Goose", "icon": "beer", "groupId": towns,
+               "link": {"map": goose_map}, "showLabel": false, "audience": everyone()}),
+        json!({"x": 1210, "y": 1610, "label": "Wreck of the Saltmaiden", "icon": "ship", "color": "slate",
+               "audience": everyone(), "description": doc(vec![text("Her masts still show at low tide.")])}),
+        json!({"x": 3320, "y": 880, "label": "The Grimwood", "groupId": rumours, "link": {"page": grimwood},
+               "icon": "trees", "audience": everyone()}),
+        json!({"x": 1790, "y": 2150, "label": "Ashfall Ruins", "icon": "skull", "link": {"page": ruins},
+               "description": doc(vec![text("Uncovered by the lowest tide of the month.")])}),
+        json!({"x": 1990, "y": 1450, "label": "Smugglers' cove", "groupId": notes, "audience": everyone(),
+               "description": doc(vec![para(&[Text("Reached through the cellar of "), Mention(goose, "the Goose"), Text(".")])])}),
+    ] {
+        b.map_part(reach_map, "pins", pin).await?;
+    }
+
+    // The main map of the Reach, and the Goose's floor plan, in their sheets.
+    for (page, map) in [(reach, reach_map), (goose, goose_map)] {
+        let view = b
+            .client
+            .send(Method::GET, &format!("/api/v1/pages/{page}"), None)
+            .await?;
+        let mut sheet = view["sheet"].clone();
+        sheet["quickFacts"]["mainMap"] = json!({"value": map});
+        b.client
+            .send(
+                Method::PATCH,
+                &format!("/api/v1/pages/{page}"),
+                Some(json!({"version": view["dm"]["version"], "sheet": sheet})),
+            )
+            .await?;
+    }
+    Ok(())
 }
 
 /// Pictures for the demo, drawn in code so the repository holds no binary files.
@@ -1069,6 +1280,116 @@ mod pictures {
                 mix([sea[0], sea[1], sea[2]], [200, 210, 220], 0.35)
             } else {
                 sea
+            }
+        });
+        png(&image)
+    }
+
+    /// A coastline seen from above: sea, shore, lowland, hills and mountains, from a few
+    /// overlapping waves (the same map every time).
+    pub fn reach_map(width: u32, height: u32) -> Vec<u8> {
+        let (w, h) = (width as f32, height as f32);
+        // The waves along each axis, computed once per row and column (millions of pixels).
+        let rows: Vec<(f32, f32, f32)> = (0..height)
+            .map(|y| {
+                let v = y as f32 / h;
+                let coast =
+                    0.42 + 0.07 * (v * 9.0).sin() + 0.035 * (v * 23.0 + 1.3).sin() + 0.015 * (v * 61.0).sin();
+                (coast, (v * 13.0).cos(), (v * 89.0).sin())
+            })
+            .collect();
+        let columns: Vec<(f32, f32)> = (0..width)
+            .map(|x| {
+                let u = x as f32 / w;
+                ((u * 17.0).sin(), (u * 97.0).cos())
+            })
+            .collect();
+        let image = RgbImage::from_fn(width, height, |x, y| {
+            let (u, v) = (x as f32 / w, y as f32 / h);
+            let (coast, row_a, row_b) = rows[y as usize];
+            let (column_a, column_b) = columns[x as usize];
+            let land = (u - coast) * 3.2
+                + 0.18 * column_a * row_a
+                + 0.07 * ((u + v) * 41.0).sin()
+                + 0.03 * column_b * row_b;
+            if land < 0.0 {
+                return mix([20, 44, 74], [62, 112, 140], (1.0 + land * 1.6).clamp(0.0, 1.0));
+            }
+            if land < 0.04 {
+                return Rgb([206, 192, 150]);
+            }
+            if land < 0.9 {
+                return mix([92, 130, 78], [70, 104, 62], land);
+            }
+            if land < 1.5 {
+                return mix([112, 120, 84], [126, 116, 96], (land - 0.9) / 0.6);
+            }
+            mix(
+                [140, 136, 132],
+                [236, 236, 240],
+                ((land - 1.5) / 0.6).clamp(0.0, 1.0),
+            )
+        });
+        png(&image)
+    }
+
+    /// Province borders as dashed lines on a transparent sheet, to lay over the Reach.
+    pub fn borders(width: u32, height: u32) -> Vec<u8> {
+        let (w, h) = (width as f32, height as f32);
+        let image = image::RgbaImage::from_fn(width, height, |x, y| {
+            let (u, v) = (x as f32 / w, y as f32 / h);
+            let lines = [
+                (u - (0.55 + 0.05 * (v * 7.0).sin())).abs() * w,
+                (v - (0.46 + 0.04 * (u * 9.0).cos())).abs() * h,
+            ];
+            let dash = ((x + y) / 14) % 2 == 0;
+            if dash && u > 0.45 && lines.iter().any(|distance| *distance < 2.5) {
+                image::Rgba([160, 40, 60, 230])
+            } else {
+                image::Rgba([0, 0, 0, 0])
+            }
+        });
+        let mut bytes = Cursor::new(Vec::new());
+        image
+            .write_to(&mut bytes, ImageFormat::Png)
+            .expect("an in-memory PNG always encodes");
+        bytes.into_inner()
+    }
+
+    /// A floor plan of the Gilded Goose: `level` 0 is the taproom, 1 upstairs, 2 the cellar.
+    pub fn floor_plan(level: u32) -> Vec<u8> {
+        let rooms: &[(u32, u32, u32, u32)] = match level {
+            0 => &[
+                (80, 80, 640, 560),
+                (720, 80, 1120, 360),
+                (720, 360, 1120, 720),
+                (80, 560, 640, 720),
+            ],
+            1 => &[
+                (80, 80, 420, 400),
+                (420, 80, 760, 400),
+                (760, 80, 1120, 400),
+                (80, 400, 1120, 720),
+            ],
+            _ => &[(80, 80, 900, 720), (900, 520, 1120, 720)],
+        };
+        let floor = [[204, 198, 184], [196, 204, 210], [150, 156, 160]][level.min(2) as usize];
+        let image = RgbImage::from_fn(1200, 800, |x, y| {
+            let inside = rooms.iter().find(|(left, top, right, bottom)| {
+                (*left..*right).contains(&x) && (*top..*bottom).contains(&y)
+            });
+            match inside {
+                Some((left, top, right, bottom)) => {
+                    let wall = x - left < 8 || right - x <= 8 || y - top < 8 || bottom - y <= 8;
+                    if wall {
+                        Rgb([46, 52, 62])
+                    } else if (x / 40 + y / 40) % 2 == 0 {
+                        Rgb(floor)
+                    } else {
+                        mix(floor, [120, 120, 120], 0.12)
+                    }
+                }
+                None => Rgb([28, 32, 40]),
             }
         });
         png(&image)

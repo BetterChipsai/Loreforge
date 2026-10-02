@@ -1,0 +1,12 @@
+{
+  "db_name": "SQLite",
+  "query": "UPDATE maps SET title = ?, description = ?, base_label = ?, audience_kind = ?, audience_players = ?,\n                  depicts_page_id = ?, scale_distance = ?, scale_unit = ?, view_x = ?, view_y = ?, view_zoom = ?,\n                  updated_at = ?, updated_by = ?\n           WHERE id = ?",
+  "describe": {
+    "columns": [],
+    "parameters": {
+      "Right": 14
+    },
+    "nullable": []
+  },
+  "hash": "6043fe172d0d62dcd6997ee43373759857e0a148552cb76ed252d99f84d928ce"
+}

@@ -1,0 +1,12 @@
+{
+  "db_name": "SQLite",
+  "query": "UPDATE pin_groups SET position = ? WHERE id = ? AND map_id = ?",
+  "describe": {
+    "columns": [],
+    "parameters": {
+      "Right": 3
+    },
+    "nullable": []
+  },
+  "hash": "f3186a9439ce67b312e38c982e63c4cfea3785bc6f77efea51a5cb41330c1578"
+}

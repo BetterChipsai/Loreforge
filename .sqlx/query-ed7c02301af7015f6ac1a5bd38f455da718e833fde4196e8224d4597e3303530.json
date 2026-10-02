@@ -1,0 +1,110 @@
+{
+  "db_name": "SQLite",
+  "query": "SELECT id AS \"id: Uuid\", map_id AS \"map_id: Uuid\", name, color, icon, audience_kind, audience_players,\n                  default_on AS \"default_on: bool\"\n           FROM pin_groups g\n           WHERE map_id = ?3\n             AND (?1 OR g.audience_kind = 'all' OR (g.audience_kind = 'players'\n                 AND EXISTS (SELECT 1 FROM json_each(g.audience_players) WHERE value = ?2)))\n           ORDER BY position, id",
+  "describe": {
+    "columns": [
+      {
+        "name": "id: Uuid",
+        "ordinal": 0,
+        "type_info": "Blob",
+        "origin": {
+          "Table": {
+            "table": "pin_groups",
+            "name": "id"
+          }
+        }
+      },
+      {
+        "name": "map_id: Uuid",
+        "ordinal": 1,
+        "type_info": "Blob",
+        "origin": {
+          "Table": {
+            "table": "pin_groups",
+            "name": "map_id"
+          }
+        }
+      },
+      {
+        "name": "name",
+        "ordinal": 2,
+        "type_info": "Text",
+        "origin": {
+          "Table": {
+            "table": "pin_groups",
+            "name": "name"
+          }
+        }
+      },
+      {
+        "name": "color",
+        "ordinal": 3,
+        "type_info": "Text",
+        "origin": {
+          "Table": {
+            "table": "pin_groups",
+            "name": "color"
+          }
+        }
+      },
+      {
+        "name": "icon",
+        "ordinal": 4,
+        "type_info": "Text",
+        "origin": {
+          "Table": {
+            "table": "pin_groups",
+            "name": "icon"
+          }
+        }
+      },
+      {
+        "name": "audience_kind",
+        "ordinal": 5,
+        "type_info": "Text",
+        "origin": {
+          "Table": {
+            "table": "pin_groups",
+            "name": "audience_kind"
+          }
+        }
+      },
+      {
+        "name": "audience_players",
+        "ordinal": 6,
+        "type_info": "Text",
+        "origin": {
+          "Table": {
+            "table": "pin_groups",
+            "name": "audience_players"
+          }
+        }
+      },
+      {
+        "name": "default_on: bool",
+        "ordinal": 7,
+        "type_info": "Integer",
+        "origin": {
+          "Table": {
+            "table": "pin_groups",
+            "name": "default_on"
+          }
+        }
+      }
+    ],
+    "parameters": {
+      "Right": 3
+    },
+    "nullable": [
+      false,
+      false,
+      false,
+      false,
+      false,
+      false,
+      true,
+      false
+    ]
+  },
+  "hash": "ed7c02301af7015f6ac1a5bd38f455da718e833fde4196e8224d4597e3303530"
+}

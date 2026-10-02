@@ -1,0 +1,12 @@
+{
+  "db_name": "SQLite",
+  "query": "INSERT INTO map_layers (id, map_id, kind, name, audience_kind, audience_players, default_on, opacity,\n                                   position, created_at)\n           VALUES (?, ?, ?, ?, ?, ?, ?, ?,\n                   (SELECT coalesce(max(position), -1) + 1 FROM map_layers WHERE map_id = ?), ?)",
+  "describe": {
+    "columns": [],
+    "parameters": {
+      "Right": 10
+    },
+    "nullable": []
+  },
+  "hash": "2ebcffe495c6523e05c93adac9b04678baa1db4c3ca0813a3ed0f72c0bfa035f"
+}

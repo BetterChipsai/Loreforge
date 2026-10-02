@@ -4,6 +4,7 @@
 pub mod assets;
 pub mod audience;
 pub mod invites;
+pub mod maps;
 pub mod pages;
 pub mod relations;
 pub mod resets;

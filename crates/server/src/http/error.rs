@@ -6,6 +6,7 @@ use std::error::Error as StdError;
 use axum::http::{HeaderValue, StatusCode, header};
 use axum::response::{IntoResponse, Response};
 use loreforge_domain::accounts::AccountInputError;
+use loreforge_domain::maps::MapInputError;
 use loreforge_domain::pages::ContentInputError;
 use loreforge_domain::views::{ErrorBody, ErrorEnvelope};
 use loreforge_domain::visibility::Projected;
@@ -85,6 +86,22 @@ pub const ERROR_CODES: &[&str] = &[
     "upload_too_large",
     "unsupported_image",
     "image_too_large",
+    // Maps (M6).
+    "invalid_map_name",
+    "invalid_pin_label",
+    "invalid_base_label",
+    "invalid_position",
+    "invalid_opacity",
+    "invalid_scale",
+    "invalid_view",
+    "invalid_depicts",
+    "invalid_floor",
+    "invalid_group",
+    "invalid_link",
+    "invalid_order",
+    "map_has_no_image",
+    "unknown_map",
+    "map_image_too_large",
     // View as player.
     "view_as_not_allowed",
     "view_as_invalid",
@@ -273,6 +290,12 @@ impl From<ContentInputError> for ApiError {
             ContentInputError::InvalidImage => "Image descriptions are at most 500 characters on one line.",
         };
         Self::invalid_field(err.code(), message, err.field())
+    }
+}
+
+impl From<MapInputError> for ApiError {
+    fn from(err: MapInputError) -> Self {
+        Self::invalid_field(err.code(), err.message(), err.field())
     }
 }
 

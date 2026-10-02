@@ -1,0 +1,218 @@
+{
+  "db_name": "SQLite",
+  "query": "SELECT m.id AS \"map_id: Uuid\", m.title AS map_title, m.audience_kind AS map_audience_kind,\n                  m.audience_players AS map_audience_players,\n                  u.audience_kind AS universe_audience_kind, u.audience_players AS universe_audience_players,\n                  p.id AS \"pin_id: Uuid\", p.label, p.audience_kind, p.audience_players,\n                  p.group_id AS \"group_id?: Uuid\", g.audience_kind AS \"group_audience_kind?\",\n                  g.audience_players AS \"group_audience_players?\",\n                  p.floor_id AS \"floor_id?: Uuid\", f.kind AS \"floor_kind?\", f.audience_kind AS \"floor_audience_kind?\",\n                  f.audience_players AS \"floor_audience_players?\"\n           FROM pins p\n           JOIN maps m ON m.id = p.map_id\n           JOIN universes u ON u.id = m.universe_id\n           LEFT JOIN pin_groups g ON g.id = p.group_id\n           LEFT JOIN map_layers f ON f.id = p.floor_id\n           WHERE p.link_page_id = ?3\n             AND (?1 OR (\n                 (u.audience_kind = 'all' OR (u.audience_kind = 'players'\n                     AND EXISTS (SELECT 1 FROM json_each(u.audience_players) WHERE value = ?2)))\n                 AND (m.audience_kind = 'all' OR (m.audience_kind = 'players'\n                     AND EXISTS (SELECT 1 FROM json_each(m.audience_players) WHERE value = ?2)))\n                 AND (p.audience_kind = 'all' OR (p.audience_kind = 'players'\n                     AND EXISTS (SELECT 1 FROM json_each(p.audience_players) WHERE value = ?2)))\n                 AND (p.group_id IS NULL OR g.audience_kind = 'all' OR (g.audience_kind = 'players'\n                     AND EXISTS (SELECT 1 FROM json_each(g.audience_players) WHERE value = ?2)))\n                 AND (p.floor_id IS NULL OR (f.kind = 'floor' AND (f.audience_kind = 'all'\n                     OR (f.audience_kind = 'players'\n                         AND EXISTS (SELECT 1 FROM json_each(f.audience_players) WHERE value = ?2)))))))",
+  "describe": {
+    "columns": [
+      {
+        "name": "map_id: Uuid",
+        "ordinal": 0,
+        "type_info": "Blob",
+        "origin": {
+          "Table": {
+            "table": "maps",
+            "name": "id"
+          }
+        }
+      },
+      {
+        "name": "map_title",
+        "ordinal": 1,
+        "type_info": "Text",
+        "origin": {
+          "Table": {
+            "table": "maps",
+            "name": "title"
+          }
+        }
+      },
+      {
+        "name": "map_audience_kind",
+        "ordinal": 2,
+        "type_info": "Text",
+        "origin": {
+          "Table": {
+            "table": "maps",
+            "name": "audience_kind"
+          }
+        }
+      },
+      {
+        "name": "map_audience_players",
+        "ordinal": 3,
+        "type_info": "Text",
+        "origin": {
+          "Table": {
+            "table": "maps",
+            "name": "audience_players"
+          }
+        }
+      },
+      {
+        "name": "universe_audience_kind",
+        "ordinal": 4,
+        "type_info": "Text",
+        "origin": {
+          "Table": {
+            "table": "universes",
+            "name": "audience_kind"
+          }
+        }
+      },
+      {
+        "name": "universe_audience_players",
+        "ordinal": 5,
+        "type_info": "Text",
+        "origin": {
+          "Table": {
+            "table": "universes",
+            "name": "audience_players"
+          }
+        }
+      },
+      {
+        "name": "pin_id: Uuid",
+        "ordinal": 6,
+        "type_info": "Blob",
+        "origin": {
+          "Table": {
+            "table": "pins",
+            "name": "id"
+          }
+        }
+      },
+      {
+        "name": "label",
+        "ordinal": 7,
+        "type_info": "Text",
+        "origin": {
+          "Table": {
+            "table": "pins",
+            "name": "label"
+          }
+        }
+      },
+      {
+        "name": "audience_kind",
+        "ordinal": 8,
+        "type_info": "Text",
+        "origin": {
+          "Table": {
+            "table": "pins",
+            "name": "audience_kind"
+          }
+        }
+      },
+      {
+        "name": "audience_players",
+        "ordinal": 9,
+        "type_info": "Text",
+        "origin": {
+          "Table": {
+            "table": "pins",
+            "name": "audience_players"
+          }
+        }
+      },
+      {
+        "name": "group_id?: Uuid",
+        "ordinal": 10,
+        "type_info": "Blob",
+        "origin": {
+          "Table": {
+            "table": "pins",
+            "name": "group_id"
+          }
+        }
+      },
+      {
+        "name": "group_audience_kind?",
+        "ordinal": 11,
+        "type_info": "Text",
+        "origin": {
+          "Table": {
+            "table": "pin_groups",
+            "name": "audience_kind"
+          }
+        }
+      },
+      {
+        "name": "group_audience_players?",
+        "ordinal": 12,
+        "type_info": "Text",
+        "origin": {
+          "Table": {
+            "table": "pin_groups",
+            "name": "audience_players"
+          }
+        }
+      },
+      {
+        "name": "floor_id?: Uuid",
+        "ordinal": 13,
+        "type_info": "Blob",
+        "origin": {
+          "Table": {
+            "table": "pins",
+            "name": "floor_id"
+          }
+        }
+      },
+      {
+        "name": "floor_kind?",
+        "ordinal": 14,
+        "type_info": "Text",
+        "origin": {
+          "Table": {
+            "table": "map_layers",
+            "name": "kind"
+          }
+        }
+      },
+      {
+        "name": "floor_audience_kind?",
+        "ordinal": 15,
+        "type_info": "Text",
+        "origin": {
+          "Table": {
+            "table": "map_layers",
+            "name": "audience_kind"
+          }
+        }
+      },
+      {
+        "name": "floor_audience_players?",
+        "ordinal": 16,
+        "type_info": "Text",
+        "origin": {
+          "Table": {
+            "table": "map_layers",
+            "name": "audience_players"
+          }
+        }
+      }
+    ],
+    "parameters": {
+      "Right": 3
+    },
+    "nullable": [
+      false,
+      false,
+      false,
+      true,
+      false,
+      true,
+      false,
+      false,
+      false,
+      true,
+      true,
+      true,
+      true,
+      true,
+      true,
+      true,
+      true
+    ]
+  },
+  "hash": "0fc4c04d6ad050c757df008f6d926b515f5d9113096c4003244d9349163b42bd"
+}

@@ -1,0 +1,12 @@
+{
+  "db_name": "SQLite",
+  "query": "DELETE FROM map_images WHERE map_id = ? AND layer_id IS ? AND status != 'ready'",
+  "describe": {
+    "columns": [],
+    "parameters": {
+      "Right": 2
+    },
+    "nullable": []
+  },
+  "hash": "c8cd53744ac37551f293c97fc03d790a3a6b8a920e2d1708aa0b42f0cf402980"
+}

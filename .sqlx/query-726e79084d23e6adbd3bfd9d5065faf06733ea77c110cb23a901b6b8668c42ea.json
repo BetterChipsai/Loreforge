@@ -1,0 +1,12 @@
+{
+  "db_name": "SQLite",
+  "query": "INSERT INTO map_images (id, map_id, layer_id, width, height, format, status, error, created_at, created_by)\n           VALUES (?, ?, ?, ?, ?, NULL, 'processing', NULL, ?, ?)",
+  "describe": {
+    "columns": [],
+    "parameters": {
+      "Right": 7
+    },
+    "nullable": []
+  },
+  "hash": "726e79084d23e6adbd3bfd9d5065faf06733ea77c110cb23a901b6b8668c42ea"
+}

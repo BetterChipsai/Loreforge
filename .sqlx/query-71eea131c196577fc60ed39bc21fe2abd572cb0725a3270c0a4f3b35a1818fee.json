@@ -1,6 +1,6 @@
 {
   "db_name": "SQLite",
-  "query": "SELECT count(*) AS \"n!: i64\" FROM pages WHERE universe_id = ?",
+  "query": "SELECT (SELECT count(*) FROM pages WHERE universe_id = ?1)\n                + (SELECT count(*) FROM maps WHERE universe_id = ?1) AS \"n!: i64\"",
   "describe": {
     "columns": [
       {
@@ -14,8 +14,8 @@
       "Right": 1
     },
     "nullable": [
-      false
+      null
     ]
   },
-  "hash": "e34144c62f7f5f6bb8ef951fe8c44701fa154894852b59df8fb4f8be2cbcbaa3"
+  "hash": "71eea131c196577fc60ed39bc21fe2abd572cb0725a3270c0a4f3b35a1818fee"
 }

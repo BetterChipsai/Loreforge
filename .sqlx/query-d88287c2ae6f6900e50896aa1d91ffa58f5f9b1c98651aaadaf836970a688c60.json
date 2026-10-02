@@ -1,0 +1,12 @@
+{
+  "db_name": "SQLite",
+  "query": "UPDATE map_layers SET name = ?, audience_kind = ?, audience_players = ?, default_on = ?, opacity = ?\n           WHERE id = ?",
+  "describe": {
+    "columns": [],
+    "parameters": {
+      "Right": 6
+    },
+    "nullable": []
+  },
+  "hash": "d88287c2ae6f6900e50896aa1d91ffa58f5f9b1c98651aaadaf836970a688c60"
+}

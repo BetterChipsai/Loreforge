@@ -35,6 +35,15 @@ impl<T: Serialize> Reply<T> {
         }
     }
 
+    /// 202: the request was taken and finishes in the background (map image processing).
+    pub fn accepted(body: Projected<T>) -> Self {
+        Self {
+            status: StatusCode::ACCEPTED,
+            body,
+            headers: HeaderMap::new(),
+        }
+    }
+
     /// Adds a response header (used for `Set-Cookie`). May be called repeatedly.
     pub fn with_header(mut self, name: HeaderName, value: HeaderValue) -> Self {
         self.headers.append(name, value);

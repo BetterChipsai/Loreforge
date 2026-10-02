@@ -1,0 +1,12 @@
+{
+  "db_name": "SQLite",
+  "query": "INSERT INTO pin_groups (id, map_id, name, color, icon, audience_kind, audience_players, default_on,\n                                   position, created_at)\n           VALUES (?, ?, ?, ?, ?, ?, ?, ?,\n                   (SELECT coalesce(max(position), -1) + 1 FROM pin_groups WHERE map_id = ?), ?)",
+  "describe": {
+    "columns": [],
+    "parameters": {
+      "Right": 10
+    },
+    "nullable": []
+  },
+  "hash": "5873880a8f4d41ae1d01d60bc8a35e9aa35a5697f4e0d54ec81884dc137b6491"
+}

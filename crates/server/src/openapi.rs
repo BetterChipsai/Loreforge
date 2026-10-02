@@ -32,6 +32,7 @@ pub const SESSION_SCHEME: &str = "session";
         (name = "search", description = "Search over the pages the viewer can see."),
         (name = "tags", description = "Tag management for DMs."),
         (name = "assets", description = "Uploaded images and their files."),
+        (name = "maps", description = "Maps, their floors, overlays, pin groups and pins, and their image files."),
     ),
 )]
 pub struct ApiDoc;

@@ -57,11 +57,11 @@ fn forbidden(_: loreforge_domain::accounts::NotPermitted) -> ApiError {
     ApiError::forbidden()
 }
 
-fn invalid_upload() -> ApiError {
+pub(crate) fn invalid_upload() -> ApiError {
     ApiError::bad_request("invalid_upload", "Send one image in the form field `file`.")
 }
 
-fn too_large() -> ApiError {
+pub(crate) fn too_large() -> ApiError {
     ApiError::new(
         StatusCode::PAYLOAD_TOO_LARGE,
         "upload_too_large",
@@ -69,11 +69,28 @@ fn too_large() -> ApiError {
     )
 }
 
-/// Streams the `file` field to a spool file, stopping at the upload limit. Returns it with the
-/// name the browser gave the file. Every field's bytes count against the limit, other fields'
-/// too; the body as a whole stops a little above it (see [`upload_asset`]).
-async fn receive(state: &AppState, multipart: &mut Multipart) -> Result<(NamedTempFile, String), ApiError> {
-    let limit = state.config.max_upload_bytes;
+/// Reads an upload form whose body as a whole stops a little above `limit`, so a preamble or part
+/// headers that never end can't pile up in memory, outside any field.
+pub(crate) async fn upload_form(
+    state: &AppState,
+    request: Request,
+    limit: u64,
+) -> Result<Multipart, ApiError> {
+    let cap = usize::try_from(limit + FORM_OVERHEAD).unwrap_or(usize::MAX);
+    let request = request.map(|body| Body::new(Limited::new(body, cap)));
+    Multipart::from_request(request, state)
+        .await
+        .map_err(|_| invalid_upload())
+}
+
+/// Streams the `file` field to a spool file in `dir`, stopping at `limit` bytes. Returns it with
+/// the name the browser gave the file. Every field's bytes count against the limit, other fields'
+/// too; the body as a whole stops a little above it ([`upload_form`]).
+pub(crate) async fn receive(
+    multipart: &mut Multipart,
+    limit: u64,
+    dir: &std::path::Path,
+) -> Result<(NamedTempFile, String), ApiError> {
     let mut received: u64 = 0;
     let read_error = |err: MultipartError| {
         if err.status() == StatusCode::PAYLOAD_TOO_LARGE {
@@ -93,11 +110,8 @@ async fn receive(state: &AppState, multipart: &mut Multipart) -> Result<(NamedTe
             continue;
         }
         let filename = field.file_name().unwrap_or_default().to_owned();
-        let dir = state.assets.spool_dir();
-        tokio::fs::create_dir_all(&dir)
-            .await
-            .map_err(ApiError::internal)?;
-        let spool = NamedTempFile::new_in(&dir).map_err(ApiError::internal)?;
+        tokio::fs::create_dir_all(dir).await.map_err(ApiError::internal)?;
+        let spool = NamedTempFile::new_in(dir).map_err(ApiError::internal)?;
         let mut file = tokio::fs::File::from_std(spool.reopen().map_err(ApiError::internal)?);
         let mut size: u64 = 0;
         while let Some(chunk) = field.chunk().await.map_err(read_error)? {
@@ -139,14 +153,9 @@ pub async fn upload_asset(
 ) -> Result<Reply<AssetView>, ApiError> {
     let viewer = auth.viewer();
     authorize_content_write(&viewer).map_err(forbidden)?;
-    // The whole body stops a little above the upload limit, so a preamble or part headers that
-    // never end can't pile up in memory, outside any field.
-    let cap = usize::try_from(state.config.max_upload_bytes + FORM_OVERHEAD).unwrap_or(usize::MAX);
-    let request = request.map(|body| Body::new(Limited::new(body, cap)));
-    let mut multipart = Multipart::from_request(request, &state)
-        .await
-        .map_err(|_| invalid_upload())?;
-    let (spool, filename) = receive(&state, &mut multipart).await?;
+    let limit = state.config.max_upload_bytes;
+    let mut multipart = upload_form(&state, request, limit).await?;
+    let (spool, filename) = receive(&mut multipart, limit, &state.assets.spool_dir()).await?;
 
     let permit = state
         .images

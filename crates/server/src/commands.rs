@@ -79,6 +79,10 @@ pub async fn serve(config: Config) -> Result<(), CommandError> {
     }
     // Uploads cut off by a crash or shutdown leave their spool files behind; none is in flight now.
     state.assets.clear_spool().await;
+    // Map images whose processing was cut off start again; files no image needs go.
+    if let Err(err) = crate::maps::resume(&state).await {
+        tracing::warn!(code = err.code(), "could not resume map image processing");
+    }
     spawn_housekeeping(state.clone());
     let app = build_router(state);
 

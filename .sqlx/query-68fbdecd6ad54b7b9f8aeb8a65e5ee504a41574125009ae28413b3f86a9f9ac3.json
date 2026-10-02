@@ -1,0 +1,194 @@
+{
+  "db_name": "SQLite",
+  "query": "SELECT id AS \"id: Uuid\", map_id AS \"map_id: Uuid\", x, y, label, show_label AS \"show_label: bool\",\n                  icon, color, description, link_page_id AS \"link_page_id?: Uuid\",\n                  link_map_id AS \"link_map_id?: Uuid\", floor_id AS \"floor_id?: Uuid\",\n                  group_id AS \"group_id?: Uuid\", audience_kind, audience_players\n           FROM pins WHERE map_id = ? ORDER BY id",
+  "describe": {
+    "columns": [
+      {
+        "name": "id: Uuid",
+        "ordinal": 0,
+        "type_info": "Blob",
+        "origin": {
+          "Table": {
+            "table": "pins",
+            "name": "id"
+          }
+        }
+      },
+      {
+        "name": "map_id: Uuid",
+        "ordinal": 1,
+        "type_info": "Blob",
+        "origin": {
+          "Table": {
+            "table": "pins",
+            "name": "map_id"
+          }
+        }
+      },
+      {
+        "name": "x",
+        "ordinal": 2,
+        "type_info": "Float",
+        "origin": {
+          "Table": {
+            "table": "pins",
+            "name": "x"
+          }
+        }
+      },
+      {
+        "name": "y",
+        "ordinal": 3,
+        "type_info": "Float",
+        "origin": {
+          "Table": {
+            "table": "pins",
+            "name": "y"
+          }
+        }
+      },
+      {
+        "name": "label",
+        "ordinal": 4,
+        "type_info": "Text",
+        "origin": {
+          "Table": {
+            "table": "pins",
+            "name": "label"
+          }
+        }
+      },
+      {
+        "name": "show_label: bool",
+        "ordinal": 5,
+        "type_info": "Integer",
+        "origin": {
+          "Table": {
+            "table": "pins",
+            "name": "show_label"
+          }
+        }
+      },
+      {
+        "name": "icon",
+        "ordinal": 6,
+        "type_info": "Text",
+        "origin": {
+          "Table": {
+            "table": "pins",
+            "name": "icon"
+          }
+        }
+      },
+      {
+        "name": "color",
+        "ordinal": 7,
+        "type_info": "Text",
+        "origin": {
+          "Table": {
+            "table": "pins",
+            "name": "color"
+          }
+        }
+      },
+      {
+        "name": "description",
+        "ordinal": 8,
+        "type_info": "Text",
+        "origin": {
+          "Table": {
+            "table": "pins",
+            "name": "description"
+          }
+        }
+      },
+      {
+        "name": "link_page_id?: Uuid",
+        "ordinal": 9,
+        "type_info": "Blob",
+        "origin": {
+          "Table": {
+            "table": "pins",
+            "name": "link_page_id"
+          }
+        }
+      },
+      {
+        "name": "link_map_id?: Uuid",
+        "ordinal": 10,
+        "type_info": "Blob",
+        "origin": {
+          "Table": {
+            "table": "pins",
+            "name": "link_map_id"
+          }
+        }
+      },
+      {
+        "name": "floor_id?: Uuid",
+        "ordinal": 11,
+        "type_info": "Blob",
+        "origin": {
+          "Table": {
+            "table": "pins",
+            "name": "floor_id"
+          }
+        }
+      },
+      {
+        "name": "group_id?: Uuid",
+        "ordinal": 12,
+        "type_info": "Blob",
+        "origin": {
+          "Table": {
+            "table": "pins",
+            "name": "group_id"
+          }
+        }
+      },
+      {
+        "name": "audience_kind",
+        "ordinal": 13,
+        "type_info": "Text",
+        "origin": {
+          "Table": {
+            "table": "pins",
+            "name": "audience_kind"
+          }
+        }
+      },
+      {
+        "name": "audience_players",
+        "ordinal": 14,
+        "type_info": "Text",
+        "origin": {
+          "Table": {
+            "table": "pins",
+            "name": "audience_players"
+          }
+        }
+      }
+    ],
+    "parameters": {
+      "Right": 1
+    },
+    "nullable": [
+      false,
+      false,
+      false,
+      false,
+      false,
+      false,
+      true,
+      true,
+      true,
+      true,
+      true,
+      true,
+      true,
+      false,
+      true
+    ]
+  },
+  "hash": "68fbdecd6ad54b7b9f8aeb8a65e5ee504a41574125009ae28413b3f86a9f9ac3"
+}

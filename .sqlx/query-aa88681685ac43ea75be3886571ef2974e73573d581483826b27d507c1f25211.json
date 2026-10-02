@@ -1,0 +1,12 @@
+{
+  "db_name": "SQLite",
+  "query": "UPDATE map_layers SET position = ? WHERE id = ? AND map_id = ?",
+  "describe": {
+    "columns": [],
+    "parameters": {
+      "Right": 3
+    },
+    "nullable": []
+  },
+  "hash": "aa88681685ac43ea75be3886571ef2974e73573d581483826b27d507c1f25211"
+}

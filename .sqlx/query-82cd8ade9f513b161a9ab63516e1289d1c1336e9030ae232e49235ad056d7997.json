@@ -1,0 +1,12 @@
+{
+  "db_name": "SQLite",
+  "query": "UPDATE maps SET view_x = NULL, view_y = NULL, view_zoom = NULL WHERE id = ?",
+  "describe": {
+    "columns": [],
+    "parameters": {
+      "Right": 1
+    },
+    "nullable": []
+  },
+  "hash": "82cd8ade9f513b161a9ab63516e1289d1c1336e9030ae232e49235ad056d7997"
+}

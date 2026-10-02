@@ -1,0 +1,12 @@
+{
+  "db_name": "SQLite",
+  "query": "DELETE FROM pins WHERE floor_id = ?",
+  "describe": {
+    "columns": [],
+    "parameters": {
+      "Right": 1
+    },
+    "nullable": []
+  },
+  "hash": "f823724cf579eded0fbc2e1d81e819b3af994ef140421cfa930cb11ba161f27f"
+}

@@ -28,9 +28,9 @@ use crate::repo::pages::{self, PageWrite};
 use crate::repo::{revisions, tags, users};
 use crate::services::accounts::begin_dm_write;
 use crate::services::content::{
-    TRASH_RETENTION_MS, check_assets, check_new_players, check_parent, load_page, load_universe, page_view,
-    parse_sheet, record_revision, refresh_refs, relations_at, resolve_tags, snapshot_of, validate_audience,
-    validate_body, validate_body_audiences,
+    TRASH_RETENTION_MS, check_assets, check_maps, check_new_players, check_parent, load_page, load_universe,
+    page_view, parse_sheet, record_revision, refresh_refs, relations_at, resolve_tags, snapshot_of,
+    validate_audience, validate_body, validate_body_audiences,
 };
 
 pub fn router() -> OpenApiRouter<AppState> {
@@ -225,6 +225,7 @@ pub async fn create_page(
     check_assets(&mut tx, body_images(&body), "body").await?;
     if let Some(sheet) = &sheet {
         check_assets(&mut tx, sheet.images(), "sheet").await?;
+        check_maps(&mut tx, sheet.maps()).await?;
         check_new_players(
             &mut tx,
             &std::collections::BTreeSet::new(),
@@ -367,6 +368,13 @@ pub async fn update_page(
         check_new_players(&mut tx, &before, &after, "sheet").await?;
         if let Some(sheet) = &sheet {
             check_assets(&mut tx, sheet.images(), "sheet").await?;
+            // Only maps the save adds: a map deleted since must not block saving the rest.
+            let stored = page
+                .sheet
+                .as_ref()
+                .map(loreforge_domain::kinds::Sheet::maps)
+                .unwrap_or_default();
+            check_maps(&mut tx, sheet.maps().difference(&stored).copied().collect()).await?;
         }
         page.sheet = sheet;
     }
