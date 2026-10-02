@@ -107,8 +107,14 @@ export function RelationDialog({
 
   const options = relationKinds().flatMap((meta) => {
     const out: { kind: RelationKind; direction: Direction }[] = []
+    // A stored relation keeps both pages, so only kinds that fit the other page where it stands.
+    const fitsOther = (direction: Direction) =>
+      !relation ||
+      (allows(direction === 'outgoing' ? meta.targets : meta.sources, relation.other.kind) &&
+        (meta.targetRule !== 'sameKind' || relation.other.kind === page.kind))
     const fits = (direction: Direction) =>
-      !preset || (preset.kinds.includes(meta.kind) && (meta.symmetric || preset.direction === direction))
+      fitsOther(direction) &&
+      (!preset || (preset.kinds.includes(meta.kind) && (meta.symmetric || preset.direction === direction)))
     if (allows(meta.sources, page.kind) && fits('outgoing'))
       out.push({ kind: meta.kind, direction: 'outgoing' })
     // A custom relation carries its own labels both ways, so one direction is enough.
@@ -127,13 +133,19 @@ export function RelationDialog({
   }
   if (shown && !options.some((option) => option.kind === shown.kind && option.direction === shown.direction))
     options.push(shown)
+  /** A stored relation the DM gave another kind, or turned around. */
+  const reshaped =
+    relation !== undefined &&
+    choice !== undefined &&
+    (choice.kind !== relation.kind || choice.direction !== relation.direction)
   const [other, setOther] = useState<PickedPage | undefined>(
     relation ? { id: relation.other.id, title: relation.other.title, kind: relation.other.kind } : undefined,
   )
-  // The page picked for a new relation, as the DM sees it: its audience and sheet narrow it too.
+  // The other page as the DM sees it, for a new or reshaped relation: its audience and sheet
+  // narrow it too.
   const otherPage = useQuery({
     ...pageQuery(scope, other?.id ?? ''),
-    enabled: !relation && other !== undefined,
+    enabled: other !== undefined && (!relation || reshaped),
   })
   const outgoing = choice?.direction === 'outgoing'
   const [descriptor, setDescriptor] = useState(relation?.descriptor ?? '')
@@ -159,10 +171,10 @@ export function RelationDialog({
   const [audience, setAudience] = useState<Audience>(dm?.audience ?? DM_ONLY)
 
   // What narrows the relation besides its own audience (INV-3): both pages and the gates their
-  // sheets put on this kind (ADR-023). A stored relation has it from the server; a new one is
-  // worked out from this page and the picked one (the server's value is authoritative).
+  // sheets put on this kind (ADR-023). A stored relation has it from the server; a new or
+  // reshaped one is worked out from both pages (the server's value is authoritative).
   const container = ((): Audience | undefined => {
-    if (dm) return dm.containerAudience
+    if (dm && !reshaped) return dm.containerAudience
     if (!choice || !page.dm) return undefined
     const here: 'source' | 'target' = choice.direction === 'outgoing' ? 'source' : 'target'
     let narrowed = page.dm.effectiveAudience
@@ -238,6 +250,10 @@ export function RelationDialog({
           version: dm.version,
           ...content,
           ...(custom ? labels : {}),
+          // Another kind or direction: the labels and attitudes above already read from it.
+          ...(reshaped && choice
+            ? { kind: choice.kind, sourcePageId: outgoing ? page.id : relation.other.id }
+            : {}),
         })
       }
       if (!choice || !other) throw new Error('choose a kind and a page')
@@ -303,11 +319,17 @@ export function RelationDialog({
             <select
               className="h-10 rounded-sm border border-control-border bg-surface px-2 text-sm font-normal"
               value={shown ? optionKey(shown.kind, shown.direction) : ''}
-              disabled={Boolean(relation)}
               onChange={(event) => {
                 const [kind, direction] = event.target.value.split(':') as [RelationKind, Direction]
-                setChoice({ kind, direction })
-                setOther(undefined)
+                // Back to the stored kind: keep its stored direction (a symmetric one may be
+                // stored from the other end).
+                const stored =
+                  relation && kind === relation.kind && (direction === relation.direction || oneOption(kind))
+                setChoice(
+                  stored ? { kind: relation.kind, direction: relation.direction } : { kind, direction },
+                )
+                // A picked page may not fit the new kind; a stored relation keeps its pages.
+                if (!relation) setOther(undefined)
               }}
             >
               {PANEL_GROUPS.map((group) => {

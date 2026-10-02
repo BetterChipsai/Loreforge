@@ -120,7 +120,9 @@ describe('RelationsPanel', () => {
     const dialog = await screen.findByRole('dialog', { name: 'Change the relationship' })
     const kind = within(dialog).getByRole('combobox', { name: 'Relationship' })
     expect(kind).toHaveDisplayValue('sibling of')
-    expect(kind).toBeDisabled()
+    // A stored relation can take another kind; its pages stay.
+    expect(kind).toBeEnabled()
+    expect(within(dialog).queryByRole('textbox', { name: 'Other page' })).not.toBeInTheDocument()
   })
 
   it('shows how the pages narrow the audience being chosen, not the stored one', async () => {

@@ -1,15 +1,22 @@
 import '@/i18n'
 
 import { QueryClient, QueryClientProvider } from '@tanstack/react-query'
-import { render, screen, within } from '@testing-library/react'
+import { render, screen, waitFor, within } from '@testing-library/react'
 import userEvent from '@testing-library/user-event'
-import { describe, expect, it } from 'vitest'
+import { describe, expect, it, vi } from 'vitest'
 
 import type { PageView } from '@/api/content'
+import type { RelationView } from '@/api/relations'
 import type { User } from '@/api/users'
-import { ALL_PLAYERS, playersAudience } from '@/lib/audience'
+import { ALL_PLAYERS, DM_ONLY, playersAudience } from '@/lib/audience'
 
 import { RelationDialog } from './RelationDialog'
+
+const updateRelation = vi.hoisted(() => vi.fn())
+vi.mock('@/api/relations', async (original) => ({
+  ...(await original<typeof import('@/api/relations')>()),
+  updateRelation,
+}))
 
 const alice = { id: 'a', displayName: 'Alice', active: true } as User
 const bob = { id: 'b', displayName: 'Bob', active: true } as User
@@ -50,7 +57,78 @@ function renderCreate(sheet: Record<string, unknown> = {}) {
   )
 }
 
+/** Editing a DM-only "enemy of" from one character to another. */
+function renderEdit() {
+  const client = new QueryClient({ defaultOptions: { queries: { retry: false, staleTime: Infinity } } })
+  client.setQueryData(['me'], { id: 'dm', username: 'dm', displayName: 'DM', role: 'dm' })
+  client.setQueryData(['v', 'dm', 'page', 'o'], {
+    id: 'o',
+    title: 'Sister Ione',
+    kind: 'character',
+    sheet: { kind: 'character' },
+    dm: { effectiveAudience: ALL_PLAYERS },
+  })
+  const page = {
+    id: 'p',
+    kind: 'character',
+    sheet: { kind: 'character' },
+    dm: { effectiveAudience: ALL_PLAYERS },
+  } as unknown as Pick<PageView, 'id' | 'kind' | 'sheet' | 'dm'>
+  const relation = {
+    id: 'r',
+    kind: 'enemyOf',
+    direction: 'outgoing',
+    other: { id: 'o', title: 'Sister Ione', kind: 'character' },
+    attitude: { towardOther: -3, fromOther: 1 },
+    dm: {
+      version: 4,
+      audience: DM_ONLY,
+      effectiveAudience: DM_ONLY,
+      containerAudience: ALL_PLAYERS,
+      sourcePageId: 'p',
+      targetPageId: 'o',
+    },
+  } as unknown as RelationView
+  render(
+    <QueryClientProvider client={client}>
+      <RelationDialog
+        page={page}
+        relation={relation}
+        players={[alice, bob]}
+        names={new Map()}
+        onClose={() => undefined}
+      />
+    </QueryClientProvider>,
+  )
+}
+
 describe('RelationDialog', () => {
+  it('changes a stored relation to another kind, turned around, keeping each side’s attitude', async () => {
+    const user = userEvent.setup()
+    updateRelation.mockResolvedValue({})
+    renderEdit()
+    const dialog = await screen.findByRole('dialog', { name: 'Change the relationship' })
+    const kind = within(dialog).getByRole('combobox', { name: 'Relationship' })
+    expect(kind).toBeEnabled()
+    expect(kind).toHaveValue('enemyOf:outgoing')
+    // The other page stays a character, so places aren't offered.
+    expect(within(kind).queryByRole('option', { name: 'born in' })).not.toBeInTheDocument()
+
+    await user.selectOptions(kind, 'parentOf:incoming')
+    await user.click(within(dialog).getByRole('button', { name: 'Save changes' }))
+    await waitFor(() => expect(updateRelation).toHaveBeenCalled())
+    expect(updateRelation).toHaveBeenCalledWith(
+      'r',
+      expect.objectContaining({
+        version: 4,
+        kind: 'parentOf',
+        sourcePageId: 'o',
+        attitudeForward: 1,
+        attitudeBackward: -3,
+      }),
+    )
+  })
+
   it('shows a new relation narrowed by both pages, and by the sheet showing it', async () => {
     const user = userEvent.setup()
     renderCreate({ quickFacts: { audience: playersAudience(['a']) } })
