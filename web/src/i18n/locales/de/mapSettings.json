@@ -87,7 +87,7 @@
     "processing": "Das neue Bild wird vorbereitet …",
     "progress": "{{progress}} % fertig",
     "failed": "Das neue Bild ließ sich nicht verwenden. {{reason}}",
-    "defaultOnFloor": "Karte auf dieser Ebene öffnen",
+    "opensOn": "Beim Öffnen zeigt die Karte",
     "defaultOnOverlay": "Beim Öffnen der Karte zeigen",
     "opacity": "Deckkraft",
     "opacityValue": "{{value}} %",

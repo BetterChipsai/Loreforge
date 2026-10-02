@@ -87,7 +87,7 @@
     "processing": "Preparing the new image…",
     "progress": "{{progress}} % done",
     "failed": "The new image couldn’t be used. {{reason}}",
-    "defaultOnFloor": "Open the map on this floor",
+    "opensOn": "The map opens on",
     "defaultOnOverlay": "Show when the map opens",
     "opacity": "Opacity",
     "opacityValue": "{{value}} %",

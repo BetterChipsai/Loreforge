@@ -12,6 +12,7 @@ import {
   type LayerView,
   mapImageUrl,
   mapQuery,
+  type MapView,
   orderLayers,
   updateLayer,
   uploadLayerImage,
@@ -29,7 +30,14 @@ import { useErrorMessage } from '@/lib/errors'
 import { useFocusOnError } from '@/lib/useFocusOnError'
 
 import type { MapPanelProps } from './contracts'
-import { type MapWrites, useDebounced, useLatestMap, useMapWrites, usePendingValue } from './hooks'
+import {
+  type LatestMap,
+  type MapWrites,
+  useDebounced,
+  useLatestMap,
+  useMapWrites,
+  usePendingValue,
+} from './hooks'
 import { layerProcessing, moved, opacityPercent, pinsOnFloor, POLL_MS } from './logic'
 import { InlineError, MoveButtons, NameField, PanelHeading, PartAudience } from './parts'
 
@@ -147,6 +155,9 @@ export function LayersPanel({ map, onChanged }: MapPanelProps) {
               <h3 id={`${headingId}-${kind}`} className="text-sm font-medium text-muted">
                 {t(kind === 'floor' ? 'layers.floors' : 'layers.overlays')}
               </h3>
+              {kind === 'floor' && list.length > 0 ? (
+                <OpeningFloor map={map} latest={latest} changed={changed} writes={writes} />
+              ) : null}
               {list.length === 0 ? (
                 <p className="text-sm text-muted">
                   {t(kind === 'floor' ? 'layers.noFloors' : 'layers.noOverlays')}
@@ -365,19 +376,22 @@ function LayerRow({
         />
       </div>
 
-      <label className="inline-flex items-center gap-2 text-sm">
-        <input
-          type="checkbox"
-          className="size-4 accent-[var(--verdigris)]"
-          checked={defaultOn.value}
-          onChange={(event) => {
-            const next = event.target.checked
-            defaultOn.choose(next)
-            save({ defaultOn: next }, defaultOn.clear)
-          }}
-        />
-        {t(layer.kind === 'floor' ? 'layers.defaultOnFloor' : 'layers.defaultOnOverlay')}
-      </label>
+      {/* Overlays are each on or off; the opening floor is one choice for all floors (above). */}
+      {layer.kind === 'overlay' ? (
+        <label className="inline-flex items-center gap-2 text-sm">
+          <input
+            type="checkbox"
+            className="size-4 accent-[var(--verdigris)]"
+            checked={defaultOn.value}
+            onChange={(event) => {
+              const next = event.target.checked
+              defaultOn.choose(next)
+              save({ defaultOn: next }, defaultOn.clear)
+            }}
+          />
+          {t('layers.defaultOnOverlay')}
+        </label>
+      ) : null}
 
       {layer.kind === 'overlay' ? (
         <div className="flex flex-col gap-1">
@@ -420,6 +434,85 @@ function LayerRow({
       ) : null}
       {failure && failure.field !== 'name' ? <InlineError>{failure.message}</InlineError> : null}
     </li>
+  )
+}
+
+/**
+ * Which floor the map opens on: the base image or one floor (SPEC §8: floors are alternatives), so
+ * one choice rather than a box per floor. Choosing a floor turns any other one off first and then
+ * the chosen one on, so a failure part-way leaves no floor on rather than two.
+ */
+function OpeningFloor({
+  map,
+  latest,
+  changed,
+  writes,
+}: {
+  map: MapView
+  latest: LatestMap['latest']
+  changed: LatestMap['changed']
+  writes: MapWrites
+}) {
+  const { t } = useTranslation('mapSettings')
+  const { t: maps } = useTranslation('maps')
+  const toMessage = useErrorMessage()
+  const name = useId()
+  const floors = (map.layers ?? []).filter((layer) => layer.kind === 'floor')
+  // As the viewer decides: the first floor marked (maps saved before this was one choice may
+  // have several).
+  const opening = usePendingValue<string | null>(floors.find((floor) => floor.defaultOn)?.id ?? null)
+  const failure = writes.failure?.where === 'opening' ? toMessage(writes.failure.error) : undefined
+
+  const choose = (floorId: string | null) => {
+    opening.choose(floorId)
+    void writes
+      .run(async () => {
+        // Worked out when its turn comes, from the floors as the writes before it left them.
+        const current = (latest.current.layers ?? []).filter((layer) => layer.kind === 'floor')
+        const steps: { id: string; defaultOn: boolean }[] = [
+          ...current
+            .filter((floor) => floor.defaultOn && floor.id !== floorId)
+            .map((floor) => ({ id: floor.id, defaultOn: false })),
+          ...current
+            .filter((floor) => floor.id === floorId && !floor.defaultOn)
+            .map((floor) => ({ id: floor.id, defaultOn: true })),
+        ]
+        let view: MapView | null = null
+        for (const step of steps) {
+          // Each reply reaches the cache before the next write, so a failure keeps what was done.
+          if (view) changed(view)
+          view = await updateLayer(step.id, { defaultOn: step.defaultOn })
+        }
+        return view
+      }, 'opening')
+      .then((view) => {
+        if (!view) opening.clear()
+      })
+  }
+
+  const options: { id: string | null; label: string }[] = [
+    { id: null, label: map.baseLabel ?? maps('baseLabel') },
+    ...floors.map((floor) => ({ id: floor.id, label: floor.name })),
+  ]
+  return (
+    <fieldset className="flex flex-col gap-1.5">
+      <legend className="mb-1 text-sm font-medium">{t('layers.opensOn')}</legend>
+      <div className="flex flex-wrap gap-x-4 gap-y-2">
+        {options.map((option) => (
+          <label key={option.id ?? ''} className="inline-flex min-h-6 items-center gap-2 text-sm">
+            <input
+              type="radio"
+              name={name}
+              className="size-4 accent-[var(--verdigris)]"
+              checked={opening.value === option.id}
+              onChange={() => choose(option.id)}
+            />
+            {option.label}
+          </label>
+        ))}
+      </div>
+      {failure ? <InlineError>{failure.message}</InlineError> : null}
+    </fieldset>
   )
 }
 

@@ -212,8 +212,62 @@ describe('LayersPanel', () => {
   it('opens the map on a floor', async () => {
     api.updateLayer.mockResolvedValue(dmMap({ layers: [{ ...mines, defaultOn: true }] }))
     renderPanel(dmMap({ layers: [mines] }))
-    await userEvent.click(screen.getByRole('checkbox', { name: 'Open the map on this floor' }))
+    const opens = screen.getByRole('group', { name: 'The map opens on' })
+    expect(within(opens).getByRole('radio', { name: 'Base map' })).toBeChecked()
+    await userEvent.click(within(opens).getByRole('radio', { name: 'Mines' }))
     await waitFor(() => expect(api.updateLayer).toHaveBeenCalledWith('f1', { defaultOn: true }))
+    expect(within(opens).getByRole('radio', { name: 'Mines' })).toBeChecked()
+  })
+
+  it('opens the map on one floor only: choosing another turns the first off first', async () => {
+    const minesOn = { ...mines, defaultOn: true }
+    api.updateLayer
+      .mockResolvedValueOnce(dmMap({ layers: [mines, cellar] }))
+      .mockResolvedValueOnce(dmMap({ layers: [mines, { ...cellar, defaultOn: true }] }))
+    renderPanel(dmMap({ layers: [minesOn, cellar] }))
+    const opens = screen.getByRole('group', { name: 'The map opens on' })
+    expect(within(opens).getByRole('radio', { name: 'Mines' })).toBeChecked()
+    // No floor has a box of its own to tick.
+    expect(screen.queryByRole('checkbox', { name: /Open the map/ })).not.toBeInTheDocument()
+
+    await userEvent.click(within(opens).getByRole('radio', { name: 'Cellar' }))
+    await waitFor(() => expect(api.updateLayer).toHaveBeenCalledTimes(2))
+    expect(api.updateLayer.mock.calls).toEqual([
+      ['f1', { defaultOn: false }],
+      ['f2', { defaultOn: true }],
+    ])
+    expect(within(opens).getByRole('radio', { name: 'Cellar' })).toBeChecked()
+  })
+
+  it('opens the map on the base image again', async () => {
+    api.updateLayer.mockResolvedValue(dmMap({ layers: [mines, cellar] }))
+    // Two floors marked (as saved before only one could be): the base turns both off.
+    renderPanel(
+      dmMap({
+        layers: [
+          { ...mines, defaultOn: true },
+          { ...cellar, defaultOn: true },
+        ],
+      }),
+    )
+    const opens = screen.getByRole('group', { name: 'The map opens on' })
+    await userEvent.click(within(opens).getByRole('radio', { name: 'Base map' }))
+    await waitFor(() => expect(api.updateLayer).toHaveBeenCalledTimes(2))
+    expect(api.updateLayer.mock.calls).toEqual([
+      ['f1', { defaultOn: false }],
+      ['f2', { defaultOn: false }],
+    ])
+  })
+
+  it('doesn’t turn the chosen floor on when turning another off failed', async () => {
+    const { ApiRequestError } = await import('@/api/client')
+    api.updateLayer.mockRejectedValue(new ApiRequestError(0, 'network', 'down'))
+    renderPanel(dmMap({ layers: [{ ...mines, defaultOn: true }, cellar] }))
+    const opens = screen.getByRole('group', { name: 'The map opens on' })
+    await userEvent.click(within(opens).getByRole('radio', { name: 'Cellar' }))
+    expect(await within(opens).findByRole('alert')).toHaveTextContent('could not be reached')
+    expect(api.updateLayer).toHaveBeenCalledTimes(1)
+    expect(within(opens).getByRole('radio', { name: 'Mines' })).toBeChecked()
   })
 
   it('reveals a layer to all players', async () => {
