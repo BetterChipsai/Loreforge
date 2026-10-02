@@ -18,6 +18,8 @@ export interface PinMarkerProps {
   highlighted?: boolean
   /** Part of the DM's selection. */
   selected?: boolean
+  /** Not every player can see it: drawn with the seal (DESIGN.md), for DMs only. */
+  sealed?: boolean
   draggable?: boolean
   /** Click, tap or Enter on the focused pin. `element` is the pin's own element, to anchor a popover. */
   onActivate?: (pin: PinView, element: HTMLElement) => void
@@ -39,6 +41,7 @@ export const PinMarker = memo(function PinMarker({
   space,
   highlighted = false,
   selected = false,
+  sealed = false,
   draggable = false,
   onActivate,
   onMove,
@@ -84,6 +87,7 @@ export const PinMarker = memo(function PinMarker({
             pinColorClass(look.color),
             highlighted && 'lf-pin--highlighted',
             selected && 'lf-pin--selected',
+            sealed && 'lf-pin--sealed',
           )}
           data-pin-id={pin.id}
         >

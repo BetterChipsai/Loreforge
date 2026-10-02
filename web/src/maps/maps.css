@@ -80,6 +80,12 @@
     0 1px 3px rgb(0 0 0 / 0.45);
 }
 
+/* The seal: a dashed Wax ring on pins not every player can see (DM views only). */
+.lf-pin--sealed .lf-pin__badge {
+  outline: 2px dashed var(--wax);
+  outline-offset: 3px;
+}
+
 .lf-pin--ink {
   --pin: #1b212b;
 }
