@@ -1052,7 +1052,7 @@ export interface components {
              * @description Stable machine-readable code, e.g. `not_found`. Clients localize by code.
              * @enum {string}
              */
-            code: "not_found" | "method_not_allowed" | "unauthenticated" | "forbidden" | "csrf_rejected" | "invalid_credentials" | "rate_limited" | "busy" | "internal" | "unavailable" | "unsupported_media_type" | "invalid_json" | "invalid_body" | "payload_too_large" | "invalid_username" | "invalid_display_name" | "invalid_password" | "invalid_setup_token" | "already_set_up" | "username_taken" | "wrong_password" | "last_dm" | "user_inactive" | "reset_invalid" | "invite_invalid" | "invalid_title" | "invalid_summary" | "invalid_tag" | "invalid_universe_name" | "rich_text_invalid" | "rich_text_unsafe_link" | "rich_text_too_large" | "version_conflict" | "invalid_parent" | "invalid_universe" | "invalid_home_page" | "unknown_player" | "universe_not_empty" | "restore_widens" | "tag_exists" | "invalid_query" | "invalid_sheet" | "invalid_text" | "invalid_number" | "unknown_option" | "invalid_list" | "invalid_date" | "invalid_relation_page" | "relation_to_self" | "relation_source_kind" | "relation_target_kind" | "relation_target_rule" | "relation_cardinality" | "relation_exists" | "invalid_relation_label" | "invalid_descriptor" | "invalid_attitude" | "invalid_note" | "invalid_image" | "unknown_asset" | "invalid_upload" | "unsupported_image" | "image_too_large" | "view_as_not_allowed" | "view_as_invalid" | "view_as_read_only";
+            code: "not_found" | "method_not_allowed" | "unauthenticated" | "forbidden" | "csrf_rejected" | "invalid_credentials" | "rate_limited" | "busy" | "internal" | "unavailable" | "unsupported_media_type" | "invalid_json" | "invalid_body" | "payload_too_large" | "invalid_username" | "invalid_display_name" | "invalid_password" | "invalid_setup_token" | "already_set_up" | "username_taken" | "wrong_password" | "last_dm" | "user_inactive" | "reset_invalid" | "invite_invalid" | "invalid_title" | "invalid_summary" | "invalid_tag" | "invalid_universe_name" | "rich_text_invalid" | "rich_text_unsafe_link" | "rich_text_too_large" | "version_conflict" | "invalid_parent" | "invalid_universe" | "invalid_home_page" | "unknown_player" | "universe_not_empty" | "restore_widens" | "tag_exists" | "invalid_query" | "invalid_sheet" | "invalid_text" | "invalid_number" | "unknown_option" | "invalid_list" | "invalid_date" | "invalid_relation_page" | "relation_to_self" | "relation_source_kind" | "relation_target_kind" | "relation_target_rule" | "relation_cardinality" | "relation_exists" | "invalid_relation_label" | "invalid_descriptor" | "invalid_attitude" | "invalid_note" | "invalid_image" | "unknown_asset" | "invalid_upload" | "upload_too_large" | "unsupported_image" | "image_too_large" | "view_as_not_allowed" | "view_as_invalid" | "view_as_read_only";
             /** @description Short English description. Never contains internals. */
             message: string;
             /** @description For validation errors: the request field at fault (camelCase). */
@@ -1184,6 +1184,11 @@ export interface components {
         };
         /** @enum {string} */
         HiddenKind: "page" | "secretBlock" | "section" | "field" | "relation" | "relationNote";
+        /**
+         * Format: binary
+         * @description The bytes of an image file.
+         */
+        ImageFile: string;
         /**
          * @description The format of an asset's served files. Every upload is re-encoded: JPEG, or PNG when the image
          *     has transparency (ADR-036).
@@ -2220,15 +2225,6 @@ export interface operations {
                     "application/json": components["schemas"]["ErrorEnvelope"];
                 };
             };
-            /** @description The request body is not JSON. */
-            415: {
-                headers: {
-                    [name: string]: unknown;
-                };
-                content: {
-                    "application/json": components["schemas"]["ErrorEnvelope"];
-                };
-            };
             /** @description Not a PNG, JPEG, WebP or GIF image, a damaged one, or one too large to process. */
             422: {
                 headers: {
@@ -2263,8 +2259,8 @@ export interface operations {
                     [name: string]: unknown;
                 };
                 content: {
-                    "image/jpeg": number[];
-                    "image/png": number[];
+                    "image/jpeg": components["schemas"]["ImageFile"];
+                    "image/png": components["schemas"]["ImageFile"];
                 };
             };
             /** @description `X-View-As` was sent by someone who isn't a DM, or doesn't name an active player. */

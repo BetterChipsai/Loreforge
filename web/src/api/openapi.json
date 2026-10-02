@@ -377,16 +377,6 @@
               }
             }
           },
-          "415": {
-            "description": "The request body is not JSON.",
-            "content": {
-              "application/json": {
-                "schema": {
-                  "$ref": "#/components/schemas/ErrorEnvelope"
-                }
-              }
-            }
-          },
           "422": {
             "description": "Not a PNG, JPEG, WebP or GIF image, a damaged one, or one too large to process.",
             "content": {
@@ -449,22 +439,12 @@
             "content": {
               "image/jpeg": {
                 "schema": {
-                  "type": "array",
-                  "items": {
-                    "type": "integer",
-                    "format": "int32",
-                    "minimum": 0
-                  }
+                  "$ref": "#/components/schemas/ImageFile"
                 }
               },
               "image/png": {
                 "schema": {
-                  "type": "array",
-                  "items": {
-                    "type": "integer",
-                    "format": "int32",
-                    "minimum": 0
-                  }
+                  "$ref": "#/components/schemas/ImageFile"
                 }
               }
             }
@@ -5669,6 +5649,7 @@
               "invalid_image",
               "unknown_asset",
               "invalid_upload",
+              "upload_too_large",
               "unsupported_image",
               "image_too_large",
               "view_as_not_allowed",
@@ -5987,6 +5968,11 @@
           "relation",
           "relationNote"
         ]
+      },
+      "ImageFile": {
+        "type": "string",
+        "format": "binary",
+        "description": "The bytes of an image file."
       },
       "ImageFormat": {
         "type": "string",
