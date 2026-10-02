@@ -1,6 +1,6 @@
 import { useQuery } from '@tanstack/react-query'
 import { Link } from '@tanstack/react-router'
-import { Globe, Library, Tag, Trash2, Users } from 'lucide-react'
+import { Globe, Library, Map as MapIcon, Tag, Trash2, Users } from 'lucide-react'
 import { type ReactNode, useId } from 'react'
 import { useTranslation } from 'react-i18next'
 
@@ -18,11 +18,12 @@ const PLACES: readonly PageKind[] = ['region', 'site']
 const ARTICLES: readonly PageKind[] = ['generic']
 
 /**
- * Navigation (SPEC §10): the universe switcher; regions & sites, characters with filters, sessions
- * and the articles tree of the current universe; and (for DMs) administration.
+ * Navigation (SPEC §10): the universe switcher; regions & sites, characters with filters, sessions,
+ * the articles tree and the maps of the current universe; and (for DMs) administration.
  */
 export function SidebarNav({ onNavigate }: { onNavigate?: () => void }) {
   const { t } = useTranslation()
+  const { t: tm } = useTranslation('maps')
   const scope = useViewerScope()
   const remembered = useCurrentUniverse()
   const universes = useQuery(universesQuery(scope))
@@ -128,6 +129,11 @@ export function SidebarNav({ onNavigate }: { onNavigate?: () => void }) {
               onNavigate={onNavigate}
             />
           </NavSection>
+          {/* The maps page lists the current universe's maps (SPEC §8). */}
+          <Link to="/maps" className={linkClass} onClick={onNavigate}>
+            <MapIcon aria-hidden />
+            {tm('title')}
+          </Link>
         </>
       ) : null}
 

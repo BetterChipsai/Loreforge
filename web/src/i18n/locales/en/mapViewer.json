@@ -1,1 +1,48 @@
-{}
+{
+  "list": {
+    "subtitle": "The maps of {{universe}}",
+    "empty": "No maps have been shared with you yet.",
+    "emptyDm": "No maps yet. Create the first one, then pin the places your players will visit.",
+    "noUniverse": "There’s no universe to show maps for yet.",
+    "depicts": "Shows <page>{{title}}</page>"
+  },
+  "back": {
+    "toTitle": "Back to {{title}}",
+    "allMaps": "All maps"
+  },
+  "edit": "Edit map",
+  "canvas": "Map: {{title}}",
+  "uploadImage": "Upload an image in the map editor",
+  "search": {
+    "label": "Find a pin",
+    "placeholder": "Find a pin…",
+    "results_one": "{{count}} pin found",
+    "results_other": "{{count}} pins found",
+    "none": "No pin matches “{{query}}”. Try a shorter or different name.",
+    "more": "Showing the first {{shown}}. Type more of the name to narrow it down."
+  },
+  "legend": {
+    "title": "Legend",
+    "open": "Show legend",
+    "close": "Close legend",
+    "floors": "Floors",
+    "overlays": "Overlays",
+    "groups": "Pin groups",
+    "unavailable": "No image yet",
+    "sealed": "Not every player can see this",
+    "about": "About this map",
+    "scale": "Scale",
+    "scaleValue": "1 pixel = {{distance}} {{unit}}"
+  },
+  "derived": {
+    "maps": "Maps",
+    "onMaps": "On maps",
+    "pinOnMap": "{{label}} on {{map}}",
+    "showOnMap": "Show on map"
+  },
+  "field": {
+    "unavailable": "Map unavailable",
+    "loading": "Loading maps…",
+    "noMaps": "This universe has no maps yet. Create one under Maps, then choose it here."
+  }
+}

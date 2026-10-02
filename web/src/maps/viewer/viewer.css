@@ -1,0 +1,14 @@
+/*
+ * The map viewer's own pieces. A legend swatch is a small pin badge: it takes its colour from the
+ * pin colour classes in maps.css (`lf-pin--<colour>` sets `--pin`), so the legend matches the map.
+ */
+.lf-legend-swatch {
+  display: inline-grid;
+  width: 22px;
+  height: 22px;
+  flex-shrink: 0;
+  place-items: center;
+  border-radius: 9999px;
+  background: var(--pin);
+  color: #ffffff;
+}

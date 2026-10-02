@@ -1,1 +1,48 @@
-{}
+{
+  "list": {
+    "subtitle": "Die Karten von {{universe}}",
+    "empty": "Mit dir wurden noch keine Karten geteilt.",
+    "emptyDm": "Noch keine Karten. Lege die erste an und markiere dann die Orte, die deine Gruppe besuchen wird.",
+    "noUniverse": "Es gibt noch kein Universum, dessen Karten sich zeigen ließen.",
+    "depicts": "Zeigt <page>{{title}}</page>"
+  },
+  "back": {
+    "toTitle": "Zurück zu {{title}}",
+    "allMaps": "Alle Karten"
+  },
+  "edit": "Karte bearbeiten",
+  "canvas": "Karte: {{title}}",
+  "uploadImage": "Lade im Karteneditor ein Bild hoch",
+  "search": {
+    "label": "Pin finden",
+    "placeholder": "Pin finden …",
+    "results_one": "{{count}} Pin gefunden",
+    "results_other": "{{count}} Pins gefunden",
+    "none": "Kein Pin passt zu „{{query}}“. Versuch es mit einem kürzeren oder anderen Namen.",
+    "more": "Hier stehen die ersten {{shown}}. Gib mehr vom Namen ein, um die Suche einzugrenzen."
+  },
+  "legend": {
+    "title": "Legende",
+    "open": "Legende zeigen",
+    "close": "Legende schließen",
+    "floors": "Ebenen",
+    "overlays": "Überlagerungen",
+    "groups": "Pin-Gruppen",
+    "unavailable": "Noch kein Bild",
+    "sealed": "Nicht alle Spieler sehen das",
+    "about": "Über diese Karte",
+    "scale": "Maßstab",
+    "scaleValue": "1 Pixel = {{distance}} {{unit}}"
+  },
+  "derived": {
+    "maps": "Karten",
+    "onMaps": "Auf Karten",
+    "pinOnMap": "{{label}} auf {{map}}",
+    "showOnMap": "Auf der Karte zeigen"
+  },
+  "field": {
+    "unavailable": "Karte nicht verfügbar",
+    "loading": "Karten werden geladen …",
+    "noMaps": "Dieses Universum hat noch keine Karten. Lege unter „Karten“ eine an und wähle sie dann hier."
+  }
+}
