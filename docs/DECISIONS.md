@@ -53,7 +53,7 @@ Short ADRs for every non-obvious choice. Format: context → decision → conseq
 **Why.** Single package, already installed, and no postinstall scripts needed. pnpm offers no decisive advantage here.
 
 ### ADR-008 Leaflet 1.9.4 + react-leaflet 5 (M6)
-Leaflet 2.0 is alpha only (ESM-only, no global `L`) and react-leaflet 5 supports Leaflet 1.x only. We stay on 1.9.4 and keep Leaflet usage behind a small map module, so a later migration stays cheap.
+Leaflet 2.0 is alpha only (ESM-only, no global `L`) and react-leaflet 5 supports Leaflet 1.x only. We stay on 1.9.4 (exact pins, with react-leaflet 5.0.0) and keep Leaflet usage behind a small map module (`web/src/maps`, ADR-113), so a later migration stays cheap.
 
 ### ADR-009 TipTap exact pins, MIT only (M3)
 Every `@tiptap/*` package peers an exact version, so all of them are pinned to one exact version (3.31.3 at planning time) and upgraded together. Paid `@tiptap-pro/*` packages are forbidden, and `cargo xtask ci` fails if one appears.
@@ -244,7 +244,11 @@ Usernames are ASCII letters, digits, `_`, `-` and `.`, compared case-insensitive
 - **Decoding.** 16-bit PNGs are reduced to 8-bit. Every large decode shares one semaphore.
 
 ### ADR-037 Map memory budget (M6)
-Tiles are built level by level from one native decode, with a pixel budget of ≤110 MP. Peak memory is about 1.25× the decoded base (≈375–500 MB for 10000²), so the documented minimum is 1 GB RAM. Row-streamed decoding stays a later option. We measure peak RSS per format in M6.
+Tiles are built level by level from one native decode, with a pixel budget of ≤110 MP. Peak memory is about 1.25× the decoded base, so the documented minimum is 1 GB RAM. Row-streamed decoding stays a later option.
+
+**Measured (M6).** Peak working set while tiling a 10000 × 10000 map (the e2e profile, `maps::measure` tests): 366 MB for a JPEG or an opaque PNG, 486 MB for a PNG with transparency, about 6.5 s each. Two choices keep it there:
+- Each level is the one above it halved with a plain 2 × 2 average, which needs no buffer besides the result. A general resizer held a half-size intermediate buffer as well.
+- Transparent images are premultiplied in place for averaging and undone per tile. Letting the resizer premultiply copied the whole image: 1059 MB at first.
 
 ### ADR-105 One image per page, seen with the page (M5)
 **Decision.**
@@ -740,6 +744,63 @@ A five-dimension review (leaks, domain, web, spec, tests) with an adversarial ve
 - The dialog's kind select stays enabled when editing. It offers only kinds that fit the other page where it stands, and works out the narrowing for the new kind from both pages, like a new relation (ADR-096).
 
 **Why.** The DM could see the kind in the edit dialog but not change it, and the only way out was to delete the relation and lose its notes, dates and audiences. The id stays, so nothing that points at the relation breaks.
+
+### ADR-110 Maps, layers, pin groups and pins (M6)
+**Decision.**
+- **Audiences.** Every map, layer, pin group and pin has its own audience (DM-only when created, INV-6), never "inherit": all players means "whoever sees the containers", since the effective audience is always the intersection (map ∩ universe; layer or group ∩ map; pin ∩ group ∩ floor ∩ map).
+- **Floors and pins.** A pin sits on the base image or on one floor. Floors replace the base one at a time; overlays stack with their own opacity. Every layer is stretched to the base image's bounds.
+- **Deleting parts.**
+  - Deleting a floor deletes the pins on it: their positions only make sense on that floor.
+  - Deleting a group keeps its pins, ungrouped, with their audience narrowed by the group's, so nobody new sees them (INV-3).
+  - Maps are deleted for good, after a confirmation, with everything on them. They have no trash: nothing outside them refers to their parts. Pins elsewhere lose a link to a deleted map, and a map field naming it reads as empty. A universe with maps can't be deleted.
+- **Rich text.** Map descriptions use the full allowlist without images (`MapDescription`): secret blocks work as on pages, and a map is an image already. Pin descriptions use `PinDescription`: paragraphs, bold, italic, links and mentions. Mentions in both render per INV-5 and create no backlinks (ADR-027). The editor has matching profiles.
+- **Vocabularies.** Icons are a fixed set of Lucide icons and colours a fixed palette of eight, so pins need no inline styles under the CSP.
+- **Writes.** There is no version check: maps are edited by DMs piece by piece (a pin, a layer), and every PATCH changes only what it sends. Every DM write answers with the whole map as the DM sees it; adding a layer, group or pin also returns its id. Layers and groups are ordered by sending every id in the new order. Bulk pin changes (group, audience) go through one PATCH.
+- **What players get.** Hidden layers, groups and pins are left out, like missing ones. Lists come in order, without position numbers. Players never get audiences, upload state or timestamps; DMs get them in `dm` blocks.
+- **Still hidden.** It lists the map, and each layer, group, pin or description secret block that narrows its container. A pin hidden only because its group is hidden shows as the group, so a DM-only map lists one entry, not five hundred.
+
+**Why.** SPEC §8 and INV-3 to INV-6. Required audiences keep "who sees this" readable in the editor, and the delete rules never widen anything.
+
+### ADR-111 Map images: upload, processing and files (M6)
+**Decision.**
+- **Upload.**
+  - `PUT /maps/{id}/image` and `PUT /map-layers/{id}/image` (DM only) stream the file up to `MAX_MAP_UPLOAD_MB`, under the same body cap as assets (ADR-106).
+  - The header is checked before anything is decoded: PNG, JPEG, WebP or GIF, at most 32768 px a side and 110 MP. Too large answers 422 `map_image_too_large`.
+  - An accepted upload answers 202 with its processing state.
+- **Processing.**
+  - Uploads are kept in `DATA_DIR/maps/incoming/` until processed, one at a time in the background under the shared image semaphore. Progress lives in memory, the state in `map_images` (processing, ready or failed with an error code). After a restart, unfinished uploads are processed again and files no row needs are removed.
+  - One decode (at most 512 MiB) gives a thumbnail and either the whole image (up to 4096 px) or a tile pyramid. The pyramid uses 256 px tiles from zoom 0 (the longer side fits one tile) to the native zoom, the smallest `z` with `256 · 2^z ≥` the longer side. Each level halves the one above it, rounding up.
+  - Tiles are JPEG q82, or PNG when the image has transparency. Edge tiles are padded with transparency to a full tile, so they are PNG too. Files go to `DATA_DIR/maps/<id>.partial/` and are renamed to `<id>/` when complete.
+- **Swapping.**
+  - A new upload supersedes earlier ones that never became ready. When it is ready, one transaction makes it the owner's image and deletes the old row. The old files go after commit, so viewers never see half a pyramid.
+  - A new base image of another size moves every pin by the same factors (relative positions) and drops the default view, which was in the old pixels.
+  - Layers keep their own size: the web app stretches each over the base's bounds (a Leaflet `TileLayer` with a scaled tile size and a zoom offset). So a new base never re-tiles its layers.
+- **Files.** `GET /map-images/{id}/thumb`, `/image` and `/tiles/{z}/{x}/{y}`.
+  - One SQL query finds a ready image whose owner the viewer may see: universe ∩ map, ∩ layer for a layer's image.
+  - The domain's `grant_map_file` checks it again, and checks that the file exists in the image's layout. `AssetFile` only takes such a grant (`AccessGrant` now names its file).
+  - Hidden, missing, processing, replaced and out-of-range files are the same 404. The disk is read only after the grant.
+  - Files are sent `private, no-cache` with an ETag, like assets (ADR-107).
+
+**Why.** SPEC §8 (tiles above ~4096 px, a job with progress, 10000² maps on a small server) and §9 (only re-encoded files, never a user-chosen path), within the memory budget measured in ADR-037. Background processing keeps uploads from timing out, and swapping in one transaction keeps a map whole for its viewers.
+
+### ADR-112 Maps on pages, and pin links (M6)
+**Decision.**
+- **Depicted page.** A map may depict a region or a site (422 `invalid_depicts` otherwise). That page lists the map under "Maps" (`derived.maps`) for viewers who can see the map, and the map links to the page for viewers who can see the page.
+- **On maps.** A page lists the visible pins that link to it (`derived.pins`), each filtered by the pin's full effective audience (pin ∩ group ∩ floor ∩ map ∩ universe), with a "Show on map" deep link (`/maps/{id}?pin=`).
+- **Main map.** Region and site quick facts get a map field (`mainMap`, field type `map`). Like any field it has its own audience, and it also shows only while its map is visible: for a player a hidden or deleted map reads as an empty field. `PageView.maps` names the visible maps such fields refer to. Saving a field that newly names a map that doesn't exist is a 422 `unknown_map`. A map deleted since doesn't block saving the rest (as for players, ADR-074).
+- **Pin links.** A link shows only while its target is visible: the page not in the trash, the map admitted. Otherwise the pin shows its own label and description and leads nowhere (INV-5). Links are checked when set (an existing page outside the trash, or another map). DMs get the stored link and its status (`ok`, `narrower`, `deleted`, `missing`), and a link to a trashed page is kept, so restoring the page brings it back.
+
+**Why.** SPEC §6 ("maps depicting this", "main map"), §8 ("On maps") and INV-5, on the same machinery as mentions: one projection decides, and the DM sees what players don't.
+
+### ADR-113 The map viewer and editor in the browser (M6)
+**Decision.**
+- `mapCoords.ts` is the one place that converts base-image pixels to Leaflet coordinates (`CRS.Simple`; one image pixel is one screen pixel at the native zoom) and builds the tile options that stretch a layer of any size over the base.
+- `MapCanvas` draws the base image or the chosen floor plus the chosen overlays. It is remounted per map and base image, and turns zoom and fade animations off for `prefers-reduced-motion`.
+- Pins are Leaflet markers whose element React fills through a portal (`PinMarker`). No HTML string is ever built from content. Each pin is a focusable button named by its label (shown or visually hidden), which Enter activates. Pins are memoized, so 500 of them don't redraw while the map moves.
+- Pins not every player can see carry the seal (a dashed Wax ring) in DM views.
+- Map routes: `/maps` (the current universe's maps), `/maps/{id}?pin=&from=` (deep links and drill-down), `/maps/{id}/edit` (DM). Their copy lives in the `maps`, `mapViewer`, `mapEditor` and `mapSettings` namespaces.
+
+**Why.** SPEC §8 and §10 (labelled controls, reduced motion, 500+ smooth pins) under the CSP: Leaflet only sets inline styles through the CSSOM, which the CSP allows, and portals keep content out of markup strings (INV-7).
 
 ### ADR-109 What the M5 review changed (M5)
 A five-dimension review (leaks, uploads, domain, web, spec) with an adversarial verifier per dimension found 38 issues; 37 were confirmed, none critical and none a leak to players in the shipped code. Besides the changes recorded in ADR-016, ADR-106 and ADR-108:

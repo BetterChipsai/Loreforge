@@ -104,12 +104,16 @@ A milestone is done only when `cargo xtask ci` is green:
 - [x] Done (e2e): `e2e/assets.spec.ts`, desktop and mobile
 - [x] Review: 38 findings, 37 confirmed, none critical (ADR-109); all fixed with regression tests
 
-## M6: Maps
-- [ ] Maps CRUD, tiling job, viewer
-- [ ] Pins, groups, floors/overlays
-- [ ] Drill-down, deep links, "On maps"
-- [ ] DM editor
+## M6: Maps (in progress)
+- [x] Model, audiences and projection: maps, floors, overlays, pin groups, pins (ADR-110)
+- [x] Uploads, background tiling with progress, swapping and files (ADR-111); memory measured (ADR-037)
+- [x] Pages: maps depicting them, "On maps", the main-map field; pin links (ADR-112)
+- [x] Canary, differential, predicate and actor-matrix coverage; `tests/maps.rs`
+- [x] `seed-demo`: the Ember Reach (tiled, with towns, Mira's rumours and DM notes) and the Gilded Goose's floor plan (a DM-only cellar)
+- [x] Web foundation: map canvas, pin markers, coordinates, editor profiles (ADR-113)
+- [ ] Viewer, map list, maps on pages; DM editor and panels
 - [ ] Done: the pin visibility e2e; hidden tiles → 404
+- [ ] Review
 
 ## M7: Search and "what's new"
 - [ ] Per-viewer projection hashes + FTS5
