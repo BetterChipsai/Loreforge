@@ -395,6 +395,7 @@ pub async fn delete_map(
         .ok_or_else(ApiError::not_found)?;
     tx.commit().await?;
     for image in images {
+        state.map_jobs.cancel(image);
         state.map_store.remove(image).await;
     }
     Ok(NoContent::new())
@@ -442,8 +443,8 @@ async fn accept_upload(
         owner_exists(&mut tx, map, layer).await?;
         let now = now_ms();
         // Earlier uploads that never became ready are superseded; the worker clears their files
-        // when it reaches them.
-        repo::insert_image(
+        // when it reaches them, or stops building them.
+        let superseded = repo::insert_image(
             &mut tx,
             &ImageWrite {
                 id,
@@ -461,16 +462,19 @@ async fn accept_upload(
             .await?
             .ok_or_else(|| ApiError::internal("map image vanished after insert"))?;
         tx.commit().await?;
-        Ok::<_, ApiError>(row)
+        Ok::<_, ApiError>((row, superseded))
     }
     .await;
-    let row = match recorded {
-        Ok(row) => row,
+    let (row, superseded) = match recorded {
+        Ok(recorded) => recorded,
         Err(err) => {
             state.map_store.remove(id).await;
             return Err(err);
         }
     };
+    for earlier in superseded {
+        state.map_jobs.cancel(earlier);
+    }
     state.map_jobs.enqueue(id);
     let image = row.into_record()?;
     project_pending_image(&viewer, &image, &state.map_jobs.progress())
@@ -749,6 +753,7 @@ pub async fn delete_layer(
     let view = reply(&mut tx, &state, &viewer, layer.map).await?;
     tx.commit().await?;
     for image in images {
+        state.map_jobs.cancel(image);
         state.map_store.remove(image).await;
     }
     Ok(Reply::ok(view))

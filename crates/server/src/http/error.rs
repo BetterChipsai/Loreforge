@@ -103,6 +103,7 @@ pub const ERROR_CODES: &[&str] = &[
     "map_has_no_image",
     "unknown_map",
     "map_image_too_large",
+    "map_image_interrupted",
     // View as player.
     "view_as_not_allowed",
     "view_as_invalid",

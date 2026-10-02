@@ -1,0 +1,12 @@
+{
+  "db_name": "SQLite",
+  "query": "UPDATE map_images SET attempts = max(attempts - 1, 0) WHERE id = ? AND status = 'processing'",
+  "describe": {
+    "columns": [],
+    "parameters": {
+      "Right": 1
+    },
+    "nullable": []
+  },
+  "hash": "b952693141eba2f5c3947b0e71d648dba5faab9659a3758b1d17c7bb4b676d5a"
+}

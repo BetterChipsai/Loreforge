@@ -23,6 +23,7 @@ use uuid::Uuid;
 
 use crate::app::AppState;
 use crate::assets::{self, ImageLimits, UploadError};
+use crate::http::ApiError;
 use crate::repo::maps as repo;
 
 /// The longest side a map image may have, in pixels.
@@ -45,7 +46,7 @@ pub(crate) const MAP_LIMITS: ImageLimits = ImageLimits {
 pub enum BuildError {
     #[error(transparent)]
     Upload(#[from] UploadError),
-    #[error("the server is shutting down")]
+    #[error("the server is shutting down, or the upload was superseded or deleted")]
     Cancelled,
 }
 
@@ -54,6 +55,23 @@ impl From<std::io::Error> for BuildError {
         Self::Upload(UploadError::Io(err))
     }
 }
+
+/// The code of an upload whose processing was cut off twice (the server stopped while decoding
+/// it, such as out of memory): it isn't tried again.
+pub const INTERRUPTED: &str = "map_image_interrupted";
+
+/// Every code a failed map image can carry (the web localizes them like request errors).
+pub const FAILURE_CODES: [&str; 5] = [
+    "unsupported_image",
+    "image_too_large",
+    "map_image_too_large",
+    "internal",
+    INTERRUPTED,
+];
+
+/// How often processing of an upload may start: once, and once more after a restart, since the
+/// first may have been cut off by chance.
+const MAX_ATTEMPTS: i64 = 2;
 
 impl BuildError {
     /// The error code a DM sees on a failed upload.
@@ -377,7 +395,10 @@ pub struct MapJobs {
 struct JobsInner {
     queue: mpsc::UnboundedSender<Uuid>,
     receiver: Mutex<Option<mpsc::UnboundedReceiver<Uuid>>>,
+    /// Every queued or running upload. Locked before `cancelled` wherever both are.
     progress: Mutex<HashMap<Uuid, u8>>,
+    /// Queued or running uploads whose row is gone (superseded, or their map or layer deleted).
+    cancelled: Mutex<HashSet<Uuid>>,
     pending: AtomicUsize,
     idle: Notify,
 }
@@ -396,6 +417,7 @@ impl MapJobs {
                 queue,
                 receiver: Mutex::new(Some(receiver)),
                 progress: Mutex::new(HashMap::new()),
+                cancelled: Mutex::new(HashSet::new()),
                 pending: AtomicUsize::new(0),
                 idle: Notify::new(),
             }),
@@ -428,12 +450,47 @@ impl MapJobs {
             .insert(id, percent);
     }
 
-    fn finish(&self, id: Uuid) {
-        self.inner
+    /// Stops processing an upload whose row is gone (superseded, or its map or layer deleted): a
+    /// running build stops at its next tile and gives the image semaphore back. Call it after the
+    /// delete is committed; an id that isn't queued is ignored.
+    pub fn cancel(&self, id: Uuid) {
+        let progress = self
+            .inner
             .progress
             .lock()
+            .unwrap_or_else(PoisonError::into_inner);
+        if progress.contains_key(&id) {
+            self.inner
+                .cancelled
+                .lock()
+                .unwrap_or_else(PoisonError::into_inner)
+                .insert(id);
+        }
+    }
+
+    /// Whether processing an upload should stop because its row is gone.
+    pub fn is_cancelled(&self, id: Uuid) -> bool {
+        self.inner
+            .cancelled
+            .lock()
             .unwrap_or_else(PoisonError::into_inner)
-            .remove(&id);
+            .contains(&id)
+    }
+
+    fn finish(&self, id: Uuid) {
+        {
+            let mut progress = self
+                .inner
+                .progress
+                .lock()
+                .unwrap_or_else(PoisonError::into_inner);
+            progress.remove(&id);
+            self.inner
+                .cancelled
+                .lock()
+                .unwrap_or_else(PoisonError::into_inner)
+                .remove(&id);
+        }
         if self.inner.pending.fetch_sub(1, Ordering::SeqCst) == 1 {
             self.inner.idle.notify_waiters();
         }
@@ -479,8 +536,30 @@ impl MapJobs {
     }
 }
 
-/// Processes one upload: builds its files and swaps it in, or records why it failed.
-async fn process(state: &AppState, id: Uuid) -> Result<(), crate::http::ApiError> {
+/// Records that an upload failed with `code` (the DM sees it until the next upload).
+async fn record_failure(state: &AppState, id: Uuid, code: &str) -> Result<(), ApiError> {
+    let mut tx = state.db.write().await?;
+    repo::mark_failed(&mut tx, id, code).await?;
+    tx.commit().await?;
+    Ok(())
+}
+
+/// After an unexpected error (a panic in a decoder, a failed rename, the database): the upload
+/// can't be finished, so its files go and it fails as `internal` rather than staying "processing"
+/// with nothing working on it. Hands `err` back to be logged.
+async fn give_up(state: &AppState, id: Uuid, err: ApiError) -> Result<(), ApiError> {
+    state.map_store.remove(id).await;
+    if let Err(failed) = record_failure(state, id, "internal").await {
+        // Then it stays "processing" until the next start, which finds no upload and fails it.
+        tracing::warn!(image = %id, code = failed.code(), "could not record a failed map image");
+    }
+    Err(err)
+}
+
+/// Processes one upload: builds its files and swaps it in, or records why it failed. Every way
+/// out leaves the row ready or failed, except a shutdown (processed again at the next start) and
+/// an upload whose row is gone.
+async fn process(state: &AppState, id: Uuid) -> Result<(), ApiError> {
     let Some(row) = repo::find_image(&state.db.reader, id).await? else {
         // Superseded by a newer upload, or its map or layer was deleted.
         state.map_store.remove(id).await;
@@ -491,54 +570,104 @@ async fn process(state: &AppState, id: Uuid) -> Result<(), crate::http::ApiError
     }
     let source = state.map_store.source(id);
     if !tokio::fs::try_exists(&source).await.unwrap_or(false) {
-        let mut tx = state.db.write().await?;
-        repo::mark_failed(&mut tx, id, "internal").await?;
-        tx.commit().await?;
-        return Ok(());
+        return record_failure(state, id, "internal").await;
     }
+    // Whatever an earlier try left behind: a half-built pyramid, or a whole one whose swap never
+    // committed (its row is still processing, so nothing serves it).
     let partial = state.map_store.partial(id);
     MapStore::remove_path(&partial).await;
+    MapStore::remove_path(&state.map_store.dir(id)).await;
     let permit = state
         .images
         .clone()
         .acquire_owned()
         .await
-        .map_err(crate::http::ApiError::internal)?;
+        .map_err(ApiError::internal)?;
+    // Counted before the decode: if the decode takes the server down, the next start knows.
+    let counted = async {
+        let mut tx = state.db.write().await?;
+        repo::count_attempt(&mut tx, id).await?;
+        tx.commit().await?;
+        Ok::<_, ApiError>(())
+    }
+    .await;
+    if let Err(err) = counted {
+        return give_up(state, id, err).await;
+    }
     let jobs = state.map_jobs.clone();
-    let cancel = state.shutdown.clone();
+    let shutdown = state.shutdown.clone();
     let out = partial.clone();
     let built = tokio::task::spawn_blocking(move || {
         let _permit = permit;
-        build(&source, &out, &|| cancel.is_cancelled(), &|percent| {
-            jobs.set_progress(id, percent);
-        })
+        // Stops for a shutdown, and for an upload superseded or deleted meanwhile, so the image
+        // semaphore isn't held for a pyramid nobody will see.
+        let cancelled = || shutdown.is_cancelled() || jobs.is_cancelled(id);
+        build(&source, &out, &cancelled, &|percent| jobs.set_progress(id, percent))
     })
-    .await
-    .map_err(crate::http::ApiError::internal)?;
+    .await;
 
     let built = match built {
-        Ok(built) => built,
-        Err(BuildError::Cancelled) => {
-            // Resumed at the next start: the upload stays.
-            MapStore::remove_path(&partial).await;
+        Ok(Ok(built)) => built,
+        Ok(Err(BuildError::Cancelled)) => {
+            if state.shutdown.is_cancelled() {
+                // Processed again at the next start; a shutdown says nothing about the image.
+                MapStore::remove_path(&partial).await;
+                let uncounted = async {
+                    let mut tx = state.db.write().await?;
+                    repo::uncount_attempt(&mut tx, id).await?;
+                    tx.commit().await?;
+                    Ok::<_, ApiError>(())
+                }
+                .await;
+                if let Err(err) = uncounted {
+                    tracing::warn!(image = %id, code = err.code(), "could not take back a map image's attempt");
+                }
+            } else {
+                // Superseded, or its map or layer deleted: nothing needs its files.
+                state.map_store.remove(id).await;
+            }
             return Ok(());
         }
-        Err(err) => {
+        Ok(Err(err)) => {
             tracing::warn!(image = %id, error = %err, "a map image could not be processed");
             MapStore::remove_path(&partial).await;
             MapStore::remove_path(&state.map_store.source(id)).await;
-            let mut tx = state.db.write().await?;
-            repo::mark_failed(&mut tx, id, err.code()).await?;
-            tx.commit().await?;
-            return Ok(());
+            return record_failure(state, id, err.code()).await;
         }
+        // A panic while decoding or tiling.
+        Err(panic) => return give_up(state, id, ApiError::internal(panic)).await,
     };
-    tokio::fs::rename(&partial, state.map_store.dir(id))
-        .await
-        .map_err(crate::http::ApiError::internal)?;
+    let swapped = match swap_in(state, id, &row, &built).await {
+        Ok(swapped) => swapped,
+        Err(err) => return give_up(state, id, err).await,
+    };
+    // Committed: only removing files is left, which can't fail the upload any more.
+    match swapped {
+        // Superseded or deleted while processing: its files go.
+        None => state.map_store.remove(id).await,
+        Some(previous) => {
+            MapStore::remove_path(&state.map_store.source(id)).await;
+            if let Some(previous) = previous {
+                state.map_store.remove(previous.id).await;
+            }
+        }
+    }
+    Ok(())
+}
 
+/// Moves a built pyramid into place and makes it its owner's image, in one transaction. Answers
+/// like [`repo::mark_ready`].
+async fn swap_in(
+    state: &AppState,
+    id: Uuid,
+    row: &repo::ImageRow,
+    built: &Built,
+) -> Result<Option<Option<repo::ImageRow>>, ApiError> {
+    tokio::fs::rename(state.map_store.partial(id), state.map_store.dir(id))
+        .await
+        .map_err(ApiError::internal)?;
     let mut tx = state.db.write().await?;
-    let swapped = repo::mark_ready(&mut tx, id, &built).await?;
+    let swapped = repo::mark_ready(&mut tx, id, built).await?;
     let (width, height) = (i64::from(built.width), i64::from(built.height));
     if let Some(Some(previous)) = &swapped
         && previous.layer_id.is_none()
@@ -563,28 +692,32 @@ async fn process(state: &AppState, id: Uuid) -> Result<(), crate::http::ApiError
         .await?;
     }
     tx.commit().await?;
-    match swapped {
-        // Superseded or deleted while processing: its files go.
-        None => state.map_store.remove(id).await,
-        Some(previous) => {
-            MapStore::remove_path(&state.map_store.source(id)).await;
-            if let Some(previous) = previous {
-                state.map_store.remove(previous.id).await;
-            }
-        }
-    }
-    Ok(())
+    Ok(swapped)
 }
 
-/// At startup: queues uploads whose processing was cut off, and removes files no image needs.
-pub async fn resume(state: &AppState) -> Result<(), crate::http::ApiError> {
-    let processing = repo::processing(&state.db.reader).await?;
+/// At startup: queues uploads whose processing was cut off, fails those already cut off twice
+/// ([`INTERRUPTED`]), and removes files no image needs.
+pub async fn resume(state: &AppState) -> Result<(), ApiError> {
+    let (spent, queued): (Vec<_>, Vec<_>) = repo::processing(&state.db.reader)
+        .await?
+        .into_iter()
+        .partition(|(_, attempts)| *attempts >= MAX_ATTEMPTS);
+    if !spent.is_empty() {
+        let mut tx = state.db.write().await?;
+        for (id, attempts) in &spent {
+            tracing::warn!(image = %id, attempts, "map image processing was cut off; it isn't tried again");
+            repo::mark_failed(&mut tx, *id, INTERRUPTED).await?;
+        }
+        tx.commit().await?;
+    }
+    let queued: Vec<Uuid> = queued.into_iter().map(|(id, _)| id).collect();
+    // Read after the failures are recorded, so their uploads and files go too.
     let live: HashSet<Uuid> = repo::live_images(&state.db.reader).await?.into_iter().collect();
     state
         .map_store
-        .tidy(&live, &processing.iter().copied().collect())
+        .tidy(&live, &queued.iter().copied().collect())
         .await;
-    for id in processing {
+    for id in queued {
         state.map_jobs.enqueue(id);
     }
     Ok(())
@@ -726,6 +859,31 @@ mod tests {
         let out = tempfile::tempdir().unwrap();
         let err = build(file.path(), out.path(), &|| false, &|_| {}).unwrap_err();
         assert_eq!(err.code(), "unsupported_image");
+        // Every code a build can fail with is published.
+        for err in [
+            BuildError::Upload(UploadError::Unsupported),
+            BuildError::Upload(UploadError::TooLarge),
+            BuildError::Upload(UploadError::MapTooLarge),
+            BuildError::Upload(UploadError::Io(std::io::Error::other("disk"))),
+            BuildError::Cancelled,
+        ] {
+            assert!(FAILURE_CODES.contains(&err.code()), "{err}");
+        }
+    }
+
+    #[test]
+    fn only_queued_uploads_can_be_cancelled() {
+        let jobs = MapJobs::new();
+        let (queued, unknown) = (Uuid::now_v7(), Uuid::now_v7());
+        jobs.enqueue(queued);
+        jobs.cancel(queued);
+        jobs.cancel(unknown);
+        assert!(jobs.is_cancelled(queued));
+        assert!(!jobs.is_cancelled(unknown), "nothing to stop, nothing kept");
+        // Finishing forgets it, so the set never outgrows the queue.
+        jobs.finish(queued);
+        assert!(!jobs.is_cancelled(queued));
+        assert!(jobs.progress().is_empty());
     }
 }
 

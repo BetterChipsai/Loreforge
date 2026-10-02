@@ -748,6 +748,163 @@ async fn uploads_are_checked_before_processing() {
     assert!(view["dm"].get("pendingImage").is_none());
 }
 
+/// An upload replaced by a newer one, or whose map or layer is deleted, stops processing instead
+/// of holding the image semaphore for a pyramid nobody will see; none of them leaves files.
+#[tokio::test]
+async fn superseded_and_deleted_uploads_stop_processing() {
+    let world = World::new().await;
+    let universe = world.universe("Aldermoor", everyone()).await;
+    let map = world.map(universe, "Keep", everyone()).await;
+    let doomed = world.map(universe, "Doomed", everyone()).await;
+    let layer = world
+        .map_part(map, "layers", json!({"kind": "overlay", "name": "Roads"}))
+        .await;
+    let state = &world.app.state;
+    let upload = |path: String, seed: u16| {
+        let world = &world;
+        async move {
+            let response = world
+                .app
+                .send(upload_to(
+                    Method::PUT,
+                    &format!("/api/v1/{path}"),
+                    &world.dm.cookie,
+                    "map.png",
+                    &test_map_png(4200, 20, seed),
+                ))
+                .await;
+            assert_eq!(response.status(), StatusCode::ACCEPTED);
+            body_json(response).await["id"]
+                .as_str()
+                .unwrap()
+                .parse::<Uuid>()
+                .unwrap()
+        }
+    };
+    // While the test holds the image semaphore, the worker waits on the first upload and the
+    // others stay queued.
+    let permit = state.images.clone().acquire_owned().await.unwrap();
+    let on_doomed = upload(format!("maps/{doomed}/image"), 30).await;
+    let replaced = upload(format!("maps/{map}/image"), 31).await;
+    let on_layer = upload(format!("map-layers/{layer}/image"), 32).await;
+    let kept = upload(format!("maps/{map}/image"), 33).await;
+    assert!(state.map_jobs.is_cancelled(replaced), "superseded");
+    assert!(!state.map_jobs.is_cancelled(kept));
+    let response = world
+        .app
+        .call(
+            Method::DELETE,
+            &format!("/api/v1/map-layers/{layer}"),
+            Some(&world.dm.cookie),
+            None,
+        )
+        .await;
+    assert_eq!(response.status(), StatusCode::OK);
+    assert!(state.map_jobs.is_cancelled(on_layer), "layer deleted");
+    let response = world
+        .app
+        .call(
+            Method::DELETE,
+            &format!("/api/v1/maps/{doomed}"),
+            Some(&world.dm.cookie),
+            None,
+        )
+        .await;
+    assert_eq!(response.status(), StatusCode::NO_CONTENT);
+    assert!(state.map_jobs.is_cancelled(on_doomed), "map deleted");
+
+    drop(permit);
+    state.map_jobs.wait_idle().await;
+    let view = world.map_view(map, &world.dm.cookie).await.unwrap();
+    assert_eq!(view["image"]["id"], kept.to_string());
+    let maps_dir = state.config.data_dir.join("maps");
+    for gone in [on_doomed, replaced, on_layer] {
+        assert!(!maps_dir.join(gone.to_string()).exists());
+        assert!(!maps_dir.join(format!("{gone}.partial")).exists());
+        assert!(!state.map_store.source(gone).exists());
+        assert!(!state.map_jobs.is_cancelled(gone), "forgotten once finished");
+    }
+}
+
+fn entries(dir: &std::path::Path) -> Vec<String> {
+    let mut names: Vec<String> = std::fs::read_dir(dir)
+        .unwrap()
+        .map(|entry| entry.unwrap().file_name().to_string_lossy().into_owned())
+        .collect();
+    names.sort();
+    names
+}
+
+/// At startup (ADR-111): uploads cut off by a crash are processed again, over whatever the crash
+/// left; one cut off twice already fails instead of taking the server down again; and files no
+/// image needs go, while ready images keep theirs.
+#[tokio::test]
+async fn startup_resumes_uploads_and_removes_what_no_image_needs() {
+    let world = World::new().await;
+    let universe = world.universe("Aldermoor", everyone()).await;
+    let ready_map = world.map(universe, "Keep", everyone()).await;
+    let ready = world.map_image(ready_map, 300, 200, 40).await;
+    let cut_off_map = world.map(universe, "Vale", everyone()).await;
+    let crashing_map = world.map(universe, "Marsh", everyone()).await;
+    let state = &world.app.state;
+    let maps_dir = state.config.data_dir.join("maps");
+
+    // What a crash leaves behind: an upload cut off once, after its files were moved into place
+    // but before the swap committed; one cut off twice; files and an upload of no image; half a
+    // spooled upload.
+    let (cut_off, crashing, orphan) = (Uuid::now_v7(), Uuid::now_v7(), Uuid::now_v7());
+    for (id, map, attempts) in [(cut_off, cut_off_map, 1_i64), (crashing, crashing_map, 2)] {
+        sqlx::query(
+            "INSERT INTO map_images (id, map_id, layer_id, width, height, format, status, error, created_at,
+                                     created_by, attempts)
+             VALUES (?, ?, NULL, 300, 200, NULL, 'processing', NULL, 0, NULL, ?)",
+        )
+        .bind(id)
+        .bind(map)
+        .bind(attempts)
+        .execute(&world.app.db.writer)
+        .await
+        .unwrap();
+        std::fs::write(state.map_store.source(id), test_map_png(300, 200, 41)).unwrap();
+    }
+    let stale = maps_dir.join(cut_off.to_string());
+    std::fs::create_dir_all(stale.join("tiles")).unwrap();
+    std::fs::write(stale.join("image.jpg"), b"stale").unwrap();
+    std::fs::create_dir_all(maps_dir.join(orphan.to_string()).join("tiles")).unwrap();
+    std::fs::create_dir_all(maps_dir.join(format!("{orphan}.partial"))).unwrap();
+    std::fs::write(state.map_store.source(orphan), b"no row").unwrap();
+    std::fs::write(state.map_store.spool_dir().join(".tmp-half"), b"half").unwrap();
+
+    loreforge_server::maps::resume(state).await.unwrap();
+    state.map_jobs.wait_idle().await;
+
+    let view = world.map_view(cut_off_map, &world.a.cookie).await.unwrap();
+    assert_eq!(view["image"]["id"], cut_off.to_string());
+    let response = world
+        .app
+        .get_as(&format!("/api/v1/map-images/{cut_off}/image"), &world.a.cookie)
+        .await;
+    assert_eq!(response.status(), StatusCode::OK);
+    assert_eq!(&body_bytes(response).await[..3], &[0xFF, 0xD8, 0xFF]);
+    let dm = world.map_view(crashing_map, &world.dm.cookie).await.unwrap();
+    assert!(dm.get("image").is_none());
+    assert_eq!(dm["dm"]["pendingImage"]["status"], "failed");
+    assert_eq!(dm["dm"]["pendingImage"]["error"], "map_image_interrupted");
+    assert_eq!(
+        status(
+            &world,
+            &format!("/api/v1/map-images/{ready}/image"),
+            &world.a.cookie
+        )
+        .await,
+        StatusCode::OK
+    );
+    let mut expected = vec![ready.to_string(), cut_off.to_string(), "incoming".to_owned()];
+    expected.sort();
+    assert_eq!(entries(&maps_dir), expected);
+    assert!(entries(&state.map_store.spool_dir()).is_empty());
+}
+
 #[tokio::test]
 async fn image_files_are_private_and_revalidated() {
     let world = World::new().await;

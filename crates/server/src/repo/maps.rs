@@ -1219,11 +1219,37 @@ pub async fn mark_failed(conn: &mut SqliteConnection, id: Uuid, error: &str) -> 
     Ok(())
 }
 
-/// Uploads still being processed (to resume at startup).
-pub async fn processing(exec: impl SqliteExecutor<'_>) -> Result<Vec<Uuid>, sqlx::Error> {
-    sqlx::query_scalar!(r#"SELECT id AS "id: Uuid" FROM map_images WHERE status = 'processing' ORDER BY id"#)
-        .fetch_all(exec)
-        .await
+/// Counts a start of processing, before the decode: one that takes the server down is noticed at
+/// the next start.
+pub async fn count_attempt(conn: &mut SqliteConnection, id: Uuid) -> Result<(), sqlx::Error> {
+    sqlx::query!(
+        "UPDATE map_images SET attempts = attempts + 1 WHERE id = ? AND status = 'processing'",
+        id
+    )
+    .execute(conn)
+    .await?;
+    Ok(())
+}
+
+/// Takes back an attempt that a shutdown stopped: it says nothing about the image.
+pub async fn uncount_attempt(conn: &mut SqliteConnection, id: Uuid) -> Result<(), sqlx::Error> {
+    sqlx::query!(
+        "UPDATE map_images SET attempts = max(attempts - 1, 0) WHERE id = ? AND status = 'processing'",
+        id
+    )
+    .execute(conn)
+    .await?;
+    Ok(())
+}
+
+/// Uploads still being processed (to resume at startup), with how often processing has started.
+pub async fn processing(exec: impl SqliteExecutor<'_>) -> Result<Vec<(Uuid, i64)>, sqlx::Error> {
+    let rows = sqlx::query!(
+        r#"SELECT id AS "id: Uuid", attempts FROM map_images WHERE status = 'processing' ORDER BY id"#
+    )
+    .fetch_all(exec)
+    .await?;
+    Ok(rows.into_iter().map(|row| (row.id, row.attempts)).collect())
 }
 
 /// Every image id that has files or will have them (ready or processing).

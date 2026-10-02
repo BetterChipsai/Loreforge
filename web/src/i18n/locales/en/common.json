@@ -329,7 +329,8 @@
     "invalid_pin_selection": "Select between 1 and 1000 pins of this map.",
     "map_has_no_image": "Upload the map’s image and wait until it is ready before placing pins.",
     "unknown_map": "That map doesn’t exist any more. Choose another one.",
-    "map_image_too_large": "That map image is too large. Use one of at most 32768 pixels on a side and 110 megapixels."
+    "map_image_too_large": "That map image is too large. Use one of at most 32768 pixels on a side and 110 megapixels.",
+    "map_image_interrupted": "Processing this image was cut off twice, for example because the server ran out of memory. Try a smaller image."
   },
   "universe": {
     "openHome": "Open the home page: {{title}}",
