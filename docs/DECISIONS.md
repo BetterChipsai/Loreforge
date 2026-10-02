@@ -805,6 +805,16 @@ A five-dimension review (leaks, domain, web, spec, tests) with an adversarial ve
 
 **Why.** SPEC §8 and §10 (labelled controls, reduced motion, 500+ smooth pins) under the CSP: Leaflet only sets inline styles through the CSSOM, which the CSP allows, and portals keep content out of markup strings (INV-7).
 
+### ADR-114 A bounded build cache (M6)
+**Context.** By M6 `target/` had grown to 127 GB: Windows writes a PDB with every dependency's symbols for each of the ~30 test binaries, and Cargo never deletes old builds, so every change of features (`dev-tools`, `--all-features`) or environment (online vs offline `sqlx`) left another copy of each test binary and its incremental cache.
+
+**Decision.**
+- Debug builds keep only line tables for workspace crates (file and line in panics and backtraces) and no debug info for dependencies.
+- `cargo xtask prune`, the first step of `cargo xtask ci`, keeps the newest build of each test and bin target in `target/{debug,e2e}/deps` and drops a profile's incremental cache once it passes 4 GB. Everything it removes is rebuilt on demand.
+- Budget: `target/` stays under 20 GB. After a full test and clippy build it took 10.7 GB, 7.9 GB after pruning.
+
+**Cost.** Switching between feature sets relinks the test binaries once; a debugger shows less for dependencies.
+
 ### ADR-109 What the M5 review changed (M5)
 A five-dimension review (leaks, uploads, domain, web, spec) with an adversarial verifier per dimension found 38 issues; 37 were confirmed, none critical and none a leak to players in the shipped code. Besides the changes recorded in ADR-016, ADR-106 and ADR-108:
 - **Tests:** the leak canary puts two images in every planted sheet rich-text field (one in its B-only secret block) with their ids and file ETags entitled like the text; a domain proptest checks `image_refs` against the projection; `predicates.rs` covers asset files; the hidden-vs-missing probes include hidden asset ids; `derive()` is tested with an EXIF/GPS JPEG (turned upright, stripped), a two-frame GIF, WebP and a 16-bit PNG; uploads above the 1 MiB JSON limit are accepted.

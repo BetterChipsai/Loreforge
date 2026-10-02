@@ -14,6 +14,7 @@ This Windows machine's shells don't inherit PATH. Start every PowerShell command
 
 **Checks**
 - Full definition of done: `cargo xtask ci`. `--quick` skips e2e, the Docker build and actionlint.
+- Build cache: `cargo xtask prune` (ci runs it first) keeps `target/` bounded (ADR-114); keep it under 20 GB.
 - Format and lint: `cargo fmt --all --check`, then `cargo clippy --workspace --all-targets --all-features -- -D warnings`.
 - Builds use the committed `.sqlx/` offline data whenever `DATABASE_URL` is unset.
 

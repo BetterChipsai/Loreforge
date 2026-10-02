@@ -70,6 +70,14 @@ dbg_macro = "warn"
 todo = "warn"
 unwrap_used = "warn"
 
+# Debug builds keep file and line for panics and backtraces, but not full debug info: on Windows each
+# of the ~30 test binaries otherwise gets a PDB with every dependency's symbols (ADR-114).
+[profile.dev]
+debug = "line-tables-only"
+
+[profile.dev.package."*"]
+debug = false
+
 # Password hashing is ~20x slower unoptimized; keep debug tests fast.
 [profile.dev.package.sha2]
 opt-level = 3

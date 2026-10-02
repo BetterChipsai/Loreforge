@@ -6,6 +6,7 @@
 //! cargo xtask sqlx-prepare       regenerate .sqlx offline query data (needs sqlx-cli)
 //! cargo xtask ci [--quick]       the full definition of done (--quick skips e2e, Docker, actionlint)
 //! cargo xtask e2e                build the SPA and an e2e server binary, then run Playwright
+//! cargo xtask prune              remove stale build artifacts (ci runs it first)
 //! ```
 
 use std::env;
@@ -25,8 +26,9 @@ fn main() -> ExitCode {
         Some("sqlx-prepare") => sqlx_prepare(Mode::Write),
         Some("ci") => ci(flag("--quick")),
         Some("e2e") => web_build().and_then(|()| e2e()),
+        Some("prune") => prune(),
         _ => {
-            eprintln!("usage: cargo xtask <openapi | sqlx-prepare | ci [--quick] | e2e>");
+            eprintln!("usage: cargo xtask <openapi | sqlx-prepare | ci [--quick] | e2e | prune>");
             return ExitCode::from(2);
         }
     };
@@ -288,12 +290,109 @@ fn e2e() -> Result {
 }
 
 // ---------------------------------------------------------------------------------------------
+// prune
+
+/// The most the incremental caches of one profile may take before they are dropped.
+const INCREMENTAL_BUDGET: u64 = 4 * 1024 * 1024 * 1024;
+
+fn dir_size(path: &Path) -> u64 {
+    let Ok(entries) = fs::read_dir(path) else {
+        return 0;
+    };
+    entries
+        .flatten()
+        .map(|entry| match entry.metadata() {
+            Ok(meta) if meta.is_dir() => dir_size(&entry.path()),
+            Ok(meta) => meta.len(),
+            Err(_) => 0,
+        })
+        .sum()
+}
+
+/// `canary-0123456789abcdef.exe` → (`canary`, `0123456789abcdef`), for linked test and bin targets
+/// (`.exe` and `.pdb` on Windows, no extension elsewhere). Libraries are left alone: an older one
+/// may still serve another feature set.
+fn binary_parts(name: &str) -> Option<(&str, &str)> {
+    let stem = match name.rsplit_once('.') {
+        Some((stem, "exe" | "pdb")) => stem,
+        Some(_) => return None,
+        None => name,
+    };
+    let (base, hash) = stem.rsplit_once('-')?;
+    (hash.len() == 16 && hash.bytes().all(|b| b.is_ascii_hexdigit())).then_some((base, hash))
+}
+
+/// Deletes every build of each binary but the newest one in `deps`.
+fn prune_binaries(deps: &Path) -> u64 {
+    let Ok(entries) = fs::read_dir(deps) else {
+        return 0;
+    };
+    let mut files: Vec<(String, String, PathBuf, u64, std::time::SystemTime)> = Vec::new();
+    for entry in entries.flatten() {
+        let name = entry.file_name().to_string_lossy().into_owned();
+        let Some((base, hash)) = binary_parts(&name) else {
+            continue;
+        };
+        let Ok(meta) = entry.metadata() else { continue };
+        if !meta.is_file() {
+            continue;
+        }
+        let modified = meta.modified().unwrap_or(std::time::UNIX_EPOCH);
+        files.push((
+            base.to_owned(),
+            hash.to_owned(),
+            entry.path(),
+            meta.len(),
+            modified,
+        ));
+    }
+    let mut newest: std::collections::HashMap<String, (String, std::time::SystemTime)> =
+        std::collections::HashMap::new();
+    for (base, hash, _, _, modified) in &files {
+        let current = newest.entry(base.clone()).or_insert((hash.clone(), *modified));
+        if *modified > current.1 {
+            *current = (hash.clone(), *modified);
+        }
+    }
+    let mut freed = 0;
+    for (base, hash, path, size, _) in files {
+        if newest.get(&base).is_some_and(|(keep, _)| *keep != hash) && fs::remove_file(&path).is_ok() {
+            freed += size;
+        }
+    }
+    freed
+}
+
+/// Keeps the build cache bounded (ADR-114). Cargo never deletes old artifacts, and every change of
+/// features or environment leaves another build of each test binary and another incremental
+/// cache. Everything removed here is rebuilt on demand.
+fn prune() -> Result {
+    let target = root().join("target");
+    let mut freed = 0;
+    for profile in ["debug", "e2e"] {
+        freed += prune_binaries(&target.join(profile).join("deps"));
+        let incremental = target.join(profile).join("incremental");
+        let size = dir_size(&incremental);
+        if size > INCREMENTAL_BUDGET && fs::remove_dir_all(&incremental).is_ok() {
+            freed += size;
+        }
+    }
+    println!(
+        "Freed {} MB; the build cache now takes {} MB.",
+        freed / 1_048_576,
+        dir_size(&target) / 1_048_576
+    );
+    Ok(())
+}
+
+// ---------------------------------------------------------------------------------------------
 // ci
 
 type Step = (&'static str, Box<dyn Fn() -> Result>);
 
 fn ci(quick: bool) -> Result {
     let mut steps: Vec<Step> = vec![
+        ("prune the build cache", Box::new(prune)),
         (
             "rustfmt",
             Box::new(|| run(cargo().args(["fmt", "--all", "--check"]))),
