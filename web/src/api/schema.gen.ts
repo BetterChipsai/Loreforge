@@ -340,8 +340,9 @@ export interface paths {
         get?: never;
         put?: never;
         /**
-         * Restores a revision's title, summary, body and tags (ADR-025). If that would show hidden
-         *     content to any player, the DM must confirm (`confirmWidening`), or the answer is 409.
+         * Restores a revision's title, summary, body, sheet and tags (ADR-025). If that would show hidden
+         *     content to any player (a relation the sheet gates included), the DM must confirm
+         *     (`confirmWidening`), or the answer is 409.
          */
         post: operations["restoreRevision"];
         delete?: never;
@@ -948,13 +949,17 @@ export interface components {
             invite: components["schemas"]["InviteView"];
             url: string;
         };
-        /** @description The structured form of a date. Months and days are optional ("the year 1492"). */
+        /**
+         * @description The structured form of a date. Months and days are optional ("the year 1492"). They are read as
+         *     any whole number and checked afterwards, so a month of 300 is an invalid date in the field it
+         *     was sent for, not a malformed request.
+         */
         DateParts: {
             /** Format: int64 */
             year: number;
-            /** Format: int32 */
+            /** Format: int64 */
             month?: number | null;
-            /** Format: int32 */
+            /** Format: int64 */
             day?: number | null;
         };
         /**
@@ -1358,6 +1363,11 @@ export interface components {
             audience: components["schemas"]["Audience"];
             /** @description Own ∩ both pages ∩ the sections showing it on each page. */
             effectiveAudience: components["schemas"]["Audience"];
+            /**
+             * @description Both pages ∩ the sections showing it on each page, without its own audience: the editor
+             *     shows how a draft audience would be narrowed (INV-3).
+             */
+            containerAudience: components["schemas"]["Audience"];
             /** Format: uuid */
             sourcePageId: string;
             /** Format: uuid */
@@ -1450,7 +1460,10 @@ export interface components {
             tags: string[];
             /** @description What restoring this revision would change, line by line, from the current content. */
             changes: components["schemas"]["DiffLineView"][];
-            /** @description Restoring would let some player see content that is hidden from them now. */
+            /**
+             * @description Restoring would let some player see content, or a relation the sheet gates, that is hidden
+             *     from them now.
+             */
             widensAudience: boolean;
         };
         RevisionSummaryView: {
@@ -3552,7 +3565,7 @@ export interface operations {
                     "application/json": components["schemas"]["ErrorEnvelope"];
                 };
             };
-            /** @description No such relation. */
+            /** @description No such relation (or one of its pages is in the trash). */
             404: {
                 headers: {
                     [name: string]: unknown;
@@ -3618,7 +3631,7 @@ export interface operations {
                     "application/json": components["schemas"]["ErrorEnvelope"];
                 };
             };
-            /** @description No such relation. */
+            /** @description No such relation (or one of its pages is in the trash). */
             404: {
                 headers: {
                     [name: string]: unknown;

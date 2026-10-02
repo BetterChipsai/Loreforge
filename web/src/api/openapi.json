@@ -1990,7 +1990,7 @@
         "tags": [
           "pages"
         ],
-        "summary": "Restores a revision's title, summary, body and tags (ADR-025). If that would show hidden\ncontent to any player, the DM must confirm (`confirmWidening`), or the answer is 409.",
+        "summary": "Restores a revision's title, summary, body, sheet and tags (ADR-025). If that would show hidden\ncontent to any player (a relation the sheet gates included), the DM must confirm\n(`confirmWidening`), or the answer is 409.",
         "operationId": "restoreRevision",
         "parameters": [
           {
@@ -2305,7 +2305,7 @@
             }
           },
           "404": {
-            "description": "No such relation.",
+            "description": "No such relation (or one of its pages is in the trash).",
             "content": {
               "application/json": {
                 "schema": {
@@ -2401,7 +2401,7 @@
             }
           },
           "404": {
-            "description": "No such relation.",
+            "description": "No such relation (or one of its pages is in the trash).",
             "content": {
               "application/json": {
                 "schema": {
@@ -5183,7 +5183,7 @@
       },
       "DateParts": {
         "type": "object",
-        "description": "The structured form of a date. Months and days are optional (\"the year 1492\").",
+        "description": "The structured form of a date. Months and days are optional (\"the year 1492\"). They are read as\nany whole number and checked afterwards, so a month of 300 is an invalid date in the field it\nwas sent for, not a malformed request.",
         "required": [
           "year"
         ],
@@ -5197,16 +5197,14 @@
               "integer",
               "null"
             ],
-            "format": "int32",
-            "minimum": 0
+            "format": "int64"
           },
           "day": {
             "type": [
               "integer",
               "null"
             ],
-            "format": "int32",
-            "minimum": 0
+            "format": "int64"
           }
         },
         "additionalProperties": false
@@ -6360,6 +6358,7 @@
           "version",
           "audience",
           "effectiveAudience",
+          "containerAudience",
           "sourcePageId",
           "targetPageId"
         ],
@@ -6374,6 +6373,10 @@
           "effectiveAudience": {
             "$ref": "#/components/schemas/Audience",
             "description": "Own ∩ both pages ∩ the sections showing it on each page."
+          },
+          "containerAudience": {
+            "$ref": "#/components/schemas/Audience",
+            "description": "Both pages ∩ the sections showing it on each page, without its own audience: the editor\nshows how a draft audience would be narrowed (INV-3)."
           },
           "sourcePageId": {
             "type": "string",
@@ -6710,7 +6713,7 @@
           },
           "widensAudience": {
             "type": "boolean",
-            "description": "Restoring would let some player see content that is hidden from them now."
+            "description": "Restoring would let some player see content, or a relation the sheet gates, that is hidden\nfrom them now."
           }
         }
       },
