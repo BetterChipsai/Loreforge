@@ -30,8 +30,9 @@ use crate::repo::maps as repo;
 pub const MAX_SIDE: u32 = 32_768;
 /// The most pixels a map image may have: a 10000 × 10000 map fits (SPEC §8).
 pub const MAX_PIXELS: u64 = 110_000_000;
-/// The most memory one map decode may allocate: 110 MP of 8-bit RGBA, or about 89 MP of 16-bit
-/// RGB (ADR-037).
+/// The most memory one map decode may hold at once, every copy counted (`assets::DecodeCost`):
+/// 110 MP of 8-bit RGBA fits, while a progressive JPEG, a photo turned by 90° or a 16-bit image
+/// fits only smaller (ADR-037).
 const MAX_DECODE_BYTES: u64 = 512 * 1024 * 1024;
 
 pub(crate) const MAP_LIMITS: ImageLimits = ImageLimits {
