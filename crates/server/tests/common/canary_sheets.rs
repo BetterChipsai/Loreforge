@@ -6,7 +6,8 @@
 //! under test. Values that can't carry a unique token (option keys) are covered by the
 //! invisible-mutation suite instead: [`PlannedSheet::changed_for_b`] changes every value B may
 //! not see. Account fields each name their own player (see [`account_slots`]), whose name and id
-//! are entitled exactly like the field.
+//! are entitled exactly like the field. Rich-text fields each hold two images of their own (see
+//! [`image_slots`]), entitled like the text beside them.
 
 use std::collections::BTreeMap;
 
@@ -17,7 +18,7 @@ use serde_json::{Value, json};
 use uuid::Uuid;
 
 use super::canary::Who;
-use super::{doc, paragraph};
+use super::{doc, image_block, paragraph};
 
 /// The kinds with sheets, in planting order.
 pub const SHEET_KINDS: [PageKind; 4] = [
@@ -69,6 +70,8 @@ pub struct PlannedSheet {
     pub sheet: Value,
     /// Sentinels with the players (besides DMs) who may see them.
     pub secrets: Vec<(String, Vec<Who>)>,
+    /// The images in the sheet with the players (besides DMs) who may fetch their files.
+    pub images: Vec<(Uuid, Vec<Who>)>,
     /// The sheet with every value B may not see changed.
     pub changed_for_b: Value,
     /// List filter queries worth trying (`type=…`, `status=…`), including hidden values.
@@ -145,17 +148,35 @@ pub fn account_slots(kind: PageKind, variant: usize) -> Vec<(String, String)> {
     out
 }
 
+/// Every rich-text field of one sheet, by slot token: the fixture uploads two images per slot, one
+/// shown beside its text and one in its secret block for B.
+pub fn image_slots(kind: PageKind, variant: usize) -> Vec<String> {
+    let mut out = Vec::new();
+    for group in kind_meta(kind).groups {
+        for field in group
+            .fields
+            .iter()
+            .filter(|field| field.ty == FieldType::RichText)
+        {
+            out.push(slot_token(kind, variant, group.key, field.key));
+        }
+    }
+    out
+}
+
 const PLAYERS: [Who; 2] = [Who::PlayerA, Who::PlayerB];
 
 /// Plans one sheet of a kind (see [`variants`]). `counter` numbers slots across kinds and
 /// variants, so rotations and numeric sentinels differ from sheet to sheet. `accounts` holds the
 /// player invited for each account slot (see [`account_slots`]): its id and display name.
+/// `images` holds the two images uploaded for each rich-text slot (see [`image_slots`]).
 pub fn plan(
     kind: PageKind,
     variant: usize,
     a: Uuid,
     b: Uuid,
     accounts: &BTreeMap<String, (Uuid, String)>,
+    images: &BTreeMap<String, (Uuid, Uuid)>,
     counter: &mut usize,
 ) -> PlannedSheet {
     let meta = kind_meta(kind);
@@ -235,6 +256,7 @@ pub fn plan(
     let mut sheet = serde_json::Map::new();
     let mut changed = serde_json::Map::new();
     let mut secrets = Vec::new();
+    let mut planted_images = Vec::new();
     let mut filter_queries = Vec::new();
     for group in meta.groups {
         let mut section = serde_json::Map::new();
@@ -260,11 +282,16 @@ pub fn plan(
                     let inner = token(&[kind.as_str(), &variant_tag, group.key, field.key, "secret"]);
                     secrets.push((name.clone(), who.clone()));
                     let inner_who: Vec<Who> = who.iter().copied().filter(|w| *w == Who::PlayerB).collect();
-                    secrets.push((inner.clone(), inner_who));
+                    secrets.push((inner.clone(), inner_who.clone()));
+                    // This slot's own images, each fetchable exactly where its text is visible.
+                    let (shown, in_block) = images[&name];
+                    planted_images.push((shown, who.clone()));
+                    planted_images.push((in_block, inner_who));
                     let value = doc(vec![
                         paragraph(&name),
+                        image_block(shown, "", ""),
                         json!({"type": "secretBlock", "attrs": {"id": null, "audience": {"kind": "players", "players": [b]}, "label": null},
-                               "content": [paragraph(&inner)]}),
+                               "content": [paragraph(&inner), image_block(in_block, "", "")]}),
                     ]);
                     (value, doc(vec![paragraph("zqchangedzq")]))
                 }
@@ -342,6 +369,7 @@ pub fn plan(
         kind,
         sheet: Value::Object(sheet),
         secrets,
+        images: planted_images,
         changed_for_b: Value::Object(changed),
         filter_queries,
     }

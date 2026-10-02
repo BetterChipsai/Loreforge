@@ -14,12 +14,13 @@ use loreforge_domain::pages::PageKind;
 use loreforge_domain::relations::{Endpoints, Side};
 use loreforge_server::openapi;
 use serde_json::{Value, json};
+use tower::ServiceExt;
 use uuid::Uuid;
 
 use super::canary_sheets::{self, SHEET_KINDS};
 use super::{
     Actor, ORIGIN, World, body_bytes, body_json, dm_only, doc, everyone, header, image_block, mention, only,
-    paragraph, token_from_url,
+    paragraph, test_png, token_from_url, upload_request,
 };
 
 /// Who is looking. DMs are entitled to everything.
@@ -61,8 +62,20 @@ pub struct Ids {
     /// Each gated relation (visible to A only, through its section) with the page gating it.
     pub gated_relations: Vec<(Uuid, Uuid)>,
     pub relations: Vec<Uuid>,
-    /// Uploaded images, each used in one way (SPEC §9).
-    pub assets: Vec<Uuid>,
+    /// Uploaded images, each used in one way (SPEC §9): the open page's image, page images of
+    /// pages for A and for DMs, images in the open page's blocks for A and for DMs, one used
+    /// nowhere, one on a trashed page and one on a page in A's universe.
+    pub asset_open: Uuid,
+    pub asset_page_a: Uuid,
+    pub asset_page_dm: Uuid,
+    pub asset_secret_a: Uuid,
+    pub asset_secret_dm: Uuid,
+    pub asset_unused: Uuid,
+    pub asset_trashed: Uuid,
+    pub asset_universe_a: Uuid,
+    /// Images in the sheets' rich-text fields (two per field, see `canary_sheets`). They name
+    /// nothing but themselves, so only their files are requested.
+    pub sheet_assets: Vec<Uuid>,
     /// Ids that name nothing, fixed for the whole run so transcripts can be compared.
     pub unknown: Uuid,
     pub unknown_revision: Uuid,
@@ -134,7 +147,7 @@ impl Fixture {
 
         // Images, each used in one way below. Every one plants its id, its filename and the
         // ETags of both its files: a file served to someone it's hidden from shows up as its ETag.
-        let mut image = |name: &str, seed: u8| {
+        let mut image = |name: &str, seed: u16| {
             let filename = format!("{}.png", hide(sentinel(name), &[]));
             let world = &world;
             async move { world.image(&filename, seed).await }
@@ -276,15 +289,47 @@ impl Fixture {
             accounts.len() >= 2,
             "the canary plants an account in every account field"
         );
+        // Every rich-text field holds two images of its own (one beside its text, one in its
+        // block for B), so each image's files are entitled exactly like the text next to it.
+        // Hundreds of them: uploaded side by side.
+        let mut uploads = tokio::task::JoinSet::new();
+        let mut seed: u16 = 9;
+        for (kind, variant) in &sheets {
+            for slot in canary_sheets::image_slots(*kind, *variant) {
+                let (router, cookie) = (world.app.router.clone(), world.dm.cookie.clone());
+                uploads.spawn(async move {
+                    let mut pair = [Uuid::nil(); 2];
+                    for (asset, seed) in pair.iter_mut().zip([seed, seed + 1]) {
+                        let request = upload_request(&cookie, "sheet.png", &test_png(seed));
+                        let response = router.clone().oneshot(request).await.unwrap();
+                        assert_eq!(response.status(), StatusCode::CREATED, "uploading a sheet image");
+                        *asset = body_json(response).await["id"].as_str().unwrap().parse().unwrap();
+                    }
+                    (slot, pair)
+                });
+                seed += 2;
+            }
+        }
+        let mut images: BTreeMap<String, (Uuid, Uuid)> = BTreeMap::new();
+        while let Some(uploaded) = uploads.join_next().await {
+            let (slot, [shown, in_block]) = uploaded.unwrap();
+            images.insert(slot, (shown, in_block));
+        }
+        assert!(
+            !images.is_empty(),
+            "the canary plants images in every rich-text field"
+        );
+        let mut sheet_images: Vec<(Uuid, Vec<Who>)> = Vec::new();
         let mut counter = 0;
         let mut sheet_pages = Vec::new();
         let mut sheet_changes = Vec::new();
         let mut filter_queries: BTreeSet<String> = BTreeSet::new();
         for (kind, variant) in sheets {
-            let planned = canary_sheets::plan(kind, variant, a, b, &accounts, &mut counter);
+            let planned = canary_sheets::plan(kind, variant, a, b, &accounts, &images, &mut counter);
             for (value, who) in &planned.secrets {
                 hide(value.clone(), who);
             }
+            sheet_images.extend(planned.images.iter().cloned());
             filter_queries.extend(planned.filter_queries.iter().cloned());
             let page = world
                 .typed_page(
@@ -673,15 +718,24 @@ impl Fixture {
             (asset_trashed, &[][..]),
             (asset_universe_a, &[PlayerA][..]),
         ];
-        for (asset, entitled) in assets {
-            hide(asset.to_string(), entitled);
+        let all_assets = assets
+            .iter()
+            .map(|(asset, entitled)| (*asset, entitled.to_vec()))
+            .chain(sheet_images.iter().cloned());
+        for (asset, entitled) in all_assets {
+            hide(asset.to_string(), &entitled);
+            // A small image's two files are the same bytes, so the same ETag: planted once.
+            let mut etags = BTreeSet::new();
             for variant in ["display", "thumb"] {
                 let file = world
                     .app
                     .get_as(&format!("/api/v1/assets/{asset}/{variant}"), &world.dm.cookie)
                     .await;
                 assert_eq!(file.status(), StatusCode::OK);
-                hide(header(&file, "etag").unwrap().to_owned(), entitled);
+                etags.insert(header(&file, "etag").unwrap().to_owned());
+            }
+            for etag in etags {
+                hide(etag, &entitled);
             }
         }
 
@@ -711,7 +765,15 @@ impl Fixture {
             gate_pages,
             gated_relations: relations_gated,
             relations,
-            assets: assets.iter().map(|(asset, _)| *asset).collect(),
+            asset_open,
+            asset_page_a,
+            asset_page_dm,
+            asset_secret_a,
+            asset_secret_dm,
+            asset_unused,
+            asset_trashed,
+            asset_universe_a,
+            sheet_assets: sheet_images.iter().map(|(asset, _)| *asset).collect(),
             unknown: Uuid::now_v7(),
             unknown_revision: Uuid::now_v7(),
         };
@@ -759,7 +821,16 @@ impl Fixture {
         all.extend(ids.gate_pages.iter().copied());
         all.extend(&ids.revisions);
         all.extend(&ids.tags);
-        all.extend(&ids.assets);
+        all.extend([
+            ids.asset_open,
+            ids.asset_page_a,
+            ids.asset_page_dm,
+            ids.asset_secret_a,
+            ids.asset_secret_dm,
+            ids.asset_unused,
+            ids.asset_trashed,
+            ids.asset_universe_a,
+        ]);
         all
     }
 
@@ -795,6 +866,13 @@ impl Fixture {
                 uris = expanded;
             }
             if path.contains("{variant}") {
+                // Sheet images are only ever fetched as files.
+                uris.extend(
+                    self.ids
+                        .sheet_assets
+                        .iter()
+                        .map(|asset| path.replace("{id}", &asset.to_string())),
+                );
                 uris = uris
                     .iter()
                     .flat_map(|uri| ["display", "thumb"].map(|variant| uri.replace("{variant}", variant)))

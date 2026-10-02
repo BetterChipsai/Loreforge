@@ -208,24 +208,7 @@ impl TestApp {
 
     /// Uploads a file as a browser would (multipart, field `file`).
     pub async fn upload(&self, cookie: &str, filename: &str, bytes: &[u8]) -> Response<Body> {
-        let boundary = "loreforge-test-boundary";
-        let mut body = format!(
-            "--{boundary}\r\nContent-Disposition: form-data; name=\"file\"; filename=\"{filename}\"\r\n\
-             Content-Type: application/octet-stream\r\n\r\n"
-        )
-        .into_bytes();
-        body.extend_from_slice(bytes);
-        body.extend_from_slice(format!("\r\n--{boundary}--\r\n").as_bytes());
-        let request = Request::post("/api/v1/assets")
-            .header("origin", ORIGIN)
-            .header("cookie", cookie)
-            .header(
-                "content-type",
-                format!("multipart/form-data; boundary={boundary}"),
-            )
-            .body(Body::from(body))
-            .unwrap();
-        self.send(request).await
+        self.send(upload_request(cookie, filename, bytes)).await
     }
 
     /// A deterministic dump of the account tables, to prove a rejected request changed nothing.
@@ -255,6 +238,27 @@ impl TestApp {
         }
         rows
     }
+}
+
+/// An upload as a browser would send it (multipart, field `file`).
+pub fn upload_request(cookie: &str, filename: &str, bytes: &[u8]) -> Request<Body> {
+    let boundary = "loreforge-test-boundary";
+    let mut body = format!(
+        "--{boundary}\r\nContent-Disposition: form-data; name=\"file\"; filename=\"{filename}\"\r\n\
+         Content-Type: application/octet-stream\r\n\r\n"
+    )
+    .into_bytes();
+    body.extend_from_slice(bytes);
+    body.extend_from_slice(format!("\r\n--{boundary}--\r\n").as_bytes());
+    Request::post("/api/v1/assets")
+        .header("origin", ORIGIN)
+        .header("cookie", cookie)
+        .header(
+            "content-type",
+            format!("multipart/form-data; boundary={boundary}"),
+        )
+        .body(Body::from(body))
+        .unwrap()
 }
 
 /// A signed-in person in a test.
@@ -423,7 +427,7 @@ impl World {
 
     /// Uploads a small test image as the DM and returns its id. Each `seed` gives other pixels,
     /// so other files and ETags.
-    pub async fn image(&self, filename: &str, seed: u8) -> Uuid {
+    pub async fn image(&self, filename: &str, seed: u16) -> Uuid {
         let response = self.app.upload(&self.dm.cookie, filename, &test_png(seed)).await;
         let status = response.status();
         let created = body_json(response).await;
@@ -492,12 +496,18 @@ pub fn secret(audience: Value, text: &str) -> Value {
     json!({"type": "secretBlock", "attrs": {"id": null, "audience": audience, "label": null}, "content": [paragraph(text)]})
 }
 
-/// A PNG of 24 × 16 pixels whose colors depend on `seed`.
-pub fn test_png(seed: u8) -> Vec<u8> {
+/// A PNG of 24 × 16 pixels whose colors depend on `seed`: its low byte sets the red channel, its
+/// high byte shifts the green one.
+pub fn test_png(seed: u16) -> Vec<u8> {
+    let [low, high] = seed.to_le_bytes();
     let image = image::RgbImage::from_fn(24, 16, |x, y| {
         let x = u8::try_from(x).unwrap();
         let y = u8::try_from(y).unwrap();
-        image::Rgb([seed.wrapping_mul(37), x.wrapping_mul(9), y.wrapping_mul(13)])
+        image::Rgb([
+            low.wrapping_mul(37),
+            x.wrapping_mul(9).wrapping_add(high.wrapping_mul(97)),
+            y.wrapping_mul(13),
+        ])
     });
     let mut bytes = std::io::Cursor::new(Vec::new());
     image.write_to(&mut bytes, image::ImageFormat::Png).unwrap();
