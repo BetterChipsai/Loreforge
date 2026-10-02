@@ -477,6 +477,93 @@ async fn pin_writes_are_checked() {
     assert_error(response, StatusCode::UNPROCESSABLE_ENTITY, "invalid_position").await;
 }
 
+/// Edits check what they change: a link left alone may point into the trash, and an audience left
+/// alone may name a player promoted since.
+#[tokio::test]
+async fn pin_edits_keep_what_they_dont_change() {
+    let world = World::new().await;
+    let universe = world.universe("Aldermoor", everyone()).await;
+    let map = world.map(universe, "Keep", everyone()).await;
+    world.map_image(map, 1000, 500, 15).await;
+    let pins = format!("/api/v1/maps/{map}/pins");
+    let ferry = world.page(universe, "Ferry", everyone(), doc(vec![]), None).await;
+    let linked = world
+        .map_part(
+            map,
+            "pins",
+            json!({"x": 1, "y": 1, "label": "Ferry", "link": {"page": ferry}}),
+        )
+        .await;
+    let for_a = world
+        .map_part(
+            map,
+            "pins",
+            json!({"x": 2, "y": 2, "label": "Hideout", "audience": only(&[world.a.id])}),
+        )
+        .await;
+    let group = world
+        .map_part(map, "groups", json!({"name": "Docks", "audience": everyone()}))
+        .await;
+
+    // The linked page goes to the trash: a bulk reveal or regroup still applies, link and all.
+    let response = world
+        .app
+        .call(
+            Method::DELETE,
+            &format!("/api/v1/pages/{ferry}"),
+            Some(&world.dm.cookie),
+            None,
+        )
+        .await;
+    assert_eq!(response.status(), StatusCode::NO_CONTENT);
+    let response = patch(
+        &world,
+        &pins,
+        json!({"pinIds": [linked, for_a], "groupId": group}),
+    )
+    .await;
+    assert_eq!(response.status(), StatusCode::OK);
+    let response = patch(
+        &world,
+        &pins,
+        json!({"pinIds": [linked], "audience": everyone()}),
+    )
+    .await;
+    assert_eq!(response.status(), StatusCode::OK);
+    let dm = body_json(response).await;
+    assert_eq!(pin(&dm, linked).unwrap()["dm"]["link"]["page"], ferry.to_string());
+    assert_eq!(pin(&dm, linked).unwrap()["groupId"], group.to_string());
+
+    // A is promoted to DM: the pin naming A can still be dragged, renamed and regrouped.
+    let response = world
+        .app
+        .call(
+            Method::POST,
+            &format!("/api/v1/users/{}/promote", world.a.id),
+            Some(&world.dm.cookie),
+            None,
+        )
+        .await;
+    assert_eq!(response.status(), StatusCode::OK);
+    let response = patch(
+        &world,
+        &format!("/api/v1/pins/{for_a}"),
+        json!({"x": 20, "y": 30, "label": "Old hideout"}),
+    )
+    .await;
+    assert_eq!(response.status(), StatusCode::OK);
+    let response = patch(&world, &pins, json!({"pinIds": [for_a], "groupId": null})).await;
+    assert_eq!(response.status(), StatusCode::OK);
+    // Setting an audience is still checked.
+    let response = patch(
+        &world,
+        &format!("/api/v1/pins/{for_a}"),
+        json!({"audience": only(&[world.a.id])}),
+    )
+    .await;
+    assert_error(response, StatusCode::UNPROCESSABLE_ENTITY, "unknown_player").await;
+}
+
 #[tokio::test]
 async fn a_new_base_image_keeps_pins_in_place_and_retires_the_old_files() {
     let world = World::new().await;

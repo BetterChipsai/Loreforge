@@ -1016,7 +1016,8 @@ pub struct UpdatePinsRequest {
 }
 
 /// Checks a pin's references against its map: a floor of the map, a group of the map, a link to
-/// an existing page outside the trash or another existing map.
+/// an existing page outside the trash or another existing map. Its audience is checked only where
+/// a request sets it (ADR-074), so a stored one naming a player promoted since doesn't block edits.
 async fn check_pin(conn: &mut SqliteConnection, viewer: &Viewer, pin: &PinRecord) -> Result<(), ApiError> {
     if let Some(floor) = pin.floor {
         let layer = repo::find_layer(&mut *conn, floor).await?;
@@ -1050,7 +1051,7 @@ async fn check_pin(conn: &mut SqliteConnection, viewer: &Viewer, pin: &PinRecord
             "link",
         ));
     }
-    validate_audience(&mut *conn, &pin.audience).await
+    Ok(())
 }
 
 fn position(image: Option<&MapImageRecord>, x: f64, y: f64) -> Result<(), ApiError> {
@@ -1103,6 +1104,7 @@ pub async fn create_pin(
         audience: request.audience.unwrap_or_default(),
     };
     check_pin(&mut tx, &viewer, &pin).await?;
+    validate_audience(&mut tx, &pin.audience).await?;
     let now = now_ms();
     repo::insert_pin(&mut tx, &pin, now).await?;
     repo::touch_map(&mut tx, id, auth.user_id, now).await?;
@@ -1158,7 +1160,10 @@ pub async fn update_pins(
         if let Some(audience) = &request.audience {
             pin.audience = audience.clone();
         }
-        check_pin(&mut tx, &viewer, &pin).await?;
+        // Links don't change here, so one to a page in the trash now stays (ADR-112).
+        let mut checked = pin.clone();
+        checked.link = None;
+        check_pin(&mut tx, &viewer, &checked).await?;
         repo::update_pin(&mut tx, &pin, now).await?;
     }
     if found != wanted.len() {
@@ -1237,6 +1242,7 @@ pub async fn update_pin(
         pin.group = group;
     }
     if let Some(audience) = request.audience {
+        validate_audience(&mut tx, &audience).await?;
         pin.audience = audience;
     }
     let mut checked = pin.clone();
