@@ -1,12 +1,16 @@
+import { useQuery } from '@tanstack/react-query'
 import type { JSONContent } from '@tiptap/core'
 import { X } from 'lucide-react'
 import { type KeyboardEvent, useId, useState } from 'react'
 import { useTranslation } from 'react-i18next'
 
+import { mapsQuery } from '@/api/maps'
 import type { User } from '@/api/users'
+import { useViewerScope } from '@/api/viewer'
 import { Input } from '@/components/ui/input'
 import type { EditorEnvironment } from '@/editor/context'
 import { RichTextEditor } from '@/editor/RichTextEditor'
+import { useErrorMessage } from '@/lib/errors'
 
 import type { FieldMeta, PageKind } from '../meta'
 import { useKindText } from '../text'
@@ -26,6 +30,8 @@ export interface FieldInputProps {
   players: User[]
   env: EditorEnvironment
   onQuickCreate: (title: string) => Promise<{ id: string; title: string }>
+  /** The page's universe, whose maps a map field offers. */
+  universeId?: string | undefined
 }
 
 /** The editor for one field, by its type (SPEC §6 field types). */
@@ -89,9 +95,55 @@ export function FieldInput(props: FieldInputProps) {
     case 'accounts':
       return <AccountsInput {...props} />
     case 'map':
-      // A map of the page's universe (SPEC §6.2, §6.3 "main map"). Placeholder until maps land.
-      return null
+      return <MapInput {...props} />
   }
+}
+
+/**
+ * A map of the page's universe (SPEC §6.2, §6.3 "main map"), stored as its id. A stored map that
+ * is gone stays chosen, marked unavailable, until the DM picks another.
+ */
+function MapInput({ value, onChange, labelledBy, universeId }: FieldInputProps) {
+  const { t } = useTranslation()
+  const { t: tv } = useTranslation('mapViewer')
+  const toMessage = useErrorMessage()
+  const scope = useViewerScope()
+  const hintId = useId()
+  const maps = useQuery({ ...mapsQuery(scope, universeId ?? ''), enabled: Boolean(universeId) })
+  const list = maps.data ?? []
+  const chosen = typeof value === 'string' ? value : ''
+  const listed = list.some((map) => map.id === chosen)
+  const hint = maps.isLoadingError
+    ? toMessage(maps.error).message
+    : maps.isSuccess && list.length === 0
+      ? tv('field.noMaps')
+      : undefined
+  return (
+    <div className="flex flex-col gap-1.5">
+      <select
+        aria-labelledby={labelledBy}
+        aria-describedby={hint ? hintId : undefined}
+        className={control}
+        value={chosen}
+        onChange={(event) => onChange(event.target.value || undefined)}
+      >
+        <option value="">{t('sheet.none')}</option>
+        {list.map((map) => (
+          <option key={map.id} value={map.id}>
+            {map.title}
+          </option>
+        ))}
+        {chosen && !listed ? (
+          <option value={chosen}>{maps.isSuccess ? tv('field.unavailable') : tv('field.loading')}</option>
+        ) : null}
+      </select>
+      {hint ? (
+        <p id={hintId} className={maps.isLoadingError ? 'text-sm text-wax' : 'text-sm text-muted'}>
+          {hint}
+        </p>
+      ) : null}
+    </div>
+  )
 }
 
 function RichTextInput({ kind, field, value, onChange, labelledBy, env, onQuickCreate }: FieldInputProps) {

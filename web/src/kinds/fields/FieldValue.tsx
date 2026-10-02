@@ -1,10 +1,14 @@
+import { Link } from '@tanstack/react-router'
 import { useTranslation } from 'react-i18next'
 
+import { mapHref } from '@/api/maps'
 import { RichText, type RichTextContext } from '@/components/RichText'
 
 import type { FieldMeta, PageKind } from '../meta'
 import { useKindText } from '../text'
-import { type AccountNames, type Choice, type InWorldDate, textOf } from './values'
+import { type AccountNames, type Choice, type InWorldDate, type MapNames, textOf } from './values'
+
+const NO_MAPS: MapNames = new Map()
 
 function choiceLabel(kind: PageKind, field: FieldMeta, choice: Choice, text: ReturnType<typeof useKindText>) {
   return 'key' in choice ? text.option(kind, field.key, choice.key) : choice.other
@@ -17,12 +21,18 @@ export function FieldValue({
   value,
   context,
   accounts,
+  maps = NO_MAPS,
+  isDm = false,
 }: {
   kind: PageKind
   field: FieldMeta
   value: unknown
   context: RichTextContext
   accounts: AccountNames
+  /** Titles for map fields (`PageView.maps`). */
+  maps?: MapNames
+  /** The viewer is a DM (not viewing as a player): a map field whose map is gone says so. */
+  isDm?: boolean
 }) {
   const { i18n } = useTranslation()
   const text = useKindText()
@@ -69,7 +79,23 @@ export function FieldValue({
         </span>
       )
     case 'map':
-      // A link to the map (named in the page view's `maps`). Placeholder until maps land.
-      return null
+      return <MapValue id={textOf(value)} maps={maps} isDm={isDm} />
   }
+}
+
+/**
+ * A map field (SPEC §6.2, §6.3 "main map"): a link to the map, titled from the page's `maps`.
+ * Players only get the field while they can see the map; a DM whose map is gone sees so.
+ */
+function MapValue({ id, maps, isDm }: { id: string; maps: MapNames; isDm: boolean }) {
+  const { t } = useTranslation('mapViewer')
+  const title = maps.get(id)
+  if (title === undefined) {
+    return isDm ? <span className="text-muted">{t('field.unavailable')}</span> : null
+  }
+  return (
+    <Link {...mapHref(id)} className="underline underline-offset-2 hover:text-ink">
+      {title}
+    </Link>
+  )
 }

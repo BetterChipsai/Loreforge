@@ -1,7 +1,9 @@
 import { Link } from '@tanstack/react-router'
+import { useId } from 'react'
 import { useTranslation } from 'react-i18next'
 
 import { type PageLink, type PageView, pageHref } from '@/api/content'
+import { mapHref } from '@/api/maps'
 
 import { familyOf } from './relations/select'
 import { useKindText } from './text'
@@ -21,8 +23,64 @@ function PageLinks({ pages }: { pages: readonly PageLink[] }) {
 }
 
 /**
+ * The maps around a page (SPEC §8): those depicting it, and the visible pins linking to it ("On
+ * maps"), each with a way to open its map centred on the pin. The server fills both per viewer.
+ */
+function MapLists({ page }: { page: PageView }) {
+  const { t } = useTranslation('mapViewer')
+  const itemId = useId()
+  const maps = page.derived?.maps ?? []
+  const pins = page.derived?.pins ?? []
+  return (
+    <>
+      {maps.length ? (
+        <section aria-labelledby="page-maps" className="mt-10 border-t border-line pt-4">
+          <h2 id="page-maps" className="text-sm font-medium text-muted">
+            {t('derived.maps')}
+          </h2>
+          <ul className="mt-2 flex flex-col gap-1">
+            {maps.map((map) => (
+              <li key={map.id}>
+                <Link {...mapHref(map.id)} className="font-serif text-read hover:underline">
+                  {map.title}
+                </Link>
+              </li>
+            ))}
+          </ul>
+        </section>
+      ) : null}
+      {pins.length ? (
+        <section aria-labelledby="page-pins" className="mt-10 border-t border-line pt-4">
+          <h2 id="page-pins" className="text-sm font-medium text-muted">
+            {t('derived.onMaps')}
+          </h2>
+          <ul className="mt-2 flex flex-col gap-1">
+            {pins.map((placement, index) => (
+              <li key={placement.pinId} className="flex flex-wrap items-baseline gap-x-3">
+                <span id={`${itemId}-${index}`} className="font-serif text-read">
+                  {t('derived.pinOnMap', { label: placement.label, map: placement.map.title })}
+                </span>
+                {/* The same words on every row: the row's text says which pin it shows. */}
+                <Link
+                  {...mapHref(placement.map.id, { pin: placement.pinId })}
+                  aria-describedby={`${itemId}-${index}`}
+                  className="inline-flex min-h-6 items-center text-sm text-verdigris underline underline-offset-2"
+                >
+                  {t('derived.showOnMap')}
+                </Link>
+              </li>
+            ))}
+          </ul>
+        </section>
+      ) : null}
+    </>
+  )
+}
+
+/**
  * Lists derived from what the viewer can see (SPEC §6): family for characters, characters here
- * for regions and sites (including places below), and the session logs a page appears in.
+ * for regions and sites (including places below), the maps showing the page and the pins on them
+ * that link here, and the session logs a page appears in.
  */
 export function DerivedLists({ page }: { page: PageView }) {
   const { t } = useTranslation()
@@ -83,6 +141,7 @@ export function DerivedLists({ page }: { page: PageView }) {
           </ul>
         </section>
       ) : null}
+      <MapLists page={page} />
       {page.kind === 'sessionLog' && page.mentions?.length ? (
         // SPEC §6.4: the pages this session mentions that the viewer can see.
         <section aria-labelledby="page-mentioned" className="mt-10 border-t border-line pt-4">

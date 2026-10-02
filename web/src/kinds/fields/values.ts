@@ -12,6 +12,9 @@ export interface InWorldDate {
 /** Names of the accounts the viewer may see in account fields (`PageView.accounts`). */
 export type AccountNames = Map<string, string>
 
+/** Titles of the maps the viewer may see in map fields (`PageView.maps`). */
+export type MapNames = Map<string, string>
+
 /** A scalar value as text; anything else (a malformed value) renders as nothing. */
 export function textOf(value: unknown): string {
   return typeof value === 'string' || typeof value === 'number' ? String(value) : ''

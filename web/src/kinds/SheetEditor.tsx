@@ -290,6 +290,8 @@ function FieldEditor(props: SheetEditorProps & { group: GroupMeta; field: FieldM
         players={players}
         env={{ ...env, pageEffective: effective }}
         onQuickCreate={props.onQuickCreate}
+        // Map fields offer the maps of the page's universe.
+        universeId={props.livePage?.universe.id}
       />
       {fieldError ? (
         <p role="alert" className="text-sm text-wax">
