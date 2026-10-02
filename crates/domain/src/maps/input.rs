@@ -128,6 +128,25 @@ pub fn parse_scale(scale: MapScale) -> Result<MapScale, MapInputError> {
     })
 }
 
+impl MapScale {
+    /// The scale once the base image is replaced by one of another size, `old` → `new` pixels.
+    /// Like pins, it assumes the new image shows the same area, so the distance per pixel shrinks
+    /// as the image grows. `None` when the proportions changed (by more than 1 %), so that no one
+    /// distance per pixel fits both directions, or when the result is out of range.
+    pub fn rescaled(&self, old: (u32, u32), new: (u32, u32)) -> Option<Self> {
+        let factor = |new: u32, old: u32| f64::from(new) / f64::from(old.max(1));
+        let (x, y) = (factor(new.0, old.0), factor(new.1, old.1));
+        if (x - y).abs() > 0.01 * x.max(y) {
+            return None;
+        }
+        parse_scale(Self {
+            distance: self.distance / f64::midpoint(x, y),
+            unit: self.unit.clone(),
+        })
+        .ok()
+    }
+}
+
 /// A default view: a point on the base image and a zoom between −8 (far out) and 4 (close in).
 pub fn parse_view(view: MapViewport, width: u32, height: u32) -> Result<MapViewport, MapInputError> {
     check_position(view.x, view.y, width, height).map_err(|_| MapInputError::InvalidView)?;

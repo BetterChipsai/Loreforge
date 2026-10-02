@@ -596,7 +596,7 @@ async fn a_new_base_image_keeps_pins_in_place_and_retires_the_old_files() {
     let response = patch(
         &world,
         &format!("/api/v1/maps/{map}"),
-        json!({"defaultView": {"x": 500, "y": 250, "zoom": -1}}),
+        json!({"defaultView": {"x": 500, "y": 250, "zoom": -1}, "scale": {"distance": 0.05, "unit": "miles"}}),
     )
     .await;
     assert_eq!(body_json(response).await["defaultView"]["zoom"], -1.0);
@@ -612,6 +612,8 @@ async fn a_new_base_image_keeps_pins_in_place_and_retires_the_old_files() {
         view.get("defaultView").is_none(),
         "a view in the old image's pixels is dropped"
     );
+    // The same area in twice the pixels: each covers half the distance.
+    assert_eq!(view["scale"], json!({"distance": 0.025, "unit": "miles"}));
     assert_eq!(
         status(
             &world,
@@ -639,6 +641,15 @@ async fn a_new_base_image_keeps_pins_in_place_and_retires_the_old_files() {
         .await,
         StatusCode::NOT_FOUND,
         "a small image has no tiles"
+    );
+    // Other proportions fit no one distance per pixel: the scale goes, the pins still follow.
+    world.map_image(map, 2000, 2000, 10).await;
+    let view = world.map_view(map, &world.a.cookie).await.unwrap();
+    assert!(view.get("scale").is_none(), "{view}");
+    let moved = pin(&view, mill).unwrap();
+    assert_eq!(
+        (moved["x"].as_f64(), moved["y"].as_f64()),
+        (Some(500.0), Some(400.0))
     );
 }
 

@@ -1,0 +1,12 @@
+{
+  "db_name": "SQLite",
+  "query": "UPDATE maps SET scale_distance = ?, scale_unit = ?, view_x = NULL, view_y = NULL, view_zoom = NULL\n               WHERE id = ?",
+  "describe": {
+    "columns": [],
+    "parameters": {
+      "Right": 3
+    },
+    "nullable": []
+  },
+  "hash": "5ef3ece585cd44ac023e500017192416afdb68d172ca8dc95d76dabaaca6c426"
+}

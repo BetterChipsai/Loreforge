@@ -285,6 +285,31 @@ fn icon_and_colour_keys_are_their_wire_names() {
 }
 
 #[test]
+fn a_new_base_image_rescales_the_scale() {
+    let scale = MapScale {
+        distance: 0.05,
+        unit: "miles".into(),
+    };
+    // Twice the pixels for the same area: each pixel covers half the distance.
+    let finer = scale.rescaled((2000, 1500), (4000, 3000)).unwrap();
+    assert!((finer.distance - 0.025).abs() < 1e-12, "{finer:?}");
+    assert_eq!(finer.unit, "miles");
+    // Rounding in an export keeps the proportions close enough.
+    let rounded = scale.rescaled((1333, 1000), (4000, 3000)).unwrap();
+    assert!((rounded.distance - 0.05 / 3.0).abs() < 1e-4, "{rounded:?}");
+    // Other proportions fit no one distance per pixel; nor does one out of range.
+    assert!(scale.rescaled((2000, 1500), (4000, 1500)).is_none());
+    assert!(
+        MapScale {
+            distance: 9e8,
+            unit: "km".into()
+        }
+        .rescaled((100, 100), (10, 10))
+        .is_none()
+    );
+}
+
+#[test]
 fn input_rules() {
     assert_eq!(parse_name("  Mines \n level ").unwrap(), "Mines level");
     assert_eq!(parse_name(""), Err(MapInputError::InvalidName));

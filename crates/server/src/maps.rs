@@ -673,8 +673,9 @@ async fn swap_in(
         && previous.layer_id.is_none()
         && (previous.width, previous.height) != (width, height)
     {
-        // A base image of another size: pins keep their relative positions, and the default view
-        // (in the old image's pixels) is dropped.
+        // A base image of another size: pins keep their relative positions, the scale (distance
+        // per pixel) follows the new pixels, and the default view (in the old image's pixels) is
+        // dropped.
         #[allow(clippy::cast_precision_loss)]
         let factor = |new: i64, old: i64| new as f64 / old as f64;
         repo::scale_pins(
@@ -684,8 +685,22 @@ async fn swap_in(
             factor(height, previous.height),
         )
         .await?;
+        let old_size = (
+            u32::try_from(previous.width).map_err(ApiError::internal)?,
+            u32::try_from(previous.height).map_err(ApiError::internal)?,
+        );
+        let scale = repo::find(&mut *tx, row.map_id)
+            .await?
+            .ok_or_else(|| ApiError::internal("the map of a swapped image is gone"))?
+            .into_record()?
+            .scale
+            .and_then(|scale| scale.rescaled(old_size, (built.width, built.height)));
+        let (distance, unit) = scale.map_or((None, None), |scale| (Some(scale.distance), Some(scale.unit)));
         sqlx::query!(
-            "UPDATE maps SET view_x = NULL, view_y = NULL, view_zoom = NULL WHERE id = ?",
+            r#"UPDATE maps SET scale_distance = ?, scale_unit = ?, view_x = NULL, view_y = NULL, view_zoom = NULL
+               WHERE id = ?"#,
+            distance,
+            unit,
             row.map_id
         )
         .execute(&mut *tx)
