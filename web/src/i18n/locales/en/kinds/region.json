@@ -103,6 +103,9 @@
     "borders": {
       "label": "Borders"
     },
+    "mainMap": {
+      "label": "Main map"
+    },
     "geography": {
       "label": "Geography",
       "prompt": "What would a traveler see crossing this land from one edge to the other?"

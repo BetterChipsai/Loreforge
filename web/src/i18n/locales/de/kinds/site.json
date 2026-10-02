@@ -156,6 +156,9 @@
         "cleared": "Gesäubert"
       }
     },
+    "mainMap": {
+      "label": "Karte oder Grundriss"
+    },
     "sensoryImpressions": {
       "label": "Sinneseindrücke",
       "prompt": "Was fällt Reisenden bei der Ankunft zuerst auf: der Anblick, der Lärm, der Geruch?"

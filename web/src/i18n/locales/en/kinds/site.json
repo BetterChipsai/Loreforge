@@ -156,6 +156,9 @@
         "cleared": "Cleared"
       }
     },
+    "mainMap": {
+      "label": "Main map or floor plan"
+    },
     "sensoryImpressions": {
       "label": "Sensory impressions",
       "prompt": "What strikes travelers first when they arrive: the view, the noise, the smell?"

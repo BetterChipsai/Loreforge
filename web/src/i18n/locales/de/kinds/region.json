@@ -103,6 +103,9 @@
     "borders": {
       "label": "Grenzt an"
     },
+    "mainMap": {
+      "label": "Hauptkarte"
+    },
     "geography": {
       "label": "Geografie",
       "prompt": "Was sähe jemand, der dieses Land von einem Ende zum anderen durchquert?"
