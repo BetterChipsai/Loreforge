@@ -12,8 +12,8 @@ use loreforge_domain::dates::InWorldDate;
 use loreforge_domain::fields::SectionFields;
 use loreforge_domain::policy::authorize_content_write;
 use loreforge_domain::relations::{
-    RelationContent, RelationError, RelationKind, RelationNotes, RelationView, check_endpoints,
-    project_relation_reply, same_relation,
+    RelationCandidate, RelationContent, RelationError, RelationInputError, RelationKind, RelationNotes,
+    RelationView, check_endpoints, project_relation_reply, same_relation,
 };
 use loreforge_domain::views::ErrorEnvelope;
 use loreforge_domain::visibility::Projected;
@@ -102,6 +102,22 @@ fn relation_error(err: RelationError) -> ApiError {
     ApiError::invalid_field(err.code(), err.message(), err.field())
 }
 
+fn content_error(err: RelationInputError) -> ApiError {
+    ApiError::invalid_field(err.error.code(), err.error.message(), err.field)
+}
+
+/// A relation by id, as long as both ends are out of the trash. One with a trashed end doesn't
+/// exist for anyone, DMs included, until the page comes back (SPEC §5.1): it answers 404 like a
+/// missing one, and can't be changed or deleted meanwhile.
+async fn find_live(conn: &mut SqliteConnection, id: Uuid) -> Result<RelationCandidate, ApiError> {
+    relations::find(&mut *conn, id)
+        .await?
+        .map(relations::RelationRow::into_candidate)
+        .transpose()?
+        .filter(|candidate| candidate.effective().is_some())
+        .ok_or_else(ApiError::not_found)
+}
+
 fn version_conflict() -> ApiError {
     ApiError::conflict(
         "version_conflict",
@@ -167,7 +183,7 @@ pub async fn create_relation(
         notes: request.notes.unwrap_or_default(),
     }
     .validate(kind)
-    .map_err(relation_error)?;
+    .map_err(content_error)?;
     let audience = request.audience.unwrap_or_default().normalized();
 
     let mut tx = begin_dm_write(&state, &auth).await?;
@@ -215,6 +231,7 @@ pub async fn create_relation(
         &mut tx,
         &BTreeSet::new(),
         &player_ids(&Audience::Dm, &content.notes),
+        "notes",
     )
     .await?;
 
@@ -249,7 +266,7 @@ pub async fn create_relation(
     responses(
         (status = 200, description = "The relation, from its source's side.", body = RelationView),
         (status = 403, description = "Only DMs change relations.", body = ErrorEnvelope),
-        (status = 404, description = "No such relation.", body = ErrorEnvelope),
+        (status = 404, description = "No such relation (or one of its pages is in the trash).", body = ErrorEnvelope),
         (status = 409, description = "The relation changed since `version`.", body = ErrorEnvelope),
         (status = 422, description = "The content doesn't fit.", body = ErrorEnvelope),
     ),
@@ -262,11 +279,7 @@ pub async fn update_relation(
 ) -> Result<Reply<RelationView>, ApiError> {
     authorize_content_write(&auth.viewer()).map_err(forbidden)?;
     let mut tx = begin_dm_write(&state, &auth).await?;
-    let stored = relations::find(&mut *tx, id)
-        .await?
-        .ok_or_else(ApiError::not_found)?
-        .into_candidate()?
-        .record;
+    let stored = find_live(&mut tx, id).await?.record;
     if stored.version != request.version {
         return Err(version_conflict());
     }
@@ -296,14 +309,15 @@ pub async fn update_relation(
     if let Some(notes) = request.notes {
         content.notes = notes;
     }
-    let content = content.validate(stored.kind).map_err(relation_error)?;
+    let content = content.validate(stored.kind).map_err(content_error)?;
     let audience = request
         .audience
         .map_or(stored.audience.clone(), Audience::normalized);
     if audience != stored.audience {
         validate_audience(&mut tx, &audience).await?;
     }
-    check_new_players(&mut tx, &before, &player_ids(&audience, &content.notes)).await?;
+    // The audience was checked whole above, so any new id left unchecked came in the notes.
+    check_new_players(&mut tx, &before, &player_ids(&audience, &content.notes), "notes").await?;
     let written = relations::update(
         &mut tx,
         &RelationWrite {
@@ -336,7 +350,7 @@ pub async fn update_relation(
     responses(
         (status = 204, description = "Deleted."),
         (status = 403, description = "Only DMs delete relations.", body = ErrorEnvelope),
-        (status = 404, description = "No such relation.", body = ErrorEnvelope),
+        (status = 404, description = "No such relation (or one of its pages is in the trash).", body = ErrorEnvelope),
     ),
 )]
 pub async fn delete_relation(
@@ -346,6 +360,7 @@ pub async fn delete_relation(
 ) -> Result<NoContent, ApiError> {
     authorize_content_write(&auth.viewer()).map_err(forbidden)?;
     let mut tx = begin_dm_write(&state, &auth).await?;
+    find_live(&mut tx, id).await?;
     if !relations::delete(&mut tx, id).await? {
         return Err(ApiError::not_found());
     }

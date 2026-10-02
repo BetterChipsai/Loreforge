@@ -1,7 +1,8 @@
-//! Revisions (SPEC §5.1, ADR-025): snapshots of a page's content, line diffs, and the check that
-//! makes restoring a revision that would reveal hidden content an explicit decision.
+//! Revisions (SPEC §5.1, ADR-025): snapshots of a page's content, line diffs, and the checks that
+//! make restoring a revision that would reveal hidden content (or a relation the sheet hides) an
+//! explicit decision.
 
-use std::collections::{BTreeSet, HashSet};
+use std::collections::{BTreeMap, BTreeSet, HashSet};
 
 use serde::{Deserialize, Serialize};
 use similar::{ChangeTag, TextDiff};
@@ -10,7 +11,9 @@ use uuid::Uuid;
 
 use crate::accounts::{NotPermitted, Role};
 use crate::audience::Audience;
+use crate::fields::SectionFields;
 use crate::kinds::{Sheet, StoredSheet};
+use crate::relations::{RelationCandidate, RelationKind, Side};
 use crate::richtext::{self, Doc, extract_text_lines, extract_text_units};
 use crate::viewer::Viewer;
 use crate::visibility::Projected;
@@ -138,7 +141,8 @@ pub struct RevisionDetailView {
     pub tags: Vec<String>,
     /// What restoring this revision would change, line by line, from the current content.
     pub changes: Vec<DiffLineView>,
-    /// Restoring would let some player see content that is hidden from them now.
+    /// Restoring would let some player see content, or a relation the sheet gates, that is hidden
+    /// from them now.
     pub widens_audience: bool,
 }
 
@@ -204,6 +208,76 @@ pub fn restore_widens(current: &RevisionSnapshot, restored: &RevisionSnapshot) -
     })
 }
 
+fn extend_players(players: &mut BTreeSet<Uuid>, audience: &Audience) {
+    if let Some(ids) = audience.player_ids() {
+        players.extend(ids.iter().copied());
+    }
+}
+
+/// Whether replacing `current` with `restored` would let any player see a relation of `page` that
+/// is hidden from them now. The sheet gates the page's relations by the section holding each
+/// relation-backed field, conditions included (ADR-023), and those gates are not units of content:
+/// a restore that reopens a section (or a condition, such as Divine for a deity) brings back every
+/// relation it gated. `relations` are the relations at `page` as stored now; only this page's end
+/// of each changes. A snapshot without a sheet of the page's kind leaves the sheet, and so its
+/// gates, as they are (ADR-025).
+pub fn restore_widens_relations(
+    page: Uuid,
+    current: &RevisionSnapshot,
+    restored: &RevisionSnapshot,
+    relations: &[RelationCandidate],
+) -> bool {
+    let (Some(now), Some(sheet)) = (current.sheet(), restored.sheet()) else {
+        return false;
+    };
+    if now.kind() != sheet.kind() {
+        return false;
+    }
+    let gates: BTreeMap<(RelationKind, Side), Audience> = sheet
+        .relation_gates()
+        .into_iter()
+        .map(|gate| ((gate.kind, gate.side), gate.audience))
+        .collect();
+    // Who could tell the difference: a player named nowhere (nil), and every player named in a
+    // gate, a relation's audience or notes, or an end page or universe.
+    let mut players: BTreeSet<Uuid> = BTreeSet::from([Uuid::nil()]);
+    for audience in gates.values() {
+        extend_players(&mut players, audience);
+    }
+    let mut pairs: Vec<(&RelationCandidate, RelationCandidate)> = Vec::new();
+    for candidate in relations {
+        let Some(side) = candidate.side_of(page) else {
+            continue;
+        };
+        let mut after = candidate.clone();
+        let end = match side {
+            Side::Source => &mut after.source,
+            Side::Target => &mut after.target,
+        };
+        end.gate = gates.get(&(candidate.record.kind, side)).cloned();
+        extend_players(&mut players, &candidate.record.audience);
+        for slot in SectionFields::slots(&candidate.record.content.notes) {
+            for audience in slot.audiences() {
+                extend_players(&mut players, &audience);
+            }
+        }
+        for end in [&candidate.source, &candidate.target] {
+            extend_players(&mut players, &end.node.audience);
+            extend_players(&mut players, &end.universe_audience);
+            if let Some(gate) = &end.gate {
+                extend_players(&mut players, gate);
+            }
+        }
+        pairs.push((candidate, after));
+    }
+    players.into_iter().any(|id| {
+        let player = Viewer::new(id, Role::Player);
+        pairs
+            .iter()
+            .any(|(now, after)| after.visible_to(&player) && !now.visible_to(&player))
+    })
+}
+
 pub fn project_revisions(
     viewer: &Viewer,
     revisions: &[RevisionRecord],
@@ -223,14 +297,18 @@ pub fn project_revisions(
     ))
 }
 
-/// One revision with what restoring it would change relative to `current`.
+/// One revision with what restoring it would change relative to `current`; `relations` are the
+/// page's relations as stored now (for [`restore_widens_relations`]).
 pub fn project_revision(
     viewer: &Viewer,
     revision: &RevisionRecord,
     current: &RevisionSnapshot,
+    relations: &[RelationCandidate],
 ) -> Result<Projected<RevisionDetailView>, NotPermitted> {
     viewer.require_dm()?;
     let snapshot = &revision.snapshot;
+    let widens_audience = restore_widens(current, snapshot)
+        || restore_widens_relations(revision.page_id, current, snapshot, relations);
     Ok(Projected::new(RevisionDetailView {
         id: revision.id,
         created_at: revision.created_at,
@@ -241,6 +319,6 @@ pub fn project_revision(
         body: snapshot.body.clone(),
         tags: snapshot.tags.clone(),
         changes: diff_snapshots(current, snapshot),
-        widens_audience: restore_widens(current, snapshot),
+        widens_audience,
     }))
 }

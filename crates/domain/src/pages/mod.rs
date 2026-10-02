@@ -16,7 +16,7 @@ use uuid::Uuid;
 pub use lists::{ListCandidate, ListFilter, PageListItemView, project_page_list};
 pub use revisions::{
     DiffKind, DiffLineView, RevisionDetailView, RevisionRecord, RevisionSnapshot, RevisionSummaryView,
-    diff_snapshots, project_revision, project_revisions, restore_widens,
+    diff_snapshots, project_revision, project_revisions, restore_widens, restore_widens_relations,
 };
 pub use search::{SearchCandidate, SearchHitView, project_search};
 pub use tree::{PageNode, PageTree};

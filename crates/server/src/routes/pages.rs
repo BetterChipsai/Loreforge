@@ -5,7 +5,8 @@ use axum::extract::State;
 use loreforge_domain::audience::Audience;
 use loreforge_domain::pages::{
     PageKind, PageView, RevisionDetailView, RevisionSummaryView, Title, TrashedPageView, UniverseLinkView,
-    parse_summary, project_revision, project_revisions, project_trash, restore_widens, slugify,
+    parse_summary, project_revision, project_revisions, project_trash, restore_widens,
+    restore_widens_relations, slugify,
 };
 use loreforge_domain::policy::authorize_content_write;
 use loreforge_domain::richtext::Doc;
@@ -28,7 +29,7 @@ use crate::repo::{revisions, tags, users};
 use crate::services::accounts::begin_dm_write;
 use crate::services::content::{
     TRASH_RETENTION_MS, check_new_players, check_parent, load_page, load_universe, page_view, parse_sheet,
-    record_revision, refresh_refs, resolve_tags, snapshot_of, validate_audience, validate_body,
+    record_revision, refresh_refs, relations_at, resolve_tags, snapshot_of, validate_audience, validate_body,
     validate_body_audiences,
 };
 
@@ -188,7 +189,13 @@ pub async fn create_page(
     validate_audience(&mut tx, &audience).await?;
     validate_body_audiences(&mut tx, &body).await?;
     if let Some(sheet) = &sheet {
-        check_new_players(&mut tx, &std::collections::BTreeSet::new(), &sheet.player_ids()).await?;
+        check_new_players(
+            &mut tx,
+            &std::collections::BTreeSet::new(),
+            &sheet.player_ids(),
+            "sheet",
+        )
+        .await?;
     }
     if let Some(parent) = request.parent_id {
         check_parent(&mut tx, &viewer, &universe, None, kind, parent).await?;
@@ -306,7 +313,7 @@ pub async fn update_page(
             .map(|sheet| sheet.player_ids())
             .unwrap_or_default();
         let after = sheet.as_ref().map(|sheet| sheet.player_ids()).unwrap_or_default();
-        check_new_players(&mut tx, &before, &after).await?;
+        check_new_players(&mut tx, &before, &after, "sheet").await?;
         page.sheet = sheet;
     }
     if let Some(parent) = request.parent_id {
@@ -506,13 +513,15 @@ pub async fn get_revision(
         .await?
         .ok_or_else(ApiError::not_found)?
         .into_record()?;
-    project_revision(&viewer, &revision, &snapshot_of(&page))
+    let relations = relations_at(&mut tx, id).await?;
+    project_revision(&viewer, &revision, &snapshot_of(&page), &relations)
         .map(Reply::ok)
         .map_err(forbidden)
 }
 
-/// Restores a revision's title, summary, body and tags (ADR-025). If that would show hidden
-/// content to any player, the DM must confirm (`confirmWidening`), or the answer is 409.
+/// Restores a revision's title, summary, body, sheet and tags (ADR-025). If that would show hidden
+/// content to any player (a relation the sheet gates included), the DM must confirm
+/// (`confirmWidening`), or the answer is 409.
 #[utoipa::path(
     post, path = "/pages/{id}/revisions/{revisionId}/restore", tag = "pages", operation_id = "restoreRevision",
     security(("session" = [])),
@@ -548,11 +557,17 @@ pub async fn restore_revision(
         return Err(version_conflict());
     }
     let snapshot = revision.snapshot;
-    if !request.confirm_widening && restore_widens(&snapshot_of(&page), &snapshot) {
-        return Err(ApiError::conflict(
-            "restore_widens",
-            "Restoring this revision would show hidden content to players. Confirm to restore anyway.",
-        ));
+    if !request.confirm_widening {
+        let current = snapshot_of(&page);
+        // Content, and the relations the sheet's sections and conditions gate (ADR-023).
+        let widens = restore_widens(&current, &snapshot)
+            || restore_widens_relations(id, &current, &snapshot, &relations_at(&mut tx, id).await?);
+        if widens {
+            return Err(ApiError::conflict(
+                "restore_widens",
+                "Restoring this revision would show hidden content to players. Confirm to restore anyway.",
+            ));
+        }
     }
     page.slug = slugify(&snapshot.title);
     page.title = snapshot.title;

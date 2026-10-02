@@ -948,8 +948,9 @@ mod tests {
             PageKind::Character,
             json!({"quickFacts": {"playerAccount": {"value": "not an id"}}}),
         ) {
-            Err(SheetInputError::Shape { path }) => {
+            Err(SheetInputError::Shape { path, at }) => {
                 assert!(path.contains("quickFacts.playerAccount"), "{path}");
+                assert_eq!(at, Some(("quickFacts", "playerAccount")));
             }
             other => panic!("{other:?}"),
         }

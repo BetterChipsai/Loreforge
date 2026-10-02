@@ -370,8 +370,54 @@ fn arb_slot(field: &'static FieldMeta) -> BoxedStrategy<Option<Value>> {
     .boxed()
 }
 
-fn arb_section(group: &'static GroupMeta) -> BoxedStrategy<Value> {
-    let slots: Vec<BoxedStrategy<Option<Value>>> = group.fields.iter().map(arb_slot).collect();
+/// The option keys that open a condition, per deciding field (a character's type opens Divine on
+/// "deity" and the player account on "playerCharacter").
+type Deciding = Vec<((&'static str, &'static str), Vec<&'static str>)>;
+
+fn deciding_keys(kind: PageKind) -> Deciding {
+    let mut deciding: Deciding = Vec::new();
+    for condition in kind_meta_of(kind).conditions {
+        match deciding.iter_mut().find(|(when, _)| *when == condition.when) {
+            Some((_, keys)) => keys.push(condition.equals),
+            None => deciding.push((condition.when, vec![condition.equals])),
+        }
+    }
+    deciding
+}
+
+/// A deciding field always has a value, two times in three one that opens a condition, so the
+/// slots a condition gates are exercised open and closed, with the deciding field seen by one
+/// player, both or neither (left to `arb_slot`, only about one sheet in thirteen had a deity).
+fn arb_deciding_slot(field: &'static FieldMeta, keys: Vec<&'static str>) -> BoxedStrategy<Option<Value>> {
+    let value = prop_oneof![
+        2 => prop::sample::select(keys).prop_map(|key| json!({"key": key})),
+        1 => arb_choice(field),
+    ];
+    (value, arb_audience())
+        .prop_map(|(value, audience)| {
+            let mut slot = json!({"value": value});
+            if let Some(audience) = audience {
+                slot["audience"] = audience;
+            }
+            Some(slot)
+        })
+        .boxed()
+}
+
+fn arb_section(group: &'static GroupMeta, deciding: &Deciding) -> BoxedStrategy<Value> {
+    let slots: Vec<BoxedStrategy<Option<Value>>> = group
+        .fields
+        .iter()
+        .map(|field| {
+            match deciding
+                .iter()
+                .find(|((g, f), _)| *g == group.key && *f == field.key)
+            {
+                Some((_, keys)) => arb_deciding_slot(field, keys.clone()),
+                None => arb_slot(field),
+            }
+        })
+        .collect();
     let audience = if group.dm_only {
         Just(None).boxed()
     } else {
@@ -395,7 +441,9 @@ fn arb_section(group: &'static GroupMeta) -> BoxedStrategy<Value> {
 
 fn arb_sheet(kind: PageKind) -> BoxedStrategy<Value> {
     let groups = kind_meta_of(kind).groups;
-    let sections: Vec<BoxedStrategy<Value>> = groups.iter().map(arb_section).collect();
+    let deciding = deciding_keys(kind);
+    let sections: Vec<BoxedStrategy<Value>> =
+        groups.iter().map(|group| arb_section(group, &deciding)).collect();
     sections
         .prop_map(move |sections| {
             let mut sheet = serde_json::Map::new();
@@ -501,6 +549,46 @@ fn mentioned(value: &Value, out: &mut BTreeSet<Uuid>) {
 
 fn arb_case() -> impl Strategy<Value = (PageKind, Value, Audience)> {
     prop::sample::select(KINDS.to_vec()).prop_flat_map(|kind| (Just(kind), arb_sheet(kind), arb_page()))
+}
+
+#[test]
+fn generated_sheets_open_every_condition_often() {
+    // The laws below are only as good as the cases: conditioned slots must be open (and their
+    // deciding field visible to just one player) in a good share of sheets.
+    let mut runner = proptest::test_runner::TestRunner::deterministic();
+    let viewer_a = player(PLAYER_A);
+    for kind in KINDS {
+        let strategy = arb_sheet(kind);
+        let sheets: Vec<Value> = (0..300)
+            .map(|_| strategy.new_tree(&mut runner).unwrap().current())
+            .collect();
+        for condition in kind_meta_of(kind).conditions {
+            let (group, field) = condition.when;
+            let open: Vec<&Value> = sheets
+                .iter()
+                .filter(|sheet| sheet[group][field]["value"]["key"] == condition.equals)
+                .collect();
+            assert!(
+                open.len() >= 60,
+                "{kind:?}: {group}.{field} = {} in only {} of 300 sheets",
+                condition.equals,
+                open.len()
+            );
+            let only_a = open
+                .iter()
+                .filter(|sheet| {
+                    let audience = parse_audience(sheet[group][field].get("audience"));
+                    audience.as_ref().is_some_and(|audience| {
+                        audience.admits(&viewer_a) && !audience.admits(&player(PLAYER_B))
+                    })
+                })
+                .count();
+            assert!(
+                only_a >= 5,
+                "{kind:?}: {group}.{field} opens for A alone in only {only_a} sheets"
+            );
+        }
+    }
 }
 
 proptest! {
@@ -712,7 +800,81 @@ fn input_errors_name_the_field() {
     let unknown = json!({"quickFacts": {"favouriteColour": {"value": "red"}}});
     assert!(matches!(
         Sheet::parse(PageKind::Character, unknown),
-        Err(SheetInputError::Shape { .. })
+        Err(SheetInputError::Shape { at: None, .. })
+    ));
+    // Values that don't fit their field's type name the field, as a bad value of its type where
+    // there is one (a number or date out of the 64-bit range, a month of 300).
+    let field_error = |kind: PageKind, sheet: Value| match Sheet::parse(kind, sheet) {
+        Err(SheetInputError::Field(SheetError { group, field, error })) => (group, field, error),
+        other => panic!("{other:?}"),
+    };
+    let huge: Value = serde_json::from_str("99999999999999999999").unwrap();
+    assert_eq!(
+        field_error(
+            PageKind::SessionLog,
+            json!({"session": {"number": {"value": huge}}})
+        ),
+        ("session", "number", FieldError::InvalidNumber)
+    );
+    assert_eq!(
+        field_error(
+            PageKind::SessionLog,
+            json!({"session": {"number": {"value": "seven"}}})
+        ),
+        ("session", "number", FieldError::InvalidNumber)
+    );
+    for parts in [
+        json!({"year": 1492, "month": 300}),
+        json!({"year": 1492, "month": -1}),
+        json!({"year": huge, "month": 1}),
+        json!({"year": 1492, "month": huge}),
+    ] {
+        assert_eq!(
+            field_error(
+                PageKind::Character,
+                json!({"quickFacts": {"dateOfBirth": {"value": {"sortKey": 0, "display": "x", "parts": parts}}}})
+            ),
+            ("quickFacts", "dateOfBirth", FieldError::InvalidDate),
+            "{parts}"
+        );
+    }
+    assert_eq!(
+        field_error(
+            PageKind::Character,
+            json!({"quickFacts": {"dateOfBirth": {"value": {"sortKey": huge, "display": "x"}}}})
+        ),
+        ("quickFacts", "dateOfBirth", FieldError::InvalidDate)
+    );
+    assert_eq!(
+        field_error(
+            PageKind::SessionLog,
+            json!({"session": {"playedOn": {"value": 20_260_219}}})
+        ),
+        ("session", "playedOn", FieldError::InvalidDate)
+    );
+    // Other shapes are located, but keep the generic code; an audience isn't the value.
+    for (sheet, at) in [
+        (
+            json!({"session": {"attendees": {"value": ["not an id"]}}}),
+            ("session", "attendees"),
+        ),
+        (
+            json!({"session": {"number": {"value": 3, "audience": {"kind": "everyone"}}}}),
+            ("session", "number"),
+        ),
+        (
+            json!({"session": {"number": {"value": 3, "extra": 1}}}),
+            ("session", "number"),
+        ),
+    ] {
+        match Sheet::parse(PageKind::SessionLog, sheet) {
+            Err(SheetInputError::Shape { at: found, .. }) => assert_eq!(found, Some(at)),
+            other => panic!("{other:?}"),
+        }
+    }
+    assert!(matches!(
+        Sheet::parse(PageKind::SessionLog, json!({"session": "everything"})),
+        Err(SheetInputError::Shape { at: None, .. })
     ));
     assert_eq!(
         Sheet::parse(PageKind::Region, json!({"kind": "site"})),

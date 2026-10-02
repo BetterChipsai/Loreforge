@@ -126,11 +126,7 @@ pub async fn page_view(
         backlinks.push(candidate);
     }
 
-    let relations = relations::touching(&mut *conn, id)
-        .await?
-        .into_iter()
-        .map(relations::RelationRow::into_candidate)
-        .collect::<Result<Vec<RelationCandidate>, ApiError>>()?;
+    let relations = relations_at(&mut *conn, id).await?;
     // Sessions featuring the page through a relation (the projector checks the relation).
     for candidate in &relations {
         if candidate.record.kind == RelationKind::FeaturesCharacter
@@ -208,6 +204,19 @@ pub async fn page_view(
     })
 }
 
+/// Every relation with `page` at either end, with both ends and their gates as stored (trashed
+/// ends included; the domain hides those).
+pub async fn relations_at(
+    conn: &mut SqliteConnection,
+    page: Uuid,
+) -> Result<Vec<RelationCandidate>, ApiError> {
+    relations::touching(&mut *conn, page)
+        .await?
+        .into_iter()
+        .map(relations::RelationRow::into_candidate)
+        .collect()
+}
+
 /// Checks that every player named in an audience is a player account.
 pub async fn validate_audience(conn: &mut SqliteConnection, audience: &Audience) -> Result<(), ApiError> {
     check_players(conn, audience, "audience").await
@@ -240,13 +249,15 @@ async fn check_players(
     Ok(())
 }
 
-/// Checks that every player id a save adds (in sheet audiences and account fields) is a player
-/// account. Ids already stored are not checked again, so a later promotion or deactivation never
-/// blocks saving unchanged content (ADR-074).
+/// Checks that every player id a save adds (in sheet audiences and account fields, or in a
+/// relation's notes) is a player account; `field` is the request field they came in. Ids already
+/// stored are not checked again, so a later promotion or deactivation never blocks saving unchanged
+/// content (ADR-074).
 pub async fn check_new_players(
     conn: &mut SqliteConnection,
     before: &BTreeSet<Uuid>,
     after: &BTreeSet<Uuid>,
+    field: &'static str,
 ) -> Result<(), ApiError> {
     let added: Vec<Uuid> = after.difference(before).copied().collect();
     if added.is_empty() {
@@ -257,7 +268,7 @@ pub async fn check_new_players(
         return Err(ApiError::invalid_field(
             "unknown_player",
             "An audience or account field names an account that isn't a player.",
-            "sheet",
+            field,
         ));
     }
     Ok(())
@@ -281,13 +292,20 @@ fn sheet_error(err: SheetInputError) -> ApiError {
             "The sheet doesn't match the page's kind.",
             "sheet",
         ),
-        SheetInputError::Shape { path } => {
+        SheetInputError::Shape { path, at } => {
             tracing::debug!(%path, "sheet rejected");
-            ApiError::invalid_field(
-                "invalid_sheet",
-                "The sheet has fields this kind of page doesn't have.",
-                "sheet",
-            )
+            match at {
+                Some((group, field)) => ApiError::invalid_field(
+                    "invalid_sheet",
+                    "This field's value doesn't have the form the field takes.",
+                    sheet_path(group, field),
+                ),
+                None => ApiError::invalid_field(
+                    "invalid_sheet",
+                    "The sheet has fields this kind of page doesn't have.",
+                    "sheet",
+                ),
+            }
         }
         SheetInputError::RichText { group, field, error } => {
             rich_text_error(&error, sheet_path(group, field))

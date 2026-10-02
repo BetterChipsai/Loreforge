@@ -12,18 +12,22 @@ pub enum DateError {
     InvalidDisplay,
     #[error("years are within ±1,000,000,000, months 1–99 and days 1–99, and a day needs a month")]
     InvalidParts,
+    #[error("a date without parts needs a sort key within ±10^15")]
+    InvalidSortKey,
 }
 
-/// The structured form of a date. Months and days are optional ("the year 1492").
+/// The structured form of a date. Months and days are optional ("the year 1492"). They are read as
+/// any whole number and checked afterwards, so a month of 300 is an invalid date in the field it
+/// was sent for, not a malformed request.
 #[derive(Debug, Clone, Copy, PartialEq, Eq, Hash, Serialize, Deserialize)]
 #[cfg_attr(feature = "openapi", derive(utoipa::ToSchema))]
 #[serde(rename_all = "camelCase", deny_unknown_fields)]
 pub struct DateParts {
     pub year: i64,
     #[serde(default, skip_serializing_if = "Option::is_none")]
-    pub month: Option<u8>,
+    pub month: Option<i64>,
     #[serde(default, skip_serializing_if = "Option::is_none")]
-    pub day: Option<u8>,
+    pub day: Option<i64>,
 }
 
 impl DateParts {
@@ -35,7 +39,9 @@ impl DateParts {
             None => true,
             Some(day) => self.month.is_some() && (1..=99).contains(&day),
         };
-        if self.year.abs() <= Self::MAX_YEAR && month_ok && day_ok {
+        // A range, not `abs()`: `i64::MIN.abs()` overflows.
+        let year_ok = (-Self::MAX_YEAR..=Self::MAX_YEAR).contains(&self.year);
+        if year_ok && month_ok && day_ok {
             Ok(self)
         } else {
             Err(DateError::InvalidParts)
@@ -43,9 +49,13 @@ impl DateParts {
     }
 
     /// `year * 10000 + month * 100 + day`, with a missing month or day counting as 0, so "1492"
-    /// sorts before "Mirtul 1492", which sorts before "3 Mirtul 1492".
+    /// sorts before "Mirtul 1492", which sorts before "3 Mirtul 1492". Checked parts stay far inside
+    /// [`InWorldDate::SORT_KEY_LIMIT`]; unchecked ones saturate instead of overflowing.
     pub fn sort_key(self) -> i64 {
-        self.year * 10_000 + i64::from(self.month.unwrap_or(0)) * 100 + i64::from(self.day.unwrap_or(0))
+        self.year
+            .saturating_mul(10_000)
+            .saturating_add(self.month.unwrap_or(0).saturating_mul(100))
+            .saturating_add(self.day.unwrap_or(0))
     }
 }
 
@@ -63,8 +73,13 @@ pub struct InWorldDate {
 }
 
 impl InWorldDate {
+    /// The largest sort key a free-text date may carry: below JavaScript's 2^53, so the web app
+    /// reads it exactly and can send it back unchanged (the same bound as sheet numbers).
+    pub const SORT_KEY_LIMIT: i64 = 1_000_000_000_000_000;
+
     /// Checks and normalizes a date from input: the display text is trimmed, and structured parts
-    /// override whatever `sortKey` was sent.
+    /// override whatever `sortKey` was sent. Without parts, the sent key must lie within
+    /// ±[`Self::SORT_KEY_LIMIT`].
     pub fn validate(mut self) -> Result<Self, DateError> {
         let display = self.display.split_whitespace().collect::<Vec<_>>().join(" ");
         let length = display.chars().count();
@@ -72,8 +87,12 @@ impl InWorldDate {
             return Err(DateError::InvalidDisplay);
         }
         self.display = display;
-        if let Some(parts) = self.parts {
-            self.sort_key = parts.check()?.sort_key();
+        match self.parts {
+            Some(parts) => self.sort_key = parts.check()?.sort_key(),
+            None if !(-Self::SORT_KEY_LIMIT..=Self::SORT_KEY_LIMIT).contains(&self.sort_key) => {
+                return Err(DateError::InvalidSortKey);
+            }
+            None => {}
         }
         Ok(self)
     }
@@ -165,5 +184,56 @@ mod tests {
             date("x", Some(month_zero), 0).validate(),
             Err(DateError::InvalidParts)
         );
+        // Months and days are read as any number and bounded afterwards: a month of 300 is a bad
+        // date, not a malformed request.
+        let month_300: DateParts =
+            serde_json::from_value(serde_json::json!({"year": 1, "month": 300})).unwrap();
+        assert_eq!(
+            date("x", Some(month_300), 0).validate(),
+            Err(DateError::InvalidParts)
+        );
+        let negative_day: DateParts =
+            serde_json::from_value(serde_json::json!({"year": 1, "month": 2, "day": -1})).unwrap();
+        assert_eq!(
+            date("x", Some(negative_day), 0).validate(),
+            Err(DateError::InvalidParts)
+        );
+        for year in [i64::MIN, i64::MAX, -1_000_000_001, 1_000_000_001] {
+            let parts = DateParts {
+                year,
+                month: None,
+                day: None,
+            };
+            assert_eq!(
+                date("x", Some(parts), 0).validate(),
+                Err(DateError::InvalidParts),
+                "{year}"
+            );
+        }
+    }
+
+    #[test]
+    fn free_text_sort_keys_stay_within_what_javascript_reads_exactly() {
+        let limit = InWorldDate::SORT_KEY_LIMIT;
+        for key in [limit, -limit, 0] {
+            assert_eq!(date("Long ago", None, key).validate().unwrap().sort_key, key);
+        }
+        for key in [limit + 1, -limit - 1, i64::MAX, i64::MIN] {
+            assert_eq!(
+                date("Long ago", None, key).validate(),
+                Err(DateError::InvalidSortKey),
+                "{key}"
+            );
+        }
+        // Parts override any sent key, and the keys they give always fit.
+        let earliest = DateParts {
+            year: -1_000_000_000,
+            month: Some(99),
+            day: Some(99),
+        };
+        let checked = date("The first dawn", Some(earliest), i64::MAX)
+            .validate()
+            .unwrap();
+        assert!(checked.sort_key.abs() <= limit, "{}", checked.sort_key);
     }
 }

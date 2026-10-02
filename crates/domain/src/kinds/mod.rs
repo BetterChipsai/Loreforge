@@ -22,7 +22,7 @@ pub use session_log::SessionLogSheet;
 pub use site::SiteSheet;
 
 use crate::audience::Audience;
-use crate::fields::{FactValue, FieldType, GroupMeta};
+use crate::fields::{FactValue, FieldError, FieldType, GroupMeta};
 use crate::pages::PageKind;
 use crate::relations::{CATALOGUE, RelationField, RelationKindMeta};
 use crate::richtext::{self, MentionRef, MentionVisibility, Profile, RichTextError};
@@ -96,9 +96,13 @@ pub enum SheetInputError {
     /// The sheet is for another kind (or the page kind has no sheet).
     #[error("the sheet doesn't match the page's kind")]
     WrongKind,
-    /// The JSON doesn't have the sheet's shape (unknown field, wrong type…).
+    /// The JSON doesn't have the sheet's shape (unknown field, wrong type…). `at` names the field
+    /// (`group`, `field`) when the path leads into one the kind has.
     #[error("the sheet is malformed at {path}")]
-    Shape { path: String },
+    Shape {
+        path: String,
+        at: Option<(&'static str, &'static str)>,
+    },
     /// A rich-text field failed the allowlist.
     #[error("{group}.{field}: {error:?}")]
     RichText {
@@ -142,10 +146,51 @@ fn parse_as<S: SheetSpec>(value: Value) -> Result<S, SheetInputError> {
             }
         }
     }
-    let sheet: S = serde_path_to_error::deserialize(value).map_err(|error| SheetInputError::Shape {
-        path: error.path().to_string(),
-    })?;
+    let sheet: S = serde_path_to_error::deserialize(value).map_err(|error| shape_error::<S>(error.path()))?;
     Ok(sheets::validate_sheet(sheet)?)
+}
+
+/// A deserialization error, located at the field its path leads into (ADR-075: sheet errors name
+/// `sheet.<group>.<field>`). A value that doesn't fit a number or date field (one beyond the
+/// 64-bit range, say) is that field's `invalid_number` or `invalid_date`, like any other bad value.
+fn shape_error<S: SheetSpec>(path: &serde_path_to_error::Path) -> SheetInputError {
+    let mut keys = path.iter().map(|segment| match segment {
+        serde_path_to_error::Segment::Map { key } => Some(key.as_str()),
+        _ => None,
+    });
+    let group = keys
+        .next()
+        .flatten()
+        .and_then(|key| S::GROUPS.iter().find(|group| group.key == key));
+    let field = group.and_then(|group| {
+        keys.next()
+            .flatten()
+            .and_then(|key| group.field(key))
+            .map(|(_, field)| (group, field))
+    });
+    let Some((group, field)) = field else {
+        return SheetInputError::Shape {
+            path: path.to_string(),
+            at: None,
+        };
+    };
+    let in_value = keys.next().flatten() == Some("value");
+    let value_error = match field.ty {
+        FieldType::Number => Some(FieldError::InvalidNumber),
+        FieldType::Date | FieldType::RealDate => Some(FieldError::InvalidDate),
+        _ => None,
+    };
+    match value_error {
+        Some(error) if in_value => SheetInputError::Field(SheetError {
+            group: group.key,
+            field: field.key,
+            error,
+        }),
+        _ => SheetInputError::Shape {
+            path: path.to_string(),
+            at: Some((group.key, field.key)),
+        },
+    }
 }
 
 fn load_as<S: SheetSpec>(kind: PageKind, data: Value) -> Result<S, StoredSheetError> {
@@ -180,7 +225,10 @@ impl Sheet {
     /// page view has it) but must match.
     pub fn parse(kind: PageKind, value: Value) -> Result<Self, SheetInputError> {
         let Value::Object(mut map) = value else {
-            return Err(SheetInputError::Shape { path: ".".to_owned() });
+            return Err(SheetInputError::Shape {
+                path: ".".to_owned(),
+                at: None,
+            });
         };
         match map.remove("kind") {
             None => {}

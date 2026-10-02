@@ -503,6 +503,127 @@ fn restoring_a_sheet_asks_before_showing_hidden_values() {
 }
 
 #[test]
+fn restoring_a_sheet_asks_before_reopening_a_relation_gate() {
+    use crate::kinds::Sheet;
+    use crate::relations::{RelationCandidate, RelationContent, RelationEnd, RelationKind, RelationRecord};
+    const DEITY: u128 = 0x30;
+    let snapshot = |sheet: Value| {
+        let sheet = Sheet::parse(PageKind::Character, sheet).unwrap();
+        RevisionSnapshot::new("The Pale Lady".into(), None, Doc::default(), vec![], Some(sheet))
+    };
+    let deity = |divine: Value| {
+        snapshot(json!({"quickFacts": {"characterType": {"value": {"key": "deity"}}}, "divine": divine}))
+    };
+    let open = deity(json!({}));
+    let closed = deity(json!({"audience": {"kind": "dm"}}));
+    let for_a = deity(json!({"audience": {"kind": "players", "players": [A]}}));
+    let npc = snapshot(json!({"quickFacts": {"characterType": {"value": {"key": "npc"}}}}));
+    // A worshipper's `worships` relation, gated at the deity's end as the stored gate says.
+    let worships = |audience: Audience, worshipper: Audience, gate: Option<Audience>| {
+        let end = |id: u128, audience: Audience, gate: Option<Audience>| RelationEnd {
+            node: PageNode {
+                kind: PageKind::Character,
+                ..node(id, None, audience)
+            },
+            universe_audience: Audience::AllPlayers,
+            gate,
+        };
+        RelationCandidate {
+            record: RelationRecord {
+                id: Uuid::from_u128(0x40),
+                source: Uuid::from_u128(0x31),
+                target: Uuid::from_u128(DEITY),
+                kind: RelationKind::Worships,
+                content: RelationContent::default(),
+                audience,
+                version: 1,
+                created_at: OffsetDateTime::UNIX_EPOCH,
+                updated_at: OffsetDateTime::UNIX_EPOCH,
+            },
+            source: end(0x31, worshipper, None),
+            target: end(DEITY, Audience::AllPlayers, gate),
+        }
+    };
+    let page = Uuid::from_u128(DEITY);
+    let widens = |current: &RevisionSnapshot, restored: &RevisionSnapshot, relation: RelationCandidate| {
+        // The content check alone never sees these: Divine holds no values.
+        assert!(!restore_widens(current, restored));
+        restore_widens_relations(page, current, restored, &[relation])
+    };
+    let everyone = || worships(Audience::AllPlayers, Audience::AllPlayers, Some(Audience::Dm));
+
+    // Divine narrowed to DMs since: restoring the open revision reveals the relation.
+    assert!(widens(&closed, &open, everyone()));
+    // A closed condition gates like a DM-only section: restoring "deity" over "npc" reveals it.
+    assert!(widens(&npc, &open, everyone()));
+    // Narrowing, or keeping the gate, is no widening.
+    let ungated = worships(Audience::AllPlayers, Audience::AllPlayers, None);
+    assert!(!widens(&open, &closed, ungated.clone()));
+    assert!(!widens(&open, &npc, ungated));
+    assert!(!widens(&closed, &closed, everyone()));
+    // Opening the gate reveals nothing when the relation itself is hidden from players.
+    assert!(!widens(
+        &closed,
+        &open,
+        worships(Audience::Dm, Audience::AllPlayers, Some(Audience::Dm))
+    ));
+    // A player named only at the other end is checked too: the worshipper's page is A's only.
+    assert!(widens(
+        &closed,
+        &open,
+        worships(Audience::AllPlayers, Audience::players([A]), Some(Audience::Dm))
+    ));
+    assert!(widens(&closed, &for_a, everyone()));
+    assert!(!widens(
+        &for_a,
+        &open,
+        worships(
+            Audience::AllPlayers,
+            Audience::players([A]),
+            Some(Audience::players([A]))
+        )
+    ));
+    // A snapshot without a sheet keeps the current one, and so its gates.
+    let no_sheet = RevisionSnapshot::new("The Pale Lady".into(), None, Doc::default(), vec![], None);
+    assert!(!restore_widens_relations(page, &closed, &no_sheet, &[everyone()]));
+    // Relations elsewhere are not this page's to gate.
+    assert!(!restore_widens_relations(
+        Uuid::from_u128(0x99),
+        &closed,
+        &open,
+        &[everyone()]
+    ));
+}
+
+#[test]
+fn descendants_follow_the_viewers_tree_at_any_depth() {
+    // 10 (all) → 11 (DM only) → 12 (all) → 13 (all); 14 (A only) under 12; 20 elsewhere.
+    let nodes = vec![
+        node(10, None, Audience::AllPlayers),
+        node(11, Some(10), Audience::Dm),
+        node(12, Some(11), Audience::AllPlayers),
+        node(13, Some(12), Audience::AllPlayers),
+        node(14, Some(12), Audience::players([A])),
+        node(20, None, Audience::AllPlayers),
+    ];
+    let ids = |raw: &[u128]| raw.iter().copied().map(Uuid::from_u128).collect::<Vec<_>>();
+    let tree = |viewer: &Viewer| PageTree::new(viewer, UNIVERSE, &Audience::AllPlayers, nodes.clone());
+    assert_eq!(
+        tree(&dm()).descendants(Uuid::from_u128(10)),
+        ids(&[11, 12, 13, 14])
+    );
+    // A hidden middle page doesn't cut its subtree off: it hangs under the nearest visible one.
+    assert_eq!(
+        tree(&player(A)).descendants(Uuid::from_u128(10)),
+        ids(&[12, 13, 14])
+    );
+    assert_eq!(tree(&player(B)).descendants(Uuid::from_u128(10)), ids(&[12, 13]));
+    assert_eq!(tree(&player(B)).descendants(Uuid::from_u128(12)), ids(&[13]));
+    assert!(tree(&player(A)).descendants(Uuid::from_u128(13)).is_empty());
+    assert!(tree(&dm()).descendants(Uuid::from_u128(20)).is_empty());
+}
+
+#[test]
 fn diffs_show_what_restoring_changes() {
     let current = RevisionSnapshot::new(
         "Tower".into(),

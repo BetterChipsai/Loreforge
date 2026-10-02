@@ -10,7 +10,8 @@ use serde::Serialize;
 
 pub use catalogue::{CATALOGUE, Endpoints, PanelGroup, RelationKind, RelationKindMeta, TargetRule};
 pub use record::{
-    RelationContent, RelationError, RelationNotes, RelationRecord, check_endpoints, same_relation,
+    RelationContent, RelationError, RelationInputError, RelationNotes, RelationRecord, check_endpoints,
+    same_relation,
 };
 pub use views::{
     AttitudeView, Direction, RelationCandidate, RelationDmView, RelationEnd, RelationView, project_relation,

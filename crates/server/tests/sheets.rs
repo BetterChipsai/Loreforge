@@ -141,6 +141,36 @@ async fn sheet_input_is_validated_field_by_field() {
         "sheet",
     )
     .await;
+    // Values that don't fit their field name it too (ADR-075), as a bad value of the field's type
+    // where it has one: a month of 300, a number beyond 64 bits, a sort key JavaScript can't read.
+    let date = |value: Value| json!({"quickFacts": {"dateOfBirth": {"value": value}}});
+    for value in [
+        json!({"sortKey": 0, "display": "Spring", "parts": {"year": 1492, "month": 300}}),
+        json!({"sortKey": 0, "display": "Spring", "parts": {"year": 1492, "month": 1e20}}),
+        json!({"sortKey": 1e20, "display": "Spring"}),
+        json!({"sortKey": i64::MAX, "display": "Spring"}),
+    ] {
+        check(date(value), "invalid_date", "sheet.quickFacts.dateOfBirth").await;
+    }
+    check(
+        json!({"quickFacts": {"playerAccount": {"value": "not an id"}}}),
+        "invalid_sheet",
+        "sheet.quickFacts.playerAccount",
+    )
+    .await;
+    let session = world
+        .typed_page(universe, "sessionLog", "Session 1", everyone(), json!({}), None)
+        .await;
+    let response = world
+        .update_page(
+            session,
+            json!({"sheet": {"session": {"number": {"value": 1e20}}}}),
+        )
+        .await;
+    assert_eq!(response.status(), StatusCode::UNPROCESSABLE_ENTITY);
+    let error = body_json(response).await;
+    assert_eq!(error["error"]["code"], "invalid_number", "{error}");
+    assert_eq!(error["error"]["field"], "sheet.session.number", "{error}");
     // Generic articles have no sheet.
     let article = world.page(universe, "Lore", everyone(), doc(vec![]), None).await;
     let response = world.update_page(article, json!({"sheet": {}})).await;

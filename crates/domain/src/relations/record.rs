@@ -132,6 +132,8 @@ impl RelationError {
         }
     }
 
+    /// The request field an endpoint or catalogue error is about. Content errors name the field
+    /// they were found in through [`RelationInputError`] instead.
     pub const fn field(self) -> &'static str {
         match self {
             Self::SelfRelation | Self::TargetKind | Self::TargetRule | Self::Duplicate => "targetPageId",
@@ -143,6 +145,21 @@ impl RelationError {
             Self::InvalidDate => "since",
             Self::InvalidNote => "notes",
         }
+    }
+}
+
+/// Rejected relation content: what was wrong, and the request field it was found in (ADR-060:
+/// `attitudeBackward`, not `attitudeForward`, when the backward attitude is out of range).
+#[derive(Debug, Clone, Copy, PartialEq, Eq, thiserror::Error)]
+#[error("{field}: {error}")]
+pub struct RelationInputError {
+    pub error: RelationError,
+    pub field: &'static str,
+}
+
+impl RelationError {
+    const fn at(self, field: &'static str) -> RelationInputError {
+        RelationInputError { error: self, field }
     }
 }
 
@@ -161,39 +178,49 @@ fn one_line(raw: Option<String>, max: usize) -> Result<Option<String>, ()> {
 impl RelationContent {
     /// Checks and normalizes everything but the endpoints. Stateless like sheet validation: a
     /// shared-secrets note without an audience is stored DM-only every time (ADR-075).
-    pub fn validate(mut self, kind: RelationKind) -> Result<Self, RelationError> {
-        self.custom_label = one_line(self.custom_label, 60).map_err(|()| RelationError::InvalidLabel)?;
-        self.custom_inverse = one_line(self.custom_inverse, 60).map_err(|()| RelationError::InvalidLabel)?;
-        let labelled = self.custom_label.is_some() && self.custom_inverse.is_some();
-        let unlabelled = self.custom_label.is_none() && self.custom_inverse.is_none();
-        if (kind == RelationKind::Custom && !labelled) || (kind != RelationKind::Custom && !unlabelled) {
-            return Err(RelationError::InvalidLabel);
+    pub fn validate(mut self, kind: RelationKind) -> Result<Self, RelationInputError> {
+        use RelationError::{InvalidAttitude, InvalidDate, InvalidDescriptor, InvalidLabel, InvalidNote};
+        self.custom_label = one_line(self.custom_label, 60).map_err(|()| InvalidLabel.at("customLabel"))?;
+        self.custom_inverse =
+            one_line(self.custom_inverse, 60).map_err(|()| InvalidLabel.at("customInverse"))?;
+        if kind == RelationKind::Custom {
+            // Both labels: name the first one missing.
+            if self.custom_label.is_none() {
+                return Err(InvalidLabel.at("customLabel"));
+            }
+            if self.custom_inverse.is_none() {
+                return Err(InvalidLabel.at("customInverse"));
+            }
+        } else if self.custom_label.is_some() {
+            return Err(InvalidLabel.at("customLabel"));
+        } else if self.custom_inverse.is_some() {
+            return Err(InvalidLabel.at("customInverse"));
         }
-        self.descriptor = one_line(self.descriptor, 100).map_err(|()| RelationError::InvalidDescriptor)?;
-        for attitude in [self.attitude_forward, self.attitude_backward]
-            .into_iter()
-            .flatten()
-        {
-            if !(-3..=3).contains(&attitude) {
-                return Err(RelationError::InvalidAttitude);
+        self.descriptor = one_line(self.descriptor, 100).map_err(|()| InvalidDescriptor.at("descriptor"))?;
+        for (attitude, field) in [
+            (self.attitude_forward, "attitudeForward"),
+            (self.attitude_backward, "attitudeBackward"),
+        ] {
+            if attitude.is_some_and(|attitude| !(-3..=3).contains(&attitude)) {
+                return Err(InvalidAttitude.at(field));
             }
         }
         self.since = self
             .since
             .map(InWorldDate::validate)
             .transpose()
-            .map_err(|_| RelationError::InvalidDate)?;
+            .map_err(|_| InvalidDate.at("since"))?;
         self.until = self
             .until
             .map(InWorldDate::validate)
             .transpose()
-            .map_err(|_| RelationError::InvalidDate)?;
+            .map_err(|_| InvalidDate.at("until"))?;
         for (slot, meta) in SectionFields::slots_mut(&mut self.notes)
             .into_iter()
             .zip(RelationNotes::FIELDS)
         {
             slot.validate(meta)
-                .map_err(|_: FieldError| RelationError::InvalidNote)?;
+                .map_err(|_: FieldError| InvalidNote.at("notes"))?;
         }
         Ok(self)
     }
@@ -231,4 +258,103 @@ pub fn same_relation(kind: RelationKind, a: (Uuid, Uuid), b: (Uuid, Uuid)) -> bo
         return false;
     }
     a == b || (kind.meta().symmetric && a == (b.1, b.0))
+}
+
+#[cfg(test)]
+#[allow(clippy::unwrap_used)]
+mod tests {
+    use super::*;
+    use crate::gated::Gated;
+
+    fn date(display: &str, sort_key: i64) -> InWorldDate {
+        InWorldDate {
+            sort_key,
+            display: display.to_owned(),
+            parts: None,
+        }
+    }
+
+    fn rejected(kind: RelationKind, content: RelationContent) -> (&'static str, &'static str) {
+        let error = content.validate(kind).unwrap_err();
+        (error.error.code(), error.field)
+    }
+
+    #[test]
+    fn content_errors_name_the_request_field_they_were_found_in() {
+        let custom = |label: Option<&str>, inverse: Option<&str>| RelationContent {
+            custom_label: label.map(str::to_owned),
+            custom_inverse: inverse.map(str::to_owned),
+            ..RelationContent::default()
+        };
+        let label = "invalid_relation_label";
+        let long = "x".repeat(61);
+        for (content, kind, field) in [
+            (
+                custom(None, Some("protected by")),
+                RelationKind::Custom,
+                "customLabel",
+            ),
+            (
+                custom(Some("sworn shield of"), None),
+                RelationKind::Custom,
+                "customInverse",
+            ),
+            (
+                custom(Some(&long), Some("y")),
+                RelationKind::Custom,
+                "customLabel",
+            ),
+            (
+                custom(Some("x"), Some("a\u{7}b")),
+                RelationKind::Custom,
+                "customInverse",
+            ),
+            (custom(Some("x"), None), RelationKind::FriendOf, "customLabel"),
+            (custom(None, Some("y")), RelationKind::FriendOf, "customInverse"),
+        ] {
+            assert_eq!(rejected(kind, content), (label, field));
+        }
+        type Change = fn(&mut RelationContent);
+        let content = |change: Change| {
+            let mut content = RelationContent::default();
+            change(&mut content);
+            content
+        };
+        let cases: [(Change, &str, &str); 6] = [
+            (
+                |c| c.descriptor = Some("x".repeat(101)),
+                "invalid_descriptor",
+                "descriptor",
+            ),
+            (
+                |c| c.attitude_forward = Some(4),
+                "invalid_attitude",
+                "attitudeForward",
+            ),
+            (
+                |c| c.attitude_backward = Some(-4),
+                "invalid_attitude",
+                "attitudeBackward",
+            ),
+            (|c| c.since = Some(date("", 0)), "invalid_date", "since"),
+            (
+                |c| c.until = Some(date("Long ago", i64::MAX)),
+                "invalid_date",
+                "until",
+            ),
+            (
+                |c| c.notes.reason = Gated::inherit("x".repeat(4001)),
+                "invalid_note",
+                "notes",
+            ),
+        ];
+        for (change, code, field) in cases {
+            assert_eq!(rejected(RelationKind::FriendOf, content(change)), (code, field));
+        }
+        // Whitespace (line breaks included) folds into single spaces; labels are one line.
+        let folded = custom(Some(" sworn\nshield  of "), Some("protected by"))
+            .validate(RelationKind::Custom)
+            .unwrap();
+        assert_eq!(folded.custom_label.as_deref(), Some("sworn shield of"));
+    }
 }
