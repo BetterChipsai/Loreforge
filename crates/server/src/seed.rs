@@ -103,9 +103,9 @@ pub async fn seed(db: &Db, config: &Config, password: Option<String>) -> Result<
     client.send(Method::POST, "/api/v1/auth/logout", None).await?;
 
     let mut out = format!(
-        "Seeded the demo campaign: {} universes, {} pages and {} relations.\n\
+        "Seeded the demo campaign: {} universes, {} pages, {} relations and {} images.\n\
          Accounts: gamemaster (DM); mira, tobin and sela (players).\n",
-        counts.universes, counts.pages, counts.relations
+        counts.universes, counts.pages, counts.relations, counts.images
     );
     if shared {
         out.push_str("Every demo account uses the password you entered.");
@@ -131,6 +131,7 @@ struct Counts {
     universes: usize,
     pages: usize,
     relations: usize,
+    images: usize,
 }
 
 /// Requests to the in-process API, as a browser on `PUBLIC_URL` would send them.
@@ -178,6 +179,55 @@ impl Client {
         uri: &str,
         body: Option<&Value>,
     ) -> Result<axum::response::Response, CommandError> {
+        match body {
+            Some(json) => {
+                self.exchange(
+                    method,
+                    uri,
+                    Some("application/json"),
+                    Body::from(json.to_string()),
+                )
+                .await
+            }
+            None => self.exchange(method, uri, None, Body::empty()).await,
+        }
+    }
+
+    /// Uploads a picture as the browser's image upload does, and returns its id.
+    async fn upload(&self, filename: &str, png: &[u8]) -> Result<Uuid, CommandError> {
+        let boundary = "loreforge-seed-demo";
+        let mut body = format!(
+            "--{boundary}\r\nContent-Disposition: form-data; name=\"file\"; filename=\"{filename}\"\r\n\
+             Content-Type: image/png\r\n\r\n"
+        )
+        .into_bytes();
+        body.extend_from_slice(png);
+        body.extend_from_slice(format!("\r\n--{boundary}--\r\n").as_bytes());
+        let content_type = format!("multipart/form-data; boundary={boundary}");
+        let response = self
+            .exchange(
+                Method::POST,
+                "/api/v1/assets",
+                Some(&content_type),
+                Body::from(body),
+            )
+            .await?;
+        let bytes = to_bytes(response.into_body(), 1 << 20)
+            .await
+            .map_err(|err| CommandError::Input(format!("seed-demo could not read a response: {err}")))?;
+        serde_json::from_slice::<Value>(&bytes)
+            .ok()
+            .and_then(|created| created["id"].as_str().and_then(|id| id.parse().ok()))
+            .ok_or_else(|| CommandError::Input("seed-demo expected an id for an upload".to_owned()))
+    }
+
+    async fn exchange(
+        &self,
+        method: Method,
+        uri: &str,
+        content_type: Option<&str>,
+        body: Body,
+    ) -> Result<axum::response::Response, CommandError> {
         let mut builder = Request::builder()
             .method(method.clone())
             .uri(uri)
@@ -185,13 +235,9 @@ impl Client {
         if let Some(cookie) = &self.cookie {
             builder = builder.header(header::COOKIE, cookie);
         }
-        let body = match body {
-            Some(json) => {
-                builder = builder.header(header::CONTENT_TYPE, "application/json");
-                Body::from(json.to_string())
-            }
-            None => Body::empty(),
-        };
+        if let Some(content_type) = content_type {
+            builder = builder.header(header::CONTENT_TYPE, content_type);
+        }
         let request = builder
             .body(body)
             .map_err(|err| CommandError::Input(format!("seed-demo built a bad request: {err}")))?;
@@ -249,6 +295,7 @@ struct NewPage<'a> {
     body: Option<Value>,
     sheet: Option<Value>,
     tags: &'a [&'a str],
+    image: Option<(Uuid, &'a str)>,
 }
 
 impl<'a> NewPage<'a> {
@@ -262,7 +309,12 @@ impl<'a> NewPage<'a> {
             body: None,
             sheet: None,
             tags: &[],
+            image: None,
         }
+    }
+    fn image(mut self, asset: Uuid, alt: &'a str) -> Self {
+        self.image = Some((asset, alt));
+        self
     }
     fn summary(mut self, summary: &'a str) -> Self {
         self.summary = Some(summary);
@@ -315,7 +367,15 @@ impl Builder<'_> {
         if let Some(sheet) = page.sheet {
             body["sheet"] = sheet;
         }
+        if let Some((asset, alt)) = page.image {
+            body["image"] = json!({"assetId": asset, "alt": alt});
+        }
         self.client.id("/api/v1/pages", body).await
+    }
+
+    async fn picture(&mut self, filename: &str, png: &[u8]) -> Result<Uuid, CommandError> {
+        self.counts.images += 1;
+        self.client.upload(filename, png).await
     }
 
     async fn relation(
@@ -479,10 +539,26 @@ async fn campaign(client: &Client, players: &Players) -> Result<Counts, CommandE
                 .sheet(json!({"quickFacts": {"regionType": choice("forest")}})),
         )
         .await?;
+    // Pictures: drawn here, uploaded like any image (SPEC §9).
+    let harbor_view = b.picture("port-emberly.png", &pictures::harbor()).await?;
+    let harrow_face = b
+        .picture(
+            "old-harrow.png",
+            &pictures::portrait([196, 150, 120], [92, 64, 48], [70, 96, 120]),
+        )
+        .await?;
+    let king_face = b
+        .picture(
+            "pale-king.png",
+            &pictures::portrait([214, 222, 226], [40, 52, 66], [24, 30, 40]),
+        )
+        .await?;
+    let ledger = b.picture("smugglers-ledger.png", &pictures::ledger()).await?;
     let port = b
         .page(
             coast,
             NewPage::new("site", "Port Emberly", everyone())
+                .image(harbor_view, "Terraced streets above the harbor, the lighthouse at the top")
                 .under(reach)
                 .summary("The lighthouse-city, capital of the Ember Reach.")
                 .sheet(json!({
@@ -524,6 +600,13 @@ async fn campaign(client: &Client, players: &Players) -> Result<Counts, CommandE
                         only(&[mira]),
                         "What Mira noticed",
                         vec![text("The cellar door is barred from the inside, and the floor there is wet with seawater.")],
+                    ),
+                    secret(
+                        dm_only(),
+                        "The smugglers' ledger",
+                        vec![json!({"type": "image", "attrs": {
+                            "assetId": ledger, "alt": "A ledger page listing night arrivals",
+                            "caption": "Kept behind a loose stone in the cellar", "size": "medium"}})],
                     ),
                 ])),
         )
@@ -652,6 +735,7 @@ async fn campaign(client: &Client, players: &Players) -> Result<Counts, CommandE
         .page(
             coast,
             npc("Old Harrow", "Landlord of the Gilded Goose.")
+                .image(harrow_face, "Old Harrow, grey-bearded, in a brown coat")
                 .sheet(json!({
                     "quickFacts": {
                         "characterType": choice("npc"),
@@ -726,6 +810,7 @@ async fn campaign(client: &Client, players: &Players) -> Result<Counts, CommandE
         .page(
             coast,
             NewPage::new("character", "The Pale King", dm_only())
+                .image(king_face, "A pale, crowned figure in the dark")
                 .summary("A drowned lord who wants the lighthouse fire.")
                 .sheet(json!({"quickFacts": {"characterType": choice("npc"), "status": choice("undead")}})),
         )
@@ -895,4 +980,138 @@ async fn campaign(client: &Client, players: &Players) -> Result<Counts, CommandE
     .await?;
 
     Ok(b.counts)
+}
+
+/// Pictures for the demo, drawn in code so the repository holds no binary files.
+mod pictures {
+    use std::io::Cursor;
+
+    use image::{ImageFormat, Rgb, RgbImage};
+
+    fn png(image: &RgbImage) -> Vec<u8> {
+        let mut bytes = Cursor::new(Vec::new());
+        image
+            .write_to(&mut bytes, ImageFormat::Png)
+            .expect("an in-memory PNG always encodes");
+        bytes.into_inner()
+    }
+
+    /// `a` blended towards `b` by `t` (0–1).
+    fn mix(a: [u8; 3], b: [u8; 3], t: f32) -> Rgb<u8> {
+        let t = t.clamp(0.0, 1.0);
+        let channel = |i: usize| (f32::from(a[i]) + (f32::from(b[i]) - f32::from(a[i])) * t).round() as u8;
+        Rgb([channel(0), channel(1), channel(2)])
+    }
+
+    fn darker(color: [u8; 3]) -> [u8; 3] {
+        color.map(|channel| channel / 2)
+    }
+
+    /// Whether `(x, y)` lies inside the ellipse at `(cx, cy)` with radii `rx`, `ry`, and how far
+    /// from its centre (0 at the centre, 1 on the edge).
+    fn ellipse(x: f32, y: f32, (cx, cy, rx, ry): (f32, f32, f32, f32)) -> Option<f32> {
+        let distance = ((x - cx) / rx).powi(2) + ((y - cy) / ry).powi(2);
+        (distance <= 1.0).then(|| distance.sqrt())
+    }
+
+    /// A head-and-shoulders silhouette in the given skin, coat and backdrop colours.
+    pub fn portrait(skin: [u8; 3], coat: [u8; 3], backdrop: [u8; 3]) -> Vec<u8> {
+        let image = RgbImage::from_fn(480, 600, |x, y| {
+            let (x, y) = (x as f32, y as f32);
+            if let Some(edge) = ellipse(x, y, (240.0, 250.0, 92.0, 118.0)) {
+                // Lit from the upper left.
+                return mix(skin, darker(skin), edge * 0.6 + (x - 150.0) / 600.0);
+            }
+            if (205.0..=275.0).contains(&x) && (340.0..=420.0).contains(&y) {
+                return mix(skin, darker(skin), 0.45);
+            }
+            if let Some(edge) = ellipse(x, y, (240.0, 640.0, 215.0, 250.0)) {
+                return mix(coat, darker(coat), edge * 0.7);
+            }
+            mix(backdrop, darker(backdrop), (x + y) / 1080.0)
+        });
+        png(&image)
+    }
+
+    /// A harbour at dusk under a lighthouse.
+    pub fn harbor() -> Vec<u8> {
+        let (sky_top, sky_low) = ([38, 52, 92], [232, 150, 92]);
+        let (sea_near, sea_far) = ([18, 34, 58], [52, 78, 108]);
+        let image = RgbImage::from_fn(960, 540, |x, y| {
+            let (x, y) = (x as f32, y as f32);
+            // The lamp, and its glow over the sky.
+            let glow = ((x - 720.0).powi(2) + (y - 168.0).powi(2)).sqrt();
+            if glow < 14.0 {
+                return Rgb([255, 236, 170]);
+            }
+            // The tower, tapering towards the top.
+            let half = 18.0 + (y - 180.0) * 0.08;
+            if (180.0..=330.0).contains(&y) && (x - 720.0).abs() <= half {
+                let stripe = (((y - 180.0) / 30.0) as u32).is_multiple_of(2);
+                return if stripe {
+                    Rgb([226, 222, 210])
+                } else {
+                    Rgb([160, 54, 48])
+                };
+            }
+            if y < 330.0 {
+                let sky = mix(sky_top, sky_low, y / 330.0);
+                let warmth = (1.0 - glow / 260.0).max(0.0) * 0.5;
+                return mix([sky[0], sky[1], sky[2]], [255, 220, 150], warmth);
+            }
+            // Terraces on the shore, then the sea with a few waves.
+            if y < 360.0 && !((x / 40.0) as u32 + (y / 10.0) as u32).is_multiple_of(3) {
+                return mix([96, 74, 70], [60, 46, 48], (360.0 - y) / 30.0);
+            }
+            let wave = ((x / 37.0 + y / 9.0).sin() * (y / 23.0).cos()).abs() > 0.97;
+            let sea = mix(sea_far, sea_near, (y - 330.0) / 210.0);
+            if wave {
+                mix([sea[0], sea[1], sea[2]], [200, 210, 220], 0.35)
+            } else {
+                sea
+            }
+        });
+        png(&image)
+    }
+
+    /// A ruled ledger page with lines of entries.
+    pub fn ledger() -> Vec<u8> {
+        // A small linear congruential generator: the same "handwriting" every time.
+        let mut seed: u32 = 7;
+        let mut next = move || {
+            seed = seed.wrapping_mul(1_103_515_245).wrapping_add(12_345);
+            (seed >> 16) % 100
+        };
+        let rows: Vec<Vec<(u32, u32)>> = (0..12)
+            .map(|_| {
+                let mut words = Vec::new();
+                let mut x = 84;
+                while x < 560 {
+                    let width = 18 + next() % 50;
+                    words.push((x, (x + width).min(570)));
+                    x += width + 10 + next() % 10;
+                }
+                words
+            })
+            .collect();
+        let image = RgbImage::from_fn(600, 400, |x, y| {
+            if (68..=70).contains(&x) {
+                return Rgb([196, 70, 62]);
+            }
+            let row = (y / 30) as usize;
+            let within = y % 30;
+            if within == 29 {
+                return Rgb([176, 166, 146]);
+            }
+            if (20..=25).contains(&within)
+                && rows
+                    .get(row)
+                    .is_some_and(|words| words.iter().any(|(from, to)| (*from..*to).contains(&x)))
+            {
+                return Rgb([52, 44, 60]);
+            }
+            mix([238, 228, 202], [214, 200, 168], (x + y) as f32 / 1000.0)
+        });
+        png(&image)
+    }
 }
