@@ -21,6 +21,11 @@ const PAGES: [Uuid; 3] = [
     Uuid::from_u128(0x101),
     Uuid::from_u128(0x102),
 ];
+const ASSETS: [Uuid; 3] = [
+    Uuid::from_u128(0x200),
+    Uuid::from_u128(0x201),
+    Uuid::from_u128(0x202),
+];
 
 fn dm() -> Viewer {
     Viewer::new(Uuid::from_u128(0xD), Role::Dm)
@@ -308,9 +313,14 @@ fn arb_doc() -> impl Strategy<Value = Value> {
             json!({"type": "paragraph", "content": content})
         })
         .boxed();
+    let image = prop::sample::select(ASSETS.to_vec())
+        .prop_map(|asset| json!({"type": "image", "attrs": {"assetId": asset, "alt": null, "caption": null, "size": "medium"}}))
+        .boxed();
+    let inner = prop_oneof![2 => paragraph.clone(), 1 => image.clone()];
     let block = prop_oneof![
-        3 => paragraph.clone(),
-        1 => (paragraph, arb_audience()).prop_map(|(inner, audience)| json!({
+        3 => paragraph,
+        1 => image,
+        1 => (inner, arb_audience()).prop_map(|(inner, audience)| json!({
             "type": "secretBlock",
             "attrs": {"id": null, "audience": audience.unwrap_or(json!({"kind": "dm"})), "label": null},
             "content": [inner],
@@ -547,6 +557,19 @@ fn mentioned(value: &Value, out: &mut BTreeSet<Uuid>) {
     }
 }
 
+fn imaged(value: &Value, out: &mut BTreeSet<Uuid>) {
+    match value {
+        Value::Object(map) => {
+            if map.get("type") == Some(&json!("image")) {
+                out.insert(serde_json::from_value(map["attrs"]["assetId"].clone()).unwrap());
+            }
+            map.values().for_each(|inner| imaged(inner, out));
+        }
+        Value::Array(items) => items.iter().for_each(|inner| imaged(inner, out)),
+        _ => {}
+    }
+}
+
 fn arb_case() -> impl Strategy<Value = (PageKind, Value, Audience)> {
     prop::sample::select(KINDS.to_vec()).prop_flat_map(|kind| (Just(kind), arb_sheet(kind), arb_page()))
 }
@@ -668,6 +691,26 @@ proptest! {
             let mut from_projection = BTreeSet::new();
             if page.admits(&viewer) {
                 mentioned(&serde_json::to_value(sheet.project(&viewer, &page, &all_visible)).unwrap(), &mut from_projection);
+            }
+            prop_assert_eq!(from_refs, from_projection);
+        }
+    }
+
+    #[test]
+    fn image_refs_agree_with_the_projection((kind, json, page) in arb_case()) {
+        // `asset_refs` decides who may fetch an image's files: exactly the viewers who see the
+        // image in the projected sheet (section, conditions, field and DM defaults, secret block).
+        let sheet = Sheet::parse(kind, json).unwrap();
+        for viewer in [dm(), player(PLAYER_A), player(PLAYER_B)] {
+            let from_refs: BTreeSet<Uuid> = sheet
+                .image_refs()
+                .into_iter()
+                .filter(|reference| Audience::narrow(reference.slot.as_ref(), &page).admits(&viewer))
+                .map(|reference| reference.asset)
+                .collect();
+            let mut from_projection = BTreeSet::new();
+            if page.admits(&viewer) {
+                imaged(&serde_json::to_value(sheet.project(&viewer, &page, &all_visible)).unwrap(), &mut from_projection);
             }
             prop_assert_eq!(from_refs, from_projection);
         }
