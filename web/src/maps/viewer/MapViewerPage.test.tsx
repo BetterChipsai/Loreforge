@@ -62,7 +62,7 @@ vi.mock('@/maps/PinMarker', () => ({
       type="button"
       data-highlighted={highlighted ? 'true' : 'false'}
       data-sealed={sealed ? 'true' : 'false'}
-      onClick={(event) => onActivate?.(shown, event.currentTarget)}
+      onClick={(event) => onActivate?.(shown, event.currentTarget, event.nativeEvent)}
       onMouseEnter={(event) => onHover?.(shown, event.currentTarget)}
       onMouseLeave={() => onHover?.(shown, null)}
     >

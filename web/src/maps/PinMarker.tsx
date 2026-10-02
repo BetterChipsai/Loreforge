@@ -1,4 +1,4 @@
-import L, { type LeafletEvent } from 'leaflet'
+import L, { type LeafletEvent, type LeafletKeyboardEvent, type LeafletMouseEvent } from 'leaflet'
 import { memo, useMemo, useState } from 'react'
 import { createPortal } from 'react-dom'
 import { Marker } from 'react-leaflet'
@@ -21,8 +21,11 @@ export interface PinMarkerProps {
   /** Not every player can see it: drawn with the seal (DESIGN.md), for DMs only. */
   sealed?: boolean
   draggable?: boolean
-  /** Click, tap or Enter on the focused pin. `element` is the pin's own element, to anchor a popover. */
-  onActivate?: (pin: PinView, element: HTMLElement) => void
+  /**
+   * Click, tap, or Enter or Space on the focused pin. `element` is the pin's own element, to anchor a
+   * popover; `event` tells whether Shift, Ctrl or Cmd was held.
+   */
+  onActivate?: (pin: PinView, element: HTMLElement, event: MouseEvent | KeyboardEvent) => void
   /** After a drag: the new position in base-image pixels, kept on the image. */
   onMove?: (pin: PinView, x: number, y: number) => void
   /** Pointer over the pin (`element`) and off it again (`null`), for hover cards. */
@@ -32,7 +35,7 @@ export interface PinMarkerProps {
 /**
  * One pin on a map (SPEC §8). Leaflet positions a plain element; React draws the pin into it
  * through a portal, so no markup is ever built from strings (INV-7) and the pin's label is real
- * text: Leaflet makes the marker a focusable button, named by that label, that Enter activates.
+ * text: Leaflet makes the marker a focusable button, named by that label, that Enter or Space activates.
  * Memoized, so hundreds of pins don't redraw while the map moves.
  */
 export const PinMarker = memo(function PinMarker({
@@ -55,7 +58,14 @@ export const PinMarker = memo(function PinMarker({
   const position = useMemo(() => toLatLng(space, pin.x, pin.y), [space, pin.x, pin.y])
   const eventHandlers = useMemo(
     () => ({
-      click: () => onActivate?.(pin, element),
+      click: (event: LeafletMouseEvent) => onActivate?.(pin, element, event.originalEvent),
+      // Leaflet only handles keys on markers that open its own popups, so Enter and Space are ours.
+      keydown: (event: LeafletKeyboardEvent) => {
+        const key = event.originalEvent.key
+        if (key !== 'Enter' && key !== ' ') return
+        event.originalEvent.preventDefault()
+        onActivate?.(pin, element, event.originalEvent)
+      },
       dragend: (event: LeafletEvent) => {
         const { lat, lng } = (event.target as L.Marker).getLatLng()
         const point = toPixel(space, lat, lng)

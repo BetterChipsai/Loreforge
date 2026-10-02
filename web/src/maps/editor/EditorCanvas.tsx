@@ -7,7 +7,7 @@ import { MapCanvas } from '@/maps/MapCanvas'
 import { mapSpace } from '@/maps/mapCoords'
 import { PinMarker } from '@/maps/PinMarker'
 
-import { findPin, isSealed, pinsOn } from './editorModel'
+import { isSealed, pinsOn } from './editorModel'
 import type { PinSelection } from './selection'
 
 /**
@@ -58,49 +58,23 @@ export function EditorCanvas({
   onLeaflet,
   className,
 }: EditorCanvasProps) {
-  const wrapper = useRef<HTMLDivElement>(null)
-  const latest = useRef({ map, onActivate })
+  const latest = useRef(onActivate)
   useLayoutEffect(() => {
-    latest.current = { map, onActivate }
+    latest.current = onActivate
   })
-  // Whether Shift, Ctrl or Cmd was held for the click that activates a pin. Pin markers don't say,
-  // so the click is seen on its way down (capture), before Leaflet handles it.
-  const held = useRef(false)
-
-  useEffect(() => {
-    const element = wrapper.current
-    if (!element) return
-    const remember = (event: MouseEvent) => {
-      held.current = additive(event)
-    }
-    // Enter or Space on a focused pin selects it, like a click (with Shift or Ctrl, adds it).
-    const onKey = (event: KeyboardEvent) => {
-      if (event.key !== 'Enter' && event.key !== ' ') return
-      const target = event.target
-      if (!(target instanceof HTMLElement) || !target.classList.contains('leaflet-marker-icon')) return
-      const id = target.querySelector('[data-pin-id]')?.getAttribute('data-pin-id')
-      const pin = id ? findPin(latest.current.map, id) : undefined
-      if (!pin) return
-      // Also keeps Leaflet from seeing a keypress for the same key.
-      event.preventDefault()
-      latest.current.onActivate(pin, additive(event))
-    }
-    element.addEventListener('click', remember, true)
-    element.addEventListener('keydown', onKey)
-    return () => {
-      element.removeEventListener('click', remember, true)
-      element.removeEventListener('keydown', onKey)
-    }
-  }, [])
-
-  const activate = useCallback((pin: PinView) => latest.current.onActivate(pin, held.current), [])
+  // Click, Enter or Space selects a pin; with Shift, Ctrl or Cmd held, it adds the pin.
+  const activate = useCallback(
+    (pin: PinView, _element: HTMLElement, event: MouseEvent | KeyboardEvent) =>
+      latest.current(pin, additive(event)),
+    [],
+  )
   const image = map.image
   const space = useMemo(() => (image ? mapSpace(image) : null), [image])
   const groups = useMemo(() => new Map((map.groups ?? []).map((group) => [group.id, group])), [map.groups])
   const pins = useMemo(() => pinsOn(map, floorId), [map, floorId])
 
   return (
-    <div ref={wrapper} className={className}>
+    <div className={className}>
       <MapCanvas
         map={map}
         floorId={floorId}
