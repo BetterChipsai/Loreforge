@@ -53,12 +53,11 @@ export function ImagePicker({
     onClose()
   }
 
+  // The library learns of every upload; only a picker still open chooses it (TanStack drops the
+  // callbacks given to `mutate` once it's gone), as closing it reads as cancel.
   const upload = useMutation({
     mutationFn: (file: File) => uploadAsset(file),
-    onSuccess: async (asset) => {
-      await assetsChanged(queryClient, scope)
-      choose(asset)
-    },
+    onSuccess: () => assetsChanged(queryClient, scope),
   })
 
   const onFile = (event: ChangeEvent<HTMLInputElement>) => {
@@ -70,7 +69,7 @@ export function ImagePicker({
     const wrongType = file.type !== '' && !isImageFile(file)
     setRefused(wrongType)
     upload.reset()
-    if (!wrongType) upload.mutate(file)
+    if (!wrongType) upload.mutate(file, { onSuccess: choose })
   }
 
   const error = refused
@@ -88,12 +87,16 @@ export function ImagePicker({
       >
         <div className="flex flex-col gap-4">
           <div className="flex flex-col items-start gap-1.5">
+            {/* Not `disabled` while uploading: the focused button would drop focus out of the dialog. */}
             <Button
               variant="primary"
               size="sm"
-              disabled={upload.isPending}
+              className="aria-disabled:opacity-50"
+              aria-disabled={upload.isPending || undefined}
               aria-describedby={ids.hint}
-              onClick={() => fileInput.current?.click()}
+              onClick={() => {
+                if (!upload.isPending) fileInput.current?.click()
+              }}
             >
               {upload.isPending ? (
                 <LoaderCircle className="animate-spin" aria-hidden />
@@ -104,6 +107,9 @@ export function ImagePicker({
             </Button>
             <p id={ids.hint} className="text-sm text-muted">
               {t('picker.uploadHint')}
+            </p>
+            <p role="status" className="sr-only">
+              {upload.isPending ? t('picker.uploading') : ''}
             </p>
             {/* Opened by the button above, since a file input can't be styled as a button. */}
             <input

@@ -18,7 +18,7 @@
     "empty": "Noch keine Bilder. Lade das erste hoch, um es auf deinen Seiten zu verwenden.",
     "upload": "Bild hochladen",
     "uploading": "Wird hochgeladen …",
-    "uploadHint": "PNG, JPEG, WebP oder GIF. Gespeichert wird nur eine neu kodierte Kopie ohne Metadaten.",
+    "uploadHint": "PNG, JPEG, WebP oder GIF. Gespeichert wird nur eine neu kodierte Kopie ohne Metadaten. Sehr große Fotos musst du eventuell erst kleiner speichern.",
     "uploadFile": "Bilddatei zum Hochladen"
   }
 }

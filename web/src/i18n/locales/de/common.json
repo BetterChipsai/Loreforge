@@ -311,6 +311,7 @@
     "invalid_image": "Halte die Bildbeschreibung bei einer Zeile mit höchstens 500 Zeichen.",
     "unknown_asset": "Dieses Bild ist nicht hochgeladen. Lade es noch einmal hoch.",
     "invalid_upload": "Wähle eine Bilddatei zum Hochladen.",
+    "upload_too_large": "Die Datei ist größer, als dieser Server annimmt. Speichere eine kleinere Kopie und lade diese hoch.",
     "unsupported_image": "Lade ein unbeschädigtes PNG-, JPEG-, WebP- oder GIF-Bild hoch.",
     "image_too_large": "Das Bild ist zu groß. Nimm eines mit höchstens 16384 Pixeln pro Seite und 50 Megapixeln."
   },
@@ -446,7 +447,7 @@
       "table": "Tabelle",
       "tableHint": "Drei mal drei, mit Kopfzeile",
       "image": "Bild",
-      "imageHint": "PNG, JPEG, WebP oder GIF hochladen",
+      "imageHint": "PNG, JPEG, WebP oder GIF hochladen; große Fotos eventuell erst kleiner speichern",
       "horizontalRule": "Trennlinie",
       "horizontalRuleHint": "Eine Linie zwischen Abschnitten",
       "secret": "Geheim",
@@ -504,7 +505,9 @@
       "inserted_one": "Bild eingefügt. Beschreibe es im Alternativtext.",
       "inserted_other": "{{count}} Bilder eingefügt. Beschreibe jedes im Alternativtext.",
       "uploadFailed": "„{{name}}“ konnte nicht hochgeladen werden. {{reason}}",
-      "notImage": "In den Text passen nur Bilder. Wähle PNG-, JPEG-, WebP- oder GIF-Dateien."
+      "notImage": "In den Text passen nur Bilder. Wähle PNG-, JPEG-, WebP- oder GIF-Dateien.",
+      "placeLost_one": "Das Bild wurde nicht eingefügt: Der geheime Abschnitt, in den es sollte, ist nicht mehr da. Füge es dort wieder ein, wo es hingehört.",
+      "placeLost_other": "{{count}} Bilder wurden nicht eingefügt: Der geheime Abschnitt, in den sie sollten, ist nicht mehr da. Füge sie dort wieder ein, wo sie hingehören."
     }
   },
   "revisions": {

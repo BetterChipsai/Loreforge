@@ -1,11 +1,11 @@
 import '@/i18n'
 
 import { QueryClient, QueryClientProvider } from '@tanstack/react-query'
-import { act, fireEvent, render, screen, waitFor, within } from '@testing-library/react'
+import { act, cleanup, fireEvent, render, screen, waitFor, within } from '@testing-library/react'
 import userEvent from '@testing-library/user-event'
 import { Editor, type JSONContent } from '@tiptap/core'
 import { Slice } from '@tiptap/pm/model'
-import { NodeSelection } from '@tiptap/pm/state'
+import { NodeSelection, TextSelection } from '@tiptap/pm/state'
 import type { ReactNode } from 'react'
 import { afterEach, beforeAll, beforeEach, describe, expect, it, vi } from 'vitest'
 
@@ -15,6 +15,7 @@ import { ApiRequestError } from '@/api/client'
 import { buildExtensions } from './extensions'
 import { RichTextEditor } from './RichTextEditor'
 import { slashItems } from './suggestions'
+import { UploadingContext } from './uploading'
 
 const uploadAsset = vi.hoisted(() => vi.fn<(file: File) => Promise<AssetView>>())
 vi.mock('@/api/assets', async (original) => ({
@@ -24,6 +25,7 @@ vi.mock('@/api/assets', async (original) => ({
 
 const TOWER = '0192a0b1-7c2d-7e3f-8a4b-5c6d7e8f9a0c'
 const MAP = '0192a0b1-7c2d-7e3f-8a4b-5c6d7e8f9a0d'
+const FACE = '0192a0b1-7c2d-7e3f-8a4b-5c6d7e8f9a0f'
 
 const env = {
   players: [],
@@ -233,6 +235,86 @@ describe('the image controls', () => {
     await waitFor(() => expect(surface).toHaveFocus())
   })
 
+  it('go on with the text after the image on Enter, so typing doesn’t replace the image', async () => {
+    const user = userEvent.setup()
+    const { editor, surface } = renderEditor([image(), paragraph('After')])
+    const settings = await selectImage(editor, surface, 0)
+    act(() => within(settings).getByRole('textbox', { name: 'Alt text' }).focus())
+    await user.keyboard('The old tower{Enter}')
+    await waitFor(() => expect(surface).toHaveFocus())
+    // A text cursor at the start of the paragraph after the image.
+    expect(editor.state.selection).toBeInstanceOf(TextSelection)
+    expect(editor.state.selection.from).toBe(2)
+    await user.keyboard('T')
+    expect(editor.getJSON().content?.[0]).toEqual(image({ alt: 'The old tower' }))
+  })
+
+  it('open a paragraph after the image on Enter when no text follows it', async () => {
+    const user = userEvent.setup()
+    const { editor, surface } = renderEditor([image(), image({ assetId: MAP })])
+    const settings = await selectImage(editor, surface, 0)
+    act(() => within(settings).getByRole('textbox', { name: 'Alt text' }).focus())
+    await user.keyboard('{Enter}')
+    expect(editor.getJSON().content?.slice(0, 3)).toEqual([
+      image(),
+      { type: 'paragraph' },
+      image({ assetId: MAP }),
+    ])
+    expect(editor.state.selection).toBeInstanceOf(TextSelection)
+    expect(editor.state.selection.from).toBe(2)
+  })
+
+  it('keep the caret where the author edits the alt text and the caption', async () => {
+    const user = userEvent.setup()
+    const { editor, surface } = renderEditor([
+      image({ alt: 'The old tower by the bay', caption: 'Seen at dusk' }),
+      paragraph('After'),
+    ])
+    const settings = await selectImage(editor, surface, 0)
+    const alt = within(settings).getByRole<HTMLInputElement>('textbox', { name: 'Alt text' })
+    act(() => alt.focus())
+    // Right after "tower".
+    alt.setSelectionRange(13, 13)
+    await user.keyboard('s, old')
+    expect(alt).toHaveValue('The old towers, old by the bay')
+    expect(alt.selectionStart).toBe(19)
+
+    const caption = within(settings).getByRole<HTMLInputElement>('textbox', { name: 'Caption' })
+    act(() => caption.focus())
+    caption.setSelectionRange(0, 0)
+    await user.keyboard('Not ')
+    expect(caption).toHaveValue('Not Seen at dusk')
+    expect(caption.selectionStart).toBe(4)
+    expect(editor.getJSON().content?.[0]).toEqual(
+      image({ alt: 'The old towers, old by the bay', caption: 'Not Seen at dusk' }),
+    )
+  })
+
+  it('follow an undone change to the alt text', async () => {
+    const user = userEvent.setup()
+    const { editor, surface } = renderEditor([image({ alt: 'The old tower' }), paragraph('After')])
+    const settings = await selectImage(editor, surface, 0)
+    const alt = within(settings).getByRole('textbox', { name: 'Alt text' })
+    act(() => alt.focus())
+    await user.keyboard('s')
+    expect(alt).toHaveValue('The old towers')
+    act(() => void editor.commands.undo())
+    await waitFor(() => expect(alt).toHaveValue('The old tower'))
+  })
+
+  it('turn a pasted tab or line break into a space, as the server keeps them to one line', async () => {
+    const user = userEvent.setup()
+    const { editor, surface } = renderEditor([image(), paragraph('After')])
+    const settings = await selectImage(editor, surface, 0)
+    act(() => within(settings).getByRole('textbox', { name: 'Alt text' }).focus())
+    await user.paste('Harbour\tat dusk')
+    act(() => within(settings).getByRole('textbox', { name: 'Caption' }).focus())
+    await user.paste('Seen\t\tfrom the bay')
+    expect(editor.getJSON().content?.[0]).toEqual(
+      image({ alt: 'Harbour at dusk', caption: 'Seen from the bay' }),
+    )
+  })
+
   it('show a placeholder when the file can’t be loaded', async () => {
     renderEditor([image({ alt: 'The old tower' })])
     fireEvent.error(await screen.findByRole('img', { name: 'The old tower' }))
@@ -274,6 +356,132 @@ describe('image uploads', () => {
     )
     expect(uploadAsset).not.toHaveBeenCalled()
     expect(blocks(editor)).toEqual([paragraph('Before')])
+  })
+
+  it('keep saying which files were left out once the images are in', async () => {
+    uploadAsset.mockResolvedValueOnce(asset(MAP))
+    const { editor } = renderEditor([paragraph('Before')])
+    act(() => void editor.commands.setTextSelection(7))
+    const pdf = new File(['%PDF'], 'notes.pdf', { type: 'application/pdf' })
+    act(() => void editor.view.pasteHTML('', clipboard([png('map.png'), pdf])))
+    await waitFor(() => expect(blocks(editor)).toEqual([paragraph('Before'), image({ assetId: MAP })]))
+    expect(screen.getByRole('alert')).toHaveTextContent(
+      'Only images can go into the text. Choose PNG, JPEG, WebP or GIF files.',
+    )
+  })
+
+  it('leave out an image whose secret block went away while it uploaded, and say so', async () => {
+    const upload = deferred<AssetView>()
+    uploadAsset.mockReturnValueOnce(upload.promise)
+    const secret = {
+      type: 'secretBlock',
+      attrs: { id: '0192a0b1-7c2d-7e3f-8a4b-5c6d7e8f9a0e', audience: { kind: 'dm' }, label: null },
+      content: [paragraph('Hidden')],
+    }
+    const { editor } = renderEditor([paragraph('Open'), secret])
+    // At the end of "Hidden", inside the secret block.
+    act(() => void editor.commands.setTextSelection(14))
+    act(() => void editor.view.pasteHTML('', clipboard([png('face.png')])))
+    // The DM deletes the whole block meanwhile.
+    act(() => void editor.commands.deleteRange({ from: 6, to: 16 }))
+
+    await act(async () => {
+      upload.resolve(asset(FACE))
+      await upload.promise
+    })
+    expect(blocks(editor)).toEqual([paragraph('Open')])
+    expect(screen.getByRole('alert')).toHaveTextContent(
+      'The image wasn’t added: the secret block it was going into is gone. Add it again where it belongs.',
+    )
+  })
+
+  it('still insert an image whose secret block changed around it while it uploaded', async () => {
+    const upload = deferred<AssetView>()
+    uploadAsset.mockReturnValueOnce(upload.promise)
+    const id = '0192a0b1-7c2d-7e3f-8a4b-5c6d7e8f9a0e'
+    const { editor } = renderEditor([
+      paragraph('Open'),
+      {
+        type: 'secretBlock',
+        attrs: { id, audience: { kind: 'dm' }, label: null },
+        content: [paragraph('Hidden')],
+      },
+    ])
+    act(() => void editor.commands.setTextSelection(14))
+    act(() => void editor.view.pasteHTML('', clipboard([png('face.png')])))
+    act(() => void editor.commands.insertContentAt(8, 'Still '))
+
+    await act(async () => {
+      upload.resolve(asset(FACE))
+      await upload.promise
+    })
+    expect(blocks(editor)[1]).toEqual({
+      type: 'secretBlock',
+      attrs: { id, audience: { kind: 'dm' }, label: null },
+      content: [paragraph('Still Hidden'), image({ assetId: FACE })],
+    })
+  })
+
+  it('leave the alt text being typed alone when another image arrives', async () => {
+    const user = userEvent.setup()
+    const second = deferred<AssetView>()
+    uploadAsset.mockResolvedValueOnce(asset(TOWER)).mockReturnValueOnce(second.promise)
+    const { editor } = renderEditor([paragraph('Before')])
+    act(() => void editor.commands.setTextSelection(7))
+    act(() => void editor.view.pasteHTML('', clipboard([png('tower.png')])))
+    const alt = await screen.findByRole('textbox', { name: 'Alt text' })
+    await waitFor(() => expect(alt).toHaveFocus())
+    // A second, separate paste, after the first image.
+    act(() => void editor.view.pasteHTML('', clipboard([png('map.png')])))
+    await user.keyboard('The harbour')
+
+    await act(async () => {
+      second.resolve(asset(MAP))
+      await second.promise
+    })
+    await user.keyboard(' at dusk')
+    expect(alt).toHaveFocus()
+    expect(blocks(editor)).toEqual([
+      paragraph('Before'),
+      image({ alt: 'The harbour at dusk' }),
+      image({ assetId: MAP }),
+    ])
+  })
+
+  it('report its uploads to the page until the images are in the text', async () => {
+    const upload = deferred<AssetView>()
+    uploadAsset.mockReturnValueOnce(upload.promise)
+    let editorRef: Editor | null = null
+    const inTextWhenDone: JSONContent[][] = []
+    const countUploads = vi.fn((change: number) => {
+      if (change < 0 && editorRef) inTextWhenDone.push(blocks(editorRef))
+    })
+    const { editor } = renderEditor([paragraph('Before')], (children) => (
+      <UploadingContext.Provider value={countUploads}>{children}</UploadingContext.Provider>
+    ))
+    editorRef = editor
+    act(() => void editor.commands.setTextSelection(7))
+    act(() => void editor.view.pasteHTML('', clipboard([png('tower.png')])))
+    expect(countUploads.mock.calls).toEqual([[1]])
+
+    await act(async () => {
+      upload.resolve(asset(TOWER))
+      await upload.promise
+    })
+    expect(countUploads.mock.calls).toEqual([[1], [-1]])
+    // Done only once the image is in, so the page saves it right after.
+    expect(inTextWhenDone).toEqual([[paragraph('Before'), image()]])
+  })
+
+  it('stop counting the uploads of an editor that goes away', () => {
+    uploadAsset.mockReturnValueOnce(new Promise(() => undefined))
+    const countUploads = vi.fn<(change: number) => void>()
+    const { editor } = renderEditor([paragraph('Before')], (children) => (
+      <UploadingContext.Provider value={countUploads}>{children}</UploadingContext.Provider>
+    ))
+    act(() => void editor.view.pasteHTML('', clipboard([png('tower.png')])))
+    cleanup()
+    expect(countUploads.mock.calls).toEqual([[1], [-1]])
   })
 
   it('report a refused upload and still insert the others', async () => {

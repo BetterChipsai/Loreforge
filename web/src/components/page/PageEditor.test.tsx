@@ -1,9 +1,17 @@
 import '@/i18n'
 
 import { QueryClient, QueryClientProvider } from '@tanstack/react-query'
-import { createMemoryHistory, createRootRoute, createRouter, RouterProvider } from '@tanstack/react-router'
-import { render, screen, waitFor } from '@testing-library/react'
+import {
+  createBrowserHistory,
+  createMemoryHistory,
+  createRootRoute,
+  createRouter,
+  RouterProvider,
+  type RouterHistory,
+} from '@tanstack/react-router'
+import { act, render, screen, waitFor } from '@testing-library/react'
 import userEvent from '@testing-library/user-event'
+import type { JSONContent } from '@tiptap/core'
 import { beforeEach, describe, expect, it, vi } from 'vitest'
 
 import { ApiRequestError } from '@/api/client'
@@ -28,8 +36,29 @@ vi.mock('@/api/assets', async (original) => ({
       ]),
   }),
 }))
-// The body editor isn't what these tests are about (and TipTap needs a real layout engine).
-vi.mock('@/editor/RichTextEditor', () => ({ RichTextEditor: () => null }))
+// The body editor isn't what these tests are about (and TipTap needs a real layout engine). Its
+// stand-in hands the test what the real one would use: its change callback and the upload count.
+const body = vi.hoisted(() => {
+  const standIn: { onChange: (doc: JSONContent) => void; countUploads: (change: number) => void } = {
+    onChange: () => undefined,
+    countUploads: () => undefined,
+  }
+  return standIn
+})
+vi.mock('@/editor/RichTextEditor', async () => {
+  const { useContext, useLayoutEffect } = await import('react')
+  const { UploadingContext } = await import('@/editor/uploading')
+  return {
+    RichTextEditor: ({ onChange }: { onChange: (doc: JSONContent) => void }) => {
+      const countUploads = useContext(UploadingContext)
+      useLayoutEffect(() => {
+        body.onChange = onChange
+        body.countUploads = countUploads
+      })
+      return null
+    },
+  }
+})
 
 const dmScope: ViewerScope = { key: 'dm', headers: {}, isDm: true, viewingAs: null }
 
@@ -56,7 +85,7 @@ function article(): PageView {
   }
 }
 
-function renderEditor(view: PageView) {
+function renderEditor(view: PageView, history: RouterHistory = createMemoryHistory()) {
   const client = new QueryClient({ defaultOptions: { queries: { retry: false, staleTime: Infinity } } })
   client.setQueryData(['me'], { id: 'dm', username: 'dm', displayName: 'DM', role: 'dm' })
   client.setQueryData(contentKeys.page(dmScope, view.id), view)
@@ -65,12 +94,13 @@ function renderEditor(view: PageView) {
   const root = createRootRoute({
     component: () => <PageEditor initial={view} scope={dmScope} onReload={() => undefined} />,
   })
-  const router = createRouter({ routeTree: root, history: createMemoryHistory() })
+  const router = createRouter({ routeTree: root, history })
   render(
     <QueryClientProvider client={client}>
       <RouterProvider router={router} />
     </QueryClientProvider>,
   )
+  return router
 }
 
 /** The changes saved so far, after the editor's autosave has run. */
@@ -117,5 +147,59 @@ describe('PageEditor image', () => {
     expect(await screen.findByRole('textbox', { name: 'Describe the image' })).toHaveAccessibleDescription(
       /one line of at most 500 characters/,
     )
+  })
+})
+
+describe('PageEditor uploads', () => {
+  beforeEach(() => {
+    updatePage.mockReset()
+    updatePage.mockImplementation((_id: string, change: UpdatePageRequest) => {
+      const view = article()
+      return Promise.resolve({ ...view, body: change.body, dm: { ...view.dm, version: change.version + 1 } })
+    })
+  })
+
+  it('waits for images still uploading, then saves them and leaves', async () => {
+    const user = userEvent.setup()
+    const router = renderEditor(article())
+    const done = await screen.findByRole('button', { name: 'Done' })
+    act(() => body.countUploads(1))
+    await user.click(done)
+    await new Promise((settle) => setTimeout(settle, 50))
+    expect(updatePage).not.toHaveBeenCalled()
+    expect(router.state.location.pathname).toBe('/')
+
+    // The upload ends as the editor's does: the image goes in, then the count drops, both before
+    // React renders again.
+    const doc: JSONContent = {
+      type: 'doc',
+      content: [{ type: 'image', attrs: { assetId: 'a1', alt: null, caption: null, size: 'medium' } }],
+    }
+    await act(() => {
+      body.onChange(doc)
+      body.countUploads(-1)
+      return Promise.resolve()
+    })
+    await waitFor(() => expect(router.state.location.pathname).toBe('/p/p/the-vale'))
+    expect(updatePage).toHaveBeenCalledTimes(1)
+    expect(updatePage).toHaveBeenCalledWith('p', { version: 3, body: doc })
+  })
+
+  it('has the browser warn before the tab closes while images upload', async () => {
+    const history = createBrowserHistory()
+    renderEditor(article(), history)
+    await screen.findByRole('button', { name: 'Done' })
+    /** Whether the browser would ask before unloading the page. */
+    const warns = () => {
+      const event = new Event('beforeunload', { cancelable: true })
+      window.dispatchEvent(event)
+      return event.defaultPrevented
+    }
+    expect(warns()).toBe(false)
+    act(() => body.countUploads(1))
+    expect(warns()).toBe(true)
+    act(() => body.countUploads(-1))
+    expect(warns()).toBe(false)
+    history.destroy()
   })
 })

@@ -4,9 +4,11 @@ import { QueryClient, QueryClientProvider } from '@tanstack/react-query'
 import { createMemoryHistory, createRootRoute, createRouter, RouterProvider } from '@tanstack/react-router'
 import { act, render, screen, waitFor, within } from '@testing-library/react'
 import userEvent from '@testing-library/user-event'
+import { Editor } from '@tiptap/core'
 import { type RefObject, createRef, useImperativeHandle, useState } from 'react'
-import { beforeEach, describe, expect, it, vi } from 'vitest'
+import { beforeAll, beforeEach, describe, expect, it, vi } from 'vitest'
 
+import type { AssetView } from '@/api/assets'
 import type { Audience, PageView } from '@/api/content'
 import type { RelationView } from '@/api/relations'
 import { ALL_PLAYERS, DM_ONLY } from '@/lib/audience'
@@ -19,6 +21,11 @@ const relationsApi = vi.hoisted(() => ({ deleteRelation: vi.fn(), createRelation
 vi.mock('@/api/relations', async (original) => ({
   ...(await original<typeof import('@/api/relations')>()),
   ...relationsApi,
+}))
+const uploadAsset = vi.hoisted(() => vi.fn<(file: File) => Promise<AssetView>>())
+vi.mock('@/api/assets', async (original) => ({
+  ...(await original<typeof import('@/api/assets')>()),
+  uploadAsset,
 }))
 
 const env = {
@@ -137,10 +144,17 @@ function bornIn(id: string, title: string): RelationView {
   }
 }
 
+beforeAll(() => {
+  // jsdom has no layout, and ProseMirror measures text to scroll the selection into view.
+  Range.prototype.getClientRects = () => [] as unknown as DOMRectList
+  Range.prototype.getBoundingClientRect = () => DOMRect.fromRect()
+})
+
 describe('SheetEditor', () => {
   beforeEach(() => {
     relationsApi.deleteRelation.mockReset()
     relationsApi.createRelation.mockReset()
+    uploadAsset.mockReset()
   })
 
   it('shows one tab per section group, with only the open one mounted', async () => {
@@ -312,6 +326,39 @@ describe('SheetEditor', () => {
     expect(relationsApi.deleteRelation).toHaveBeenCalledWith('r1')
     // The row goes away with the refetch; focus waits on the field's label.
     await waitFor(() => expect(fieldLabel('Place of birth')).toHaveFocus())
+  })
+
+  it('keeps a tab mounted while its prompts upload images, so they still go into the prompt', async () => {
+    const user = userEvent.setup()
+    const face = '0192a0b1-7c2d-7e3f-8a4b-5c6d7e8f9a0f'
+    let finish: (asset: AssetView) => void = () => undefined
+    uploadAsset.mockReturnValue(new Promise((resolve) => (finish = resolve)))
+    const saved = renderEditor('character')
+    await user.click(screen.getByRole('tab', { name: 'Appearance' }))
+    const surface = screen.getByRole('textbox', { name: 'General physical condition' })
+    // TipTap hangs the editor on its element.
+    const editor: unknown = Reflect.get(surface, 'editor')
+    if (!(editor instanceof Editor)) throw new Error('the editor is not mounted')
+    const file = new File(['png'], 'scar.png', { type: 'image/png' })
+    const paste = {
+      clipboardData: { files: [file], getData: () => '' },
+    } as unknown as ClipboardEvent
+    act(() => void editor.view.pasteHTML('', paste))
+
+    // The DM moves on while it uploads: the tab stays, hidden, for the image to go in.
+    await user.click(screen.getByRole('tab', { name: 'Names' }))
+    expect(screen.getAllByRole('tabpanel')).toHaveLength(1)
+    expect(screen.getAllByRole('tabpanel', { hidden: true })).toHaveLength(2)
+    expect(surface).toBeInTheDocument()
+
+    await act(async () => {
+      finish({ id: face, filename: 'scar.png', format: 'png', width: 1, height: 1, createdAt: '' })
+      await Promise.resolve()
+    })
+    expect(JSON.stringify(saved.at(-1)?.appearance)).toContain(face)
+    // Once it's in, the tab goes as any closed tab does.
+    await waitFor(() => expect(screen.getAllByRole('tabpanel', { hidden: true })).toHaveLength(1))
+    expect(surface).not.toBeInTheDocument()
   })
 
   it('moves focus to the field’s label when an added relation fills it', async () => {

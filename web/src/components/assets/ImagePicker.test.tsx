@@ -3,6 +3,7 @@ import '@/i18n'
 import { QueryClient, QueryClientProvider } from '@tanstack/react-query'
 import { render, screen, waitFor, within } from '@testing-library/react'
 import userEvent from '@testing-library/user-event'
+import { useState } from 'react'
 import { beforeEach, describe, expect, it, vi } from 'vitest'
 
 import { ApiRequestError } from '@/api/client'
@@ -101,6 +102,74 @@ describe('ImagePicker', () => {
       new File(['image bytes'], 'huge.png', { type: 'image/png' }),
     )
     expect(await screen.findByRole('alert')).toHaveTextContent(/That image is too large/)
+    expect(onSelect).not.toHaveBeenCalled()
+  })
+
+  it('says how to get a file past the server’s upload limit', async () => {
+    const user = userEvent.setup()
+    api.uploadAsset.mockRejectedValue(new ApiRequestError(413, 'upload_too_large', 'too large', null))
+    renderPicker()
+    expect(
+      await screen.findByText(/Very large photos may need to be saved smaller first/),
+    ).toBeInTheDocument()
+    await user.upload(
+      await screen.findByLabelText('Image file to upload'),
+      new File(['image bytes'], 'camera.jpg', { type: 'image/jpeg' }),
+    )
+    expect(await screen.findByRole('alert')).toHaveTextContent(
+      'That file is larger than this server accepts. Save a smaller copy and upload that.',
+    )
+  })
+
+  it('keeps the upload button focusable while the upload runs, and announces the upload', async () => {
+    const user = userEvent.setup()
+    let finish: (asset: unknown) => void = () => undefined
+    api.uploadAsset.mockReturnValue(new Promise((resolve) => (finish = resolve)))
+    renderPicker()
+    const button = await screen.findByRole('button', { name: 'Upload image' })
+    const input = screen.getByLabelText<HTMLInputElement>('Image file to upload')
+    await user.click(button)
+    await user.upload(input, new File(['image bytes'], 'map.webp', { type: 'image/webp' }))
+
+    // Disabling it would drop focus out of the dialog; it only refuses a second upload.
+    expect(button).toHaveAccessibleName('Uploading…')
+    expect(button).toBeEnabled()
+    expect(button).toHaveAttribute('aria-disabled', 'true')
+    expect(screen.getByRole('status')).toHaveTextContent('Uploading…')
+    const chooser = vi.spyOn(input, 'click')
+    await user.click(button)
+    expect(chooser).not.toHaveBeenCalled()
+    finish(asset('a3', 'map.webp'))
+    await waitFor(() => expect(screen.getByRole('status')).toBeEmptyDOMElement())
+  })
+
+  it('doesn’t choose an upload that finishes after the picker was closed', async () => {
+    const user = userEvent.setup()
+    let finish: (asset: unknown) => void = () => undefined
+    api.uploadAsset.mockReturnValue(new Promise((resolve) => (finish = resolve)))
+    const onSelect = vi.fn()
+    const client = new QueryClient({ defaultOptions: { queries: { retry: false, staleTime: Infinity } } })
+    client.setQueryData(['me'], { id: 'dm', username: 'dm', displayName: 'DM', role: 'dm' })
+    function Field() {
+      const [open, setOpen] = useState(true)
+      return open ? <ImagePicker onSelect={onSelect} onClose={() => setOpen(false)} /> : <p>Closed</p>
+    }
+    render(
+      <QueryClientProvider client={client}>
+        <Field />
+      </QueryClientProvider>,
+    )
+    await user.upload(
+      await screen.findByLabelText('Image file to upload'),
+      new File(['image bytes'], 'spoiler.png', { type: 'image/png' }),
+    )
+    await user.keyboard('{Escape}')
+    expect(await screen.findByText('Closed')).toBeInTheDocument()
+
+    finish(asset('a3', 'spoiler.png'))
+    // The library still learns of it; the page doesn't get it.
+    await waitFor(() => expect(api.assetsChanged).toHaveBeenCalled())
+    await new Promise((settle) => setTimeout(settle, 0))
     expect(onSelect).not.toHaveBeenCalled()
   })
 

@@ -1,11 +1,19 @@
 import { type Editor, type EditorEvents, mergeAttributes, Node } from '@tiptap/core'
-import { type DOMOutputSpec, Fragment, Slice } from '@tiptap/pm/model'
-import { NodeSelection, Plugin, PluginKey, type Transaction } from '@tiptap/pm/state'
+import { type DOMOutputSpec, Fragment, type Node as ProseMirrorNode, Slice } from '@tiptap/pm/model'
+import { NodeSelection, Plugin, PluginKey, TextSelection, type Transaction } from '@tiptap/pm/state'
 import { dropPoint } from '@tiptap/pm/transform'
 import type { EditorView } from '@tiptap/pm/view'
 import { NodeViewWrapper, ReactNodeViewRenderer, type ReactNodeViewProps } from '@tiptap/react'
 import { ImageOff, Trash2 } from 'lucide-react'
-import { type FocusEvent, type KeyboardEvent, useEffect, useId, useRef, useState } from 'react'
+import {
+  type ComponentProps,
+  type FocusEvent,
+  type KeyboardEvent,
+  useEffect,
+  useId,
+  useRef,
+  useState,
+} from 'react'
 import { useTranslation } from 'react-i18next'
 
 import { type AssetView, assetUrl, IMAGE_TYPES, isImageFile, uploadAsset } from '@/api/assets'
@@ -44,6 +52,8 @@ export type ImageNotice =
   | { kind: 'inserted'; count: number }
   /** The first file the server refused; the others still went in. */
   | { kind: 'failed'; file: File; error: unknown }
+  /** The secret block the images were going into is gone, so they were left out. */
+  | { kind: 'placeLost'; count: number }
   /** Some files weren't images the server takes, so they were left out. */
   | { kind: 'notImage' }
 
@@ -56,14 +66,15 @@ export interface ImageOptions {
   pickFiles: () => Promise<File[]>
 }
 
+/** Control characters (a pasted tab or line break) read as a space, as on the server. */
+function spaced(value: string): string {
+  return value.replace(/\p{Cc}+/gu, ' ')
+}
+
 /** One line of at most the server's length: a pasted figure could carry anything. */
 function oneLine(value: string | null): string | null {
   if (!value) return null
-  return (
-    Array.from(value.replace(/[\r\n]+/g, ' '))
-      .slice(0, MAX_IMAGE_TEXT)
-      .join('') || null
-  )
+  return Array.from(spaced(value)).slice(0, MAX_IMAGE_TEXT).join('') || null
 }
 
 /**
@@ -223,14 +234,29 @@ function dropPosition(view: EditorView, event: DragEvent): number {
   return (probe && dropPoint(view.state.doc, at.pos, new Slice(Fragment.from(probe), 0, 0))) ?? at.pos
 }
 
-/** Follows a document position through every change, staying before text typed right there. */
+/**
+ * Follows a document position through every change, staying before text typed right there. A
+ * place in a secret block is lost (`null`) once it isn't in that block any more: deleted, cut or
+ * unwrapped meanwhile, the block can't take what was meant for it, and open text mustn't.
+ */
 function follow(editor: Editor, pos: number) {
   let current = pos
+  const secret = secretAround(editor.state.doc, pos)
   const onTransaction = ({ transaction }: { transaction: Transaction }) => {
     current = transaction.mapping.map(current, -1)
   }
   editor.on('transaction', onTransaction)
-  return { at: () => current, stop: () => void editor.off('transaction', onTransaction) }
+  return {
+    at: () => (secret === null || secretAround(editor.state.doc, current) === secret ? current : null),
+    stop: () => void editor.off('transaction', onTransaction),
+  }
+}
+
+/** The id of the secret block around `pos` (they only sit at the top level), `null` outside one. */
+function secretAround(doc: ProseMirrorNode, pos: number): string | null {
+  const $pos = doc.resolve(Math.min(pos, doc.content.size))
+  const top = $pos.depth > 0 ? $pos.node(1) : null
+  return top?.type.name === 'secretBlock' ? String(top.attrs.id) : null
 }
 
 /** Images still uploading, per editor. */
@@ -261,10 +287,11 @@ export function chooseImages(editor: Editor, at = editor.state.selection.from): 
     .finally(place.stop)
 }
 
-async function uploadAndInsert(editor: Editor, files: File[], at: () => number): Promise<void> {
+async function uploadAndInsert(editor: Editor, files: File[], at: () => number | null): Promise<void> {
   const options = optionsOf(editor)
   const images = files.filter(isImageFile)
-  if (images.length < files.length) options.notify({ kind: 'notImage' })
+  const leftOut = images.length < files.length
+  if (leftOut) options.notify({ kind: 'notImage' })
   if (!images.length) return
 
   const count = (change: number) => {
@@ -281,35 +308,42 @@ async function uploadAndInsert(editor: Editor, files: File[], at: () => number):
       ),
     ),
   )
-  count(-images.length)
-  if (editor.isDestroyed) return
-
-  const stored = results.flatMap((result) => ('asset' in result ? [result.asset] : []))
-  stored.forEach((asset) => options.uploaded(asset))
-  if (stored.length) {
-    insertImages(
-      editor,
-      at(),
-      stored.map((asset) => asset.id),
-    )
-    options.notify({ kind: 'inserted', count: stored.length })
+  // They count as uploading until they're in the text, so whoever waits for them can save them.
+  try {
+    if (editor.isDestroyed) return
+    const stored = results.flatMap((result) => ('asset' in result ? [result.asset] : []))
+    stored.forEach((asset) => options.uploaded(asset))
+    const place = at()
+    if (stored.length && place === null) options.notify({ kind: 'placeLost', count: stored.length })
+    else if (stored.length && place !== null) {
+      insertImages(
+        editor,
+        place,
+        stored.map((asset) => asset.id),
+      )
+      options.notify({ kind: 'inserted', count: stored.length })
+      // Inserting clears the editor's notices: say again what was left out.
+      if (leftOut) options.notify({ kind: 'notImage' })
+    }
+    const failure = results.find((result) => 'error' in result)
+    if (failure && 'error' in failure)
+      options.notify({ kind: 'failed', file: failure.file, error: failure.error })
+  } finally {
+    count(-images.length)
   }
-  const failure = results.find((result) => 'error' in result)
-  if (failure && 'error' in failure)
-    options.notify({ kind: 'failed', file: failure.file, error: failure.error })
 }
 
 /**
  * Inserts stored images where blocks may go at `at` (an empty paragraph gives way to them, text is
  * split), then selects the first so its alt text is asked for next. That only happens while the
- * author is still here: in the editor, or nowhere else.
+ * author is still here: in the text, or nowhere else (not typing another image's alt text).
  */
 function insertImages(editor: Editor, at: number, assetIds: string[]): void {
   const type = editor.schema.nodes[NAME]
   if (!type) return
   const nodes = assetIds.map((assetId) => type.create({ assetId }))
   const active = document.activeElement
-  const describe = !active || active === document.body || editor.view.dom.contains(active)
+  const describe = !active || active === document.body || active === editor.view.dom
   editor
     .chain()
     .insertContentAt(Math.min(at, editor.state.doc.content.size), Fragment.fromArray(nodes), {
@@ -379,11 +413,31 @@ function ImageView({ node, selected, editor, getPos, updateAttributes }: ReactNo
     altInput.current?.focus()
   }, [asked, editor])
 
-  // Enter or Escape goes back to the text, with the image still selected.
+  // Escape goes back to the image, still selected. Enter goes on with the text after it: typing
+  // over the selected image would replace it.
   const backToText = (event: KeyboardEvent<HTMLInputElement>) => {
     if (event.key !== 'Enter' && event.key !== 'Escape') return
     event.preventDefault()
-    editor.commands.focus()
+    const pos = getPos()
+    if (event.key === 'Escape' || typeof pos !== 'number') {
+      editor.commands.focus()
+      return
+    }
+    const after = pos + node.nodeSize
+    editor
+      .chain()
+      .focus()
+      .command(({ tr, state }) => {
+        // Where no text follows, a new paragraph does.
+        const paragraph = state.schema.nodes.paragraph
+        if (!tr.doc.resolve(after).nodeAfter?.isTextblock) {
+          if (!paragraph) return false
+          tr.insert(after, paragraph.create())
+        }
+        tr.setSelection(TextSelection.create(tr.doc, after + 1))
+        return true
+      })
+      .run()
   }
 
   const remove = () => {
@@ -446,14 +500,12 @@ function ImageView({ node, selected, editor, getPos, updateAttributes }: ReactNo
             <label htmlFor={`${id}-alt`} className="font-medium">
               {t('editor.image.alt')}
             </label>
-            <input
+            <LineInput
               ref={altInput}
               id={`${id}-alt`}
-              className="h-9 rounded-sm border border-control-border bg-surface px-2"
               value={alt}
-              maxLength={MAX_IMAGE_TEXT}
               aria-describedby={`${id}-alt-hint`}
-              onChange={(event) => updateAttributes({ alt: event.target.value || null })}
+              onValue={(value) => updateAttributes({ alt: value })}
               onKeyDown={backToText}
             />
             <p id={`${id}-alt-hint`} className="text-xs text-muted">
@@ -464,12 +516,10 @@ function ImageView({ node, selected, editor, getPos, updateAttributes }: ReactNo
             <label htmlFor={`${id}-caption`} className="font-medium">
               {t('editor.image.caption')}
             </label>
-            <input
+            <LineInput
               id={`${id}-caption`}
-              className="h-9 rounded-sm border border-control-border bg-surface px-2"
               value={caption}
-              maxLength={MAX_IMAGE_TEXT}
-              onChange={(event) => updateAttributes({ caption: event.target.value || null })}
+              onValue={(value) => updateAttributes({ caption: value })}
               onKeyDown={backToText}
             />
           </div>
@@ -500,5 +550,39 @@ function ImageView({ node, selected, editor, getPos, updateAttributes }: ReactNo
         </div>
       ) : null}
     </NodeViewWrapper>
+  )
+}
+
+/**
+ * Alt text or a caption: one line, blank reads as none. It shows its own copy of the text, so the
+ * caret stays where the author types (the node view re-renders only after the event); a change
+ * from elsewhere, such as an undo, replaces that copy.
+ */
+function LineInput({
+  value,
+  onValue,
+  ...props
+}: Omit<ComponentProps<'input'>, 'value' | 'onChange'> & {
+  value: string
+  onValue: (value: string | null) => void
+}) {
+  const [text, setText] = useState(value)
+  const [shown, setShown] = useState(value)
+  if (shown !== value) {
+    setShown(value)
+    setText(value)
+  }
+  return (
+    <input
+      {...props}
+      className="h-9 rounded-sm border border-control-border bg-surface px-2"
+      value={text}
+      maxLength={MAX_IMAGE_TEXT}
+      onChange={(event) => {
+        const next = spaced(event.target.value)
+        setText(next)
+        onValue(next || null)
+      }}
+    />
   )
 }

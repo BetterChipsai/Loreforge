@@ -1,7 +1,7 @@
 import { useMutation, useQueryClient } from '@tanstack/react-query'
 import { Link } from '@tanstack/react-router'
 import { Pencil, Plus, X } from 'lucide-react'
-import { type KeyboardEvent, type ReactNode, useEffect, useId, useRef, useState } from 'react'
+import { type KeyboardEvent, type ReactNode, useContext, useEffect, useId, useRef, useState } from 'react'
 import { useTranslation } from 'react-i18next'
 
 import { type Audience, contentChanged, type PageView, pageHref } from '@/api/content'
@@ -12,6 +12,7 @@ import { Alert } from '@/components/ui/alert'
 import { Button } from '@/components/ui/button'
 import { ConfirmDialog } from '@/components/ui/dialog'
 import type { EditorEnvironment } from '@/editor/context'
+import { UploadingContext } from '@/editor/uploading'
 import { cn } from '@/lib/cn'
 import { useErrorMessage } from '@/lib/errors'
 
@@ -62,12 +63,17 @@ export interface SheetEditorProps {
 
 /**
  * The sheet in edit mode (SPEC §6): section groups as tabs, each prompt its own editor (mounted
- * only while its tab is open), and an audience control on every section and field.
+ * only while its tab is open, or hidden while it still uploads images), and an audience control on
+ * every section and field.
  */
 export function SheetEditor(props: SheetEditorProps) {
   const { t } = useTranslation()
   const text = useKindText()
   const { kind, sheet, error } = props
+  // Images still uploading, per tab: the images go into their editor once stored, so a tab left
+  // meanwhile stays mounted, hidden, until they're in.
+  const countUploads = useContext(UploadingContext)
+  const [uploads, setUploads] = useState<Record<string, number>>({})
   const meta = kindMeta(kind)
   const primary = kindModule(kind).primaryGroups?.(sheet)
   const tabs = meta.groups.filter((group) => !primary || primary.includes(group.key) || group.dmOnly)
@@ -129,15 +135,24 @@ export function SheetEditor(props: SheetEditorProps) {
     </button>
   )
   const panel = (key: string, children: ReactNode) =>
-    active === key ? (
-      <div
-        role="tabpanel"
-        id={`${ids.list}-${key}-panel`}
-        aria-labelledby={`${ids.list}-${key}`}
-        className="pt-4"
+    active === key || uploads[key] ? (
+      <UploadingContext.Provider
+        key={key}
+        value={(change) => {
+          setUploads((counts) => ({ ...counts, [key]: (counts[key] ?? 0) + change }))
+          countUploads(change)
+        }}
       >
-        {children}
-      </div>
+        <div
+          role="tabpanel"
+          id={`${ids.list}-${key}-panel`}
+          aria-labelledby={`${ids.list}-${key}`}
+          hidden={active !== key}
+          className="pt-4"
+        >
+          {children}
+        </div>
+      </UploadingContext.Provider>
     ) : null
 
   return (

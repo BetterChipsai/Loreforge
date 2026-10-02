@@ -36,6 +36,7 @@ import { ConfirmDialog, Dialog, DialogClose, DialogContent } from '@/components/
 import { Field } from '@/components/ui/field'
 import { Input } from '@/components/ui/input'
 import { RichTextEditor } from '@/editor/RichTextEditor'
+import { UploadingContext } from '@/editor/uploading'
 import { kindMeta, type PageKind } from '@/kinds/meta'
 import { SheetEditor } from '@/kinds/SheetEditor'
 import { type SheetData, sheetData, sheetRequest } from '@/kinds/sheet'
@@ -124,15 +125,21 @@ export function PageEditor({
   const [conflictOpen, setConflictOpen] = useState(false)
   const [overwriteFailure, setOverwriteFailure] = useState<unknown>(null)
 
+  // The newest draft, set with each change rather than after the render, so a save right after an
+  // image goes in (leaving once its upload is done) includes it.
   const latest = useRef(draft)
   const saved = useRef<Draft>(draftOf(initial))
   const version = useRef(initial.dm?.version ?? 0)
   const timer = useRef<number | undefined>(undefined)
   const inFlight = useRef<Promise<boolean> | null>(null)
   const discarded = useRef(false)
-  useLayoutEffect(() => {
-    latest.current = draft
-  })
+  // Images the editors are still uploading, and the saves waiting for them to be in the text.
+  const uploads = useRef(0)
+  const uploadsDone = useRef<(() => void)[]>([])
+  const countUploads = useCallback((change: number) => {
+    uploads.current += change
+    if (uploads.current === 0) for (const resolve of uploadsDone.current.splice(0)) resolve()
+  }, [])
 
   const dirty = () => Object.keys(changes(saved.current, latest.current)).length > 0
 
@@ -173,23 +180,25 @@ export function PageEditor({
     return run
   }
 
-  /** Saves until nothing is left to save; `false` if a save failed. */
+  /** Saves until nothing is left to save, uploads included once they're in; `false` if a save failed. */
   const settle = async (): Promise<boolean> => {
-    while (dirty() || inFlight.current) {
-      if (!(await flush())) return false
+    while (uploads.current > 0 || dirty() || inFlight.current) {
+      if (uploads.current > 0) await new Promise<void>((resolve) => uploadsDone.current.push(resolve))
+      else if (!(await flush())) return false
     }
     return true
   }
 
   const change = (patch: Partial<Draft>) => {
-    setDraft((current) => ({ ...current, ...patch }))
+    latest.current = { ...latest.current, ...patch }
+    setDraft(latest.current)
     setState('pending')
     window.clearTimeout(timer.current)
     timer.current = window.setTimeout(() => void flush(), AUTOSAVE_MS)
   }
 
-  // Leaving the editor in the app saves first; if that fails, the DM decides. Closing the tab
-  // with unsaved changes gets the browser's own warning.
+  // Leaving the editor in the app waits for uploads and saves first; if that fails, the DM decides.
+  // Closing the tab with unsaved changes or running uploads gets the browser's own warning.
   const settleRef = useRef(settle)
   const flushRef = useRef(flush)
   useLayoutEffect(() => {
@@ -198,7 +207,10 @@ export function PageEditor({
   })
   const shouldBlockFn = useCallback(async () => !(await settleRef.current()), [])
   const enableBeforeUnload = useCallback(
-    () => Object.keys(changes(saved.current, latest.current)).length > 0 || inFlight.current !== null,
+    () =>
+      uploads.current > 0 ||
+      Object.keys(changes(saved.current, latest.current)).length > 0 ||
+      inFlight.current !== null,
     [],
   )
   const blocker = useBlocker({ shouldBlockFn, enableBeforeUnload, withResolver: true })
@@ -343,18 +355,20 @@ export function PageEditor({
       </div>
 
       {draft.sheet ? (
-        <SheetEditor
-          kind={initial.kind}
-          sheet={draft.sheet}
-          onChange={(sheet) => change({ sheet })}
-          pageEffective={effective}
-          players={players}
-          names={names}
-          env={env}
-          onQuickCreate={quickCreate}
-          livePage={livePage}
-          error={sheetError}
-        />
+        <UploadingContext.Provider value={countUploads}>
+          <SheetEditor
+            kind={initial.kind}
+            sheet={draft.sheet}
+            onChange={(sheet) => change({ sheet })}
+            pageEffective={effective}
+            players={players}
+            names={names}
+            env={env}
+            onQuickCreate={quickCreate}
+            livePage={livePage}
+            error={sheetError}
+          />
+        </UploadingContext.Provider>
       ) : null}
 
       <div className="flex flex-col gap-2">
@@ -363,14 +377,16 @@ export function PageEditor({
         </h2>
         <p className="text-sm text-muted">{t('editor.help')}</p>
         {failureMessage?.field === 'body' ? <Alert tone="error">{failureMessage.message}</Alert> : null}
-        <RichTextEditor
-          content={draft.body}
-          labelledBy={ids.body}
-          env={env}
-          onQuickCreate={quickCreate}
-          onChange={(body) => change({ body })}
-          toolbarClassName="top-[6.5rem]"
-        />
+        <UploadingContext.Provider value={countUploads}>
+          <RichTextEditor
+            content={draft.body}
+            labelledBy={ids.body}
+            env={env}
+            onQuickCreate={quickCreate}
+            onChange={(body) => change({ body })}
+            toolbarClassName="top-[6.5rem]"
+          />
+        </UploadingContext.Provider>
       </div>
 
       {/* Closing the dialog means "keep editing": nothing is saved until the DM chooses. */}

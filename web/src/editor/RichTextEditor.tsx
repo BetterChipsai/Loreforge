@@ -19,7 +19,16 @@ import {
   Undo2,
 } from 'lucide-react'
 import { Popover } from 'radix-ui'
-import { type FormEvent, type ReactNode, useContext, useLayoutEffect, useMemo, useRef, useState } from 'react'
+import {
+  type FormEvent,
+  type ReactNode,
+  useContext,
+  useEffect,
+  useLayoutEffect,
+  useMemo,
+  useRef,
+  useState,
+} from 'react'
 import { useTranslation } from 'react-i18next'
 
 import { assetsChanged } from '@/api/assets'
@@ -33,6 +42,7 @@ import { useErrorMessage } from '@/lib/errors'
 import { type EditorEnvironment, EditorEnvironmentContext } from './context'
 import { buildExtensions, SAFE_LINK } from './extensions'
 import { chooseImages, type ImageNotice } from './image'
+import { UploadingContext } from './uploading'
 
 /**
  * The rich-text editor (SPEC §5.2): TipTap with page mentions (`@`, `[[`), secret blocks, images,
@@ -62,14 +72,25 @@ export function RichTextEditor({
   const toMessage = useErrorMessage()
   // Absent only where the editor is shown on its own (tests); then there's no library to refresh.
   const queryClient = useContext(QueryClientContext)
+  const countUploads = useContext(UploadingContext)
   const [problem, setProblem] = useState('')
   const [uploading, setUploading] = useState(0)
   const [imageNotice, setImageNotice] = useState('')
   // The editor is built once; these refs keep its callbacks current.
-  const latest = useRef({ onChange, onQuickCreate, t, placeholder, toMessage, queryClient })
+  const latest = useRef({ onChange, onQuickCreate, t, placeholder, toMessage, queryClient, countUploads })
   useLayoutEffect(() => {
-    latest.current = { onChange, onQuickCreate, t, placeholder, toMessage, queryClient }
+    latest.current = { onChange, onQuickCreate, t, placeholder, toMessage, queryClient, countUploads }
   })
+  // How many uploads this editor has counted with its owner while mounted. Should it go away before
+  // they're in the text, they're lost with it, so they stop counting.
+  const counted = useRef<number | null>(null)
+  useEffect(() => {
+    counted.current = 0
+    return () => {
+      if (counted.current) latest.current.countUploads(-counted.current)
+      counted.current = null
+    }
+  }, [])
 
   const status = uploading ? t('editor.image.uploading', { count: uploading }) : imageNotice
 
@@ -116,6 +137,10 @@ export function RichTextEditor({
             switch (notice.kind) {
               case 'progress':
                 setUploading(notice.uploading)
+                if (counted.current !== null) {
+                  current.countUploads(notice.uploading - counted.current)
+                  counted.current = notice.uploading
+                }
                 break
               case 'inserted':
                 setImageNotice(current.t('editor.image.inserted', { count: notice.count }))
@@ -130,6 +155,9 @@ export function RichTextEditor({
                 break
               case 'notImage':
                 setProblem(current.t('editor.image.notImage'))
+                break
+              case 'placeLost':
+                setProblem(current.t('editor.image.placeLost', { count: notice.count }))
                 break
             }
           },

@@ -18,7 +18,7 @@
     "empty": "No images yet. Upload the first one to use it on your pages.",
     "upload": "Upload image",
     "uploading": "Uploading…",
-    "uploadHint": "PNG, JPEG, WebP or GIF. Only a re-encoded copy without metadata is kept.",
+    "uploadHint": "PNG, JPEG, WebP or GIF. Only a re-encoded copy without metadata is kept. Very large photos may need to be saved smaller first.",
     "uploadFile": "Image file to upload"
   }
 }
