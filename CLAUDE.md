@@ -78,7 +78,7 @@ DM tools built on the same machinery:
 ## Conventions
 
 **Responses**
-- Handlers return only `Reply<T>` built from a `Projected<T>`. Every `/api` route is registered with `api_routes!` (in `server::http::routing`), which records the OpenAPI entry and type-checks the reply; `tests/route_registration.rs` enforces it.
+- Handlers return only `Reply<T>` built from a `Projected<T>` (file bytes only as `AssetFile`, built from a domain-issued `AccessGrant`). Every `/api` route is registered with `api_routes!` (in `server::http::routing`), which records the OpenAPI entry and type-checks the reply; `tests/route_registration.rs` enforces it.
 - `axum::Json` and `Html` are clippy-banned outside `http::`.
 - Non-content responses use the pinned `NonContent` list.
 - Session-protected operations declare `security(("session" = []))` in `utoipa::path` (the actor matrix checks it). Error codes are listed in `http::error::ERROR_CODES`, with a message in both locale files.

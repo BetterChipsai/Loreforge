@@ -101,7 +101,7 @@ Stored documents (sheets, rich text, revision snapshots) deserialize leniently (
 
 ### ADR-016 One SQL lookup for visibility (INV-4) (M3)
 - **Lookup.** `find_visible(viewer, id)` embeds the full effective-audience predicate: universe ∩ page ∩ not deleted, and group ∩ floor ∩ map ∩ universe for pins. A hidden object and a missing one follow the same path and get a byte-identical 404, with no filesystem access before the check.
-- **Lists.** The predicate is written out by hand in each query that needs it (page lookup, search and backlink candidates, mention targets, the tree skeleton), binding the viewer through `ViewerKey`. `tests/predicates.rs` checks every one against an independent rule for every combination of universe audience, page audience and trash. The domain re-checks every row: lists drop what it refuses, and a single page view logs the disagreement as an error and answers 404.
+- **Lists.** The predicate is written out by hand in each query that needs it (page lookup, search and backlink candidates, mention targets, the tree skeleton), binding the viewer through `ViewerKey`. `tests/predicates.rs` checks every one against an independent rule for every combination of universe audience, page audience and trash. From M5 that includes the asset-use query behind image files (`repo::assets::visible_uses`), with a slot audience per secret block. The domain re-checks every row: lists drop what it refuses, and a single page view logs the disagreement as an error and answers 404.
 - **Pagination.** Pagination and counts come after filtering. Players get dense ordering, never raw position or order values.
 - **Sheet fields.** Filters and sorts over sheet fields run on the projection, never on raw JSON.
 
@@ -248,7 +248,7 @@ Tiles are built level by level from one native decode, with a pixel budget of �
 
 ### ADR-105 One image per page, seen with the page (M5)
 **Decision.**
-- Every page has at most one image (SPEC §5.1 "portrait/cover image"): the web app calls it a portrait on characters and a cover elsewhere. It is the "portrait" of the character's Naming & header section (ADR-081), not a sheet field.
+- Every page has at most one image (SPEC §5.1 "portrait/cover image"): the web app calls it a portrait on characters and a cover elsewhere. It is the "portrait" of the character's Naming & header section (ADR-084), not a sheet field.
 - Like the summary, it has no audience of its own: whoever sees the page sees it. To keep a face secret, leave it empty and put the picture in a secret block.
 - It carries optional alt text (one line, ≤500 characters); without it the page title stands in. Mention previews carry it too.
 - No kind has an image field of its own, so there is no image field type yet; rich-text fields take images like page bodies.
@@ -257,13 +257,15 @@ Tiles are built level by level from one native decode, with a pixel budget of �
 
 ### ADR-106 Uploads keep only re-encoded files (M5)
 **Decision.**
-- `POST /assets` (DM only) streams the `file` field to `DATA_DIR/assets/incoming/` and stops at `MAX_UPLOAD_MB` (413). The format is sniffed from the bytes: PNG, JPEG, WebP or GIF; nothing else, SVG included.
-- The header is read first: at most 16384 px per side and 50 MP (a 48 MP phone photo fits). The decode then runs under `image::Limits` (512 MiB) on a blocking thread, holding the one image semaphore.
-- The image is turned upright (EXIF orientation), reduced to 8 bits, then scaled (Lanczos3, `fast_image_resize`) to a display file (≤2048 px) and a thumbnail (≤320 px). Both are JPEG q82, or PNG if a pixel is actually transparent. Re-encoding drops all metadata.
+- `POST /assets` (DM only) streams the `file` field to `DATA_DIR/assets/incoming/`. Every byte counts: the field, other fields, and (through a cap on the whole body at `MAX_UPLOAD_MB` + 64 KiB) the form's own framing. Over the limit, it answers 413 `upload_too_large`. The format is sniffed from the bytes: PNG, JPEG, WebP or GIF; nothing else, SVG included.
+- The header is read first: at most 16384 px per side and 50 MP (a 48 MP phone photo fits). A WebP whose RIFF size or any chunk (also inside animation frames) reaches past the file is refused before decoding, since the decoder would allocate the declared size. The decode then runs under `image::Limits` (512 MiB), with the decoded size charged up front, so an animation frame larger than its screen must fit too; it runs on a blocking thread, holding the one image semaphore.
+- The image is reduced to 8 bits, turned upright (EXIF orientation), then scaled (Lanczos3, `fast_image_resize`) to a display file (≤2048 px) and a thumbnail (≤320 px). Both are JPEG q82, or PNG if a pixel is actually transparent. Re-encoding drops all metadata.
 - Only those two files are kept, under `DATA_DIR/assets/<id>/`, named by id and size; the upload is deleted. The library row keeps the cleaned filename for the DM.
-- Assets are never deleted for now, so a page or revision that names one can rely on it. Saving a page that uses an unknown asset is a 422 `unknown_asset`.
+- Assets are never deleted for now, so a page or revision that names one can rely on it. Saving a page that uses an unknown asset is a 422 `unknown_asset`. If writing the files fails, the asset's folder is removed again; spool files left by a crash are cleared at startup.
 
 **Why.** SPEC §9 serves only derivatives, so the original (with its GPS tags) would be stored only to leak through a backup. The limits keep one decode within the 1 GB budget (ADR-037). Unused-image cleanup comes with the M8 admin tools.
+
+**Known limitations.** Embedded ICC profiles are dropped with the rest of the metadata, without converting to sRGB, so wide-gamut photos may look slightly duller; converting needs a colour-management library, which waits for a real need. A request cancelled between writing the files and committing the row can still leave an unused `assets/<id>/` folder.
 
 ### ADR-107 Who may fetch an asset's files (M5)
 **Decision.**
@@ -277,6 +279,15 @@ Tiles are built level by level from one native decode, with a pixel budget of �
 
 ### ADR-108 Images are blocks in rich text (M5)
 **Decision.** The `image` node is a block with `assetId`, `alt`, `caption` (one line each, ≤500 characters, blank reads as none) and `size` (`small`, `medium` or `full`; default `medium`). It may stand wherever a block may, inside secret blocks, lists, quotes and table cells too, but not in pin descriptions. Players get it unchanged wherever they see its slot; its file follows ADR-107.
+
+**In the editor.**
+- Images come in through `/image`, the toolbar, pasting files or dropping them. Each upload is inserted where it was asked for, even if the text moved meanwhile; afterwards focus goes to the first image's alt text.
+- Only our own `figure[data-lf-image]` HTML parses, so copying an image within the editor keeps it, while another site's `<img>` is dropped (it has no asset to point at). A clipboard holding both files and text pastes the text: word processors attach a picture of what was copied.
+- An image's settings (alt text, caption, size, remove) show while it is selected and the editor or the settings hold focus, so an image that opens a document isn't shown with its settings open on load.
+- The read view gives an image without alt text `alt=""` (decorative). Mention previews show the target's image, or nothing; an image whose file doesn't load is left out rather than shown broken.
+- Alt text and captions are one line: pasted tabs and line breaks become spaces, in the editor and on the server.
+- An upload still running counts as unsaved work: leaving the page editor waits for it, and a sheet tab that uploads stays mounted (hidden) until it is in. If its place is gone by then (the secret block it went into was deleted, cut or unwrapped), the image is left out with a notice instead of landing in open text.
+- DM-facing lines name an image by its alt text and caption (Still hidden) or by the last 8 hex digits of its id (revision diffs, also for images in sheet fields); the first digits of a UUIDv7 are shared by uploads made within a minute.
 
 **Why.** A block keeps captions and layout simple and fits SPEC §5.2's attributes. Nothing else in the node needs projecting: the slot decides, as for text.
 
@@ -576,7 +587,7 @@ A kind declares conditions as data, e.g. Divine only while `quickFacts.character
 **Decision.**
 - **Groups, in order:** `quickFacts` (the infobox, always first), `naming`, `appearance`, `personality`, `mindHistory`, `social`, `divine`, `possessions`, `dm`.
   - SPEC §6.1's "Overview" is the page body, and "Relationships" is the shared relations panel, where each relation's audience is its control (ADR-023). Neither is a group.
-  - The display title is the page title. The portrait comes in M5.
+  - The display title is the page title. The portrait is the page image every page has (ADR-105, M5).
 - **Prompts:** every prompt SPEC §6.1 lists is its own rich-text field, with an original one-line guiding question in en and de.
 - **Short fields:**
   - Quick facts and names are one-line text. Titles, languages, and other names & aliases are lists. Dates of birth and death are in-world dates. The epigraph is long text.
@@ -729,6 +740,13 @@ A five-dimension review (leaks, domain, web, spec, tests) with an adversarial ve
 - The dialog's kind select stays enabled when editing. It offers only kinds that fit the other page where it stands, and works out the narrowing for the new kind from both pages, like a new relation (ADR-096).
 
 **Why.** The DM could see the kind in the edit dialog but not change it, and the only way out was to delete the relation and lose its notes, dates and audiences. The id stays, so nothing that points at the relation breaks.
+
+### ADR-109 What the M5 review changed (M5)
+A five-dimension review (leaks, uploads, domain, web, spec) with an adversarial verifier per dimension found 38 issues; 37 were confirmed, none critical and none a leak to players in the shipped code. Besides the changes recorded in ADR-016, ADR-106 and ADR-108:
+- **Tests:** the leak canary puts two images in every planted sheet rich-text field (one in its B-only secret block) with their ids and file ETags entitled like the text; a domain proptest checks `image_refs` against the projection; `predicates.rs` covers asset files; the hidden-vs-missing probes include hidden asset ids; `derive()` is tested with an EXIF/GPS JPEG (turned upright, stripped), a two-frame GIF, WebP and a 16-bit PNG; uploads above the 1 MiB JSON limit are accepted.
+- **OpenAPI:** image files are binary strings, and the upload no longer lists the JSON-only errors.
+- **Picker:** closing it during an upload no longer sets the image; its upload button keeps focus while it works.
+- **Editor:** Enter in alt text or a caption puts the cursor after the image (it no longer stays selected, where the next key would replace it); the inputs keep the caret where it is; a finished upload doesn't take focus from another image's settings.
 
 ### ADR-040 Admin "settings" is read-only instance info (M8)
 **Shows:** PUBLIC_URL, upload limits, session TTL, version and disk usage.
