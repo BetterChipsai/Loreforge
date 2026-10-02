@@ -796,9 +796,12 @@ A five-dimension review (leaks, domain, web, spec, tests) with an adversarial ve
 **Decision.**
 - `mapCoords.ts` is the one place that converts base-image pixels to Leaflet coordinates (`CRS.Simple`; one image pixel is one screen pixel at the native zoom) and builds the tile options that stretch a layer of any size over the base.
 - `MapCanvas` draws the base image or the chosen floor plus the chosen overlays. It is remounted per map and base image, and turns zoom and fade animations off for `prefers-reduced-motion`.
-- Pins are Leaflet markers whose element React fills through a portal (`PinMarker`). No HTML string is ever built from content. Each pin is a focusable button named by its label (shown or visually hidden), which Enter activates. Pins are memoized, so 500 of them don't redraw while the map moves.
+- Pins are Leaflet markers whose element React fills through a portal (`PinMarker`). No HTML string is ever built from content. Each pin is a focusable button named by its label (shown or visually hidden). Enter or Space activates it: Leaflet 1.9.4 handles keys only on markers that open its own popups, so `PinMarker` listens itself, and passes the event so the editor can read Shift, Ctrl or Cmd. Pins are memoized, so 500 of them don't redraw while the map moves.
+- Tiles go through `QuietTileLayer`, a `TileLayer` that cancels an unwanted tile by removing its `src`. Leaflet points it at a `data:` GIF instead, which `img-src 'self'` blocks and reports (the e2e CSP guard caught it). The CSP stays as it is.
 - Pins not every player can see carry the seal (a dashed Wax ring) in DM views.
 - Map routes: `/maps` (the current universe's maps), `/maps/{id}?pin=&from=` (deep links and drill-down), `/maps/{id}/edit` (DM). Their copy lives in the `maps`, `mapViewer`, `mapEditor` and `mapSettings` namespaces.
+- The viewer: a legend (floors as exclusive choices, overlays and pin groups as toggles, each starting from its default), pin search, `?pin=` deep links that switch floor and group, drill-down to a linked map with a way back (`?from=`), a popover for pins without a visible link, and hover cards only under `(hover: hover)`. On phones the legend is a bottom sheet.
+- The editor: clicking the map (or "Add pin in the centre") adds a DM-only pin; pins drag; a side panel edits every pin field, including "Create page from pin"; Shift- or Ctrl-click selects several for a bulk group change or reveal; panels manage the map's settings, layers, groups and "Still hidden".
 
 **Why.** SPEC §8 and §10 (labelled controls, reduced motion, 500+ smooth pins) under the CSP: Leaflet only sets inline styles through the CSSOM, which the CSP allows, and portals keep content out of markup strings (INV-7).
 

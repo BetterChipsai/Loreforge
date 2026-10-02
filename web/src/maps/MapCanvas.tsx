@@ -82,9 +82,16 @@ function Tiles({ image, space, opacity }: { image: MapImage; space: MapSpace; op
     latestOpacity.current = opacity
     layer.current?.setOpacity(opacity)
   }, [opacity])
+  // Keyed on what the tiles depend on, not on object identity: a refetched map that hands back new
+  // objects for the same image must not tear the layer down (tiles would flicker on every write).
+  const { id, width, height, nativeZoom } = image
+  const { width: baseWidth, height: baseHeight, nativeZoom: baseZoom } = space
   useEffect(() => {
-    const options = tileOptions(space, image)
-    const created = new QuietTileLayer(mapTileTemplate(image.id), {
+    const options = tileOptions(
+      { width: baseWidth, height: baseHeight, nativeZoom: baseZoom },
+      { width, height, nativeZoom },
+    )
+    const created = new QuietTileLayer(mapTileTemplate(id), {
       tileSize: L.point(options.tileSize.x, options.tileSize.y),
       zoomOffset: options.zoomOffset,
       minNativeZoom: options.minNativeZoom,
@@ -98,7 +105,7 @@ function Tiles({ image, space, opacity }: { image: MapImage; space: MapSpace; op
       created.remove()
       layer.current = null
     }
-  }, [leaflet, image, space])
+  }, [leaflet, id, width, height, nativeZoom, baseWidth, baseHeight, baseZoom])
   return null
 }
 

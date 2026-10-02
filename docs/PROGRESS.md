@@ -111,8 +111,9 @@ A milestone is done only when `cargo xtask ci` is green:
 - [x] Canary, differential, predicate and actor-matrix coverage; `tests/maps.rs`
 - [x] `seed-demo`: the Ember Reach (tiled, with towns, Mira's rumours and DM notes) and the Gilded Goose's floor plan (a DM-only cellar)
 - [x] Web foundation: map canvas, pin markers, coordinates, editor profiles (ADR-113)
-- [ ] Viewer, map list, maps on pages; DM editor and panels
-- [ ] Done: the pin visibility e2e; hidden tiles → 404
+- [x] Viewer, map list, maps on pages, the sidebar entry; the DM editor and its panels (ADR-113)
+- [x] Done (API): `tests/maps.rs` (`players_see_only_their_pins_and_hidden_tiles_are_missing`)
+- [x] Done (e2e): `e2e/maps.spec.ts`, desktop and mobile, with a 5000 × 300 tiled map
 - [ ] Review
 
 ## M7: Search and "what's new"
