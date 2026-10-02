@@ -8,7 +8,7 @@ import { useMap } from 'react-leaflet'
 import { ApiRequestError } from '@/api/client'
 import { mapQuery, type MapView, type PinView } from '@/api/maps'
 import { usePlayers } from '@/api/users'
-import { useViewerScope, type ViewerScope } from '@/api/viewer'
+import { setViewAs, useViewerScope, type ViewerScope } from '@/api/viewer'
 import { SealLabel } from '@/components/audience'
 import { NotFound } from '@/components/NotFound'
 import type { RichTextContext } from '@/components/RichText'
@@ -195,6 +195,18 @@ function MapViewer({
                 <Pencil aria-hidden />
                 {t('edit')}
               </Link>
+            </Button>
+          ) : scope.viewingAs ? (
+            // A DM previewing the map as a player: back to their own view, in the editor.
+            <Button
+              variant="secondary"
+              onClick={() => {
+                setViewAs(null)
+                void navigate({ to: '/maps/$mapId/edit', params: { mapId: map.id } })
+              }}
+            >
+              <Pencil aria-hidden />
+              {t('editAsDm')}
             </Button>
           ) : null}
           {showLegend ? (

@@ -20,7 +20,7 @@ import type { User } from '@/api/users'
 import { setViewAs } from '@/api/viewer'
 
 import { MapEditorPage } from './MapEditorPage'
-import { dmScope, testFloor, testMap, testPin } from './testing'
+import { dmScope, players, testFloor, testMap, testPin } from './testing'
 
 const api = vi.hoisted(() => ({
   fetchMap: vi.fn(),
@@ -161,6 +161,17 @@ function renderPage(history: RouterHistory = createMemoryHistory()) {
     </QueryClientProvider>,
   )
   return { client, router }
+}
+
+/**
+ * Chooses a player in "Preview as player". The menu is opened from the keyboard: in jsdom a click
+ * can hand focus back to the trigger after Radix opened the menu, which closes it again.
+ */
+async function previewAs(user: ReturnType<typeof userEvent.setup>, name: string) {
+  const trigger = await screen.findByRole('button', { name: 'Preview as player' })
+  act(() => trigger.focus())
+  await user.keyboard('{Enter}')
+  await user.click(await screen.findByRole('menuitem', { name }))
 }
 
 const ruins: JSONContent = {
@@ -401,6 +412,31 @@ describe('MapEditorPage', () => {
     })
     expect(warns()).toBe(false)
     history.destroy()
+  })
+
+  it('previews the map as a player', async () => {
+    const user = userEvent.setup()
+    people.players = players
+    const { router } = renderPage()
+    await previewAs(user, 'Mira')
+    await waitFor(() => expect(router.state.location.pathname).toBe('/maps/map'))
+    expect(window.sessionStorage.getItem('loreforge.viewAs')).toBe('mira')
+  })
+
+  it('asks before previewing when a save failed', async () => {
+    const user = userEvent.setup()
+    people.players = players
+    api.updatePin.mockRejectedValue(new ApiRequestError(0, 'network', 'down'))
+    const { router } = renderPage()
+    await user.click(await screen.findByRole('button', { name: 'Click Emberfall' }))
+    act(() => description.onChange(ruins))
+    await waitFor(() => expect(api.updatePin).toHaveBeenCalled(), { timeout: 3000 })
+    await previewAs(user, 'Mira')
+    expect(await screen.findByRole('dialog', { name: 'Leave without saving?' })).toBeInTheDocument()
+    expect(window.sessionStorage.getItem('loreforge.viewAs')).toBeNull()
+    await user.click(screen.getByRole('button', { name: 'Leave anyway' }))
+    await waitFor(() => expect(router.state.location.pathname).toBe('/maps/map'))
+    expect(window.sessionStorage.getItem('loreforge.viewAs')).toBe('mira')
   })
 
   it('keeps what the layers panel is doing while another tab is open', async () => {

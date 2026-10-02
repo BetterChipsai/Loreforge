@@ -11,6 +11,7 @@
     "allMaps": "Alle Karten"
   },
   "edit": "Karte bearbeiten",
+  "editAsDm": "Als SL bearbeiten",
   "canvas": "Karte: {{title}}",
   "uploadImage": "Lade im Karteneditor ein Bild hoch",
   "search": {

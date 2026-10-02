@@ -2,6 +2,10 @@
   "documentTitle": "{{title}} bearbeiten",
   "editing": "Karte bearbeiten",
   "viewMap": "Karte ansehen",
+  "preview": {
+    "button": "Als Spieler ansehen",
+    "title": "Diese Karte ansehen als"
+  },
   "status": {
     "saving": "Wird gespeichert …",
     "saved": "Gespeichert",

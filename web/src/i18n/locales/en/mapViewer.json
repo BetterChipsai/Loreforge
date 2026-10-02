@@ -11,6 +11,7 @@
     "allMaps": "All maps"
   },
   "edit": "Edit map",
+  "editAsDm": "Edit as DM",
   "canvas": "Map: {{title}}",
   "uploadImage": "Upload an image in the map editor",
   "search": {

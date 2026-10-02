@@ -8,24 +8,31 @@ import type { ReactNode } from 'react'
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest'
 
 import type { MapView } from '@/api/maps'
+import { setViewAs } from '@/api/viewer'
 import type { PinMarkerProps } from '@/maps/PinMarker'
 
 import { group, keep, pin } from './fixtures'
 import { MapViewerPage } from './MapViewerPage'
 
 /** The maps the server answers with; any other id is a 404, like a hidden map. */
-const server = vi.hoisted(() => ({ maps: new Map<string, unknown>() }))
+const server = vi.hoisted(() => ({
+  maps: new Map<string, unknown>(),
+  /** The headers each read of a map was sent with. */
+  reads: [] as { id: string; headers: Record<string, string> }[],
+}))
 vi.mock('@/api/maps', async (original) => {
   const actual = await original<typeof import('@/api/maps')>()
   const { ApiRequestError } = await import('@/api/client')
   return {
     ...actual,
-    mapQuery: (viewer: { key: string }, id: string) => ({
+    mapQuery: (viewer: { key: string; headers: Record<string, string> }, id: string) => ({
       queryKey: ['v', viewer.key, 'map', id],
-      queryFn: () =>
-        server.maps.has(id)
+      queryFn: () => {
+        server.reads.push({ id, headers: viewer.headers })
+        return server.maps.has(id)
           ? Promise.resolve(server.maps.get(id))
-          : Promise.reject(new ApiRequestError(404, 'not_found', 'Not found')),
+          : Promise.reject(new ApiRequestError(404, 'not_found', 'Not found'))
+      },
     }),
   }
 })
@@ -478,6 +485,32 @@ describe('who sees what', () => {
     renderViewer({ maps: [keep({ image: null })] })
     expect(await screen.findByText('This map has no image yet.')).toBeInTheDocument()
     expect(screen.queryByRole('link', { name: 'Upload an image in the map editor' })).not.toBeInTheDocument()
+  })
+})
+
+describe('viewing as a player', () => {
+  afterEach(() => setViewAs(null))
+
+  it('shows a DM the player’s map, with a way back to editing it', async () => {
+    const user = userEvent.setup()
+    setViewAs('mira')
+    server.reads = []
+    const { router } = renderViewer({ role: 'dm' })
+    await screen.findByRole('heading', { level: 1, name: 'Ravenhold keep' })
+    // Read as Mira, so the server projects it for her.
+    expect(server.reads).toEqual([{ id: 'm1', headers: { 'X-View-As': 'mira' } }])
+    expect(screen.queryByRole('link', { name: 'Edit map' })).not.toBeInTheDocument()
+
+    await user.click(screen.getByRole('button', { name: 'Edit as DM' }))
+    await waitFor(() => expect(router.state.location.pathname).toBe('/maps/m1/edit'))
+    expect(window.sessionStorage.getItem('loreforge.viewAs')).toBeNull()
+  })
+
+  it('offers players no way into the editor', async () => {
+    setViewAs('mira')
+    renderViewer({ role: 'player' })
+    await screen.findByRole('heading', { level: 1, name: 'Ravenhold keep' })
+    expect(screen.queryByRole('button', { name: 'Edit as DM' })).not.toBeInTheDocument()
   })
 })
 

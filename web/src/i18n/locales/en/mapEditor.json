@@ -2,6 +2,10 @@
   "documentTitle": "Editing {{title}}",
   "editing": "Editing map",
   "viewMap": "View map",
+  "preview": {
+    "button": "Preview as player",
+    "title": "Preview this map as"
+  },
   "status": {
     "saving": "Saving…",
     "saved": "Saved",

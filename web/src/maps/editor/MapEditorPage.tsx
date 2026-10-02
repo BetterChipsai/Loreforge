@@ -11,11 +11,11 @@ import {
   createPin,
   mapChanged,
   mapHref,
-  setMapData,
   mapQuery,
   type MapView,
   type MapViewport,
   type PinView,
+  setMapData,
   updatePin,
 } from '@/api/maps'
 import { usePlayers } from '@/api/users'
@@ -48,6 +48,7 @@ import { MapSettingsPanel } from './panels/MapSettingsPanel'
 import { StillHiddenPanel } from './panels/StillHiddenPanel'
 import { PinList } from './PinList'
 import { PinPanel } from './PinPanel'
+import { PreviewAsPlayer } from './PreviewAsPlayer'
 import { SaveStatus } from './SaveStatus'
 import {
   checkPin,
@@ -358,6 +359,7 @@ function MapEditor({ map, scope }: { map: MapView; scope: ViewerScope }) {
         </div>
         <div className="flex flex-wrap items-center gap-x-4 gap-y-2">
           <SaveStatus state={writes.state} />
+          <PreviewAsPlayer mapId={map.id} players={players} />
           <Button asChild variant="primary" size="sm">
             <Link {...mapHref(map.id)}>
               <Eye aria-hidden />
