@@ -1136,8 +1136,8 @@ pub async fn update_pins(
     let wanted: BTreeSet<Uuid> = request.pin_ids.iter().copied().collect();
     if wanted.is_empty() || wanted.len() > 1000 {
         return Err(ApiError::invalid_field(
-            "invalid_order",
-            "Choose 1–1000 pins of this map.",
+            "invalid_pin_selection",
+            "Select between 1 and 1000 pins of this map.",
             "pinIds",
         ));
     }

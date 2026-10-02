@@ -326,6 +326,7 @@
     "invalid_group": "Wähle eine Pin-Gruppe dieser Karte.",
     "invalid_link": "Verknüpfe den Pin mit einer bestehenden Seite oder einer anderen Karte.",
     "invalid_order": "Die Karte hat sich inzwischen geändert. Lade sie neu und versuche es noch einmal.",
+    "invalid_pin_selection": "Wähle zwischen 1 und 1000 Pins dieser Karte aus.",
     "map_has_no_image": "Lade das Bild der Karte hoch und warte, bis es bereit ist, bevor du Pins setzt.",
     "unknown_map": "Diese Karte gibt es nicht mehr. Wähle eine andere.",
     "map_image_too_large": "Das Kartenbild ist zu groß. Nimm eines mit höchstens 32768 Pixeln pro Seite und 110 Megapixeln."

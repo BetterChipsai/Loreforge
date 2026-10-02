@@ -99,6 +99,7 @@ pub const ERROR_CODES: &[&str] = &[
     "invalid_group",
     "invalid_link",
     "invalid_order",
+    "invalid_pin_selection",
     "map_has_no_image",
     "unknown_map",
     "map_image_too_large",

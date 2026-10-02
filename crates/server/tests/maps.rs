@@ -464,6 +464,22 @@ async fn pin_writes_are_checked() {
     )
     .await;
     assert_eq!(response.status(), StatusCode::NOT_FOUND);
+    // A selection of no pins, or of more than 1000, is refused as such.
+    let too_many: Vec<Uuid> = (0..1001).map(|_| Uuid::now_v7()).collect();
+    for selection in [vec![], too_many] {
+        let response = patch(
+            &world,
+            &pins,
+            json!({"pinIds": selection, "audience": everyone()}),
+        )
+        .await;
+        assert_error(
+            response,
+            StatusCode::UNPROCESSABLE_ENTITY,
+            "invalid_pin_selection",
+        )
+        .await;
+    }
 
     // Dragging moves a pin; off the map is refused.
     let response = patch(
