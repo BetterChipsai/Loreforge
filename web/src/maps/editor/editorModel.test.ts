@@ -1,0 +1,175 @@
+import { describe, expect, it } from 'vitest'
+
+import type { Audience } from '@/api/content'
+import { mapSpace, toLatLng, toLeafletZoom } from '@/maps/mapCoords'
+
+import {
+  activeFloor,
+  containerAudience,
+  defaultOverlayIds,
+  isBlankDoc,
+  isProcessing,
+  isSealed,
+  linkChoice,
+  linkedMapId,
+  linkedPageId,
+  matchPins,
+  parseCoordinate,
+  pinEffective,
+  pinPageParent,
+  pinsOn,
+  sharedAudience,
+  viewportOf,
+  withPinMoved,
+} from './editorModel'
+import { ALL, DM, testFloor, testGroup, testMap, testPin } from './testing'
+
+const mira: Audience = { kind: 'players', players: ['mira'] }
+const both: Audience = { kind: 'players', players: ['mira', 'tobin'] }
+
+describe('floors and pins', () => {
+  const map = testMap({
+    layers: [
+      testFloor('mines'),
+      { ...testFloor('borders'), kind: 'overlay', defaultOn: true },
+      { ...testFloor('roads'), kind: 'overlay', defaultOn: false },
+    ],
+    pins: [testPin('town'), testPin('shaft', { floorId: 'mines' })],
+  })
+
+  it('edits the chosen floor while it exists, else the base image', () => {
+    expect(activeFloor(map, 'mines')).toBe('mines')
+    expect(activeFloor(map, null)).toBeNull()
+    expect(activeFloor(map, 'gone')).toBeNull()
+    // An overlay is not a floor.
+    expect(activeFloor(map, 'borders')).toBeNull()
+  })
+
+  it('lists the pins of one floor', () => {
+    expect(pinsOn(map, null).map((pin) => pin.id)).toEqual(['town'])
+    expect(pinsOn(map, 'mines').map((pin) => pin.id)).toEqual(['shaft'])
+  })
+
+  it('starts with the overlays that are on by default', () => {
+    expect([...defaultOverlayIds(map)]).toEqual(['borders'])
+  })
+
+  it('moves one pin and leaves the rest', () => {
+    const moved = withPinMoved(map, 'town', 7, 8)
+    expect(moved.pins?.find((pin) => pin.id === 'town')).toMatchObject({ x: 7, y: 8 })
+    expect(moved.pins?.find((pin) => pin.id === 'shaft')).toMatchObject({ x: 100, y: 50 })
+    expect(map.pins?.[0]).toMatchObject({ x: 100, y: 50 })
+  })
+})
+
+describe('processing', () => {
+  it('polls while the base image or a layer image is processed', () => {
+    const base = testMap()
+    expect(isProcessing(base)).toBe(false)
+    expect(isProcessing(undefined)).toBe(false)
+    const pending = { id: 'p', status: 'processing' as const, progress: 40, width: 1, height: 1 }
+    expect(isProcessing(testMap({ dm: { ...base.dm!, pendingImage: pending } }))).toBe(true)
+    expect(
+      isProcessing(testMap({ dm: { ...base.dm!, pendingImage: { ...pending, status: 'failed' } } })),
+    ).toBe(false)
+    const layer = testFloor('mines', { dm: { audience: ALL, effectiveAudience: ALL, pendingImage: pending } })
+    expect(isProcessing(testMap({ layers: [layer] }))).toBe(true)
+  })
+})
+
+describe('audiences', () => {
+  const map = testMap({
+    dm: { ...testMap().dm!, effectiveAudience: both },
+    groups: [testGroup('towns', { dm: { audience: mira, effectiveAudience: mira } })],
+    layers: [testFloor('mines', { dm: { audience: ALL, effectiveAudience: both } })],
+  })
+
+  it('narrows a pin by its map, group and floor', () => {
+    expect(containerAudience(map, {})).toEqual(both)
+    expect(containerAudience(map, { groupId: 'towns' })).toEqual(mira)
+    expect(containerAudience(map, { floorId: 'mines' })).toEqual(both)
+    expect(pinEffective(map, testPin('a', { groupId: 'towns' }), ALL)).toEqual(mira)
+    expect(pinEffective(map, testPin('a'), DM)).toEqual(DM)
+  })
+
+  it('fails closed for a group or floor that is named but missing', () => {
+    expect(containerAudience(map, { groupId: 'gone' })).toEqual(DM)
+    expect(containerAudience(map, { floorId: 'gone' })).toEqual(DM)
+  })
+
+  it('seals pins not every player can see', () => {
+    expect(isSealed(testPin('a', {}, ALL))).toBe(false)
+    expect(isSealed(testPin('a', {}, mira))).toBe(true)
+    expect(isSealed(testPin('a', { dm: null }))).toBe(false)
+  })
+
+  it('starts a bulk reveal from the audience the pins share', () => {
+    expect(sharedAudience([testPin('a', {}, both), testPin('b', {}, both)])).toEqual(both)
+    expect(sharedAudience([testPin('a', {}, both), testPin('b', {}, ALL)])).toEqual(DM)
+    expect(sharedAudience([])).toEqual(DM)
+  })
+})
+
+describe('descriptions and links', () => {
+  it('treats a document without text or mentions as blank', () => {
+    expect(isBlankDoc(null)).toBe(true)
+    expect(isBlankDoc({ type: 'doc', content: [{ type: 'paragraph' }] })).toBe(true)
+    expect(
+      isBlankDoc({ type: 'doc', content: [{ type: 'paragraph', content: [{ type: 'text', text: '  ' }] }] }),
+    ).toBe(true)
+    expect(
+      isBlankDoc({ type: 'doc', content: [{ type: 'paragraph', content: [{ type: 'text', text: 'Hi' }] }] }),
+    ).toBe(false)
+    expect(
+      isBlankDoc({
+        type: 'doc',
+        content: [{ type: 'paragraph', content: [{ type: 'mention', attrs: { id: 'p', label: 'P' } }] }],
+      }),
+    ).toBe(false)
+  })
+
+  it('reads what a pin links to', () => {
+    expect(linkChoice(undefined)).toBe('none')
+    expect(linkChoice({ page: 'p' })).toBe('page')
+    expect(linkChoice({ map: 'm' })).toBe('map')
+    expect(linkedPageId({ page: 'p' })).toBe('p')
+    expect(linkedPageId({ map: 'm' })).toBeUndefined()
+    expect(linkedMapId({ map: 'm' })).toBe('m')
+  })
+
+  it('puts a page made from a pin under the depicted page where its kind may sit', () => {
+    const map = testMap({ depicts: { id: 'vale', title: 'The Vale', slug: 'the-vale', kind: 'region' } })
+    expect(pinPageParent(map, 'site')?.id).toBe('vale')
+    expect(pinPageParent(map, 'region')?.id).toBe('vale')
+    expect(pinPageParent(map, 'character')).toBeUndefined()
+    expect(pinPageParent(testMap(), 'site')).toBeUndefined()
+  })
+})
+
+describe('the pin list', () => {
+  it('finds pins by label in any case, sorted', () => {
+    const pins = [testPin('b', { label: 'Old tower' }), testPin('a', { label: 'Emberfall' })]
+    expect(matchPins(pins, '').map((pin) => pin.label)).toEqual(['Emberfall', 'Old tower'])
+    expect(matchPins(pins, ' TOW ').map((pin) => pin.label)).toEqual(['Old tower'])
+  })
+})
+
+describe('coordinates', () => {
+  it('turns the Leaflet view into a viewport on the image', () => {
+    const space = mapSpace({ width: 2000, height: 1000, nativeZoom: 3 })
+    const [lat, lng] = toLatLng(space, 500, 250)
+    expect(viewportOf(space, lat, lng, toLeafletZoom(space, -1))).toEqual({ x: 500, y: 250, zoom: -1 })
+    // A centre beyond the image is kept on it.
+    const [farLat, farLng] = toLatLng(space, 2500, -10)
+    expect(viewportOf(space, farLat, farLng, 3)).toMatchObject({ x: 2000, y: 0 })
+  })
+
+  it('reads typed coordinates on the image', () => {
+    expect(parseCoordinate('12', 100)).toBe(12)
+    expect(parseCoordinate('12,5', 100)).toBe(12.5)
+    expect(parseCoordinate('', 100)).toBeUndefined()
+    expect(parseCoordinate('abc', 100)).toBeUndefined()
+    expect(parseCoordinate('101', 100)).toBeUndefined()
+    expect(parseCoordinate('-1', 100)).toBeUndefined()
+  })
+})

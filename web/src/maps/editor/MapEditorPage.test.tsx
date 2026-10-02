@@ -1,0 +1,263 @@
+import '@/i18n'
+
+import { QueryClient, QueryClientProvider } from '@tanstack/react-query'
+import { createMemoryHistory, createRootRoute, createRouter, RouterProvider } from '@tanstack/react-router'
+import { render, screen, waitFor, within } from '@testing-library/react'
+import userEvent from '@testing-library/user-event'
+import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest'
+
+import { ApiRequestError } from '@/api/client'
+import { mapKeys, type MapView, type PinView } from '@/api/maps'
+import { setViewAs } from '@/api/viewer'
+
+import { MapEditorPage } from './MapEditorPage'
+import { dmScope, testFloor, testMap, testPin } from './testing'
+
+const api = vi.hoisted(() => ({
+  fetchMap: vi.fn(),
+  createPin: vi.fn(),
+  updatePin: vi.fn(),
+}))
+vi.mock('@/api/maps', async (original) => {
+  const actual = await original<typeof import('@/api/maps')>()
+  return {
+    ...actual,
+    mapQuery: (viewer: Parameters<typeof actual.mapQuery>[0], id: string) => ({
+      queryKey: actual.mapKeys.map(viewer, id),
+      queryFn: () => api.fetchMap(id) as Promise<MapView>,
+    }),
+    createPin: api.createPin,
+    updatePin: api.updatePin,
+  }
+})
+vi.mock('@/api/users', () => ({ usePlayers: () => ({ players: [], names: new Map() }) }))
+vi.mock('@/editor/RichTextEditor', () => ({ RichTextEditor: () => null }))
+
+// Leaflet doesn't lay out in jsdom. The stand-in canvas offers what the real one does: a click on
+// the map, and per pin a click, a Shift-click and a drag.
+vi.mock('./EditorCanvas', async () => {
+  const { pinsOn } = await import('./editorModel')
+  return {
+    EditorCanvas: ({
+      map,
+      floorId,
+      selection,
+      onMapClick,
+      onActivate,
+      onMove,
+    }: {
+      map: MapView
+      floorId: string | null
+      selection: { ids: ReadonlySet<string> }
+      onMapClick: (x: number, y: number) => void
+      onActivate: (pin: PinView, additive: boolean) => void
+      onMove: (pin: PinView, x: number, y: number) => void
+    }) => (
+      <div data-testid="canvas">
+        <button type="button" onClick={() => onMapClick(10.4, 20.6)}>
+          Click the map
+        </button>
+        {pinsOn(map, floorId).map((pin) => (
+          <span
+            key={pin.id}
+            data-testid={`pin-${pin.id}`}
+            data-x={pin.x}
+            data-selected={selection.ids.has(pin.id)}
+          >
+            <button type="button" onClick={() => onActivate(pin, false)}>
+              Click {pin.label}
+            </button>
+            <button type="button" onClick={() => onActivate(pin, true)}>
+              Shift-click {pin.label}
+            </button>
+            <button type="button" onClick={() => onMove(pin, 5, 6)}>
+              Drag {pin.label}
+            </button>
+          </span>
+        ))}
+      </div>
+    ),
+  }
+})
+// The panels are another part's work; here they only need to be there.
+vi.mock('./panels/MapSettingsPanel', () => ({ MapSettingsPanel: () => <p>Map settings panel</p> }))
+vi.mock('./panels/LayersPanel', () => ({ LayersPanel: () => <p>Layers panel</p> }))
+vi.mock('./panels/GroupsPanel', () => ({ GroupsPanel: () => <p>Groups panel</p> }))
+vi.mock('./panels/StillHiddenPanel', () => ({
+  StillHiddenPanel: ({ onSelectPin }: { onSelectPin: (id: string) => void }) => (
+    <button type="button" onClick={() => onSelectPin('shaft')}>
+      Open the hidden shaft
+    </button>
+  ),
+}))
+
+const map = testMap({
+  layers: [testFloor('mines', { name: 'Mines' })],
+  pins: [
+    testPin('a', { label: 'Emberfall' }),
+    testPin('b', { label: 'Old tower' }),
+    testPin('shaft', { label: 'Shaft', floorId: 'mines' }),
+  ],
+})
+
+function renderPage() {
+  const client = new QueryClient({ defaultOptions: { queries: { retry: false } } })
+  client.setQueryData(['me'], { id: 'dm', username: 'dm', displayName: 'DM', role: 'dm' })
+  const root = createRootRoute({ component: () => <MapEditorPage mapId="map" /> })
+  const router = createRouter({ routeTree: root, history: createMemoryHistory() })
+  render(
+    <QueryClientProvider client={client}>
+      <RouterProvider router={router} />
+    </QueryClientProvider>,
+  )
+  return client
+}
+
+describe('MapEditorPage', () => {
+  beforeEach(() => {
+    api.fetchMap.mockReset()
+    api.fetchMap.mockResolvedValue(map)
+    api.createPin.mockReset()
+    api.updatePin.mockReset()
+    api.updatePin.mockResolvedValue(map)
+  })
+  afterEach(() => setViewAs(null))
+
+  it('shows the map’s title, a way to view it and the canvas', async () => {
+    renderPage()
+    expect(await screen.findByRole('heading', { level: 1, name: 'The Vale' })).toBeInTheDocument()
+    expect(screen.getByRole('link', { name: 'View map' })).toHaveAttribute('href', '/maps/map')
+    expect(screen.getByTestId('canvas')).toBeInTheDocument()
+    expect(screen.getByRole('tab', { name: 'Pins' })).toHaveAttribute('aria-selected', 'true')
+    expect(screen.getByRole('heading', { name: 'Pins on Base map' })).toBeInTheDocument()
+    // Both pins on the base image are DM-only: the list marks them.
+    expect(screen.getAllByText('Not every player can see this pin')).toHaveLength(2)
+  })
+
+  it('answers a missing map like any missing page', async () => {
+    api.fetchMap.mockRejectedValue(new ApiRequestError(404, 'not_found', 'gone'))
+    renderPage()
+    expect(await screen.findByRole('heading', { name: 'Page not found' })).toBeInTheDocument()
+  })
+
+  it('is closed while viewing as a player', async () => {
+    setViewAs('mira')
+    renderPage()
+    expect(
+      await screen.findByText(/You’re viewing the wiki as a player, which is read-only/),
+    ).toBeInTheDocument()
+    expect(screen.getByRole('link', { name: 'View map' })).toBeInTheDocument()
+    expect(api.fetchMap).not.toHaveBeenCalled()
+  })
+
+  it('invites the first upload before the map has an image', async () => {
+    api.fetchMap.mockResolvedValue(testMap({ image: null }))
+    renderPage()
+    expect(await screen.findByRole('heading', { name: 'This map has no image yet' })).toBeInTheDocument()
+    expect(screen.queryByTestId('canvas')).not.toBeInTheDocument()
+    expect(
+      screen.getByText('Upload the map image first. Then click the map to place pins.'),
+    ).toBeInTheDocument()
+  })
+
+  it('adds a pin where the map is clicked, opens it and focuses its label', async () => {
+    const user = userEvent.setup()
+    const added = testMap({ ...map, pins: [...(map.pins ?? []), testPin('new', { label: 'New pin' })] })
+    api.createPin.mockResolvedValue({ id: 'new', map: added })
+    renderPage()
+    await user.click(await screen.findByRole('button', { name: 'Click the map' }))
+    // DM-only by default: no audience is sent (INV-6).
+    expect(api.createPin).toHaveBeenCalledWith('map', { x: 10, y: 21, label: 'New pin' })
+    const label = await screen.findByRole('textbox', { name: 'Label' })
+    expect(label).toHaveValue('New pin')
+    await waitFor(() => expect(label).toHaveFocus())
+    expect(screen.getByText('Added a pin. Name it in the side panel.')).toBeInTheDocument()
+  })
+
+  it('adds pins to the floor being edited', async () => {
+    const user = userEvent.setup()
+    api.createPin.mockResolvedValue({ id: 'new', map })
+    renderPage()
+    await user.click(await screen.findByRole('radio', { name: 'Mines' }))
+    expect(screen.getByRole('heading', { name: 'Pins on Mines' })).toBeInTheDocument()
+    expect(screen.getByTestId('pin-shaft')).toBeInTheDocument()
+    expect(screen.queryByTestId('pin-a')).not.toBeInTheDocument()
+    await user.click(screen.getByRole('button', { name: 'Click the map' }))
+    expect(api.createPin).toHaveBeenCalledWith('map', { x: 10, y: 21, label: 'New pin', floorId: 'mines' })
+  })
+
+  it('opens a clicked pin, selects several with Shift and clears them with Esc', async () => {
+    const user = userEvent.setup()
+    renderPage()
+    await user.click(await screen.findByRole('button', { name: 'Click Emberfall' }))
+    expect(screen.getByRole('heading', { name: 'Edit pin' })).toBeInTheDocument()
+    expect(screen.getByTestId('pin-a')).toHaveAttribute('data-selected', 'true')
+
+    await user.click(screen.getByRole('button', { name: 'Shift-click Old tower' }))
+    expect(screen.getByRole('heading', { name: '2 pins selected' })).toBeInTheDocument()
+    expect(screen.getByTestId('pin-b')).toHaveAttribute('data-selected', 'true')
+
+    await user.keyboard('{Escape}')
+    expect(screen.queryByRole('heading', { name: '2 pins selected' })).not.toBeInTheDocument()
+    expect(screen.getByTestId('pin-a')).toHaveAttribute('data-selected', 'false')
+  })
+
+  it('selects several pins from the list with the keyboard', async () => {
+    const user = userEvent.setup()
+    renderPage()
+    await user.click(await screen.findByRole('checkbox', { name: 'Select Emberfall' }))
+    await user.click(screen.getByRole('checkbox', { name: 'Select Old tower' }))
+    expect(screen.getByRole('heading', { name: '2 pins selected' })).toBeInTheDocument()
+    await user.click(screen.getByRole('button', { name: 'Select none' }))
+    expect(screen.queryByRole('heading', { name: /selected/ })).not.toBeInTheDocument()
+
+    await user.click(screen.getByRole('button', { name: 'Select all' }))
+    expect(screen.getByRole('heading', { name: '2 pins selected' })).toBeInTheDocument()
+  })
+
+  it('opens a pin from the list and goes back to it, keeping focus', async () => {
+    const user = userEvent.setup()
+    renderPage()
+    await user.click(await screen.findByRole('button', { name: 'Old tower' }))
+    const heading = screen.getByRole('heading', { name: 'Edit pin' })
+    await waitFor(() => expect(heading).toHaveFocus())
+    await user.click(screen.getByRole('button', { name: 'All pins' }))
+    await waitFor(() => expect(screen.getByRole('heading', { name: 'Pins on Base map' })).toHaveFocus())
+  })
+
+  it('saves a dragged pin, and puts it back if that fails', async () => {
+    const user = userEvent.setup()
+    api.updatePin.mockRejectedValue(new ApiRequestError(0, 'network', 'down'))
+    const client = renderPage()
+    await user.click(await screen.findByRole('button', { name: 'Drag Emberfall' }))
+    expect(api.updatePin).toHaveBeenCalledWith('a', { x: 5, y: 6 })
+    expect(
+      await screen.findByText(
+        /Couldn’t move the pin, so it’s back where it was\. The server could not be reached/,
+      ),
+    ).toBeInTheDocument()
+    const cached = client.getQueryData<MapView>(mapKeys.map(dmScope, 'map'))
+    expect(cached?.pins?.find((pin) => pin.id === 'a')).toMatchObject({ x: 100, y: 50 })
+  })
+
+  it('opens a pin from “Still hidden” on its floor', async () => {
+    const user = userEvent.setup()
+    renderPage()
+    await user.click(await screen.findByRole('tab', { name: 'Still hidden' }))
+    await user.click(screen.getByRole('button', { name: 'Open the hidden shaft' }))
+    expect(screen.getByRole('tab', { name: 'Pins' })).toHaveAttribute('aria-selected', 'true')
+    expect(screen.getByRole('radio', { name: 'Mines' })).toBeChecked()
+    expect(screen.getByRole('textbox', { name: 'Label' })).toHaveValue('Shaft')
+  })
+
+  it('places the panels in tabs', async () => {
+    const user = userEvent.setup()
+    renderPage()
+    const tabs = within(await screen.findByRole('tablist', { name: 'Edit the map' })).getAllByRole('tab')
+    expect(tabs.map((tab) => tab.textContent)).toEqual(['Pins', 'Map', 'Layers', 'Groups', 'Still hidden'])
+    await user.click(screen.getByRole('tab', { name: 'Map' }))
+    expect(screen.getByText('Map settings panel')).toBeInTheDocument()
+    await user.click(screen.getByRole('tab', { name: 'Groups' }))
+    expect(screen.getByText('Groups panel')).toBeInTheDocument()
+  })
+})
