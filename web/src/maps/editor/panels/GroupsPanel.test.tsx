@@ -120,6 +120,23 @@ describe('GroupsPanel', () => {
     expect(api.orderPinGroups).toHaveBeenCalledTimes(1)
   })
 
+  it('moves a group twice when Move is pressed twice before the first reply', async () => {
+    const ruins = group('g3', 'Ruins')
+    const replies: ((view: MapView) => void)[] = []
+    api.orderPinGroups.mockImplementation(() => new Promise<MapView>((resolve) => replies.push(resolve)))
+    renderPanel(dmMap({ groups: [towns, rumours, ruins] }))
+    const down = screen.getByRole('button', { name: 'Move Towns down' })
+    await userEvent.click(down)
+    await userEvent.click(down)
+    await waitFor(() => expect(api.orderPinGroups).toHaveBeenCalledTimes(1))
+    expect(api.orderPinGroups).toHaveBeenLastCalledWith('m1', ['g2', 'g1', 'g3'])
+    replies[0]?.(dmMap({ groups: [rumours, towns, ruins] }))
+    // The second move starts from where the first left Towns.
+    await waitFor(() => expect(api.orderPinGroups).toHaveBeenCalledTimes(2))
+    expect(api.orderPinGroups).toHaveBeenLastCalledWith('m1', ['g2', 'g3', 'g1'])
+    replies[1]?.(dmMap({ groups: [rumours, ruins, towns] }))
+  })
+
   it('deletes a group after saying its pins stay', async () => {
     const reply = dmMap({ groups: [] })
     api.deletePinGroup.mockResolvedValue(reply)

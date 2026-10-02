@@ -25,7 +25,7 @@ import { useErrorMessage } from '@/lib/errors'
 import { useFocusOnError } from '@/lib/useFocusOnError'
 
 import type { MapPanelProps } from './contracts'
-import { type MapWrites, useDebounced, useMapWrites, usePendingValue } from './hooks'
+import { type MapWrites, useDebounced, useLatestMap, useMapWrites, usePendingValue } from './hooks'
 import { CHOICE_MS, moved, pinsInGroup } from './logic'
 import {
   ColorChoice,
@@ -48,22 +48,26 @@ export function GroupsPanel({ map, onChanged }: MapPanelProps) {
   const scope = useViewerScope()
   const { players, names } = usePlayers(scope.isDm)
   const toMessage = useErrorMessage()
-  const writes = useMapWrites(onChanged)
+  const { latest, changed } = useLatestMap(map, onChanged)
+  const writes = useMapWrites(changed)
   const debounced = useDebounced(CHOICE_MS)
   const headingId = useId()
   const [deleting, setDeleting] = useState<PinGroupView | null>(null)
   const [deleteError, setDeleteError] = useState<unknown>(null)
   const [deletePending, setDeletePending] = useState(false)
   const groups = map.groups ?? []
-  const ids = groups.map((group) => group.id)
   // Cancelling returns focus to the delete button; after a delete (the button is gone with its
   // group) it goes to the panel instead.
   const sectionRef = useRef<HTMLElement>(null)
   const afterDelete = useRef<HTMLElement | null>(null)
 
+  // The order is worked out when the write's turn comes, from the order the moves before it left.
   const move = (group: PinGroupView, step: -1 | 1) => {
-    const order = moved(ids, group.id, step)
-    if (order) void writes.run(() => orderPinGroups(map.id, order), group.id)
+    void writes.run(async () => {
+      const ids = (latest.current.groups ?? []).map((other) => other.id)
+      const order = moved(ids, group.id, step)
+      return order ? orderPinGroups(map.id, order) : null
+    }, group.id)
   }
 
   const confirmDelete = async () => {
@@ -72,7 +76,7 @@ export function GroupsPanel({ map, onChanged }: MapPanelProps) {
     setDeleteError(null)
     try {
       const view = await deletePinGroup(deleting.id)
-      onChanged(view)
+      changed(view)
       afterDelete.current = sectionRef.current
       setDeleting(null)
     } catch (error) {

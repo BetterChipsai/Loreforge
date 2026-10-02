@@ -29,7 +29,7 @@ import { useErrorMessage } from '@/lib/errors'
 import { useFocusOnError } from '@/lib/useFocusOnError'
 
 import type { MapPanelProps } from './contracts'
-import { type MapWrites, useDebounced, useMapWrites, usePendingValue } from './hooks'
+import { type MapWrites, useDebounced, useLatestMap, useMapWrites, usePendingValue } from './hooks'
 import { layerProcessing, moved, opacityPercent, pinsOnFloor, POLL_MS } from './logic'
 import { InlineError, MoveButtons, NameField, PanelHeading, PartAudience } from './parts'
 
@@ -50,7 +50,8 @@ export function LayersPanel({ map, onChanged }: MapPanelProps) {
   const queryClient = useQueryClient()
   const { players, names } = usePlayers(scope.isDm)
   const toMessage = useErrorMessage()
-  const writes = useMapWrites(onChanged)
+  const { latest, changed } = useLatestMap(map, onChanged)
+  const writes = useMapWrites(changed)
   const debounced = useDebounced(OPACITY_MS)
   const headingId = useId()
   const [deleting, setDeleting] = useState<LayerView | null>(null)
@@ -71,13 +72,17 @@ export function LayersPanel({ map, onChanged }: MapPanelProps) {
   })
 
   const layers = map.layers ?? []
-  const ids = layers.map((layer) => layer.id)
-  const kindOf = new Map(layers.map((layer) => [layer.id, layer.kind]))
 
   const move = (layer: LayerView, step: -1 | 1) => {
-    // Floors move among floors and overlays among overlays; the order holds every layer.
-    const order = moved(ids, layer.id, step, (other) => kindOf.get(other) === layer.kind)
-    if (order) void writes.run(() => orderLayers(map.id, order), layer.id)
+    // Floors move among floors and overlays among overlays; the order holds every layer. It is
+    // worked out when the write's turn comes, from the order the moves before it left.
+    void writes.run(async () => {
+      const current = latest.current.layers ?? []
+      const kindOf = new Map(current.map((other) => [other.id, other.kind]))
+      const ids = current.map((other) => other.id)
+      const order = moved(ids, layer.id, step, (other) => kindOf.get(other) === layer.kind)
+      return order ? orderLayers(map.id, order) : null
+    }, layer.id)
   }
 
   /**
@@ -90,7 +95,7 @@ export function LayersPanel({ map, onChanged }: MapPanelProps) {
     try {
       await uploadLayerImage(layer.id, file)
       // The upload answers with the image being processed; the map now lists it as pending.
-      onChanged(await queryClient.fetchQuery({ ...mapQuery(scope, map.id), staleTime: 0 }))
+      changed(await queryClient.fetchQuery({ ...mapQuery(scope, map.id), staleTime: 0 }))
     } catch (error) {
       setUploadErrors((current) => new Map(current).set(layer.id, error))
     } finally {
@@ -104,7 +109,7 @@ export function LayersPanel({ map, onChanged }: MapPanelProps) {
     setDeleteError(null)
     try {
       const view = await deleteLayer(deleting.id)
-      onChanged(view)
+      changed(view)
       afterDelete.current = sectionRef.current
       setDeleting(null)
     } catch (error) {

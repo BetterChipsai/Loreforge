@@ -101,6 +101,23 @@ describe('LayersPanel', () => {
     await waitFor(() => expect(api.orderLayers).toHaveBeenCalledWith('m1', ['f2', 'o1', 'f1']))
   })
 
+  it('moves a floor twice when Move is pressed twice before the first reply', async () => {
+    const vault = layer('f3', 'floor', 'Vault')
+    const replies: ((view: MapView) => void)[] = []
+    api.orderLayers.mockImplementation(() => new Promise<MapView>((resolve) => replies.push(resolve)))
+    renderPanel(dmMap({ layers: [mines, cellar, vault] }))
+    const down = screen.getByRole('button', { name: 'Move Mines down' })
+    await userEvent.click(down)
+    await userEvent.click(down)
+    await waitFor(() => expect(api.orderLayers).toHaveBeenCalledTimes(1))
+    expect(api.orderLayers).toHaveBeenLastCalledWith('m1', ['f2', 'f1', 'f3'])
+    replies[0]?.(dmMap({ layers: [cellar, mines, vault] }))
+    // The second move starts from where the first left Mines.
+    await waitFor(() => expect(api.orderLayers).toHaveBeenCalledTimes(2))
+    expect(api.orderLayers).toHaveBeenLastCalledWith('m1', ['f2', 'f3', 'f1'])
+    replies[1]?.(dmMap({ layers: [cellar, vault, mines] }))
+  })
+
   it('renames a layer with Enter, and Escape brings the name back', async () => {
     api.updateLayer.mockResolvedValue(dmMap({ layers: [{ ...mines, name: 'Deep mines' }] }))
     renderPanel(dmMap({ layers: [mines] }))

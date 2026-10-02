@@ -53,6 +53,33 @@ export function useMapWrites(onChanged: (map: MapView) => void): MapWrites {
   return { run, saving: active > 0, failure }
 }
 
+export interface LatestMap {
+  /** The newest map the panel knows of. */
+  latest: { readonly current: MapView }
+  /** Hands a reply on (to the editor's cache) and remembers it as the newest. */
+  changed: (map: MapView) => void
+}
+
+/**
+ * The newest map a panel knows of: the reply to its own last write as soon as it arrives, else the
+ * map it was given (which catches up once the cache does). A write waiting in the queue builds on
+ * this, so it includes the writes queued before it (two quick moves both count).
+ */
+export function useLatestMap(map: MapView, onChanged: (map: MapView) => void): LatestMap {
+  const latest = useRef(map)
+  useLayoutEffect(() => {
+    latest.current = map
+  }, [map])
+  const changed = useCallback(
+    (view: MapView) => {
+      latest.current = view
+      onChanged(view)
+    },
+    [onChanged],
+  )
+  return { latest, changed }
+}
+
 export interface PendingValue<T> {
   /** The choice while it is on its way, else the server's value. */
   value: T
