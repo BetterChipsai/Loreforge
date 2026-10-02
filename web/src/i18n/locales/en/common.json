@@ -397,7 +397,7 @@
   },
   "editor": {
     "placeholder": "Start writing. Type / for blocks, @ or [[ to link a page.",
-    "help": "Type / for headings, lists, tables and secret blocks. Type @ or [[ to link a page.",
+    "help": "Type / for headings, lists, tables, images and secret blocks. Type @ or [[ to link a page.",
     "toolbar": "Formatting",
     "bold": "Bold",
     "italic": "Italic",

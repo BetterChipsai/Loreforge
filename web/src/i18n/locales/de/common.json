@@ -397,7 +397,7 @@
   },
   "editor": {
     "placeholder": "Schreib los. / für Blöcke, @ oder [[ für einen Seitenlink.",
-    "help": "Tippe / für Überschriften, Listen, Tabellen und geheime Abschnitte. Tippe @ oder [[, um eine Seite zu verlinken.",
+    "help": "Tippe / für Überschriften, Listen, Tabellen, Bilder und geheime Abschnitte. Tippe @ oder [[, um eine Seite zu verlinken.",
     "toolbar": "Formatierung",
     "bold": "Fett",
     "italic": "Kursiv",

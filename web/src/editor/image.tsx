@@ -482,7 +482,8 @@ function ImageView({ node, selected, editor, getPos, updateAttributes }: ReactNo
                     <input
                       type="radio"
                       name={`${id}-size`}
-                      className="size-4 accent-[var(--verdigris)]"
+                      // 24px: inside the editor's text area they need the full touch-target size.
+                      className="size-6 accent-[var(--verdigris)]"
                       checked={size === option}
                       onChange={() => updateAttributes({ size: option })}
                     />
