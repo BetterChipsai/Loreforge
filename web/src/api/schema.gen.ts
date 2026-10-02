@@ -38,6 +38,48 @@ export interface paths {
         patch?: never;
         trace?: never;
     };
+    "/api/v1/assets": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        /** Every uploaded image, newest first (DM only). */
+        get: operations["listAssets"];
+        put?: never;
+        /**
+         * Uploads an image. It is checked, turned upright, reduced to a display size and a thumbnail,
+         *     and re-encoded without its metadata; the original is not kept. A new image is used nowhere, so
+         *     only DMs can fetch it until a page uses it.
+         */
+        post: operations["uploadAsset"];
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/api/v1/assets/{id}/{variant}": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        /**
+         * One file of an image. Players get it only while a page they can see uses the image where they
+         *     can see it; otherwise, as for a missing image, 404.
+         */
+        get: operations["getAssetFile"];
+        put?: never;
+        post?: never;
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
     "/api/v1/auth/login": {
         parameters: {
             query?: never;
@@ -709,6 +751,27 @@ export interface components {
             id: string;
             displayName: string;
         };
+        /**
+         * @description The two files kept for every asset.
+         * @enum {string}
+         */
+        AssetVariant: "thumb" | "display";
+        /** @description An uploaded image, as the DM's library shows it. */
+        AssetView: {
+            /** Format: uuid */
+            id: string;
+            filename: string;
+            format: components["schemas"]["ImageFormat"];
+            /**
+             * Format: int32
+             * @description The display file's size in pixels.
+             */
+            width: number;
+            /** Format: int32 */
+            height: number;
+            /** Format: date-time */
+            createdAt: string;
+        };
         /** @description Attitudes relative to the viewed page (SPEC §5.3: −3…+3 each way). */
         AttitudeView: {
             /**
@@ -904,6 +967,7 @@ export interface components {
             /** Format: uuid */
             parentId?: string | null;
             summary?: string | null;
+            image?: null | components["schemas"]["PageImageInput"];
             body?: null | components["schemas"]["RichTextDoc"];
             audience?: null | components["schemas"]["Audience"];
             tags?: string[] | null;
@@ -988,7 +1052,7 @@ export interface components {
              * @description Stable machine-readable code, e.g. `not_found`. Clients localize by code.
              * @enum {string}
              */
-            code: "not_found" | "method_not_allowed" | "unauthenticated" | "forbidden" | "csrf_rejected" | "invalid_credentials" | "rate_limited" | "busy" | "internal" | "unavailable" | "unsupported_media_type" | "invalid_json" | "invalid_body" | "payload_too_large" | "invalid_username" | "invalid_display_name" | "invalid_password" | "invalid_setup_token" | "already_set_up" | "username_taken" | "wrong_password" | "last_dm" | "user_inactive" | "reset_invalid" | "invite_invalid" | "invalid_title" | "invalid_summary" | "invalid_tag" | "invalid_universe_name" | "rich_text_invalid" | "rich_text_unsafe_link" | "rich_text_too_large" | "version_conflict" | "invalid_parent" | "invalid_universe" | "invalid_home_page" | "unknown_player" | "universe_not_empty" | "restore_widens" | "tag_exists" | "invalid_query" | "invalid_sheet" | "invalid_text" | "invalid_number" | "unknown_option" | "invalid_list" | "invalid_date" | "invalid_relation_page" | "relation_to_self" | "relation_source_kind" | "relation_target_kind" | "relation_target_rule" | "relation_cardinality" | "relation_exists" | "invalid_relation_label" | "invalid_descriptor" | "invalid_attitude" | "invalid_note" | "view_as_not_allowed" | "view_as_invalid" | "view_as_read_only";
+            code: "not_found" | "method_not_allowed" | "unauthenticated" | "forbidden" | "csrf_rejected" | "invalid_credentials" | "rate_limited" | "busy" | "internal" | "unavailable" | "unsupported_media_type" | "invalid_json" | "invalid_body" | "payload_too_large" | "invalid_username" | "invalid_display_name" | "invalid_password" | "invalid_setup_token" | "already_set_up" | "username_taken" | "wrong_password" | "last_dm" | "user_inactive" | "reset_invalid" | "invite_invalid" | "invalid_title" | "invalid_summary" | "invalid_tag" | "invalid_universe_name" | "rich_text_invalid" | "rich_text_unsafe_link" | "rich_text_too_large" | "version_conflict" | "invalid_parent" | "invalid_universe" | "invalid_home_page" | "unknown_player" | "universe_not_empty" | "restore_widens" | "tag_exists" | "invalid_query" | "invalid_sheet" | "invalid_text" | "invalid_number" | "unknown_option" | "invalid_list" | "invalid_date" | "invalid_relation_page" | "relation_to_self" | "relation_source_kind" | "relation_target_kind" | "relation_target_rule" | "relation_cardinality" | "relation_exists" | "invalid_relation_label" | "invalid_descriptor" | "invalid_attitude" | "invalid_note" | "invalid_image" | "unknown_asset" | "invalid_upload" | "unsupported_image" | "image_too_large" | "view_as_not_allowed" | "view_as_invalid" | "view_as_read_only";
             /** @description Short English description. Never contains internals. */
             message: string;
             /** @description For validation errors: the request field at fault (camelCase). */
@@ -1120,6 +1184,12 @@ export interface components {
         };
         /** @enum {string} */
         HiddenKind: "page" | "secretBlock" | "section" | "field" | "relation" | "relationNote";
+        /**
+         * @description The format of an asset's served files. Every upload is re-encoded: JPEG, or PNG when the image
+         *     has transparency (ADR-036).
+         * @enum {string}
+         */
+        ImageFormat: "jpeg" | "png";
         /** @description A date in the world's own calendar. */
         InWorldDate: {
             /**
@@ -1179,6 +1249,7 @@ export interface components {
             slug: string;
             kind: components["schemas"]["PageKind"];
             summary?: string | null;
+            image?: null | components["schemas"]["PageImage"];
         };
         /** @description What only DMs see about a page. */
         PageDmView: {
@@ -1210,6 +1281,23 @@ export interface components {
              *     never resolved silently.
              */
             relationConflicts: string[];
+        };
+        /**
+         * @description A page's image (SPEC §5.1 "portrait/cover image"): a character's portrait, a cover for other
+         *     kinds. It has no audience of its own: whoever sees the page sees it, like the summary (ADR-105).
+         */
+        PageImage: {
+            /** Format: uuid */
+            assetId: string;
+            /** @description Read out in place of the image. Absent: the page's title stands in. */
+            alt?: string | null;
+        };
+        /** @description An uploaded image to use as a page's image, with what a screen reader reads in its place. */
+        PageImageInput: {
+            /** Format: uuid */
+            assetId: string;
+            /** @description At most 500 characters on one line. Absent or blank: the page's title stands in. */
+            alt?: string | null;
         };
         /**
          * @description The kinds of page (SPEC §5.1). Every kind but the generic article has a typed sheet (§6).
@@ -1244,6 +1332,7 @@ export interface components {
             title: string;
             slug: string;
             summary?: string | null;
+            image?: null | components["schemas"]["PageImage"];
             body?: null | components["schemas"]["RichTextDoc"];
             sheet?: null | components["schemas"]["Sheet"];
             tags?: components["schemas"]["TagView"][];
@@ -1765,6 +1854,7 @@ export interface components {
             title?: string | null;
             /** @description `null` removes the summary. */
             summary?: string | null;
+            image?: null | components["schemas"]["PageImageInput"];
             body?: null | components["schemas"]["RichTextDoc"];
             tags?: string[] | null;
             /**
@@ -1819,6 +1909,14 @@ export interface components {
         UpdateUserRequest: {
             username?: string | null;
             displayName?: string | null;
+        };
+        /** @description The upload form. */
+        UploadAssetForm: {
+            /**
+             * Format: binary
+             * @description One PNG, JPEG, WebP or GIF image of at most `MAX_UPLOAD_MB`. SVG is refused.
+             */
+            file: string;
         };
         /** @description A user as shown in DM account management. */
         UserAdminView: {
@@ -2002,6 +2100,193 @@ export interface operations {
             };
             /** @description Too many attempts. */
             429: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorEnvelope"];
+                };
+            };
+        };
+    };
+    listAssets: {
+        parameters: {
+            query?: never;
+            header?: {
+                /** @description DMs only: the id of an active player to view the wiki as. Requests become read-only. */
+                "X-View-As"?: string;
+            };
+            path?: never;
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description The images. */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["AssetView"][];
+                };
+            };
+            /** @description `X-View-As` was sent by someone who isn't a DM, or doesn't name an active player. */
+            400: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorEnvelope"];
+                };
+            };
+            /** @description Not signed in, or the session has ended. */
+            401: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorEnvelope"];
+                };
+            };
+            /** @description Only DMs see the image library. */
+            403: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorEnvelope"];
+                };
+            };
+        };
+    };
+    uploadAsset: {
+        parameters: {
+            query?: never;
+            header?: {
+                /** @description DMs only: the id of an active player to view the wiki as. Requests become read-only. */
+                "X-View-As"?: string;
+            };
+            path?: never;
+            cookie?: never;
+        };
+        requestBody: {
+            content: {
+                "multipart/form-data": components["schemas"]["UploadAssetForm"];
+            };
+        };
+        responses: {
+            /** @description The stored image. */
+            201: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["AssetView"];
+                };
+            };
+            /** @description No file in the `file` field. Also: `X-View-As` was sent by someone who isn't a DM, or doesn't name an active player. */
+            400: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorEnvelope"];
+                };
+            };
+            /** @description Not signed in, or the session has ended. */
+            401: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorEnvelope"];
+                };
+            };
+            /** @description Only DMs upload images. Also: The request did not come from this site (its Origin doesn't match PUBLIC_URL), or a DM viewing as a player tried to change something (view-as is read-only). */
+            403: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorEnvelope"];
+                };
+            };
+            /** @description The file is larger than `MAX_UPLOAD_MB`. */
+            413: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorEnvelope"];
+                };
+            };
+            /** @description The request body is not JSON. */
+            415: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorEnvelope"];
+                };
+            };
+            /** @description Not a PNG, JPEG, WebP or GIF image, a damaged one, or one too large to process. */
+            422: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorEnvelope"];
+                };
+            };
+        };
+    };
+    getAssetFile: {
+        parameters: {
+            query?: never;
+            header?: {
+                /** @description DMs only: the id of an active player to view the wiki as. Requests become read-only. */
+                "X-View-As"?: string;
+            };
+            path: {
+                /** @description Asset id */
+                id: string;
+                /** @description Which size */
+                variant: components["schemas"]["AssetVariant"];
+            };
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description The image (JPEG, or PNG when it has transparency). */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "image/jpeg": number[];
+                    "image/png": number[];
+                };
+            };
+            /** @description `X-View-As` was sent by someone who isn't a DM, or doesn't name an active player. */
+            400: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorEnvelope"];
+                };
+            };
+            /** @description Not signed in, or the session has ended. */
+            401: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorEnvelope"];
+                };
+            };
+            /** @description No such image, or none the viewer can see. */
+            404: {
                 headers: {
                     [name: string]: unknown;
                 };

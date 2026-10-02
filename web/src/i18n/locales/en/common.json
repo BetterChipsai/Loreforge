@@ -307,7 +307,12 @@
     "invalid_relation_label": "Custom relations need a label and an inverse label of up to 60 characters.",
     "invalid_descriptor": "Keep the description to one line of at most 100 characters.",
     "invalid_attitude": "Attitudes run from −3 to +3.",
-    "invalid_note": "A note is too long. Shorten it."
+    "invalid_note": "A note is too long. Shorten it.",
+    "invalid_image": "Keep the image description to one line of at most 500 characters.",
+    "unknown_asset": "That image isn’t uploaded. Upload it again.",
+    "invalid_upload": "Choose one image file to upload.",
+    "unsupported_image": "Upload a PNG, JPEG, WebP or GIF image that isn’t damaged.",
+    "image_too_large": "That image is too large. Use one of at most 16384 pixels on a side and 50 megapixels."
   },
   "universe": {
     "openHome": "Open the home page: {{title}}",

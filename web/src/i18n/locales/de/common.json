@@ -307,7 +307,12 @@
     "invalid_relation_label": "Eigene Beziehungen brauchen eine Bezeichnung und eine Gegenbezeichnung mit höchstens 60 Zeichen.",
     "invalid_descriptor": "Halte die Beschreibung bei einer Zeile mit höchstens 100 Zeichen.",
     "invalid_attitude": "Haltungen reichen von −3 bis +3.",
-    "invalid_note": "Eine Notiz ist zu lang. Kürze sie."
+    "invalid_note": "Eine Notiz ist zu lang. Kürze sie.",
+    "invalid_image": "Halte die Bildbeschreibung bei einer Zeile mit höchstens 500 Zeichen.",
+    "unknown_asset": "Dieses Bild ist nicht hochgeladen. Lade es noch einmal hoch.",
+    "invalid_upload": "Wähle eine Bilddatei zum Hochladen.",
+    "unsupported_image": "Lade ein unbeschädigtes PNG-, JPEG-, WebP- oder GIF-Bild hoch.",
+    "image_too_large": "Das Bild ist zu groß. Nimm eines mit höchstens 16384 Pixeln pro Seite und 50 Megapixeln."
   },
   "universe": {
     "openHome": "Startseite öffnen: {{title}}",

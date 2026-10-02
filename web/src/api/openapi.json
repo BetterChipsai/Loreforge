@@ -228,6 +228,285 @@
         ]
       }
     },
+    "/api/v1/assets": {
+      "get": {
+        "tags": [
+          "assets"
+        ],
+        "summary": "Every uploaded image, newest first (DM only).",
+        "operationId": "listAssets",
+        "parameters": [
+          {
+            "name": "X-View-As",
+            "in": "header",
+            "description": "DMs only: the id of an active player to view the wiki as. Requests become read-only.",
+            "required": false,
+            "schema": {
+              "type": "string",
+              "format": "uuid"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "description": "The images.",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "type": "array",
+                  "items": {
+                    "$ref": "#/components/schemas/AssetView"
+                  }
+                }
+              }
+            }
+          },
+          "400": {
+            "description": "`X-View-As` was sent by someone who isn't a DM, or doesn't name an active player.",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorEnvelope"
+                }
+              }
+            }
+          },
+          "401": {
+            "description": "Not signed in, or the session has ended.",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorEnvelope"
+                }
+              }
+            }
+          },
+          "403": {
+            "description": "Only DMs see the image library.",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorEnvelope"
+                }
+              }
+            }
+          }
+        },
+        "security": [
+          {
+            "session": []
+          }
+        ]
+      },
+      "post": {
+        "tags": [
+          "assets"
+        ],
+        "summary": "Uploads an image. It is checked, turned upright, reduced to a display size and a thumbnail,\nand re-encoded without its metadata; the original is not kept. A new image is used nowhere, so\nonly DMs can fetch it until a page uses it.",
+        "operationId": "uploadAsset",
+        "parameters": [
+          {
+            "name": "X-View-As",
+            "in": "header",
+            "description": "DMs only: the id of an active player to view the wiki as. Requests become read-only.",
+            "required": false,
+            "schema": {
+              "type": "string",
+              "format": "uuid"
+            }
+          }
+        ],
+        "requestBody": {
+          "content": {
+            "multipart/form-data": {
+              "schema": {
+                "$ref": "#/components/schemas/UploadAssetForm"
+              }
+            }
+          },
+          "required": true
+        },
+        "responses": {
+          "201": {
+            "description": "The stored image.",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/AssetView"
+                }
+              }
+            }
+          },
+          "400": {
+            "description": "No file in the `file` field. Also: `X-View-As` was sent by someone who isn't a DM, or doesn't name an active player.",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorEnvelope"
+                }
+              }
+            }
+          },
+          "401": {
+            "description": "Not signed in, or the session has ended.",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorEnvelope"
+                }
+              }
+            }
+          },
+          "403": {
+            "description": "Only DMs upload images. Also: The request did not come from this site (its Origin doesn't match PUBLIC_URL), or a DM viewing as a player tried to change something (view-as is read-only).",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorEnvelope"
+                }
+              }
+            }
+          },
+          "413": {
+            "description": "The file is larger than `MAX_UPLOAD_MB`.",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorEnvelope"
+                }
+              }
+            }
+          },
+          "415": {
+            "description": "The request body is not JSON.",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorEnvelope"
+                }
+              }
+            }
+          },
+          "422": {
+            "description": "Not a PNG, JPEG, WebP or GIF image, a damaged one, or one too large to process.",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorEnvelope"
+                }
+              }
+            }
+          }
+        },
+        "security": [
+          {
+            "session": []
+          }
+        ]
+      }
+    },
+    "/api/v1/assets/{id}/{variant}": {
+      "get": {
+        "tags": [
+          "assets"
+        ],
+        "summary": "One file of an image. Players get it only while a page they can see uses the image where they\ncan see it; otherwise, as for a missing image, 404.",
+        "operationId": "getAssetFile",
+        "parameters": [
+          {
+            "name": "id",
+            "in": "path",
+            "description": "Asset id",
+            "required": true,
+            "schema": {
+              "type": "string",
+              "format": "uuid"
+            }
+          },
+          {
+            "name": "variant",
+            "in": "path",
+            "description": "Which size",
+            "required": true,
+            "schema": {
+              "$ref": "#/components/schemas/AssetVariant"
+            }
+          },
+          {
+            "name": "X-View-As",
+            "in": "header",
+            "description": "DMs only: the id of an active player to view the wiki as. Requests become read-only.",
+            "required": false,
+            "schema": {
+              "type": "string",
+              "format": "uuid"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "description": "The image (JPEG, or PNG when it has transparency).",
+            "content": {
+              "image/jpeg": {
+                "schema": {
+                  "type": "array",
+                  "items": {
+                    "type": "integer",
+                    "format": "int32",
+                    "minimum": 0
+                  }
+                }
+              },
+              "image/png": {
+                "schema": {
+                  "type": "array",
+                  "items": {
+                    "type": "integer",
+                    "format": "int32",
+                    "minimum": 0
+                  }
+                }
+              }
+            }
+          },
+          "400": {
+            "description": "`X-View-As` was sent by someone who isn't a DM, or doesn't name an active player.",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorEnvelope"
+                }
+              }
+            }
+          },
+          "401": {
+            "description": "Not signed in, or the session has ended.",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorEnvelope"
+                }
+              }
+            }
+          },
+          "404": {
+            "description": "No such image, or none the viewer can see.",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorEnvelope"
+                }
+              }
+            }
+          }
+        },
+        "security": [
+          {
+            "session": []
+          }
+        ]
+      }
+    },
     "/api/v1/auth/login": {
       "post": {
         "tags": [
@@ -4436,6 +4715,53 @@
           }
         }
       },
+      "AssetVariant": {
+        "type": "string",
+        "description": "The two files kept for every asset.",
+        "enum": [
+          "thumb",
+          "display"
+        ]
+      },
+      "AssetView": {
+        "type": "object",
+        "description": "An uploaded image, as the DM's library shows it.",
+        "required": [
+          "id",
+          "filename",
+          "format",
+          "width",
+          "height",
+          "createdAt"
+        ],
+        "properties": {
+          "id": {
+            "type": "string",
+            "format": "uuid"
+          },
+          "filename": {
+            "type": "string"
+          },
+          "format": {
+            "$ref": "#/components/schemas/ImageFormat"
+          },
+          "width": {
+            "type": "integer",
+            "format": "int32",
+            "description": "The display file's size in pixels.",
+            "minimum": 0
+          },
+          "height": {
+            "type": "integer",
+            "format": "int32",
+            "minimum": 0
+          },
+          "createdAt": {
+            "type": "string",
+            "format": "date-time"
+          }
+        }
+      },
       "AttitudeView": {
         "type": "object",
         "description": "Attitudes relative to the viewed page (SPEC §5.3: −3…+3 each way).",
@@ -4990,6 +5316,17 @@
               "null"
             ]
           },
+          "image": {
+            "oneOf": [
+              {
+                "type": "null"
+              },
+              {
+                "$ref": "#/components/schemas/PageImageInput",
+                "description": "The page's image: a portrait or cover (SPEC §5.1)."
+              }
+            ]
+          },
           "body": {
             "oneOf": [
               {
@@ -5329,6 +5666,11 @@
               "invalid_descriptor",
               "invalid_attitude",
               "invalid_note",
+              "invalid_image",
+              "unknown_asset",
+              "invalid_upload",
+              "unsupported_image",
+              "image_too_large",
               "view_as_not_allowed",
               "view_as_invalid",
               "view_as_read_only"
@@ -5646,6 +5988,14 @@
           "relationNote"
         ]
       },
+      "ImageFormat": {
+        "type": "string",
+        "description": "The format of an asset's served files. Every upload is re-encoded: JPEG, or PNG when the image\nhas transparency (ADR-036).",
+        "enum": [
+          "jpeg",
+          "png"
+        ]
+      },
       "InWorldDate": {
         "type": "object",
         "description": "A date in the world's own calendar.",
@@ -5828,6 +6178,17 @@
               "string",
               "null"
             ]
+          },
+          "image": {
+            "oneOf": [
+              {
+                "type": "null"
+              },
+              {
+                "$ref": "#/components/schemas/PageImage",
+                "description": "The page's image, for the preview card."
+              }
+            ]
           }
         }
       },
@@ -5917,6 +6278,47 @@
             "description": "Relations beyond their kind's limit (e.g. two birthplaces after a restore from the trash);\nnever resolved silently."
           }
         }
+      },
+      "PageImage": {
+        "type": "object",
+        "description": "A page's image (SPEC §5.1 \"portrait/cover image\"): a character's portrait, a cover for other\nkinds. It has no audience of its own: whoever sees the page sees it, like the summary (ADR-105).",
+        "required": [
+          "assetId"
+        ],
+        "properties": {
+          "assetId": {
+            "type": "string",
+            "format": "uuid"
+          },
+          "alt": {
+            "type": [
+              "string",
+              "null"
+            ],
+            "description": "Read out in place of the image. Absent: the page's title stands in."
+          }
+        }
+      },
+      "PageImageInput": {
+        "type": "object",
+        "description": "An uploaded image to use as a page's image, with what a screen reader reads in its place.",
+        "required": [
+          "assetId"
+        ],
+        "properties": {
+          "assetId": {
+            "type": "string",
+            "format": "uuid"
+          },
+          "alt": {
+            "type": [
+              "string",
+              "null"
+            ],
+            "description": "At most 500 characters on one line. Absent or blank: the page's title stands in."
+          }
+        },
+        "additionalProperties": false
       },
       "PageKind": {
         "type": "string",
@@ -6023,6 +6425,17 @@
             "type": [
               "string",
               "null"
+            ]
+          },
+          "image": {
+            "oneOf": [
+              {
+                "type": "null"
+              },
+              {
+                "$ref": "#/components/schemas/PageImage",
+                "description": "The page's image: a portrait or cover, seen by everyone who sees the page (ADR-105)."
+              }
             ]
           },
           "body": {
@@ -7592,6 +8005,17 @@
             ],
             "description": "`null` removes the summary."
           },
+          "image": {
+            "oneOf": [
+              {
+                "type": "null"
+              },
+              {
+                "$ref": "#/components/schemas/PageImageInput",
+                "description": "The page's image: a portrait or cover (SPEC §5.1). `null` removes it."
+              }
+            ]
+          },
           "body": {
             "oneOf": [
               {
@@ -7823,6 +8247,20 @@
         },
         "additionalProperties": false
       },
+      "UploadAssetForm": {
+        "type": "object",
+        "description": "The upload form.",
+        "required": [
+          "file"
+        ],
+        "properties": {
+          "file": {
+            "type": "string",
+            "format": "binary",
+            "description": "One PNG, JPEG, WebP or GIF image of at most `MAX_UPLOAD_MB`. SVG is refused."
+          }
+        }
+      },
       "UserAdminView": {
         "type": "object",
         "description": "A user as shown in DM account management.",
@@ -7910,6 +8348,10 @@
     {
       "name": "tags",
       "description": "Tag management for DMs."
+    },
+    {
+      "name": "assets",
+      "description": "Uploaded images and their files."
     }
   ]
 }
