@@ -33,12 +33,13 @@ pub struct RelationCandidate {
 }
 
 impl RelationCandidate {
-    /// The relation's effective audience; `None` when an endpoint is in the trash.
-    pub fn effective(&self) -> Option<Audience> {
+    /// What contains the relation: both endpoint pages (each narrowed by its universe) and the
+    /// gate each end puts on it. `None` when an endpoint is in the trash.
+    pub fn container(&self) -> Option<Audience> {
         if self.source.node.deleted || self.target.node.deleted {
             return None;
         }
-        let mut audience = self.record.audience.clone();
+        let mut audience = Audience::AllPlayers;
         for end in [&self.source, &self.target] {
             audience = audience.intersect(&effective_audience(&end.universe_audience, &end.node.audience));
             if let Some(gate) = &end.gate {
@@ -46,6 +47,13 @@ impl RelationCandidate {
             }
         }
         Some(audience)
+    }
+
+    /// The relation's effective audience: its own within its container; `None` when an endpoint
+    /// is in the trash.
+    pub fn effective(&self) -> Option<Audience> {
+        self.container()
+            .map(|container| self.record.audience.intersect(&container))
     }
 
     pub fn visible_to(&self, viewer: &Viewer) -> bool {
@@ -97,6 +105,9 @@ pub struct RelationDmView {
     pub audience: Audience,
     /// Own ∩ both pages ∩ the sections showing it on each page.
     pub effective_audience: Audience,
+    /// Both pages ∩ the sections showing it on each page, without its own audience: the editor
+    /// shows how a draft audience would be narrowed (INV-3).
+    pub container_audience: Audience,
     pub source_page_id: Uuid,
     pub target_page_id: Uuid,
     #[serde(skip_serializing_if = "Option::is_none")]
@@ -138,7 +149,8 @@ pub struct RelationView {
 /// Projects a relation for `viewer` as seen from `page`. `None` when the viewer may not see it
 /// or `page` isn't one of its ends.
 pub fn project_relation(viewer: &Viewer, page: Uuid, candidate: &RelationCandidate) -> Option<RelationView> {
-    let effective = candidate.effective()?;
+    let container = candidate.container()?;
+    let effective = candidate.record.audience.intersect(&container);
     if !effective.admits(viewer) {
         return None;
     }
@@ -190,6 +202,7 @@ pub fn project_relation(viewer: &Viewer, page: Uuid, candidate: &RelationCandida
             version: record.version,
             audience: record.audience.clone(),
             effective_audience: effective.clone(),
+            container_audience: container,
             source_page_id: record.source,
             target_page_id: record.target,
             custom_label: content.custom_label.clone(),
@@ -217,4 +230,105 @@ pub fn sort_relations(relations: &mut [RelationView]) {
             .then_with(|| a.other.title.to_lowercase().cmp(&b.other.title.to_lowercase()))
             .then_with(|| a.id.cmp(&b.id))
     });
+}
+
+#[cfg(test)]
+mod tests {
+    use time::OffsetDateTime;
+
+    use super::*;
+    use crate::accounts::Role;
+    use crate::pages::PageKind;
+    use crate::relations::RelationContent;
+
+    fn end(id: u128, audience: Audience, gate: Option<Audience>) -> RelationEnd {
+        RelationEnd {
+            node: PageNode {
+                id: Uuid::from_u128(id),
+                parent_id: None,
+                kind: PageKind::Character,
+                title: format!("page {id}"),
+                slug: format!("page-{id}"),
+                audience,
+                deleted: false,
+            },
+            universe_audience: Audience::AllPlayers,
+            gate,
+        }
+    }
+
+    fn candidate(own: Audience, source: RelationEnd, target: RelationEnd) -> RelationCandidate {
+        RelationCandidate {
+            record: RelationRecord {
+                id: Uuid::from_u128(100),
+                source: source.node.id,
+                target: target.node.id,
+                kind: RelationKind::SiblingOf,
+                content: RelationContent::default(),
+                audience: own,
+                version: 1,
+                created_at: OffsetDateTime::UNIX_EPOCH,
+                updated_at: OffsetDateTime::UNIX_EPOCH,
+            },
+            source,
+            target,
+        }
+    }
+
+    fn dm() -> Viewer {
+        Viewer::new(Uuid::from_u128(99), Role::Dm)
+    }
+
+    #[test]
+    fn the_container_is_both_pages_and_gates_without_the_relations_own_audience() {
+        let a = Uuid::from_u128(7);
+        let b = Uuid::from_u128(8);
+        // Own DM-only (the default) between a page all players see and one only A and B see,
+        // gated to A on the target's sheet.
+        let relation = candidate(
+            Audience::Dm,
+            end(1, Audience::AllPlayers, None),
+            end(2, Audience::players([a, b]), Some(Audience::players([a]))),
+        );
+        let view = project_relation(&dm(), Uuid::from_u128(1), &relation).expect("DMs see every relation");
+        let dm_view = view.dm.expect("DMs get the DM block");
+        assert_eq!(dm_view.audience, Audience::Dm);
+        assert_eq!(dm_view.effective_audience, Audience::Dm);
+        // The editor narrows a draft "All players" to A, not to the stored "DM only".
+        assert_eq!(dm_view.container_audience, Audience::players([a]));
+        assert_eq!(
+            dm_view.effective_audience,
+            dm_view.audience.intersect(&dm_view.container_audience)
+        );
+    }
+
+    #[test]
+    fn the_effective_audience_is_the_own_audience_within_the_container() {
+        let a = Uuid::from_u128(7);
+        let relation = candidate(
+            Audience::AllPlayers,
+            end(1, Audience::players([a]), None),
+            end(2, Audience::AllPlayers, None),
+        );
+        assert_eq!(relation.container(), Some(Audience::players([a])));
+        assert_eq!(relation.effective(), Some(Audience::players([a])));
+        let mut trashed = relation;
+        trashed.target.node.deleted = true;
+        assert_eq!(trashed.container(), None);
+        assert_eq!(trashed.effective(), None);
+    }
+
+    #[test]
+    fn players_get_no_dm_block_and_so_no_container() {
+        let player = Viewer::new(Uuid::from_u128(7), Role::Player);
+        let relation = candidate(
+            Audience::AllPlayers,
+            end(1, Audience::AllPlayers, None),
+            end(2, Audience::AllPlayers, None),
+        );
+        let view = project_relation(&player, Uuid::from_u128(2), &relation)
+            .expect("the relation is open to all players");
+        assert!(view.dm.is_none());
+        assert_eq!(view.direction, Direction::Incoming);
+    }
 }

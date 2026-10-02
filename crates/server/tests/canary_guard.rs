@@ -195,6 +195,7 @@ const NOT_HIDEABLE: &[(&str, &str)] = &[
     ("PageDmView.relationConflicts", DM_BLOCK),
     ("RelationDmView.audience", DM_BLOCK),
     ("RelationDmView.effectiveAudience", DM_BLOCK),
+    ("RelationDmView.containerAudience", DM_BLOCK),
     ("RelationDmView.sourcePageId", DM_BLOCK),
     ("RelationDmView.targetPageId", DM_BLOCK),
     ("RelationDmView.customLabel", DM_BLOCK),
