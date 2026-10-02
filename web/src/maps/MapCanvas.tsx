@@ -2,9 +2,9 @@ import 'leaflet/dist/leaflet.css'
 import './maps.css'
 
 import L from 'leaflet'
-import { type ReactNode, useEffect, useMemo, useState } from 'react'
+import { type ReactNode, useEffect, useMemo, useRef, useState } from 'react'
 import { useTranslation } from 'react-i18next'
-import { ImageOverlay, MapContainer, TileLayer, useMap, useMapEvents, ZoomControl } from 'react-leaflet'
+import { ImageOverlay, MapContainer, useMap, useMapEvents, ZoomControl } from 'react-leaflet'
 
 import { type MapImage, mapImageUrl, mapTileTemplate, type MapView } from '@/api/maps'
 import { cn } from '@/lib/cn'
@@ -19,6 +19,7 @@ import {
   toPixel,
   zoomRange,
 } from './mapCoords'
+import { QuietTileLayer } from './quietTileLayer'
 
 /** Where the map opens: a point in base-image pixels and a zoom relative to the native size. */
 export interface MapFocus {
@@ -69,19 +70,36 @@ function MapImageLayer({
   if (!image.tiled) {
     return <ImageOverlay url={mapImageUrl(image.id, 'image')} bounds={bounds} opacity={opacity} />
   }
-  const options = tileOptions(space, image)
-  return (
-    <TileLayer
-      url={mapTileTemplate(image.id)}
-      tileSize={L.point(options.tileSize.x, options.tileSize.y)}
-      zoomOffset={options.zoomOffset}
-      minNativeZoom={options.minNativeZoom}
-      maxNativeZoom={options.maxNativeZoom}
-      bounds={options.bounds}
-      noWrap
-      opacity={opacity}
-    />
-  )
+  return <Tiles image={image} space={space} opacity={opacity} />
+}
+
+/** A tiled image, through `QuietTileLayer`, so the CSP never sees a `data:` image. */
+function Tiles({ image, space, opacity }: { image: MapImage; space: MapSpace; opacity: number }) {
+  const leaflet = useMap()
+  const layer = useRef<L.TileLayer | null>(null)
+  const latestOpacity = useRef(opacity)
+  useEffect(() => {
+    latestOpacity.current = opacity
+    layer.current?.setOpacity(opacity)
+  }, [opacity])
+  useEffect(() => {
+    const options = tileOptions(space, image)
+    const created = new QuietTileLayer(mapTileTemplate(image.id), {
+      tileSize: L.point(options.tileSize.x, options.tileSize.y),
+      zoomOffset: options.zoomOffset,
+      minNativeZoom: options.minNativeZoom,
+      maxNativeZoom: options.maxNativeZoom,
+      bounds: options.bounds,
+      noWrap: true,
+      opacity: latestOpacity.current,
+    }).addTo(leaflet)
+    layer.current = created
+    return () => {
+      created.remove()
+      layer.current = null
+    }
+  }, [leaflet, image, space])
+  return null
 }
 
 function InitialView({ space, focus, map }: { space: MapSpace; focus?: MapFocus | null; map: MapView }) {
