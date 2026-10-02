@@ -50,7 +50,8 @@ export function useMapWrites(scope: ViewerScope): MapWrites {
   // Closing the tab mid-write loses it; leaving the editor waits for the answers.
   useUnsaved({
     unsaved: () => inFlight.current.size > 0,
-    settled: () => Promise.all([...inFlight.current]),
+    // Answered either way: a refused write is the field's to report, not a reason to stop.
+    settled: () => Promise.allSettled([...inFlight.current]),
   })
 
   const changed = useCallback((map: MapView, done?: string) => {

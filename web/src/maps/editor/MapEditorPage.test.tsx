@@ -387,6 +387,24 @@ describe('MapEditorPage', () => {
     await waitFor(() => expect(router.state.location.pathname).toBe('/maps/map'))
   })
 
+  it('asks before leaving when a save still under way is refused', async () => {
+    const user = userEvent.setup()
+    let refuse: (error: unknown) => void = () => undefined
+    api.updatePin.mockReturnValueOnce(new Promise<MapView>((_, reject) => (refuse = reject)))
+    api.updatePin.mockRejectedValue(new ApiRequestError(0, 'network', 'down'))
+    const { router } = renderPage()
+    await user.click(await screen.findByRole('button', { name: 'Click Emberfall' }))
+    act(() => description.onChange(ruins))
+    await waitFor(() => expect(api.updatePin).toHaveBeenCalledTimes(1), { timeout: 3000 })
+    await user.click(screen.getByRole('link', { name: 'View map' }))
+    // The save in flight is refused while leaving waits for it.
+    act(() => refuse(new ApiRequestError(0, 'network', 'down')))
+    expect(await screen.findByRole('dialog', { name: 'Leave without saving?' })).toBeInTheDocument()
+    expect(router.state.location.pathname).toBe('/')
+    await user.click(screen.getByRole('button', { name: 'Leave anyway' }))
+    await waitFor(() => expect(router.state.location.pathname).toBe('/maps/map'))
+  })
+
   it('has the browser warn before the tab closes while a save waits', async () => {
     const user = userEvent.setup()
     let saved: (view: MapView) => void = () => undefined

@@ -26,9 +26,10 @@ export function UnsavedChangesGuard({ children }: { children: ReactNode }) {
   const settle = useCallback(async () => {
     const all = [...sources.current]
     if (!all.some((source) => source.unsaved())) return true
-    // Everything first, then the answers: a choice sent now joins a queue that is waited for.
+    // Everything first, then the answers: a choice sent now joins a queue that is waited for. A
+    // refused answer still counts as one; what it leaves unsaved is asked about below.
     for (const source of all) source.flush?.()
-    await Promise.all(all.map((source) => source.settled?.() ?? Promise.resolve()))
+    await Promise.allSettled(all.map((source) => source.settled?.() ?? Promise.resolve()))
     return !anyUnsaved()
   }, [anyUnsaved])
 
