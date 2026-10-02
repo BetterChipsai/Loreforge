@@ -179,15 +179,29 @@ pub fn diff_snapshots(from: &RevisionSnapshot, to: &RevisionSnapshot) -> Vec<Dif
         .collect()
 }
 
+/// Counts every mentioned page and every map named in a field as visible: the widening check
+/// compares the slots' own audiences, so a reference must never drop out of both sides (a map
+/// field read as hidden could never widen).
+struct AllVisible;
+
+impl richtext::MentionVisibility for AllVisible {
+    fn is_visible(&self, _page_id: Uuid) -> bool {
+        true
+    }
+
+    fn map_visible(&self, _map_id: Uuid) -> bool {
+        true
+    }
+}
+
 /// What `player` can see of a snapshot's content, as units: body text, sheet text, and sheet
 /// values keyed by their slot.
 fn visible_units(snapshot: &RevisionSnapshot, player: &Viewer) -> HashSet<String> {
-    let all_visible = |_: Uuid| true;
-    let body = richtext::project(&snapshot.body, player, &Audience::AllPlayers, &all_visible);
+    let body = richtext::project(&snapshot.body, player, &Audience::AllPlayers, &AllVisible);
     let mut units: HashSet<String> = extract_text_units(&body).into_iter().collect();
     units.extend(image_units(&body, snapshot.image.as_ref()));
     if let Some(sheet) = snapshot.sheet() {
-        units.extend(sheet.visible_units(player, &Audience::AllPlayers, &all_visible));
+        units.extend(sheet.visible_units(player, &Audience::AllPlayers, &AllVisible));
     }
     units
 }

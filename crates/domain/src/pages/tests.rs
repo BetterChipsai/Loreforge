@@ -559,6 +559,28 @@ fn restoring_a_sheet_asks_before_showing_hidden_values() {
 }
 
 #[test]
+fn restoring_a_sheet_asks_before_showing_a_hidden_main_map() {
+    use crate::kinds::Sheet;
+    let map = Uuid::from_u128(0x600);
+    let snapshot = |main_map: Value| {
+        let sheet = Sheet::parse(PageKind::Region, json!({"quickFacts": {"mainMap": main_map}})).unwrap();
+        RevisionSnapshot::new("The Vale".into(), None, Doc::default(), vec![], None, Some(sheet))
+    };
+    let for_dm = snapshot(json!({"value": map, "audience": {"kind": "dm"}}));
+    let for_all = snapshot(json!({"value": map, "audience": {"kind": "allPlayers"}}));
+    let for_b = snapshot(json!({"value": map, "audience": {"kind": "players", "players": [B]}}));
+    // Players would learn which map is the region's main map.
+    assert!(restore_widens(&for_dm, &for_all));
+    assert!(restore_widens(&for_dm, &for_b));
+    // Narrowing, or the same audience, is not a widening.
+    assert!(!restore_widens(&for_all, &for_dm));
+    assert!(!restore_widens(&for_all, &for_all));
+    // Another map in the same slot is restored content, not a widening.
+    let other = snapshot(json!({"value": Uuid::from_u128(0x601), "audience": {"kind": "allPlayers"}}));
+    assert!(!restore_widens(&for_dm, &other));
+}
+
+#[test]
 fn restoring_a_sheet_asks_before_reopening_a_relation_gate() {
     use crate::kinds::Sheet;
     use crate::relations::{RelationCandidate, RelationContent, RelationEnd, RelationKind, RelationRecord};
