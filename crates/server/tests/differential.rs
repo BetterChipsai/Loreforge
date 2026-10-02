@@ -23,9 +23,21 @@ async fn hidden_and_missing_objects_answer_identically() {
         ids.page_dm,
         ids.page_trashed,
         ids.page_in_dm_universe,
+        // Images: on a DM-only page, in a DM-only block, used nowhere, on a trashed page.
+        ids.asset_page_dm,
+        ids.asset_secret_dm,
+        ids.asset_unused,
+        ids.asset_trashed,
     ];
     let mut hidden_from_b = hidden_from_a.clone();
-    hidden_from_b.extend([ids.universe_a, ids.page_a, ids.page_in_a_universe]);
+    hidden_from_b.extend([
+        ids.universe_a,
+        ids.page_a,
+        ids.page_in_a_universe,
+        ids.asset_page_a,
+        ids.asset_secret_a,
+        ids.asset_universe_a,
+    ]);
     let unknown = ids.unknown.to_string();
     for (cookie, hidden_ids) in [
         (fixture.world.a.cookie.clone(), hidden_from_a),
