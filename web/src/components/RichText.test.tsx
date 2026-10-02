@@ -1,7 +1,7 @@
 import '@/i18n'
 
 import { createMemoryHistory, createRootRoute, createRouter, RouterProvider } from '@tanstack/react-router'
-import { render, screen } from '@testing-library/react'
+import { fireEvent, render, screen } from '@testing-library/react'
 import userEvent from '@testing-library/user-event'
 import type { JSONContent } from '@tiptap/core'
 import { describe, expect, it } from 'vitest'
@@ -65,6 +65,15 @@ describe('images in rich text', () => {
     expect(img.closest('.seal')).not.toBeNull()
     expect(container.querySelectorAll('img')).toHaveLength(1)
   })
+
+  it('leave out a file that doesn’t load, keeping the caption', async () => {
+    const { container } = renderDoc([
+      image({ assetId: TOWER, alt: 'The old tower at dusk', caption: 'Seen from the bay' }),
+    ])
+    fireEvent.error(await screen.findByRole('img', { name: 'The old tower at dusk' }))
+    expect(container.querySelector('img')).toBeNull()
+    expect(screen.getByText('Seen from the bay')).toBeInTheDocument()
+  })
 })
 
 describe('mention previews', () => {
@@ -90,5 +99,16 @@ describe('mention previews', () => {
       'src',
       `/api/v1/assets/${FACE}/thumb`,
     )
+  })
+
+  it('show only the title and summary when the image doesn’t load', async () => {
+    const user = userEvent.setup()
+    renderDoc([mention], {
+      mentions: [{ ...target, summary: 'Keeps the harbor', image: { assetId: FACE, alt: 'A scarred face' } }],
+    })
+    await user.hover(await screen.findByRole('link', { name: 'the innkeeper' }))
+    fireEvent.error(await screen.findByRole('img', { name: 'A scarred face' }))
+    expect(screen.queryByRole('img')).toBeNull()
+    expect(screen.getByText('Keeps the harbor')).toBeInTheDocument()
   })
 })

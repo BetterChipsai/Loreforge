@@ -4,12 +4,12 @@ import { HoverCard } from 'radix-ui'
 import { Fragment, type ReactNode } from 'react'
 import { useTranslation } from 'react-i18next'
 
-import { assetUrl } from '@/api/assets'
 import { type Audience, pageHref } from '@/api/content'
 import type { components } from '@/api/schema.gen'
 import { IMAGE_SIZE_CLASS, readImageAttrs } from '@/editor/imageLayout'
 import { cn } from '@/lib/cn'
 
+import { AssetImage } from './assets/AssetImage'
 import { SealLabel } from './audience'
 
 type MentionTarget = components['schemas']['MentionTargetView']
@@ -144,19 +144,16 @@ function Block({ node, context }: { node: JSONContent; context: RichTextContext 
   }
 }
 
-/** An uploaded image (ADR-108). Without alt text it is decorative, so screen readers skip it. */
+/**
+ * An uploaded image (ADR-108). Without alt text it is decorative, so screen readers skip it. A
+ * file that doesn't load leaves only its caption.
+ */
 function Figure({ node }: { node: JSONContent }) {
   const image = readImageAttrs(node.attrs)
   if (!image) return null
   return (
     <figure className={cn('my-4', IMAGE_SIZE_CLASS[image.size])}>
-      <img
-        src={assetUrl(image.assetId, 'display')}
-        alt={image.alt ?? ''}
-        loading="lazy"
-        decoding="async"
-        className="h-auto w-full rounded-sm"
-      />
+      <AssetImage assetId={image.assetId} alt={image.alt ?? ''} className="h-auto w-full rounded-sm" />
       {image.caption ? (
         <figcaption className="mt-2 text-center font-sans text-sm text-muted">{image.caption}</figcaption>
       ) : null}
@@ -273,8 +270,10 @@ function Mention({ node, context }: { node: JSONContent; context: RichTextContex
           className="z-50 w-72 rounded-md border border-line bg-surface p-3 font-sans text-sm text-ink shadow-popover data-[state=open]:animate-fade-in"
         >
           {target.image ? (
-            <img
-              src={assetUrl(target.image.assetId, 'thumb')}
+            <AssetImage
+              assetId={target.image.assetId}
+              variant="thumb"
+              loading="eager"
               alt={target.image.alt || target.title}
               className="mb-2 h-36 w-full rounded-sm object-cover"
             />
