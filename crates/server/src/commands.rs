@@ -264,6 +264,15 @@ pub async fn reset_account_password(
     ))
 }
 
+/// A password read as one line of stdin: without its line ending, and without the byte-order mark
+/// Windows PowerShell puts in front of text piped to a program.
+fn stdin_password(line: &str) -> String {
+    line.strip_prefix('\u{feff}')
+        .unwrap_or(line)
+        .trim_end_matches(['\r', '\n'])
+        .to_owned()
+}
+
 /// Reads a password from the first line of stdin, or prompts twice without echo.
 pub(crate) fn read_password(from_stdin: bool) -> Result<String, CommandError> {
     if from_stdin {
@@ -271,7 +280,7 @@ pub(crate) fn read_password(from_stdin: bool) -> Result<String, CommandError> {
         std::io::stdin()
             .read_line(&mut line)
             .map_err(|err| CommandError::Input(format!("could not read the password from stdin: {err}")))?;
-        return Ok(line.trim_end_matches(['\r', '\n']).to_owned());
+        return Ok(stdin_password(&line));
     }
     let first = rpassword::prompt_password("New password: ")
         .map_err(|err| CommandError::Input(format!("could not read the password: {err}")))?;
@@ -349,6 +358,13 @@ async fn shutdown_signal() {
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn a_piped_password_loses_its_line_ending_and_a_byte_order_mark() {
+        assert_eq!(stdin_password("\u{feff}secret pass\r\n"), "secret pass");
+        assert_eq!(stdin_password("secret pass\n"), "secret pass");
+        assert_eq!(stdin_password("  spaced  \n"), "  spaced  ");
+    }
 
     #[test]
     fn wildcard_bind_addresses_map_to_loopback() {
