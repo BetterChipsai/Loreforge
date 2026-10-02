@@ -1,8 +1,8 @@
 //! The visibility predicate is written out in SQL in several queries (ADR-016): page lookup,
-//! search candidates, backlink candidates, mention targets, the tree skeleton and page lists. This
-//! test builds every combination of universe audience × page audience × trash, and checks that
-//! each endpoint backed by those queries shows each viewer exactly the pages an independent,
-//! hand-written rule says they may see.
+//! search candidates, backlink candidates, mention targets, the tree skeleton, page lists and the
+//! uses of an asset. This test builds every combination of universe audience × page audience ×
+//! trash, and checks that each endpoint backed by those queries shows each viewer exactly the
+//! pages (and image files) an independent, hand-written rule says they may see.
 
 #![allow(clippy::unwrap_used)]
 
@@ -11,7 +11,7 @@ mod common;
 use std::collections::BTreeSet;
 
 use axum::http::{Method, StatusCode};
-use common::{Actor, World, body_json, doc, everyone, mention, only};
+use common::{Actor, World, body_json, doc, everyone, image_block, mention, only};
 use serde_json::{Value, json};
 use uuid::Uuid;
 
@@ -211,6 +211,105 @@ async fn relations_agree_with_the_visibility_rule() {
             residents, expected_residents,
             "{who:?} residents follow visible relations"
         );
+    }
+}
+
+#[tokio::test]
+async fn asset_files_agree_with_the_visibility_rule() {
+    // A player may fetch an image's files iff a use of it is visible: universe ∩ page ∩ slot, the
+    // page outside the trash (ADR-107). Every probe page uses one image as its page image (the
+    // page's own audience) and one in a secret block of each audience, all players included.
+    let world = World::new().await;
+    let app = &world.app;
+
+    struct AssetProbe {
+        asset: Uuid,
+        universe: Aud,
+        page: Aud,
+        trashed: bool,
+        /// `None`: the page image, seen with the page.
+        slot: Option<Aud>,
+    }
+    impl AssetProbe {
+        fn visible_to(&self, who: Who) -> bool {
+            // DMs may fetch any image (ADR-107).
+            who == Who::Dm
+                || (!self.trashed
+                    && admits(self.universe, who)
+                    && admits(self.page, who)
+                    && self.slot.is_none_or(|slot| admits(slot, who)))
+        }
+    }
+
+    let mut probes = Vec::new();
+    for universe_audience in [Aud::All, Aud::A, Aud::AB, Aud::Dm] {
+        let universe = world
+            .universe(
+                &format!("{universe_audience:?}"),
+                json_audience(universe_audience, &world),
+            )
+            .await;
+        for audience in [Aud::Dm, Aud::All, Aud::A, Aud::B, Aud::AB] {
+            for trashed in [false, true] {
+                let cover = world.image("cover.png", 1).await;
+                let mut blocks = Vec::new();
+                let mut uses = vec![(cover, None)];
+                for slot in [Aud::Dm, Aud::All, Aud::A, Aud::B, Aud::AB] {
+                    let asset = world.image("block.png", 2).await;
+                    blocks.push(json!({"type": "secretBlock", "attrs": {"id": null,
+                        "audience": json_audience(slot, &world), "label": null},
+                        "content": [image_block(asset, "", "")]}));
+                    uses.push((asset, Some(slot)));
+                }
+                let id = world
+                    .page(
+                        universe,
+                        &format!("images {universe_audience:?} {audience:?} {trashed}"),
+                        json_audience(audience, &world),
+                        doc(blocks),
+                        None,
+                    )
+                    .await;
+                let response = world.update_page(id, json!({"image": {"assetId": cover}})).await;
+                assert_eq!(response.status(), StatusCode::OK);
+                if trashed {
+                    app.call(
+                        Method::DELETE,
+                        &format!("/api/v1/pages/{id}"),
+                        Some(&world.dm.cookie),
+                        None,
+                    )
+                    .await;
+                }
+                probes.extend(uses.into_iter().map(|(asset, slot)| AssetProbe {
+                    asset,
+                    universe: universe_audience,
+                    page: audience,
+                    trashed,
+                    slot,
+                }));
+            }
+        }
+    }
+
+    let viewers: [(Who, &Actor); 3] = [(Who::Dm, &world.dm), (Who::A, &world.a), (Who::B, &world.b)];
+    for (who, actor) in viewers {
+        for probe in &probes {
+            let status = app
+                .get_as(&format!("/api/v1/assets/{}/display", probe.asset), &actor.cookie)
+                .await
+                .status();
+            let expected = if probe.visible_to(who) {
+                StatusCode::OK
+            } else {
+                StatusCode::NOT_FOUND
+            };
+            assert_eq!(
+                status, expected,
+                "{who:?}: slot {:?} on a page for {:?} in {:?}, trashed {}",
+                probe.slot, probe.page, probe.universe, probe.trashed
+            );
+        }
     }
 }
 
