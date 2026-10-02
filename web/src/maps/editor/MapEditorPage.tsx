@@ -257,9 +257,11 @@ function MapEditor({ map, scope }: { map: MapView; scope: ViewerScope }) {
     [map.id, queryClient, scope, write, announce, t],
   )
 
-  const activate = useCallback((pin: PinView, additive: boolean) => {
+  // From the keyboard, a pin opened on its own takes focus to its panel (past every other marker).
+  const activate = useCallback((pin: PinView, additive: boolean, keyboard: boolean) => {
     setSelection((current) => clickPin(current, pin.id, additive))
     setTab('pins')
+    if (keyboard && !additive) setPanelFocus({ pin: pin.id, target: 'heading' })
   }, [])
 
   const switchFloor = (id: string | null) => {

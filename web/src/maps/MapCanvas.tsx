@@ -38,8 +38,11 @@ export interface MapCanvasProps {
   focus?: MapFocus | null
   /** The map region's accessible name. */
   label: string
-  /** Click on the map itself (not a pin), in base-image pixels (the editor adds pins this way). */
-  onMapClick?: (x: number, y: number) => void
+  /**
+   * Click on the map itself (not a pin), in base-image pixels (the editor adds pins this way). The
+   * browser's event says which keys were held and whether it was part of a double click.
+   */
+  onMapClick?: (x: number, y: number, event: MouseEvent) => void
   /** Pins and other map children; rendered only once the map has an image. */
   children?: ReactNode
   className?: string
@@ -158,18 +161,12 @@ function InitialView({ space, focus, map }: { space: MapSpace; focus?: MapFocus 
   return null
 }
 
-function ClickHandler({
-  space,
-  onMapClick,
-}: {
-  space: MapSpace
-  onMapClick?: (x: number, y: number) => void
-}) {
+function ClickHandler({ space, onMapClick }: { space: MapSpace; onMapClick?: MapCanvasProps['onMapClick'] }) {
   useMapEvents({
     click(event) {
       if (!onMapClick) return
       const { x, y } = toPixel(space, event.latlng.lat, event.latlng.lng)
-      if (x >= 0 && y >= 0 && x <= space.width && y <= space.height) onMapClick(x, y)
+      if (x >= 0 && y >= 0 && x <= space.width && y <= space.height) onMapClick(x, y, event.originalEvent)
     },
   })
   return null

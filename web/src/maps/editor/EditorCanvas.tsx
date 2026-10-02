@@ -12,12 +12,14 @@ import type { PinSelection } from './selection'
 
 /**
  * Hands the Leaflet map to the editor (for the current view, the centre and panning to a pin) and
- * turns off Shift-drag box zoom, since Shift-click selects pins here.
+ * turns off Shift-drag box zoom, since Shift-click selects pins here, and double-click zoom, since
+ * a click adds a pin here.
  */
 function LeafletBridge({ onReady }: { onReady: (map: LeafletMap | null) => void }) {
   const leaflet = useMap()
   useEffect(() => {
     leaflet.boxZoom.disable()
+    leaflet.doubleClickZoom.disable()
     onReady(leaflet)
     return () => onReady(null)
   }, [leaflet, onReady])
@@ -34,9 +36,16 @@ export interface EditorCanvasProps {
   overlayIds: ReadonlySet<string>
   selection: PinSelection
   label: string
+  /**
+   * A plain click on the map. Clicks with Shift, Ctrl or Cmd held (meant for selecting pins) and
+   * the second click of a double click add nothing.
+   */
   onMapClick: (x: number, y: number) => void
-  /** A pin was clicked (or Enter pressed on it); `additive` with Shift, Ctrl or Cmd held. */
-  onActivate: (pin: PinView, additive: boolean) => void
+  /**
+   * A pin was clicked (or Enter pressed on it); `additive` with Shift, Ctrl or Cmd held,
+   * `keyboard` when it came from a key.
+   */
+  onActivate: (pin: PinView, additive: boolean, keyboard: boolean) => void
   onMove: (pin: PinView, x: number, y: number) => void
   onLeaflet: (map: LeafletMap | null) => void
   className?: string
@@ -65,8 +74,15 @@ export function EditorCanvas({
   // Click, Enter or Space selects a pin; with Shift, Ctrl or Cmd held, it adds the pin.
   const activate = useCallback(
     (pin: PinView, _element: HTMLElement, event: MouseEvent | KeyboardEvent) =>
-      latest.current(pin, additive(event)),
+      latest.current(pin, additive(event), event.type === 'keydown'),
     [],
+  )
+  const mapClick = useCallback(
+    (x: number, y: number, event: MouseEvent) => {
+      if (additive(event) || event.detail > 1) return
+      onMapClick(x, y)
+    },
+    [onMapClick],
   )
   const image = map.image
   const space = useMemo(() => (image ? mapSpace(image) : null), [image])
@@ -80,7 +96,7 @@ export function EditorCanvas({
         floorId={floorId}
         overlayIds={overlayIds}
         label={label}
-        onMapClick={onMapClick}
+        onMapClick={mapClick}
         className="size-full"
       >
         <LeafletBridge onReady={onLeaflet} />

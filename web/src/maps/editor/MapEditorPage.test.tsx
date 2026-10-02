@@ -34,7 +34,7 @@ vi.mock('@/api/users', () => ({ usePlayers: () => ({ players: [], names: new Map
 vi.mock('@/editor/RichTextEditor', () => ({ RichTextEditor: () => null }))
 
 // Leaflet doesn't lay out in jsdom. The stand-in canvas offers what the real one does: a click on
-// the map, and per pin a click, a Shift-click and a drag.
+// the map, and per pin a click, a Shift-click, Enter and a drag.
 vi.mock('./EditorCanvas', async () => {
   const { pinsOn } = await import('./editorModel')
   return {
@@ -50,7 +50,7 @@ vi.mock('./EditorCanvas', async () => {
       floorId: string | null
       selection: { ids: ReadonlySet<string> }
       onMapClick: (x: number, y: number) => void
-      onActivate: (pin: PinView, additive: boolean) => void
+      onActivate: (pin: PinView, additive: boolean, keyboard: boolean) => void
       onMove: (pin: PinView, x: number, y: number) => void
     }) => (
       <div data-testid="canvas">
@@ -64,11 +64,14 @@ vi.mock('./EditorCanvas', async () => {
             data-x={pin.x}
             data-selected={selection.ids.has(pin.id)}
           >
-            <button type="button" onClick={() => onActivate(pin, false)}>
+            <button type="button" onClick={() => onActivate(pin, false, false)}>
               Click {pin.label}
             </button>
-            <button type="button" onClick={() => onActivate(pin, true)}>
+            <button type="button" onClick={() => onActivate(pin, true, false)}>
               Shift-click {pin.label}
+            </button>
+            <button type="button" onClick={() => onActivate(pin, false, true)}>
+              Press Enter on {pin.label}
             </button>
             <button type="button" onClick={() => onMove(pin, 5, 6)}>
               Drag {pin.label}
@@ -200,6 +203,15 @@ describe('MapEditorPage', () => {
     await user.keyboard('{Escape}')
     expect(screen.queryByRole('heading', { name: '2 pins selected' })).not.toBeInTheDocument()
     expect(screen.getByTestId('pin-a')).toHaveAttribute('data-selected', 'false')
+  })
+
+  it('takes focus to the panel of a pin opened from the keyboard', async () => {
+    const user = userEvent.setup()
+    renderPage()
+    await user.click(await screen.findByRole('button', { name: 'Press Enter on Old tower' }))
+    const heading = screen.getByRole('heading', { name: 'Edit pin' })
+    await waitFor(() => expect(heading).toHaveFocus())
+    expect(screen.getByRole('textbox', { name: 'Label' })).toHaveValue('Old tower')
   })
 
   it('selects several pins from the list with the keyboard', async () => {

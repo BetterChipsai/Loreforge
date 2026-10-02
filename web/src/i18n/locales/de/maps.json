@@ -5,6 +5,7 @@
   "zoomOut": "Verkleinern",
   "noImage": "Diese Karte hat noch kein Bild.",
   "baseLabel": "Grundkarte",
+  "pinSealed": "{{label}}, nicht alle Spieler sehen diesen Pin",
   "layerKinds": {
     "floor": "Ebene",
     "overlay": "Überlagerung"

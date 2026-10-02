@@ -1,6 +1,7 @@
 import L, { type LeafletEvent, type LeafletKeyboardEvent, type LeafletMouseEvent } from 'leaflet'
-import { memo, useMemo, useState } from 'react'
+import { memo, useEffect, useMemo, useRef, useState } from 'react'
 import { createPortal } from 'react-dom'
+import { useTranslation } from 'react-i18next'
 import { Marker } from 'react-leaflet'
 
 import type { PinGroupView, PinView } from '@/api/maps'
@@ -16,9 +17,12 @@ export interface PinMarkerProps {
   space: MapSpace
   /** Drawn larger and above the rest: a deep link's target or a search match. */
   highlighted?: boolean
-  /** Part of the DM's selection. */
+  /**
+   * Part of the DM's selection. Given at all (in the editor), the pin is a toggle button that says
+   * whether it is selected (`aria-pressed`).
+   */
   selected?: boolean
-  /** Not every player can see it: drawn with the seal (DESIGN.md), for DMs only. */
+  /** Not every player can see it: drawn with the seal (DESIGN.md) and said in its name, for DMs only. */
   sealed?: boolean
   draggable?: boolean
   /**
@@ -43,14 +47,26 @@ export const PinMarker = memo(function PinMarker({
   group,
   space,
   highlighted = false,
-  selected = false,
+  selected,
   sealed = false,
   draggable = false,
   onActivate,
   onMove,
   onHover,
 }: PinMarkerProps) {
+  const { t } = useTranslation('maps')
   const [element] = useState(() => document.createElement('div'))
+  // Leaflet's own element is the button (`role=button`, focusable): its state and name go there.
+  const marker = useRef<L.Marker>(null)
+  const name = sealed ? t('pinSealed', { label: pin.label }) : null
+  useEffect(() => {
+    const button = marker.current?.getElement()
+    if (!button) return
+    if (selected === undefined) button.removeAttribute('aria-pressed')
+    else button.setAttribute('aria-pressed', String(selected))
+    if (name) button.setAttribute('aria-label', name)
+    else button.removeAttribute('aria-label')
+  }, [selected, name])
   const icon = useMemo(
     () => L.divIcon({ html: element, className: 'lf-pin-icon', iconSize: [32, 32], iconAnchor: [16, 16] }),
     [element],
@@ -83,6 +99,7 @@ export const PinMarker = memo(function PinMarker({
   return (
     <>
       <Marker
+        ref={marker}
         position={position}
         icon={icon}
         keyboard
