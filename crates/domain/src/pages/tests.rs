@@ -358,6 +358,25 @@ fn the_dm_sees_what_is_still_hidden() {
 }
 
 #[test]
+fn a_hidden_image_reads_as_its_alt_text_in_still_hidden() {
+    let fixture = Fixture::new(Audience::AllPlayers, vec![]);
+    let ledger = json!({"type": "image", "attrs": {"assetId": Uuid::from_u128(0xa55e7),
+        "alt": "A ledger page listing night arrivals", "caption": "Kept behind the bar", "size": "medium"}});
+    let page = record(
+        1,
+        Audience::AllPlayers,
+        doc(json!([
+            paragraph("open"),
+            {"type": "secretBlock", "attrs": {"id": null, "audience": {"kind": "dm"}, "label": null},
+             "content": [ledger]},
+        ])),
+    );
+    let view = fixture.project(&dm(), &page).unwrap();
+    let hidden = view["dm"]["stillHidden"].as_array().unwrap();
+    assert_eq!(hidden[0]["excerpt"], "A ledger page listing night arrivals");
+}
+
+#[test]
 fn search_matches_only_visible_titles() {
     let candidate = |id: u128, title: &str, audience: Audience| SearchCandidate {
         node: PageNode {
@@ -691,6 +710,44 @@ fn diffs_show_what_restoring_changes() {
             "Removed new line",
             "Added > sum",
             "Added old line"
+        ]
+    );
+}
+
+#[test]
+fn diffs_name_images_by_a_short_label() {
+    use crate::kinds::Sheet;
+    // UUIDv7s uploaded in the same minute share their first digits; the label takes the last.
+    let first = Uuid::from_u128(0x0199_8a3c_0000_7000_8000_0000_1111_1111);
+    let second = Uuid::from_u128(0x0199_8a3c_0000_7000_8000_0000_2222_2222);
+    let snapshot = |asset: Uuid| {
+        let virtues = json!({"type": "doc", "content": [image_block(asset)]});
+        let sheet = Sheet::parse(
+            PageKind::Character,
+            json!({"personality": {"virtues": {"value": virtues}}}),
+        )
+        .unwrap();
+        RevisionSnapshot::new(
+            "Tower".into(),
+            None,
+            doc(json!([image_block(asset)])),
+            vec![],
+            Some(PageImage::parse(asset, Some("The tower")).unwrap()),
+            Some(sheet),
+        )
+    };
+    let changed: Vec<String> = diff_snapshots(&snapshot(first), &snapshot(second))
+        .into_iter()
+        .filter(|line| line.kind == DiffKind::Added)
+        .map(|line| line.text)
+        .collect();
+    // Swapping an image without alt text shows, in the body and in the sheet alike.
+    assert_eq!(
+        changed,
+        [
+            "Image 22222222: The tower",
+            "[image 22222222: ]",
+            "personality.virtues: [image 22222222: ]"
         ]
     );
 }

@@ -19,7 +19,7 @@ use crate::kinds::Sheet;
 use crate::relations::{
     RelationCandidate, RelationKind, RelationNotes, RelationView, project_relation, sort_relations,
 };
-use crate::richtext::{self, Doc, extract_refs, extract_text_lines, mentioned_pages};
+use crate::richtext::{self, Doc, extract_refs, extract_text_units, mentioned_pages};
 use crate::sheets::{SlotRef, merge_refs};
 use crate::universes::UniverseRecord;
 use crate::viewer::Viewer;
@@ -671,7 +671,9 @@ fn dm_view(
     for secret in page.body.secret_blocks() {
         let effective = Audience::narrow(Some(&secret.audience), page_audience);
         if effective != Audience::AllPlayers {
-            let lines = extract_text_lines(&Doc {
+            // Readable text only (an image gives its alt text and caption, never its id), like
+            // the sheet's hidden slots.
+            let text = extract_text_units(&Doc {
                 blocks: secret.content.clone(),
             });
             still_hidden.push(StillHiddenView {
@@ -679,7 +681,7 @@ fn dm_view(
                 id: secret.id,
                 slot: None,
                 label: secret.label.clone(),
-                excerpt: excerpt(&lines),
+                excerpt: excerpt(&text),
                 audience: secret.audience.clone(),
                 effective_audience: effective,
             });

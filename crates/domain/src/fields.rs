@@ -13,7 +13,7 @@ use uuid::Uuid;
 use crate::audience::Audience;
 use crate::dates::InWorldDate;
 use crate::gated::Gated;
-use crate::richtext::{self, Doc, ImageRef, MentionRef, MentionVisibility, SecretBlock};
+use crate::richtext::{self, Doc, Image, ImageRef, MentionRef, MentionVisibility, SecretBlock};
 use crate::viewer::Viewer;
 
 /// The field types (SPEC §6 general rules). Map references arrive in M6. No kind has an image field
@@ -252,7 +252,7 @@ pub trait FieldValue: Clone + PartialEq + Serialize + DeserializeOwned {
     }
 
     /// Every image used in the value, hidden or not.
-    fn images(&self) -> Vec<Uuid> {
+    fn images(&self) -> Vec<&Image> {
         Vec::new()
     }
 
@@ -352,11 +352,8 @@ impl FieldValue for Doc {
         richtext::extract_image_refs(self)
     }
 
-    fn images(&self) -> Vec<Uuid> {
+    fn images(&self) -> Vec<&Image> {
         Doc::images(self)
-            .into_iter()
-            .map(|image| image.asset_id)
-            .collect()
     }
 
     fn text_units(&self) -> Vec<String> {
@@ -672,7 +669,7 @@ pub trait AnySlot {
     /// Images inside the value, with slot audiences local to the field (field ∩ secret block).
     fn image_refs(&self, meta: &FieldMeta) -> Vec<ImageRef>;
     /// Every image inside the value, hidden or not.
-    fn images(&self) -> Vec<Uuid>;
+    fn images(&self) -> Vec<&Image>;
     fn text_units(&self) -> Vec<String>;
     fn value_units(&self) -> Vec<String>;
     fn accounts(&self) -> Vec<Uuid>;
@@ -765,7 +762,7 @@ impl<V: FieldValue> AnySlot for Gated<V> {
             .collect()
     }
 
-    fn images(&self) -> Vec<Uuid> {
+    fn images(&self) -> Vec<&Image> {
         self.value.as_ref().map(FieldValue::images).unwrap_or_default()
     }
 

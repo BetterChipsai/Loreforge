@@ -12,7 +12,7 @@ mod validate;
 
 pub use extract::{
     ImageRef, MentionRef, extract_image_refs, extract_refs, extract_text_lines, extract_text_units,
-    mentioned_pages, merge_image_refs,
+    image_label, image_line, mentioned_pages, merge_image_refs,
 };
 pub use model::{
     Block, Doc, Image, ImageSize, Inline, Link, ListItem, Marks, Mention, SecretBlock, TableCell, TableRow,

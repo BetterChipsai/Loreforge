@@ -14,7 +14,7 @@ use crate::audience::Audience;
 use crate::fields::SectionFields;
 use crate::kinds::{Sheet, StoredSheet};
 use crate::relations::{RelationCandidate, RelationKind, Side};
-use crate::richtext::{self, Doc, extract_text_lines, extract_text_units};
+use crate::richtext::{self, Doc, extract_text_lines, extract_text_units, image_label};
 use crate::viewer::Viewer;
 use crate::visibility::Projected;
 
@@ -80,7 +80,11 @@ impl RevisionSnapshot {
         }
         if let Some(image) = &self.image {
             let alt = image.alt.as_deref().unwrap_or("");
-            lines.push(format!("Image {}: {alt}", image.asset_id).trim_end().to_owned());
+            lines.push(
+                format!("Image {}: {alt}", image_label(image.asset_id))
+                    .trim_end()
+                    .to_owned(),
+            );
         }
         lines.extend(extract_text_lines(&self.body));
         if let Some(sheet) = self.sheet() {

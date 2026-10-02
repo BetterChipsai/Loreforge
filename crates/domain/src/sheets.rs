@@ -17,7 +17,7 @@ use uuid::Uuid;
 use crate::audience::Audience;
 use crate::fields::{AnySection, AnySlot, FactValue, FieldError, FieldMeta, SheetSections};
 use crate::relations::{RelationField, RelationKind, Side};
-use crate::richtext::{ImageRef, MentionRef, MentionVisibility, merge_image_refs};
+use crate::richtext::{ImageRef, MentionRef, MentionVisibility, image_line, merge_image_refs};
 use crate::viewer::Viewer;
 
 /// A slot (a section, or a field in it) that is shown only while another field has a given
@@ -268,6 +268,7 @@ pub fn sheet_images<S: SheetSpec>(sheet: &S) -> BTreeSet<Uuid> {
         .into_iter()
         .flat_map(|section| section.slots())
         .flat_map(|slot| slot.images())
+        .map(|image| image.asset_id)
         .collect()
 }
 
@@ -454,7 +455,11 @@ fn units<S: SheetSpec>(sheet: &S) -> Vec<String> {
         for (meta, slot) in group.fields.iter().zip(section.slots()) {
             out.extend(slot.text_units());
             // Unkeyed like text, so an image moved out of a hidden slot is caught too.
-            out.extend(slot.images().into_iter().map(|id| format!("image:{id}")));
+            out.extend(
+                slot.images()
+                    .into_iter()
+                    .map(|image| format!("image:{}", image.asset_id)),
+            );
             out.extend(
                 slot.value_units()
                     .into_iter()
@@ -490,8 +495,9 @@ fn describe(audience: &Audience) -> String {
     }
 }
 
-/// Readable lines for revision diffs: every value by slot, and every audience set on a section or
-/// field (revisions are DM-only, so audiences may show here).
+/// Readable lines for revision diffs: every value by slot, every image (named like the body's, so
+/// swapping one without alt text shows), and every audience set on a section or field (revisions
+/// are DM-only, so audiences may show here).
 pub fn diff_lines<S: SheetSpec>(sheet: &S) -> Vec<String> {
     let mut out = Vec::new();
     for (group, section) in S::GROUPS.iter().zip(sheet.sections()) {
@@ -505,6 +511,11 @@ pub fn diff_lines<S: SheetSpec>(sheet: &S) -> Vec<String> {
                 values
                     .into_iter()
                     .map(|value| format!("{}.{}: {value}", group.key, meta.key)),
+            );
+            out.extend(
+                slot.images()
+                    .into_iter()
+                    .map(|image| format!("{}.{}: {}", group.key, meta.key, image_line(image))),
             );
             if let Some(audience) = slot.own_audience() {
                 out.push(format!(

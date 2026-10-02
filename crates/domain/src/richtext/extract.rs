@@ -4,7 +4,7 @@ use std::collections::{BTreeMap, BTreeSet};
 
 use uuid::Uuid;
 
-use super::model::{Block, Doc, Inline, collect_images};
+use super::model::{Block, Doc, Image, Inline, collect_images};
 use crate::audience::Audience;
 
 /// A page referenced from a document, with the audience of the slot it sits in *inside* the
@@ -218,15 +218,7 @@ fn block_lines(block: &Block, prefix: &str, out: &mut Vec<String>) {
             }
         }
         Block::HorizontalRule => out.push(format!("{prefix}---")),
-        Block::Image(image) => {
-            let alt = image.alt.as_deref().unwrap_or("");
-            let caption = image.caption.as_deref().unwrap_or("");
-            out.push(
-                format!("{prefix}[image {}: {alt}] {caption}", image.asset_id)
-                    .trim_end()
-                    .to_owned(),
-            );
-        }
+        Block::Image(image) => out.push(format!("{prefix}{}", image_line(image))),
         Block::Table(rows) => {
             for row in rows {
                 let cells: Vec<String> = row
@@ -255,6 +247,22 @@ fn block_lines(block: &Block, prefix: &str, out: &mut Vec<String>) {
             }
         }
     }
+}
+
+/// How revision diffs name an image: 8 hex digits of its asset id, taken from the id's random end
+/// (a UUIDv7 starts with its timestamp, which images uploaded within a minute share).
+pub fn image_label(asset: Uuid) -> String {
+    let hex = asset.simple().to_string();
+    hex[hex.len() - 8..].to_owned()
+}
+
+/// An image as a line of a revision diff: `[image <label>: <alt>] <caption>`.
+pub fn image_line(image: &Image) -> String {
+    let alt = image.alt.as_deref().unwrap_or("");
+    let caption = image.caption.as_deref().unwrap_or("");
+    format!("[image {}: {alt}] {caption}", image_label(image.asset_id))
+        .trim_end()
+        .to_owned()
 }
 
 fn inline_text(inlines: &[Inline]) -> String {
@@ -333,6 +341,28 @@ mod tests {
         assert_eq!(
             extract_text_lines(&doc),
             vec!["## Title", "- one", "[secret: players]", "  hidden"]
+        );
+    }
+
+    #[test]
+    fn images_are_named_by_a_short_label() {
+        let asset = Uuid::from_u128(0x0199_8a3c_0000_7000_8000_0000_4455_6677);
+        let image = |alt: Option<&str>, caption: Option<&str>| json!({"type": "image", "attrs": {"assetId": asset, "alt": alt, "caption": caption, "size": "medium"}});
+        let doc = validate(
+            &json!({"type": "doc", "content": [
+                image(Some("A tower"), Some("Seen from the bay")),
+                secret(&[A], image(None, None)),
+            ]}),
+            Profile::Full,
+        )
+        .unwrap();
+        assert_eq!(
+            extract_text_lines(&doc),
+            vec![
+                "[image 44556677: A tower] Seen from the bay",
+                "[secret: players]",
+                "  [image 44556677: ]"
+            ]
         );
     }
 }
