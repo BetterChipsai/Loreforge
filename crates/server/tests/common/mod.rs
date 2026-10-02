@@ -621,6 +621,36 @@ pub fn test_map_png(width: u32, height: u32, seed: u16) -> Vec<u8> {
     bytes.into_inner()
 }
 
+/// A JPEG of `width` × `height` stored pixels tagged EXIF orientation 6 ("turn 90° clockwise"),
+/// as phones write photos taken upright: it shows as `height` × `width`.
+pub fn turned_jpeg(width: u32, height: u32, seed: u16) -> Vec<u8> {
+    let [low, high] = seed.to_le_bytes();
+    let image = image::RgbImage::from_fn(width, height, |x, y| {
+        let x = u8::try_from(x % 256).unwrap();
+        let y = u8::try_from(y % 256).unwrap();
+        image::Rgb([low.wrapping_add(x), high.wrapping_add(y), x ^ y])
+    });
+    let mut plain = std::io::Cursor::new(Vec::new());
+    image.write_to(&mut plain, image::ImageFormat::Jpeg).unwrap();
+    let plain = plain.into_inner();
+    // A little-endian TIFF block with one directory entry: orientation (0x0112), SHORT, 6.
+    let mut exif = b"Exif\0\0II*\0".to_vec();
+    exif.extend_from_slice(&8u32.to_le_bytes());
+    exif.extend_from_slice(&1u16.to_le_bytes());
+    exif.extend_from_slice(&0x0112u16.to_le_bytes());
+    exif.extend_from_slice(&3u16.to_le_bytes());
+    exif.extend_from_slice(&1u32.to_le_bytes());
+    exif.extend_from_slice(&6u32.to_le_bytes());
+    exif.extend_from_slice(&0u32.to_le_bytes());
+    // An APP1 segment right after the start-of-image marker, as cameras write it.
+    let mut tagged = plain[..2].to_vec();
+    tagged.extend_from_slice(&[0xFF, 0xE1]);
+    tagged.extend_from_slice(&u16::try_from(exif.len() + 2).unwrap().to_be_bytes());
+    tagged.extend_from_slice(&exif);
+    tagged.extend_from_slice(&plain[2..]);
+    tagged
+}
+
 /// An image block (TipTap JSON).
 pub fn image_block(asset: Uuid, alt: &str, caption: &str) -> Value {
     json!({"type": "image", "attrs": {"assetId": asset, "alt": alt, "caption": caption, "size": "medium"}})

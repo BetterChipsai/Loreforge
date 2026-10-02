@@ -167,6 +167,16 @@ fn visible(piece: DynamicImage, premultiplied: bool) -> DynamicImage {
     }
 }
 
+/// What processing made of an upload: the files' format and the image's size as they show it,
+/// upright (EXIF orientation applied). The image row takes this size, since tiles, pins and views
+/// are all laid out in it.
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub struct Built {
+    pub format: ImageFormat,
+    pub width: u32,
+    pub height: u32,
+}
+
 /// Decodes `source` once and writes every file of the image into `out`: `thumb`, and `image` or
 /// `tiles/<z>/<x>/<y>`. Reports progress in percent and stops early when `cancelled` says so.
 /// Blocking and memory-heavy: run it on a blocking thread while holding the image semaphore.
@@ -178,9 +188,14 @@ pub fn build(
     out: &Path,
     cancelled: &dyn Fn() -> bool,
     progress: &dyn Fn(u8),
-) -> Result<ImageFormat, BuildError> {
+) -> Result<Built, BuildError> {
     let image = assets::decode(source, &MAP_LIMITS)?;
     let format = assets::format_for(&image);
+    let built = Built {
+        format,
+        width: image.width(),
+        height: image.height(),
+    };
     std::fs::create_dir_all(out)?;
     let write_thumb = |image: &DynamicImage| -> Result<(), BuildError> {
         let thumb = assets::fit(image, assets::THUMB_SIDE)?;
@@ -198,7 +213,7 @@ pub fn build(
             &assets::encode(&image, format)?.bytes,
         )?;
         progress(100);
-        return Ok(format);
+        return Ok(built);
     };
 
     let total = layout.tiles().count().max(1);
@@ -251,7 +266,7 @@ pub fn build(
             }
         }
     }
-    Ok(format)
+    Ok(built)
 }
 
 /// Where map image files live: `<data dir>/maps/<image id>/`.
@@ -501,8 +516,8 @@ async fn process(state: &AppState, id: Uuid) -> Result<(), crate::http::ApiError
     .await
     .map_err(crate::http::ApiError::internal)?;
 
-    let format = match built {
-        Ok(format) => format,
+    let built = match built {
+        Ok(built) => built,
         Err(BuildError::Cancelled) => {
             // Resumed at the next start: the upload stays.
             MapStore::remove_path(&partial).await;
@@ -523,10 +538,11 @@ async fn process(state: &AppState, id: Uuid) -> Result<(), crate::http::ApiError
         .map_err(crate::http::ApiError::internal)?;
 
     let mut tx = state.db.write().await?;
-    let swapped = repo::mark_ready(&mut tx, id, format).await?;
+    let swapped = repo::mark_ready(&mut tx, id, &built).await?;
+    let (width, height) = (i64::from(built.width), i64::from(built.height));
     if let Some(Some(previous)) = &swapped
         && previous.layer_id.is_none()
-        && (previous.width, previous.height) != (row.width, row.height)
+        && (previous.width, previous.height) != (width, height)
     {
         // A base image of another size: pins keep their relative positions, and the default view
         // (in the old image's pixels) is dropped.
@@ -535,8 +551,8 @@ async fn process(state: &AppState, id: Uuid) -> Result<(), crate::http::ApiError
         repo::scale_pins(
             &mut tx,
             row.map_id,
-            factor(row.width, previous.width),
-            factor(row.height, previous.height),
+            factor(width, previous.width),
+            factor(height, previous.height),
         )
         .await?;
         sqlx::query!(
@@ -595,8 +611,15 @@ mod tests {
     fn small_maps_are_kept_whole() {
         let map = DynamicImage::ImageRgb8(RgbImage::from_pixel(1200, 800, Rgb([20, 90, 40])));
         let out = tempfile::tempdir().unwrap();
-        let format = build(source(&map).path(), out.path(), &|| false, &|_| {}).unwrap();
-        assert_eq!(format, ImageFormat::Jpeg);
+        let built = build(source(&map).path(), out.path(), &|| false, &|_| {}).unwrap();
+        assert_eq!(
+            built,
+            Built {
+                format: ImageFormat::Jpeg,
+                width: 1200,
+                height: 800
+            }
+        );
         let whole = image::open(out.path().join("image.jpg")).unwrap();
         assert_eq!((whole.width(), whole.height()), (1200, 800));
         let thumb = image::open(out.path().join("thumb.jpg")).unwrap();
@@ -610,13 +633,15 @@ mod tests {
         map.put_pixel(4999, 299, Rgb([255, 0, 0]));
         let out = tempfile::tempdir().unwrap();
         let seen = Mutex::new(Vec::new());
-        let format = build(
+        let built = build(
             source(&DynamicImage::ImageRgb8(map)).path(),
             out.path(),
             &|| false,
             &|percent| seen.lock().unwrap().push(percent),
         )
         .unwrap();
+        assert_eq!((built.width, built.height), (5000, 300));
+        let format = built.format;
         assert_eq!(format, ImageFormat::Jpeg);
         let layout = TileLayout::for_image(5000, 300).unwrap();
         for (zoom, x, y) in layout.tiles() {
@@ -643,7 +668,9 @@ mod tests {
         let map = DynamicImage::ImageRgba8(RgbaImage::from_pixel(4100, 10, Rgba([0, 0, 0, 10])));
         let out = tempfile::tempdir().unwrap();
         assert_eq!(
-            build(source(&map).path(), out.path(), &|| false, &|_| {}).unwrap(),
+            build(source(&map).path(), out.path(), &|| false, &|_| {})
+                .unwrap()
+                .format,
             ImageFormat::Png
         );
         assert!(tile_path(out.path(), 5, 0, 0, ImageFormat::Png).exists());
@@ -744,7 +771,7 @@ mod measure {
         let Some(path) = source() else { return };
         let out = tempfile::tempdir().unwrap();
         let started = std::time::Instant::now();
-        let format = super::build(&path, out.path(), &|| false, &|_| {}).unwrap();
-        eprintln!("built {format:?} tiles in {:?}", started.elapsed());
+        let built = super::build(&path, out.path(), &|| false, &|_| {}).unwrap();
+        eprintln!("built {built:?} in {:?}", started.elapsed());
     }
 }

@@ -9,7 +9,7 @@ use axum::http::{Method, StatusCode};
 use common::canary::transcript;
 use common::{
     World, assert_error, body_bytes, body_json, dm_only, doc, everyone, header, mention, only, oversized_png,
-    paragraph, test_map_png, test_png, upload_to,
+    paragraph, test_map_png, test_png, turned_jpeg, upload_to,
 };
 use serde_json::{Value, json};
 use uuid::Uuid;
@@ -640,6 +640,39 @@ async fn a_new_base_image_keeps_pins_in_place_and_retires_the_old_files() {
         StatusCode::NOT_FOUND,
         "a small image has no tiles"
     );
+}
+
+/// A phone photo stores its pixels sideways with an orientation tag; the map is the upright image,
+/// and its size, tiles and pin positions all follow that.
+#[tokio::test]
+async fn turned_photos_are_laid_out_upright() {
+    let world = World::new().await;
+    let universe = world.universe("Aldermoor", everyone()).await;
+    let map = world.map(universe, "Sketch", everyone()).await;
+    // 4200 × 40 stored, so 40 × 4200 upright: tiled, one column of 17 tiles at the native zoom.
+    let image = world
+        .map_image_at(&format!("maps/{map}/image"), &turned_jpeg(4200, 40, 16))
+        .await;
+    let view = world.map_view(map, &world.a.cookie).await.unwrap();
+    assert_eq!(view["image"]["id"], image.to_string());
+    assert_eq!((view["image"]["width"].as_u64(), view["image"]["height"].as_u64()), (Some(40), Some(4200)));
+    assert_eq!(view["image"]["nativeZoom"], 5);
+    let tile = |x: u32, y: u32| format!("/api/v1/map-images/{image}/tiles/5/{x}/{y}");
+    assert_eq!(status(&world, &tile(0, 16), &world.a.cookie).await, StatusCode::OK);
+    assert_eq!(
+        status(&world, &tile(16, 0), &world.a.cookie).await,
+        StatusCode::NOT_FOUND
+    );
+    // Pins sit on the upright image.
+    let response = world
+        .app
+        .post(
+            &format!("/api/v1/maps/{map}/pins"),
+            Some(&world.dm.cookie),
+            json!({"x": 30, "y": 4000, "label": "Ford"}),
+        )
+        .await;
+    assert_eq!(response.status(), StatusCode::CREATED);
 }
 
 #[tokio::test]

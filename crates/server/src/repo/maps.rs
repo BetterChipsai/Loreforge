@@ -19,6 +19,7 @@ use super::audience::{self, ViewerKey};
 use super::pages::id_list;
 use crate::clock::datetime;
 use crate::http::ApiError;
+use crate::maps::Built;
 
 fn stored_doc(stored: Option<&str>, profile: Profile) -> Result<Option<Doc>, ApiError> {
     stored
@@ -1157,13 +1158,14 @@ pub async fn insert_image(conn: &mut SqliteConnection, image: &ImageWrite) -> Re
     Ok(superseded)
 }
 
-/// Makes a processed image its owner's ready one. Returns the image it replaced, if any, whose
-/// files the caller removes after commit. `None` when the upload was superseded or its owner
-/// deleted meanwhile.
+/// Makes a processed image its owner's ready one, with the format and size of the files it got
+/// (upright, so a turned photo has its sides swapped from the header's). Returns the image it
+/// replaced, if any, whose files the caller removes after commit. `None` when the upload was
+/// superseded or its owner deleted meanwhile.
 pub async fn mark_ready(
     conn: &mut SqliteConnection,
     id: Uuid,
-    format: ImageFormat,
+    built: &Built,
 ) -> Result<Option<Option<ImageRow>>, sqlx::Error> {
     let Some(row) = sqlx::query_as!(
         ImageRow,
@@ -1192,10 +1194,12 @@ pub async fn mark_ready(
             .execute(&mut *conn)
             .await?;
     }
-    let format = format.key();
+    let format = built.format.key();
     sqlx::query!(
-        "UPDATE map_images SET status = 'ready', format = ? WHERE id = ?",
+        "UPDATE map_images SET status = 'ready', format = ?, width = ?, height = ? WHERE id = ?",
         format,
+        built.width,
+        built.height,
         id
     )
     .execute(&mut *conn)
