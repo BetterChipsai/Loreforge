@@ -105,7 +105,8 @@ describe('PageEditor image', () => {
 
     await user.click(screen.getByRole('button', { name: 'Remove image' }))
     expect((await savedChanges(3))[2]).toEqual({ version: 5, image: null })
-  })
+    // Three real autosave delays: well past the default 5 s on a busy machine.
+  }, 15_000)
 
   it('shows a refused description at the field', async () => {
     const user = userEvent.setup()
