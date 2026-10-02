@@ -31,6 +31,7 @@ import { useDebounced, usePendingValue } from './panels/hooks'
 import { CHOICE_MS } from './panels/logic'
 import { PinLinkField } from './PinLinkField'
 import { PinLookFields } from './PinLookFields'
+import { useUnsaved } from './unsaved'
 import type { MapWrite } from './writes'
 
 /** How long typing in the description must pause before it is saved. */
@@ -88,14 +89,19 @@ export function PinPanel({
   // The pin's writes go one at a time, in the order they were made: each reply is the whole map,
   // so an older one landing last would undo a newer change.
   const queue = useRef<Promise<unknown>>(Promise.resolve())
+  const waiting = useRef(0)
   const queued = useCallback<MapWrite>(
     (run, mapOf, done) => {
+      waiting.current += 1
       const next = queue.current.then(() => write(run, mapOf, done))
-      queue.current = next
+      queue.current = next.finally(() => {
+        waiting.current -= 1
+      })
       return next
     },
     [write],
   )
+  useUnsaved({ unsaved: () => waiting.current > 0, settled: () => queue.current })
   const save = useCallback(
     (body: UpdatePinRequest) =>
       queued(
@@ -328,6 +334,8 @@ function LabelField({
       setError(result.error.message)
     }
   }
+  // Typed but not sent (or refused, or left blank): leaving the editor sends it, or asks.
+  useUnsaved({ unsaved: () => label.trim() !== sent.current, flush: () => void commit() })
 
   const onKeyDown = (event: KeyboardEvent<HTMLInputElement>) => {
     if (event.key === 'Enter') {
@@ -446,9 +454,15 @@ function DescriptionField({
     const doc = pending.current
     if (!doc) return
     pending.current = null
-    queue.current = queue.current.then(() => save({ description: isBlankDoc(doc) ? null : doc }))
+    queue.current = queue.current
+      .then(() => save({ description: isBlankDoc(doc) ? null : doc }))
+      .then((result) => {
+        // Refused: it waits again (unless newer text does), so the next save tries it once more.
+        if (!result.ok) pending.current ??= doc
+      })
   }, [save])
   useEffect(() => () => flush(), [flush])
+  useUnsaved({ unsaved: () => pending.current !== null, flush, settled: () => queue.current })
 
   const env = useMemo(
     () => ({

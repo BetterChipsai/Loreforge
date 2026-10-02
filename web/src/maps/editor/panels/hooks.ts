@@ -2,6 +2,8 @@ import { useCallback, useEffect, useLayoutEffect, useRef, useState } from 'react
 
 import type { MapView } from '@/api/maps'
 
+import { useUnsaved } from '../unsaved'
+
 /** A write that failed, and what it was about (a layer's id, say), so the error shows there. */
 export interface WriteFailure {
   error: unknown
@@ -28,10 +30,14 @@ export function useMapWrites(onChanged: (map: MapView) => void): MapWrites {
   })
   const queue = useRef<Promise<unknown>>(Promise.resolve())
   const [active, setActive] = useState(0)
+  const waiting = useRef(0)
   const [failure, setFailure] = useState<WriteFailure | null>(null)
+  // Closing the tab loses what is queued; leaving the editor waits for it.
+  useUnsaved({ unsaved: () => waiting.current > 0, settled: () => queue.current })
 
   const run = useCallback((task: () => Promise<MapView | null>, where?: string) => {
     setActive((count) => count + 1)
+    waiting.current += 1
     const next = queue.current.then(async () => {
       try {
         const view = await task()
@@ -43,6 +49,7 @@ export function useMapWrites(onChanged: (map: MapView) => void): MapWrites {
         setFailure({ error, where })
         return null
       } finally {
+        waiting.current -= 1
         setActive((count) => count - 1)
       }
     })
@@ -108,16 +115,17 @@ export function usePendingValue<T>(server: T, same: (a: T, b: T) => boolean = Ob
  */
 export function useDebounced(delay: number): (key: string, fn: () => void) => void {
   const waiting = useRef(new Map<string, { timer: number; fn: () => void }>())
-  useEffect(() => {
+  const runAll = useCallback(() => {
     const calls = waiting.current
-    return () => {
-      for (const call of calls.values()) {
-        window.clearTimeout(call.timer)
-        call.fn()
-      }
-      calls.clear()
+    for (const call of calls.values()) {
+      window.clearTimeout(call.timer)
+      call.fn()
     }
+    calls.clear()
   }, [])
+  useEffect(() => runAll, [runAll])
+  // Closing the tab loses what waits; leaving the editor runs it at once.
+  useUnsaved({ unsaved: () => waiting.current.size > 0, flush: runAll })
   return useCallback(
     (key: string, fn: () => void) => {
       const calls = waiting.current

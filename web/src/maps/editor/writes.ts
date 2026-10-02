@@ -5,6 +5,8 @@ import { mapChanged, type MapView } from '@/api/maps'
 import type { ViewerScope } from '@/api/viewer'
 import { type FormError, useErrorMessage } from '@/lib/errors'
 
+import { useUnsaved } from './unsaved'
+
 /** What the editor's status line says. */
 export type SaveState =
   | { kind: 'idle' }
@@ -40,28 +42,35 @@ export function useMapWrites(scope: ViewerScope): MapWrites {
   const toMessage = useErrorMessage()
   const [state, setState] = useState<SaveState>({ kind: 'idle' })
   // Several writes can be under way (a drag while a description saves); "Saved" waits for all.
-  const inFlight = useRef(0)
+  const inFlight = useRef(new Set<Promise<unknown>>())
   const latest = useRef({ queryClient, scope, toMessage })
   useLayoutEffect(() => {
     latest.current = { queryClient, scope, toMessage }
   })
+  // Closing the tab mid-write loses it; leaving the editor waits for the answers.
+  useUnsaved({
+    unsaved: () => inFlight.current.size > 0,
+    settled: () => Promise.all([...inFlight.current]),
+  })
 
   const changed = useCallback((map: MapView, done?: string) => {
     mapChanged(latest.current.queryClient, latest.current.scope, map)
-    if (inFlight.current === 0) setState({ kind: 'saved', message: done })
+    if (inFlight.current.size === 0) setState({ kind: 'saved', message: done })
   }, [])
 
   const write = useCallback<MapWrite>(
     async (run, mapOf, done) => {
-      inFlight.current += 1
       setState({ kind: 'saving' })
+      // Sent now; a request that throws at once fails like one refused.
+      const sent = (async () => run())()
+      inFlight.current.add(sent)
       try {
-        const reply = await run()
-        inFlight.current -= 1
+        const reply = await sent
+        inFlight.current.delete(sent)
         changed(mapOf(reply), done)
         return { ok: true, reply }
       } catch (error) {
-        inFlight.current -= 1
+        inFlight.current.delete(sent)
         const failure = latest.current.toMessage(error)
         setState({ kind: 'error', message: failure.message })
         return { ok: false, error: failure }

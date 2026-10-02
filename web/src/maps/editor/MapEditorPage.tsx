@@ -59,6 +59,7 @@ import {
   selectAll,
   selectOnly,
 } from './selection'
+import { UnsavedChangesGuard } from './UnsavedChangesGuard'
 import { useMapWrites } from './writes'
 
 /** How often the editor asks for a new image's progress while it is processed. */
@@ -117,7 +118,11 @@ export function MapEditorPage({ mapId }: { mapId: string }) {
     if (loaded.error instanceof ApiRequestError && loaded.error.status === 404) return <NotFound />
     return <Alert tone="error">{toMessage(loaded.error).message}</Alert>
   }
-  return <MapEditor key={mapId} map={loaded.data} scope={scope} />
+  return (
+    <UnsavedChangesGuard key={mapId}>
+      <MapEditor map={loaded.data} scope={scope} />
+    </UnsavedChangesGuard>
+  )
 }
 
 function MapEditor({ map, scope }: { map: MapView; scope: ViewerScope }) {

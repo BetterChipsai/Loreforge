@@ -12,6 +12,7 @@ import type { MapView, MapViewport } from '@/api/maps'
 import type { User } from '@/api/users'
 import { ALL_PLAYERS, playersAudience } from '@/lib/audience'
 
+import { UnsavedChangesGuard } from '../UnsavedChangesGuard'
 import { dmMap } from './fixtures'
 import { MapSettingsPanel } from './MapSettingsPanel'
 
@@ -63,8 +64,13 @@ function renderPanel(map: MapView, currentView: () => MapViewport | null = () =>
   client.setQueryData(['me'], { id: 'dm', username: 'dm', displayName: 'DM', role: 'dm' })
   client.setQueryData(['v', 'dm', 'map', map.id], map)
   const onChanged = vi.fn()
+  // Inside the editor's unsaved-changes guard, as on the page.
   const root = createRootRoute({
-    component: () => <MapSettingsPanel map={map} onChanged={onChanged} currentView={currentView} />,
+    component: () => (
+      <UnsavedChangesGuard>
+        <MapSettingsPanel map={map} onChanged={onChanged} currentView={currentView} />
+      </UnsavedChangesGuard>
+    ),
   })
   const router = createRouter({
     routeTree: root,
@@ -254,5 +260,38 @@ describe('MapSettingsPanel', () => {
     await waitFor(() => expect(router.state.location.pathname).toBe('/maps'))
     expect(api.deleteMap).toHaveBeenCalledWith('m1')
     expect(api.updateMap).not.toHaveBeenCalled()
+  })
+
+  it('saves what was typed before the editor is left', async () => {
+    const { router } = renderPanel(dmMap())
+    await userEvent.type(await screen.findByRole('textbox', { name: 'Title' }), '!')
+    await router.navigate({ to: '/maps' })
+    expect(api.updateMap).toHaveBeenCalledWith('m1', { title: 'Map of the Vale!' })
+    expect(router.state.location.pathname).toBe('/maps')
+  })
+
+  it('asks before leaving when the settings couldn’t be saved', async () => {
+    api.updateMap.mockRejectedValue(new ApiRequestError(0, 'network', 'down'))
+    const { router } = renderPanel(dmMap())
+    await userEvent.type(await screen.findByRole('textbox', { name: 'Title' }), '!')
+    void router.navigate({ to: '/maps' })
+    const dialog = await screen.findByRole('dialog', { name: 'Leave without saving?' })
+    expect(api.updateMap).toHaveBeenCalledWith('m1', { title: 'Map of the Vale!' })
+    expect(router.state.location.pathname).toBe('/maps/m1/edit')
+    await userEvent.click(within(dialog).getByRole('button', { name: 'Leave anyway' }))
+    await waitFor(() => expect(router.state.location.pathname).toBe('/maps'))
+  })
+
+  it('leaves for the maps list after a delete, even with a save still under way', async () => {
+    api.updateMap.mockReturnValue(new Promise(() => undefined))
+    api.deleteMap.mockResolvedValue(undefined)
+    const { router } = renderPanel(dmMap())
+    await userEvent.type(await screen.findByRole('textbox', { name: 'Title' }), '!')
+    await waitFor(() => expect(api.updateMap).toHaveBeenCalled(), { timeout: 3000 })
+    await userEvent.click(screen.getByRole('button', { name: 'Delete map' }))
+    const dialog = screen.getByRole('dialog', { name: 'Delete Map of the Vale?' })
+    await userEvent.click(within(dialog).getByRole('button', { name: 'Delete map' }))
+    await waitFor(() => expect(router.state.location.pathname).toBe('/maps'))
+    expect(screen.queryByRole('dialog', { name: 'Leave without saving?' })).not.toBeInTheDocument()
   })
 })

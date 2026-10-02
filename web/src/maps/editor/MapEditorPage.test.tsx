@@ -1,13 +1,22 @@
 import '@/i18n'
 
 import { QueryClient, QueryClientProvider } from '@tanstack/react-query'
-import { createMemoryHistory, createRootRoute, createRouter, RouterProvider } from '@tanstack/react-router'
+import {
+  createBrowserHistory,
+  createMemoryHistory,
+  createRootRoute,
+  createRouter,
+  type RouterHistory,
+  RouterProvider,
+} from '@tanstack/react-router'
 import { act, render, screen, waitFor, within } from '@testing-library/react'
 import userEvent from '@testing-library/user-event'
+import type { JSONContent } from '@tiptap/core'
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest'
 
 import { ApiRequestError } from '@/api/client'
 import { mapKeys, type MapView, type PinView } from '@/api/maps'
+import type { User } from '@/api/users'
 import { setViewAs } from '@/api/viewer'
 
 import { MapEditorPage } from './MapEditorPage'
@@ -30,8 +39,29 @@ vi.mock('@/api/maps', async (original) => {
     updatePin: api.updatePin,
   }
 })
-vi.mock('@/api/users', () => ({ usePlayers: () => ({ players: [], names: new Map() }) }))
-vi.mock('@/editor/RichTextEditor', () => ({ RichTextEditor: () => null }))
+const people = vi.hoisted(() => ({ players: [] as User[] }))
+vi.mock('@/api/users', () => ({
+  usePlayers: () => ({
+    players: people.players,
+    names: new Map(people.players.map((player) => [player.id, player.displayName])),
+  }),
+}))
+// TipTap needs a real layout engine; the stand-in hands the test the editor's change callback.
+const description = vi.hoisted(() => {
+  const standIn: { onChange: (doc: JSONContent) => void } = { onChange: () => undefined }
+  return standIn
+})
+vi.mock('@/editor/RichTextEditor', async () => {
+  const { useLayoutEffect } = await import('react')
+  return {
+    RichTextEditor: ({ onChange }: { onChange: (doc: JSONContent) => void }) => {
+      useLayoutEffect(() => {
+        description.onChange = onChange
+      })
+      return null
+    },
+  }
+})
 
 // Leaflet doesn't lay out in jsdom. The stand-in canvas offers what the real one does: a click on
 // the map, and per pin a click, a Shift-click, Enter and a drag.
@@ -120,17 +150,22 @@ const map = testMap({
   ],
 })
 
-function renderPage() {
+function renderPage(history: RouterHistory = createMemoryHistory()) {
   const client = new QueryClient({ defaultOptions: { queries: { retry: false } } })
   client.setQueryData(['me'], { id: 'dm', username: 'dm', displayName: 'DM', role: 'dm' })
   const root = createRootRoute({ component: () => <MapEditorPage mapId="map" /> })
-  const router = createRouter({ routeTree: root, history: createMemoryHistory() })
+  const router = createRouter({ routeTree: root, history })
   render(
     <QueryClientProvider client={client}>
       <RouterProvider router={router} />
     </QueryClientProvider>,
   )
-  return client
+  return { client, router }
+}
+
+const ruins: JSONContent = {
+  type: 'doc',
+  content: [{ type: 'paragraph', content: [{ type: 'text', text: 'Crumbling walls.' }] }],
 }
 
 describe('MapEditorPage', () => {
@@ -140,6 +175,7 @@ describe('MapEditorPage', () => {
     api.createPin.mockReset()
     api.updatePin.mockReset()
     api.updatePin.mockResolvedValue(map)
+    people.players = []
   })
   afterEach(() => setViewAs(null))
 
@@ -257,7 +293,7 @@ describe('MapEditorPage', () => {
   it('saves a dragged pin, and puts it back if that fails', async () => {
     const user = userEvent.setup()
     api.updatePin.mockRejectedValue(new ApiRequestError(0, 'network', 'down'))
-    const client = renderPage()
+    const { client } = renderPage()
     await user.click(await screen.findByRole('button', { name: 'Drag Emberfall' }))
     expect(api.updatePin).toHaveBeenCalledWith('a', { x: 5, y: 6 })
     expect(
@@ -273,7 +309,7 @@ describe('MapEditorPage', () => {
     const user = userEvent.setup()
     let saved: (view: MapView) => void = () => undefined
     api.updatePin.mockReturnValue(new Promise<MapView>((resolve) => (saved = resolve)))
-    const client = renderPage()
+    const { client } = renderPage()
     const drag = await screen.findByRole('button', { name: 'Drag Emberfall' })
     // A read of the map that began before the drag (a poll, or a refetch after another write).
     let answer: (view: MapView) => void = () => undefined
@@ -305,6 +341,66 @@ describe('MapEditorPage', () => {
     expect(screen.getByRole('tab', { name: 'Pins' })).toHaveAttribute('aria-selected', 'true')
     expect(screen.getByRole('radio', { name: 'Mines' })).toBeChecked()
     expect(screen.getByRole('textbox', { name: 'Label' })).toHaveValue('Shaft')
+  })
+
+  it('saves a pin description still waiting before leaving the editor', async () => {
+    const user = userEvent.setup()
+    const { router } = renderPage()
+    await user.click(await screen.findByRole('button', { name: 'Click Emberfall' }))
+    act(() => description.onChange(ruins))
+    await user.click(screen.getByRole('link', { name: 'View map' }))
+    await waitFor(() => expect(router.state.location.pathname).toBe('/maps/map'))
+    expect(api.updatePin).toHaveBeenCalledWith('a', { description: ruins })
+    expect(screen.queryByRole('dialog')).not.toBeInTheDocument()
+  })
+
+  it('asks before leaving when a pin description couldn’t be saved', async () => {
+    const user = userEvent.setup()
+    api.updatePin.mockRejectedValue(new ApiRequestError(0, 'network', 'down'))
+    const { router } = renderPage()
+    await user.click(await screen.findByRole('button', { name: 'Click Emberfall' }))
+    act(() => description.onChange(ruins))
+    await waitFor(() => expect(api.updatePin).toHaveBeenCalledWith('a', { description: ruins }), {
+      timeout: 3000,
+    })
+    await user.click(screen.getByRole('link', { name: 'View map' }))
+    // Leaving tries the save once more before asking.
+    const dialog = await screen.findByRole('dialog', { name: 'Leave without saving?' })
+    expect(api.updatePin).toHaveBeenCalledTimes(2)
+    expect(router.state.location.pathname).toBe('/')
+    await user.click(within(dialog).getByRole('button', { name: 'Cancel' }))
+    expect(router.state.location.pathname).toBe('/')
+
+    await user.click(screen.getByRole('link', { name: 'View map' }))
+    await user.click(await screen.findByRole('button', { name: 'Leave anyway' }))
+    await waitFor(() => expect(router.state.location.pathname).toBe('/maps/map'))
+  })
+
+  it('has the browser warn before the tab closes while a save waits', async () => {
+    const user = userEvent.setup()
+    let saved: (view: MapView) => void = () => undefined
+    api.updatePin.mockReturnValue(new Promise<MapView>((resolve) => (saved = resolve)))
+    const history = createBrowserHistory()
+    renderPage(history)
+    /** Whether the browser would ask before unloading the page. */
+    const warns = () => {
+      const event = new Event('beforeunload', { cancelable: true })
+      window.dispatchEvent(event)
+      return event.defaultPrevented
+    }
+    await user.click(await screen.findByRole('button', { name: 'Click Emberfall' }))
+    expect(warns()).toBe(false)
+    act(() => description.onChange(ruins))
+    expect(warns()).toBe(true)
+    // Sent, and still on its way.
+    await waitFor(() => expect(api.updatePin).toHaveBeenCalled(), { timeout: 3000 })
+    expect(warns()).toBe(true)
+    await act(async () => {
+      saved(map)
+      await new Promise((resolve) => setTimeout(resolve, 0))
+    })
+    expect(warns()).toBe(false)
+    history.destroy()
   })
 
   it('keeps what the layers panel is doing while another tab is open', async () => {

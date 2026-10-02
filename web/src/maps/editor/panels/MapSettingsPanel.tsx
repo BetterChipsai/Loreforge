@@ -20,6 +20,7 @@ import { PagePicker, type PickedPage } from '@/kinds/relations/PagePicker'
 import { ALL_PLAYERS, DM_ONLY, intersectAudience, sameAudience } from '@/lib/audience'
 import { useErrorMessage } from '@/lib/errors'
 
+import { useUnsaved } from '../unsaved'
 import type { MapSettingsPanelProps } from './contracts'
 import { useMapWrites, usePendingValue } from './hooks'
 import { afterSave, AUTOSAVE_MS, scaleOf, type TextDraft, textChanges, textDirty, textDraftOf } from './logic'
@@ -111,6 +112,14 @@ function Settings({ map, onChanged, currentView }: MapSettingsPanelProps) {
     },
     [],
   )
+  // Typed and not saved yet (waiting, refused, or not complete): leaving the editor saves it first,
+  // or asks. A deleted map has nothing left to save.
+  useUnsaved({
+    unsaved: () => !deleted.current && textDirty(saved.current, latest.current),
+    flush: () => {
+      if (!deleted.current) void flush()
+    },
+  })
 
   // Choices: saved at once, shown as chosen until the reply is in.
   const audience = usePendingValue<Audience>(dm?.audience ?? DM_ONLY, sameAudience)
@@ -172,7 +181,8 @@ function Settings({ map, onChanged, currentView }: MapSettingsPanelProps) {
     onSuccess: async () => {
       deleted.current = true
       setDeleting(false)
-      await router.navigate({ to: '/maps' })
+      // Whatever still waited went with the map: nothing for the unsaved-changes guard to hold.
+      await router.navigate({ to: '/maps', ignoreBlocker: true })
       queryClient.removeQueries({ queryKey: mapKeys.map(scope, map.id) })
       mapChanged(queryClient, scope)
     },
