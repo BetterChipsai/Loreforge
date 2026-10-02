@@ -19,6 +19,7 @@ import {
 import { type UpdateRelationRequest, updateRelation } from '@/api/relations'
 import { usePlayers } from '@/api/users'
 import type { ViewerScope } from '@/api/viewer'
+import { AssetImage } from '@/components/assets/AssetImage'
 import { SealLabel } from '@/components/audience'
 import { NewPageButton } from '@/components/NewPageButton'
 import { RevealActions } from '@/components/RevealActions'
@@ -214,7 +215,17 @@ export function PageDisplay({ page, scope }: { page: PageView; scope: ViewerScop
           </Alert>
         ) : null}
 
-        {page.sheet ? <SheetView page={page} context={context} dm={sheetDm} part="infobox" /> : null}
+        {page.sheet ? (
+          <SheetView page={page} context={context} dm={sheetDm} part="infobox" />
+        ) : page.image ? (
+          // A sheet's infobox carries the image; an article shows it where the infobox would be.
+          <AssetImage
+            assetId={page.image.assetId}
+            alt={page.image.alt ?? page.title}
+            loading="eager"
+            className="mt-6 block max-h-[28rem] w-auto max-w-full rounded-sm xl:float-right xl:mb-4 xl:ml-8 xl:max-w-80"
+          />
+        ) : null}
         {page.body ? (
           <RichText doc={page.body} context={context} className="mt-8" />
         ) : page.sheet ? null : (

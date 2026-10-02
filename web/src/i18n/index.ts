@@ -2,6 +2,7 @@ import i18n from 'i18next'
 import LanguageDetector from 'i18next-browser-languagedetector'
 import { initReactI18next } from 'react-i18next'
 
+import deAssets from './locales/de/assets.json'
 import deCommon from './locales/de/common.json'
 import deCharacter from './locales/de/kinds/character.json'
 import deGeneric from './locales/de/kinds/generic.json'
@@ -9,6 +10,7 @@ import deRegion from './locales/de/kinds/region.json'
 import deSessionLog from './locales/de/kinds/sessionLog.json'
 import deSite from './locales/de/kinds/site.json'
 import deRelations from './locales/de/relations.json'
+import enAssets from './locales/en/assets.json'
 import enCommon from './locales/en/common.json'
 import enCharacter from './locales/en/kinds/character.json'
 import enGeneric from './locales/en/kinds/generic.json'
@@ -23,8 +25,9 @@ export type Language = (typeof supportedLanguages)[number]
 export const LANGUAGE_STORAGE_KEY = 'lf-lang'
 
 /**
- * UI copy (`common`), plus one file per page kind (`kinds`, ADR-082) and the relation catalogue
- * (`relations`). Kind files are owned by their kind's module.
+ * UI copy (`common`), plus one file per page kind (`kinds`, ADR-082), the relation catalogue
+ * (`relations`) and the page image with the image library (`assets`). Kind files are owned by
+ * their kind's module.
  */
 export const resources = {
   en: {
@@ -37,6 +40,7 @@ export const resources = {
       sessionLog: enSessionLog,
     },
     relations: enRelations,
+    assets: enAssets,
   },
   de: {
     common: deCommon,
@@ -48,6 +52,7 @@ export const resources = {
       sessionLog: deSessionLog,
     },
     relations: deRelations,
+    assets: deAssets,
   },
 } as const
 
@@ -57,7 +62,7 @@ void i18n
   .init({
     resources,
     defaultNS,
-    ns: [defaultNS, 'kinds', 'relations'],
+    ns: [defaultNS, 'kinds', 'relations', 'assets'],
     fallbackLng: 'en',
     supportedLngs: supportedLanguages,
     nonExplicitSupportedLngs: true,

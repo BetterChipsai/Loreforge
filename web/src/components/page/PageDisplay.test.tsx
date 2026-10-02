@@ -24,6 +24,7 @@ vi.mock('@/api/relations', async (original) => ({
 vi.mock('@/api/users', () => ({ usePlayers: () => ({ players: [], names: new Map() }) }))
 
 const dmScope: ViewerScope = { key: 'dm', headers: {}, isDm: true, viewingAs: null }
+const playerScope: ViewerScope = { key: 'a', headers: {}, isDm: false, viewingAs: null }
 const A = { kind: 'players', players: ['a'] } as const
 const ALL_PLAYERS = { kind: 'allPlayers' } as const
 const DM_ONLY = { kind: 'dm' } as const
@@ -71,11 +72,11 @@ function page(): PageView {
   }
 }
 
-function renderPage(view: PageView, tree?: TreeNode[]) {
-  const root = createRootRoute({ component: () => <PageDisplay page={view} scope={dmScope} /> })
+function renderPage(view: PageView, tree?: TreeNode[], scope: ViewerScope = dmScope) {
+  const root = createRootRoute({ component: () => <PageDisplay page={view} scope={scope} /> })
   const router = createRouter({ routeTree: root, history: createMemoryHistory() })
   const client = new QueryClient()
-  if (tree) client.setQueryData(contentKeys.tree(dmScope, view.universe.id), tree)
+  if (tree) client.setQueryData(contentKeys.tree(scope, view.universe.id), tree)
   render(
     <QueryClientProvider client={client}>
       <RouterProvider router={router} />
@@ -258,5 +259,57 @@ describe('PageDisplay reveals', () => {
     await user.click(within(facts).getByRole('button', { name: 'Reveal to all players' }))
     const [, change] = updatePage.mock.calls[0] as [string, { sheet: Record<string, unknown> }]
     expect(change.sheet.quickFacts).toEqual({ characterType: { value: { key: 'deity' } } })
+  })
+})
+
+describe('PageDisplay images (ADR-105)', () => {
+  /** A page as a player gets it: no DM tools, no seals. */
+  function playerPage(change: Partial<PageView>): PageView {
+    return { ...page(), dm: null, body: { type: 'doc', content: [paragraph('Grey eyes.')] }, ...change }
+  }
+
+  it('shows a character’s portrait at the top of the infobox, read out by its description', async () => {
+    renderPage(
+      playerPage({
+        sheet: { kind: 'character' } as unknown as PageView['sheet'],
+        image: { assetId: 'a1', alt: 'A grey-eyed man in a fur collar' },
+      }),
+      undefined,
+      playerScope,
+    )
+    // With no quick facts to show, the infobox still holds the portrait.
+    const infobox = await screen.findByRole('complementary', { name: 'Character facts' })
+    const portrait = within(infobox).getByRole('img', { name: 'A grey-eyed man in a fur collar' })
+    expect(portrait).toHaveAttribute('src', '/api/v1/assets/a1/display')
+    expect(infobox.firstElementChild).toBe(portrait)
+  })
+
+  it('reads the page title for an image without a description', async () => {
+    renderPage(playerPage({ image: { assetId: 'a1' } }), undefined, playerScope)
+    const infobox = await screen.findByRole('complementary', { name: 'Character facts' })
+    expect(within(infobox).getByRole('img', { name: 'Harrow' })).toBeInTheDocument()
+  })
+
+  it('shows an article’s cover in the article, where an infobox would be', async () => {
+    renderPage(
+      playerPage({
+        kind: 'generic',
+        title: 'The Vale',
+        sheet: null,
+        image: { assetId: 'a2', alt: null },
+      }),
+      undefined,
+      playerScope,
+    )
+    const cover = await screen.findByRole('img', { name: 'The Vale' })
+    expect(cover).toHaveAttribute('src', '/api/v1/assets/a2/display')
+    expect(cover.closest('article')).not.toBeNull()
+    expect(screen.queryByRole('complementary')).not.toBeInTheDocument()
+  })
+
+  it('shows no image where a page has none', async () => {
+    renderPage(playerPage({ kind: 'generic', sheet: null }), undefined, playerScope)
+    expect(await screen.findByText('Grey eyes.')).toBeInTheDocument()
+    expect(screen.queryByRole('img')).not.toBeInTheDocument()
   })
 })

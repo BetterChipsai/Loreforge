@@ -1,0 +1,24 @@
+{
+  "pageImage": {
+    "portrait": "Porträt",
+    "cover": "Titelbild",
+    "none": "Noch kein Bild.",
+    "choose": "Bild auswählen",
+    "change": "Bild wechseln",
+    "remove": "Bild entfernen",
+    "visibility": "Wer diese Seite sieht, sieht auch ihr Bild, ebenso in Vorschauen. Soll ein Bild geheim bleiben, setze es stattdessen in einen geheimen Abschnitt im Text.",
+    "alt": "Beschreibe das Bild",
+    "altHint": "Screenreader lesen das anstelle des Bildes vor. Bleibt es leer, wird der Seitentitel vorgelesen.",
+    "unavailable": "Bild nicht verfügbar"
+  },
+  "picker": {
+    "title": "Bild auswählen",
+    "description": "Wähle ein Bild aus deiner Bibliothek oder lade ein neues hoch.",
+    "library": "Deine Bilder",
+    "empty": "Noch keine Bilder. Lade das erste hoch, um es auf deinen Seiten zu verwenden.",
+    "upload": "Bild hochladen",
+    "uploading": "Wird hochgeladen …",
+    "uploadHint": "PNG, JPEG, WebP oder GIF. Gespeichert wird nur eine neu kodierte Kopie ohne Metadaten.",
+    "uploadFile": "Bilddatei zum Hochladen"
+  }
+}

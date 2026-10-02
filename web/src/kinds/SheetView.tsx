@@ -4,6 +4,7 @@ import { useTranslation } from 'react-i18next'
 import { type Audience, type PageView, pageHref } from '@/api/content'
 import type { RelationView } from '@/api/relations'
 import type { User } from '@/api/users'
+import { AssetImage } from '@/components/assets/AssetImage'
 import { SealLabel } from '@/components/audience'
 import { RevealActions } from '@/components/RevealActions'
 import type { RichTextContext } from '@/components/RichText'
@@ -43,8 +44,9 @@ export interface DmTools {
 }
 
 /**
- * A page's sheet in read mode (SPEC §6): the infobox (quick facts) beside the article, then the
- * section groups in order. Hidden and empty slots are simply absent from what the server sent.
+ * A page's sheet in read mode (SPEC §6): the infobox (the page's image, then quick facts) beside
+ * the article, then the section groups in order. Hidden and empty slots are simply absent from
+ * what the server sent.
  */
 export function SheetView({
   page,
@@ -71,7 +73,7 @@ export function SheetView({
   const infoboxGroup = meta.groups.find((group) => group.key === infobox)
   return (
     <>
-      {part !== 'sections' && (infoboxGroup || meta.allowedParents.length) ? (
+      {part !== 'sections' && (infoboxGroup || meta.allowedParents.length || page.image) ? (
         <Infobox
           page={page}
           group={infoboxGroup}
@@ -285,12 +287,23 @@ function Infobox({
       ...('field' in row ? { field: row.field } : {}),
     })
   }
-  if (rows.length === 0 && !dm) return null
+  const image = page.image
+  if (rows.length === 0 && !image && !dm) return null
   return (
     <aside
       aria-label={t('sheet.infobox', { kind: text.kindName(kind) })}
       className="mt-6 rounded-sm border border-line bg-surface p-4 xl:float-right xl:mb-4 xl:ml-8 xl:w-80"
     >
+      {/* The portrait or cover (ADR-105): seen with the page, so it carries no seal. Kept short
+          on phones, so the quick facts stay near the top. */}
+      {image ? (
+        <AssetImage
+          assetId={image.assetId}
+          alt={image.alt ?? page.title}
+          loading="eager"
+          className="mx-auto mb-3 block max-h-80 w-auto max-w-full rounded-sm xl:max-h-[28rem]"
+        />
+      ) : null}
       <p className="mb-2 text-xs font-medium text-muted">{text.kindName(kind)}</p>
       {group && dm ? <DmSeal page={page} group={group} sheet={sheet} dm={dm} /> : null}
       <dl className="grid grid-cols-[minmax(0,2fr)_minmax(0,3fr)] gap-x-3 gap-y-2 text-sm">

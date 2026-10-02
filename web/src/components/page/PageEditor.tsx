@@ -28,6 +28,7 @@ import {
 } from '@/api/content'
 import { usePlayers } from '@/api/users'
 import type { ViewerScope } from '@/api/viewer'
+import { type PageImageDraft, PageImageField } from '@/components/assets/PageImageField'
 import { AudienceControl } from '@/components/audience'
 import { Alert } from '@/components/ui/alert'
 import { Button } from '@/components/ui/button'
@@ -49,6 +50,8 @@ interface Draft {
   kind: PageKind
   title: string
   summary: string
+  /** The portrait or cover (ADR-105). */
+  image: PageImageDraft | null
   tags: string[]
   audience: Audience
   parentId: string | null
@@ -62,6 +65,7 @@ function draftOf(page: PageView): Draft {
     kind: page.kind,
     title: page.title,
     summary: page.summary ?? '',
+    image: page.image ? { assetId: page.image.assetId, alt: page.image.alt ?? '' } : null,
     tags: (page.tags ?? []).map((tag) => tag.name),
     audience: page.dm?.audience ?? { kind: 'dm' },
     parentId: page.dm?.parentId ?? null,
@@ -75,6 +79,11 @@ function changes(saved: Draft, current: Draft): Omit<UpdatePageRequest, 'version
   const patch: Omit<UpdatePageRequest, 'version'> = {}
   if (current.title !== saved.title) patch.title = current.title
   if (current.summary !== saved.summary) patch.summary = current.summary.trim() ? current.summary : null
+  if (current.image?.assetId !== saved.image?.assetId || current.image?.alt !== saved.image?.alt) {
+    // `null` removes the image; a blank description reads the title instead.
+    const image = current.image
+    patch.image = image ? { assetId: image.assetId, alt: image.alt.trim() ? image.alt : null } : null
+  }
   if (current.tags.join('\u0000') !== saved.tags.join('\u0000')) patch.tags = current.tags
   if (!sameAudience(current.audience, saved.audience)) patch.audience = current.audience
   if (current.parentId !== saved.parentId) patch.parentId = current.parentId
@@ -298,6 +307,14 @@ export function PageEditor({
           onChange={(event) => change({ summary: event.target.value })}
         />
       </Field>
+
+      <PageImageField
+        kind={initial.kind}
+        title={draft.title}
+        value={draft.image}
+        error={failureMessage?.field === 'image' ? failureMessage.message : undefined}
+        onChange={(image) => change({ image })}
+      />
 
       <div className="grid gap-6 md:grid-cols-2">
         <AudienceControl

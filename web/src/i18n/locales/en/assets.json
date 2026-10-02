@@ -1,0 +1,24 @@
+{
+  "pageImage": {
+    "portrait": "Portrait",
+    "cover": "Cover image",
+    "none": "No image yet.",
+    "choose": "Choose image",
+    "change": "Change image",
+    "remove": "Remove image",
+    "visibility": "Everyone who can see this page sees its image, in previews too. To keep a picture secret, put it in a secret block in the text instead.",
+    "alt": "Describe the image",
+    "altHint": "Screen readers read this in place of the image. Leave it empty to have the page title read instead.",
+    "unavailable": "Image unavailable"
+  },
+  "picker": {
+    "title": "Choose an image",
+    "description": "Pick an image from your library, or upload a new one.",
+    "library": "Your images",
+    "empty": "No images yet. Upload the first one to use it on your pages.",
+    "upload": "Upload image",
+    "uploading": "Uploading…",
+    "uploadHint": "PNG, JPEG, WebP or GIF. Only a re-encoded copy without metadata is kept.",
+    "uploadFile": "Image file to upload"
+  }
+}
