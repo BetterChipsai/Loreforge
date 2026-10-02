@@ -1,6 +1,6 @@
 //! Region (SPEC §6.2): a place larger than a site, from a plane down to a valley. "Located in" is
-//! the page's parent (ADR-083), the overview is the page body, and the main map arrives with maps
-//! (M6). Ruler, capital, predecessors, successors and borders are relation-backed fields
+//! the page's parent (ADR-083) and the overview is the page body. Ruler, capital, predecessors,
+//! successors and borders are relation-backed fields
 //! (ADR-023): they have no storage here, and the quick facts section gates their relations.
 
 use crate::pages::PageKind;
@@ -52,6 +52,7 @@ section! {
         danger_level "dangerLevel": Fixed(DANGER_LEVELS),
         founded "founded": WorldDate,
         dissolved "dissolved": WorldDate,
+        main_map "mainMap": Map,
     }
 }
 

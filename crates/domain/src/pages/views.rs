@@ -16,10 +16,14 @@ use crate::accounts::NotPermitted;
 use crate::audience::Audience;
 use crate::fields::SectionFields;
 use crate::kinds::Sheet;
+use crate::maps::{
+    MapCandidate, MapLinkView, PinPlacementView, PlacementCandidate, map_visible, project_placements,
+    visible_map_links,
+};
 use crate::relations::{
     RelationCandidate, RelationKind, RelationNotes, RelationView, project_relation, sort_relations,
 };
-use crate::richtext::{self, Doc, extract_refs, extract_text_units, mentioned_pages};
+use crate::richtext::{self, Doc, MentionVisibility, extract_refs, extract_text_units, mentioned_pages};
 use crate::sheets::{SlotRef, merge_refs};
 use crate::universes::UniverseRecord;
 use crate::viewer::Viewer;
@@ -225,11 +229,17 @@ pub struct DerivedView {
     /// Regions and sites: characters born, living, currently or working here or below.
     #[serde(skip_serializing_if = "Vec::is_empty")]
     pub residents: Vec<ResidentView>,
+    /// Maps depicting the page (SPEC §8 "depicts"), by title.
+    #[serde(skip_serializing_if = "Vec::is_empty")]
+    pub maps: Vec<MapLinkView>,
+    /// Visible pins linking to the page ("On maps"), by map and label.
+    #[serde(skip_serializing_if = "Vec::is_empty")]
+    pub pins: Vec<PinPlacementView>,
 }
 
 impl DerivedView {
     pub fn is_empty(&self) -> bool {
-        self.sessions.is_empty() && self.residents.is_empty()
+        self.sessions.is_empty() && self.residents.is_empty() && self.maps.is_empty() && self.pins.is_empty()
     }
 }
 
@@ -274,6 +284,9 @@ pub struct PageView {
     /// Accounts named in visible account fields.
     #[serde(skip_serializing_if = "Vec::is_empty")]
     pub accounts: Vec<AccountLinkView>,
+    /// Maps named in visible map fields.
+    #[serde(skip_serializing_if = "Vec::is_empty")]
+    pub maps: Vec<MapLinkView>,
     #[serde(skip_serializing_if = "Option::is_none")]
     pub dm: Option<PageDmView>,
 }
@@ -323,6 +336,28 @@ pub struct PageContext<'a> {
     pub sessions: &'a [SessionCandidate],
     /// Display names of accounts: authors, and accounts named in the sheet.
     pub names: &'a HashMap<Uuid, String>,
+    /// Maps depicting the page.
+    pub depicting: &'a [MapCandidate],
+    /// Pins linking to the page.
+    pub placements: &'a [PlacementCandidate],
+    /// Maps named in the sheet's map fields that exist.
+    pub map_refs: &'a [MapCandidate],
+}
+
+/// Visibility of the pages and maps a page's content names, for one viewer.
+struct Targets<'a> {
+    pages: &'a HashMap<Uuid, bool>,
+    maps: &'a HashMap<Uuid, bool>,
+}
+
+impl MentionVisibility for Targets<'_> {
+    fn is_visible(&self, page_id: Uuid) -> bool {
+        self.pages.get(&page_id).copied().unwrap_or(false)
+    }
+
+    fn map_visible(&self, map_id: Uuid) -> bool {
+        self.maps.get(&map_id).copied().unwrap_or(false)
+    }
 }
 
 /// The relation kinds that make a character show up on a place (SPEC §6.2, §6.3).
@@ -372,12 +407,21 @@ pub fn project_page(
         })
         .collect();
     let is_visible = |id: Uuid| target_visible.get(&id).copied().unwrap_or(false);
+    let map_shown: HashMap<Uuid, bool> = ctx
+        .map_refs
+        .iter()
+        .map(|map| (map.id, map_visible(viewer, &map.universe_audience, &map.audience)))
+        .collect();
+    let targets = Targets {
+        pages: &target_visible,
+        maps: &map_shown,
+    };
 
     let body = richtext::project(&page.body, viewer, &page_audience, &is_visible);
     let sheet = page
         .sheet
         .as_ref()
-        .map(|sheet| sheet.project(viewer, &page_audience, &is_visible));
+        .map(|sheet| sheet.project(viewer, &page_audience, &targets));
     // Previews only for mentions that survived projection: a mention inside a hidden slot must
     // not reveal itself through the preview list.
     let mut shown = mentioned_pages(&body);
@@ -444,7 +488,16 @@ pub fn project_page(
     let derived = DerivedView {
         sessions: sessions(viewer, page, ctx),
         residents: residents(viewer, page, ctx),
+        maps: visible_map_links(viewer, ctx.depicting),
+        pins: project_placements(viewer, ctx.placements),
     };
+    // Maps named in the visible sheet: for DMs every stored one that exists, for players those the
+    // projection kept (a hidden map's field is empty for them).
+    let named_maps = sheet.as_ref().map(Sheet::maps).unwrap_or_default();
+    let maps: Vec<MapLinkView> = visible_map_links(viewer, ctx.map_refs)
+        .into_iter()
+        .filter(|map| named_maps.contains(&map.id))
+        .collect();
 
     let accounts = sheet
         .as_ref()
@@ -497,6 +550,7 @@ pub fn project_page(
         relations,
         derived,
         accounts,
+        maps,
         dm,
     }))
 }
@@ -812,7 +866,7 @@ fn relation_conflicts(page: Uuid, relations: &[RelationCandidate]) -> Vec<Uuid> 
 }
 
 /// The first non-empty line, cut at a word boundary to about 80 characters.
-fn excerpt(lines: &[String]) -> Option<String> {
+pub(crate) fn excerpt(lines: &[String]) -> Option<String> {
     let line = lines
         .iter()
         .map(|line| line.trim_start_matches(['#', '-', '>', ' ']).trim())

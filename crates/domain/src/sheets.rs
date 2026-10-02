@@ -313,6 +313,16 @@ pub fn sheet_accounts<S: SheetSpec>(sheet: &S) -> BTreeSet<Uuid> {
         .collect()
 }
 
+/// Maps referenced by map fields.
+pub fn sheet_maps<S: SheetSpec>(sheet: &S) -> BTreeSet<Uuid> {
+    sheet
+        .sections()
+        .into_iter()
+        .flat_map(|section| section.slots())
+        .flat_map(|slot| slot.maps())
+        .collect()
+}
+
 /// Where in a sheet something sits.
 #[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize)]
 #[cfg_attr(feature = "openapi", derive(utoipa::ToSchema))]

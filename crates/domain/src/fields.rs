@@ -16,8 +16,8 @@ use crate::gated::Gated;
 use crate::richtext::{self, Doc, Image, ImageRef, MentionRef, MentionVisibility, SecretBlock};
 use crate::viewer::Viewer;
 
-/// The field types (SPEC §6 general rules). Map references arrive in M6. No kind has an image field
-/// of its own: a page's image is common to every kind (ADR-105), and rich-text fields take images.
+/// The field types (SPEC §6 general rules). No kind has an image field of its own: a page's image
+/// is common to every kind (ADR-105), and rich-text fields take images.
 #[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize)]
 #[serde(rename_all = "camelCase")]
 pub enum FieldType {
@@ -43,6 +43,8 @@ pub enum FieldType {
     Account,
     /// Several player accounts.
     Accounts,
+    /// A map (a region's main map, a site's floor plan).
+    Map,
 }
 
 /// The audience a field has when none is set.
@@ -169,6 +171,14 @@ impl Choice {
 #[serde(transparent)]
 pub struct RealDate(pub String);
 
+/// A map named in a sheet field. Players get it only while they can see the map; a hidden or
+/// deleted map reads as an empty field (INV-4).
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Hash, Serialize, Deserialize)]
+#[cfg_attr(feature = "openapi", derive(utoipa::ToSchema))]
+#[cfg_attr(feature = "openapi", schema(value_type = String, format = Uuid))]
+#[serde(transparent)]
+pub struct MapRef(pub Uuid);
+
 /// A quick fact shown in page lists (e.g. a character's status), as the viewer may see it.
 #[derive(Debug, Clone, PartialEq, Eq, Serialize)]
 #[cfg_attr(feature = "openapi", derive(utoipa::ToSchema))]
@@ -266,6 +276,11 @@ pub trait FieldValue: Clone + PartialEq + Serialize + DeserializeOwned {
 
     /// Player accounts the value refers to.
     fn accounts(&self) -> Vec<Uuid> {
+        Vec::new()
+    }
+
+    /// Maps the value refers to.
+    fn maps(&self) -> Vec<Uuid> {
         Vec::new()
     }
 
@@ -547,6 +562,33 @@ impl FieldValue for Vec<Uuid> {
     }
 }
 
+impl FieldValue for MapRef {
+    fn validate(self, _meta: &FieldMeta) -> Result<Option<Self>, FieldError> {
+        Ok(Some(self))
+    }
+
+    fn project(
+        &self,
+        _viewer: &Viewer,
+        _container: &Audience,
+        visibility: &dyn MentionVisibility,
+    ) -> Option<Self> {
+        visibility.map_visible(self.0).then_some(*self)
+    }
+
+    fn text_units(&self) -> Vec<String> {
+        Vec::new()
+    }
+
+    fn value_units(&self) -> Vec<String> {
+        vec![format!("map:{}", self.0)]
+    }
+
+    fn maps(&self) -> Vec<Uuid> {
+        vec![self.0]
+    }
+}
+
 /// Type names used in [`section!`](crate::section) declarations. Each is the Rust type of the
 /// field's value; the metadata (`FieldType`) is chosen by the same name.
 pub mod types {
@@ -564,6 +606,7 @@ pub mod types {
     pub type RealDate = super::RealDate;
     pub type Account = uuid::Uuid;
     pub type Accounts = Vec<uuid::Uuid>;
+    pub type Map = super::MapRef;
 }
 
 /// Named OpenAPI schemas for gated values, one per value type (`GatedText`, `GatedRichText`…).
@@ -640,6 +683,7 @@ pub mod schema {
         Vec<uuid::Uuid>,
         "Gated player accounts."
     );
+    gated_schema!(Map as GatedMap, super::MapRef, "A gated map.");
 }
 
 /// One field of a section, whatever its value type. Every method that reads the field's
@@ -673,6 +717,7 @@ pub trait AnySlot {
     fn text_units(&self) -> Vec<String>;
     fn value_units(&self) -> Vec<String>;
     fn accounts(&self) -> Vec<Uuid>;
+    fn maps(&self) -> Vec<Uuid>;
     /// Every audience set on the field or inside it (for checking that they name players).
     fn audiences(&self) -> Vec<Audience>;
     fn secret_blocks(&self) -> Vec<&SecretBlock>;
@@ -782,6 +827,10 @@ impl<V: FieldValue> AnySlot for Gated<V> {
 
     fn accounts(&self) -> Vec<Uuid> {
         self.value.as_ref().map(FieldValue::accounts).unwrap_or_default()
+    }
+
+    fn maps(&self) -> Vec<Uuid> {
+        self.value.as_ref().map(FieldValue::maps).unwrap_or_default()
     }
 
     fn audiences(&self) -> Vec<Audience> {
@@ -969,6 +1018,9 @@ macro_rules! __field_meta {
     ($key:literal, Accounts) => {
         $crate::fields::FieldMeta::new($key, $crate::fields::FieldType::Accounts)
     };
+    ($key:literal, Map) => {
+        $crate::fields::FieldMeta::new($key, $crate::fields::FieldType::Map)
+    };
 }
 
 /// Declares a section group: a typed struct of [`Gated`] fields, its own audience, and
@@ -990,7 +1042,7 @@ macro_rules! __field_meta {
 /// Type names come from [`types`]: `Text[(max)]`, `LongText`, `RichText`, `Number`,
 /// `Select(options)` (with "Other"), `Fixed(options)`, `Grouped(options, groups)`,
 /// `MultiSelect(options)`, `Tags(options)` (with free values), `List`, `WorldDate`, `RealDate`,
-/// `Account`, `Accounts`. `@dm` makes a field DM-only unless explicitly shared.
+/// `Account`, `Accounts`, `Map`. `@dm` makes a field DM-only unless explicitly shared.
 ///
 /// Name section structs `<Kind><Group>` (e.g. `CharacterAppearance`): they become OpenAPI schemas,
 /// and `kinds::tests` checks that every schema a sheet reaches carries its kind's prefix.

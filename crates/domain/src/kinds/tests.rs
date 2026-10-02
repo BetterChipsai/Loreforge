@@ -214,6 +214,7 @@ fn sheet_schemas_carry_their_kind_prefix() {
         "Choice",
         "DateParts",
         "InWorldDate",
+        "MapRef",
         "RealDate",
         "RichTextDoc",
     ];
@@ -361,6 +362,9 @@ fn arb_value(field: &'static FieldMeta) -> BoxedStrategy<Value> {
             .boxed(),
         FieldType::Accounts => prop::sample::subsequence(vec![PLAYER_A, PLAYER_B], 1..=2)
             .prop_map(|ids| json!(ids))
+            .boxed(),
+        FieldType::Map => prop::sample::select(vec![Uuid::from_u128(0x3a9), Uuid::from_u128(0x3aa)])
+            .prop_map(|id| json!(id))
             .boxed(),
     }
 }
@@ -540,8 +544,17 @@ fn oracle_sees(
     true
 }
 
-fn all_visible(_: Uuid) -> bool {
-    true
+/// Every mentioned page and named map is visible.
+struct AllVisible;
+
+impl crate::richtext::MentionVisibility for AllVisible {
+    fn is_visible(&self, _page_id: Uuid) -> bool {
+        true
+    }
+
+    fn map_visible(&self, _map_id: Uuid) -> bool {
+        true
+    }
 }
 
 fn mentioned(value: &Value, out: &mut BTreeSet<Uuid>) {
@@ -622,7 +635,7 @@ proptest! {
         let sheet = Sheet::parse(kind, json).unwrap();
         prop_assert_eq!(&Sheet::from_stored(kind, &sheet.to_stored()).unwrap(), &sheet);
         // What the DM receives can be sent back unchanged (the editor's whole-sheet save).
-        let echoed = serde_json::to_value(sheet.project(&dm(), &Audience::AllPlayers, &all_visible)).unwrap();
+        let echoed = serde_json::to_value(sheet.project(&dm(), &Audience::AllPlayers, &AllVisible)).unwrap();
         prop_assert_eq!(&Sheet::parse(kind, echoed).unwrap(), &sheet);
         // Validation is idempotent: re-saving a stored sheet changes nothing.
         let again = serde_json::to_value(&sheet).unwrap();
@@ -634,7 +647,7 @@ proptest! {
         let sheet = Sheet::parse(kind, json).unwrap();
         let stored = serde_json::to_value(&sheet).unwrap();
         for viewer in [player(PLAYER_A), player(PLAYER_B)] {
-            let projected = serde_json::to_value(sheet.project(&viewer, &page, &all_visible)).unwrap();
+            let projected = serde_json::to_value(sheet.project(&viewer, &page, &AllVisible)).unwrap();
             let serialized = projected.to_string();
             prop_assert!(!serialized.contains("\"audience\""), "players never receive audiences");
             for group in kind_meta_of(kind).groups {
@@ -656,7 +669,7 @@ proptest! {
             // Projecting twice changes nothing, except for fields that default to DM-only: a
             // player's view carries no audiences, so such a field reads as DM-only when projected
             // again. (Stored sheets never lack their audience: every write resolves the default.)
-            let twice = sheet.project(&viewer, &page, &all_visible).project(&viewer, &page, &all_visible);
+            let twice = sheet.project(&viewer, &page, &AllVisible).project(&viewer, &page, &AllVisible);
             let without_dm_defaults = |mut value: Value| {
                 for group in kind_meta_of(kind).groups {
                     for field in group.fields.iter().filter(|field| field.default_audience == DefaultAudience::Dm) {
@@ -675,7 +688,7 @@ proptest! {
                 without_dm_defaults(projected.clone())
             );
         }
-        prop_assert_eq!(sheet.project(&dm(), &page, &all_visible), sheet);
+        prop_assert_eq!(sheet.project(&dm(), &page, &AllVisible), sheet);
     }
 
     #[test]
@@ -690,7 +703,7 @@ proptest! {
                 .collect();
             let mut from_projection = BTreeSet::new();
             if page.admits(&viewer) {
-                mentioned(&serde_json::to_value(sheet.project(&viewer, &page, &all_visible)).unwrap(), &mut from_projection);
+                mentioned(&serde_json::to_value(sheet.project(&viewer, &page, &AllVisible)).unwrap(), &mut from_projection);
             }
             prop_assert_eq!(from_refs, from_projection);
         }
@@ -710,7 +723,7 @@ proptest! {
                 .collect();
             let mut from_projection = BTreeSet::new();
             if page.admits(&viewer) {
-                imaged(&serde_json::to_value(sheet.project(&viewer, &page, &all_visible)).unwrap(), &mut from_projection);
+                imaged(&serde_json::to_value(sheet.project(&viewer, &page, &AllVisible)).unwrap(), &mut from_projection);
             }
             prop_assert_eq!(from_refs, from_projection);
         }
@@ -747,8 +760,8 @@ proptest! {
             }
             let Ok(changed) = Sheet::parse(kind, changed) else { continue };
             prop_assert_eq!(
-                serde_json::to_value(changed.project(&viewer, &page, &all_visible)).unwrap(),
-                serde_json::to_value(sheet.project(&viewer, &page, &all_visible)).unwrap(),
+                serde_json::to_value(changed.project(&viewer, &page, &AllVisible)).unwrap(),
+                serde_json::to_value(sheet.project(&viewer, &page, &AllVisible)).unwrap(),
                 "changing {}.{} (hidden) changed what {:?} sees", group.key, field.key, viewer.user_id
             );
         }
@@ -771,7 +784,7 @@ fn divine_is_only_for_deities_and_follows_the_type_field() {
     let npc = json!({"quickFacts": {"characterType": {"value": {"key": "npc"}}}, "divine": divine.clone()});
     let sheet = Sheet::parse(PageKind::Character, npc).unwrap();
     let seen =
-        serde_json::to_value(sheet.project(&player(PLAYER_A), &Audience::AllPlayers, &all_visible)).unwrap();
+        serde_json::to_value(sheet.project(&player(PLAYER_A), &Audience::AllPlayers, &AllVisible)).unwrap();
     assert!(seen.get("divine").is_none(), "not a deity: no Divine for players");
     assert_eq!(
         sheet.refs()[0].slot,
@@ -783,7 +796,7 @@ fn divine_is_only_for_deities_and_follows_the_type_field() {
         "a closed condition isn't 'still hidden'"
     );
     // The DM keeps it (DM projection == stored).
-    assert_eq!(sheet.project(&dm(), &Audience::AllPlayers, &all_visible), sheet);
+    assert_eq!(sheet.project(&dm(), &Audience::AllPlayers, &AllVisible), sheet);
 
     let deity_for_a = json!({
         "quickFacts": {"characterType": {"value": {"key": "deity"}, "audience": {"kind": "players", "players": [PLAYER_A]}}},
@@ -791,9 +804,9 @@ fn divine_is_only_for_deities_and_follows_the_type_field() {
     });
     let sheet = Sheet::parse(PageKind::Character, deity_for_a).unwrap();
     let for_a =
-        serde_json::to_value(sheet.project(&player(PLAYER_A), &Audience::AllPlayers, &all_visible)).unwrap();
+        serde_json::to_value(sheet.project(&player(PLAYER_A), &Audience::AllPlayers, &AllVisible)).unwrap();
     let for_b =
-        serde_json::to_value(sheet.project(&player(PLAYER_B), &Audience::AllPlayers, &all_visible)).unwrap();
+        serde_json::to_value(sheet.project(&player(PLAYER_B), &Audience::AllPlayers, &AllVisible)).unwrap();
     assert!(for_a["divine"]["divineDomains"].get("value").is_some());
     assert!(
         for_b.get("divine").is_none(),
@@ -811,13 +824,13 @@ fn open_threads_stay_dm_only_until_shared() {
     let second = Sheet::parse(PageKind::SessionLog, draft).unwrap();
     assert_eq!(first, second);
     let seen =
-        serde_json::to_value(second.project(&player(PLAYER_A), &Audience::AllPlayers, &all_visible)).unwrap();
+        serde_json::to_value(second.project(&player(PLAYER_A), &Audience::AllPlayers, &AllVisible)).unwrap();
     assert!(seen["story"].get("openThreads").is_none());
     assert!(seen["story"]["recap"].get("value").is_some());
     let shared = json!({"story": {"openThreads": {"value": doc("the lich", None), "audience": {"kind": "allPlayers"}}}});
     let shared = Sheet::parse(PageKind::SessionLog, shared).unwrap();
     let seen =
-        serde_json::to_value(shared.project(&player(PLAYER_A), &Audience::AllPlayers, &all_visible)).unwrap();
+        serde_json::to_value(shared.project(&player(PLAYER_A), &Audience::AllPlayers, &AllVisible)).unwrap();
     assert!(seen["story"]["openThreads"].get("value").is_some());
 }
 
@@ -958,10 +971,10 @@ fn list_facts_come_from_the_projection() {
         "status": {"value": {"key": "dead"}, "audience": {"kind": "players", "players": [PLAYER_A]}},
     }});
     let sheet = Sheet::parse(PageKind::Character, sheet).unwrap();
-    let for_b = sheet.project(&player(PLAYER_B), &Audience::AllPlayers, &all_visible);
+    let for_b = sheet.project(&player(PLAYER_B), &Audience::AllPlayers, &AllVisible);
     assert_eq!(for_b.filter_value("status"), None);
     assert!(for_b.filter_value("type").is_some());
-    let for_a = sheet.project(&player(PLAYER_A), &Audience::AllPlayers, &all_visible);
+    let for_a = sheet.project(&player(PLAYER_A), &Audience::AllPlayers, &AllVisible);
     assert_eq!(
         for_a.filter_value("status"),
         Some(FactValue::Choice(crate::fields::Choice::Key("dead".to_owned())))

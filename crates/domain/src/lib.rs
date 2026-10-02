@@ -12,6 +12,7 @@ pub mod dates;
 pub mod fields;
 pub mod gated;
 pub mod kinds;
+pub mod maps;
 pub mod pages;
 pub mod policy;
 pub mod relations;

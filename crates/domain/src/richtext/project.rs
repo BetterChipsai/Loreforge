@@ -19,6 +19,12 @@ use crate::viewer::Viewer;
 /// Answers whether the viewer may see a mentioned page (its live effective audience, not trashed).
 pub trait MentionVisibility {
     fn is_visible(&self, page_id: Uuid) -> bool;
+
+    /// Whether the viewer may see a map named in a sheet field. Only the page projector knows
+    /// maps; everywhere else a map reads as hidden.
+    fn map_visible(&self, _map_id: Uuid) -> bool {
+        false
+    }
 }
 
 impl<F: Fn(Uuid) -> bool> MentionVisibility for F {

@@ -24,10 +24,16 @@ pub enum Profile {
     Full,
     /// Map pin descriptions (SPEC §8): paragraphs, emphasis, links and page mentions.
     PinDescription,
+    /// Map descriptions: everything but images, since a map is an image already (ADR-110).
+    MapDescription,
 }
 
 impl Profile {
     const fn allows_structure(self) -> bool {
+        matches!(self, Self::Full | Self::MapDescription)
+    }
+
+    const fn allows_images(self) -> bool {
         matches!(self, Self::Full)
     }
 }
@@ -303,7 +309,7 @@ impl Validator {
                     content,
                 }))
             }
-            "image" if structure => {
+            "image" if self.profile.allows_images() => {
                 let attrs = attrs(
                     object,
                     path,

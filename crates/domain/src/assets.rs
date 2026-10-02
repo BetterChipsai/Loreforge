@@ -80,21 +80,46 @@ pub struct AssetUse {
     pub slot: Option<Audience>,
 }
 
-/// Proof that a viewer may receive an asset's files. Only [`grant_access`] makes one, and the
-/// server's file reply takes nothing else (INV-1).
+/// Which file a grant covers.
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub enum GrantedFile {
+    /// Any file of an uploaded asset.
+    Asset,
+    /// One file of a map or layer image.
+    Map(crate::maps::MapFile),
+}
+
+/// Proof that a viewer may receive an image file. Only [`grant_access`] (assets) and
+/// [`grant_map_file`](crate::maps::grant_map_file) make one, and the server's file reply takes
+/// nothing else (INV-1).
 #[derive(Debug, Clone, PartialEq, Eq)]
 pub struct AccessGrant {
-    asset: Uuid,
+    subject: Uuid,
     format: ImageFormat,
+    file: GrantedFile,
 }
 
 impl AccessGrant {
-    pub fn asset(&self) -> Uuid {
-        self.asset
+    pub(crate) const fn new(subject: Uuid, format: ImageFormat, file: GrantedFile) -> Self {
+        Self {
+            subject,
+            format,
+            file,
+        }
     }
 
+    /// The asset's or map image's id.
+    pub fn asset(&self) -> Uuid {
+        self.subject
+    }
+
+    /// The granted file's format.
     pub fn format(&self) -> ImageFormat {
         self.format
+    }
+
+    pub fn file(&self) -> GrantedFile {
+        self.file
     }
 }
 
@@ -115,10 +140,7 @@ pub fn grant_access(viewer: &Viewer, asset: &AssetRecord, uses: &[AssetUse]) -> 
             )
             .admits(viewer)
         });
-    allowed.then_some(AccessGrant {
-        asset: asset.id,
-        format: asset.format,
-    })
+    allowed.then(|| AccessGrant::new(asset.id, asset.format, GrantedFile::Asset))
 }
 
 /// The longest filename kept, in characters.

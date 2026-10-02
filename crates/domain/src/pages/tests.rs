@@ -130,6 +130,9 @@ impl Fixture {
             residents: &[],
             sessions: &[],
             names: &self.names,
+            depicting: &[],
+            placements: &[],
+            map_refs: &[],
         };
         project_page(viewer, page, &ctx).map(|view| serde_json::to_value(view.get()).unwrap())
     }
@@ -241,6 +244,9 @@ fn a_tree_built_for_someone_else_is_refused() {
         residents: &[],
         sessions: &[],
         names: &fixture.names,
+        depicting: &[],
+        placements: &[],
+        map_refs: &[],
     };
     assert!(project_page(&player(A), &page, &ctx).is_none());
     assert!(project_tree(&player(A), &fixture.universe, &dm_tree).is_none());

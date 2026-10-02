@@ -20,6 +20,7 @@ pub use revisions::{
 };
 pub use search::{SearchCandidate, SearchHitView, project_search};
 pub use tree::{PageNode, PageTree};
+pub(crate) use views::excerpt;
 pub use views::{
     AccountLinkView, BacklinkCandidate, DerivedView, HiddenKind, MentionCandidate, MentionStatus,
     MentionStatusView, MentionTargetView, PageContext, PageDmView, PageLinkView, PageView, ResidentView,

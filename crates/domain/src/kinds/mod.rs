@@ -300,6 +300,11 @@ impl Sheet {
         with_sheet!(self, s => sheets::sheet_accounts(s))
     }
 
+    /// Maps referenced by map fields.
+    pub fn maps(&self) -> BTreeSet<Uuid> {
+        with_sheet!(self, s => sheets::sheet_maps(s))
+    }
+
     pub fn hidden_slots(&self, page: &Audience) -> Vec<HiddenSlot> {
         with_sheet!(self, s => sheets::hidden_slots(s, page))
     }
