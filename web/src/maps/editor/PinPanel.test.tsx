@@ -24,15 +24,25 @@ vi.mock('@/api/maps', async (original) => ({
 }))
 // TipTap needs a real layout engine; the stand-in hands the test the editor's change callback.
 const description = vi.hoisted(() => {
-  const standIn: { onChange: (doc: JSONContent) => void } = { onChange: () => undefined }
+  const standIn: { onChange: (doc: JSONContent) => void; toolbarClassName: string | undefined } = {
+    onChange: () => undefined,
+    toolbarClassName: undefined,
+  }
   return standIn
 })
 vi.mock('@/editor/RichTextEditor', async () => {
   const { useLayoutEffect } = await import('react')
   return {
-    RichTextEditor: ({ onChange }: { onChange: (doc: JSONContent) => void }) => {
+    RichTextEditor: ({
+      onChange,
+      toolbarClassName,
+    }: {
+      onChange: (doc: JSONContent) => void
+      toolbarClassName?: string
+    }) => {
       useLayoutEffect(() => {
         description.onChange = onChange
+        description.toolbarClassName = toolbarClassName
       })
       return null
     },
@@ -159,6 +169,13 @@ describe('PinPanel', () => {
     await waitFor(() => expect(updatePin).toHaveBeenLastCalledWith('a', { description: null }), {
       timeout: 3000,
     })
+  })
+
+  it('keeps the description’s toolbar below the app header until the panel scrolls on its own', async () => {
+    renderPanel(testPin('a'))
+    await screen.findByRole('textbox', { name: 'Label' })
+    // Below xl the page scrolls, under the sticky 3.5rem header; from xl the side column does.
+    expect(description.toolbarClassName).toBe('top-14 xl:top-0')
   })
 
   it('moves the pin to another floor and into a group', async () => {

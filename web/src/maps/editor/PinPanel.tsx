@@ -439,7 +439,7 @@ function DescriptionField({
         labelledBy={headingId}
         env={env}
         onQuickCreate={quickCreate}
-        toolbarClassName="top-0"
+        toolbarClassName="top-14 xl:top-0"
         onChange={(doc) => {
           pending.current = doc
           window.clearTimeout(timer.current)

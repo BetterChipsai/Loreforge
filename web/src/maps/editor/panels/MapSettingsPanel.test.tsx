@@ -25,19 +25,33 @@ vi.mock('@/api/users', () => ({
 
 // TipTap needs a real layout engine. The stand-in hands the test what the editor would use.
 const editor = vi.hoisted(() => {
-  const standIn: { onChange: (doc: JSONContent) => void; profile: string | undefined } = {
+  const standIn: {
+    onChange: (doc: JSONContent) => void
+    profile: string | undefined
+    toolbarClassName: string | undefined
+  } = {
     onChange: () => undefined,
     profile: undefined,
+    toolbarClassName: undefined,
   }
   return standIn
 })
 vi.mock('@/editor/RichTextEditor', async () => {
   const { useLayoutEffect } = await import('react')
   return {
-    RichTextEditor: ({ onChange, profile }: { onChange: (doc: JSONContent) => void; profile?: string }) => {
+    RichTextEditor: ({
+      onChange,
+      profile,
+      toolbarClassName,
+    }: {
+      onChange: (doc: JSONContent) => void
+      profile?: string
+      toolbarClassName?: string
+    }) => {
       useLayoutEffect(() => {
         editor.onChange = onChange
         editor.profile = profile
+        editor.toolbarClassName = toolbarClassName
       })
       return null
     },
@@ -105,6 +119,13 @@ describe('MapSettingsPanel', () => {
     await waitFor(() => expect(api.updateMap).toHaveBeenCalledWith('m1', { description: doc }), {
       timeout: 3000,
     })
+  })
+
+  it('keeps the description’s toolbar below the app header until the panel scrolls on its own', async () => {
+    renderPanel(dmMap())
+    await screen.findByRole('textbox', { name: 'Title' })
+    // Below xl the page scrolls, under the sticky 3.5rem header; from xl the side column does.
+    expect(editor.toolbarClassName).toBe('top-14 xl:top-0')
   })
 
   it('saves a scale typed with a comma, and clears the base label when emptied', async () => {

@@ -242,7 +242,7 @@ function Settings({ map, onChanged, currentView }: MapSettingsPanelProps) {
           env={env}
           onQuickCreate={quickCreate}
           onChange={(description) => change({ description })}
-          toolbarClassName="top-0"
+          toolbarClassName="top-14 xl:top-0"
         />
       </div>
 
