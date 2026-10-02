@@ -8,6 +8,7 @@ use std::path::{Path, PathBuf};
 
 use loreforge_domain::accounts::AccountInputError;
 use loreforge_domain::fields::FieldError;
+use loreforge_domain::maps::MapInputError;
 use loreforge_domain::pages::ContentInputError;
 use loreforge_domain::relations::RelationError;
 use loreforge_domain::richtext::RichTextError;
@@ -66,6 +67,7 @@ fn the_published_codes_are_exactly_the_ones_in_use() {
     used.extend(RichTextError::CODES.iter().map(|code| (*code).to_owned()));
     used.extend(FieldError::ALL.iter().map(|error| error.code().to_owned()));
     used.extend(RelationError::ALL.iter().map(|error| error.code().to_owned()));
+    used.extend(MapInputError::ALL.iter().map(|error| error.code().to_owned()));
     let listed: BTreeSet<String> = ERROR_CODES.iter().map(|code| (*code).to_owned()).collect();
     assert_eq!(
         listed, used,

@@ -7,7 +7,9 @@
 //! invisible-mutation suite instead: [`PlannedSheet::changed_for_b`] changes every value B may
 //! not see. Account fields each name their own player (see [`account_slots`]), whose name and id
 //! are entitled exactly like the field. Rich-text fields each hold two images of their own (see
-//! [`image_slots`]), entitled like the text beside them.
+//! [`image_slots`]), entitled like the text beside them. Map fields name a map everyone sees, so
+//! they carry nothing secret themselves; the invisible-mutation suite changes them where B can't
+//! see them, and `canary_maps` covers a field naming a hidden map.
 
 use std::collections::BTreeMap;
 
@@ -170,6 +172,8 @@ const PLAYERS: [Who; 2] = [Who::PlayerA, Who::PlayerB];
 /// variants, so rotations and numeric sentinels differ from sheet to sheet. `accounts` holds the
 /// player invited for each account slot (see [`account_slots`]): its id and display name.
 /// `images` holds the two images uploaded for each rich-text slot (see [`image_slots`]).
+/// `maps` are two maps everyone sees: map fields name the first and change to the second.
+#[allow(clippy::too_many_arguments)]
 pub fn plan(
     kind: PageKind,
     variant: usize,
@@ -177,6 +181,7 @@ pub fn plan(
     b: Uuid,
     accounts: &BTreeMap<String, (Uuid, String)>,
     images: &BTreeMap<String, (Uuid, Uuid)>,
+    maps: (Uuid, Uuid),
     counter: &mut usize,
 ) -> PlannedSheet {
     let meta = kind_meta(kind);
@@ -339,6 +344,7 @@ pub fn plan(
                     secrets.push((date.clone(), who.clone()));
                     (json!(date), json!("1999-01-01"))
                 }
+                FieldType::Map => (json!(maps.0), json!(maps.1)),
                 FieldType::Account | FieldType::Accounts => {
                     // This slot's own player: its name and id are entitled like the slot.
                     let (account, display_name) = &accounts[&name];

@@ -2,7 +2,8 @@
 //! search candidates, backlink candidates, mention targets, the tree skeleton, page lists and the
 //! uses of an asset. This test builds every combination of universe audience × page audience ×
 //! trash, and checks that each endpoint backed by those queries shows each viewer exactly the
-//! pages (and image files) an independent, hand-written rule says they may see.
+//! pages (and image files) an independent, hand-written rule says they may see. Maps get the same:
+//! map lookup and lists, map and layer image files, and pins on the map and on the pages they link.
 
 #![allow(clippy::unwrap_used)]
 
@@ -462,6 +463,184 @@ async fn every_query_agrees_with_the_visibility_rule() {
                 )
                 .await;
             assert!(ids(&body_json(other_kind).await, "").is_empty());
+        }
+    }
+}
+
+#[tokio::test]
+async fn maps_agree_with_the_visibility_rule() {
+    // Maps: universe ∩ map. Layers and their image files: ∩ layer. Pins: ∩ group ∩ floor ∩ pin,
+    // on the map and in the linked page's "On maps" list (SPEC §8, INV-3).
+    let world = World::new().await;
+    let app = &world.app;
+    let audiences = [Aud::Dm, Aud::All, Aud::A, Aud::B, Aud::AB];
+    let viewers: [(Who, &Actor); 3] = [(Who::Dm, &world.dm), (Who::A, &world.a), (Who::B, &world.b)];
+
+    // Maps and their images, in universes of every audience.
+    let mut maps: Vec<(Uuid, Uuid, Aud, Aud, Uuid)> = Vec::new();
+    let mut seed = 1;
+    for universe_audience in [Aud::All, Aud::A, Aud::Dm] {
+        let universe = world
+            .universe(
+                &format!("{universe_audience:?}"),
+                json_audience(universe_audience, &world),
+            )
+            .await;
+        for audience in audiences {
+            let map = world
+                .map(
+                    universe,
+                    &format!("m {universe_audience:?} {audience:?}"),
+                    json_audience(audience, &world),
+                )
+                .await;
+            let image = world.map_image(map, 16, 16, seed).await;
+            seed += 1;
+            maps.push((map, universe, universe_audience, audience, image));
+        }
+    }
+    for (who, actor) in viewers {
+        for universe_audience in [Aud::All, Aud::A, Aud::Dm] {
+            let universe = maps.iter().find(|m| m.2 == universe_audience).unwrap().1;
+            let response = app
+                .get_as(&format!("/api/v1/universes/{universe}/maps"), &actor.cookie)
+                .await;
+            if !admits(universe_audience, who) {
+                assert_eq!(
+                    response.status(),
+                    StatusCode::NOT_FOUND,
+                    "{who:?} maps of {universe_audience:?}"
+                );
+                continue;
+            }
+            let expected: BTreeSet<Uuid> = maps
+                .iter()
+                .filter(|m| m.1 == universe && admits(m.3, who))
+                .map(|m| m.0)
+                .collect();
+            assert_eq!(
+                ids(&body_json(response).await, ""),
+                expected,
+                "{who:?} list of {universe_audience:?}"
+            );
+        }
+        for (map, _, universe_audience, audience, image) in &maps {
+            let visible = admits(*universe_audience, who) && admits(*audience, who);
+            let expected = if visible {
+                StatusCode::OK
+            } else {
+                StatusCode::NOT_FOUND
+            };
+            let response = app.get_as(&format!("/api/v1/maps/{map}"), &actor.cookie).await;
+            assert_eq!(
+                response.status(),
+                expected,
+                "{who:?} map {universe_audience:?} {audience:?}"
+            );
+            let response = app
+                .get_as(&format!("/api/v1/map-images/{image}/thumb"), &actor.cookie)
+                .await;
+            assert_eq!(
+                response.status(),
+                expected,
+                "{who:?} thumb {universe_audience:?} {audience:?}"
+            );
+        }
+    }
+
+    // One open map: layers of every audience with images, and pins in every group × floor ×
+    // own audience, all linking to one open page.
+    let open = maps[1].1;
+    let map = maps
+        .iter()
+        .find(|m| m.2 == Aud::All && m.3 == Aud::All)
+        .unwrap()
+        .0;
+    let page = world
+        .typed_page(open, "site", "Linked", everyone(), json!({}), None)
+        .await;
+    let mut layers = Vec::new();
+    let mut floors = vec![(None, None)];
+    let mut groups = vec![(None, None)];
+    for audience in audiences {
+        let overlay = world
+            .map_part(
+                map,
+                "layers",
+                json!({"kind": "overlay", "name": "o", "audience": json_audience(audience, &world)}),
+            )
+            .await;
+        let image = world.layer_image(overlay, 8, 8, seed).await;
+        seed += 1;
+        layers.push((audience, image));
+        let floor = world
+            .map_part(
+                map,
+                "layers",
+                json!({"kind": "floor", "name": "f", "audience": json_audience(audience, &world)}),
+            )
+            .await;
+        floors.push((Some(floor), Some(audience)));
+        let group = world
+            .map_part(
+                map,
+                "groups",
+                json!({"name": "g", "audience": json_audience(audience, &world)}),
+            )
+            .await;
+        groups.push((Some(group), Some(audience)));
+    }
+    let mut pins: Vec<(Uuid, Option<Aud>, Option<Aud>, Aud)> = Vec::new();
+    for (group, group_audience) in &groups {
+        for (floor, floor_audience) in &floors {
+            for audience in [Aud::Dm, Aud::All, Aud::A, Aud::B] {
+                let id = world
+                    .map_part(
+                        map,
+                        "pins",
+                        json!({"x": 1, "y": 1, "label": "p", "groupId": group, "floorId": floor,
+                               "link": {"page": page}, "audience": json_audience(audience, &world)}),
+                    )
+                    .await;
+                pins.push((id, *group_audience, *floor_audience, audience));
+            }
+        }
+    }
+    for (who, actor) in viewers {
+        let expected: BTreeSet<Uuid> = pins
+            .iter()
+            .filter(|(_, group, floor, own)| {
+                group.is_none_or(|group| admits(group, who))
+                    && floor.is_none_or(|floor| admits(floor, who))
+                    && admits(*own, who)
+            })
+            .map(|(id, ..)| *id)
+            .collect();
+        let view = body_json(app.get_as(&format!("/api/v1/maps/{map}"), &actor.cookie).await).await;
+        assert_eq!(ids(&view, "pins"), expected, "{who:?} pins");
+        let placed: BTreeSet<Uuid> = body_json(
+            app.get_as(&format!("/api/v1/pages/{page}"), &actor.cookie).await,
+        )
+        .await["derived"]["pins"]
+            .as_array()
+            .map(|items| {
+                items
+                    .iter()
+                    .map(|item| item["pinId"].as_str().unwrap().parse().unwrap())
+                    .collect()
+            })
+            .unwrap_or_default();
+        assert_eq!(placed, expected, "{who:?} pins on the linked page");
+        for (audience, image) in &layers {
+            let expected = if admits(*audience, who) {
+                StatusCode::OK
+            } else {
+                StatusCode::NOT_FOUND
+            };
+            let response = app
+                .get_as(&format!("/api/v1/map-images/{image}/image"), &actor.cookie)
+                .await;
+            assert_eq!(response.status(), expected, "{who:?} layer image {audience:?}");
         }
     }
 }

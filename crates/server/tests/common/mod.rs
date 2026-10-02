@@ -5,6 +5,7 @@
 #![allow(dead_code, clippy::unwrap_used, clippy::missing_panics_doc)]
 
 pub mod canary;
+pub mod canary_maps;
 pub mod canary_sheets;
 
 use std::collections::HashMap;
@@ -229,6 +230,11 @@ impl TestApp {
             "SELECT hex(id) || '|' || coalesce(hex(image_asset_id), '') || '|' || coalesce(image_alt, '') FROM pages ORDER BY id",
             "SELECT hex(id) || '|' || filename || '|' || format FROM assets ORDER BY id",
             "SELECT hex(asset_id) || '|' || hex(page_id) || '|' || coalesce(slot_audience_kind, '') FROM asset_refs ORDER BY asset_id, page_id",
+            "SELECT hex(id) || '|' || title || '|' || coalesce(description, '') || '|' || coalesce(base_label, '') || '|' || audience_kind || coalesce(audience_players, '') || '|' || coalesce(hex(depicts_page_id), '') || '|' || coalesce(scale_distance, '') || coalesce(scale_unit, '') || '|' || coalesce(view_x, '') || coalesce(view_y, '') || coalesce(view_zoom, '') || '|' || updated_at FROM maps ORDER BY id",
+            "SELECT hex(id) || '|' || kind || '|' || name || '|' || audience_kind || coalesce(audience_players, '') || '|' || default_on || '|' || opacity || '|' || position FROM map_layers ORDER BY id",
+            "SELECT hex(id) || '|' || name || '|' || color || '|' || icon || '|' || audience_kind || coalesce(audience_players, '') || '|' || default_on || '|' || position FROM pin_groups ORDER BY id",
+            "SELECT hex(id) || '|' || x || '|' || y || '|' || label || '|' || show_label || '|' || coalesce(icon, '') || coalesce(color, '') || '|' || coalesce(description, '') || '|' || coalesce(hex(link_page_id), '') || coalesce(hex(link_map_id), '') || '|' || coalesce(hex(floor_id), '') || coalesce(hex(group_id), '') || '|' || audience_kind || coalesce(audience_players, '') FROM pins ORDER BY id",
+            "SELECT hex(id) || '|' || hex(map_id) || '|' || coalesce(hex(layer_id), '') || '|' || status || '|' || coalesce(format, '') FROM map_images ORDER BY id",
         ] {
             let found: Vec<String> = sqlx::query_scalar(sqlx::AssertSqlSafe(query))
                 .fetch_all(&self.db.reader)
@@ -242,6 +248,11 @@ impl TestApp {
 
 /// An upload as a browser would send it (multipart, field `file`).
 pub fn upload_request(cookie: &str, filename: &str, bytes: &[u8]) -> Request<Body> {
+    upload_to(Method::POST, "/api/v1/assets", cookie, filename, bytes)
+}
+
+/// A multipart upload (field `file`) to any endpoint.
+pub fn upload_to(method: Method, uri: &str, cookie: &str, filename: &str, bytes: &[u8]) -> Request<Body> {
     let boundary = "loreforge-test-boundary";
     let mut body = format!(
         "--{boundary}\r\nContent-Disposition: form-data; name=\"file\"; filename=\"{filename}\"\r\n\
@@ -250,7 +261,9 @@ pub fn upload_request(cookie: &str, filename: &str, bytes: &[u8]) -> Request<Bod
     .into_bytes();
     body.extend_from_slice(bytes);
     body.extend_from_slice(format!("\r\n--{boundary}--\r\n").as_bytes());
-    Request::post("/api/v1/assets")
+    Request::builder()
+        .method(method)
+        .uri(uri)
         .header("origin", ORIGIN)
         .header("cookie", cookie)
         .header(
@@ -435,6 +448,83 @@ impl World {
         created["id"].as_str().unwrap().parse().unwrap()
     }
 
+    /// Creates a map and returns its id.
+    pub async fn map(&self, universe: Uuid, title: &str, audience: Value) -> Uuid {
+        self.map_with(json!({"universeId": universe, "title": title, "audience": audience}))
+            .await
+    }
+
+    /// Creates a map from a full request and returns its id.
+    pub async fn map_with(&self, request: Value) -> Uuid {
+        let response = self
+            .app
+            .post("/api/v1/maps", Some(&self.dm.cookie), request.clone())
+            .await;
+        let status = response.status();
+        let created = body_json(response).await;
+        assert_eq!(status, StatusCode::CREATED, "creating map {request}: {created}");
+        created["id"].as_str().unwrap().parse().unwrap()
+    }
+
+    /// Adds a layer, group or pin (`part` is `layers`, `groups` or `pins`) and returns its id.
+    pub async fn map_part(&self, map: Uuid, part: &str, request: Value) -> Uuid {
+        let response = self
+            .app
+            .post(
+                &format!("/api/v1/maps/{map}/{part}"),
+                Some(&self.dm.cookie),
+                request.clone(),
+            )
+            .await;
+        let status = response.status();
+        let created = body_json(response).await;
+        assert_eq!(status, StatusCode::CREATED, "adding {part} {request}: {created}");
+        created["id"].as_str().unwrap().parse().unwrap()
+    }
+
+    /// Uploads an image to a map (`maps/{id}/image`) or a layer (`map-layers/{id}/image`),
+    /// waits until it is processed, and returns the image's id.
+    pub async fn map_image_at(&self, path: &str, bytes: &[u8]) -> Uuid {
+        let response = self
+            .app
+            .send(upload_to(
+                Method::PUT,
+                &format!("/api/v1/{path}"),
+                &self.dm.cookie,
+                "map.png",
+                bytes,
+            ))
+            .await;
+        let status = response.status();
+        let accepted = body_json(response).await;
+        assert_eq!(status, StatusCode::ACCEPTED, "uploading to {path}: {accepted}");
+        self.app.state.map_jobs.wait_idle().await;
+        accepted["id"].as_str().unwrap().parse().unwrap()
+    }
+
+    pub async fn map_image(&self, map: Uuid, width: u32, height: u32, seed: u16) -> Uuid {
+        self.map_image_at(&format!("maps/{map}/image"), &test_map_png(width, height, seed))
+            .await
+    }
+
+    pub async fn layer_image(&self, layer: Uuid, width: u32, height: u32, seed: u16) -> Uuid {
+        self.map_image_at(
+            &format!("map-layers/{layer}/image"),
+            &test_map_png(width, height, seed),
+        )
+        .await
+    }
+
+    /// A map as `cookie` sees it (`None` for a 404).
+    pub async fn map_view(&self, map: Uuid, cookie: &str) -> Option<Value> {
+        let response = self.app.get_as(&format!("/api/v1/maps/{map}"), cookie).await;
+        if response.status() == StatusCode::NOT_FOUND {
+            return None;
+        }
+        assert_eq!(response.status(), StatusCode::OK);
+        Some(body_json(response).await)
+    }
+
     /// A page as `cookie` sees it (`None` for a 404).
     pub async fn view(&self, page: Uuid, cookie: &str) -> Option<Value> {
         let response = self.app.get_as(&format!("/api/v1/pages/{page}"), cookie).await;
@@ -514,6 +604,23 @@ pub fn test_png(seed: u16) -> Vec<u8> {
     bytes.into_inner()
 }
 
+/// A PNG map of `width` × `height` whose pixels depend on `seed` (so files and ETags differ).
+pub fn test_map_png(width: u32, height: u32, seed: u16) -> Vec<u8> {
+    let [low, high] = seed.to_le_bytes();
+    let image = image::RgbImage::from_fn(width, height, |x, y| {
+        let x = u8::try_from(x % 256).unwrap();
+        let y = u8::try_from(y % 256).unwrap();
+        image::Rgb([
+            low.wrapping_mul(37).wrapping_add(x),
+            high.wrapping_mul(97).wrapping_add(y),
+            x ^ y,
+        ])
+    });
+    let mut bytes = std::io::Cursor::new(Vec::new());
+    image.write_to(&mut bytes, image::ImageFormat::Png).unwrap();
+    bytes.into_inner()
+}
+
 /// An image block (TipTap JSON).
 pub fn image_block(asset: Uuid, alt: &str, caption: &str) -> Value {
     json!({"type": "image", "attrs": {"assetId": asset, "alt": alt, "caption": caption, "size": "medium"}})
@@ -524,4 +631,38 @@ pub fn mention(page: Uuid, label: &str) -> Value {
         {"type": "text", "text": "See "},
         {"type": "pageMention", "attrs": {"pageId": page, "label": label}}
     ]})
+}
+
+/// A valid PNG header claiming `width` × `height` pixels, with no pixel data behind it.
+pub fn oversized_png(width: u32, height: u32) -> Vec<u8> {
+    fn crc32(bytes: &[u8]) -> u32 {
+        let mut crc = 0xFFFF_FFFFu32;
+        for byte in bytes {
+            crc ^= u32::from(*byte);
+            for _ in 0..8 {
+                crc = if crc & 1 == 1 {
+                    (crc >> 1) ^ 0xEDB8_8320
+                } else {
+                    crc >> 1
+                };
+            }
+        }
+        !crc
+    }
+    let mut png = b"\x89PNG\r\n\x1a\n".to_vec();
+    let mut ihdr = b"IHDR".to_vec();
+    ihdr.extend_from_slice(&width.to_be_bytes());
+    ihdr.extend_from_slice(&height.to_be_bytes());
+    ihdr.extend_from_slice(&[8, 2, 0, 0, 0]);
+    png.extend_from_slice(&13u32.to_be_bytes());
+    png.extend_from_slice(&ihdr);
+    png.extend_from_slice(&crc32(&ihdr).to_be_bytes());
+    for (kind, data) in [(&b"IDAT"[..], &[0x78u8, 0x9c][..]), (b"IEND", &[])] {
+        let mut chunk = kind.to_vec();
+        chunk.extend_from_slice(data);
+        png.extend_from_slice(&u32::try_from(data.len()).unwrap().to_be_bytes());
+        png.extend_from_slice(&chunk);
+        png.extend_from_slice(&crc32(&chunk).to_be_bytes());
+    }
+    png
 }

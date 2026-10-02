@@ -10,7 +10,7 @@
 mod common;
 
 use axum::http::Method;
-use common::canary::{Fixture, transcript};
+use common::canary::{Fixture, Who, transcript};
 use common::{dm_only, doc, everyone, mention, only, paragraph};
 use serde_json::{Value, json};
 
@@ -38,6 +38,16 @@ async fn hidden_and_missing_objects_answer_identically() {
         ids.asset_secret_a,
         ids.asset_universe_a,
     ]);
+    // Maps and map images: hidden by universe, map or layer.
+    let mut hidden_from_a = hidden_from_a;
+    for (id, entitled) in &ids.map_probes {
+        if !entitled.contains(&Who::PlayerA) {
+            hidden_from_a.push(*id);
+        }
+        if !entitled.contains(&Who::PlayerB) {
+            hidden_from_b.push(*id);
+        }
+    }
     let unknown = ids.unknown.to_string();
     for (cookie, hidden_ids) in [
         (fixture.world.a.cookie.clone(), hidden_from_a),
@@ -241,6 +251,37 @@ async fn changes_a_player_cannot_see_leave_their_responses_untouched() {
             )
             .await;
         assert_eq!(response.status(), 200, "{}", common::body_json(response).await);
+    }
+
+    // Map parts B can't see change, appear, and get new images (canary_maps.rs).
+    for (path, change) in &fixture.map_changes {
+        let response = world
+            .app
+            .call(Method::PATCH, path, Some(&world.dm.cookie), Some(change.clone()))
+            .await;
+        assert_eq!(
+            response.status(),
+            200,
+            "{path}: {}",
+            common::body_json(response).await
+        );
+    }
+    for (path, addition) in &fixture.map_additions {
+        let response = world
+            .app
+            .post(path, Some(&world.dm.cookie), addition.clone())
+            .await;
+        assert_eq!(
+            response.status(),
+            201,
+            "{path}: {}",
+            common::body_json(response).await
+        );
+    }
+    for (seed, path) in (500..).zip(&fixture.map_uploads) {
+        world
+            .map_image_at(path, &common::test_map_png(120, 80, seed))
+            .await;
     }
 
     let after = fixture.transcripts(Some(&world.b.cookie), None).await;

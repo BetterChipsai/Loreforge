@@ -1,0 +1,522 @@
+//! Maps for the leak canary (SPEC §8, §11): a sentinel in every hideable map slot (titles,
+//! descriptions and their secret blocks, base labels, layer and group names, pin labels and
+//! descriptions, scale units), hidden ids, and the ETags of every image file, each with a
+//! hand-written list of who may see it. Each container level is the narrowing one in turn:
+//! universe, map, layer, group, floor and pin.
+
+use axum::http::StatusCode;
+use serde_json::{Value, json};
+use uuid::Uuid;
+
+use super::canary::Who;
+use super::{World, dm_only, doc, everyone, header, mention, only, paragraph};
+
+/// Tiles the canary asks for, of every image id: one that exists on every tiled image, one that
+/// exists only on some.
+pub const TILES: [(u8, u32, u32); 2] = [(0, 0, 0), (1, 1, 0)];
+
+pub struct PlantedMaps {
+    /// Sentinels with the players (besides DMs) who may see them.
+    pub secrets: Vec<(String, Vec<Who>)>,
+    /// Every map, layer, group, pin and page id the fixture made, for path parameters.
+    pub ids: Vec<Uuid>,
+    /// Every map image, for the file endpoints.
+    pub images: Vec<Uuid>,
+    /// Two maps everyone sees, for the sheets' map fields (one planted, one to change to).
+    pub field_maps: (Uuid, Uuid),
+    /// For the invisible-mutation suite: DM writes that change only what B may not see (PATCH
+    /// path and body), parts B can't see added (POST path and body), and images replaced where B
+    /// can't see them (upload paths).
+    pub changes_for_b: Vec<(String, Value)>,
+    pub additions_for_b: Vec<(String, Value)>,
+    pub uploads_for_b: Vec<String>,
+    /// Maps and images, with the players who may see them, for the hidden-vs-missing probes.
+    pub probes: Vec<(Uuid, Vec<Who>)>,
+}
+
+fn sentinel(name: &str) -> String {
+    format!("zq{name}zq")
+}
+
+struct Plant {
+    secrets: Vec<(String, Vec<Who>)>,
+    probes: Vec<(Uuid, Vec<Who>)>,
+}
+
+impl Plant {
+    fn hide(&mut self, name: &str, who: &[Who]) -> String {
+        let value = sentinel(name);
+        self.secrets.push((value.clone(), who.to_vec()));
+        value
+    }
+
+    fn id(&mut self, id: Uuid, who: &[Who]) {
+        self.secrets.push((id.to_string(), who.to_vec()));
+    }
+}
+
+/// Uploads an image and plants its id and the ETags of the files the canary fetches.
+async fn image(
+    world: &World,
+    plant: &mut Plant,
+    path: &str,
+    size: (u32, u32),
+    seed: u16,
+    who: &[Who],
+) -> Uuid {
+    let id = upload(world, plant, path, size, seed, who).await;
+    plant.probes.push((id, who.to_vec()));
+    id
+}
+
+async fn upload(
+    world: &World,
+    plant: &mut Plant,
+    path: &str,
+    size: (u32, u32),
+    seed: u16,
+    who: &[Who],
+) -> Uuid {
+    let id = world
+        .map_image_at(path, &super::test_map_png(size.0, size.1, seed))
+        .await;
+    plant.id(id, who);
+    let mut files = vec![
+        format!("/api/v1/map-images/{id}/thumb"),
+        format!("/api/v1/map-images/{id}/image"),
+    ];
+    files.extend(
+        TILES
+            .iter()
+            .map(|(z, x, y)| format!("/api/v1/map-images/{id}/tiles/{z}/{x}/{y}")),
+    );
+    let mut found = 0;
+    for file in files {
+        let response = world.app.get_as(&file, &world.dm.cookie).await;
+        if response.status() == StatusCode::OK {
+            found += 1;
+            let etag = header(&response, "etag").unwrap().to_lowercase();
+            plant.secrets.push((etag, who.to_vec()));
+        }
+    }
+    assert!(found >= 2, "the canary fetches each map image's files");
+    id
+}
+
+/// Plants the maps. `pages` are the canary's open page, DM-only page and A's page; `universes`
+/// its open, DM-only and A's universes.
+pub async fn plant(world: &World, universes: (Uuid, Uuid, Uuid), pages: (Uuid, Uuid, Uuid)) -> PlantedMaps {
+    use Who::{PlayerA, PlayerB};
+    let (open_universe, dm_universe, a_universe) = universes;
+    let (page_open, page_dm, page_a) = pages;
+    let (a, b) = (world.a.id, world.b.id);
+    let both = [PlayerA, PlayerB];
+    let mut plant = Plant {
+        secrets: Vec::new(),
+        probes: Vec::new(),
+    };
+    let mut ids = Vec::new();
+    let mut images = Vec::new();
+    let mut probes: Vec<(Uuid, Vec<Who>)> = Vec::new();
+
+    // A DM-only region the open map depicts: its title and id must not travel with the map.
+    let region = world
+        .typed_page(
+            open_universe,
+            "region",
+            &plant.hide("mapdepictsdm", &[]),
+            dm_only(),
+            json!({}),
+            None,
+        )
+        .await;
+    plant.id(region, &[]);
+    ids.push(region);
+
+    let map_dm = world
+        .map_with(
+            json!({"universeId": open_universe, "title": plant.hide("mapdmtitle", &[]),
+            "description": doc(vec![paragraph(&plant.hide("mapdmdesc", &[]))]), "audience": dm_only()}),
+        )
+        .await;
+    let description = doc(vec![
+        paragraph(&plant.hide("mapopendesc", &both)),
+        json!({"type": "secretBlock", "attrs": {"id": null, "audience": only(&[a]), "label": plant.hide("mapdesclabela", &[])},
+               "content": [paragraph(&plant.hide("mapdescsecreta", &[PlayerA]))]}),
+        json!({"type": "secretBlock", "attrs": {"id": null, "audience": dm_only(), "label": null},
+               "content": [paragraph(&plant.hide("mapdescsecretdm", &[]))]}),
+        mention(page_dm, &plant.hide("mapdescmention", &both)),
+    ]);
+    let map_open = world
+        .map_with(json!({"universeId": open_universe, "title": plant.hide("mapopentitle", &both),
+            "description": description, "baseLabel": plant.hide("mapbaselabel", &both), "audience": everyone(),
+            "depictsPageId": region, "scale": {"distance": 2.5, "unit": plant.hide("mapscaleunit", &both)}}))
+        .await;
+    images.push(
+        image(
+            world,
+            &mut plant,
+            &format!("maps/{map_open}/image"),
+            (4200, 20),
+            101,
+            &both,
+        )
+        .await,
+    );
+
+    // Layers: open, A's floor, DM-only overlay; each with an image of its own.
+    let overlay_open = world
+        .map_part(
+            map_open,
+            "layers",
+            json!({"kind": "overlay", "name": plant.hide("mapoverlayopen", &both),
+            "audience": everyone()}),
+        )
+        .await;
+    let floor_a = world
+        .map_part(
+            map_open,
+            "layers",
+            json!({"kind": "floor", "name": plant.hide("mapfloora", &[PlayerA]),
+            "audience": only(&[a])}),
+        )
+        .await;
+    let overlay_dm = world
+        .map_part(
+            map_open,
+            "layers",
+            json!({"kind": "overlay", "name": plant.hide("mapoverlaydm", &[]),
+            "audience": dm_only()}),
+        )
+        .await;
+    for (layer, size, seed, who) in [
+        (overlay_open, (4200, 20), 102, &both[..]),
+        (floor_a, (64, 20), 103, &[PlayerA][..]),
+        (overlay_dm, (4200, 24), 104, &[][..]),
+    ] {
+        images.push(
+            image(
+                world,
+                &mut plant,
+                &format!("map-layers/{layer}/image"),
+                size,
+                seed,
+                who,
+            )
+            .await,
+        );
+    }
+
+    let group_open = world
+        .map_part(
+            map_open,
+            "groups",
+            json!({"name": plant.hide("mapgroupopen", &both), "audience": everyone()}),
+        )
+        .await;
+    let group_a = world
+        .map_part(
+            map_open,
+            "groups",
+            json!({"name": plant.hide("mapgroupa", &[PlayerA]), "audience": only(&[a])}),
+        )
+        .await;
+    let group_dm = world
+        .map_part(
+            map_open,
+            "groups",
+            json!({"name": plant.hide("mapgroupdm", &[]), "audience": dm_only()}),
+        )
+        .await;
+
+    let pin = |request: Value| {
+        let world = &world;
+        async move { world.map_part(map_open, "pins", request).await }
+    };
+    let pin_open = pin(json!({"x": 10, "y": 5, "label": plant.hide("mappinopen", &both),
+        "description": doc(vec![paragraph(&plant.hide("mappinopendesc", &both))]),
+        "link": {"page": page_open}, "groupId": group_open, "audience": everyone()}))
+    .await;
+    let pin_a = pin(
+        json!({"x": 11, "y": 5, "label": plant.hide("mappina", &[PlayerA]),
+        "description": doc(vec![paragraph(&plant.hide("mappinadesc", &[PlayerA]))]),
+        "link": {"page": page_open}, "audience": only(&[a])}),
+    )
+    .await;
+    let pin_b = pin(
+        json!({"x": 12, "y": 5, "label": plant.hide("mappinb", &[PlayerB]),
+        "link": {"page": page_open}, "audience": only(&[b])}),
+    )
+    .await;
+    let pin_dm = pin(json!({"x": 13, "y": 5, "label": plant.hide("mappindm", &[]),
+        "description": doc(vec![paragraph(&plant.hide("mappindmdesc", &[]))]), "link": {"page": page_open}}))
+    .await;
+    let pin_group_a = pin(
+        json!({"x": 14, "y": 5, "label": plant.hide("mappingroupa", &[PlayerA]),
+        "groupId": group_a, "audience": everyone()}),
+    )
+    .await;
+    let pin_group_dm = pin(json!({"x": 15, "y": 5, "label": plant.hide("mappingroupdm", &[]),
+        "groupId": group_dm, "audience": everyone()}))
+    .await;
+    let pin_floor_a = pin(
+        json!({"x": 16, "y": 5, "label": plant.hide("mappinfloora", &[PlayerA]),
+        "floorId": floor_a, "audience": everyone()}),
+    )
+    .await;
+    // Pins whose link targets players can't see: only their own label shows.
+    let pin_links = [
+        pin(
+            json!({"x": 17, "y": 5, "label": plant.hide("mappinlinkpagedm", &both),
+            "link": {"page": page_dm}, "audience": everyone()}),
+        )
+        .await,
+        pin(
+            json!({"x": 18, "y": 5, "label": plant.hide("mappinlinkpagea", &both),
+            "link": {"page": page_a}, "audience": everyone()}),
+        )
+        .await,
+        pin(
+            json!({"x": 19, "y": 5, "label": plant.hide("mappinlinkmapdm", &both),
+            "link": {"map": map_dm}, "audience": everyone()}),
+        )
+        .await,
+        pin(
+            json!({"x": 20, "y": 5, "label": "Rumoured cellar", "audience": everyone(),
+            "description": doc(vec![mention(page_dm, &plant.hide("mappinmention", &both))])}),
+        )
+        .await,
+    ];
+    for (id, who) in [
+        (map_dm, &[][..]),
+        (floor_a, &[PlayerA][..]),
+        (overlay_dm, &[][..]),
+        (group_a, &[PlayerA][..]),
+        (group_dm, &[][..]),
+        (pin_a, &[PlayerA][..]),
+        (pin_b, &[PlayerB][..]),
+        (pin_dm, &[][..]),
+        (pin_group_a, &[PlayerA][..]),
+        (pin_group_dm, &[][..]),
+        (pin_floor_a, &[PlayerA][..]),
+    ] {
+        plant.id(id, who);
+    }
+    ids.extend([
+        map_open,
+        map_dm,
+        overlay_open,
+        floor_a,
+        overlay_dm,
+        group_open,
+        group_a,
+        group_dm,
+        pin_open,
+        pin_a,
+        pin_b,
+        pin_dm,
+        pin_group_a,
+        pin_group_dm,
+        pin_floor_a,
+    ]);
+    ids.extend(pin_links);
+
+    // The DM-only map has an image and a pin of its own.
+    images.push(
+        image(
+            world,
+            &mut plant,
+            &format!("maps/{map_dm}/image"),
+            (40, 30),
+            105,
+            &[],
+        )
+        .await,
+    );
+    let dm_map_pin = world
+        .map_part(
+            map_dm,
+            "pins",
+            json!({"x": 1, "y": 1, "label": plant.hide("mapdmpin", &[]), "audience": everyone()}),
+        )
+        .await;
+    plant.id(dm_map_pin, &[]);
+    ids.push(dm_map_pin);
+
+    // A's map; maps narrowed by their universe.
+    let map_a = world
+        .map(open_universe, &plant.hide("mapatitle", &[PlayerA]), only(&[a]))
+        .await;
+    images.push(
+        image(
+            world,
+            &mut plant,
+            &format!("maps/{map_a}/image"),
+            (40, 30),
+            106,
+            &[PlayerA],
+        )
+        .await,
+    );
+    let a_map_pin = world
+        .map_part(
+            map_a,
+            "pins",
+            json!({"x": 1, "y": 1, "label": plant.hide("mapapin", &[PlayerA]), "audience": everyone()}),
+        )
+        .await;
+    let map_in_a_universe = world
+        .map(
+            a_universe,
+            &plant.hide("mapuniverseatitle", &[PlayerA]),
+            everyone(),
+        )
+        .await;
+    images.push(
+        image(
+            world,
+            &mut plant,
+            &format!("maps/{map_in_a_universe}/image"),
+            (40, 30),
+            107,
+            &[PlayerA],
+        )
+        .await,
+    );
+    let map_in_dm_universe = world
+        .map(dm_universe, &plant.hide("mapuniversedmtitle", &[]), everyone())
+        .await;
+    images.push(
+        image(
+            world,
+            &mut plant,
+            &format!("maps/{map_in_dm_universe}/image"),
+            (40, 30),
+            108,
+            &[],
+        )
+        .await,
+    );
+    for (id, who) in [
+        (map_a, &[PlayerA][..]),
+        (a_map_pin, &[PlayerA][..]),
+        (map_in_a_universe, &[PlayerA][..]),
+        (map_in_dm_universe, &[][..]),
+    ] {
+        plant.id(id, who);
+    }
+    ids.extend([map_a, a_map_pin, map_in_a_universe, map_in_dm_universe]);
+    probes.extend([
+        (map_open, both.to_vec()),
+        (map_dm, Vec::new()),
+        (map_a, vec![PlayerA]),
+        (map_in_a_universe, vec![PlayerA]),
+        (map_in_dm_universe, Vec::new()),
+    ]);
+    probes.extend(plant.probes.iter().cloned());
+
+    // A region whose open main-map field names the DM-only map: the field reads as empty.
+    let hidden_main = world
+        .typed_page(
+            open_universe,
+            "region",
+            "Region with a secret map",
+            everyone(),
+            json!({"quickFacts": {"mainMap": {"value": map_dm}}}),
+            None,
+        )
+        .await;
+    ids.push(hidden_main);
+
+    // Two open maps for the sheets' map fields: nothing secret in them.
+    let field_maps = (
+        world.map(open_universe, "Field map one", everyone()).await,
+        world.map(open_universe, "Field map two", everyone()).await,
+    );
+    ids.extend([field_maps.0, field_maps.1]);
+
+    // Writes B can't see (the invisible-mutation suite applies them and compares B's responses).
+    let changes_for_b = vec![
+        (
+            format!("/api/v1/pins/{pin_a}"),
+            json!({"label": "zqchangedzq", "x": 99, "showLabel": false}),
+        ),
+        (
+            format!("/api/v1/pins/{pin_dm}"),
+            json!({"description": doc(vec![paragraph("zqchangedzq")])}),
+        ),
+        (
+            format!("/api/v1/pins/{pin_group_dm}"),
+            json!({"label": "zqchangedzq", "icon": "skull", "color": "wax"}),
+        ),
+        (format!("/api/v1/pins/{pin_floor_a}"), json!({"y": 9})),
+        (
+            format!("/api/v1/map-layers/{floor_a}"),
+            json!({"name": "zqchangedzq", "defaultOn": true}),
+        ),
+        (
+            format!("/api/v1/map-layers/{overlay_dm}"),
+            json!({"name": "zqchangedzq", "opacity": 0.3, "defaultOn": true}),
+        ),
+        (
+            format!("/api/v1/pin-groups/{group_dm}"),
+            json!({"name": "zqchangedzq", "color": "plum", "icon": "skull", "defaultOn": false}),
+        ),
+        (
+            format!("/api/v1/maps/{map_dm}"),
+            json!({"title": "zqchangedzq", "scale": {"distance": 3, "unit": "zqchangedzq"},
+                   "defaultView": {"x": 5, "y": 5, "zoom": -1}}),
+        ),
+        (
+            format!("/api/v1/maps/{map_a}"),
+            json!({"baseLabel": "zqchangedzq"}),
+        ),
+        (
+            format!("/api/v1/maps/{map_open}"),
+            json!({"description": doc(vec![
+                paragraph(&sentinel("mapopendesc")),
+                json!({"type": "secretBlock", "attrs": {"id": null, "audience": only(&[a]), "label": "zqchangedzq"},
+                       "content": [paragraph("zqchangedzq")]}),
+                mention(page_dm, &sentinel("mapdescmention")),
+            ])}),
+        ),
+    ];
+
+    let additions_for_b = vec![
+        (
+            format!("/api/v1/maps/{map_open}/pins"),
+            json!({"x": 30, "y": 5, "label": "zqnewhiddenpinzq", "link": {"page": page_open}}),
+        ),
+        (
+            format!("/api/v1/maps/{map_open}/pins"),
+            json!({"x": 31, "y": 5, "label": "zqnewgroupedpinzq", "groupId": group_dm, "audience": everyone()}),
+        ),
+        (
+            format!("/api/v1/maps/{map_open}/layers"),
+            json!({"kind": "floor", "name": "zqnewfloorzq", "audience": only(&[a])}),
+        ),
+        (
+            format!("/api/v1/maps/{map_open}/groups"),
+            json!({"name": "zqnewgroupzq"}),
+        ),
+        (
+            "/api/v1/maps".to_owned(),
+            json!({"universeId": open_universe, "title": "zqnewmapzq", "depictsPageId": region}),
+        ),
+    ];
+    let uploads_for_b = vec![
+        format!("map-layers/{overlay_dm}/image"),
+        format!("maps/{map_a}/image"),
+    ];
+
+    PlantedMaps {
+        secrets: plant.secrets,
+        ids,
+        images,
+        field_maps,
+        changes_for_b,
+        additions_for_b,
+        uploads_for_b,
+        probes,
+    }
+}

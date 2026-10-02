@@ -75,6 +75,28 @@ const OPERATIONS: &[(&str, Access)] = &[
     ("uploadAsset", Access::Dm),
     ("listAssets", Access::Dm),
     ("getAssetFile", Access::Authenticated),
+    ("listMaps", Access::Authenticated),
+    ("getMap", Access::Authenticated),
+    ("getMapThumb", Access::Authenticated),
+    ("getMapImage", Access::Authenticated),
+    ("getMapTile", Access::Authenticated),
+    ("createMap", Access::Dm),
+    ("updateMap", Access::Dm),
+    ("deleteMap", Access::Dm),
+    ("uploadMapImage", Access::Dm),
+    ("createLayer", Access::Dm),
+    ("orderLayers", Access::Dm),
+    ("updateLayer", Access::Dm),
+    ("deleteLayer", Access::Dm),
+    ("uploadLayerImage", Access::Dm),
+    ("createPinGroup", Access::Dm),
+    ("orderPinGroups", Access::Dm),
+    ("updatePinGroup", Access::Dm),
+    ("deletePinGroup", Access::Dm),
+    ("createPin", Access::Dm),
+    ("updatePins", Access::Dm),
+    ("updatePin", Access::Dm),
+    ("deletePin", Access::Dm),
 ];
 
 #[derive(Debug, Clone)]
@@ -97,6 +119,9 @@ impl Operation {
             .replace("{id}", &id.to_string())
             .replace("{revisionId}", &id.to_string())
             .replace("{variant}", "display")
+            .replace("{z}", "0")
+            .replace("{x}", "0")
+            .replace("{y}", "0")
     }
 
     fn has_body(&self) -> bool {

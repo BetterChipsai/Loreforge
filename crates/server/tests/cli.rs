@@ -250,6 +250,40 @@ async fn seed_demo_fills_only_an_empty_instance() {
         StatusCode::NOT_FOUND
     );
 
+    // Maps: the Reach (tiled) and the Goose's floor plan. Mira's rumours and the DM's notes stay
+    // theirs; the Goose's cellar is the DM's.
+    let maps = body_json(
+        app.get_as(&format!("/api/v1/universes/{coast}/maps"), &tobin.cookie)
+            .await,
+    )
+    .await;
+    let titles: Vec<&str> = maps
+        .as_array()
+        .unwrap()
+        .iter()
+        .map(|map| map["title"].as_str().unwrap())
+        .collect();
+    assert_eq!(titles, ["The Ember Reach", "The Gilded Goose"]);
+    let reach = maps[0]["id"].as_str().unwrap().to_owned();
+    assert_eq!(maps[0]["image"]["tiled"], true);
+    let reach_for = |cookie: String| {
+        let app = &app;
+        let reach = reach.clone();
+        async move { text(app.get_as(&format!("/api/v1/maps/{reach}"), &cookie).await).await }
+    };
+    let (reach_mira, reach_tobin) = (
+        reach_for(mira.cookie.clone()).await,
+        reach_for(tobin.cookie.clone()).await,
+    );
+    assert!(reach_mira.contains("The Grimwood") && !reach_tobin.contains("The Grimwood"));
+    for view in [&reach_mira, &reach_tobin] {
+        assert!(view.contains("Port Emberly") && !view.contains("Ashfall") && !view.contains("Smugglers"));
+    }
+    let goose = maps[1]["id"].as_str().unwrap().to_owned();
+    let goose_dm = text(app.get_as(&format!("/api/v1/maps/{goose}"), &dm.cookie).await).await;
+    let goose_tobin = text(app.get_as(&format!("/api/v1/maps/{goose}"), &tobin.cookie).await).await;
+    assert!(goose_dm.contains("Cellar") && !goose_tobin.contains("Cellar"));
+
     // Without a password, every account gets a one-time reset link.
     let fresh = TestApp::new().await;
     let fresh_db = cli_db(&fresh).await;

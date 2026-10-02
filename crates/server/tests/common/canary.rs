@@ -17,6 +17,7 @@ use serde_json::{Value, json};
 use tower::ServiceExt;
 use uuid::Uuid;
 
+use super::canary_maps::{self, TILES};
 use super::canary_sheets::{self, SHEET_KINDS};
 use super::{
     Actor, ORIGIN, World, body_bytes, body_json, dm_only, doc, everyone, header, image_block, mention, only,
@@ -76,6 +77,12 @@ pub struct Ids {
     /// Images in the sheets' rich-text fields (two per field, see `canary_sheets`). They name
     /// nothing but themselves, so only their files are requested.
     pub sheet_assets: Vec<Uuid>,
+    /// Maps, layers, groups, pins and their pages (see `canary_maps`).
+    pub map_ids: Vec<Uuid>,
+    /// Map and layer images.
+    pub map_images: Vec<Uuid>,
+    /// Maps and map images with the players who may see them (hidden-vs-missing probes).
+    pub map_probes: Vec<(Uuid, Vec<Who>)>,
     /// Ids that name nothing, fixed for the whole run so transcripts can be compared.
     pub unknown: Uuid,
     pub unknown_revision: Uuid,
@@ -87,6 +94,11 @@ pub struct Fixture {
     pub ids: Ids,
     /// For each sheet page, its sheet with every value B may not see changed.
     pub sheet_changes: Vec<(Uuid, Value)>,
+    /// Map writes (path and PATCH body) that change only what B may not see, parts B can't see
+    /// added (POST), and images replaced where B can't see them (upload paths).
+    pub map_changes: Vec<(String, Value)>,
+    pub map_additions: Vec<(String, Value)>,
+    pub map_uploads: Vec<String>,
     /// Values worth trying as list filters (option keys and planted free values).
     pub filter_queries: Vec<String>,
     /// Sentinels that even DMs can't see outside the trash (a relation to a trashed page).
@@ -270,6 +282,17 @@ impl Fixture {
                 Some(json!({"playerVisible": true})),
             )
             .await;
+        // Maps: every hideable map slot, each container level narrowing in turn (canary_maps.rs).
+        let planted_maps = canary_maps::plant(
+            &world,
+            (universe_open, universe_dm, universe_a),
+            (page_open, page_dm, page_a),
+        )
+        .await;
+        for (value, who) in &planted_maps.secrets {
+            hide(value.clone(), who);
+        }
+
         // Sheets of every kind, planned from the kinds' metadata (see canary_sheets.rs). Every
         // account field names its own player, invited under a sentinel name, so each account's
         // name and id are entitled exactly like the field naming it.
@@ -325,7 +348,16 @@ impl Fixture {
         let mut sheet_changes = Vec::new();
         let mut filter_queries: BTreeSet<String> = BTreeSet::new();
         for (kind, variant) in sheets {
-            let planned = canary_sheets::plan(kind, variant, a, b, &accounts, &images, &mut counter);
+            let planned = canary_sheets::plan(
+                kind,
+                variant,
+                a,
+                b,
+                &accounts,
+                &images,
+                planted_maps.field_maps,
+                &mut counter,
+            );
             for (value, who) in &planned.secrets {
                 hide(value.clone(), who);
             }
@@ -774,6 +806,9 @@ impl Fixture {
             asset_trashed,
             asset_universe_a,
             sheet_assets: sheet_images.iter().map(|(asset, _)| *asset).collect(),
+            map_ids: planted_maps.ids,
+            map_images: planted_maps.images,
+            map_probes: planted_maps.probes,
             unknown: Uuid::now_v7(),
             unknown_revision: Uuid::now_v7(),
         };
@@ -782,6 +817,9 @@ impl Fixture {
             secrets,
             ids,
             sheet_changes,
+            map_changes: planted_maps.changes_for_b,
+            map_additions: planted_maps.additions_for_b,
+            map_uploads: planted_maps.uploads_for_b,
             filter_queries: filter_queries.into_iter().collect(),
             hidden_from_dms: vec![sentinel("reltrashedend"), relation_trashed_end.to_string()],
             one_time,
@@ -831,6 +869,8 @@ impl Fixture {
             ids.asset_trashed,
             ids.asset_universe_a,
         ]);
+        all.extend(&ids.map_ids);
+        all.extend(&ids.map_images);
         all
     }
 
@@ -876,6 +916,18 @@ impl Fixture {
                 uris = uris
                     .iter()
                     .flat_map(|uri| ["display", "thumb"].map(|variant| uri.replace("{variant}", variant)))
+                    .collect();
+            }
+            if path.contains("{z}") {
+                uris = uris
+                    .iter()
+                    .flat_map(|uri| {
+                        TILES.iter().map(move |(z, x, y)| {
+                            uri.replace("{z}", &z.to_string())
+                                .replace("{x}", &x.to_string())
+                                .replace("{y}", &y.to_string())
+                        })
+                    })
                     .collect();
             }
             if operation == "searchPages" {

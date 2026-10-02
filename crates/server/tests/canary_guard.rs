@@ -30,6 +30,11 @@ const CANARY_COVERED_OPERATIONS: &[&str] = &[
     "listPages",
     "listAssets",
     "getAssetFile",
+    "listMaps",
+    "getMap",
+    "getMapThumb",
+    "getMapImage",
+    "getMapTile",
 ];
 
 #[test]
@@ -125,6 +130,31 @@ const SENTINEL_SLOTS: &[&str] = &[
     "PageImage.alt",
     "AssetView.id",
     "AssetView.filename",
+    // Maps (M6, canary_maps.rs). Hidden map, layer, group, pin and image ids are planted too.
+    "MapView.id",
+    "MapView.title",
+    "MapView.description",
+    "MapView.baseLabel",
+    "MapSummaryView.id",
+    "MapSummaryView.title",
+    "MapLinkView.id",
+    "MapLinkView.title",
+    "MapScale.unit",
+    "MapImageView.id",
+    "LayerView.id",
+    "LayerView.name",
+    "PinGroupView.id",
+    "PinGroupView.name",
+    "PinView.id",
+    "PinView.label",
+    "PinView.description",
+    "PinView.floorId",
+    "PinView.groupId",
+    "PinPlacementView.pinId",
+    "PinPlacementView.label",
+    "MapHiddenView.id",
+    "MapHiddenView.label",
+    "MapHiddenView.excerpt",
 ];
 
 const DM_BLOCK: &str = "inside the DM-only `dm` block; differential.rs checks players never receive it";
@@ -134,6 +164,7 @@ const ACCOUNT: &str = "account data of the caller or, for DMs, of all accounts (
 const DIFFERENTIAL: &str = "not a unique token; differential.rs changes it where B can't see it and checks that B's \
      responses stay byte-identical";
 const METADATA: &str = "a key from the kinds' public metadata, never world content";
+const IMAGE_SIZE: &str = "the size of a map image whose id is planted: it only travels with that id";
 
 /// Response properties that can't hold hidden world content, with the reason.
 const NOT_HIDEABLE: &[(&str, &str)] = &[
@@ -233,6 +264,49 @@ const NOT_HIDEABLE: &[(&str, &str)] = &[
     ("AssetView.width", DM_ONLY_OPERATION),
     ("AssetView.height", DM_ONLY_OPERATION),
     ("AssetView.createdAt", DM_ONLY_OPERATION),
+    // M6.
+    ("LayerView.kind", ENUM),
+    ("LayerView.defaultOn", DIFFERENTIAL),
+    ("LayerView.opacity", DIFFERENTIAL),
+    ("PinGroupView.color", ENUM),
+    ("PinGroupView.icon", ENUM),
+    ("PinGroupView.defaultOn", DIFFERENTIAL),
+    ("PinView.color", ENUM),
+    ("PinView.icon", ENUM),
+    ("PinView.showLabel", DIFFERENTIAL),
+    ("PinView.x", DIFFERENTIAL),
+    ("PinView.y", DIFFERENTIAL),
+    ("MapScale.distance", DIFFERENTIAL),
+    ("MapViewport.x", DIFFERENTIAL),
+    ("MapViewport.y", DIFFERENTIAL),
+    ("MapViewport.zoom", DIFFERENTIAL),
+    ("MapImageView.format", ENUM),
+    ("MapImageView.width", IMAGE_SIZE),
+    ("MapImageView.height", IMAGE_SIZE),
+    ("MapImageView.nativeZoom", IMAGE_SIZE),
+    ("MapImageView.tiled", IMAGE_SIZE),
+    ("MapHiddenView.kind", ENUM),
+    ("MapHiddenView.audience", DM_BLOCK),
+    ("MapHiddenView.effectiveAudience", DM_BLOCK),
+    ("MapDmView.audience", DM_BLOCK),
+    ("MapDmView.effectiveAudience", DM_BLOCK),
+    ("MapDmView.universeAudience", DM_BLOCK),
+    ("MapDmView.depictsPageId", DM_BLOCK),
+    ("MapDmView.createdAt", DM_BLOCK),
+    ("MapDmView.updatedAt", DM_BLOCK),
+    ("PendingImageView.id", DM_BLOCK),
+    ("PendingImageView.status", DM_BLOCK),
+    ("PendingImageView.progress", DM_BLOCK),
+    ("PendingImageView.error", DM_BLOCK),
+    ("PendingImageView.width", DM_BLOCK),
+    ("PendingImageView.height", DM_BLOCK),
+    ("PinDmView.audience", DM_BLOCK),
+    ("PinDmView.effectiveAudience", DM_BLOCK),
+    ("PinDmView.link.page", DM_BLOCK),
+    ("PinDmView.link.map", DM_BLOCK),
+    ("PinDmView.linkStatus", DM_BLOCK),
+    ("SlotDmView.audience", DM_BLOCK),
+    ("SlotDmView.effectiveAudience", DM_BLOCK),
 ];
 
 const SLOT_AUDIENCE: &str = "a section's or field's own audience: stripped for players (the key denylist in \
