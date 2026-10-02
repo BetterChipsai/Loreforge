@@ -282,6 +282,32 @@ async fn photos_larger_than_a_json_body_upload() {
     );
 }
 
+#[test]
+fn the_document_describes_uploads_and_files_as_they_are() {
+    let document = serde_json::to_value(loreforge_server::openapi::document()).unwrap();
+    let paths = &document["paths"];
+    // The upload takes a form, not JSON: none of the JSON body errors apply.
+    let upload = &paths["/api/v1/assets"]["post"]["responses"];
+    assert!(upload.get("415").is_none(), "{upload}");
+    assert_eq!(
+        upload["413"]["content"]["application/json"]["schema"]["$ref"],
+        "#/components/schemas/ErrorEnvelope"
+    );
+    assert!(paths["/api/v1/pages"]["post"]["responses"].get("415").is_some());
+    // Files are bytes.
+    let file = &paths["/api/v1/assets/{id}/{variant}"]["get"]["responses"]["200"]["content"];
+    for media in ["image/jpeg", "image/png"] {
+        let reference = file[media]["schema"]["$ref"].as_str().unwrap();
+        let name = reference.trim_start_matches("#/components/schemas/");
+        let schema = &document["components"]["schemas"][name];
+        assert_eq!(
+            (schema["type"].as_str(), schema["format"].as_str()),
+            (Some("string"), Some("binary")),
+            "{media}"
+        );
+    }
+}
+
 #[tokio::test]
 async fn pages_can_only_use_uploaded_images() {
     let world = World::new().await;

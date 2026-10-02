@@ -47,6 +47,12 @@ pub struct UploadAssetForm {
     file: Vec<u8>,
 }
 
+/// The bytes of an image file.
+#[derive(ToSchema)]
+#[schema(value_type = String, format = Binary)]
+#[allow(dead_code)]
+pub struct ImageFile(Vec<u8>);
+
 fn forbidden(_: loreforge_domain::accounts::NotPermitted) -> ApiError {
     ApiError::forbidden()
 }
@@ -233,8 +239,8 @@ pub async fn list_assets(
     ),
     responses(
         (status = 200, description = "The image (JPEG, or PNG when it has transparency).", content(
-            (Vec<u8> = "image/jpeg"),
-            (Vec<u8> = "image/png"),
+            (ImageFile = "image/jpeg"),
+            (ImageFile = "image/png"),
         )),
         (status = 404, description = "No such image, or none the viewer can see.", body = ErrorEnvelope),
     ),

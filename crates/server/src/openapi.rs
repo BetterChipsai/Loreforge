@@ -91,7 +91,7 @@ fn publish_error_codes(document: &mut OpenApiDocument) {
 }
 
 /// Documents the errors every operation of a kind can return, whatever its handler does: the
-/// session check, the CSRF check (ADR-030) and request-body parsing (`ApiJson`).
+/// session check, the CSRF check (ADR-030) and JSON request-body parsing (`ApiJson`).
 fn add_shared_responses(operation: &mut Operation, safe: bool) {
     let needs_session = operation
         .security
@@ -100,7 +100,13 @@ fn add_shared_responses(operation: &mut Operation, safe: bool) {
     if needs_session {
         ensure(operation, "401", "Not signed in, or the session has ended.", None);
     }
-    if operation.request_body.is_some() {
+    // Other bodies (the multipart upload) don't go through `ApiJson`: their handlers document
+    // their own errors.
+    let json_body = operation
+        .request_body
+        .as_ref()
+        .is_some_and(|body| body.content.contains_key("application/json"));
+    if json_body {
         ensure(operation, "400", "The request body is not valid JSON.", None);
         ensure(operation, "413", "The request body is too large.", None);
         ensure(operation, "415", "The request body is not JSON.", None);
