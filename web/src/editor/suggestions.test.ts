@@ -45,7 +45,7 @@ describe('the slash menu', () => {
     expect(slashItems('sec', name).map((command) => command.key)).toEqual(['secret'])
     expect(slashItems('geh', name).map((command) => command.key)).toEqual(['secret'])
     expect(slashItems('ÜBER', name).map((command) => command.key)).toEqual(['heading2'])
-    expect(slashItems('', name)).toHaveLength(9)
+    expect(slashItems('', name)).toHaveLength(10)
     expect(slashItems('nothing like it', name)).toEqual([])
   })
 })

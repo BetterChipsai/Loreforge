@@ -503,5 +503,137 @@
         "type": "paragraph"
       }
     ]
+  },
+  "image": {
+    "type": "doc",
+    "content": [
+      {
+        "type": "paragraph",
+        "content": [
+          {
+            "type": "text",
+            "text": "The tower:"
+          }
+        ]
+      },
+      {
+        "type": "image",
+        "attrs": {
+          "assetId": "0192a0b1-7c2d-7e3f-8a4b-5c6d7e8f9a0c",
+          "alt": "The old tower at dusk",
+          "caption": "Seen from the bay",
+          "size": "full"
+        }
+      },
+      {
+        "type": "image",
+        "attrs": {
+          "assetId": "0192a0b1-7c2d-7e3f-8a4b-5c6d7e8f9a0c",
+          "alt": null,
+          "caption": null,
+          "size": "medium"
+        }
+      },
+      {
+        "type": "paragraph"
+      }
+    ]
+  },
+  "secretImage": {
+    "type": "doc",
+    "content": [
+      {
+        "type": "secretBlock",
+        "attrs": {
+          "id": "0192a0b1-0000-7000-8000-000000000001",
+          "audience": {
+            "kind": "dm"
+          },
+          "label": null
+        },
+        "content": [
+          {
+            "type": "paragraph",
+            "content": [
+              {
+                "type": "text",
+                "text": "Her real face:"
+              }
+            ]
+          },
+          {
+            "type": "image",
+            "attrs": {
+              "assetId": "0192a0b1-7c2d-7e3f-8a4b-5c6d7e8f9a0c",
+              "alt": "A scarred face",
+              "caption": null,
+              "size": "medium"
+            }
+          }
+        ]
+      },
+      {
+        "type": "paragraph"
+      }
+    ]
+  },
+  "listImage": {
+    "type": "doc",
+    "content": [
+      {
+        "type": "bulletList",
+        "content": [
+          {
+            "type": "listItem",
+            "content": [
+              {
+                "type": "paragraph",
+                "content": [
+                  {
+                    "type": "text",
+                    "text": "The docks"
+                  }
+                ]
+              },
+              {
+                "type": "image",
+                "attrs": {
+                  "assetId": "0192a0b1-7c2d-7e3f-8a4b-5c6d7e8f9a0c",
+                  "alt": null,
+                  "caption": null,
+                  "size": "small"
+                }
+              }
+            ]
+          }
+        ]
+      },
+      {
+        "type": "paragraph"
+      }
+    ]
+  },
+  "pastedImages": {
+    "type": "doc",
+    "content": [
+      {
+        "type": "paragraph",
+        "content": [
+          {
+            "type": "text",
+            "text": "Look: "
+          }
+        ]
+      },
+      {
+        "type": "paragraph",
+        "content": [
+          {
+            "type": "text",
+            "text": "Not ours"
+          }
+        ]
+      }
+    ]
   }
 }

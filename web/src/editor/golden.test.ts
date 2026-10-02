@@ -14,6 +14,7 @@ import { buildExtensions } from './extensions'
  */
 const GOLDEN = resolve(process.cwd(), 'src/editor/golden.json')
 const PAGE = '0192a0b1-7c2d-7e3f-8a4b-5c6d7e8f9a0b'
+const ASSET = '0192a0b1-7c2d-7e3f-8a4b-5c6d7e8f9a0c'
 
 let editors: Editor[] = []
 afterEach(() => {
@@ -140,6 +141,50 @@ function corpus(): Record<string, JSONContent> {
   )
   docs.pasted = pasted.getJSON()
 
+  // An image with every attribute, then one as an upload inserts it (in the empty last paragraph).
+  const image = editor()
+  image
+    .chain()
+    .insertContent('The tower:')
+    .insertImage({ assetId: ASSET, alt: 'The old tower at dusk', caption: 'Seen from the bay', size: 'full' })
+    .run()
+  image.chain().focus('end').insertImage({ assetId: ASSET }).run()
+  docs.image = image.getJSON()
+
+  const secretImage = editor({
+    type: 'doc',
+    content: [
+      {
+        type: 'secretBlock',
+        attrs: { id: null, audience: { kind: 'dm' }, label: null },
+        content: [{ type: 'paragraph', content: [{ type: 'text', text: 'Her real face:' }] }],
+      },
+    ],
+  })
+  // The end of the paragraph inside the block.
+  secretImage.chain().setTextSelection(16).insertImage({ assetId: ASSET, alt: 'A scarred face' }).run()
+  docs.secretImage = secretImage.getJSON()
+
+  // After the item's paragraph: a list item always starts with one.
+  const listImage = editor()
+  listImage
+    .chain()
+    .insertContent('The docks')
+    .toggleBulletList()
+    .insertImage({ assetId: ASSET, size: 'small' })
+    .run()
+  docs.listImage = listImage.getJSON()
+
+  // Other sites' images (and figures that only look like ours) have no uploaded image behind them.
+  const pastedImages = editor()
+  pastedImages.commands.insertContent(
+    '<p>Look: <img src="https://example.com/tower.png" alt="A tower"></p>' +
+      '<img src="https://example.com/map.png">' +
+      '<figure><img src="https://example.com/x.png"><figcaption>Not ours</figcaption></figure>' +
+      '<figure data-lf-image data-asset-id="https://example.com/y.png"><img src="https://example.com/y.png"></figure>',
+  )
+  docs.pastedImages = pastedImages.getJSON()
+
   return docs
 }
 
@@ -178,6 +223,21 @@ describe('golden corpus', () => {
       { start: 3, type: null },
       { start: 1, type: null },
     ])
+  })
+
+  it('drops images pasted from other sites', () => {
+    const text = JSON.stringify(corpus().pastedImages)
+    expect(text).not.toContain('"image"')
+    expect(text).not.toContain('example.com')
+  })
+
+  it('puts images in secret blocks and after a list item’s paragraph', () => {
+    const docs = corpus()
+    const secret = docs.secretImage?.content?.find((node) => node.type === 'secretBlock')
+    expect(secret?.content?.map((node) => node.type)).toContain('image')
+    const item = docs.listImage?.content?.[0]?.content?.[0]
+    expect(item?.type).toBe('listItem')
+    expect(item?.content?.map((node) => node.type).slice(0, 2)).toEqual(['paragraph', 'image'])
   })
 
   it('keeps secret blocks at the top level and gives each an id', () => {
