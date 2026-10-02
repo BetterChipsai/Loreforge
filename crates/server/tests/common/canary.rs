@@ -18,8 +18,8 @@ use uuid::Uuid;
 
 use super::canary_sheets::{self, SHEET_KINDS};
 use super::{
-    Actor, ORIGIN, World, body_bytes, body_json, dm_only, doc, everyone, mention, only, paragraph,
-    token_from_url,
+    Actor, ORIGIN, World, body_bytes, body_json, dm_only, doc, everyone, header, image_block, mention, only,
+    paragraph, token_from_url,
 };
 
 /// Who is looking. DMs are entitled to everything.
@@ -61,6 +61,8 @@ pub struct Ids {
     /// Each gated relation (visible to A only, through its section) with the page gating it.
     pub gated_relations: Vec<(Uuid, Uuid)>,
     pub relations: Vec<Uuid>,
+    /// Uploaded images, each used in one way (SPEC §9).
+    pub assets: Vec<Uuid>,
     /// Ids that name nothing, fixed for the whole run so transcripts can be compared.
     pub unknown: Uuid,
     pub unknown_revision: Uuid,
@@ -129,6 +131,22 @@ impl Fixture {
                 Some(json!({"summary": hide(sentinel("universeasummary"), &[PlayerA])})),
             )
             .await;
+
+        // Images, each used in one way below. Every one plants its id, its filename and the
+        // ETags of both its files: a file served to someone it's hidden from shows up as its ETag.
+        let mut image = |name: &str, seed: u8| {
+            let filename = format!("{}.png", hide(sentinel(name), &[]));
+            let world = &world;
+            async move { world.image(&filename, seed).await }
+        };
+        let asset_open = image("fileopen", 1).await;
+        let asset_page_a = image("filepagea", 2).await;
+        let asset_page_dm = image("filepagedm", 3).await;
+        let asset_secret_a = image("filesecreta", 4).await;
+        let asset_secret_dm = image("filesecretdm", 5).await;
+        let asset_unused = image("fileunused", 6).await;
+        let asset_trashed = image("filetrashed", 7).await;
+        let asset_universe_a = image("fileuniversea", 8).await;
 
         // Pages in the open universe, each level narrowing in turn.
         let page_dm = world
@@ -200,6 +218,12 @@ impl Fixture {
             mention(page_dm, "a stranger"),
             mention(page_a, "the watcher"),
             mention(page_trashed, "the old bridge"),
+            json!({"type": "secretBlock", "attrs": {"id": null, "audience": only(&[a]), "label": null},
+                   "content": [image_block(asset_secret_a, &hide(sentinel("imgaltsecreta"), &[PlayerA]),
+                                           &hide(sentinel("imgcapsecreta"), &[PlayerA]))]}),
+            json!({"type": "secretBlock", "attrs": {"id": null, "audience": dm_only(), "label": null},
+                   "content": [image_block(asset_secret_dm, &hide(sentinel("imgaltsecretdm"), &[]),
+                                           &hide(sentinel("imgcapsecretdm"), &[]))]}),
         ]);
         let page_open = world
             .page(universe_open, "Market square", everyone(), body, None)
@@ -442,6 +466,28 @@ impl Fixture {
             !relations_gated.is_empty(),
             "the canary plants a relation for every relation-backed field"
         );
+        // Page images: seen by everyone who sees the page (ADR-105).
+        for (page, asset, alt, entitled) in [
+            (page_open, asset_open, "imgaltopen", &[PlayerA, PlayerB][..]),
+            (page_a, asset_page_a, "imgaltpagea", &[PlayerA][..]),
+            (page_dm, asset_page_dm, "imgaltpagedm", &[][..]),
+        ] {
+            let response = world
+                .update_page(
+                    page,
+                    json!({"image": {"assetId": asset, "alt": hide(sentinel(alt), entitled)}}),
+                )
+                .await;
+            assert_eq!(response.status(), StatusCode::OK, "setting a page image");
+        }
+        // A trashed page shows nothing outside the trash, to DMs either: its image is planted by
+        // id and files alone (the DM sees those in the library).
+        world
+            .update_page(
+                page_trashed,
+                json!({"image": {"assetId": asset_trashed, "alt": "The old bridge"}}),
+            )
+            .await;
         world
             .app
             .call(
@@ -467,6 +513,12 @@ impl Fixture {
                 everyone(),
                 doc(vec![]),
                 None,
+            )
+            .await;
+        world
+            .update_page(
+                page_in_a_universe,
+                json!({"image": {"assetId": asset_universe_a, "alt": hide(sentinel("imgaltuniversea"), &[PlayerA])}}),
             )
             .await;
         let relation_dm_universe = world
@@ -611,6 +663,28 @@ impl Fixture {
             hide(id.to_string(), entitled);
         }
 
+        let assets = [
+            (asset_open, &[PlayerA, PlayerB][..]),
+            (asset_page_a, &[PlayerA][..]),
+            (asset_page_dm, &[][..]),
+            (asset_secret_a, &[PlayerA][..]),
+            (asset_secret_dm, &[][..]),
+            (asset_unused, &[][..]),
+            (asset_trashed, &[][..]),
+            (asset_universe_a, &[PlayerA][..]),
+        ];
+        for (asset, entitled) in assets {
+            hide(asset.to_string(), entitled);
+            for variant in ["display", "thumb"] {
+                let file = world
+                    .app
+                    .get_as(&format!("/api/v1/assets/{asset}/{variant}"), &world.dm.cookie)
+                    .await;
+                assert_eq!(file.status(), StatusCode::OK);
+                hide(header(&file, "etag").unwrap().to_owned(), entitled);
+            }
+        }
+
         let tags = body_json(world.app.get_as("/api/v1/tags", &world.dm.cookie).await)
             .await
             .as_array()
@@ -637,6 +711,7 @@ impl Fixture {
             gate_pages,
             gated_relations: relations_gated,
             relations,
+            assets: assets.iter().map(|(asset, _)| *asset).collect(),
             unknown: Uuid::now_v7(),
             unknown_revision: Uuid::now_v7(),
         };
@@ -684,6 +759,7 @@ impl Fixture {
         all.extend(ids.gate_pages.iter().copied());
         all.extend(&ids.revisions);
         all.extend(&ids.tags);
+        all.extend(&ids.assets);
         all
     }
 
@@ -717,6 +793,12 @@ impl Fixture {
                     }
                 }
                 uris = expanded;
+            }
+            if path.contains("{variant}") {
+                uris = uris
+                    .iter()
+                    .flat_map(|uri| ["display", "thumb"].map(|variant| uri.replace("{variant}", variant)))
+                    .collect();
             }
             if operation == "searchPages" {
                 uris = self.search_queries();

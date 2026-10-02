@@ -72,6 +72,9 @@ const OPERATIONS: &[(&str, Access)] = &[
     ("createRelation", Access::Dm),
     ("updateRelation", Access::Dm),
     ("deleteRelation", Access::Dm),
+    ("uploadAsset", Access::Dm),
+    ("listAssets", Access::Dm),
+    ("getAssetFile", Access::Authenticated),
 ];
 
 #[derive(Debug, Clone)]
@@ -93,6 +96,7 @@ impl Operation {
         self.path
             .replace("{id}", &id.to_string())
             .replace("{revisionId}", &id.to_string())
+            .replace("{variant}", "display")
     }
 
     fn has_body(&self) -> bool {

@@ -28,6 +28,8 @@ const CANARY_COVERED_OPERATIONS: &[&str] = &[
     "listTrash",
     "listTags",
     "listPages",
+    "listAssets",
+    "getAssetFile",
 ];
 
 #[test]
@@ -118,6 +120,11 @@ const SENTINEL_SLOTS: &[&str] = &[
     "RelationView.id",
     "RelationView.descriptor",
     "RelationView.label",
+    // Assets (M5). A file sent to the wrong viewer shows up as its ETag, planted per file.
+    "PageImage.assetId",
+    "PageImage.alt",
+    "AssetView.id",
+    "AssetView.filename",
 ];
 
 const DM_BLOCK: &str = "inside the DM-only `dm` block; differential.rs checks players never receive it";
@@ -221,6 +228,11 @@ const NOT_HIDEABLE: &[(&str, &str)] = &[
         "only ever sent to DMs; the key denylist in differential.rs checks it",
     ),
     ("UserAdminView.active", ACCOUNT),
+    // M5.
+    ("AssetView.format", ENUM),
+    ("AssetView.width", DM_ONLY_OPERATION),
+    ("AssetView.height", DM_ONLY_OPERATION),
+    ("AssetView.createdAt", DM_ONLY_OPERATION),
 ];
 
 const SLOT_AUDIENCE: &str = "a section's or field's own audience: stripped for players (the key denylist in \

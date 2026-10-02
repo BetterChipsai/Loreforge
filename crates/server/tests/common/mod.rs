@@ -206,6 +206,28 @@ impl TestApp {
         .await
     }
 
+    /// Uploads a file as a browser would (multipart, field `file`).
+    pub async fn upload(&self, cookie: &str, filename: &str, bytes: &[u8]) -> Response<Body> {
+        let boundary = "loreforge-test-boundary";
+        let mut body = format!(
+            "--{boundary}\r\nContent-Disposition: form-data; name=\"file\"; filename=\"{filename}\"\r\n\
+             Content-Type: application/octet-stream\r\n\r\n"
+        )
+        .into_bytes();
+        body.extend_from_slice(bytes);
+        body.extend_from_slice(format!("\r\n--{boundary}--\r\n").as_bytes());
+        let request = Request::post("/api/v1/assets")
+            .header("origin", ORIGIN)
+            .header("cookie", cookie)
+            .header(
+                "content-type",
+                format!("multipart/form-data; boundary={boundary}"),
+            )
+            .body(Body::from(body))
+            .unwrap();
+        self.send(request).await
+    }
+
     /// A deterministic dump of the account tables, to prove a rejected request changed nothing.
     pub async fn snapshot(&self) -> Vec<String> {
         let mut rows = Vec::new();
@@ -221,6 +243,9 @@ impl TestApp {
             "SELECT hex(page_id) || '|' || hex(tag_id) FROM page_tags ORDER BY page_id, tag_id",
             "SELECT hex(id) || '|' || updated_at || '|' || snapshot FROM page_revisions ORDER BY id",
             "SELECT hex(source_page_id) || '|' || hex(target_page_id) || '|' || coalesce(slot_audience_kind, '') FROM page_refs ORDER BY source_page_id, target_page_id",
+            "SELECT hex(id) || '|' || coalesce(hex(image_asset_id), '') || '|' || coalesce(image_alt, '') FROM pages ORDER BY id",
+            "SELECT hex(id) || '|' || filename || '|' || format FROM assets ORDER BY id",
+            "SELECT hex(asset_id) || '|' || hex(page_id) || '|' || coalesce(slot_audience_kind, '') FROM asset_refs ORDER BY asset_id, page_id",
         ] {
             let found: Vec<String> = sqlx::query_scalar(sqlx::AssertSqlSafe(query))
                 .fetch_all(&self.db.reader)
@@ -396,6 +421,16 @@ impl World {
         created["id"].as_str().unwrap().parse().unwrap()
     }
 
+    /// Uploads a small test image as the DM and returns its id. Each `seed` gives other pixels,
+    /// so other files and ETags.
+    pub async fn image(&self, filename: &str, seed: u8) -> Uuid {
+        let response = self.app.upload(&self.dm.cookie, filename, &test_png(seed)).await;
+        let status = response.status();
+        let created = body_json(response).await;
+        assert_eq!(status, StatusCode::CREATED, "uploading {filename}: {created}");
+        created["id"].as_str().unwrap().parse().unwrap()
+    }
+
     /// A page as `cookie` sees it (`None` for a 404).
     pub async fn view(&self, page: Uuid, cookie: &str) -> Option<Value> {
         let response = self.app.get_as(&format!("/api/v1/pages/{page}"), cookie).await;
@@ -455,6 +490,23 @@ pub fn paragraph(text: &str) -> Value {
 
 pub fn secret(audience: Value, text: &str) -> Value {
     json!({"type": "secretBlock", "attrs": {"id": null, "audience": audience, "label": null}, "content": [paragraph(text)]})
+}
+
+/// A PNG of 24 × 16 pixels whose colors depend on `seed`.
+pub fn test_png(seed: u8) -> Vec<u8> {
+    let image = image::RgbImage::from_fn(24, 16, |x, y| {
+        let x = u8::try_from(x).unwrap();
+        let y = u8::try_from(y).unwrap();
+        image::Rgb([seed.wrapping_mul(37), x.wrapping_mul(9), y.wrapping_mul(13)])
+    });
+    let mut bytes = std::io::Cursor::new(Vec::new());
+    image.write_to(&mut bytes, image::ImageFormat::Png).unwrap();
+    bytes.into_inner()
+}
+
+/// An image block (TipTap JSON).
+pub fn image_block(asset: Uuid, alt: &str, caption: &str) -> Value {
+    json!({"type": "image", "attrs": {"assetId": asset, "alt": alt, "caption": caption, "size": "medium"}})
 }
 
 pub fn mention(page: Uuid, label: &str) -> Value {
