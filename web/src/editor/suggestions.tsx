@@ -444,14 +444,21 @@ export interface SlashOptions {
     command: (key: string) => string
     hint: (key: string) => string
   }
+  /** Commands this editor doesn't offer (e.g. `image` in map descriptions). */
+  exclude: readonly string[]
 }
 
 /** The slash commands whose key or (translated) name contains the query. */
-export function slashItems(query: string, name: (key: string) => string): SlashCommand[] {
+export function slashItems(
+  query: string,
+  name: (key: string) => string,
+  exclude: readonly string[] = [],
+): SlashCommand[] {
   const needle = query.toLowerCase()
   return SLASH_COMMANDS.filter(
     (command) =>
-      command.key.toLowerCase().includes(needle) || name(command.key).toLowerCase().includes(needle),
+      !exclude.includes(command.key) &&
+      (command.key.toLowerCase().includes(needle) || name(command.key).toLowerCase().includes(needle)),
   )
 }
 
@@ -468,6 +475,7 @@ export const SlashCommands = Extension.create<SlashOptions>({
         command: (key) => key,
         hint: () => '',
       }),
+      exclude: [],
     }
   },
 
@@ -478,7 +486,7 @@ export const SlashCommands = Extension.create<SlashOptions>({
         editor: this.editor,
         pluginKey: new PluginKey('slashCommands'),
         char: '/',
-        items: ({ query }) => slashItems(query, options.labels().command),
+        items: ({ query }) => slashItems(query, options.labels().command, options.exclude),
         command: ({ editor, range, props }) => props.run(editor, range),
         render: listRenderer<SlashCommand>(
           (items) =>

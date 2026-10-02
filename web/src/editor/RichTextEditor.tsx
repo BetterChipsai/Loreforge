@@ -40,7 +40,7 @@ import { cn } from '@/lib/cn'
 import { useErrorMessage } from '@/lib/errors'
 
 import { type EditorEnvironment, EditorEnvironmentContext } from './context'
-import { buildExtensions, SAFE_LINK } from './extensions'
+import { buildExtensions, type EditorProfile, SAFE_LINK } from './extensions'
 import { chooseImages, type ImageNotice } from './image'
 import { UploadingContext } from './uploading'
 
@@ -56,6 +56,7 @@ export function RichTextEditor({
   onQuickCreate,
   toolbarClassName = 'top-14',
   placeholder,
+  profile = 'full',
 }: {
   content: JSONContent | null | undefined
   onChange: (doc: JSONContent) => void
@@ -67,6 +68,8 @@ export function RichTextEditor({
   toolbarClassName?: string
   /** Shown while the document is empty (e.g. a sheet prompt's guiding question). */
   placeholder?: string
+  /** What the document may hold (map and pin descriptions are restricted, ADR-110). */
+  profile?: EditorProfile
 }) {
   const { t } = useTranslation()
   const toMessage = useErrorMessage()
@@ -100,6 +103,7 @@ export function RichTextEditor({
       // editor calls them, never during render.
       // eslint-disable-next-line react-hooks/refs
       buildExtensions({
+        profile,
         placeholder: () => latest.current.placeholder ?? latest.current.t('editor.placeholder'),
         mention: {
           search: async (q, signal) => {
@@ -169,7 +173,8 @@ export function RichTextEditor({
           },
         },
       }),
-    [],
+    // The profile is fixed for an editor's life, like the rest of its schema.
+    [profile],
   )
 
   const editor = useEditor({
@@ -196,7 +201,7 @@ export function RichTextEditor({
   return (
     <EditorEnvironmentContext.Provider value={env}>
       <div className="rounded-sm border border-control-border bg-surface">
-        <Toolbar editor={editor} className={toolbarClassName} />
+        <Toolbar editor={editor} className={toolbarClassName} profile={profile} />
         {problem ? (
           <p role="alert" className="border-b border-line px-3 py-2 font-sans text-sm text-wax">
             {problem}
@@ -256,7 +261,15 @@ function ToolButton({
   )
 }
 
-function Toolbar({ editor, className }: { editor: Editor; className: string }) {
+function Toolbar({
+  editor,
+  className,
+  profile,
+}: {
+  editor: Editor
+  className: string
+  profile: EditorProfile
+}) {
   const { t } = useTranslation()
   const [notice, setNotice] = useState('')
   const state = useEditorState({
@@ -308,28 +321,66 @@ function Toolbar({ editor, className }: { editor: Editor; className: string }) {
       >
         <Italic aria-hidden />
       </ToolButton>
-      <ToolButton
-        label={t('editor.underline')}
-        active={state.underline}
-        onClick={() => chain().toggleUnderline().run()}
-      >
-        <Underline aria-hidden />
-      </ToolButton>
-      <ToolButton
-        label={t('editor.strike')}
-        active={state.strike}
-        onClick={() => chain().toggleStrike().run()}
-      >
-        <Strikethrough aria-hidden />
-      </ToolButton>
-      <ToolButton
-        label={t('editor.highlight')}
-        active={state.highlight}
-        onClick={() => chain().toggleHighlight().run()}
-      >
-        <Highlighter aria-hidden />
-      </ToolButton>
+      {profile === 'pin' ? null : (
+        <>
+          <ToolButton
+            label={t('editor.underline')}
+            active={state.underline}
+            onClick={() => chain().toggleUnderline().run()}
+          >
+            <Underline aria-hidden />
+          </ToolButton>
+          <ToolButton
+            label={t('editor.strike')}
+            active={state.strike}
+            onClick={() => chain().toggleStrike().run()}
+          >
+            <Strikethrough aria-hidden />
+          </ToolButton>
+          <ToolButton
+            label={t('editor.highlight')}
+            active={state.highlight}
+            onClick={() => chain().toggleHighlight().run()}
+          >
+            <Highlighter aria-hidden />
+          </ToolButton>
+        </>
+      )}
       <LinkButton editor={editor} active={state.link} />
+      {profile === 'pin' ? null : (
+        <BlockTools editor={editor} profile={profile} state={state} makeSecret={makeSecret} />
+      )}
+      <span className="ml-auto flex items-center gap-0.5">
+        <ToolButton label={t('editor.undo')} disabled={!state.canUndo} onClick={() => chain().undo().run()}>
+          <Undo2 aria-hidden />
+        </ToolButton>
+        <ToolButton label={t('editor.redo')} disabled={!state.canRedo} onClick={() => chain().redo().run()}>
+          <Redo2 aria-hidden />
+        </ToolButton>
+      </span>
+      <span role="status" className="sr-only">
+        {notice}
+      </span>
+    </div>
+  )
+}
+
+/** Headings, lists, quotes, images and secrets: everything but the pin profile's inline tools. */
+function BlockTools({
+  editor,
+  profile,
+  state,
+  makeSecret,
+}: {
+  editor: Editor
+  profile: EditorProfile
+  state: { h2: boolean; h3: boolean; bullet: boolean; ordered: boolean; quote: boolean }
+  makeSecret: () => void
+}) {
+  const { t } = useTranslation()
+  const chain = () => editor.chain().focus()
+  return (
+    <>
       <span className="mx-1 h-5 w-px bg-line" aria-hidden />
       <ToolButton
         label={t('editor.heading2')}
@@ -366,9 +417,11 @@ function Toolbar({ editor, className }: { editor: Editor; className: string }) {
       >
         <Quote aria-hidden />
       </ToolButton>
-      <ToolButton label={t('editor.image.insert')} onClick={() => chooseImages(editor)}>
-        <ImagePlus aria-hidden />
-      </ToolButton>
+      {profile === 'full' ? (
+        <ToolButton label={t('editor.image.insert')} onClick={() => chooseImages(editor)}>
+          <ImagePlus aria-hidden />
+        </ToolButton>
+      ) : null}
       <span className="mx-1 h-5 w-px bg-line" aria-hidden />
       <Button
         variant="ghost"
@@ -380,18 +433,7 @@ function Toolbar({ editor, className }: { editor: Editor; className: string }) {
         <Lock aria-hidden />
         {t('editor.makeSecret')}
       </Button>
-      <span className="ml-auto flex items-center gap-0.5">
-        <ToolButton label={t('editor.undo')} disabled={!state.canUndo} onClick={() => chain().undo().run()}>
-          <Undo2 aria-hidden />
-        </ToolButton>
-        <ToolButton label={t('editor.redo')} disabled={!state.canRedo} onClick={() => chain().redo().run()}>
-          <Redo2 aria-hidden />
-        </ToolButton>
-      </span>
-      <span role="status" className="sr-only">
-        {notice}
-      </span>
-    </div>
+    </>
   )
 }
 

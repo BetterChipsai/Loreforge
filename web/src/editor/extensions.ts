@@ -61,11 +61,19 @@ const NumberedList = OrderedList.extend({
   },
 })
 
+/**
+ * Which subset of the schema a document may use, as on the server (`richtext::Profile`): `full`
+ * for page bodies and sheet prompts; `map` for map descriptions (everything but images, ADR-110);
+ * `pin` for pin descriptions (paragraphs, bold, italic, links and page mentions, SPEC §8).
+ */
+export type EditorProfile = 'full' | 'map' | 'pin'
+
 export interface ExtensionOptions {
   placeholder?: string | (() => string)
   mention?: Partial<PageMentionOptions>
   slash?: Partial<SlashOptions>
   image?: Partial<ImageOptions>
+  profile?: EditorProfile
 }
 
 /**
@@ -73,6 +81,42 @@ export interface ExtensionOptions {
  * `golden.test.ts` proves that what it emits validates there, pasted HTML included.
  */
 export function buildExtensions(options: ExtensionOptions = {}): AnyExtension[] {
+  const placeholder = Placeholder.configure({
+    placeholder: () => {
+      const text = options.placeholder ?? ''
+      return typeof text === 'function' ? text() : text
+    },
+  })
+  const link = SafeLink.configure({
+    openOnClick: false,
+    autolink: true,
+    isAllowedUri: (url) => SAFE_LINK.test(url),
+  })
+  if (options.profile === 'pin') {
+    // Paragraphs with bold, italic, links and mentions; nothing else can be typed or pasted.
+    return [
+      StarterKit.configure({
+        document: false,
+        codeBlock: false,
+        link: false,
+        orderedList: false,
+        bulletList: false,
+        listItem: false,
+        listKeymap: false,
+        heading: false,
+        blockquote: false,
+        horizontalRule: false,
+        code: false,
+        strike: false,
+        underline: false,
+      }),
+      link,
+      Document.extend({ content: 'paragraph+' }),
+      PageMention.configure(options.mention ?? {}),
+      placeholder,
+    ]
+  }
+  const images = options.profile === 'map' ? [] : [ImageBlock.configure(options.image ?? {})]
   return [
     StarterKit.configure({
       document: false,
@@ -82,11 +126,7 @@ export function buildExtensions(options: ExtensionOptions = {}): AnyExtension[] 
       heading: { levels: [2, 3, 4] },
     }),
     // Only explicit http(s) and mailto addresses become links, typed or pasted.
-    SafeLink.configure({
-      openOnClick: false,
-      autolink: true,
-      isAllowedUri: (url) => SAFE_LINK.test(url),
-    }),
+    link,
     NumberedList,
     // Secret blocks are allowed only at the top level, so they never nest (SPEC §5.2).
     Document.extend({ content: '(block | secret)+' }),
@@ -96,15 +136,13 @@ export function buildExtensions(options: ExtensionOptions = {}): AnyExtension[] 
     Highlight.configure({ multicolor: false }),
     SecretBlock,
     // Images are blocks, so they may stand at the top level and in secret blocks, lists, quotes
-    // and table cells alike (ADR-108).
-    ImageBlock.configure(options.image ?? {}),
+    // and table cells alike (ADR-108). Map descriptions take none.
+    ...images,
     PageMention.configure(options.mention ?? {}),
-    SlashCommands.configure(options.slash ?? {}),
-    Placeholder.configure({
-      placeholder: () => {
-        const placeholder = options.placeholder ?? ''
-        return typeof placeholder === 'function' ? placeholder() : placeholder
-      },
+    SlashCommands.configure({
+      ...options.slash,
+      exclude: options.profile === 'map' ? ['image'] : (options.slash?.exclude ?? []),
     }),
+    placeholder,
   ]
 }
