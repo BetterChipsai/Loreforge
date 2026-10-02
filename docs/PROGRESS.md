@@ -104,7 +104,7 @@ A milestone is done only when `cargo xtask ci` is green:
 - [x] Done (e2e): `e2e/assets.spec.ts`, desktop and mobile
 - [x] Review: 38 findings, 37 confirmed, none critical (ADR-109); all fixed with regression tests
 
-## M6: Maps (in progress)
+## M6: Maps ✅ (2026-10-03)
 - [x] Model, audiences and projection: maps, floors, overlays, pin groups, pins (ADR-110)
 - [x] Uploads, background tiling with progress, swapping and files (ADR-111); memory measured (ADR-037)
 - [x] Pages: maps depicting them, "On maps", the main-map field; pin links (ADR-112)
@@ -114,7 +114,8 @@ A milestone is done only when `cargo xtask ci` is green:
 - [x] Viewer, map list, maps on pages, the sidebar entry; the DM editor and its panels (ADR-113)
 - [x] Done (API): `tests/maps.rs` (`players_see_only_their_pins_and_hidden_tiles_are_missing`)
 - [x] Done (e2e): `e2e/maps.spec.ts`, desktop and mobile, with a 5000 × 300 tiled map
-- [ ] Review
+- [x] Review: 44 findings, 36 confirmed, none critical (ADR-115); all fixed with regression tests
+- [x] Build cache kept under 20 GB (ADR-114)
 
 ## M7: Search and "what's new"
 - [ ] Per-viewer projection hashes + FTS5

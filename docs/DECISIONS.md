@@ -244,7 +244,7 @@ Usernames are ASCII letters, digits, `_`, `-` and `.`, compared case-insensitive
 - **Decoding.** 16-bit PNGs are reduced to 8-bit. Every large decode shares one semaphore.
 
 ### ADR-037 Map memory budget (M6)
-Tiles are built level by level from one native decode, with a pixel budget of ≤110 MP. Peak memory is about 1.25× the decoded base, so the documented minimum is 1 GB RAM. Row-streamed decoding stays a later option.
+Tiles are built level by level from one native decode, with a pixel budget of ≤110 MP. The decode budget (512 MiB) counts everything held at once: the decoded image plus the whole file for JPEG and WebP, plus a progressive JPEG's coefficients; or the decoded image plus its 8-bit copy; or twice the output for a 90° turn. Uploads that would exceed it are refused at the header with `image_needs_too_much_memory` (save as PNG or baseline JPEG, upright, or smaller). Tiling adds about 0.25× the output on top, so the documented minimum is 1 GB RAM. Row-streamed decoding stays a later option.
 
 **Measured (M6).** Peak working set while tiling a 10000 × 10000 map (the e2e profile, `maps::measure` tests): 366 MB for a JPEG or an opaque PNG, 486 MB for a PNG with transparency, about 6.5 s each. Two choices keep it there:
 - Each level is the one above it halved with a plain 2 × 2 average, which needs no buffer besides the result. A general resizer held a half-size intermediate buffer as well.
@@ -814,6 +814,33 @@ A five-dimension review (leaks, domain, web, spec, tests) with an adversarial ve
 - Budget: `target/` stays under 20 GB. After a full test and clippy build it took 10.7 GB, 7.9 GB after pruning.
 
 **Cost.** Switching between feature sets relinks the test binaries once; a debugger shows less for dependencies.
+
+### ADR-115 What the M6 review changed (M6)
+A six-dimension review (leaks, image pipeline, server, viewer, editor, spec) with an adversarial verifier per dimension found 44 issues; 36 were confirmed, none critical and none a leak to players in the shipped code. All were fixed with regression tests:
+- **Uploads and processing (ADR-111).**
+  - A map image's row records the upright size of the built files: a phone photo with an EXIF rotation was laid out on its side, and a large one was scrambled.
+  - Processing first clears a leftover `<id>/` or `<id>.partial`. Any error after the build (a panic, a rename or database failure) removes the files and fails the row with `internal`, so nothing stays "processing" forever.
+  - `map_images.attempts` (migration 0007) counts processing starts. A row started twice and cut off again fails at startup with `map_image_interrupted` instead of crash-looping the server.
+  - An upload superseded by a newer one, or whose map or layer is deleted, stops at the next tile, releases the image semaphore and removes its files.
+  - Header checks read at most 64 MiB and run one at a time under their own semaphore. The decode charges every copy against its budget (ADR-037).
+  - A new base image of another size also rescales the map's scale (or clears it when the aspect ratio changes, like the default view).
+  - Startup resume and tidy have an integration test.
+- **Server.**
+  - A pin's audience is checked only when a request sets it (as for players, ADR-074). A bulk update keeps links to pages in the trash.
+  - The bulk selection limit has its own code, `invalid_pin_selection`.
+  - A revision restore that would show a hidden map field asks first (`restore_widens` counts map fields).
+- **Tests.** The canary and the predicate test now reach maps hidden by their universe from open pages and maps: depicted pages, pin links in both directions and `mainMap` fields.
+- **Viewer.**
+  - Map images are drawn in Leaflet's tile pane with explicit z-indexes: the base or floor at 1, overlays above it in the map's layer order, whatever order they were switched on in.
+  - A layer of another size fetches the pyramid level closest to its size on screen; the old fixed offset fetched far too many tiles for larger layers and blurry ones for smaller.
+  - Tiles show over the map's whole zoom range, below zoom 0 too.
+  - After a write, view-as copies of the map are refreshed, and replies are never overwritten by an older read still under way.
+- **Editor.**
+  - "Preview as player" (SPEC §8) sets view-as and opens the viewer, which offers "Edit as DM" to come back.
+  - Double clicks and Shift, Ctrl or Cmd clicks on the map add no pins. A pin opened from the keyboard moves focus to its panel, and selected pins announce it.
+  - The map opens on one floor at most (a single choice).
+  - Upload progress and errors survive tab switches; quick reorder clicks all count; icon and colour choices save once the arrow keys rest; "Create page from pin" takes the label just typed; description toolbars stay below the app header on narrow screens.
+  - Like the page editor, the map editor sends what waits before it can be left, then asks if anything is still unsaved.
 
 ### ADR-109 What the M5 review changed (M5)
 A five-dimension review (leaks, uploads, domain, web, spec) with an adversarial verifier per dimension found 38 issues; 37 were confirmed, none critical and none a leak to players in the shipped code. Besides the changes recorded in ADR-016, ADR-106 and ADR-108:
