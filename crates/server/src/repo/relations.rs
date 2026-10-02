@@ -328,14 +328,19 @@ pub async fn update(
 ) -> Result<bool, ApiError> {
     let stored = audience::store(relation.audience);
     let content = store_content(relation.content)?;
+    let kind = relation.kind.key();
     let forward = relation.content.attitude_forward.map(i64::from);
     let backward = relation.content.attitude_backward.map(i64::from);
     let result = sqlx::query!(
         r#"UPDATE relations
-           SET custom_label = ?, custom_inverse = ?, descriptor = ?, attitude_forward = ?, attitude_backward = ?,
+           SET source_page_id = ?, target_page_id = ?, kind = ?,
+               custom_label = ?, custom_inverse = ?, descriptor = ?, attitude_forward = ?, attitude_backward = ?,
                since = ?, until = ?, notes = ?, audience_kind = ?, audience_players = ?, version = ?,
                updated_at = ?, updated_by = ?
            WHERE id = ? AND version = ?"#,
+        relation.source,
+        relation.target,
+        kind,
         relation.content.custom_label,
         relation.content.custom_inverse,
         relation.content.descriptor,
@@ -388,16 +393,17 @@ pub async fn count_at(
     .await
 }
 
-/// Relations of `kind` between these two pages, in either direction.
+/// Relations of `kind` between these two pages, in either direction: each one's id, with its
+/// source and target.
 pub async fn between(
     conn: &mut SqliteConnection,
     kind: RelationKind,
     a: Uuid,
     b: Uuid,
-) -> Result<Vec<(Uuid, Uuid)>, sqlx::Error> {
+) -> Result<Vec<(Uuid, (Uuid, Uuid))>, sqlx::Error> {
     let kind = kind.key();
     let rows = sqlx::query!(
-        r#"SELECT source_page_id AS "source: Uuid", target_page_id AS "target: Uuid"
+        r#"SELECT id AS "id: Uuid", source_page_id AS "source: Uuid", target_page_id AS "target: Uuid"
            FROM relations
            WHERE kind = ?1 AND ((source_page_id = ?2 AND target_page_id = ?3)
                              OR (source_page_id = ?3 AND target_page_id = ?2))"#,
@@ -407,7 +413,10 @@ pub async fn between(
     )
     .fetch_all(conn)
     .await?;
-    Ok(rows.into_iter().map(|row| (row.source, row.target)).collect())
+    Ok(rows
+        .into_iter()
+        .map(|row| (row.id, (row.source, row.target)))
+        .collect())
 }
 
 /// Replaces a page's relation gates (ADR-023), inside the page's write transaction.

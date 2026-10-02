@@ -386,8 +386,8 @@ export interface paths {
         options?: never;
         head?: never;
         /**
-         * Changes a relation's content or audience. Its kind and pages stay; to change those, delete it
-         *     and create another.
+         * Changes a relation's kind, direction, content or audience. Its two pages stay; to link other
+         *     pages, delete it and create another. A new kind or direction is checked like a new relation.
          */
         patch: operations["updateRelation"];
         trace?: never;
@@ -1781,6 +1781,13 @@ export interface components {
              * @description The version this change is based on (409 `version_conflict` if it moved on).
              */
             version: number;
+            kind?: null | components["schemas"]["RelationKind"];
+            /**
+             * Format: uuid
+             * @description Which of the relation's two pages reads it forward (its source); the other becomes the
+             *     target. Absent keeps the stored direction.
+             */
+            sourcePageId?: string | null;
             customLabel?: string | null;
             customInverse?: string | null;
             descriptor?: string | null;
@@ -3667,7 +3674,7 @@ export interface operations {
                     "application/json": components["schemas"]["ErrorEnvelope"];
                 };
             };
-            /** @description The content doesn't fit. */
+            /** @description The kind, direction or content doesn't fit. */
             422: {
                 headers: {
                     [name: string]: unknown;

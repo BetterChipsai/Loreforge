@@ -1,0 +1,12 @@
+{
+  "db_name": "SQLite",
+  "query": "UPDATE relations\n           SET source_page_id = ?, target_page_id = ?, kind = ?,\n               custom_label = ?, custom_inverse = ?, descriptor = ?, attitude_forward = ?, attitude_backward = ?,\n               since = ?, until = ?, notes = ?, audience_kind = ?, audience_players = ?, version = ?,\n               updated_at = ?, updated_by = ?\n           WHERE id = ? AND version = ?",
+  "describe": {
+    "columns": [],
+    "parameters": {
+      "Right": 18
+    },
+    "nullable": []
+  },
+  "hash": "a3d9ac381f0d056f8a3d693f994b6a951a2b088fba784ef4b7755b3746619860"
+}

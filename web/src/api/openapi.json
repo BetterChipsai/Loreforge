@@ -2325,7 +2325,7 @@
         "tags": [
           "relations"
         ],
-        "summary": "Changes a relation's content or audience. Its kind and pages stay; to change those, delete it\nand create another.",
+        "summary": "Changes a relation's kind, direction, content or audience. Its two pages stay; to link other\npages, delete it and create another. A new kind or direction is checked like a new relation.",
         "operationId": "updateRelation",
         "parameters": [
           {
@@ -2441,7 +2441,7 @@
             }
           },
           "422": {
-            "description": "The content doesn't fit.",
+            "description": "The kind, direction or content doesn't fit.",
             "content": {
               "application/json": {
                 "schema": {
@@ -7653,6 +7653,25 @@
             "type": "integer",
             "format": "int64",
             "description": "The version this change is based on (409 `version_conflict` if it moved on)."
+          },
+          "kind": {
+            "oneOf": [
+              {
+                "type": "null"
+              },
+              {
+                "$ref": "#/components/schemas/RelationKind",
+                "description": "A new kind for the relation. Its two pages stay."
+              }
+            ]
+          },
+          "sourcePageId": {
+            "type": [
+              "string",
+              "null"
+            ],
+            "format": "uuid",
+            "description": "Which of the relation's two pages reads it forward (its source); the other becomes the\ntarget. Absent keeps the stored direction."
           },
           "customLabel": {
             "type": [

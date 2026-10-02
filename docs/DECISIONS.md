@@ -687,6 +687,15 @@ A five-dimension review (leaks, domain, web, spec, tests) with an adversarial ve
 - **Editor:** a save error no longer pulls the editor back to its tab on every keystroke; the relation dialog shows the right kind from either end; focus returns sensibly after dialogs and removals; sub-controls are named after their field.
 - **Tests:** the canary plants a hidden session number, the mention path into derived sessions, one account per account slot and hidden custom labels, and its DM control now checks numbers and dates; `predicates.rs` covers the page-list query; relation validation has negative tests for every rule; residents are tested at depth; sheet proptests open conditions often.
 
+### ADR-104 A relation can change its kind and direction in place (M4)
+**Decision.**
+- `PATCH /relations/{id}` takes an optional `kind`, and an optional `sourcePageId`: which of its two pages reads it forward. The pages themselves never change.
+- A new kind or direction is checked like a new relation: page kinds and subtypes, duplicates (not counting itself) and limits. Errors name `kind`, or `sourcePageId` when only the direction changed.
+- Turned around, each page keeps what it says of the other: the attitudes and custom labels swap with the ends. Leaving the custom kind drops its labels.
+- The dialog's kind select stays enabled when editing. It offers only kinds that fit the other page where it stands, and works out the narrowing for the new kind from both pages, like a new relation (ADR-096).
+
+**Why.** The DM could see the kind in the edit dialog but not change it, and the only way out was to delete the relation and lose its notes, dates and audiences. The id stays, so nothing that points at the relation breaks.
+
 ### ADR-040 Admin "settings" is read-only instance info (M8)
 **Shows:** PUBLIC_URL, upload limits, session TTL, version and disk usage.
 

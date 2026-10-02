@@ -192,6 +192,16 @@ impl ApiError {
         }
     }
 
+    /// The same error naming `field` instead, if it names a field at all: for checks shared by
+    /// requests whose fields differ.
+    #[must_use]
+    pub fn at_field(mut self, field: &'static str) -> Self {
+        if self.field.is_some() {
+            self.field = Some(field);
+        }
+        self
+    }
+
     pub fn internal(source: impl Into<BoxError>) -> Self {
         Self {
             source: Some(source.into()),

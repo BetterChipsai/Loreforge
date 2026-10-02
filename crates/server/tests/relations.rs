@@ -409,6 +409,117 @@ async fn the_catalogue_rules_are_enforced() {
     assert_error(unknown, StatusCode::NOT_FOUND, "not_found").await;
 }
 
+#[tokio::test]
+async fn a_relation_changes_kind_and_direction_in_place() {
+    let world = World::new().await;
+    let universe = world.universe("Aldermoor", everyone()).await;
+    let aldric = world
+        .typed_page(universe, "character", "Aldric", everyone(), json!({}), None)
+        .await;
+    let mara = world
+        .typed_page(universe, "character", "Mara", everyone(), json!({}), None)
+        .await;
+    let inn = world
+        .typed_page(universe, "site", "The Inn", everyone(), json!({}), None)
+        .await;
+    let mill = world
+        .typed_page(universe, "site", "The Mill", everyone(), json!({}), None)
+        .await;
+    let feud = world
+        .relation(
+            json!({"sourcePageId": aldric, "targetPageId": mara, "kind": "enemyOf",
+                         "attitudeForward": -3, "attitudeBackward": 1}),
+        )
+        .await;
+
+    // Another kind, read from the other end: each page keeps what it feels about the other.
+    let response = patch_relation(
+        &world,
+        feud,
+        json!({"_page": aldric, "kind": "parentOf", "sourcePageId": mara}),
+    )
+    .await;
+    assert_eq!(response.status(), StatusCode::OK);
+    let from_mara = world.view(mara, &world.dm.cookie).await.unwrap();
+    let relation = &from_mara["relations"][0];
+    assert_eq!(relation["id"], json!(feud));
+    assert_eq!(relation["kind"], "parentOf");
+    assert_eq!(relation["direction"], "outgoing");
+    assert_eq!(relation["attitude"], json!({"towardOther": 1, "fromOther": -3}));
+    let from_aldric = world.view(aldric, &world.dm.cookie).await.unwrap();
+    assert_eq!(from_aldric["relations"][0]["direction"], "incoming");
+
+    // A changed relation is checked like a new one, and errors name the field that changed.
+    let friends = world
+        .relation(json!({"sourcePageId": aldric, "targetPageId": mara, "kind": "friendOf"}))
+        .await;
+    let duplicate = patch_relation(&world, feud, json!({"_page": aldric, "kind": "friendOf"})).await;
+    assert_error_at(
+        duplicate,
+        StatusCode::UNPROCESSABLE_ENTITY,
+        "relation_exists",
+        "kind",
+    )
+    .await;
+    let wrong_page = patch_relation(&world, feud, json!({"_page": aldric, "kind": "bornIn"})).await;
+    assert_error_at(
+        wrong_page,
+        StatusCode::UNPROCESSABLE_ENTITY,
+        "relation_target_kind",
+        "kind",
+    )
+    .await;
+    let not_an_end = patch_relation(&world, feud, json!({"_page": aldric, "sourcePageId": inn})).await;
+    assert_error_at(
+        not_an_end,
+        StatusCode::UNPROCESSABLE_ENTITY,
+        "invalid_relation_page",
+        "sourcePageId",
+    )
+    .await;
+    // A symmetric relation turned around is still itself, not a copy of itself.
+    let turned = patch_relation(&world, friends, json!({"_page": aldric, "sourcePageId": mara})).await;
+    assert_eq!(turned.status(), StatusCode::OK);
+
+    // Limits count the other relations at each end.
+    world
+        .relation(json!({"sourcePageId": aldric, "targetPageId": inn, "kind": "bornIn"}))
+        .await;
+    let stay = world
+        .relation(json!({"sourcePageId": aldric, "targetPageId": mill, "kind": "residesIn"}))
+        .await;
+    let second_birthplace = patch_relation(&world, stay, json!({"_page": aldric, "kind": "bornIn"})).await;
+    assert_error_at(
+        second_birthplace,
+        StatusCode::UNPROCESSABLE_ENTITY,
+        "relation_cardinality",
+        "kind",
+    )
+    .await;
+
+    // Custom labels go with the custom kind, and come with it.
+    let unlabelled = patch_relation(&world, stay, json!({"_page": aldric, "kind": "custom"})).await;
+    assert_error_at(
+        unlabelled,
+        StatusCode::UNPROCESSABLE_ENTITY,
+        "invalid_relation_label",
+        "customLabel",
+    )
+    .await;
+    let labelled = patch_relation(
+        &world,
+        stay,
+        json!({"_page": aldric, "kind": "custom", "customLabel": "haunts", "customInverse": "is haunted by"}),
+    )
+    .await;
+    assert_eq!(labelled.status(), StatusCode::OK);
+    let back = patch_relation(&world, stay, json!({"_page": aldric, "kind": "worksAt"})).await;
+    assert_eq!(back.status(), StatusCode::OK);
+    let body = body_json(back).await;
+    assert_eq!(body["kind"], "worksAt");
+    assert!(body["dm"].get("customLabel").is_none_or(Value::is_null), "{body}");
+}
+
 /// Asserts the status, error code and request field of an error response.
 async fn assert_error_at(
     response: axum::http::Response<axum::body::Body>,

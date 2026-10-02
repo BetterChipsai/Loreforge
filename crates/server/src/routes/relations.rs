@@ -15,6 +15,7 @@ use loreforge_domain::relations::{
     RelationCandidate, RelationContent, RelationError, RelationInputError, RelationKind, RelationNotes,
     RelationView, check_endpoints, project_relation_reply, same_relation,
 };
+use loreforge_domain::viewer::Viewer;
 use loreforge_domain::views::ErrorEnvelope;
 use loreforge_domain::visibility::Projected;
 use serde::Deserialize;
@@ -68,6 +69,11 @@ pub struct CreateRelationRequest {
 pub struct UpdateRelationRequest {
     /// The version this change is based on (409 `version_conflict` if it moved on).
     pub version: i64,
+    /// A new kind for the relation. Its two pages stay.
+    pub kind: Option<RelationKind>,
+    /// Which of the relation's two pages reads it forward (its source); the other becomes the
+    /// target. Absent keeps the stored direction.
+    pub source_page_id: Option<Uuid>,
     #[serde(default, deserialize_with = "double_option")]
     #[schema(value_type = Option<String>, nullable)]
     pub custom_label: Option<Option<String>>,
@@ -138,6 +144,59 @@ fn player_ids(audience: &Audience, notes: &RelationNotes) -> BTreeSet<Uuid> {
     ids
 }
 
+/// Checks that `kind` fits from `source` to `target` (SPEC §5.3): the pages' kinds and subtypes,
+/// no second copy of the relation, and the kind's limit at each end. `except` is the id of a stored
+/// relation being changed into this one, which doesn't count as its own copy.
+async fn check_shape(
+    conn: &mut SqliteConnection,
+    viewer: &Viewer,
+    kind: RelationKind,
+    (source, target): (Uuid, Uuid),
+    except: Option<Uuid>,
+) -> Result<(), ApiError> {
+    let missing = |field: &'static str| {
+        ApiError::invalid_field(
+            "invalid_relation_page",
+            "Choose pages that exist and aren't in the trash.",
+            field,
+        )
+    };
+    let source = load_page(&mut *conn, viewer, source)
+        .await?
+        .ok_or_else(|| missing("sourcePageId"))?;
+    let target = load_page(&mut *conn, viewer, target)
+        .await?
+        .ok_or_else(|| missing("targetPageId"))?;
+    let target_is_deity = target.sheet.as_ref().is_some_and(|sheet| sheet.is_deity());
+    check_endpoints(
+        kind,
+        (source.id, source.kind),
+        (target.id, target.kind),
+        target_is_deity,
+    )
+    .map_err(relation_error)?;
+    let existing = relations::between(&mut *conn, kind, source.id, target.id).await?;
+    if existing
+        .into_iter()
+        .any(|(id, pair)| except != Some(id) && same_relation(kind, pair, (source.id, target.id)))
+    {
+        return Err(relation_error(RelationError::Duplicate));
+    }
+    let meta = kind.meta();
+    for (page, as_source, max) in [
+        (source.id, true, meta.source_max),
+        (target.id, false, meta.target_max),
+    ] {
+        // A changed relation never counts here itself: it had another kind, or the other end.
+        if let Some(max) = max
+            && relations::count_at(&mut *conn, page, kind, as_source).await? >= i64::from(max)
+        {
+            return Err(relation_error(RelationError::Cardinality));
+        }
+    }
+    Ok(())
+}
+
 /// The written relation, as the DM sees it from its source.
 async fn reply(
     conn: &mut SqliteConnection,
@@ -187,45 +246,8 @@ pub async fn create_relation(
     let audience = request.audience.unwrap_or_default().normalized();
 
     let mut tx = begin_dm_write(&state, &auth).await?;
-    let missing = |field: &'static str| {
-        ApiError::invalid_field(
-            "invalid_relation_page",
-            "Choose pages that exist and aren't in the trash.",
-            field,
-        )
-    };
-    let source = load_page(&mut tx, &viewer, request.source_page_id)
-        .await?
-        .ok_or_else(|| missing("sourcePageId"))?;
-    let target = load_page(&mut tx, &viewer, request.target_page_id)
-        .await?
-        .ok_or_else(|| missing("targetPageId"))?;
-    let target_is_deity = target.sheet.as_ref().is_some_and(|sheet| sheet.is_deity());
-    check_endpoints(
-        kind,
-        (source.id, source.kind),
-        (target.id, target.kind),
-        target_is_deity,
-    )
-    .map_err(relation_error)?;
-    let existing = relations::between(&mut tx, kind, source.id, target.id).await?;
-    if existing
-        .into_iter()
-        .any(|pair| same_relation(kind, pair, (source.id, target.id)))
-    {
-        return Err(relation_error(RelationError::Duplicate));
-    }
-    let meta = kind.meta();
-    for (page, as_source, max) in [
-        (source.id, true, meta.source_max),
-        (target.id, false, meta.target_max),
-    ] {
-        if let Some(max) = max
-            && relations::count_at(&mut tx, page, kind, as_source).await? >= i64::from(max)
-        {
-            return Err(relation_error(RelationError::Cardinality));
-        }
-    }
+    let (source, target) = (request.source_page_id, request.target_page_id);
+    check_shape(&mut tx, &viewer, kind, (source, target), None).await?;
     validate_audience(&mut tx, &audience).await?;
     check_new_players(
         &mut tx,
@@ -240,8 +262,8 @@ pub async fn create_relation(
         &mut tx,
         &RelationWrite {
             id,
-            source: source.id,
-            target: target.id,
+            source,
+            target,
             kind,
             content: &content,
             audience: &audience,
@@ -256,8 +278,8 @@ pub async fn create_relation(
     Ok(Reply::created(view))
 }
 
-/// Changes a relation's content or audience. Its kind and pages stay; to change those, delete it
-/// and create another.
+/// Changes a relation's kind, direction, content or audience. Its two pages stay; to link other
+/// pages, delete it and create another. A new kind or direction is checked like a new relation.
 #[utoipa::path(
     patch, path = "/relations/{id}", tag = "relations", operation_id = "updateRelation",
     security(("session" = [])),
@@ -268,7 +290,7 @@ pub async fn create_relation(
         (status = 403, description = "Only DMs change relations.", body = ErrorEnvelope),
         (status = 404, description = "No such relation (or one of its pages is in the trash).", body = ErrorEnvelope),
         (status = 409, description = "The relation changed since `version`.", body = ErrorEnvelope),
-        (status = 422, description = "The content doesn't fit.", body = ErrorEnvelope),
+        (status = 422, description = "The kind, direction or content doesn't fit.", body = ErrorEnvelope),
     ),
 )]
 pub async fn update_relation(
@@ -277,14 +299,50 @@ pub async fn update_relation(
     ApiPath(id): ApiPath<Uuid>,
     ApiJson(request): ApiJson<UpdateRelationRequest>,
 ) -> Result<Reply<RelationView>, ApiError> {
-    authorize_content_write(&auth.viewer()).map_err(forbidden)?;
+    let viewer = auth.viewer();
+    authorize_content_write(&viewer).map_err(forbidden)?;
     let mut tx = begin_dm_write(&state, &auth).await?;
     let stored = find_live(&mut tx, id).await?.record;
     if stored.version != request.version {
         return Err(version_conflict());
     }
+    let kind = request.kind.unwrap_or(stored.kind);
+    let (source, target) = match request.source_page_id {
+        None => (stored.source, stored.target),
+        Some(page) if page == stored.source => (stored.source, stored.target),
+        Some(page) if page == stored.target => (stored.target, stored.source),
+        Some(_) => {
+            return Err(ApiError::invalid_field(
+                "invalid_relation_page",
+                "A relation keeps its two pages. To link other pages, create another relation.",
+                "sourcePageId",
+            ));
+        }
+    };
+    if kind != stored.kind || source != stored.source {
+        // What doesn't fit is the new kind or direction, whichever end it shows at.
+        check_shape(&mut tx, &viewer, kind, (source, target), Some(stored.id))
+            .await
+            .map_err(|err| {
+                err.at_field(if kind == stored.kind {
+                    "sourcePageId"
+                } else {
+                    "kind"
+                })
+            })?;
+    }
     let before = player_ids(&stored.audience, &stored.content.notes);
     let mut content = stored.content.clone();
+    if source != stored.source {
+        // Turned around: what each page says of the other stays with that page.
+        std::mem::swap(&mut content.attitude_forward, &mut content.attitude_backward);
+        std::mem::swap(&mut content.custom_label, &mut content.custom_inverse);
+    }
+    if kind != stored.kind && kind != RelationKind::Custom {
+        // Only custom relations carry labels of their own.
+        content.custom_label = None;
+        content.custom_inverse = None;
+    }
     if let Some(value) = request.custom_label {
         content.custom_label = value;
     }
@@ -309,7 +367,7 @@ pub async fn update_relation(
     if let Some(notes) = request.notes {
         content.notes = notes;
     }
-    let content = content.validate(stored.kind).map_err(content_error)?;
+    let content = content.validate(kind).map_err(content_error)?;
     let audience = request
         .audience
         .map_or(stored.audience.clone(), Audience::normalized);
@@ -322,9 +380,9 @@ pub async fn update_relation(
         &mut tx,
         &RelationWrite {
             id,
-            source: stored.source,
-            target: stored.target,
-            kind: stored.kind,
+            source,
+            target,
+            kind,
             content: &content,
             audience: &audience,
             version: stored.version + 1,
