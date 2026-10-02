@@ -412,7 +412,9 @@ function MapEditor({ map, scope }: { map: MapView; scope: ViewerScope }) {
             <Tabs.Content value="map" className="px-1 pt-4 pb-1">
               <MapSettingsPanel map={map} onChanged={changed} currentView={currentView} />
             </Tabs.Content>
-            <Tabs.Content value="layers" className="px-1 pt-4 pb-1">
+            {/* Kept mounted (hidden) on other tabs: an upload under way, and why it was refused,
+                must still show when the DM comes back. */}
+            <Tabs.Content value="layers" forceMount hidden={tab !== 'layers'} className="px-1 pt-4 pb-1">
               <LayersPanel map={map} onChanged={changed} />
             </Tabs.Content>
             <Tabs.Content value="groups" className="px-1 pt-4 pb-1">

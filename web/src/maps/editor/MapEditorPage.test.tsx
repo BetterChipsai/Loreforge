@@ -84,7 +84,24 @@ vi.mock('./EditorCanvas', async () => {
 })
 // The panels are another part's work; here they only need to be there.
 vi.mock('./panels/MapSettingsPanel', () => ({ MapSettingsPanel: () => <p>Map settings panel</p> }))
-vi.mock('./panels/LayersPanel', () => ({ LayersPanel: () => <p>Layers panel</p> }))
+vi.mock('./panels/LayersPanel', async () => {
+  const { useState } = await import('react')
+  return {
+    // With state of its own, like an upload under way (and its error), that a tab switch must keep.
+    LayersPanel: () => {
+      const [uploads, setUploads] = useState(0)
+      return (
+        <>
+          <p>Layers panel</p>
+          <button type="button" onClick={() => setUploads((count) => count + 1)}>
+            Upload a layer image
+          </button>
+          <p>Uploads under way: {uploads}</p>
+        </>
+      )
+    },
+  }
+})
 vi.mock('./panels/GroupsPanel', () => ({ GroupsPanel: () => <p>Groups panel</p> }))
 vi.mock('./panels/StillHiddenPanel', () => ({
   StillHiddenPanel: ({ onSelectPin }: { onSelectPin: (id: string) => void }) => (
@@ -288,6 +305,17 @@ describe('MapEditorPage', () => {
     expect(screen.getByRole('tab', { name: 'Pins' })).toHaveAttribute('aria-selected', 'true')
     expect(screen.getByRole('radio', { name: 'Mines' })).toBeChecked()
     expect(screen.getByRole('textbox', { name: 'Label' })).toHaveValue('Shaft')
+  })
+
+  it('keeps what the layers panel is doing while another tab is open', async () => {
+    const user = userEvent.setup()
+    renderPage()
+    await user.click(await screen.findByRole('tab', { name: 'Layers' }))
+    await user.click(screen.getByRole('button', { name: 'Upload a layer image' }))
+    await user.click(screen.getByRole('tab', { name: 'Pins' }))
+    expect(screen.queryByRole('button', { name: 'Upload a layer image' })).not.toBeInTheDocument()
+    await user.click(screen.getByRole('tab', { name: 'Layers' }))
+    expect(screen.getByText('Uploads under way: 1')).toBeVisible()
   })
 
   it('places the panels in tabs', async () => {
