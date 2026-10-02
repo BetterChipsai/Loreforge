@@ -2,9 +2,11 @@
 //! they can see. A file request is checked like a page: a hidden asset and a missing one take the
 //! same path to the same 404, and the disk is read only after the check (INV-4).
 
-use axum::extract::multipart::MultipartRejection;
-use axum::extract::{DefaultBodyLimit, Multipart, State};
+use axum::body::Body;
+use axum::extract::multipart::MultipartError;
+use axum::extract::{DefaultBodyLimit, FromRequest, Multipart, Request, State};
 use axum::http::StatusCode;
+use http_body_util::Limited;
 use loreforge_domain::assets::{AssetView, clean_filename, grant_access, project_asset, project_assets};
 use loreforge_domain::policy::authorize_content_write;
 use loreforge_domain::views::ErrorEnvelope;
@@ -24,10 +26,14 @@ use crate::repo::assets::{self as repo, AssetWrite};
 use crate::repo::audience::ViewerKey;
 use crate::services::accounts::begin_dm_write;
 
+/// Room for the rest of an upload form besides the file: boundaries and part headers.
+const FORM_OVERHEAD: u64 = 64 * 1024;
+
 pub fn router() -> OpenApiRouter<AppState> {
     OpenApiRouter::new()
         .routes(api_routes!(upload_asset, list_assets))
-        // Uploads enforce MAX_UPLOAD_MB themselves while they stream to disk.
+        // Uploads cap their body themselves (MAX_UPLOAD_MB and room for the form), not at the
+        // JSON limit.
         .layer(DefaultBodyLimit::disable())
         .routes(api_routes!(get_asset_file))
 }
@@ -52,25 +58,25 @@ fn invalid_upload() -> ApiError {
 fn too_large() -> ApiError {
     ApiError::new(
         StatusCode::PAYLOAD_TOO_LARGE,
-        "payload_too_large",
-        "The file is larger than the server accepts.",
+        "upload_too_large",
+        "That file is larger than this server accepts. Save a smaller copy and upload that.",
     )
 }
 
 /// Streams the `file` field to a spool file, stopping at the upload limit. Returns it with the
-/// name the browser gave the file. Every byte read counts against the limit, other fields' too,
-/// since the route has no body limit of its own.
+/// name the browser gave the file. Every field's bytes count against the limit, other fields'
+/// too; the body as a whole stops a little above it (see [`upload_asset`]).
 async fn receive(state: &AppState, multipart: &mut Multipart) -> Result<(NamedTempFile, String), ApiError> {
     let limit = state.config.max_upload_bytes;
     let mut received: u64 = 0;
-    let read_error = |err: axum::extract::multipart::MultipartError| {
+    let read_error = |err: MultipartError| {
         if err.status() == StatusCode::PAYLOAD_TOO_LARGE {
             too_large()
         } else {
             invalid_upload()
         }
     };
-    while let Some(mut field) = multipart.next_field().await.map_err(|_| invalid_upload())? {
+    while let Some(mut field) = multipart.next_field().await.map_err(read_error)? {
         if field.name() != Some("file") {
             while let Some(chunk) = field.chunk().await.map_err(read_error)? {
                 received += chunk.len() as u64;
@@ -123,11 +129,17 @@ async fn receive(state: &AppState, multipart: &mut Multipart) -> Result<(NamedTe
 pub async fn upload_asset(
     State(state): State<AppState>,
     RequireDm(auth): RequireDm,
-    multipart: Result<Multipart, MultipartRejection>,
+    request: Request,
 ) -> Result<Reply<AssetView>, ApiError> {
     let viewer = auth.viewer();
     authorize_content_write(&viewer).map_err(forbidden)?;
-    let mut multipart = multipart.map_err(|_| invalid_upload())?;
+    // The whole body stops a little above the upload limit, so a preamble or part headers that
+    // never end can't pile up in memory, outside any field.
+    let cap = usize::try_from(state.config.max_upload_bytes + FORM_OVERHEAD).unwrap_or(usize::MAX);
+    let request = request.map(|body| Body::new(Limited::new(body, cap)));
+    let mut multipart = Multipart::from_request(request, &state)
+        .await
+        .map_err(|_| invalid_upload())?;
     let (spool, filename) = receive(&state, &mut multipart).await?;
 
     let permit = state

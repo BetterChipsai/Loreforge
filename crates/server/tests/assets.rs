@@ -186,6 +186,37 @@ async fn uploads_must_be_one_supported_image() {
     assert_eq!(library, json!([]));
 }
 
+const BOUNDARY: &str = "limit-boundary";
+
+/// The `file` part of a hand-built upload form, after whatever `before` it.
+fn form_with(before: Vec<u8>, file_headers: &str) -> Vec<u8> {
+    let mut body = before;
+    body.extend_from_slice(
+        format!(
+            "--{BOUNDARY}\r\nContent-Disposition: form-data; name=\"file\"; filename=\"a.png\"\r\n{file_headers}\r\n"
+        )
+        .as_bytes(),
+    );
+    body.extend_from_slice(&test_png(1));
+    body.extend_from_slice(format!("\r\n--{BOUNDARY}--\r\n").as_bytes());
+    body
+}
+
+async fn send_form(app: &TestApp, cookie: &str, body: Vec<u8>) -> axum::http::Response<axum::body::Body> {
+    app.send(
+        axum::http::Request::post("/api/v1/assets")
+            .header("origin", common::ORIGIN)
+            .header("cookie", cookie)
+            .header(
+                "content-type",
+                format!("multipart/form-data; boundary={BOUNDARY}"),
+            )
+            .body(axum::body::Body::from(body))
+            .unwrap(),
+    )
+    .await
+}
+
 #[tokio::test]
 async fn uploads_stop_at_the_size_limit() {
     let app = TestApp::with_env(&[("MAX_UPLOAD_MB", "1")]).await;
@@ -193,35 +224,62 @@ async fn uploads_stop_at_the_size_limit() {
     let mut large = test_png(1);
     large.resize(1024 * 1024 + 1, 0);
     let response = app.upload(&dm.cookie, "large.png", &large).await;
-    assert_error(response, StatusCode::PAYLOAD_TOO_LARGE, "payload_too_large").await;
+    assert_error(response, StatusCode::PAYLOAD_TOO_LARGE, "upload_too_large").await;
 
-    // Other form fields count too: the route has no body limit besides this one.
-    let boundary = "limit-boundary";
-    let mut body =
-        format!("--{boundary}\r\nContent-Disposition: form-data; name=\"note\"\r\n\r\n").into_bytes();
-    body.resize(body.len() + 1024 * 1024 + 1, b'x');
-    body.extend_from_slice(
-        format!(
-            "\r\n--{boundary}\r\nContent-Disposition: form-data; name=\"file\"; filename=\"a.png\"\r\n\r\n"
-        )
-        .as_bytes(),
+    // Other form fields count too.
+    let mut note =
+        format!("--{BOUNDARY}\r\nContent-Disposition: form-data; name=\"note\"\r\n\r\n").into_bytes();
+    note.resize(note.len() + 1024 * 1024 + 1, b'x');
+    note.extend_from_slice(b"\r\n");
+    let response = send_form(&app, &dm.cookie, form_with(note, "")).await;
+    assert_error(response, StatusCode::PAYLOAD_TOO_LARGE, "upload_too_large").await;
+
+    // So do bytes outside every field: a preamble before the first boundary, and part headers
+    // that run on. The whole body stops a little above the limit.
+    let mut preamble = vec![b'x'; 1024 * 1024 + 128 * 1024];
+    preamble.extend_from_slice(b"\r\n");
+    let response = send_form(&app, &dm.cookie, form_with(preamble, "")).await;
+    assert_error(response, StatusCode::PAYLOAD_TOO_LARGE, "upload_too_large").await;
+    let padding = format!("X-Padding: {}\r\n", "x".repeat(1024 * 1024 + 128 * 1024));
+    let response = send_form(&app, &dm.cookie, form_with(Vec::new(), &padding)).await;
+    assert_error(response, StatusCode::PAYLOAD_TOO_LARGE, "upload_too_large").await;
+
+    // A small form still goes through.
+    let response = send_form(&app, &dm.cookie, form_with(b"a short preamble\r\n".to_vec(), "")).await;
+    assert_eq!(response.status(), StatusCode::CREATED);
+}
+
+/// A PNG of random pixels, which doesn't compress: about 3 bytes per pixel.
+fn noise_png(side: u32) -> Vec<u8> {
+    let mut state: u32 = 0x9E37_79B9;
+    let image = image::RgbImage::from_fn(side, side, |_, _| {
+        // xorshift32
+        state ^= state << 13;
+        state ^= state >> 17;
+        state ^= state << 5;
+        let [r, g, b, _] = state.to_le_bytes();
+        image::Rgb([r, g, b])
+    });
+    let mut bytes = std::io::Cursor::new(Vec::new());
+    image.write_to(&mut bytes, image::ImageFormat::Png).unwrap();
+    bytes.into_inner()
+}
+
+#[tokio::test]
+async fn photos_larger_than_a_json_body_upload() {
+    // The rest of the API caps bodies at 1 MiB; uploads go up to MAX_UPLOAD_MB (20 by default).
+    let app = TestApp::new().await;
+    let dm = app.setup_dm("gamemaster").await;
+    let photo = noise_png(1024);
+    assert!(photo.len() > 2 * 1024 * 1024, "{} bytes", photo.len());
+    let response = app.upload(&dm.cookie, "photo.png", &photo).await;
+    let status = response.status();
+    let created = body_json(response).await;
+    assert_eq!(status, StatusCode::CREATED, "{created}");
+    assert_eq!(
+        (created["width"].as_u64(), created["height"].as_u64()),
+        (Some(1024), Some(1024))
     );
-    body.extend_from_slice(&test_png(1));
-    body.extend_from_slice(format!("\r\n--{boundary}--\r\n").as_bytes());
-    let response = app
-        .send(
-            axum::http::Request::post("/api/v1/assets")
-                .header("origin", common::ORIGIN)
-                .header("cookie", &dm.cookie)
-                .header(
-                    "content-type",
-                    format!("multipart/form-data; boundary={boundary}"),
-                )
-                .body(axum::body::Body::from(body))
-                .unwrap(),
-        )
-        .await;
-    assert_error(response, StatusCode::PAYLOAD_TOO_LARGE, "payload_too_large").await;
 }
 
 #[tokio::test]

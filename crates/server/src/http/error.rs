@@ -82,6 +82,7 @@ pub const ERROR_CODES: &[&str] = &[
     "invalid_image",
     "unknown_asset",
     "invalid_upload",
+    "upload_too_large",
     "unsupported_image",
     "image_too_large",
     // View as player.
