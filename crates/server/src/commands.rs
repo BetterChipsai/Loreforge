@@ -77,6 +77,8 @@ pub async fn serve(config: Config) -> Result<(), CommandError> {
             token.raw()
         );
     }
+    // Uploads cut off by a crash or shutdown leave their spool files behind; none is in flight now.
+    state.assets.clear_spool().await;
     spawn_housekeeping(state.clone());
     let app = build_router(state);
 

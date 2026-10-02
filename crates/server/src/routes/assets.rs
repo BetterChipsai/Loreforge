@@ -58,11 +58,26 @@ fn too_large() -> ApiError {
 }
 
 /// Streams the `file` field to a spool file, stopping at the upload limit. Returns it with the
-/// name the browser gave the file.
+/// name the browser gave the file. Every byte read counts against the limit, other fields' too,
+/// since the route has no body limit of its own.
 async fn receive(state: &AppState, multipart: &mut Multipart) -> Result<(NamedTempFile, String), ApiError> {
     let limit = state.config.max_upload_bytes;
+    let mut received: u64 = 0;
+    let read_error = |err: axum::extract::multipart::MultipartError| {
+        if err.status() == StatusCode::PAYLOAD_TOO_LARGE {
+            too_large()
+        } else {
+            invalid_upload()
+        }
+    };
     while let Some(mut field) = multipart.next_field().await.map_err(|_| invalid_upload())? {
         if field.name() != Some("file") {
+            while let Some(chunk) = field.chunk().await.map_err(read_error)? {
+                received += chunk.len() as u64;
+                if received > limit {
+                    return Err(too_large());
+                }
+            }
             continue;
         }
         let filename = field.file_name().unwrap_or_default().to_owned();
@@ -72,14 +87,9 @@ async fn receive(state: &AppState, multipart: &mut Multipart) -> Result<(NamedTe
             .map_err(ApiError::internal)?;
         let spool = NamedTempFile::new_in(&dir).map_err(ApiError::internal)?;
         let mut file = tokio::fs::File::from_std(spool.reopen().map_err(ApiError::internal)?);
-        let mut received: u64 = 0;
-        while let Some(chunk) = field.chunk().await.map_err(|err| {
-            if err.status() == StatusCode::PAYLOAD_TOO_LARGE {
-                too_large()
-            } else {
-                invalid_upload()
-            }
-        })? {
+        let mut size: u64 = 0;
+        while let Some(chunk) = field.chunk().await.map_err(read_error)? {
+            size += chunk.len() as u64;
             received += chunk.len() as u64;
             if received > limit {
                 return Err(too_large());
@@ -87,7 +97,7 @@ async fn receive(state: &AppState, multipart: &mut Multipart) -> Result<(NamedTe
             file.write_all(&chunk).await.map_err(ApiError::internal)?;
         }
         file.flush().await.map_err(ApiError::internal)?;
-        if received == 0 {
+        if size == 0 {
             return Err(invalid_upload());
         }
         return Ok((spool, filename));

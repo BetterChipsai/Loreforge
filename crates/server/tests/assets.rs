@@ -194,6 +194,34 @@ async fn uploads_stop_at_the_size_limit() {
     large.resize(1024 * 1024 + 1, 0);
     let response = app.upload(&dm.cookie, "large.png", &large).await;
     assert_error(response, StatusCode::PAYLOAD_TOO_LARGE, "payload_too_large").await;
+
+    // Other form fields count too: the route has no body limit besides this one.
+    let boundary = "limit-boundary";
+    let mut body =
+        format!("--{boundary}\r\nContent-Disposition: form-data; name=\"note\"\r\n\r\n").into_bytes();
+    body.resize(body.len() + 1024 * 1024 + 1, b'x');
+    body.extend_from_slice(
+        format!(
+            "\r\n--{boundary}\r\nContent-Disposition: form-data; name=\"file\"; filename=\"a.png\"\r\n\r\n"
+        )
+        .as_bytes(),
+    );
+    body.extend_from_slice(&test_png(1));
+    body.extend_from_slice(format!("\r\n--{boundary}--\r\n").as_bytes());
+    let response = app
+        .send(
+            axum::http::Request::post("/api/v1/assets")
+                .header("origin", common::ORIGIN)
+                .header("cookie", &dm.cookie)
+                .header(
+                    "content-type",
+                    format!("multipart/form-data; boundary={boundary}"),
+                )
+                .body(axum::body::Body::from(body))
+                .unwrap(),
+        )
+        .await;
+    assert_error(response, StatusCode::PAYLOAD_TOO_LARGE, "payload_too_large").await;
 }
 
 #[tokio::test]

@@ -268,6 +268,15 @@ impl AssetStore {
         Ok(())
     }
 
+    /// Deletes every spooled upload. Only safe while no upload is running (at startup).
+    pub async fn clear_spool(&self) {
+        if let Err(err) = tokio::fs::remove_dir_all(self.spool_dir()).await
+            && err.kind() != std::io::ErrorKind::NotFound
+        {
+            tracing::warn!(error = %err, "could not clear unfinished uploads");
+        }
+    }
+
     /// Removes an asset's files (when the upload's database write failed).
     pub async fn remove(&self, id: Uuid) {
         if let Err(err) = tokio::fs::remove_dir_all(self.dir(id)).await
