@@ -1,5 +1,5 @@
 import { useQuery } from '@tanstack/react-query'
-import { useId, useState } from 'react'
+import { useEffect, useId, useRef, useState } from 'react'
 import { useTranslation } from 'react-i18next'
 
 import { searchQuery } from '@/api/content'
@@ -43,6 +43,17 @@ export function PagePicker({
   const allowed = (hits.data ?? []).filter(
     (hit) => hit.id !== exclude && (kinds === undefined || kinds.includes(hit.kind)),
   )
+  // Picking a page, or choosing another, unmounts the focused button: move focus to what replaces it.
+  const changeButton = useRef<HTMLButtonElement>(null)
+  const input = useRef<HTMLInputElement>(null)
+  const focusNext = useRef<'change' | 'search' | null>(null)
+  useEffect(() => {
+    const next = focusNext.current
+    if (!next) return
+    focusNext.current = null
+    if (next === 'change') changeButton.current?.focus()
+    else input.current?.focus()
+  })
   if (value) {
     return (
       <div className="flex flex-col gap-1">
@@ -51,7 +62,15 @@ export function PagePicker({
           <span>
             {value.title} <span className="text-muted">· {text.kindName(value.kind)}</span>
           </span>
-          <button type="button" className="text-sm underline" onClick={() => onChange(undefined)}>
+          <button
+            ref={changeButton}
+            type="button"
+            className="text-sm underline"
+            onClick={() => {
+              focusNext.current = 'search'
+              onChange(undefined)
+            }}
+          >
             {t('relation.change')}
           </button>
         </div>
@@ -64,6 +83,7 @@ export function PagePicker({
         {label}
       </label>
       <Input
+        ref={input}
         id={id}
         value={query}
         placeholder={t('relation.searchPlaceholder')}
@@ -79,7 +99,10 @@ export function PagePicker({
                 <button
                   type="button"
                   className={cn('w-full rounded-sm px-2 py-1.5 text-left text-sm hover:bg-ink/6')}
-                  onClick={() => onChange({ id: hit.id, title: hit.title, kind: hit.kind })}
+                  onClick={() => {
+                    focusNext.current = 'change'
+                    onChange({ id: hit.id, title: hit.title, kind: hit.kind })
+                  }}
                 >
                   {hit.title} <span className="text-muted">· {text.kindName(hit.kind)}</span>
                 </button>

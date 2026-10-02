@@ -112,6 +112,7 @@ function SelectInput({ kind, field, value, onChange, labelledBy }: FieldInputPro
   const text = useKindText()
   const choice = value as Choice | undefined
   const [otherOpen, setOtherOpen] = useState(choice !== undefined && 'other' in choice)
+  const ownId = useId()
   const selected = choice === undefined ? (otherOpen ? OTHER : '') : 'key' in choice ? choice.key : OTHER
   const option = (key: string) => (
     <option key={key} value={key}>
@@ -142,13 +143,19 @@ function SelectInput({ kind, field, value, onChange, labelledBy }: FieldInputPro
         {field.custom ? <option value={OTHER}>{t('sheet.other')}</option> : null}
       </select>
       {field.custom && selected === OTHER ? (
-        <Input
-          aria-label={t('sheet.otherValue')}
-          placeholder={t('sheet.otherValue')}
-          maxLength={100}
-          value={choice && 'other' in choice ? choice.other : ''}
-          onChange={(event) => onChange(event.target.value ? { other: event.target.value } : undefined)}
-        />
+        <>
+          {/* Named with the field ("Type Your own value"), so each custom value is told apart. */}
+          <span id={ownId} className="sr-only">
+            {t('sheet.otherValue')}
+          </span>
+          <Input
+            aria-labelledby={`${labelledBy} ${ownId}`}
+            placeholder={t('sheet.otherValue')}
+            maxLength={100}
+            value={choice && 'other' in choice ? choice.other : ''}
+            onChange={(event) => onChange(event.target.value ? { other: event.target.value } : undefined)}
+          />
+        </>
       ) : null}
     </div>
   )

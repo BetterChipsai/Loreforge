@@ -16,10 +16,21 @@ vi.mock('@/api/content', async (original) => ({
   ...(await original<typeof import('@/api/content')>()),
   updatePage,
 }))
+const updateRelation = vi.hoisted(() => vi.fn())
+vi.mock('@/api/relations', async (original) => ({
+  ...(await original<typeof import('@/api/relations')>()),
+  updateRelation,
+}))
 vi.mock('@/api/users', () => ({ usePlayers: () => ({ players: [], names: new Map() }) }))
 
 const dmScope: ViewerScope = { key: 'dm', headers: {}, isDm: true, viewingAs: null }
 const A = { kind: 'players', players: ['a'] } as const
+const ALL_PLAYERS = { kind: 'allPlayers' } as const
+const DM_ONLY = { kind: 'dm' } as const
+
+function paragraph(text: string) {
+  return { type: 'paragraph', content: [{ type: 'text', text }] }
+}
 
 /** A secret block for player A, with the same id in the body and in a sheet field. */
 function block(text: string) {
@@ -76,6 +87,7 @@ describe('PageDisplay reveals', () => {
   beforeEach(() => {
     updatePage.mockReset()
     updatePage.mockResolvedValue(page())
+    updateRelation.mockReset()
   })
 
   it('reveals a secret block inside a sheet field in that field, not in the body', async () => {
@@ -127,6 +139,7 @@ describe('PageDisplay reveals', () => {
         version: 1,
         audience: { kind: 'allPlayers' as const },
         effectiveAudience: { kind: 'allPlayers' as const },
+        containerAudience: { kind: 'allPlayers' as const },
         sourcePageId: 'p',
         targetPageId: to.id,
       },
@@ -139,5 +152,111 @@ describe('PageDisplay reveals', () => {
     })
     expect(await screen.findByText('2 relationships are over their limit')).toBeInTheDocument()
     expect(screen.getAllByText(/over its limit since a restore/i)).toHaveLength(2)
+  })
+
+  it('reveals a hidden relation note in one click, keeping the other notes as stored', async () => {
+    const user = userEvent.setup()
+    updateRelation.mockResolvedValue(undefined)
+    const view = page()
+    const notes = {
+      reason: { value: 'an old debt', audience: DM_ONLY },
+      sharedSecrets: { value: 'the vault' },
+      nicknames: { value: 'Sparrow' },
+    }
+    const hiddenNote = (field: string, excerpt: string) => ({
+      kind: 'relationNote',
+      id: 'r1',
+      slot: { group: 'notes', field },
+      excerpt,
+      audience: DM_ONLY,
+      effectiveAudience: DM_ONLY,
+    })
+    renderPage({
+      ...view,
+      relations: [
+        {
+          id: 'r1',
+          kind: 'friendOf',
+          direction: 'outgoing',
+          other: { id: 'o', title: 'Mirt', slug: 'mirt', kind: 'character' },
+          notes,
+          dm: {
+            version: 4,
+            audience: ALL_PLAYERS,
+            effectiveAudience: ALL_PLAYERS,
+            containerAudience: ALL_PLAYERS,
+            sourcePageId: 'p',
+            targetPageId: 'o',
+          },
+        },
+      ],
+      dm: {
+        ...view.dm,
+        stillHidden: [hiddenNote('sharedSecrets', 'the vault'), hiddenNote('reason', 'an old debt')],
+      } as PageView['dm'],
+    })
+    const hidden = await screen.findByRole('complementary', { name: 'Still hidden' })
+    const item = (excerpt: string) => {
+      const found = within(hidden).getByText(excerpt).closest('li')
+      if (!found) throw new Error(`no item for ${excerpt}`)
+      return found
+    }
+
+    // Shared secrets are DM-only by default (ADR-076): revealing sets all players explicitly.
+    await user.click(within(item('the vault')).getByRole('button', { name: 'Reveal to all players' }))
+    expect(updateRelation).toHaveBeenLastCalledWith('r1', {
+      version: 4,
+      notes: { ...notes, sharedSecrets: { value: 'the vault', audience: ALL_PLAYERS } },
+    })
+    // Any other note goes back to the relation's audience.
+    await user.click(within(item('an old debt')).getByRole('button', { name: 'Reveal to all players' }))
+    expect(updateRelation).toHaveBeenLastCalledWith('r1', {
+      version: 4,
+      notes: { ...notes, reason: { value: 'an old debt' } },
+    })
+  })
+
+  it('explains a section a condition narrows instead of offering a reveal that changes nothing', async () => {
+    const user = userEvent.setup()
+    const view = page()
+    // A secret god: the type is DM-only, so the Divine section (which inherits) is too.
+    const sheet = {
+      kind: 'character',
+      quickFacts: { characterType: { value: { key: 'deity' }, audience: DM_ONLY } },
+      divine: { tenets: { value: { type: 'doc', content: [paragraph('Storms answer')] } } },
+    }
+    renderPage({
+      ...view,
+      body: null,
+      sheet: sheet as unknown as PageView['sheet'],
+      dm: {
+        ...view.dm,
+        secretBlocks: [],
+        stillHidden: [
+          {
+            kind: 'section',
+            id: 'p',
+            slot: { group: 'divine' },
+            excerpt: 'Storms answer',
+            audience: ALL_PLAYERS,
+            effectiveAudience: DM_ONLY,
+          },
+        ],
+      } as PageView['dm'],
+    })
+    const divine = await screen.findByRole('region', { name: 'Divine' })
+    expect(within(divine).getByText('Players see this only if they can see Type.')).toBeInTheDocument()
+    expect(within(divine).queryByRole('button', { name: 'Reveal to all players' })).not.toBeInTheDocument()
+
+    // "Still hidden" names the field that narrows it, not the page or universe.
+    const hidden = screen.getByRole('complementary', { name: 'Still hidden' })
+    expect(within(hidden).getByText('Players see this only if they can see Type.')).toBeInTheDocument()
+    expect(within(hidden).queryByText(/the page or universe/i)).not.toBeInTheDocument()
+
+    // The Type field itself is what to reveal.
+    const facts = screen.getByRole('complementary', { name: 'Character facts' })
+    await user.click(within(facts).getByRole('button', { name: 'Reveal to all players' }))
+    const [, change] = updatePage.mock.calls[0] as [string, { sheet: Record<string, unknown> }]
+    expect(change.sheet.quickFacts).toEqual({ characterType: { value: { key: 'deity' } } })
   })
 })

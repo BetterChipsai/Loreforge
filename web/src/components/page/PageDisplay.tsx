@@ -16,7 +16,7 @@ import {
   treeQuery,
   updatePage,
 } from '@/api/content'
-import { updateRelation } from '@/api/relations'
+import { type UpdateRelationRequest, updateRelation } from '@/api/relations'
 import { usePlayers } from '@/api/users'
 import type { ViewerScope } from '@/api/viewer'
 import { SealLabel } from '@/components/audience'
@@ -27,7 +27,7 @@ import { Alert } from '@/components/ui/alert'
 import { Button } from '@/components/ui/button'
 import { ConfirmDialog } from '@/components/ui/dialog'
 import { DerivedLists } from '@/kinds/DerivedLists'
-import { kindMeta } from '@/kinds/meta'
+import { conditionFor, kindMeta } from '@/kinds/meta'
 import { kindModule } from '@/kinds/registry'
 import { RelationsPanel } from '@/kinds/relations/RelationsPanel'
 import { type SheetData, sheetData, sheetRequest, slotOf, withSectionAudience, withSlot } from '@/kinds/sheet'
@@ -38,6 +38,9 @@ import { useErrorMessage } from '@/lib/errors'
 
 import { withSecretAudience } from './reveal'
 import { RevisionsDialog } from './RevisionsDialog'
+
+/** One note of a relation as DMs get it: its text and the audience set on it. */
+type GatedNote = { value?: string; audience?: Audience }
 
 /** A page as the viewer sees it; DMs also get the seal, "Still hidden" and page tools. */
 export function PageDisplay({ page, scope }: { page: PageView; scope: ViewerScope }) {
@@ -108,12 +111,27 @@ export function PageDisplay({ page, scope }: { page: PageView; scope: ViewerScop
 
   // Relation-backed fields and "Still hidden" reveals need the relation's version.
   const revealRelation = useMutation({
-    mutationFn: ({ id, audience }: { id: string; audience: Audience }) => {
+    mutationFn: ({ id, change }: { id: string; change: Omit<UpdateRelationRequest, 'version'> }) => {
       const version = page.relations?.find((relation) => relation.id === id)?.dm?.version ?? 0
-      return updateRelation(id, { version, audience })
+      return updateRelation(id, { version, ...change })
     },
     onSettled: () => contentChanged(queryClient),
   })
+  /**
+   * Reveals one note of a relation. Notes are saved all six at once, so the others go back as
+   * stored. Shared secrets are DM-only by default, so they get an explicit audience (ADR-076);
+   * the other notes go back to inheriting the relation's.
+   */
+  const revealRelationNote = (id: string, note: string) => {
+    const relation = page.relations?.find((candidate) => candidate.id === id)
+    if (!relation?.dm) return
+    const notes: Record<string, GatedNote | undefined> = { ...(relation.notes ?? {}) }
+    const slot: GatedNote = { ...(notes[note] ?? {}) }
+    delete slot.audience
+    if (note === 'sharedSecrets') slot.audience = ALL_PLAYERS
+    notes[note] = slot
+    revealRelation.mutate({ id, change: { notes } })
+  }
   const sheetDm: SheetDmTools | undefined = dm
     ? {
         pageEffective: dm.effectiveAudience,
@@ -125,7 +143,7 @@ export function PageDisplay({ page, scope }: { page: PageView; scope: ViewerScop
           documentContext({ group, field }, (blockId, audience) =>
             revealSheetBlock(group, field, blockId, audience),
           ),
-        onRevealRelation: (id, audience) => revealRelation.mutate({ id, audience }),
+        onRevealRelation: (id, audience) => revealRelation.mutate({ id, change: { audience } }),
       }
     : undefined
 
@@ -190,6 +208,11 @@ export function PageDisplay({ page, scope }: { page: PageView; scope: ViewerScop
             {toMessage(save.error).message}
           </Alert>
         ) : null}
+        {revealRelation.error ? (
+          <Alert tone="error" className="mt-4">
+            {toMessage(revealRelation.error).message}
+          </Alert>
+        ) : null}
 
         {page.sheet ? <SheetView page={page} context={context} dm={sheetDm} part="infobox" /> : null}
         {page.body ? (
@@ -249,7 +272,8 @@ export function PageDisplay({ page, scope }: { page: PageView; scope: ViewerScop
             const audience = meta?.defaultAudience === 'dm' ? ALL_PLAYERS : undefined
             save.mutate({ sheet: withSlot(sheet, group, field, { ...slot, audience }) })
           }}
-          onRevealRelation={(id) => revealRelation.mutate({ id, audience: ALL_PLAYERS })}
+          onRevealRelation={(id) => revealRelation.mutate({ id, change: { audience: ALL_PLAYERS } })}
+          onRevealRelationNote={revealRelationNote}
         />
       ) : null}
     </div>
@@ -354,6 +378,7 @@ function StillHidden({
   onRevealBlock,
   onRevealSlot,
   onRevealRelation,
+  onRevealRelationNote,
 }: {
   page: PageView
   names: Map<string, string>
@@ -362,6 +387,7 @@ function StillHidden({
   onRevealBlock: (id: string, slot: { group: string; field?: string | null } | undefined) => void
   onRevealSlot: (group: string, field: string | undefined) => void
   onRevealRelation: (id: string) => void
+  onRevealRelationNote: (id: string, note: string) => void
 }) {
   const { t } = useTranslation()
   const text = useKindText()
@@ -388,9 +414,23 @@ function StillHidden({
     if (item.kind === 'section' || item.kind === 'field')
       return onRevealSlot(item.slot?.group ?? '', item.slot?.field ?? undefined)
     if (item.kind === 'relation') return onRevealRelation(item.id)
+    if (item.kind === 'relationNote' && item.slot?.field)
+      return onRevealRelationNote(item.id, item.slot.field)
   }
-  // Relation notes are revealed where they are edited (the relation's dialog).
-  const oneClick = (item: (typeof items)[number]) => item.kind !== 'relationNote'
+  /**
+   * Why an item set for all players is still hidden. Only a container can reveal it further: for a
+   * sheet section or field that is the field its condition depends on (ADR-077), for anything else
+   * the page or universe around it.
+   */
+  const narrowedBy = (item: (typeof items)[number]) => {
+    const condition =
+      (item.kind === 'section' || item.kind === 'field') && item.slot
+        ? conditionFor(page.kind, item.slot.group, item.slot.field ?? undefined)
+        : undefined
+    return condition
+      ? t('sheet.conditionNarrowed', { field: text.fieldLabel(page.kind, condition.when[1]) })
+      : t('stillHidden.narrowed')
+  }
   // ADR-024: a restore can leave a relation over its kind's limit; the DM resolves it.
   const conflicts = page.dm?.relationConflicts ?? []
   return (
@@ -422,9 +462,7 @@ function StillHidden({
               <SealLabel audience={item.audience} effective={item.effectiveAudience} names={names} />
               {item.audience.kind === 'allPlayers' ? (
                 // Only its container can reveal it further; a reveal here would change nothing.
-                <p className="text-muted">{t('stillHidden.narrowed')}</p>
-              ) : !oneClick(item) ? (
-                <p className="text-muted">{t('stillHidden.revealInEditor')}</p>
+                <p className="text-muted">{narrowedBy(item)}</p>
               ) : (
                 <Button variant="secondary" size="sm" disabled={pending} onClick={() => reveal(item)}>
                   <Eye aria-hidden />

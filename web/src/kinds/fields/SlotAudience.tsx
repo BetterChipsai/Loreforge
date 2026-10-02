@@ -42,10 +42,15 @@ export function SlotAudience({
   const own = value ?? (dmDefault ? DM_ONLY : undefined)
   const summary = own ? text(own) : inheritLabel
   const narrowed = own ? !sameAudience(own, effective) : effective.kind !== 'allPlayers'
+  // The button shows the effective audience when narrowed, so its name says it too (INV-3,
+  // and the visible text stays part of the name).
+  const name = narrowed
+    ? `${label}: ${summary}. ${t('audience.effectively', { audience: text(effective) })}`
+    : `${label}: ${summary}`
   return (
     <Popover.Root>
       <Popover.Trigger asChild>
-        <Button variant="ghost" size="sm" className="h-7 text-xs" aria-label={`${label}: ${summary}`}>
+        <Button variant="ghost" size="sm" className="h-7 text-xs" aria-label={name}>
           {own || narrowed ? <Lock className="text-wax" aria-hidden /> : <Users aria-hidden />}
           <span className="max-w-40 truncate">{narrowed ? text(effective) : summary}</span>
         </Button>

@@ -18,6 +18,8 @@ import { relationsOf } from './relations/select'
 import {
   conditionMet,
   effectiveAudience,
+  ownAudience,
+  sectionAudience,
   sectionHasValues,
   type SheetData,
   sheetData,
@@ -191,6 +193,12 @@ function DmSeal({
   const own = field
     ? (slotOf(sheet, group.key, field.key)?.audience ?? effective)
     : (sheet[group.key]?.audience ?? effective)
+  // The audience set on the slot itself (a DM-default field counts as set, ADR-076). Unset or
+  // already all players, a reveal here would save the same sheet: a condition narrows it.
+  const set = field
+    ? ownAudience(field, slotOf(sheet, group.key, field.key))
+    : sectionAudience(sheet, group.key)
+  const revealable = set !== undefined && set.kind !== 'allPlayers'
   const reveal = (next: Audience) => {
     // "Reveal to all players" opens the slot as far as its container goes: it inherits, unless the
     // field is DM-only by default (ADR-076). "Reveal to…" sets the chosen audience.
@@ -212,6 +220,12 @@ function DmSeal({
             value: text.option(page.kind, condition.when[1], condition.equals),
           })}
         </span>
+      ) : !revealable ? (
+        condition ? (
+          <span className="text-xs text-muted">
+            {t('sheet.conditionNarrowed', { field: text.fieldLabel(page.kind, condition.when[1]) })}
+          </span>
+        ) : null
       ) : (
         <RevealActions
           audience={own}

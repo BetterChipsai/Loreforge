@@ -1,7 +1,7 @@
 import { useMutation, useQueryClient } from '@tanstack/react-query'
 import { Link } from '@tanstack/react-router'
 import { Pencil, Plus, X } from 'lucide-react'
-import { type ReactNode, useId, useRef, useState } from 'react'
+import { type KeyboardEvent, type ReactNode, useEffect, useId, useRef, useState } from 'react'
 import { useTranslation } from 'react-i18next'
 
 import { type Audience, contentChanged, type PageView, pageHref } from '@/api/content'
@@ -10,6 +10,7 @@ import type { User } from '@/api/users'
 import { SealLabel } from '@/components/audience'
 import { Alert } from '@/components/ui/alert'
 import { Button } from '@/components/ui/button'
+import { ConfirmDialog } from '@/components/ui/dialog'
 import type { EditorEnvironment } from '@/editor/context'
 import { cn } from '@/lib/cn'
 import { useErrorMessage } from '@/lib/errors'
@@ -26,11 +27,13 @@ import {
   type RelationFieldMeta,
 } from './meta'
 import { kindModule } from './registry'
+import { useRelationLabel } from './relations/label'
 import { RelationDialog } from './relations/RelationDialog'
 import { relationsOf } from './relations/select'
 import {
   conditionMet,
   effectiveAudience,
+  narrowingCondition,
   type SheetData,
   sectionAudience,
   slotOf,
@@ -71,29 +74,56 @@ export function SheetEditor(props: SheetEditorProps) {
   const more = primary ? meta.groups.filter((group) => !group.dmOnly && !primary.includes(group.key)) : []
   const errorGroup = error?.field.startsWith('sheet.') ? error.field.split('.')[1] : undefined
   const [chosen, setChosen] = useState<string | undefined>(undefined)
-  // A save error in another tab opens that tab (derived during render).
+  // A new save error in another tab opens that tab (derived during render). Compared by value:
+  // the caller builds a new object on every render, and the same error must not pull the DM back
+  // each time they type elsewhere.
   const [errorShown, setErrorShown] = useState(error)
-  if (errorShown !== error) {
+  if (errorShown?.field !== error?.field || errorShown?.message !== error?.message) {
     setErrorShown(error)
     if (errorGroup) setChosen(more.some((group) => group.key === errorGroup) ? MORE : errorGroup)
   }
   const active = chosen ?? tabs[0]?.key
   const ids = { list: useId() }
+  const tabButtons = useRef(new Map<string, HTMLButtonElement>())
   if (meta.groups.length === 0) return null
+
+  // The tabs pattern (WAI-ARIA APG): one tab in the Tab order, arrows, Home and End move between
+  // tabs and open them.
+  const keys = [...tabs.map((group) => group.key), ...(more.length ? [MORE] : [])]
+  const moves: Record<string, ((index: number) => number) | undefined> = {
+    ArrowRight: (index) => (index + 1) % keys.length,
+    ArrowLeft: (index) => (index - 1 + keys.length) % keys.length,
+    Home: () => 0,
+    End: () => keys.length - 1,
+  }
+  const onTabKey = (event: KeyboardEvent<HTMLButtonElement>) => {
+    const move = moves[event.key]
+    const key = move ? keys[move(keys.indexOf(active ?? ''))] : undefined
+    if (key === undefined) return
+    event.preventDefault()
+    setChosen(key)
+    tabButtons.current.get(key)?.focus()
+  }
 
   const tab = (key: string, label: string) => (
     <button
       key={key}
+      ref={(button) => {
+        if (button) tabButtons.current.set(key, button)
+        else tabButtons.current.delete(key)
+      }}
       type="button"
       role="tab"
       id={`${ids.list}-${key}`}
       aria-selected={active === key}
-      aria-controls={`${ids.list}-${key}-panel`}
+      aria-controls={active === key ? `${ids.list}-${key}-panel` : undefined}
+      tabIndex={active === key ? 0 : -1}
       className={cn(
         'rounded-t-sm border-b-2 px-3 py-1.5 text-sm',
         active === key ? 'border-verdigris font-medium' : 'border-transparent text-muted hover:text-ink',
       )}
       onClick={() => setChosen(key)}
+      onKeyDown={onTabKey}
     >
       {label}
     </button>
@@ -144,6 +174,7 @@ function GroupEditor(props: SheetEditorProps & { group: GroupMeta }) {
   const { kind, group, sheet, onChange, pageEffective, players, names } = props
   const sectionEffective = effectiveAudience(kind, sheet, pageEffective, group.key)
   const condition = conditionFor(kind, group.key)
+  const narrowing = narrowingCondition(kind, sheet, pageEffective, group.key)
   const order = groupEntries(kind, group.key)
 
   return (
@@ -175,6 +206,8 @@ function GroupEditor(props: SheetEditorProps & { group: GroupMeta }) {
             value: text.option(kind, condition.when[1], condition.equals),
           })}
         </Alert>
+      ) : narrowing ? (
+        <Alert>{t('sheet.conditionNarrowed', { field: text.fieldLabel(kind, narrowing.when[1]) })}</Alert>
       ) : null}
       {order.map((item) =>
         'field' in item ? (
@@ -198,6 +231,10 @@ function FieldEditor(props: SheetEditorProps & { group: GroupMeta; field: FieldM
   // A field-level condition (a player character's account) explains itself while closed.
   const condition = conditionFor(kind, group.key, field.key)
   const closed = condition?.field === field.key && !conditionMet(kind, sheet, group.key, field.key)
+  // Met, but players see it only if they can see the deciding field.
+  const narrowing = group.dmOnly
+    ? undefined
+    : narrowingCondition(kind, sheet, pageEffective, group.key, field)
   return (
     <div className="flex flex-col gap-1.5">
       <div className="flex flex-wrap items-center justify-between gap-2">
@@ -223,6 +260,10 @@ function FieldEditor(props: SheetEditorProps & { group: GroupMeta; field: FieldM
             field: text.fieldLabel(kind, condition.when[1]),
             value: text.option(kind, condition.when[1], condition.equals),
           })}
+        </p>
+      ) : narrowing ? (
+        <p className="text-xs text-muted">
+          {t('sheet.conditionNarrowed', { field: text.fieldLabel(kind, narrowing.when[1]) })}
         </p>
       ) : null}
       <FieldInput
@@ -253,28 +294,52 @@ function RelationFieldEditor(props: SheetEditorProps & { group: GroupMeta; field
   const text = useKindText()
   const queryClient = useQueryClient()
   const toMessage = useErrorMessage()
+  const relationLabel = useRelationLabel()
   const { kind, field, livePage, players, names } = props
+  const fieldLabel = text.fieldLabel(kind, field.key)
   const [adding, setAdding] = useState(false)
   const [editing, setEditing] = useState<RelationView | undefined>(undefined)
+  const [deleting, setDeleting] = useState<RelationView | undefined>(undefined)
+  // Takes focus when the control that had it goes away (a removed row, an Add button now full).
+  const label = useRef<HTMLSpanElement>(null)
   const addButton = useRef<HTMLButtonElement>(null)
   // The button that opened the edit dialog, so focus returns to it.
   const editButton = useRef<HTMLButtonElement | null>(null)
+  // Where the delete dialog returns focus: its remove button, or the label once deleted.
+  const focusAfterDelete = useRef<HTMLElement | null>(null)
   const relations: RelationView[] = livePage ? relationsOf(field, livePage.relations ?? []) : []
+  // Relations have no revisions or trash (ADR-078): removing one asks first, as in the panel.
   const remove = useMutation({
     mutationFn: (id: string) => deleteRelation(id),
+    onSuccess: () => {
+      focusAfterDelete.current = label.current
+      setDeleting(undefined)
+    },
     onSettled: () => contentChanged(queryClient),
   })
   const full = field.max !== null && relations.length >= field.max
+  // A relation just added may fill the field: its Add button, focused again, then goes away.
+  const added = useRef(false)
+  const count = relations.length
+  useEffect(() => {
+    if (!added.current || count === 0) return
+    added.current = false
+    const focused = document.activeElement
+    if (full && (!focused || focused === document.body || !focused.isConnected)) label.current?.focus()
+  }, [count, full])
   return (
     <div className="flex flex-col gap-1.5">
       <div className="flex flex-wrap items-center justify-between gap-2">
-        <span className="text-sm font-medium">{text.fieldLabel(kind, field.key)}</span>
+        <span ref={label} tabIndex={-1} className="text-sm font-medium">
+          {fieldLabel}
+        </span>
         {livePage && !full ? (
           <Button
             ref={addButton}
             variant="ghost"
             size="sm"
             className="h-7 text-xs"
+            aria-label={t('sheet.addRelationTo', { field: fieldLabel })}
             onClick={() => setAdding(true)}
           >
             <Plus aria-hidden />
@@ -318,8 +383,11 @@ function RelationFieldEditor(props: SheetEditorProps & { group: GroupMeta; field
                   type="button"
                   className="rounded-sm p-1 hover:bg-ink/8"
                   aria-label={t('sheet.removeRelation', { page: relation.other.title })}
-                  disabled={remove.isPending}
-                  onClick={() => remove.mutate(relation.id)}
+                  onClick={(event) => {
+                    focusAfterDelete.current = event.currentTarget
+                    remove.reset()
+                    setDeleting(relation)
+                  }}
                 >
                   <X className="size-3.5" aria-hidden />
                 </button>
@@ -328,7 +396,25 @@ function RelationFieldEditor(props: SheetEditorProps & { group: GroupMeta; field
           ))}
         </ul>
       )}
-      {remove.error ? <Alert tone="error">{toMessage(remove.error).message}</Alert> : null}
+      <ConfirmDialog
+        open={deleting !== undefined}
+        onOpenChange={(open) => {
+          if (!open) setDeleting(undefined)
+        }}
+        title={
+          deleting
+            ? t('relation.deleteTitle', { label: relationLabel(deleting), page: deleting.other.title })
+            : ''
+        }
+        description={t('relation.deleteBody')}
+        confirmLabel={t('relation.delete')}
+        pending={remove.isPending}
+        error={remove.error ? toMessage(remove.error).message : undefined}
+        returnFocusTo={focusAfterDelete}
+        onConfirm={() => {
+          if (deleting) remove.mutate(deleting.id)
+        }}
+      />
       {editing && livePage ? (
         <RelationDialog
           page={livePage}
@@ -350,6 +436,9 @@ function RelationFieldEditor(props: SheetEditorProps & { group: GroupMeta; field
           players={players}
           names={names}
           onClose={() => setAdding(false)}
+          onSaved={() => {
+            added.current = true
+          }}
           returnFocusTo={addButton}
         />
       ) : null}

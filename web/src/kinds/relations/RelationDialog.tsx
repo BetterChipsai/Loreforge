@@ -1,10 +1,11 @@
-import { useMutation, useQueryClient } from '@tanstack/react-query'
+import { useMutation, useQuery, useQueryClient } from '@tanstack/react-query'
 import { type FormEvent, type RefObject, useId, useState } from 'react'
 import { useTranslation } from 'react-i18next'
 
-import { type Audience, contentChanged } from '@/api/content'
+import { type Audience, contentChanged, type PageView, pageQuery } from '@/api/content'
 import { createRelation, type RelationNotes, type RelationView, updateRelation } from '@/api/relations'
 import type { User } from '@/api/users'
+import { useViewerScope } from '@/api/viewer'
 import { AudienceControl } from '@/components/audience'
 import { Alert } from '@/components/ui/alert'
 import { Button } from '@/components/ui/button'
@@ -26,6 +27,7 @@ import {
   relationKinds,
   relationMeta,
 } from '../meta'
+import { relationGate, sheetData } from '../sheet'
 import { useKindText } from '../text'
 import { type PickedPage, PagePicker } from './PagePicker'
 
@@ -63,6 +65,11 @@ function optionKey(kind: RelationKind, direction: Direction) {
   return `${kind}:${direction}`
 }
 
+/** Kinds offered in one direction only: symmetric ones read the same both ways, custom ones carry both labels. */
+function oneOption(kind: RelationKind) {
+  return kind === 'custom' || relationMeta(kind).symmetric
+}
+
 /**
  * Creates or changes a relation (SPEC §5.3): the kind read from this page, the other page, a
  * descriptor, attitudes both ways, dates, the six notes with their own audiences, and the
@@ -75,21 +82,26 @@ export function RelationDialog({
   players,
   names,
   onClose,
+  onSaved,
   returnFocusTo,
 }: {
-  page: { id: string; kind: PageKind }
+  /** The page the dialog is opened from, as the DM sees it (its audience and sheet gate relations). */
+  page: Pick<PageView, 'id' | 'kind' | 'sheet' | 'dm'>
   /** The relation to change; absent to create one. */
   relation?: RelationView | undefined
   preset?: RelationPreset | undefined
   players: User[]
   names: Map<string, string>
   onClose: () => void
+  /** Called once the relation is saved, before the dialog closes. */
+  onSaved?: () => void
   returnFocusTo?: RefObject<HTMLElement | null>
 }) {
   const { t } = useTranslation()
   const text = useKindText()
   const queryClient = useQueryClient()
   const toMessage = useErrorMessage()
+  const scope = useViewerScope()
   const ids = { descriptor: useId(), since: useId(), until: useId() }
   const dm = relation?.dm
 
@@ -100,15 +112,29 @@ export function RelationDialog({
     if (allows(meta.sources, page.kind) && fits('outgoing'))
       out.push({ kind: meta.kind, direction: 'outgoing' })
     // A custom relation carries its own labels both ways, so one direction is enough.
-    if (!meta.symmetric && meta.kind !== 'custom' && allows(meta.targets, page.kind) && fits('incoming'))
+    if (!oneOption(meta.kind) && allows(meta.targets, page.kind) && fits('incoming'))
       out.push({ kind: meta.kind, direction: 'incoming' })
     return out
   })
   const initial = relation ? { kind: relation.kind, direction: relation.direction } : options[0]
   const [choice, setChoice] = useState(initial)
+  // A symmetric or custom relation seen from its target is stored "incoming", but is offered
+  // once, as "outgoing" (it reads the same both ways, or carries its own labels): show that one.
+  // The stored direction still decides how labels and attitudes are saved.
+  const shown: { kind: RelationKind; direction: Direction } | undefined = choice && {
+    kind: choice.kind,
+    direction: oneOption(choice.kind) ? 'outgoing' : choice.direction,
+  }
+  if (shown && !options.some((option) => option.kind === shown.kind && option.direction === shown.direction))
+    options.push(shown)
   const [other, setOther] = useState<PickedPage | undefined>(
     relation ? { id: relation.other.id, title: relation.other.title, kind: relation.other.kind } : undefined,
   )
+  // The page picked for a new relation, as the DM sees it: its audience and sheet narrow it too.
+  const otherPage = useQuery({
+    ...pageQuery(scope, other?.id ?? ''),
+    enabled: !relation && other !== undefined,
+  })
   const outgoing = choice?.direction === 'outgoing'
   const [descriptor, setDescriptor] = useState(relation?.descriptor ?? '')
   const [myLabel, setMyLabel] = useState(
@@ -132,10 +158,36 @@ export function RelationDialog({
   })
   const [audience, setAudience] = useState<Audience>(dm?.audience ?? DM_ONLY)
 
+  // What narrows the relation besides its own audience (INV-3): both pages and the gates their
+  // sheets put on this kind (ADR-023). A stored relation has it from the server; a new one is
+  // worked out from this page and the picked one (the server's value is authoritative).
+  const container = ((): Audience | undefined => {
+    if (dm) return dm.containerAudience
+    if (!choice || !page.dm) return undefined
+    const here: 'source' | 'target' = choice.direction === 'outgoing' ? 'source' : 'target'
+    let narrowed = page.dm.effectiveAudience
+    const gate = relationGate(page.kind, sheetData(page.sheet), choice.kind, here)
+    if (gate) narrowed = intersectAudience(narrowed, gate)
+    const there = otherPage.data
+    if (other && there?.dm) {
+      narrowed = intersectAudience(narrowed, there.dm.effectiveAudience)
+      const otherGate = relationGate(
+        there.kind,
+        sheetData(there.sheet),
+        choice.kind,
+        here === 'source' ? 'target' : 'source',
+      )
+      if (otherGate) narrowed = intersectAudience(narrowed, otherGate)
+    }
+    return narrowed
+  })()
+  /** The draft audience as players would get it once saved. */
+  const effective = container ? intersectAudience(audience, container) : audience
+
   // A note is seen by those who see both it and the relation; shared secrets default to DM only.
   const noteEffective = (key: NoteKey) => {
     const own = notes[key].audience ?? (key === 'sharedSecrets' ? DM_ONLY : undefined)
-    return own ? intersectAudience(own, audience) : audience
+    return own ? intersectAudience(own, effective) : effective
   }
 
   const meta = choice ? relationMeta(choice.kind) : undefined
@@ -205,6 +257,7 @@ export function RelationDialog({
     },
     onSuccess: () => {
       contentChanged(queryClient)
+      onSaved?.()
       onClose()
     },
   })
@@ -249,7 +302,7 @@ export function RelationDialog({
             {t('relation.kind')}
             <select
               className="h-10 rounded-sm border border-control-border bg-surface px-2 text-sm font-normal"
-              value={choice ? optionKey(choice.kind, choice.direction) : ''}
+              value={shown ? optionKey(shown.kind, shown.direction) : ''}
               disabled={Boolean(relation)}
               onChange={(event) => {
                 const [kind, direction] = event.target.value.split(':') as [RelationKind, Direction]
@@ -382,7 +435,7 @@ export function RelationDialog({
             value={audience}
             players={players}
             onChange={setAudience}
-            {...(dm ? { effective: dm.effectiveAudience } : {})}
+            effective={effective}
           />
           <div className="flex justify-end gap-2">
             <Button type="button" variant="secondary" onClick={onClose}>

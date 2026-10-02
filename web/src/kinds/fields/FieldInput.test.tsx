@@ -63,17 +63,17 @@ describe('field inputs', () => {
     expect(changes.at(-1)).toEqual({ key: 'deity' })
 
     await user.selectOptions(select, 'Other…')
-    await user.type(screen.getByRole('textbox', { name: 'Your own value' }), 'Golem')
+    await user.type(screen.getByRole('textbox', { name: 'Field Your own value' }), 'Golem')
     expect(changes.at(-1)).toEqual({ other: 'Golem' })
 
-    await user.selectOptions(select, '—')
+    await user.selectOptions(select, 'None')
     expect(changes.at(-1)).toBeUndefined()
   })
 
   it('builds an in-world date from its display text and optional parts', async () => {
     const user = userEvent.setup()
     const changes = renderInput('sessionLog', metaOf('sessionLog', 'inWorldStart'))
-    const year = screen.getByRole('spinbutton', { name: 'Year' })
+    const year = screen.getByRole('spinbutton', { name: 'Field Year' })
     expect(year).toBeDisabled()
 
     await user.type(screen.getByRole('textbox', { name: 'Field' }), 'Midwinter')
@@ -81,7 +81,7 @@ describe('field inputs', () => {
 
     await user.type(year, '1492')
     expect(changes.at(-1)).toMatchObject({ display: 'Midwinter', parts: { year: 1492 } })
-    expect(screen.getByRole('spinbutton', { name: 'Day' })).toBeDisabled()
+    expect(screen.getByRole('spinbutton', { name: 'Field Day' })).toBeDisabled()
 
     await user.clear(screen.getByRole('textbox', { name: 'Field' }))
     expect(changes.at(-1)).toBeUndefined()

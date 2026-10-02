@@ -345,8 +345,7 @@
     "page": "This page",
     "secretBlock": "Secret block",
     "narrowed": "This is already set for all players. The page or universe around it still narrows who sees it.",
-    "relation": "Relationship",
-    "revealInEditor": "Reveal it where you edit it."
+    "relation": "Relationship"
   },
   "viewAs": {
     "menu": "View the wiki as a player",
@@ -492,7 +491,7 @@
     "restore": "Restore this revision"
   },
   "sheet": {
-    "none": "—",
+    "none": "None",
     "other": "Other…",
     "otherValue": "Your own value",
     "remove": "Remove {{item}}",
@@ -508,6 +507,7 @@
     "whoSees": "Who can see it",
     "conditionClosed": "Players don’t see this: {{field}} isn’t “{{value}}”.",
     "conditionHint": "Players see this only while {{field}} is “{{value}}”, and only if they can see {{field}}.",
+    "conditionNarrowed": "Players see this only if they can see {{field}}.",
     "infobox": "{{kind}} facts",
     "editorLabel": "{{kind}} sheet",
     "groups": "Sheet sections",
@@ -521,7 +521,8 @@
     "removeRelation": "Remove the relation to {{page}}",
     "sessionNumber": "Session {{number}}",
     "dateRange": "{{start}} to {{end}}",
-    "editRelation": "Change the relation to {{page}}"
+    "editRelation": "Change the relation to {{page}}",
+    "addRelationTo": "Add relationship: {{field}}"
   },
   "relation": {
     "title": "Relationships",

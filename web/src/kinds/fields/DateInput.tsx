@@ -1,8 +1,16 @@
+import { useId } from 'react'
 import { useTranslation } from 'react-i18next'
 
 import { Input } from '@/components/ui/input'
 
 import type { InWorldDate } from './values'
+
+/** What the server accepts (`domain::dates`): years within ±1,000,000,000, months and days 1–99. */
+const RANGE = {
+  year: [-1_000_000_000, 1_000_000_000],
+  month: [1, 99],
+  day: [1, 99],
+} as const
 
 /**
  * An in-world date (SPEC §5.4): the text as the world writes it, plus optional year, month and day
@@ -19,6 +27,7 @@ export function WorldDateInput({
   labelledBy: string
 }) {
   const { t } = useTranslation()
+  const id = useId()
   const date = value as InWorldDate | undefined
   const parts = date?.parts
   const update = (next: Partial<InWorldDate>, nextParts?: InWorldDate['parts'] | null) => {
@@ -36,7 +45,7 @@ export function WorldDateInput({
     update({}, next)
   }
   return (
-    <div className="flex flex-col gap-2">
+    <div role="group" aria-labelledby={labelledBy} className="flex flex-col gap-2">
       <Input
         aria-labelledby={labelledBy}
         placeholder={t('sheet.dateDisplay')}
@@ -47,11 +56,15 @@ export function WorldDateInput({
       <div className="flex flex-wrap items-center gap-2 text-sm">
         {(['year', 'month', 'day'] as const).map((key) => (
           <label key={key} className="inline-flex items-center gap-1.5">
-            {t(`sheet.date.${key}`)}
+            <span id={`${id}-${key}`}>{t(`sheet.date.${key}`)}</span>
             <Input
               type="number"
               step={1}
+              min={RANGE[key][0]}
+              max={RANGE[key][1]}
               className="h-8 w-24"
+              // Named with the field ("Date of birth Year"), so each date's parts are told apart.
+              aria-labelledby={`${labelledBy} ${id}-${key}`}
               value={parts?.[key] !== undefined ? String(parts[key]) : ''}
               disabled={
                 !date?.display || (key !== 'year' && !parts) || (key === 'day' && parts?.month === undefined)

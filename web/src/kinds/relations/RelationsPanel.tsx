@@ -1,7 +1,7 @@
 import { useMutation, useQueryClient } from '@tanstack/react-query'
 import { Link } from '@tanstack/react-router'
 import { Pencil, Plus, Trash2 } from 'lucide-react'
-import { useRef, useState } from 'react'
+import { type RefObject, useRef, useState } from 'react'
 import { useTranslation } from 'react-i18next'
 
 import { type Audience, contentChanged, type PageView, pageHref } from '@/api/content'
@@ -18,17 +18,8 @@ import type { InWorldDate } from '../fields/values'
 import { PANEL_GROUPS, relationMeta } from '../meta'
 import { useKindText } from '../text'
 import { AttitudeMeter } from './AttitudeMeter'
+import { useRelationLabel } from './label'
 import { RelationDialog, type RelationPreset } from './RelationDialog'
-
-/** How a relation reads from this page: its custom label, or the catalogue's label. */
-function useRelationLabel() {
-  const { t } = useTranslation()
-  const text = useKindText()
-  return (relation: RelationView) =>
-    relation.kind === 'custom'
-      ? (relation.label ?? t('relation.customKind'))
-      : text.relation(relation.kind, relation.direction)
-}
 
 /**
  * The relations panel (SPEC §6.1 "Relationships"): every relation the viewer can see, grouped as
@@ -49,6 +40,8 @@ export function RelationsPanel({
   const dm = Boolean(page.dm)
   const [adding, setAdding] = useState(false)
   const addButton = useRef<HTMLButtonElement>(null)
+  // Where focus goes once a deleted relation's row is gone.
+  const heading = useRef<HTMLHeadingElement>(null)
   const relations = page.relations ?? []
   // ADR-024: relations over their kind's limit since a restore, for the DM to resolve.
   const conflicts = new Set(page.dm?.relationConflicts ?? [])
@@ -56,7 +49,7 @@ export function RelationsPanel({
   return (
     <section aria-labelledby="page-relations" className="mt-12 border-t border-line pt-4">
       <div className="flex items-center justify-between gap-2">
-        <h2 id="page-relations" className="text-sm font-medium text-muted">
+        <h2 ref={heading} id="page-relations" tabIndex={-1} className="text-sm font-medium text-muted">
           {t('relation.title')}
         </h2>
         {dm ? (
@@ -82,6 +75,7 @@ export function RelationsPanel({
                   players={players}
                   names={names}
                   conflict={conflicts.has(relation.id)}
+                  afterDelete={heading}
                 />
               ))}
             </ul>
@@ -107,12 +101,15 @@ function RelationItem({
   players,
   names,
   conflict,
+  afterDelete,
 }: {
   page: PageView
   relation: RelationView
   players: User[]
   names: Map<string, string>
   conflict: boolean
+  /** Takes focus once the relation is deleted (its row, delete button included, goes away). */
+  afterDelete: RefObject<HTMLElement | null>
 }) {
   const { t } = useTranslation()
   const text = useKindText()
@@ -122,6 +119,9 @@ function RelationItem({
   const [editing, setEditing] = useState(false)
   const [deleting, setDeleting] = useState(false)
   const editButton = useRef<HTMLButtonElement>(null)
+  const deleteButton = useRef<HTMLButtonElement>(null)
+  // Where the delete dialog returns focus: its button, or `afterDelete` once deleted.
+  const focusAfterDelete = useRef<HTMLElement | null>(null)
   const dm = relation.dm
   const reveal = useMutation({
     mutationFn: (audience: Audience) => updateRelation(relation.id, { version: dm?.version ?? 0, audience }),
@@ -131,6 +131,7 @@ function RelationItem({
     mutationFn: () => deleteRelation(relation.id),
     onSuccess: () => {
       contentChanged(queryClient)
+      focusAfterDelete.current = afterDelete.current
       setDeleting(false)
     },
   })
@@ -207,7 +208,17 @@ function RelationItem({
             <Pencil aria-hidden />
             {t('relation.edit')}
           </Button>
-          <Button variant="ghost" size="sm" className="h-7 text-xs" onClick={() => setDeleting(true)}>
+          <Button
+            ref={deleteButton}
+            variant="ghost"
+            size="sm"
+            className="h-7 text-xs"
+            onClick={() => {
+              focusAfterDelete.current = deleteButton.current
+              remove.reset()
+              setDeleting(true)
+            }}
+          >
             <Trash2 aria-hidden />
             {t('relation.delete')}
           </Button>
@@ -232,6 +243,7 @@ function RelationItem({
         confirmLabel={t('relation.delete')}
         pending={remove.isPending}
         error={remove.error ? toMessage(remove.error).message : undefined}
+        returnFocusTo={focusAfterDelete}
         onConfirm={() => remove.mutate()}
       />
     </li>

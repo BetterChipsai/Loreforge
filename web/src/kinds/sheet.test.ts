@@ -6,6 +6,8 @@ import { kindMeta, type PageKind } from './meta'
 import {
   conditionMet,
   effectiveAudience,
+  narrowingCondition,
+  relationGate,
   sectionHasValues,
   sheetData,
   sheetRequest,
@@ -90,5 +92,68 @@ describe('effective audience (INV-3)', () => {
     // A value of the DM's own that merely reads "deity" doesn't open it.
     sheet = withSlot(sheet, 'quickFacts', 'characterType', { value: { other: 'deity' } })
     expect(conditionMet('character', sheet, 'divine')).toBe(false)
+  })
+})
+
+describe('narrowing conditions', () => {
+  const deity = (audience?: typeof A) =>
+    withSlot({}, 'quickFacts', 'characterType', {
+      value: { key: 'deity' },
+      ...(audience ? { audience } : {}),
+    })
+
+  it('names the deciding field when it, not the slot, keeps a met condition narrow', () => {
+    // A secret god: the type is DM-only, so Divine is DM-only although it inherits.
+    const sheet = withSlot(deity(DM_ONLY), 'divine', 'divineDomains', { value: 'storms' })
+    expect(effectiveAudience('character', sheet, ALL_PLAYERS, 'divine')).toEqual(DM_ONLY)
+    expect(narrowingCondition('character', sheet, ALL_PLAYERS, 'divine')?.when).toEqual([
+      'quickFacts',
+      'characterType',
+    ])
+    // Its fields are narrowed with the section, so the section explains it, not each field.
+    const domains = field('character', 'divine', 'divineDomains')
+    expect(narrowingCondition('character', sheet, ALL_PLAYERS, 'divine', domains)).toBeUndefined()
+  })
+
+  it('names nothing while the condition is unmet, or when the slot’s own audience narrows as much', () => {
+    expect(narrowingCondition('character', deity(), ALL_PLAYERS, 'divine')).toBeUndefined()
+    const npc = withSlot({}, 'quickFacts', 'characterType', { value: { key: 'npc' } })
+    expect(narrowingCondition('character', npc, ALL_PLAYERS, 'divine')).toBeUndefined()
+    const sealed = withSectionAudience(deity(A), 'divine', A)
+    expect(narrowingCondition('character', sealed, ALL_PLAYERS, 'divine')).toBeUndefined()
+  })
+
+  it('explains a field-level condition on its field (a player character’s account)', () => {
+    const account = field('character', 'quickFacts', 'playerAccount')
+    let sheet = withSlot({}, 'quickFacts', 'characterType', {
+      value: { key: 'playerCharacter' },
+      audience: A,
+    })
+    sheet = withSlot(sheet, 'quickFacts', 'playerAccount', { value: 'a' })
+    expect(effectiveAudience('character', sheet, ALL_PLAYERS, 'quickFacts', account)).toEqual(A)
+    expect(narrowingCondition('character', sheet, ALL_PLAYERS, 'quickFacts', account)?.field).toBe(
+      'playerAccount',
+    )
+  })
+})
+
+describe('relation gates (ADR-023)', () => {
+  it('gates a kind by the sections of the fields that show it, at their side', () => {
+    const sheet = withSectionAudience({}, 'quickFacts', A)
+    expect(relationGate('character', sheet, 'bornIn', 'source')).toEqual(A)
+    expect(relationGate('character', sheet, 'bornIn', 'target')).toBeUndefined()
+    // No field shows "parent of", and an open section narrows nothing.
+    expect(relationGate('character', sheet, 'parentOf', 'source')).toBeUndefined()
+    expect(relationGate('character', {}, 'bornIn', 'source')).toBeUndefined()
+  })
+
+  it('gates a symmetric kind at both ends, and a conditioned section by its condition', () => {
+    const region = withSectionAudience({}, 'quickFacts', AB)
+    expect(relationGate('region', region, 'borders', 'source')).toEqual(AB)
+    expect(relationGate('region', region, 'borders', 'target')).toEqual(AB)
+    // Worshippers show in Divine, which is DM-only until the character is a deity.
+    expect(relationGate('character', {}, 'worships', 'target')).toEqual(DM_ONLY)
+    const god = withSlot({}, 'quickFacts', 'characterType', { value: { key: 'deity' }, audience: A })
+    expect(relationGate('character', god, 'worships', 'target')).toEqual(A)
   })
 })
