@@ -1,6 +1,6 @@
 {
   "db_name": "SQLite",
-  "query": "SELECT p.id AS \"id: Uuid\", p.universe_id AS \"universe_id: Uuid\", p.parent_id AS \"parent_id?: Uuid\",\n                  p.kind, p.title, p.slug, p.summary, p.audience_kind, p.audience_players, p.deleted_at,\n                  u.audience_kind AS universe_audience_kind, u.audience_players AS universe_audience_players,\n                  r.slot_audience_kind AS \"slot_audience_kind?\", r.slot_audience_players AS \"slot_audience_players?\"\n           FROM page_refs r\n           JOIN pages p ON p.id = r.source_page_id\n           JOIN universes u ON u.id = p.universe_id\n           WHERE r.target_page_id = ?3 AND p.deleted_at IS NULL\n             AND (?1 OR (\n                 (u.audience_kind = 'all' OR (u.audience_kind = 'players'\n                     AND EXISTS (SELECT 1 FROM json_each(u.audience_players) WHERE value = ?2)))\n                 AND (p.audience_kind = 'all' OR (p.audience_kind = 'players'\n                     AND EXISTS (SELECT 1 FROM json_each(p.audience_players) WHERE value = ?2)))\n                 AND (r.slot_audience_kind IS NULL OR r.slot_audience_kind = 'all'\n                     OR (r.slot_audience_kind = 'players'\n                         AND EXISTS (SELECT 1 FROM json_each(r.slot_audience_players) WHERE value = ?2)))))",
+  "query": "SELECT p.id AS \"id: Uuid\", p.universe_id AS \"universe_id: Uuid\", p.parent_id AS \"parent_id?: Uuid\",\n                  p.kind, p.title, p.slug, p.summary, p.audience_kind, p.audience_players, p.deleted_at,\n                  p.image_asset_id AS \"image_asset_id?: Uuid\", p.image_alt,\n                  u.audience_kind AS universe_audience_kind, u.audience_players AS universe_audience_players,\n                  NULL AS \"slot_audience_kind?: String\", NULL AS \"slot_audience_players?: String\"\n           FROM pages p JOIN universes u ON u.id = p.universe_id\n           WHERE p.id IN (SELECT unhex(value) FROM json_each(?3))\n             AND (?1 OR (p.deleted_at IS NULL\n                 AND (u.audience_kind = 'all' OR (u.audience_kind = 'players'\n                     AND EXISTS (SELECT 1 FROM json_each(u.audience_players) WHERE value = ?2)))\n                 AND (p.audience_kind = 'all' OR (p.audience_kind = 'players'\n                     AND EXISTS (SELECT 1 FROM json_each(p.audience_players) WHERE value = ?2)))))",
   "describe": {
     "columns": [
       {
@@ -114,8 +114,30 @@
         }
       },
       {
-        "name": "universe_audience_kind",
+        "name": "image_asset_id?: Uuid",
         "ordinal": 10,
+        "type_info": "Blob",
+        "origin": {
+          "Table": {
+            "table": "pages",
+            "name": "image_asset_id"
+          }
+        }
+      },
+      {
+        "name": "image_alt",
+        "ordinal": 11,
+        "type_info": "Text",
+        "origin": {
+          "Table": {
+            "table": "pages",
+            "name": "image_alt"
+          }
+        }
+      },
+      {
+        "name": "universe_audience_kind",
+        "ordinal": 12,
         "type_info": "Text",
         "origin": {
           "Table": {
@@ -126,7 +148,7 @@
       },
       {
         "name": "universe_audience_players",
-        "ordinal": 11,
+        "ordinal": 13,
         "type_info": "Text",
         "origin": {
           "Table": {
@@ -136,26 +158,16 @@
         }
       },
       {
-        "name": "slot_audience_kind?",
-        "ordinal": 12,
-        "type_info": "Text",
-        "origin": {
-          "Table": {
-            "table": "page_refs",
-            "name": "slot_audience_kind"
-          }
-        }
+        "name": "slot_audience_kind?: String",
+        "ordinal": 14,
+        "type_info": "Null",
+        "origin": "Expression"
       },
       {
-        "name": "slot_audience_players?",
-        "ordinal": 13,
-        "type_info": "Text",
-        "origin": {
-          "Table": {
-            "table": "page_refs",
-            "name": "slot_audience_players"
-          }
-        }
+        "name": "slot_audience_players?: String",
+        "ordinal": 15,
+        "type_info": "Null",
+        "origin": "Expression"
       }
     ],
     "parameters": {
@@ -172,11 +184,13 @@
       false,
       true,
       true,
+      true,
+      true,
       false,
       true,
       true,
       true
     ]
   },
-  "hash": "f145366dc6e1532e540e12a8bb0213d4d26579e68654a7f6206b2c3fd6801d5c"
+  "hash": "860906effe654cb85332b21fc322a04b3ce49841a724c1e99f03c1ad17ee007e"
 }

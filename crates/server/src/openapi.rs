@@ -19,6 +19,8 @@ pub const SESSION_SCHEME: &str = "session";
 #[derive(OpenApi)]
 #[openapi(
     info(description = "REST/JSON API of a self-hosted campaign wiki."),
+    // Path-parameter enums aren't collected from the routes; register them here.
+    components(schemas(crate::assets::Variant)),
     tags(
         (name = "system", description = "Health and metadata."),
         (name = "auth", description = "First-run setup, sign-in, sessions and password-reset links."),
@@ -29,6 +31,7 @@ pub const SESSION_SCHEME: &str = "session";
         (name = "pages", description = "Pages, revisions and the trash."),
         (name = "search", description = "Search over the pages the viewer can see."),
         (name = "tags", description = "Tag management for DMs."),
+        (name = "assets", description = "Uploaded images and their files."),
     ),
 )]
 pub struct ApiDoc;

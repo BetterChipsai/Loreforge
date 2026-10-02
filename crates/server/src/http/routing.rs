@@ -7,7 +7,7 @@
 use std::future::Future;
 
 use super::error::ApiError;
-use super::reply::{NoContent, Reply};
+use super::reply::{AssetFile, NoContent, Reply};
 
 mod sealed {
     pub trait Sealed {}
@@ -20,6 +20,8 @@ impl<T> sealed::Sealed for Reply<T> {}
 impl<T> ApiResponse for Reply<T> {}
 impl sealed::Sealed for NoContent {}
 impl ApiResponse for NoContent {}
+impl sealed::Sealed for AssetFile {}
+impl ApiResponse for AssetFile {}
 
 /// Implemented for async handler functions whose output is `Result<impl ApiResponse, ApiError>`.
 pub trait ApiHandler<Args> {}

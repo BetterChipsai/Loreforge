@@ -4,8 +4,8 @@
 use axum::extract::State;
 use loreforge_domain::audience::Audience;
 use loreforge_domain::pages::{
-    PageKind, PageView, RevisionDetailView, RevisionSummaryView, Title, TrashedPageView, UniverseLinkView,
-    parse_summary, project_revision, project_revisions, project_trash, restore_widens,
+    PageImage, PageKind, PageView, RevisionDetailView, RevisionSummaryView, Title, TrashedPageView,
+    UniverseLinkView, parse_summary, project_revision, project_revisions, project_trash, restore_widens,
     restore_widens_relations, slugify,
 };
 use loreforge_domain::policy::authorize_content_write;
@@ -28,9 +28,9 @@ use crate::repo::pages::{self, PageWrite};
 use crate::repo::{revisions, tags, users};
 use crate::services::accounts::begin_dm_write;
 use crate::services::content::{
-    TRASH_RETENTION_MS, check_new_players, check_parent, load_page, load_universe, page_view, parse_sheet,
-    record_revision, refresh_refs, relations_at, resolve_tags, snapshot_of, validate_audience, validate_body,
-    validate_body_audiences,
+    TRASH_RETENTION_MS, check_assets, check_new_players, check_parent, load_page, load_universe, page_view,
+    parse_sheet, record_revision, refresh_refs, relations_at, resolve_tags, snapshot_of, validate_audience,
+    validate_body, validate_body_audiences,
 };
 
 pub fn router() -> OpenApiRouter<AppState> {
@@ -54,6 +54,8 @@ pub struct CreatePageRequest {
     pub kind: Option<PageKind>,
     pub parent_id: Option<Uuid>,
     pub summary: Option<String>,
+    /// The page's image: a portrait or cover (SPEC §5.1).
+    pub image: Option<PageImageInput>,
     /// TipTap JSON (SPEC §5.2); defaults to an empty document.
     #[schema(value_type = Option<loreforge_domain::richtext::Doc>)]
     pub body: Option<Value>,
@@ -75,6 +77,10 @@ pub struct UpdatePageRequest {
     #[serde(default, deserialize_with = "double_option")]
     #[schema(value_type = Option<String>, nullable)]
     pub summary: Option<Option<String>>,
+    /// The page's image: a portrait or cover (SPEC §5.1). `null` removes it.
+    #[serde(default, deserialize_with = "double_option")]
+    #[schema(value_type = Option<PageImageInput>, nullable)]
+    pub image: Option<Option<PageImageInput>>,
     #[schema(value_type = Option<loreforge_domain::richtext::Doc>)]
     pub body: Option<Value>,
     pub tags: Option<Vec<String>>,
@@ -86,6 +92,21 @@ pub struct UpdatePageRequest {
     /// The whole sheet, replacing the stored one (the page view's `sheet` can be sent back as is).
     #[schema(value_type = Option<loreforge_domain::kinds::Sheet>)]
     pub sheet: Option<Value>,
+}
+
+/// An uploaded image to use as a page's image, with what a screen reader reads in its place.
+#[derive(Debug, Deserialize, ToSchema)]
+#[serde(rename_all = "camelCase", deny_unknown_fields)]
+pub struct PageImageInput {
+    pub asset_id: Uuid,
+    /// At most 500 characters on one line. Absent or blank: the page's title stands in.
+    pub alt: Option<String>,
+}
+
+impl PageImageInput {
+    fn parse(self) -> Result<PageImage, ApiError> {
+        Ok(PageImage::parse(self.asset_id, self.alt.as_deref())?)
+    }
 }
 
 #[derive(Debug, Deserialize, ToSchema)]
@@ -102,6 +123,11 @@ fn version_conflict() -> ApiError {
         "version_conflict",
         "Someone else changed this page. Reload it, or overwrite their changes.",
     )
+}
+
+/// Every image a body uses, hidden or not.
+fn body_images(body: &Doc) -> std::collections::BTreeSet<Uuid> {
+    body.images().into_iter().map(|image| image.asset_id).collect()
 }
 
 fn forbidden(_: loreforge_domain::accounts::NotPermitted) -> ApiError {
@@ -128,6 +154,7 @@ async fn save(
             title: &page.title,
             slug: &page.slug,
             summary: page.summary.as_deref(),
+            image: page.image.as_ref(),
             parent_id: page.parent_id,
             audience: &page.audience,
             body: &page.body,
@@ -170,6 +197,7 @@ pub async fn create_page(
     authorize_content_write(&viewer).map_err(forbidden)?;
     let title = Title::parse(&request.title)?;
     let summary = parse_summary(request.summary.as_deref())?;
+    let image = request.image.map(PageImageInput::parse).transpose()?;
     let body = request
         .body
         .as_ref()
@@ -188,7 +216,15 @@ pub async fn create_page(
         })?;
     validate_audience(&mut tx, &audience).await?;
     validate_body_audiences(&mut tx, &body).await?;
+    check_assets(
+        &mut tx,
+        image.iter().map(|image| image.asset_id).collect(),
+        "image",
+    )
+    .await?;
+    check_assets(&mut tx, body_images(&body), "body").await?;
     if let Some(sheet) = &sheet {
+        check_assets(&mut tx, sheet.images(), "sheet").await?;
         check_new_players(
             &mut tx,
             &std::collections::BTreeSet::new(),
@@ -212,6 +248,7 @@ pub async fn create_page(
             title: title.as_str(),
             slug: &slug,
             summary: summary.as_deref(),
+            image: image.as_ref(),
             parent_id: request.parent_id,
             audience: &audience,
             body: &body,
@@ -281,6 +318,10 @@ pub async fn update_page(
         .summary
         .map(|summary| parse_summary(summary.as_deref()))
         .transpose()?;
+    let image = request
+        .image
+        .map(|image| image.map(PageImageInput::parse).transpose())
+        .transpose()?;
     let body: Option<Doc> = request.body.as_ref().map(validate_body).transpose()?;
 
     let mut tx = begin_dm_write(&state, &auth).await?;
@@ -297,8 +338,18 @@ pub async fn update_page(
     if let Some(summary) = summary {
         page.summary = summary;
     }
+    if let Some(image) = image {
+        check_assets(
+            &mut tx,
+            image.iter().map(|image| image.asset_id).collect(),
+            "image",
+        )
+        .await?;
+        page.image = image;
+    }
     if let Some(body) = body {
         validate_body_audiences(&mut tx, &body).await?;
+        check_assets(&mut tx, body_images(&body), "body").await?;
         page.body = body;
     }
     if let Some(audience) = request.audience {
@@ -314,6 +365,9 @@ pub async fn update_page(
             .unwrap_or_default();
         let after = sheet.as_ref().map(|sheet| sheet.player_ids()).unwrap_or_default();
         check_new_players(&mut tx, &before, &after, "sheet").await?;
+        if let Some(sheet) = &sheet {
+            check_assets(&mut tx, sheet.images(), "sheet").await?;
+        }
         page.sheet = sheet;
     }
     if let Some(parent) = request.parent_id {
@@ -572,6 +626,7 @@ pub async fn restore_revision(
     page.slug = slugify(&snapshot.title);
     page.title = snapshot.title;
     page.summary = snapshot.summary;
+    page.image = snapshot.image;
     page.body = snapshot.body;
     // A kind never changes, so a snapshot's sheet always fits; an M3 snapshot has none.
     if let Some(sheet) = snapshot.sheet.map(|stored| stored.0)

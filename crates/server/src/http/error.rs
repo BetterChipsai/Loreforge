@@ -78,6 +78,12 @@ pub const ERROR_CODES: &[&str] = &[
     "invalid_descriptor",
     "invalid_attitude",
     "invalid_note",
+    // Assets (M5).
+    "invalid_image",
+    "unknown_asset",
+    "invalid_upload",
+    "unsupported_image",
+    "image_too_large",
     // View as player.
     "view_as_not_allowed",
     "view_as_invalid",
@@ -263,6 +269,7 @@ impl From<ContentInputError> for ApiError {
             ContentInputError::InvalidSummary => "Summaries are at most 300 characters.",
             ContentInputError::InvalidTag => "Tags are 1–40 characters.",
             ContentInputError::InvalidUniverseName => "Universe names are 1–100 characters.",
+            ContentInputError::InvalidImage => "Image descriptions are at most 500 characters on one line.",
         };
         Self::invalid_field(err.code(), message, err.field())
     }

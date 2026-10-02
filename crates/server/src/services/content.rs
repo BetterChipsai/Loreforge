@@ -11,7 +11,10 @@ use loreforge_domain::pages::{
     RevisionSnapshot, SessionCandidate, project_page, resident_kinds,
 };
 use loreforge_domain::relations::{RelationCandidate, RelationKind};
-use loreforge_domain::richtext::{self, Doc, Profile, RichTextError, extract_refs, mentioned_pages};
+use loreforge_domain::richtext::{
+    self, Doc, ImageRef, Profile, RichTextError, extract_image_refs, extract_refs, mentioned_pages,
+    merge_image_refs,
+};
 use loreforge_domain::sheets::merge_refs;
 use loreforge_domain::universes::{HomePageCandidate, UniverseRecord};
 use loreforge_domain::viewer::Viewer;
@@ -24,7 +27,7 @@ use crate::clock::DAY_MS;
 use crate::db::Db;
 use crate::http::ApiError;
 use crate::repo::audience::ViewerKey;
-use crate::repo::{pages, relations, revisions, tags, universes, users};
+use crate::repo::{assets, pages, relations, revisions, tags, universes, users};
 
 /// Autosaves by the same author within this window update one revision (SPEC §5.1).
 const COALESCE_MS: i64 = 10 * 60 * 1000;
@@ -99,6 +102,7 @@ pub async fn page_view(
             Ok(MentionCandidate {
                 node: row.node()?,
                 universe_audience: row.universe_audience()?,
+                image: row.image(),
                 summary: row.summary,
             })
         })
@@ -393,6 +397,7 @@ pub fn snapshot_of(page: &PageRecord) -> RevisionSnapshot {
         page.summary.clone(),
         page.body.clone(),
         page.tags.iter().map(|tag| tag.name.clone()).collect(),
+        page.image.clone(),
         page.sheet.clone(),
     )
 }
@@ -423,17 +428,44 @@ pub async fn record_revision(
 }
 
 /// Keeps a page's derived rows in step with its content, inside the write transaction so any
-/// narrowing takes effect at once (ADR-019): the mention index (body and sheet, slot-local
-/// audiences only) and the gates its sheet puts on its relations (ADR-023).
+/// narrowing takes effect at once (ADR-019): the mention index and the images it uses (body and
+/// sheet with slot-local audiences only, and its own image), and the gates its sheet puts on its
+/// relations (ADR-023).
 pub async fn refresh_refs(conn: &mut SqliteConnection, page: &PageRecord) -> Result<(), ApiError> {
     let mut refs = extract_refs(&page.body);
+    let mut images = extract_image_refs(&page.body);
     let mut gates = Vec::new();
     if let Some(sheet) = &page.sheet {
         refs.extend(sheet.refs());
+        images.extend(sheet.image_refs());
         gates = sheet.relation_gates();
     }
+    if let Some(image) = &page.image {
+        // Open to everyone who sees the page, like the summary (ADR-105).
+        images.push(ImageRef {
+            asset: image.asset_id,
+            slot: None,
+        });
+    }
     pages::replace_refs(&mut *conn, page.id, &merge_refs(refs)).await?;
+    assets::replace_refs(&mut *conn, page.id, &merge_image_refs(images)).await?;
     relations::replace_gates(conn, page.id, &gates).await?;
+    Ok(())
+}
+
+/// Checks that every image in `ids` was uploaded; `field` is the request field they came in.
+pub async fn check_assets(
+    conn: &mut SqliteConnection,
+    ids: BTreeSet<Uuid>,
+    field: &'static str,
+) -> Result<(), ApiError> {
+    if assets::existing(&mut *conn, &ids).await?.len() != ids.len() {
+        return Err(ApiError::invalid_field(
+            "unknown_asset",
+            "Choose an image that was uploaded.",
+            field,
+        ));
+    }
     Ok(())
 }
 

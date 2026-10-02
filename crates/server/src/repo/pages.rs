@@ -4,7 +4,7 @@
 
 use loreforge_domain::audience::Audience;
 use loreforge_domain::kinds::Sheet;
-use loreforge_domain::pages::{PageKind, PageNode, PageRecord, TagRecord};
+use loreforge_domain::pages::{PageImage, PageKind, PageNode, PageRecord, TagRecord};
 use loreforge_domain::richtext::Doc;
 use sqlx::{SqliteConnection, SqliteExecutor};
 use uuid::Uuid;
@@ -22,6 +22,8 @@ pub struct PageRow {
     pub title: String,
     pub slug: String,
     pub summary: Option<String>,
+    pub image_asset_id: Option<Uuid>,
+    pub image_alt: Option<String>,
     pub parent_id: Option<Uuid>,
     pub audience_kind: String,
     pub audience_players: Option<String>,
@@ -61,6 +63,10 @@ impl PageRow {
             title: self.title,
             slug: self.slug,
             summary: self.summary,
+            image: self.image_asset_id.map(|asset_id| PageImage {
+                asset_id,
+                alt: self.image_alt,
+            }),
             parent_id: self.parent_id,
             audience: audience::load(&self.audience_kind, self.audience_players.as_deref())?,
             body,
@@ -85,6 +91,7 @@ pub async fn find_visible(
     sqlx::query_as!(
         PageRow,
         r#"SELECT p.id AS "id: Uuid", p.universe_id AS "universe_id: Uuid", p.kind, p.title, p.slug, p.summary,
+                  p.image_asset_id AS "image_asset_id?: Uuid", p.image_alt,
                   p.parent_id AS "parent_id?: Uuid", p.audience_kind, p.audience_players, p.body, p.sheet, p.version,
                   p.created_at, p.created_by AS "created_by?: Uuid", p.updated_at,
                   p.updated_by AS "updated_by?: Uuid", p.deleted_at
@@ -108,6 +115,7 @@ pub async fn find_in_trash(exec: impl SqliteExecutor<'_>, id: Uuid) -> Result<Op
     sqlx::query_as!(
         PageRow,
         r#"SELECT id AS "id: Uuid", universe_id AS "universe_id: Uuid", kind, title, slug, summary,
+                  image_asset_id AS "image_asset_id?: Uuid", image_alt,
                   parent_id AS "parent_id?: Uuid", audience_kind, audience_players, body, sheet, version,
                   created_at, created_by AS "created_by?: Uuid", updated_at,
                   updated_by AS "updated_by?: Uuid", deleted_at
@@ -172,6 +180,8 @@ pub struct CandidateRow {
     pub audience_kind: String,
     pub audience_players: Option<String>,
     pub deleted_at: Option<i64>,
+    pub image_asset_id: Option<Uuid>,
+    pub image_alt: Option<String>,
     pub universe_audience_kind: String,
     pub universe_audience_players: Option<String>,
     pub slot_audience_kind: Option<String>,
@@ -188,6 +198,13 @@ impl CandidateRow {
             slug: self.slug.clone(),
             audience: audience::load(&self.audience_kind, self.audience_players.as_deref())?,
             deleted: self.deleted_at.is_some(),
+        })
+    }
+
+    pub fn image(&self) -> Option<PageImage> {
+        self.image_asset_id.map(|asset_id| PageImage {
+            asset_id,
+            alt: self.image_alt.clone(),
         })
     }
 
@@ -221,6 +238,7 @@ pub async fn mention_targets(
         CandidateRow,
         r#"SELECT p.id AS "id: Uuid", p.universe_id AS "universe_id: Uuid", p.parent_id AS "parent_id?: Uuid",
                   p.kind, p.title, p.slug, p.summary, p.audience_kind, p.audience_players, p.deleted_at,
+                  p.image_asset_id AS "image_asset_id?: Uuid", p.image_alt,
                   u.audience_kind AS universe_audience_kind, u.audience_players AS universe_audience_players,
                   NULL AS "slot_audience_kind?: String", NULL AS "slot_audience_players?: String"
            FROM pages p JOIN universes u ON u.id = p.universe_id
@@ -249,6 +267,7 @@ pub async fn backlink_candidates(
         CandidateRow,
         r#"SELECT p.id AS "id: Uuid", p.universe_id AS "universe_id: Uuid", p.parent_id AS "parent_id?: Uuid",
                   p.kind, p.title, p.slug, p.summary, p.audience_kind, p.audience_players, p.deleted_at,
+                  p.image_asset_id AS "image_asset_id?: Uuid", p.image_alt,
                   u.audience_kind AS universe_audience_kind, u.audience_players AS universe_audience_players,
                   r.slot_audience_kind AS "slot_audience_kind?", r.slot_audience_players AS "slot_audience_players?"
            FROM page_refs r
@@ -282,6 +301,7 @@ pub async fn search_candidates(
         CandidateRow,
         r#"SELECT p.id AS "id: Uuid", p.universe_id AS "universe_id: Uuid", p.parent_id AS "parent_id?: Uuid",
                   p.kind, p.title, p.slug, p.summary, p.audience_kind, p.audience_players, p.deleted_at,
+                  p.image_asset_id AS "image_asset_id?: Uuid", p.image_alt,
                   u.audience_kind AS universe_audience_kind, u.audience_players AS universe_audience_players,
                   NULL AS "slot_audience_kind?: String", NULL AS "slot_audience_players?: String"
            FROM pages p JOIN universes u ON u.id = p.universe_id
@@ -401,6 +421,7 @@ pub struct PageWrite<'a> {
     pub title: &'a str,
     pub slug: &'a str,
     pub summary: Option<&'a str>,
+    pub image: Option<&'a PageImage>,
     pub parent_id: Option<Uuid>,
     pub audience: &'a Audience,
     pub body: &'a Doc,
@@ -415,16 +436,21 @@ pub async fn insert(conn: &mut SqliteConnection, page: &PageWrite<'_>) -> Result
     let body = serde_json::to_string(page.body).map_err(ApiError::internal)?;
     let sheet = page.sheet.map(Sheet::to_stored);
     let kind = page.kind.as_str();
+    let image_asset = page.image.map(|image| image.asset_id);
+    let image_alt = page.image.and_then(|image| image.alt.as_deref());
     sqlx::query!(
-        r#"INSERT INTO pages (id, universe_id, kind, title, slug, summary, parent_id, audience_kind,
-                              audience_players, body, sheet, version, created_at, created_by, updated_at, updated_by)
-           VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)"#,
+        r#"INSERT INTO pages (id, universe_id, kind, title, slug, summary, image_asset_id, image_alt, parent_id,
+                              audience_kind, audience_players, body, sheet, version, created_at, created_by,
+                              updated_at, updated_by)
+           VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)"#,
         page.id,
         page.universe_id,
         kind,
         page.title,
         page.slug,
         page.summary,
+        image_asset,
+        image_alt,
         page.parent_id,
         stored.kind,
         stored.players,
@@ -451,14 +477,18 @@ pub async fn update(
     let stored = audience::store(page.audience);
     let body = serde_json::to_string(page.body).map_err(ApiError::internal)?;
     let sheet = page.sheet.map(Sheet::to_stored);
+    let image_asset = page.image.map(|image| image.asset_id);
+    let image_alt = page.image.and_then(|image| image.alt.as_deref());
     let result = sqlx::query!(
         r#"UPDATE pages
-           SET title = ?, slug = ?, summary = ?, parent_id = ?, audience_kind = ?, audience_players = ?,
+           SET title = ?, slug = ?, summary = ?, image_asset_id = ?, image_alt = ?, parent_id = ?, audience_kind = ?, audience_players = ?,
                body = ?, sheet = ?, version = ?, updated_at = ?, updated_by = ?
            WHERE id = ? AND version = ? AND deleted_at IS NULL"#,
         page.title,
         page.slug,
         page.summary,
+        image_asset,
+        image_alt,
         page.parent_id,
         stored.kind,
         stored.players,

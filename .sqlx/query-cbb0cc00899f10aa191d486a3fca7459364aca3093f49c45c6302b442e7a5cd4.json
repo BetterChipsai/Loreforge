@@ -1,6 +1,6 @@
 {
   "db_name": "SQLite",
-  "query": "SELECT p.id AS \"id: Uuid\", p.universe_id AS \"universe_id: Uuid\", p.kind, p.title, p.slug, p.summary,\n                  p.parent_id AS \"parent_id?: Uuid\", p.audience_kind, p.audience_players, p.body, p.sheet, p.version,\n                  p.created_at, p.created_by AS \"created_by?: Uuid\", p.updated_at,\n                  p.updated_by AS \"updated_by?: Uuid\", p.deleted_at\n           FROM pages p JOIN universes u ON u.id = p.universe_id\n           WHERE p.id = ?3 AND p.deleted_at IS NULL\n             AND (?1 OR (\n                 (u.audience_kind = 'all' OR (u.audience_kind = 'players'\n                     AND EXISTS (SELECT 1 FROM json_each(u.audience_players) WHERE value = ?2)))\n                 AND (p.audience_kind = 'all' OR (p.audience_kind = 'players'\n                     AND EXISTS (SELECT 1 FROM json_each(p.audience_players) WHERE value = ?2)))))",
+  "query": "SELECT p.id AS \"id: Uuid\", p.universe_id AS \"universe_id: Uuid\", p.parent_id AS \"parent_id?: Uuid\",\n                  p.kind, p.title, p.slug, p.summary, p.audience_kind, p.audience_players, p.deleted_at,\n                  p.image_asset_id AS \"image_asset_id?: Uuid\", p.image_alt,\n                  u.audience_kind AS universe_audience_kind, u.audience_players AS universe_audience_players,\n                  r.slot_audience_kind AS \"slot_audience_kind?\", r.slot_audience_players AS \"slot_audience_players?\"\n           FROM page_refs r\n           JOIN pages p ON p.id = r.source_page_id\n           JOIN universes u ON u.id = p.universe_id\n           WHERE r.target_page_id = ?3 AND p.deleted_at IS NULL\n             AND (?1 OR (\n                 (u.audience_kind = 'all' OR (u.audience_kind = 'players'\n                     AND EXISTS (SELECT 1 FROM json_each(u.audience_players) WHERE value = ?2)))\n                 AND (p.audience_kind = 'all' OR (p.audience_kind = 'players'\n                     AND EXISTS (SELECT 1 FROM json_each(p.audience_players) WHERE value = ?2)))\n                 AND (r.slot_audience_kind IS NULL OR r.slot_audience_kind = 'all'\n                     OR (r.slot_audience_kind = 'players'\n                         AND EXISTS (SELECT 1 FROM json_each(r.slot_audience_players) WHERE value = ?2)))))",
   "describe": {
     "columns": [
       {
@@ -26,8 +26,19 @@
         }
       },
       {
-        "name": "kind",
+        "name": "parent_id?: Uuid",
         "ordinal": 2,
+        "type_info": "Blob",
+        "origin": {
+          "Table": {
+            "table": "pages",
+            "name": "parent_id"
+          }
+        }
+      },
+      {
+        "name": "kind",
+        "ordinal": 3,
         "type_info": "Text",
         "origin": {
           "Table": {
@@ -38,7 +49,7 @@
       },
       {
         "name": "title",
-        "ordinal": 3,
+        "ordinal": 4,
         "type_info": "Text",
         "origin": {
           "Table": {
@@ -49,7 +60,7 @@
       },
       {
         "name": "slug",
-        "ordinal": 4,
+        "ordinal": 5,
         "type_info": "Text",
         "origin": {
           "Table": {
@@ -60,23 +71,12 @@
       },
       {
         "name": "summary",
-        "ordinal": 5,
+        "ordinal": 6,
         "type_info": "Text",
         "origin": {
           "Table": {
             "table": "pages",
             "name": "summary"
-          }
-        }
-      },
-      {
-        "name": "parent_id?: Uuid",
-        "ordinal": 6,
-        "type_info": "Blob",
-        "origin": {
-          "Table": {
-            "table": "pages",
-            "name": "parent_id"
           }
         }
       },
@@ -103,90 +103,79 @@
         }
       },
       {
-        "name": "body",
-        "ordinal": 9,
-        "type_info": "Text",
-        "origin": {
-          "Table": {
-            "table": "pages",
-            "name": "body"
-          }
-        }
-      },
-      {
-        "name": "sheet",
-        "ordinal": 10,
-        "type_info": "Text",
-        "origin": {
-          "Table": {
-            "table": "pages",
-            "name": "sheet"
-          }
-        }
-      },
-      {
-        "name": "version",
-        "ordinal": 11,
-        "type_info": "Integer",
-        "origin": {
-          "Table": {
-            "table": "pages",
-            "name": "version"
-          }
-        }
-      },
-      {
-        "name": "created_at",
-        "ordinal": 12,
-        "type_info": "Integer",
-        "origin": {
-          "Table": {
-            "table": "pages",
-            "name": "created_at"
-          }
-        }
-      },
-      {
-        "name": "created_by?: Uuid",
-        "ordinal": 13,
-        "type_info": "Blob",
-        "origin": {
-          "Table": {
-            "table": "pages",
-            "name": "created_by"
-          }
-        }
-      },
-      {
-        "name": "updated_at",
-        "ordinal": 14,
-        "type_info": "Integer",
-        "origin": {
-          "Table": {
-            "table": "pages",
-            "name": "updated_at"
-          }
-        }
-      },
-      {
-        "name": "updated_by?: Uuid",
-        "ordinal": 15,
-        "type_info": "Blob",
-        "origin": {
-          "Table": {
-            "table": "pages",
-            "name": "updated_by"
-          }
-        }
-      },
-      {
         "name": "deleted_at",
-        "ordinal": 16,
+        "ordinal": 9,
         "type_info": "Integer",
         "origin": {
           "Table": {
             "table": "pages",
             "name": "deleted_at"
+          }
+        }
+      },
+      {
+        "name": "image_asset_id?: Uuid",
+        "ordinal": 10,
+        "type_info": "Blob",
+        "origin": {
+          "Table": {
+            "table": "pages",
+            "name": "image_asset_id"
+          }
+        }
+      },
+      {
+        "name": "image_alt",
+        "ordinal": 11,
+        "type_info": "Text",
+        "origin": {
+          "Table": {
+            "table": "pages",
+            "name": "image_alt"
+          }
+        }
+      },
+      {
+        "name": "universe_audience_kind",
+        "ordinal": 12,
+        "type_info": "Text",
+        "origin": {
+          "Table": {
+            "table": "universes",
+            "name": "audience_kind"
+          }
+        }
+      },
+      {
+        "name": "universe_audience_players",
+        "ordinal": 13,
+        "type_info": "Text",
+        "origin": {
+          "Table": {
+            "table": "universes",
+            "name": "audience_players"
+          }
+        }
+      },
+      {
+        "name": "slot_audience_kind?",
+        "ordinal": 14,
+        "type_info": "Text",
+        "origin": {
+          "Table": {
+            "table": "page_refs",
+            "name": "slot_audience_kind"
+          }
+        }
+      },
+      {
+        "name": "slot_audience_players?",
+        "ordinal": 15,
+        "type_info": "Text",
+        "origin": {
+          "Table": {
+            "table": "page_refs",
+            "name": "slot_audience_players"
           }
         }
       }
@@ -197,22 +186,21 @@
     "nullable": [
       false,
       false,
+      true,
       false,
       false,
       false,
       true,
+      false,
+      true,
+      true,
+      true,
       true,
       false,
       true,
-      false,
-      true,
-      false,
-      false,
-      true,
-      false,
       true,
       true
     ]
   },
-  "hash": "87cbdf4b5ee947ef53ed94c9a7de2691385b5f9f2bba84b45b788d3e38aeceb0"
+  "hash": "cbb0cc00899f10aa191d486a3fca7459364aca3093f49c45c6302b442e7a5cd4"
 }

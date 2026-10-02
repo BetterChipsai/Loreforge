@@ -8,8 +8,10 @@ use axum::extract::DefaultBodyLimit;
 use axum::http::{HeaderValue, header};
 use axum::response::{IntoResponse, Response};
 use axum::routing::{any, get};
+use tokio::sync::Semaphore;
 use tokio_util::sync::CancellationToken;
 
+use crate::assets::AssetStore;
 use crate::auth::limits::{RateLimitConfig, RateLimits};
 use crate::auth::password::Passwords;
 use crate::auth::session;
@@ -31,6 +33,10 @@ pub struct AppState {
     pub setup: Arc<SetupGate>,
     pub limits: Arc<RateLimits>,
     pub passwords: Passwords,
+    /// Where uploaded images live.
+    pub assets: AssetStore,
+    /// One large image decode at a time: decoding is the memory-hungry step (ADR-036).
+    pub images: Arc<Semaphore>,
 }
 
 impl AppState {
@@ -44,7 +50,10 @@ impl AppState {
         shutdown: CancellationToken,
         rate_limits: RateLimitConfig,
     ) -> Self {
+        let assets = AssetStore::new(&config.data_dir);
         Self {
+            assets,
+            images: Arc::new(Semaphore::new(1)),
             config: Arc::new(config),
             db,
             shutdown,

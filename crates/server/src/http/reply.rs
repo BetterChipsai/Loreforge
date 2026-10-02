@@ -5,6 +5,7 @@
 use axum::http::{HeaderMap, HeaderName, HeaderValue, StatusCode, header};
 use axum::response::{IntoResponse, Response};
 use base64::prelude::*;
+use loreforge_domain::assets::AccessGrant;
 use loreforge_domain::visibility::Projected;
 use serde::Serialize;
 use sha2::{Digest, Sha256};
@@ -68,6 +69,43 @@ impl<T: Serialize> IntoResponse for Reply<T> {
             }
         }
         response
+    }
+}
+
+/// An asset's file. It can only be made from a domain-issued [`AccessGrant`], so no handler can
+/// send image bytes the viewer wasn't granted (INV-1). Like JSON replies, it is cached privately
+/// and revalidated on every use, so a later change in access takes effect at once (INV-4).
+pub struct AssetFile {
+    content_type: &'static str,
+    bytes: Vec<u8>,
+}
+
+impl AssetFile {
+    pub fn new(grant: &AccessGrant, bytes: Vec<u8>) -> Self {
+        Self {
+            content_type: grant.format().content_type(),
+            bytes,
+        }
+    }
+}
+
+impl IntoResponse for AssetFile {
+    fn into_response(self) -> Response {
+        let etag = weak_etag(&self.bytes);
+        (
+            StatusCode::OK,
+            [
+                (header::CONTENT_TYPE, HeaderValue::from_static(self.content_type)),
+                (
+                    header::CACHE_CONTROL,
+                    HeaderValue::from_static("private, no-cache"),
+                ),
+                (header::VARY, HeaderValue::from_static("Cookie, X-View-As")),
+                (header::ETAG, etag),
+            ],
+            self.bytes,
+        )
+            .into_response()
     }
 }
 

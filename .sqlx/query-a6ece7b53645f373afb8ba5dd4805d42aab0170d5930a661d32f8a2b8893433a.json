@@ -1,0 +1,12 @@
+{
+  "db_name": "SQLite",
+  "query": "UPDATE pages\n           SET title = ?, slug = ?, summary = ?, image_asset_id = ?, image_alt = ?, parent_id = ?, audience_kind = ?, audience_players = ?,\n               body = ?, sheet = ?, version = ?, updated_at = ?, updated_by = ?\n           WHERE id = ? AND version = ? AND deleted_at IS NULL",
+  "describe": {
+    "columns": [],
+    "parameters": {
+      "Right": 15
+    },
+    "nullable": []
+  },
+  "hash": "a6ece7b53645f373afb8ba5dd4805d42aab0170d5930a661d32f8a2b8893433a"
+}

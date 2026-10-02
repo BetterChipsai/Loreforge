@@ -1,6 +1,6 @@
 {
   "db_name": "SQLite",
-  "query": "SELECT id AS \"id: Uuid\", universe_id AS \"universe_id: Uuid\", kind, title, slug, summary,\n                  parent_id AS \"parent_id?: Uuid\", audience_kind, audience_players, body, sheet, version,\n                  created_at, created_by AS \"created_by?: Uuid\", updated_at,\n                  updated_by AS \"updated_by?: Uuid\", deleted_at\n           FROM pages WHERE id = ? AND deleted_at IS NOT NULL",
+  "query": "SELECT p.id AS \"id: Uuid\", p.universe_id AS \"universe_id: Uuid\", p.kind, p.title, p.slug, p.summary,\n                  p.image_asset_id AS \"image_asset_id?: Uuid\", p.image_alt,\n                  p.parent_id AS \"parent_id?: Uuid\", p.audience_kind, p.audience_players, p.body, p.sheet, p.version,\n                  p.created_at, p.created_by AS \"created_by?: Uuid\", p.updated_at,\n                  p.updated_by AS \"updated_by?: Uuid\", p.deleted_at\n           FROM pages p JOIN universes u ON u.id = p.universe_id\n           WHERE p.id = ?3 AND p.deleted_at IS NULL\n             AND (?1 OR (\n                 (u.audience_kind = 'all' OR (u.audience_kind = 'players'\n                     AND EXISTS (SELECT 1 FROM json_each(u.audience_players) WHERE value = ?2)))\n                 AND (p.audience_kind = 'all' OR (p.audience_kind = 'players'\n                     AND EXISTS (SELECT 1 FROM json_each(p.audience_players) WHERE value = ?2)))))",
   "describe": {
     "columns": [
       {
@@ -70,8 +70,30 @@
         }
       },
       {
-        "name": "parent_id?: Uuid",
+        "name": "image_asset_id?: Uuid",
         "ordinal": 6,
+        "type_info": "Blob",
+        "origin": {
+          "Table": {
+            "table": "pages",
+            "name": "image_asset_id"
+          }
+        }
+      },
+      {
+        "name": "image_alt",
+        "ordinal": 7,
+        "type_info": "Text",
+        "origin": {
+          "Table": {
+            "table": "pages",
+            "name": "image_alt"
+          }
+        }
+      },
+      {
+        "name": "parent_id?: Uuid",
+        "ordinal": 8,
         "type_info": "Blob",
         "origin": {
           "Table": {
@@ -82,7 +104,7 @@
       },
       {
         "name": "audience_kind",
-        "ordinal": 7,
+        "ordinal": 9,
         "type_info": "Text",
         "origin": {
           "Table": {
@@ -93,7 +115,7 @@
       },
       {
         "name": "audience_players",
-        "ordinal": 8,
+        "ordinal": 10,
         "type_info": "Text",
         "origin": {
           "Table": {
@@ -104,7 +126,7 @@
       },
       {
         "name": "body",
-        "ordinal": 9,
+        "ordinal": 11,
         "type_info": "Text",
         "origin": {
           "Table": {
@@ -115,7 +137,7 @@
       },
       {
         "name": "sheet",
-        "ordinal": 10,
+        "ordinal": 12,
         "type_info": "Text",
         "origin": {
           "Table": {
@@ -126,7 +148,7 @@
       },
       {
         "name": "version",
-        "ordinal": 11,
+        "ordinal": 13,
         "type_info": "Integer",
         "origin": {
           "Table": {
@@ -137,7 +159,7 @@
       },
       {
         "name": "created_at",
-        "ordinal": 12,
+        "ordinal": 14,
         "type_info": "Integer",
         "origin": {
           "Table": {
@@ -148,7 +170,7 @@
       },
       {
         "name": "created_by?: Uuid",
-        "ordinal": 13,
+        "ordinal": 15,
         "type_info": "Blob",
         "origin": {
           "Table": {
@@ -159,7 +181,7 @@
       },
       {
         "name": "updated_at",
-        "ordinal": 14,
+        "ordinal": 16,
         "type_info": "Integer",
         "origin": {
           "Table": {
@@ -170,7 +192,7 @@
       },
       {
         "name": "updated_by?: Uuid",
-        "ordinal": 15,
+        "ordinal": 17,
         "type_info": "Blob",
         "origin": {
           "Table": {
@@ -181,7 +203,7 @@
       },
       {
         "name": "deleted_at",
-        "ordinal": 16,
+        "ordinal": 18,
         "type_info": "Integer",
         "origin": {
           "Table": {
@@ -192,7 +214,7 @@
       }
     ],
     "parameters": {
-      "Right": 1
+      "Right": 3
     },
     "nullable": [
       false,
@@ -200,6 +222,8 @@
       false,
       false,
       false,
+      true,
+      true,
       true,
       true,
       false,
@@ -214,5 +238,5 @@
       true
     ]
   },
-  "hash": "a9e596f814cf14b3953d7f288b08b8deb35581f6f573027ccd85011132cb6326"
+  "hash": "a9f8fa581899fccf4cc5b5cf74de5015d76bf9aa299b6986cdbebbc621a310ae"
 }

@@ -1,10 +1,10 @@
 {
   "db_name": "SQLite",
-  "query": "SELECT p.id AS \"id: Uuid\", p.universe_id AS \"universe_id: Uuid\", p.parent_id AS \"parent_id?: Uuid\",\n                  p.kind, p.title, p.slug, p.summary, p.audience_kind, p.audience_players, p.deleted_at,\n                  u.audience_kind AS universe_audience_kind, u.audience_players AS universe_audience_players,\n                  NULL AS \"slot_audience_kind?: String\", NULL AS \"slot_audience_players?: String\"\n           FROM pages p JOIN universes u ON u.id = p.universe_id\n           WHERE p.deleted_at IS NULL\n             AND (?3 IS NULL OR p.universe_id = ?3)\n             AND (?4 IS NULL OR p.kind = ?4)\n             AND (?1 OR (\n                 (u.audience_kind = 'all' OR (u.audience_kind = 'players'\n                     AND EXISTS (SELECT 1 FROM json_each(u.audience_players) WHERE value = ?2)))\n                 AND (p.audience_kind = 'all' OR (p.audience_kind = 'players'\n                     AND EXISTS (SELECT 1 FROM json_each(p.audience_players) WHERE value = ?2)))))",
+  "query": "SELECT p.id AS \"page_id: Uuid\", p.parent_id AS \"parent_id?: Uuid\", p.kind, p.title, p.slug,\n                  p.audience_kind, p.audience_players, p.deleted_at,\n                  u.audience_kind AS universe_audience_kind, u.audience_players AS universe_audience_players,\n                  r.slot_audience_kind AS \"slot_audience_kind?\", r.slot_audience_players AS \"slot_audience_players?\"\n           FROM asset_refs r\n           JOIN pages p ON p.id = r.page_id\n           JOIN universes u ON u.id = p.universe_id\n           WHERE r.asset_id = ?3 AND p.deleted_at IS NULL\n             AND (?1 OR (\n                 (u.audience_kind = 'all' OR (u.audience_kind = 'players'\n                     AND EXISTS (SELECT 1 FROM json_each(u.audience_players) WHERE value = ?2)))\n                 AND (p.audience_kind = 'all' OR (p.audience_kind = 'players'\n                     AND EXISTS (SELECT 1 FROM json_each(p.audience_players) WHERE value = ?2)))\n                 AND (r.slot_audience_kind IS NULL OR r.slot_audience_kind = 'all'\n                     OR (r.slot_audience_kind = 'players'\n                         AND EXISTS (SELECT 1 FROM json_each(r.slot_audience_players) WHERE value = ?2)))))",
   "describe": {
     "columns": [
       {
-        "name": "id: Uuid",
+        "name": "page_id: Uuid",
         "ordinal": 0,
         "type_info": "Blob",
         "origin": {
@@ -15,19 +15,8 @@
         }
       },
       {
-        "name": "universe_id: Uuid",
-        "ordinal": 1,
-        "type_info": "Blob",
-        "origin": {
-          "Table": {
-            "table": "pages",
-            "name": "universe_id"
-          }
-        }
-      },
-      {
         "name": "parent_id?: Uuid",
-        "ordinal": 2,
+        "ordinal": 1,
         "type_info": "Blob",
         "origin": {
           "Table": {
@@ -38,7 +27,7 @@
       },
       {
         "name": "kind",
-        "ordinal": 3,
+        "ordinal": 2,
         "type_info": "Text",
         "origin": {
           "Table": {
@@ -49,7 +38,7 @@
       },
       {
         "name": "title",
-        "ordinal": 4,
+        "ordinal": 3,
         "type_info": "Text",
         "origin": {
           "Table": {
@@ -60,7 +49,7 @@
       },
       {
         "name": "slug",
-        "ordinal": 5,
+        "ordinal": 4,
         "type_info": "Text",
         "origin": {
           "Table": {
@@ -70,19 +59,8 @@
         }
       },
       {
-        "name": "summary",
-        "ordinal": 6,
-        "type_info": "Text",
-        "origin": {
-          "Table": {
-            "table": "pages",
-            "name": "summary"
-          }
-        }
-      },
-      {
         "name": "audience_kind",
-        "ordinal": 7,
+        "ordinal": 5,
         "type_info": "Text",
         "origin": {
           "Table": {
@@ -93,7 +71,7 @@
       },
       {
         "name": "audience_players",
-        "ordinal": 8,
+        "ordinal": 6,
         "type_info": "Text",
         "origin": {
           "Table": {
@@ -104,7 +82,7 @@
       },
       {
         "name": "deleted_at",
-        "ordinal": 9,
+        "ordinal": 7,
         "type_info": "Integer",
         "origin": {
           "Table": {
@@ -115,7 +93,7 @@
       },
       {
         "name": "universe_audience_kind",
-        "ordinal": 10,
+        "ordinal": 8,
         "type_info": "Text",
         "origin": {
           "Table": {
@@ -126,7 +104,7 @@
       },
       {
         "name": "universe_audience_players",
-        "ordinal": 11,
+        "ordinal": 9,
         "type_info": "Text",
         "origin": {
           "Table": {
@@ -136,29 +114,37 @@
         }
       },
       {
-        "name": "slot_audience_kind?: String",
-        "ordinal": 12,
-        "type_info": "Null",
-        "origin": "Expression"
+        "name": "slot_audience_kind?",
+        "ordinal": 10,
+        "type_info": "Text",
+        "origin": {
+          "Table": {
+            "table": "asset_refs",
+            "name": "slot_audience_kind"
+          }
+        }
       },
       {
-        "name": "slot_audience_players?: String",
-        "ordinal": 13,
-        "type_info": "Null",
-        "origin": "Expression"
+        "name": "slot_audience_players?",
+        "ordinal": 11,
+        "type_info": "Text",
+        "origin": {
+          "Table": {
+            "table": "asset_refs",
+            "name": "slot_audience_players"
+          }
+        }
       }
     ],
     "parameters": {
-      "Right": 4
+      "Right": 3
     },
     "nullable": [
       false,
-      false,
       true,
       false,
       false,
       false,
-      true,
       false,
       true,
       true,
@@ -168,5 +154,5 @@
       true
     ]
   },
-  "hash": "e78b8ae2a7b60ab161a1c102d555155b9863b4f17bec1f802997cbbdea773370"
+  "hash": "65ddc871ad9fe4dc551ed0b9182e0ebd7882498fea84a9a55f90ec6f191425e9"
 }
