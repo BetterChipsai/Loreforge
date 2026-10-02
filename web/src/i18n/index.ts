@@ -10,6 +10,7 @@ import deRegion from './locales/de/kinds/region.json'
 import deSessionLog from './locales/de/kinds/sessionLog.json'
 import deSite from './locales/de/kinds/site.json'
 import deMapEditor from './locales/de/mapEditor.json'
+import deMapSettings from './locales/de/mapSettings.json'
 import deMaps from './locales/de/maps.json'
 import deMapViewer from './locales/de/mapViewer.json'
 import deRelations from './locales/de/relations.json'
@@ -21,6 +22,7 @@ import enRegion from './locales/en/kinds/region.json'
 import enSessionLog from './locales/en/kinds/sessionLog.json'
 import enSite from './locales/en/kinds/site.json'
 import enMapEditor from './locales/en/mapEditor.json'
+import enMapSettings from './locales/en/mapSettings.json'
 import enMaps from './locales/en/maps.json'
 import enMapViewer from './locales/en/mapViewer.json'
 import enRelations from './locales/en/relations.json'
@@ -33,8 +35,8 @@ export const LANGUAGE_STORAGE_KEY = 'lf-lang'
 /**
  * UI copy (`common`), plus one file per page kind (`kinds`, ADR-082), the relation catalogue
  * (`relations`), the page image with the image library (`assets`), and maps: what the viewer and
- * the editor share (`maps`), the viewer (`mapViewer`) and the DM's editor (`mapEditor`). Kind files
- * are owned by their kind's module.
+ * the editor share (`maps`), the viewer (`mapViewer`), the DM's editor (`mapEditor`) and its panels
+ * (`mapSettings`). Kind files are owned by their kind's module.
  */
 export const resources = {
   en: {
@@ -51,6 +53,7 @@ export const resources = {
     maps: enMaps,
     mapViewer: enMapViewer,
     mapEditor: enMapEditor,
+    mapSettings: enMapSettings,
   },
   de: {
     common: deCommon,
@@ -66,6 +69,7 @@ export const resources = {
     maps: deMaps,
     mapViewer: deMapViewer,
     mapEditor: deMapEditor,
+    mapSettings: deMapSettings,
   },
 } as const
 
@@ -75,7 +79,7 @@ void i18n
   .init({
     resources,
     defaultNS,
-    ns: [defaultNS, 'kinds', 'relations', 'assets', 'maps', 'mapViewer', 'mapEditor'],
+    ns: [defaultNS, 'kinds', 'relations', 'assets', 'maps', 'mapViewer', 'mapEditor', 'mapSettings'],
     fallbackLng: 'en',
     supportedLngs: supportedLanguages,
     nonExplicitSupportedLngs: true,
