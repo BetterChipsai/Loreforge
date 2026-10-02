@@ -85,9 +85,94 @@ fn write_file(path: &Path, bytes: &[u8]) -> std::io::Result<()> {
     std::fs::write(path, bytes)
 }
 
+/// The 8-bit channels of an RGB or RGBA image.
+fn samples(image: &DynamicImage) -> (&[u8], usize) {
+    match image {
+        DynamicImage::ImageRgba8(pixels) => (pixels.as_raw(), 4),
+        DynamicImage::ImageRgb8(pixels) => (pixels.as_raw(), 3),
+        other => (other.as_bytes(), usize::from(other.color().bytes_per_pixel())),
+    }
+}
+
+/// Multiplies each pixel's colour by its alpha, in place (no second copy of a large image), so
+/// averaging never bleeds the colour of transparent pixels into visible ones.
+fn premultiply(image: &mut RgbaImage) {
+    for pixel in image.pixels_mut() {
+        let alpha = u16::from(pixel[3]);
+        for channel in &mut pixel.0[..3] {
+            // At most 255 · 255 / 255: within u8.
+            #[allow(clippy::cast_possible_truncation)]
+            let value = ((u16::from(*channel) * alpha + 127) / 255) as u8;
+            *channel = value;
+        }
+    }
+}
+
+/// Undoes [`premultiply`] (on a tile or thumbnail-sized copy).
+fn unpremultiply(image: &mut RgbaImage) {
+    for pixel in image.pixels_mut() {
+        let alpha = u16::from(pixel[3]);
+        if alpha == 0 {
+            pixel.0 = [0, 0, 0, 0];
+            continue;
+        }
+        for channel in &mut pixel.0[..3] {
+            let value = ((u16::from(*channel) * 255 + alpha / 2) / alpha).min(255);
+            *channel = u8::try_from(value).unwrap_or(u8::MAX);
+        }
+    }
+}
+
+/// The next pyramid level: each pixel the average of the (up to) four it covers, at
+/// `width` × `height` (the source halved, rounding up). Needs no buffer besides the result, so a
+/// level never costs more than a quarter of the one above it.
+fn half(image: &DynamicImage, width: u32, height: u32) -> DynamicImage {
+    let (source, channels) = samples(image);
+    let (source_width, source_height) = (image.width() as usize, image.height() as usize);
+    let mut target = vec![0u8; width as usize * height as usize * channels];
+    for y in 0..height as usize {
+        let rows = [2 * y, (2 * y + 1).min(source_height - 1)];
+        for x in 0..width as usize {
+            let columns = [2 * x, (2 * x + 1).min(source_width - 1)];
+            for channel in 0..channels {
+                let mut sum = 0u32;
+                for row in rows {
+                    for column in columns {
+                        sum += u32::from(source[(row * source_width + column) * channels + channel]);
+                    }
+                }
+                // The average of four bytes is a byte.
+                #[allow(clippy::cast_possible_truncation)]
+                let average = ((sum + 2) / 4) as u8;
+                target[(y * width as usize + x) * channels + channel] = average;
+            }
+        }
+    }
+    let image = if channels == 4 {
+        RgbaImage::from_raw(width, height, target).map(DynamicImage::ImageRgba8)
+    } else {
+        image::RgbImage::from_raw(width, height, target).map(DynamicImage::ImageRgb8)
+    };
+    image.expect("the buffer has exactly width × height pixels")
+}
+
+/// A level's pixels as they look: premultiplied levels of transparent images are undone.
+fn visible(piece: DynamicImage, premultiplied: bool) -> DynamicImage {
+    match piece {
+        DynamicImage::ImageRgba8(mut pixels) if premultiplied => {
+            unpremultiply(&mut pixels);
+            DynamicImage::ImageRgba8(pixels)
+        }
+        other => other,
+    }
+}
+
 /// Decodes `source` once and writes every file of the image into `out`: `thumb`, and `image` or
 /// `tiles/<z>/<x>/<y>`. Reports progress in percent and stops early when `cancelled` says so.
 /// Blocking and memory-heavy: run it on a blocking thread while holding the image semaphore.
+///
+/// Memory (ADR-037): the decoded image, then each level halved from the one above it with a
+/// plain 2 × 2 average and no other buffer, so at most 1.25 × the decoded image is held at once.
 pub fn build(
     source: &Path,
     out: &Path,
@@ -97,14 +182,17 @@ pub fn build(
     let image = assets::decode(source, &MAP_LIMITS)?;
     let format = assets::format_for(&image);
     std::fs::create_dir_all(out)?;
-    let thumb = assets::fit(&image, assets::THUMB_SIDE)?;
-    write_file(
-        &out.join(file_name("thumb", format)),
-        &assets::encode(&thumb, format)?.bytes,
-    )?;
-    drop(thumb);
+    let write_thumb = |image: &DynamicImage| -> Result<(), BuildError> {
+        let thumb = assets::fit(image, assets::THUMB_SIDE)?;
+        write_file(
+            &out.join(file_name("thumb", format)),
+            &assets::encode(&thumb, format)?.bytes,
+        )?;
+        Ok(())
+    };
 
     let Some(layout) = TileLayout::for_image(image.width(), image.height()) else {
+        write_thumb(&image)?;
         write_file(
             &out.join(file_name("image", format)),
             &assets::encode(&image, format)?.bytes,
@@ -116,11 +204,23 @@ pub fn build(
     let total = layout.tiles().count().max(1);
     let mut done = 0usize;
     let mut level = image;
+    let premultiplied = if let DynamicImage::ImageRgba8(pixels) = &mut level {
+        premultiply(pixels);
+        true
+    } else {
+        false
+    };
+    let mut thumbnailed = false;
     for zoom in (0..=layout.max_zoom).rev() {
         let (width, height) = layout.level_size(zoom);
         if (level.width(), level.height()) != (width, height) {
             // Each level is the one above it halved, so only two levels are ever in memory.
-            level = assets::resize(&level, width, height)?;
+            level = half(&level, width, height);
+        }
+        // The thumbnail comes from the first level that is small enough to copy cheaply.
+        if !thumbnailed && width.max(height) <= 4 * assets::THUMB_SIDE {
+            write_thumb(&visible(level.clone(), premultiplied))?;
+            thumbnailed = true;
         }
         let (columns, rows) = layout.grid(zoom);
         for y in 0..rows {
@@ -132,7 +232,7 @@ pub fn build(
                 let (left, top) = (x * TILE_SIZE, y * TILE_SIZE);
                 let tile_width = TILE_SIZE.min(width - left);
                 let tile_height = TILE_SIZE.min(height - top);
-                let piece = level.crop_imm(left, top, tile_width, tile_height);
+                let piece = visible(level.crop_imm(left, top, tile_width, tile_height), premultiplied);
                 let tile = if layout.is_partial(zoom, x, y) {
                     // Padded with transparency to a full tile, so the browser never stretches it.
                     let mut canvas = RgbaImage::new(TILE_SIZE, TILE_SIZE);
@@ -550,6 +650,39 @@ mod tests {
     }
 
     #[test]
+    fn halving_a_transparent_map_keeps_its_colours() {
+        // Opaque red columns between transparent ones: one level down, each pixel is half
+        // covered, so it must be red at half alpha, not a darker red (colour bleeding from the
+        // transparent pixels).
+        let map = RgbaImage::from_fn(4200, 4, |x, _| {
+            if x % 2 == 0 {
+                Rgba([255, 0, 0, 255])
+            } else {
+                Rgba([0, 0, 0, 0])
+            }
+        });
+        let out = tempfile::tempdir().unwrap();
+        build(
+            source(&DynamicImage::ImageRgba8(map)).path(),
+            out.path(),
+            &|| false,
+            &|_| {},
+        )
+        .unwrap();
+        let tile = image::open(tile_path(out.path(), 4, 0, 0, ImageFormat::Png))
+            .unwrap()
+            .to_rgba8();
+        let pixel = tile.get_pixel(10, 1);
+        assert_eq!(pixel[0], 255, "{pixel:?}");
+        assert!((126..=129).contains(&pixel[3]), "{pixel:?}");
+        let thumb = image::open(out.path().join("thumb.png")).unwrap().to_rgba8();
+        assert!(
+            thumb.pixels().all(|pixel| pixel[3] == 0 || pixel[0] > 200),
+            "thumbnail colours bled"
+        );
+    }
+
+    #[test]
     fn processing_stops_when_cancelled() {
         let map = DynamicImage::ImageRgb8(RgbImage::new(5000, 300));
         let out = tempfile::tempdir().unwrap();
@@ -566,5 +699,52 @@ mod tests {
         let out = tempfile::tempdir().unwrap();
         let err = build(file.path(), out.path(), &|| false, &|_| {}).unwrap_err();
         assert_eq!(err.code(), "unsupported_image");
+    }
+}
+
+/// Peak memory of tiling a large map (ADR-037), measured from outside the process: run
+/// `writes_a_large_map_source` once with `LOREFORGE_MAP_SOURCE` and `LOREFORGE_MAP_FORMAT` (jpeg,
+/// png or png-alpha), then time and watch `builds_a_large_map` on that file.
+#[cfg(test)]
+#[allow(clippy::unwrap_used)]
+mod measure {
+    use std::path::PathBuf;
+
+    use image::{Rgb, RgbImage, Rgba, RgbaImage};
+
+    fn source() -> Option<PathBuf> {
+        std::env::var_os("LOREFORGE_MAP_SOURCE").map(PathBuf::from)
+    }
+
+    #[test]
+    #[ignore = "writes a 10000 × 10000 image; run by hand"]
+    fn writes_a_large_map_source() {
+        let Some(path) = source() else { return };
+        let side = 10_000;
+        let pixel = |x: u32, y: u32| [(x % 251) as u8, (y % 241) as u8, ((x ^ y) % 239) as u8];
+        match std::env::var("LOREFORGE_MAP_FORMAT").as_deref() {
+            Ok("png-alpha") => RgbaImage::from_fn(side, side, |x, y| {
+                let [r, g, b] = pixel(x, y);
+                Rgba([r, g, b, if x < 10 { 0 } else { 255 }])
+            })
+            .save_with_format(&path, image::ImageFormat::Png)
+            .unwrap(),
+            Ok("png") => RgbImage::from_fn(side, side, |x, y| Rgb(pixel(x, y)))
+                .save_with_format(&path, image::ImageFormat::Png)
+                .unwrap(),
+            _ => RgbImage::from_fn(side, side, |x, y| Rgb(pixel(x, y)))
+                .save_with_format(&path, image::ImageFormat::Jpeg)
+                .unwrap(),
+        }
+    }
+
+    #[test]
+    #[ignore = "tiles a 10000 × 10000 image; run by hand"]
+    fn builds_a_large_map() {
+        let Some(path) = source() else { return };
+        let out = tempfile::tempdir().unwrap();
+        let started = std::time::Instant::now();
+        let format = super::build(&path, out.path(), &|| false, &|_| {}).unwrap();
+        eprintln!("built {format:?} tiles in {:?}", started.elapsed());
     }
 }
