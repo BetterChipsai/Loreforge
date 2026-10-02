@@ -62,6 +62,8 @@ fn non_content_types_are_pinned() {
 /// Response properties (`Schema.property`) that carry a planted sentinel in `tests/common/canary.rs`
 /// (hidden ids count: the fixture plants every hidden id as a sentinel).
 const SENTINEL_SLOTS: &[&str] = &[
+    // A session log whose number is A's only features an open character (derived sessions).
+    "SessionLinkView.number",
     // Pages.
     "PageView.id",
     "PageView.title",
@@ -125,7 +127,6 @@ const ACCOUNT: &str = "account data of the caller or, for DMs, of all accounts (
 const DIFFERENTIAL: &str = "not a unique token; differential.rs changes it where B can't see it and checks that B's \
      responses stay byte-identical";
 const METADATA: &str = "a key from the kinds' public metadata, never world content";
-const DERIVED: &str = "a copy of a value covered elsewhere, through the same projection";
 
 /// Response properties that can't hold hidden world content, with the reason.
 const NOT_HIDEABLE: &[(&str, &str)] = &[
@@ -212,7 +213,6 @@ const NOT_HIDEABLE: &[(&str, &str)] = &[
     ("DateParts.year", DIFFERENTIAL),
     ("DateParts.month", DIFFERENTIAL),
     ("DateParts.day", DIFFERENTIAL),
-    ("SessionLinkView.number", DERIVED),
     ("RevisionDetailView.widensAudience", DM_ONLY_OPERATION),
     ("TagAdminView.pages", DM_ONLY_OPERATION),
     ("TagAdminView.playerVisible", DM_ONLY_OPERATION),
