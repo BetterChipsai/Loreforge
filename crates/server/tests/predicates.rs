@@ -3,7 +3,9 @@
 //! the home feed and the DM's drafts, the tree skeleton, page lists and the
 //! uses of an asset. This test builds every combination of universe audience × page audience ×
 //! trash, and checks that each endpoint backed by those queries shows each viewer exactly the
-//! pages (and image files) an independent, hand-written rule says they may see. Maps get the same:
+//! pages (and image files) an independent, hand-written rule says they may see. The derived reads
+//! (full-text rows and the feed) are also asked directly, with a stale row planted for every probe
+//! and viewer, so their own live-visibility join is what's tested. Maps get the same:
 //! map lookup and lists, map and layer image files, and pins on the map and on the pages they link.
 
 #![allow(clippy::unwrap_used)]
@@ -14,6 +16,7 @@ use std::collections::BTreeSet;
 
 use axum::http::{Method, StatusCode};
 use common::{Actor, World, body_json, doc, everyone, image_block, mention, only, paragraph};
+use loreforge_server::repo::audience::ViewerKey;
 use serde_json::{Value, json};
 use uuid::Uuid;
 
@@ -499,6 +502,113 @@ async fn every_query_agrees_with_the_visibility_rule() {
                 )
                 .await;
             assert!(ids(&body_json(other_kind).await, "").is_empty());
+        }
+    }
+
+    // Derived rows can be stale (ADR-019): the reads behind full-text hits and the feed must join
+    // each page's live visibility themselves. With the job's rows all built, nothing hidden is
+    // left to filter, so give every viewer a state row and a document for every probe, as if
+    // every probe had been visible to them once, and ask those queries directly (the domain's
+    // own re-check would mask a broken SQL predicate behind the endpoints).
+    app.state.derive.pause();
+    let viewers: [(Who, &Actor); 3] = [(Who::Dm, &world.dm), (Who::A, &world.a), (Who::B, &world.b)];
+    let mut conn = app.db.writer.acquire().await.unwrap();
+    for (who, actor) in viewers {
+        let key = if who == Who::Dm {
+            "dm".to_owned()
+        } else {
+            actor.id.hyphenated().to_string()
+        };
+        let table = loreforge_server::repo::derived::ensure_slot(&mut conn, &key)
+            .await
+            .unwrap();
+        for probe in &probes {
+            let seq: i64 = sqlx::query_scalar("SELECT seq FROM pages WHERE id = ?")
+                .bind(probe.id)
+                .fetch_one(&mut *conn)
+                .await
+                .unwrap();
+            sqlx::query(
+                "INSERT OR REPLACE INTO viewer_page_state (viewer_key, page_seq, projection_hash, visible_changed_at)
+                 VALUES (?, ?, zeroblob(32), 1)",
+            )
+            .bind(&key)
+            .bind(seq)
+            .execute(&mut *conn)
+            .await
+            .unwrap();
+            loreforge_server::repo::derived::fts_put(&mut conn, table, seq, "a probe", "the probetext word")
+                .await
+                .unwrap();
+        }
+    }
+    drop(conn);
+    let reader = &app.db.reader;
+    for (who, actor) in viewers {
+        let expected: BTreeSet<Uuid> = probes
+            .iter()
+            .filter(|probe| probe.visible_to(who))
+            .map(|probe| probe.id)
+            .collect();
+        let (key, sql_viewer) = if who == Who::Dm {
+            ("dm".to_owned(), ViewerKey::dm())
+        } else {
+            let key = actor.id.hyphenated().to_string();
+            let viewer = ViewerKey {
+                is_dm: false,
+                player: key.clone(),
+            };
+            (key, viewer)
+        };
+        let table = loreforge_server::repo::derived::slot_of(reader, &key)
+            .await
+            .unwrap()
+            .unwrap();
+        let text: BTreeSet<Uuid> = loreforge_server::repo::derived::text_hits(
+            reader,
+            table,
+            "\"probetext\"",
+            &sql_viewer,
+            None,
+            None,
+            500,
+        )
+        .await
+        .unwrap()
+        .into_iter()
+        .map(|row| row.candidate.id)
+        .collect();
+        assert_eq!(text, expected, "{who:?} full-text rows, stale ones planted");
+        let feed: BTreeSet<Uuid> = loreforge_server::repo::home::feed(reader, &sql_viewer, &key, None, 500)
+            .await
+            .unwrap()
+            .into_iter()
+            .map(|row| row.id)
+            .filter(|id| all_probes.contains(id))
+            .collect();
+        assert_eq!(feed, expected, "{who:?} feed rows, stale ones planted");
+
+        // And the endpoints still agree.
+        let text_hits = body_json(
+            app.get_as("/api/v1/search?q=probetext&mode=full&limit=50", &actor.cookie)
+                .await,
+        )
+        .await;
+        assert_eq!(
+            ids(&text_hits, ""),
+            expected,
+            "{who:?} full-text search, stale rows"
+        );
+        if who != Who::Dm {
+            let home = body_json(app.get_as("/api/v1/home", &actor.cookie).await).await;
+            let listed: BTreeSet<Uuid> = home["feed"]["newForYou"]
+                .as_array()
+                .unwrap()
+                .iter()
+                .map(|item| item["page"]["id"].as_str().unwrap().parse().unwrap())
+                .filter(|id| all_probes.contains(id))
+                .collect();
+            assert_eq!(listed, expected, "{who:?} feed, stale rows");
         }
     }
 }

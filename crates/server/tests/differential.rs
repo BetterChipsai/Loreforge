@@ -94,6 +94,9 @@ async fn changes_a_player_cannot_see_leave_their_responses_untouched() {
     let fixture = Fixture::new().await;
     let world = &fixture.world;
     let ids = &fixture.ids;
+    // The job runs only when drained below, so B's second transcript includes every refresh the
+    // changes queued, whatever the scheduler does.
+    world.app.state.derive.pause();
     let before = fixture.transcripts(Some(&world.b.cookie), None).await;
 
     // Rewrite what only A and DMs see on the open page; B's secret and the rest stay the same.
@@ -284,6 +287,7 @@ async fn changes_a_player_cannot_see_leave_their_responses_untouched() {
             .await;
     }
 
+    assert!(world.app.drain().await > 0, "the changes queued refreshes");
     let after = fixture.transcripts(Some(&world.b.cookie), None).await;
     assert_eq!(before.len(), after.len());
     for (uri, text) in &before {

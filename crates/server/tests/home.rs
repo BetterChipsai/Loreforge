@@ -89,6 +89,7 @@ async fn new_for_you_lists_visible_changes_since_the_feed_starts() {
             json!({"body": doc(vec![paragraph("stalls"), secret(only(&[b]), "for b")])}),
         )
         .await;
+    world.app.drain().await;
     assert!(
         new_for_you(&home(&world, &world.a).await).is_empty(),
         "A can't see what changed"
@@ -320,6 +321,7 @@ async fn players_see_when_what_they_can_see_last_changed() {
             json!({"body": doc(vec![paragraph("open"), secret(only(&[a]), "for a, changed")])}),
         )
         .await;
+    world.app.drain().await;
     assert_ne!(updated(&world.a).await, a_before);
     assert_eq!(updated(&world.b).await, b_before);
 
@@ -330,6 +332,7 @@ async fn players_see_when_what_they_can_see_last_changed() {
     assert_ne!(b_now, b_before);
     world.app.state.clock.advance(MINUTE);
     world.update_page(page, json!({"tags": ["dm only tag"]})).await;
+    world.app.drain().await;
     assert_eq!(updated(&world.a).await, a_now);
     assert_eq!(updated(&world.b).await, b_now);
     let _ = b;

@@ -45,6 +45,55 @@ fn found(hits: &[Value], page: Uuid) -> bool {
     ids(hits).contains(&page)
 }
 
+/// A viewer's full-text table, if they have one yet.
+async fn fts_table(world: &World, actor: &Actor) -> Option<String> {
+    let key = if actor.id == world.dm.id {
+        "dm".to_owned()
+    } else {
+        actor.id.hyphenated().to_string()
+    };
+    let slot: Option<i64> = sqlx::query_scalar("SELECT slot FROM search_slots WHERE viewer_key = ?")
+        .bind(key)
+        .fetch_optional(&world.app.db.reader)
+        .await
+        .unwrap();
+    slot.map(|slot| format!("search_{slot}"))
+}
+
+/// How many documents the viewer's own table holds for a page: what feeds their ranking (ADR-038).
+async fn documents_of(world: &World, actor: &Actor, page: Uuid) -> i64 {
+    let Some(table) = fts_table(world, actor).await else {
+        return 0;
+    };
+    let reader = &world.app.db.reader;
+    let seq: i64 = sqlx::query_scalar("SELECT seq FROM pages WHERE id = ?")
+        .bind(page)
+        .fetch_one(reader)
+        .await
+        .unwrap();
+    sqlx::query_scalar(sqlx::AssertSqlSafe(format!(
+        "SELECT count(*) FROM {table} WHERE rowid = ?"
+    )))
+    .bind(seq)
+    .fetch_one(reader)
+    .await
+    .unwrap()
+}
+
+/// How many documents in the viewer's own table hold a word, whatever page they belong to.
+async fn documents_with(world: &World, actor: &Actor, word: &str) -> i64 {
+    let Some(table) = fts_table(world, actor).await else {
+        return 0;
+    };
+    sqlx::query_scalar(sqlx::AssertSqlSafe(format!(
+        "SELECT count(*) FROM {table} WHERE {table} MATCH ?"
+    )))
+    .bind(format!("\"{word}\""))
+    .fetch_one(&world.app.db.reader)
+    .await
+    .unwrap()
+}
+
 #[tokio::test]
 async fn full_text_finds_titles_first_then_text_with_snippets() {
     let world = World::new().await;
@@ -321,6 +370,9 @@ async fn relation_text_is_found_only_where_the_relation_is_visible() {
         .await;
     assert!(search(&world, &world.b, "zqoldgrudgezq").await.is_empty());
     assert_eq!(ids(&search(&world, &world.a, "zqoldgrudgezq").await).len(), 2);
+    // Gone from B's own table, not just filtered out: it would still sway B's ranking.
+    assert_eq!(documents_of(&world, &world.b, rival).await, 0);
+    assert_eq!(documents_with(&world, &world.b, "zqoldgrudgezq").await, 0);
 
     // Widening comes back through the job.
     world
@@ -340,6 +392,8 @@ async fn relation_text_is_found_only_where_the_relation_is_visible() {
         .update_page(rival, json!({"audience": only(&[world.a.id])}))
         .await;
     assert!(search(&world, &world.b, "zqoldgrudgezq").await.is_empty());
+    assert_eq!(documents_of(&world, &world.b, rival).await, 0);
+    assert_eq!(documents_with(&world, &world.b, "zqoldgrudgezq").await, 0);
 }
 
 #[tokio::test]
@@ -378,10 +432,14 @@ async fn narrowing_applies_in_the_write_that_causes_it() {
         .await;
     assert!(search(&world, &world.b, "zqsharedsecretzq").await.is_empty());
     assert!(found(&search(&world, &world.a, "zqsharedsecretzq").await, page));
+    // Each step leaves nothing hidden in B's own table either: it would still sway B's ranking.
+    assert_eq!(documents_with(&world, &world.b, "zqsharedsecretzq").await, 0);
 
     // The page narrows to A.
     world.update_page(other, json!({"audience": only(&[a])})).await;
     assert!(search(&world, &world.b, "zqstableszq").await.is_empty());
+    assert_eq!(documents_of(&world, &world.b, other).await, 0);
+    assert_eq!(documents_of(&world, &world.a, other).await, 1);
 
     // The universe narrows to A.
     let third = world
@@ -399,6 +457,9 @@ async fn narrowing_applies_in_the_write_that_causes_it() {
         .await;
     assert!(search(&world, &world.b, "zqmillzq").await.is_empty());
     assert!(found(&search(&world, &world.a, "zqmillzq").await, third));
+    for gone in [page, other, third] {
+        assert_eq!(documents_of(&world, &world.b, gone).await, 0);
+    }
 
     // The trash hides it from everyone, DMs included.
     world
@@ -412,6 +473,8 @@ async fn narrowing_applies_in_the_write_that_causes_it() {
         .await;
     assert!(search(&world, &world.a, "zqmillzq").await.is_empty());
     assert!(search(&world, &world.dm, "zqmillzq").await.is_empty());
+    assert_eq!(documents_of(&world, &world.a, third).await, 0);
+    assert_eq!(documents_of(&world, &world.dm, third).await, 0);
     // Restoring brings it back at once.
     world
         .app
