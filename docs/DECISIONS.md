@@ -447,6 +447,97 @@ Also fixed, each with a regression test:
   - The e2e test opens the palette with the shortcut the page announces (`aria-keyshortcuts`), not one guessed from the host OS.
 - **Docs.** ADR-015 now describes how index rows are checked (the viewer's own rows, live visibility in SQL, a domain re-check). PROGRESS lists M7 as done.
 
+### ADR-128 Backups are one tar archive; restore is a command (M8)
+
+**Context.** SPEC §2 and §12 ask for a `backup` CLI, a DM download (admin → backup/export) and a restore that works. An instance is a SQLite database plus image and map files under `DATA_DIR`.
+
+**Decision.**
+- **Format.** A backup is one plain tar archive (crate `tar` 0.4, without xattrs). It holds:
+  - `BACKUP.json`: format, format version, product, server version, time, counts.
+  - `loreforge.db`: made with `VACUUM INTO` on a read-only connection, so it is a consistent snapshot and writers carry on.
+  - Every asset directory the snapshot names.
+  - Every ready map or layer image directory (thumbnail, image or tiles).
+  - The source upload of every image still processing.
+  Spool files, partial pyramids and orphaned directories are left out. Because the archive is a plain tar, standard tools can inspect it.
+- **Consistency while the server runs.** Assets are never deleted. A map image can be, when a DM replaces or deletes it during a backup. If a directory the snapshot names has vanished, the archive is rebuilt, up to three attempts in total. The archive is built into an unnamed temporary file in `DATA_DIR`, on the same disk, so a large campaign never sits in memory.
+- **CLI.** `loreforge backup` writes to `DATA_DIR/backups/<product>-backup-<UTC>.tar` by default, to `--output <file>` (never overwriting), or to stdout with `--output -`. Logs of every command except `serve` and `migrate` now go to stderr, so a streamed archive stays clean.
+- **Download.** `GET /api/v1/admin/backup` (DM only) streams the finished file as `application/x-tar`, `Content-Disposition: attachment`, `Cache-Control: no-store`. It is excluded from compression. The response type `Download` can only be built from a domain `AdminGrant` (ADR-130), like `AssetFile` from an `AccessGrant`.
+- **One at a time.** One backup or export runs per process (a semaphore of one, held until the body is sent). A second request gets 409 `download_in_progress`. Each holds a copy of the campaign on disk.
+- **Restore.** `loreforge restore <archive>` only restores into an empty data directory: no database, no non-empty `assets/` or `maps/`.
+  - It checks every entry before unpacking. Only the manifest, the database and paths under `assets/` and `maps/` are allowed, as plain files and directories with normal path components. Links, `..` and absolute paths are rejected.
+  - It unpacks into a scratch directory, checks the manifest, migrates the database to the running version and runs `PRAGMA quick_check`.
+  - It ends every session and pending password reset, so everyone signs in again. Then it moves the files into place.
+  - A scratch directory left by a crash is removed at the next server start.
+- **Tested.** Download, restore into a fresh directory, and boot: the same page projection for a player, the same image bytes, the same map view, and tiles that load. Also tested: hostile archives (`..`, links, unexpected files, a missing manifest, a foreign format) are rejected without writing anything; an existing instance is refused; the CLI paths; one download at a time.
+
+**Consequences.** A backup is as sensitive as the server: it holds every secret and the password hashes (README). Restoring an older backup into a newer version works through migrations; going back to an older version means restoring with that version.
+
+### ADR-129 The full JSON export is the stored tables, for the DM (M8)
+
+**Context.** SPEC §2 lists a full JSON export. For a DM, the projection is the stored content (INV-2), so the export can be the content tables themselves.
+
+**Decision.**
+- **Endpoint.** `GET /api/v1/admin/export` (DM only, `Download` from an `AdminGrant`) streams this document:
+  `{"format":"export","formatVersion":1,"product","version","exportedAt",tables:{…}}`.
+- **Rows.** The tables are exported row by row in storage order:
+  - column names in camelCase
+  - ids as UUID strings
+  - timestamps as unix milliseconds
+  - JSON columns (rich text, sheets, audiences, notes, dates) as JSON; which columns these are is read from each table's `json_valid` CHECK
+- **Tables.**
+  - Exported: users, universes, pages (trashed ones too), tags, page_tags, page_revisions, relations, relation_gates, assets, maps, map_layers, pin_groups, pins and map_images.
+  - Columns dropped: visit bookkeeping on users; `attempts` and `error` on map_images.
+  - Left out entirely: credentials, sessions, invites, password resets, instance_meta, migrations, and everything derived (page_refs, page_map_refs, asset_refs, viewer_page_state, search slots and full-text tables, derive_queue). `reindex` rebuilds the derived tables.
+- **Completeness test.** A test fails if any table in the schema is in neither list, so a new table is a deliberate decision.
+- **Consistency and memory.** All rows are read in one read transaction, so they form a consistent snapshot. They are streamed through a temporary file, so memory stays flat.
+
+**Consequences.** The export is versioned and documented, but it mirrors the storage layout rather than an independent interchange format. A future Markdown export or a WorldAnvil-style import (SPEC §13) can build on it. Image bytes are only in the backup.
+
+### ADR-130 The settings screen is read-only (M8)
+
+**Context.** SPEC §10 lists admin → settings. All configuration comes from environment variables (SPEC §2), read once at start.
+
+**Decision.**
+- `GET /api/v1/admin/instance` (DM only) returns: the version, the public origin, whether TLS is on, `DATA_DIR`, the upload limits, the session lifetime, the number of trusted proxies, disk use (database with WAL, assets, maps) and counts (DMs, active players, deactivated accounts, universes, pages outside the trash, maps, images).
+- The screen names the variable behind each value and says to change it in the environment (`.env` with Docker) and restart. Nothing is editable in the UI. Editable settings would mean a second, persisted source of truth that could disagree with the environment.
+- Authorization: `domain::admin::authorize_admin(viewer)` issues an `AdminGrant` only to a DM's own session. A DM viewing as a player resolves to that player, so `RequireDm` already refuses them. `project_instance` takes the grant.
+- The view's properties are in the canary schema walk as DM-only. The actor matrix lists all three admin operations as DM-only.
+
+### ADR-131 The performance check, and a covering index for the page tree (M8)
+**Context.** SPEC §12 M8: on seeded data (5,000 pages, 10 players, 3 maps with 500 pins each), a page view needs a p95 server time under 100 ms, and the map must interact smoothly.
+
+**Decision.**
+- **The world.** `seed-demo --perf` (dev-tools) builds it through the in-process API, like the demo campaign:
+  - 5,000 pages: 50 regions, 500 sites, 1,500 characters, 150 session logs and 2,800 articles.
+  - 10 players and 1,500 relations.
+  - 3 maps with 6000×4000 tiled images, 5 pin groups and 500 pins each.
+  - About 70 % of pages are open to everyone, 20 % to one to three players and 10 % to the DM only. Each page has two mentions, and a third have a secret block.
+  - A fixed seed makes every run the same.
+- **The check.** `cargo xtask perf` seeds a fresh `target/perf/data` (`--reuse` keeps it), starts the release-like e2e binary and runs `web/e2e-perf/perf.spec.ts`:
+  - *Page views.* As the DM and two players: 300 views after 20 warm-ups, timed from Node over loopback. That includes HTTP, so it is an upper bound on server time. The p95 must be under 100 ms. Home, tree and both searches are recorded too.
+  - *Map.* As a player on a 500-pin map: three rounds of wheel zooms and drags while `requestAnimationFrame` intervals are sampled. The p95 frame must be under 50 ms. A Playwright trace goes to `target/perf/map-trace.zip`.
+  - It isn't part of `ci`, because seeding takes about two minutes.
+- **The index.** The first run passed, at 61–66 ms p95. But even a player's home and title search shared a floor of about 50 ms. Statement logging traced it to one query: every tree view (page views, the tree, search, home) reads the skeleton of all of a universe's pages.
+  - `deleted_at` is stored after the large `body` and `sheet` columns, so each row walked its body's overflow pages.
+  - Migration 0010 adds a covering index, `pages_skeleton`, with `universe_id` first. It replaces `pages_by_universe`.
+  - The query went from 35 ms to 6 ms. `tests/db.rs` pins the query plan.
+
+**Results** (Windows 11, release-like build, loopback; p95):
+
+| | DM | player01 | player02 |
+|---|---|---|---|
+| Page view | 16.2 ms | 15.6 ms | 15.2 ms |
+| Home | 61.4 ms | 14.9 ms | 16.8 ms |
+| Tree | 36.0 ms | 27.3 ms | 26.6 ms |
+| Title search | 60.6 ms | 52.8 ms | 46.8 ms |
+| Full-text search | 104.9 ms | 79.1 ms | 86.0 ms |
+
+Map: 309 visible pins; frames at 16.7 ms p50 and 16.8 ms p95 (60 fps); one frame over 50 ms in 633. Seeding took 103 s after the index (298 s before), because writes rebuild the tree too.
+
+**Consequences.**
+- Page views are about six times under budget. Their cost still grows with the universe, through the tree and the nearest visible ancestor.
+- Search is now the slowest read. Full text takes 70–105 ms, most of it the title pass over the whole skeleton plus snippets. That is acceptable for typing with a 150 ms debounce. If larger campaigns need it, the next step is to cache each viewer's title list keyed by their state version.
+
 ## Admin
 
 ## Decisions made while building M1

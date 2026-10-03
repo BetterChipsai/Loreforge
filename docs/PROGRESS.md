@@ -129,9 +129,9 @@ A milestone is done only when `cargo xtask ci` is green:
 - [x] Review: 27 findings, 21 confirmed, two critical timing leaks (map changes, per-step timestamps); all fixed with regression tests (ADR-122..127)
 
 ## M8: Hardening and release
-- [ ] Security headers
+- [x] Security headers: CSP, `frame-ancestors 'none'`, Referrer-Policy, Permissions-Policy, COOP/CORP, nosniff, HSTS under https; `tests/system.rs` checks them on API, app, and error responses
 - [ ] `docs/SECURITY_REVIEW.md`, with every finding fixed
-- [ ] Backup/restore, JSON export
-- [ ] README, CONTRIBUTING, LICENSE
-- [ ] Performance check
+- [x] Backup and restore: `loreforge backup` / `restore` and Admin → Backup & export (ADR-128); the full JSON export (ADR-129); a read-only Admin → Settings screen (ADR-130); `tests/admin.rs`, `e2e/admin.spec.ts`
+- [x] README (self-hosting guide: Docker, TLS with Caddy or another proxy, configuration, backups, restore, export, upgrades, troubleshooting), CONTRIBUTING, LICENSE (AGPL-3.0)
+- [x] Performance check: `seed-demo --perf` and `cargo xtask perf`; page view p95 15–16 ms, map 60 fps with 309 pins; a covering index for the page tree (migration 0010, ADR-131)
 - [ ] Done: from the README to a running instance with an invited player, on a fresh machine

@@ -2,17 +2,144 @@
 
 A self-hosted, open-source campaign wiki for one tabletop group. The DM documents the world and the campaign, and every player sees exactly what the DM has revealed to them, down to a single paragraph.
 
-> **Status:** in development. See [docs/PROGRESS.md](docs/PROGRESS.md). A full self-hosting guide arrives with the first release (milestone M8).
+- **Pages** for characters, regions, sites, session logs and free-form articles. They have structured sheets, relations, mentions, revisions and a trash.
+- **Secrets at any level.** You can hide a whole universe, a page, a section, a single field, a paragraph, a relation or a map pin. Reveal it to all players or to some of them with one click.
+- **Maps** with floors, overlays, pin groups and deep links. Large maps are tiled.
+- **Search and a "New for you" feed** for each player, built only from what that player can see.
+- **View as player**, so you can check what someone sees before the session.
+- **English and German**, dark and light themes, and phone-friendly.
 
-## Quick start (Docker)
+The server checks every visibility rule before anything leaves it. A player's browser never receives text that player isn't allowed to read.
+
+## What you need
+
+- A machine with Docker and Docker Compose. A small VPS or a home server is enough.
+- About 1 GB of RAM, because tiling a large map image is the most memory-hungry task. Plus disk space for your images and maps.
+- For access over the internet, a domain name pointing at the machine. The bundled Caddy setup gets the TLS certificate for you.
+
+Loreforge is built for one group: a few DMs and up to about 12 players per instance.
+
+## Try it on your computer
 
 ```sh
-docker compose up --build
+git clone <this repository> loreforge
+cd loreforge
+docker compose up -d --build
+docker compose logs loreforge
 ```
 
-On first start the server prints a one-time setup link in `docker compose logs loreforge`. Open it to create the first DM account; only that link can do this. Then invite your players from **Players & invites**.
+The logs show a one-time setup link like `http://localhost:8080/setup#token=…`. Open it, then create the first DM account. Only that link can create the first account, and a restart prints a new one until an account exists.
 
-### Accounts from the command line
+Then go to **Admin → Players & invites**, create an invite and send the link to a player. They open it, choose a username and password, and they're in. New pages start out visible only to DMs; publish them with the audience control or **Reveal to all players**.
+
+## Run it on a server with HTTPS
+
+The compose file includes a `tls` profile that puts [Caddy](https://caddyserver.com/) in front of Loreforge. Caddy gets and renews a certificate automatically.
+
+1. Point your domain's DNS record (A or AAAA) at the server, and open ports 80 and 443.
+2. Next to `docker-compose.yml`, create a file named `.env`:
+
+   ```sh
+   LOREFORGE_DOMAIN=wiki.example.com
+   PUBLIC_URL=https://wiki.example.com
+   # Trust X-Forwarded-For only from the Caddy container (its fixed address in the compose network).
+   TRUSTED_PROXIES=172.28.0.10
+   # Keep the plain-http port reachable only from the server itself.
+   LOREFORGE_PORT=127.0.0.1:8080
+   ```
+
+3. Start both containers:
+
+   ```sh
+   docker compose --profile tls up -d --build
+   docker compose logs loreforge      # the setup link, now with your domain
+   ```
+
+With an `https` `PUBLIC_URL`, session cookies are marked `Secure` and the server sends HSTS.
+
+**Another reverse proxy** works too. Keep these points in mind:
+- Forward requests to port 8080.
+- Set `PUBLIC_URL` to the address people type.
+- Set `TRUSTED_PROXIES` to the proxy's address, so rate limits see real client addresses.
+- Allow request bodies as large as `MAX_MAP_UPLOAD_MB`. For example, nginx needs `client_max_body_size 200m;`.
+- The server rejects changes whose `Origin` doesn't match `PUBLIC_URL`. If saving fails with "The request was blocked because it didn't come from this site", check this setting first.
+
+## Configuration
+
+All settings are environment variables. In Docker, set them in `.env` or in `docker-compose.yml`. **Admin → Settings** shows the values in use.
+
+| Variable | Default | Meaning |
+|---|---|---|
+| `PUBLIC_URL` | `http://localhost:8080` | The address people open. It's used for links and for the CSRF check. |
+| `DATA_DIR` | `./data` (`/data` in Docker) | Where the database, images and maps live. |
+| `BIND_ADDR` | `127.0.0.1:8080` (`0.0.0.0:8080` in Docker) | The address and port the server listens on. |
+| `MAX_UPLOAD_MB` | `20` | Largest image upload. |
+| `MAX_MAP_UPLOAD_MB` | `200` | Largest map image upload. |
+| `SESSION_TTL_DAYS` | `30` | How long someone stays signed in without visiting. |
+| `TRUSTED_PROXIES` | (none) | Comma-separated addresses or networks of reverse proxies whose `X-Forwarded-For` is trusted. |
+| `LOG_FORMAT` | `pretty` | `json` for machine-readable logs. |
+| `RUST_LOG` | `info` | Log level, e.g. `warn` or `info,loreforge_server=debug`. |
+
+## Backups
+
+A backup is one `.tar` file holding a consistent snapshot of the database and every image and map tile. You can make one while the server runs.
+
+- **From the browser:** go to **Admin → Backup & export** and choose **Download backup**.
+- **From the command line**, the backup is written into the data volume:
+
+  ```sh
+  docker compose exec loreforge loreforge backup
+  # Backup written to /data/backups/loreforge-backup-20261003-201500.tar
+  docker compose cp loreforge:/data/backups/loreforge-backup-20261003-201500.tar .
+  docker compose exec loreforge rm /data/backups/loreforge-backup-20261003-201500.tar
+  ```
+
+  On Linux and macOS you can also stream it straight to a file. This is handy for a nightly cron job:
+
+  ```sh
+  docker compose exec -T loreforge loreforge backup --output - > loreforge-backup-$(date +%F).tar
+  ```
+
+  Don't use the streaming form in Windows PowerShell 5: its `>` redirection rewrites binary data.
+
+Keep backups somewhere other than the server. Treat them like the server itself: they contain the whole campaign, every secret included, and the accounts' password hashes.
+
+### Restore
+
+A restore needs an empty data directory. On a new machine:
+
+```sh
+docker compose build
+docker compose run --rm -v "$PWD/loreforge-backup.tar:/backup.tar:ro" loreforge restore /backup.tar
+docker compose up -d
+```
+
+To replace an existing instance, stop it and remove its data volume first. `docker volume ls` shows the volume's exact name:
+
+```sh
+docker compose down
+docker volume rm loreforge_loreforge-data
+```
+
+The restore checks the archive, brings the database up to the current version and ends every session, so everyone signs in again. Without Docker, run `loreforge restore <file>` with `DATA_DIR` pointing at an empty directory.
+
+### Export
+
+**Admin → Backup & export → Download export** gives you the whole campaign as one JSON document. You can read it or move it to another tool. It contains every universe, page (with revisions), relation, tag, map, layer, pin group and pin as stored, plus the accounts' names and roles. Passwords, sessions and invite links are left out. Images and tiles are only in the backup.
+
+## Upgrades
+
+1. Make a backup (see above).
+2. Get the new version, then rebuild and restart:
+
+   ```sh
+   git pull
+   docker compose up -d --build        # add --profile tls if you use it
+   ```
+
+The database is migrated automatically on start. There are no downgrades: to go back, restore the backup with the older version.
+
+## Accounts from the command line
 
 If the only DM is locked out, or you prefer a terminal:
 
@@ -22,28 +149,19 @@ docker compose exec -T loreforge loreforge reset-password --username <name> --pa
 docker compose exec loreforge loreforge create-user --username <name> --role dm
 ```
 
-A reset ends all of that account's sessions. The first account created this way must be a DM.
+A reset ends all of that account's sessions. The first account created this way must be a DM. `loreforge --help` lists every command, including `reindex`, which rebuilds search and the "New for you" feed.
+
+## Troubleshooting
+
+- **The setup link is gone from the logs.** Restart the container (`docker compose restart loreforge`). The server prints a new link as long as no account exists.
+- **Saving fails with "The request was blocked because it didn't come from this site".** `PUBLIC_URL` doesn't match the address in the browser. Use exactly the scheme, host and port people type.
+- **The log warns about plain http.** Without HTTPS on an address other than `localhost`, session cookies can't be marked `Secure`, and anyone on the network path can read them. Serve over HTTPS (see above).
+- **A big map upload fails.** Raise `MAX_MAP_UPLOAD_MB`, and also your proxy's body limit. Make sure the server has about 1 GB of free memory.
 
 ## Development
 
-You need:
-- Rust (the version is pinned in `rust-toolchain.toml`)
-- Node.js 24
-- [sqlx-cli](https://github.com/launchbadge/sqlx) 0.9
-- [cargo-deny](https://github.com/EmbarkStudios/cargo-deny)
-- Docker, for the container build
-
-```sh
-cargo run -p loreforge-server             # API on http://localhost:8080
-PUBLIC_URL=http://localhost:5173 \
-  cargo run -p loreforge-server           # …when using the Vite dev server below
-npm ci --prefix web
-npm run dev --prefix web                  # UI on http://localhost:5173, proxies /api
-cargo xtask ci                            # the full check suite (--quick skips e2e, Docker and actionlint)
-```
-
-The project conventions and commands are in [CLAUDE.md](CLAUDE.md), and the product brief is in [docs/SPEC.md](docs/SPEC.md).
+See [CONTRIBUTING.md](CONTRIBUTING.md). The product brief is [docs/SPEC.md](docs/SPEC.md), the design decisions are in [docs/DECISIONS.md](docs/DECISIONS.md), and the security review is [docs/SECURITY_REVIEW.md](docs/SECURITY_REVIEW.md).
 
 ## License
 
-AGPL-3.0-or-later.
+[AGPL-3.0-or-later](LICENSE). If you run a modified version for others, you must offer them its source code.
