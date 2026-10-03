@@ -214,7 +214,16 @@ export function SearchPanel({
         ) : state === 'error' ? (
           <div className="flex flex-col items-center gap-3 px-4 py-6 text-center text-sm">
             <p>{t('failed')}</p>
-            <Button size="sm" onClick={() => void search.refetch()}>
+            <Button
+              size="sm"
+              onClick={(event) => {
+                const button = event.currentTarget
+                void search.refetch().then((result) => {
+                  // The answer replaces this button: unless the reader moved on, go back to the box.
+                  if (!result.isError && document.activeElement === button) inputRef.current?.focus()
+                })
+              }}
+            >
               {t('retry')}
             </Button>
           </div>
@@ -222,7 +231,14 @@ export function SearchPanel({
           <div className="flex flex-col items-center gap-3 px-4 py-6 text-center text-sm">
             <p>{noResults}</p>
             {filtered ? (
-              <Button size="sm" onClick={() => setFilter(NO_FILTERS)}>
+              <Button
+                size="sm"
+                onClick={() => {
+                  setFilter(NO_FILTERS)
+                  // The results replace this button; carry on in the search box.
+                  inputRef.current?.focus()
+                }}
+              >
                 {t('clearFilters')}
               </Button>
             ) : null}

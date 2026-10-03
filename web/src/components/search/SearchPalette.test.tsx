@@ -57,6 +57,8 @@ function held() {
   return { gate, release }
 }
 
+const searches = () => GET.mock.calls.filter(([path]) => path === '/api/v1/search').length
+
 function lastSearch(): { query: Record<string, unknown>; headers: Record<string, string> } {
   const call = GET.mock.calls.filter(([path]) => path === '/api/v1/search').at(-1) as
     [string, { params: { query: Record<string, unknown> }; headers: Record<string, string> }] | undefined
@@ -301,6 +303,8 @@ describe('SearchPalette', () => {
     await user.click(clear)
     expect(await screen.findByRole('option', { name: /Dragonspire/ })).toBeVisible()
     expect(screen.getByRole('combobox', { name: 'Kind of page' })).toHaveValue('')
+    // The button is gone; the reader carries on in the search box.
+    expect(screen.getByRole('combobox', { name: 'Search pages' })).toHaveFocus()
   })
 
   it('says when nothing matches without filters', async () => {
@@ -344,15 +348,23 @@ describe('SearchPalette', () => {
         : respond([]),
     )
     renderPalette()
-    await openAndType(user, 'drag')
+    const box = await openAndType(user, 'drag')
     const retry = await screen.findByRole('button', { name: 'Try again' })
     expect(retry.previousElementSibling).toHaveTextContent(
       'The search didn’t work. Check your connection and try again.',
     )
     expect(screen.getByRole('status')).toHaveTextContent('The search didn’t work.')
 
+    // A retry that fails again leaves the reader on the button.
+    const sent = searches()
+    await user.click(retry)
+    await waitFor(() => expect(searches()).toBe(sent + 1))
+    expect(retry).toHaveFocus()
+
+    // One that works replaces it with the results, and takes the reader back to the search box.
     GET.mockImplementation(() => respond([titleHit]))
     await user.click(retry)
     expect(await screen.findByRole('option', { name: /Dragonspire/ })).toBeVisible()
+    expect(box).toHaveFocus()
   })
 })
