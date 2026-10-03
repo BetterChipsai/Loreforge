@@ -6,6 +6,7 @@ import { brand } from '@/lib/brand'
 
 import { LanguageSwitcher } from './LanguageSwitcher'
 import { MobileNav } from './MobileNav'
+import { SearchPalette } from './search/SearchPalette'
 import { SidebarNav } from './SidebarNav'
 import { ThemeSwitcher } from './ThemeSwitcher'
 import { UserMenu } from './UserMenu'
@@ -24,10 +25,16 @@ export function AppShell({ children }: { children: ReactNode }) {
       </a>
       <header className="sticky top-0 z-30 flex h-14 items-center gap-1 border-b border-line bg-bg/95 px-2 backdrop-blur-sm md:px-5">
         <MobileNav />
-        <Link to="/" className="rounded-sm px-2 py-1 font-serif text-lg font-semibold tracking-tight">
+        <Link
+          to="/"
+          className="min-w-0 truncate rounded-sm px-2 py-1 font-serif text-lg font-semibold tracking-tight"
+        >
           {brand.productName}
         </Link>
-        <div className="ml-auto flex items-center gap-1">
+        <div className="flex flex-1 justify-end md:justify-center md:px-4">
+          <SearchPalette />
+        </div>
+        <div className="flex items-center gap-1">
           <ViewAsSwitcher />
           <LanguageSwitcher />
           <ThemeSwitcher />
