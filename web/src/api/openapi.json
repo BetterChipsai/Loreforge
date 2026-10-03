@@ -1180,6 +1180,125 @@
         }
       }
     },
+    "/api/v1/home": {
+      "get": {
+        "tags": [
+          "home"
+        ],
+        "summary": "The home screen: `feed` for players (and for DMs viewing as one), `dashboard` for DMs.",
+        "operationId": "getHome",
+        "parameters": [
+          {
+            "name": "X-View-As",
+            "in": "header",
+            "description": "DMs only: the id of an active player to view the wiki as. Requests become read-only.",
+            "required": false,
+            "schema": {
+              "type": "string",
+              "format": "uuid"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "description": "The viewer's home screen.",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/HomeView"
+                }
+              }
+            }
+          },
+          "400": {
+            "description": "`X-View-As` was sent by someone who isn't a DM, or doesn't name an active player.",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorEnvelope"
+                }
+              }
+            }
+          },
+          "401": {
+            "description": "Not signed in, or the session has ended.",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorEnvelope"
+                }
+              }
+            }
+          }
+        },
+        "security": [
+          {
+            "session": []
+          }
+        ]
+      }
+    },
+    "/api/v1/home/read": {
+      "post": {
+        "tags": [
+          "home"
+        ],
+        "summary": "Marks everything read: \"New for you\" starts over from now.",
+        "operationId": "markFeedRead",
+        "parameters": [
+          {
+            "name": "X-View-As",
+            "in": "header",
+            "description": "DMs only: the id of an active player to view the wiki as. Requests become read-only.",
+            "required": false,
+            "schema": {
+              "type": "string",
+              "format": "uuid"
+            }
+          }
+        ],
+        "responses": {
+          "204": {
+            "description": "The feed now starts from this moment."
+          },
+          "400": {
+            "description": "`X-View-As` was sent by someone who isn't a DM, or doesn't name an active player.",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorEnvelope"
+                }
+              }
+            }
+          },
+          "401": {
+            "description": "Not signed in.",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorEnvelope"
+                }
+              }
+            }
+          },
+          "403": {
+            "description": "The request did not come from this site (its Origin doesn't match PUBLIC_URL), or a DM viewing as a player tried to change something (view-as is read-only).",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorEnvelope"
+                }
+              }
+            }
+          }
+        },
+        "security": [
+          {
+            "session": []
+          }
+        ]
+      }
+    },
     "/api/v1/invites": {
       "get": {
         "tags": [
@@ -5039,13 +5158,13 @@
         "tags": [
           "search"
         ],
-        "summary": "Pages whose titles match the query, among those the viewer can see.",
+        "summary": "Pages matching the query among those the viewer can see: titles first, best first; with\n`mode=full`, then pages whose text matches, each with a snippet.",
         "operationId": "searchPages",
         "parameters": [
           {
             "name": "q",
             "in": "query",
-            "description": "What to look for. Matching ignores case and accents.",
+            "description": "What to look for. Matching ignores case and accents; full text matches every word, the last\none as a prefix.",
             "required": false,
             "schema": {
               "type": "string"
@@ -5114,7 +5233,7 @@
         ],
         "responses": {
           "200": {
-            "description": "Matching pages, best first.",
+            "description": "Matching pages: title matches first, then (mode=full) text matches with snippets.",
             "content": {
               "application/json": {
                 "schema": {
@@ -8152,6 +8271,51 @@
           }
         }
       },
+      "DashboardItemView": {
+        "type": "object",
+        "description": "A page on the DM's dashboard.",
+        "required": [
+          "page",
+          "universe",
+          "updatedAt"
+        ],
+        "properties": {
+          "page": {
+            "$ref": "#/components/schemas/PageLinkView"
+          },
+          "universe": {
+            "$ref": "#/components/schemas/UniverseLinkView"
+          },
+          "updatedAt": {
+            "type": "string",
+            "format": "date-time"
+          }
+        }
+      },
+      "DashboardView": {
+        "type": "object",
+        "description": "The DM's home.",
+        "required": [
+          "drafts",
+          "recentEdits"
+        ],
+        "properties": {
+          "drafts": {
+            "type": "array",
+            "items": {
+              "$ref": "#/components/schemas/DashboardItemView"
+            },
+            "description": "Pages no player can see yet (their effective audience is DM only), last changed first."
+          },
+          "recentEdits": {
+            "type": "array",
+            "items": {
+              "$ref": "#/components/schemas/DashboardItemView"
+            },
+            "description": "Pages by when they were last changed, newest first."
+          }
+        }
+      },
       "DateParts": {
         "type": "object",
         "description": "The structured form of a date. Months and days are optional (\"the year 1492\"). They are read as\nany whole number and checked afterwards, so a month of 300 is an invalid date in the field it\nwas sent for, not a malformed request.",
@@ -8424,6 +8588,72 @@
           }
         }
       },
+      "FeedItemView": {
+        "type": "object",
+        "description": "A page in \"New for you\".",
+        "required": [
+          "page",
+          "universe",
+          "updatedAt"
+        ],
+        "properties": {
+          "page": {
+            "$ref": "#/components/schemas/PageLinkView"
+          },
+          "universe": {
+            "$ref": "#/components/schemas/UniverseLinkView"
+          },
+          "summary": {
+            "type": [
+              "string",
+              "null"
+            ]
+          },
+          "updatedAt": {
+            "type": "string",
+            "format": "date-time",
+            "description": "When what the viewer can see of the page last changed."
+          }
+        }
+      },
+      "FeedView": {
+        "type": "object",
+        "description": "A player's home.",
+        "required": [
+          "newForYou",
+          "more"
+        ],
+        "properties": {
+          "newForYou": {
+            "type": "array",
+            "items": {
+              "$ref": "#/components/schemas/FeedItemView"
+            },
+            "description": "Pages whose visible content changed since the feed starts, newest first."
+          },
+          "more": {
+            "type": "boolean",
+            "description": "More pages changed than are listed."
+          },
+          "previouslyOn": {
+            "oneOf": [
+              {
+                "type": "null"
+              },
+              {
+                "$ref": "#/components/schemas/RecapView"
+              }
+            ]
+          },
+          "yourCharacters": {
+            "type": "array",
+            "items": {
+              "$ref": "#/components/schemas/PageLinkView"
+            },
+            "description": "Visible player-character pages whose player account is the viewer, by title."
+          }
+        }
+      },
       "GatedAccount": {
         "type": "object",
         "description": "A gated player account.",
@@ -8668,6 +8898,42 @@
           "relation",
           "relationNote"
         ]
+      },
+      "HomeView": {
+        "type": "object",
+        "description": "The home screen for one viewer: `feed` for players (and DMs viewing as one), `dashboard` for\nDMs.",
+        "required": [
+          "universes"
+        ],
+        "properties": {
+          "feed": {
+            "oneOf": [
+              {
+                "type": "null"
+              },
+              {
+                "$ref": "#/components/schemas/FeedView"
+              }
+            ]
+          },
+          "dashboard": {
+            "oneOf": [
+              {
+                "type": "null"
+              },
+              {
+                "$ref": "#/components/schemas/DashboardView"
+              }
+            ]
+          },
+          "universes": {
+            "type": "array",
+            "items": {
+              "$ref": "#/components/schemas/UniverseView"
+            },
+            "description": "The universes the viewer can see, each with its home page if the viewer can see it."
+          }
+        }
       },
       "ImageFile": {
         "type": "string",
@@ -9627,6 +9893,14 @@
               }
             ]
           },
+          "updatedAt": {
+            "type": [
+              "string",
+              "null"
+            ],
+            "format": "date-time",
+            "description": "When what this viewer can see of the page last changed (SPEC §7): edits the viewer can't\nsee never move it. Absent until the page's derived state is built for the viewer."
+          },
           "body": {
             "oneOf": [
               {
@@ -10069,6 +10343,31 @@
         "type": "string",
         "format": "date",
         "description": "A real-world date (`YYYY-MM-DD`)."
+      },
+      "RecapView": {
+        "type": "object",
+        "description": "The latest session recap the viewer may see (\"Previously on…\").",
+        "required": [
+          "page",
+          "excerpt"
+        ],
+        "properties": {
+          "page": {
+            "$ref": "#/components/schemas/PageLinkView"
+          },
+          "number": {
+            "type": [
+              "integer",
+              "null"
+            ],
+            "format": "int64",
+            "description": "The session number, when the viewer may see it."
+          },
+          "excerpt": {
+            "type": "string",
+            "description": "The start of the recap as plain text (the page holds all of it)."
+          }
+        }
       },
       "RegionAtTheTable": {
         "type": "object",
@@ -10754,6 +11053,13 @@
               "string",
               "null"
             ]
+          },
+          "snippet": {
+            "type": [
+              "string",
+              "null"
+            ],
+            "description": "Full-text hits only: the text around the match, on one line. Each matched word is wrapped\nin the private-use characters U+E000 (start) and U+E001 (end), which never occur in indexed\ntext; show them as highlighting, and the rest as plain text."
           }
         }
       },
@@ -12217,6 +12523,10 @@
     {
       "name": "search",
       "description": "Search over the pages the viewer can see."
+    },
+    {
+      "name": "home",
+      "description": "The home screen: a player's feed or the DM's dashboard."
     },
     {
       "name": "tags",

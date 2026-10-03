@@ -233,6 +233,40 @@ export interface paths {
         patch?: never;
         trace?: never;
     };
+    "/api/v1/home": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        /** The home screen: `feed` for players (and for DMs viewing as one), `dashboard` for DMs. */
+        get: operations["getHome"];
+        put?: never;
+        post?: never;
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/api/v1/home/read": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get?: never;
+        put?: never;
+        /** Marks everything read: "New for you" starts over from now. */
+        post: operations["markFeedRead"];
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
     "/api/v1/invites": {
         parameters: {
             query?: never;
@@ -715,7 +749,10 @@ export interface paths {
             path?: never;
             cookie?: never;
         };
-        /** Pages whose titles match the query, among those the viewer can see. */
+        /**
+         * Pages matching the query among those the viewer can see: titles first, best first; with
+         *     `mode=full`, then pages whose text matches, each with a snippet.
+         */
         get: operations["searchPages"];
         put?: never;
         post?: never;
@@ -1363,6 +1400,20 @@ export interface components {
             invite: components["schemas"]["InviteView"];
             url: string;
         };
+        /** @description A page on the DM's dashboard. */
+        DashboardItemView: {
+            page: components["schemas"]["PageLinkView"];
+            universe: components["schemas"]["UniverseLinkView"];
+            /** Format: date-time */
+            updatedAt: string;
+        };
+        /** @description The DM's home. */
+        DashboardView: {
+            /** @description Pages no player can see yet (their effective audience is DM only), last changed first. */
+            drafts: components["schemas"]["DashboardItemView"][];
+            /** @description Pages by when they were last changed, newest first. */
+            recentEdits: components["schemas"]["DashboardItemView"][];
+        };
         /**
          * @description The structured form of a date. Months and days are optional ("the year 1492"). They are read as
          *     any whole number and checked afterwards, so a month of 300 is an invalid date in the field it
@@ -1430,6 +1481,27 @@ export interface components {
             /** @description `group.field`, e.g. `quickFacts.status`. */
             key: string;
             value: components["schemas"]["FactValue"];
+        };
+        /** @description A page in "New for you". */
+        FeedItemView: {
+            page: components["schemas"]["PageLinkView"];
+            universe: components["schemas"]["UniverseLinkView"];
+            summary?: string | null;
+            /**
+             * Format: date-time
+             * @description When what the viewer can see of the page last changed.
+             */
+            updatedAt: string;
+        };
+        /** @description A player's home. */
+        FeedView: {
+            /** @description Pages whose visible content changed since the feed starts, newest first. */
+            newForYou: components["schemas"]["FeedItemView"][];
+            /** @description More pages changed than are listed. */
+            more: boolean;
+            previouslyOn?: null | components["schemas"]["RecapView"];
+            /** @description Visible player-character pages whose player account is the viewer, by title. */
+            yourCharacters?: components["schemas"]["PageLinkView"][];
         };
         /** @description A gated player account. */
         GatedAccount: {
@@ -1545,6 +1617,16 @@ export interface components {
         };
         /** @enum {string} */
         HiddenKind: "page" | "secretBlock" | "section" | "field" | "relation" | "relationNote";
+        /**
+         * @description The home screen for one viewer: `feed` for players (and DMs viewing as one), `dashboard` for
+         *     DMs.
+         */
+        HomeView: {
+            feed?: null | components["schemas"]["FeedView"];
+            dashboard?: null | components["schemas"]["DashboardView"];
+            /** @description The universes the viewer can see, each with its home page if the viewer can see it. */
+            universes: components["schemas"]["UniverseView"][];
+        };
         /**
          * Format: binary
          * @description The bytes of an image file.
@@ -1869,6 +1951,12 @@ export interface components {
             slug: string;
             summary?: string | null;
             image?: null | components["schemas"]["PageImage"];
+            /**
+             * Format: date-time
+             * @description When what this viewer can see of the page last changed (SPEC §7): edits the viewer can't
+             *     see never move it. Absent until the page's derived state is built for the viewer.
+             */
+            updatedAt?: string | null;
             body?: null | components["schemas"]["RichTextDoc"];
             sheet?: null | components["schemas"]["Sheet"];
             tags?: components["schemas"]["TagView"][];
@@ -1983,6 +2071,17 @@ export interface components {
          * @description A real-world date (`YYYY-MM-DD`).
          */
         RealDate: string;
+        /** @description The latest session recap the viewer may see ("Previously on…"). */
+        RecapView: {
+            page: components["schemas"]["PageLinkView"];
+            /**
+             * Format: int64
+             * @description The session number, when the viewer may see it.
+             */
+            number?: number | null;
+            /** @description The start of the recap as plain text (the page holds all of it). */
+            excerpt: string;
+        };
         /** @description At the table: what the party can hear and chase right now. */
         RegionAtTheTable: {
             /** @description Absent: inherits the page's audience. Only ever sent to DMs. */
@@ -2212,6 +2311,12 @@ export interface components {
             /** Format: uuid */
             universeId: string;
             summary?: string | null;
+            /**
+             * @description Full-text hits only: the text around the match, on one line. Each matched word is wrapped
+             *     in the private-use characters U+E000 (start) and U+E001 (end), which never occur in indexed
+             *     text; show them as highlighting, and the rest as plain text.
+             */
+            snippet?: string | null;
         };
         /** @description A secret block's effective audience, for the editor's indicator (INV-3). */
         SecretBlockView: {
@@ -3517,6 +3622,95 @@ export interface operations {
             };
             /** @description The database is not reachable. */
             503: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorEnvelope"];
+                };
+            };
+        };
+    };
+    getHome: {
+        parameters: {
+            query?: never;
+            header?: {
+                /** @description DMs only: the id of an active player to view the wiki as. Requests become read-only. */
+                "X-View-As"?: string;
+            };
+            path?: never;
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description The viewer's home screen. */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["HomeView"];
+                };
+            };
+            /** @description `X-View-As` was sent by someone who isn't a DM, or doesn't name an active player. */
+            400: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorEnvelope"];
+                };
+            };
+            /** @description Not signed in, or the session has ended. */
+            401: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorEnvelope"];
+                };
+            };
+        };
+    };
+    markFeedRead: {
+        parameters: {
+            query?: never;
+            header?: {
+                /** @description DMs only: the id of an active player to view the wiki as. Requests become read-only. */
+                "X-View-As"?: string;
+            };
+            path?: never;
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description The feed now starts from this moment. */
+            204: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content?: never;
+            };
+            /** @description `X-View-As` was sent by someone who isn't a DM, or doesn't name an active player. */
+            400: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorEnvelope"];
+                };
+            };
+            /** @description Not signed in. */
+            401: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorEnvelope"];
+                };
+            };
+            /** @description The request did not come from this site (its Origin doesn't match PUBLIC_URL), or a DM viewing as a player tried to change something (view-as is read-only). */
+            403: {
                 headers: {
                     [name: string]: unknown;
                 };
@@ -6306,7 +6500,10 @@ export interface operations {
     searchPages: {
         parameters: {
             query?: {
-                /** @description What to look for. Matching ignores case and accents. */
+                /**
+                 * @description What to look for. Matching ignores case and accents; full text matches every word, the last
+                 *     one as a prefix.
+                 */
                 q?: string;
                 mode?: "titles" | "full";
                 /** @description Only pages of this kind. */
@@ -6325,7 +6522,7 @@ export interface operations {
         };
         requestBody?: never;
         responses: {
-            /** @description Matching pages, best first. */
+            /** @description Matching pages: title matches first, then (mode=full) text matches with snippets. */
             200: {
                 headers: {
                     [name: string]: unknown;
