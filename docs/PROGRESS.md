@@ -128,7 +128,7 @@ A milestone is done only when `cargo xtask ci` is green:
 - [x] Done (e2e): `e2e/search.spec.ts`: a reveal to A shows on A's home and in A's search; B's home, page and search answers stay byte-identical
 - [x] Review: 27 findings, 21 confirmed, two critical timing leaks (map changes, per-step timestamps); all fixed with regression tests (ADR-122..127)
 
-## M8: Hardening and release
+## M8: Hardening and release ✅ (2026-10-03)
 - [x] Security headers: CSP, `frame-ancestors 'none'`, Referrer-Policy, Permissions-Policy, COOP/CORP, nosniff, HSTS under https; `tests/system.rs` checks them on API, app, and error responses
 - [x] `docs/SECURITY_REVIEW.md`: seven independent reviewers with adversarial verification; 16 findings, 11 confirmed, none critical and no working leak; all fixed with regression tests (ADR-132)
 - [x] Backup and restore: `loreforge backup` / `restore` and Admin → Backup & export (ADR-128); the full JSON export (ADR-129); a read-only Admin → Settings screen (ADR-130); `tests/admin.rs`, `e2e/admin.spec.ts`
