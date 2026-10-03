@@ -168,25 +168,61 @@ async fn non_get_on_the_spa_is_405_with_allow() {
 
 #[tokio::test]
 async fn security_headers_are_present() {
+    // SPEC §11 headers on every kind of response: API JSON, the app's HTML, and errors of both.
     let app = TestApp::new().await;
-    let response = app.get("/api/v1/health").await;
-    assert_eq!(header(&response, "x-content-type-options"), Some("nosniff"));
-    assert_eq!(header(&response, "x-frame-options"), Some("DENY"));
-    assert_eq!(
-        header(&response, "referrer-policy"),
-        Some("strict-origin-when-cross-origin")
-    );
-    assert!(
-        header(&response, "content-security-policy")
-            .unwrap()
-            .contains("default-src 'none'")
-    );
-    assert!(header(&response, "strict-transport-security").is_none());
+    for uri in [
+        "/api/v1/health",
+        "/",
+        "/p/some-page",
+        "/api/v1/no-such-thing",
+        "/assets/missing.js",
+    ] {
+        let response = app.get(uri).await;
+        assert_eq!(
+            header(&response, "x-content-type-options"),
+            Some("nosniff"),
+            "{uri}"
+        );
+        assert_eq!(header(&response, "x-frame-options"), Some("DENY"), "{uri}");
+        assert_eq!(
+            header(&response, "referrer-policy"),
+            Some("strict-origin-when-cross-origin"),
+            "{uri}"
+        );
+        assert_eq!(
+            header(&response, "permissions-policy"),
+            Some("camera=(), microphone=(), geolocation=(), payment=(), usb=()"),
+            "{uri}"
+        );
+        assert_eq!(
+            header(&response, "cross-origin-opener-policy"),
+            Some("same-origin"),
+            "{uri}"
+        );
+        assert_eq!(
+            header(&response, "cross-origin-resource-policy"),
+            Some("same-origin"),
+            "{uri}"
+        );
+        let csp = header(&response, "content-security-policy").unwrap();
+        assert!(csp.contains("frame-ancestors 'none'"), "{uri}: {csp}");
+        assert!(csp.contains("base-uri 'none'"), "{uri}: {csp}");
+        if header(&response, "content-type").is_some_and(|kind| kind.starts_with("text/html")) {
+            assert!(csp.contains("script-src 'self'"), "{uri}: {csp}");
+        } else {
+            assert!(csp.contains("default-src 'none'"), "{uri}: {csp}");
+        }
+        // HSTS only means something over TLS.
+        assert!(header(&response, "strict-transport-security").is_none(), "{uri}");
+    }
 
     let tls = TestApp::with_env(&[("PUBLIC_URL", "https://wiki.example.com")]).await;
-    let response = tls.get("/api/v1/health").await;
-    assert_eq!(
-        header(&response, "strict-transport-security"),
-        Some("max-age=31536000")
-    );
+    for uri in ["/api/v1/health", "/"] {
+        let response = tls.get(uri).await;
+        assert_eq!(
+            header(&response, "strict-transport-security"),
+            Some("max-age=31536000"),
+            "{uri}"
+        );
+    }
 }
