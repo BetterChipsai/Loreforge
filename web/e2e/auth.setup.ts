@@ -32,7 +32,7 @@ setup('first-run setup creates the first DM account', async ({ page }) => {
   await page.getByLabel('Repeat the password').fill(PASSWORD)
   await page.getByRole('button', { name: 'Create DM account' }).click()
 
-  await expect(page.getByRole('heading', { level: 1, name: 'Welcome to Loreforge' })).toBeVisible()
+  await expect(page.getByRole('heading', { level: 1, name: 'Dashboard' })).toBeVisible()
   mkdirSync(dirname(dmState), { recursive: true })
   await page.context().storageState({ path: dmState })
 })

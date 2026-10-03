@@ -5,7 +5,7 @@ test.describe('app shell', () => {
     const health = await page.request.get('/api/v1/health')
     expect(health.ok()).toBe(true)
     await page.goto('/')
-    await expect(page.getByRole('heading', { level: 1, name: 'Welcome to Loreforge' })).toBeVisible()
+    await expect(page.getByRole('heading', { level: 1, name: 'Dashboard' })).toBeVisible()
     await expect(page).toHaveTitle('Loreforge')
     await expectAccessible(page)
   })
@@ -39,12 +39,12 @@ test.describe('app shell', () => {
     await page.goto('/')
     await page.getByRole('button', { name: /Language/ }).click()
     await page.getByRole('menuitemradio', { name: 'Deutsch' }).click()
-    await expect(page.getByRole('heading', { level: 1, name: 'Willkommen bei Loreforge' })).toBeVisible()
+    await expect(page.getByRole('heading', { level: 1, name: 'Übersicht' })).toBeVisible()
     await expect(page.locator('html')).toHaveAttribute('lang', 'de')
     await expectAccessible(page)
 
     await page.reload()
-    await expect(page.getByRole('heading', { level: 1, name: 'Willkommen bei Loreforge' })).toBeVisible()
+    await expect(page.getByRole('heading', { level: 1, name: 'Übersicht' })).toBeVisible()
   })
 
   test('shows a not-found page for unknown routes', async ({ page }) => {
@@ -53,7 +53,7 @@ test.describe('app shell', () => {
     await expect(page).toHaveTitle('Page not found · Loreforge')
     await expectAccessible(page)
     await page.getByRole('link', { name: 'Go to the home page' }).click()
-    await expect(page.getByRole('heading', { level: 1, name: 'Welcome to Loreforge' })).toBeVisible()
+    await expect(page.getByRole('heading', { level: 1, name: 'Dashboard' })).toBeVisible()
     await expect(page).toHaveTitle('Loreforge')
     await expect(page.locator('#main')).toBeFocused()
   })
