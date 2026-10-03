@@ -87,7 +87,11 @@ test("a reveal reaches the player's feed and search, and changes nothing for the
     )
     .toBe(1)
   await expectAccessible(miraPage)
-  await miraPage.keyboard.press(process.platform === 'darwin' ? 'Meta+k' : 'Control+k')
+  // The shortcut the app chose for the platform the browser reports (not the host's), as the
+  // header's button announces it: "Control+K", or "Meta+K" on Apple devices.
+  const shortcut = await miraPage.getByRole('button', { name: 'Search…' }).getAttribute('aria-keyshortcuts')
+  expect(shortcut).toMatch(/^(Control|Meta)\+K$/)
+  await miraPage.keyboard.press((shortcut ?? '').replace(/K$/, 'k'))
   const palette = miraPage.getByRole('dialog', { name: 'Search' })
   await palette.getByLabel('Search pages', { exact: true }).fill(word)
   const hit = palette.getByRole('option', { name: new RegExp(title) })
