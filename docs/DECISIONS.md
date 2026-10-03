@@ -427,6 +427,26 @@ How ADR-039 was built:
 
 **Decision.** Keep `unicode61` as the only full-text index. Titles already match anywhere inside the title (title search uses substring matching), so a page named "Feuerdrachenhort" is found by "drachen". Infix matches in body text don't justify a second per-viewer table six times the size, with worse snippets and no short queries. If groups ask for it, the way forward is a trigram side table consulted only when the word index finds too little, under the same per-viewer and narrowing rules.
 
+### ADR-127 What the M7 review changed (M7)
+A five-dimension review (leaks, derive service, server, web, spec) with an adversarial verifier per finding found 27 issues; 21 were confirmed. Four confirmed findings described one critical timing leak, and a fifth was a second critical leak. Both are fixed:
+- **Map changes reached no one's derived state** (ADR-122). Revealing, hiding or deleting a map changed what a map field shows, but no page was re-derived. A player's `updatedAt` and "New for you" caught up at the DM's next edit to that page, even an edit the player couldn't see, and so disclosed when it happened.
+- **One timestamp per job step** (ADR-123). Pages that one event queued got the time of the step that derived them, so a new player could count the hidden pages between steps. Every page is now stamped with the time of the event that queued it.
+
+Also fixed, each with a regression test:
+- **Search.** Option values and relation kinds are found by their en/de names (ADR-124). "ß" and "ss" find each other in text as they do in titles (ADR-125). The trigram evaluation is recorded (ADR-126).
+- **Tests.**
+  - The invisible-mutation suite and the home tests drain the derive queue before comparing.
+  - Narrowing tests check that the player's full-text table lost the hidden pages' rows, not just that searches miss them.
+  - `predicates.rs` plants stale state and full-text rows and checks the live-visibility SQL of full-text search and the feed directly.
+- **Unreadable pages.** A page whose stored content can't be read back can again be trashed and purged. Restoring one from the trash still answers 500, as before M7, because the reply is the page view (ADR-117).
+- **Web.**
+  - The search palette shows, and Enter opens, only results for the query and filters on screen.
+  - "Clear filters" and "Try again" return focus to the search box.
+  - "Yesterday" and "n days ago" count calendar days.
+  - The empty "Your character" text says which field the DM fills in, and that the page must be shared too.
+  - The e2e test opens the palette with the shortcut the page announces (`aria-keyshortcuts`), not one guessed from the host OS.
+- **Docs.** ADR-015 now describes how index rows are checked (the viewer's own rows, live visibility in SQL, a domain re-check). PROGRESS lists M7 as done.
+
 ## Admin
 
 ## Decisions made while building M1
