@@ -50,3 +50,23 @@ async fn nested_writer_acquisition_fails_fast() {
     assert!(matches!(second, Err(sqlx::Error::PoolTimedOut)), "{second:?}");
     assert!(started.elapsed() < WRITER_ACQUIRE_TIMEOUT + Duration::from_secs(2));
 }
+
+#[tokio::test]
+async fn the_page_tree_is_read_from_its_covering_index() {
+    // Every tree view reads these columns (repo::pages::skeleton) for all of a universe's pages.
+    // Read from the table, each row walks its body's overflow pages: about six times slower at
+    // 5,000 pages (ADR-131).
+    let app = TestApp::new().await;
+    let plan: Vec<(i64, i64, i64, String)> = sqlx::query_as(
+        "EXPLAIN QUERY PLAN SELECT id, parent_id, kind, title, slug, audience_kind, audience_players,
+                deleted_at FROM pages WHERE universe_id = x'00'",
+    )
+    .fetch_all(&app.db.reader)
+    .await
+    .unwrap();
+    let details: Vec<&str> = plan.iter().map(|(_, _, _, detail)| detail.as_str()).collect();
+    assert_eq!(
+        details,
+        ["SEARCH pages USING COVERING INDEX pages_skeleton (universe_id=?)"]
+    );
+}
