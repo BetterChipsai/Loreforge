@@ -173,6 +173,11 @@ pub async fn login(
         .await?
         .filter(|user| user.active)
         .ok_or_else(ApiError::invalid_credentials)?;
+    // A change or reset may have replaced the password while it was being checked; only the
+    // credential still stored under the write lock may start a session.
+    if users::password_hash(&mut *tx, account.id).await? != account.password_hash {
+        return Err(ApiError::invalid_credentials());
+    }
     let token = session::start(&mut tx, &state.config, user.id).await?;
     tx.commit().await?;
     signed_in(&state, &token, &user)

@@ -3,12 +3,13 @@
 //! against a dummy hash so response timing does not reveal which accounts exist.
 
 use std::sync::Arc;
+use std::sync::atomic::{AtomicUsize, Ordering};
 use std::time::Duration;
 
 use argon2::password_hash::phc::PasswordHash;
 use argon2::password_hash::{PasswordHasher as _, PasswordVerifier as _};
 use argon2::{Algorithm, Argon2, Params, Version};
-use tokio::sync::Semaphore;
+use tokio::sync::{OwnedSemaphorePermit, Semaphore};
 
 use crate::http::ApiError;
 
@@ -18,7 +19,7 @@ const ITERATIONS: u32 = 2;
 const LANES: u32 = 1;
 
 /// How many hashes may run at once (each needs `MEMORY_KIB`).
-const CONCURRENT_HASHES: usize = 4;
+const CONCURRENT_HASHES: u32 = 4;
 /// How long a request waits for a hashing slot before getting a 429.
 const QUEUE_TIMEOUT: Duration = Duration::from_secs(5);
 
@@ -30,6 +31,8 @@ fn argon2() -> Argon2<'static> {
 #[derive(Debug, Clone)]
 pub struct Passwords {
     permits: Arc<Semaphore>,
+    /// How many hashes are waiting for a slot.
+    queued: Arc<AtomicUsize>,
     dummy_hash: Arc<String>,
 }
 
@@ -46,9 +49,24 @@ impl Passwords {
             .expect("argon2 hashing succeeds")
             .to_string();
         Self {
-            permits: Arc::new(Semaphore::new(CONCURRENT_HASHES)),
+            permits: Arc::new(Semaphore::new(CONCURRENT_HASHES as usize)),
+            queued: Arc::new(AtomicUsize::new(0)),
             dummy_hash: Arc::new(dummy_hash),
         }
+    }
+
+    /// Takes every hashing slot until the permit is dropped, so other hashes wait (tests: stop a
+    /// request between reading a stored hash and checking a password against it).
+    pub async fn hold(&self) -> Result<OwnedSemaphorePermit, ApiError> {
+        Arc::clone(&self.permits)
+            .acquire_many_owned(CONCURRENT_HASHES)
+            .await
+            .map_err(ApiError::internal)
+    }
+
+    /// How many hashes are waiting for a slot.
+    pub fn queued(&self) -> usize {
+        self.queued.load(Ordering::SeqCst)
     }
 
     pub async fn hash(&self, password: String) -> Result<String, ApiError> {
@@ -82,12 +100,29 @@ impl Passwords {
         Ok(exists && matches)
     }
 
-    async fn acquire(&self) -> Result<tokio::sync::OwnedSemaphorePermit, ApiError> {
+    async fn acquire(&self) -> Result<OwnedSemaphorePermit, ApiError> {
+        let _waiting = Waiting::join(&self.queued);
         match tokio::time::timeout(QUEUE_TIMEOUT, Arc::clone(&self.permits).acquire_owned()).await {
             Ok(Ok(permit)) => Ok(permit),
             Ok(Err(closed)) => Err(ApiError::internal(closed)),
             Err(_elapsed) => Err(ApiError::busy()),
         }
+    }
+}
+
+/// Counts one hash as waiting for as long as it lives, also when the request is cancelled.
+struct Waiting<'a>(&'a AtomicUsize);
+
+impl<'a> Waiting<'a> {
+    fn join(queued: &'a AtomicUsize) -> Self {
+        queued.fetch_add(1, Ordering::SeqCst);
+        Self(queued)
+    }
+}
+
+impl Drop for Waiting<'_> {
+    fn drop(&mut self) {
+        self.0.fetch_sub(1, Ordering::SeqCst);
     }
 }
 

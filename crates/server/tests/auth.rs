@@ -5,14 +5,17 @@
 mod common;
 
 use std::net::SocketAddr;
+use std::time::Duration;
 
 use axum::body::Body;
 use axum::http::{Method, Request, StatusCode};
 use common::{
     Actor, ORIGIN, Options, PASSWORD, TestApp, World, assert_error, body_json, header, session_cookie,
 };
+use loreforge_domain::accounts::Username;
 use loreforge_server::auth::limits::RateLimitConfig;
 use serde_json::json;
+use tower::ServiceExt;
 
 #[tokio::test]
 async fn first_run_setup_creates_the_first_dm_once() {
@@ -143,6 +146,49 @@ async fn login_succeeds_and_failures_look_identical() {
     let unknown_user = body_json(app.login("nobody-here", "wrong password!").await).await;
     assert_eq!(wrong_password, unknown_user);
     assert_eq!(wrong_password["error"]["code"], "invalid_credentials");
+}
+
+#[tokio::test]
+async fn a_password_replaced_while_a_login_checks_it_no_longer_signs_in() {
+    let world = World::new().await;
+    let app = &world.app;
+    // With every hashing slot taken, a login reads the stored hash and then waits to check it.
+    let held = app.state.passwords.hold().await.unwrap();
+    let request = Request::post("/api/v1/auth/login")
+        .header("origin", ORIGIN)
+        .header("content-type", "application/json")
+        .body(Body::from(
+            json!({"username": "player-a", "password": PASSWORD}).to_string(),
+        ))
+        .unwrap();
+    let login = tokio::spawn(app.router.clone().oneshot(request));
+    tokio::time::timeout(Duration::from_secs(5), async {
+        while app.state.passwords.queued() == 0 {
+            tokio::time::sleep(Duration::from_millis(1)).await;
+        }
+    })
+    .await
+    .unwrap();
+
+    // Meanwhile the old password is replaced (here from the shell, which has its own hasher),
+    // which is meant to lock out whoever knew it.
+    let username = Username::parse("player-a").unwrap();
+    loreforge_server::commands::reset_account_password(
+        &app.db,
+        &app.state.config,
+        &username,
+        Some("a brand new password".to_owned()),
+    )
+    .await
+    .unwrap();
+    let before = app.snapshot().await;
+    drop(held);
+
+    let response = login.await.unwrap().unwrap();
+    assert_error(response, StatusCode::UNAUTHORIZED, "invalid_credentials").await;
+    assert_eq!(app.snapshot().await, before, "no session was started");
+    let fresh = app.login("player-a", "a brand new password").await;
+    assert_eq!(fresh.status(), StatusCode::OK);
 }
 
 #[tokio::test]
