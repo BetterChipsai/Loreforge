@@ -1,1 +1,53 @@
-{}
+{
+  "player": {
+    "title": "Willkommen bei {{product}}",
+    "intro": "Was sich seit deinem letzten Besuch geändert hat und wo die Geschichte stehen geblieben ist.",
+    "empty": "Mit dir wurde noch nichts geteilt. Deine SL gibt im Lauf der Kampagne Seiten frei."
+  },
+  "dashboard": {
+    "title": "Übersicht",
+    "intro": "Deine Entwürfe, deine letzten Änderungen und der schnelle Weg zu neuen Seiten.",
+    "empty": "Noch keine Universen. Lege das erste an, um zu schreiben.",
+    "createUniverse": "Universum anlegen"
+  },
+  "character": {
+    "title_one": "Deine Figur",
+    "title_other": "Deine Figuren",
+    "empty": "Mit deinem Konto ist noch keine Figur verknüpft. Bitte deine SL, dich bei deiner Figur als Spieler einzutragen."
+  },
+  "recap": {
+    "title": "Was bisher geschah",
+    "session": "Sitzung {{number}}",
+    "readMore": "Ganze Zusammenfassung lesen",
+    "empty": "Noch keine Zusammenfassungen. Die neueste erscheint hier, sobald deine SL sie freigibt."
+  },
+  "feed": {
+    "title": "Neu für dich",
+    "markAllRead": "Alles als gelesen markieren",
+    "marked": "Alles ist als gelesen markiert.",
+    "readOnly": "Nur der Spieler selbst kann das als gelesen markieren: Die Spieleransicht ist schreibgeschützt.",
+    "empty": "Du bist auf dem neuesten Stand. Seiten, die deine SL für dich freigibt oder ändert, erscheinen hier.",
+    "more": "Es hat sich mehr geändert, als hier Platz hat. Markiere alles als gelesen, um neu anzufangen."
+  },
+  "quickCreate": {
+    "title": "Schnell anlegen",
+    "universe": "Anlegen in",
+    "place": "Neue Region oder neuer Ort",
+    "character": "Neue Figur",
+    "session": "Neues Sitzungsprotokoll",
+    "article": "Neuer Artikel"
+  },
+  "drafts": {
+    "title": "Entwürfe",
+    "intro": "Seiten, die noch kein Spieler sieht. Gib sie frei, sobald die Gruppe davon erfahren soll.",
+    "empty": "Keine Entwürfe. Neue Seiten bleiben hier, bis du sie freigibst."
+  },
+  "recentEdits": {
+    "title": "Zuletzt bearbeitet",
+    "empty": "Noch keine Seiten. Leg die erste über „Schnell anlegen“ an."
+  },
+  "universes": {
+    "title": "Universen",
+    "openHome": "Startseite öffnen: {{title}}"
+  }
+}

@@ -1,1 +1,53 @@
-{}
+{
+  "player": {
+    "title": "Welcome to {{product}}",
+    "intro": "What changed since your last visit, and where the story left off.",
+    "empty": "Nothing has been shared with you yet. Your DM reveals pages as the campaign goes on."
+  },
+  "dashboard": {
+    "title": "Dashboard",
+    "intro": "Your drafts, your latest edits and quick ways to add pages.",
+    "empty": "No universes yet. Create the first one to start writing.",
+    "createUniverse": "Create a universe"
+  },
+  "character": {
+    "title_one": "Your character",
+    "title_other": "Your characters",
+    "empty": "No character is linked to your account yet. Ask your DM to set you as the player of yours."
+  },
+  "recap": {
+    "title": "Previously on…",
+    "session": "Session {{number}}",
+    "readMore": "Read the full recap",
+    "empty": "No session recaps yet. The latest one shows up here once your DM shares it."
+  },
+  "feed": {
+    "title": "New for you",
+    "markAllRead": "Mark all read",
+    "marked": "Marked everything read.",
+    "readOnly": "Only the player can mark these read: viewing as a player is read-only.",
+    "empty": "You’re all caught up. Pages your DM shares or changes for you show up here.",
+    "more": "More pages changed than fit here. Mark all read to start fresh."
+  },
+  "quickCreate": {
+    "title": "Quick create",
+    "universe": "Create in",
+    "place": "New region or site",
+    "character": "New character",
+    "session": "New session log",
+    "article": "New article"
+  },
+  "drafts": {
+    "title": "Drafts",
+    "intro": "Pages no player can see yet. Publish them when the party should know.",
+    "empty": "No drafts. New pages stay here until you publish them."
+  },
+  "recentEdits": {
+    "title": "Recent edits",
+    "empty": "No pages yet. Use quick create to write the first one."
+  },
+  "universes": {
+    "title": "Universes",
+    "openHome": "Open the home page: {{title}}"
+  }
+}
