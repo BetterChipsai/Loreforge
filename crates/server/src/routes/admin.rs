@@ -13,6 +13,7 @@ use crate::auth::RequireDm;
 use crate::backup;
 use crate::config::DATABASE_FILE;
 use crate::export;
+use crate::http::csrf::SameOriginFetch;
 use crate::http::{ApiError, Download, Reply};
 use crate::repo;
 
@@ -118,6 +119,7 @@ fn dir_size(dir: &Path) -> u64 {
 )]
 pub async fn download_backup(
     State(state): State<AppState>,
+    _: SameOriginFetch,
     RequireDm(auth): RequireDm,
 ) -> Result<Download, ApiError> {
     let grant = authorize_admin(&auth.viewer()).map_err(forbidden)?;
@@ -152,6 +154,7 @@ pub async fn download_backup(
 )]
 pub async fn download_export(
     State(state): State<AppState>,
+    _: SameOriginFetch,
     RequireDm(auth): RequireDm,
 ) -> Result<Download, ApiError> {
     let grant = authorize_admin(&auth.viewer()).map_err(forbidden)?;

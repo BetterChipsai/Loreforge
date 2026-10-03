@@ -363,6 +363,36 @@ async fn one_backup_or_export_at_a_time() {
 }
 
 #[tokio::test]
+async fn backups_and_exports_are_never_started_by_another_site() {
+    // A link on another site would send the Lax session cookie with a top-level navigation.
+    let world = World::new().await;
+    let request = |uri: &str, site: Option<&str>| {
+        let mut request = axum::http::Request::get(uri).header("cookie", &world.dm.cookie);
+        if let Some(site) = site {
+            request = request.header("sec-fetch-site", site);
+        }
+        request.body(axum::body::Body::empty()).unwrap()
+    };
+    for uri in ["/api/v1/admin/backup", "/api/v1/admin/export"] {
+        for site in ["cross-site", "same-site"] {
+            assert_error(
+                world.app.send(request(uri, Some(site))).await,
+                StatusCode::FORBIDDEN,
+                "csrf_rejected",
+            )
+            .await;
+        }
+        // The app's own links, a typed address, and clients that don't send the header.
+        for site in [Some("same-origin"), Some("none"), None] {
+            let response = world.app.send(request(uri, site)).await;
+            assert_eq!(response.status(), StatusCode::OK, "{uri} {site:?}");
+            // Reading the body to its end lets go of the one download slot.
+            body_bytes(response).await;
+        }
+    }
+}
+
+#[tokio::test]
 async fn the_export_holds_the_content_but_no_credentials() {
     let world = World::new().await;
     let (page, image, map) = campaign(&world).await;
