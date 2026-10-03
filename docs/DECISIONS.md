@@ -461,12 +461,12 @@ Also fixed, each with a regression test:
   Spool files, partial pyramids and orphaned directories are left out. Because the archive is a plain tar, standard tools can inspect it.
 - **Consistency while the server runs.** Assets are never deleted. A map image can be, when a DM replaces or deletes it during a backup. If a directory the snapshot names has vanished, the archive is rebuilt, up to three attempts in total. The archive is built into an unnamed temporary file in `DATA_DIR`, on the same disk, so a large campaign never sits in memory.
 - **CLI.** `loreforge backup` writes to `DATA_DIR/backups/<product>-backup-<UTC>.tar` by default, to `--output <file>` (never overwriting), or to stdout with `--output -`. Logs of every command except `serve` and `migrate` now go to stderr, so a streamed archive stays clean.
-- **Download.** `GET /api/v1/admin/backup` (DM only) streams the finished file as `application/x-tar`, `Content-Disposition: attachment`, `Cache-Control: no-store`. It is excluded from compression. The response type `Download` can only be built from a domain `AdminGrant` (ADR-130), like `AssetFile` from an `AccessGrant`.
+- **Download.** `GET /api/v1/admin/backup` (DM only) streams the finished file as `application/x-tar`, `Content-Disposition: attachment`, `Cache-Control: no-store`. It is excluded from compression. The response type `Download` can only be built from a domain `AdminGrant` (ADR-130), like `AssetFile` from an `AccessGrant`. Both downloads refuse a request whose `Sec-Fetch-Site` says another site started it (ADR-132).
 - **One at a time.** One backup or export runs per process (a semaphore of one, held until the body is sent). A second request gets 409 `download_in_progress`. Each holds a copy of the campaign on disk.
 - **Restore.** `loreforge restore <archive>` only restores into an empty data directory: no database, no non-empty `assets/` or `maps/`.
   - It checks every entry before unpacking. Only the manifest, the database and paths under `assets/` and `maps/` are allowed, as plain files and directories with normal path components. Links, `..` and absolute paths are rejected.
   - It unpacks into a scratch directory, checks the manifest, migrates the database to the running version and runs `PRAGMA quick_check`.
-  - It ends every session and pending password reset, so everyone signs in again. Then it moves the files into place.
+  - It ends every session, deletes pending password resets and revokes every invite that was open in the backup (ADR-132), so everyone signs in again and no link revoked after the backup comes back. Then it moves the files into place.
   - A scratch directory left by a crash is removed at the next server start.
 - **Tested.** Download, restore into a fresh directory, and boot: the same page projection for a player, the same image bytes, the same map view, and tiles that load. Also tested: hostile archives (`..`, links, unexpected files, a missing manifest, a foreign format) are rejected without writing anything; an existing instance is refused; the CLI paths; one download at a time.
 
@@ -488,7 +488,7 @@ Also fixed, each with a regression test:
   - Exported: users, universes, pages (trashed ones too), tags, page_tags, page_revisions, relations, relation_gates, assets, maps, map_layers, pin_groups, pins and map_images.
   - Columns dropped: visit bookkeeping on users; `attempts` and `error` on map_images.
   - Left out entirely: credentials, sessions, invites, password resets, instance_meta, migrations, and everything derived (page_refs, page_map_refs, asset_refs, viewer_page_state, search slots and full-text tables, derive_queue). `reindex` rebuilds the derived tables.
-- **Completeness test.** A test fails if any table in the schema is in neither list, so a new table is a deliberate decision.
+- **Completeness test.** A test fails if any table in the schema is in neither list. Each exported table also lists its exported and skipped columns: the export selects exactly those (never `SELECT *`), and a test compares them with `pragma_table_info`. A new table or column is therefore a deliberate decision, and a column nobody listed stays out of the export (ADR-132).
 - **Consistency and memory.** All rows are read in one read transaction, so they form a consistent snapshot. They are streamed through a temporary file, so memory stays flat.
 
 **Consequences.** The export is versioned and documented, but it mirrors the storage layout rather than an independent interchange format. A future Markdown export or a WorldAnvil-style import (SPEC §13) can build on it. Image bytes are only in the backup.
@@ -537,6 +537,36 @@ Map: 309 visible pins; frames at 16.7 ms p50 and 16.8 ms p95 (60 fps); one frame
 **Consequences.**
 - Page views are about six times under budget. Their cost still grows with the universe, through the tree and the nearest visible ancestor.
 - Search is now the slowest read. Full text takes 70–105 ms, most of it the title pass over the whole skeleton plus snippets. That is acceptable for typing with a 150 ms debounce. If larger campaigns need it, the next step is to cache each viewer's title list keyed by their state version.
+
+### ADR-132 What the M8 security review changed (M8)
+The independent review behind `docs/SECURITY_REVIEW.md` found 16 issues and confirmed 11. None was critical and none was a working leak. All are fixed with regression tests:
+- **Sign-in.** A login re-checks, under the write lock, that the password hash it verified is still the stored one (ADR-054, ADR-059). A password change, reset link or CLI reset that commits while a login is hashing can no longer leave a session for the old password behind. `Passwords::hold()` lets tests hold the hasher.
+- **X-Forwarded-For** (amends ADR-029).
+  - Hops may be `ip`, `ip:port`, `[v6]` or `[v6]:port`.
+  - The scan runs right to left, and the first hop that isn't an address (`unknown`, an obfuscated name, an empty entry) stops it. The request is then keyed on the last trusted address, never on whatever the client wrote further left.
+  - The README now recommends exact proxy addresses in `TRUSTED_PROXIES`.
+  - ADR-029's "nobody can lock the DM out" holds only across networks. A player on the DM's /24 can still keep the DM's login throttled. That is denial of service, accepted in SECURITY_REVIEW.md.
+- **Downloads.** `GET /admin/backup` and `/admin/export` answer 403 `csrf_rejected` to any `Sec-Fetch-Site` other than `same-origin` or `none` (or none sent). This runs before the download permit is taken, so a page on another site can't make a DM's browser save the campaign or tie up the permit. Other GETs are unchanged: they return only what the DM's own pages show.
+- **Restore** (ADR-128). Besides ending sessions and deleting reset links, it revokes every invite that was open in the backup.
+- **Export** (ADR-129). Explicit column lists per table, checked against the schema.
+- **Unreadable rows fail closed on the read path too** (extends ADR-117).
+  - A relation, a featuring session's sheet, or a node of the tree whose stored content no longer reads back counts as absent for every viewer and is logged with its id. It no longer turns a visible page into a 500, which would have told a player something hidden was attached.
+  - An unreadable tree node stays as a hidden, structure-only placeholder, so pages below it keep their place.
+  - The broken page's own view still answers 500, and the DM sees the rest without it.
+  - Derive now drops just the unreadable relation instead of the whole page.
+- **Map images.** `repo::maps::images()` filters layer images by the layer's audience in SQL, like every other list on the map path. The projector still checks each layer, and `predicates.rs` covers the query.
+- **Tests for relation text in search** (ADR-019, ADR-117). With the derive job paused, `tests/search.rs` checks that each of these removes the text from player B's results and B's own full-text table at once, while A keeps what A may see and `updatedAt` follows the hash rule:
+  - narrowing a relation's audience
+  - narrowing one of its notes
+  - deleting it
+  - narrowing the sheet section that gates it
+  - narrowing or closing Divine
+  These were correct before; now a regression would fail CI.
+- **Web.**
+  - A write's reply is cached under the viewer scope it was sent as, captured in `onMutate` (page saves, map writes, map creation and base image uploads). Before, a DM who switched to view-as while a save was in flight could see the DM reply under the "Viewing as" banner (amends ADR-068).
+  - RelationsPanel shows DM tools only in a DM's own scope.
+  - `<Trans>` may take only `i18nKey`, `t` and `components` and must be self-closing. react-i18next parses interpolated values as markup and copies tag attributes onto components, so a page title in `values` could add a link (INV-7). The one such use, the maps list, renders the title as a React child, and ESLint rejects the pattern.
+- **Build context.** `.dockerignore` excludes `.env` files, `*.tar` and `backups/`.
 
 ## Admin
 

@@ -24,7 +24,7 @@ This Windows machine's shells don't inherit PATH. Start every PowerShell command
 - Accounts from the shell: `loreforge create-user --username <name> --role dm|player` and `loreforge reset-password --username <name>` (prints a one-time link; `--password-stdin` sets it directly). In Docker, prefix `docker compose exec loreforge`.
 - Demo data on an empty `DATA_DIR`: `cargo run -p loreforge-server --features dev-tools -- seed-demo` (prints one-time sign-in links for `gamemaster`, `mira`, `tobin`, `sela`; `--password-stdin` gives them all one password). `seed-demo --perf` builds the 5,000-page performance world instead (`gamemaster`, `player01`…`player10`).
 - Backups: `loreforge backup [--output <file>|-]` (default `DATA_DIR/backups/`) and `loreforge restore <archive>` into an empty `DATA_DIR`; DMs also download them under Admin → Backup & export (ADR-128).
-- Search and feeds: `loreforge reindex` rebuilds every viewer's full-text index and page state (safe while the server runs). Tests call `app.drain()` to run the derive queue, and `state.derive.pause()` to prove narrowing needs no job.
+- Search and feeds: `loreforge reindex` rebuilds every viewer's full-text index and page state (safe while the server runs). Tests call `app.drain()` to run the derive queue, and `state.derive.pause()` to prove narrowing needs no job. `state.passwords.hold()` blocks the hasher to test races around sign-in.
 
 **Rust tests**
 - All: `cargo test --workspace`.
@@ -117,6 +117,8 @@ DM tools built on the same machinery:
 **Rich text and UI**
 - Rich text is TipTap JSON, validated server-side per profile (`Full`, `PinDescription`).
 - Never render content as HTML: ESLint `no-restricted-syntax` rejects `dangerouslySetInnerHTML`, `innerHTML`/`outerHTML` writes and `insertAdjacentHTML`.
+- `<Trans>` is self-closing with only `i18nKey`, `t` and `components`: react-i18next parses interpolated values as markup, so content (titles, labels) goes in as a React child of a component (ESLint enforces it).
+- A write's reply is cached under the viewer scope it was sent as (capture it in `onMutate`), never the scope at the time the reply arrives.
 - All `@tiptap/*` packages are exact-pinned to one version. Never add `@tiptap-pro`.
 - All UI copy lives in `web/src/i18n/locales/{en,de}`, in sentence case with plain active verbs. en and de must have identical keys.
 - New pages, maps, layers, pin groups, pins, relations and universes default to a `Dm` audience. Publishing is explicit.

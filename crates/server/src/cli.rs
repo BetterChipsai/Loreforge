@@ -27,7 +27,8 @@ pub enum Command {
     /// Write a backup: one tar archive with a snapshot of the database and every stored image and
     /// map file. Safe while the server runs.
     Backup(BackupArgs),
-    /// Restore a backup into an empty data directory (DATA_DIR). Everyone signs in again afterwards.
+    /// Restore a backup into an empty data directory (DATA_DIR). Everyone signs in again afterwards,
+    /// and invite and password-reset links from before the backup no longer work.
     Restore(RestoreArgs),
     /// Exit successfully if a local server answers its health endpoint (used by the container HEALTHCHECK).
     #[command(hide = true)]

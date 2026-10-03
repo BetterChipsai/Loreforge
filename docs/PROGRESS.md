@@ -130,8 +130,8 @@ A milestone is done only when `cargo xtask ci` is green:
 
 ## M8: Hardening and release
 - [x] Security headers: CSP, `frame-ancestors 'none'`, Referrer-Policy, Permissions-Policy, COOP/CORP, nosniff, HSTS under https; `tests/system.rs` checks them on API, app, and error responses
-- [ ] `docs/SECURITY_REVIEW.md`, with every finding fixed
+- [x] `docs/SECURITY_REVIEW.md`: seven independent reviewers with adversarial verification; 16 findings, 11 confirmed, none critical and no working leak; all fixed with regression tests (ADR-132)
 - [x] Backup and restore: `loreforge backup` / `restore` and Admin → Backup & export (ADR-128); the full JSON export (ADR-129); a read-only Admin → Settings screen (ADR-130); `tests/admin.rs`, `e2e/admin.spec.ts`
 - [x] README (self-hosting guide: Docker, TLS with Caddy or another proxy, configuration, backups, restore, export, upgrades, troubleshooting), CONTRIBUTING, LICENSE (AGPL-3.0)
 - [x] Performance check: `seed-demo --perf` and `cargo xtask perf`; page view p95 15–16 ms, map 60 fps with 309 pins; a covering index for the page tree (migration 0010, ADR-131)
-- [ ] Done: from the README to a running instance with an invited player, on a fresh machine
+- [x] Done: a fresh clone followed the README in Docker (`docker compose up -d --build`, the setup link from the logs, the first DM, an invite, the player signed in and reading a published page), then the README's backup and restore steps (both accounts sign in again and see the page). The browser flows behind it are the e2e tests `auth.setup.ts` and `invite.spec.ts`.

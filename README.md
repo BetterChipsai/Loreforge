@@ -76,7 +76,7 @@ All settings are environment variables. In Docker, set them in `.env` or in `doc
 | `MAX_UPLOAD_MB` | `20` | Largest image upload. |
 | `MAX_MAP_UPLOAD_MB` | `200` | Largest map image upload. |
 | `SESSION_TTL_DAYS` | `30` | How long someone stays signed in without visiting. |
-| `TRUSTED_PROXIES` | (none) | Comma-separated addresses or networks of reverse proxies whose `X-Forwarded-For` is trusted. |
+| `TRUSTED_PROXIES` | (none) | Comma-separated addresses of reverse proxies whose `X-Forwarded-For` is trusted. Prefer exact addresses to networks. |
 | `LOG_FORMAT` | `pretty` | `json` for machine-readable logs. |
 | `RUST_LOG` | `info` | Log level, e.g. `warn` or `info,loreforge_server=debug`. |
 
@@ -121,7 +121,7 @@ docker compose down
 docker volume rm loreforge_loreforge-data
 ```
 
-The restore checks the archive, brings the database up to the current version and ends every session, so everyone signs in again. Without Docker, run `loreforge restore <file>` with `DATA_DIR` pointing at an empty directory.
+The restore checks the archive and brings the database up to the current version. It ends every session, so everyone signs in again, and it voids invite and password-reset links from before the backup, so a link you revoked after the backup can't come back. Create new invites if you need them. Without Docker, run `loreforge restore <file>` with `DATA_DIR` pointing at an empty directory.
 
 ### Export
 
