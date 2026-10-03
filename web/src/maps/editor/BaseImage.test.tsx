@@ -1,12 +1,13 @@
 import '@/i18n'
 
 import { QueryClient, QueryClientProvider } from '@tanstack/react-query'
-import { render, screen, waitFor } from '@testing-library/react'
+import { act, render, screen, waitFor } from '@testing-library/react'
 import userEvent from '@testing-library/user-event'
 import { beforeEach, describe, expect, it, vi } from 'vitest'
 
 import { ApiRequestError } from '@/api/client'
 import { mapKeys, type MapView, type PendingImage } from '@/api/maps'
+import type { ViewerScope } from '@/api/viewer'
 
 import { BaseImage } from './BaseImage'
 import { dmScope, testMap } from './testing'
@@ -96,6 +97,41 @@ describe('BaseImage', () => {
     )
     expect(uploadMapImage).not.toHaveBeenCalled()
     expect(screen.getByRole('alert')).toHaveTextContent('Upload a PNG, JPEG, WebP or GIF image')
+  })
+
+  it('files the upload’s answer under the DM’s map, even after a switch to view as player', async () => {
+    const user = userEvent.setup()
+    let answer: (pending: PendingImage) => void = () => {}
+    const uploading = new Promise<PendingImage>((resolve) => (answer = resolve))
+    uploadMapImage.mockReturnValue(uploading)
+    const map = testMap()
+    const asScope: ViewerScope = {
+      key: 'as:mira',
+      headers: { 'X-View-As': 'mira' },
+      isDm: false,
+      viewingAs: 'mira',
+    }
+    const client = new QueryClient({ defaultOptions: { queries: { retry: false, staleTime: Infinity } } })
+    client.setQueryData(mapKeys.map(dmScope, map.id), map)
+    const ui = (scope: ViewerScope) => (
+      <QueryClientProvider client={client}>
+        <BaseImage map={map} scope={scope} announce={vi.fn()} />
+      </QueryClientProvider>
+    )
+    const { rerender } = render(ui(dmScope))
+    await user.upload(screen.getByLabelText('Map image file'), png())
+    expect(uploadMapImage).toHaveBeenCalledTimes(1)
+
+    rerender(ui(asScope))
+    await act(async () => {
+      answer(processing)
+      await uploading
+    })
+    await waitFor(() =>
+      expect(client.getQueryData<MapView>(mapKeys.map(dmScope, map.id))?.dm?.pendingImage).toEqual(
+        processing,
+      ),
+    )
   })
 
   it('shows a refused upload', async () => {

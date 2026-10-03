@@ -38,8 +38,11 @@ export function NewMapButton({ universeId }: { universeId: string }) {
 
   const create = useMutation({
     mutationFn: () => createMap({ universeId, title, ...(depicts ? { depictsPageId: depicts.id } : {}) }),
-    onSuccess: (map) => {
-      mapChanged(queryClient, scope, map)
+    // The reply is the map as the DM sees it: it goes under the key of the viewer the request was
+    // sent as, never under a player's the DM switched to meanwhile.
+    onMutate: () => ({ sentAs: scope }),
+    onSuccess: (map, _variables, { sentAs }) => {
+      mapChanged(queryClient, sentAs, map)
       setOpen(false)
       void router.navigate({ to: '/maps/$mapId/edit', params: { mapId: map.id } })
     },

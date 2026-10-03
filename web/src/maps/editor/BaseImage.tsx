@@ -40,12 +40,14 @@ export function BaseImage({
 
   const upload = useMutation({
     mutationFn: (file: File) => uploadMapImage(map.id, file),
-    onSuccess: (pending) => {
+    // The answer belongs to the viewer the upload was sent as, never to one switched to meanwhile.
+    onMutate: () => ({ sentAs: scope }),
+    onSuccess: (pending, _file, { sentAs }) => {
       // Show the progress at once; the map query then polls until the image is ready.
-      queryClient.setQueryData<MapView>(mapKeys.map(scope, map.id), (current) =>
+      queryClient.setQueryData<MapView>(mapKeys.map(sentAs, map.id), (current) =>
         current?.dm ? { ...current, dm: { ...current.dm, pendingImage: pending } } : current,
       )
-      mapChanged(queryClient, scope)
+      mapChanged(queryClient, sentAs)
       announce({ kind: 'saved', message: t('status.imageUploaded') })
     },
   })

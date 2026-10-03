@@ -61,8 +61,11 @@ export function PageDisplay({ page, scope }: { page: PageView; scope: ViewerScop
         ...(sheet ? { sheet: sheetRequest(page.kind, sheet) } : {}),
       })
     },
+    // The reply is the page as the DM sees it: it goes under the key of the viewer the save was
+    // made as, taken when it is sent, never under a player's the DM switched to meanwhile (ADR-068).
+    onMutate: () => ({ key: contentKeys.page(scope, page.id) }),
     // The saved view carries the new version, so a quick second reveal doesn't conflict.
-    onSuccess: (view) => queryClient.setQueryData(contentKeys.page(scope, page.id), view),
+    onSuccess: (view, _change, { key }) => queryClient.setQueryData(key, view),
     onSettled: () => contentChanged(queryClient),
   })
 
@@ -240,7 +243,7 @@ export function PageDisplay({ page, scope }: { page: PageView; scope: ViewerScop
             <NewPageButton universeId={page.universe.id} parent={{ id: page.id, kind: page.kind }} />
           </div>
         ) : null}
-        <RelationsPanel page={page} players={players} names={names} />
+        <RelationsPanel page={page} isDm={scope.isDm} players={players} names={names} />
         <DerivedLists page={page} />
 
         {page.backlinks?.length ? (

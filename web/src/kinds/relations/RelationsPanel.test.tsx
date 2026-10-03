@@ -81,6 +81,7 @@ describe('RelationsPanel', () => {
   it('groups relations as SPEC §6.1 orders them, each read from this page', async () => {
     renderInRouter(
       <RelationsPanel
+        isDm={false}
         page={page([
           relation('Waterdeep', 'bornIn', 'outgoing'),
           relation('Mirt', 'enemyOf', 'incoming', { attitude: { towardOther: -3 } }),
@@ -111,6 +112,7 @@ describe('RelationsPanel', () => {
     // Stored Arya → Bran; seen from Bran it is "incoming", but reads "sibling of" both ways.
     renderInRouter(
       <RelationsPanel
+        isDm
         page={dmPage([relation('Arya', 'siblingOf', 'incoming', { dm: dmView(DM_ONLY, ALL_PLAYERS) })])}
         players={[]}
         names={new Map()}
@@ -131,6 +133,7 @@ describe('RelationsPanel', () => {
     // Stored DM-only between two pages all players see.
     renderInRouter(
       <RelationsPanel
+        isDm
         page={dmPage([
           relation('Open', 'friendOf', 'outgoing', { dm: dmView(DM_ONLY, ALL_PLAYERS) }),
           relation('Narrow', 'enemyOf', 'outgoing', { dm: dmView(ALL_PLAYERS, playersAudience(['a'])) }),
@@ -170,6 +173,7 @@ describe('RelationsPanel', () => {
     deleteRelation.mockResolvedValue(undefined)
     renderInRouter(
       <RelationsPanel
+        isDm
         page={dmPage([relation('Mirt', 'enemyOf', 'outgoing', { dm: dmView(DM_ONLY, ALL_PLAYERS) })])}
         players={[]}
         names={new Map()}
@@ -188,11 +192,27 @@ describe('RelationsPanel', () => {
     await waitFor(() => expect(screen.getByRole('heading', { name: 'Relationships' })).toHaveFocus())
   })
 
+  it('gives no DM tools while viewing as a player, even to data that carries a dm block', async () => {
+    // A DM's reply under a player's key (view as player) must not bring the DM's tools along.
+    renderInRouter(
+      <RelationsPanel
+        isDm={false}
+        page={dmPage([relation('Mirt', 'enemyOf', 'outgoing', { dm: dmView(DM_ONLY, ALL_PLAYERS) })])}
+        players={[]}
+        names={new Map()}
+      />,
+    )
+    const section = await screen.findByRole('region', { name: 'Relationships' })
+    expect(within(section).getByRole('link', { name: 'Mirt' })).toBeInTheDocument()
+    expect(within(section).queryByRole('button')).not.toBeInTheDocument()
+    expect(within(section).queryByText(/DM only/)).not.toBeInTheDocument()
+  })
+
   it('shows nothing to players when they can see no relation', async () => {
     renderInRouter(
       <>
         <p>page body</p>
-        <RelationsPanel page={page([])} players={[]} names={new Map()} />
+        <RelationsPanel isDm={false} page={page([])} players={[]} names={new Map()} />
       </>,
     )
     await screen.findByText('page body')

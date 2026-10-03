@@ -2,11 +2,12 @@ import '@/i18n'
 
 import { QueryClient, QueryClientProvider } from '@tanstack/react-query'
 import { createMemoryHistory, createRootRoute, createRouter, RouterProvider } from '@tanstack/react-router'
-import { render, screen, waitFor, within } from '@testing-library/react'
+import { act, render, screen, waitFor, within } from '@testing-library/react'
 import userEvent from '@testing-library/user-event'
-import { beforeEach, describe, expect, it, vi } from 'vitest'
+import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest'
 
 import { ApiRequestError } from '@/api/client'
+import { setViewAs } from '@/api/viewer'
 
 import { dmMap } from './panels/fixtures'
 import { NewMapButton } from './NewMapButton'
@@ -45,6 +46,7 @@ describe('NewMapButton', () => {
   beforeEach(() => {
     createMap.mockReset()
   })
+  afterEach(() => setViewAs(null))
 
   it('creates a map showing a region, then opens its editor', async () => {
     const map = dmMap({ id: 'm9', title: 'Map of the Vale' })
@@ -68,6 +70,27 @@ describe('NewMapButton', () => {
       depictsPageId: 'r1',
     })
     expect(client.getQueryData(['v', 'dm', 'map', 'm9'])).toEqual(map)
+  })
+
+  it('files the new map under the DM’s key, even after a switch to view as player', async () => {
+    const map = dmMap({ id: 'm9', title: 'Map of the Vale' })
+    let answer: (created: typeof map) => void = () => {}
+    const creating = new Promise<typeof map>((resolve) => (answer = resolve))
+    createMap.mockReturnValue(creating)
+    const { client } = renderButton()
+    await userEvent.click(await screen.findByRole('button', { name: 'New map' }))
+    await userEvent.type(screen.getByRole('textbox', { name: 'Title' }), 'Map of the Vale')
+    await userEvent.click(screen.getByRole('button', { name: 'Create map' }))
+    expect(createMap).toHaveBeenCalledTimes(1)
+
+    // The DM picks "View as Mira" in the header while the map is being created.
+    act(() => setViewAs('mira'))
+    await act(async () => {
+      answer(map)
+      await creating
+    })
+    await waitFor(() => expect(client.getQueryData(['v', 'dm', 'map', 'm9'])).toEqual(map))
+    expect(client.getQueryData(['v', 'as:mira', 'map', 'm9'])).toBeUndefined()
   })
 
   it('asks for a title first', async () => {

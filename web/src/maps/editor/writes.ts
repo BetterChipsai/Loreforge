@@ -54,21 +54,29 @@ export function useMapWrites(scope: ViewerScope): MapWrites {
     settled: () => Promise.allSettled([...inFlight.current]),
   })
 
-  const changed = useCallback((map: MapView, done?: string) => {
-    mapChanged(latest.current.queryClient, latest.current.scope, map)
+  /** Files a reply under the key of the viewer its write was sent as. */
+  const replied = useCallback((sentAs: ViewerScope, map: MapView, done?: string) => {
+    mapChanged(latest.current.queryClient, sentAs, map)
     if (inFlight.current.size === 0) setState({ kind: 'saved', message: done })
   }, [])
+
+  const changed = useCallback(
+    (map: MapView, done?: string) => replied(latest.current.scope, map, done),
+    [replied],
+  )
 
   const write = useCallback<MapWrite>(
     async (run, mapOf, done) => {
       setState({ kind: 'saving' })
+      // Who the write is sent as, for its reply: never a viewer switched to meanwhile.
+      const sentAs = latest.current.scope
       // Sent now; a request that throws at once fails like one refused.
       const sent = (async () => run())()
       inFlight.current.add(sent)
       try {
         const reply = await sent
         inFlight.current.delete(sent)
-        changed(mapOf(reply), done)
+        replied(sentAs, mapOf(reply), done)
         return { ok: true, reply }
       } catch (error) {
         inFlight.current.delete(sent)
@@ -77,7 +85,7 @@ export function useMapWrites(scope: ViewerScope): MapWrites {
         return { ok: false, error: failure }
       }
     },
-    [changed],
+    [replied],
   )
 
   return useMemo(() => ({ state, write, changed, announce: setState }), [state, write, changed])

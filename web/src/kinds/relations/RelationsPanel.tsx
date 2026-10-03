@@ -27,17 +27,23 @@ import { RelationDialog, type RelationPreset } from './RelationDialog'
  */
 export function RelationsPanel({
   page,
+  isDm,
   players,
   names,
 }: {
   page: PageView
+  /**
+   * The viewer is a DM and not viewing as a player. Only then are the DM tools shown: data with a
+   * `dm` block under a player's key must not bring them along.
+   */
+  isDm: boolean
   /** DM only (edit dialogs). */
   players: User[]
   names: Map<string, string>
 }) {
   const { t } = useTranslation()
   const text = useKindText()
-  const dm = Boolean(page.dm)
+  const dm = isDm && Boolean(page.dm)
   const [adding, setAdding] = useState(false)
   const addButton = useRef<HTMLButtonElement>(null)
   // Where focus goes once a deleted relation's row is gone.
@@ -71,6 +77,7 @@ export function RelationsPanel({
                 <RelationItem
                   key={relation.id}
                   page={page}
+                  isDm={dm}
                   relation={relation}
                   players={players}
                   names={names}
@@ -97,6 +104,7 @@ export function RelationsPanel({
 
 function RelationItem({
   page,
+  isDm,
   relation,
   players,
   names,
@@ -104,6 +112,8 @@ function RelationItem({
   afterDelete,
 }: {
   page: PageView
+  /** The panel shows DM tools (see `RelationsPanel`). */
+  isDm: boolean
   relation: RelationView
   players: User[]
   names: Map<string, string>
@@ -122,7 +132,7 @@ function RelationItem({
   const deleteButton = useRef<HTMLButtonElement>(null)
   // Where the delete dialog returns focus: its button, or `afterDelete` once deleted.
   const focusAfterDelete = useRef<HTMLElement | null>(null)
-  const dm = relation.dm
+  const dm = isDm ? relation.dm : undefined
   const reveal = useMutation({
     mutationFn: (audience: Audience) => updateRelation(relation.id, { version: dm?.version ?? 0, audience }),
     onSettled: () => contentChanged(queryClient),

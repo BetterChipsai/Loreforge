@@ -1,13 +1,13 @@
 import '@/i18n'
 
-import { QueryClient, QueryClientProvider } from '@tanstack/react-query'
+import { QueryClient, QueryClientProvider, useQuery } from '@tanstack/react-query'
 import { createMemoryHistory, createRootRoute, createRouter, RouterProvider } from '@tanstack/react-router'
-import { render, screen, within } from '@testing-library/react'
+import { act, render, screen, waitFor, within } from '@testing-library/react'
 import userEvent from '@testing-library/user-event'
-import { beforeEach, describe, expect, it, vi } from 'vitest'
+import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest'
 
 import { contentKeys, type PageView, type TreeNode } from '@/api/content'
-import type { ViewerScope } from '@/api/viewer'
+import { scopeFor, setViewAs, useViewerScope, type ViewerScope } from '@/api/viewer'
 
 import { PageDisplay } from './PageDisplay'
 
@@ -311,5 +311,72 @@ describe('PageDisplay images (ADR-105)', () => {
     renderPage(playerPage({ kind: 'generic', sheet: null }), undefined, playerScope)
     expect(await screen.findByText('Grey eyes.')).toBeInTheDocument()
     expect(screen.queryByRole('img')).not.toBeInTheDocument()
+  })
+})
+
+describe('PageDisplay and view as player (ADR-068)', () => {
+  const dmMe = { id: 'dm', username: 'dm', displayName: 'DM', role: 'dm' as const }
+
+  afterEach(() => setViewAs(null))
+
+  /** The page route: the page for whoever the tab views as, from that viewer's cache entry. */
+  function ViewedPage() {
+    const scope = useViewerScope()
+    // A refetch never answers, so what a save's reply put in the cache stays there to be checked.
+    const view = useQuery({
+      queryKey: contentKeys.page(scope, 'p'),
+      queryFn: () => new Promise<PageView>(() => {}),
+    })
+    return view.data ? <PageDisplay page={view.data} scope={scope} /> : null
+  }
+
+  it('keeps the reply to a save under the DM’s key when the DM switches to a player meanwhile', async () => {
+    const user = userEvent.setup()
+    const dmKey = contentKeys.page(scopeFor(dmMe, null), 'p')
+    const asKey = contentKeys.page(scopeFor(dmMe, 'a'), 'p')
+    // What player A sees of the page, already cached from viewing as A earlier.
+    const asA: PageView = {
+      ...page(),
+      dm: null,
+      sheet: null,
+      body: { type: 'doc', content: [paragraph('A’s view')] },
+    }
+    const client = new QueryClient({ defaultOptions: { queries: { retry: false, staleTime: Infinity } } })
+    client.setQueryData(['me'], dmMe)
+    client.setQueryData(dmKey, page())
+    client.setQueryData(asKey, asA)
+    let answer: (view: PageView) => void = () => {}
+    updatePage.mockReset()
+    const saving = new Promise<PageView>((resolve) => (answer = resolve))
+    updatePage.mockReturnValue(saving)
+    const router = createRouter({
+      routeTree: createRootRoute({ component: ViewedPage }),
+      history: createMemoryHistory(),
+    })
+    render(
+      <QueryClientProvider client={client}>
+        <RouterProvider router={router} />
+      </QueryClientProvider>,
+    )
+
+    const sealed = (await screen.findByText('in the body')).closest('.seal')
+    if (!(sealed instanceof HTMLElement)) throw new Error('the body block is not sealed')
+    await user.click(within(sealed).getByRole('button', { name: 'Reveal to all players' }))
+    expect(updatePage).toHaveBeenCalledTimes(1)
+
+    // The DM picks "View as A" in the header while the save is still under way.
+    act(() => setViewAs('a'))
+    expect(await screen.findByText('A’s view')).toBeInTheDocument()
+    const reply = { ...page(), title: 'Harrow, saved' }
+    await act(async () => {
+      answer(reply)
+      await saving
+    })
+
+    // The reply is the page as the DM sees it: it goes under the DM's key, never under A's.
+    await waitFor(() => expect(client.getQueryData(dmKey)).toEqual(reply))
+    expect(client.getQueryData(asKey)).toEqual(asA)
+    expect(screen.getByText('A’s view')).toBeInTheDocument()
+    expect(screen.queryByText('in the body')).not.toBeInTheDocument()
   })
 })
