@@ -302,8 +302,78 @@ Tiles are built level by level from one native decode, with a pixel budget of �
 
 **Decision.** One FTS5 table per viewer key (`dm` + each player, ≤13), keyed by `pages.seq`, with `unicode61 remove_diacritics 2` and prefix indexes. Tables are named from an allowlisted integer slot.
 
+**How (M7).** `search_slots(slot, viewer_key)` maps keys to slots; `search_<slot>(title, body)` is created on demand with `prefix = '2 3'`. Every statement naming a table is built from `repo::derived::SearchTable`, whose only input is a slot read back from that table and checked to lie in 0…1,000,000, and runs through `AssertSqlSafe`. Searching: ADR-118.
+
 ### ADR-039 "New for you" semantics (M7)
-`feed_since` = the start of the player's previous visit (a visit starts after ≥30 min of inactivity). It moves forward only through an explicit POST "Mark all read", which view-as rejects. The clock is injectable in tests.
+`feed_since` = the start of the player's previous visit (a visit starts after ≥30 min of inactivity). It moves forward only through an explicit POST "Mark all read", which view-as rejects. The clock is injectable in tests. How this was built: ADR-119.
+
+### ADR-116 Per-viewer page state: what the hash covers (M7)
+**Decision.**
+- `viewer_page_state(viewer_key, page_seq, projection_hash, visible_changed_at)`. Viewer keys are `dm` (every DM shares it, ADR-019) and each active player's id.
+- The hash is SHA-256 of the canonical JSON of the page's *own* content as the viewer sees it (`domain::pages::project_content`): kind, title, summary, image, projected body and sheet, visible tag names, and the visible relations from this page's side, by id, with the other page's id but not its title.
+- That content comes from the same function as the page view's body, sheet, tags and relations (`own_content`), so the two can't disagree.
+- Nothing derived from other pages is hashed: tree, children, backlinks, mention previews, derived lists, account names, map links.
+- `visible_changed_at` moves when the hash changes, and when the page becomes visible to the viewer (a new row). A page the viewer can't see has no row.
+- The search document is the title, plus the summary, the image's alt text, the text units of the body and sheet, and each relation's label, descriptor, dates and notes, all from that projection. U+E000/U+E001 are stripped from it. Tags aren't searchable: their player-visibility flag changes without a page save.
+
+**Why.** Hashing only the page's own content keeps a rename elsewhere from flooding every feed, and keeps a refresh local to one page.
+
+### ADR-117 The derive service: synchronous narrowing, a job for the rest (M7)
+**Rule.** Anything that could leave a stored row showing what a viewer may no longer see happens in the write transaction (`services::derive`). Anything that only adds or refreshes goes to the `derive_queue` table (ADR-019).
+
+**In the write transaction:**
+- page create, update and revision restore: the page, for every viewer key;
+- trash, restore from the trash, and any change to a page's audience or to the relation gates its sheet sets: the page, plus every page related to it, since their relation panels change;
+- purge: the page's documents leave every index (state and queue rows go with the page);
+- relation create, update and delete: both ends;
+- a universe narrowed: players who lost it lose their rows for its pages, and their documents of pages elsewhere that are related to its pages;
+- a player deactivated or promoted: their rows and table go.
+
+**Queued:**
+- pages mentioning a page whose reach changed (the mention becomes a link or its label; the label is their own text either way);
+- after a universe's audience changes, its pages and the pages related to them or mentioning them;
+- pages carrying a renamed or re-flagged tag;
+- every page, when a player joins, is reactivated or is demoted from DM.
+
+**The job** (`jobs::DeriveJobs`) refreshes ≤25 pages per write transaction and gives the writer back in between. It is woken after commits and also polls every 2 s, because the CLI queues from another process. The queue is a table, so nothing is lost to a restart; the migration queues every existing page. Tests pause it after narrowing mutations (canary, `tests/search.rs`) and drain it explicitly.
+
+**Map writes** don't refresh pages: whether a map field is visible is part of a page's hash but not of its text, so a stale hash only means `updatedAt` catches up at the page's next refresh.
+
+**`loreforge reindex`** empties every index, drops the tables of keys that are no longer viewers, and derives every page again in steps. Hashes are kept, so `updatedAt` moves only where a viewer's content really changed.
+
+### ADR-118 Full-text search (M7)
+- `GET /search` keeps its M3 shape, with one optional field more (`snippet`). `mode=titles` (the mention picker) matches titles as before. `mode=full` lists title matches first, then text matches from the viewer's own FTS5 table (ADR-038), ranked by bm25 with titles weighted 5:1.
+- What people type is never FTS syntax: `domain::pages::match_expression` splits it into words (letters and digits), quotes each, keeps at most 8 words of at most 64 characters, requires them all, and makes the last one a prefix when it has at least two characters.
+- Snippets wrap matched words in U+E000 … U+E001, which never occur in indexed text. The web renders them as highlighted text nodes, never as HTML.
+- The text query joins the page's live visibility (universe ∩ page, not trashed) and applies the kind and universe filters; the domain checks every hit again. A viewer without a table yet (a player the job hasn't reached) gets title matches only.
+- Hidden content can't sway the ranking: a viewer's table holds only their own projection, and the rows of pages they lose go at once.
+
+### ADR-119 Visits and "New for you" (M7)
+How ADR-039 was built:
+- **Activity.** Visits come from a player's own signed-in requests: the session extractor records `users.active_at` at most once a minute, waiting at most 50 ms for the writer, like the session touch. A DM viewing as a player is the DM's session, so it never counts.
+- **A new visit.** A request at least 30 minutes after the last recorded activity starts one: `feed_since := max(feed_since, start of the previous visit)` and `visit_started_at := now`.
+- **Mark all read.** `POST /home/read` sets `feed_since := now`. View-as rejects it like every mutation (403 `view_as_read_only`).
+- **A new player** has no `feed_since`: everything they can see is new to them.
+- **The feed** lists pages with `visible_changed_at > feed_since` for the viewer's key, joined with live visibility, newest first, at most 50 (`more` says there are more).
+- **The clock.** `AppState.clock` drives visits, mark-all-read and `visible_changed_at`; tests stop and advance it. Session expiry stays on the system clock.
+
+**Why.** ADR-039's "moves forward only through Mark all read" is read as: only the player's own requests move it, and never backwards. Visits are what the plan asked for, and a DM looking over a player's shoulder can't use them up.
+
+### ADR-120 One home endpoint (M7)
+**Decision.** `GET /home` answers `HomeView { feed?, dashboard?, universes }`.
+- **Players** (and DMs viewing as one) get `feed`:
+  - `newForYou` and `more` (ADR-119);
+  - `previouslyOn`: the latest session recap they may see. Sessions are ordered by the number they may see (numbered first), then by their own change time. It carries the page, that number and a plain-text excerpt (≤280 characters) of the visible recap; the page view holds the rest.
+  - `yourCharacters`: visible character pages whose visible player-account field names them.
+- **DMs** get `dashboard`: `drafts` (pages whose effective audience is DM only) and `recentEdits`, 20 each, by the raw `updatedAt`, which is DM-only data. Quick create stays in the web app.
+- **`universes`**: the visible universes with their visible home pages, as `GET /universes` gives them.
+
+**Why one endpoint.** View-as must answer exactly like the player, byte for byte (`differential.rs`), and one branch on the viewer does that. The key denylist now forbids `dashboard` for players.
+
+### ADR-121 The `updatedAt` players see (M7)
+- `PageView.updatedAt` and `FeedItemView.updatedAt` are the viewer's own `visible_changed_at`. DMs also keep `dm.updatedAt`, the raw time of the last edit.
+- It is absent until the job has built the viewer's row (a player who just joined).
+- The key denylist no longer forbids `updatedAt`. The invisible-mutation suite (B's responses byte-identical after every change B can't see, the M7 done-when included) proves it never moves for hidden edits.
 
 ## Admin
 

@@ -118,11 +118,14 @@ A milestone is done only when `cargo xtask ci` is green:
 - [x] Build cache kept under 20 GB (ADR-114)
 
 ## M7: Search and "what's new"
-- [ ] Per-viewer projection hashes + FTS5
-- [ ] Reindex job/CLI
-- [ ] Search palette, mention picker
-- [ ] Player home, DM dashboard
-- [ ] Done: a reveal to A updates A's feed and search, and nothing changes for B
+- [x] Per-viewer projection hashes + FTS5: `viewer_page_state`, one full-text table per viewer key, the page's own content projected per viewer (ADR-116); players' `updatedAt` = `visible_changed_at` (ADR-121)
+- [x] The derive service: narrowing in the write transaction, a queued job (≤25 pages per step) for the rest; `loreforge reindex` (ADR-117)
+- [x] API: `GET /search?mode=full` (titles first, then text with snippets, ADR-118); `GET /home` (player feed or DM dashboard) and `POST /home/read`; visits on an injectable clock (ADR-119, ADR-120)
+- [x] Tests: `tests/search.rs`, `tests/home.rs`, reindex and CLI-queued players (`tests/cli.rs`); canary (home covered, snippets classified, narrowing with the job paused), actor matrix, predicates (full text, feed, drafts); domain proptests (hash and search text never move or show for hidden changes)
+- [x] Done (API): `differential.rs` `revealing_a_block_to_a_reaches_a_and_changes_nothing_for_b`
+- [ ] Search palette, mention picker on the new client
+- [ ] Player home, DM dashboard (web)
+- [ ] Done (e2e): a reveal to A shows on A's home and in A's search; B sees neither
 
 ## M8: Hardening and release
 - [ ] Security headers
