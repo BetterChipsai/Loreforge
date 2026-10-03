@@ -1,6 +1,6 @@
 import { useQuery } from '@tanstack/react-query'
 import { Link } from '@tanstack/react-router'
-import { House, Library, Map as MapIcon, Tag, Trash2, Users } from 'lucide-react'
+import { DatabaseBackup, House, Library, Map as MapIcon, Settings, Tag, Trash2, Users } from 'lucide-react'
 import { type ReactNode, useId } from 'react'
 import { useTranslation } from 'react-i18next'
 
@@ -157,6 +157,14 @@ export function SidebarNav({ onNavigate }: { onNavigate?: () => void }) {
           <Link to="/admin/trash" className={linkClass} onClick={onNavigate}>
             <Trash2 aria-hidden />
             {t('nav.trash')}
+          </Link>
+          <Link to="/admin/backup" className={linkClass} onClick={onNavigate}>
+            <DatabaseBackup aria-hidden />
+            {t('nav.backup')}
+          </Link>
+          <Link to="/admin/settings" className={linkClass} onClick={onNavigate}>
+            <Settings aria-hidden />
+            {t('nav.settings')}
           </Link>
         </section>
       ) : null}

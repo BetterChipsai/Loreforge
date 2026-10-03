@@ -45,7 +45,9 @@
     "newPlace": "New region or site",
     "newCharacter": "New character",
     "newSession": "New session log",
-    "newArticle": "New article"
+    "newArticle": "New article",
+    "settings": "Settings",
+    "backup": "Backup & export"
   },
   "theme": {
     "label": "Theme",
@@ -234,6 +236,56 @@
       "pages_one": "On {{count}} page",
       "pages_other": "On {{count}} pages",
       "playerVisible": "Players see this tag"
+    },
+    "settings": {
+      "title": "Settings",
+      "intro": "These settings come from the server's environment variables. To change one, set the variable (with Docker, in the .env file next to docker-compose.yml) and restart the server.",
+      "server": "Server",
+      "version": "Version",
+      "publicUrl": "Address (PUBLIC_URL)",
+      "tls": "HTTPS",
+      "tlsOn": "On. Sign-in cookies are secure.",
+      "tlsOff": "Off. Serve the wiki over HTTPS before players use it over the internet.",
+      "dataDir": "Data directory (DATA_DIR)",
+      "trustedProxies": "Trusted proxies (TRUSTED_PROXIES)",
+      "noProxies": "None",
+      "proxies_one": "{{count}} address or network",
+      "proxies_other": "{{count}} addresses or networks",
+      "limits": "Limits",
+      "maxUpload": "Largest image upload (MAX_UPLOAD_MB)",
+      "maxMapUpload": "Largest map upload (MAX_MAP_UPLOAD_MB)",
+      "megabytes_one": "{{count}} MB",
+      "megabytes_other": "{{count}} MB",
+      "sessionTtl": "Stay signed in without visiting (SESSION_TTL_DAYS)",
+      "days_one": "{{count}} day",
+      "days_other": "{{count}} days",
+      "storage": "Disk use",
+      "database": "Database",
+      "images": "Images",
+      "maps": "Maps and tiles",
+      "total": "Total",
+      "contents": "Contents",
+      "dms": "Game masters",
+      "players": "Active players",
+      "deactivated": "Deactivated accounts",
+      "universes": "Universes",
+      "pages": "Pages outside the trash",
+      "mapCount": "Maps",
+      "imageCount": "Images"
+    },
+    "backup": {
+      "title": "Backup & export",
+      "intro": "Download a copy of everything this wiki holds, and keep it somewhere other than the server.",
+      "backupTitle": "Backup",
+      "backupBody": "One archive with the database and every image and map. Use it to restore this wiki or move it to another server. It holds every secret and the accounts' password hashes, so store it privately.",
+      "backupAction": "Download backup",
+      "backupWait": "With many maps, the download can take a minute to start.",
+      "exportTitle": "Export",
+      "exportBody": "The whole campaign as one JSON file, as stored: universes, pages with their revisions, relations, tags, maps and pins, and the names and roles of the accounts. Passwords, sessions, invite links and image files are left out.",
+      "exportAction": "Download export",
+      "restoreTitle": "Restore",
+      "restoreBody": "Restoring replaces a whole wiki, so it runs on the server. Stop the server, then restore the backup into an empty data directory. With Docker, the README's Backups section has every step:",
+      "restoreCommand": "loreforge restore <backup file>"
     }
   },
   "errors": {
@@ -323,7 +375,8 @@
     "map_has_no_image": "Upload the map’s image and wait until it is ready before placing pins.",
     "unknown_map": "That map doesn’t exist any more. Choose another one.",
     "map_image_too_large": "That map image is too large. Use one of at most 32768 pixels on a side and 110 megapixels.",
-    "map_image_interrupted": "Processing this image was cut off twice, for example because the server ran out of memory. Try a smaller image."
+    "map_image_interrupted": "Processing this image was cut off twice, for example because the server ran out of memory. Try a smaller image.",
+    "download_in_progress": "A backup or export is already being prepared. Try again when it has finished."
   },
   "universe": {
     "openHome": "Open the home page: {{title}}",

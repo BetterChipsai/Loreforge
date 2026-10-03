@@ -45,7 +45,9 @@
     "newPlace": "Neue Region oder neuer Ort",
     "newCharacter": "Neue Figur",
     "newSession": "Neues Sitzungsprotokoll",
-    "newArticle": "Neuer Artikel"
+    "newArticle": "Neuer Artikel",
+    "settings": "Einstellungen",
+    "backup": "Sicherung & Export"
   },
   "theme": {
     "label": "Farbschema",
@@ -234,6 +236,56 @@
       "pages_one": "Auf {{count}} Seite",
       "pages_other": "Auf {{count}} Seiten",
       "playerVisible": "Spieler sehen dieses Schlagwort"
+    },
+    "settings": {
+      "title": "Einstellungen",
+      "intro": "Diese Einstellungen stammen aus den Umgebungsvariablen des Servers. Um eine zu ändern, setze die Variable (mit Docker in der Datei .env neben docker-compose.yml) und starte den Server neu.",
+      "server": "Server",
+      "version": "Version",
+      "publicUrl": "Adresse (PUBLIC_URL)",
+      "tls": "HTTPS",
+      "tlsOn": "An. Die Anmelde-Cookies sind geschützt.",
+      "tlsOff": "Aus. Stelle das Wiki auf HTTPS um, bevor Spieler es über das Internet nutzen.",
+      "dataDir": "Datenverzeichnis (DATA_DIR)",
+      "trustedProxies": "Vertrauenswürdige Proxys (TRUSTED_PROXIES)",
+      "noProxies": "Keine",
+      "proxies_one": "{{count}} Adresse oder Netz",
+      "proxies_other": "{{count}} Adressen oder Netze",
+      "limits": "Grenzen",
+      "maxUpload": "Größter Bild-Upload (MAX_UPLOAD_MB)",
+      "maxMapUpload": "Größter Karten-Upload (MAX_MAP_UPLOAD_MB)",
+      "megabytes_one": "{{count}} MB",
+      "megabytes_other": "{{count}} MB",
+      "sessionTtl": "Angemeldet bleiben ohne Besuch (SESSION_TTL_DAYS)",
+      "days_one": "{{count}} Tag",
+      "days_other": "{{count}} Tage",
+      "storage": "Speicherplatz",
+      "database": "Datenbank",
+      "images": "Bilder",
+      "maps": "Karten und Kacheln",
+      "total": "Gesamt",
+      "contents": "Inhalt",
+      "dms": "Spielleitungen",
+      "players": "Aktive Spieler",
+      "deactivated": "Deaktivierte Konten",
+      "universes": "Universen",
+      "pages": "Seiten außerhalb des Papierkorbs",
+      "mapCount": "Karten",
+      "imageCount": "Bilder"
+    },
+    "backup": {
+      "title": "Sicherung & Export",
+      "intro": "Lade eine Kopie von allem herunter, was dieses Wiki enthält, und bewahre sie nicht nur auf dem Server auf.",
+      "backupTitle": "Sicherung",
+      "backupBody": "Ein Archiv mit der Datenbank und allen Bildern und Karten. Damit stellst du dieses Wiki wieder her oder ziehst auf einen anderen Server um. Es enthält jedes Geheimnis und die Passwort-Hashes der Konten, also bewahre es privat auf.",
+      "backupAction": "Sicherung herunterladen",
+      "backupWait": "Bei vielen Karten kann es eine Minute dauern, bis der Download beginnt.",
+      "exportTitle": "Export",
+      "exportBody": "Die ganze Kampagne als eine JSON-Datei, so wie sie gespeichert ist: Universen, Seiten mit ihren Versionen, Beziehungen, Schlagwörter, Karten und Pins sowie Namen und Rollen der Konten. Passwörter, Sitzungen, Einladungslinks und Bilddateien sind nicht enthalten.",
+      "exportAction": "Export herunterladen",
+      "restoreTitle": "Wiederherstellen",
+      "restoreBody": "Eine Wiederherstellung ersetzt ein ganzes Wiki, deshalb läuft sie auf dem Server. Halte den Server an und stelle die Sicherung in ein leeres Datenverzeichnis wieder her. Für Docker stehen alle Schritte im Abschnitt Backups der README:",
+      "restoreCommand": "loreforge restore <Sicherungsdatei>"
     }
   },
   "errors": {
@@ -323,7 +375,8 @@
     "map_has_no_image": "Lade das Bild der Karte hoch und warte, bis es bereit ist, bevor du Pins setzt.",
     "unknown_map": "Diese Karte gibt es nicht mehr. Wähle eine andere.",
     "map_image_too_large": "Das Kartenbild ist zu groß. Nimm eines mit höchstens 32768 Pixeln pro Seite und 110 Megapixeln.",
-    "map_image_interrupted": "Die Verarbeitung dieses Bildes wurde zweimal abgebrochen, etwa weil dem Server der Speicher ausging. Versuche es mit einem kleineren Bild."
+    "map_image_interrupted": "Die Verarbeitung dieses Bildes wurde zweimal abgebrochen, etwa weil dem Server der Speicher ausging. Versuche es mit einem kleineren Bild.",
+    "download_in_progress": "Es wird schon eine Sicherung oder ein Export vorbereitet. Versuche es noch einmal, wenn sie fertig ist."
   },
   "universe": {
     "openHome": "Startseite öffnen: {{title}}",

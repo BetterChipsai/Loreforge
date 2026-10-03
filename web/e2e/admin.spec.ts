@@ -1,0 +1,40 @@
+import { readFileSync } from 'node:fs'
+
+import { expect, expectAccessible, test } from './fixtures'
+
+// SPEC §10 admin → settings and backup/export (M8).
+test('the DM reads the settings and downloads a backup and the export', async ({ page, isMobile }) => {
+  await page.goto('/')
+  if (isMobile) await page.getByRole('button', { name: 'Open navigation' }).click()
+  await page.getByRole('link', { name: 'Settings', exact: true }).click()
+  await expect(page.getByRole('heading', { level: 1, name: 'Settings' })).toBeVisible()
+  await expect(page.getByText('Address (PUBLIC_URL)')).toBeVisible()
+  await expect(page.getByRole('heading', { level: 2, name: 'Disk use' })).toBeVisible()
+  await expectAccessible(page)
+
+  await page.goto('/admin/backup')
+  await expect(page.getByRole('heading', { level: 1, name: 'Backup & export' })).toBeVisible()
+  await expectAccessible(page)
+
+  const [backup] = await Promise.all([
+    page.waitForEvent('download'),
+    page.getByRole('link', { name: 'Download backup' }).click(),
+  ])
+  expect(backup.suggestedFilename()).toMatch(/^loreforge-backup-\d{8}-\d{6}\.tar$/)
+  const archive = readFileSync(await backup.path())
+  // A tar's first entry is the manifest; "ustar" marks the header format at offset 257.
+  expect(archive.subarray(0, 11).toString()).toBe('BACKUP.json')
+  expect(archive.subarray(257, 262).toString()).toBe('ustar')
+
+  const [exported] = await Promise.all([
+    page.waitForEvent('download'),
+    page.getByRole('link', { name: 'Download export' }).click(),
+  ])
+  expect(exported.suggestedFilename()).toMatch(/^loreforge-export-\d{8}-\d{6}\.json$/)
+  const document = JSON.parse(readFileSync(await exported.path(), 'utf8')) as {
+    format: string
+    tables: Record<string, unknown[]>
+  }
+  expect(document.format).toBe('export')
+  expect(document.tables.users!.length).toBeGreaterThan(0)
+})

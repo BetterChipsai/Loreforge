@@ -18,7 +18,9 @@ import { Route as AuthInviteRouteImport } from './routes/_auth/invite'
 import { Route as AuthLoginRouteImport } from './routes/_auth/login'
 import { Route as AuthResetPasswordRouteImport } from './routes/_auth/reset-password'
 import { Route as AuthSetupRouteImport } from './routes/_auth/setup'
+import { Route as AppAdminBackupRouteImport } from './routes/_app/admin/backup'
 import { Route as AppAdminPlayersRouteImport } from './routes/_app/admin/players'
+import { Route as AppAdminSettingsRouteImport } from './routes/_app/admin/settings'
 import { Route as AppAdminTagsRouteImport } from './routes/_app/admin/tags'
 import { Route as AppAdminTrashRouteImport } from './routes/_app/admin/trash'
 import { Route as AppAdminUniversesRouteImport } from './routes/_app/admin/universes'
@@ -72,9 +74,19 @@ const AuthSetupRoute = AuthSetupRouteImport.update({
   path: '/setup',
   getParentRoute: () => AuthRoute,
 } as any)
+const AppAdminBackupRoute = AppAdminBackupRouteImport.update({
+  id: '/backup',
+  path: '/backup',
+  getParentRoute: () => AppAdminRouteRoute,
+} as any)
 const AppAdminPlayersRoute = AppAdminPlayersRouteImport.update({
   id: '/players',
   path: '/players',
+  getParentRoute: () => AppAdminRouteRoute,
+} as any)
+const AppAdminSettingsRoute = AppAdminSettingsRouteImport.update({
+  id: '/settings',
+  path: '/settings',
   getParentRoute: () => AppAdminRouteRoute,
 } as any)
 const AppAdminTagsRoute = AppAdminTagsRouteImport.update({
@@ -132,7 +144,9 @@ export interface FileRoutesByFullPath {
   '/login': typeof AuthLoginRoute
   '/reset-password': typeof AuthResetPasswordRoute
   '/setup': typeof AuthSetupRoute
+  '/admin/backup': typeof AppAdminBackupRoute
   '/admin/players': typeof AppAdminPlayersRoute
+  '/admin/settings': typeof AppAdminSettingsRoute
   '/admin/tags': typeof AppAdminTagsRoute
   '/admin/trash': typeof AppAdminTrashRoute
   '/admin/universes': typeof AppAdminUniversesRoute
@@ -151,7 +165,9 @@ export interface FileRoutesByTo {
   '/login': typeof AuthLoginRoute
   '/reset-password': typeof AuthResetPasswordRoute
   '/setup': typeof AuthSetupRoute
+  '/admin/backup': typeof AppAdminBackupRoute
   '/admin/players': typeof AppAdminPlayersRoute
+  '/admin/settings': typeof AppAdminSettingsRoute
   '/admin/tags': typeof AppAdminTagsRoute
   '/admin/trash': typeof AppAdminTrashRoute
   '/admin/universes': typeof AppAdminUniversesRoute
@@ -173,7 +189,9 @@ export interface FileRoutesById {
   '/_auth/reset-password': typeof AuthResetPasswordRoute
   '/_auth/setup': typeof AuthSetupRoute
   '/_app/': typeof AppIndexRoute
+  '/_app/admin/backup': typeof AppAdminBackupRoute
   '/_app/admin/players': typeof AppAdminPlayersRoute
+  '/_app/admin/settings': typeof AppAdminSettingsRoute
   '/_app/admin/tags': typeof AppAdminTagsRoute
   '/_app/admin/trash': typeof AppAdminTrashRoute
   '/_app/admin/universes': typeof AppAdminUniversesRoute
@@ -194,7 +212,9 @@ export interface FileRouteTypes {
     | '/login'
     | '/reset-password'
     | '/setup'
+    | '/admin/backup'
     | '/admin/players'
+    | '/admin/settings'
     | '/admin/tags'
     | '/admin/trash'
     | '/admin/universes'
@@ -213,7 +233,9 @@ export interface FileRouteTypes {
     | '/login'
     | '/reset-password'
     | '/setup'
+    | '/admin/backup'
     | '/admin/players'
+    | '/admin/settings'
     | '/admin/tags'
     | '/admin/trash'
     | '/admin/universes'
@@ -234,7 +256,9 @@ export interface FileRouteTypes {
     | '/_auth/reset-password'
     | '/_auth/setup'
     | '/_app/'
+    | '/_app/admin/backup'
     | '/_app/admin/players'
+    | '/_app/admin/settings'
     | '/_app/admin/tags'
     | '/_app/admin/trash'
     | '/_app/admin/universes'
@@ -316,11 +340,25 @@ declare module '@tanstack/react-router' {
       preLoaderRoute: typeof AuthSetupRouteImport
       parentRoute: typeof AuthRoute
     }
+    '/_app/admin/backup': {
+      id: '/_app/admin/backup'
+      path: '/backup'
+      fullPath: '/admin/backup'
+      preLoaderRoute: typeof AppAdminBackupRouteImport
+      parentRoute: typeof AppAdminRouteRoute
+    }
     '/_app/admin/players': {
       id: '/_app/admin/players'
       path: '/players'
       fullPath: '/admin/players'
       preLoaderRoute: typeof AppAdminPlayersRouteImport
+      parentRoute: typeof AppAdminRouteRoute
+    }
+    '/_app/admin/settings': {
+      id: '/_app/admin/settings'
+      path: '/settings'
+      fullPath: '/admin/settings'
+      preLoaderRoute: typeof AppAdminSettingsRouteImport
       parentRoute: typeof AppAdminRouteRoute
     }
     '/_app/admin/tags': {
@@ -390,14 +428,18 @@ declare module '@tanstack/react-router' {
 }
 
 interface AppAdminRouteRouteChildren {
+  AppAdminBackupRoute: typeof AppAdminBackupRoute
   AppAdminPlayersRoute: typeof AppAdminPlayersRoute
+  AppAdminSettingsRoute: typeof AppAdminSettingsRoute
   AppAdminTagsRoute: typeof AppAdminTagsRoute
   AppAdminTrashRoute: typeof AppAdminTrashRoute
   AppAdminUniversesRoute: typeof AppAdminUniversesRoute
 }
 
 const AppAdminRouteRouteChildren: AppAdminRouteRouteChildren = {
+  AppAdminBackupRoute: AppAdminBackupRoute,
   AppAdminPlayersRoute: AppAdminPlayersRoute,
+  AppAdminSettingsRoute: AppAdminSettingsRoute,
   AppAdminTagsRoute: AppAdminTagsRoute,
   AppAdminTrashRoute: AppAdminTrashRoute,
   AppAdminUniversesRoute: AppAdminUniversesRoute,

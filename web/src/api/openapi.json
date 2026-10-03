@@ -228,6 +228,235 @@
         ]
       }
     },
+    "/api/v1/admin/backup": {
+      "get": {
+        "tags": [
+          "admin"
+        ],
+        "summary": "A backup of the whole instance: a tar archive with a snapshot of the database and every\nstored file, restorable with `loreforge restore` (DM only).",
+        "operationId": "downloadBackup",
+        "parameters": [
+          {
+            "name": "X-View-As",
+            "in": "header",
+            "description": "DMs only: the id of an active player to view the wiki as. Requests become read-only.",
+            "required": false,
+            "schema": {
+              "type": "string",
+              "format": "uuid"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "description": "The backup archive.",
+            "content": {
+              "application/x-tar": {
+                "schema": {
+                  "type": "array",
+                  "items": {
+                    "type": "integer",
+                    "format": "int32",
+                    "minimum": 0
+                  }
+                }
+              }
+            }
+          },
+          "400": {
+            "description": "`X-View-As` was sent by someone who isn't a DM, or doesn't name an active player.",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorEnvelope"
+                }
+              }
+            }
+          },
+          "401": {
+            "description": "Not signed in.",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorEnvelope"
+                }
+              }
+            }
+          },
+          "403": {
+            "description": "Only DMs administer the instance.",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorEnvelope"
+                }
+              }
+            }
+          },
+          "409": {
+            "description": "Another backup or export is being prepared.",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorEnvelope"
+                }
+              }
+            }
+          }
+        },
+        "security": [
+          {
+            "session": []
+          }
+        ]
+      }
+    },
+    "/api/v1/admin/export": {
+      "get": {
+        "tags": [
+          "admin"
+        ],
+        "summary": "The whole campaign as one JSON document: every content table as stored, without credentials,\nsessions or derived data (DM only).",
+        "operationId": "downloadExport",
+        "parameters": [
+          {
+            "name": "X-View-As",
+            "in": "header",
+            "description": "DMs only: the id of an active player to view the wiki as. Requests become read-only.",
+            "required": false,
+            "schema": {
+              "type": "string",
+              "format": "uuid"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "description": "The export document.",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "type": "object"
+                }
+              }
+            }
+          },
+          "400": {
+            "description": "`X-View-As` was sent by someone who isn't a DM, or doesn't name an active player.",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorEnvelope"
+                }
+              }
+            }
+          },
+          "401": {
+            "description": "Not signed in.",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorEnvelope"
+                }
+              }
+            }
+          },
+          "403": {
+            "description": "Only DMs administer the instance.",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorEnvelope"
+                }
+              }
+            }
+          },
+          "409": {
+            "description": "Another backup or export is being prepared.",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorEnvelope"
+                }
+              }
+            }
+          }
+        },
+        "security": [
+          {
+            "session": []
+          }
+        ]
+      }
+    },
+    "/api/v1/admin/instance": {
+      "get": {
+        "tags": [
+          "admin"
+        ],
+        "summary": "Facts about the running instance: its settings, disk use and size (DM only).",
+        "operationId": "getInstance",
+        "parameters": [
+          {
+            "name": "X-View-As",
+            "in": "header",
+            "description": "DMs only: the id of an active player to view the wiki as. Requests become read-only.",
+            "required": false,
+            "schema": {
+              "type": "string",
+              "format": "uuid"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "description": "The instance's settings, disk use and counts.",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/InstanceView"
+                }
+              }
+            }
+          },
+          "400": {
+            "description": "`X-View-As` was sent by someone who isn't a DM, or doesn't name an active player.",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorEnvelope"
+                }
+              }
+            }
+          },
+          "401": {
+            "description": "Not signed in.",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorEnvelope"
+                }
+              }
+            }
+          },
+          "403": {
+            "description": "Only DMs administer the instance.",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorEnvelope"
+                }
+              }
+            }
+          }
+        },
+        "security": [
+          {
+            "session": []
+          }
+        ]
+      }
+    },
     "/api/v1/assets": {
       "get": {
         "tags": [
@@ -8502,6 +8731,7 @@
               "unknown_map",
               "map_image_too_large",
               "map_image_interrupted",
+              "download_in_progress",
               "view_as_not_allowed",
               "view_as_invalid",
               "view_as_read_only"
@@ -8986,6 +9216,120 @@
           }
         },
         "additionalProperties": false
+      },
+      "InstanceCounts": {
+        "type": "object",
+        "required": [
+          "dms",
+          "players",
+          "deactivated",
+          "universes",
+          "pages",
+          "maps",
+          "assets"
+        ],
+        "properties": {
+          "dms": {
+            "type": "integer",
+            "format": "int64",
+            "minimum": 0
+          },
+          "players": {
+            "type": "integer",
+            "format": "int64",
+            "minimum": 0
+          },
+          "deactivated": {
+            "type": "integer",
+            "format": "int64",
+            "description": "Deactivated accounts.",
+            "minimum": 0
+          },
+          "universes": {
+            "type": "integer",
+            "format": "int64",
+            "minimum": 0
+          },
+          "pages": {
+            "type": "integer",
+            "format": "int64",
+            "description": "Pages outside the trash.",
+            "minimum": 0
+          },
+          "maps": {
+            "type": "integer",
+            "format": "int64",
+            "minimum": 0
+          },
+          "assets": {
+            "type": "integer",
+            "format": "int64",
+            "minimum": 0
+          }
+        }
+      },
+      "InstanceView": {
+        "type": "object",
+        "description": "Read-only facts about the running instance, for the DM's settings screen. Settings come from\nthe environment, so the screen shows them and says where to change them (ADR-130).",
+        "required": [
+          "version",
+          "publicUrl",
+          "tls",
+          "dataDir",
+          "maxUploadMb",
+          "maxMapUploadMb",
+          "sessionTtlDays",
+          "trustedProxies",
+          "storage",
+          "counts"
+        ],
+        "properties": {
+          "version": {
+            "type": "string",
+            "description": "The server version."
+          },
+          "publicUrl": {
+            "type": "string",
+            "description": "`PUBLIC_URL`: where people open the wiki."
+          },
+          "tls": {
+            "type": "boolean",
+            "description": "Whether `PUBLIC_URL` uses https (secure cookies and HSTS depend on it)."
+          },
+          "dataDir": {
+            "type": "string",
+            "description": "`DATA_DIR`, as the server sees it."
+          },
+          "maxUploadMb": {
+            "type": "integer",
+            "format": "int64",
+            "description": "`MAX_UPLOAD_MB`.",
+            "minimum": 0
+          },
+          "maxMapUploadMb": {
+            "type": "integer",
+            "format": "int64",
+            "description": "`MAX_MAP_UPLOAD_MB`.",
+            "minimum": 0
+          },
+          "sessionTtlDays": {
+            "type": "integer",
+            "format": "int64",
+            "description": "`SESSION_TTL_DAYS`.",
+            "minimum": 0
+          },
+          "trustedProxies": {
+            "type": "integer",
+            "description": "How many proxies `TRUSTED_PROXIES` names.",
+            "minimum": 0
+          },
+          "storage": {
+            "$ref": "#/components/schemas/StorageView"
+          },
+          "counts": {
+            "$ref": "#/components/schemas/InstanceCounts"
+          }
+        }
       },
       "InviteInfoView": {
         "type": "object",
@@ -11642,6 +11986,35 @@
           }
         }
       },
+      "StorageView": {
+        "type": "object",
+        "description": "Disk space the instance uses, in bytes.",
+        "required": [
+          "databaseBytes",
+          "assetsBytes",
+          "mapsBytes"
+        ],
+        "properties": {
+          "databaseBytes": {
+            "type": "integer",
+            "format": "int64",
+            "description": "The database with its write-ahead log.",
+            "minimum": 0
+          },
+          "assetsBytes": {
+            "type": "integer",
+            "format": "int64",
+            "description": "Uploaded images and their derivatives.",
+            "minimum": 0
+          },
+          "mapsBytes": {
+            "type": "integer",
+            "format": "int64",
+            "description": "Map images, tiles and uploads waiting to be processed.",
+            "minimum": 0
+          }
+        }
+      },
       "TagAdminView": {
         "type": "object",
         "description": "A tag in DM tag management.",
@@ -12539,6 +12912,10 @@
     {
       "name": "maps",
       "description": "Maps, their floors, overlays, pin groups and pins, and their image files."
+    },
+    {
+      "name": "admin",
+      "description": "Instance settings, backups and the full export, for DMs."
     }
   ]
 }
