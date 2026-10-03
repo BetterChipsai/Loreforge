@@ -337,6 +337,8 @@ Tiles are built level by level from one native decode, with a pixel budget of â‰
 
 **The job** (`jobs::DeriveJobs`) refreshes â‰¤25 pages per write transaction and gives the writer back in between. It is woken after commits and also polls every 2 s, because the CLI queues from another process. The queue is a table, so nothing is lost to a restart; the migration queues every existing page. Tests pause it after narrowing mutations (canary, `tests/search.rs`) and drain it explicitly.
 
+**A page that can't be derived** (stored content that no longer reads back) loses every viewer's rows and leaves the queue, with an error in the log. The same holds when it is a related page in someone else's write. Hiding is always safe, and one broken page must never stall the queue for everyone or block other saves.
+
 **Map writes** don't refresh pages: whether a map field is visible is part of a page's hash but not of its text, so a stale hash only means `updatedAt` catches up at the page's next refresh.
 
 **`loreforge reindex`** empties every index, drops the tables of keys that are no longer viewers, and derives every page again in steps. Hashes are kept, so `updatedAt` moves only where a viewer's content really changed.

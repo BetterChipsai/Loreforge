@@ -154,12 +154,38 @@ pub async fn refresh_page(
     Ok(())
 }
 
+/// Like [`refresh_page`], but a page that can't be derived (its stored content no longer reads
+/// back) loses every viewer's rows instead of failing the caller: a missing row only hides it
+/// (ADR-019), and one broken page must not block other writes or the job's queue.
+async fn refresh_or_forget(
+    conn: &mut SqliteConnection,
+    viewers: &mut Viewers,
+    id: Uuid,
+    now: i64,
+) -> Result<(), ApiError> {
+    let Err(err) = refresh_page(&mut *conn, viewers, id, now).await else {
+        return Ok(());
+    };
+    tracing::error!(
+        page = %id,
+        code = err.code(),
+        "could not derive a page; it stays out of search and feeds until it derives again"
+    );
+    if let Some(seq) = derived::page_seq(&mut *conn, id).await? {
+        derived::delete_states_of_page(&mut *conn, seq).await?;
+        for (_, table) in derived::slots(&mut *conn).await? {
+            derived::fts_delete(&mut *conn, table, seq).await?;
+        }
+    }
+    Ok(())
+}
+
 /// Recomputes some pages for every viewer, in the caller's write transaction.
 pub async fn refresh_pages(conn: &mut SqliteConnection, ids: &[Uuid], now: i64) -> Result<(), ApiError> {
     let mut viewers = Viewers::load(&mut *conn).await?;
     let unique: BTreeSet<Uuid> = ids.iter().copied().collect();
     for id in unique {
-        refresh_page(&mut *conn, &mut viewers, id, now).await?;
+        refresh_or_forget(&mut *conn, &mut viewers, id, now).await?;
     }
     Ok(())
 }
@@ -179,7 +205,7 @@ pub async fn page_written(
     refresh_page(&mut *conn, &mut viewers, id, now).await?;
     if reach_changed {
         for other in derived::related_pages(&mut *conn, id).await? {
-            refresh_page(&mut *conn, &mut viewers, other, now).await?;
+            refresh_or_forget(&mut *conn, &mut viewers, other, now).await?;
         }
         let mentioning = derived::mentioning_pages(&mut *conn, id).await?;
         derived::enqueue_pages(&mut *conn, &mentioning, now).await?;
@@ -264,16 +290,21 @@ pub async fn player_added(conn: &mut SqliteConnection, now: i64) -> Result<(), A
 }
 
 /// One step of the background job: refreshes up to [`CHUNK`] queued pages in one write
-/// transaction. Returns how many it took (0: the queue is empty).
+/// transaction. Returns how many it took (0: the queue is empty). A busy writer is `busy`.
 pub async fn run_chunk(db: &Db, now: i64) -> Result<usize, ApiError> {
-    let mut tx = db.write().await?;
+    let mut tx = match db.write().await {
+        Ok(tx) => tx,
+        Err(sqlx::Error::PoolTimedOut) => return Err(ApiError::busy()),
+        Err(err) => return Err(err.into()),
+    };
     let queued = derived::queued(&mut tx, CHUNK).await?;
     if queued.is_empty() {
         return Ok(0);
     }
     let mut viewers = Viewers::load(&mut tx).await?;
     for (seq, id) in &queued {
-        refresh_page(&mut tx, &mut viewers, *id, now).await?;
+        // A page that can't be derived leaves the queue too, hidden (never blocking the rest).
+        refresh_or_forget(&mut tx, &mut viewers, *id, now).await?;
         derived::dequeue(&mut tx, *seq).await?;
     }
     tx.commit().await?;

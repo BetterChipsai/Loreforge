@@ -106,6 +106,14 @@ pub async fn delete_states_except(
     Ok(())
 }
 
+/// Every viewer's row for one page.
+pub async fn delete_states_of_page(conn: &mut SqliteConnection, seq: i64) -> Result<(), sqlx::Error> {
+    sqlx::query!(r#"DELETE FROM viewer_page_state WHERE page_seq = ?"#, seq)
+        .execute(conn)
+        .await?;
+    Ok(())
+}
+
 /// Every row of a viewer key (a player deactivated or promoted).
 pub async fn delete_states_of(conn: &mut SqliteConnection, key: &str) -> Result<(), sqlx::Error> {
     sqlx::query!(r#"DELETE FROM viewer_page_state WHERE viewer_key = ?"#, key)

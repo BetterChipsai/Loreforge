@@ -97,8 +97,12 @@ impl DeriveJobs {
                     match state.derive.step(&state.db, &state.clock).await {
                         Ok(0) => break,
                         Ok(_) => tokio::task::yield_now().await,
+                        Err(err) if err.code() == "busy" => {
+                            // Requests are using the writer: the next round tries again.
+                            tracing::debug!("the derive job waits for a busy writer");
+                            break;
+                        }
                         Err(err) => {
-                            // The writer was busy for too long, say: the next round tries again.
                             tracing::warn!(code = err.code(), "a derive step failed");
                             break;
                         }

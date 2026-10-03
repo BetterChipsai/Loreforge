@@ -1,0 +1,12 @@
+{
+  "db_name": "SQLite",
+  "query": "DELETE FROM viewer_page_state WHERE page_seq = ?",
+  "describe": {
+    "columns": [],
+    "parameters": {
+      "Right": 1
+    },
+    "nullable": []
+  },
+  "hash": "ee6956b5581e4a46c8e7431cbc56bd6456eb54c2346195a672e8513085724ade"
+}
