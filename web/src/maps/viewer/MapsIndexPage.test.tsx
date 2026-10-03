@@ -87,6 +87,19 @@ describe('the maps list', () => {
     expect(second).toHaveTextContent('Visible to DM only')
   })
 
+  it('shows the title of the page a map shows as text, never as markup (INV-7)', async () => {
+    const title =
+      'A <page href="https://evil.example" to="https://evil.example" title="injected">second link</page> <strong>b</strong>'
+    renderList([{ ...vale, depicts: { ...vale.depicts!, title } }])
+    const item = await screen.findByRole('listitem')
+    // The map's own link and the depicted page's: nothing the title brings along.
+    const links = within(item).getAllByRole('link')
+    expect(links.map((link) => link.getAttribute('href'))).toEqual(['/maps/m1', '/p/r1/the-vale'])
+    expect(links[1]).toHaveTextContent(title)
+    expect(item).toHaveTextContent(`Shows ${title}`)
+    expect(item.querySelector('[title="injected"], strong')).toBeNull()
+  })
+
   it('invites a DM to create the first map', async () => {
     renderList([], 'dm')
     expect(

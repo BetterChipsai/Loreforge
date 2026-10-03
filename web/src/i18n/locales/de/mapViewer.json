@@ -4,7 +4,7 @@
     "empty": "Mit dir wurden noch keine Karten geteilt.",
     "emptyDm": "Noch keine Karten. Lege die erste an und markiere dann die Orte, die deine Gruppe besuchen wird.",
     "noUniverse": "Es gibt noch kein Universum, dessen Karten sich zeigen ließen.",
-    "depicts": "Zeigt <page>{{title}}</page>"
+    "depicts": "Zeigt <page />"
   },
   "back": {
     "toTitle": "Zurück zu {{title}}",

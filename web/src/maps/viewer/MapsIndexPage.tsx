@@ -4,7 +4,7 @@ import { Map as MapIcon } from 'lucide-react'
 import { useState } from 'react'
 import { Trans, useTranslation } from 'react-i18next'
 
-import { pageHref, universesQuery } from '@/api/content'
+import { type PageLink, pageHref, universesQuery } from '@/api/content'
 import { mapHref, mapImageUrl, type MapSummary, mapsQuery } from '@/api/maps'
 import { usePlayers } from '@/api/users'
 import { useViewerScope, type ViewerScope } from '@/api/viewer'
@@ -95,14 +95,7 @@ function MapRow({ map, isDm, names }: { map: MapSummary; isDm: boolean; names: M
         </Link>
         {map.depicts ? (
           <p className="text-sm text-muted">
-            <Trans
-              t={tv}
-              i18nKey="list.depicts"
-              values={{ title: map.depicts.title }}
-              components={{
-                page: <Link {...pageHref(map.depicts)} className="text-ink underline underline-offset-2" />,
-              }}
-            />
+            <Trans t={tv} i18nKey="list.depicts" components={{ page: <DepictsLink page={map.depicts} /> }} />
           </p>
         ) : null}
         {dm && dm.effectiveAudience.kind !== 'allPlayers' ? (
@@ -110,6 +103,19 @@ function MapRow({ map, isDm, names }: { map: MapSummary; isDm: boolean; names: M
         ) : null}
       </div>
     </li>
+  )
+}
+
+/**
+ * The page a map shows, as the link in "Shows <page />". Its title is content: it is a React child
+ * here, never a value of the `Trans` around it, which parses its string as markup (INV-7). What
+ * `Trans` passes as children is ignored.
+ */
+function DepictsLink({ page }: { page: PageLink }) {
+  return (
+    <Link {...pageHref(page)} className="text-ink underline underline-offset-2">
+      {page.title}
+    </Link>
   )
 }
 

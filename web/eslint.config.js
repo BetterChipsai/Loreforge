@@ -51,6 +51,19 @@ export default defineConfig([
           selector: 'CallExpression[callee.property.name=/^(insertAdjacentHTML|write|writeln)$/]',
           message: 'Never write HTML strings into the DOM (INV-7).',
         },
+        // <Trans> parses its values, defaults and children as markup: content (a title, a label)
+        // must never get there. It takes `i18nKey` and `components`; content is a component's child.
+        {
+          selector:
+            "JSXOpeningElement[name.name='Trans'] > JSXAttribute[name.name=/^(values|tOptions|defaults)$/]",
+          message:
+            '<Trans> parses values as markup: render content as a React child of a component instead (INV-7).',
+        },
+        {
+          selector: "JSXElement[openingElement.name.name='Trans'][children.length>0]",
+          message:
+            '<Trans> parses its children as markup: keep it self-closing and render content as a React child of a component (INV-7).',
+        },
       ],
       // TanStack Router's control flow throws redirect() / notFound() objects by design.
       '@typescript-eslint/only-throw-error': [

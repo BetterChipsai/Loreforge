@@ -4,7 +4,7 @@
     "empty": "No maps have been shared with you yet.",
     "emptyDm": "No maps yet. Create the first one, then pin the places your players will visit.",
     "noUniverse": "There’s no universe to show maps for yet.",
-    "depicts": "Shows <page>{{title}}</page>"
+    "depicts": "Shows <page />"
   },
   "back": {
     "toTitle": "Back to {{title}}",
