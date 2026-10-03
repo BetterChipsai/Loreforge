@@ -475,6 +475,83 @@ async fn the_export_holds_the_content_but_no_credentials() {
     }
 }
 
+/// For each exported table, read from the schema: the columns neither of its lists names
+/// (`unlisted`), and the names its lists hold that the schema doesn't have, or that are listed
+/// twice (`stale`). Both as `table.column`.
+async fn column_drift(db: &Db) -> (Vec<String>, Vec<String>) {
+    let mut unlisted = Vec::new();
+    let mut stale = Vec::new();
+    for table in EXPORTED {
+        let schema: Vec<String> = sqlx::query_scalar("SELECT name FROM pragma_table_info(?)")
+            .bind(table.name)
+            .fetch_all(&db.reader)
+            .await
+            .unwrap();
+        assert!(!schema.is_empty(), "table {} is not in the schema", table.name);
+        let listed: Vec<&str> = table.columns.iter().chain(table.skipped).copied().collect();
+        for column in &schema {
+            if !listed.contains(&column.as_str()) {
+                unlisted.push(format!("{}.{column}", table.name));
+            }
+        }
+        for name in &listed {
+            let twice = listed.iter().filter(|other| *other == name).count() > 1;
+            if twice || !schema.iter().any(|column| column == name) {
+                stale.push(format!("{}.{name}", table.name));
+            }
+        }
+    }
+    (unlisted, stale)
+}
+
+#[tokio::test]
+async fn every_column_of_an_exported_table_is_either_exported_or_skipped() {
+    let dir = tempfile::tempdir().unwrap();
+    let db = Db::open(&dir.path().join(DATABASE_FILE)).await.unwrap();
+    let (unlisted, stale) = column_drift(&db).await;
+    assert!(
+        unlisted.is_empty(),
+        "decide whether these columns belong in the export, and list each in export::EXPORTED \
+         under `columns` or `skipped`: {unlisted:?}"
+    );
+    assert!(
+        stale.is_empty(),
+        "export::EXPORTED lists these columns, but the schema doesn't have them (or they are \
+         listed twice): {stale:?}"
+    );
+}
+
+#[tokio::test]
+async fn a_column_added_later_stays_out_of_the_export_until_it_is_listed() {
+    let world = World::new().await;
+    // A later migration adds a secret to an exported table, e.g. a second factor.
+    let mut tx = world.app.db.write().await.unwrap();
+    sqlx::query("ALTER TABLE users ADD COLUMN totp_secret TEXT")
+        .execute(&mut *tx)
+        .await
+        .unwrap();
+    sqlx::query("UPDATE users SET totp_secret = 'SENTINEL-TOTP-SECRET'")
+        .execute(&mut *tx)
+        .await
+        .unwrap();
+    tx.commit().await.unwrap();
+    // The schema check names it, so the migration can't land without a decision...
+    let (unlisted, _) = column_drift(&world.app.db).await;
+    assert_eq!(unlisted, ["users.totp_secret"]);
+
+    // ...and until then, the export leaves it out.
+    let response = world.app.get_as("/api/v1/admin/export", &world.dm.cookie).await;
+    assert_eq!(response.status(), StatusCode::OK);
+    let text = String::from_utf8(body_bytes(response).await).unwrap();
+    assert!(
+        !text.contains("SENTINEL-TOTP-SECRET"),
+        "the new column is exported"
+    );
+    assert!(!text.contains("totpSecret"), "the new column is exported");
+    let export: Value = serde_json::from_str(&text).unwrap();
+    assert_eq!(export["tables"]["users"].as_array().unwrap().len(), 3);
+}
+
 #[tokio::test]
 async fn every_table_is_either_exported_or_excluded() {
     let dir = tempfile::tempdir().unwrap();
@@ -495,7 +572,7 @@ async fn every_table_is_either_exported_or_excluded() {
             .map(|(name, _)| name.as_str())
             .collect();
         for (name, _) in &tables {
-            let known = EXPORTED.iter().any(|(table, _)| table == name)
+            let known = EXPORTED.iter().any(|table| table.name == name)
                 || EXCLUDED.contains(&name.as_str())
                 || name.starts_with("sqlite_")
                 || virtual_tables

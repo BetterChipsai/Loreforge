@@ -18,7 +18,7 @@ use futures_util::TryStreamExt;
 use loreforge_domain::brand::brand;
 use serde_json::{Map, Value};
 use sqlx::sqlite::SqliteRow;
-use sqlx::{AssertSqlSafe, Column, Row, SqliteConnection, TypeInfo, ValueRef};
+use sqlx::{AssertSqlSafe, Row, SqliteConnection, TypeInfo, ValueRef};
 use tokio::io::{AsyncWrite, AsyncWriteExt};
 use uuid::Uuid;
 
@@ -29,28 +29,234 @@ const FORMAT: &str = "export";
 /// Bumped when the document's shape changes incompatibly.
 const FORMAT_VERSION: u32 = 1;
 
-/// The tables in the export, in this order, with the columns each leaves out. Everything else in
-/// the schema is listed in [`EXCLUDED`]; a test keeps the two lists complete.
-pub const EXPORTED: &[(&str, &[&str])] = &[
-    // Visit bookkeeping (ADR-039) is not content.
-    (
-        "users",
-        &["last_seen_at", "active_at", "visit_started_at", "feed_since"],
-    ),
-    ("universes", &[]),
-    ("pages", &[]),
-    ("tags", &[]),
-    ("page_tags", &[]),
-    ("page_revisions", &[]),
-    ("relations", &[]),
-    ("relation_gates", &[]),
-    ("assets", &[]),
-    ("maps", &[]),
-    ("map_layers", &[]),
-    ("pin_groups", &[]),
-    ("pins", &[]),
-    // Processing bookkeeping is not content.
-    ("map_images", &["attempts", "error"]),
+/// One table in the export: the columns it holds, and the ones it leaves out. Together the two
+/// lists name every column of the table, which a test checks against the schema, so a column that
+/// a later migration adds stays out of the export until someone decides where it belongs.
+#[derive(Debug, Clone, Copy)]
+pub struct ExportedTable {
+    pub name: &'static str,
+    pub columns: &'static [&'static str],
+    pub skipped: &'static [&'static str],
+}
+
+/// The tables in the export, in this order. Everything else in the schema is listed in
+/// [`EXCLUDED`]; a test keeps the lists complete.
+pub const EXPORTED: &[ExportedTable] = &[
+    ExportedTable {
+        name: "users",
+        columns: &[
+            "id",
+            "username",
+            "display_name",
+            "role",
+            "active",
+            "created_at",
+            "updated_at",
+        ],
+        // Visit bookkeeping (ADR-039) is not content.
+        skipped: &["last_seen_at", "active_at", "visit_started_at", "feed_since"],
+    },
+    ExportedTable {
+        name: "universes",
+        columns: &[
+            "id",
+            "name",
+            "summary",
+            "audience_kind",
+            "audience_players",
+            "home_page_id",
+            "created_at",
+            "created_by",
+            "updated_at",
+        ],
+        skipped: &[],
+    },
+    ExportedTable {
+        name: "pages",
+        columns: &[
+            "seq",
+            "id",
+            "universe_id",
+            "kind",
+            "title",
+            "slug",
+            "summary",
+            "parent_id",
+            "audience_kind",
+            "audience_players",
+            "body",
+            "sheet",
+            "version",
+            "created_at",
+            "created_by",
+            "updated_at",
+            "updated_by",
+            "deleted_at",
+            "deleted_by",
+            "image_asset_id",
+            "image_alt",
+        ],
+        skipped: &[],
+    },
+    ExportedTable {
+        name: "tags",
+        columns: &["id", "name", "name_key", "player_visible", "created_at"],
+        skipped: &[],
+    },
+    ExportedTable {
+        name: "page_tags",
+        columns: &["page_id", "tag_id"],
+        skipped: &[],
+    },
+    ExportedTable {
+        name: "page_revisions",
+        columns: &[
+            "id",
+            "page_id",
+            "author_id",
+            "created_at",
+            "updated_at",
+            "snapshot",
+        ],
+        skipped: &[],
+    },
+    ExportedTable {
+        name: "relations",
+        columns: &[
+            "id",
+            "source_page_id",
+            "target_page_id",
+            "kind",
+            "custom_label",
+            "custom_inverse",
+            "descriptor",
+            "attitude_forward",
+            "attitude_backward",
+            "since",
+            "until",
+            "notes",
+            "audience_kind",
+            "audience_players",
+            "version",
+            "created_at",
+            "created_by",
+            "updated_at",
+            "updated_by",
+        ],
+        skipped: &[],
+    },
+    ExportedTable {
+        name: "relation_gates",
+        columns: &["page_id", "kind", "side", "audience_kind", "audience_players"],
+        skipped: &[],
+    },
+    ExportedTable {
+        name: "assets",
+        columns: &[
+            "id",
+            "filename",
+            "format",
+            "width",
+            "height",
+            "created_at",
+            "created_by",
+        ],
+        skipped: &[],
+    },
+    ExportedTable {
+        name: "maps",
+        columns: &[
+            "id",
+            "universe_id",
+            "title",
+            "description",
+            "base_label",
+            "audience_kind",
+            "audience_players",
+            "depicts_page_id",
+            "scale_distance",
+            "scale_unit",
+            "view_x",
+            "view_y",
+            "view_zoom",
+            "created_at",
+            "created_by",
+            "updated_at",
+            "updated_by",
+        ],
+        skipped: &[],
+    },
+    ExportedTable {
+        name: "map_layers",
+        columns: &[
+            "id",
+            "map_id",
+            "kind",
+            "name",
+            "audience_kind",
+            "audience_players",
+            "default_on",
+            "opacity",
+            "position",
+            "created_at",
+        ],
+        skipped: &[],
+    },
+    ExportedTable {
+        name: "pin_groups",
+        columns: &[
+            "id",
+            "map_id",
+            "name",
+            "color",
+            "icon",
+            "audience_kind",
+            "audience_players",
+            "default_on",
+            "position",
+            "created_at",
+        ],
+        skipped: &[],
+    },
+    ExportedTable {
+        name: "pins",
+        columns: &[
+            "id",
+            "map_id",
+            "x",
+            "y",
+            "label",
+            "show_label",
+            "icon",
+            "color",
+            "description",
+            "link_page_id",
+            "link_map_id",
+            "floor_id",
+            "group_id",
+            "audience_kind",
+            "audience_players",
+            "created_at",
+            "updated_at",
+        ],
+        skipped: &[],
+    },
+    ExportedTable {
+        name: "map_images",
+        columns: &[
+            "id",
+            "map_id",
+            "layer_id",
+            "width",
+            "height",
+            "format",
+            "status",
+            "created_at",
+            "created_by",
+        ],
+        // Processing bookkeeping is not content.
+        skipped: &["error", "attempts"],
+    },
 ];
 
 /// Tables the export leaves out: credentials and one-time tokens, sessions, and data derived from
@@ -89,22 +295,28 @@ pub async fn write<W: AsyncWrite + Unpin>(
     out.write_all(&header).await?;
     out.write_all(b",\"tables\":{").await?;
 
-    for (index, (table, skipped)) in EXPORTED.iter().enumerate() {
+    for (index, table) in EXPORTED.iter().enumerate() {
         if index > 0 {
             out.write_all(b",").await?;
         }
-        out.write_all(format!("\n\"{}\":[", camel_case(table)).as_bytes())
+        out.write_all(format!("\n\"{}\":[", camel_case(table.name)).as_bytes())
             .await?;
-        let json = json_columns(conn, table).await?;
-        // Identifiers come from the allowlist above, never from input. Rows are streamed, so
-        // memory stays flat for long tables such as revisions.
-        let sql = format!("SELECT * FROM {table}");
+        let json = json_columns(conn, table.name).await?;
+        // Identifiers come from the allowlist above, never from input. Only the listed columns
+        // are read, never `*`. Rows are streamed, so memory stays flat for long tables such as
+        // revisions.
+        let columns: Vec<String> = table
+            .columns
+            .iter()
+            .map(|column| format!("\"{column}\""))
+            .collect();
+        let sql = format!("SELECT {} FROM \"{}\"", columns.join(", "), table.name);
         let mut rows = sqlx::query(AssertSqlSafe(sql)).fetch(&mut *conn);
         let mut first = true;
         while let Some(row) = rows.try_next().await? {
             out.write_all(if first { b"\n" } else { b",\n" }).await?;
             first = false;
-            let object = row_to_json(&row, skipped, &json)?;
+            let object = row_to_json(&row, table.columns, &json)?;
             out.write_all(&serde_json::to_vec(&object)?).await?;
         }
         drop(rows);
@@ -150,18 +362,14 @@ fn json_valid_columns(sql: &str) -> HashSet<String> {
         .collect()
 }
 
+/// One row, read as `columns` in that order.
 fn row_to_json(
     row: &SqliteRow,
-    skipped: &[&str],
+    columns: &[&str],
     json: &HashSet<String>,
 ) -> Result<Map<String, Value>, ExportError> {
     let mut object = Map::new();
-    for column in row.columns() {
-        let name = column.name();
-        if skipped.contains(&name) {
-            continue;
-        }
-        let index = column.ordinal();
+    for (index, &name) in columns.iter().enumerate() {
         let raw = row.try_get_raw(index)?;
         let value = if raw.is_null() {
             Value::Null
