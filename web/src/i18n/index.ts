@@ -4,6 +4,7 @@ import { initReactI18next } from 'react-i18next'
 
 import deAssets from './locales/de/assets.json'
 import deCommon from './locales/de/common.json'
+import deHome from './locales/de/home.json'
 import deCharacter from './locales/de/kinds/character.json'
 import deGeneric from './locales/de/kinds/generic.json'
 import deRegion from './locales/de/kinds/region.json'
@@ -14,8 +15,10 @@ import deMapSettings from './locales/de/mapSettings.json'
 import deMaps from './locales/de/maps.json'
 import deMapViewer from './locales/de/mapViewer.json'
 import deRelations from './locales/de/relations.json'
+import deSearch from './locales/de/search.json'
 import enAssets from './locales/en/assets.json'
 import enCommon from './locales/en/common.json'
+import enHome from './locales/en/home.json'
 import enCharacter from './locales/en/kinds/character.json'
 import enGeneric from './locales/en/kinds/generic.json'
 import enRegion from './locales/en/kinds/region.json'
@@ -26,6 +29,7 @@ import enMapSettings from './locales/en/mapSettings.json'
 import enMaps from './locales/en/maps.json'
 import enMapViewer from './locales/en/mapViewer.json'
 import enRelations from './locales/en/relations.json'
+import enSearch from './locales/en/search.json'
 
 export const defaultNS = 'common'
 export const supportedLanguages = ['en', 'de'] as const
@@ -36,7 +40,8 @@ export const LANGUAGE_STORAGE_KEY = 'lf-lang'
  * UI copy (`common`), plus one file per page kind (`kinds`, ADR-082), the relation catalogue
  * (`relations`), the page image with the image library (`assets`), and maps: what the viewer and
  * the editor share (`maps`), the viewer (`mapViewer`), the DM's editor (`mapEditor`) and its panels
- * (`mapSettings`). Kind files are owned by their kind's module.
+ * (`mapSettings`), the search palette (`search`) and the home screen (`home`). Kind files are owned
+ * by their kind's module.
  */
 export const resources = {
   en: {
@@ -54,6 +59,8 @@ export const resources = {
     mapViewer: enMapViewer,
     mapEditor: enMapEditor,
     mapSettings: enMapSettings,
+    search: enSearch,
+    home: enHome,
   },
   de: {
     common: deCommon,
@@ -70,6 +77,8 @@ export const resources = {
     mapViewer: deMapViewer,
     mapEditor: deMapEditor,
     mapSettings: deMapSettings,
+    search: deSearch,
+    home: deHome,
   },
 } as const
 
@@ -79,7 +88,18 @@ void i18n
   .init({
     resources,
     defaultNS,
-    ns: [defaultNS, 'kinds', 'relations', 'assets', 'maps', 'mapViewer', 'mapEditor', 'mapSettings'],
+    ns: [
+      defaultNS,
+      'kinds',
+      'relations',
+      'assets',
+      'maps',
+      'mapViewer',
+      'mapEditor',
+      'mapSettings',
+      'search',
+      'home',
+    ],
     fallbackLng: 'en',
     supportedLngs: supportedLanguages,
     nonExplicitSupportedLngs: true,
