@@ -20,11 +20,14 @@ use uuid::Uuid;
 use crate::app::{AppState, build_router};
 use crate::auth::password::Passwords;
 use crate::auth::tokens::Token;
+use crate::cli::SeedDemoArgs;
 use crate::commands::{CommandError, read_password, reset_account_password};
 use crate::config::Config;
 use crate::db::Db;
 use crate::repo::users;
 use crate::services::accounts::{NewAccount, insert_account};
+
+mod perf;
 
 /// The demo accounts: the DM first, then the players.
 const ACCOUNTS: [(&str, &str, Role); 4] = [
@@ -35,17 +38,63 @@ const ACCOUNTS: [(&str, &str, Role); 4] = [
 ];
 
 /// `loreforge seed-demo`: seeds an empty database and prints how to sign in.
-pub async fn seed_demo(config: Config, password_stdin: bool) -> Result<(), CommandError> {
-    let password = if password_stdin {
+pub async fn seed_demo(config: Config, args: SeedDemoArgs) -> Result<(), CommandError> {
+    let password = if args.password_stdin {
         Some(read_password(true)?)
     } else {
         None
     };
     let db = Db::open(&config.database_path()).await?;
-    let result = seed(&db, &config, password).await;
+    let result = if args.perf {
+        seed_perf(&db, &config, password).await
+    } else {
+        seed(&db, &config, password).await
+    };
     db.close().await;
     println!("{}", result?);
     Ok(())
+}
+
+/// `seed-demo --perf`: the large world of the performance check (ADR-131), on an open database.
+/// Passwords work as in [`seed`]. Returns the text to print.
+pub async fn seed_perf(db: &Db, config: &Config, password: Option<String>) -> Result<String, CommandError> {
+    let shared = password.is_some();
+    let password = match password {
+        Some(password) => {
+            validate_password(&password)?;
+            password
+        }
+        None => Token::generate().raw().to_owned(),
+    };
+    let players = perf::accounts(db, &password).await?;
+    let mut client = Client::new(db, config);
+    client.sign_in(perf::DM, &password).await?;
+    let counts = perf::world(&client, &players).await?;
+    client.send(Method::POST, "/api/v1/auth/logout", None).await?;
+    client.state.derive.drain(db).await.map_err(CommandError::from)?;
+
+    let mut out = format!(
+        "Seeded the performance world: {} pages, {} relations and {} maps with {} pins.\n\
+         Accounts: {} (DM); {} to {} (players).\n",
+        counts.pages,
+        counts.relations,
+        counts.maps,
+        counts.pins,
+        perf::DM,
+        perf::player_name(1),
+        perf::player_name(perf::PLAYERS),
+    );
+    if shared {
+        out.push_str("Every account uses the password you entered.");
+    } else {
+        let names = std::iter::once(perf::DM.to_owned()).chain((1..=perf::PLAYERS).map(perf::player_name));
+        for username in names {
+            let link = reset_account_password(db, config, &Username::parse(&username)?, None).await?;
+            out.push('\n');
+            out.push_str(&link);
+        }
+    }
+    Ok(out)
 }
 
 /// The work of `seed-demo`, on an open database. With `password`, every demo account gets it;

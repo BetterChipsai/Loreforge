@@ -80,7 +80,13 @@ export default defineConfig([
     rules: { 'react-refresh/only-export-components': 'off' },
   },
   {
-    files: ['e2e/**/*.ts', 'playwright.config.ts', 'vite.config.ts'],
+    files: [
+      'e2e/**/*.ts',
+      'e2e-perf/**/*.ts',
+      'playwright.config.ts',
+      'playwright.perf.config.ts',
+      'vite.config.ts',
+    ],
     languageOptions: { globals: globals.node },
   },
 ])

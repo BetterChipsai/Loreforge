@@ -7,6 +7,8 @@
 //! cargo xtask ci [--quick]       the full definition of done (--quick skips e2e, Docker, actionlint)
 //! cargo xtask e2e                build the SPA and an e2e server binary, then run Playwright
 //! cargo xtask prune              remove stale build artifacts (ci runs it first)
+//! cargo xtask perf [--reuse]     the performance check on a `seed-demo --perf` world (--reuse keeps
+//!                                the last seeded data directory)
 //! ```
 
 use std::env;
@@ -27,8 +29,11 @@ fn main() -> ExitCode {
         Some("ci") => ci(flag("--quick")),
         Some("e2e") => web_build().and_then(|()| e2e()),
         Some("prune") => prune(),
+        Some("perf") => web_build().and_then(|()| perf(flag("--reuse"))),
         _ => {
-            eprintln!("usage: cargo xtask <openapi | sqlx-prepare | ci [--quick] | e2e | prune>");
+            eprintln!(
+                "usage: cargo xtask <openapi | sqlx-prepare | ci [--quick] | e2e | prune | perf [--reuse]>"
+            );
             return ExitCode::from(2);
         }
     };
@@ -266,6 +271,15 @@ fn tiptap_pro_guard() -> Result {
 }
 
 fn e2e() -> Result {
+    let binary = e2e_binary()?;
+    run(cmd("npx", &web()).args(["playwright", "install", "chromium"]))?;
+    run(cmd("npx", &web())
+        .args(["playwright", "test"])
+        .env("LOREFORGE_BIN", &binary))
+}
+
+/// Builds the release-like server binary the browser tests run against, with the dev tools.
+fn e2e_binary() -> Result<PathBuf> {
     run(offline(cargo()).args([
         "build",
         "--profile",
@@ -278,15 +292,70 @@ fn e2e() -> Result {
         "--features",
         "dev-tools",
     ]))?;
-    let binary = root().join("target").join("e2e").join(if cfg!(windows) {
+    Ok(root().join("target").join("e2e").join(if cfg!(windows) {
         "loreforge.exe"
     } else {
         "loreforge"
-    });
+    }))
+}
+
+// ---------------------------------------------------------------------------------------------
+// perf
+
+/// The password every account of the performance world gets.
+const PERF_PASSWORD: &str = "correct horse battery staple";
+
+/// The performance check (SPEC §12 M8, ADR-131): fills a fresh data directory with
+/// `seed-demo --perf` (5,000 pages, 10 players, 3 maps with 500 pins each), then times page views
+/// and samples the map's frame rate in a browser (web/e2e-perf). The report and a Playwright trace
+/// of the map land in target/perf.
+fn perf(reuse: bool) -> Result {
+    let binary = e2e_binary()?;
+    let dir = root().join("target").join("perf");
+    let data = dir.join("data");
+    if !(reuse && data.join("loreforge.db").exists()) {
+        if data.exists() {
+            fs::remove_dir_all(&data).map_err(|err| format!("could not clear {}: {err}", data.display()))?;
+        }
+        fs::create_dir_all(&data).map_err(|err| format!("could not create {}: {err}", data.display()))?;
+        let started = Instant::now();
+        let mut seed = Command::new(&binary);
+        seed.args(["seed-demo", "--perf", "--password-stdin"])
+            .env("DATA_DIR", &data)
+            .env("PUBLIC_URL", "http://127.0.0.1:18090")
+            .env("RUST_LOG", "info")
+            .stdin(Stdio::piped());
+        println!("$ {}", describe(&seed));
+        let mut child = seed
+            .spawn()
+            .map_err(|err| format!("could not start the seed: {err}"))?;
+        {
+            use std::io::Write;
+            let mut stdin = child.stdin.take().ok_or("the seed has no stdin")?;
+            writeln!(stdin, "{PERF_PASSWORD}")
+                .map_err(|err| format!("could not send the password: {err}"))?;
+        }
+        let status = child.wait().map_err(|err| format!("the seed failed: {err}"))?;
+        if !status.success() {
+            return Err(format!("seed-demo --perf exited with {status}"));
+        }
+        println!(
+            "Seeded the performance world in {:.0} s.",
+            started.elapsed().as_secs_f64()
+        );
+    }
     run(cmd("npx", &web()).args(["playwright", "install", "chromium"]))?;
+    let report = dir.join("report.json");
     run(cmd("npx", &web())
-        .args(["playwright", "test"])
-        .env("LOREFORGE_BIN", &binary))
+        .args(["playwright", "test", "--config", "playwright.perf.config.ts"])
+        .env("LOREFORGE_BIN", &binary)
+        .env("PERF_DATA_DIR", &data)
+        .env("PERF_PASSWORD", PERF_PASSWORD)
+        .env("PERF_REPORT", &report))?;
+    let text =
+        fs::read_to_string(&report).map_err(|err| format!("no report at {}: {err}", report.display()))?;
+    println!("\n{text}");
+    Ok(())
 }
 
 // ---------------------------------------------------------------------------------------------
