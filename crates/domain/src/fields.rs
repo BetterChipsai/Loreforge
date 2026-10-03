@@ -294,6 +294,11 @@ pub trait FieldValue: Clone + PartialEq + Serialize + DeserializeOwned {
         None
     }
 
+    /// Every chosen option key (selects and multi-selects), for search (ADR-124).
+    fn choice_keys(&self) -> Vec<&str> {
+        self.choice_key().into_iter().collect()
+    }
+
     /// The value as a list fact, for the field types lists can show.
     fn fact(&self) -> Option<FactValue> {
         None
@@ -464,6 +469,10 @@ impl FieldValue for Vec<Choice> {
 
     fn value_units(&self) -> Vec<String> {
         self.iter().map(choice_unit).collect()
+    }
+
+    fn choice_keys(&self) -> Vec<&str> {
+        self.iter().filter_map(Choice::key).collect()
     }
 }
 
@@ -722,6 +731,8 @@ pub trait AnySlot {
     fn audiences(&self) -> Vec<Audience>;
     fn secret_blocks(&self) -> Vec<&SecretBlock>;
     fn choice_key(&self) -> Option<&str>;
+    /// Every chosen option key in the value.
+    fn choice_keys(&self) -> Vec<&str>;
     fn fact(&self) -> Option<FactValue>;
 }
 
@@ -857,6 +868,13 @@ impl<V: FieldValue> AnySlot for Gated<V> {
 
     fn choice_key(&self) -> Option<&str> {
         self.value.as_ref().and_then(FieldValue::choice_key)
+    }
+
+    fn choice_keys(&self) -> Vec<&str> {
+        self.value
+            .as_ref()
+            .map(FieldValue::choice_keys)
+            .unwrap_or_default()
     }
 
     fn fact(&self) -> Option<FactValue> {

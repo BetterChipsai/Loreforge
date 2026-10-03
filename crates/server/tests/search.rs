@@ -778,3 +778,101 @@ async fn a_page_that_cannot_be_derived_can_still_be_trashed_and_purged() {
         .await;
     assert_eq!(purged.status(), StatusCode::NO_CONTENT);
 }
+
+/// Curated values are stored as keys; search finds them by the names the app shows, in English
+/// and German, wherever the viewer may see them (ADR-124).
+#[tokio::test]
+async fn options_and_relation_kinds_are_found_by_their_names_in_both_languages() {
+    let world = World::new().await;
+    let a = world.a.id;
+    let open = world.universe("Open", everyone()).await;
+    let goddess = world
+        .typed_page(
+            open,
+            "character",
+            "Selune",
+            everyone(),
+            json!({
+                "quickFacts": {"characterType": {"value": {"key": "deity"}}},
+                "personality": {"traits": {"value": [{"key": "brave"}], "audience": only(&[a])}},
+            }),
+            None,
+        )
+        .await;
+    let master = world
+        .typed_page(open, "character", "Old master", everyone(), json!({}), None)
+        .await;
+    let pupil = world
+        .typed_page(open, "character", "Young one", everyone(), json!({}), None)
+        .await;
+    world
+        .relation(
+            json!({"sourcePageId": master, "targetPageId": pupil, "kind": "mentorOf",
+                         "audience": everyone()}),
+        )
+        .await;
+    world.app.drain().await;
+
+    for (actor, query, expected) in [
+        (&world.b, "deity", vec![goddess]),
+        (&world.b, "Gottheit", vec![goddess]),
+        (&world.a, "brave", vec![goddess]),
+        (&world.a, "mutig", vec![goddess]),
+        // Only A may see the traits.
+        (&world.b, "brave", vec![]),
+        (&world.b, "mutig", vec![]),
+        // Each end reads the relation its own way.
+        (&world.b, "mentor", vec![master]),
+        (&world.b, "student", vec![pupil]),
+        (&world.b, "Schüler", vec![pupil]),
+    ] {
+        assert_eq!(
+            ids(&search(&world, actor, query).await),
+            expected,
+            "{} {query}",
+            actor.username
+        );
+    }
+}
+
+/// "ß" and "ss" find each other in text as they do in titles; snippets keep the text as written.
+#[tokio::test]
+async fn eszett_and_ss_find_each_other() {
+    let world = World::new().await;
+    let open = world.universe("Open", everyone()).await;
+    let written_eszett = world
+        .page(
+            open,
+            "First",
+            everyone(),
+            doc(vec![paragraph("Die alte Straße führt zum Hafen.")]),
+            None,
+        )
+        .await;
+    let written_ss = world
+        .page(
+            open,
+            "Second",
+            everyone(),
+            doc(vec![paragraph("Hinter der Strasse liegt der Markt.")]),
+            None,
+        )
+        .await;
+    let mut both = vec![written_eszett, written_ss];
+    both.sort();
+    for query in ["strasse", "Straße", "STRASSE", "straß", "strass"] {
+        let mut found = ids(&search(&world, &world.a, query).await);
+        found.sort();
+        assert_eq!(found, both, "{query}");
+    }
+    for query in ["alte strasse", "Strasse alte", "straße hafen"] {
+        assert_eq!(
+            ids(&search(&world, &world.a, query).await),
+            [written_eszett],
+            "{query}"
+        );
+    }
+    let hits = search(&world, &world.a, "strasse hafen").await;
+    let snippet = hits[0]["snippet"].as_str().unwrap();
+    assert!(snippet.contains("\u{E000}Straße\u{E001}"), "{snippet}");
+}

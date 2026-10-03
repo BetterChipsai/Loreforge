@@ -314,7 +314,7 @@ Tiles are built level by level from one native decode, with a pixel budget of �
 - That content comes from the same function as the page view's body, sheet, tags and relations (`own_content`), so the two can't disagree.
 - Nothing derived from other pages is hashed: tree, children, backlinks, mention previews, derived lists, account names, the maps depicting the page. Two things that depend on other objects are hashed, because they are part of the page's own projection: whether a mention is a link or its label, and whether a map field shows its map. Changes to them re-derive the page (ADR-117, ADR-122).
 - `visible_changed_at` moves when the hash changes, and when the page becomes visible to the viewer (a new row). A page the viewer can't see has no row.
-- The search document is the title, plus the summary, the image's alt text, the text units of the body and sheet, and each relation's label, descriptor, dates and notes, all from that projection. U+E000/U+E001 are stripped from it. Tags aren't searchable: their player-visibility flag changes without a page save.
+- The search document is the title, plus the summary, the image's alt text, the text units of the body and sheet, the English and German names of the sheet's chosen options (ADR-124), and for each relation the names of its kind as read from this page, its label, descriptor, dates and notes, all from that projection. U+E000/U+E001 are stripped from it. Tags aren't searchable: their player-visibility flag changes without a page save.
 
 **Why.** Hashing only the page's own content keeps a rename elsewhere from flooding every feed, and keeps a refresh local to one page.
 
@@ -342,13 +342,13 @@ Tiles are built level by level from one native decode, with a pixel budget of �
 
 **Map writes** other than an audience change or a deletion (title, description, layers, pins, images) change no page's hash, so they derive nothing. Earlier this ADR said map writes never need to, since a stale hash "only catches up at the page's next refresh"; the M7 review showed that next refresh is usually an edit the player can't see, which then moved their `updatedAt` and feed to the time of that hidden edit. ADR-122 replaced it.
 
-**Search documents** are rewritten wherever they differ from what the viewer's table holds, not only when the hash changed, so a new document format reaches every row at its next refresh without a `reindex`.
+**Search documents** are rewritten wherever they differ from what the viewer's table holds, not only when the hash changed, so a new document format reaches every row at its next refresh without a `reindex` (ADR-124).
 
 **`loreforge reindex`** empties every index, drops the tables of keys that are no longer viewers, and derives every page again in steps. Hashes are kept, so `updatedAt` moves only where a viewer's content really changed.
 
 ### ADR-118 Full-text search (M7)
 - `GET /search` keeps its M3 shape, with one optional field more (`snippet`). `mode=titles` (the mention picker) matches titles as before. `mode=full` lists title matches first, then text matches from the viewer's own FTS5 table (ADR-038), ranked by bm25 with titles weighted 5:1.
-- What people type is never FTS syntax: `domain::pages::match_expression` splits it into words (letters and digits), quotes each, keeps at most 8 words of at most 64 characters, requires them all, and makes the last one a prefix when it has at least two characters.
+- What people type is never FTS syntax: `domain::pages::match_expression` splits it into words (letters and digits), quotes each, keeps at most 8 words of at most 64 characters, requires them all (explicit `AND`), and makes the last one a prefix when it has at least two characters. A word with "ß" or "ss" matches either spelling (ADR-125).
 - Snippets wrap matched words in U+E000 … U+E001, which never occur in indexed text. The web renders them as highlighted text nodes, never as HTML.
 - The text query joins the page's live visibility (universe ∩ page, not trashed) and applies the kind and universe filters; the domain checks every hit again. A viewer without a table yet (a player the job hasn't reached) gets title matches only.
 - Hidden content can't sway the ranking: a viewer's table holds only their own projection, and the rows of pages they lose go at once.
@@ -398,6 +398,22 @@ How ADR-039 was built:
 **Residual.** Two pending events for one page are derived together and share the later event's time. If only the earlier change is visible to a player, their `updatedAt` shows the later event's time. The same holds when a write recomputes a queued page synchronously before the job reaches it. Either case needs two changes to one page inside the job's latency (normally milliseconds; longer only while a large backlog drains), and shows a time, never content. We accept this.
 
 **Tests.** `home.rs` reveals a universe of 60 pages, drains the queue later in several steps, and checks that every page B gets carries the reveal's time. It also checks that a queued refresh is stamped with the event that queued it, and that a later hidden edit moves nothing.
+
+### ADR-124 Curated values are found by their names (M7 review)
+**Context.** Options are stored as keys (`deity`, `brave`) and relation kinds as keys (`mentorOf`). The plan said search text includes their en/de names. M7 shipped without them, so no one could find a character by "deity", "Gottheit" or "student of".
+
+**Decision.**
+- `domain::labels` embeds the web app's locale files (`kinds/*.json` option names, `relations.json` kind names, en and de) at build time, like `brand.json`. A domain test checks that every option key and relation kind has a name in both languages.
+- A search document gets the names of every option chosen in the viewer's projected sheet, and of each visible relation's kind as read from this page ("mentor of" on one end, "student of" on the other). Custom relations count only by their own label.
+- The names aren't hashed: the keys already are, so a reworded locale changes no one's `updatedAt`.
+- `refresh_page` rewrites a document wherever it differs from what the table holds (ADR-117), and migration 0009 queues every page. Existing installations get the new documents without a `reindex`, and no `updatedAt` moves.
+
+**Why embed them in the domain.** The domain builds the search document. The names are public vocabulary that every viewer may read, and they reach a document only where that viewer's projection holds the key (INV-8).
+
+### ADR-125 "ß" and "ss" find each other in full-text search (M7 review)
+**Context.** Title search folds with `deunicode` (ß → ss). The FTS5 tokenizer (`unicode61 remove_diacritics 2`) folds case and diacritics but keeps "ß". So "strasse" found the title "Alte Straße" but not the same word in text.
+
+**Decision.** The query side handles it. `match_expression` gives a word containing "ß" or "ss" all its spellings: as typed (lowercased), with every "ß" written "ss", and with every "ss" written "ß". It matches any of them: `("strasse"* OR "straße"*)`. Parts are joined with an explicit `AND` rather than FTS5's implicit one, so groups and plain words combine the same way. The index stays as written, so snippets show the text as it is and no reindex is needed. A word that mixes both spellings in the text itself ("Grossstraße") is found only when typed that way. We accept this.
 
 ## Admin
 

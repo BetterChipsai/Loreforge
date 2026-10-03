@@ -331,6 +331,11 @@ impl Sheet {
         with_sheet!(self, s => sheets::text_units(s))
     }
 
+    /// Every chosen option as (field key, option key); see [`sheets::chosen_options`].
+    pub fn chosen_options(&self) -> Vec<(&'static str, String)> {
+        with_sheet!(self, s => sheets::chosen_options(s))
+    }
+
     /// Readable lines for revision diffs (values and the audiences set on slots).
     pub fn diff_lines(&self) -> Vec<String> {
         with_sheet!(self, s => sheets::diff_lines(s))

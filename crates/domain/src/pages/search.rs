@@ -177,9 +177,31 @@ pub fn project_full_search(
 const MAX_TOKENS: usize = 8;
 const MAX_TOKEN_CHARS: usize = 64;
 
+/// The ways a word may be spelled in indexed text. German writes "ß" as "ss" where it isn't at hand
+/// (Swiss German, many keyboards), and title search folds it that way too, so a word with either
+/// spelling finds both: "strasse" finds "Straße" and the other way round. The full-text index
+/// keeps "ß" (its tokenizer folds only case and diacritics), so the variants go into the query and
+/// snippets keep the text as written.
+fn spellings(token: &str) -> Vec<String> {
+    let lower = token.to_lowercase();
+    if !lower.contains('ß') && !lower.contains("ss") {
+        return vec![token.to_owned()];
+    }
+    let with_ss = lower.replace('ß', "ss");
+    let with_eszett = with_ss.replace("ss", "ß");
+    let mut out: Vec<String> = Vec::new();
+    for spelling in [lower, with_ss, with_eszett] {
+        if !out.contains(&spelling) {
+            out.push(spelling);
+        }
+    }
+    out
+}
+
 /// The FTS5 `MATCH` expression for what a person typed: every word quoted (so nothing they type is
 /// ever read as query syntax), all of them required, the last one as a prefix while it has at
-/// least two characters. `None` when there is no word to look for.
+/// least two characters, and a word with "ß" or "ss" in any of its [`spellings`]. `None` when
+/// there is no word to look for.
 pub fn match_expression(query: &str) -> Option<String> {
     let tokens: Vec<String> = query
         .split(|c: char| !c.is_alphanumeric())
@@ -192,15 +214,21 @@ pub fn match_expression(query: &str) -> Option<String> {
         .iter()
         .enumerate()
         .map(|(index, token)| {
-            let quoted = format!("\"{}\"", token.replace('"', "\"\""));
-            if index == last && token.chars().count() >= 2 {
-                format!("{quoted}*")
-            } else {
-                quoted
+            let prefix = index == last && token.chars().count() >= 2;
+            let phrases: Vec<String> = spellings(token)
+                .iter()
+                .map(|spelling| {
+                    let quoted = format!("\"{}\"", spelling.replace('"', "\"\""));
+                    if prefix { format!("{quoted}*") } else { quoted }
+                })
+                .collect();
+            match phrases.as_slice() {
+                [one] => one.clone(),
+                _ => format!("({})", phrases.join(" OR ")),
             }
         })
         .collect();
-    Some(parts.join(" "))
+    Some(parts.join(" AND "))
 }
 
 #[cfg(test)]
@@ -210,14 +238,20 @@ mod tests {
 
     #[test]
     fn match_expressions_quote_every_word_and_prefix_the_last() {
-        assert_eq!(match_expression("red dragon"), Some(r#""red" "dragon"*"#.into()));
+        assert_eq!(
+            match_expression("red dragon"),
+            Some(r#""red" AND "dragon"*"#.into())
+        );
         assert_eq!(match_expression("  "), None);
         assert_eq!(
             match_expression("\"*^:()-+ NEAR OR AND"),
-            Some(r#""NEAR" "OR" "AND"*"#.into())
+            Some(r#""NEAR" AND "OR" AND "AND"*"#.into())
         );
         assert_eq!(match_expression("a"), Some(r#""a""#.into()));
-        assert_eq!(match_expression("Ärger über"), Some(r#""Ärger" "über"*"#.into()));
+        assert_eq!(
+            match_expression("Ärger über"),
+            Some(r#""Ärger" AND "über"*"#.into())
+        );
         let many = "w ".repeat(20) + "last";
         assert_eq!(
             match_expression(&many).unwrap().matches('"').count(),
@@ -225,6 +259,26 @@ mod tests {
         );
         let long = "x".repeat(500);
         assert!(match_expression(&long).unwrap().len() < 80);
+    }
+
+    #[test]
+    fn eszett_and_ss_find_each_other() {
+        assert_eq!(
+            match_expression("Straße"),
+            Some(r#"("straße"* OR "strasse"*)"#.into())
+        );
+        assert_eq!(
+            match_expression("strasse alt"),
+            Some(r#"("strasse" OR "straße") AND "alt"*"#.into())
+        );
+        // Capital ẞ, and a word mixing both spellings.
+        assert_eq!(match_expression("GROẞ"), Some(r#"("groß"* OR "gross"*)"#.into()));
+        assert_eq!(
+            match_expression("großstrasse"),
+            Some(r#"("großstrasse"* OR "grossstrasse"* OR "großstraße"*)"#.into())
+        );
+        // Words without either keep their spelling.
+        assert_eq!(match_expression("Weg"), Some(r#""Weg"*"#.into()));
     }
 
     #[test]

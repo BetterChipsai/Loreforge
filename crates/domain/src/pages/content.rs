@@ -16,6 +16,7 @@ use super::{MentionCandidate, PageImage, PageKind, PageRecord, effective_audienc
 use crate::audience::Audience;
 use crate::dates::InWorldDate;
 use crate::kinds::Sheet;
+use crate::labels;
 use crate::maps::MapCandidate;
 use crate::relations::{AttitudeView, Direction, RelationCandidate, RelationKind, RelationNotes};
 use crate::richtext::{Doc, extract_text_units};
@@ -139,7 +140,8 @@ impl PageContent {
     }
 
     /// The text the viewer can find the page by: the title, and the summary, the image's
-    /// description, the body, the sheet and the relations, all as this viewer sees them.
+    /// description, the body, the sheet and the relations, all as this viewer sees them. Chosen
+    /// options and relation kinds count by their English and German names (ADR-124).
     pub fn search_document(&self) -> SearchDocument {
         let mut lines: Vec<String> = Vec::new();
         lines.extend(self.summary.iter().cloned());
@@ -149,8 +151,20 @@ impl PageContent {
         }
         if let Some(sheet) = &self.sheet {
             lines.extend(sheet.text_units());
+            for (field, option) in sheet.chosen_options() {
+                lines.extend(
+                    labels::option_labels(self.kind, field, &option)
+                        .into_iter()
+                        .map(str::to_owned),
+                );
+            }
         }
         for relation in &self.relations {
+            lines.extend(
+                labels::relation_labels(relation.kind, relation.direction)
+                    .into_iter()
+                    .map(str::to_owned),
+            );
             lines.extend(relation.label.iter().cloned());
             lines.extend(relation.descriptor.iter().cloned());
             for date in relation.since.iter().chain(&relation.until) {

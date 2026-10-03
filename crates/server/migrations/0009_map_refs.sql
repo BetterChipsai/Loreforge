@@ -21,11 +21,11 @@ FROM pages p
   JOIN maps m ON m.id = unhex(replace(j.atom, '-', ''))
 WHERE p.sheet IS NOT NULL AND j.type = 'text' AND length(j.atom) = 36;
 
--- The derive job now stamps a page with the time of the event that queued it (ADR-123). Every
--- page is derived again, as of now: hashes are kept, so a viewer's `updatedAt` moves only where
--- what they see really changed (a map field that went stale before this migration), and every
--- search document is rewritten where it differs. This also replaces the time 0 that 0008 gave the
--- pages it queued.
+-- The derive job now stamps a page with the time of the event that queued it (ADR-123), and
+-- search documents gained the names of options and relation kinds (ADR-124). Every page is derived
+-- again, as of now: hashes are kept, so a viewer's `updatedAt` moves only where what they see
+-- really changed (a map field that went stale before this migration), and every search document
+-- is rewritten where it differs. This also replaces the time 0 that 0008 gave the pages it queued.
 INSERT INTO derive_queue (page_seq, queued_at)
 SELECT seq, CAST(unixepoch('subsec') * 1000 AS INTEGER) FROM pages WHERE true
 ON CONFLICT (page_seq) DO UPDATE SET queued_at = excluded.queued_at;

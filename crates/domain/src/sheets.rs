@@ -509,6 +509,22 @@ pub fn text_units<S: SheetSpec>(sheet: &S) -> Vec<String> {
     out
 }
 
+/// Every chosen option of the sheet as (field key, option key), in sheet order: search adds their
+/// labels (ADR-124). Call it on a sheet already projected for the viewer.
+pub fn chosen_options<S: SheetSpec>(sheet: &S) -> Vec<(&'static str, String)> {
+    let mut out = Vec::new();
+    for (group, section) in S::GROUPS.iter().zip(sheet.sections()) {
+        for (meta, slot) in group.fields.iter().zip(section.slots()) {
+            out.extend(
+                slot.choice_keys()
+                    .into_iter()
+                    .map(|key| (meta.key, key.to_owned())),
+            );
+        }
+    }
+    out
+}
+
 fn describe(audience: &Audience) -> String {
     match audience {
         Audience::Dm => "DM only".to_owned(),

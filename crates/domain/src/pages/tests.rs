@@ -959,6 +959,84 @@ fn the_search_document_holds_what_the_viewer_sees_and_nothing_else() {
 }
 
 #[test]
+fn options_and_relation_kinds_are_found_by_their_names_where_the_viewer_sees_them() {
+    use crate::kinds::Sheet;
+    use crate::labels::{option_labels, relation_labels};
+    use crate::relations::{Direction, RelationKind};
+    let mut page = record(1, Audience::AllPlayers, doc(json!([])));
+    page.kind = PageKind::Character;
+    page.sheet = Some(
+        Sheet::parse(
+            PageKind::Character,
+            json!({
+                "quickFacts": {"characterType": {"value": {"key": "deity"}}},
+                "personality": {"traits": {
+                    "value": [{"key": "brave"}, {"other": "zqowntraitzq"}],
+                    "audience": {"kind": "players", "players": [A]},
+                }},
+            }),
+        )
+        .unwrap(),
+    );
+    let relations = [relation_to(
+        2,
+        Audience::AllPlayers,
+        Audience::AllPlayers,
+        "a descriptor",
+    )];
+    let document = |viewer: &Viewer| {
+        content_of(viewer, &page, &Audience::AllPlayers, &relations)
+            .unwrap()
+            .search_document()
+            .body
+    };
+    let lines = |text: String| -> Vec<String> { text.lines().map(str::to_owned).collect() };
+    let (for_a, for_b) = (lines(document(&player(A))), lines(document(&player(B))));
+    let names = |names: Vec<&str>| -> Vec<String> { names.into_iter().map(str::to_owned).collect() };
+    let deity = names(option_labels(PageKind::Character, "characterType", "deity"));
+    let brave = names(option_labels(PageKind::Character, "traits", "brave"));
+    let ally = names(relation_labels(RelationKind::AllyOf, Direction::Outgoing));
+    assert_eq!(deity, ["Deity", "Gottheit"]);
+    assert_eq!(brave.len(), 2);
+    assert_eq!(ally.len(), 2);
+    for name in deity.iter().chain(&brave).chain(&ally) {
+        assert!(for_a.contains(name), "A should find {name}");
+    }
+    assert!(for_a.contains(&"zqowntraitzq".to_owned()));
+    // B can't see the traits field: neither its curated names nor its own value are there.
+    for name in deity.iter().chain(&ally) {
+        assert!(for_b.contains(name), "B should find {name}");
+    }
+    for name in brave.iter().chain([&"zqowntraitzq".to_owned()]) {
+        assert!(!for_b.contains(name), "B must not find {name}");
+    }
+    // The names are search text only: the hash covers the keys, so it doesn't move with them.
+    let hash = content_of(&player(B), &page, &Audience::AllPlayers, &relations)
+        .unwrap()
+        .hash();
+    let mut renamed = page.clone();
+    renamed.sheet = Some(
+        Sheet::parse(
+            PageKind::Character,
+            json!({
+                "quickFacts": {"characterType": {"value": {"key": "deity"}}},
+                "personality": {"traits": {
+                    "value": [{"key": "cowardly"}],
+                    "audience": {"kind": "players", "players": [A]},
+                }},
+            }),
+        )
+        .unwrap(),
+    );
+    assert_eq!(
+        content_of(&player(B), &renamed, &Audience::AllPlayers, &relations)
+            .unwrap()
+            .hash(),
+        hash
+    );
+}
+
+#[test]
 fn content_hashes_follow_visible_changes_only() {
     let page = record(
         1,

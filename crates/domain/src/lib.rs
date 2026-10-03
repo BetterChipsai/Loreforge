@@ -13,6 +13,7 @@ pub mod fields;
 pub mod gated;
 pub mod home;
 pub mod kinds;
+pub mod labels;
 pub mod maps;
 pub mod pages;
 pub mod policy;
