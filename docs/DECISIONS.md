@@ -94,7 +94,7 @@ Stored documents (sheets, rich text, revision snapshots) deserialize leniently (
 
 ### ADR-015 Compiler-enforced projection (INV-2) (M1–M3)
 - **Where DTOs live.** View DTOs are in the domain, next to their projectors: `domain::views` (accounts), `domain::pages::views` and `domain::universes` (`ToSchema` behind the `openapi` feature). `Projected<T>` has a domain-private constructor, and the domain provides the list and envelope combinators.
-- **Index rows.** Per-viewer index rows go through `Projected::from_viewer_index`. Asset and tile bytes need a domain-issued `AccessGrant`.
+- **Index rows.** Per-viewer index rows (full-text hits, feed entries) come only from the viewer's own key or table, and the SQL that reads them joins the page's live visibility (ADR-019). They reach a response only through the domain (`project_full_search`, the home projection), which checks `page_visible` again for every row before `Projected::new`. There is no separate index-row constructor: the guarantee is that domain step, tested by `tests/predicates.rs` with stale rows planted. Asset and tile bytes need a domain-issued `AccessGrant`.
 - **Route registration.** Every `/api` route is registered through one builder that records the OpenAPI entry and requires `Result<Reply<T>, ApiError>`. clippy bans `axum::Json`, `Html` and raw `.route(` outside `server::http`.
 - **NonContent.** An explicit list, pinned by a test: `HealthView`, `ErrorEnvelope`, `SetupStatusView`. Everything else, including sign-in replies and `me`, goes through a projector.
 - **DMs.** DM extras (effective-audience indicators, mention statuses) travel in a side structure (`dm`), so the property "DM projection == stored content" stays testable.
@@ -414,6 +414,18 @@ How ADR-039 was built:
 **Context.** Title search folds with `deunicode` (ß → ss). The FTS5 tokenizer (`unicode61 remove_diacritics 2`) folds case and diacritics but keeps "ß". So "strasse" found the title "Alte Straße" but not the same word in text.
 
 **Decision.** The query side handles it. `match_expression` gives a word containing "ß" or "ss" all its spellings: as typed (lowercased), with every "ß" written "ss", and with every "ss" written "ß". It matches any of them: `("strasse"* OR "straße"*)`. Parts are joined with an explicit `AND` rather than FTS5's implicit one, so groups and plain words combine the same way. The index stays as written, so snippets show the text as it is and no reindex is needed. A word that mixes both spellings in the text itself ("Grossstraße") is found only when typed that way. We accept this.
+
+### ADR-126 No trigram index for German compounds, for now (M7 review)
+**Context.** The plan asked to evaluate a trigram table for German compounds: "drachen" should find "Feuerdrachenhort". `unicode61` indexes whole words and only prefixes them.
+
+**Evaluation** (SQLite 3.51.3, the bundled version):
+- *Infix.* Trigram finds "drachen" in "Feuerdrachenhort", "moor" in "Nebelmoorhexe" and "festung" in "Grenzfestung"; `unicode61` finds only words starting with the query. Trigram also supports `remove_diacritics 1` ("wachter" finds "Sturmwächter").
+- *Short queries.* Queries shorter than three characters never match in trigram. Today "zu" finds "zum" and "zur" as a prefix.
+- *Snippets.* Snippets count tokens, and a trigram token is three characters, so the longest snippet (64 tokens) shows about 64 characters around the match.
+- *Size.* On about 425 KB of German and English text, the trigram index was 1.57 MB against 0.27 MB for `unicode61` (about 6×). With one table per viewer key (ADR-038), that is up to 13 such tables, each rewritten on every refresh.
+- *"ß".* No difference: neither tokenizer folds it (ADR-125).
+
+**Decision.** Keep `unicode61` as the only full-text index. Titles already match anywhere inside the title (title search uses substring matching), so a page named "Feuerdrachenhort" is found by "drachen". Infix matches in body text don't justify a second per-viewer table six times the size, with worse snippets and no short queries. If groups ask for it, the way forward is a trigram side table consulted only when the word index finds too little, under the same per-viewer and narrowing rules.
 
 ## Admin
 
