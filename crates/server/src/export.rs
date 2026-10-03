@@ -303,14 +303,11 @@ pub async fn write<W: AsyncWrite + Unpin>(
             .await?;
         let json = json_columns(conn, table.name).await?;
         // Identifiers come from the allowlist above, never from input. Only the listed columns
-        // are read, never `*`. Rows are streamed, so memory stays flat for long tables such as
+        // are read, never `*`. They stay unquoted: SQLite reads a double-quoted name it doesn't
+        // know as a string, so a listed column that is gone would be exported as its own name
+        // instead of failing. Rows are streamed, so memory stays flat for long tables such as
         // revisions.
-        let columns: Vec<String> = table
-            .columns
-            .iter()
-            .map(|column| format!("\"{column}\""))
-            .collect();
-        let sql = format!("SELECT {} FROM \"{}\"", columns.join(", "), table.name);
+        let sql = format!("SELECT {} FROM {}", table.columns.join(", "), table.name);
         let mut rows = sqlx::query(AssertSqlSafe(sql)).fetch(&mut *conn);
         let mut first = true;
         while let Some(row) = rows.try_next().await? {
