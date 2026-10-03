@@ -11,7 +11,7 @@ mod common;
 
 use axum::http::Method;
 use common::canary::{Fixture, Who, transcript};
-use common::{dm_only, doc, everyone, mention, only, paragraph};
+use common::{World, dm_only, doc, everyone, mention, only, paragraph};
 use serde_json::{Value, json};
 
 #[tokio::test]
@@ -377,6 +377,181 @@ async fn revealing_a_block_to_a_reaches_a_and_changes_nothing_for_b() {
     for (uri, text) in &before {
         assert_eq!(after.get(uri), Some(text), "{uri} changed for player B");
     }
+}
+
+/// Unix milliseconds of an `updatedAt`.
+fn at_ms(value: &Value) -> i64 {
+    let text = value.as_str().unwrap_or_else(|| panic!("no time in {value}"));
+    let at = time::OffsetDateTime::parse(text, &time::format_description::well_known::Rfc3339).unwrap();
+    i64::try_from(at.unix_timestamp_nanos() / 1_000_000).unwrap()
+}
+
+/// A map field shows a map only to those who may see the map, so the map's audience, its deletion
+/// and its universe's audience change the pages naming it for some viewers (ADR-122). Each such
+/// change reaches those viewers' `updatedAt` and feed at the time it happens, so a later edit they
+/// can't see finds nothing stale and leaves every response of theirs byte-identical.
+#[tokio::test]
+async fn map_changes_reach_map_fields_at_once_and_hidden_edits_move_nothing_after() {
+    let world = World::new().await;
+    let clock = &world.app.state.clock;
+    clock.set(1_800_000_000_000);
+    let open = world.universe("Open", everyone()).await;
+    let far = world.universe("Far", everyone()).await;
+    let secret_map = world.map(open, "Secret map", dm_only()).await;
+    let far_map = world.map(far, "Far map", everyone()).await;
+    let region = |title: &'static str, map: uuid::Uuid| {
+        let world = &world;
+        async move {
+            world
+                .typed_page(
+                    open,
+                    "region",
+                    title,
+                    everyone(),
+                    json!({"quickFacts": {"mainMap": {"value": map}}}),
+                    None,
+                )
+                .await
+        }
+    };
+    let near = region("Near", secret_map).await;
+    let distant = region("Distant", far_map).await;
+    world.app.drain().await;
+
+    let b = &world.b.cookie;
+    let page_for_b = |page: uuid::Uuid| {
+        let world = &world;
+        async move { common::body_json(world.app.get_as(&format!("/api/v1/pages/{page}"), b).await).await }
+    };
+    let responses_for_b = || async {
+        let mut all = Vec::new();
+        for uri in [
+            format!("/api/v1/pages/{near}"),
+            format!("/api/v1/pages/{distant}"),
+            "/api/v1/home".to_owned(),
+            "/api/v1/search?mode=full&q=near".to_owned(),
+        ] {
+            all.push(transcript(world.app.get_as(&uri, b).await).await);
+        }
+        all
+    };
+    // A later edit only the DM can see: a new DM-only tag. The save recomputes the page for
+    // everyone, so anything stale for B would move B's `updatedAt` now.
+    let hidden_edit = |page: uuid::Uuid, tag: &'static str| {
+        let world = &world;
+        async move {
+            clock.advance(60_000);
+            let response = world.update_page(page, json!({"tags": [tag]})).await;
+            assert_eq!(response.status(), 200);
+            world.app.drain().await;
+        }
+    };
+    let feed_time = |home: &Value, page: uuid::Uuid| -> Option<i64> {
+        home["feed"]["newForYou"]
+            .as_array()
+            .unwrap()
+            .iter()
+            .find(|item| item["page"]["id"] == page.to_string())
+            .map(|item| at_ms(&item["updatedAt"]))
+    };
+    let home_for_b = || async { common::body_json(world.app.get_as("/api/v1/home", b).await).await };
+    let map_audience = |map: uuid::Uuid, audience: Value| {
+        let world = &world;
+        async move {
+            let response = world
+                .app
+                .call(
+                    Method::PATCH,
+                    &format!("/api/v1/maps/{map}"),
+                    Some(&world.dm.cookie),
+                    Some(json!({"audience": audience})),
+                )
+                .await;
+            assert_eq!(response.status(), 200);
+        }
+    };
+    assert!(page_for_b(near).await["sheet"].get("quickFacts").is_none());
+
+    // The map is revealed: B sees the field at once, stamped with the reveal.
+    clock.advance(60_000);
+    let revealed = clock.now_ms();
+    map_audience(secret_map, everyone()).await;
+    let view = page_for_b(near).await;
+    assert_eq!(
+        view["sheet"]["quickFacts"]["mainMap"]["value"],
+        secret_map.to_string()
+    );
+    assert_eq!(at_ms(&view["updatedAt"]), revealed);
+    assert_eq!(feed_time(&home_for_b().await, near), Some(revealed));
+    world.app.drain().await;
+    let before = responses_for_b().await;
+    hidden_edit(near, "zqrevealedzq").await;
+    assert_eq!(responses_for_b().await, before, "after the reveal");
+
+    // The map is hidden again: the field goes, stamped with that change.
+    clock.advance(60_000);
+    let hidden = clock.now_ms();
+    map_audience(secret_map, dm_only()).await;
+    let view = page_for_b(near).await;
+    assert!(view["sheet"].get("quickFacts").is_none(), "{view}");
+    assert_eq!(at_ms(&view["updatedAt"]), hidden);
+    let before = responses_for_b().await;
+    hidden_edit(near, "zqhiddenzq").await;
+    assert_eq!(responses_for_b().await, before, "after hiding the map");
+
+    // Shown, then deleted: the field goes with the map.
+    map_audience(secret_map, everyone()).await;
+    clock.advance(60_000);
+    let deleted = clock.now_ms();
+    let response = world
+        .app
+        .call(
+            Method::DELETE,
+            &format!("/api/v1/maps/{secret_map}"),
+            Some(&world.dm.cookie),
+            None,
+        )
+        .await;
+    assert_eq!(response.status(), 204);
+    let view = page_for_b(near).await;
+    assert!(view["sheet"].get("quickFacts").is_none(), "{view}");
+    assert_eq!(at_ms(&view["updatedAt"]), deleted);
+    let before = responses_for_b().await;
+    hidden_edit(near, "zqdeletedzq").await;
+    assert_eq!(responses_for_b().await, before, "after deleting the map");
+
+    // The other universe, holding the map a page here names, is hidden from B: the job takes the
+    // field away, stamped with the universe change, not with the time it ran.
+    let view = page_for_b(distant).await;
+    assert_eq!(
+        view["sheet"]["quickFacts"]["mainMap"]["value"],
+        far_map.to_string()
+    );
+    world.app.state.derive.pause();
+    clock.advance(60_000);
+    let narrowed = clock.now_ms();
+    let response = world
+        .app
+        .call(
+            Method::PATCH,
+            &format!("/api/v1/universes/{far}"),
+            Some(&world.dm.cookie),
+            Some(json!({"audience": only(&[world.a.id])})),
+        )
+        .await;
+    assert_eq!(response.status(), 200);
+    clock.advance(60_000);
+    world.app.drain().await;
+    let view = page_for_b(distant).await;
+    assert!(view["sheet"].get("quickFacts").is_none(), "{view}");
+    assert_eq!(at_ms(&view["updatedAt"]), narrowed);
+    let before = responses_for_b().await;
+    hidden_edit(distant, "zqfarzq").await;
+    assert_eq!(
+        responses_for_b().await,
+        before,
+        "after narrowing the map's universe"
+    );
 }
 
 /// The relations on a page as the DM sees them, by id.

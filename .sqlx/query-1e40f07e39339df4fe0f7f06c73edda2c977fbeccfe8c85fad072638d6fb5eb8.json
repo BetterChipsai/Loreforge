@@ -1,0 +1,12 @@
+{
+  "db_name": "SQLite",
+  "query": "INSERT INTO derive_queue (page_seq, queued_at) SELECT seq, ? FROM pages WHERE true\n           ON CONFLICT (page_seq) DO UPDATE SET queued_at = max(queued_at, excluded.queued_at)",
+  "describe": {
+    "columns": [],
+    "parameters": {
+      "Right": 1
+    },
+    "nullable": []
+  },
+  "hash": "1e40f07e39339df4fe0f7f06c73edda2c977fbeccfe8c85fad072638d6fb5eb8"
+}

@@ -141,9 +141,12 @@ pub async fn refresh_page(
                 if changed {
                     derived::put_state(&mut *conn, key, seq, &hash, now).await?;
                 }
+                // The document is rewritten wherever it differs from what the table holds, so a
+                // changed document format reaches every row at its next refresh (ADR-117).
                 let table = viewers.table(&mut *conn, key).await?;
-                if changed || !derived::fts_has_row(&mut *conn, table, seq).await? {
-                    let document = content.search_document();
+                let document = content.search_document();
+                let stored = derived::fts_document(&mut *conn, table, seq).await?;
+                if stored.is_none_or(|(title, body)| title != document.title || body != document.body) {
                     derived::fts_put(&mut *conn, table, seq, &document.title, &document.body).await?;
                 }
             }
@@ -266,6 +269,15 @@ pub async fn universe_audience_changed(
     Ok(())
 }
 
+/// A map's audience changed, or the map was deleted, in that write transaction: whether a map
+/// field naming it shows is part of each viewer's projection of the pages naming it (ADR-122).
+/// Those pages are few, so they are recomputed now and stamped with the time of this write; a
+/// later edit nobody can see then finds nothing stale to stamp.
+pub async fn map_changed(conn: &mut SqliteConnection, map: Uuid, now: i64) -> Result<(), ApiError> {
+    let naming = maps::naming_pages(&mut *conn, map).await?;
+    refresh_pages(&mut *conn, &naming, now).await
+}
+
 /// A tag was renamed or shown to or hidden from players: queue the pages carrying it. Tags are
 /// part of the hash but not of search documents, so nothing stored shows a hidden tag.
 pub async fn tag_changed(conn: &mut SqliteConnection, tag: Uuid, now: i64) -> Result<(), ApiError> {
@@ -291,7 +303,11 @@ pub async fn player_added(conn: &mut SqliteConnection, now: i64) -> Result<(), A
 
 /// One step of the background job: refreshes up to [`CHUNK`] queued pages in one write
 /// transaction. Returns how many it took (0: the queue is empty). A busy writer is `busy`.
-pub async fn run_chunk(db: &Db, now: i64) -> Result<usize, ApiError> {
+///
+/// What changed for a viewer is stamped with the time of the event that queued the page, never
+/// the time the step runs: the steps of one event would otherwise get different times, and a
+/// viewer could count the pages hidden from them by where those times step (ADR-123).
+pub async fn run_chunk(db: &Db) -> Result<usize, ApiError> {
     let mut tx = match db.write().await {
         Ok(tx) => tx,
         Err(sqlx::Error::PoolTimedOut) => return Err(ApiError::busy()),
@@ -302,10 +318,10 @@ pub async fn run_chunk(db: &Db, now: i64) -> Result<usize, ApiError> {
         return Ok(0);
     }
     let mut viewers = Viewers::load(&mut tx).await?;
-    for (seq, id) in &queued {
+    for page in &queued {
         // A page that can't be derived leaves the queue too, hidden (never blocking the rest).
-        refresh_or_forget(&mut tx, &mut viewers, *id, now).await?;
-        derived::dequeue(&mut tx, *seq).await?;
+        refresh_or_forget(&mut tx, &mut viewers, page.id, page.queued_at).await?;
+        derived::dequeue(&mut tx, page.seq).await?;
     }
     tx.commit().await?;
     Ok(queued.len())
@@ -335,7 +351,7 @@ pub async fn reindex(db: &Db, now: impl Fn() -> i64) -> Result<usize, ApiError> 
 
     let mut total = 0;
     loop {
-        let done = run_chunk(db, now()).await?;
+        let done = run_chunk(db).await?;
         if done == 0 {
             break;
         }

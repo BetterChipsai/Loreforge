@@ -488,17 +488,20 @@ pub async fn record_revision(
 
 /// Keeps a page's derived rows in step with its content, inside the write transaction so any
 /// narrowing takes effect at once (ADR-019): the mention index and the images it uses (body and
-/// sheet with slot-local audiences only, and its own image), and the gates its sheet puts on its
-/// relations (ADR-023).
+/// sheet with slot-local audiences only, and its own image), the gates its sheet puts on its
+/// relations (ADR-023), and the maps its sheet names (ADR-122).
 pub async fn refresh_refs(conn: &mut SqliteConnection, page: &PageRecord) -> Result<(), ApiError> {
     let mut refs = extract_refs(&page.body);
     let mut images = extract_image_refs(&page.body);
     let mut gates = Vec::new();
+    let mut named_maps = BTreeSet::new();
     if let Some(sheet) = &page.sheet {
         refs.extend(sheet.refs());
         images.extend(sheet.image_refs());
         gates = sheet.relation_gates();
+        named_maps = sheet.maps();
     }
+    pages::replace_map_refs(&mut *conn, page.id, &named_maps).await?;
     if let Some(image) = &page.image {
         // Open to everyone who sees the page, like the summary (ADR-105).
         images.push(ImageRef {

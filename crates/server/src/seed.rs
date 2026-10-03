@@ -102,12 +102,7 @@ pub async fn seed(db: &Db, config: &Config, password: Option<String>) -> Result<
     let counts = campaign(&client, &players).await?;
     client.send(Method::POST, "/api/v1/auth/logout", None).await?;
     // Whatever the writes queued for the derive job, so search and feeds are complete at once.
-    client
-        .state
-        .derive
-        .drain(db, &client.state.clock)
-        .await
-        .map_err(CommandError::from)?;
+    client.state.derive.drain(db).await.map_err(CommandError::from)?;
 
     let mut out = format!(
         "Seeded the demo campaign: {} universes, {} pages, {} relations, {} images and {} maps with {} pins.\n\

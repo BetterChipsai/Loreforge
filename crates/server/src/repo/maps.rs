@@ -309,6 +309,16 @@ pub async fn candidates(
     .await
 }
 
+/// The pages whose sheets name a map (ADR-122), in or out of the trash.
+pub async fn naming_pages(exec: impl SqliteExecutor<'_>, map: Uuid) -> Result<Vec<Uuid>, sqlx::Error> {
+    sqlx::query_scalar!(
+        r#"SELECT page_id AS "id: Uuid" FROM page_map_refs WHERE map_id = ?"#,
+        map
+    )
+    .fetch_all(exec)
+    .await
+}
+
 /// Which of `ids` name maps.
 pub async fn existing(exec: impl SqliteExecutor<'_>, ids: &[Uuid]) -> Result<Vec<Uuid>, sqlx::Error> {
     if ids.is_empty() {

@@ -312,7 +312,7 @@ Tiles are built level by level from one native decode, with a pixel budget of â‰
 - `viewer_page_state(viewer_key, page_seq, projection_hash, visible_changed_at)`. Viewer keys are `dm` (every DM shares it, ADR-019) and each active player's id.
 - The hash is SHA-256 of the canonical JSON of the page's *own* content as the viewer sees it (`domain::pages::project_content`): kind, title, summary, image, projected body and sheet, visible tag names, and the visible relations from this page's side, by id, with the other page's id but not its title.
 - That content comes from the same function as the page view's body, sheet, tags and relations (`own_content`), so the two can't disagree.
-- Nothing derived from other pages is hashed: tree, children, backlinks, mention previews, derived lists, account names, map links.
+- Nothing derived from other pages is hashed: tree, children, backlinks, mention previews, derived lists, account names, the maps depicting the page. Two things that depend on other objects are hashed, because they are part of the page's own projection: whether a mention is a link or its label, and whether a map field shows its map. Changes to them re-derive the page (ADR-117, ADR-122).
 - `visible_changed_at` moves when the hash changes, and when the page becomes visible to the viewer (a new row). A page the viewer can't see has no row.
 - The search document is the title, plus the summary, the image's alt text, the text units of the body and sheet, and each relation's label, descriptor, dates and notes, all from that projection. U+E000/U+E001 are stripped from it. Tags aren't searchable: their player-visibility flag changes without a page save.
 
@@ -326,20 +326,23 @@ Tiles are built level by level from one native decode, with a pixel budget of â‰
 - trash, restore from the trash, and any change to a page's audience or to the relation gates its sheet sets: the page, plus every page related to it, since their relation panels change;
 - purge: the page's documents leave every index (state and queue rows go with the page);
 - relation create, update and delete: both ends;
+- a map's audience changed, or the map deleted: the pages whose sheets name it (ADR-122);
 - a universe narrowed: players who lost it lose their rows for its pages, and their documents of pages elsewhere that are related to its pages;
 - a player deactivated or promoted: their rows and table go.
 
 **Queued:**
 - pages mentioning a page whose reach changed (the mention becomes a link or its label; the label is their own text either way);
-- after a universe's audience changes, its pages and the pages related to them or mentioning them;
+- after a universe's audience changes, its pages, the pages related to them or mentioning them, and the pages anywhere whose sheets name its maps;
 - pages carrying a renamed or re-flagged tag;
 - every page, when a player joins, is reactivated or is demoted from DM.
 
-**The job** (`jobs::DeriveJobs`) refreshes â‰¤25 pages per write transaction and gives the writer back in between. It is woken after commits and also polls every 2 s, because the CLI queues from another process. The queue is a table, so nothing is lost to a restart; the migration queues every existing page. Tests pause it after narrowing mutations (canary, `tests/search.rs`) and drain it explicitly.
+**The job** (`jobs::DeriveJobs`) refreshes â‰¤25 pages per write transaction and gives the writer back in between. It is woken after commits and also polls every 2 s, because the CLI queues from another process. The queue is a table, so nothing is lost to a restart; the migrations queue every existing page. What it derives is stamped with the time of the event that queued the page, never the time it runs (ADR-123). Tests pause it after narrowing mutations (canary, `tests/search.rs`) and drain it explicitly.
 
 **A page that can't be derived** (stored content that no longer reads back) loses every viewer's rows and leaves the queue, with an error in the log. The same holds when it is a related page in someone else's write. Hiding is always safe, and one broken page must never stall the queue for everyone or block other saves.
 
-**Map writes** don't refresh pages: whether a map field is visible is part of a page's hash but not of its text, so a stale hash only means `updatedAt` catches up at the page's next refresh.
+**Map writes** other than an audience change or a deletion (title, description, layers, pins, images) change no page's hash, so they derive nothing. Earlier this ADR said map writes never need to, since a stale hash "only catches up at the page's next refresh"; the M7 review showed that next refresh is usually an edit the player can't see, which then moved their `updatedAt` and feed to the time of that hidden edit. ADR-122 replaced it.
+
+**Search documents** are rewritten wherever they differ from what the viewer's table holds, not only when the hash changed, so a new document format reaches every row at its next refresh without a `reindex`.
 
 **`loreforge reindex`** empties every index, drops the tables of keys that are no longer viewers, and derives every page again in steps. Hashes are kept, so `updatedAt` moves only where a viewer's content really changed.
 
@@ -376,6 +379,25 @@ How ADR-039 was built:
 - `PageView.updatedAt` and `FeedItemView.updatedAt` are the viewer's own `visible_changed_at`. DMs also keep `dm.updatedAt`, the raw time of the last edit.
 - It is absent until the job has built the viewer's row (a player who just joined).
 - The key denylist no longer forbids `updatedAt`. The invisible-mutation suite (B's responses byte-identical after every change B can't see, the M7 done-when included) proves it never moves for hidden edits.
+
+### ADR-122 Map changes re-derive the pages naming the map (M7 review)
+**Context.** A map field shows its map only to viewers who may see the map (universe âˆ© map), so that is part of their page hash (ADR-116). Map writes used to derive nothing. A reveal never reached `updatedAt` or the feed; the next refresh of the page did, and that was usually a DM edit the player couldn't see, which then put the page in their feed at the time of the hidden edit.
+
+**Decision.**
+- `page_map_refs(page_id, map_id)` lists the maps each sheet names. `refresh_refs` rewrites it with the page in its write transaction, like `page_refs`. Migration 0009 fills it from existing sheets. It has no foreign key on the map, and nothing is ever shown from it.
+- A map's audience change and a map's deletion recompute the pages naming it in that write transaction (`derive::map_changed`), stamped with the time of the write. They are few, and doing it synchronously leaves no window in which a hidden edit could pick up the change.
+- A universe's audience change also queues the pages anywhere whose sheets name its maps (a map field may name a map in another universe).
+
+**Tests.** `differential.rs` reveals, hides and deletes a named map and narrows its universe. Each time B's `updatedAt` and feed show the change at once, and a later DM-only edit leaves B's responses byte-identical.
+
+### ADR-123 The derive job stamps the time of the event (M7 review)
+**Context.** The job stamped what changed with the time each step ran. One event (a player joining, a universe revealed) queues every affected page, hidden ones included, in creation order, 25 to a step. A player could sort the pages they got by id and count the steps between the `updatedAt` values, and so the pages hidden from them.
+
+**Decision.** `derive_queue.queued_at` is the time of the event that queued the page, and the job stamps changed rows with it. Pages one event queues share one time, however many steps the job takes and whenever it runs. A page queued again before the job reaches it keeps the later time (`max`), so the queue never moves a time backwards. Migration 0009 re-queues every page as of the migration, which also replaces the time 0 that 0008 gave the pages it queued.
+
+**Residual.** Two pending events for one page are derived together and share the later event's time. If only the earlier change is visible to a player, their `updatedAt` shows the later event's time. The same holds when a write recomputes a queued page synchronously before the job reaches it. Either case needs two changes to one page inside the job's latency (normally milliseconds; longer only while a large backlog drains), and shows a time, never content. We accept this.
+
+**Tests.** `home.rs` reveals a universe of 60 pages, drains the queue later in several steps, and checks that every page B gets carries the reveal's time. It also checks that a queued refresh is stamped with the event that queued it, and that a later hidden edit moves nothing.
 
 ## Admin
 

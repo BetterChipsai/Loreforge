@@ -13,7 +13,6 @@ use std::time::Duration;
 use tokio::sync::{Mutex, Notify};
 
 use crate::app::AppState;
-use crate::clock::Clock;
 use crate::db::Db;
 use crate::http::ApiError;
 use crate::repo::derived;
@@ -56,17 +55,17 @@ impl DeriveJobs {
         self.inner.paused.load(Ordering::SeqCst)
     }
 
-    async fn step(&self, db: &Db, clock: &Clock) -> Result<usize, ApiError> {
+    async fn step(&self, db: &Db) -> Result<usize, ApiError> {
         let _step = self.inner.step.lock().await;
-        derive::run_chunk(db, clock.now_ms()).await
+        derive::run_chunk(db).await
     }
 
     /// Works through the whole queue now, one step at a time, even while paused (tests and the
     /// demo seed). Returns how many pages it refreshed.
-    pub async fn drain(&self, db: &Db, clock: &Clock) -> Result<usize, ApiError> {
+    pub async fn drain(&self, db: &Db) -> Result<usize, ApiError> {
         let mut total = 0;
         loop {
-            let done = self.step(db, clock).await?;
+            let done = self.step(db).await?;
             if done == 0 {
                 return Ok(total);
             }
@@ -94,7 +93,7 @@ impl DeriveJobs {
                             break;
                         }
                     }
-                    match state.derive.step(&state.db, &state.clock).await {
+                    match state.derive.step(&state.db).await {
                         Ok(0) => break,
                         Ok(_) => tokio::task::yield_now().await,
                         Err(err) if err.code() == "busy" => {

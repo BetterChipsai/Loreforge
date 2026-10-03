@@ -622,3 +622,24 @@ pub async fn replace_refs(
     }
     Ok(())
 }
+
+/// Replaces the maps a page's sheet names (ADR-122): what to re-derive when one of them changes.
+pub async fn replace_map_refs(
+    conn: &mut SqliteConnection,
+    page: Uuid,
+    maps: &std::collections::BTreeSet<Uuid>,
+) -> Result<(), sqlx::Error> {
+    sqlx::query!(r#"DELETE FROM page_map_refs WHERE page_id = ?"#, page)
+        .execute(&mut *conn)
+        .await?;
+    for map in maps {
+        sqlx::query!(
+            r#"INSERT INTO page_map_refs (page_id, map_id) VALUES (?, ?)"#,
+            page,
+            map
+        )
+        .execute(&mut *conn)
+        .await?;
+    }
+    Ok(())
+}

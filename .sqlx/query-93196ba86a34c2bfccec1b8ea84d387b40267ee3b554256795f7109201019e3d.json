@@ -1,0 +1,12 @@
+{
+  "db_name": "SQLite",
+  "query": "INSERT INTO derive_queue (page_seq, queued_at)\n           SELECT seq, ?2 FROM pages\n           WHERE universe_id = ?1\n              OR id IN (SELECT r.target_page_id FROM relations r JOIN pages s ON s.id = r.source_page_id\n                        WHERE s.universe_id = ?1)\n              OR id IN (SELECT r.source_page_id FROM relations r JOIN pages t ON t.id = r.target_page_id\n                        WHERE t.universe_id = ?1)\n              OR id IN (SELECT f.source_page_id FROM page_refs f JOIN pages t ON t.id = f.target_page_id\n                        WHERE t.universe_id = ?1)\n              OR id IN (SELECT f.page_id FROM page_map_refs f JOIN maps m ON m.id = f.map_id\n                        WHERE m.universe_id = ?1)\n           ON CONFLICT (page_seq) DO UPDATE SET queued_at = max(queued_at, excluded.queued_at)",
+  "describe": {
+    "columns": [],
+    "parameters": {
+      "Right": 2
+    },
+    "nullable": []
+  },
+  "hash": "93196ba86a34c2bfccec1b8ea84d387b40267ee3b554256795f7109201019e3d"
+}

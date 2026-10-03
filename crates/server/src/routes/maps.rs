@@ -40,6 +40,7 @@ use crate::repo::maps::{self as repo, ImageWrite, MapWrite};
 use crate::routes::assets::{receive, upload_form};
 use crate::services::accounts::begin_dm_write;
 use crate::services::content::{check_players, load_page, load_universe, rich_text_error, validate_audience};
+use crate::services::derive;
 use crate::services::maps::{map_list, map_view};
 
 pub fn router() -> OpenApiRouter<AppState> {
@@ -317,6 +318,7 @@ pub async fn update_map(
 
     let mut tx = begin_dm_write(&state, &auth).await?;
     let mut map = find_map(&mut tx, id).await?;
+    let audience_before = map.audience.clone();
     if let Some(title) = title {
         map.title = title.into_string();
     }
@@ -366,6 +368,10 @@ pub async fn update_map(
         },
     )
     .await?;
+    // Who sees the map fields naming it changed with it (ADR-122).
+    if map.audience != audience_before {
+        derive::map_changed(&mut tx, id, state.clock.now_ms()).await?;
+    }
     let view = reply(&mut tx, &state, &viewer, id).await?;
     tx.commit().await?;
     Ok(Reply::ok(view))
@@ -393,6 +399,8 @@ pub async fn delete_map(
     let images = repo::delete_map(&mut tx, id)
         .await?
         .ok_or_else(ApiError::not_found)?;
+    // Map fields naming it now read as empty (ADR-122).
+    derive::map_changed(&mut tx, id, state.clock.now_ms()).await?;
     tx.commit().await?;
     for image in images {
         state.map_jobs.cancel(image);

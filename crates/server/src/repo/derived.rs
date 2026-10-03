@@ -229,17 +229,19 @@ pub async fn drop_slot(conn: &mut SqliteConnection, key: &str) -> Result<(), sql
     Ok(())
 }
 
-pub async fn fts_has_row(
+/// The document a viewer's table holds for a page, as (title, body), if any.
+pub async fn fts_document(
     conn: &mut SqliteConnection,
     table: SearchTable,
     seq: i64,
-) -> Result<bool, sqlx::Error> {
-    let sql = format!("SELECT 1 FROM {} WHERE rowid = ?", table.name());
-    let found = sqlx::query(AssertSqlSafe(sql))
+) -> Result<Option<(String, String)>, sqlx::Error> {
+    let sql = format!("SELECT title, body FROM {} WHERE rowid = ?", table.name());
+    let row = sqlx::query(AssertSqlSafe(sql))
         .bind(seq)
         .fetch_optional(&mut *conn)
         .await?;
-    Ok(found.is_some())
+    row.map(|row| Ok((row.try_get("title")?, row.try_get("body")?)))
+        .transpose()
 }
 
 /// Writes a page's document into a viewer's table, replacing what was there.
@@ -402,7 +404,11 @@ pub async fn text_hits(
 
 // ---- the queue ---------------------------------------------------------------------------------
 
-/// Queues pages (by id) for the background job. A page already queued keeps its place.
+// `queued_at` is the time of the event that queued the page, and the job stamps what changed with
+// it (ADR-123): pages one event queues share one time, however the job splits them into steps. A
+// page queued again before the job reached it keeps the later event's time.
+
+/// Queues pages (by id) for the background job, as of the event at `now`.
 pub async fn enqueue_pages(conn: &mut SqliteConnection, pages: &[Uuid], now: i64) -> Result<(), sqlx::Error> {
     if pages.is_empty() {
         return Ok(());
@@ -411,7 +417,7 @@ pub async fn enqueue_pages(conn: &mut SqliteConnection, pages: &[Uuid], now: i64
     sqlx::query!(
         r#"INSERT INTO derive_queue (page_seq, queued_at)
            SELECT seq, ?2 FROM pages WHERE id IN (SELECT unhex(value) FROM json_each(?1))
-           ON CONFLICT (page_seq) DO NOTHING"#,
+           ON CONFLICT (page_seq) DO UPDATE SET queued_at = max(queued_at, excluded.queued_at)"#,
         ids,
         now
     )
@@ -420,11 +426,11 @@ pub async fn enqueue_pages(conn: &mut SqliteConnection, pages: &[Uuid], now: i64
     Ok(())
 }
 
-/// Queues every page (a player joined or came back, or a reindex).
+/// Queues every page (a player joined or came back, or a reindex), as of the event at `now`.
 pub async fn enqueue_all(conn: &mut SqliteConnection, now: i64) -> Result<(), sqlx::Error> {
     sqlx::query!(
         r#"INSERT INTO derive_queue (page_seq, queued_at) SELECT seq, ? FROM pages WHERE true
-           ON CONFLICT (page_seq) DO NOTHING"#,
+           ON CONFLICT (page_seq) DO UPDATE SET queued_at = max(queued_at, excluded.queued_at)"#,
         now
     )
     .execute(conn)
@@ -432,8 +438,9 @@ pub async fn enqueue_all(conn: &mut SqliteConnection, now: i64) -> Result<(), sq
     Ok(())
 }
 
-/// Queues the pages of a universe, the pages related to them and the pages mentioning them: what
-/// a viewer sees of each may change when the universe's audience does.
+/// Queues the pages of a universe, the pages related to them or mentioning them, and the pages
+/// (anywhere) whose sheets name its maps: what a viewer sees of each may change when the
+/// universe's audience does.
 pub async fn enqueue_universe(
     conn: &mut SqliteConnection,
     universe: Uuid,
@@ -449,7 +456,9 @@ pub async fn enqueue_universe(
                         WHERE t.universe_id = ?1)
               OR id IN (SELECT f.source_page_id FROM page_refs f JOIN pages t ON t.id = f.target_page_id
                         WHERE t.universe_id = ?1)
-           ON CONFLICT (page_seq) DO NOTHING"#,
+              OR id IN (SELECT f.page_id FROM page_map_refs f JOIN maps m ON m.id = f.map_id
+                        WHERE m.universe_id = ?1)
+           ON CONFLICT (page_seq) DO UPDATE SET queued_at = max(queued_at, excluded.queued_at)"#,
         universe,
         now
     )
@@ -458,16 +467,24 @@ pub async fn enqueue_universe(
     Ok(())
 }
 
-/// The oldest queued pages, at most `limit`, as (seq, id).
-pub async fn queued(conn: &mut SqliteConnection, limit: i64) -> Result<Vec<(i64, Uuid)>, sqlx::Error> {
-    let rows = sqlx::query!(
-        r#"SELECT q.page_seq, p.id AS "id: Uuid" FROM derive_queue q JOIN pages p ON p.seq = q.page_seq
+/// A queued page: its seq, id, and the time of the event that queued it.
+pub struct QueuedPage {
+    pub seq: i64,
+    pub id: Uuid,
+    pub queued_at: i64,
+}
+
+/// The oldest queued pages, at most `limit`.
+pub async fn queued(conn: &mut SqliteConnection, limit: i64) -> Result<Vec<QueuedPage>, sqlx::Error> {
+    sqlx::query_as!(
+        QueuedPage,
+        r#"SELECT q.page_seq AS seq, p.id AS "id: Uuid", q.queued_at
+           FROM derive_queue q JOIN pages p ON p.seq = q.page_seq
            ORDER BY q.queued_at, q.page_seq LIMIT ?"#,
         limit
     )
     .fetch_all(conn)
-    .await?;
-    Ok(rows.into_iter().map(|row| (row.page_seq, row.id)).collect())
+    .await
 }
 
 pub async fn dequeue(conn: &mut SqliteConnection, seq: i64) -> Result<(), sqlx::Error> {

@@ -334,3 +334,96 @@ async fn players_see_when_what_they_can_see_last_changed() {
     assert_eq!(updated(&world.b).await, b_now);
     let _ = b;
 }
+
+/// Unix milliseconds of an `updatedAt`.
+fn at_ms(value: &Value) -> i64 {
+    let text = value.as_str().unwrap_or_else(|| panic!("no time in {value}"));
+    let at = time::OffsetDateTime::parse(text, &time::format_description::well_known::Rfc3339).unwrap();
+    i64::try_from(at.unix_timestamp_nanos() / 1_000_000).unwrap()
+}
+
+/// What the background job derives is stamped with the time of the event that queued it (ADR-123):
+/// one time for everything one event queued, however many steps the job takes and whenever it
+/// runs, so the times can't be used to count the pages hidden from a player. A later edit the
+/// player can't see then finds nothing stale, and moves nothing.
+#[tokio::test]
+async fn queued_changes_take_the_time_of_their_event() {
+    let world = world_on_a_clock().await;
+    let clock = &world.app.state.clock;
+    world.app.state.derive.pause();
+
+    // A hidden universe with more pages than one step of the job takes, a few of them for B.
+    let realm = world.universe("Realm", dm_only()).await;
+    let mut for_b = Vec::new();
+    for index in 0..60 {
+        let audience = if index % 7 == 0 { everyone() } else { dm_only() };
+        let page = world
+            .page(
+                realm,
+                &format!("Page {index}"),
+                audience.clone(),
+                doc(vec![]),
+                None,
+            )
+            .await;
+        if audience == everyone() {
+            for_b.push(page);
+        }
+    }
+    world.app.drain().await;
+    clock.advance(MINUTE);
+    let revealed = clock.now_ms();
+    let response = world
+        .app
+        .call(
+            Method::PATCH,
+            &format!("/api/v1/universes/{realm}"),
+            Some(&world.dm.cookie),
+            Some(json!({"audience": everyone()})),
+        )
+        .await;
+    assert_eq!(response.status(), StatusCode::OK);
+    // The job runs later, in several steps.
+    clock.advance(MINUTE);
+    assert!(world.app.drain().await > 2 * 25);
+    let feed = home(&world, &world.b).await["feed"]["newForYou"].clone();
+    let items = feed.as_array().unwrap();
+    assert_eq!(items.len(), for_b.len());
+    for item in items {
+        assert_eq!(at_ms(&item["updatedAt"]), revealed, "{item}");
+    }
+    for page in &for_b {
+        let view = world.view(*page, &world.b.cookie).await.unwrap();
+        assert_eq!(at_ms(&view["updatedAt"]), revealed, "page {page}");
+    }
+
+    // A queued refresh: a page B sees mentions one B can't; the DM reveals that one. The mention
+    // turns into a link for B, stamped with the reveal, even though the job runs later.
+    let open = world.universe("Open", everyone()).await;
+    let hidden = world.page(open, "Hidden", dm_only(), doc(vec![]), None).await;
+    let mentioning = world
+        .page(
+            open,
+            "Mentioning",
+            everyone(),
+            doc(vec![common::mention(hidden, "a secret")]),
+            None,
+        )
+        .await;
+    world.app.drain().await;
+    clock.advance(MINUTE);
+    let shown = clock.now_ms();
+    world.update_page(hidden, json!({"audience": everyone()})).await;
+    clock.advance(MINUTE);
+    world.app.drain().await;
+    let view = world.view(mentioning, &world.b.cookie).await.unwrap();
+    assert_eq!(at_ms(&view["updatedAt"]), shown);
+    // Then an edit B can't see: nothing of B's moves.
+    let home_before = home(&world, &world.b).await;
+    clock.advance(MINUTE);
+    world.update_page(mentioning, json!({"tags": ["dm notes"]})).await;
+    world.app.drain().await;
+    let view = world.view(mentioning, &world.b.cookie).await.unwrap();
+    assert_eq!(at_ms(&view["updatedAt"]), shown);
+    assert_eq!(home(&world, &world.b).await, home_before);
+}

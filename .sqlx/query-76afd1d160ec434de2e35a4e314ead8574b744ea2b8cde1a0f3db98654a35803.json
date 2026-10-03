@@ -1,0 +1,12 @@
+{
+  "db_name": "SQLite",
+  "query": "INSERT INTO page_map_refs (page_id, map_id) VALUES (?, ?)",
+  "describe": {
+    "columns": [],
+    "parameters": {
+      "Right": 2
+    },
+    "nullable": []
+  },
+  "hash": "76afd1d160ec434de2e35a4e314ead8574b744ea2b8cde1a0f3db98654a35803"
+}

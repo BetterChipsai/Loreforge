@@ -1208,3 +1208,75 @@ async fn viewing_as_a_player_shows_exactly_their_map() {
         .await;
     assert_eq!(body_bytes(own).await, body_bytes(as_a).await);
 }
+
+/// The maps each sheet names (ADR-122): saves keep them, and migration 0009 finds the same ones in
+/// sheets saved before it.
+#[tokio::test]
+async fn the_maps_a_sheet_names_are_recorded_by_saves_and_by_the_migration() {
+    let world = World::new().await;
+    let open = world.universe("Open", everyone()).await;
+    let first = world.map(open, "First", everyone()).await;
+    let second = world.map(open, "Second", dm_only()).await;
+    let region = world
+        .typed_page(
+            open,
+            "region",
+            "Region",
+            everyone(),
+            json!({"quickFacts": {"mainMap": {"value": first}}}),
+            None,
+        )
+        .await;
+    let site = world
+        .typed_page(
+            open,
+            "site",
+            "Site",
+            everyone(),
+            json!({"quickFacts": {"mainMap": {"value": second, "audience": dm_only()}}}),
+            None,
+        )
+        .await;
+    world
+        .typed_page(open, "region", "No map", everyone(), json!({}), None)
+        .await;
+    let refs = || async {
+        let rows: Vec<(Uuid, Uuid)> =
+            sqlx::query_as("SELECT page_id, map_id FROM page_map_refs ORDER BY page_id, map_id")
+                .fetch_all(&world.app.db.reader)
+                .await
+                .unwrap();
+        rows
+    };
+    let mut expected = vec![(region, first), (site, second)];
+    expected.sort();
+    assert_eq!(refs().await, expected);
+
+    // A save that changes the field moves the row.
+    let response = world
+        .update_page(
+            region,
+            json!({"sheet": {"quickFacts": {"mainMap": {"value": second}}}}),
+        )
+        .await;
+    assert_eq!(response.status(), StatusCode::OK);
+    let mut expected = vec![(region, second), (site, second)];
+    expected.sort();
+    assert_eq!(refs().await, expected);
+
+    // The migration's backfill, run on these sheets, finds the same rows.
+    let migration = include_str!("../migrations/0009_map_refs.sql");
+    let start = migration.find("INSERT OR IGNORE INTO page_map_refs").unwrap();
+    let backfill = &migration[start..start + migration[start..].find(';').unwrap()];
+    let mut conn = world.app.db.writer.acquire().await.unwrap();
+    sqlx::query("DELETE FROM page_map_refs")
+        .execute(&mut *conn)
+        .await
+        .unwrap();
+    sqlx::query(sqlx::AssertSqlSafe(backfill.to_owned()))
+        .execute(&mut *conn)
+        .await
+        .unwrap();
+    drop(conn);
+    assert_eq!(refs().await, expected);
+}
