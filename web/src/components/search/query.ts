@@ -38,6 +38,37 @@ export function fetchedFor(
   return query?.queryKey[0] === 'v' && query.queryKey[1] === viewer.key
 }
 
+/**
+ * Whether the hits for one query are a fair preview of the other's: one extends the other, as
+ * while typing or deleting. "maren" previews "mare", but nothing previews "tower".
+ */
+export function previews(earlier: string, next: string): boolean {
+  const a = earlier.toLowerCase()
+  const b = next.toLowerCase()
+  return a.length > 0 && b.length > 0 && (a.startsWith(b) || b.startsWith(a))
+}
+
+/**
+ * The earlier answer stays on screen only for the same viewer, the same filters and a related
+ * query; anything else would list pages the new search may not find, so it shows "Searching…".
+ */
+export function previewsSearch(
+  viewer: ViewerScope,
+  q: string,
+  filters: SearchFilters,
+  query: { queryKey: readonly unknown[] } | undefined,
+): boolean {
+  if (!fetchedFor(viewer, query)) return false
+  const [, , name, earlier, kind, universe] = query?.queryKey ?? []
+  return (
+    name === 'searchFull' &&
+    typeof earlier === 'string' &&
+    previews(earlier, q) &&
+    kind === filters.kind &&
+    universe === filters.universe
+  )
+}
+
 export const fullSearchQuery = (viewer: ViewerScope, q: string, filters: SearchFilters) =>
   queryOptions({
     queryKey: fullSearchKey(viewer, q, filters),
@@ -60,7 +91,7 @@ export const fullSearchQuery = (viewer: ViewerScope, q: string, filters: SearchF
     enabled: q.length > 0,
     staleTime: 10_000,
     placeholderData: (previous: SearchHit[] | undefined, previousQuery) =>
-      fetchedFor(viewer, previousQuery) ? previous : undefined,
+      previewsSearch(viewer, q, filters, previousQuery) ? previous : undefined,
   })
 
 /** Title hits come first and carry no snippet; text hits follow, each with its snippet. */

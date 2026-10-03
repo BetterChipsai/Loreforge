@@ -4,7 +4,15 @@ import type { SearchHit } from '@/api/content'
 import { contentKeys } from '@/api/content'
 import { scopeFor } from '@/api/viewer'
 
-import { fetchedFor, fullSearchKey, fullSearchQuery, groupHits, NO_FILTERS } from './query'
+import {
+  fetchedFor,
+  fullSearchKey,
+  fullSearchQuery,
+  groupHits,
+  NO_FILTERS,
+  previews,
+  type SearchFilters,
+} from './query'
 
 const dm = scopeFor({ id: 'dm', role: 'dm' }, null)
 const asMira = scopeFor({ id: 'dm', role: 'dm' }, 'mira')
@@ -34,13 +42,40 @@ describe('palette search query', () => {
     expect(fetchedFor(dm, query(asMira))).toBe(false)
     expect(fetchedFor(mira, undefined)).toBe(false)
 
-    const placeholder = fullSearchQuery(asMira, 'new', NO_FILTERS).placeholderData as (
+    const placeholder = fullSearchQuery(asMira, 'olde', NO_FILTERS).placeholderData as (
       previous: SearchHit[] | undefined,
       previousQuery: { queryKey: readonly unknown[] } | undefined,
     ) => SearchHit[] | undefined
     const earlier = [hit('a')]
     expect(placeholder(earlier, query(asMira))).toBe(earlier)
     expect(placeholder(earlier, query(dm))).toBeUndefined()
+  })
+
+  it('keeps earlier hits on screen only for a related query with the same filters', () => {
+    const placeholder = (q: string, filters: SearchFilters) =>
+      fullSearchQuery(mira, q, filters).placeholderData as (
+        previous: SearchHit[] | undefined,
+        previousQuery: { queryKey: readonly unknown[] } | undefined,
+      ) => SearchHit[] | undefined
+    const earlier = [hit('a')]
+    const maren = { queryKey: fullSearchKey(mira, 'Maren', NO_FILTERS) }
+
+    // Typing on, or deleting back, keeps the list while the new answer loads.
+    expect(placeholder('maren t', NO_FILTERS)(earlier, maren)).toBe(earlier)
+    expect(placeholder('mar', NO_FILTERS)(earlier, maren)).toBe(earlier)
+    // A new word, or other filters, would list pages the new search may not find.
+    expect(placeholder('t', NO_FILTERS)(earlier, maren)).toBeUndefined()
+    expect(placeholder('maren', { kind: 'region', universe: null })(earlier, maren)).toBeUndefined()
+    expect(placeholder('maren', { kind: null, universe: 'u' })(earlier, maren)).toBeUndefined()
+    expect(placeholder('', NO_FILTERS)(earlier, maren)).toBeUndefined()
+  })
+
+  it('tells which queries preview each other', () => {
+    expect(previews('drag', 'dragon')).toBe(true)
+    expect(previews('Dragon', 'drag')).toBe(true)
+    expect(previews('maren', 't')).toBe(false)
+    expect(previews('', 'drag')).toBe(false)
+    expect(previews('drag', '')).toBe(false)
   })
 })
 

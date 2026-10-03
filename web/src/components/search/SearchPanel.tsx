@@ -10,7 +10,14 @@ import { Button } from '@/components/ui/button'
 import { ALL_KINDS, type PageKind } from '@/kinds/meta'
 import { useKindText } from '@/kinds/text'
 
-import { fullSearchQuery, NO_FILTERS, SEARCH_DELAY_MS, type SearchFilters, useDebouncedValue } from './query'
+import {
+  fullSearchQuery,
+  NO_FILTERS,
+  previews,
+  SEARCH_DELAY_MS,
+  type SearchFilters,
+  useDebouncedValue,
+} from './query'
 import { SearchResults } from './SearchResults'
 
 const selectClass = 'h-9 min-w-0 rounded-sm border border-control-border bg-surface px-2 text-sm text-ink'
@@ -45,8 +52,9 @@ export function SearchPanel({
   const typed = input.trim()
   const term = useDebouncedValue(typed, SEARCH_DELAY_MS)
   const search = useQuery(fullSearchQuery(scope, term, filters))
-  // An empty box always shows the empty state, never the answer to an earlier query.
-  const hits: readonly SearchHit[] = typed && term ? (search.data ?? []) : []
+  // An empty box shows the empty state. While typing settles, the list for the last term stays
+  // only if that term previews what is typed now, never the answer to another word.
+  const hits: readonly SearchHit[] = previews(term, typed) ? (search.data ?? []) : []
 
   // Start from the top whenever new results arrive (derived during render).
   const [active, setActive] = useState(0)
@@ -121,7 +129,8 @@ export function SearchPanel({
               event.preventDefault()
               move(event.key === 'ArrowDown' ? 1 : -1)
             } else if (event.key === 'Enter') {
-              const hit = hits[current]
+              // Until the answer for what is typed arrives, the list may still be an earlier one.
+              const hit = waiting ? undefined : hits[current]
               if (hit) {
                 event.preventDefault()
                 onPick(hit)

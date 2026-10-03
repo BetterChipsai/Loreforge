@@ -41,11 +41,20 @@ const textHit: SearchHit = {
   snippet: 'she saw the dragon at <b>dawn</b>',
 }
 
-type Answer = (query: Record<string, unknown>) => SearchHit[]
+type Answer = (query: Record<string, unknown>) => SearchHit[] | Promise<SearchHit[]>
 let answer: Answer = () => [titleHit, textHit]
 
 function respond(data: unknown) {
   return Promise.resolve({ data, response: { ok: true, status: 200 } })
+}
+
+/** An answer held back until `release` is called. */
+function held() {
+  let release = () => {}
+  const gate = new Promise<void>((resolve) => {
+    release = resolve
+  })
+  return { gate, release }
 }
 
 function lastSearch(): { query: Record<string, unknown>; headers: Record<string, string> } {
@@ -86,8 +95,8 @@ describe('SearchPalette', () => {
     GET.mockReset()
     navigate.mockReset()
     answer = () => [titleHit, textHit]
-    GET.mockImplementation((path: string, init: { params: { query: Record<string, unknown> } }) =>
-      path === '/api/v1/search' ? respond(answer(init.params.query)) : respond([]),
+    GET.mockImplementation(async (path: string, init: { params: { query: Record<string, unknown> } }) =>
+      path === '/api/v1/search' ? respond(await answer(init.params.query)) : respond([]),
     )
   })
   afterEach(() => setViewAs(null))
@@ -172,6 +181,68 @@ describe('SearchPalette', () => {
     })
     await waitFor(() => expect(screen.queryByRole('dialog')).not.toBeInTheDocument())
     expect(document.getElementById('main')).toHaveFocus()
+  })
+
+  it('opens only what the current query found, not an earlier answer still on screen', async () => {
+    const user = userEvent.setup()
+    const dragon = held()
+    answer = async (query) => {
+      if (query.q !== 'dragon') return [titleHit, textHit]
+      await dragon.gate
+      return [textHit]
+    }
+    renderPalette()
+    const box = await openAndType(user, 'drag')
+    await screen.findByRole('option', { name: /Dragonspire/ })
+
+    // Typing on keeps the earlier list on screen, but Enter waits for the answer to what is typed.
+    await user.type(box, 'on')
+    await user.keyboard('{Enter}')
+    await waitFor(() => expect(lastSearch().query).toMatchObject({ q: 'dragon' }))
+    expect(screen.getByRole('option', { name: /Dragonspire/ })).toBeVisible()
+    await user.keyboard('{Enter}')
+    expect(navigate).not.toHaveBeenCalled()
+
+    dragon.release()
+    await waitFor(() => expect(screen.queryByRole('option', { name: /Dragonspire/ })).not.toBeInTheDocument())
+    await user.keyboard('{Enter}')
+    expect(navigate).toHaveBeenCalledWith({
+      to: '/p/$pageId/{-$slug}',
+      params: { pageId: 'p2', slug: 'old-maren' },
+    })
+  })
+
+  it('never shows the answer to another word or other filters while the new one loads', async () => {
+    const user = userEvent.setup()
+    const later = held()
+    answer = async (query) => {
+      if (query.q === 'maren' && !query.kind) return [textHit]
+      await later.gate
+      return []
+    }
+    renderPalette()
+    const box = await openAndType(user, 'maren')
+    await screen.findByRole('option', { name: /Old Maren/ })
+
+    // Other filters: the unfiltered hits go while the filtered answer loads.
+    const kind = screen.getByRole('combobox', { name: 'Kind of page' })
+    await user.selectOptions(kind, 'Regions')
+    await waitFor(() => expect(lastSearch().query).toMatchObject({ q: 'maren', kind: 'region' }))
+    expect(screen.queryByRole('listbox')).not.toBeInTheDocument()
+    expect(screen.getByText('Searching…')).toBeVisible()
+    await user.selectOptions(kind, 'All kinds')
+    await screen.findByRole('option', { name: /Old Maren/ })
+
+    // Another word, typed straight over the old one: no old hits, before or after it is sent.
+    await user.clear(box)
+    await user.type(box, 't')
+    expect(screen.queryByRole('listbox')).not.toBeInTheDocument()
+    await waitFor(() => expect(lastSearch().query).toMatchObject({ q: 't' }))
+    expect(screen.queryByRole('listbox')).not.toBeInTheDocument()
+    expect(screen.getByText('Searching…')).toBeVisible()
+    await user.keyboard('{Enter}')
+    expect(navigate).not.toHaveBeenCalled()
+    later.release()
   })
 
   it('opens a result on click', async () => {
