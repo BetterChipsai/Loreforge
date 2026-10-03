@@ -460,6 +460,8 @@ fn ci(quick: bool) -> Result {
         ));
         steps.push(("actionlint", Box::new(actionlint)));
     }
+    // Again at the end, so the cache rests small between runs (ADR-114).
+    steps.push(("prune the build cache again", Box::new(prune)));
 
     let started = Instant::now();
     let total = steps.len();

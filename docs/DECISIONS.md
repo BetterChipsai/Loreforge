@@ -882,8 +882,8 @@ A five-dimension review (leaks, domain, web, spec, tests) with an adversarial ve
 
 **Decision.**
 - Debug builds keep only line tables for workspace crates (file and line in panics and backtraces) and no debug info for dependencies.
-- `cargo xtask prune`, the first step of `cargo xtask ci`, keeps the newest build of each test and bin target in `target/{debug,e2e}/deps` and drops a profile's incremental cache once it passes 4 GB. Everything it removes is rebuilt on demand.
-- Budget: `target/` stays under 20 GB. After a full test and clippy build it took 10.7 GB, 7.9 GB after pruning.
+- `cargo xtask prune`, the first and last step of `cargo xtask ci`, keeps the newest build of each test and bin target in `target/{debug,e2e}/deps` and drops a profile's incremental cache once it passes 4 GB. Everything it removes is rebuilt on demand.
+- Budget: `target/` stays under 20 GB. After a full test and clippy build it took 10.7 GB, 7.9 GB after pruning; a full CI run peaks near 18 GB and rests near 10 GB.
 
 **Cost.** Switching between feature sets relinks the test binaries once; a debugger shows less for dependencies.
 
