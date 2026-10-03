@@ -1,0 +1,472 @@
+//! Instance administration (SPEC Â§10 admin, Â§12 M8): the settings view, backups and their
+//! restore, and the full export. All of it is the DM's alone.
+
+#![allow(clippy::unwrap_used)]
+
+mod common;
+
+use std::io::{Cursor, Read};
+
+use axum::http::{Method, StatusCode};
+use common::{
+    PASSWORD, TestApp, World, assert_error, body_bytes, body_json, doc, everyone, header, only, paragraph,
+    secret,
+};
+use loreforge_server::backup;
+use loreforge_server::config::DATABASE_FILE;
+use loreforge_server::db::Db;
+use loreforge_server::export::{EXCLUDED, EXPORTED};
+use serde_json::{Value, json};
+use uuid::Uuid;
+
+const ENDPOINTS: [&str; 3] = [
+    "/api/v1/admin/instance",
+    "/api/v1/admin/backup",
+    "/api/v1/admin/export",
+];
+
+/// A small campaign with a secret, an image and a tiled map.
+async fn campaign(world: &World) -> (Uuid, Uuid, Uuid) {
+    let universe = world.universe("Aldermoor", everyone()).await;
+    let page = world
+        .page(
+            universe,
+            "The lighthouse",
+            everyone(),
+            doc(vec![
+                paragraph("Its lamp burns all night."),
+                secret(only(&[world.a.id]), "The keeper hides the key."),
+            ]),
+            None,
+        )
+        .await;
+    let image = world.image("keeper.png", 3).await;
+    let map = world.map(universe, "The coast", everyone()).await;
+    world.map_image(map, 5_000, 300, 7).await;
+    (page, image, map)
+}
+
+#[tokio::test]
+async fn only_the_dm_reaches_the_admin_endpoints() {
+    let world = World::new().await;
+    for uri in ENDPOINTS {
+        assert_error(
+            world.app.get(uri).await,
+            StatusCode::UNAUTHORIZED,
+            "unauthenticated",
+        )
+        .await;
+        for player in [&world.a, &world.b] {
+            assert_error(
+                world.app.get_as(uri, &player.cookie).await,
+                StatusCode::FORBIDDEN,
+                "forbidden",
+            )
+            .await;
+        }
+        // Viewing as a player, the DM gets exactly what the player would.
+        let viewing_as = world
+            .app
+            .call_viewing_as(
+                Method::GET,
+                uri,
+                Some(&world.dm.cookie),
+                &world.a.id.to_string(),
+                None,
+            )
+            .await;
+        assert_error(viewing_as, StatusCode::FORBIDDEN, "forbidden").await;
+    }
+}
+
+#[tokio::test]
+async fn the_settings_view_shows_the_configuration_and_the_size_of_the_campaign() {
+    let world = World::new().await;
+    campaign(&world).await;
+    let response = world.app.get_as("/api/v1/admin/instance", &world.dm.cookie).await;
+    assert_eq!(response.status(), StatusCode::OK);
+    let view = body_json(response).await;
+    assert_eq!(view["publicUrl"], "http://localhost:8080");
+    assert_eq!(view["tls"], false);
+    assert_eq!(view["maxUploadMb"], 20);
+    assert_eq!(view["maxMapUploadMb"], 200);
+    assert_eq!(view["sessionTtlDays"], 30);
+    assert_eq!(view["version"], env!("CARGO_PKG_VERSION"));
+    assert_eq!(
+        view["counts"],
+        json!({"dms": 1, "players": 2, "deactivated": 0, "universes": 1, "pages": 1, "maps": 1, "assets": 1})
+    );
+    let storage = &view["storage"];
+    for part in ["databaseBytes", "assetsBytes", "mapsBytes"] {
+        assert!(storage[part].as_u64().unwrap() > 0, "{part} is counted");
+    }
+}
+
+fn entries(archive: &[u8]) -> Vec<(String, Vec<u8>)> {
+    let mut tar = tar::Archive::new(Cursor::new(archive));
+    tar.entries()
+        .unwrap()
+        .map(|entry| {
+            let mut entry = entry.unwrap();
+            let path = entry.path().unwrap().to_string_lossy().replace('\\', "/");
+            let mut bytes = Vec::new();
+            entry.read_to_end(&mut bytes).unwrap();
+            (path, bytes)
+        })
+        .collect()
+}
+
+#[tokio::test]
+async fn a_downloaded_backup_restores_into_an_identical_instance() {
+    let world = World::new().await;
+    let (page, image, map) = campaign(&world).await;
+    let page_before = world.view(page, &world.a.cookie).await.unwrap();
+    let image_before = body_bytes(
+        world
+            .app
+            .get_as(&format!("/api/v1/assets/{image}/display"), &world.dm.cookie)
+            .await,
+    )
+    .await;
+    let map_before = world.map_view(map, &world.dm.cookie).await.unwrap();
+
+    let response = world.app.get_as("/api/v1/admin/backup", &world.dm.cookie).await;
+    assert_eq!(response.status(), StatusCode::OK);
+    assert_eq!(header(&response, "content-type"), Some("application/x-tar"));
+    assert_eq!(header(&response, "cache-control"), Some("no-store"));
+    let disposition = header(&response, "content-disposition").unwrap().to_owned();
+    assert!(
+        disposition.starts_with("attachment; filename=\"loreforge-backup-")
+            && disposition.ends_with(".tar\""),
+        "{disposition}"
+    );
+    let archive = body_bytes(response).await;
+    let names: Vec<String> = entries(&archive).into_iter().map(|(name, _)| name).collect();
+    assert_eq!(names[0], backup::MANIFEST_FILE);
+    assert_eq!(names[1], DATABASE_FILE);
+    assert!(
+        names
+            .iter()
+            .any(|name| name.starts_with(&format!("assets/{image}/")))
+    );
+    assert!(
+        names.iter().any(|name| name.contains("/tiles/")),
+        "the map's tiles are in the backup"
+    );
+
+    // Restore into a fresh data directory and boot a server on it.
+    let target = tempfile::tempdir().unwrap();
+    let file = tempfile::NamedTempFile::new().unwrap();
+    std::fs::write(file.path(), &archive).unwrap();
+    let manifest = backup::restore(file.path(), target.path()).await.unwrap();
+    assert_eq!(manifest.version, env!("CARGO_PKG_VERSION"));
+    assert_eq!((manifest.assets, manifest.map_images), (1, 1));
+
+    let restored = TestApp::with_env(&[("DATA_DIR", target.path().to_str().unwrap())]).await;
+    // Every session ended: the old cookie no longer works, signing in again does.
+    assert_eq!(
+        restored.get_as("/api/v1/auth/me", &world.a.cookie).await.status(),
+        StatusCode::UNAUTHORIZED
+    );
+    let a = common::Actor::from_sign_in(restored.login("player-a", PASSWORD).await, "player-a").await;
+    let dm = common::Actor::from_sign_in(restored.login("gamemaster", PASSWORD).await, "gamemaster").await;
+    let page_after = body_json(restored.get_as(&format!("/api/v1/pages/{page}"), &a.cookie).await).await;
+    assert_eq!(page_after, page_before);
+    let image_after = body_bytes(
+        restored
+            .get_as(&format!("/api/v1/assets/{image}/display"), &dm.cookie)
+            .await,
+    )
+    .await;
+    assert_eq!(image_after, image_before);
+    let map_after = body_json(restored.get_as(&format!("/api/v1/maps/{map}"), &dm.cookie).await).await;
+    assert_eq!(map_after, map_before);
+    let tiled = &map_after["image"];
+    assert_eq!(tiled["tiled"], true);
+    let tile = format!("/api/v1/map-images/{}/tiles/0/0/0", tiled["id"].as_str().unwrap());
+    let tile_response = restored.get_as(&tile, &dm.cookie).await;
+    assert_eq!(tile_response.status(), StatusCode::OK, "{tile}");
+}
+
+#[tokio::test]
+async fn the_command_line_backup_matches_and_refuses_to_overwrite() {
+    let world = World::new().await;
+    campaign(&world).await;
+    let data_dir = world.app.state.config.data_dir.clone();
+    let out = tempfile::tempdir().unwrap();
+    let target = out.path().join("nightly.tar");
+    let config = world.app.state.config.as_ref().clone();
+    loreforge_server::commands::backup(
+        config.clone(),
+        loreforge_server::cli::BackupArgs {
+            output: Some(target.clone()),
+        },
+    )
+    .await
+    .unwrap();
+    let names: Vec<String> = entries(&std::fs::read(&target).unwrap())
+        .into_iter()
+        .map(|(name, _)| name)
+        .collect();
+    assert!(names.contains(&DATABASE_FILE.to_owned()));
+    let again = loreforge_server::commands::backup(
+        config.clone(),
+        loreforge_server::cli::BackupArgs {
+            output: Some(target.clone()),
+        },
+    )
+    .await;
+    assert!(
+        again
+            .unwrap_err()
+            .to_string()
+            .contains("Could not save the backup")
+    );
+
+    // Without --output, the archive goes to DATA_DIR/backups, and nothing else is left behind.
+    loreforge_server::commands::backup(config, loreforge_server::cli::BackupArgs { output: None })
+        .await
+        .unwrap();
+    let saved: Vec<_> = std::fs::read_dir(data_dir.join("backups"))
+        .unwrap()
+        .map(|entry| entry.unwrap().file_name().to_string_lossy().into_owned())
+        .collect();
+    assert_eq!(saved.len(), 1);
+    assert!(saved[0].starts_with("loreforge-backup-") && saved[0].ends_with(".tar"));
+    let leftovers: Vec<_> = std::fs::read_dir(&data_dir)
+        .unwrap()
+        .map(|entry| entry.unwrap().file_name().to_string_lossy().into_owned())
+        .filter(|name| name.starts_with('.'))
+        .collect();
+    assert!(leftovers.is_empty(), "{leftovers:?}");
+}
+
+/// One entry of a hand-made archive: its raw name, type and contents.
+type Entry<'a> = (&'a str, tar::EntryType, &'a [u8]);
+
+fn archive_with(entries: &[Entry<'_>]) -> tempfile::NamedTempFile {
+    let file = tempfile::NamedTempFile::new().unwrap();
+    let mut tar = tar::Builder::new(file.reopen().unwrap());
+    for (path, kind, bytes) in entries {
+        let mut header = tar::Header::new_gnu();
+        header.set_entry_type(*kind);
+        header.set_size(bytes.len() as u64);
+        header.set_mode(0o644);
+        if *kind == tar::EntryType::Symlink {
+            header.set_link_name("/etc/passwd").unwrap();
+        }
+        // `append_data` refuses `..`; write the raw name, as a hostile archive would.
+        let name = header.as_old_mut().name.as_mut();
+        name[..path.len()].copy_from_slice(path.as_bytes());
+        header.set_cksum();
+        tar.append(&header, *bytes).unwrap();
+    }
+    tar.finish().unwrap();
+    file
+}
+
+fn manifest_json() -> Vec<u8> {
+    serde_json::to_vec(&json!({
+        "format": "backup", "formatVersion": 1, "product": "Loreforge", "version": "0.0.0",
+        "createdAt": 0, "assets": 0, "mapImages": 0
+    }))
+    .unwrap()
+}
+
+#[tokio::test]
+async fn a_restore_rejects_hostile_or_foreign_archives_and_writes_nothing() {
+    let manifest = manifest_json();
+    let cases: Vec<(&str, Vec<Entry<'_>>)> = vec![
+        (
+            "a path outside the data directory",
+            vec![
+                (backup::MANIFEST_FILE, tar::EntryType::Regular, &manifest),
+                ("assets/../../escaped.txt", tar::EntryType::Regular, b"x"),
+            ],
+        ),
+        (
+            "a link",
+            vec![
+                (backup::MANIFEST_FILE, tar::EntryType::Regular, &manifest),
+                ("assets/link", tar::EntryType::Symlink, b""),
+            ],
+        ),
+        (
+            "an unexpected file",
+            vec![
+                (backup::MANIFEST_FILE, tar::EntryType::Regular, &manifest),
+                ("config.toml", tar::EntryType::Regular, b"x"),
+            ],
+        ),
+        (
+            "no manifest or database",
+            vec![("assets/a/display.jpg", tar::EntryType::Regular, b"x")],
+        ),
+        (
+            "an unknown format",
+            vec![
+                (
+                    backup::MANIFEST_FILE,
+                    tar::EntryType::Regular,
+                    br#"{"format":"other"}"#,
+                ),
+                (DATABASE_FILE, tar::EntryType::Regular, b"x"),
+            ],
+        ),
+    ];
+    for (case, entries) in cases {
+        let parent = tempfile::tempdir().unwrap();
+        let data_dir = parent.path().join("data");
+        let archive = archive_with(&entries);
+        let err = backup::restore(archive.path(), &data_dir).await.unwrap_err();
+        assert!(err.to_string().contains("isn't a backup"), "{case}: {err}");
+        assert!(!parent.path().join("escaped.txt").exists(), "{case}");
+        assert!(!data_dir.join(DATABASE_FILE).exists(), "{case}");
+        let left: Vec<_> = std::fs::read_dir(&data_dir).unwrap().collect();
+        assert!(left.is_empty(), "{case}: the scratch directory is gone");
+    }
+}
+
+#[tokio::test]
+async fn a_restore_never_overwrites_an_instance() {
+    let world = World::new().await;
+    let response = world.app.get_as("/api/v1/admin/backup", &world.dm.cookie).await;
+    let archive = tempfile::NamedTempFile::new().unwrap();
+    std::fs::write(archive.path(), body_bytes(response).await).unwrap();
+    let err = backup::restore(archive.path(), &world.app.state.config.data_dir)
+        .await
+        .unwrap_err();
+    assert!(err.to_string().contains("already holds an instance"), "{err}");
+}
+
+#[tokio::test]
+async fn one_backup_or_export_at_a_time() {
+    let world = World::new().await;
+    let permit = world
+        .app
+        .state
+        .admin_downloads
+        .clone()
+        .try_acquire_owned()
+        .unwrap();
+    for uri in ["/api/v1/admin/backup", "/api/v1/admin/export"] {
+        assert_error(
+            world.app.get_as(uri, &world.dm.cookie).await,
+            StatusCode::CONFLICT,
+            "download_in_progress",
+        )
+        .await;
+    }
+    drop(permit);
+    let response = world.app.get_as("/api/v1/admin/export", &world.dm.cookie).await;
+    assert_eq!(response.status(), StatusCode::OK);
+}
+
+#[tokio::test]
+async fn the_export_holds_the_content_but_no_credentials() {
+    let world = World::new().await;
+    let (page, image, map) = campaign(&world).await;
+    let response = world.app.get_as("/api/v1/admin/export", &world.dm.cookie).await;
+    assert_eq!(response.status(), StatusCode::OK);
+    assert_eq!(header(&response, "content-type"), Some("application/json"));
+    assert!(
+        header(&response, "content-disposition")
+            .unwrap()
+            .starts_with("attachment; filename=\"loreforge-export-")
+    );
+    let text = String::from_utf8(body_bytes(response).await).unwrap();
+    let export: Value = serde_json::from_str(&text).unwrap();
+    assert_eq!(export["format"], "export");
+    assert_eq!(export["formatVersion"], 1);
+    let tables = export["tables"].as_object().unwrap();
+    let names: Vec<&str> = tables.keys().map(String::as_str).collect();
+    assert_eq!(names.len(), EXPORTED.len());
+
+    let pages = tables["pages"].as_array().unwrap();
+    let stored = pages.iter().find(|row| row["id"] == json!(page)).unwrap();
+    assert_eq!(stored["title"], "The lighthouse");
+    // Rich text stays JSON, with the secret block and its audience.
+    assert_eq!(stored["body"]["content"][1]["type"], "secretBlock");
+    assert_eq!(stored["audienceKind"], "all");
+    assert!(
+        tables["assets"]
+            .as_array()
+            .unwrap()
+            .iter()
+            .any(|row| row["id"] == json!(image))
+    );
+    assert!(
+        tables["maps"]
+            .as_array()
+            .unwrap()
+            .iter()
+            .any(|row| row["id"] == json!(map))
+    );
+    let users = tables["users"].as_array().unwrap();
+    assert_eq!(users.len(), 3);
+    assert!(users[0].get("lastSeenAt").is_none());
+
+    for absent in [
+        "passwordHash",
+        "tokenHash",
+        "sessions",
+        "invites",
+        "passwordResets",
+        "$argon2",
+    ] {
+        assert!(!text.contains(absent), "{absent} is not exported");
+    }
+}
+
+#[tokio::test]
+async fn every_table_is_either_exported_or_excluded() {
+    let dir = tempfile::tempdir().unwrap();
+    let db = Db::open(&dir.path().join(DATABASE_FILE)).await.unwrap();
+    // A full-text table, as the derive service creates them.
+    let world = World::new().await;
+    world.universe("Aldermoor", everyone()).await;
+    world.app.drain().await;
+    for db in [&db, &world.app.db] {
+        let tables: Vec<(String, String)> =
+            sqlx::query_as("SELECT name, coalesce(sql, '') FROM sqlite_schema WHERE type = 'table'")
+                .fetch_all(&db.reader)
+                .await
+                .unwrap();
+        let virtual_tables: Vec<&str> = tables
+            .iter()
+            .filter(|(_, sql)| sql.starts_with("CREATE VIRTUAL TABLE"))
+            .map(|(name, _)| name.as_str())
+            .collect();
+        for (name, _) in &tables {
+            let known = EXPORTED.iter().any(|(table, _)| table == name)
+                || EXCLUDED.contains(&name.as_str())
+                || name.starts_with("sqlite_")
+                || virtual_tables
+                    .iter()
+                    .any(|table| name == table || name.starts_with(&format!("{table}_")));
+            assert!(
+                known,
+                "table {name} must be listed in export::EXPORTED or export::EXCLUDED"
+            );
+        }
+    }
+}
+
+#[tokio::test]
+async fn backups_are_sent_as_they_are_and_exports_compressed() {
+    // A backup is mostly JPEG and PNG files; compressing it again only costs CPU (ADR-128).
+    let world = World::new().await;
+    for (uri, encoding) in [
+        ("/api/v1/admin/backup", None),
+        ("/api/v1/admin/export", Some("gzip")),
+    ] {
+        let request = axum::http::Request::get(uri)
+            .header("cookie", &world.dm.cookie)
+            .header("accept-encoding", "gzip")
+            .body(axum::body::Body::empty())
+            .unwrap();
+        let response = world.app.send(request).await;
+        assert_eq!(response.status(), StatusCode::OK, "{uri}");
+        assert_eq!(header(&response, "content-encoding"), encoding, "{uri}");
+    }
+}

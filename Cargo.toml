@@ -27,6 +27,7 @@ tower-http = { version = "0.7.1", features = [
 ] }
 tokio = { version = "1.53.1", features = ["rt-multi-thread", "macros", "net", "signal", "fs", "sync", "time", "io-util"] }
 tokio-util = "0.7"
+futures-util = "0.3"
 utoipa = { version = "5.5.0", features = ["axum_extras", "uuid", "time", "preserve_order"] }
 utoipa-axum = "0.2.0"
 # debug-embed: embed files in debug builds too, so no request path ever reaches the filesystem.
@@ -59,6 +60,8 @@ deunicode = "1.6.2"
 serde_path_to_error = "0.1.20"
 
 proptest = "1.11.0"
+# Backups (ADR-123); xattr support is Unix-only and not needed.
+tar = { version = "0.4", default-features = false }
 tempfile = "3"
 http-body-util = "0.1"
 

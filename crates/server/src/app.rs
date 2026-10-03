@@ -51,6 +51,8 @@ pub struct AppState {
     pub clock: Clock,
     /// The background job keeping per-viewer derived data fresh (SPEC §7).
     pub derive: DeriveJobs,
+    /// One backup or export at a time: each holds a copy of the campaign on disk (ADR-128).
+    pub admin_downloads: Arc<Semaphore>,
 }
 
 impl AppState {
@@ -74,6 +76,7 @@ impl AppState {
             map_jobs: MapJobs::new(),
             clock: Clock::system(),
             derive: DeriveJobs::default(),
+            admin_downloads: Arc::new(Semaphore::new(1)),
             config: Arc::new(config),
             db,
             shutdown,

@@ -99,6 +99,9 @@ const OPERATIONS: &[(&str, Access)] = &[
     ("updatePins", Access::Dm),
     ("updatePin", Access::Dm),
     ("deletePin", Access::Dm),
+    ("getInstance", Access::Dm),
+    ("downloadBackup", Access::Dm),
+    ("downloadExport", Access::Dm),
 ];
 
 #[derive(Debug, Clone)]

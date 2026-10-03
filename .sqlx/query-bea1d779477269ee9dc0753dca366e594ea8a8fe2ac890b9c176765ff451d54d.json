@@ -1,0 +1,63 @@
+{
+  "db_name": "SQLite",
+  "query": "SELECT\n             (SELECT count(*) FROM users WHERE role = 'dm' AND active = 1) AS \"dms!: i64\",\n             (SELECT count(*) FROM users WHERE role = 'player' AND active = 1) AS \"players!: i64\",\n             (SELECT count(*) FROM users WHERE active = 0) AS \"deactivated!: i64\",\n             (SELECT count(*) FROM universes) AS \"universes!: i64\",\n             (SELECT count(*) FROM pages WHERE deleted_at IS NULL) AS \"pages!: i64\",\n             (SELECT count(*) FROM maps) AS \"maps!: i64\",\n             (SELECT count(*) FROM assets) AS \"assets!: i64\"",
+  "describe": {
+    "columns": [
+      {
+        "name": "dms!: i64",
+        "ordinal": 0,
+        "type_info": "Integer",
+        "origin": "Expression"
+      },
+      {
+        "name": "players!: i64",
+        "ordinal": 1,
+        "type_info": "Integer",
+        "origin": "Expression"
+      },
+      {
+        "name": "deactivated!: i64",
+        "ordinal": 2,
+        "type_info": "Integer",
+        "origin": "Expression"
+      },
+      {
+        "name": "universes!: i64",
+        "ordinal": 3,
+        "type_info": "Integer",
+        "origin": "Expression"
+      },
+      {
+        "name": "pages!: i64",
+        "ordinal": 4,
+        "type_info": "Integer",
+        "origin": "Expression"
+      },
+      {
+        "name": "maps!: i64",
+        "ordinal": 5,
+        "type_info": "Integer",
+        "origin": "Expression"
+      },
+      {
+        "name": "assets!: i64",
+        "ordinal": 6,
+        "type_info": "Integer",
+        "origin": "Expression"
+      }
+    ],
+    "parameters": {
+      "Right": 0
+    },
+    "nullable": [
+      false,
+      false,
+      false,
+      false,
+      false,
+      false,
+      false
+    ]
+  },
+  "hash": "bea1d779477269ee9dc0753dca366e594ea8a8fe2ac890b9c176765ff451d54d"
+}

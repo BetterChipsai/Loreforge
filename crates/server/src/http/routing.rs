@@ -6,6 +6,7 @@
 
 use std::future::Future;
 
+use super::download::Download;
 use super::error::ApiError;
 use super::reply::{AssetFile, NoContent, Reply};
 
@@ -22,6 +23,8 @@ impl sealed::Sealed for NoContent {}
 impl ApiResponse for NoContent {}
 impl sealed::Sealed for AssetFile {}
 impl ApiResponse for AssetFile {}
+impl sealed::Sealed for Download {}
+impl ApiResponse for Download {}
 
 /// Implemented for async handler functions whose output is `Result<impl ApiResponse, ApiError>`.
 pub trait ApiHandler<Args> {}

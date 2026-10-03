@@ -3,6 +3,7 @@
 //! allowed in here (see clippy.toml), so content can only leave the server as a `Projected<T>` (INV-2).
 
 pub mod csrf;
+pub mod download;
 pub mod error;
 pub mod json;
 pub mod middleware;
@@ -11,6 +12,7 @@ pub mod reply;
 pub mod routing;
 pub mod view_as;
 
+pub use download::Download;
 pub use error::ApiError;
 pub use json::ApiJson;
 pub use path::ApiPath;

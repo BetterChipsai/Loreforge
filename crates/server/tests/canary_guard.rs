@@ -36,6 +36,10 @@ const CANARY_COVERED_OPERATIONS: &[&str] = &[
     "getMapThumb",
     "getMapImage",
     "getMapTile",
+    // DM only: a player gets 403 and no data (ADR-128..130).
+    "getInstance",
+    "downloadBackup",
+    "downloadExport",
 ];
 
 #[test]
@@ -336,6 +340,10 @@ const PLANTED: &str = "a sheet value: canary_sheets.rs plants a sentinel in ever
 /// metadata-driven canary, and option keys are covered by the invisible-mutation suite.
 fn by_rule(property: &str, sections: &BTreeSet<String>) -> Option<&'static str> {
     let (owner, rest) = property.split_once('.')?;
+    // The settings screen's facts (ADR-130): only `getInstance`, a DM-only operation, returns them.
+    if matches!(owner, "InstanceView" | "StorageView" | "InstanceCounts") {
+        return Some(DM_ONLY_OPERATION);
+    }
     if rest == "audience" && (sections.contains(owner) || owner.starts_with("Gated")) {
         return Some(SLOT_AUDIENCE);
     }

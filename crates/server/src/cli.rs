@@ -24,6 +24,11 @@ pub enum Command {
     ResetPassword(ResetPasswordArgs),
     /// Rebuild every viewer's search index and "what's new" state from scratch.
     Reindex,
+    /// Write a backup: one tar archive with a snapshot of the database and every stored image and
+    /// map file. Safe while the server runs.
+    Backup(BackupArgs),
+    /// Restore a backup into an empty data directory (DATA_DIR). Everyone signs in again afterwards.
+    Restore(RestoreArgs),
     /// Exit successfully if a local server answers its health endpoint (used by the container HEALTHCHECK).
     #[command(hide = true)]
     Healthcheck,
@@ -66,6 +71,24 @@ pub struct SeedDemoArgs {
     /// Give every demo account the password on the first line of standard input.
     #[arg(long)]
     pub password_stdin: bool,
+    /// Seed the large world for the performance check instead: 5,000 pages, 10 players and 3 maps
+    /// with 500 pins each.
+    #[arg(long)]
+    pub perf: bool,
+}
+
+#[derive(Debug, Args)]
+pub struct BackupArgs {
+    /// Where to write the archive; `-` writes it to standard output. Defaults to a new file in
+    /// DATA_DIR/backups.
+    #[arg(long, short)]
+    pub output: Option<std::path::PathBuf>,
+}
+
+#[derive(Debug, Args)]
+pub struct RestoreArgs {
+    /// The backup archive to restore.
+    pub archive: std::path::PathBuf,
 }
 
 #[derive(Debug, Args)]

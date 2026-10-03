@@ -51,18 +51,31 @@ async fn main() -> ExitCode {
         };
     }
 
-    telemetry::init(config.log_format, &config.log_filter);
+    telemetry::init(
+        config.log_format,
+        &config.log_filter,
+        !matches!(command, Command::Serve | Command::Migrate),
+    );
 
     // Account commands talk to a person at a terminal: errors go to stderr as plain text.
     #[cfg(feature = "dev-tools")]
     let interactive = matches!(
         command,
-        Command::CreateUser(_) | Command::ResetPassword(_) | Command::Reindex | Command::SeedDemo(_)
+        Command::CreateUser(_)
+            | Command::ResetPassword(_)
+            | Command::Reindex
+            | Command::Backup(_)
+            | Command::Restore(_)
+            | Command::SeedDemo(_)
     );
     #[cfg(not(feature = "dev-tools"))]
     let interactive = matches!(
         command,
-        Command::CreateUser(_) | Command::ResetPassword(_) | Command::Reindex
+        Command::CreateUser(_)
+            | Command::ResetPassword(_)
+            | Command::Reindex
+            | Command::Backup(_)
+            | Command::Restore(_)
     );
     let result = match command {
         Command::Serve => commands::serve(config).await,
@@ -70,8 +83,10 @@ async fn main() -> ExitCode {
         Command::CreateUser(args) => commands::create_user(config, args).await,
         Command::ResetPassword(args) => commands::reset_password(config, args).await,
         Command::Reindex => commands::reindex(config).await,
+        Command::Backup(args) => commands::backup(config, args).await,
+        Command::Restore(args) => commands::restore(config, args).await,
         #[cfg(feature = "dev-tools")]
-        Command::SeedDemo(args) => loreforge_server::seed::seed_demo(config, args.password_stdin).await,
+        Command::SeedDemo(args) => loreforge_server::seed::seed_demo(config, args).await,
         Command::Healthcheck | Command::Openapi | Command::KindsMeta => unreachable!("handled above"),
     };
     match result {

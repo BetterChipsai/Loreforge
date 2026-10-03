@@ -3,11 +3,13 @@
 pub mod app;
 pub mod assets;
 pub mod auth;
+pub mod backup;
 pub mod cli;
 pub mod clock;
 pub mod commands;
 pub mod config;
 pub mod db;
+pub mod export;
 pub mod http;
 pub mod jobs;
 pub mod maps;

@@ -13,7 +13,8 @@ use crate::app::{AppState, build_router};
 use crate::auth::limits::RateLimitConfig;
 use crate::auth::password::Passwords;
 use crate::auth::tokens::Token;
-use crate::cli::{CreateUserArgs, ResetPasswordArgs, RoleArg};
+use crate::backup::{self, BackupError};
+use crate::cli::{BackupArgs, CreateUserArgs, ResetPasswordArgs, RestoreArgs, RoleArg};
 use crate::clock::{DAY_MS, now_ms};
 use crate::config::Config;
 use crate::db::{Db, DbError};
@@ -37,6 +38,8 @@ pub enum CommandError {
     Input(String),
     #[error("database error: {0}")]
     Sqlx(#[from] sqlx::Error),
+    #[error("file error: {0}")]
+    Io(#[from] std::io::Error),
 }
 
 impl From<ApiError> for CommandError {
@@ -79,6 +82,7 @@ pub async fn serve(config: Config) -> Result<(), CommandError> {
     }
     // Uploads cut off by a crash or shutdown leave their spool files behind; none is in flight now.
     state.assets.clear_spool().await;
+    crate::backup::clear_scratch(&state.config.data_dir).await;
     // Map images whose processing was cut off start again; files no image needs go.
     if let Err(err) = crate::maps::resume(&state).await {
         tracing::warn!(code = err.code(), "could not resume map image processing");
@@ -314,6 +318,80 @@ pub async fn reindex(config: Config) -> Result<(), CommandError> {
     let pages = crate::services::derive::reindex(&db, now_ms).await?;
     db.close().await;
     println!("Reindexed {pages} page(s) for every viewer.");
+    Ok(())
+}
+
+/// `loreforge backup`: writes a backup archive to a new file in DATA_DIR/backups, to `--output`,
+/// or to stdout (`--output -`). Safe while the server runs (ADR-128).
+pub async fn backup(config: Config, args: BackupArgs) -> Result<(), CommandError> {
+    let db = Db::open(&config.database_path()).await?;
+    let result = write_backup(&db, &config, args.output).await;
+    db.close().await;
+    eprintln!("{}", result?);
+    Ok(())
+}
+
+async fn write_backup(
+    db: &Db,
+    config: &Config,
+    output: Option<std::path::PathBuf>,
+) -> Result<String, CommandError> {
+    let data_dir = &config.data_dir;
+    let failed = |err: BackupError| CommandError::Input(format!("The backup failed: {err}"));
+    if output.as_deref() == Some(std::path::Path::new("-")) {
+        let file = tempfile::tempfile_in(data_dir)?;
+        let (mut file, manifest) = backup::create(db, data_dir, file).await.map_err(failed)?;
+        let mut stdout = std::io::stdout().lock();
+        std::io::copy(&mut file, &mut stdout)?;
+        std::io::Write::flush(&mut stdout)?;
+        return Ok(format!(
+            "Backup written to standard output ({}).",
+            backup::file_name(&manifest)
+        ));
+    }
+    let (dir, chosen) = match output {
+        Some(path) => {
+            let dir = match path.parent() {
+                Some(parent) if !parent.as_os_str().is_empty() => parent.to_owned(),
+                _ => std::path::PathBuf::from("."),
+            };
+            (dir, Some(path))
+        }
+        None => (data_dir.join("backups"), None),
+    };
+    std::fs::create_dir_all(&dir)?;
+    let partial = tempfile::Builder::new()
+        .prefix(".backup-")
+        .suffix(".partial")
+        .tempfile_in(&dir)?;
+    let (written, manifest) = backup::create(db, data_dir, partial.as_file().try_clone()?)
+        .await
+        .map_err(failed)?;
+    drop(written);
+    let target = chosen.unwrap_or_else(|| dir.join(backup::file_name(&manifest)));
+    partial.persist_noclobber(&target).map_err(|err| {
+        CommandError::Input(format!(
+            "Could not save the backup as {}: {}",
+            target.display(),
+            err.error
+        ))
+    })?;
+    Ok(format!("Backup written to {}", target.display()))
+}
+
+/// `loreforge restore <archive>`: unpacks a backup into an empty DATA_DIR (ADR-128).
+pub async fn restore(config: Config, args: RestoreArgs) -> Result<(), CommandError> {
+    let manifest = backup::restore(&args.archive, &config.data_dir)
+        .await
+        .map_err(|err| CommandError::Input(format!("The restore failed: {err}")))?;
+    let made = crate::clock::datetime(manifest.created_at)
+        .format(&time::format_description::well_known::Rfc3339)
+        .unwrap_or_default();
+    println!(
+        "Restored the backup made {made} by version {} into {}. Start the server as usual; everyone signs in again.",
+        manifest.version,
+        config.data_dir.display()
+    );
     Ok(())
 }
 

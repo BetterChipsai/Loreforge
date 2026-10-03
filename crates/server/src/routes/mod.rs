@@ -7,6 +7,7 @@ use crate::app::AppState;
 use crate::openapi::ApiDoc;
 
 pub mod account;
+pub mod admin;
 pub mod assets;
 pub mod auth;
 pub mod health;
@@ -40,4 +41,5 @@ fn v1() -> OpenApiRouter<AppState> {
         .merge(search::router())
         .merge(home::router())
         .merge(tags::router())
+        .merge(admin::router())
 }

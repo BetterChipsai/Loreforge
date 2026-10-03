@@ -1,6 +1,7 @@
 //! SQLx repositories. Reads take any executor; writes take `&mut SqliteConnection` so they run on
 //! the single writer inside a caller-controlled transaction (ADR-012).
 
+pub mod admin;
 pub mod assets;
 pub mod audience;
 pub mod derived;
