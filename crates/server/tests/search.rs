@@ -731,3 +731,50 @@ async fn a_page_that_cannot_be_derived_never_blocks_the_others() {
     .unwrap();
     assert_eq!(states, 0);
 }
+
+#[tokio::test]
+async fn a_page_that_cannot_be_derived_can_still_be_trashed_and_purged() {
+    let world = World::new().await;
+    let open = world.universe("Open", everyone()).await;
+    let broken = world
+        .page(
+            open,
+            "Broken",
+            everyone(),
+            doc(vec![paragraph("zqbrokenzq")]),
+            None,
+        )
+        .await;
+    world.app.drain().await;
+    // A stored body that no longer reads back (an allowlist tightened in an upgrade, say).
+    let mut conn = world.app.db.writer.acquire().await.unwrap();
+    sqlx::query(r#"UPDATE pages SET body = '{"type":"doc","content":[{"type":"script"}]}' WHERE id = ?"#)
+        .bind(broken)
+        .execute(&mut *conn)
+        .await
+        .unwrap();
+    drop(conn);
+
+    let trashed = world
+        .app
+        .call(
+            Method::DELETE,
+            &format!("/api/v1/pages/{broken}"),
+            Some(&world.dm.cookie),
+            None,
+        )
+        .await;
+    assert_eq!(trashed.status(), StatusCode::NO_CONTENT);
+    assert!(search(&world, &world.b, "zqbrokenzq").await.is_empty());
+    assert_eq!(documents_of(&world, &world.b, broken).await, 0);
+    let purged = world
+        .app
+        .call(
+            Method::DELETE,
+            &format!("/api/v1/trash/{broken}"),
+            Some(&world.dm.cookie),
+            None,
+        )
+        .await;
+    assert_eq!(purged.status(), StatusCode::NO_CONTENT);
+}

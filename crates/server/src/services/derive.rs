@@ -198,6 +198,9 @@ pub async fn refresh_pages(conn: &mut SqliteConnection, ids: &[Uuid], now: i64) 
 /// relations), the pages related to it are recomputed too, since their relation panels show (or
 /// stop showing) relations with it; pages mentioning it are queued, since their mentions turn into
 /// links or plain labels (the label is their own text either way).
+///
+/// A page whose stored content no longer reads back loses its rows instead of failing the write,
+/// so it can still go to the trash, and from there be purged.
 pub async fn page_written(
     conn: &mut SqliteConnection,
     id: Uuid,
@@ -205,7 +208,7 @@ pub async fn page_written(
     reach_changed: bool,
 ) -> Result<(), ApiError> {
     let mut viewers = Viewers::load(&mut *conn).await?;
-    refresh_page(&mut *conn, &mut viewers, id, now).await?;
+    refresh_or_forget(&mut *conn, &mut viewers, id, now).await?;
     if reach_changed {
         for other in derived::related_pages(&mut *conn, id).await? {
             refresh_or_forget(&mut *conn, &mut viewers, other, now).await?;
