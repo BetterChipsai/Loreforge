@@ -603,3 +603,68 @@ async fn reindex_rebuilds_every_index_and_keeps_change_times() {
     let after = world.view(page, &world.a.cookie).await.unwrap()["updatedAt"].clone();
     assert_eq!(before, after);
 }
+
+#[tokio::test]
+async fn a_page_that_cannot_be_derived_never_blocks_the_others() {
+    let world = World::new().await;
+    let open = world.universe("Open", everyone()).await;
+    let first = world
+        .page(open, "First", everyone(), doc(vec![paragraph("zqfirstzq")]), None)
+        .await;
+    let broken = world
+        .page(
+            open,
+            "Broken",
+            everyone(),
+            doc(vec![paragraph("zqbrokenzq")]),
+            None,
+        )
+        .await;
+    let last = world
+        .page(open, "Last", everyone(), doc(vec![paragraph("zqlastzq")]), None)
+        .await;
+    world.app.drain().await;
+    world.app.state.derive.pause();
+
+    // A stored body that no longer reads back, every index emptied, and every page queued.
+    let mut conn = world.app.db.writer.acquire().await.unwrap();
+    sqlx::query(r#"UPDATE pages SET body = '{"type":"doc","content":[{"type":"script"}]}' WHERE id = ?"#)
+        .bind(broken)
+        .execute(&mut *conn)
+        .await
+        .unwrap();
+    let slots: Vec<i64> = sqlx::query_scalar("SELECT slot FROM search_slots")
+        .fetch_all(&mut *conn)
+        .await
+        .unwrap();
+    for slot in slots {
+        sqlx::query(sqlx::AssertSqlSafe(format!("DELETE FROM search_{slot}")))
+            .execute(&mut *conn)
+            .await
+            .unwrap();
+    }
+    sqlx::query("INSERT INTO derive_queue (page_seq, queued_at) SELECT seq, 0 FROM pages WHERE true")
+        .execute(&mut *conn)
+        .await
+        .unwrap();
+    drop(conn);
+
+    world.app.drain().await;
+    let queued: i64 = sqlx::query_scalar("SELECT count(*) FROM derive_queue")
+        .fetch_one(&world.app.db.reader)
+        .await
+        .unwrap();
+    assert_eq!(queued, 0, "the broken page left the queue");
+    assert_eq!(ids(&search(&world, &world.b, "zqfirstzq").await), [first]);
+    assert_eq!(ids(&search(&world, &world.b, "zqlastzq").await), [last]);
+    // The broken page is hidden from search and feeds (nothing derived), never shown stale.
+    assert!(search(&world, &world.b, "zqbrokenzq").await.is_empty());
+    let states: i64 = sqlx::query_scalar(
+        "SELECT count(*) FROM viewer_page_state s JOIN pages p ON p.seq = s.page_seq WHERE p.id = ?",
+    )
+    .bind(broken)
+    .fetch_one(&world.app.db.reader)
+    .await
+    .unwrap();
+    assert_eq!(states, 0);
+}

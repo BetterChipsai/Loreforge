@@ -206,3 +206,42 @@ async fn another_viewers_etags_match_only_identical_content() {
         }
     }
 }
+
+#[tokio::test]
+async fn the_home_screen_shows_planted_recaps_to_players_entitled_to_them() {
+    // Positive control for the recap slots the guard counts as planted (`RecapView.excerpt` and
+    // `RecapView.number`): a player's "Previously on…" carries sentinels they may see, so a recap
+    // that showed hidden text or a hidden number would be caught by the leak scan.
+    let fixture = Fixture::new().await;
+    let mut excerpts = Vec::new();
+    let mut numbers = Vec::new();
+    for who in [Who::PlayerA, Who::PlayerB] {
+        let actor = fixture.actor(who).unwrap();
+        let home = common::body_json(
+            fixture
+                .request("/api/v1/home", Some(&actor.cookie), None, None)
+                .await,
+        )
+        .await;
+        let recap = &home["feed"]["previouslyOn"];
+        let excerpt = recap["excerpt"].as_str().unwrap_or_default().to_lowercase();
+        let number = recap["number"].to_string();
+        for secret in fixture
+            .secrets
+            .iter()
+            .filter(|secret| secret.entitled.contains(&who))
+        {
+            if excerpt.contains(&secret.value) {
+                excerpts.push(format!("{who:?}: {}", secret.value));
+            }
+            if number == secret.value {
+                numbers.push(format!("{who:?}: {}", secret.value));
+            }
+        }
+    }
+    assert!(
+        !excerpts.is_empty(),
+        "no recap excerpt carries a planted sentinel"
+    );
+    assert!(!numbers.is_empty(), "no recap number is a planted sentinel");
+}
