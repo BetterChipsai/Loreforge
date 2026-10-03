@@ -1,0 +1,182 @@
+{
+  "db_name": "SQLite",
+  "query": "SELECT p.id AS \"id: Uuid\", p.universe_id AS \"universe_id: Uuid\", u.name AS universe_name,\n                  p.parent_id AS \"parent_id?: Uuid\", p.kind, p.title, p.slug, p.summary,\n                  p.audience_kind, p.audience_players, p.deleted_at,\n                  u.audience_kind AS universe_audience_kind, u.audience_players AS universe_audience_players,\n                  s.visible_changed_at AS at\n           FROM viewer_page_state s\n             JOIN pages p ON p.seq = s.page_seq\n             JOIN universes u ON u.id = p.universe_id\n           WHERE s.viewer_key = ?3 AND (?4 IS NULL OR s.visible_changed_at > ?4) AND p.deleted_at IS NULL\n             AND (?1 OR (\n                 (u.audience_kind = 'all' OR (u.audience_kind = 'players'\n                     AND EXISTS (SELECT 1 FROM json_each(u.audience_players) WHERE value = ?2)))\n                 AND (p.audience_kind = 'all' OR (p.audience_kind = 'players'\n                     AND EXISTS (SELECT 1 FROM json_each(p.audience_players) WHERE value = ?2)))))\n           ORDER BY s.visible_changed_at DESC, p.id\n           LIMIT ?5",
+  "describe": {
+    "columns": [
+      {
+        "name": "id: Uuid",
+        "ordinal": 0,
+        "type_info": "Blob",
+        "origin": {
+          "Table": {
+            "table": "pages",
+            "name": "id"
+          }
+        }
+      },
+      {
+        "name": "universe_id: Uuid",
+        "ordinal": 1,
+        "type_info": "Blob",
+        "origin": {
+          "Table": {
+            "table": "pages",
+            "name": "universe_id"
+          }
+        }
+      },
+      {
+        "name": "universe_name",
+        "ordinal": 2,
+        "type_info": "Text",
+        "origin": {
+          "Table": {
+            "table": "universes",
+            "name": "name"
+          }
+        }
+      },
+      {
+        "name": "parent_id?: Uuid",
+        "ordinal": 3,
+        "type_info": "Blob",
+        "origin": {
+          "Table": {
+            "table": "pages",
+            "name": "parent_id"
+          }
+        }
+      },
+      {
+        "name": "kind",
+        "ordinal": 4,
+        "type_info": "Text",
+        "origin": {
+          "Table": {
+            "table": "pages",
+            "name": "kind"
+          }
+        }
+      },
+      {
+        "name": "title",
+        "ordinal": 5,
+        "type_info": "Text",
+        "origin": {
+          "Table": {
+            "table": "pages",
+            "name": "title"
+          }
+        }
+      },
+      {
+        "name": "slug",
+        "ordinal": 6,
+        "type_info": "Text",
+        "origin": {
+          "Table": {
+            "table": "pages",
+            "name": "slug"
+          }
+        }
+      },
+      {
+        "name": "summary",
+        "ordinal": 7,
+        "type_info": "Text",
+        "origin": {
+          "Table": {
+            "table": "pages",
+            "name": "summary"
+          }
+        }
+      },
+      {
+        "name": "audience_kind",
+        "ordinal": 8,
+        "type_info": "Text",
+        "origin": {
+          "Table": {
+            "table": "pages",
+            "name": "audience_kind"
+          }
+        }
+      },
+      {
+        "name": "audience_players",
+        "ordinal": 9,
+        "type_info": "Text",
+        "origin": {
+          "Table": {
+            "table": "pages",
+            "name": "audience_players"
+          }
+        }
+      },
+      {
+        "name": "deleted_at",
+        "ordinal": 10,
+        "type_info": "Integer",
+        "origin": {
+          "Table": {
+            "table": "pages",
+            "name": "deleted_at"
+          }
+        }
+      },
+      {
+        "name": "universe_audience_kind",
+        "ordinal": 11,
+        "type_info": "Text",
+        "origin": {
+          "Table": {
+            "table": "universes",
+            "name": "audience_kind"
+          }
+        }
+      },
+      {
+        "name": "universe_audience_players",
+        "ordinal": 12,
+        "type_info": "Text",
+        "origin": {
+          "Table": {
+            "table": "universes",
+            "name": "audience_players"
+          }
+        }
+      },
+      {
+        "name": "at",
+        "ordinal": 13,
+        "type_info": "Integer",
+        "origin": {
+          "Table": {
+            "table": "viewer_page_state",
+            "name": "visible_changed_at"
+          }
+        }
+      }
+    ],
+    "parameters": {
+      "Right": 5
+    },
+    "nullable": [
+      false,
+      false,
+      false,
+      true,
+      false,
+      false,
+      false,
+      true,
+      false,
+      true,
+      true,
+      false,
+      true,
+      false
+    ]
+  },
+  "hash": "2b64a4d3d70e626fcc17b05ea15edb57fc8bf20f0677b6e66d431248c79b5d71"
+}

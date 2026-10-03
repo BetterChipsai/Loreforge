@@ -49,6 +49,10 @@ pub async fn insert_account(
     )
     .await?;
     users::set_password(&mut *conn, id, &account.password_hash, now).await?;
+    if account.role == Role::Player {
+        // The background job builds their search and feed (ADR-117).
+        crate::services::derive::player_added(&mut *conn, now).await?;
+    }
     Ok(UserRecord {
         id,
         username: account.username.as_str().to_owned(),

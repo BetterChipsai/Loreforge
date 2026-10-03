@@ -26,6 +26,7 @@ use crate::repo::universes::{self, NewUniverse, UniverseUpdate};
 use crate::repo::{pages, tags};
 use crate::services::accounts::begin_dm_write;
 use crate::services::content::{load_page, load_tree, load_universe, validate_audience};
+use crate::services::derive;
 
 pub fn router() -> OpenApiRouter<AppState> {
     OpenApiRouter::new()
@@ -322,10 +323,14 @@ pub async fn update_universe(
         },
     )
     .await?;
+    // Who may see its pages may have changed: narrowing applies now, the rest is queued (ADR-117).
+    derive::universe_audience_changed(&mut tx, id, &universe.audience, &audience, state.clock.now_ms())
+        .await?;
     let (universe, home) = load_universe(&mut tx, &viewer, id)
         .await?
         .ok_or_else(ApiError::not_found)?;
     tx.commit().await?;
+    state.derive.wake();
     project_universe(&viewer, &universe, home.as_ref())
         .map(Reply::ok)
         .ok_or_else(ApiError::not_found)

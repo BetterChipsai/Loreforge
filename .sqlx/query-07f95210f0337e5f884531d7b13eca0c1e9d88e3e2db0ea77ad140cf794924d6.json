@@ -1,0 +1,38 @@
+{
+  "db_name": "SQLite",
+  "query": "SELECT q.page_seq, p.id AS \"id: Uuid\" FROM derive_queue q JOIN pages p ON p.seq = q.page_seq\n           ORDER BY q.queued_at, q.page_seq LIMIT ?",
+  "describe": {
+    "columns": [
+      {
+        "name": "page_seq",
+        "ordinal": 0,
+        "type_info": "Integer",
+        "origin": {
+          "Table": {
+            "table": "derive_queue",
+            "name": "page_seq"
+          }
+        }
+      },
+      {
+        "name": "id: Uuid",
+        "ordinal": 1,
+        "type_info": "Blob",
+        "origin": {
+          "Table": {
+            "table": "pages",
+            "name": "id"
+          }
+        }
+      }
+    ],
+    "parameters": {
+      "Right": 1
+    },
+    "nullable": [
+      false,
+      false
+    ]
+  },
+  "hash": "07f95210f0337e5f884531d7b13eca0c1e9d88e3e2db0ea77ad140cf794924d6"
+}

@@ -1,0 +1,12 @@
+{
+  "db_name": "SQLite",
+  "query": "INSERT INTO derive_queue (page_seq, queued_at) SELECT seq, ? FROM pages WHERE true\n           ON CONFLICT (page_seq) DO NOTHING",
+  "describe": {
+    "columns": [],
+    "parameters": {
+      "Right": 1
+    },
+    "nullable": []
+  },
+  "hash": "cb9f3c5174423b3f33e23179af65b549b065f20956b8e62e3849172fe212f8db"
+}

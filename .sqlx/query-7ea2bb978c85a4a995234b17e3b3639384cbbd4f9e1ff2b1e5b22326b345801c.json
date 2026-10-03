@@ -1,0 +1,26 @@
+{
+  "db_name": "SQLite",
+  "query": "SELECT o.id AS \"id: Uuid\" FROM relations r\n             JOIN pages s ON s.id = r.source_page_id JOIN pages o ON o.id = r.target_page_id\n           WHERE s.universe_id = ?1 AND o.universe_id <> ?1\n           UNION\n           SELECT o.id FROM relations r\n             JOIN pages t ON t.id = r.target_page_id JOIN pages o ON o.id = r.source_page_id\n           WHERE t.universe_id = ?1 AND o.universe_id <> ?1",
+  "describe": {
+    "columns": [
+      {
+        "name": "id: Uuid",
+        "ordinal": 0,
+        "type_info": "Blob",
+        "origin": {
+          "Table": {
+            "table": "pages",
+            "name": "id"
+          }
+        }
+      }
+    ],
+    "parameters": {
+      "Right": 1
+    },
+    "nullable": [
+      false
+    ]
+  },
+  "hash": "7ea2bb978c85a4a995234b17e3b3639384cbbd4f9e1ff2b1e5b22326b345801c"
+}

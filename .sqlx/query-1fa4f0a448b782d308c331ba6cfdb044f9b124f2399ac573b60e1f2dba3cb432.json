@@ -1,0 +1,38 @@
+{
+  "db_name": "SQLite",
+  "query": "SELECT viewer_key, projection_hash FROM viewer_page_state WHERE page_seq = ?",
+  "describe": {
+    "columns": [
+      {
+        "name": "viewer_key",
+        "ordinal": 0,
+        "type_info": "Text",
+        "origin": {
+          "Table": {
+            "table": "viewer_page_state",
+            "name": "viewer_key"
+          }
+        }
+      },
+      {
+        "name": "projection_hash",
+        "ordinal": 1,
+        "type_info": "Blob",
+        "origin": {
+          "Table": {
+            "table": "viewer_page_state",
+            "name": "projection_hash"
+          }
+        }
+      }
+    ],
+    "parameters": {
+      "Right": 1
+    },
+    "nullable": [
+      false,
+      false
+    ]
+  },
+  "hash": "1fa4f0a448b782d308c331ba6cfdb044f9b124f2399ac573b60e1f2dba3cb432"
+}

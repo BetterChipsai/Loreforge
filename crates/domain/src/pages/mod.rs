@@ -3,6 +3,7 @@
 //! A page's effective audience is its own audience narrowed by its universe's (INV-3). A trashed
 //! page is hidden from everyone, DMs included, outside the trash view (SPEC §5.1).
 
+mod content;
 mod lists;
 mod revisions;
 mod search;
@@ -13,12 +14,15 @@ use serde::{Deserialize, Serialize};
 use time::OffsetDateTime;
 use uuid::Uuid;
 
+pub use content::{ContentContext, PageContent, SNIPPET_END, SNIPPET_START, SearchDocument, project_content};
 pub use lists::{ListCandidate, ListFilter, PageListItemView, project_page_list};
 pub use revisions::{
     DiffKind, DiffLineView, RevisionDetailView, RevisionRecord, RevisionSnapshot, RevisionSummaryView,
     diff_snapshots, project_revision, project_revisions, restore_widens, restore_widens_relations,
 };
-pub use search::{SearchCandidate, SearchHitView, project_search};
+pub use search::{
+    SearchCandidate, SearchHitView, TextHitCandidate, match_expression, project_full_search, project_search,
+};
 pub use tree::{PageNode, PageTree};
 pub(crate) use views::excerpt;
 pub use views::{

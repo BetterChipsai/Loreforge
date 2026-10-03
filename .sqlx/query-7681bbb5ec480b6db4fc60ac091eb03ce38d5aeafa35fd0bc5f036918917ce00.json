@@ -1,0 +1,12 @@
+{
+  "db_name": "SQLite",
+  "query": "DELETE FROM viewer_page_state\n           WHERE viewer_key = ?1 AND page_seq IN (SELECT seq FROM pages WHERE universe_id = ?2)",
+  "describe": {
+    "columns": [],
+    "parameters": {
+      "Right": 2
+    },
+    "nullable": []
+  },
+  "hash": "7681bbb5ec480b6db4fc60ac091eb03ce38d5aeafa35fd0bc5f036918917ce00"
+}

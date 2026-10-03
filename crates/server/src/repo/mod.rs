@@ -3,6 +3,8 @@
 
 pub mod assets;
 pub mod audience;
+pub mod derived;
+pub mod home;
 pub mod invites;
 pub mod maps;
 pub mod pages;

@@ -258,6 +258,13 @@ pub struct PageView {
     /// The page's image: a portrait or cover, seen by everyone who sees the page (ADR-105).
     #[serde(skip_serializing_if = "Option::is_none")]
     pub image: Option<PageImage>,
+    /// When what this viewer can see of the page last changed (SPEC §7): edits the viewer can't
+    /// see never move it. Absent until the page's derived state is built for the viewer.
+    #[serde(
+        skip_serializing_if = "Option::is_none",
+        with = "time::serde::rfc3339::option"
+    )]
+    pub updated_at: Option<OffsetDateTime>,
     #[serde(skip_serializing_if = "Option::is_none")]
     pub body: Option<Doc>,
     /// The kind's sheet, with only what the viewer may see.
@@ -342,21 +349,94 @@ pub struct PageContext<'a> {
     pub placements: &'a [PlacementCandidate],
     /// Maps named in the sheet's map fields that exist.
     pub map_refs: &'a [MapCandidate],
+    /// When what this viewer can see of the page last changed (its `visible_changed_at`), if the
+    /// page's derived state is built for the viewer.
+    pub changed_at: Option<OffsetDateTime>,
 }
 
 /// Visibility of the pages and maps a page's content names, for one viewer.
-struct Targets<'a> {
-    pages: &'a HashMap<Uuid, bool>,
-    maps: &'a HashMap<Uuid, bool>,
+pub(super) struct Targets {
+    pages: HashMap<Uuid, bool>,
+    maps: HashMap<Uuid, bool>,
 }
 
-impl MentionVisibility for Targets<'_> {
+impl Targets {
+    /// Which mentioned pages (live, not trashed) and named maps `viewer` may see.
+    pub(super) fn new(viewer: &Viewer, mentions: &[MentionCandidate], map_refs: &[MapCandidate]) -> Self {
+        let pages = mentions
+            .iter()
+            .map(|target| {
+                let visible = page_visible(
+                    viewer,
+                    &target.universe_audience,
+                    &target.node.audience,
+                    target.node.deleted,
+                );
+                (target.node.id, visible)
+            })
+            .collect();
+        let maps = map_refs
+            .iter()
+            .map(|map| (map.id, map_visible(viewer, &map.universe_audience, &map.audience)))
+            .collect();
+        Self { pages, maps }
+    }
+}
+
+impl MentionVisibility for Targets {
     fn is_visible(&self, page_id: Uuid) -> bool {
         self.pages.get(&page_id).copied().unwrap_or(false)
     }
 
     fn map_visible(&self, map_id: Uuid) -> bool {
         self.maps.get(&map_id).copied().unwrap_or(false)
+    }
+}
+
+/// What the page itself says to one viewer: its body, sheet, tags and relations. The page view
+/// and the per-viewer derived state (projection hash and search document, SPEC §7) both start
+/// from this, so they can never disagree about what a viewer sees (INV-2, INV-8).
+pub(super) struct OwnContent {
+    pub body: Doc,
+    pub sheet: Option<Sheet>,
+    pub tags: Vec<TagView>,
+    /// Sorted for display ([`sort_relations`]).
+    pub relations: Vec<RelationView>,
+}
+
+/// The page's own content for `viewer`, inside the page's effective audience `page_audience`
+/// (which the caller has checked admits the viewer).
+pub(super) fn own_content(
+    viewer: &Viewer,
+    page: &PageRecord,
+    page_audience: &Audience,
+    targets: &Targets,
+    relations: &[RelationCandidate],
+) -> OwnContent {
+    let body = richtext::project(&page.body, viewer, page_audience, targets);
+    let sheet = page
+        .sheet
+        .as_ref()
+        .map(|sheet| sheet.project(viewer, page_audience, targets));
+    let tags = page
+        .tags
+        .iter()
+        .filter(|tag| viewer.is_dm() || tag.player_visible)
+        .map(|tag| TagView {
+            name: tag.name.clone(),
+            player_visible: viewer.is_dm().then_some(tag.player_visible),
+        })
+        .collect();
+    let mut relations: Vec<RelationView> = relations
+        .iter()
+        .filter_map(|candidate| project_relation(viewer, page.id, candidate))
+        .collect();
+    sort_relations(&mut relations);
+    OwnContent {
+        body,
+        sheet,
+        tags,
+        relations,
     }
 }
 
@@ -393,35 +473,14 @@ pub fn project_page(
     }
     let page_audience = effective_audience(&universe.audience, &page.audience);
 
-    let target_visible: HashMap<Uuid, bool> = ctx
-        .mentions
-        .iter()
-        .map(|target| {
-            let visible = page_visible(
-                viewer,
-                &target.universe_audience,
-                &target.node.audience,
-                target.node.deleted,
-            );
-            (target.node.id, visible)
-        })
-        .collect();
-    let is_visible = |id: Uuid| target_visible.get(&id).copied().unwrap_or(false);
-    let map_shown: HashMap<Uuid, bool> = ctx
-        .map_refs
-        .iter()
-        .map(|map| (map.id, map_visible(viewer, &map.universe_audience, &map.audience)))
-        .collect();
-    let targets = Targets {
-        pages: &target_visible,
-        maps: &map_shown,
-    };
-
-    let body = richtext::project(&page.body, viewer, &page_audience, &is_visible);
-    let sheet = page
-        .sheet
-        .as_ref()
-        .map(|sheet| sheet.project(viewer, &page_audience, &targets));
+    let targets = Targets::new(viewer, ctx.mentions, ctx.map_refs);
+    let is_visible = |id: Uuid| targets.is_visible(id);
+    let OwnContent {
+        body,
+        sheet,
+        tags,
+        relations,
+    } = own_content(viewer, page, &page_audience, &targets, ctx.relations);
     // Previews only for mentions that survived projection: a mention inside a hidden slot must
     // not reveal itself through the preview list.
     let mut shown = mentioned_pages(&body);
@@ -443,16 +502,6 @@ pub fn project_page(
         .collect();
     mentions.sort_by_key(|target| target.id);
     mentions.dedup_by_key(|target| target.id);
-
-    let tags = page
-        .tags
-        .iter()
-        .filter(|tag| viewer.is_dm() || tag.player_visible)
-        .map(|tag| TagView {
-            name: tag.name.clone(),
-            player_visible: viewer.is_dm().then_some(tag.player_visible),
-        })
-        .collect();
 
     let mut seen = BTreeSet::new();
     let mut backlinks: Vec<&PageNode> = ctx
@@ -477,13 +526,6 @@ pub fn project_page(
             .cmp(&b.title.to_lowercase())
             .then_with(|| a.id.cmp(&b.id))
     });
-
-    let mut relations: Vec<RelationView> = ctx
-        .relations
-        .iter()
-        .filter_map(|candidate| project_relation(viewer, page.id, candidate))
-        .collect();
-    sort_relations(&mut relations);
 
     let derived = DerivedView {
         sessions: sessions(viewer, page, ctx),
@@ -530,6 +572,7 @@ pub fn project_page(
         slug: page.slug.clone(),
         summary: page.summary.clone(),
         image: page.image.clone(),
+        updated_at: ctx.changed_at,
         body: (!body.is_blank()).then_some(body),
         sheet,
         tags,

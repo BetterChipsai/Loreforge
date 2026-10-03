@@ -28,6 +28,7 @@ use crate::db::Db;
 use crate::http::ApiError;
 use crate::repo::audience::ViewerKey;
 use crate::repo::{assets, maps, pages, relations, revisions, tags, universes, users};
+use crate::services::derive::{self, state_key};
 
 /// Autosaves by the same author within this window update one revision (SPEC §5.1).
 const COALESCE_MS: i64 = 10 * 60 * 1000;
@@ -202,6 +203,11 @@ pub async fn page_view(
         .map(maps::CandidateRow::into_candidate)
         .collect::<Result<Vec<_>, _>>()?;
 
+    // The viewer's own `visible_changed_at`, never the raw `updated_at` (SPEC §7).
+    let changed_at = crate::repo::derived::changed_at(&mut *conn, &state_key(viewer), id)
+        .await?
+        .map(crate::clock::datetime);
+
     let ctx = PageContext {
         universe: &universe,
         tree: &tree,
@@ -214,6 +220,7 @@ pub async fn page_view(
         depicting: &depicting,
         placements: &placements,
         map_refs: &map_refs,
+        changed_at,
     };
     project_page(viewer, &page, &ctx).ok_or_else(|| {
         // The SQL filter admitted the page but the projector refused it: fail closed.
@@ -528,6 +535,7 @@ pub async fn purge_expired_trash(db: &Db, now: i64) -> Result<usize, ApiError> {
     let expired = pages::expired_trash(&mut *tx, cutoff).await?;
     let mut purged = 0;
     for id in expired {
+        derive::before_purge(&mut tx, id, now).await?;
         if pages::purge(&mut tx, id).await? {
             purged += 1;
         }

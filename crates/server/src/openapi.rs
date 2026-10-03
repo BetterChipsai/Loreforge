@@ -30,6 +30,7 @@ pub const SESSION_SCHEME: &str = "session";
         (name = "universes", description = "Universes and their navigation trees."),
         (name = "pages", description = "Pages, revisions and the trash."),
         (name = "search", description = "Search over the pages the viewer can see."),
+        (name = "home", description = "The home screen: a player's feed or the DM's dashboard."),
         (name = "tags", description = "Tag management for DMs."),
         (name = "assets", description = "Uploaded images and their files."),
         (name = "maps", description = "Maps, their floors, overlays, pin groups and pins, and their image files."),

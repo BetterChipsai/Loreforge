@@ -1,0 +1,38 @@
+{
+  "db_name": "SQLite",
+  "query": "SELECT slot, viewer_key FROM search_slots ORDER BY slot",
+  "describe": {
+    "columns": [
+      {
+        "name": "slot",
+        "ordinal": 0,
+        "type_info": "Integer",
+        "origin": {
+          "Table": {
+            "table": "search_slots",
+            "name": "slot"
+          }
+        }
+      },
+      {
+        "name": "viewer_key",
+        "ordinal": 1,
+        "type_info": "Text",
+        "origin": {
+          "Table": {
+            "table": "search_slots",
+            "name": "viewer_key"
+          }
+        }
+      }
+    ],
+    "parameters": {
+      "Right": 0
+    },
+    "nullable": [
+      false,
+      false
+    ]
+  },
+  "hash": "bd9dc3ae023ca7dda6d24f72e589a742b31df2c57469ade4b13ee02ff84b7a93"
+}

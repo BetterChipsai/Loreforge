@@ -1,0 +1,12 @@
+{
+  "db_name": "SQLite",
+  "query": "DELETE FROM viewer_page_state\n           WHERE viewer_key <> 'dm' AND viewer_key NOT IN (SELECT value FROM json_each(?1))",
+  "describe": {
+    "columns": [],
+    "parameters": {
+      "Right": 1
+    },
+    "nullable": []
+  },
+  "hash": "f7fd533d9a8881aeba52e479e9f32a4ff49bbda395bdc4a0c9b7a9304e4c7976"
+}

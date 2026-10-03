@@ -1,0 +1,319 @@
+//! The derive service (SPEC §7, ADR-116, ADR-117): keeps each viewer's derived page state in step
+//! with what they can see. For every viewer key (one for all DMs, one per active player) and
+//! page it stores the hash of the page's own projected content, when that hash last changed
+//! (`visible_changed_at`, the `updatedAt` players see), and the page's search document in the
+//! viewer's own full-text table.
+//!
+//! Narrow-only (ADR-019): anything that could leave a stored row showing what a viewer may no
+//! longer see is applied inside the write transaction that causes it (the page itself, its related
+//! pages, a narrowed universe, a deactivated or promoted player). Everything that only adds or
+//! refreshes is queued for the background job ([`crate::jobs::DeriveJobs`]), in chunks of
+//! [`CHUNK`] pages that give the writer back in between. Every reader joins the page's live
+//! visibility, so a row the job hasn't reached yet can hide something but never show it.
+
+use std::collections::{BTreeSet, HashMap};
+
+use loreforge_domain::accounts::Role;
+use loreforge_domain::audience::Audience;
+use loreforge_domain::pages::{ContentContext, PageRecord, project_content};
+use loreforge_domain::richtext::mentioned_pages;
+use loreforge_domain::viewer::Viewer;
+use sqlx::SqliteConnection;
+use uuid::Uuid;
+
+use crate::db::Db;
+use crate::http::ApiError;
+use crate::repo::audience::ViewerKey;
+use crate::repo::derived::{self, DM_KEY, SearchTable};
+use crate::repo::{maps, pages, tags, universes};
+use crate::services::content::{mention_candidates, relations_at};
+
+/// The most pages one background step refreshes before it gives the writer back.
+pub const CHUNK: i64 = 25;
+
+/// The viewer key of a viewer: every DM shares one (ADR-019).
+pub fn state_key(viewer: &Viewer) -> String {
+    if viewer.is_dm() {
+        DM_KEY.to_owned()
+    } else {
+        viewer.user_id.hyphenated().to_string()
+    }
+}
+
+/// Everyone derived data is kept for: one DM key and every active player, with their tables.
+pub struct Viewers {
+    viewers: Vec<(String, Viewer)>,
+    tables: HashMap<String, SearchTable>,
+}
+
+impl Viewers {
+    pub async fn load(conn: &mut SqliteConnection) -> Result<Self, ApiError> {
+        let mut viewers = vec![(DM_KEY.to_owned(), Viewer::new(Uuid::nil(), Role::Dm))];
+        for player in derived::active_players(&mut *conn).await? {
+            viewers.push((player.hyphenated().to_string(), Viewer::new(player, Role::Player)));
+        }
+        let tables = derived::slots(&mut *conn).await?.into_iter().collect();
+        Ok(Self { viewers, tables })
+    }
+
+    fn keys(&self) -> Vec<String> {
+        self.viewers.iter().map(|(key, _)| key.clone()).collect()
+    }
+
+    async fn table(&mut self, conn: &mut SqliteConnection, key: &str) -> Result<SearchTable, ApiError> {
+        if let Some(table) = self.tables.get(key) {
+            return Ok(*table);
+        }
+        let table = derived::ensure_slot(conn, key).await?;
+        self.tables.insert(key.to_owned(), table);
+        Ok(table)
+    }
+}
+
+/// Recomputes one page for every viewer: a viewer who may see it gets its hash (and a new
+/// `visible_changed_at` when the hash changed) and its search document; everyone else loses both.
+pub async fn refresh_page(
+    conn: &mut SqliteConnection,
+    viewers: &mut Viewers,
+    id: Uuid,
+    now: i64,
+) -> Result<(), ApiError> {
+    let Some(seq) = derived::page_seq(&mut *conn, id).await? else {
+        return Ok(());
+    };
+    let Some(row) = pages::find_any(&mut *conn, id).await? else {
+        return Ok(());
+    };
+    let page_tags = tags::for_page(&mut *conn, id).await?;
+    let page: PageRecord = row.into_record(page_tags)?;
+    let Some(universe) = universes::find_visible(&mut *conn, &ViewerKey::dm(), page.universe_id).await?
+    else {
+        return Err(ApiError::internal("a page's universe is missing"));
+    };
+    let (universe, _) = universe.into_record()?;
+
+    // Everything the page's own content depends on, loaded once for every viewer: the domain
+    // decides per viewer what of it they may see.
+    let mut targets: BTreeSet<Uuid> = mentioned_pages(&page.body);
+    if let Some(sheet) = &page.sheet {
+        targets.extend(sheet.refs().into_iter().map(|reference| reference.target));
+    }
+    let targets: Vec<Uuid> = targets.into_iter().collect();
+    let mentions = mention_candidates(&mut *conn, &ViewerKey::dm(), &targets).await?;
+    let relations = relations_at(&mut *conn, id).await?;
+    let named_maps: Vec<Uuid> = page
+        .sheet
+        .as_ref()
+        .map(|sheet| sheet.maps().into_iter().collect())
+        .unwrap_or_default();
+    let map_refs = maps::candidates(&mut *conn, &ViewerKey::dm(), &named_maps)
+        .await?
+        .into_iter()
+        .map(maps::CandidateRow::into_candidate)
+        .collect::<Result<Vec<_>, _>>()?;
+    let ctx = ContentContext {
+        universe_audience: &universe.audience,
+        mentions: &mentions,
+        relations: &relations,
+        map_refs: &map_refs,
+    };
+
+    let stored: HashMap<String, Vec<u8>> = derived::states_for_page(&mut *conn, seq)
+        .await?
+        .into_iter()
+        .collect();
+    let everyone = viewers.viewers.clone();
+    for (key, viewer) in &everyone {
+        match project_content(viewer, &page, &ctx) {
+            None => {
+                if stored.contains_key(key) {
+                    derived::delete_state(&mut *conn, key, seq).await?;
+                }
+                if let Some(table) = viewers.tables.get(key).copied() {
+                    derived::fts_delete(&mut *conn, table, seq).await?;
+                }
+            }
+            Some(content) => {
+                let hash = content.hash();
+                let changed = stored
+                    .get(key)
+                    .is_none_or(|old| old.as_slice() != hash.as_slice());
+                if changed {
+                    derived::put_state(&mut *conn, key, seq, &hash, now).await?;
+                }
+                let table = viewers.table(&mut *conn, key).await?;
+                if changed || !derived::fts_has_row(&mut *conn, table, seq).await? {
+                    let document = content.search_document();
+                    derived::fts_put(&mut *conn, table, seq, &document.title, &document.body).await?;
+                }
+            }
+        }
+    }
+    // Keys that are no longer viewers (cleared when they stopped being one; this is a backstop).
+    derived::delete_states_except(&mut *conn, seq, &viewers.keys()).await?;
+    Ok(())
+}
+
+/// Recomputes some pages for every viewer, in the caller's write transaction.
+pub async fn refresh_pages(conn: &mut SqliteConnection, ids: &[Uuid], now: i64) -> Result<(), ApiError> {
+    let mut viewers = Viewers::load(&mut *conn).await?;
+    let unique: BTreeSet<Uuid> = ids.iter().copied().collect();
+    for id in unique {
+        refresh_page(&mut *conn, &mut viewers, id, now).await?;
+    }
+    Ok(())
+}
+
+/// After a page was created, changed, trashed or restored, in its write transaction. When who may
+/// see it changed (`reach_changed`: its audience, the trash, or the gates its sheet puts on its
+/// relations), the pages related to it are recomputed too, since their relation panels show (or
+/// stop showing) relations with it; pages mentioning it are queued, since their mentions turn into
+/// links or plain labels (the label is their own text either way).
+pub async fn page_written(
+    conn: &mut SqliteConnection,
+    id: Uuid,
+    now: i64,
+    reach_changed: bool,
+) -> Result<(), ApiError> {
+    let mut viewers = Viewers::load(&mut *conn).await?;
+    refresh_page(&mut *conn, &mut viewers, id, now).await?;
+    if reach_changed {
+        for other in derived::related_pages(&mut *conn, id).await? {
+            refresh_page(&mut *conn, &mut viewers, other, now).await?;
+        }
+        let mentioning = derived::mentioning_pages(&mut *conn, id).await?;
+        derived::enqueue_pages(&mut *conn, &mentioning, now).await?;
+    }
+    Ok(())
+}
+
+/// Before a trashed page is purged, in the same transaction: its documents leave every viewer's
+/// table (state and queue rows go with the page), and the pages around it are queued.
+pub async fn before_purge(conn: &mut SqliteConnection, id: Uuid, now: i64) -> Result<(), ApiError> {
+    let Some(seq) = derived::page_seq(&mut *conn, id).await? else {
+        return Ok(());
+    };
+    for (_, table) in derived::slots(&mut *conn).await? {
+        derived::fts_delete(&mut *conn, table, seq).await?;
+    }
+    let mut around = derived::related_pages(&mut *conn, id).await?;
+    around.extend(derived::mentioning_pages(&mut *conn, id).await?);
+    around.retain(|other| *other != id);
+    derived::enqueue_pages(&mut *conn, &around, now).await?;
+    Ok(())
+}
+
+/// After a universe's audience changed, in its write transaction. Players who can no longer see
+/// it lose their rows for its pages now, and their documents of pages elsewhere that are related
+/// to its pages (whose relation panels lose those relations); everything that may look different
+/// to someone is queued.
+pub async fn universe_audience_changed(
+    conn: &mut SqliteConnection,
+    universe: Uuid,
+    before: &Audience,
+    after: &Audience,
+    now: i64,
+) -> Result<(), ApiError> {
+    if before == after {
+        return Ok(());
+    }
+    let lost: Vec<Uuid> = derived::active_players(&mut *conn)
+        .await?
+        .into_iter()
+        .filter(|player| {
+            let viewer = Viewer::new(*player, Role::Player);
+            before.admits(&viewer) && !after.admits(&viewer)
+        })
+        .collect();
+    if !lost.is_empty() {
+        let outside = derived::related_outside(&mut *conn, universe).await?;
+        for player in lost {
+            let key = player.hyphenated().to_string();
+            derived::delete_states_in_universe(&mut *conn, &key, universe).await?;
+            if let Some(table) = derived::slot_of(&mut *conn, &key).await? {
+                derived::fts_delete_universe(&mut *conn, table, universe).await?;
+                derived::fts_delete_pages(&mut *conn, table, &outside).await?;
+            }
+        }
+    }
+    derived::enqueue_universe(&mut *conn, universe, now).await?;
+    Ok(())
+}
+
+/// A tag was renamed or shown to or hidden from players: queue the pages carrying it. Tags are
+/// part of the hash but not of search documents, so nothing stored shows a hidden tag.
+pub async fn tag_changed(conn: &mut SqliteConnection, tag: Uuid, now: i64) -> Result<(), ApiError> {
+    let pages = derived::tagged_pages(&mut *conn, tag).await?;
+    derived::enqueue_pages(&mut *conn, &pages, now).await?;
+    Ok(())
+}
+
+/// A player was deactivated or became a DM: everything kept for them goes now.
+pub async fn forget_player(conn: &mut SqliteConnection, player: Uuid) -> Result<(), ApiError> {
+    let key = player.hyphenated().to_string();
+    derived::delete_states_of(&mut *conn, &key).await?;
+    derived::drop_slot(&mut *conn, &key).await?;
+    Ok(())
+}
+
+/// Someone became an active player (joined, came back, or stopped being a DM): the job builds
+/// their rows for every page.
+pub async fn player_added(conn: &mut SqliteConnection, now: i64) -> Result<(), ApiError> {
+    derived::enqueue_all(&mut *conn, now).await?;
+    Ok(())
+}
+
+/// One step of the background job: refreshes up to [`CHUNK`] queued pages in one write
+/// transaction. Returns how many it took (0: the queue is empty).
+pub async fn run_chunk(db: &Db, now: i64) -> Result<usize, ApiError> {
+    let mut tx = db.write().await?;
+    let queued = derived::queued(&mut tx, CHUNK).await?;
+    if queued.is_empty() {
+        return Ok(0);
+    }
+    let mut viewers = Viewers::load(&mut tx).await?;
+    for (seq, id) in &queued {
+        refresh_page(&mut tx, &mut viewers, *id, now).await?;
+        derived::dequeue(&mut tx, *seq).await?;
+    }
+    tx.commit().await?;
+    Ok(queued.len())
+}
+
+/// Rebuilds every viewer's derived data from scratch (`loreforge reindex`): tables of keys that
+/// are no longer viewers go, the others are emptied, and every page is derived again. Hashes are
+/// kept, so `visible_changed_at` only moves where a viewer's content really changed. Returns how
+/// many pages were derived.
+pub async fn reindex(db: &Db, now: impl Fn() -> i64) -> Result<usize, ApiError> {
+    let mut tx = db.write().await?;
+    let players: Vec<String> = derived::active_players(&mut *tx)
+        .await?
+        .into_iter()
+        .map(|player| player.hyphenated().to_string())
+        .collect();
+    for (key, table) in derived::slots(&mut *tx).await? {
+        if key == DM_KEY || players.contains(&key) {
+            derived::fts_clear(&mut tx, table).await?;
+        } else {
+            derived::drop_slot(&mut tx, &key).await?;
+        }
+    }
+    derived::delete_states_not_of(&mut tx, &players).await?;
+    derived::enqueue_all(&mut tx, now()).await?;
+    tx.commit().await?;
+
+    let mut total = 0;
+    loop {
+        let done = run_chunk(db, now()).await?;
+        if done == 0 {
+            break;
+        }
+        total += done;
+    }
+    let mut tx = db.write().await?;
+    for (_, table) in derived::slots(&mut *tx).await? {
+        derived::fts_optimize(&mut tx, table).await?;
+    }
+    tx.commit().await?;
+    Ok(total)
+}

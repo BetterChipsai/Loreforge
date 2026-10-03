@@ -1,0 +1,26 @@
+{
+  "db_name": "SQLite",
+  "query": "SELECT target_page_id AS \"id: Uuid\" FROM relations WHERE source_page_id = ?1\n           UNION SELECT source_page_id FROM relations WHERE target_page_id = ?1",
+  "describe": {
+    "columns": [
+      {
+        "name": "id: Uuid",
+        "ordinal": 0,
+        "type_info": "Blob",
+        "origin": {
+          "Table": {
+            "table": "relations",
+            "name": "target_page_id"
+          }
+        }
+      }
+    ],
+    "parameters": {
+      "Right": 1
+    },
+    "nullable": [
+      false
+    ]
+  },
+  "hash": "faee66a3faab30ad0c37ae947e2004db10c7c3d435c1e8ba064af42cf6644a55"
+}

@@ -110,6 +110,23 @@ pub async fn find_visible(
     .await
 }
 
+/// A page in or out of the trash, whoever may see it: for the derive service, which projects it
+/// for every viewer in the domain.
+pub async fn find_any(exec: impl SqliteExecutor<'_>, id: Uuid) -> Result<Option<PageRow>, sqlx::Error> {
+    sqlx::query_as!(
+        PageRow,
+        r#"SELECT id AS "id: Uuid", universe_id AS "universe_id: Uuid", kind, title, slug, summary,
+                  image_asset_id AS "image_asset_id?: Uuid", image_alt,
+                  parent_id AS "parent_id?: Uuid", audience_kind, audience_players, body, sheet, version,
+                  created_at, created_by AS "created_by?: Uuid", updated_at,
+                  updated_by AS "updated_by?: Uuid", deleted_at
+           FROM pages WHERE id = ?"#,
+        id
+    )
+    .fetch_optional(exec)
+    .await
+}
+
 /// A trashed page (the trash is DM-only).
 pub async fn find_in_trash(exec: impl SqliteExecutor<'_>, id: Uuid) -> Result<Option<PageRow>, sqlx::Error> {
     sqlx::query_as!(

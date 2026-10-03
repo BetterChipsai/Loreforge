@@ -133,6 +133,7 @@ impl Fixture {
             depicting: &[],
             placements: &[],
             map_refs: &[],
+            changed_at: None,
         };
         project_page(viewer, page, &ctx).map(|view| serde_json::to_value(view.get()).unwrap())
     }
@@ -247,6 +248,7 @@ fn a_tree_built_for_someone_else_is_refused() {
         depicting: &[],
         placements: &[],
         map_refs: &[],
+        changed_at: None,
     };
     assert!(project_page(&player(A), &page, &ctx).is_none());
     assert!(project_tree(&player(A), &fixture.universe, &dm_tree).is_none());
@@ -825,5 +827,253 @@ proptest! {
         }
         let after = fixture.project(&viewer, &changed).map(|view| view.to_string());
         prop_assert_eq!(before, after);
+    }
+}
+
+// ---- the page's own content: projection hash and search document (SPEC §7) -------------------
+
+fn relation_to(
+    other: u128,
+    own: Audience,
+    other_audience: Audience,
+    descriptor: &str,
+) -> crate::relations::RelationCandidate {
+    use crate::relations::{RelationCandidate, RelationContent, RelationEnd, RelationKind, RelationRecord};
+    let end = |id: u128, audience: Audience| RelationEnd {
+        node: PageNode {
+            id: Uuid::from_u128(id),
+            parent_id: None,
+            kind: PageKind::Generic,
+            title: format!("Page {id}"),
+            slug: format!("page-{id}"),
+            audience,
+            deleted: false,
+        },
+        universe_audience: Audience::AllPlayers,
+        gate: None,
+    };
+    RelationCandidate {
+        record: RelationRecord {
+            id: Uuid::from_u128(0x800 + other),
+            source: Uuid::from_u128(1),
+            target: Uuid::from_u128(other),
+            kind: RelationKind::AllyOf,
+            content: RelationContent {
+                descriptor: Some(descriptor.to_owned()),
+                ..RelationContent::default()
+            },
+            audience: own,
+            version: 1,
+            created_at: OffsetDateTime::UNIX_EPOCH,
+            updated_at: OffsetDateTime::UNIX_EPOCH,
+        },
+        source: end(1, Audience::AllPlayers),
+        target: end(other, other_audience),
+    }
+}
+
+fn content_of(
+    viewer: &Viewer,
+    page: &PageRecord,
+    universe_audience: &Audience,
+    relations: &[crate::relations::RelationCandidate],
+) -> Option<PageContent> {
+    project_content(
+        viewer,
+        page,
+        &ContentContext {
+            universe_audience,
+            mentions: &[],
+            relations,
+            map_refs: &[],
+        },
+    )
+}
+
+#[test]
+fn hidden_and_trashed_pages_have_no_content_for_the_viewer() {
+    let page = record(1, Audience::players([A]), doc(json!([paragraph("open")])));
+    assert!(content_of(&player(A), &page, &Audience::AllPlayers, &[]).is_some());
+    assert!(content_of(&player(B), &page, &Audience::AllPlayers, &[]).is_none());
+    assert!(content_of(&player(A), &page, &Audience::players([B]), &[]).is_none());
+    let mut trashed = page.clone();
+    trashed.deleted = true;
+    assert!(content_of(&dm(), &trashed, &Audience::AllPlayers, &[]).is_none());
+}
+
+#[test]
+fn the_search_document_holds_what_the_viewer_sees_and_nothing_else() {
+    let mut page = record(
+        1,
+        Audience::AllPlayers,
+        doc(json!([
+            paragraph("an open line"),
+            secret(&[A], "zqforazq"),
+            {"type": "secretBlock", "attrs": {"id": null, "audience": {"kind": "dm"}, "label": "zqdmlabelzq"},
+             "content": [paragraph("zqfordmzq \u{E000}marked\u{E001}")]},
+        ])),
+    );
+    page.summary = Some("zqsummaryzq".into());
+    page.image = Some(PageImage::parse(Uuid::from_u128(0x77), Some("zqaltzq")).unwrap());
+    let relations = [
+        relation_to(2, Audience::AllPlayers, Audience::AllPlayers, "zqopenrelationzq"),
+        relation_to(3, Audience::AllPlayers, Audience::players([B]), "zqhiddenendzq"),
+        relation_to(4, Audience::Dm, Audience::AllPlayers, "zqdmrelationzq"),
+    ];
+    let for_a = content_of(&player(A), &page, &Audience::AllPlayers, &relations)
+        .unwrap()
+        .search_document();
+    assert_eq!(for_a.title, "Page 1");
+    for seen in [
+        "an open line",
+        "zqforazq",
+        "zqsummaryzq",
+        "zqaltzq",
+        "zqopenrelationzq",
+    ] {
+        assert!(for_a.body.contains(seen), "A should find {seen}");
+    }
+    for hidden in [
+        "zqfordmzq",
+        "zqdmlabelzq",
+        "zqhiddenendzq",
+        "zqdmrelationzq",
+        "zqdmonlytag",
+        "Lore",
+    ] {
+        assert!(!for_a.body.contains(hidden), "A must not find {hidden}");
+    }
+    let for_b = content_of(&player(B), &page, &Audience::AllPlayers, &relations)
+        .unwrap()
+        .search_document();
+    assert!(!for_b.body.contains("zqforazq"));
+    assert!(for_b.body.contains("zqhiddenendzq"));
+    // DMs find everything, but never a snippet marker that came with the content.
+    let for_dm = content_of(&dm(), &page, &Audience::AllPlayers, &relations)
+        .unwrap()
+        .search_document();
+    for seen in ["zqforazq", "zqfordmzq", "zqdmlabelzq", "zqdmrelationzq", "marked"] {
+        assert!(for_dm.body.contains(seen), "DMs should find {seen}");
+    }
+    assert!(!for_dm.body.contains(SNIPPET_START) && !for_dm.body.contains(SNIPPET_END));
+}
+
+#[test]
+fn content_hashes_follow_visible_changes_only() {
+    let page = record(
+        1,
+        Audience::AllPlayers,
+        doc(json!([paragraph("open"), secret(&[B], "for b")])),
+    );
+    let hash = |viewer: &Viewer, page: &PageRecord| {
+        content_of(viewer, page, &Audience::AllPlayers, &[]).map(|content| content.hash())
+    };
+    let before_a = hash(&player(A), &page);
+    let before_b = hash(&player(B), &page);
+    assert_ne!(before_a, before_b);
+
+    // B's block changes: B's hash moves, A's doesn't.
+    let mut changed = page.clone();
+    changed.body = doc(json!([paragraph("open"), secret(&[B], "for b, rewritten")]));
+    assert_eq!(hash(&player(A), &changed), before_a);
+    assert_ne!(hash(&player(B), &changed), before_b);
+
+    // Revealing the block to A moves A's hash and not B's.
+    let mut revealed = page.clone();
+    revealed.body = doc(json!([paragraph("open"), secret(&[A, B], "for b")]));
+    assert_ne!(hash(&player(A), &revealed), before_a);
+    assert_eq!(hash(&player(B), &revealed), before_b);
+
+    // The visible title moves everyone's.
+    let mut renamed = page.clone();
+    renamed.title = "Renamed".into();
+    assert_ne!(hash(&player(A), &renamed), before_a);
+}
+
+#[test]
+fn relation_order_and_the_other_pages_title_dont_move_the_hash() {
+    let page = record(1, Audience::AllPlayers, doc(json!([])));
+    let relations = [
+        relation_to(2, Audience::AllPlayers, Audience::AllPlayers, "first"),
+        relation_to(3, Audience::AllPlayers, Audience::AllPlayers, "second"),
+    ];
+    let mut renamed = relations.clone();
+    renamed[0].target.node.title = "Zebra".into();
+    renamed.reverse();
+    let hash = |relations: &[crate::relations::RelationCandidate]| {
+        content_of(&player(A), &page, &Audience::AllPlayers, relations)
+            .unwrap()
+            .hash()
+    };
+    assert_eq!(hash(&relations), hash(&renamed));
+    let mut described = relations.clone();
+    described[1].record.content.descriptor = Some("changed".into());
+    assert_ne!(hash(&relations), hash(&described));
+}
+
+#[test]
+fn the_page_view_and_the_content_agree_on_the_body() {
+    let fixture = Fixture::new(Audience::AllPlayers, vec![]);
+    let page = record(
+        1,
+        Audience::AllPlayers,
+        doc(json!([paragraph("open"), secret(&[A], "for a")])),
+    );
+    for viewer in [player(A), player(B), dm()] {
+        let view = fixture.project(&viewer, &page).unwrap();
+        let content =
+            serde_json::to_value(content_of(&viewer, &page, &Audience::AllPlayers, &[]).unwrap()).unwrap();
+        assert_eq!(view["body"], content["body"]);
+        assert_eq!(view["title"], content["title"]);
+    }
+}
+
+proptest! {
+    /// Changing anything a player can't see never changes their content hash or their search
+    /// document, and the document never holds the hidden text (INV-8).
+    #[test]
+    fn hidden_changes_never_move_a_players_hash(
+        block_audience in arb_audience(),
+        relation_audience in arb_audience(),
+        page_audience in arb_audience(),
+        universe_audience in arb_audience(),
+        viewer_is_a in any::<bool>(),
+        edited in "[a-y]{1,10}",
+    ) {
+        let viewer = player(if viewer_is_a { A } else { B });
+        let body = |text: &str| doc(json!([
+            paragraph("open"),
+            {"type": "secretBlock", "attrs": {"id": Uuid::from_u128(0x900), "audience": block_audience, "label": text},
+             "content": [paragraph(&format!("zz{text}zz"))]},
+        ]));
+        let page = record(1, page_audience.clone(), body("original"));
+        let relations = [relation_to(2, relation_audience.clone(), Audience::AllPlayers, "zzrelationzz")];
+        let before = content_of(&viewer, &page, &universe_audience, &relations);
+
+        let page_effective = effective_audience(&universe_audience, &page_audience);
+        let block_hidden = !Audience::narrow(Some(&block_audience), &page_effective).admits(&viewer);
+        let relation_hidden = !relation_audience.intersect(&page_effective).admits(&viewer);
+        let mut changed = page.clone();
+        changed.version += 1;
+        changed.updated_by = Some(Uuid::now_v7());
+        changed.tags[1].name = edited.clone();
+        if block_hidden {
+            changed.body = body(&edited);
+        }
+        let mut changed_relations = relations.clone();
+        if relation_hidden {
+            changed_relations[0].record.content.descriptor = Some(format!("zz{edited}zz"));
+        }
+        let after = content_of(&viewer, &changed, &universe_audience, &changed_relations);
+        prop_assert_eq!(before.as_ref().map(PageContent::hash), after.as_ref().map(PageContent::hash));
+        if let Some(after) = after {
+            let document = after.search_document();
+            // Hidden text is never in the document; visible text always is.
+            prop_assert_eq!(block_hidden, !document.body.contains("zzoriginalzz"));
+            let edited_text = format!("zz{edited}zz");
+            prop_assert!(!document.body.contains(&edited_text));
+            prop_assert_eq!(relation_hidden, !document.body.contains("zzrelationzz"));
+            prop_assert!(!document.body.contains("zqdmonlytag"));
+        }
     }
 }

@@ -18,6 +18,11 @@ impl<T> Projected<T> {
     pub fn get(&self) -> &T {
         &self.0
     }
+
+    /// Unwraps a projected value to nest it in a larger view for the same viewer (crate only).
+    pub(crate) fn into_inner(self) -> T {
+        self.0
+    }
 }
 
 impl<T: NonContent> Projected<T> {

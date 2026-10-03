@@ -1,0 +1,26 @@
+{
+  "db_name": "SQLite",
+  "query": "SELECT feed_since FROM users WHERE id = ?",
+  "describe": {
+    "columns": [
+      {
+        "name": "feed_since",
+        "ordinal": 0,
+        "type_info": "Integer",
+        "origin": {
+          "Table": {
+            "table": "users",
+            "name": "feed_since"
+          }
+        }
+      }
+    ],
+    "parameters": {
+      "Right": 1
+    },
+    "nullable": [
+      true
+    ]
+  },
+  "hash": "cd1532a804f8ad2bab559e27a339d5ba120b60bbafdf1eb5910a0ef5e3cfc351"
+}

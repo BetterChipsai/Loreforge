@@ -306,6 +306,17 @@ pub async fn migrate(config: Config) -> Result<(), CommandError> {
     Ok(())
 }
 
+/// `loreforge reindex`: rebuilds every viewer's search index and page state from their projections
+/// (SPEC §7). Safe while the server runs: each step is a short write transaction, and search only
+/// misses pages until their step is done.
+pub async fn reindex(config: Config) -> Result<(), CommandError> {
+    let db = Db::open(&config.database_path()).await?;
+    let pages = crate::services::derive::reindex(&db, now_ms).await?;
+    db.close().await;
+    println!("Reindexed {pages} page(s) for every viewer.");
+    Ok(())
+}
+
 /// `loreforge healthcheck`: a dependency-free HTTP probe of `/api/v1/health` on the local server.
 pub async fn healthcheck(config: &Config) -> bool {
     let target = local_target(config.bind_addr);

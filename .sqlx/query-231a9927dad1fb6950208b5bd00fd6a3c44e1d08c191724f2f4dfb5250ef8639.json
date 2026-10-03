@@ -1,6 +1,6 @@
 {
   "db_name": "SQLite",
-  "query": "SELECT s.user_id AS \"user_id: Uuid\", u.username AS \"username!\", u.display_name AS \"display_name!\",\n                  u.role AS \"role!\", s.last_seen_at\n           FROM sessions s JOIN users u ON u.id = s.user_id\n           WHERE s.token_hash = ? AND s.expires_at > ? AND u.active = 1",
+  "query": "SELECT s.user_id AS \"user_id: Uuid\", u.username AS \"username!\", u.display_name AS \"display_name!\",\n                  u.role AS \"role!\", s.last_seen_at, u.active_at\n           FROM sessions s JOIN users u ON u.id = s.user_id\n           WHERE s.token_hash = ? AND s.expires_at > ? AND u.active = 1",
   "describe": {
     "columns": [
       {
@@ -57,6 +57,17 @@
             "name": "last_seen_at"
           }
         }
+      },
+      {
+        "name": "active_at",
+        "ordinal": 5,
+        "type_info": "Integer",
+        "origin": {
+          "Table": {
+            "table": "users",
+            "name": "active_at"
+          }
+        }
       }
     ],
     "parameters": {
@@ -67,8 +78,9 @@
       false,
       false,
       false,
-      false
+      false,
+      true
     ]
   },
-  "hash": "478760468a9bcf972ed6920297e3c96cae6e1bb41c83614ce2ca138a36b76118"
+  "hash": "231a9927dad1fb6950208b5bd00fd6a3c44e1d08c191724f2f4dfb5250ef8639"
 }

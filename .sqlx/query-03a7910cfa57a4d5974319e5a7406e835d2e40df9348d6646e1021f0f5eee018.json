@@ -1,0 +1,12 @@
+{
+  "db_name": "SQLite",
+  "query": "DELETE FROM search_slots WHERE viewer_key = ?",
+  "describe": {
+    "columns": [],
+    "parameters": {
+      "Right": 1
+    },
+    "nullable": []
+  },
+  "hash": "03a7910cfa57a4d5974319e5a7406e835d2e40df9348d6646e1021f0f5eee018"
+}

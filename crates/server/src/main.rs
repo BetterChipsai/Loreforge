@@ -57,15 +57,19 @@ async fn main() -> ExitCode {
     #[cfg(feature = "dev-tools")]
     let interactive = matches!(
         command,
-        Command::CreateUser(_) | Command::ResetPassword(_) | Command::SeedDemo(_)
+        Command::CreateUser(_) | Command::ResetPassword(_) | Command::Reindex | Command::SeedDemo(_)
     );
     #[cfg(not(feature = "dev-tools"))]
-    let interactive = matches!(command, Command::CreateUser(_) | Command::ResetPassword(_));
+    let interactive = matches!(
+        command,
+        Command::CreateUser(_) | Command::ResetPassword(_) | Command::Reindex
+    );
     let result = match command {
         Command::Serve => commands::serve(config).await,
         Command::Migrate => commands::migrate(config).await,
         Command::CreateUser(args) => commands::create_user(config, args).await,
         Command::ResetPassword(args) => commands::reset_password(config, args).await,
+        Command::Reindex => commands::reindex(config).await,
         #[cfg(feature = "dev-tools")]
         Command::SeedDemo(args) => loreforge_server::seed::seed_demo(config, args.password_stdin).await,
         Command::Healthcheck | Command::Openapi | Command::KindsMeta => unreachable!("handled above"),

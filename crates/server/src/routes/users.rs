@@ -21,6 +21,7 @@ use crate::clock::{DAY_MS, datetime, now_ms};
 use crate::http::{ApiError, ApiJson, ApiPath, Reply};
 use crate::repo::{invites, resets, sessions, users};
 use crate::services::accounts::{begin_dm_write, load_user, username_taken};
+use crate::services::derive;
 
 pub fn router() -> OpenApiRouter<AppState> {
     OpenApiRouter::new()
@@ -164,6 +165,8 @@ pub async fn deactivate_user(
     // reset links, and any links or invites it created as a DM.
     resets::invalidate_for_user(&mut tx, id, now).await?;
     revoke_issued_links(&mut tx, id, now).await?;
+    // Nothing derived for them may outlive their access (ADR-019).
+    derive::forget_player(&mut tx, id).await?;
     let user = find_user(&mut tx, id).await?;
     tx.commit().await?;
     admin_reply(&auth, &user)
@@ -186,10 +189,15 @@ pub async fn reactivate_user(
     ApiPath(id): ApiPath<Uuid>,
 ) -> Result<Reply<UserAdminView>, ApiError> {
     let mut tx = begin_dm_write(&state, &auth).await?;
-    find_user(&mut tx, id).await?;
+    let before = find_user(&mut tx, id).await?;
     users::set_active(&mut tx, id, true, now_ms()).await?;
+    if !before.active && before.role == Role::Player {
+        // Their search and feed are built again by the background job.
+        derive::player_added(&mut tx, state.clock.now_ms()).await?;
+    }
     let user = find_user(&mut tx, id).await?;
     tx.commit().await?;
+    state.derive.wake();
     admin_reply(&auth, &user)
 }
 
@@ -214,6 +222,8 @@ pub async fn promote_user(
     if user.role != Role::Dm {
         // Roles are read fresh on every request, so existing sessions simply gain DM rights.
         users::set_role(&mut tx, id, Role::Dm, now_ms()).await?;
+        // As a DM they read the DM rows; their player rows go.
+        derive::forget_player(&mut tx, id).await?;
     }
     let user = find_user(&mut tx, id).await?;
     tx.commit().await?;
@@ -246,9 +256,15 @@ pub async fn demote_user(
         // Sign the account out everywhere so no client keeps showing DM-only data it cached.
         sessions::delete_for_user(&mut tx, id).await?;
         revoke_issued_links(&mut tx, id, now).await?;
+        // Anything left from an earlier time as a player goes now; the job builds their rows anew.
+        derive::forget_player(&mut tx, id).await?;
+        if user.active {
+            derive::player_added(&mut tx, state.clock.now_ms()).await?;
+        }
     }
     let user = find_user(&mut tx, id).await?;
     tx.commit().await?;
+    state.derive.wake();
     admin_reply(&auth, &user)
 }
 

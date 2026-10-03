@@ -14,6 +14,7 @@ use crate::auth::RequireDm;
 use crate::http::{ApiError, ApiJson, ApiPath, Reply};
 use crate::repo::tags;
 use crate::services::accounts::begin_dm_write;
+use crate::services::derive;
 
 pub fn router() -> OpenApiRouter<AppState> {
     OpenApiRouter::new()
@@ -95,12 +96,16 @@ pub async fn update_tag(
     }
     let player_visible = request.player_visible.unwrap_or(tag.player_visible);
     tags::update(&mut tx, id, &name, player_visible).await?;
+    if name.as_str() != tag.name || player_visible != tag.player_visible {
+        derive::tag_changed(&mut tx, id, state.clock.now_ms()).await?;
+    }
     let usage = tags::list_with_usage(&mut *tx)
         .await?
         .into_iter()
         .find(|row| row.id == id)
         .ok_or_else(ApiError::not_found)?;
     tx.commit().await?;
+    state.derive.wake();
     project_tag(
         &auth.viewer(),
         TagAdminView {

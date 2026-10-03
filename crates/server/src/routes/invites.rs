@@ -246,6 +246,8 @@ pub async fn accept_invite(
     }
     let token = session::start(&mut tx, &state.config, user.id).await?;
     tx.commit().await?;
+    // Their search index and feed are built by the background job (queued with the account).
+    state.derive.wake();
     tracing::info!(username = %user.username, "player joined by invite");
     signed_in(&state, &token, &user)
 }

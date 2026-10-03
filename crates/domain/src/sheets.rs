@@ -497,6 +497,18 @@ pub fn all_units<S: SheetSpec>(sheet: &S) -> Vec<String> {
     units(sheet)
 }
 
+/// The readable text of every slot that holds a value, in sheet order: what search indexes. Call
+/// it on a sheet already projected for the viewer; option keys and ids are not text.
+pub fn text_units<S: SheetSpec>(sheet: &S) -> Vec<String> {
+    let mut out = Vec::new();
+    for section in sheet.sections() {
+        for slot in section.slots() {
+            out.extend(slot.text_units());
+        }
+    }
+    out
+}
+
 fn describe(audience: &Audience) -> String {
     match audience {
         Audience::Dm => "DM only".to_owned(),

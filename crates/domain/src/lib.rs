@@ -11,6 +11,7 @@ pub mod brand;
 pub mod dates;
 pub mod fields;
 pub mod gated;
+pub mod home;
 pub mod kinds;
 pub mod maps;
 pub mod pages;

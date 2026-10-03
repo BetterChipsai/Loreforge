@@ -9,6 +9,8 @@ pub struct SessionUserRow {
     pub display_name: String,
     pub role: String,
     pub last_seen_at: i64,
+    /// The account's last recorded activity, for visits (ADR-119).
+    pub active_at: Option<i64>,
 }
 
 pub async fn insert(
@@ -43,7 +45,7 @@ pub async fn find_active(
     sqlx::query_as!(
         SessionUserRow,
         r#"SELECT s.user_id AS "user_id: Uuid", u.username AS "username!", u.display_name AS "display_name!",
-                  u.role AS "role!", s.last_seen_at
+                  u.role AS "role!", s.last_seen_at, u.active_at
            FROM sessions s JOIN users u ON u.id = s.user_id
            WHERE s.token_hash = ? AND s.expires_at > ? AND u.active = 1"#,
         token_hash,

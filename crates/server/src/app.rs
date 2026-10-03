@@ -15,9 +15,11 @@ use crate::assets::AssetStore;
 use crate::auth::limits::{RateLimitConfig, RateLimits};
 use crate::auth::password::Passwords;
 use crate::auth::session;
+use crate::clock::Clock;
 use crate::config::Config;
 use crate::db::Db;
 use crate::http;
+use crate::jobs::DeriveJobs;
 use crate::maps::{MapJobs, MapStore};
 use crate::setup::SetupGate;
 use crate::{openapi, spa};
@@ -45,6 +47,10 @@ pub struct AppState {
     pub map_store: MapStore,
     /// Map uploads waiting to be processed, and their progress.
     pub map_jobs: MapJobs,
+    /// The time behind visits, the feed and `visible_changed_at` (tests can stop it).
+    pub clock: Clock,
+    /// The background job keeping per-viewer derived data fresh (SPEC §7).
+    pub derive: DeriveJobs,
 }
 
 impl AppState {
@@ -66,6 +72,8 @@ impl AppState {
             image_headers: Arc::new(Semaphore::new(1)),
             map_store,
             map_jobs: MapJobs::new(),
+            clock: Clock::system(),
+            derive: DeriveJobs::default(),
             config: Arc::new(config),
             db,
             shutdown,
@@ -73,8 +81,9 @@ impl AppState {
             limits: Arc::new(RateLimits::new(rate_limits)),
             passwords: Passwords::new(),
         };
-        // The worker for map uploads; it stops with the server.
+        // The workers for map uploads and derived data; they stop with the server.
         MapJobs::start(&state);
+        DeriveJobs::start(&state);
         state
     }
 }

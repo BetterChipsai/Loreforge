@@ -1,0 +1,12 @@
+{
+  "db_name": "SQLite",
+  "query": "DELETE FROM derive_queue WHERE page_seq = ?",
+  "describe": {
+    "columns": [],
+    "parameters": {
+      "Right": 1
+    },
+    "nullable": []
+  },
+  "hash": "e9717ca2d2f7e0164cec5b564be1616dd37957a5aa844ae19e20a3f477d144a5"
+}

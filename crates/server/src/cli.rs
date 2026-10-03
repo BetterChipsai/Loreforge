@@ -22,6 +22,8 @@ pub enum Command {
     /// Reset an account's password: print a one-time reset link, or set a new password directly
     /// with --password-stdin. Either way the account's sessions end.
     ResetPassword(ResetPasswordArgs),
+    /// Rebuild every viewer's search index and "what's new" state from scratch.
+    Reindex,
     /// Exit successfully if a local server answers its health endpoint (used by the container HEALTHCHECK).
     #[command(hide = true)]
     Healthcheck,

@@ -33,6 +33,7 @@ use crate::http::{ApiError, ApiJson, ApiPath, NoContent, Reply};
 use crate::repo::relations::{self, RelationWrite};
 use crate::services::accounts::begin_dm_write;
 use crate::services::content::{check_new_players, load_page, validate_audience};
+use crate::services::derive;
 
 pub fn router() -> OpenApiRouter<AppState> {
     OpenApiRouter::new()
@@ -273,6 +274,8 @@ pub async fn create_relation(
         },
     )
     .await?;
+    // Both pages show it: their derived state follows in this transaction (ADR-117).
+    derive::refresh_pages(&mut tx, &[source, target], state.clock.now_ms()).await?;
     let view = reply(&mut tx, &auth, id).await?;
     tx.commit().await?;
     Ok(Reply::created(view))
@@ -395,6 +398,7 @@ pub async fn update_relation(
     if !written {
         return Err(version_conflict());
     }
+    derive::refresh_pages(&mut tx, &[source, target], state.clock.now_ms()).await?;
     let view = reply(&mut tx, &auth, id).await?;
     tx.commit().await?;
     Ok(Reply::ok(view))
@@ -418,10 +422,11 @@ pub async fn delete_relation(
 ) -> Result<NoContent, ApiError> {
     authorize_content_write(&auth.viewer()).map_err(forbidden)?;
     let mut tx = begin_dm_write(&state, &auth).await?;
-    find_live(&mut tx, id).await?;
+    let stored = find_live(&mut tx, id).await?.record;
     if !relations::delete(&mut tx, id).await? {
         return Err(ApiError::not_found());
     }
+    derive::refresh_pages(&mut tx, &[stored.source, stored.target], state.clock.now_ms()).await?;
     tx.commit().await?;
     Ok(NoContent::new())
 }

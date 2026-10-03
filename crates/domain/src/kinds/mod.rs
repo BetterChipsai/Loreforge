@@ -326,6 +326,11 @@ impl Sheet {
         with_sheet!(self, s => sheets::all_units(s))
     }
 
+    /// The readable text of every slot with a value (call it on a projected sheet).
+    pub fn text_units(&self) -> Vec<String> {
+        with_sheet!(self, s => sheets::text_units(s))
+    }
+
     /// Readable lines for revision diffs (values and the audiences set on slots).
     pub fn diff_lines(&self) -> Vec<String> {
         with_sheet!(self, s => sheets::diff_lines(s))
@@ -373,6 +378,14 @@ impl Sheet {
     pub fn session_number(&self) -> Option<i64> {
         match self {
             Self::SessionLog(sheet) => sheet.number(),
+            _ => None,
+        }
+    }
+
+    /// A session log's recap, as far as this (projected) sheet holds it.
+    pub fn session_recap(&self) -> Option<&crate::richtext::Doc> {
+        match self {
+            Self::SessionLog(sheet) => sheet.recap(),
             _ => None,
         }
     }

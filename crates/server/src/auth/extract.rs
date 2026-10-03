@@ -12,7 +12,8 @@ use super::session::{self, CookieRefresh, TOUCH_INTERVAL_MS};
 use crate::app::AppState;
 use crate::clock::now_ms;
 use crate::http::ApiError;
-use crate::repo::sessions;
+use crate::repo::{home, sessions};
+use crate::services::home::{ACTIVITY_INTERVAL_MS, VISIT_GAP_MS};
 
 /// How long a request waits for the writer to extend its session before skipping that for now.
 const TOUCH_WRITER_WAIT: Duration = Duration::from_millis(50);
@@ -78,6 +79,21 @@ impl OptionalFromRequestParts<AppState> for AuthSession {
                     }
                 }
                 Err(err) => tracing::warn!(error = %err, "could not extend a session"),
+            }
+        }
+
+        // A player's own requests make their visits (ADR-119); a DM viewing as a player is the
+        // DM's session, so it never counts. Recorded at most once a minute, waiting as briefly.
+        if role == Role::Player {
+            let now = state.clock.now_ms();
+            if row
+                .active_at
+                .is_none_or(|at| now - at >= ACTIVITY_INTERVAL_MS || now < at)
+                && let Ok(Ok(mut conn)) =
+                    tokio::time::timeout(TOUCH_WRITER_WAIT, state.db.writer.acquire()).await
+                && let Err(err) = home::record_activity(&mut conn, row.user_id, now, VISIT_GAP_MS).await
+            {
+                tracing::warn!(error = %err, "could not record a visit");
             }
         }
 

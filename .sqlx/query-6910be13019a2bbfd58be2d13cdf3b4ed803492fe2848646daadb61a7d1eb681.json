@@ -1,0 +1,21 @@
+{
+  "db_name": "SQLite",
+  "query": "SELECT EXISTS (SELECT 1 FROM derive_queue) AS \"queued!: bool\"",
+  "describe": {
+    "columns": [
+      {
+        "name": "queued!: bool",
+        "ordinal": 0,
+        "type_info": "Integer",
+        "origin": "Expression"
+      }
+    ],
+    "parameters": {
+      "Right": 0
+    },
+    "nullable": [
+      false
+    ]
+  },
+  "hash": "6910be13019a2bbfd58be2d13cdf3b4ed803492fe2848646daadb61a7d1eb681"
+}

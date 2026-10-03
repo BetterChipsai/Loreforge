@@ -71,6 +71,14 @@ impl ViewerKey {
             player: viewer.user_id.hyphenated().to_string(),
         }
     }
+
+    /// Any DM: for loading every candidate, so that the domain decides per viewer.
+    pub fn dm() -> Self {
+        Self {
+            is_dm: true,
+            player: String::new(),
+        }
+    }
 }
 
 impl From<BadAudience> for crate::http::ApiError {

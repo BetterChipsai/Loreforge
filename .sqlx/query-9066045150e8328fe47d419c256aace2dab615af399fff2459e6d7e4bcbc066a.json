@@ -1,0 +1,26 @@
+{
+  "db_name": "SQLite",
+  "query": "SELECT s.visible_changed_at FROM viewer_page_state s JOIN pages p ON p.seq = s.page_seq\n           WHERE s.viewer_key = ? AND p.id = ?",
+  "describe": {
+    "columns": [
+      {
+        "name": "visible_changed_at",
+        "ordinal": 0,
+        "type_info": "Integer",
+        "origin": {
+          "Table": {
+            "table": "viewer_page_state",
+            "name": "visible_changed_at"
+          }
+        }
+      }
+    ],
+    "parameters": {
+      "Right": 2
+    },
+    "nullable": [
+      false
+    ]
+  },
+  "hash": "9066045150e8328fe47d419c256aace2dab615af399fff2459e6d7e4bcbc066a"
+}

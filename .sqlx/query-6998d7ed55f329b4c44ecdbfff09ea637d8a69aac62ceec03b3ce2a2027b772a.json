@@ -1,0 +1,12 @@
+{
+  "db_name": "SQLite",
+  "query": "UPDATE users SET feed_since = ? WHERE id = ?",
+  "describe": {
+    "columns": [],
+    "parameters": {
+      "Right": 2
+    },
+    "nullable": []
+  },
+  "hash": "6998d7ed55f329b4c44ecdbfff09ea637d8a69aac62ceec03b3ce2a2027b772a"
+}

@@ -1,0 +1,12 @@
+{
+  "db_name": "SQLite",
+  "query": "INSERT INTO viewer_page_state (viewer_key, page_seq, projection_hash, visible_changed_at)\n           VALUES (?1, ?2, ?3, ?4)\n           ON CONFLICT (viewer_key, page_seq)\n           DO UPDATE SET projection_hash = excluded.projection_hash, visible_changed_at = excluded.visible_changed_at",
+  "describe": {
+    "columns": [],
+    "parameters": {
+      "Right": 4
+    },
+    "nullable": []
+  },
+  "hash": "cf523e23b1d2a911191356f039cb91602ece7e38ad8bb1442fd21577dfd15b0b"
+}

@@ -10,6 +10,7 @@ use loreforge_domain::pages::{
 };
 use loreforge_domain::policy::authorize_content_write;
 use loreforge_domain::richtext::Doc;
+use loreforge_domain::sheets::RelationGate;
 use loreforge_domain::views::ErrorEnvelope;
 use serde::Deserialize;
 use serde_json::Value;
@@ -21,7 +22,7 @@ use uuid::Uuid;
 use crate::api_routes;
 use crate::app::AppState;
 use crate::auth::{AuthSession, RequireDm};
-use crate::clock::{datetime, now_ms};
+use crate::clock::datetime;
 use crate::http::json::double_option;
 use crate::http::{ApiError, ApiJson, ApiPath, CurrentViewer, NoContent, Reply};
 use crate::repo::pages::{self, PageWrite};
@@ -32,6 +33,7 @@ use crate::services::content::{
     page_view, parse_sheet, record_revision, refresh_refs, relations_at, resolve_tags, snapshot_of,
     validate_audience, validate_body, validate_body_audiences,
 };
+use crate::services::derive;
 
 pub fn router() -> OpenApiRouter<AppState> {
     OpenApiRouter::new()
@@ -134,16 +136,43 @@ fn forbidden(_: loreforge_domain::accounts::NotPermitted) -> ApiError {
     ApiError::forbidden()
 }
 
-/// Everything around one DM write: the stored page, merged changes, the write and its side effects.
+/// What decides who sees a page's relations from the other end: its audience and the gates its
+/// sheet puts on them (ADR-023). When it changes, the related pages are derived again at once.
+fn reach(page: &loreforge_domain::pages::PageRecord) -> (Audience, Option<Vec<RelationGate>>) {
+    (
+        page.audience.clone(),
+        page.sheet
+            .as_ref()
+            .map(loreforge_domain::kinds::Sheet::relation_gates),
+    )
+}
+
+/// How a page is saved.
+struct Save<'a> {
+    /// The page's [`reach`] before the changes.
+    before: (Audience, Option<Vec<RelationGate>>),
+    /// The version the change is based on.
+    expected: i64,
+    tag_names: Option<&'a [String]>,
+    force_revision: bool,
+    now: i64,
+}
+
+/// Everything around one DM write: the stored page, merged changes, the write and its side effects
+/// (references, revisions, and every viewer's derived state, ADR-117).
 async fn save(
     tx: &mut SqliteConnection,
     auth: &AuthSession,
     page: &mut loreforge_domain::pages::PageRecord,
-    expected: i64,
-    tag_names: Option<&[String]>,
-    force_revision: bool,
+    write: Save<'_>,
 ) -> Result<(), ApiError> {
-    let now = now_ms();
+    let Save {
+        before,
+        expected,
+        tag_names,
+        force_revision,
+        now,
+    } = write;
     page.version = expected + 1;
     let written = pages::update(
         &mut *tx,
@@ -175,7 +204,8 @@ async fn save(
         page.tags = tags::for_page(&mut *tx, page.id).await?;
     }
     record_revision(&mut *tx, page, auth.user_id, now, force_revision).await?;
-    refresh_refs(&mut *tx, page).await
+    refresh_refs(&mut *tx, page).await?;
+    derive::page_written(&mut *tx, page.id, now, reach(page) != before).await
 }
 
 /// Creates a page. It starts DM-only unless an audience is given (INV-6).
@@ -238,7 +268,7 @@ pub async fn create_page(
         check_parent(&mut tx, &viewer, &universe, None, kind, parent).await?;
     }
     let id = Uuid::now_v7();
-    let now = now_ms();
+    let now = state.clock.now_ms();
     let slug = slugify(title.as_str());
     pages::insert(
         &mut tx,
@@ -269,6 +299,8 @@ pub async fn create_page(
         .ok_or_else(|| ApiError::internal("page vanished after insert"))?;
     record_revision(&mut tx, &page, auth.user_id, now, true).await?;
     refresh_refs(&mut tx, &page).await?;
+    // A new page has no relations and nothing mentions it yet.
+    derive::page_written(&mut tx, id, now, false).await?;
     let view = page_view(&mut tx, &viewer, id).await?;
     tx.commit().await?;
     Ok(Reply::created(view))
@@ -332,6 +364,7 @@ pub async fn update_page(
     if page.version != request.version {
         return Err(version_conflict());
     }
+    let before = reach(&page);
     if let Some(title) = title {
         page.slug = slugify(title.as_str());
         page.title = title.into_string();
@@ -391,13 +424,18 @@ pub async fn update_page(
         &mut tx,
         &auth,
         &mut page,
-        request.version,
-        request.tags.as_deref(),
-        false,
+        Save {
+            before,
+            expected: request.version,
+            tag_names: request.tags.as_deref(),
+            force_revision: false,
+            now: state.clock.now_ms(),
+        },
     )
     .await?;
     let view = page_view(&mut tx, &viewer, id).await?;
     tx.commit().await?;
+    state.derive.wake();
     Ok(Reply::ok(view))
 }
 
@@ -419,10 +457,14 @@ pub async fn trash_page(
 ) -> Result<NoContent, ApiError> {
     authorize_content_write(&auth.viewer()).map_err(forbidden)?;
     let mut tx = begin_dm_write(&state, &auth).await?;
-    if !pages::trash(&mut tx, id, auth.user_id, now_ms()).await? {
+    let now = state.clock.now_ms();
+    if !pages::trash(&mut tx, id, auth.user_id, now).await? {
         return Err(ApiError::not_found());
     }
+    // Hidden from everyone now: its rows go, and so do its relations on the pages around it.
+    derive::page_written(&mut tx, id, now, true).await?;
     tx.commit().await?;
+    state.derive.wake();
     Ok(NoContent::new())
 }
 
@@ -483,11 +525,14 @@ pub async fn restore_page(
     let viewer = auth.viewer();
     authorize_content_write(&viewer).map_err(forbidden)?;
     let mut tx = begin_dm_write(&state, &auth).await?;
-    if !pages::restore(&mut tx, id, auth.user_id, now_ms()).await? {
+    let now = state.clock.now_ms();
+    if !pages::restore(&mut tx, id, auth.user_id, now).await? {
         return Err(ApiError::not_found());
     }
+    derive::page_written(&mut tx, id, now, true).await?;
     let view = page_view(&mut tx, &viewer, id).await?;
     tx.commit().await?;
+    state.derive.wake();
     Ok(Reply::ok(view))
 }
 
@@ -509,10 +554,13 @@ pub async fn purge_page(
 ) -> Result<NoContent, ApiError> {
     authorize_content_write(&auth.viewer()).map_err(forbidden)?;
     let mut tx = begin_dm_write(&state, &auth).await?;
+    // Only trashed pages are purged; for any other id nothing is committed.
+    derive::before_purge(&mut tx, id, state.clock.now_ms()).await?;
     if !pages::purge(&mut tx, id).await? {
         return Err(ApiError::not_found());
     }
     tx.commit().await?;
+    state.derive.wake();
     Ok(NoContent::new())
 }
 
@@ -619,6 +667,7 @@ pub async fn restore_revision(
         return Err(version_conflict());
     }
     let snapshot = revision.snapshot;
+    let before = reach(&page);
     if !request.confirm_widening {
         let current = snapshot_of(&page);
         // Content, and the relations the sheet's sections and conditions gate (ADR-023).
@@ -646,12 +695,17 @@ pub async fn restore_revision(
         &mut tx,
         &auth,
         &mut page,
-        request.version,
-        Some(&snapshot.tags),
-        true,
+        Save {
+            before,
+            expected: request.version,
+            tag_names: Some(&snapshot.tags),
+            force_revision: true,
+            now: state.clock.now_ms(),
+        },
     )
     .await?;
     let view = page_view(&mut tx, &viewer, id).await?;
     tx.commit().await?;
+    state.derive.wake();
     Ok(Reply::ok(view))
 }

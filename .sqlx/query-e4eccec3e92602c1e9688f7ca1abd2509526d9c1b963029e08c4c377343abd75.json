@@ -1,0 +1,26 @@
+{
+  "db_name": "SQLite",
+  "query": "INSERT INTO search_slots (slot, viewer_key)\n           VALUES ((SELECT coalesce(max(slot) + 1, 0) FROM search_slots), ?)\n           RETURNING slot",
+  "describe": {
+    "columns": [
+      {
+        "name": "slot",
+        "ordinal": 0,
+        "type_info": "Integer",
+        "origin": {
+          "Table": {
+            "table": "search_slots",
+            "name": "slot"
+          }
+        }
+      }
+    ],
+    "parameters": {
+      "Right": 1
+    },
+    "nullable": [
+      false
+    ]
+  },
+  "hash": "e4eccec3e92602c1e9688f7ca1abd2509526d9c1b963029e08c4c377343abd75"
+}

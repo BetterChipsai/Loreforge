@@ -72,4 +72,10 @@ impl SessionLogSheet {
     pub fn number(&self) -> Option<i64> {
         self.session.number.value
     }
+
+    /// The recap (the players' story of the session), if set. Call it on a projected sheet to get
+    /// what a viewer may see of it.
+    pub fn recap(&self) -> Option<&crate::richtext::Doc> {
+        self.story.recap.value.as_ref()
+    }
 }

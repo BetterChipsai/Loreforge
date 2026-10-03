@@ -9,6 +9,7 @@ pub mod commands;
 pub mod config;
 pub mod db;
 pub mod http;
+pub mod jobs;
 pub mod maps;
 pub mod openapi;
 pub mod repo;

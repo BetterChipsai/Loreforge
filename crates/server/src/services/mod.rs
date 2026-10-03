@@ -2,4 +2,6 @@
 
 pub mod accounts;
 pub mod content;
+pub mod derive;
+pub mod home;
 pub mod maps;
