@@ -50,7 +50,7 @@ export function RelationsPanel({
   const heading = useRef<HTMLHeadingElement>(null)
   const relations = page.relations ?? []
   // ADR-024: relations over their kind's limit since a restore, for the DM to resolve.
-  const conflicts = new Set(page.dm?.relationConflicts ?? [])
+  const conflicts = new Set(dm ? (page.dm?.relationConflicts ?? []) : [])
   if (relations.length === 0 && !dm) return null
   return (
     <section aria-labelledby="page-relations" className="mt-12 border-t border-line pt-4">

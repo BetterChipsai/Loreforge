@@ -194,10 +194,11 @@ describe('RelationsPanel', () => {
 
   it('gives no DM tools while viewing as a player, even to data that carries a dm block', async () => {
     // A DM's reply under a player's key (view as player) must not bring the DM's tools along.
+    const view = dmPage([relation('Mirt', 'enemyOf', 'outgoing', { dm: dmView(DM_ONLY, ALL_PLAYERS) })])
     renderInRouter(
       <RelationsPanel
         isDm={false}
-        page={dmPage([relation('Mirt', 'enemyOf', 'outgoing', { dm: dmView(DM_ONLY, ALL_PLAYERS) })])}
+        page={{ ...view, dm: { ...view.dm, relationConflicts: ['Mirt'] } as PageView['dm'] }}
         players={[]}
         names={new Map()}
       />,
@@ -206,6 +207,7 @@ describe('RelationsPanel', () => {
     expect(within(section).getByRole('link', { name: 'Mirt' })).toBeInTheDocument()
     expect(within(section).queryByRole('button')).not.toBeInTheDocument()
     expect(within(section).queryByText(/DM only/)).not.toBeInTheDocument()
+    expect(within(section).queryByText(/over its limit/i)).not.toBeInTheDocument()
   })
 
   it('shows nothing to players when they can see no relation', async () => {
