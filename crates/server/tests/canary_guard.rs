@@ -23,6 +23,7 @@ const CANARY_COVERED_OPERATIONS: &[&str] = &[
     "getPageTree",
     "getPage",
     "searchPages",
+    "getHome",
     "listRevisions",
     "getRevision",
     "listTrash",
@@ -155,6 +156,13 @@ const SENTINEL_SLOTS: &[&str] = &[
     "MapHiddenView.id",
     "MapHiddenView.label",
     "MapHiddenView.excerpt",
+    // Search and the home screen (M7). The canary searches every sentinel in full text, so a
+    // snippet that showed hidden text would carry its sentinel; feeds list planted summaries, and
+    // recaps come from the planted session-log sheets (numbers included).
+    "SearchHitView.snippet",
+    "FeedItemView.summary",
+    "RecapView.excerpt",
+    "RecapView.number",
 ];
 
 const DM_BLOCK: &str = "inside the DM-only `dm` block; differential.rs checks players never receive it";
@@ -165,6 +173,8 @@ const DIFFERENTIAL: &str = "not a unique token; differential.rs changes it where
      responses stay byte-identical";
 const METADATA: &str = "a key from the kinds' public metadata, never world content";
 const IMAGE_SIZE: &str = "the size of a map image whose id is planted: it only travels with that id";
+const VISIBLE_CHANGE: &str = "the viewer's own visible_changed_at (SPEC §7): differential.rs changes everything B can't see \
+     and checks that B's responses, these timestamps included, stay byte-identical";
 
 /// Response properties that can't hold hidden world content, with the reason.
 const NOT_HIDEABLE: &[(&str, &str)] = &[
@@ -307,6 +317,14 @@ const NOT_HIDEABLE: &[(&str, &str)] = &[
     ("PinDmView.linkStatus", DM_BLOCK),
     ("SlotDmView.audience", DM_BLOCK),
     ("SlotDmView.effectiveAudience", DM_BLOCK),
+    // M7.
+    ("PageView.updatedAt", VISIBLE_CHANGE),
+    ("FeedItemView.updatedAt", VISIBLE_CHANGE),
+    ("FeedView.more", DIFFERENTIAL),
+    (
+        "DashboardItemView.updatedAt",
+        "only in the DM's `dashboard`, which players never receive (the key denylist in differential.rs)",
+    ),
 ];
 
 const SLOT_AUDIENCE: &str = "a section's or field's own audience: stripped for players (the key denylist in \

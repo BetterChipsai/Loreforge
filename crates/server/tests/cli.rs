@@ -290,3 +290,80 @@ async fn seed_demo_fills_only_an_empty_instance() {
     let output = seed(&fresh_db, &fresh.state.config, None).await.unwrap();
     assert_eq!(output.matches("/reset-password#token=").count(), 4, "{output}");
 }
+
+async fn search_hits(world: &World, cookie: &str, query: &str) -> usize {
+    let response = world
+        .app
+        .get_as(&format!("/api/v1/search?mode=full&q={query}"), cookie)
+        .await;
+    body_json(response).await.as_array().unwrap().len()
+}
+
+#[tokio::test]
+async fn reindex_rebuilds_search_while_the_server_runs() {
+    let world = World::new().await;
+    let open = world.universe("Open", common::everyone()).await;
+    world
+        .page(
+            open,
+            "Tavern",
+            common::everyone(),
+            common::doc(vec![common::paragraph("zqtavernzq")]),
+            None,
+        )
+        .await;
+    world.app.drain().await;
+    assert_eq!(search_hits(&world, &world.b.cookie, "zqtavernzq").await, 1);
+
+    // Every index emptied behind the server's back, as a broken disk or a bug might leave it.
+    let mut conn = world.app.db.writer.acquire().await.unwrap();
+    let slots: Vec<i64> = sqlx::query_scalar("SELECT slot FROM search_slots")
+        .fetch_all(&mut *conn)
+        .await
+        .unwrap();
+    for slot in slots {
+        sqlx::query(sqlx::AssertSqlSafe(format!("DELETE FROM search_{slot}")))
+            .execute(&mut *conn)
+            .await
+            .unwrap();
+    }
+    drop(conn);
+    assert_eq!(search_hits(&world, &world.b.cookie, "zqtavernzq").await, 0);
+
+    loreforge_server::commands::reindex((*world.app.state.config).clone())
+        .await
+        .unwrap();
+    assert_eq!(search_hits(&world, &world.b.cookie, "zqtavernzq").await, 1);
+    assert_eq!(search_hits(&world, &world.dm.cookie, "zqtavernzq").await, 1);
+}
+
+#[tokio::test]
+async fn a_player_created_from_the_cli_is_indexed_by_the_running_server() {
+    let world = World::new().await;
+    let open = world.universe("Open", common::everyone()).await;
+    world
+        .page(
+            open,
+            "Tavern",
+            common::everyone(),
+            common::doc(vec![common::paragraph("zqtavernzq")]),
+            None,
+        )
+        .await;
+    let db = cli_db(&world.app).await;
+    create_account(&db, &args("cli-player", RoleArg::Player), PASSWORD.into())
+        .await
+        .unwrap();
+    db.close().await;
+    let player = Actor::from_sign_in(world.app.login("cli-player", PASSWORD).await, "cli-player").await;
+    // The CLI queued every page; the server's job notices on its own within a few seconds.
+    let mut found = 0;
+    for _ in 0..50 {
+        found = search_hits(&world, &player.cookie, "zqtavernzq").await;
+        if found > 0 {
+            break;
+        }
+        tokio::time::sleep(std::time::Duration::from_millis(200)).await;
+    }
+    assert_eq!(found, 1);
+}

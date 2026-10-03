@@ -1,5 +1,6 @@
 //! The visibility predicate is written out in SQL in several queries (ADR-016): page lookup,
-//! search candidates, backlink candidates, mention targets, the tree skeleton, page lists and the
+//! search candidates (titles and each viewer's full-text index), backlink candidates, mention targets,
+//! the home feed and the DM's drafts, the tree skeleton, page lists and the
 //! uses of an asset. This test builds every combination of universe audience × page audience ×
 //! trash, and checks that each endpoint backed by those queries shows each viewer exactly the
 //! pages (and image files) an independent, hand-written rule says they may see. Maps get the same:
@@ -12,7 +13,7 @@ mod common;
 use std::collections::BTreeSet;
 
 use axum::http::{Method, StatusCode};
-use common::{Actor, World, body_json, doc, everyone, image_block, mention, only};
+use common::{Actor, World, body_json, doc, everyone, image_block, mention, only, paragraph};
 use serde_json::{Value, json};
 use uuid::Uuid;
 
@@ -336,7 +337,10 @@ async fn every_query_agrees_with_the_visibility_rule() {
                         universe,
                         &format!("probe {universe_audience:?} {audience:?} {trashed}"),
                         json_audience(audience, &world),
-                        doc(vec![mention(target, "the target")]),
+                        doc(vec![
+                            mention(target, "the target"),
+                            paragraph("the probetext word"),
+                        ]),
                         None,
                     )
                     .await;
@@ -361,6 +365,8 @@ async fn every_query_agrees_with_the_visibility_rule() {
     }
     let hub_body = doc(probes.iter().map(|probe| mention(probe.id, "a probe")).collect());
     let hub = world.page(open, "Hub", everyone(), hub_body, None).await;
+    world.app.drain().await;
+    let all_probes: BTreeSet<Uuid> = probes.iter().map(|probe| probe.id).collect();
 
     let viewers: [(Who, &Actor); 3] = [(Who::Dm, &world.dm), (Who::A, &world.a), (Who::B, &world.b)];
     for (who, actor) in viewers {
@@ -369,6 +375,36 @@ async fn every_query_agrees_with_the_visibility_rule() {
             .filter(|probe| probe.visible_to(who))
             .map(|probe| probe.id)
             .collect();
+
+        // Full-text hits: each viewer's own index, joined with the page's live visibility.
+        let text_hits = body_json(
+            app.get_as("/api/v1/search?q=probetext&mode=full&limit=50", &actor.cookie)
+                .await,
+        )
+        .await;
+        assert_eq!(ids(&text_hits, ""), expected, "{who:?} full-text search");
+
+        // The home screen: a player's feed holds every visible probe (nothing was marked read);
+        // the DM's drafts are the probes no player can see.
+        let home = body_json(app.get_as("/api/v1/home", &actor.cookie).await).await;
+        let listed = |list: &Value| -> BTreeSet<Uuid> {
+            list.as_array()
+                .unwrap()
+                .iter()
+                .map(|item| item["page"]["id"].as_str().unwrap().parse().unwrap())
+                .filter(|id| all_probes.contains(id))
+                .collect()
+        };
+        if who == Who::Dm {
+            let drafts: BTreeSet<Uuid> = probes
+                .iter()
+                .filter(|probe| !probe.trashed && !probe.visible_to(Who::A) && !probe.visible_to(Who::B))
+                .map(|probe| probe.id)
+                .collect();
+            assert_eq!(listed(&home["dashboard"]["drafts"]), drafts, "DM drafts");
+        } else {
+            assert_eq!(listed(&home["feed"]["newForYou"]), expected, "{who:?} feed");
+        }
 
         // Page lookup (find_visible).
         for probe in &probes {

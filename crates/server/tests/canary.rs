@@ -102,6 +102,8 @@ async fn each_player_sees_their_own_secrets() {
 async fn narrowing_a_universe_hides_it_at_once() {
     let fixture = Fixture::new().await;
     let world = &fixture.world;
+    // Narrowing never waits for the background job (ADR-019): it stays paused.
+    world.app.state.derive.pause();
     world
         .app
         .call(
@@ -116,6 +118,41 @@ async fn narrowing_a_universe_hides_it_at_once() {
     for gone in ["market square", "toll house", "zqsecretforbzq", "aldermoor"] {
         assert!(!joined.contains(gone), "B still sees {gone}");
     }
+}
+
+#[tokio::test]
+async fn narrowing_a_secret_block_hides_it_at_once() {
+    // B's block on the open page goes back to the DM; with the job paused, no response for B may
+    // still carry it (search snippets, feed and page alike), and A's entitlements hold.
+    let fixture = Fixture::new().await;
+    let world = &fixture.world;
+    world.app.state.derive.pause();
+    let page = fixture.ids.page_open;
+    let open = common::body_json(
+        world
+            .app
+            .get_as(&format!("/api/v1/pages/{page}"), &world.dm.cookie)
+            .await,
+    )
+    .await;
+    let mut blocks = open["body"]["content"].as_array().unwrap().clone();
+    for block in &mut blocks {
+        if block.to_string().contains("zqsecretforbzq") {
+            block["attrs"]["audience"] = json!({"kind": "dm"});
+        }
+    }
+    let response = world
+        .update_page(page, json!({"body": {"type": "doc", "content": blocks}}))
+        .await;
+    assert_eq!(response.status(), StatusCode::OK);
+    let transcripts = fixture.transcripts(Some(&world.b.cookie), None).await;
+    let joined: String = transcripts.values().map(String::as_str).collect();
+    assert!(
+        !joined.contains("zqsecretforbzq"),
+        "B still finds their old secret"
+    );
+    let found = fixture.leaks(Who::PlayerB, &transcripts);
+    assert!(found.is_empty(), "leaks: {found:#?}");
 }
 
 #[tokio::test]

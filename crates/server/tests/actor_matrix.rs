@@ -54,6 +54,8 @@ const OPERATIONS: &[(&str, Access)] = &[
     ("getPageTree", Access::Authenticated),
     ("getPage", Access::Authenticated),
     ("searchPages", Access::Authenticated),
+    ("getHome", Access::Authenticated),
+    ("markFeedRead", Access::Authenticated),
     ("createUniverse", Access::Dm),
     ("updateUniverse", Access::Dm),
     ("deleteUniverse", Access::Dm),

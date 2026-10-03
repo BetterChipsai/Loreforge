@@ -91,6 +91,15 @@ impl TestApp {
         }
     }
 
+    /// Runs the derive job's queue to the end now (search and feeds are then complete).
+    pub async fn drain(&self) -> usize {
+        self.state
+            .derive
+            .drain(&self.db, &self.state.clock)
+            .await
+            .unwrap()
+    }
+
     pub async fn send(&self, request: Request<Body>) -> Response<Body> {
         self.router.clone().oneshot(request).await.unwrap()
     }

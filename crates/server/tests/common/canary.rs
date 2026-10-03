@@ -812,6 +812,9 @@ impl Fixture {
             unknown: Uuid::now_v7(),
             unknown_revision: Uuid::now_v7(),
         };
+        // Whatever the writes queued for the derive job: transcripts must not change under a
+        // running job (and full-text search must hold everything a player is entitled to).
+        world.app.drain().await;
         Self {
             world,
             secrets,

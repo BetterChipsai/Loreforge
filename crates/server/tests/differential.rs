@@ -291,6 +291,94 @@ async fn changes_a_player_cannot_see_leave_their_responses_untouched() {
     }
 }
 
+/// The M7 "done when" (SPEC §12): the DM reveals a secret block to player A. The page enters A's
+/// "New for you" and its text becomes findable by A, while every response B gets stays
+/// byte-identical: B's feed, B's search, B's view of the page and its `updatedAt` included.
+#[tokio::test]
+async fn revealing_a_block_to_a_reaches_a_and_changes_nothing_for_b() {
+    let fixture = Fixture::new().await;
+    let world = &fixture.world;
+    let page = fixture.ids.page_open;
+    let clock = &world.app.state.clock;
+    clock.set(loreforge_server::clock::now_ms() + 60 * 60 * 1000);
+    let read = world
+        .app
+        .call(Method::POST, "/api/v1/home/read", Some(&world.a.cookie), None)
+        .await;
+    assert_eq!(read.status(), 204);
+    let new_for_a = |home: &Value| -> Vec<String> {
+        home["feed"]["newForYou"]
+            .as_array()
+            .unwrap()
+            .iter()
+            .map(|item| item["page"]["id"].as_str().unwrap().to_owned())
+            .collect()
+    };
+    let search_a = || async {
+        common::body_json(
+            world
+                .app
+                .get_as("/api/v1/search?mode=full&q=zqsecretfordmzq", &world.a.cookie)
+                .await,
+        )
+        .await
+    };
+    let home_a =
+        || async { common::body_json(world.app.get_as("/api/v1/home", &world.a.cookie).await).await };
+    assert!(new_for_a(&home_a().await).is_empty());
+    assert_eq!(search_a().await, json!([]));
+    let before = fixture.transcripts(Some(&world.b.cookie), None).await;
+
+    // The DM reveals the DM-only block to A: an ordinary save (ADR-066).
+    clock.advance(60_000);
+    let open = common::body_json(
+        world
+            .app
+            .get_as(&format!("/api/v1/pages/{page}"), &world.dm.cookie)
+            .await,
+    )
+    .await;
+    let mut blocks: Vec<Value> = open["body"]["content"].as_array().unwrap().clone();
+    let revealed = blocks
+        .iter_mut()
+        .find(|block| block["type"] == "secretBlock" && block.to_string().contains("zqsecretfordmzq"))
+        .unwrap();
+    revealed["attrs"]["audience"] = only(&[world.a.id]);
+    let response = world.update_page(page, json!({"body": doc(blocks)})).await;
+    assert_eq!(response.status(), 200);
+    world.app.drain().await;
+
+    // A: the page is new, and the revealed text is found with a snippet.
+    let home = home_a().await;
+    assert_eq!(new_for_a(&home), [page.to_string()]);
+    let changed = &home["feed"]["newForYou"][0]["updatedAt"];
+    let view = common::body_json(
+        world
+            .app
+            .get_as(&format!("/api/v1/pages/{page}"), &world.a.cookie)
+            .await,
+    )
+    .await;
+    assert_eq!(&view["updatedAt"], changed);
+    let hits = search_a().await;
+    assert_eq!(hits.as_array().unwrap().len(), 1);
+    assert_eq!(hits[0]["id"], page.to_string());
+    assert!(
+        hits[0]["snippet"]
+            .as_str()
+            .unwrap()
+            .contains("\u{E000}zqsecretfordmzq\u{E001}"),
+        "{hits}"
+    );
+
+    // B: nothing changed, byte for byte.
+    let after = fixture.transcripts(Some(&world.b.cookie), None).await;
+    assert_eq!(before.len(), after.len());
+    for (uri, text) in &before {
+        assert_eq!(after.get(uri), Some(text), "{uri} changed for player B");
+    }
+}
+
 /// The relations on a page as the DM sees them, by id.
 async fn relations_by_id(
     world: &common::World,
@@ -335,15 +423,17 @@ fn keys(value: &Value, out: &mut Vec<String>) {
 #[tokio::test]
 async fn player_responses_never_carry_dm_fields() {
     let fixture = Fixture::new().await;
+    // `updatedAt` is allowed: what players get is their own `visible_changed_at` (SPEC §7), never
+    // the raw time of the last edit; the invisible-mutation test above proves it doesn't move.
     const DENIED: &[&str] = &[
         "dm",
+        "dashboard",
         "version",
         "audience",
         "effectiveAudience",
         "universeAudience",
         "createdAt",
         "createdBy",
-        "updatedAt",
         "updatedBy",
         "playerVisible",
         "secretBlocks",
