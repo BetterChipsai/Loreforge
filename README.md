@@ -156,6 +156,7 @@ A reset ends all of that account's sessions. The first account created this way 
 - **The setup link is gone from the logs.** Restart the container (`docker compose restart loreforge`). The server prints a new link as long as no account exists.
 - **Saving fails with "The request was blocked because it didn't come from this site".** `PUBLIC_URL` doesn't match the address in the browser. Use exactly the scheme, host and port people type.
 - **The log warns about plain http.** Without HTTPS on an address other than `localhost`, session cookies can't be marked `Secure`, and anyone on the network path can read them. Serve over HTTPS (see above).
+- **On Windows, `docker compose exec loreforge rm /data/…` or the restore can't find the file.** Git Bash turns arguments that look like paths into Windows paths. Run the commands in PowerShell, or put `MSYS_NO_PATHCONV=1` in front of them.
 - **A big map upload fails.** Raise `MAX_MAP_UPLOAD_MB`, and also your proxy's body limit. Make sure the server has about 1 GB of free memory.
 
 ## Development
