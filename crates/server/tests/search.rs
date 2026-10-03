@@ -396,6 +396,321 @@ async fn relation_text_is_found_only_where_the_relation_is_visible() {
     assert_eq!(documents_with(&world, &world.b, "zqoldgrudgezq").await, 0);
 }
 
+const MINUTE: i64 = 60_000;
+
+/// Unix milliseconds of the `updatedAt` a viewer gets for a page: when what they can see of it
+/// last changed.
+async fn changed_at(world: &World, actor: &Actor, page: Uuid) -> i64 {
+    let view = world.view(page, &actor.cookie).await.unwrap();
+    let text = view["updatedAt"]
+        .as_str()
+        .unwrap_or_else(|| panic!("no updatedAt in {view}"));
+    let at = time::OffsetDateTime::parse(text, &time::format_description::well_known::Rfc3339).unwrap();
+    i64::try_from(at.unix_timestamp_nanos() / 1_000_000).unwrap()
+}
+
+/// The pages a viewer finds by a word, in id order.
+async fn finds(world: &World, actor: &Actor, word: &str) -> Vec<Uuid> {
+    let mut found = ids(&search(world, actor, word).await);
+    found.sort();
+    found
+}
+
+fn sorted(mut pages: Vec<Uuid>) -> Vec<Uuid> {
+    pages.sort();
+    pages
+}
+
+/// Changes a relation as the DM, based on its current version as seen from `page`.
+async fn patch_relation(world: &World, page: Uuid, id: Uuid, mut change: Value) -> StatusCode {
+    let view = world.view(page, &world.dm.cookie).await.unwrap();
+    change["version"] = view["relations"]
+        .as_array()
+        .unwrap()
+        .iter()
+        .find(|relation| relation["id"] == json!(id))
+        .unwrap()["dm"]["version"]
+        .clone();
+    world
+        .app
+        .call(
+            Method::PATCH,
+            &format!("/api/v1/relations/{id}"),
+            Some(&world.dm.cookie),
+            Some(change),
+        )
+        .await
+        .status()
+}
+
+/// A relation's text (descriptor, notes, custom labels) is in the search document of both its
+/// pages. Narrowing the relation, one of its notes, or deleting it takes that text out of the
+/// viewer's own index in the same write, with the job paused (ADR-019, ADR-117); `updatedAt` moves
+/// for exactly the viewers whose view of the pages changed.
+#[tokio::test]
+async fn narrowing_or_deleting_a_relation_takes_its_text_out_at_once() {
+    let world = World::new().await;
+    let clock = &world.app.state.clock;
+    clock.set(1_800_000_000_000);
+    let a = world.a.id;
+    let open = world.universe("Open", everyone()).await;
+    let character = |title: &'static str| {
+        let world = &world;
+        async move {
+            world
+                .typed_page(open, "character", title, everyone(), json!({}), None)
+                .await
+        }
+    };
+    let (hero, rival) = (character("Hero").await, character("Rival").await);
+    let (mara, friend) = (character("Mara").await, character("Friend").await);
+    let (knight, lord) = (character("Knight").await, character("Lord").await);
+    let rivalry = world
+        .relation(
+            json!({"sourcePageId": hero, "targetPageId": rival, "kind": "rivalOf",
+                         "descriptor": "zqgrudgezq", "audience": everyone()}),
+        )
+        .await;
+    let bond = world
+        .relation(
+            json!({"sourcePageId": mara, "targetPageId": friend, "kind": "friendOf",
+                         "notes": {"reason": {"value": "zqreasonzq"}}, "audience": everyone()}),
+        )
+        .await;
+    let oath = world
+        .relation(
+            json!({"sourcePageId": knight, "targetPageId": lord, "kind": "custom",
+                         "customLabel": "zqsworntozq", "customInverse": "zqguardedbyzq",
+                         "audience": everyone()}),
+        )
+        .await;
+    world.app.drain().await;
+    for (word, pages) in [
+        ("zqgrudgezq", vec![hero, rival]),
+        ("zqreasonzq", vec![mara, friend]),
+        // Each end reads a custom relation by its own label.
+        ("zqsworntozq", vec![knight]),
+        ("zqguardedbyzq", vec![lord]),
+    ] {
+        assert_eq!(finds(&world, &world.b, word).await, sorted(pages), "{word}");
+    }
+    world.app.state.derive.pause();
+
+    // (a) The relation narrows to A.
+    let a_before = changed_at(&world, &world.a, rival).await;
+    clock.advance(MINUTE);
+    let now = clock.now_ms();
+    assert_eq!(
+        patch_relation(&world, hero, rivalry, json!({"audience": only(&[a])})).await,
+        StatusCode::OK
+    );
+    assert!(search(&world, &world.b, "zqgrudgezq").await.is_empty());
+    assert_eq!(documents_with(&world, &world.b, "zqgrudgezq").await, 0);
+    assert_eq!(
+        finds(&world, &world.a, "zqgrudgezq").await,
+        sorted(vec![hero, rival])
+    );
+    for page in [hero, rival] {
+        assert_eq!(changed_at(&world, &world.b, page).await, now, "B's view changed");
+    }
+    assert_eq!(changed_at(&world, &world.a, rival).await, a_before, "A's didn't");
+
+    // (b) One of its notes narrows to A; the relation stays for everyone.
+    let a_before = changed_at(&world, &world.a, friend).await;
+    clock.advance(MINUTE);
+    let now = clock.now_ms();
+    assert_eq!(
+        patch_relation(
+            &world,
+            mara,
+            bond,
+            json!({"notes": {"reason": {"value": "zqreasonzq", "audience": only(&[a])}}})
+        )
+        .await,
+        StatusCode::OK
+    );
+    assert!(search(&world, &world.b, "zqreasonzq").await.is_empty());
+    assert_eq!(documents_with(&world, &world.b, "zqreasonzq").await, 0);
+    assert_eq!(
+        finds(&world, &world.a, "zqreasonzq").await,
+        sorted(vec![mara, friend])
+    );
+    for page in [mara, friend] {
+        assert_eq!(changed_at(&world, &world.b, page).await, now, "B's view changed");
+    }
+    assert_eq!(changed_at(&world, &world.a, friend).await, a_before, "A's didn't");
+
+    // (c) The relation is deleted: its labels go from everyone's index.
+    clock.advance(MINUTE);
+    let now = clock.now_ms();
+    let deleted = world
+        .app
+        .call(
+            Method::DELETE,
+            &format!("/api/v1/relations/{oath}"),
+            Some(&world.dm.cookie),
+            None,
+        )
+        .await;
+    assert_eq!(deleted.status(), StatusCode::NO_CONTENT);
+    for actor in [&world.dm, &world.a, &world.b] {
+        for word in ["zqsworntozq", "zqguardedbyzq"] {
+            assert!(search(&world, actor, word).await.is_empty(), "{word}");
+            assert_eq!(documents_with(&world, actor, word).await, 0, "{word}");
+        }
+    }
+    for actor in [&world.a, &world.b] {
+        for page in [knight, lord] {
+            assert_eq!(changed_at(&world, actor, page).await, now);
+        }
+    }
+}
+
+/// A sheet section can gate the relations it shows (ADR-023), and the relation's text sits in the
+/// other page's search document too. Narrowing or closing that gate takes the text out of that
+/// document in the same write, with the job paused: a session's "session" section gates the
+/// characters it features, and a deity's Divine section (open only while `characterType` says
+/// deity, for whoever may see that field) gates its worshippers.
+#[tokio::test]
+async fn narrowing_a_relation_gate_takes_its_text_out_at_once() {
+    let world = World::new().await;
+    let clock = &world.app.state.clock;
+    clock.set(1_800_000_000_000);
+    let a = world.a.id;
+    let open = world.universe("Open", everyone()).await;
+    let aldric = world
+        .typed_page(open, "character", "Aldric", everyone(), json!({}), None)
+        .await;
+    let session = world
+        .typed_page(
+            open,
+            "sessionLog",
+            "Session 5",
+            everyone(),
+            json!({"session": {"number": {"value": 5}}}),
+            None,
+        )
+        .await;
+    world
+        .relation(
+            json!({"sourcePageId": session, "targetPageId": aldric, "kind": "featuresCharacter",
+                         "descriptor": "zqcrownzq", "audience": everyone()}),
+        )
+        .await;
+    let deity = |audience: Value| json!({"quickFacts": {"characterType": {"value": {"key": "deity"}, "audience": audience}}});
+    let pale = world
+        .typed_page(
+            open,
+            "character",
+            "The Pale Lady",
+            everyone(),
+            deity(everyone()),
+            None,
+        )
+        .await;
+    let brannoc = world
+        .typed_page(open, "character", "Brannoc", everyone(), json!({}), None)
+        .await;
+    world
+        .relation(
+            json!({"sourcePageId": brannoc, "targetPageId": pale, "kind": "worships",
+                         "descriptor": "zqdevotionzq", "audience": everyone()}),
+        )
+        .await;
+    world.app.drain().await;
+    assert_eq!(
+        finds(&world, &world.b, "zqcrownzq").await,
+        sorted(vec![aldric, session])
+    );
+    assert_eq!(
+        finds(&world, &world.b, "zqdevotionzq").await,
+        sorted(vec![brannoc, pale])
+    );
+    world.app.state.derive.pause();
+
+    // (d) The session's "session" section narrows to A: the character it features is derived
+    // again in that write.
+    let a_before = changed_at(&world, &world.a, aldric).await;
+    clock.advance(MINUTE);
+    let now = clock.now_ms();
+    let narrowed = json!({"session": {"audience": only(&[a]), "number": {"value": 5}}});
+    assert_eq!(
+        world
+            .update_page(session, json!({"sheet": narrowed}))
+            .await
+            .status(),
+        StatusCode::OK
+    );
+    assert!(search(&world, &world.b, "zqcrownzq").await.is_empty());
+    assert_eq!(documents_with(&world, &world.b, "zqcrownzq").await, 0);
+    assert_eq!(
+        finds(&world, &world.a, "zqcrownzq").await,
+        sorted(vec![aldric, session])
+    );
+    assert_eq!(
+        changed_at(&world, &world.b, aldric).await,
+        now,
+        "B's view changed"
+    );
+    assert_eq!(changed_at(&world, &world.a, aldric).await, a_before, "A's didn't");
+
+    // (e) The deity's `characterType` narrows to A, which narrows Divine to A...
+    let a_before = changed_at(&world, &world.a, brannoc).await;
+    clock.advance(MINUTE);
+    let now = clock.now_ms();
+    assert_eq!(
+        world
+            .update_page(pale, json!({"sheet": deity(only(&[a]))}))
+            .await
+            .status(),
+        StatusCode::OK
+    );
+    assert!(search(&world, &world.b, "zqdevotionzq").await.is_empty());
+    assert_eq!(documents_with(&world, &world.b, "zqdevotionzq").await, 0);
+    assert_eq!(
+        finds(&world, &world.a, "zqdevotionzq").await,
+        sorted(vec![brannoc, pale])
+    );
+    assert_eq!(
+        changed_at(&world, &world.b, brannoc).await,
+        now,
+        "B's view changed"
+    );
+    assert_eq!(
+        changed_at(&world, &world.a, brannoc).await,
+        a_before,
+        "A's didn't"
+    );
+
+    // ...and then the deity becomes an NPC, which closes Divine for every player.
+    let b_before = changed_at(&world, &world.b, brannoc).await;
+    clock.advance(MINUTE);
+    let now = clock.now_ms();
+    let npc = json!({"quickFacts": {"characterType": {"value": {"key": "npc"}}}});
+    assert_eq!(
+        world.update_page(pale, json!({"sheet": npc})).await.status(),
+        StatusCode::OK
+    );
+    for actor in [&world.a, &world.b] {
+        assert!(search(&world, actor, "zqdevotionzq").await.is_empty());
+        assert_eq!(documents_with(&world, actor, "zqdevotionzq").await, 0);
+    }
+    assert_eq!(
+        finds(&world, &world.dm, "zqdevotionzq").await,
+        sorted(vec![brannoc, pale])
+    );
+    assert_eq!(
+        changed_at(&world, &world.a, brannoc).await,
+        now,
+        "A's view changed now"
+    );
+    assert_eq!(
+        changed_at(&world, &world.b, brannoc).await,
+        b_before,
+        "B's didn't: B lost the relation before"
+    );
+}
+
 #[tokio::test]
 async fn narrowing_applies_in_the_write_that_causes_it() {
     let world = World::new().await;
