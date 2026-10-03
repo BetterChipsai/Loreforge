@@ -59,6 +59,7 @@ export function SearchPanel({
   const optionId = (index: number) => `${ids.option}-${index}`
 
   const filtered = filters.kind !== null || filters.universe !== null
+  const noResults = filtered ? t('noResultsFiltered', { query: term }) : t('noResults', { query: term })
   const waiting = term !== typed || search.isPending || (search.isPlaceholderData && search.isFetching)
   const state: 'idle' | 'results' | 'error' | 'waiting' | 'none' = !typed
     ? 'idle'
@@ -74,7 +75,7 @@ export function SearchPanel({
     state === 'results' && !waiting
       ? t('results', { count: hits.length })
       : state === 'none'
-        ? t('noResults', { query: term })
+        ? noResults
         : state === 'error'
           ? t('failed')
           : ''
@@ -210,7 +211,7 @@ export function SearchPanel({
           </div>
         ) : (
           <div className="flex flex-col items-center gap-3 px-4 py-6 text-center text-sm">
-            <p>{filtered ? t('noResultsFiltered', { query: term }) : t('noResults', { query: term })}</p>
+            <p>{noResults}</p>
             {filtered ? (
               <Button size="sm" onClick={() => setFilter(NO_FILTERS)}>
                 {t('clearFilters')}

@@ -222,15 +222,27 @@ describe('SearchPalette', () => {
     await screen.findByRole('listbox')
 
     await user.selectOptions(screen.getByRole('combobox', { name: 'Kind of page' }), 'Regions')
-    expect(await screen.findByText('No pages match “drag” with these filters.')).toBeVisible()
-    expect(screen.getByRole('status')).toHaveTextContent(
-      'No pages match “drag”. Check the spelling or try another word.',
-    )
+    const clear = await screen.findByRole('button', { name: 'Clear filters' })
+    expect(clear.previousElementSibling).toHaveTextContent('No pages match “drag” with these filters.')
+    expect(screen.getByRole('status')).toHaveTextContent('No pages match “drag” with these filters.')
     expect(screen.getByRole('combobox', { name: 'Search pages' })).toHaveAttribute('aria-expanded', 'false')
 
-    await user.click(screen.getByRole('button', { name: 'Clear filters' }))
+    await user.click(clear)
     expect(await screen.findByRole('option', { name: /Dragonspire/ })).toBeVisible()
     expect(screen.getByRole('combobox', { name: 'Kind of page' })).toHaveValue('')
+  })
+
+  it('says when nothing matches without filters', async () => {
+    const user = userEvent.setup()
+    answer = () => []
+    renderPalette()
+    await openAndType(user, 'zzz')
+    await waitFor(() =>
+      expect(screen.getByRole('status')).toHaveTextContent(
+        'No pages match “zzz”. Check the spelling or try another word.',
+      ),
+    )
+    expect(screen.queryByRole('button', { name: 'Clear filters' })).not.toBeInTheDocument()
   })
 
   it('shows the empty state again, not old results, once the box is cleared', async () => {
