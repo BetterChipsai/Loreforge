@@ -9,6 +9,7 @@ import type { ViewerScope } from '@/api/viewer'
 import { Alert } from '@/components/ui/alert'
 import { Button } from '@/components/ui/button'
 import { kindModule } from '@/kinds/registry'
+import { useKindText } from '@/kinds/text'
 import { useErrorMessage } from '@/lib/errors'
 
 import { type FeedView, homeKey, markFeedRead, type Recap } from './api'
@@ -46,6 +47,8 @@ function YourCharacters({ characters }: { characters: PageLink[] }) {
   const { t } = useTranslation('home')
   const titleId = useId()
   const Icon = kindModule('character').icon
+  // The empty state names the field the DM fills in, so the player knows what to ask for.
+  const playedBy = useKindText().fieldLabel('character', 'playerAccount')
 
   return (
     <section aria-labelledby={titleId} className="flex flex-col gap-3">
@@ -67,7 +70,7 @@ function YourCharacters({ characters }: { characters: PageLink[] }) {
           ))}
         </ul>
       ) : (
-        <p className="text-muted">{t('character.empty')}</p>
+        <p className="text-muted">{t('character.empty', { field: playedBy })}</p>
       )}
     </section>
   )

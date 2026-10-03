@@ -13,7 +13,7 @@
   "character": {
     "title_one": "Your character",
     "title_other": "Your characters",
-    "empty": "No character is linked to your account yet. Ask your DM to set you as the player of yours."
+    "empty": "No character is linked to your account yet. Ask your DM to add you under “{{field}}” on your character’s page and share it with you."
   },
   "recap": {
     "title": "Previously on…",

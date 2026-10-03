@@ -13,7 +13,7 @@
   "character": {
     "title_one": "Deine Figur",
     "title_other": "Deine Figuren",
-    "empty": "Mit deinem Konto ist noch keine Figur verknüpft. Bitte deine SL, dich bei deiner Figur als Spieler einzutragen."
+    "empty": "Mit deinem Konto ist noch keine Figur verknüpft. Bitte deine SL, dich auf der Seite deiner Figur unter „{{field}}“ einzutragen und die Seite für dich freizugeben."
   },
   "recap": {
     "title": "Was bisher geschah",

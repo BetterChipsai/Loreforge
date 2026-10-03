@@ -177,7 +177,10 @@ describe('player home (SPEC §7)', () => {
     expect(news).toHaveTextContent('You’re all caught up.')
     expect(within(news).queryByRole('button', { name: 'Mark all read' })).not.toBeInTheDocument()
     expect(screen.getByRole('region', { name: 'Previously on…' })).toHaveTextContent('No session recaps yet.')
-    expect(screen.getByRole('region', { name: 'Your character' })).toHaveTextContent('Ask your DM')
+    // It names the character field the DM fills in, so the player knows what to ask for.
+    expect(screen.getByRole('region', { name: 'Your character' })).toHaveTextContent(
+      'No character is linked to your account yet. Ask your DM to add you under “Played by” on your character’s page and share it with you.',
+    )
   })
 
   it('leaves out the session number when the player may not see it', async () => {
