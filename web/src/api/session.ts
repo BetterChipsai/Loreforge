@@ -2,6 +2,8 @@ import { queryOptions, type QueryClient } from '@tanstack/react-query'
 import { useLocation, useRouter } from '@tanstack/react-router'
 import { useEffect, useState } from 'react'
 
+import { setCurrentUniverse } from '@/lib/currentUniverse'
+
 import { fetchClient, unwrap } from './client'
 import type { components } from './schema.gen'
 
@@ -34,9 +36,14 @@ export function startSession(queryClient: QueryClient, me: Me): void {
   queryClient.setQueryData(meQueryOptions.queryKey, me)
 }
 
+/**
+ * Signs the browser out of everything cached: the queries, and the universe the navigation
+ * remembered, which may be one the next account on this browser must not know of (INV-4).
+ */
 export function endSession(queryClient: QueryClient): void {
   queryClient.clear()
   queryClient.setQueryData(meQueryOptions.queryKey, null)
+  setCurrentUniverse(null)
 }
 
 /** Reads a one-time `#token=…` from the address (setup, invite and reset links). Pure. */
