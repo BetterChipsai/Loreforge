@@ -1,6 +1,6 @@
 import { useQuery } from '@tanstack/react-query'
 import { Link } from '@tanstack/react-router'
-import { Globe, Library, Map as MapIcon, Tag, Trash2, Users } from 'lucide-react'
+import { House, Library, Map as MapIcon, Tag, Trash2, Users } from 'lucide-react'
 import { type ReactNode, useId } from 'react'
 import { useTranslation } from 'react-i18next'
 
@@ -57,7 +57,7 @@ export function SidebarNav({ onNavigate }: { onNavigate?: () => void }) {
           </p>
         )}
         <Link to="/" className={linkClass} onClick={onNavigate} activeOptions={{ exact: true }}>
-          <Globe aria-hidden />
+          <House aria-hidden />
           {t('nav.allUniverses')}
         </Link>
       </section>

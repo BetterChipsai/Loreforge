@@ -20,7 +20,7 @@
     "universe": "Universe",
     "noUniverses": "Nothing has been shared with you yet.",
     "noUniversesDm": "No universes yet.",
-    "allUniverses": "All universes",
+    "allUniverses": "Home",
     "articles": "Articles",
     "noPages": "No pages yet.",
     "expand": "Show pages under {{title}}",
@@ -70,14 +70,6 @@
       "dm": "DM",
       "player": "Player"
     }
-  },
-  "home": {
-    "title": "Welcome to {{product}}",
-    "intro": "Your campaign codex. Pick a universe to start reading.",
-    "universes": "Universes",
-    "empty": "Nothing has been shared with you yet. Your DM reveals pages as the campaign goes on.",
-    "emptyDm": "No universes yet. Create the first one to start writing.",
-    "createUniverse": "Create a universe"
   },
   "notFound": {
     "title": "Page not found",

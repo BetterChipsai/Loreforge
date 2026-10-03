@@ -20,7 +20,7 @@
     "universe": "Universum",
     "noUniverses": "Mit dir wurde noch nichts geteilt.",
     "noUniversesDm": "Noch keine Universen.",
-    "allUniverses": "Alle Universen",
+    "allUniverses": "Startseite",
     "articles": "Artikel",
     "noPages": "Noch keine Seiten.",
     "expand": "Seiten unter {{title}} zeigen",
@@ -70,14 +70,6 @@
       "dm": "SL",
       "player": "Spieler"
     }
-  },
-  "home": {
-    "title": "Willkommen bei {{product}}",
-    "intro": "Das Kompendium eurer Kampagne. Wähle ein Universum, um loszulesen.",
-    "universes": "Universen",
-    "empty": "Mit dir wurde noch nichts geteilt. Deine SL gibt im Lauf der Kampagne Seiten frei.",
-    "emptyDm": "Noch keine Universen. Lege das erste an, um zu schreiben.",
-    "createUniverse": "Universum anlegen"
   },
   "notFound": {
     "title": "Seite nicht gefunden",
