@@ -60,7 +60,7 @@ With an `https` `PUBLIC_URL`, session cookies are marked `Secure` and the server
 **Another reverse proxy** works too. Keep these points in mind:
 - Forward requests to port 8080.
 - Set `PUBLIC_URL` to the address people type.
-- Set `TRUSTED_PROXIES` to the proxy's address, so rate limits see real client addresses.
+- Set `TRUSTED_PROXIES` to the proxy's address, so rate limits see real client addresses. List the proxy's exact address, not a whole network such as `10.0.0.0/8`: the server believes the `X-Forwarded-For` header from every address you list, so a client inside a trusted network could choose its own address and get around the sign-in limits.
 - Allow request bodies as large as `MAX_MAP_UPLOAD_MB`. For example, nginx needs `client_max_body_size 200m;`.
 - The server rejects changes whose `Origin` doesn't match `PUBLIC_URL`. If saving fails with "The request was blocked because it didn't come from this site", check this setting first.
 

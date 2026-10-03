@@ -106,7 +106,9 @@ fn truncate(ip: IpAddr, v4_prefix: u8, v6_prefix: u8) -> IpNet {
 }
 
 /// The client's address. Forwarding headers count only when the direct peer is a trusted proxy,
-/// and then the rightmost untrusted hop is used (the leftmost entries are client-controlled).
+/// and then the rightmost untrusted hop is used (the leftmost entries are client-controlled). A hop
+/// that isn't an address (`unknown`, an obfuscated name) ends the scan at the last trusted address,
+/// since everything left of it is the client's own words.
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
 pub struct ClientIp(pub IpAddr);
 
@@ -132,15 +134,33 @@ pub fn client_ip(peer: IpAddr, headers: &axum::http::HeaderMap, trusted: &[IpNet
     if !is_trusted(&peer) {
         return peer;
     }
-    let hops: Vec<IpAddr> = headers
-        .get_all("x-forwarded-for")
-        .iter()
-        .filter_map(|value| value.to_str().ok())
-        .flat_map(|value| value.split(','))
-        .filter_map(|hop| hop.trim().parse::<IpAddr>().ok())
-        .map(|hop| hop.to_canonical())
-        .collect();
-    hops.into_iter().rev().find(|ip| !is_trusted(ip)).unwrap_or(peer)
+    // Right to left: later header lines, and later hops within a line, were added closer to us.
+    let mut last_trusted = peer;
+    for value in headers.get_all("x-forwarded-for").iter().rev() {
+        let Ok(value) = value.to_str() else {
+            return last_trusted;
+        };
+        for hop in value.rsplit(',') {
+            match parse_hop(hop) {
+                None => return last_trusted,
+                Some(ip) if !is_trusted(&ip) => return ip,
+                Some(ip) => last_trusted = ip,
+            }
+        }
+    }
+    peer
+}
+
+/// One `X-Forwarded-For` entry: an address, optionally with a port (`203.0.113.5:51234`,
+/// `[2001:db8::1]:443`) or in brackets (`[2001:db8::1]`), as different proxies write it.
+fn parse_hop(hop: &str) -> Option<IpAddr> {
+    let hop = hop.trim();
+    let ip = hop
+        .parse::<IpAddr>()
+        .ok()
+        .or_else(|| hop.parse::<SocketAddr>().ok().map(|addr| addr.ip()))
+        .or_else(|| hop.strip_prefix('[')?.strip_suffix(']')?.parse().ok())?;
+    Some(ip.to_canonical())
 }
 
 #[cfg(test)]
@@ -177,6 +197,59 @@ mod tests {
             client_ip(ip("172.28.0.10"), &HeaderMap::new(), &trusted),
             ip("172.28.0.10")
         );
+    }
+
+    #[test]
+    fn forwarded_hops_with_a_port_or_brackets_are_read() {
+        let trusted: Vec<IpNet> = vec!["172.28.0.10/32".parse().expect("net")];
+        let proxy = ip("172.28.0.10");
+        // Some proxies append the client with its port, or bracket IPv6 addresses.
+        for (header, client) in [
+            ("6.6.6.6, 203.0.113.5:51234", "203.0.113.5"),
+            ("6.6.6.6, [2001:db8::1]:443", "2001:db8::1"),
+            ("6.6.6.6, [2001:db8::1]", "2001:db8::1"),
+            ("6.6.6.6, 2001:db8::1", "2001:db8::1"),
+            ("6.6.6.6, [::ffff:198.51.100.7]:8080", "198.51.100.7"),
+        ] {
+            assert_eq!(client_ip(proxy, &xff(header), &trusted), ip(client), "{header}");
+        }
+    }
+
+    #[test]
+    fn an_unreadable_forwarded_hop_stops_the_scan_at_the_last_trusted_address() {
+        let trusted: Vec<IpNet> = vec![
+            "172.28.0.10/32".parse().expect("net"),
+            "10.1.2.3/32".parse().expect("net"),
+        ];
+        let proxy = ip("172.28.0.10");
+        // The proxy didn't know the client: the entries left of it are the client's own words.
+        for header in [
+            "6.6.6.6, unknown",
+            "6.6.6.6, _hidden",
+            "6.6.6.6, ",
+            "6.6.6.6, 1.2.3",
+        ] {
+            assert_eq!(client_ip(proxy, &xff(header), &trusted), proxy, "{header}");
+        }
+        // Behind a second trusted proxy, the scan stops at that proxy.
+        assert_eq!(
+            client_ip(proxy, &xff("6.6.6.6, unknown, 10.1.2.3"), &trusted),
+            ip("10.1.2.3")
+        );
+        // A later header line is further right than an earlier one.
+        let mut headers = xff("6.6.6.6");
+        headers.append("x-forwarded-for", HeaderValue::from_static("unknown"));
+        assert_eq!(client_ip(proxy, &headers, &trusted), proxy);
+        let mut headers = xff("unknown");
+        headers.append("x-forwarded-for", HeaderValue::from_static("203.0.113.5"));
+        assert_eq!(client_ip(proxy, &headers, &trusted), ip("203.0.113.5"));
+        // A value that isn't text counts as unreadable too.
+        let mut headers = xff("6.6.6.6");
+        headers.append(
+            "x-forwarded-for",
+            HeaderValue::from_bytes(b"\xff203.0.113.5").expect("header"),
+        );
+        assert_eq!(client_ip(proxy, &headers, &trusted), proxy);
     }
 
     #[test]
