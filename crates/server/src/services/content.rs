@@ -7,7 +7,7 @@ use std::sync::{LazyLock, Mutex};
 use loreforge_domain::audience::Audience;
 use loreforge_domain::kinds::{Sheet, SheetInputError};
 use loreforge_domain::pages::{
-    BacklinkCandidate, MentionCandidate, PageContext, PageKind, PageRecord, PageTree, PageView,
+    BacklinkCandidate, MentionCandidate, PageContext, PageKind, PageNode, PageRecord, PageTree, PageView,
     RevisionSnapshot, SessionCandidate, project_page, resident_kinds,
 };
 use loreforge_domain::relations::{RelationCandidate, RelationKind};
@@ -61,7 +61,16 @@ pub async fn load_page(
     row.into_record(page_tags).map(Some)
 }
 
-/// One universe's navigation tree for a viewer.
+/// Logs a stored row that no longer reads back (an allowlist tightened in an upgrade, say). The
+/// caller then treats it as absent for everyone, DMs included: what can't be read about something
+/// a viewer can't see must never turn a page they can see into an error (INV-4), just as a page
+/// that can't be derived stays out of search instead of failing a write (ADR-117).
+fn unreadable(what: &'static str, id: Uuid, err: &ApiError) {
+    tracing::error!(%id, what, ?err, "stored content no longer reads back; it is left out");
+}
+
+/// One universe's navigation tree for a viewer. A page whose row no longer reads back stays in it
+/// as a page nobody sees (as if trashed), so the pages below it keep their place.
 pub async fn load_tree(
     conn: &mut SqliteConnection,
     viewer: &Viewer,
@@ -70,8 +79,22 @@ pub async fn load_tree(
     let nodes = pages::skeleton(&mut *conn, universe.id)
         .await?
         .into_iter()
-        .map(pages::NodeRow::into_node)
-        .collect::<Result<Vec<_>, _>>()?;
+        .map(|row| {
+            let (id, parent_id) = (row.id, row.parent_id);
+            row.into_node().unwrap_or_else(|err| {
+                unreadable("page", id, &err);
+                PageNode {
+                    id,
+                    parent_id,
+                    kind: PageKind::Generic,
+                    title: String::new(),
+                    slug: String::new(),
+                    audience: Audience::Dm,
+                    deleted: true,
+                }
+            })
+        })
+        .collect();
     Ok(PageTree::new(viewer, universe.id, &universe.audience, nodes))
 }
 
@@ -141,11 +164,17 @@ pub async fn page_view(
         }
     }
     let session_ids: Vec<Uuid> = sessions.iter().map(|(_, id)| *id).collect();
+    // A session's sheet that no longer reads back counts as none: the session shows unnumbered.
     let mut sheets: HashMap<Uuid, Option<Sheet>> = pages::sheets_of(&mut *conn, &session_ids)
         .await?
         .into_iter()
-        .map(pages::SheetRow::into_sheet)
-        .collect::<Result<_, _>>()?;
+        .filter_map(|row| {
+            let id = row.id;
+            row.into_sheet()
+                .inspect_err(|err| unreadable("session sheet", id, err))
+                .ok()
+        })
+        .collect();
     let sessions: Vec<SessionCandidate> = sessions
         .into_iter()
         .map(|(mut session, id)| {
@@ -161,11 +190,7 @@ pub async fn page_view(
     } else {
         let mut places = tree.descendants(id);
         places.push(id);
-        relations::pointing_at(&mut *conn, &places, kinds)
-            .await?
-            .into_iter()
-            .map(relations::RelationRow::into_candidate)
-            .collect::<Result<Vec<_>, ApiError>>()?
+        readable_relations(relations::pointing_at(&mut *conn, &places, kinds).await?)
     };
 
     // DMs see authors' names; everyone sees names of accounts in fields they may see (the
@@ -268,15 +293,24 @@ pub async fn check_maps(conn: &mut SqliteConnection, ids: BTreeSet<Uuid>) -> Res
 }
 
 /// Every relation with `page` at either end, with both ends and their gates as stored (trashed
-/// ends included; the domain hides those).
+/// ends included; the domain hides those). One that no longer reads back is left out, for page
+/// views and derived state alike.
 pub async fn relations_at(
     conn: &mut SqliteConnection,
     page: Uuid,
 ) -> Result<Vec<RelationCandidate>, ApiError> {
-    relations::touching(&mut *conn, page)
-        .await?
-        .into_iter()
-        .map(relations::RelationRow::into_candidate)
+    Ok(readable_relations(relations::touching(&mut *conn, page).await?))
+}
+
+/// Relation rows as candidates, leaving out (and logging) any that no longer read back.
+fn readable_relations(rows: Vec<relations::RelationRow>) -> Vec<RelationCandidate> {
+    rows.into_iter()
+        .filter_map(|row| {
+            let id = row.id;
+            row.into_candidate()
+                .inspect_err(|err| unreadable("relation", id, err))
+                .ok()
+        })
         .collect()
 }
 

@@ -283,6 +283,77 @@ async fn the_tree_skips_hidden_ancestors() {
     .await;
 }
 
+/// A page whose stored row no longer reads back (a kind this version doesn't know, say) keeps its
+/// place in the tree as a page nobody sees: players who couldn't see it get the tree and the pages
+/// around it byte for byte as before, and nothing fails (INV-4). The DM's tree goes without it.
+#[tokio::test]
+async fn an_unreadable_hidden_page_keeps_its_place_in_the_tree() {
+    let world = World::new().await;
+    let universe = world.universe("Aldermoor", everyone()).await;
+    let root = world.page(universe, "Lore", everyone(), doc(vec![]), None).await;
+    let hidden = world
+        .page(universe, "Hidden", dm_only(), doc(vec![]), Some(root))
+        .await;
+    let leaf = world
+        .page(universe, "Songs", everyone(), doc(vec![]), Some(hidden))
+        .await;
+    let tree_uri = format!("/api/v1/universes/{universe}/tree");
+    let uris = [
+        tree_uri.clone(),
+        format!("/api/v1/pages/{root}"),
+        format!("/api/v1/pages/{leaf}"),
+    ];
+    let raw = |uri: String, cookie: String| {
+        let world = &world;
+        async move {
+            let response = world.app.get_as(&uri, &cookie).await;
+            assert_eq!(response.status(), StatusCode::OK, "{uri}");
+            body_bytes(response).await
+        }
+    };
+    let mut before = Vec::new();
+    for player in [&world.a, &world.b] {
+        for uri in &uris {
+            before.push(raw(uri.clone(), player.cookie.clone()).await);
+        }
+    }
+
+    let mut conn = world.app.db.writer.acquire().await.unwrap();
+    sqlx::query("UPDATE pages SET kind = 'retired' WHERE id = ?")
+        .bind(hidden)
+        .execute(&mut *conn)
+        .await
+        .unwrap();
+    drop(conn);
+
+    let mut index = 0;
+    for player in [&world.a, &world.b] {
+        for uri in &uris {
+            assert!(
+                raw(uri.clone(), player.cookie.clone()).await == before[index],
+                "{} sees {uri} change",
+                player.username
+            );
+            index += 1;
+        }
+    }
+    let (status, tree) = get(&world, &tree_uri, &world.dm.cookie).await;
+    assert_eq!(status, StatusCode::OK);
+    let nodes: Vec<(Value, Value)> = tree
+        .as_array()
+        .unwrap()
+        .iter()
+        .map(|node| (node["title"].clone(), node["parentId"].clone()))
+        .collect();
+    assert_eq!(
+        nodes,
+        [(json!("Lore"), Value::Null), (json!("Songs"), json!(root))]
+    );
+    let (status, leaf_view) = page(&world, leaf, &world.dm.cookie).await;
+    assert_eq!(status, StatusCode::OK);
+    assert_eq!(leaf_view["ancestors"][0]["id"], json!(root));
+}
+
 #[tokio::test]
 async fn stale_versions_conflict() {
     let world = World::new().await;

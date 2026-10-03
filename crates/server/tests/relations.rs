@@ -1036,6 +1036,146 @@ async fn a_section_showing_a_relation_gates_it_on_both_pages() {
     );
 }
 
+/// What no longer reads back about something a player can't see (a hidden session's sheet, a
+/// hidden relation's notes, after an allowlist tightened in an upgrade, say) never turns a page
+/// the player can see into an error: such a row counts as absent for everyone, DMs included
+/// (INV-4, ADR-117), so the player's view stays byte for byte what it was, also once derived again.
+#[tokio::test]
+async fn unreadable_hidden_neighbours_leave_a_visible_page_as_it_was() {
+    let world = World::new().await;
+    let universe = world.universe("Aldermoor", everyone()).await;
+    let aldric = world
+        .typed_page(universe, "character", "Aldric", everyone(), json!({}), None)
+        .await;
+    let mara = world
+        .typed_page(universe, "character", "Mara", everyone(), json!({}), None)
+        .await;
+    let north = world
+        .typed_page(universe, "region", "The North", everyone(), json!({}), None)
+        .await;
+    let frostgate = world
+        .typed_page(universe, "site", "Frostgate", everyone(), json!({}), Some(north))
+        .await;
+    // A DM-only session featuring Aldric, and a DM-only home of Mara's below the North.
+    let council = world
+        .typed_page(
+            universe,
+            "sessionLog",
+            "The secret council",
+            dm_only(),
+            json!({"session": {"number": {"value": 3}}}),
+            None,
+        )
+        .await;
+    world
+        .relation(
+            json!({"sourcePageId": council, "targetPageId": aldric, "kind": "featuresCharacter",
+                         "audience": everyone()}),
+        )
+        .await;
+    let home = world
+        .relation(
+            json!({"sourcePageId": mara, "targetPageId": frostgate, "kind": "residesIn",
+                         "notes": {"reason": {"value": "hiding from the crown"}}, "audience": dm_only()}),
+        )
+        .await;
+    // And what players may see.
+    let rivalry = world
+        .relation(
+            json!({"sourcePageId": mara, "targetPageId": aldric, "kind": "rivalOf",
+                         "descriptor": "zqoldrivalszq", "audience": everyone()}),
+        )
+        .await;
+    world.app.drain().await;
+
+    let pages = [aldric, mara, north, frostgate];
+    let raw = |page: Uuid, cookie: &str| {
+        let world = &world;
+        let uri = format!("/api/v1/pages/{page}");
+        let cookie = cookie.to_owned();
+        async move {
+            let response = world.app.get_as(&uri, &cookie).await;
+            assert_eq!(response.status(), StatusCode::OK, "{uri}");
+            common::body_bytes(response).await
+        }
+    };
+    let players = [&world.a, &world.b];
+    let mut before = Vec::new();
+    for player in players {
+        for page in pages {
+            before.push(raw(page, &player.cookie).await);
+        }
+    }
+    let before = &before;
+    let raw = &raw;
+    let unchanged = || async move {
+        let mut index = 0;
+        for player in players {
+            for page in pages {
+                assert!(
+                    raw(page, &player.cookie).await == before[index],
+                    "{} sees page {page} change",
+                    player.username
+                );
+                index += 1;
+            }
+        }
+    };
+
+    // The session's sheet and the home's notes no longer read back.
+    let mut conn = world.app.db.writer.acquire().await.unwrap();
+    sqlx::query(r#"UPDATE pages SET sheet = '{"v":999,"data":{}}' WHERE id = ?"#)
+        .bind(council)
+        .execute(&mut *conn)
+        .await
+        .unwrap();
+    sqlx::query(r#"UPDATE relations SET notes = '"no longer notes"' WHERE id = ?"#)
+        .bind(home)
+        .execute(&mut *conn)
+        .await
+        .unwrap();
+    drop(conn);
+    unchanged().await;
+
+    // The DM gets the pages without what can't be read: the session unnumbered, no home.
+    let aldric_dm = world.view(aldric, &world.dm.cookie).await.unwrap();
+    assert_eq!(aldric_dm["derived"]["sessions"][0]["page"]["id"], json!(council));
+    assert!(aldric_dm["derived"]["sessions"][0].get("number").is_none());
+    assert_eq!(
+        relation_ids(&world.view(mara, &world.dm.cookie).await.unwrap()),
+        [rivalry]
+    );
+    let north_dm = world.view(north, &world.dm.cookie).await.unwrap();
+    assert!(north_dm.get("derived").is_none(), "{north_dm}");
+
+    // Derived again, the pages are what they were for players: still found, the same updatedAt.
+    let mut conn = world.app.db.writer.acquire().await.unwrap();
+    sqlx::query("INSERT INTO derive_queue (page_seq, queued_at) SELECT seq, 0 FROM pages WHERE true")
+        .execute(&mut *conn)
+        .await
+        .unwrap();
+    drop(conn);
+    world.app.drain().await;
+    unchanged().await;
+    let found = body_json(
+        world
+            .app
+            .get_as("/api/v1/search?mode=full&q=zqoldrivalszq", &world.b.cookie)
+            .await,
+    )
+    .await;
+    let mut found: Vec<Uuid> = found
+        .as_array()
+        .unwrap()
+        .iter()
+        .map(|hit| hit["id"].as_str().unwrap().parse().unwrap())
+        .collect();
+    found.sort();
+    let mut expected = vec![aldric, mara];
+    expected.sort();
+    assert_eq!(found, expected);
+}
+
 #[tokio::test]
 async fn shared_secrets_stay_dm_only_until_shared() {
     let world = World::new().await;
