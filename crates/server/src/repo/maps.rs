@@ -981,8 +981,9 @@ impl ImageRow {
     }
 }
 
-/// The images of a map and its layers: every one for DMs, ready ones for players (the caller has
-/// checked the map; the projector checks each layer).
+/// The images of a map and its layers: every one for DMs; for players the ready ones of the map
+/// itself and of the layers whose audience admits them, as the file query decides (the caller has
+/// checked the map; the projector checks each layer again, ADR-016).
 pub async fn images(
     exec: impl SqliteExecutor<'_>,
     viewer: &ViewerKey,
@@ -990,11 +991,17 @@ pub async fn images(
 ) -> Result<Vec<ImageRow>, sqlx::Error> {
     sqlx::query_as!(
         ImageRow,
-        r#"SELECT id AS "id: Uuid", map_id AS "map_id: Uuid", layer_id AS "layer_id?: Uuid", width, height, format,
-                  status, error, created_at
-           FROM map_images WHERE map_id = ?2 AND (?1 OR status = 'ready')
-           ORDER BY id"#,
+        r#"SELECT i.id AS "id: Uuid", i.map_id AS "map_id: Uuid", i.layer_id AS "layer_id?: Uuid", i.width, i.height,
+                  i.format, i.status, i.error, i.created_at
+           FROM map_images i
+           LEFT JOIN map_layers l ON l.id = i.layer_id AND l.map_id = i.map_id
+           WHERE i.map_id = ?3
+             AND (?1 OR (i.status = 'ready'
+                 AND (i.layer_id IS NULL OR l.audience_kind = 'all' OR (l.audience_kind = 'players'
+                     AND EXISTS (SELECT 1 FROM json_each(l.audience_players) WHERE value = ?2)))))
+           ORDER BY i.id"#,
         viewer.is_dm,
+        viewer.player,
         map
     )
     .fetch_all(exec)

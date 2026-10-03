@@ -1,6 +1,6 @@
 {
   "db_name": "SQLite",
-  "query": "SELECT id AS \"id: Uuid\", map_id AS \"map_id: Uuid\", layer_id AS \"layer_id?: Uuid\", width, height, format,\n                  status, error, created_at\n           FROM map_images WHERE map_id = ?2 AND (?1 OR status = 'ready')\n           ORDER BY id",
+  "query": "SELECT i.id AS \"id: Uuid\", i.map_id AS \"map_id: Uuid\", i.layer_id AS \"layer_id?: Uuid\", i.width, i.height,\n                  i.format, i.status, i.error, i.created_at\n           FROM map_images i\n           LEFT JOIN map_layers l ON l.id = i.layer_id AND l.map_id = i.map_id\n           WHERE i.map_id = ?3\n             AND (?1 OR (i.status = 'ready'\n                 AND (i.layer_id IS NULL OR l.audience_kind = 'all' OR (l.audience_kind = 'players'\n                     AND EXISTS (SELECT 1 FROM json_each(l.audience_players) WHERE value = ?2)))))\n           ORDER BY i.id",
   "describe": {
     "columns": [
       {
@@ -104,7 +104,7 @@
       }
     ],
     "parameters": {
-      "Right": 2
+      "Right": 3
     },
     "nullable": [
       false,
@@ -118,5 +118,5 @@
       false
     ]
   },
-  "hash": "45c0a57be3df221e14ade21c30d936028e97ca21b3b3a861f3e687b4b0d12656"
+  "hash": "1ce36e98c0ede4f524bd6587097b340dd8a970e009347cc9b9083f7aec626743"
 }

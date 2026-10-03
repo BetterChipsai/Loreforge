@@ -697,11 +697,11 @@ async fn maps_agree_with_the_visibility_rule() {
     // One open map: layers of every audience with images, and pins in every group × floor ×
     // own audience, all linking to one open page.
     let open = maps[1].1;
-    let map = maps
+    let (map, base_image) = maps
         .iter()
         .find(|m| m.2 == Aud::All && m.3 == Aud::All)
-        .unwrap()
-        .0;
+        .map(|m| (m.0, m.4))
+        .unwrap();
     let page = world
         .typed_page(open, "site", "Linked", everyone(), json!({}), None)
         .await;
@@ -777,6 +777,40 @@ async fn maps_agree_with_the_visibility_rule() {
             })
             .unwrap_or_default();
         assert_eq!(placed, expected, "{who:?} pins on the linked page");
+
+        // The map's images: the base one and those of the layers the viewer may see, both in the
+        // list SQL hands the projector (pre-filtered like every other list, ADR-016) and in the view.
+        let mut expected: BTreeSet<Uuid> = layers
+            .iter()
+            .filter(|(audience, _)| admits(*audience, who))
+            .map(|(_, image)| *image)
+            .collect();
+        expected.insert(base_image);
+        let key = if who == Who::Dm {
+            ViewerKey::dm()
+        } else {
+            ViewerKey {
+                is_dm: false,
+                player: actor.id.hyphenated().to_string(),
+            }
+        };
+        let listed: BTreeSet<Uuid> = loreforge_server::repo::maps::images(&app.db.reader, &key, map)
+            .await
+            .unwrap()
+            .into_iter()
+            .map(|row| row.id)
+            .collect();
+        assert_eq!(listed, expected, "{who:?} map images in SQL");
+        let mut shown: BTreeSet<Uuid> = view["layers"]
+            .as_array()
+            .unwrap()
+            .iter()
+            .filter_map(|layer| layer["image"]["id"].as_str())
+            .map(|id| id.parse().unwrap())
+            .collect();
+        shown.insert(view["image"]["id"].as_str().unwrap().parse().unwrap());
+        assert_eq!(shown, expected, "{who:?} map images in the view");
+
         for (audience, image) in &layers {
             let expected = if admits(*audience, who) {
                 StatusCode::OK
