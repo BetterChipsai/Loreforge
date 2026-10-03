@@ -1,1 +1,32 @@
-{}
+{
+  "open": "Search…",
+  "shortcut": "Ctrl K",
+  "title": "Search",
+  "inputLabel": "Search pages",
+  "placeholder": "Search titles and text…",
+  "filters": "Filters",
+  "kind": "Kind of page",
+  "anyKind": "All kinds",
+  "universe": "Universe",
+  "anyUniverse": "All universes",
+  "resultsLabel": "Search results",
+  "titles": "Titles",
+  "inText": "In the text",
+  "results_one": "{{count}} page found",
+  "results_other": "{{count}} pages found",
+  "hint": "Use the up and down arrow keys to choose a result, Enter to open it and Esc to close the search.",
+  "empty": "Find a page by its title or by anything written on it.",
+  "searching": "Searching…",
+  "noResults": "No pages match “{{query}}”. Check the spelling or try another word.",
+  "noResultsFiltered": "No pages match “{{query}}” with these filters.",
+  "clearFilters": "Clear filters",
+  "failed": "The search didn’t work. Check your connection and try again.",
+  "retry": "Try again",
+  "keys": {
+    "move": "to choose",
+    "enter": "Enter",
+    "open": "to open",
+    "esc": "Esc",
+    "close": "to close"
+  }
+}

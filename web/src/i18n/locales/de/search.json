@@ -1,1 +1,32 @@
-{}
+{
+  "open": "Suchen …",
+  "shortcut": "Strg K",
+  "title": "Suche",
+  "inputLabel": "Seiten durchsuchen",
+  "placeholder": "Titel und Text durchsuchen …",
+  "filters": "Filter",
+  "kind": "Seitenart",
+  "anyKind": "Alle Seitenarten",
+  "universe": "Universum",
+  "anyUniverse": "Alle Universen",
+  "resultsLabel": "Suchergebnisse",
+  "titles": "Titel",
+  "inText": "Im Text",
+  "results_one": "{{count}} Seite gefunden",
+  "results_other": "{{count}} Seiten gefunden",
+  "hint": "Mit den Pfeiltasten nach oben und unten wählst du ein Ergebnis, mit Enter öffnest du es, mit Esc schließt du die Suche.",
+  "empty": "Finde eine Seite über ihren Titel oder über alles, was auf ihr steht.",
+  "searching": "Suche läuft …",
+  "noResults": "Keine Seite passt zu „{{query}}“. Prüfe die Schreibweise oder versuch es mit einem anderen Wort.",
+  "noResultsFiltered": "Mit diesen Filtern passt keine Seite zu „{{query}}“.",
+  "clearFilters": "Filter zurücksetzen",
+  "failed": "Die Suche hat nicht geklappt. Prüfe deine Verbindung und versuch es noch einmal.",
+  "retry": "Noch einmal versuchen",
+  "keys": {
+    "move": "zum Auswählen",
+    "enter": "Enter",
+    "open": "zum Öffnen",
+    "esc": "Esc",
+    "close": "zum Schließen"
+  }
+}
