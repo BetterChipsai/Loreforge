@@ -129,6 +129,13 @@ async fn a_downloaded_backup_restores_into_an_identical_instance() {
     )
     .await;
     let map_before = world.map_view(map, &world.dm.cookie).await.unwrap();
+    // An invite still open when the backup is made (and perhaps revoked since).
+    let invite = world
+        .app
+        .post("/api/v1/invites", Some(&world.dm.cookie), json!({}))
+        .await;
+    assert_eq!(invite.status(), StatusCode::CREATED);
+    let invite = common::invite_token(&body_json(invite).await);
 
     let response = world.app.get_as("/api/v1/admin/backup", &world.dm.cookie).await;
     assert_eq!(response.status(), StatusCode::OK);
@@ -170,6 +177,26 @@ async fn a_downloaded_backup_restores_into_an_identical_instance() {
     );
     let a = common::Actor::from_sign_in(restored.login("player-a", PASSWORD).await, "player-a").await;
     let dm = common::Actor::from_sign_in(restored.login("gamemaster", PASSWORD).await, "gamemaster").await;
+    // Invite links from before the backup are void too: one revoked after it must stay revoked.
+    let listed = body_json(restored.get_as("/api/v1/invites", &dm.cookie).await).await;
+    assert_eq!(listed, json!([]));
+    assert_error(
+        restored
+            .post(
+                "/api/v1/invites/accept",
+                None,
+                json!({
+                    "token": invite,
+                    "username": "latecomer",
+                    "displayName": "Latecomer",
+                    "password": PASSWORD,
+                }),
+            )
+            .await,
+        StatusCode::BAD_REQUEST,
+        "invite_invalid",
+    )
+    .await;
     let page_after = body_json(restored.get_as(&format!("/api/v1/pages/{page}"), &a.cookie).await).await;
     assert_eq!(page_after, page_before);
     let image_after = body_bytes(

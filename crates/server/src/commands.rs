@@ -388,7 +388,7 @@ pub async fn restore(config: Config, args: RestoreArgs) -> Result<(), CommandErr
         .format(&time::format_description::well_known::Rfc3339)
         .unwrap_or_default();
     println!(
-        "Restored the backup made {made} by version {} into {}. Start the server as usual; everyone signs in again.",
+        "Restored the backup made {made} by version {} into {}. Start the server as usual; everyone signs in again. Invite and password reset links from before the backup no longer work, so create new ones if you need them.",
         manifest.version,
         config.data_dir.display()
     );

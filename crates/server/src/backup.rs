@@ -272,7 +272,8 @@ pub async fn clear_scratch(data_dir: &Path) {
 /// Unpacks a backup into `data_dir`, which must not hold an instance yet. The archive is checked
 /// entry by entry (only the expected paths, plain files and directories, nothing outside the data
 /// directory), unpacked beside the target, migrated to this version's schema, and only then moved
-/// into place. Every session in the backup is ended, so everyone signs in again.
+/// into place. Every session in the backup is ended, so everyone signs in again, and its reset
+/// and invite links no longer work.
 pub async fn restore(archive: &Path, data_dir: &Path) -> Result<Manifest, BackupError> {
     ensure_empty(data_dir)?;
     std::fs::create_dir_all(data_dir)?;
@@ -384,7 +385,9 @@ fn unpack(archive: &Path, staging: &Path) -> Result<Manifest, BackupError> {
     Ok(manifest)
 }
 
-/// Checks the restored database and ends every session it carried.
+/// Checks the restored database and voids every bearer link it carried: sessions end, and
+/// password-reset links and open invites stop working (an invite revoked after the backup was made
+/// must not come back to life).
 async fn prepare_restored(db: &Db) -> Result<(), BackupError> {
     let check: Vec<String> = sqlx::query_scalar("PRAGMA quick_check")
         .fetch_all(&db.reader)
@@ -400,6 +403,13 @@ async fn prepare_restored(db: &Db) -> Result<(), BackupError> {
     sqlx::query!("DELETE FROM password_resets")
         .execute(&mut *tx)
         .await?;
+    let now = now_ms();
+    sqlx::query!(
+        "UPDATE invites SET revoked_at = ? WHERE used_at IS NULL AND revoked_at IS NULL",
+        now
+    )
+    .execute(&mut *tx)
+    .await?;
     tx.commit().await?;
     Ok(())
 }
