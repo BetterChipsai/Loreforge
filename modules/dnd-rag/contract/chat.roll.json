@@ -1,0 +1,42 @@
+{
+  "mode": "roll",
+  "outcome": "hit",
+  "message": "You rolled 7 on Road Encounters (1d8).",
+  "lead": "Rolling on Road Encounters.",
+  "table": {
+    "id": "tables-road-encounters-78c20092-table-road-encounters-p4",
+    "name": "Road Encounters",
+    "citation": "[Tables/Road Encounters.pdf p.4]"
+  },
+  "dice": "1d8",
+  "dice_source": "stored",
+  "value": 7,
+  "value_source": "rng",
+  "status": "ok",
+  "caveat": "",
+  "rows": [
+    {
+      "lo": 7,
+      "hi": 7,
+      "key": "7",
+      "text": "A cart with a broken wheel blocks the road.",
+      "page": 4,
+      "match": true
+    }
+  ],
+  "source": {
+    "entity_id": "tables-road-encounters-78c20092-table-road-encounters-p4",
+    "page": 4
+  },
+  "options": [],
+  "excluded": [],
+  "alternatives": [
+    {
+      "card": 2,
+      "id": "tables-road-encounters-78c20092-table-night-road-encounters-p5",
+      "name": "Night Road Encounters",
+      "citation": "[Tables/Road Encounters.pdf p.5]",
+      "say": "roll the second one"
+    }
+  ]
+}

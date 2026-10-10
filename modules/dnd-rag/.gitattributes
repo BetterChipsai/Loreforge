@@ -3,3 +3,4 @@
 *.png binary
 *.pdf binary
 *.gguf binary
+*.zip binary

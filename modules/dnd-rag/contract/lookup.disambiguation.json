@@ -1,0 +1,33 @@
+{
+  "query": "ash",
+  "kind": "disambiguation",
+  "stage": "fuzzy",
+  "text": "Several entries match “ash”. Did you mean one of these?",
+  "citation": null,
+  "resolved_from": null,
+  "entity": null,
+  "candidates": [
+    {
+      "id": "example-bestiary-a34e3167-creature-ash-wyrmling-p12",
+      "name": "Ash Wyrmling",
+      "cr": 2.0,
+      "citation": "[Example Bestiary.pdf p.12]",
+      "score": 0.912,
+      "stage": "fuzzy"
+    },
+    {
+      "id": "example-bestiary-a34e3167-creature-ash-drake-p13",
+      "name": "Ash Drake",
+      "cr": 5.0,
+      "citation": "[Example Bestiary.pdf p.13]",
+      "score": 0.871,
+      "stage": "fuzzy"
+    }
+  ],
+  "data": {
+    "candidates": [
+      "Ash Wyrmling",
+      "Ash Drake"
+    ]
+  }
+}

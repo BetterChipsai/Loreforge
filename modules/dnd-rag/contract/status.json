@@ -1,0 +1,25 @@
+{
+  "version": "0.1.0",
+  "ready": true,
+  "llm": {
+    "enabled": true,
+    "model": "qwen2.5:14b-instruct-q4_K_M",
+    "available": true
+  },
+  "stats": {
+    "entities": 5,
+    "by_kind": {
+      "creature": 3,
+      "spell": 1,
+      "table": 2
+    },
+    "files": 2,
+    "needs_review": 1,
+    "passages": 24
+  },
+  "ingest": {
+    "running": null,
+    "queued": 0
+  },
+  "max_upload_mb": 1536
+}

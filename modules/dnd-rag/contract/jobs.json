@@ -1,0 +1,26 @@
+{
+  "jobs": [
+    {
+      "id": "3f2a9c1b7d4e",
+      "status": "done",
+      "files": [
+        "New Grimoire.pdf"
+      ],
+      "entities": 42,
+      "error": null,
+      "created_at": 1791590400000,
+      "finished_at": 1791590521000
+    },
+    {
+      "id": "0b8e6d2c5a91",
+      "status": "error",
+      "files": [
+        "Broken Scan.pdf"
+      ],
+      "entities": null,
+      "error": "The PDF could not be opened.",
+      "created_at": 1791504000000,
+      "finished_at": 1791504003000
+    }
+  ]
+}

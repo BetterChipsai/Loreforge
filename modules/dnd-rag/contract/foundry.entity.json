@@ -1,0 +1,26 @@
+{
+  "name": "Ash Wyrmling",
+  "type": "npc",
+  "system": {
+    "attributes": {
+      "ac": {
+        "flat": 14,
+        "calc": "natural"
+      },
+      "hp": {
+        "value": 22,
+        "max": 22,
+        "formula": "4d6 + 8"
+      }
+    },
+    "details": {
+      "cr": 2,
+      "type": {
+        "value": "dragon"
+      }
+    }
+  },
+  "flags": {
+    "loreforge-fixture": true
+  }
+}

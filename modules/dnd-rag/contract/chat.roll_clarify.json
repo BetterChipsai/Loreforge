@@ -1,0 +1,44 @@
+{
+  "mode": "roll",
+  "outcome": "clarify",
+  "message": "Several tables fit. Which one should I roll on?",
+  "lead": "",
+  "table": null,
+  "dice": "",
+  "dice_source": "stored",
+  "value": null,
+  "value_source": "rng",
+  "status": "",
+  "caveat": "",
+  "rows": [],
+  "source": null,
+  "options": [
+    {
+      "id": "tables-road-encounters-78c20092-table-road-encounters-p4",
+      "name": "Road Encounters",
+      "citation": "[Tables/Road Encounters.pdf p.4]",
+      "die": "1d8",
+      "preview": "A merchant asks for directions to the nearest town.",
+      "rollable": true,
+      "note": ""
+    },
+    {
+      "id": "tables-road-encounters-78c20092-table-night-road-encounters-p5",
+      "name": "Night Road Encounters",
+      "citation": "[Tables/Road Encounters.pdf p.5]",
+      "die": "1d6",
+      "preview": "Lanterns bob in the distance, then go out.",
+      "rollable": true,
+      "note": ""
+    }
+  ],
+  "excluded": [
+    {
+      "id": "tables-road-encounters-78c20092-table-road-names-p9",
+      "name": "Road Names",
+      "citation": "[Tables/Road Encounters.pdf p.9]",
+      "why": "the dice column is unreadable"
+    }
+  ],
+  "alternatives": []
+}

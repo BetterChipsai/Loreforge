@@ -1,0 +1,28 @@
+{
+  "query": "ash wyrmling swim speed",
+  "kind": "field",
+  "stage": "exact",
+  "text": "Ash Wyrmling: the statblock lists no swim speed (Speed 30 ft., fly 60 ft.).",
+  "citation": "[Example Bestiary.pdf p.12]",
+  "resolved_from": "ash wyrmling",
+  "entity": {
+    "id": "example-bestiary-a34e3167-creature-ash-wyrmling-p12",
+    "name": "Ash Wyrmling",
+    "kind": "creature",
+    "cr": 2.0,
+    "provenance": "digital",
+    "needs_review": false,
+    "pages": [
+      12
+    ],
+    "source_pdf": "Example Bestiary.pdf",
+    "book_id": "example-bestiary-a34e3167",
+    "exportable": true
+  },
+  "candidates": [],
+  "data": {
+    "entity": "Ash Wyrmling",
+    "field": "speed.swim",
+    "value": null
+  }
+}

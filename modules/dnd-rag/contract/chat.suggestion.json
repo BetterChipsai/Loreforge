@@ -1,0 +1,29 @@
+{
+  "mode": "suggestion",
+  "kind": "suggestion",
+  "reply": "Two creatures from your library fit a fiery ambush for a level 3 party.",
+  "query_used": "fire creature ambush low level",
+  "suggestions": [
+    {
+      "id": "example-bestiary-a34e3167-creature-ash-wyrmling-p12",
+      "name": "Ash Wyrmling",
+      "kind": "creature",
+      "cr": 2.0,
+      "citation": "[Example Bestiary.pdf p.12]",
+      "reason": "Its Cinder Breath suits an ambush from cover.",
+      "summary": "Small dragon, CR 2",
+      "needs_review": false
+    },
+    {
+      "id": "example-bestiary-a34e3167-creature-cinder-wisp-p14",
+      "name": "Cinder Wisp",
+      "kind": "creature",
+      "cr": 0.5,
+      "citation": "[Example Bestiary.pdf p.14]",
+      "reason": "Several wisps can harry the party.",
+      "summary": "Tiny elemental, CR 1/2",
+      "needs_review": true
+    }
+  ],
+  "roll": null
+}

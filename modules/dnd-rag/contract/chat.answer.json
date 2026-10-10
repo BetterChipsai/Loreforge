@@ -1,0 +1,19 @@
+{
+  "mode": "answer",
+  "kind": "answer",
+  "text": "An ash wyrmling's Cinder Breath recharges on a 5 or 6 [Example Bestiary.pdf p.12]. Creatures caught in the cone make a DC 12 Constitution save [Example Bestiary.pdf p.12–13].\n\nSources:\n[Example Bestiary.pdf p.12–13]",
+  "sources": [
+    {
+      "citation": "[Example Bestiary.pdf p.12]",
+      "source_pdf": "Example Bestiary.pdf",
+      "book_id": "example-bestiary-a34e3167",
+      "page": 12
+    },
+    {
+      "citation": "[Example Bestiary.pdf p.13]",
+      "source_pdf": "Example Bestiary.pdf",
+      "book_id": "example-bestiary-a34e3167",
+      "page": 13
+    }
+  ]
+}
