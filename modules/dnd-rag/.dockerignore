@@ -1,12 +1,16 @@
+# The build context is the source, config, scripts, tests and contract/ — never data,
+# models, reports, a local virtualenv or secrets.
 .git
 .venv
 venv
-__pycache__
-*.pyc
-data/pdfs
-data/index
-models
-reports
+**/__pycache__
+**/*.py[cod]
 .pytest_cache
 .mypy_cache
 .ruff_cache
+data
+models
+reports
+.env
+.env.*
+**/*.part
