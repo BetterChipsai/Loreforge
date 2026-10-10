@@ -18,6 +18,8 @@ pub mod labels;
 pub mod maps;
 pub mod pages;
 pub mod policy;
+#[cfg(feature = "rag")]
+pub mod rag;
 pub mod relations;
 pub mod richtext;
 pub mod sheets;

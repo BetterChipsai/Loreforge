@@ -1,0 +1,525 @@
+//! Sourcebooks (the optional DnD RAG module, feature `rag`): the DM's own rulebook library.
+//!
+//! The library is the DM's private reference, never world content: players don't see it at all,
+//! and neither does a DM viewing as a player. A handler can only send its views with a
+//! [`RagGrant`], which only a DM's own session gets, and only the module's view types can be
+//! projected with it ([`RagView`] is sealed).
+//!
+//! The views mirror the RAG service's contract (`modules/dnd-rag/contract/`) in camelCase. The
+//! server converts the service's answers into them field by field, so nothing the service adds
+//! (its session ids, its own source URLs, free-form debug data) can pass through.
+
+use std::collections::BTreeMap;
+
+use serde::Serialize;
+use time::OffsetDateTime;
+
+use crate::accounts::NotPermitted;
+use crate::viewer::Viewer;
+use crate::visibility::Projected;
+
+/// Proof that the viewer may use the Sourcebooks module.
+#[derive(Debug)]
+pub struct RagGrant {
+    _private: (),
+}
+
+/// Issues a [`RagGrant`] to a DM. The server resolves a DM viewing as a player to that player, so
+/// view-as never gets one.
+pub fn authorize_rag(viewer: &Viewer) -> Result<RagGrant, NotPermitted> {
+    viewer.require_dm().map(|()| RagGrant { _private: () })
+}
+
+mod sealed {
+    pub trait Sealed {}
+}
+
+/// The module's view types: the only ones [`project_rag`] accepts. Sealed.
+pub trait RagView: sealed::Sealed {}
+
+macro_rules! rag_views {
+    ($($ty:ty),* $(,)?) => {
+        $(
+            impl sealed::Sealed for $ty {}
+            impl RagView for $ty {}
+        )*
+    };
+}
+
+rag_views!(
+    RagStatusView,
+    RagLookupView,
+    RagEntityView,
+    RagTurnView,
+    RagJobView,
+    Vec<RagJobView>,
+);
+
+/// A Sourcebooks view, for the DM holding the grant.
+pub fn project_rag<T: RagView>(_grant: &RagGrant, view: T) -> Projected<T> {
+    Projected::new(view)
+}
+
+// ---- status -------------------------------------------------------------------------------------
+
+/// Whether the module is set up and its service is up, and what the library holds.
+#[derive(Debug, Clone, PartialEq, Serialize)]
+#[cfg_attr(feature = "openapi", derive(utoipa::ToSchema))]
+#[serde(rename_all = "camelCase")]
+pub struct RagStatusView {
+    /// Whether `RAG_URL` and `RAG_TOKEN` are set. When not, nothing else is asked of the service.
+    pub configured: bool,
+    /// Whether the service answered (with the right token).
+    pub reachable: bool,
+    /// Whether the service has loaded its index. Until it has, lookups and chat answer 503.
+    pub ready: bool,
+    /// The service's version.
+    #[serde(skip_serializing_if = "Option::is_none")]
+    pub version: Option<String>,
+    pub llm: RagLlmView,
+    /// What the library holds; absent until the index is loaded.
+    #[serde(skip_serializing_if = "Option::is_none")]
+    pub stats: Option<RagStatsView>,
+    pub ingest: RagIngestView,
+    /// The largest book upload accepted, in MiB: the smaller of `RAG_MAX_UPLOAD_MB` and the
+    /// service's own limit. 0 while the module isn't configured.
+    pub max_upload_mb: u64,
+}
+
+/// The language model behind chat.
+#[derive(Debug, Clone, PartialEq, Eq, Default, Serialize)]
+#[cfg_attr(feature = "openapi", derive(utoipa::ToSchema))]
+#[serde(rename_all = "camelCase")]
+pub struct RagLlmView {
+    pub enabled: bool,
+    #[serde(skip_serializing_if = "Option::is_none")]
+    pub model: Option<String>,
+    /// Whether the model answered recently.
+    pub available: bool,
+}
+
+#[derive(Debug, Clone, PartialEq, Eq, Default, Serialize)]
+#[cfg_attr(feature = "openapi", derive(utoipa::ToSchema))]
+#[serde(rename_all = "camelCase")]
+pub struct RagStatsView {
+    pub entities: u64,
+    /// Entities per kind (`creature`, `spell`, …).
+    pub by_kind: BTreeMap<String, u64>,
+    /// Books in the library.
+    pub files: u64,
+    /// Entities whose text should be checked against the page (OCR).
+    pub needs_review: u64,
+    pub passages: u64,
+}
+
+#[derive(Debug, Clone, PartialEq, Eq, Default, Serialize)]
+#[cfg_attr(feature = "openapi", derive(utoipa::ToSchema))]
+#[serde(rename_all = "camelCase")]
+pub struct RagIngestView {
+    /// The id of the job being processed, if any.
+    #[serde(skip_serializing_if = "Option::is_none")]
+    pub running: Option<String>,
+    /// Jobs waiting.
+    pub queued: u64,
+}
+
+// ---- lookup and entities ------------------------------------------------------------------------
+
+/// The answer to a lookup: a statblock, one field of one, a disambiguation or nothing found. It
+/// never involves the language model.
+#[derive(Debug, Clone, PartialEq, Serialize)]
+#[cfg_attr(feature = "openapi", derive(utoipa::ToSchema))]
+#[serde(rename_all = "camelCase")]
+pub struct RagLookupView {
+    /// The query as the service understood it.
+    pub query: String,
+    pub kind: RagLookupKind,
+    /// How it matched (`exact`, `fuzzy`, `semantic`, …).
+    pub stage: String,
+    /// The answer, verbatim from the book where it quotes one.
+    pub text: String,
+    /// Where the answer comes from, as `[book.pdf p.N]`.
+    #[serde(skip_serializing_if = "Option::is_none")]
+    pub citation: Option<String>,
+    /// The name the query was resolved to.
+    #[serde(skip_serializing_if = "Option::is_none")]
+    pub resolved_from: Option<String>,
+    /// The matched entity.
+    #[serde(skip_serializing_if = "Option::is_none")]
+    pub entity: Option<RagEntitySummary>,
+    /// Near matches, best first.
+    pub candidates: Vec<RagCandidate>,
+}
+
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize)]
+#[cfg_attr(feature = "openapi", derive(utoipa::ToSchema))]
+#[serde(rename_all = "camelCase")]
+pub enum RagLookupKind {
+    Statblock,
+    Field,
+    Faceted,
+    Disambiguation,
+    NotFound,
+    /// A kind this version doesn't know yet.
+    Unknown,
+}
+
+/// One entity of the library: a creature, spell, item, table, ….
+#[derive(Debug, Clone, PartialEq, Serialize)]
+#[cfg_attr(feature = "openapi", derive(utoipa::ToSchema))]
+#[serde(rename_all = "camelCase")]
+pub struct RagEntitySummary {
+    pub id: String,
+    pub name: String,
+    /// `creature`, `spell`, `item`, `subclass`, `feat`, `table`, ….
+    pub kind: String,
+    /// Challenge rating, for creatures.
+    #[serde(skip_serializing_if = "Option::is_none")]
+    pub cr: Option<f64>,
+    pub provenance: RagProvenance,
+    /// Whether the text came from OCR and should be checked against the page.
+    pub needs_review: bool,
+    /// The pages it is printed on.
+    pub pages: Vec<u32>,
+    /// The book's file name.
+    pub source_pdf: String,
+    pub book_id: String,
+    /// Whether it can be exported for Foundry VTT.
+    pub exportable: bool,
+}
+
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize)]
+#[cfg_attr(feature = "openapi", derive(utoipa::ToSchema))]
+#[serde(rename_all = "camelCase")]
+pub enum RagProvenance {
+    /// Read from the PDF's text layer.
+    Digital,
+    /// Read from a scan.
+    OcrDerived,
+    Unknown,
+}
+
+/// A near match of a lookup.
+#[derive(Debug, Clone, PartialEq, Serialize)]
+#[cfg_attr(feature = "openapi", derive(utoipa::ToSchema))]
+#[serde(rename_all = "camelCase")]
+pub struct RagCandidate {
+    pub id: String,
+    pub name: String,
+    #[serde(skip_serializing_if = "Option::is_none")]
+    pub cr: Option<f64>,
+    pub citation: String,
+    pub score: f64,
+    pub stage: String,
+}
+
+/// An entity with its verbatim text.
+#[derive(Debug, Clone, PartialEq, Serialize)]
+#[cfg_attr(feature = "openapi", derive(utoipa::ToSchema))]
+#[serde(rename_all = "camelCase")]
+pub struct RagEntityView {
+    pub entity: RagEntitySummary,
+    /// The statblock or entry as printed.
+    pub text: String,
+    pub citation: String,
+}
+
+// ---- chat ---------------------------------------------------------------------------------------
+
+/// One answer in a conversation, by `mode`: an answer from the books, suggestions from the
+/// library, or a roll on a table. Each variant carries a single-value `mode` tag, so the generated
+/// TypeScript is a discriminated union.
+#[derive(Debug, Clone, PartialEq, Serialize)]
+#[cfg_attr(feature = "openapi", derive(utoipa::ToSchema))]
+#[serde(tag = "mode", rename_all = "camelCase")]
+pub enum RagTurnView {
+    Answer(Box<RagAnswerTurn>),
+    Suggestion(Box<RagSuggestionTurn>),
+    Roll(Box<RagRoll>),
+}
+
+/// An answer drawn from the books.
+#[derive(Debug, Clone, PartialEq, Eq, Serialize)]
+#[cfg_attr(feature = "openapi", derive(utoipa::ToSchema))]
+#[serde(rename_all = "camelCase")]
+pub struct RagAnswerTurn {
+    pub kind: RagAnswerKind,
+    /// The answer, with citation markers like `[book.pdf p.12]`.
+    pub text: String,
+    pub sources: Vec<RagSource>,
+}
+
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize)]
+#[cfg_attr(feature = "openapi", derive(utoipa::ToSchema))]
+#[serde(rename_all = "camelCase")]
+pub enum RagAnswerKind {
+    Answer,
+    NotFound,
+    Unknown,
+}
+
+/// A page an answer cites.
+#[derive(Debug, Clone, PartialEq, Eq, Serialize)]
+#[cfg_attr(feature = "openapi", derive(utoipa::ToSchema))]
+#[serde(rename_all = "camelCase")]
+pub struct RagSource {
+    pub citation: String,
+    pub source_pdf: String,
+    pub book_id: String,
+    #[serde(skip_serializing_if = "Option::is_none")]
+    pub page: Option<u32>,
+}
+
+/// Entities from the library that fit what the DM asked for.
+#[derive(Debug, Clone, PartialEq, Serialize)]
+#[cfg_attr(feature = "openapi", derive(utoipa::ToSchema))]
+#[serde(rename_all = "camelCase")]
+pub struct RagSuggestionTurn {
+    pub kind: RagSuggestionKind,
+    pub reply: String,
+    /// The search the suggestions came from.
+    pub query_used: String,
+    pub suggestions: Vec<RagSuggestion>,
+    /// A roll on the best-fitting table, when one was made.
+    #[serde(skip_serializing_if = "Option::is_none")]
+    pub roll: Option<RagRoll>,
+}
+
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize)]
+#[cfg_attr(feature = "openapi", derive(utoipa::ToSchema))]
+#[serde(rename_all = "camelCase")]
+pub enum RagSuggestionKind {
+    Suggestion,
+    NotFound,
+    Unknown,
+}
+
+#[derive(Debug, Clone, PartialEq, Serialize)]
+#[cfg_attr(feature = "openapi", derive(utoipa::ToSchema))]
+#[serde(rename_all = "camelCase")]
+pub struct RagSuggestion {
+    pub id: String,
+    pub name: String,
+    pub kind: String,
+    #[serde(skip_serializing_if = "Option::is_none")]
+    pub cr: Option<f64>,
+    pub citation: String,
+    /// Why it fits.
+    pub reason: String,
+    pub summary: String,
+    pub needs_review: bool,
+}
+
+/// A roll on a table, or a question back about which table.
+#[derive(Debug, Clone, PartialEq, Eq, Serialize)]
+#[cfg_attr(feature = "openapi", derive(utoipa::ToSchema))]
+#[serde(rename_all = "camelCase")]
+pub struct RagRoll {
+    pub outcome: RagRollOutcome,
+    pub message: String,
+    /// Shown before the result: which table, what was not counted.
+    pub lead: String,
+    #[serde(skip_serializing_if = "Option::is_none")]
+    pub table: Option<RagRollTable>,
+    /// The dice rolled, e.g. `1d8`.
+    pub dice: String,
+    /// Where the dice came from (`stored`, …).
+    pub dice_source: String,
+    #[serde(skip_serializing_if = "Option::is_none")]
+    pub value: Option<i64>,
+    /// Who rolled: `rng`, or `user` for a roll the DM gave.
+    pub value_source: String,
+    pub status: String,
+    pub caveat: String,
+    pub rows: Vec<RagRollRow>,
+    /// The page to show next to the result.
+    #[serde(skip_serializing_if = "Option::is_none")]
+    pub source: Option<RagRollSource>,
+    /// Tables to choose from (outcome `clarify`).
+    pub options: Vec<RagRollOption>,
+    /// Tables that fit but were not counted, and why.
+    pub excluded: Vec<RagRollExcluded>,
+    /// Other tables the DM can ask for instead.
+    pub alternatives: Vec<RagRollAlternative>,
+}
+
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize)]
+#[cfg_attr(feature = "openapi", derive(utoipa::ToSchema))]
+#[serde(rename_all = "camelCase")]
+pub enum RagRollOutcome {
+    Hit,
+    UnreliableText,
+    Missing,
+    Ambiguous,
+    Refused,
+    Clarify,
+    NotFound,
+    NotRolled,
+    Unknown,
+}
+
+#[derive(Debug, Clone, PartialEq, Eq, Serialize)]
+#[cfg_attr(feature = "openapi", derive(utoipa::ToSchema))]
+#[serde(rename_all = "camelCase")]
+pub struct RagRollTable {
+    pub id: String,
+    pub name: String,
+    pub citation: String,
+}
+
+#[derive(Debug, Clone, PartialEq, Eq, Serialize)]
+#[cfg_attr(feature = "openapi", derive(utoipa::ToSchema))]
+#[serde(rename_all = "camelCase")]
+pub struct RagRollRow {
+    pub lo: i64,
+    pub hi: i64,
+    /// The range as printed, e.g. `96–00`.
+    pub key: String,
+    pub text: String,
+    #[serde(skip_serializing_if = "Option::is_none")]
+    pub page: Option<u32>,
+    /// Whether this row is the one the roll landed on.
+    #[serde(rename = "match")]
+    pub matched: bool,
+}
+
+/// The entity, and the page of it, a roll's table is on: the client fetches its picture from
+/// `/rag/entities/{entityId}/source?page=…`.
+#[derive(Debug, Clone, PartialEq, Eq, Serialize)]
+#[cfg_attr(feature = "openapi", derive(utoipa::ToSchema))]
+#[serde(rename_all = "camelCase")]
+pub struct RagRollSource {
+    pub entity_id: String,
+    #[serde(skip_serializing_if = "Option::is_none")]
+    pub page: Option<u32>,
+}
+
+#[derive(Debug, Clone, PartialEq, Eq, Serialize)]
+#[cfg_attr(feature = "openapi", derive(utoipa::ToSchema))]
+#[serde(rename_all = "camelCase")]
+pub struct RagRollOption {
+    pub id: String,
+    pub name: String,
+    pub citation: String,
+    pub die: String,
+    /// The table's first row, to tell apart tables with the same name.
+    pub preview: String,
+    pub rollable: bool,
+    pub note: String,
+}
+
+#[derive(Debug, Clone, PartialEq, Eq, Serialize)]
+#[cfg_attr(feature = "openapi", derive(utoipa::ToSchema))]
+#[serde(rename_all = "camelCase")]
+pub struct RagRollExcluded {
+    pub id: String,
+    pub name: String,
+    pub citation: String,
+    pub why: String,
+}
+
+#[derive(Debug, Clone, PartialEq, Eq, Serialize)]
+#[cfg_attr(feature = "openapi", derive(utoipa::ToSchema))]
+#[serde(rename_all = "camelCase")]
+pub struct RagRollAlternative {
+    /// Its number among the alternatives, as the DM can refer to it.
+    pub card: u32,
+    pub id: String,
+    pub name: String,
+    pub citation: String,
+    /// What to say to roll on it instead.
+    pub say: String,
+}
+
+// ---- ingest jobs --------------------------------------------------------------------------------
+
+/// A book upload being read into the library.
+#[derive(Debug, Clone, PartialEq, Eq, Serialize)]
+#[cfg_attr(feature = "openapi", derive(utoipa::ToSchema))]
+#[serde(rename_all = "camelCase")]
+pub struct RagJobView {
+    pub id: String,
+    pub status: RagJobStatus,
+    /// The books' file names.
+    pub files: Vec<String>,
+    /// How many entities it added, once done.
+    #[serde(skip_serializing_if = "Option::is_none")]
+    pub entities: Option<u64>,
+    /// Why it failed.
+    #[serde(skip_serializing_if = "Option::is_none")]
+    pub error: Option<String>,
+    #[serde(with = "time::serde::rfc3339")]
+    pub created_at: OffsetDateTime,
+    #[serde(
+        skip_serializing_if = "Option::is_none",
+        with = "time::serde::rfc3339::option"
+    )]
+    pub finished_at: Option<OffsetDateTime>,
+}
+
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize)]
+#[cfg_attr(feature = "openapi", derive(utoipa::ToSchema))]
+#[serde(rename_all = "camelCase")]
+pub enum RagJobStatus {
+    Queued,
+    Running,
+    Done,
+    Error,
+    Unknown,
+}
+
+#[cfg(test)]
+mod tests {
+    use uuid::Uuid;
+
+    use super::*;
+    use crate::accounts::Role;
+
+    #[test]
+    fn only_dms_get_a_grant() {
+        assert!(authorize_rag(&Viewer::new(Uuid::nil(), Role::Dm)).is_ok());
+        assert_eq!(
+            authorize_rag(&Viewer::new(Uuid::nil(), Role::Player)).err(),
+            Some(NotPermitted)
+        );
+    }
+
+    #[test]
+    fn a_dm_viewing_as_a_player_gets_no_grant() {
+        // The server resolves view-as to the player's own viewer before anything is authorized.
+        let player = Uuid::from_u128(7);
+        let viewing_as = Viewer::new(player, Role::Player);
+        assert_eq!(authorize_rag(&viewing_as).err(), Some(NotPermitted));
+    }
+
+    #[test]
+    fn turns_are_tagged_by_mode() {
+        let turn = RagTurnView::Answer(Box::new(RagAnswerTurn {
+            kind: RagAnswerKind::NotFound,
+            text: "Nothing.".to_owned(),
+            sources: Vec::new(),
+        }));
+        assert_eq!(
+            serde_json::to_value(&turn).ok(),
+            Some(
+                serde_json::json!({"mode": "answer", "kind": "notFound", "text": "Nothing.", "sources": []})
+            )
+        );
+    }
+
+    #[test]
+    fn a_roll_row_says_match() {
+        let row = RagRollRow {
+            lo: 7,
+            hi: 7,
+            key: "7".to_owned(),
+            text: "A cart.".to_owned(),
+            page: None,
+            matched: true,
+        };
+        assert_eq!(
+            serde_json::to_value(&row).ok(),
+            Some(serde_json::json!({"lo": 7, "hi": 7, "key": "7", "text": "A cart.", "match": true}))
+        );
+    }
+}
