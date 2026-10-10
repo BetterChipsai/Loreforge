@@ -99,6 +99,7 @@
   },
   "roll": {
     "label": "Roll on a table",
+    "labelNamed": "Roll on {{name}}",
     "dice": "Rolled {{dice}}",
     "byYou": "Your roll",
     "landed": "Rolled",
@@ -146,6 +147,7 @@
     "books": "Books",
     "passages": "Passages",
     "needsReview": "Entries to check against the page",
+    "kindCount": "{{kind}}: {{number}}",
     "byKind": "Entries by kind",
     "foundryTitle": "Foundry VTT",
     "foundryBody": "Download every book’s entries as Foundry VTT (dnd5e) documents: one file per book, zipped.",

@@ -99,6 +99,7 @@
   },
   "roll": {
     "label": "Wurf auf einer Tabelle",
+    "labelNamed": "Wurf auf {{name}}",
     "dice": "Gewürfelt: {{dice}}",
     "byYou": "Dein Wurf",
     "landed": "Gewürfelt",
@@ -146,6 +147,7 @@
     "books": "Bücher",
     "passages": "Textabschnitte",
     "needsReview": "Mit der Seite abzugleichende Einträge",
+    "kindCount": "{{kind}}: {{number}}",
     "byKind": "Einträge nach Art",
     "foundryTitle": "Foundry VTT",
     "foundryBody": "Lade die Einträge aller Bücher als Foundry-VTT-Dokumente (dnd5e) herunter: eine Datei pro Buch, gezippt.",
