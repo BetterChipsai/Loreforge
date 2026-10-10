@@ -1,0 +1,109 @@
+"""LanceDB vector store (embedded, no server). Two tables per the plan:
+`name` (name + aliases vector) and `body` (descriptive text vector).
+Cosine similarity; upsert by entity_id so re-ingest replaces cleanly.
+"""
+from __future__ import annotations
+
+from datetime import timedelta
+from pathlib import Path
+
+import numpy as np
+import pyarrow as pa
+
+from src.config import Config
+from src.logging_setup import get_logger
+
+log = get_logger(__name__)
+
+
+def _schema(dim: int) -> pa.Schema:
+    return pa.schema([
+        pa.field("entity_id", pa.string()),
+        pa.field("text", pa.string()),
+        pa.field("vector", pa.list_(pa.float32(), dim)),
+    ])
+
+
+class VectorStore:
+    def __init__(self, cfg: Config):
+        import lancedb
+
+        self.dim = cfg.models.embedding.dim
+        path = Path(cfg.index_dir) / "lancedb"
+        path.mkdir(parents=True, exist_ok=True)
+        self.db = lancedb.connect(str(path))
+        self.tables = {}
+        # "passage" holds page-text chunks (entity_id column carries the passage id).
+        for name in ("name", "body", "passage"):
+            if name in self.db.table_names():
+                self.tables[name] = self.db.open_table(name)
+            else:
+                self.tables[name] = self.db.create_table(name, schema=_schema(self.dim))
+
+    def delete_entities(self, entity_ids: list[str]) -> None:
+        if not entity_ids:
+            return
+        ids = ",".join(f"'{i}'" for i in entity_ids)
+        for name, tbl in self.tables.items():
+            if name == "passage":            # passages keyed by their own ids; cleared separately
+                continue
+            tbl.delete(f"entity_id IN ({ids})")
+
+    def delete_passages(self, passage_ids: list[str]) -> None:
+        if not passage_ids:
+            return
+        ids = ",".join(f"'{i}'" for i in passage_ids)
+        self.tables["passage"].delete(f"entity_id IN ({ids})")
+
+    def add(self, table: str, rows: list[tuple[str, str, np.ndarray]]) -> None:
+        """rows = [(entity_id, text, vector), ...]"""
+        if not rows:
+            return
+        data = [{"entity_id": eid, "text": txt, "vector": vec.tolist()}
+                for eid, txt, vec in rows]
+        self.tables[table].add(data)
+
+    def search(self, table: str, query: np.ndarray, k: int) -> list[tuple[str, float]]:
+        res = (self.tables[table].search(query.tolist())
+               .metric("cosine").limit(k).to_list())
+        # cosine distance -> similarity
+        return [(r["entity_id"], 1.0 - float(r["_distance"])) for r in res]
+
+    def fetch(self, table: str, ids: list[str]) -> dict[str, np.ndarray]:
+        """Stored vectors by id -> {id: vector}, so retrieval scores text without re-encoding
+        it. Ids with no row are left out."""
+        ids = list(dict.fromkeys(i for i in ids if i))
+        out: dict[str, np.ndarray] = {}
+        for k in range(0, len(ids), 500):                # bounded IN-lists
+            part = ids[k:k + 500]
+            quoted = ",".join("'" + i.replace("'", "''") + "'" for i in part)
+            res = (self.tables[table].search().where(f"entity_id IN ({quoted})")
+                   .select(["entity_id", "vector"]).limit(4 * len(part)).to_arrow())
+            if res.num_rows:
+                vecs = res.column("vector").combine_chunks().flatten().to_numpy()
+                vecs = vecs.reshape(res.num_rows, -1).astype(np.float32)
+                out.update(zip(res.column("entity_id").to_pylist(), vecs, strict=True))
+        return out
+
+    def optimize(self) -> None:
+        """Compact every table into few fragments and drop superseded versions. Each add/delete
+        writes a new fragment + manifest; without compaction a full ingest leaves ~1000 fragments
+        per table, and every later delete and search scans them all — very slow when the index
+        sits on a bind-mounted host folder."""
+        for name, tbl in self.tables.items():
+            try:
+                tbl.optimize(cleanup_older_than=timedelta(0))
+            except Exception as exc:  # noqa: BLE001 — an optimization, never a failure
+                log.warning("vector table %s optimize failed: %s", name, exc)
+
+    def reset(self, tables: tuple[str, ...] | None = None) -> None:
+        """Drop and recreate tables empty — all of them by default (clean-slate rebuild)."""
+        for name in tables or tuple(self.tables):
+            self.db.drop_table(name, ignore_missing=True)
+            self.tables[name] = self.db.create_table(name, schema=_schema(self.dim))
+
+    def count(self, table: str = "body") -> int:
+        try:
+            return self.tables[table].count_rows()
+        except Exception:
+            return 0

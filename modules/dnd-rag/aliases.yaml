@@ -1,0 +1,10 @@
+# Editable alias table. Maps alternative names/spellings to a canonical entity name.
+# Generated aliases (plurals, "Dragon, Apple" inversions) are added automatically
+# during ingest; entries here are your manual overrides and cross-lingual names.
+#
+# Format:  "<alias>": "<canonical name>"
+aliases:
+  # German closed compounds (Apfel+Drache) that bge-m3 does not split well.
+  # English cross-lingual (e.g. "Apple Dragon") resolves via embeddings without this.
+  "Apfeldrache": "Apple Tree Dragon"
+  "Apfel Drache": "Apple Tree Dragon"

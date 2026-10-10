@@ -1,0 +1,193 @@
+# ============================================================================
+# D&D 5e Homebrew RAG — central configuration.
+# Every threshold and model is here so you can tune without touching code.
+# Paths are POSIX / container-relative (this project runs on Linux only).
+# ============================================================================
+
+paths:
+  pdf_dir: data/pdfs          # drop your PDFs here
+  index_dir: data/index       # sqlite + lancedb live here
+  cache_dir: data/index/cache # parser output cache, keyed on (sha256, parser, version)
+  models_dir: models          # fetched weights (offline)
+  reports_dir: reports        # ingest_report.md, parser_diff.md, parser_bakeoff.md
+
+logging:
+  level: INFO                 # logs go to stdout (systemd/container friendly)
+  json: false
+
+# ---------------------------------------------------------------------------
+# Ingestion / parsing
+# ---------------------------------------------------------------------------
+# Strategy (from the Phase-1 bake-off): PyMuPDF is the PRIMARY text source — it
+# preserves statblock label<->value adjacency, has zero fidelity errors, and is ~60x
+# faster than Docling, which fragments stat boxes. Image-only / corrupt-text pages are
+# re-parsed with the VLM (granite-docling on GPU), falling back to OCR (Tesseract).
+ingest:
+  default_parser: pymupdf     # pymupdf | docling | marker  (primary text source)
+  # Parser used to re-read pages the router marks image-only or corrupt-text.
+  # OCR is the practical bulk default (granite VLM is ~60s/page — set docling_vlm for
+  # targeted re-ingest of specific scanned files where OCR quality is insufficient).
+  image_page_parser: ocr            # docling_vlm | ocr
+  image_page_fallback: ocr          # used if image_page_parser errors/unavailable
+  # Per-file overrides win over default_parser. Key = pdf filename (exact).
+  # Use "docling" for a file whose value is in complex tables.
+  per_file: {}
+  #   "Some Table-Heavy Book.pdf": docling
+  dedupe_variants: true        # keep one canonical per book (Spread/Digital/Print/… variants) -> reports/duplicates.md
+  dedupe_min_overlap: 0.15     # name-set Jaccard safety guard before suppressing a same-stem file
+  dedupe_min_text_overlap: 0.6 # ...or this share of the smaller file's page text is the other's
+
+  # Text-quality router: decides digital-trusted vs VLM-primary per page.
+  router:
+    min_chars_per_page: 120       # below -> treat page as image-only (OCR/VLM)
+    min_dict_word_ratio: 0.55     # fraction of tokens that are real words; below -> corrupt text layer
+    dict_sample_tokens: 400       # tokens sampled per page for the ratio
+
+  ocr:
+    languages: [eng, deu]         # Tesseract language packs
+    enabled: true
+
+  # Anti-hallucination fidelity gate (LLM/VLM output vs PyMuPDF reference)
+  fidelity_gate:
+    enabled: true
+    numeric_fields_are_errors: true   # AC/HP/CR/abilities/speeds/damage mismatch = error, not warning
+    proper_noun_check: true
+
+# ---------------------------------------------------------------------------
+# Models (all resolved from paths.models_dir at runtime; HF_HUB_OFFLINE=1)
+# ---------------------------------------------------------------------------
+models:
+  embedding:
+    repo: BAAI/bge-m3           # multilingual dense, strong on short names
+    local_dir: bge-m3
+    dim: 1024
+    max_seq_len: 512
+    query_prefix: ""            # bge-m3 needs no instruction prefix
+  reranker:
+    repo: BAAI/bge-reranker-v2-m3
+    local_dir: bge-reranker-v2-m3
+  vlm:
+    # docling VLM pipeline model (reads in-image content)
+    name: granite_docling
+  llm:
+    # Guarded text LLM (local Ollama; start it with `--profile llm`). When the server is
+    # unreachable every feature degrades to retrieval-only, so enabling it is always safe.
+    enabled: true
+    backend: ollama            # ollama | llamacpp (both HTTP, localhost/in-network only)
+    base_url: http://ollama:11434
+    model: qwen2.5:14b-instruct-q4_K_M   # 14B config path (needs CPU offload on 8GB GPU)
+    num_ctx: 8192              # ~5 books of context; with Ollama's q8_0 KV cache + flash attention
+                               # (docker-compose.yml) it costs ~17% vs 4096 on an 8 GB GPU
+    num_predict: 800           # answer-length cap (~160 s worst case at ~5 tok/s); answers run ~650
+    temperature: 0.0
+    keep_alive: 30m            # keep the model loaded between chat turns (Ollama default: 5m)
+    timeout_s: 300             # covers a cold model load + generation
+
+# ---------------------------------------------------------------------------
+# Index / embeddings
+# ---------------------------------------------------------------------------
+index:
+  vector_store: lancedb        # lancedb | qdrant
+  qdrant_url: http://qdrant:6333
+  # Two vectors per entity: one for name+aliases, one for body text.
+  vectors: [name, body]
+  body_chunk_chars: 1800
+  body_chunk_overlap: 200
+
+# ---------------------------------------------------------------------------
+# Retrieval (hybrid BM25 + dense -> RRF -> optional rerank)
+# ---------------------------------------------------------------------------
+retrieve:
+  top_k: 20                    # candidates pulled from each retriever
+  final_k: 5                   # returned after fusion/rerank
+  rrf_k: 60                    # Reciprocal Rank Fusion constant
+  rerank:
+    enabled: false             # bge-reranker-v2-m3 cross-encoder (flag)
+    top_n: 20
+
+# ---------------------------------------------------------------------------
+# Matching cascade + confidence policy
+# ---------------------------------------------------------------------------
+matching:
+  # normalization applied before exact/alias/fuzzy
+  normalize:
+    casefold: true
+    strip_punct: true
+    nfkd: true
+    umlaut_expand: true        # ä->ae ö->oe ü->ue ß->ss
+    collapse_ws: true
+  fuzzy:
+    token_set_weight: 0.6
+    partial_weight: 0.4
+    min_score: 70              # RapidFuzz 0-100 floor to consider a fuzzy hit
+  phonetic:
+    double_metaphone: true     # English
+    koelner: true              # German (Koelner Phonetik, implemented locally)
+  # Confidence policy (scores normalized 0-1). See docs/DECISIONS.md for rationale.
+  confidence:
+    auto_answer_min: 0.85      # auto-answer if top >= this ...
+    auto_answer_margin: 0.10   # ... AND top - second >= this
+    not_found_max: 0.45        # below this -> "not found", offer nearest (labelled NOT a match)
+    candidates_min: 3
+    candidates_max: 5
+    disambig_requires_lexical: true  # semantic-only match (no exact/alias/fuzzy/phonetic) -> refuse
+
+# ---------------------------------------------------------------------------
+# Answer layer
+# ---------------------------------------------------------------------------
+answer:
+  mode: verbatim               # default path does NO generation
+  show_source_dpi: 150         # PNG crop resolution for --show-source
+  llm:
+    enabled: true              # mirrors models.llm.enabled; --llm flag overrides per call
+    require_citations: true
+    drop_unverified_sentences: true   # post-gen validator
+
+# ---------------------------------------------------------------------------
+# Suggestion chatbot (grounded, multi-turn). Uses models.llm when reachable;
+# otherwise degrades to retrieval-only (top semantic matches, no rationale).
+# The LLM only PICKS from a closed candidate pool retrieved from your PDFs — it
+# can never name an entity that isn't in the library.
+# ---------------------------------------------------------------------------
+suggest:
+  pool_k: 15                   # candidates retrieved and offered to the LLM per turn
+  max_suggestions: 5           # suggestions returned per turn
+  min_score: 0.52              # cosine relevance floor (bge-m3); whole pool below -> "nothing matches"
+                               # on-theme queries top ~0.6, off-domain ~0.45 — 0.52 separates them
+  history_turns: 6             # multi-turn memory depth for follow-up query condensation
+  facet_relax: 0.05            # an entry satisfying every stated facet (type/CR/kind) may sit this far
+                               # below min_score; never shown without a reason
+  dedupe_cos: 0.97             # same-kind entries with body-vector cosine >= this share one pool slot
+  include_kinds: [creature, spell, item, feat, subclass, table]
+
+# ---------------------------------------------------------------------------
+# Grounded Q&A (rules / lore / character / NPC questions). Retrieves page-text
+# passages (chunked via index.body_chunk_chars/overlap) + statblock entities and the
+# LLM answers ONLY from them, citing each [file.pdf p.N]. Needs the Ollama LLM for a
+# synthesized answer; without it the chat returns the top cited passages verbatim.
+# ---------------------------------------------------------------------------
+ask:
+  candidate_k: 30              # passages pulled from each of BM25 and dense search
+  passage_k: 16                # top-scored passages that seed context sections (more books)
+  entity_pool: 8               # hybrid entity hits considered (covers all CR/level versions)
+  entity_k: 4                  # statblock entities added (NPC/stat questions)
+  min_score: 0.5               # cosine relevance floor; whole context below -> "not in your library"
+  max_context_chars: 16000     # context chars incl. source headers (prose: ~4k tokens); a dense
+                               # table fills fewer: tokens are also capped so num_predict fits num_ctx
+
+# ---------------------------------------------------------------------------
+# Roll-table extraction (d100/d20 … "roll -> result" tables). Rows are verbatim;
+# the die and ranges are structural inference, never invented content.
+# ---------------------------------------------------------------------------
+tables:
+  min_rows: 8                  # a region needs at least this many (roll -> result) rows
+  small_with_die_header: true  # ...or keyed exactly 1..n under its own 'd<n>' header (d4/d6)
+  emit_embedded: true          # also pull tables out of prose/statblock books (flagged needs_review)
+  catalogue: true              # link numbered "100 X" item/spell books into a d100 RollTable
+
+# ---------------------------------------------------------------------------
+# Server (FastAPI + web UI). localhost / LAN only.
+# ---------------------------------------------------------------------------
+server:
+  host: 0.0.0.0
+  port: 8000

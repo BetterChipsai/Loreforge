@@ -1,0 +1,5 @@
+# Force LF everywhere — this project runs only on Linux/Docker.
+* text=auto eol=lf
+*.png binary
+*.pdf binary
+*.gguf binary

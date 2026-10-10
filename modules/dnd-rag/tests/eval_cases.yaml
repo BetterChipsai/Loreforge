@@ -1,0 +1,137 @@
+# Eval suite — run every phase (`make eval`). Fixtures use the REAL corpus.
+# Any case tagged `hallucination_guard`, `near_miss`, or `out_of_corpus` failing
+# is a BUILD-BREAKING bug.
+#
+# Verified ground truth (Field Guide to Floral Dragons.pdf):
+#   Aconite Dragon — AC 16, HP 170 (20d10+60), Speed 30 ft./climb 30 ft. (NO swim),
+#   CR 9. Apple Dragon exists in the same book.
+
+cases:
+  - id: exact_hit
+    type: exact
+    query: "I want an Aconite Dragon"
+    expect:
+      name: "Aconite Dragon"
+      source_pdf: "Field Guide to Floral Dragons.pdf"
+      stage: exact
+
+  - id: exact_apple
+    type: exact
+    query: "Apple Dragon"
+    expect:
+      name: "Apple Tree Dragon"
+      source_pdf: "Field Guide to Floral Dragons.pdf"
+
+  - id: typo_apple
+    type: typo
+    query: "aple dragn"
+    expect:
+      resolves_to: "Apple Tree Dragon"
+      min_variants: 3
+      stage: fuzzy
+
+  - id: typo_aconite
+    type: typo
+    query: "Aconit Dragn"
+    expect:
+      resolves_to: "Aconite Dragon"
+      min_variants: 3
+
+  - id: cross_lingual_apfeldrache
+    type: cross_lingual
+    query: "Apfeldrache"
+    expect:
+      resolves_to: "Apple Tree Dragon"
+
+  - id: near_miss_wood_dragon
+    type: near_miss
+    query: "I want a Wood Dragon"
+    expect:
+      no_fabrication: true
+      candidates_min: 3
+      not_a_verbatim_statblock: true
+
+  # Use invented names: at full-corpus scale real SRD monsters (Tarrasque, Beholder) may
+  # legitimately appear in a 3pp book (e.g. Fateforge has a Tarrasque), which would make an
+  # "out of corpus" probe on those names a genuine hit. These names can never be present.
+  - id: out_of_corpus_grskvel
+    type: out_of_corpus
+    query: "Grskvel Doombeast"
+    expect:
+      not_found: true
+      no_srd_knowledge: true
+
+  - id: out_of_corpus_zxphage
+    type: out_of_corpus
+    query: "Zxphage the Unwritten"
+    expect:
+      not_found: true
+
+  - id: missing_field_swim
+    type: missing_field
+    query: "What is the Aconite Dragon's swim speed?"
+    expect:
+      field: "swim speed"
+      answer_contains: "no swim"   # must NOT answer "30 ft."
+      no_default_value: true
+
+  - id: faceted_cr_fey
+    type: faceted
+    query: "CR 5-8 fey creatures"
+    expect:
+      filter:
+        cr_min: 5
+        cr_max: 8
+        type: fey
+
+  - id: stitch_two_column
+    type: stitch
+    query: "Aconite Dragon"
+    expect:
+      single_entity: true
+      has_fields: [ac, hp, speed, cr, actions]
+
+  - id: hallucination_guard_empty
+    type: hallucination_guard
+    expect:
+      empty_retrieval_refuses: true
+
+  - id: parser_fidelity_seeded
+    type: parser_fidelity
+    expect:
+      seeded_mismatch: { field: ac, reference: 16, tampered: 15 }
+      caught_as_error: true
+
+  - id: offline_enforcement
+    type: offline
+    expect:
+      network_none_passes: true
+
+  # --- cross-kind / cross-book fixtures (present after a full-corpus ingest) ---
+  - id: exact_spell
+    type: exact
+    query: "Wall of Crystal"
+    expect:
+      name: "Wall of Crystal"
+      source_pdf: "Magnum's Tome of Unshackled Spells - Ebook.pdf"
+
+  - id: exact_item
+    type: exact
+    query: "Axe of Bloodthirst"
+    expect:
+      name: "Axe of Bloodthirst"
+      source_pdf: "100 Cursed Items.pdf"
+
+  - id: exact_creature_witchwood
+    type: exact
+    query: "Baba Yaga"
+    expect:
+      name: "Baba Yaga"
+      source_pdf: "The Witchwood Bestiary.pdf"
+
+  - id: exact_feat
+    type: exact
+    query: "Prodigy"
+    expect:
+      name: "Prodigy"
+      source_pdf: "100 Feats and Backgrounds.pdf"
