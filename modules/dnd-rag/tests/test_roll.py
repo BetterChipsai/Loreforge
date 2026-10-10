@@ -350,9 +350,20 @@ def test_continued_table_rolls_over_both_parts_and_cites_both_pages(make_con):
     res = R.roll_plan(con, plan, rng=FixedRng(15))
     assert res.outcome == "hit" and res.rows[0].text == "Mutation 15."
     assert res.citation == "[book.pdf p.6]" and res.rows[0].page == 6
-    assert res.source_url == f"/api/source/{tail.id}"
+    assert res.source == {"entity_id": tail.id, "page": 6}
+    assert res.to_dict()["source"] == res.source
     assert R.roll_plan(con, plan, rng=FixedRng(15)).table.id == head.id
     assert R.cite("book.pdf", [5, 6]) == "[book.pdf p.5–6]"
+
+
+def test_source_names_the_part_and_the_page_the_row_is_on():
+    t = _table("Long Table", [(i, i, f"Row {i}.") for i in range(1, 21)], "1d20", pages=(5, 6))
+    assert R._source(t, 6) == {"entity_id": t.id, "page": 6}
+    # the row's page unknown, or not one of the part's: the part's first page
+    assert R._source(t, None) == {"entity_id": t.id, "page": 5}
+    assert R._source(t, 99) == {"entity_id": t.id, "page": 5}
+    t.pages = []
+    assert R._source(t, 3) is None
 
 
 def test_complete_table_is_not_joined_to_a_following_one(make_con):
@@ -595,7 +606,8 @@ def test_roll_turn_lookup_and_api_shape(library):
     out = R.roll_turn(cfg, lib.con, s, "I got a 12 on it", rng=rng).to_dict()
     assert rng.calls == []
     assert {"mode", "table", "dice", "dice_source", "value", "value_source", "outcome", "rows",
-            "message", "source_url"} <= set(out)
+            "message", "source"} <= set(out)
+    assert "source_url" not in out
     assert out["mode"] == "roll" and out["outcome"] == "hit" and out["value"] == 12
     assert out["message"].startswith("You rolled 12 on “Forest Encounters” (1d20) ")
     assert out["value_source"] == "user" and out["dice"] == "1d20"
@@ -603,7 +615,7 @@ def test_roll_turn_lookup_and_api_shape(library):
                             "citation": "[book.pdf p.10]"}
     assert out["rows"][0] == {"lo": 12, "hi": 12, "key": "12", "text": "Forest 12.",
                               "page": 10, "match": False}
-    assert out["source_url"] == f"/api/source/{lib.forest.id}"
+    assert out["source"] == {"entity_id": lib.forest.id, "page": 10}
     out = R.roll_turn(cfg, lib.con, _session(), "roll it").to_dict()
     assert out["outcome"] == "clarify" and out["table"] is None and out["options"] == []
     # a lookup that needs a clarification keeps the user's value for the follow-up

@@ -967,7 +967,8 @@ class RollResult:
     rows: list[RolledRow] = field(default_factory=list)
     status: str = ""              # the plan's status
     caveat: str = ""
-    source_url: str = ""
+    # where the result is printed: {"entity_id", "page"} (see _source), None if nowhere
+    source: dict | None = None
     options: list[Entity] = field(default_factory=list)
     lead: str = ""                # shown before the result: which table, what was not counted
     marks: dict[str, tuple[str, str]] = field(default_factory=dict)   # option id -> (kind, why)
@@ -983,7 +984,7 @@ class RollResult:
             "value_source": self.value_source, "status": self.status, "caveat": self.caveat,
             "rows": [{"lo": r.lo, "hi": r.hi, "key": r.key, "text": r.text, "page": r.page,
                       "match": r.match} for r in self.rows],
-            "source_url": self.source_url,
+            "source": self.source,
             "options": [{"id": e.id, "name": e.name, "citation": e.citation(),
                          "die": e.die, "preview": preview(e),
                          "rollable": self.marks.get(e.id, ("",))[0] != "unrollable",
@@ -1015,7 +1016,7 @@ def roll_plan(con, plan: Plan, value: int | None = None, rng=None) -> RollResult
     base = RollResult("refused", "", table=t, citation=cite(t.source_pdf, pages),
                       dice=plan.dice, dice_source=plan.dice_source, value=value,
                       value_source="user" if user else "rng", status=plan.status,
-                      source_url=_source_url(t, t.pages[0] if t.pages else None))
+                      source=_source(t, t.pages[0] if t.pages else None))
     name = f"“{t.name}”"
     if plan.status in ("unrollable", "die_conflict"):
         verb = f"look up {value} on" if user else "roll"
@@ -1048,7 +1049,7 @@ def roll_plan(con, plan: Plan, value: int | None = None, rng=None) -> RollResult
         where = _where(base.rows, plan)
         base.message = (f"{head}. This table's rows were extracted split at line breaks, so row "
                         f"{value}'s text can't be shown reliably — read row {value} on {where}.")
-        base.source_url = _source_url(*_hit_part(plan, hits, base.rows))
+        base.source = _source(*_hit_part(plan, hits, base.rows))
         return base
     if len(hits) == 1:
         i, k, r = hits[0]
@@ -1056,7 +1057,7 @@ def roll_plan(con, plan: Plan, value: int | None = None, rng=None) -> RollResult
         base.outcome, base.rows = "hit", [row]
         base.citation = cite(plan.parts[k].source_pdf,
                              [row.page] if row.page else plan.parts[k].pages)
-        base.source_url = _source_url(plan.parts[k], row.page)
+        base.source = _source(plan.parts[k], row.page)
         base.caveat = _caveat(plan, i, k, row)
         base.message = f"{head} {base.citation}\n{row.key}: {row.text}"
         if base.caveat:
@@ -1065,7 +1066,7 @@ def roll_plan(con, plan: Plan, value: int | None = None, rng=None) -> RollResult
     if hits:
         base.outcome = "ambiguous"
         base.rows = [_rolled(con, plan, k, r) for _, k, r in hits]
-        base.source_url = _source_url(*_hit_part(plan, hits, base.rows))
+        base.source = _source(*_hit_part(plan, hits, base.rows))
         base.caveat = (f"the extracted table has {len(hits)} rows covering {value} (an "
                        "extraction error) — all are shown verbatim; check the source page.")
         base.message = (f"{head} {base.citation}: {base.caveat}\n"
@@ -1158,11 +1159,14 @@ def cite(source_pdf: str, pages: list[int]) -> str:
         str(a) if a == b else f"{a}–{b}" for a, b in runs) + "]"
 
 
-def _source_url(part: Entity, page: int | None) -> str:
-    url = f"/api/source/{part.id}"
-    if page and part.pages and page != part.pages[0]:
-        url += f"?page={page}"
-    return url
+def _source(part: Entity, page: int | None) -> dict | None:
+    """Where a result is printed: the part's id and the page its row is on — the part's first
+    page when the row's page can't be told — or None when the part has no pages. The client
+    builds its own link from it (the service's `GET /api/entities/{id}/source[?page=N]`: the
+    region crop without `page`, the whole page with it)."""
+    if not part.pages:
+        return None
+    return {"entity_id": part.id, "page": page if page in part.pages else part.pages[0]}
 
 
 # --- public entry point -------------------------------------------------------------------
@@ -1260,7 +1264,7 @@ def roll_after_suggest(cfg: Config, con, session, message: str, result,
                                        f"{top.citation()}, {why}.",
                          table=table, citation=top.citation(), dice=plan.dice,
                          dice_source=plan.dice_source, status=plan.status,
-                         source_url=_source_url(table, None))
+                         source=_source(table, None))
         alt = next(((k, e) for k, e in enumerate(cards[1:], 2)
                     if e.kind == "table" and not _not_auto_rolled(
                         e, build_plan(con, collapse_siblings(con, e)))), None)

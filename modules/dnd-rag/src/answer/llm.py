@@ -6,13 +6,23 @@ citations. A post-generation validator drops any sentence whose proper nouns or
 numbers are not present in the retrieved spans. With empty context it refuses.
 
 Backend is a local HTTP server (Ollama / llama.cpp) on localhost/LAN only.
+
+Turn budget: a chat turn may call the LLM more than once (a suggestion turn condenses the
+follow-up, then selects). `turn_budget(seconds)` gives every call inside it one shared deadline:
+each call's timeout is capped at the time left, and once it is spent a call raises
+`BudgetExhausted` — an ordinary exception, so every caller's existing fallback (no LLM ->
+retrieval only) applies.
 """
 from __future__ import annotations
 
+import contextvars
 import difflib
 import json
 import re
 import textwrap
+import time
+from collections.abc import Iterator
+from contextlib import contextmanager
 
 import httpx
 
@@ -21,6 +31,45 @@ from src.ingest.fidelity import extract_numbers, extract_proper_nouns
 from src.logging_setup import get_logger
 
 log = get_logger(__name__)
+
+_clock = time.monotonic                      # module-level so tests can drive the budget
+_deadline: contextvars.ContextVar[float | None] = contextvars.ContextVar(
+    "llm_turn_deadline", default=None)
+
+
+class BudgetExhausted(RuntimeError):
+    """The turn's LLM budget is spent; the caller falls back as if no LLM were running."""
+
+
+@contextmanager
+def turn_budget(seconds: float) -> Iterator[None]:
+    """Share one deadline, `seconds` from now, between every LLM call made inside the block
+    (in this thread / context). Nested budgets never extend an outer one."""
+    deadline = _clock() + seconds
+    outer = _deadline.get()
+    token = _deadline.set(deadline if outer is None else min(outer, deadline))
+    try:
+        yield
+    finally:
+        _deadline.reset(token)
+
+
+def remaining_budget() -> float | None:
+    """Seconds left in the current turn's budget, or None outside a budget."""
+    deadline = _deadline.get()
+    return None if deadline is None else deadline - _clock()
+
+
+def _timeout(limit: float) -> float:
+    """`limit`, capped at the turn's remaining budget. Raises BudgetExhausted once it is spent.
+    httpx applies a timeout per phase (connect / read / …), not in total; Ollama is called with
+    stream=False and answers in one piece, so the read phase is nearly the whole wait."""
+    left = remaining_budget()
+    if left is None:
+        return limit
+    if left <= 0:
+        raise BudgetExhausted("the turn's LLM time budget is spent")
+    return min(limit, left)
 
 _SYSTEM = (
     "You are a retrieval assistant for a Dungeons & Dragons homebrew library. "
@@ -34,10 +83,11 @@ _REFUSAL = "Not found in your library."
 
 
 def is_available(cfg: Config) -> bool:
+    """Whether the backend answers within 2 s (less when the turn's budget has less left)."""
     if not cfg.models.llm.enabled:
         return False
     try:
-        r = httpx.get(cfg.models.llm.base_url.rstrip("/") + "/api/tags", timeout=2.0)
+        r = httpx.get(cfg.models.llm.base_url.rstrip("/") + "/api/tags", timeout=_timeout(2.0))
         return r.status_code == 200
     except Exception:
         return False
@@ -77,7 +127,7 @@ def _call_ollama(cfg: Config, prompt: str, system: str | None = None,
     }
     if fmt:
         payload["format"] = fmt          # e.g. "json" -> Ollama constrains output to JSON
-    r = httpx.post(url, json=payload, timeout=cfg.models.llm.timeout_s)
+    r = httpx.post(url, json=payload, timeout=_timeout(cfg.models.llm.timeout_s))
     r.raise_for_status()
     data = r.json()
     used = data.get("prompt_eval_count", 0) + data.get("eval_count", 0)
