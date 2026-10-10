@@ -2477,11 +2477,16 @@ export interface components {
             files: string[];
             /**
              * Format: int64
-             * @description How many entities it added, once done.
+             * @description How many entities it added, once done (0 for a duplicate).
              */
             entities?: number | null;
             /** @description Why it failed. */
             error?: string | null;
+            /**
+             * @description The book already in the library that this upload duplicates (its path in the library, as
+             *     citations name it). The upload then added no entries of its own.
+             */
+            duplicateOf?: string | null;
             /** Format: date-time */
             createdAt: string;
             /** Format: date-time */
@@ -2575,7 +2580,8 @@ export interface components {
             id: string;
             name: string;
             citation: string;
-            die: string;
+            /** @description The table's die, e.g. `1d8`; absent for a table without one. */
+            die?: string | null;
             /** @description The table's first row, to tell apart tables with the same name. */
             preview: string;
             rollable: boolean;

@@ -401,7 +401,9 @@ pub struct RagRollOption {
     pub id: String,
     pub name: String,
     pub citation: String,
-    pub die: String,
+    /// The table's die, e.g. `1d8`; absent for a table without one.
+    #[serde(skip_serializing_if = "Option::is_none")]
+    pub die: Option<String>,
     /// The table's first row, to tell apart tables with the same name.
     pub preview: String,
     pub rollable: bool,
@@ -442,12 +444,16 @@ pub struct RagJobView {
     pub status: RagJobStatus,
     /// The books' file names.
     pub files: Vec<String>,
-    /// How many entities it added, once done.
+    /// How many entities it added, once done (0 for a duplicate).
     #[serde(skip_serializing_if = "Option::is_none")]
     pub entities: Option<u64>,
     /// Why it failed.
     #[serde(skip_serializing_if = "Option::is_none")]
     pub error: Option<String>,
+    /// The book already in the library that this upload duplicates (its path in the library, as
+    /// citations name it). The upload then added no entries of its own.
+    #[serde(skip_serializing_if = "Option::is_none")]
+    pub duplicate_of: Option<String>,
     #[serde(with = "time::serde::rfc3339")]
     pub created_at: OffsetDateTime,
     #[serde(

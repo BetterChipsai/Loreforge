@@ -588,10 +588,17 @@ async fn entities_and_jobs_map_the_service_answers() {
 
     let jobs = body_json(rag.app.get_as("/api/v1/rag/jobs", &rag.dm.cookie).await).await;
     let jobs = jobs.as_array().unwrap();
-    assert_eq!(jobs.len(), 2);
+    assert_eq!(jobs.len(), 3);
     assert_eq!(jobs[0]["status"], "done");
     assert_eq!(jobs[0]["createdAt"], "2026-10-10T00:00:00Z");
+    assert!(jobs[0].get("duplicateOf").is_none(), "{}", jobs[0]);
     assert_eq!(jobs[1]["error"], "The PDF could not be opened.");
+    // An upload the service found to be a copy of a book it has: done, nothing added.
+    assert_eq!(jobs[2]["id"], "5d7c3e9a1f20");
+    assert_eq!(jobs[2]["status"], "done");
+    assert_eq!(jobs[2]["entities"], 0);
+    assert_eq!(jobs[2]["duplicateOf"], "Example Bestiary.pdf");
+    assert_eq!(jobs[2]["files"], json!(["Example Bestiary Copy.pdf"]));
     let job = body_json(
         rag.app
             .get_as(&format!("/api/v1/rag/jobs/{JOB}"), &rag.dm.cookie)

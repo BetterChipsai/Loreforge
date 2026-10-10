@@ -12378,7 +12378,7 @@
               "null"
             ],
             "format": "int64",
-            "description": "How many entities it added, once done.",
+            "description": "How many entities it added, once done (0 for a duplicate).",
             "minimum": 0
           },
           "error": {
@@ -12387,6 +12387,13 @@
               "null"
             ],
             "description": "Why it failed."
+          },
+          "duplicateOf": {
+            "type": [
+              "string",
+              "null"
+            ],
+            "description": "The book already in the library that this upload duplicates (its path in the library, as\ncitations name it). The upload then added no entries of its own."
           },
           "createdAt": {
             "type": "string",
@@ -12684,7 +12691,6 @@
           "id",
           "name",
           "citation",
-          "die",
           "preview",
           "rollable",
           "note"
@@ -12700,7 +12706,11 @@
             "type": "string"
           },
           "die": {
-            "type": "string"
+            "type": [
+              "string",
+              "null"
+            ],
+            "description": "The table's die, e.g. `1d8`; absent for a table without one."
           },
           "preview": {
             "type": "string",
