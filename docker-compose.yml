@@ -38,8 +38,13 @@ services:
       RAG_URL: ${RAG_URL:-}
       RAG_TOKEN: ${RAG_TOKEN:-}
       RAG_MAX_UPLOAD_MB: ${RAG_MAX_UPLOAD_MB:-1536}
+      RAG_CHAT_TIMEOUT_SECS: ${RAG_CHAT_TIMEOUT_SECS:-330}
     volumes:
       - loreforge-data:/data
+    networks:
+      - default
+      # Empty unless the rag profile runs: the only way to the Sourcebooks service.
+      - rag-gateway
 
   caddy:
     profiles: ["tls"]
@@ -61,8 +66,8 @@ services:
         # A fixed address, so TRUSTED_PROXIES can name exactly this proxy.
         ipv4_address: 172.28.0.10
 
-  # The Sourcebooks service (modules/dnd-rag). It publishes no port: only Loreforge reaches it,
-  # with RAG_TOKEN. The service refuses to start without that token.
+  # The Sourcebooks service (modules/dnd-rag). It publishes no port and has no route out: only
+  # Loreforge reaches it, over rag-gateway, with RAG_TOKEN. It refuses to start without the token.
   rag:
     profiles: ["rag"]
     build:
@@ -82,7 +87,7 @@ services:
       - rag-state:/data/state
       - ${RAG_MODELS_DIR:-rag-models}:/models
     networks:
-      - default
+      - rag-gateway
       - rag-internal
 
   # The language model for Sourcebooks answers, reachable only from the rag service.
@@ -104,7 +109,10 @@ networks:
     ipam:
       config:
         - subnet: ${LOREFORGE_SUBNET:-172.28.0.0/24}
-  # No route out: the model server has no internet access and nothing but the service can reach it.
+  # Neither Sourcebooks network has a route out. rag-gateway joins Loreforge and the service;
+  # rag-internal joins the service and its model server.
+  rag-gateway:
+    internal: true
   rag-internal:
     internal: true
 

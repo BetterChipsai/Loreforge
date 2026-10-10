@@ -589,8 +589,8 @@ SPEC §1 promises "one container, SQLite, local file storage, no external servic
   - `modules/dnd-rag` is a snapshot of the original at `03652b4`: one commit, no history, provenance in `UPSTREAM.md`.
   - It is adapted to serve a fixed contract, `modules/dnd-rag/contract/README.md`, with invented fixtures. The Python contract test, the gateway's tests and the e2e fake all use those fixtures, so the three can't drift.
   - The service requires a bearer token (`RAG_TOKEN`, at least 32 characters, compared in constant time) and publishes no port.
-  - Its model server sits on an `internal: true` network with no route out.
-  - Compose runs both under `profiles: ["rag"]`, so a base `docker compose up` neither builds nor starts them. Inactive profiles also create no volumes or networks.
+  - It sits only on two `internal: true` networks, neither with a route out. `rag-gateway` joins it to Loreforge; `rag-internal` joins it to its model server. The service handles PDFs and needs no egress at runtime. The two downloads (search models, language model) run in temporary containers, as the README shows.
+  - Compose runs both under `profiles: ["rag"]`, so a base `docker compose up` neither builds nor starts them, and creates none of their volumes. The one trace in a base install is the empty `rag-gateway` network, which Loreforge's service has to declare in order to join it.
 - **The gateway** (`crates/server/src/rag/`, all behind `#[cfg(feature = "rag")]`).
   - DM-only routes under `/api/v1/rag/*`, registered with `api_routes!`. Each handler starts with `SameOriginFetch` and `RequireDm`, then takes a `RagGrant` from `domain::rag::authorize_rag`, which is never issued under view-as.
   - JSON goes through `project_rag(&RagGrant, view)` with sealed `Rag*` views. File bytes go through a new sealed reply type, `RagFile`, which can only be built from a grant.

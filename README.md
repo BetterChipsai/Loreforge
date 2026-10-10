@@ -188,13 +188,16 @@ Players never see any of it. Sourcebooks is an optional module: the standard bui
 3. Sign in as a DM. **Sourcebooks** appears in the sidebar, with a status card that says what is missing.
 
 **Fill the library the first time.**
-- **The search models** (once; this is the only step that needs the internet):
+The service and its model server have no internet access on purpose, so the two downloads below run in temporary containers. Volume names start with your compose project name, which is the folder name (`docker volume ls` shows them); the examples use `loreforge`.
+
+- **The search models** (once):
 
   ```sh
-  docker compose --profile rag run --rm -e ALLOW_NETWORK=1 -e HF_HUB_OFFLINE=0 -e TRANSFORMERS_OFFLINE=0 rag python -m scripts.fetch_models
+  docker run --rm -e ALLOW_NETWORK=1 -e HF_HUB_OFFLINE=0 -e TRANSFORMERS_OFFLINE=0 \
+    -v loreforge_rag-models:/models loreforge-rag:local python -m scripts.fetch_models
   ```
 
-- **The language model** (once). The model server has no internet access on purpose, so pull the model through a temporary container. Use the volume name that `docker volume ls` shows, ending in `_rag-ollama`:
+- **The language model** (once):
 
   ```sh
   docker run -d --name rag-pull -v loreforge_rag-ollama:/root/.ollama ollama/ollama:0.5.4
@@ -219,7 +222,7 @@ Players never see any of it. Sourcebooks is an optional module: the standard bui
 
 **What it can and can't reach.**
 - Only DMs can use it. Players get 403, and while you view as a player the page is hidden.
-- The service publishes no port. Loreforge forwards the DM's requests with `RAG_TOKEN`, and the model server has no network route out.
+- The service publishes no port, and it and its model server sit on internal networks with no route out. Only Loreforge reaches the service, and it sends `RAG_TOKEN` with every request. In a base install the `rag-gateway` network exists but stays empty.
 - The PDFs, the index and every exported file contain your books in full. Treat the volumes like the books themselves.
 
 **Backups.** `loreforge backup` covers the campaign, not Sourcebooks. The PDFs are what matters: the index can be rebuilt from them with `rag ingest --rebuild`, which takes hours. To keep a copy of the PDFs:
@@ -228,7 +231,10 @@ Players never see any of it. Sourcebooks is an optional module: the standard bui
 docker run --rm -v loreforge_rag-pdfs:/v:ro -v "$PWD":/backup debian:trixie-slim tar -cf /backup/rag-pdfs.tar -C /v .
 ```
 
-**Turn it off.** Remove the three lines from `.env`, run `docker compose --profile rag stop rag rag-ollama`, then `docker compose up -d --build`. The campaign is untouched, because the module stores nothing in Loreforge's database. The Sourcebooks volumes stay until you delete them.
+**Turn it off.**
+1. Run `docker compose --profile rag stop rag rag-ollama`.
+2. Remove the three lines from `.env`, and `COMPOSE_PROFILES` and `COMPOSE_FILE` if you added them. Otherwise the next `up` starts the service again, and without its token it restarts in a loop.
+3. Run `docker compose up -d --build`. The campaign is untouched, because the module stores nothing in Loreforge's database. The Sourcebooks volumes stay until you delete them.
 
 **Good to know.**
 - Only one language model fits on an 8 GB GPU. Don't run another copy of the DnD RAG on the same GPU at the same time.
