@@ -11,7 +11,10 @@
 //! cargo xtask e2e-rag            the same with the Sourcebooks module (web and server built with
 //!                                `rag`), against a fake RAG service; web/dist is rebuilt without
 //!                                the module afterwards
-//! cargo xtask prune              remove stale build artifacts (ci runs it first)
+//! cargo xtask rag-ci [--full]    the Sourcebooks module's checks on top of ci: Python tests in
+//!                                Docker, the default-feature test suite, e2e-rag, the rag image
+//!                                and the compose profile (--full: the service's runtime image too)
+//! cargo xtask prune             remove stale build artifacts (ci runs it first)
 //! cargo xtask perf [--reuse]     the performance check on a `seed-demo --perf` world (--reuse keeps
 //!                                the last seeded data directory)
 //! ```
@@ -34,11 +37,12 @@ fn main() -> ExitCode {
         Some("ci") => ci(flag("--quick")),
         Some("e2e") => web_build().and_then(|()| e2e()),
         Some("e2e-rag") => e2e_rag(),
+        Some("rag-ci") => rag_ci(flag("--full")),
         Some("prune") => prune(),
         Some("perf") => web_build().and_then(|()| perf(flag("--reuse"))),
         _ => {
             eprintln!(
-                "usage: cargo xtask <openapi | sqlx-prepare | ci [--quick] | e2e | e2e-rag | prune | perf [--reuse]>"
+                "usage: cargo xtask <openapi | sqlx-prepare | ci [--quick] | e2e | e2e-rag | rag-ci [--full] | prune | perf [--reuse]>"
             );
             return ExitCode::from(2);
         }
@@ -671,7 +675,17 @@ fn ci(quick: bool) -> Result {
     }
     // Again at the end, so the cache rests small between runs (ADR-114).
     steps.push(("prune the build cache again", Box::new(prune)));
+    run_steps(
+        &steps,
+        if quick {
+            " (quick: skipped e2e, Docker and actionlint)"
+        } else {
+            ""
+        },
+    )
+}
 
+fn run_steps(steps: &[Step], note: &str) -> Result {
     let started = Instant::now();
     let total = steps.len();
     for (index, (name, step)) in steps.iter().enumerate() {
@@ -681,14 +695,138 @@ fn ci(quick: bool) -> Result {
         println!("--- {name}: ok ({:.1}s)", step_started.elapsed().as_secs_f32());
     }
     println!(
-        "\nAll {total} checks passed in {:.0}s{}.",
-        started.elapsed().as_secs_f32(),
-        if quick {
-            " (quick: skipped e2e, Docker and actionlint)"
-        } else {
-            ""
-        }
+        "\nAll {total} checks passed in {:.0}s{note}.",
+        started.elapsed().as_secs_f32()
     );
+    Ok(())
+}
+
+// ---------------------------------------------------------------------------------------------
+// The optional Sourcebooks module (ADR-133)
+
+/// The module's checks, on top of `ci`: the service's Python tests in its Docker test image with no
+/// network, the test suite of the default build (`ci` tests with every feature), the browser tests
+/// with the module, the Loreforge image with the module, and the compose profile's isolation.
+/// `--full` also builds the service's runtime image (several GB of CUDA wheels).
+fn rag_ci(full: bool) -> Result {
+    let mut steps: Vec<Step> = vec![
+        ("prune the build cache", Box::new(prune)),
+        (
+            "Sourcebooks service tests (Docker, no network)",
+            Box::new(|| {
+                run(cmd("docker", &root()).args([
+                    "build",
+                    "--target",
+                    "test",
+                    "--tag",
+                    "loreforge-rag:test",
+                    "modules/dnd-rag",
+                ]))?;
+                run(cmd("docker", &root()).args(["run", "--rm", "--network", "none", "loreforge-rag:test"]))
+            }),
+        ),
+        (
+            "cargo test (default features)",
+            Box::new(|| run(offline(cargo()).args(["test", "--workspace"]))),
+        ),
+        ("end-to-end tests with Sourcebooks", Box::new(e2e_rag)),
+        (
+            "docker build with Sourcebooks",
+            Box::new(|| {
+                run(cmd("docker", &root()).args([
+                    "build",
+                    "--build-arg",
+                    "LOREFORGE_FEATURES=rag",
+                    "--tag",
+                    "loreforge:rag-ci",
+                    ".",
+                ]))
+            }),
+        ),
+        ("compose profiles", Box::new(compose_checks)),
+    ];
+    if full {
+        steps.push((
+            "Sourcebooks service image",
+            Box::new(|| {
+                run(cmd("docker", &root()).args([
+                    "build",
+                    "--target",
+                    "runtime",
+                    "--tag",
+                    "loreforge-rag:ci",
+                    "modules/dnd-rag",
+                ]))
+            }),
+        ));
+    }
+    steps.push(("prune the build cache again", Box::new(prune)));
+    run_steps(
+        &steps,
+        if full {
+            ""
+        } else {
+            " (without --full: the service's runtime image was not built)"
+        },
+    )
+}
+
+/// A base `docker compose up` starts only Loreforge; the rag profile's services publish no port and
+/// sit on internal networks only.
+fn compose_checks() -> Result {
+    let compose = |args: &[&str]| output(cmd("docker", &root()).arg("compose").args(args));
+    let base_services = compose(&["config", "--services"])?;
+    let base_services: Vec<&str> = base_services
+        .lines()
+        .map(str::trim)
+        .filter(|l| !l.is_empty())
+        .collect();
+    if base_services != ["loreforge"] {
+        return Err(format!(
+            "without a profile, compose would run {base_services:?}, not just loreforge"
+        ));
+    }
+    let base = compose(&["config"])?;
+    for module_only in [
+        "loreforge-rag",
+        "rag-pdfs",
+        "rag-state",
+        "rag-models",
+        "rag-ollama",
+        "rag-internal",
+    ] {
+        if base.contains(module_only) {
+            return Err(format!("the base compose configuration mentions {module_only}"));
+        }
+    }
+    let rag_services = compose(&["--profile", "rag", "config", "--services"])?;
+    for service in ["loreforge", "rag", "rag-ollama"] {
+        if !rag_services.lines().any(|line| line.trim() == service) {
+            return Err(format!("the rag profile has no {service} service"));
+        }
+    }
+    let module = compose(&["--profile", "rag", "config", "rag", "rag-ollama"])?;
+    if module.contains("ports:") || module.contains("published:") {
+        return Err("a Sourcebooks service publishes a port".to_owned());
+    }
+    let networks = module.split("\nnetworks:").nth(1).unwrap_or_default();
+    let networks = networks.split("\nvolumes:").next().unwrap_or_default();
+    if networks.contains("default") || networks.matches("internal: true").count() != 2 {
+        return Err(format!(
+            "the Sourcebooks services must sit on internal networks only:\n{networks}"
+        ));
+    }
+    compose(&[
+        "-f",
+        "docker-compose.yml",
+        "-f",
+        "modules/dnd-rag/compose.gpu.yml",
+        "--profile",
+        "rag",
+        "config",
+        "--quiet",
+    ])?;
+    println!("Compose: the base runs only loreforge; Sourcebooks publishes no port and has no route out.");
     Ok(())
 }
 
