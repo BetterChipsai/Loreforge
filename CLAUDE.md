@@ -36,6 +36,7 @@ This Windows machine's shells don't inherit PATH. Start every PowerShell command
 - One Vitest: `npm test --prefix web -- <pattern>`.
 - e2e: `cargo xtask e2e`, or `npx playwright test <file>` inside `web/`.
 - Performance check (not in ci): `cargo xtask perf [--reuse]` seeds `target/perf/data` and runs `web/e2e-perf` (page view p95 < 100 ms, map frame p95 < 50 ms).
+- Optional Sourcebooks module (ADR-133): Rust behind `#[cfg(feature = "rag")]`, web behind the `@rag-module` alias (`LOREFORGE_FEATURES=rag`), service in `modules/dnd-rag` (its own CLAUDE.md; `contract/` is the interface). Check it with `cargo xtask rag-ci` (Python tests, `cargo xtask e2e-rag`, the rag Docker build).
 
 **Generated code**
 - After any endpoint or DTO change, run `cargo xtask openapi`. It regenerates `web/src/api/openapi.json` and `schema.gen.ts` (and, from M4, `web/src/kinds/meta.gen.ts`). Never hand-edit generated files.
@@ -55,6 +56,7 @@ crates/server   Axum: http/ (Reply, route builder, extractors, view-as, CSRF), a
                 services/ (incl. the derive service), jobs/, assets/, cli, config, migrations/, tests/ (actor matrix, canary)
 xtask           cross-platform runner: openapi, ci, e2e
 web             React SPA: routes/ (TanStack file routes), api/ (generated), kinds/ (registry), editor/ (TipTap), maps/, i18n/locales/{en,de}/, e2e/
+modules/dnd-rag optional Sourcebooks service (Python, FastAPI) behind the DM-only gateway crates/server/src/rag
 ```
 
 ## Visibility invariants (docs/SPEC.md §4, verbatim)

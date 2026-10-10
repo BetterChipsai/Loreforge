@@ -568,6 +568,69 @@ The independent review behind `docs/SECURITY_REVIEW.md` found 16 issues and conf
   - `<Trans>` may take only `i18nKey`, `t` and `components` and must be self-closing. react-i18next parses interpolated values as markup and copies tag attributes onto components, so a page title in `values` could add a link (INV-7). The one such use, the maps list, renders the title as a React child, and ESLint rejects the pattern.
 - **Build context.** `.dockerignore` excludes `.env` files, `*.tar` and `backups/`.
 
+### ADR-133 Sourcebooks: an optional, DM-only module for the DnD RAG (after M8)
+**Context.** The product owner built a standalone DnD RAG: a FastAPI service with an Ollama LLM that answers questions from their own D&D PDFs with citations, looks up statblocks, suggests and rolls on tables, and exports to Foundry VTT. They asked for it inside Loreforge, with these conditions:
+- for DMs only;
+- as an optional module the base installation doesn't contain;
+- touching the base code as little as possible;
+- built from a copy, with the original repository left unchanged.
+
+SPEC §1 promises "one container, SQLite, local file storage, no external services" and lists "plugin systems" as a non-goal. SPEC.md stays verbatim; this ADR records the deviation.
+- **Opt-in.** The module was requested by the product owner, and is off unless chosen at build time.
+- **The base install is unchanged.** It is still one container with no outbound connection.
+- **Not a plugin system.** It is one first-party module with no extension points, no plugin API and no loading at runtime.
+
+**Decision.**
+- **A compile-time switch.**
+  - The cargo feature `rag` (server, plus the domain feature it enables) adds the gateway.
+  - The Docker build argument `LOREFORGE_FEATURES=rag` passes it to `cargo build --features` and to the web build. Only an empty value and `rag` are accepted, so `dev-tools` can't reach a release image.
+  - A build without the flag serves the same routes, the same OpenAPI document byte for byte and the same error codes. Its bundle contains no module code, and a ci step greps `web/dist` for `/api/v1/rag/`. The owner chose this over a runtime toggle.
+- **A separate service, reachable only through Loreforge.**
+  - `modules/dnd-rag` is a snapshot of the original at `03652b4`: one commit, no history, provenance in `UPSTREAM.md`.
+  - It is adapted to serve a fixed contract, `modules/dnd-rag/contract/README.md`, with invented fixtures. The Python contract test, the gateway's tests and the e2e fake all use those fixtures, so the three can't drift.
+  - The service requires a bearer token (`RAG_TOKEN`, at least 32 characters, compared in constant time) and publishes no port.
+  - Its model server sits on an `internal: true` network with no route out.
+  - Compose runs both under `profiles: ["rag"]`, so a base `docker compose up` neither builds nor starts them. Inactive profiles also create no volumes or networks.
+- **The gateway** (`crates/server/src/rag/`, all behind `#[cfg(feature = "rag")]`).
+  - DM-only routes under `/api/v1/rag/*`, registered with `api_routes!`. Each handler starts with `SameOriginFetch` and `RequireDm`, then takes a `RagGrant` from `domain::rag::authorize_rag`, which is never issued under view-as.
+  - JSON goes through `project_rag(&RagGrant, view)` with sealed `Rag*` views. File bytes go through a new sealed reply type, `RagFile`, which can only be built from a grant.
+  - The browser never talks to the service. The gateway builds each upstream request itself, without cookies, and copies no upstream header. Loreforge's own CSP and security headers apply.
+  - Upstream answers are parsed tolerantly into the views: ids validated against the contract, strings and lists capped, unknown enum values mapped to `Unknown`. The service's `session_id` and `data` have no field to land in.
+- **The base files touched**, each change cfg-gated unless marked: the feature and an optional `reqwest` 0.13 dependency (`stream` only: no TLS, proxy, redirects or retries); one `merge` in `routes::v1`; the sealed-list entry in `http/routing.rs`; one optional field each on `Config` and `AppState`; cfg-gated operation lists in the actor matrix and canary guard. Also, ungated: compression skips `application/zip`, and every `Rag*` schema counts as DM-only in the canary.
+- **Errors reuse existing codes.** The module adds none, because a new code would change the base document and the locale files:
+  - not configured, unreachable, timeout, upstream 5xx or 401: 503 `unavailable`;
+  - unknown id: 404 `not_found`;
+  - busy: 429 `busy`;
+  - uploads: `invalid_upload`, `upload_too_large`, `unsupported_media_type`;
+  - export-all already running: `download_in_progress`.
+- **Chat isolation.**
+  - The browser picks a conversation UUID. The upstream session id is the first 32 hex digits of `sha256("loreforge-rag/v1\0" ‖ user id ‖ conversation id)`, so one DM can't reach another's conversation even with its id.
+  - The service keeps at most 64 sessions for 12 hours, answers 429 while a session is mid-turn, and gives each turn one 320 s budget for all its LLM calls. The gateway waits `RAG_CHAT_TIMEOUT_SECS` (330 s) and runs one chat at a time.
+- **Uploads stream end to end** (books can be over 1 GB).
+  - The gateway checks the content type, name, length and limit first, then the service's preflight. It streams the body with the same Content-Length, counting bytes and checking `%PDF-`.
+  - The service writes to `.incoming/<uuid>.part`, fsyncs, and publishes without overwriting.
+  - One ingest worker runs the jobs, with at most 8 waiting.
+- **The web module** (`web/src/modules/rag/`).
+  - Reached through the `@rag-module` alias, which Vite points at a stub that renders nothing unless `LOREFORGE_FEATURES` contains `rag`. TypeScript always checks the real module.
+  - One route, `/sourcebooks` (DMs only, with the view-as notice), and one line in the sidebar.
+  - Its own i18n namespace, registered at runtime, with a parity test.
+  - Its typed client comes from a second generated schema (`web/src/modules/rag/api/`, made by an `--all-features` run of `cargo xtask openapi`). The base schema stays generated without features.
+  - Model and book text is rendered as text only. Citations become React nodes.
+- **Data.** The module's PDFs, index, models and Ollama model live in named volumes (`rag-pdfs`, `rag-state`, `rag-models`, `rag-ollama`), or host folders via `RAG_PDF_DIR` and `RAG_MODELS_DIR`. The owner's library was copied once from the original with every source mounted read-only. Nothing is shared with the original, and the module adds nothing to Loreforge's database or backup.
+- **Licence.** The original declared MIT without a LICENSE file. The author relicensed the copy as AGPL-3.0-or-later with the rest of Loreforge.
+
+**Alternatives considered.**
+- **A runtime toggle:** one image, enabled by environment. Rejected by the owner in favour of builds that contain no module code.
+- **Embedding the original web UI in an iframe:** it has no auth, inline scripts (CSP), and an XSS through `innerHTML` with entity names.
+- **Letting the browser call the service directly with CORS:** that needs a second origin, the CSP's `connect-src`, and auth in the service for every DM.
+- **Sharing the original's data:** the owner asked for an independent copy.
+
+**Consequences.**
+- A second, much heavier deployment unit: an image of about 8 GB, models, a GPU for reasonable answer times. Its requirements are documented separately in the README.
+- Python is tested in its own Docker image (`--target test`, without torch or CUDA) and locally in a venv. `cargo xtask rag-ci` covers the module: the Python tests, the rag e2e suite against a Node fake of the contract, and the rag Docker build.
+- Only one language model fits on an 8 GB GPU, so the original stack and the module shouldn't run at the same time.
+- Upstream changes don't flow in automatically. Porting a change from the original means re-applying it to the copy and listing it in `UPSTREAM.md`.
+
 ## Admin
 
 ## Decisions made while building M1

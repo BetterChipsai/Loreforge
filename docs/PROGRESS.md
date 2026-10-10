@@ -135,3 +135,10 @@ A milestone is done only when `cargo xtask ci` is green:
 - [x] README (self-hosting guide: Docker, TLS with Caddy or another proxy, configuration, backups, restore, export, upgrades, troubleshooting), CONTRIBUTING, LICENSE (AGPL-3.0)
 - [x] Performance check: `seed-demo --perf` and `cargo xtask perf`; page view p95 15–16 ms, map 60 fps with 309 pins; a covering index for the page tree (migration 0010, ADR-131)
 - [x] Done: a fresh clone followed the README in Docker (`docker compose up -d --build`, the setup link from the logs, the first DM, an invite, the player signed in and reading a published page), then the README's backup and restore steps (both accounts sign in again and see the page). The browser flows behind it are the e2e tests `auth.setup.ts` and `invite.spec.ts`.
+
+## Optional module: Sourcebooks (DnD RAG, ADR-133)
+Built only with `LOREFORGE_FEATURES=rag` / `--features rag`. Its own definition of done is `cargo xtask rag-ci` in addition to `cargo xtask ci`.
+- [x] R1 Service: snapshot of the standalone DnD RAG in `modules/dnd-rag` (`UPSTREAM.md`); the contract in `contract/`; bearer token, streaming uploads, ingest queue, bounded chat sessions with a turn budget, the snapshot race fixed; Docker `test` and `runtime` stages; 775 Python tests
+- [x] R2 Gateway: DM-only `/api/v1/rag/*` behind the `rag` feature, `RagGrant`/`RagFile`, existing error codes only; `tests/rag.rs` against a fake service; actor matrix and canary with the feature; base OpenAPI unchanged
+- [ ] R3 Web: the Sourcebooks page (ask, look up, library), kept out of base bundles; Vitest and a rag e2e suite
+- [ ] R4 Compose profile, GPU override, data copy, `cargo xtask rag-ci`, CI job, docs; done: a DM chats with the copied library, players see nothing, no published ports

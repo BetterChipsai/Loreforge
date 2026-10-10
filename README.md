@@ -8,6 +8,7 @@ A self-hosted, open-source campaign wiki for one tabletop group. The DM document
 - **Search and a "New for you" feed** for each player, built only from what that player can see.
 - **View as player**, so you can check what someone sees before the session.
 - **English and German**, dark and light themes, and phone-friendly.
+- **Optional: Sourcebooks**, a DM-only assistant for your own D&D PDF library (see below).
 
 The server checks every visibility rule before anything leaves it. A player's browser never receives text that player isn't allowed to read.
 
@@ -150,6 +151,88 @@ docker compose exec loreforge loreforge create-user --username <name> --role dm
 ```
 
 A reset ends all of that account's sessions. The first account created this way must be a DM. `loreforge --help` lists every command, including `reindex`, which rebuilds search and the "New for you" feed.
+
+## Optional: Sourcebooks, the D&D library assistant
+
+Sourcebooks lets DMs search their own D&D PDF library from inside Loreforge:
+- **Ask** answers rules questions with page citations.
+- **Look up** shows statblocks and other entries, with a picture of the source page.
+- **Suggest and roll** picks monsters or items that fit a scene, and rolls on the books' random tables.
+- **Foundry VTT export** downloads one entry or the whole library.
+
+Players never see any of it. Sourcebooks is an optional module: the standard build above doesn't contain it, and nothing extra runs until you turn it on (ADR-133). The service behind it lives in [`modules/dnd-rag`](modules/dnd-rag/README.md).
+
+**What it needs** is far more than Loreforge alone:
+- **Disk:** about 26 GB for the service image and its models, plus your PDFs and an index of about 5 % of their size.
+- **Memory:** 16 GB of RAM is a good start.
+- **GPU (optional):** an NVIDIA GPU with 8 GB or more brings answers down to one or two minutes. On a CPU they take much longer, while lookups and rolls stay quick. The GPU needs the NVIDIA Container Toolkit; Docker Desktop on Windows with WSL2 includes it.
+
+**Turn it on.**
+1. Add to `.env` next to `docker-compose.yml`:
+
+   ```sh
+   LOREFORGE_FEATURES=rag          # build Loreforge with the module
+   RAG_URL=http://rag:8000
+   RAG_TOKEN=<64 random hex characters, e.g. from: openssl rand -hex 32>
+   ```
+
+2. Build and start both:
+
+   ```sh
+   docker compose --profile rag up -d --build
+   # with an NVIDIA GPU:
+   docker compose -f docker-compose.yml -f modules/dnd-rag/compose.gpu.yml --profile rag up -d --build
+   ```
+
+   To avoid typing the flags each time, add `COMPOSE_PROFILES=rag` and `COMPOSE_FILE=docker-compose.yml;modules/dnd-rag/compose.gpu.yml` to `.env`. On Linux and macOS, use `:` instead of `;`.
+3. Sign in as a DM. **Sourcebooks** appears in the sidebar, with a status card that says what is missing.
+
+**Fill the library the first time.**
+- **The search models** (once; this is the only step that needs the internet):
+
+  ```sh
+  docker compose --profile rag run --rm -e ALLOW_NETWORK=1 -e HF_HUB_OFFLINE=0 -e TRANSFORMERS_OFFLINE=0 rag python -m scripts.fetch_models
+  ```
+
+- **The language model** (once). The model server has no internet access on purpose, so pull the model through a temporary container. Use the volume name that `docker volume ls` shows, ending in `_rag-ollama`:
+
+  ```sh
+  docker run -d --name rag-pull -v loreforge_rag-ollama:/root/.ollama ollama/ollama:0.5.4
+  docker exec rag-pull ollama pull qwen2.5:14b-instruct-q4_K_M
+  docker rm -f rag-pull
+  ```
+
+- **Your books.** Upload PDFs under **Sourcebooks → Library**. Files can be up to `RAG_MAX_UPLOAD_MB`, 1536 MB by default. Each one is indexed in the background; a scanned book goes through OCR and can take a while.
+  - For many books at once, copy them into the `rag-pdfs` volume, run `docker compose --profile rag run --rm rag rag ingest`, then `docker compose restart rag`.
+  - `rag ingest --help` lists the other options (`--prune`, `--rebuild`, `--file`).
+
+**Settings.**
+
+| Variable | Default | Meaning |
+|---|---|---|
+| `LOREFORGE_FEATURES` | (empty) | `rag` builds Loreforge with Sourcebooks. Changing it needs `--build`. |
+| `RAG_URL` | (none) | Where Loreforge reaches the service: `http://rag:8000` in this compose file. |
+| `RAG_TOKEN` | (none) | The shared secret, at least 32 characters. Loreforge sends it, and the service refuses to start without it. |
+| `RAG_MAX_UPLOAD_MB` | `1536` | Largest PDF upload. A reverse proxy in front needs a body limit at least this big. |
+| `RAG_CHAT_TIMEOUT_SECS` | `330` | How long Loreforge waits for an answer. |
+| `RAG_PDF_DIR`, `RAG_MODELS_DIR` | named volumes | Host folders to use instead of the `rag-pdfs` and `rag-models` volumes. |
+
+**What it can and can't reach.**
+- Only DMs can use it. Players get 403, and while you view as a player the page is hidden.
+- The service publishes no port. Loreforge forwards the DM's requests with `RAG_TOKEN`, and the model server has no network route out.
+- The PDFs, the index and every exported file contain your books in full. Treat the volumes like the books themselves.
+
+**Backups.** `loreforge backup` covers the campaign, not Sourcebooks. The PDFs are what matters: the index can be rebuilt from them with `rag ingest --rebuild`, which takes hours. To keep a copy of the PDFs:
+
+```sh
+docker run --rm -v loreforge_rag-pdfs:/v:ro -v "$PWD":/backup debian:trixie-slim tar -cf /backup/rag-pdfs.tar -C /v .
+```
+
+**Turn it off.** Remove the three lines from `.env`, run `docker compose --profile rag stop rag rag-ollama`, then `docker compose up -d --build`. The campaign is untouched, because the module stores nothing in Loreforge's database. The Sourcebooks volumes stay until you delete them.
+
+**Good to know.**
+- Only one language model fits on an 8 GB GPU. Don't run another copy of the DnD RAG on the same GPU at the same time.
+- On Windows, Docker Desktop's disk image doesn't shrink by itself when you delete volumes.
 
 ## Troubleshooting
 
