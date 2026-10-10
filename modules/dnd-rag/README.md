@@ -55,7 +55,7 @@ The image also sets `HF_HUB_OFFLINE=1`, `TRANSFORMERS_OFFLINE=1`, `HF_HOME=/mode
 
 | Path | What | Volume |
 |---|---|---|
-| `/data/pdfs` | the library (subfolders allowed; `.incoming/` holds uploads in flight) | yes |
+| `/data/pdfs` | the library (subfolders allowed; `.incoming/` holds uploads in flight, `.failed/` books whose ingest failed; dot-folders are never indexed) | yes |
 | `/data/state/index` | `rag.sqlite3`, `cache/` (parse cache), `lancedb/` (vectors) | yes |
 | `/data/state/reports` | `needs_review.md`, `duplicates.md`, `tables.md` | yes |
 | `/data/state/tmp` | temporary export files | yes |
@@ -84,6 +84,15 @@ docker compose --profile rag run --rm rag rag eval
 Every command takes `--json`. An upload through Loreforge (`PUT /api/books/{name}`) is ingested
 incrementally by the service's own worker and searchable as soon as its job is `done`; a
 `rag ingest` from the CLI is picked up by the running service after its next upload or restart.
+Don't run one while the service's own jobs are ingesting (`GET /api/jobs`): two processes would
+write the index at once.
+
+Jobs live in memory. At startup the service therefore queues an ingest job for every PDF in the
+library that the index doesn't know (an upload whose job a restart lost, or a file copied in by
+hand), at most four waiting at a time so uploads keep room in the queue; a suppressed duplicate
+is known to the index and isn't re-queued. A book whose ingest fails is moved to
+`/data/pdfs/.failed/<job id>/`, so its name can be uploaded again; the job's `error` says what
+failed. Delete it there, or repair it and upload it again.
 
 For local development without Docker: `RAG_TOKEN=… rag serve --host 127.0.0.1`, or
 `rag serve --insecure-no-auth --host 127.0.0.1` (loopback only, never anywhere else).

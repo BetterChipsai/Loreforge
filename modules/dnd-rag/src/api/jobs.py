@@ -3,7 +3,8 @@
 
 An upload reserves its queue slot before its body is streamed (`reserve`), so a file is never
 published without room for its job; the reservation becomes the job (`submit`) or is given
-back (`release`).
+back (`release`). The startup recovery (recovery.py) waits for a slot instead
+(`reserve_when`), and only while fewer than half the queue is waiting, so uploads keep room.
 """
 from __future__ import annotations
 
@@ -34,7 +35,8 @@ class QueueFull(Exception):
 
 
 class JobFailed(Exception):
-    """A job's own, user-facing failure message (the PDF could not be read, …)."""
+    """A job's own, user-facing failure message: one of the fixed sentences of
+    `src.api.app` (never an exception's text, which can hold paths and internals)."""
 
 
 @dataclass(eq=False)
@@ -70,7 +72,8 @@ class JobQueue:
         self._runner, self.max_queued, self.keep, self._clock_ms = runner, max_queued, keep, \
             clock_ms
         self._lock = threading.Lock()
-        self._wake = threading.Condition(self._lock)
+        self._wake = threading.Condition(self._lock)          # a job was queued (or stop)
+        self._room = threading.Condition(self._lock)          # the waiting count went down
         self._queue: deque[Job] = deque()
         self._jobs: OrderedDict[str, Job] = OrderedDict()     # oldest first
         self._reserved = 0
@@ -93,6 +96,7 @@ class JobQueue:
         with self._lock:
             self._stop = True
             self._wake.notify_all()
+            self._room.notify_all()
             thread, self._thread = self._thread, None
         if thread is not None:
             thread.join(timeout)
@@ -109,11 +113,25 @@ class JobQueue:
             self._reserved += 1
             return Reservation()
 
+    def reserve_when(self, limit: int, stop: threading.Event,
+                     poll_s: float = 1.0) -> Reservation | None:
+        """Wait until fewer than `limit` jobs (and reservations) are waiting, then reserve a
+        slot; None once `stop` is set. For background work that must leave uploads room."""
+        limit = min(limit, self.max_queued)
+        with self._lock:
+            while not stop.is_set() and not self._stop:
+                if len(self._queue) + self._reserved < limit:
+                    self._reserved += 1
+                    return Reservation()
+                self._room.wait(poll_s)
+        return None
+
     def release(self, res: Reservation) -> None:
         with self._lock:
             if not res.used:
                 res.used = True
                 self._reserved -= 1
+                self._room.notify_all()
 
     def submit(self, res: Reservation, files: list[str], path: Path | None = None) -> dict:
         """Queue the job; returns it as queued (the worker may start it at once)."""
@@ -166,6 +184,7 @@ class JobQueue:
                 job = self._queue.popleft()
                 job.status = "running"
                 self._running = job
+                self._room.notify_all()
             try:
                 result = self._runner(job) or {}
                 status, error = "done", None

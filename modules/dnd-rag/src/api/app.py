@@ -17,7 +17,9 @@ module implements it.
   GET    /api/jobs, /api/jobs/{id}            ingest jobs
 
 Everything except /health needs the bearer token (auth.py). The index loads on a background
-thread at startup; until it is ready the endpoints that need it answer 503 `unavailable`.
+thread at startup; until it is ready the endpoints that need it answer 503 `unavailable`. Then
+every PDF the index doesn't know (an upload whose job a restart lost) gets an ingest job
+(recovery.py).
 """
 from __future__ import annotations
 
@@ -41,6 +43,7 @@ from src.api.auth import MIN_TOKEN_LEN, AuthConfigError, BearerAuth
 from src.api.errors import ApiError, invalid, not_found
 from src.api.exports import LibraryExport, sweep_leftovers
 from src.api.jobs import JOB_ID, Job, JobFailed, JobQueue
+from src.api.recovery import Recovery
 from src.api.sessions import SESSION_ID, SessionBusy, SessionStore
 from src.api.state import Snapshot, SnapshotHolder, build_snapshot
 from src.api.uploads import Uploads
@@ -139,27 +142,72 @@ def _render(cfg: Config, rel: str, page: int, bbox=None) -> Response:
     return Response(content=png, media_type="image/png")
 
 
-def _ingest_job(cfg: Config, holder: SnapshotHolder, job: Job) -> dict:
-    """The worker's job: ingest the one uploaded file incrementally, then swap in a fresh
-    snapshot so the book is searchable."""
-    from src.index import db
-    from src.index.ingest import _rel_key, ingest_paths
+# A failed job's `error` is one of these sentences, chosen by the kind of failure — never an
+# exception's text, which holds container paths and library internals (that is logged).
+OPEN_FAILED = "The PDF could not be opened."
+READ_FAILED = "The PDF could not be read."
+INDEX_FAILED = "Indexing the book failed."
+GONE = "The PDF is no longer in the library."
+RELOAD_FAILED = "The book was ingested, but reloading the index failed."
+MOVED_ASIDE = "It was moved out of the library, so it can be uploaded again."
+_FAILURES = {"open": OPEN_FAILED, "read": READ_FAILED, "index": INDEX_FAILED}
+FAILED_DIR = ".failed"          # <pdf dir>/.failed/<job id>/<relative path>; never indexed
 
-    summary = ingest_paths(cfg, [job.path], force=True)
-    if summary["failed"]:
-        raise JobFailed(summary["failed"][0]["error"])
-    key = _rel_key(cfg, job.path)
+
+def _row(cfg: Config, key: str):
+    from src.index import db
+
     con = db.connect(cfg.index_dir)
     try:
-        row = con.execute("SELECT n_entities, duplicate_of FROM files WHERE path=?",
-                          (key,)).fetchone()
+        return con.execute("SELECT n_entities, duplicate_of FROM files WHERE path=?",
+                           (key,)).fetchone()
     finally:
         con.close()
+
+
+def _set_aside(cfg: Config, job: Job, key: str, sentence: str) -> str:
+    """After a failed ingest: if the book is not in the index, move its PDF to
+    `<pdf dir>/.failed/<job id>/<key>` (a dot-folder, which ingest discovery and the startup
+    recovery skip), so its name is free for a new upload. Returns the job's error sentence."""
+    try:
+        if _row(cfg, key) is not None:       # indexed after all (only the reload failed)
+            return sentence
+        dest = cfg.pdf_dir / FAILED_DIR / job.id / key
+        dest.parent.mkdir(parents=True, exist_ok=True)
+        job.path.rename(dest)
+    except Exception:  # noqa: BLE001 — the job still fails with its own sentence
+        log.exception("could not move the failed upload %s out of the library", key)
+        return sentence
+    log.warning("ingest job %s: moved %s to %s", job.id, key, dest.relative_to(cfg.pdf_dir))
+    return f"{sentence} {MOVED_ASIDE}"
+
+
+def _ingest_job(cfg: Config, holder: SnapshotHolder, job: Job) -> dict:
+    """The worker's job: ingest the one uploaded (or recovered) file incrementally, then swap
+    in a fresh snapshot so the book is searchable. A failure is one of the fixed sentences
+    above; an un-indexed PDF is moved out of the library (`_set_aside`)."""
+    from src.index.ingest import _rel_key, ingest_paths
+
+    if job.path is None or not job.path.is_file():
+        raise JobFailed(GONE)
+    key = _rel_key(cfg, job.path)
+    try:
+        summary = ingest_paths(cfg, [job.path], force=True)
+    except Exception:  # noqa: BLE001 — the model, the vector store, … (logged, not shown)
+        log.exception("ingest job %s (%s) failed", job.id, key)
+        raise JobFailed(_set_aside(cfg, job, key, INDEX_FAILED)) from None
+    if summary["failed"]:
+        failed = summary["failed"][0]
+        log.warning("ingest job %s (%s) failed (%s): %s", job.id, key,
+                    failed.get("reason"), failed.get("error"))
+        sentence = _FAILURES.get(failed.get("reason"), INDEX_FAILED)
+        raise JobFailed(_set_aside(cfg, job, key, sentence))
+    row = _row(cfg, key)
     try:
         holder.rebuild()
     except Exception as exc:
         log.exception("reloading the index after ingest job %s failed", job.id)
-        raise JobFailed("The book was ingested, but reloading the index failed.") from exc
+        raise JobFailed(RELOAD_FAILED) from exc
     if row is None:
         return {"entities": summary["entities"], "duplicate_of": None}
     return {"entities": row["n_entities"], "duplicate_of": row["duplicate_of"]}
@@ -187,6 +235,7 @@ def create_app(cfg: Config | None = None, *,
     uploads = Uploads(cfg.pdf_dir, jobs, max_bytes=cfg.server.max_upload_mb * 1024 * 1024)
     export = LibraryExport(cfg)
     probe = LlmProbe(cfg, llm_probe)
+    recovery = Recovery(cfg, holder, jobs)
 
     @asynccontextmanager
     async def lifespan(_app: FastAPI):
@@ -195,19 +244,22 @@ def create_app(cfg: Config | None = None, *,
         except OSError:
             log.exception("could not prepare the upload folder %s", uploads.incoming)
         sweep_leftovers(cfg.tmp_dir)
+        recovery.start()                 # lists the library now, before any upload can land
         jobs.start()
         threading.Thread(target=holder.load_until_ready, name="rag-index-loader",
                          daemon=True).start()
         try:
             yield
         finally:
+            recovery.stop()
             jobs.stop()
             holder.close()
 
     app = FastAPI(title="Sourcebooks RAG service", version=VERSION, docs_url=None,
                   redoc_url=None, openapi_url=None, lifespan=lifespan)
     app.state.rag = SimpleNamespace(cfg=cfg, holder=holder, jobs=jobs, sessions=sessions,
-                                    uploads=uploads, export=export, probe=probe)
+                                    uploads=uploads, export=export, probe=probe,
+                                    recovery=recovery)
     errors.install(app)
     if token and len(token) >= MIN_TOKEN_LEN:          # a valid token always enforces auth
         app.add_middleware(BearerAuth, token=token)

@@ -194,18 +194,86 @@ def test_an_uploaded_book_is_ingested_and_becomes_searchable(tmp_path, monkeypat
         con.close()
 
 
-def test_a_pdf_that_fails_to_ingest_is_a_job_error(tmp_path, monkeypatch):
+def _finished(client, job_id: str) -> dict:
+    _wait(lambda: client.get(f"/api/jobs/{job_id}").json()["status"] in ("done", "error"))
+    return client.get(f"/api/jobs/{job_id}").json()
+
+
+def _real_ingest(tmp_path, monkeypatch):
     from src.index import ingest
 
     lib = library(tmp_path, monkeypatch)
     lib.cfg.ingest.image_page_parser = lib.cfg.ingest.image_page_fallback = "ocr"
     monkeypatch.setattr(ingest, "embedder", lambda _cfg: lib.emb)
+    return lib
+
+
+MOVED = "It was moved out of the library, so it can be uploaded again."
+
+
+def test_a_pdf_that_fails_to_ingest_is_moved_aside_and_its_name_freed(tmp_path, monkeypatch):
+    lib = _real_ingest(tmp_path, monkeypatch)
     app = make_app(lib)
     with serve(app) as client:
         job = client.put("/api/books/Broken%20Scan.pdf",
                          content=b"%PDF-1.4\nthis is not really a pdf\n").json()
-        _wait(lambda: client.get(f"/api/jobs/{job['id']}").json()["status"] in ("done",
-                                                                                   "error"))
-        failed = client.get(f"/api/jobs/{job['id']}").json()
-        assert failed["status"] == "error" and failed["error"] and failed["entities"] is None
+        failed = _finished(client, job["id"])
+        assert failed["status"] == "error" and failed["entities"] is None
+        # a fixed sentence: PyMuPDF's own message names the file's absolute path
+        assert failed["error"] == f"The PDF could not be opened. {MOVED}"
+        pdfs = lib.cfg.pdf_dir
+        assert not (pdfs / "Broken Scan.pdf").exists()
+        assert (pdfs / ".failed" / job["id"] / "Broken Scan.pdf").read_bytes().startswith(
+            b"%PDF-1.4\nthis is not")
         assert client.get("/api/status").json()["ready"] is True    # still serving
+        # the name is free again: a good PDF under it is ingested
+        again = client.put("/api/books/Broken%20Scan.pdf",
+                           content=pdf_bytes(pages=2, text=_PROSE))
+        assert again.status_code == 202, again.text
+        assert _finished(client, again.json()["id"])["status"] == "done"
+        con = db.connect(lib.cfg.index_dir)
+        assert db.file_sha(con, "Broken Scan.pdf") is not None
+        assert db.file_sha(con, f".failed/{job['id']}/Broken Scan.pdf") is None
+        con.close()
+
+
+@pytest.mark.parametrize("where,sentence", [
+    ("_segment", "The PDF could not be read."),             # opened, but parsing failed
+    ("_store_entities", "Indexing the book failed."),       # storing / embedding failed
+    ("embedder", "Indexing the book failed."),              # before the file: the model
+])
+def test_a_failed_job_says_what_failed_never_the_exception(tmp_path, monkeypatch, where,
+                                                           sentence):
+    from src.index import ingest
+
+    lib = _real_ingest(tmp_path, monkeypatch)
+    secret = str(lib.cfg.index_dir / "lancedb" / "passage.lance")
+
+    def broken(*_a, **_kw):
+        raise RuntimeError(f"internal failure at {secret} (exit status 2)")
+
+    monkeypatch.setattr(ingest, where, broken)
+    app = make_app(lib)
+    with serve(app) as client:
+        job = client.put("/api/books/Lantern%20Keepers.pdf",
+                         content=pdf_bytes(pages=2, text=_PROSE)).json()
+        failed = _finished(client, job["id"])
+    assert failed["status"] == "error" and failed["error"] == f"{sentence} {MOVED}"
+    for internal in (str(lib.cfg.pdf_dir), str(lib.cfg.index_dir), "lancedb", "exit status"):
+        assert internal not in failed["error"]
+    assert (lib.cfg.pdf_dir / ".failed" / job["id"] / "Lantern Keepers.pdf").is_file()
+
+
+def test_an_indexed_book_whose_reload_failed_stays_in_the_library(tmp_path, monkeypatch):
+    lib = _real_ingest(tmp_path, monkeypatch)
+    app = make_app(lib)
+    holder = app.state.rag.holder
+    with serve(app) as client:
+        monkeypatch.setattr(holder, "rebuild", lambda: (_ for _ in ()).throw(
+            RuntimeError("model gone")))
+        job = client.put("/api/books/Lantern%20Keepers.pdf",
+                         content=pdf_bytes(pages=2, text=_PROSE)).json()
+        failed = _finished(client, job["id"])
+    assert failed["error"] == "The book was ingested, but reloading the index failed."
+    assert (lib.cfg.pdf_dir / "Lantern Keepers.pdf").is_file()      # indexed: never moved
+    assert not (lib.cfg.pdf_dir / ".failed").exists()

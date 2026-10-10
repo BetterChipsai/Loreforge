@@ -208,7 +208,21 @@ def _abandon_file(con, vs: VectorStore, key: str, ents: list[Entity], passages: 
         vs.delete_passages(list({*old_pids, *(p.id for p in passages)}))
     except Exception:  # noqa: BLE001
         log.warning("vector cleanup after the failed ingest of %s also failed", key)
-    log.error("FAILED %s (skipped; re-run `rag ingest` to retry): %s", key, exc)
+    # str(exc), not exc: a log record kept by a handler must not keep the exception, whose
+    # traceback can hold the PDF open (on Windows a held file can't be moved aside)
+    log.error("FAILED %s (skipped; re-run `rag ingest` to retry): %s", key, str(exc))
+
+
+def failure_reason(stage: str, exc: Exception) -> str:
+    """Why a file's ingest failed, as a stable word the API maps to a fixed sentence (the
+    exception's own text, with paths and library internals, is only logged): `open` (PyMuPDF
+    can't open it as a PDF), `read` (it opened, but parsing it failed), `index` (storing,
+    embedding or indexing it failed)."""
+    if stage != "parse":
+        return "index"
+    import pymupdf
+
+    return "open" if isinstance(exc, pymupdf.FileDataError) else "read"
 
 
 def ingest_paths(cfg: Config, paths: list[Path], force: bool = False,
@@ -232,8 +246,10 @@ def ingest_paths(cfg: Config, paths: list[Path], force: bool = False,
         log.info("ingesting %s", key)
         t0 = time.monotonic()
         ents, passages = [], []
+        stage = "parse"
         try:
             parsed, ents = _segment(cfg, pdf, key, image_parser)
+            stage = "index"
 
             # replace previous rows + vectors for this file (entities AND passages)
             old_ids = [r["id"] for r in con.execute(
@@ -259,7 +275,8 @@ def ingest_paths(cfg: Config, paths: list[Path], force: bool = False,
             con.commit()
         except Exception as exc:  # noqa: BLE001 — one bad file must not abort a whole run
             _abandon_file(con, vs, key, ents, passages, exc)
-            summary["failed"].append({"file": key, "error": str(exc)[:300]})
+            summary["failed"].append({"file": key, "error": str(exc)[:300],
+                                      "reason": failure_reason(stage, exc)})
             continue
 
         summary["passages"] += len(passages)
