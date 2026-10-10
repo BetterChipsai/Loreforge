@@ -77,6 +77,24 @@ def test_a_released_reservation_frees_its_slot_once():
         q.submit(res, ["x.pdf"])                       # a used reservation can't be submitted
 
 
+def test_reserve_when_waits_below_its_limit_and_gives_up_on_stop():
+    q = JobQueue(lambda job: {})
+    held = [q.reserve(), q.reserve()]
+    stop, got = threading.Event(), []
+    t = threading.Thread(target=lambda: got.append(q.reserve_when(2, stop, poll_s=5)))
+    t.start()
+    time.sleep(0.1)
+    assert got == [] and q.has_room()                  # the queue has room, the limit not
+    q.release(held.pop())                              # wakes the waiter at once
+    t.join(2)
+    assert len(got) == 1 and got[0] is not None
+    t = threading.Thread(target=lambda: got.append(q.reserve_when(2, stop, poll_s=0.01)))
+    t.start()
+    stop.set()
+    t.join(2)
+    assert got[1] is None and not t.is_alive()
+
+
 def test_statuses_times_and_errors():
     clock = [1_000]
 
