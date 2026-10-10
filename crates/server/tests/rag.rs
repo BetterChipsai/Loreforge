@@ -18,6 +18,7 @@ use axum::extract::{Request, State};
 use axum::http::{HeaderMap, HeaderName, HeaderValue, Method, StatusCode, header};
 use axum::response::{IntoResponse, Response};
 use common::{Actor, ORIGIN, TestApp, assert_error, body_bytes, body_json};
+use futures_util::StreamExt;
 use serde_json::{Value, json};
 use tokio::sync::Notify;
 use tower::ServiceExt;
@@ -61,6 +62,18 @@ struct Fake {
     malformed: Mutex<bool>,
     /// Hold chat answers until notified.
     hold_chat: Mutex<Option<Arc<Notify>>>,
+    /// Chat requests the fake has answered.
+    chats_answered: Mutex<usize>,
+    /// How a book upload stalls, if it does.
+    stall_upload: Mutex<Option<Stall>>,
+}
+
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+enum Stall {
+    /// Never reads the body, and never answers.
+    BeforeBody,
+    /// Reads the whole body, then never answers.
+    AfterBody,
 }
 
 impl Fake {
@@ -131,19 +144,31 @@ fn error(status: StatusCode, code: &str) -> Response {
 
 async fn serve(State(fake): State<Arc<Fake>>, request: Request) -> Response {
     let (parts, body) = request.into_parts();
+    let path = parts.uri.path().to_owned();
+    let query = parts.uri.query().map(str::to_owned);
+    let record = |body: Option<Vec<u8>>| {
+        fake.calls.lock().unwrap().push(Call {
+            method: parts.method.clone(),
+            path: path.clone(),
+            query: query.clone(),
+            headers: parts.headers.clone(),
+            body,
+        });
+    };
+    let stall = *fake.stall_upload.lock().unwrap();
+    if parts.method == Method::PUT && stall == Some(Stall::BeforeBody) {
+        // Not a byte of the body is read: the gateway's writes back up.
+        record(None);
+        std::future::pending::<()>().await;
+    }
     let body = axum::body::to_bytes(body, usize::MAX)
         .await
         .ok()
         .map(|bytes| bytes.to_vec());
-    let path = parts.uri.path().to_owned();
-    let query = parts.uri.query().map(str::to_owned);
-    fake.calls.lock().unwrap().push(Call {
-        method: parts.method.clone(),
-        path: path.clone(),
-        query: query.clone(),
-        headers: parts.headers.clone(),
-        body: body.clone(),
-    });
+    record(body.clone());
+    if parts.method == Method::PUT && stall == Some(Stall::AfterBody) {
+        std::future::pending::<()>().await;
+    }
 
     let bearer = format!("Bearer {TOKEN}");
     if *fake.unauthorized.lock().unwrap()
@@ -207,6 +232,7 @@ async fn serve(State(fake): State<Arc<Fake>>, request: Request) -> Response {
             // What the original service also sent, and the gateway must drop.
             turn["session_id"] = request["session_id"].clone();
             turn["source_url"] = json!("/api/source/tables-road-encounters?page=4");
+            *fake.chats_answered.lock().unwrap() += 1;
             json_response(StatusCode::OK, serde_json::to_vec(&turn).unwrap())
         }
         ("DELETE", ["api", "chat", "sessions", _]) => StatusCode::NO_CONTENT.into_response(),
@@ -950,6 +976,49 @@ async fn one_answer_is_written_at_a_time() {
 }
 
 #[tokio::test]
+async fn a_dm_who_goes_away_still_holds_the_chat_until_the_service_answers() {
+    let rag = setup().await;
+    let hold = Arc::new(Notify::new());
+    *rag.fake.hold_chat.lock().unwrap() = Some(hold.clone());
+    let router = rag.app.router.clone();
+    let first = tokio::spawn(router.oneshot(chat_request(&rag.dm.cookie, "first")));
+    wait_for_chat(&rag.fake).await;
+    // The browser goes away (a reload): its request is dropped while the service still writes.
+    first.abort();
+    assert!(first.await.unwrap_err().is_cancelled());
+
+    // The service is still writing that answer, so another chat waits its turn.
+    for _ in 0..3 {
+        let second = tokio::time::timeout(
+            Duration::from_secs(5),
+            rag.app.send(chat_request(&rag.dm.cookie, "second")),
+        )
+        .await
+        .expect("refused at once, not sent to the service");
+        assert_error(second, StatusCode::TOO_MANY_REQUESTS, "busy").await;
+        tokio::time::sleep(Duration::from_millis(50)).await;
+    }
+    assert_eq!(rag.fake.calls_to("/api/chat").len(), 1);
+
+    // Once the service has answered, the next chat goes through.
+    *rag.fake.hold_chat.lock().unwrap() = None;
+    hold.notify_one();
+    let mut answered = None;
+    for _ in 0..200 {
+        let next = rag.app.send(chat_request(&rag.dm.cookie, "third")).await;
+        if next.status() != StatusCode::TOO_MANY_REQUESTS {
+            answered = Some(next);
+            break;
+        }
+        tokio::time::sleep(Duration::from_millis(10)).await;
+    }
+    let answered = answered.expect("the chat permit came back");
+    assert_eq!(answered.status(), StatusCode::OK);
+    assert_eq!(*rag.fake.chats_answered.lock().unwrap(), 2);
+    assert_eq!(rag.fake.calls_to("/api/chat").len(), 2);
+}
+
+#[tokio::test]
 async fn a_chat_that_takes_too_long_is_unavailable() {
     let rag = setup_with(&[("RAG_CHAT_TIMEOUT_SECS", "5")]).await;
     // The answer never comes.
@@ -1195,4 +1264,135 @@ async fn the_service_refusals_map_to_this_api() {
         assert_eq!(check.status(), expected, "{name} {size}");
     }
     assert!(rag.fake.calls().is_empty());
+}
+
+/// Short upload time limits, so a stalled upload ends within the test; the two differ, so the
+/// time taken tells which one ended it.
+const IDLE: Duration = Duration::from_secs(1);
+const ANSWER: Duration = Duration::from_secs(3);
+
+async fn setup_with_short_upload_timeouts() -> Setup {
+    let rag = setup().await;
+    rag.app
+        .state
+        .rag
+        .set_upload_timeouts(loreforge_server::rag::client::UploadTimeouts {
+            idle: IDLE,
+            answer: ANSWER,
+        });
+    rag
+}
+
+/// Sends an upload, which must be answered after `at_least` and within 15 s.
+async fn upload_within(
+    rag: &Setup,
+    request: Request<Body>,
+    at_least: Duration,
+) -> (Response<Body>, Duration) {
+    let started = std::time::Instant::now();
+    let response = tokio::time::timeout(Duration::from_secs(15), rag.app.send(request))
+        .await
+        .expect("the upload was still waiting after 15 s");
+    let took = started.elapsed();
+    assert!(took >= at_least, "{took:?}");
+    (response, took)
+}
+
+/// After a stalled upload, the next one is taken: the upload permit came back.
+async fn assert_uploads_work_again(rag: &Setup) {
+    *rag.fake.stall_upload.lock().unwrap() = None;
+    let book = pdf(1000);
+    let response = rag
+        .app
+        .send(upload(
+            &rag.dm.cookie,
+            "Next Grimoire.pdf",
+            "application/pdf",
+            Some(1000),
+            vec![book],
+        ))
+        .await;
+    assert_eq!(response.status(), StatusCode::ACCEPTED);
+}
+
+#[tokio::test]
+async fn a_service_that_never_answers_an_upload_is_unavailable() {
+    let rag = setup_with_short_upload_timeouts().await;
+    *rag.fake.stall_upload.lock().unwrap() = Some(Stall::AfterBody);
+    let book = pdf(64 * 1024);
+    let chunks: Vec<Vec<u8>> = book.chunks(8 * 1024).map(<[u8]>::to_vec).collect();
+    // Chunks kept coming, so only the answer's limit ends it.
+    let (response, _) = upload_within(
+        &rag,
+        upload(
+            &rag.dm.cookie,
+            "New Grimoire.pdf",
+            "application/pdf",
+            Some(book.len() as u64),
+            chunks,
+        ),
+        ANSWER,
+    )
+    .await;
+    assert_error(response, StatusCode::SERVICE_UNAVAILABLE, "unavailable").await;
+    // The service got the whole book, then said nothing.
+    let put = rag
+        .fake
+        .calls()
+        .into_iter()
+        .find(|call| call.method == Method::PUT)
+        .unwrap();
+    assert!(put.body.as_deref() == Some(book.as_slice()));
+    assert_uploads_work_again(&rag).await;
+}
+
+#[tokio::test]
+async fn a_service_that_stops_reading_an_upload_is_unavailable() {
+    let rag = setup_with_short_upload_timeouts().await;
+    *rag.fake.stall_upload.lock().unwrap() = Some(Stall::BeforeBody);
+    // Far more than the connection's buffers hold, so the gateway's writes back up.
+    let length = 64 * 1024 * 1024;
+    let mut chunks = vec![b"%PDF-1.7\n".to_vec()];
+    let mut queued = chunks[0].len();
+    while queued < length {
+        let chunk = (length - queued).min(1024 * 1024);
+        chunks.push(vec![0; chunk]);
+        queued += chunk;
+    }
+    let (response, took) = upload_within(
+        &rag,
+        upload(
+            &rag.dm.cookie,
+            "New Grimoire.pdf",
+            "application/pdf",
+            Some(length as u64),
+            chunks,
+        ),
+        IDLE,
+    )
+    .await;
+    assert!(took < ANSWER, "ended by the idle limit: {took:?}");
+    assert_error(response, StatusCode::SERVICE_UNAVAILABLE, "unavailable").await;
+    assert_uploads_work_again(&rag).await;
+}
+
+#[tokio::test]
+async fn a_browser_that_stops_sending_an_upload_is_refused() {
+    let rag = setup_with_short_upload_timeouts().await;
+    // The first 100 of 1000 bytes, then nothing, with the connection kept open.
+    let chunks = futures_util::stream::iter([Ok::<_, io::Error>(Bytes::from(pdf(100)))])
+        .chain(futures_util::stream::pending());
+    let request = Request::builder()
+        .method(Method::POST)
+        .uri("/api/v1/rag/books?name=New%20Grimoire.pdf")
+        .header("origin", ORIGIN)
+        .header("cookie", &rag.dm.cookie)
+        .header("content-type", "application/pdf")
+        .header("content-length", 1000)
+        .body(Body::from_stream(chunks))
+        .unwrap();
+    let (response, took) = upload_within(&rag, request, IDLE).await;
+    assert!(took < ANSWER, "ended by the idle limit: {took:?}");
+    assert_error(response, StatusCode::BAD_REQUEST, "invalid_upload").await;
+    assert_uploads_work_again(&rag).await;
 }

@@ -12,6 +12,7 @@
 
 use std::fmt;
 use std::io;
+use std::sync::atomic::{AtomicBool, Ordering};
 use std::sync::{Arc, Mutex};
 use std::time::Duration;
 
@@ -21,7 +22,8 @@ use futures_util::StreamExt;
 use futures_util::stream::BoxStream;
 use loreforge_domain::rag::{RagEntityView, RagJobView, RagLookupView, RagStatusView, RagTurnView};
 use reqwest::{Method, RequestBuilder, Response};
-use tokio::sync::{Notify, OwnedSemaphorePermit, Semaphore};
+use serde::Serialize;
+use tokio::sync::{Notify, OwnedSemaphorePermit, Semaphore, oneshot};
 use url::Url;
 
 use super::config::{RagSettings, RagToken};
@@ -45,10 +47,48 @@ const FILE_IDLE: Duration = Duration::from_secs(30);
 /// The whole-library export is built before it is sent.
 const EXPORT_TIMEOUT: Duration = Duration::from_secs(15 * 60);
 const EXPORT_IDLE: Duration = Duration::from_secs(60);
-/// An upload may pause this long between chunks from the browser.
-const UPLOAD_IDLE: Duration = Duration::from_secs(60);
-/// After the last byte, the service has this long to store the book and answer.
-const UPLOAD_ANSWER: Duration = Duration::from_secs(5 * 60);
+/// The slowest an upload may be on average: 256 KiB/s (a 2 Mbit/s uplink)…
+const UPLOAD_MIN_RATE: u64 = 256 * 1024;
+/// …with this much more time on top, for the answer and slow patches.
+const UPLOAD_GRACE: Duration = Duration::from_secs(10 * 60);
+
+/// An upload's time limits, besides its overall one ([`upload_cap`]).
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub struct UploadTimeouts {
+    /// While the body is sent, the longest pause in it: the browser not sending, or the service
+    /// not reading.
+    pub idle: Duration,
+    /// After the last byte, how long the service has to store the book and answer.
+    pub answer: Duration,
+}
+
+impl Default for UploadTimeouts {
+    fn default() -> Self {
+        Self {
+            idle: Duration::from_secs(60),
+            answer: Duration::from_secs(5 * 60),
+        }
+    }
+}
+
+/// The longest a whole upload of `length` bytes may take, from its first byte to the answer.
+pub fn upload_cap(length: u64) -> Duration {
+    Duration::from_secs(length / UPLOAD_MIN_RATE) + UPLOAD_GRACE
+}
+
+/// The chat request's body.
+#[derive(Serialize)]
+struct ChatRequest<'a> {
+    session_id: &'a str,
+    message: &'a str,
+}
+
+/// The upload preflight's body.
+#[derive(Serialize)]
+struct PreflightRequest<'a> {
+    name: &'a str,
+    size: u64,
+}
 
 /// The gateway, shared by every request. Off (every call `503`, the status says so) unless
 /// `RAG_URL` and `RAG_TOKEN` are set.
@@ -73,10 +113,12 @@ struct Inner {
     foundry: Arc<Semaphore>,
     /// The whole-library export.
     export: Arc<Semaphore>,
-    /// One chat answer at a time: each runs the language model.
+    /// One chat answer at a time: each runs the language model. Held until the service has
+    /// answered, even when the DM went away before.
     chat: Arc<Semaphore>,
     /// One book upload at a time.
     uploads: Arc<Semaphore>,
+    upload_timeouts: Mutex<UploadTimeouts>,
 }
 
 impl fmt::Debug for Gateway {
@@ -250,12 +292,20 @@ impl Gateway {
                 export: semaphore(1),
                 chat: semaphore(1),
                 uploads: semaphore(1),
+                upload_timeouts: Mutex::new(UploadTimeouts::default()),
             })),
         }
     }
 
     pub fn is_configured(&self) -> bool {
         self.inner.is_some()
+    }
+
+    /// Changes the upload time limits (tests: a service that stops reading or never answers).
+    pub fn set_upload_timeouts(&self, timeouts: UploadTimeouts) {
+        if let Some(inner) = &self.inner {
+            *lock(&inner.upload_timeouts) = timeouts;
+        }
     }
 
     fn inner(&self) -> Result<&Inner, ApiError> {
@@ -400,19 +450,33 @@ impl Gateway {
     }
 
     /// One chat turn in the service's session `session`.
+    ///
+    /// The exchange with the service runs as a task of its own, which holds the chat permit until
+    /// the service has answered or the chat timeout passed. A DM who goes away (a reload, another
+    /// page) only stops waiting for it: the service still writes that answer, so the next chat
+    /// waits its turn (`429 busy`) instead of running a second language-model turn beside it.
     pub async fn chat(&self, session: &str, message: &str) -> Result<RagTurnView, ApiError> {
-        let inner = self.inner()?;
-        let _permit = try_permit(&inner.chat)?;
-        let body = serde_json::json!({"session_id": session, "message": message});
-        let bytes = inner
-            .json(
-                inner
-                    .request(Method::POST, inner.url(&["api", "chat"]))
-                    .header(header::CONTENT_TYPE, "application/json")
-                    .body(body.to_string()),
-                inner.chat_timeout,
-            )
+        let inner = self.inner.clone().ok_or_else(not_configured)?;
+        let permit = try_owned_permit(&inner.chat)?;
+        let body = serde_json::to_vec(&ChatRequest {
+            session_id: session,
+            message,
+        })
+        .map_err(ApiError::internal)?;
+        let request = inner
+            .request(Method::POST, inner.url(&["api", "chat"]))
+            .header(header::CONTENT_TYPE, "application/json")
+            .body(body);
+        let (answer, answered) = oneshot::channel();
+        tokio::spawn(async move {
+            let _permit = permit;
+            let bytes = inner.json(request, inner.chat_timeout).await;
+            // Nobody may be waiting any more; the permit goes either way.
+            let _ = answer.send(bytes);
+        });
+        let bytes = answered
             .await
+            .map_err(|_| ApiError::internal("the Sourcebooks chat task ended without an answer"))?
             .map_err(|err| err.into_api(Call::Chat))?;
         upstream::turn(&bytes).map_err(unavailable)
     }
@@ -438,12 +502,18 @@ impl Gateway {
 
     /// Streams a book to the service: `body` must be exactly `length` bytes of PDF. `name` and
     /// `length` are already validated.
+    ///
+    /// Every phase has a limit, so a stalled browser or service can't hold the one upload permit:
+    /// while the body is sent, something must move at least every [`UploadTimeouts::idle`] (the
+    /// browser sending, the service reading); after the last byte the service has
+    /// [`UploadTimeouts::answer`] to answer; and the whole exchange ends after [`upload_cap`].
     pub async fn upload(&self, name: &str, length: u64, body: Body) -> Result<RagJobView, ApiError> {
         let inner = self.inner()?;
         let _permit = try_permit(&inner.uploads)?;
         // Ask first, so a refused upload doesn't stream the whole file.
         inner.preflight(name, length).await?;
 
+        let timeouts = *lock(&inner.upload_timeouts);
         let watch = Arc::new(UploadWatch::default());
         let stream = upload_stream(body, length, watch.clone());
         let request = inner
@@ -455,13 +525,10 @@ impl Gateway {
             let response = inner.send(request).await?;
             read_capped(response, MAX_JSON).await
         };
-        let answer_deadline = async {
-            watch.done.notified().await;
-            tokio::time::sleep(UPLOAD_ANSWER).await;
-        };
         let outcome = tokio::select! {
             outcome = answered => outcome,
-            () = answer_deadline => Err(Failure::Timeout),
+            failure = watch.overdue(timeouts) => Err(failure),
+            () = tokio::time::sleep(upload_cap(length)) => Err(Failure::Timeout),
         };
         // Why the body stopped decides first: the service may have answered while it was cut off.
         if let Some(stop) = watch.stop() {
@@ -580,11 +647,11 @@ impl Inner {
     }
 
     async fn preflight(&self, name: &str, size: u64) -> Result<(), ApiError> {
-        let body = serde_json::json!({"name": name, "size": size});
+        let body = serde_json::to_vec(&PreflightRequest { name, size }).map_err(ApiError::internal)?;
         let request = self
             .request(Method::POST, self.url(&["api", "books", "preflight"]))
             .header(header::CONTENT_TYPE, "application/json")
-            .body(body.to_string());
+            .body(body);
         self.json(request, LIGHT_TIMEOUT)
             .await
             .map(drop)
@@ -624,30 +691,75 @@ enum Stop {
     ClientGone,
 }
 
+fn lock<T>(mutex: &Mutex<T>) -> std::sync::MutexGuard<'_, T> {
+    mutex.lock().unwrap_or_else(std::sync::PoisonError::into_inner)
+}
+
 /// Shared between the body stream (which the HTTP client polls) and the handler.
+///
+/// The HTTP client stops polling the stream once it has sent the Content-Length's bytes, and
+/// while the service doesn't read; so the stream marks its own progress, and the handler's
+/// [`UploadWatch::overdue`] keeps time from it.
 #[derive(Default)]
 struct UploadWatch {
     stop: Mutex<Option<Stop>>,
-    /// Signalled when the whole body was sent.
-    done: Notify,
+    /// Signalled for each chunk passed on, and once the last byte was.
+    progress: Notify,
+    /// Whether every byte was passed on.
+    sent: AtomicBool,
+    /// Whether the stream is waiting for the browser's next chunk.
+    waiting_for_browser: AtomicBool,
 }
 
 impl UploadWatch {
     fn stop(&self) -> Option<Stop> {
-        *self
-            .stop
-            .lock()
-            .unwrap_or_else(std::sync::PoisonError::into_inner)
+        *lock(&self.stop)
     }
 
     /// Records why the body stopped (the first reason wins) as the stream's error.
     fn fail(&self, stop: Stop) -> io::Error {
-        let mut slot = self
-            .stop
-            .lock()
-            .unwrap_or_else(std::sync::PoisonError::into_inner);
-        slot.get_or_insert(stop);
+        lock(&self.stop).get_or_insert(stop);
         io::Error::other(format!("the upload stopped: {stop:?}"))
+    }
+
+    fn progressed(&self, last: bool) {
+        if last {
+            self.sent.store(true, Ordering::Release);
+        }
+        self.progress.notify_one();
+    }
+
+    /// Resolves once the upload is overdue: nothing moved for `idle` while the body was sent (the
+    /// browser stalled, recorded as [`Stop::Stalled`], or the service stopped reading), or the
+    /// service didn't answer within `answer` of the last byte.
+    async fn overdue(&self, timeouts: UploadTimeouts) -> Failure {
+        while !self.sent.load(Ordering::Acquire) {
+            let moved = tokio::time::timeout(timeouts.idle, self.progress.notified()).await;
+            if moved.is_err() && !self.sent.load(Ordering::Acquire) {
+                if self.waiting_for_browser.load(Ordering::Acquire) {
+                    self.fail(Stop::Stalled);
+                }
+                return Failure::Timeout;
+            }
+        }
+        tokio::time::sleep(timeouts.answer).await;
+        Failure::Timeout
+    }
+}
+
+/// Marks the stream as waiting for the browser while it lives.
+struct WaitingForBrowser(Arc<UploadWatch>);
+
+impl WaitingForBrowser {
+    fn start(watch: &Arc<UploadWatch>) -> Self {
+        watch.waiting_for_browser.store(true, Ordering::Release);
+        Self(watch.clone())
+    }
+}
+
+impl Drop for WaitingForBrowser {
+    fn drop(&mut self) {
+        self.0.waiting_for_browser.store(false, Ordering::Release);
     }
 }
 
@@ -661,7 +773,8 @@ struct UploadState {
 }
 
 /// The browser's body, passed on chunk by chunk: never more than `declared` bytes (the request's
-/// Content-Length, already within the limit), starting with `%PDF-`, with no long pauses.
+/// Content-Length, already within the limit), starting with `%PDF-`. Pauses are timed by
+/// [`UploadWatch::overdue`].
 fn upload_stream(
     body: Body,
     declared: u64,
@@ -674,17 +787,19 @@ fn upload_stream(
         watch,
     };
     futures_util::stream::try_unfold(state, |mut state| async move {
-        let chunk = match tokio::time::timeout(UPLOAD_IDLE, state.data.next()).await {
-            Err(_) => return Err(state.watch.fail(Stop::Stalled)),
-            Ok(None) => {
+        let waiting = WaitingForBrowser::start(&state.watch);
+        let next = state.data.next().await;
+        drop(waiting);
+        let chunk = match next {
+            None => {
                 if state.seen < state.declared {
                     return Err(state.watch.fail(Stop::Short));
                 }
-                state.watch.done.notify_one();
+                state.watch.progressed(true);
                 return Ok(None);
             }
-            Ok(Some(Err(_))) => return Err(state.watch.fail(Stop::ClientGone)),
-            Ok(Some(Ok(chunk))) => chunk,
+            Some(Err(_)) => return Err(state.watch.fail(Stop::ClientGone)),
+            Some(Ok(chunk)) => chunk,
         };
         let start = state.seen;
         state.seen += chunk.len() as u64;
@@ -700,6 +815,68 @@ fn upload_stream(
                 return Err(state.watch.fail(Stop::NotPdf));
             }
         }
+        // The client won't ask for more after the last byte: this is the end of the body.
+        state.watch.progressed(state.seen == state.declared);
         Ok(Some((chunk, state)))
     })
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn an_upload_may_take_its_size_at_a_slow_rate_and_ten_minutes() {
+        assert_eq!(upload_cap(0), Duration::from_secs(600));
+        assert_eq!(upload_cap(1536 * MIB), Duration::from_secs(6144 + 600));
+    }
+
+    #[tokio::test]
+    async fn the_watch_times_every_phase() {
+        let timeouts = UploadTimeouts {
+            idle: Duration::from_millis(1000),
+            answer: Duration::from_millis(300),
+        };
+
+        // Chunks keep coming, more often than `idle`, then the last byte, then no answer: overdue
+        // `answer` after the last byte.
+        let watch = Arc::new(UploadWatch::default());
+        let started = std::time::Instant::now();
+        let overdue = tokio::spawn({
+            let watch = watch.clone();
+            async move { watch.overdue(timeouts).await }
+        });
+        for _ in 0..12 {
+            tokio::time::sleep(Duration::from_millis(100)).await;
+            watch.progressed(false);
+        }
+        watch.progressed(true);
+        let sent = started.elapsed();
+        assert!(matches!(overdue.await.expect("runs"), Failure::Timeout));
+        assert!(
+            started.elapsed() >= sent + timeouts.answer,
+            "{:?}",
+            started.elapsed()
+        );
+        assert_eq!(watch.stop(), None);
+
+        // The service stops reading: nothing moves while the stream isn't waiting for the browser.
+        let timeouts = UploadTimeouts {
+            idle: Duration::from_millis(200),
+            ..timeouts
+        };
+        let watch = UploadWatch::default();
+        let started = std::time::Instant::now();
+        assert!(matches!(watch.overdue(timeouts).await, Failure::Timeout));
+        assert!(started.elapsed() >= timeouts.idle);
+        assert_eq!(watch.stop(), None, "the service's fault, not the browser's");
+
+        // The browser stops sending while the stream waits for it.
+        let watch = Arc::new(UploadWatch::default());
+        let waiting = WaitingForBrowser::start(&watch);
+        assert!(matches!(watch.overdue(timeouts).await, Failure::Timeout));
+        assert_eq!(watch.stop(), Some(Stop::Stalled));
+        drop(waiting);
+        assert!(!watch.waiting_for_browser.load(Ordering::Acquire));
+    }
 }
