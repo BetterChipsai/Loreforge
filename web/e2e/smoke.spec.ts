@@ -58,6 +58,22 @@ test.describe('app shell', () => {
     await expect(page.locator('#main')).toBeFocused()
   })
 
+  test('has no Sourcebooks without the optional module', async ({ page, isMobile }) => {
+    // This build is made without LOREFORGE_FEATURES=rag: the page doesn't exist, even for a DM.
+    await page.goto('/sourcebooks')
+    await expect(page.getByRole('heading', { level: 1, name: 'Page not found' })).toBeVisible()
+    await expect(page.getByRole('heading', { level: 1, name: 'Sourcebooks' })).toHaveCount(0)
+    await expectAccessible(page)
+
+    await page.goto('/')
+    await expect(page.getByRole('heading', { level: 1, name: 'Dashboard' })).toBeVisible()
+    if (isMobile) await page.getByRole('button', { name: 'Open navigation' }).click()
+    await expect(page.getByRole('link', { name: 'Home' }).first()).toBeVisible()
+    await expect(page.getByRole('link', { name: 'Sourcebooks' })).toHaveCount(0)
+    // Nor does the server have its API.
+    expect((await page.request.get('/api/v1/rag/status')).status()).toBe(404)
+  })
+
   test('opens the navigation drawer on phones', async ({ page, isMobile }) => {
     test.skip(!isMobile, 'The drawer only exists on narrow screens.')
     await page.goto('/')
