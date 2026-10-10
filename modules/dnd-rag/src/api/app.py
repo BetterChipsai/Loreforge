@@ -2,7 +2,7 @@
 internal network, never on a published port). `contract/README.md` is the interface; this
 module implements it.
 
-  GET    /health                              no token; {"status": "ok"}
+  GET    /health (and HEAD)                   no token; {"status": "ok"}
   GET    /api/status                          readiness, LLM availability, stats, ingest queue
   GET    /api/ask?q=&pick=                    the lookup (never the LLM)
   GET    /api/entities/{id}                   one entity, rendered verbatim
@@ -215,7 +215,7 @@ def create_app(cfg: Config | None = None, *,
         log.warning("AUTHENTICATION IS DISABLED (--insecure-no-auth); never expose this server")
 
     # --- status ------------------------------------------------------------------------
-    @app.get("/health")
+    @app.api_route("/health", methods=["GET", "HEAD"])      # FastAPI adds no HEAD itself
     def health() -> dict:
         return {"status": "ok"}
 

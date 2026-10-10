@@ -24,6 +24,8 @@ def client(tmp_path):
 def test_health_needs_no_token(client):
     r = client.get("/health")
     assert r.status_code == 200 and r.json() == {"status": "ok"}
+    r = client.head("/health")
+    assert r.status_code == 200 and r.content == b""
 
 
 @pytest.mark.parametrize("headers", [
