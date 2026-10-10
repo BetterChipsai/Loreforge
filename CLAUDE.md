@@ -24,7 +24,7 @@ This Windows machine's shells don't inherit PATH. Start every PowerShell command
 - Accounts from the shell: `loreforge create-user --username <name> --role dm|player` and `loreforge reset-password --username <name>` (prints a one-time link; `--password-stdin` sets it directly). In Docker, prefix `docker compose exec loreforge`.
 - Demo data on an empty `DATA_DIR`: `cargo run -p loreforge-server --features dev-tools -- seed-demo` (prints one-time sign-in links for `gamemaster`, `mira`, `tobin`, `sela`; `--password-stdin` gives them all one password). `seed-demo --perf` builds the 5,000-page performance world instead (`gamemaster`, `player01`…`player10`).
 - Backups: `loreforge backup [--output <file>|-]` (default `DATA_DIR/backups/`) and `loreforge restore <archive>` into an empty `DATA_DIR`; DMs also download them under Admin → Backup & export (ADR-128).
-- Search and feeds: `loreforge reindex` rebuilds every viewer's full-text index and page state (safe while the server runs). Tests call `app.drain()` to run the derive queue, and `state.derive.pause()` to prove narrowing needs no job. `state.passwords.hold()` blocks the hasher to test races around sign-in.
+- Search and feeds: `loreforge reindex` rebuilds every viewer's full-text index and page state (safe while the server runs). Tests call `app.drain()` to run the derive queue, and `state.derive.pause()` to prove narrowing needs no job. `state.passwords.hold()` blocks the hasher to test races around sign-in. With `rag`, `state.rag.set_upload_timeouts(..)` shortens the gateway's upload limits.
 
 **Rust tests**
 - All: `cargo test --workspace`.

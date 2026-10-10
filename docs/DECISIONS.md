@@ -596,7 +596,12 @@ SPEC §1 promises "one container, SQLite, local file storage, no external servic
   - JSON goes through `project_rag(&RagGrant, view)` with sealed `Rag*` views. File bytes go through a new sealed reply type, `RagFile`, which can only be built from a grant.
   - The browser never talks to the service. The gateway builds each upstream request itself, without cookies, and copies no upstream header. Loreforge's own CSP and security headers apply.
   - Upstream answers are parsed tolerantly into the views: ids validated against the contract, strings and lists capped, unknown enum values mapped to `Unknown`. The service's `session_id` and `data` have no field to land in.
-- **The base files touched**, each change cfg-gated unless marked: the feature and an optional `reqwest` 0.13 dependency (`stream` only: no TLS, proxy, redirects or retries); one `merge` in `routes::v1`; the sealed-list entry in `http/routing.rs`; one optional field each on `Config` and `AppState`; cfg-gated operation lists in the actor matrix and canary guard. Also, ungated: compression skips `application/zip`, and every `Rag*` schema counts as DM-only in the canary.
+- **The base files touched**, each change cfg-gated unless marked: the feature and an optional `reqwest` 0.13 dependency (`stream` only: no TLS, proxy, redirects or retries); one `merge` in `routes::v1`; the sealed-list entry in `http/routing.rs`; one optional field each on `Config` and `AppState`; cfg-gated operation lists in the actor matrix and canary guard. Also, ungated:
+  - compression skips `application/zip`;
+  - every `Rag*` schema counts as DM-only in the canary;
+  - `endSession` in `web/src/api/session.ts` calls the module's `forgetRagTab` (a no-op in base builds);
+  - a base e2e test checks that `/sourcebooks` is "not found" and `/api/v1/rag/status` a 404.
+  - In the web, `vite.config.ts`, `tsconfig.app.json`, one route file and one line in `SidebarNav.tsx`.
 - **Errors reuse existing codes.** The module adds none, because a new code would change the base document and the locale files:
   - not configured, unreachable, timeout, upstream 5xx or 401: 503 `unavailable`;
   - unknown id: 404 `not_found`;
@@ -605,8 +610,13 @@ SPEC §1 promises "one container, SQLite, local file storage, no external servic
   - export-all already running: `download_in_progress`.
 - **Chat isolation.**
   - The browser picks a conversation UUID. The upstream session id is the first 32 hex digits of `sha256("loreforge-rag/v1\0" ‖ user id ‖ conversation id)`, so one DM can't reach another's conversation even with its id.
-  - The service keeps at most 64 sessions for 12 hours, answers 429 while a session is mid-turn, and gives each turn one 320 s budget for all its LLM calls. The gateway waits `RAG_CHAT_TIMEOUT_SECS` (330 s) and runs one chat at a time.
-- **Uploads stream end to end** (books can be over 1 GB).
+  - The service keeps at most 64 sessions for 12 hours, answers 429 while a session is mid-turn, and gives each turn one 320 s budget for all its LLM calls. The gateway waits `RAG_CHAT_TIMEOUT_SECS` (330 s) and runs one chat at a time. A detached task holds the chat permit until the service has answered (or the timeout passed), so a DM who closes the page can't start a second LLM turn next to the first.
+- **Uploads stream end to end** (books can be over 1 GB). Every phase is bounded:
+  - 60 s without progress while sending;
+  - 5 minutes for the answer after the last byte;
+  - size / 256 KiB/s + 10 minutes in all.
+
+  `Gateway::set_upload_timeouts` shortens these in tests.
   - The gateway checks the content type, name, length and limit first, then the service's preflight. It streams the body with the same Content-Length, counting bytes and checking `%PDF-`.
   - The service writes to `.incoming/<uuid>.part`, fsyncs, and publishes without overwriting.
   - One ingest worker runs the jobs, with at most 8 waiting.
@@ -614,6 +624,7 @@ SPEC §1 promises "one container, SQLite, local file storage, no external servic
   - Reached through the `@rag-module` alias, which Vite points at a stub that renders nothing unless `LOREFORGE_FEATURES` contains `rag`. TypeScript always checks the real module.
   - One route, `/sourcebooks` (DMs only, with the view-as notice), and one line in the sidebar.
   - Its own i18n namespace, registered at runtime, with a parity test.
+  - Each conversation's visible transcript is kept in `sessionStorage` under its id: capped, tagged with the account, and forgotten on sign-out, so the next account in the tab never sees it.
   - Its typed client comes from a second generated schema (`web/src/modules/rag/api/`, made by an `--all-features` run of `cargo xtask openapi`). The base schema stays generated without features.
   - Model and book text is rendered as text only. Citations become React nodes.
 - **Data.** The module's PDFs, index, models and Ollama model live in named volumes (`rag-pdfs`, `rag-state`, `rag-models`, `rag-ollama`), or host folders via `RAG_PDF_DIR` and `RAG_MODELS_DIR`. The owner's library was copied once from the original with every source mounted read-only. Nothing is shared with the original, and the module adds nothing to Loreforge's database or backup.
