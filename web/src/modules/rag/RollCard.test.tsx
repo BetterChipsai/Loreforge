@@ -79,6 +79,18 @@ describe('a roll on a table', () => {
     expect(onSay).toHaveBeenLastCalledWith('I rolled a 17 on table #1', 'Roll on “Road Encounters”')
   })
 
+  it('says so for a table without a die', () => {
+    setup({
+      ...rollClarify,
+      options: [{ ...rollClarify.options[0]!, die: null }, rollClarify.options[1]!],
+    })
+    const first = screen.getByRole('button', { name: /1\. Road Encounters/ })
+    expect(within(first).getByText('No die given')).toBeInTheDocument()
+    expect(within(first).queryByText(/^Die:/)).not.toBeInTheDocument()
+    const second = screen.getByRole('button', { name: /2\. Night Road Encounters/ })
+    expect(within(second).getByText('Die: 1d6')).toBeInTheDocument()
+  })
+
   it('doesn’t offer a table that can’t be rolled', () => {
     setup({
       ...rollClarify,

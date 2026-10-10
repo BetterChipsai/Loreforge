@@ -289,6 +289,18 @@ export const jobDone: RagJob = {
   finishedAt: '2026-10-10T08:02:01Z',
 }
 
+/** An upload the service found to be a copy of a book it has (`duplicate_of`): done, nothing added. */
+export const jobDuplicate: RagJob = {
+  id: '5d7c3e9a1f20',
+  status: 'done',
+  files: ['Example Bestiary Copy.pdf'],
+  entities: 0,
+  error: null,
+  duplicateOf: 'Example Bestiary.pdf',
+  createdAt: '2026-10-08T08:00:00Z',
+  finishedAt: '2026-10-08T08:01:02Z',
+}
+
 export const jobFailed: RagJob = {
   id: '0b8e6d2c5a91',
   status: 'error',

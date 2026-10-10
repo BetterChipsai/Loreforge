@@ -8,7 +8,7 @@ import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest'
 import { ApiRequestError, type RagJob } from './api/client'
 import { UploadAborted } from './api/upload'
 import { LibraryPanel } from './LibraryPanel'
-import { fail, jobDone, jobFailed, jobQueued, ok, renderWithClient, status } from './testing'
+import { fail, jobDone, jobDuplicate, jobFailed, jobQueued, ok, renderWithClient, status } from './testing'
 
 const { GET, POST, uploadBook } = vi.hoisted(() => ({ GET: vi.fn(), POST: vi.fn(), uploadBook: vi.fn() }))
 vi.mock('./api/fetch', () => ({ ragFetch: { GET, POST, DELETE: vi.fn() } }))
@@ -59,7 +59,7 @@ let jobAnswers: RagJob[] = []
 
 function serve() {
   GET.mockImplementation((path: string) => {
-    if (path === '/api/v1/rag/jobs') return Promise.resolve(ok([jobDone, jobFailed]))
+    if (path === '/api/v1/rag/jobs') return Promise.resolve(ok([jobDone, jobFailed, jobDuplicate]))
     if (path === '/api/v1/rag/jobs/{id}') return Promise.resolve(ok(jobAnswers.shift() ?? jobDone))
     return Promise.resolve(fail(404, 'not_found'))
   })
@@ -101,6 +101,30 @@ describe('the library', () => {
     expect(await screen.findByText('New Grimoire.pdf')).toBeInTheDocument()
     expect(screen.getByText('42 entries added')).toBeInTheDocument()
     expect(screen.getByText('The PDF could not be opened.')).toBeInTheDocument()
+  })
+
+  it('says next to the Foundry download that only one export runs at a time', () => {
+    renderWithClient(<LibraryPanel status={status} />)
+    const foundry = screen.getByRole('link', { name: 'Download all for Foundry' })
+    // A plain link: the browser downloads it, so a large export streams straight to disk.
+    expect(foundry.tagName).toBe('A')
+    expect(foundry.nextElementSibling).toHaveTextContent(
+      'Packing a large library takes a while, and only one download runs at a time.',
+    )
+  })
+
+  it('names the book an upload duplicates instead of calling it done', async () => {
+    renderWithClient(<LibraryPanel status={status} />)
+    const copy = (await screen.findByText('Example Bestiary Copy.pdf')).closest('li')!
+    expect(within(copy).getByText('Duplicate')).toBeInTheDocument()
+    expect(
+      within(copy).getByText('Already in the library as “Example Bestiary”. No entries were added.'),
+    ).toBeInTheDocument()
+    expect(within(copy).queryByText('Done')).not.toBeInTheDocument()
+    expect(within(copy).queryByText(/entries added/)).not.toBeInTheDocument()
+    // The other books still say what they are.
+    const added = screen.getByText('New Grimoire.pdf').closest('li')!
+    expect(within(added).getByText('Done')).toBeInTheDocument()
   })
 
   it('refuses files it can tell aren’t taken, without asking the server', async () => {
@@ -178,6 +202,21 @@ describe('the library', () => {
     expect(uploadBook).toHaveBeenCalledTimes(2)
     await second.finish(jobDone)
     expect(await within(two).findByText('Done')).toBeInTheDocument()
+  })
+
+  it('follows an upload that turns out to be a copy of a book in the library', async () => {
+    const upload = controlledUpload()
+    jobAnswers = [jobDuplicate]
+    renderWithClient(<LibraryPanel status={status} />)
+    await choose(pdf('Example Bestiary Copy.pdf'))
+    await screen.findByRole('progressbar', { name: 'Upload of Example Bestiary Copy.pdf' })
+    await upload.finish({ ...jobQueued, id: jobDuplicate.id, files: jobDuplicate.files })
+    const uploads = screen.getByRole('heading', { name: 'This visit’s uploads' }).parentElement!
+    const line = await within(uploads).findByRole('status')
+    expect(
+      await within(line).findByText('Already in the library as “Example Bestiary”. No entries were added.'),
+    ).toBeInTheDocument()
+    expect(within(line).queryByText('0 entries added')).not.toBeInTheDocument()
   })
 
   it('says why an upload failed', async () => {

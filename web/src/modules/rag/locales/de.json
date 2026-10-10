@@ -183,8 +183,10 @@
       "running": "Wird gelesen",
       "done": "Fertig",
       "error": "Fehlgeschlagen",
-      "unknown": "Unbekannt"
+      "unknown": "Unbekannt",
+      "duplicate": "Doppelt"
     },
+    "duplicate": "Schon in der Bibliothek als „{{title}}“. Es wurden keine Einträge hinzugefügt.",
     "entities_one": "{{count}} Eintrag hinzugefügt",
     "entities_other": "{{count}} Einträge hinzugefügt",
     "added": "Hinzugefügt {{time}}",

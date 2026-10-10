@@ -183,8 +183,10 @@
       "running": "Reading",
       "done": "Done",
       "error": "Failed",
-      "unknown": "Unknown"
+      "unknown": "Unknown",
+      "duplicate": "Duplicate"
     },
+    "duplicate": "Already in the library as “{{title}}”. No entries were added.",
     "entities_one": "{{count}} entry added",
     "entities_other": "{{count}} entries added",
     "added": "Added {{time}}",

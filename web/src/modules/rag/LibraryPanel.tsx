@@ -20,7 +20,7 @@ import {
   type RagStatus,
 } from './api/client'
 import { useRagErrorMessage, useUploadErrorMessage } from './errors'
-import { useKindLabel } from './format'
+import { bookTitle, useKindLabel } from './format'
 import { type UploadItem, type UploadProblem, useUploads } from './useUploads'
 
 /** Library: what it holds, the export for Foundry VTT, and adding books. */
@@ -244,11 +244,22 @@ function JobLine({ jobId }: { jobId: string }) {
 
 function JobState({ job, live = false }: { job: RagJob; live?: boolean }) {
   const { t } = useTranslation('rag')
+  // The service found the book to be a copy of one it has, and added nothing of it.
+  const duplicateOf = job.duplicateOf
   return (
     <div role={live ? 'status' : undefined} className="flex flex-col gap-1 text-sm">
       <span className="flex flex-wrap items-center gap-2">
-        <Badge tone={job.status === 'done' ? 'strong' : 'neutral'}>{t(`job.status.${job.status}`)}</Badge>
-        {job.entities != null ? <span>{t('job.entities', { count: job.entities })}</span> : null}
+        {duplicateOf ? (
+          <>
+            <Badge tone="neutral">{t('job.status.duplicate')}</Badge>
+            <span>{t('job.duplicate', { title: bookTitle(duplicateOf) })}</span>
+          </>
+        ) : (
+          <>
+            <Badge tone={job.status === 'done' ? 'strong' : 'neutral'}>{t(`job.status.${job.status}`)}</Badge>
+            {job.entities != null ? <span>{t('job.entities', { count: job.entities })}</span> : null}
+          </>
+        )}
       </span>
       {job.error ? (
         <span className="flex items-start gap-1.5 text-wax">
