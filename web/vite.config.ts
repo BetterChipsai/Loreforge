@@ -8,6 +8,14 @@ import { defineConfig } from 'vitest/config'
 
 import brand from '../brand.json' with { type: 'json' }
 
+/**
+ * Optional modules compiled into this build: `LOREFORGE_FEATURES`, comma or space separated, like
+ * the server's cargo features. Without `rag`, `@rag-module` is the inert stand-in, so no code of the
+ * Sourcebooks module reaches the bundle.
+ */
+const features = new Set((process.env.LOREFORGE_FEATURES ?? '').split(/[\s,]+/).filter(Boolean))
+const ragModule = features.has('rag') ? './src/modules/rag/index.tsx' : './src/modules/rag/disabled.tsx'
+
 /** Injects the product name from brand.json (the single place it is defined) into index.html. */
 function brandPlugin(): Plugin {
   return {
@@ -25,7 +33,10 @@ export default defineConfig({
     brandPlugin(),
   ],
   resolve: {
-    alias: { '@': path.resolve(import.meta.dirname, './src') },
+    alias: {
+      '@rag-module': path.resolve(import.meta.dirname, ragModule),
+      '@': path.resolve(import.meta.dirname, './src'),
+    },
   },
   build: {
     // Never inline assets as data: URIs; the CSP only allows same-origin images and fonts.

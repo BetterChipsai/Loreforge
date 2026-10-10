@@ -1,3 +1,4 @@
+import { RagNavLink } from '@rag-module'
 import { useQuery } from '@tanstack/react-query'
 import { Link } from '@tanstack/react-router'
 import { DatabaseBackup, House, Library, Map as MapIcon, Settings, Tag, Trash2, Users } from 'lucide-react'
@@ -136,6 +137,7 @@ export function SidebarNav({ onNavigate }: { onNavigate?: () => void }) {
           </Link>
         </>
       ) : null}
+      {scope.isDm ? <RagNavLink onNavigate={onNavigate} /> : null}
 
       {scope.isDm ? (
         <section aria-labelledby={ids.admin} className="flex flex-col gap-1">

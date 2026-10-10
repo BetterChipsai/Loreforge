@@ -7,7 +7,9 @@
     "moduleResolution": "bundler",
     "jsx": "react-jsx",
     "types": ["vite/client"],
-    "paths": { "@/*": ["./src/*"] },
+    // `@rag-module` is the real module here, so typecheck and lint always cover it; the bundler
+    // swaps in `disabled.tsx` unless LOREFORGE_FEATURES contains `rag` (vite.config.ts).
+    "paths": { "@/*": ["./src/*"], "@rag-module": ["./src/modules/rag/index.tsx"] },
     "resolveJsonModule": true,
     "verbatimModuleSyntax": true,
     "isolatedModules": true,

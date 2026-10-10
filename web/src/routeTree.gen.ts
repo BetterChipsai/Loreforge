@@ -14,6 +14,7 @@ import { Route as AuthRouteImport } from './routes/_auth'
 import { Route as AppIndexRouteImport } from './routes/_app/index'
 import { Route as AppAccountRouteImport } from './routes/_app/account'
 import { Route as AppAdminRouteRouteImport } from './routes/_app/admin/route'
+import { Route as AppSourcebooksRouteImport } from './routes/_app/sourcebooks'
 import { Route as AuthInviteRouteImport } from './routes/_auth/invite'
 import { Route as AuthLoginRouteImport } from './routes/_auth/login'
 import { Route as AuthResetPasswordRouteImport } from './routes/_auth/reset-password'
@@ -52,6 +53,11 @@ const AppAccountRoute = AppAccountRouteImport.update({
 const AppAdminRouteRoute = AppAdminRouteRouteImport.update({
   id: '/admin',
   path: '/admin',
+  getParentRoute: () => AppRoute,
+} as any)
+const AppSourcebooksRoute = AppSourcebooksRouteImport.update({
+  id: '/sourcebooks',
+  path: '/sourcebooks',
   getParentRoute: () => AppRoute,
 } as any)
 const AuthInviteRoute = AuthInviteRouteImport.update({
@@ -140,6 +146,7 @@ export interface FileRoutesByFullPath {
   '/': typeof AppIndexRoute
   '/admin': typeof AppAdminRouteRouteWithChildren
   '/account': typeof AppAccountRoute
+  '/sourcebooks': typeof AppSourcebooksRoute
   '/invite': typeof AuthInviteRoute
   '/login': typeof AuthLoginRoute
   '/reset-password': typeof AuthResetPasswordRoute
@@ -161,6 +168,7 @@ export interface FileRoutesByTo {
   '/': typeof AppIndexRoute
   '/admin': typeof AppAdminRouteRouteWithChildren
   '/account': typeof AppAccountRoute
+  '/sourcebooks': typeof AppSourcebooksRoute
   '/invite': typeof AuthInviteRoute
   '/login': typeof AuthLoginRoute
   '/reset-password': typeof AuthResetPasswordRoute
@@ -184,6 +192,7 @@ export interface FileRoutesById {
   '/_auth': typeof AuthRouteWithChildren
   '/_app/admin': typeof AppAdminRouteRouteWithChildren
   '/_app/account': typeof AppAccountRoute
+  '/_app/sourcebooks': typeof AppSourcebooksRoute
   '/_auth/invite': typeof AuthInviteRoute
   '/_auth/login': typeof AuthLoginRoute
   '/_auth/reset-password': typeof AuthResetPasswordRoute
@@ -208,6 +217,7 @@ export interface FileRouteTypes {
     | '/'
     | '/admin'
     | '/account'
+    | '/sourcebooks'
     | '/invite'
     | '/login'
     | '/reset-password'
@@ -229,6 +239,7 @@ export interface FileRouteTypes {
     | '/'
     | '/admin'
     | '/account'
+    | '/sourcebooks'
     | '/invite'
     | '/login'
     | '/reset-password'
@@ -251,6 +262,7 @@ export interface FileRouteTypes {
     | '/_auth'
     | '/_app/admin'
     | '/_app/account'
+    | '/_app/sourcebooks'
     | '/_auth/invite'
     | '/_auth/login'
     | '/_auth/reset-password'
@@ -310,6 +322,13 @@ declare module '@tanstack/react-router' {
       path: '/admin'
       fullPath: '/admin'
       preLoaderRoute: typeof AppAdminRouteRouteImport
+      parentRoute: typeof AppRoute
+    }
+    '/_app/sourcebooks': {
+      id: '/_app/sourcebooks'
+      path: '/sourcebooks'
+      fullPath: '/sourcebooks'
+      preLoaderRoute: typeof AppSourcebooksRouteImport
       parentRoute: typeof AppRoute
     }
     '/_auth/invite': {
@@ -452,6 +471,7 @@ const AppAdminRouteRouteWithChildren = AppAdminRouteRoute._addFileChildren(
 interface AppRouteChildren {
   AppAdminRouteRoute: typeof AppAdminRouteRouteWithChildren
   AppAccountRoute: typeof AppAccountRoute
+  AppSourcebooksRoute: typeof AppSourcebooksRoute
   AppIndexRoute: typeof AppIndexRoute
   AppEditPageIdRoute: typeof AppEditPageIdRoute
   AppMapsMapIdRoute: typeof AppMapsMapIdRoute
@@ -464,6 +484,7 @@ interface AppRouteChildren {
 const AppRouteChildren: AppRouteChildren = {
   AppAdminRouteRoute: AppAdminRouteRouteWithChildren,
   AppAccountRoute: AppAccountRoute,
+  AppSourcebooksRoute: AppSourcebooksRoute,
   AppIndexRoute: AppIndexRoute,
   AppEditPageIdRoute: AppEditPageIdRoute,
   AppMapsMapIdRoute: AppMapsMapIdRoute,
