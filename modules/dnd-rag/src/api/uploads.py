@@ -10,11 +10,13 @@ Checks, in this order (preflight runs the same ones, minus the body):
   6. free disk space >= size + 2 GiB (507 `insufficient_storage`)
 Then the body streams to `<pdf dir>/.incoming/<uuid>.part` (created exclusively, never held in
 memory), and is refused when it doesn't start with `%PDF-` (400), runs past its Content-Length
-or the limit (413) or ends short of it (400). It is fsynced and published under its name
-without ever overwriting a file — a hard link, then the part is unlinked; where hard links are
-unsupported, a check-then-rename under a process-wide lock — and its ingest job is queued.
-Every failure removes the part file. Ingest discovery skips dot-folders, so `.incoming/` is
-never indexed.
+or the limit (413) or ends short of it (400); a full disk while writing is 507. It is fsynced,
+checked to hold every received byte, and published under its name without ever overwriting a
+file — a hard link, then the part is unlinked; where hard links are unsupported, a
+check-then-rename under a process-wide lock — and its ingest job is queued. Every failure
+removes the part file and gives the queue slot back; a client that drops mid-upload is one
+warning line, not an error. Ingest discovery skips dot-folders, so `.incoming/` is never
+indexed.
 """
 from __future__ import annotations
 
@@ -24,11 +26,12 @@ import shutil
 import threading
 import unicodedata
 import uuid
-from collections.abc import Callable
+from collections.abc import Callable, Iterator
+from contextlib import contextmanager
 from pathlib import Path
 
 from starlette.concurrency import run_in_threadpool
-from starlette.requests import Request
+from starlette.requests import ClientDisconnect, Request
 
 from src.api.errors import ApiError, invalid
 from src.api.jobs import JobQueue, QueueFull, Reservation
@@ -49,6 +52,32 @@ _RESERVED = frozenset({"con", "prn", "aux", "nul", *(f"com{i}" for i in range(1,
                        *(f"lpt{i}" for i in range(1, 10))})
 _WRITE_CHUNK = 1024 * 1024             # buffer this much before each (threaded) write
 _PUBLISH_LOCK = threading.Lock()       # the existence check + publish of every upload
+_DISK_FULL = frozenset({errno.ENOSPC, getattr(errno, "EDQUOT", errno.ENOSPC)})
+
+
+def _disk_full() -> ApiError:
+    return ApiError(507, "insufficient_storage",
+                    "There is not enough free disk space for this upload.")
+
+
+@contextmanager
+def _disk_full_is_507(name: str) -> Iterator[None]:
+    """A full disk (or quota) while writing the part file is the contract's 507."""
+    try:
+        yield
+    except OSError as exc:
+        if exc.errno not in _DISK_FULL:
+            raise
+        log.warning("upload of %s: the disk filled up while writing it", name)
+        raise _disk_full() from None
+
+
+def _quietly(step: Callable[[], object], what: str, *args) -> None:
+    """Run one cleanup step; an OSError is logged, so the steps after it still run."""
+    try:
+        step()
+    except OSError:
+        log.warning("could not " + what, *args, exc_info=True)
 
 
 def name_problem(name: str) -> str | None:
@@ -135,8 +164,7 @@ class Uploads:
         try:
             self.pdf_dir.mkdir(parents=True, exist_ok=True)
             if self._disk_usage(self.pdf_dir).free < size + self.margin:
-                raise ApiError(507, "insufficient_storage",
-                               "There is not enough free disk space for this upload.")
+                raise _disk_full()
         except BaseException:
             self.jobs.release(res)
             raise
@@ -162,33 +190,43 @@ class Uploads:
         res = self.check(name, length)
         part: Path | None = None
         fh = None
+        received = 0
         try:
             self.incoming.mkdir(parents=True, exist_ok=True)
             part = self.incoming / f"{uuid.uuid4().hex}.part"
-            fh = await run_in_threadpool(open, part, "xb", 0)       # exclusive, unbuffered
-            received, head, buf = 0, b"", bytearray()
-            async for chunk in request.stream():
-                if not chunk:
-                    continue
-                received += len(chunk)
-                if received > length or received > self.max_bytes:
-                    raise ApiError(413, "too_large",
-                                   "The body is longer than its Content-Length or the limit.")
-                if len(head) < len(MAGIC):
-                    head = (head + chunk)[:len(MAGIC)]
-                    if not MAGIC.startswith(head):
-                        raise invalid("The file is not a PDF.")
-                buf += chunk
-                if len(buf) >= _WRITE_CHUNK:
-                    await run_in_threadpool(fh.write, bytes(buf))
-                    buf.clear()
+            # exclusive; buffered, so a write() writes all of its bytes or raises
+            fh = await run_in_threadpool(open, part, "xb")
+            head, buf = b"", bytearray()
+            try:
+                async for chunk in request.stream():
+                    if not chunk:
+                        continue
+                    received += len(chunk)
+                    if received > length or received > self.max_bytes:
+                        raise ApiError(413, "too_large",
+                                       "The body is longer than its Content-Length or the limit.")
+                    if len(head) < len(MAGIC):
+                        head = (head + chunk)[:len(MAGIC)]
+                        if not MAGIC.startswith(head):
+                            raise invalid("The file is not a PDF.")
+                    buf += chunk
+                    if len(buf) >= _WRITE_CHUNK:
+                        with _disk_full_is_507(name):
+                            await run_in_threadpool(fh.write, bytes(buf))
+                        buf.clear()
+            except ClientDisconnect:
+                log.warning("upload of %s aborted by the client after %d of %d bytes", name,
+                            received, length)
+                raise invalid("The upload was interrupted.") from None
             if buf:
-                await run_in_threadpool(fh.write, bytes(buf))
+                with _disk_full_is_507(name):
+                    await run_in_threadpool(fh.write, bytes(buf))
             if received < length:
                 raise invalid("The body is shorter than its Content-Length.")
             if head != MAGIC:
                 raise invalid("The file is not a PDF.")
-            await run_in_threadpool(self._seal, fh)
+            with _disk_full_is_507(name):
+                await run_in_threadpool(self._seal, fh, received)
             fh = None
             dest = await run_in_threadpool(self._publish, part, name)
             job = self.jobs.submit(res, [name], path=dest)
@@ -197,17 +235,25 @@ class Uploads:
                      job["id"])
             return job
         finally:
-            if fh is not None:
-                fh.close()
-            if part is not None:
-                part.unlink(missing_ok=True)
-            if res is not None:
-                self.jobs.release(res)
+            try:
+                if fh is not None:
+                    _quietly(fh.close, "close the upload part of %s", name)
+                if part is not None:
+                    _quietly(lambda: part.unlink(missing_ok=True),
+                             "remove the upload part %s (startup removes it)", part.name)
+            finally:
+                if res is not None:
+                    self.jobs.release(res)
 
     @staticmethod
-    def _seal(fh) -> None:
+    def _seal(fh, expected: int) -> None:
+        """Flush and fsync the part file, check it holds every received byte, close it."""
         fh.flush()
         os.fsync(fh.fileno())
+        size = os.fstat(fh.fileno()).st_size
+        if size != expected:
+            raise OSError(errno.EIO, f"the upload part holds {size} of the {expected} bytes "
+                                     "received")
         fh.close()
 
     def _publish(self, part: Path, name: str) -> Path:
@@ -233,6 +279,10 @@ class Uploads:
                                                   "the library.") from None
                 os.rename(part, dest)
             else:
-                part.unlink()
-        _fsync_dir(self.pdf_dir)
+                # the book is published: from here on nothing may fail the upload, or it would
+                # stay in the library without its job
+                _quietly(part.unlink, "remove the upload part %s after publishing it (startup "
+                                      "removes it)", part.name)
+        _quietly(lambda: _fsync_dir(self.pdf_dir), "fsync the library folder after publishing "
+                                                    "%s", name)
         return dest

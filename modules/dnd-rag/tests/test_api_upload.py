@@ -1,6 +1,6 @@
 """Book uploads: preflight and the streaming PUT — limits, name rules, no overwrite, the PDF
-magic, disk space, the queue, the hard-link-less fallback, and that no part file survives a
-failure."""
+magic, disk space, the queue, the hard-link-less fallback, short writes, failing cleanups, a
+client dropping mid-upload, and that no part file or queue slot survives a failure."""
 from __future__ import annotations
 
 import errno
@@ -276,6 +276,135 @@ def test_stale_part_files_are_removed_at_startup(tmp_path):
     (inc / "dead.part").write_bytes(b"%PDF-half")
     with serve(con_app(cfg, con)):
         assert list(inc.iterdir()) == []
+    con.close()
+
+
+class _Writer:
+    """A part-file handle that misbehaves: drops the last byte of every write (a short write
+    whose count is ignored), raises on write, or raises on close."""
+
+    def __init__(self, path, mode, *, short=False, write_error=None, close_error=None):
+        self._fh = open(path, mode)          # closed by close()
+        self._short, self._write_error, self._close_error = short, write_error, close_error
+
+    def write(self, data):
+        if self._write_error:
+            raise self._write_error
+        return self._fh.write(data[:-1] if self._short else data)
+
+    def flush(self):
+        self._fh.flush()
+
+    def fileno(self):
+        return self._fh.fileno()
+
+    def close(self):
+        self._fh.close()
+        if self._close_error:
+            raise self._close_error
+
+
+def _reserved(app) -> int:
+    return app.state.rag.jobs._reserved
+
+
+def test_a_short_write_is_never_published(tmp_path, monkeypatch):
+    con = db.connect(tmp_path / "idx")
+    cfg = api_config(tmp_path)
+    monkeypatch.setattr(up, "open", lambda p, m: _Writer(p, m, short=True), raising=False)
+    app = con_app(cfg, con)
+    with serve(app, raise_server_exceptions=False) as client:
+        r = _put(client, "Short%20Write.pdf", pdf_bytes())
+        assert r.status_code == 500 and r.json()["error"] == "internal"
+        assert not (cfg.pdf_dir / "Short Write.pdf").exists() and _parts(cfg) == []
+        assert _reserved(app) == 0 and app.state.rag.jobs.queued() == 0
+    con.close()
+
+
+def test_a_full_disk_while_writing_is_507(env, monkeypatch):
+    app, client, cfg, _ran = env
+    full = OSError(errno.ENOSPC, "No space left on device")
+    monkeypatch.setattr(up, "open", lambda p, m: _Writer(p, m, write_error=full), raising=False)
+    r = _put(client, "Full%20Disk.pdf", pdf_bytes())
+    assert r.status_code == 507 and r.json()["error"] == "insufficient_storage"
+    assert not (cfg.pdf_dir / "Full Disk.pdf").exists() and _parts(cfg) == []
+    assert _reserved(app) == 0
+
+
+def test_a_failing_cleanup_still_releases_the_queue_slot(env, monkeypatch):
+    app, client, cfg, _ran = env
+    real_unlink = up.Path.unlink
+
+    def stuck_unlink(self, *a, **kw):
+        if self.suffix == ".part":
+            raise PermissionError(errno.EACCES, "read-only bind mount")
+        return real_unlink(self, *a, **kw)
+
+    monkeypatch.setattr(up.Path, "unlink", stuck_unlink)
+    monkeypatch.setattr(up, "open", lambda p, m: _Writer(
+        p, m, close_error=OSError(errno.EIO, "I/O error")), raising=False)
+    r = _put(client, "Not%20A%20Pdf.pdf", b"plain text")
+    # the original error answers, not the cleanup's
+    assert r.status_code == 400 and r.json()["message"] == "The file is not a PDF."
+    assert _reserved(app) == 0 and app.state.rag.jobs.has_room()
+    for _ in range(app.state.rag.jobs.max_queued + 1):      # no slot leaks, however often
+        assert _put(client, "Not%20A%20Pdf.pdf", b"plain text").status_code == 400
+    assert _reserved(app) == 0
+    # a published book whose part can't be unlinked is still a queued job
+    monkeypatch.setattr(up, "open", lambda p, m: _Writer(p, m), raising=False)
+    r = _put(client, "Kept.pdf", pdf_bytes())
+    assert r.status_code == 202, r.text
+    assert (cfg.pdf_dir / "Kept.pdf").exists() and app.state.rag.jobs.get(r.json()["id"])
+    assert _reserved(app) == 0
+    monkeypatch.setattr(up.Path, "unlink", real_unlink)
+    app.state.rag.uploads.prepare()                        # startup sweeps the leftovers
+    assert _parts(cfg) == []
+
+
+def _asgi_put(app, name: str, chunks: list[bytes], length: int) -> list[dict]:
+    """PUT through the ASGI app directly, the client disconnecting after `chunks` (a
+    TestClient can't drop a request mid-body)."""
+    import asyncio
+
+    from tests._api import TOKEN
+
+    messages = [{"type": "http.request", "body": c, "more_body": True} for c in chunks]
+    sent: list[dict] = []
+
+    async def receive():
+        return messages.pop(0) if messages else {"type": "http.disconnect"}
+
+    async def send(message):
+        sent.append(message)
+
+    path = f"/api/books/{name}"
+    scope = {"type": "http", "asgi": {"version": "3.0"}, "http_version": "1.1",
+             "method": "PUT", "scheme": "http", "path": path, "raw_path": path.encode(),
+             "root_path": "", "query_string": b"", "client": ("127.0.0.1", 50000),
+             "server": ("testserver", 80),
+             "headers": [(b"host", b"testserver"), (b"authorization", f"Bearer {TOKEN}".encode()),
+                         (b"content-length", str(length).encode())]}
+    asyncio.run(app(scope, receive, send))
+    return sent
+
+
+def test_an_aborted_upload_is_one_warning_and_leaves_nothing(tmp_path, caplog):
+    import logging
+
+    con = db.connect(tmp_path / "idx")
+    cfg = api_config(tmp_path)
+    app = con_app(cfg, con)
+    data = pdf_bytes()
+    with caplog.at_level(logging.INFO):
+        sent = _asgi_put(app, "Dropped.pdf", [data[:100], data[100:200]], len(data) + 5000)
+    start = next(m for m in sent if m["type"] == "http.response.start")
+    assert start["status"] == 400                          # sent into the void; never a 500
+    problems = [r for r in caplog.records if r.levelno >= logging.WARNING]
+    assert [r.levelno for r in problems] == [logging.WARNING], [r.getMessage() for r in problems]
+    assert "aborted by the client after 200 of" in problems[0].getMessage()
+    assert problems[0].exc_info is None                    # no traceback
+    assert not (cfg.pdf_dir / "Dropped.pdf").exists() and _parts(cfg) == []
+    assert _reserved(app) == 0 and app.state.rag.jobs.queued() == 0
     con.close()
 
 
