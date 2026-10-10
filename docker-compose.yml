@@ -8,10 +8,21 @@
 #   PUBLIC_URL=https://wiki.example.com
 #   TRUSTED_PROXIES=172.28.0.10            # trust X-Forwarded-For only from the Caddy container
 #   LOREFORGE_PORT=127.0.0.1:8080          # keep the plain-http port off the network
+#
+# Optional Sourcebooks module (DM-only D&D library assistant, ADR-133; see the README). In .env:
+#   LOREFORGE_FEATURES=rag                 # compile the module into the Loreforge image
+#   RAG_URL=http://rag:8000
+#   RAG_TOKEN=<64 random hex characters>   # the same secret for Loreforge and the service
+# then `docker compose --profile rag up -d --build`. Add
+# `-f docker-compose.yml -f modules/dnd-rag/compose.gpu.yml` for an NVIDIA GPU.
+# Without these settings nothing below the rag profile is built or started.
 
 services:
   loreforge:
-    build: .
+    build:
+      context: .
+      args:
+        LOREFORGE_FEATURES: ${LOREFORGE_FEATURES:-}
     image: loreforge:latest
     restart: unless-stopped
     ports:
@@ -23,6 +34,10 @@ services:
       MAX_MAP_UPLOAD_MB: ${MAX_MAP_UPLOAD_MB:-200}
       SESSION_TTL_DAYS: ${SESSION_TTL_DAYS:-30}
       RUST_LOG: ${RUST_LOG:-info}
+      # Read only by an image built with LOREFORGE_FEATURES=rag.
+      RAG_URL: ${RAG_URL:-}
+      RAG_TOKEN: ${RAG_TOKEN:-}
+      RAG_MAX_UPLOAD_MB: ${RAG_MAX_UPLOAD_MB:-1536}
     volumes:
       - loreforge-data:/data
 
@@ -46,13 +61,58 @@ services:
         # A fixed address, so TRUSTED_PROXIES can name exactly this proxy.
         ipv4_address: 172.28.0.10
 
+  # The Sourcebooks service (modules/dnd-rag). It publishes no port: only Loreforge reaches it,
+  # with RAG_TOKEN. The service refuses to start without that token.
+  rag:
+    profiles: ["rag"]
+    build:
+      context: ./modules/dnd-rag
+      target: runtime
+    image: loreforge-rag:local
+    restart: unless-stopped
+    depends_on:
+      - rag-ollama
+    environment:
+      RAG_TOKEN: ${RAG_TOKEN:-}
+      RAG_MAX_UPLOAD_MB: ${RAG_MAX_UPLOAD_MB:-1536}
+      OLLAMA_BASE_URL: http://rag-ollama:11434
+    volumes:
+      # RAG_PDF_DIR / RAG_MODELS_DIR may name host folders instead of the named volumes.
+      - ${RAG_PDF_DIR:-rag-pdfs}:/data/pdfs
+      - rag-state:/data/state
+      - ${RAG_MODELS_DIR:-rag-models}:/models
+    networks:
+      - default
+      - rag-internal
+
+  # The language model for Sourcebooks answers, reachable only from the rag service.
+  rag-ollama:
+    profiles: ["rag"]
+    image: ollama/ollama:0.5.4
+    restart: unless-stopped
+    environment:
+      # 8-bit attention cache and flash attention: more of the 14B model fits on an 8 GB GPU.
+      OLLAMA_FLASH_ATTENTION: "1"
+      OLLAMA_KV_CACHE_TYPE: q8_0
+    volumes:
+      - rag-ollama:/root/.ollama
+    networks:
+      - rag-internal
+
 networks:
   default:
     ipam:
       config:
         - subnet: ${LOREFORGE_SUBNET:-172.28.0.0/24}
+  # No route out: the model server has no internet access and nothing but the service can reach it.
+  rag-internal:
+    internal: true
 
 volumes:
   loreforge-data:
   caddy-data:
   caddy-config:
+  rag-pdfs:
+  rag-state:
+  rag-models:
+  rag-ollama:

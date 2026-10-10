@@ -1,0 +1,24 @@
+# GPU override for the Sourcebooks module (needs the NVIDIA Container Toolkit; Docker Desktop on
+# WSL2 has it when a GPU is present). From the repository root:
+#
+#   docker compose -f docker-compose.yml -f modules/dnd-rag/compose.gpu.yml --profile rag up -d --build
+#
+# or set COMPOSE_FILE=docker-compose.yml;modules/dnd-rag/compose.gpu.yml in .env (use ':' instead
+# of ';' on Linux and macOS).
+services:
+  rag:
+    deploy:
+      resources:
+        reservations:
+          devices:
+            - driver: nvidia
+              count: all
+              capabilities: [gpu]
+  rag-ollama:
+    deploy:
+      resources:
+        reservations:
+          devices:
+            - driver: nvidia
+              count: all
+              capabilities: [gpu]
