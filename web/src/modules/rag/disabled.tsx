@@ -9,8 +9,9 @@ import type * as Module from './index'
  */
 const disabled = {
   ragEnabled: false,
+  forgetRagTab: (): void => undefined,
   RagNavLink: (): ReactNode => null,
   RagPage: (): ReactNode => null,
 } satisfies typeof Module
 
-export const { ragEnabled, RagNavLink, RagPage }: typeof Module = disabled
+export const { ragEnabled, forgetRagTab, RagNavLink, RagPage }: typeof Module = disabled

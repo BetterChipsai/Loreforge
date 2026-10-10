@@ -1,9 +1,12 @@
 import { QueryClient } from '@tanstack/react-query'
-import { describe, expect, it } from 'vitest'
+import { describe, expect, it, vi } from 'vitest'
 
 import { setCurrentUniverse } from '@/lib/currentUniverse'
 
 import { endSession, readFragmentToken } from './session'
+
+const { forgetRagTab } = vi.hoisted(() => ({ forgetRagTab: vi.fn() }))
+vi.mock('@rag-module', () => ({ forgetRagTab }))
 
 const token = 'Q2hhbmdlIG1lIHRvIGEgcmVhbCB0b2tlbiBwbGVhc2Uu_-0'
 
@@ -32,5 +35,11 @@ describe('endSession', () => {
     expect(localStorage.getItem('loreforge.universe')).toBe('0191f0e0-0000-7000-8000-00000000d00d')
     endSession(new QueryClient())
     expect(localStorage.getItem('loreforge.universe')).toBeNull()
+  })
+
+  it('has an optional module forget what it remembered in this tab', () => {
+    forgetRagTab.mockClear()
+    endSession(new QueryClient())
+    expect(forgetRagTab).toHaveBeenCalledTimes(1)
   })
 })

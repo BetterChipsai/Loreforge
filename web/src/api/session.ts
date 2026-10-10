@@ -1,3 +1,4 @@
+import { forgetRagTab } from '@rag-module'
 import { queryOptions, type QueryClient } from '@tanstack/react-query'
 import { useLocation, useRouter } from '@tanstack/react-router'
 import { useEffect, useState } from 'react'
@@ -37,13 +38,15 @@ export function startSession(queryClient: QueryClient, me: Me): void {
 }
 
 /**
- * Signs the browser out of everything cached: the queries, and the universe the navigation
- * remembered, which may be one the next account on this browser must not know of (INV-4).
+ * Signs the browser out of everything cached: the queries, the universe the navigation
+ * remembered, which may be one the next account on this browser must not know of (INV-4), and what
+ * an optional module remembered in this tab.
  */
 export function endSession(queryClient: QueryClient): void {
   queryClient.clear()
   queryClient.setQueryData(meQueryOptions.queryKey, null)
   setCurrentUniverse(null)
+  forgetRagTab()
 }
 
 /** Reads a one-time `#token=…` from the address (setup, invite and reset links). Pure. */

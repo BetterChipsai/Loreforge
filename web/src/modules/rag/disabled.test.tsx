@@ -20,4 +20,11 @@ describe('the stand-in for builds without Sourcebooks', () => {
     )
     expect(container).toBeEmptyDOMElement()
   })
+
+  it('has nothing to forget on sign-out', () => {
+    sessionStorage.setItem('loreforge.viewAs', 'kept')
+    disabled.forgetRagTab()
+    expect(sessionStorage.getItem('loreforge.viewAs')).toBe('kept')
+    sessionStorage.clear()
+  })
 })

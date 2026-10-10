@@ -14,6 +14,10 @@ import { navLinkClass } from '@/components/nav/styles'
  */
 export const ragEnabled: boolean = true
 
+/** Forgets what the module remembered in this browser tab (its chat); called on sign-out. */
+// eslint-disable-next-line react-refresh/only-export-components -- the module's one non-component hook for the app
+export { forgetRagTab } from './transcript'
+
 export interface RagNavLinkProps {
   onNavigate?: (() => void) | undefined
 }

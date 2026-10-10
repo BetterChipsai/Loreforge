@@ -1,35 +1,41 @@
+import { useQueryClient } from '@tanstack/react-query'
 import { useCallback, useEffect, useRef, useState } from 'react'
 
+import { meQueryOptions } from '@/api/session'
 import { randomId } from '@/lib/uuid'
 
 import { forgetRagConversation, type RagTurn, sendRagMessage } from './api/client'
+import {
+  clearTranscript,
+  CONVERSATION_KEY,
+  forgetRagTab,
+  loadTranscript,
+  OWNER_KEY,
+  readStored,
+  saveTranscript,
+  type StoredEntry,
+  writeStored,
+} from './transcript'
+
+export { CONVERSATION_KEY } from './transcript'
+
+const UUID = /^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/i
 
 /**
  * The conversation id, chosen here and kept per browser tab, so a reload goes on with the same
- * conversation (the service keeps its history for a while). `randomId` also works over plain http,
- * where `crypto.randomUUID` doesn't exist.
+ * conversation (the service keeps its history for a while). It belongs to the signed-in account:
+ * what another account left in this tab (a session that ended without signing out here) is
+ * forgotten first. `randomId` also works over plain http, where `crypto.randomUUID` doesn't exist.
  */
-export const CONVERSATION_KEY = 'loreforge.rag.conversation'
-const UUID = /^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/i
-
-function store(id: string): void {
-  try {
-    sessionStorage.setItem(CONVERSATION_KEY, id)
-  } catch {
-    // Storage may be unavailable (private mode): the conversation then lasts as long as the page.
-  }
-}
-
-function storedConversation(): string {
-  try {
-    const id = sessionStorage.getItem(CONVERSATION_KEY)
-    if (id && UUID.test(id)) return id
-  } catch {
-    // As above.
-  }
-  const id = randomId()
-  store(id)
-  return id
+function tabConversation(owner: string | null): string {
+  const previous = readStored(OWNER_KEY)
+  if (previous !== null && previous !== owner) forgetRagTab()
+  if (owner) writeStored(OWNER_KEY, owner)
+  const id = readStored(CONVERSATION_KEY)
+  if (id && UUID.test(id)) return id
+  const fresh = randomId()
+  writeStored(CONVERSATION_KEY, fresh)
+  return fresh
 }
 
 export type ChatEntry =
@@ -40,6 +46,22 @@ export type ChatEntry =
 
 type WithoutId<T> = T extends unknown ? Omit<T, 'id'> : never
 type NewEntry = WithoutId<ChatEntry>
+
+/** What of the transcript is remembered: everything but errors. */
+function storable(entries: readonly ChatEntry[]): StoredEntry[] {
+  return entries.flatMap((entry): StoredEntry[] => {
+    switch (entry.kind) {
+      case 'question':
+        return [{ kind: 'question', text: entry.text }]
+      case 'turn':
+        return [{ kind: 'turn', turn: entry.turn }]
+      case 'cancelled':
+        return [{ kind: 'cancelled' }]
+      case 'error':
+        return []
+    }
+  })
+}
 
 export interface Chat {
   entries: readonly ChatEntry[]
@@ -53,16 +75,29 @@ export interface Chat {
   reset: () => void
 }
 
-/** A conversation with the library. One answer at a time; the history lives as long as the page. */
+/**
+ * A conversation with the library. One answer at a time. What it shows is remembered in this tab
+ * (`transcript.ts`), so it is still there after leaving the page or reloading.
+ */
 export function useChat(): Chat {
-  const [conversation, setConversation] = useState(storedConversation)
-  const [entries, setEntries] = useState<ChatEntry[]>([])
+  const queryClient = useQueryClient()
+  const [start] = useState(() => {
+    const me = queryClient.getQueryData(meQueryOptions.queryKey)
+    const conversation = tabConversation(me?.id ?? null)
+    return { conversation, entries: loadTranscript(conversation) }
+  })
+  const [conversation, setConversation] = useState(start.conversation)
+  const [entries, setEntries] = useState<ChatEntry[]>(() =>
+    start.entries.map((entry, id): ChatEntry => ({ ...entry, id })),
+  )
   const [pendingSince, setPendingSince] = useState<number | null>(null)
   const request = useRef<AbortController | null>(null)
-  const nextId = useRef(0)
+  const nextId = useRef(start.entries.length)
 
   // Leaving the page stops waiting: nobody would see the answer.
   useEffect(() => () => request.current?.abort(), [])
+
+  useEffect(() => saveTranscript(conversation, storable(entries)), [conversation, entries])
 
   const append = useCallback((entry: NewEntry) => {
     const id = nextId.current++
@@ -102,8 +137,9 @@ export function useChat(): Chat {
     running?.abort()
     setPendingSince(null)
     setEntries([])
+    clearTranscript(conversation)
     const id = randomId()
-    store(id)
+    writeStored(CONVERSATION_KEY, id)
     setConversation(id)
     // Forgetting is a courtesy: the service drops old conversations by itself.
     void forgetRagConversation(conversation).catch(() => undefined)

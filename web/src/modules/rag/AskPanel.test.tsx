@@ -1,13 +1,17 @@
 import '@/i18n'
 import './i18n'
 
-import { act, fireEvent, screen, within } from '@testing-library/react'
+import { QueryClient, QueryClientProvider } from '@tanstack/react-query'
+import { act, fireEvent, render, screen, within } from '@testing-library/react'
 import userEvent from '@testing-library/user-event'
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest'
+
+import { type Me, meQueryOptions } from '@/api/session'
 
 import type { RagTurn } from './api/client'
 import { AskPanel } from './AskPanel'
 import { answerTurn, fail, ok, renderWithClient, rollClarify, rollHit, suggestionTurn } from './testing'
+import { OWNER_KEY, transcriptKey } from './transcript'
 import { CONVERSATION_KEY } from './useChat'
 
 const { POST, DELETE } = vi.hoisted(() => ({ POST: vi.fn(), DELETE: vi.fn() }))
@@ -210,5 +214,121 @@ describe('asking the library', () => {
     const { box } = setup({ ready: false })
     expect(box).toBeDisabled()
     expect(screen.getByText('This works once the library has loaded.')).toBeInTheDocument()
+  })
+})
+
+describe('the remembered conversation', () => {
+  const ME = '0190f6a8-0000-7000-8000-00000000d001'
+
+  beforeEach(() => {
+    sessionStorage.clear()
+    POST.mockReset()
+    DELETE.mockReset()
+    DELETE.mockResolvedValue(ok(undefined, 204))
+  })
+  afterEach(() => vi.restoreAllMocks())
+
+  /** The panel for the signed-in DM `me`, as the app renders it (the account is known). */
+  function open(me: string = ME) {
+    const client = new QueryClient({ defaultOptions: { queries: { retry: false } } })
+    client.setQueryData(meQueryOptions.queryKey, { id: me, role: 'dm' } as Me)
+    const user = userEvent.setup()
+    const view = render(
+      <QueryClientProvider client={client}>
+        <AskPanel ready onViewEntry={vi.fn()} />
+      </QueryClientProvider>,
+    )
+    return { user, box: screen.getByRole('textbox', { name: 'Your question' }), ...view }
+  }
+
+  const stored = (conversation: string) => sessionStorage.getItem(transcriptKey(conversation))
+
+  it('is still there after leaving the page and coming back', async () => {
+    POST.mockResolvedValue(ok(answerTurn))
+    const first = open()
+    await first.user.type(first.box, 'How does Cinder Breath work?{Enter}')
+    await screen.findByText(/Cinder Breath recharges on a 5 or 6/)
+    const conversation = conversationOf(POST.mock.calls[0]!)
+    expect(stored(conversation)).toContain('How does Cinder Breath work?')
+    first.unmount()
+
+    open()
+    const log = screen.getByRole('log', { name: 'Conversation' })
+    expect(within(log).getByText('How does Cinder Breath work?')).toBeInTheDocument()
+    expect(within(log).getByText(/Cinder Breath recharges on a 5 or 6/)).toBeInTheDocument()
+    expect(within(log).getAllByRole('button', { name: /^Example Bestiary p\./ })).toHaveLength(3)
+    // Nothing is asked again; the next question goes on in the same conversation.
+    expect(POST).toHaveBeenCalledTimes(1)
+    expect(screen.queryByText(/For example:/)).not.toBeInTheDocument()
+  })
+
+  it('shows a question left while its answer was being written as cancelled', async () => {
+    POST.mockImplementation(hangUntilAborted)
+    const first = open()
+    await first.user.type(first.box, 'Slow question{Enter}')
+    first.unmount()
+
+    open()
+    expect(screen.getByText('Slow question')).toBeInTheDocument()
+    expect(screen.getByText(/^Cancelled\./)).toBeInTheDocument()
+    expect(screen.queryByText('Thinking…')).not.toBeInTheDocument()
+  })
+
+  it('is forgotten by a new chat', async () => {
+    POST.mockResolvedValue(ok(answerTurn))
+    const first = open()
+    await first.user.type(first.box, 'First question{Enter}')
+    await screen.findByText(/Cinder Breath/)
+    const conversation = conversationOf(POST.mock.calls[0]!)
+    await first.user.click(screen.getByRole('button', { name: 'New chat' }))
+    expect(stored(conversation)).toBeNull()
+    first.unmount()
+
+    open()
+    expect(screen.queryByText('First question')).not.toBeInTheDocument()
+    expect(screen.getByText(/For example:/)).toBeInTheDocument()
+  })
+
+  it('keeps errors out of what is remembered', async () => {
+    POST.mockResolvedValueOnce(fail(503, 'unavailable'))
+    const first = open()
+    await first.user.type(first.box, 'Anything{Enter}')
+    await screen.findByRole('alert')
+    first.unmount()
+
+    open()
+    expect(screen.getByText('Anything')).toBeInTheDocument()
+    expect(screen.queryByRole('alert')).not.toBeInTheDocument()
+  })
+
+  it('never shows another account’s conversation', () => {
+    const theirs = '0190f6a8-1c2d-7e3f-8a4b-5c6d7e8f9a0b'
+    sessionStorage.setItem(OWNER_KEY, '0190f6a8-0000-7000-8000-00000000d002')
+    sessionStorage.setItem(CONVERSATION_KEY, theirs)
+    sessionStorage.setItem(transcriptKey(theirs), JSON.stringify([{ kind: 'question', text: 'Their plans' }]))
+
+    open()
+    expect(screen.queryByText('Their plans')).not.toBeInTheDocument()
+    expect(stored(theirs)).toBeNull()
+    expect(sessionStorage.getItem(CONVERSATION_KEY)).not.toBe(theirs)
+    expect(sessionStorage.getItem(OWNER_KEY)).toBe(ME)
+  })
+
+  it('ignores a remembered transcript it can’t read', () => {
+    const id = '0190f6a8-1c2d-7e3f-8a4b-5c6d7e8f9a0b'
+    sessionStorage.setItem(CONVERSATION_KEY, id)
+    sessionStorage.setItem(transcriptKey(id), JSON.stringify([{ kind: 'turn', turn: { mode: 'roll' } }]))
+    open()
+    expect(screen.getByText(/For example:/)).toBeInTheDocument()
+  })
+
+  it('works when the browser keeps nothing', async () => {
+    vi.spyOn(Storage.prototype, 'setItem').mockImplementation(() => {
+      throw new DOMException('The quota has been exceeded.', 'QuotaExceededError')
+    })
+    POST.mockResolvedValue(ok(answerTurn))
+    const { user, box } = open()
+    await user.type(box, 'Still answered?{Enter}')
+    expect(await screen.findByText(/Cinder Breath recharges on a 5 or 6/)).toBeInTheDocument()
   })
 })

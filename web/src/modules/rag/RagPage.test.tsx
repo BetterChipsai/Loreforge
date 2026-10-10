@@ -79,6 +79,8 @@ describe('the status card', () => {
 
 describe('the Sourcebooks page', () => {
   beforeEach(() => {
+    // The tab remembers the conversation: each test starts without one.
+    sessionStorage.clear()
     GET.mockReset()
     POST.mockReset()
   })
