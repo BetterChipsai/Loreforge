@@ -8,6 +8,9 @@
 //! cargo xtask sqlx-prepare       regenerate .sqlx offline query data (needs sqlx-cli)
 //! cargo xtask ci [--quick]       the full definition of done (--quick skips e2e, Docker, actionlint)
 //! cargo xtask e2e                build the SPA and an e2e server binary, then run Playwright
+//! cargo xtask e2e-rag            the same with the Sourcebooks module (web and server built with
+//!                                `rag`), against a fake RAG service; web/dist is rebuilt without
+//!                                the module afterwards
 //! cargo xtask prune              remove stale build artifacts (ci runs it first)
 //! cargo xtask perf [--reuse]     the performance check on a `seed-demo --perf` world (--reuse keeps
 //!                                the last seeded data directory)
@@ -30,11 +33,12 @@ fn main() -> ExitCode {
         Some("sqlx-prepare") => sqlx_prepare(Mode::Write),
         Some("ci") => ci(flag("--quick")),
         Some("e2e") => web_build().and_then(|()| e2e()),
+        Some("e2e-rag") => e2e_rag(),
         Some("prune") => prune(),
         Some("perf") => web_build().and_then(|()| perf(flag("--reuse"))),
         _ => {
             eprintln!(
-                "usage: cargo xtask <openapi | sqlx-prepare | ci [--quick] | e2e | prune | perf [--reuse]>"
+                "usage: cargo xtask <openapi | sqlx-prepare | ci [--quick] | e2e | e2e-rag | prune | perf [--reuse]>"
             );
             return ExitCode::from(2);
         }
@@ -63,6 +67,24 @@ fn root() -> PathBuf {
 
 fn web() -> PathBuf {
     root().join("web")
+}
+
+/// Where cargo puts builds: `CARGO_TARGET_DIR` when set (a shared build cache; relative to the
+/// workspace, where the builds below run), otherwise `target/`.
+fn target_dir() -> PathBuf {
+    match env::var_os("CARGO_TARGET_DIR") {
+        Some(dir) if !dir.is_empty() => root().join(dir),
+        _ => root().join("target"),
+    }
+}
+
+/// A server binary built with `--profile <profile>`.
+fn profile_binary(profile: &str) -> PathBuf {
+    target_dir().join(profile).join(if cfg!(windows) {
+        "loreforge.exe"
+    } else {
+        "loreforge"
+    })
 }
 
 fn exe(name: &str) -> String {
@@ -312,11 +334,100 @@ fn e2e_binary() -> Result<PathBuf> {
         "--features",
         "dev-tools",
     ]))?;
-    Ok(root().join("target").join("e2e").join(if cfg!(windows) {
-        "loreforge.exe"
+    Ok(profile_binary("e2e"))
+}
+
+// ---------------------------------------------------------------------------------------------
+// the Sourcebooks module (feature `rag`)
+
+/// What only the Sourcebooks module's client sends: no base build may contain it.
+const RAG_API: &[u8] = b"/api/v1/rag/";
+
+/// The files under `dir` that contain `needle`, relative to `dir`.
+fn files_containing(dir: &Path, needle: &[u8]) -> Result<Vec<String>> {
+    fn walk(base: &Path, dir: &Path, needle: &[u8], found: &mut Vec<String>) -> Result {
+        let entries = fs::read_dir(dir).map_err(|err| format!("reading {}: {err}", dir.display()))?;
+        for entry in entries {
+            let path = entry.map_err(|err| err.to_string())?.path();
+            if path.is_dir() {
+                walk(base, &path, needle, found)?;
+            } else {
+                let bytes = fs::read(&path).map_err(|err| format!("reading {}: {err}", path.display()))?;
+                if bytes.windows(needle.len()).any(|window| window == needle) {
+                    let relative = path.strip_prefix(base).unwrap_or(&path);
+                    found.push(relative.display().to_string().replace('\\', "/"));
+                }
+            }
+        }
+        Ok(())
+    }
+    let mut found = Vec::new();
+    walk(dir, dir, needle, &mut found)?;
+    found.sort();
+    Ok(found)
+}
+
+/// The base web build must not carry the Sourcebooks module (it is only in `rag` builds).
+fn no_rag_in_bundle() -> Result {
+    let dist = web().join("dist");
+    if !dist.is_dir() {
+        return Err("web/dist is missing: run the web build first".to_owned());
+    }
+    let found = files_containing(&dist, RAG_API)?;
+    if found.is_empty() {
+        println!("The web bundle has no Sourcebooks code.");
+        Ok(())
     } else {
-        "loreforge"
-    }))
+        Err(format!(
+            "web/dist contains Sourcebooks code ({}): {}. Build without LOREFORGE_FEATURES=rag.",
+            String::from_utf8_lossy(RAG_API),
+            found.join(", ")
+        ))
+    }
+}
+
+/// The browser tests of the Sourcebooks module: the web and the server built with `rag`, against
+/// the fake RAG service in web/e2e-rag. The base web build is restored afterwards, also when a step
+/// failed, so web/dist never keeps the module.
+fn e2e_rag() -> Result {
+    let outcome = e2e_rag_steps();
+    println!("\nRestoring the base web build (without the Sourcebooks module).");
+    let restored = web_build();
+    match (outcome, restored) {
+        (Err(err), _) => Err(err),
+        (Ok(()), Err(err)) => Err(format!("rebuilding the base web build: {err}")),
+        (Ok(()), Ok(())) => Ok(()),
+    }
+}
+
+fn e2e_rag_steps() -> Result {
+    ensure_node_modules()?;
+    run(cmd("npm", &web())
+        .args(["run", "build"])
+        .env("LOREFORGE_FEATURES", "rag"))?;
+    if files_containing(&web().join("dist"), RAG_API)?.is_empty() {
+        return Err(
+            "the LOREFORGE_FEATURES=rag web build has no Sourcebooks code: check web/vite.config.ts"
+                .to_owned(),
+        );
+    }
+    // The server embeds web/dist; its build script reruns when that changes (crates/server/build.rs).
+    run(offline(cargo()).args([
+        "build",
+        "--profile",
+        "e2e-rag",
+        "--features",
+        "dev-tools,rag",
+        "-p",
+        "loreforge-server",
+        "--bin",
+        "loreforge",
+    ]))?;
+    let binary = profile_binary("e2e-rag");
+    run(cmd("npx", &web()).args(["playwright", "install", "chromium"]))?;
+    run(cmd("npx", &web())
+        .args(["playwright", "test", "--config", "playwright.rag.config.ts"])
+        .env("LOREFORGE_BIN", &binary))
 }
 
 // ---------------------------------------------------------------------------------------------
@@ -544,6 +655,7 @@ fn ci(quick: bool) -> Result {
             Box::new(|| run(cmd("npm", &web()).args(["run", "test"]))),
         ),
         ("web build", Box::new(web_build)),
+        ("web bundle has no Sourcebooks code", Box::new(no_rag_in_bundle)),
         (
             "npm audit",
             Box::new(|| run(cmd("npm", &web()).args(["audit", "--audit-level=high"]))),
