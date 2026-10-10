@@ -49,13 +49,15 @@ class PassageCandidates:
 
 
 class Index:
-    """Holds the SQLite connection, embedder, and vector store for querying."""
+    """Holds the SQLite connection, embedder, and vector store for querying. `fresh_reads`: a
+    long-lived index (the API server's) that must keep reading while an ingest writes and
+    compacts the vector tables (see VectorStore)."""
 
-    def __init__(self, cfg: Config):
+    def __init__(self, cfg: Config, fresh_reads: bool = False):
         self.cfg = cfg
         self.con = db.connect(cfg.index_dir)
         self.emb = embedder(cfg)
-        self.vs = VectorStore(cfg)
+        self.vs = VectorStore(cfg, fresh_reads=fresh_reads)
         self._last_q: tuple[str, np.ndarray] | None = None
         self._df: dict[str, int] = {}
 

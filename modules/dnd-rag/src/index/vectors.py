@@ -25,13 +25,19 @@ def _schema(dim: int) -> pa.Schema:
 
 
 class VectorStore:
-    def __init__(self, cfg: Config):
+    """`fresh_reads=True` (the API server's long-lived store) makes every read check for a newer
+    table version, so a store opened before an ingest sees its rows, and never reads a version
+    the ingest's compaction (`optimize`, which deletes superseded versions) has removed. A read
+    that still fails is retried once on a freshly opened table."""
+
+    def __init__(self, cfg: Config, fresh_reads: bool = False):
         import lancedb
 
         self.dim = cfg.models.embedding.dim
         path = Path(cfg.index_dir) / "lancedb"
         path.mkdir(parents=True, exist_ok=True)
-        self.db = lancedb.connect(str(path))
+        self.db = lancedb.connect(str(path), read_consistency_interval=(
+            timedelta(0) if fresh_reads else None))
         self.tables = {}
         # "passage" holds page-text chunks (entity_id column carries the passage id).
         for name in ("name", "body", "passage"):
@@ -63,9 +69,19 @@ class VectorStore:
                 for eid, txt, vec in rows]
         self.tables[table].add(data)
 
+    def _read(self, table: str, read):
+        """`read(tbl)`, retried once on a re-opened table if it fails: another writer (an ingest)
+        may have compacted the version this handle was reading."""
+        try:
+            return read(self.tables[table])
+        except Exception as exc:  # noqa: BLE001 — retried once, then raised
+            log.info("vector table %s read failed (%s); reopening it", table, exc)
+            self.tables[table] = self.db.open_table(table)
+            return read(self.tables[table])
+
     def search(self, table: str, query: np.ndarray, k: int) -> list[tuple[str, float]]:
-        res = (self.tables[table].search(query.tolist())
-               .metric("cosine").limit(k).to_list())
+        res = self._read(table, lambda tbl: tbl.search(query.tolist())
+                         .metric("cosine").limit(k).to_list())
         # cosine distance -> similarity
         return [(r["entity_id"], 1.0 - float(r["_distance"])) for r in res]
 
@@ -77,8 +93,10 @@ class VectorStore:
         for k in range(0, len(ids), 500):                # bounded IN-lists
             part = ids[k:k + 500]
             quoted = ",".join("'" + i.replace("'", "''") + "'" for i in part)
-            res = (self.tables[table].search().where(f"entity_id IN ({quoted})")
-                   .select(["entity_id", "vector"]).limit(4 * len(part)).to_arrow())
+            limit = 4 * len(part)
+            res = self._read(table, lambda tbl, q=quoted, n=limit: (
+                tbl.search().where(f"entity_id IN ({q})")
+                .select(["entity_id", "vector"]).limit(n).to_arrow()))
             if res.num_rows:
                 vecs = res.column("vector").combine_chunks().flatten().to_numpy()
                 vecs = vecs.reshape(res.num_rows, -1).astype(np.float32)
