@@ -1,7 +1,8 @@
 """Book uploads: `POST /api/books/preflight` and the streaming `PUT /api/books/{name}`.
 
 Checks, in this order (preflight runs the same ones, minus the body):
-  1. the file name (400 `invalid`, rules below)
+  1. the file name (400 `invalid`: the contract's rules — `name_problem` — plus at most 255
+     UTF-8 bytes, the Linux file-name limit)
   2. Content-Length present and well-formed (400 `invalid`; PUT only)
   3. the size against RAG_MAX_UPLOAD_MB (413 `too_large`)
   4. no book of that name, case-insensitively (409 `exists`)
@@ -17,6 +18,7 @@ never indexed.
 """
 from __future__ import annotations
 
+import errno
 import os
 import shutil
 import threading
@@ -35,7 +37,11 @@ from src.logging_setup import get_logger
 log = get_logger(__name__)
 
 MAX_NAME = 180
+MAX_NAME_BYTES = 255                   # a file name's limit on Linux file systems (UTF-8 bytes)
 MARGIN = 2 * 1024 ** 3                 # free space kept beyond the upload itself
+# errors meaning "this file system has no hard links" (anything else is a real failure)
+_NO_LINKS = frozenset({errno.EPERM, errno.ENOTSUP, errno.EOPNOTSUPP, errno.EXDEV, errno.EMLINK,
+                       errno.ENOSYS, errno.EINVAL})
 MAGIC = b"%PDF-"
 INCOMING = ".incoming"
 _FORBIDDEN = frozenset('/\\\x00<>:"|?*')
@@ -49,6 +55,8 @@ def name_problem(name: str) -> str | None:
     """Why `name` can't be a book's file name, or None if it can (contract: "File names")."""
     if not 1 <= len(name) <= MAX_NAME:
         return f"The file name must be 1–{MAX_NAME} characters long."
+    if len(name.encode("utf-8", "surrogatepass")) > MAX_NAME_BYTES:
+        return "The file name is too long for the file system."
     if not name.lower().endswith(".pdf"):
         return "The file name must end in .pdf."
     if any(c in _FORBIDDEN or unicodedata.category(c) == "Cc" for c in name):
@@ -215,6 +223,8 @@ class Uploads:
                 raise ApiError(409, "exists", "A book with that file name is already in the "
                                               "library.") from None
             except (OSError, NotImplementedError, AttributeError) as exc:
+                if isinstance(exc, OSError) and exc.errno not in _NO_LINKS:
+                    raise
                 # no hard links on this file system: rename, guarded by the check above and
                 # the lock (on POSIX a rename would replace an existing file)
                 log.info("hard link unsupported here (%s); publishing by rename", exc)

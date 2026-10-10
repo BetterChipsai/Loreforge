@@ -133,6 +133,7 @@ def test_only_pdfs_are_accepted(env, body):
     "a..b.pdf", "../up.pdf", "..pdf", "CON.pdf", "con.pdf", "Con.Pdf", "PRN.pdf", "aux.pdf",
     "NUL.pdf", "com1.pdf", "COM9.pdf", "lpt1.pdf", "LPT9.pdf", "con.tar.pdf", "nul .pdf",
     "x" * 177 + ".pdf",
+    "ü" * 130 + ".pdf",            # 134 characters, but 264 UTF-8 bytes: too long for Linux
 ])
 def test_bad_names(name):
     assert up.name_problem(name) is not None, name
@@ -200,6 +201,24 @@ def test_without_hard_links_it_publishes_by_rename_and_still_never_overwrites(en
     r = _put(client, "renamed.pdf", pdf_bytes(text="other"))
     assert r.status_code == 409 and (cfg.pdf_dir / "Renamed.pdf").read_bytes() == data
     assert _parts(cfg) == []
+
+
+def test_a_real_publish_failure_is_no_fallback_and_leaves_no_part(tmp_path, monkeypatch):
+    con = db.connect(tmp_path / "idx")
+    cfg = api_config(tmp_path)
+
+    def disk_full(src, dst):
+        raise OSError(errno.ENOSPC, "no space left on device")
+
+    monkeypatch.setattr(os, "link", disk_full)
+    renames = []
+    monkeypatch.setattr(os, "rename", lambda *a: renames.append(a))
+    with serve(con_app(cfg, con), raise_server_exceptions=False) as client:
+        r = _put(client, "Full.pdf", pdf_bytes())
+        assert r.status_code == 500 and r.json()["error"] == "internal"
+        assert renames == [] and _parts(cfg) == [] and not (cfg.pdf_dir / "Full.pdf").exists()
+        assert client.app.state.rag.jobs.has_room() and client.app.state.rag.jobs.queued() == 0
+    con.close()
 
 
 def test_not_enough_disk_space_is_507(env):
