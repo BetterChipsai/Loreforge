@@ -6129,6 +6129,16 @@
               }
             }
           },
+          "429": {
+            "description": "The service is too busy.",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorEnvelope"
+                }
+              }
+            }
+          },
           "503": {
             "description": "Sourcebooks isn't set up, or its service is unavailable.",
             "content": {

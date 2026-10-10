@@ -57,7 +57,7 @@ fn grant(auth: &AuthSession) -> Result<RagGrant, ApiError> {
     authorize_rag(&auth.viewer()).map_err(forbidden)
 }
 
-/// The longest page number asked for: far beyond any book.
+/// The highest page number accepted: far beyond any book.
 const MAX_PAGE: u32 = 100_000;
 
 fn page(page: Option<u32>) -> Result<Option<u32>, ApiError> {
@@ -287,6 +287,7 @@ pub async fn download_rag_foundry_entity(
         (status = 200, description = "The archive, as an attachment.", content_type = "application/zip", body = Vec<u8>),
         (status = 403, description = "Only DMs use Sourcebooks.", body = ErrorEnvelope),
         (status = 409, description = "The library is already being exported.", body = ErrorEnvelope),
+        (status = 429, description = "The service is too busy.", body = ErrorEnvelope),
         (status = 503, description = "Sourcebooks isn't set up, or its service is unavailable.", body = ErrorEnvelope),
     ),
 )]
