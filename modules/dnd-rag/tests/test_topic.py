@@ -36,7 +36,7 @@ def test_fts_query_always_matches_the_word_as_typed():
     assert fts_query("How do ranged attacks work?") == '"rang" OR "ranged" OR "attack"*'
     assert fts_query("cursed items") == '"curs" OR "cursed" OR "item" OR "items"'
     assert fts_query("healing") == '"heal" OR "healing"'
-    assert fts_query("lingering injuries") == '"linger"* OR "injury"* OR "injuries"'
+    assert fts_query("festering injuries") == '"fester"* OR "injury"* OR "injuries"'
 
 
 def test_headings_follow_a_finished_line():
@@ -85,8 +85,8 @@ def test_short_words_never_fuzzy_match():
 
 
 def test_mentions_and_name_cover():
-    t = Topic("Who is Commander Brannigan Thorne?")
-    assert t.mentioned_in("the commander of the watch")
+    t = Topic("Who is Captain Aldous Crowe?")
+    assert t.mentioned_in("the captain of the watch")
     assert not t.mentioned_in("an unrelated paragraph")
-    assert t.name_cover("Commander Brannigan Thorne (CR 7)") == 1.0
-    assert t.name_cover("Bloody Thorn") == 1 / 3
+    assert t.name_cover("Captain Aldous Crowe (CR 7)") == 1.0
+    assert t.name_cover("Bloody Crow") == 1 / 3

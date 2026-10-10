@@ -62,7 +62,7 @@ def _suggested(session: ChatSession, *cards: Entity, kind: str = "suggestion"):
                             [Suggestion(e, "", "", 1.0) for e in cards])
 
 
-TAVERN, JUNGLE = "D100 Rumors/Tavern_List.pdf", "D100 Rumors/Jungle_List.pdf"
+TAVERN, JUNGLE = "Rumour Sheets/Tavern_List.pdf", "Rumour Sheets/Jungle_List.pdf"
 S2 = "give me a random tavern rumor"
 
 
@@ -155,7 +155,7 @@ def test_no_namesake_line_for_a_duplicate_extraction_or_another_name(make_con):
                  pdf=TAVERN, suffix="-dup")                  # one table extracted twice
     other = _rumours(JUNGLE, "-b", name="JUNGLE RUMOURS")
     forest = _table("Forest (1d100)", [(i, i, f"F {i}.") for i in range(1, 101)], "1d100",
-                    pages=(9,), pdf="Forest_D100.pdf")
+                    pages=(9,), pdf="Woods_D100.pdf")
     forest2 = _table("FOREST", [(i, i, f"G {i}.") for i in range(1, 101)], "1d100",
                      pages=(11,), pdf="Wilds.pdf")
     con = make_con([a, dup, other, forest, forest2])
@@ -171,7 +171,7 @@ def test_no_namesake_line_for_a_duplicate_extraction_or_another_name(make_con):
 
 def _hooks() -> tuple[Entity, Entity]:
     """One d100 table extracted as two same-named parts on one page: rows 1-14 (die sized 'd20'
-    from them) and rows 15-100 — 'Adventure Hooks Character' in the D100 Intrigue books."""
+    from them) and rows 15-100, as one d100 hooks table was extracted in a real book."""
     head = _table("Adventure Hooks", [(i, i, f"Hook {i}.") for i in range(1, 15)], "1d20",
                   pages=(3,))
     tail = _table("Adventure Hooks", [(i, i, f"Hook {i}.") for i in range(15, 101)], "1d100",
@@ -268,11 +268,11 @@ def test_a_flagged_top_table_is_not_rolled_and_a_card_that_rolls_is_offered(make
 
 def test_unrollable_fragmented_or_conflicting_top_tables_are_not_rolled(make_con):
     junk = _junk()
-    frag = _table("Bag of Squirms", FRAGMENTED, "1d6", pages=(7,))
-    flaws = _table("Sadistic Artist Flaws", [(i, i, f"Flaw {i}.") for i in range(1, 9)], "1d8",
+    frag = _table("Bag of Wriggles", FRAGMENTED, "1d6", pages=(7,))
+    flaws = _table("Gloomy Painter Flaws", [(i, i, f"Flaw {i}.") for i in range(1, 9)], "1d8",
                    pages=(8,))
     con = make_con([junk, frag, flaws],
-                   {("book.pdf", 8): "Sadistic Artist Flaws d6 Flaw 1 I hate light."})
+                   {("book.pdf", 8): "Gloomy Painter Flaws d6 Flaw 1 I fear rain."})
     cfg = Config()
     rng = FixedRng()
     s = ChatSession(id="t")

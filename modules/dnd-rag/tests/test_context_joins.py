@@ -85,24 +85,25 @@ def _lines(prefix: str, n: int) -> str:
     return "\n".join(f"{prefix} rule {i:02d} says the party keeps moving and then" for i in range(n))
 
 
-_PAGE = ("Rare Astronomical Events\n" + _lines("Sky", 6) + "\nOn a failure, the magical\n"
-         "energy backfires and each caster takes psychic damage.\nChase Event table\n"
-         "1 Sudden Storm tosses the ships on rough waves.\n2 Reef Ahead! A hidden reef emerges.\n"
-         "3 Shifting Winds make it difficult to maintain\nspeed.\nChase Scenes\n"
+_PAGE = ("Strange Comet Sightings\n" + _lines("Sky", 6) + "\nOn a failure, the warding\n"
+         "runes flare and each sailor takes cold damage.\nChase Event table\n"
+         "1 Sudden Squall drives the boats toward a sandbar.\n2 Kraken Sighted! A tentacle "
+         "breaks the surface.\n"
+         "3 Dead Calm makes it difficult to keep up\nspeed.\nChase Scenes\n"
          + _lines("Chase", 8) + "\nThe party fails the chase after 3 failures.")
 
 
 def test_a_cut_chunk_joined_to_a_later_one_shows_the_gap(monkeypatch):
-    # regression (R1, Captains Logbook p.83): chunk c0 was cut to fit ('... On a failure, the
-    # magical') and joined to c1 as if contiguous: 'On a failure, the magical to maintain
+    # regression (R1, a sea-adventure book p.83): chunk c0 was cut to fit ('... On a failure,
+    # the warding') and joined to c1 as if contiguous: 'On a failure, the warding to keep up
     # speed.' — a sentence that is not in the book
     b = _Book({83: _PAGE})
     c0, c1 = b.chunks(83)[:2]
-    cut = b.text(c0)[: b.text(c0).index("On a failure, the magical") + 25]
+    cut = b.text(c0)[: b.text(c0).index("On a failure, the warding") + 25]
     srcs = _sources([_piece(b, c1), _piece(b, c0, cut, pri=0.6)], b, 10_000)
     assert [s.ids for s in srcs] == [[c0, c1]]
     text = srcs[0].text
-    assert "the magical" + GAP in text                         # the gap is explicit
+    assert "the warding" + GAP in text                         # the gap is explicit
     page = _ws(_PAGE)
     assert all(_ws(s) in page for s in _spans(text))            # every span is verbatim
     assert _ws(text.replace(GAP, " ")) not in page              # ... the whole is not
@@ -231,7 +232,7 @@ def test_no_marker_when_the_next_page_source_goes_on():
 
 def test_a_source_never_starts_with_a_partial_line():
     # a chunk starts with the last 200 chars of the previous one, cut mid-word ('ny of the
-    # Magic Item Tables'); shown without that chunk it starts at its first whole line
+    # loot tables'); shown without that chunk it starts at its first whole line
     b = _Book({9: _PAGE})
     c1 = b.chunks(9)[1]
     assert not _PAGE.split(b.text(c1)[:30])[0].endswith("\n")    # c1 starts mid-line
@@ -283,7 +284,7 @@ def _two_pages(end: str, start: str) -> _Book:
 
 
 def test_a_continuation_ranks_with_the_chunk_it_finishes():
-    # regression (R4 DMG p.128 -> 129, R7 p.120 -> 121, R2 p.373 c0 -> c1): the section stopped
+    # regression (R4 p.128 -> 129, R7 p.120 -> 121, R2 p.373 c0 -> c1): the section stopped
     # mid-sentence ('... has spell slots and can') because its continuation decayed below a
     # weaker new section
     for end, start, finishes in (("as long as the character can", "cast the spell.", True),
@@ -296,7 +297,7 @@ def test_a_continuation_ranks_with_the_chunk_it_finishes():
 
 
 def test_chunk_boundaries_inside_sentences_are_no_distance():
-    # regression (review of R7 DMG p.121): with a one-step bonus 'If the chest is opened' (c0)
+    # regression (review of R7 p.121): with a one-step bonus 'If the chest is opened' (c0)
     # stayed cut — c1, which finishes it, decayed below a weaker section. A run of chunks that
     # each stop mid-sentence keeps the seed's priority; chunks that end sentences decay
     for end, want in ((" goes on and", [0.8, 0.8, 0.8, 0.8]), (" ends here.", [0.8, 0.77, 0.74, 0.71])):

@@ -16,14 +16,14 @@ from src.ingest.entities import Entity, NamedText
 def _dragon() -> Entity:
     return Entity(
         id="x-creature-test-p1", name="Test Dragon", kind="creature", source_pdf="t.pdf",
-        pages=[1], ac=16, ac_text="16 (natural armor)", hp=170, hp_text="170 (20d10 + 60)",
-        cr=9.0, size="Large", type="dragon", alignment="neutral evil",
-        abilities={"STR": 20, "DEX": 15, "CON": 17, "INT": 3, "WIS": 14, "CHA": 8},
-        speeds={"walk": "30 ft.", "climb": "30 ft."},
+        pages=[1], ac=15, ac_text="15 (natural armor)", hp=136, hp_text="136 (16d10 + 48)",
+        cr=8.0, size="Large", type="dragon", alignment="chaotic neutral",
+        abilities={"STR": 19, "DEX": 12, "CON": 16, "INT": 6, "WIS": 11, "CHA": 9},
+        speeds={"walk": "40 ft.", "climb": "20 ft."},
         actions=[
-            NamedText(name="Bite", text="Melee Weapon Attack: +7 to hit, reach 5 ft., one "
-                      "target. Hit: 16 (2d10 + 5) piercing damage plus 4 (1d8) poison damage "
-                      "and the target must succeed on a DC 15 Constitution saving throw."),
+            NamedText(name="Bite", text="Melee Weapon Attack: +6 to hit, reach 10 ft., one "
+                      "target. Hit: 15 (2d10 + 4) piercing damage plus 7 (2d6) acid damage "
+                      "and the target must succeed on a DC 14 Dexterity saving throw."),
             NamedText(name="Multiattack", text="The dragon makes two attacks."),
         ],
     )
@@ -32,15 +32,15 @@ def _dragon() -> Entity:
 def test_activities_parsed():
     actor, unmapped = to_foundry_actor(_dragon())
     assert actor["type"] == "npc"
-    assert actor["system"]["attributes"]["ac"]["flat"] == 16
+    assert actor["system"]["attributes"]["ac"]["flat"] == 15
     bite = next(i for i in actor["items"] if i["name"] == "Bite")
     acts = bite["system"]["activities"]
     a = next(iter(acts.values()))
     assert a["type"] == "attack"
-    assert a["attack"]["bonus"] == "7"
+    assert a["attack"]["bonus"] == "6"
     dmg_types = [t for p in a["damage"]["parts"] for t in p["types"]]
-    assert "piercing" in dmg_types and "poison" in dmg_types
-    assert a["save"]["dc"]["formula"] == "15" and a["save"]["ability"] == ["con"]
+    assert "piercing" in dmg_types and "acid" in dmg_types
+    assert a["save"]["dc"]["formula"] == "14" and a["save"]["ability"] == ["dex"]
     # Multiattack has no attack/damage grammar -> stays description-only, honestly reported
     multi = next(i for i in actor["items"] if i["name"] == "Multiattack")
     assert "activities" not in multi["system"]

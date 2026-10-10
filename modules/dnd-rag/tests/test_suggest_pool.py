@@ -178,7 +178,7 @@ def test_library_name_pair_makes_type_soft(tmp_path):
 def test_non_name_pair_keeps_type_hard(tmp_path):
     con = _library(tmp_path,
                    _creature("fm", "Frost Giant Mountain", "giant"),   # pair exists, all giants
-                   _creature("wd", "Wisteria Dragon", "dragon"))
+                   _creature("wd", "Lantern Dragon", "dragon"))
     p = A.parse_creature_types
     assert p(con, "a fey dragon ally") == ["fey", "dragon"]    # no 'Dragon Ally' in the library
     assert p(con, "a giant mountain") == ["giant"]            # named pair, but every one a giant
@@ -345,21 +345,21 @@ def test_cr_phrase_is_neither_embedded_nor_searched(tmp_path):
 def test_typed_universe_and_name_head_add_creatures_recall_missed(tmp_path):
     cfg, idx = _setup(tmp_path, [
         (_creature("a", "Red Dragon", "dragon"), _v(0.55)),
-        (_creature("b", "Wisteria Dragon", "dragon"), _v(0.62, 2)),   # recall missed it
-        (_creature("c", "Clockdrake", "construct"), _v(0.58, 3)),     # dragon by name head
+        (_creature("b", "Lantern Dragon", "dragon"), _v(0.62, 2)),   # recall missed it
+        (_creature("c", "Cogdrake", "construct"), _v(0.58, 3)),     # dragon by name head
         (_creature("d", "Dragon Turtle Rider", "humanoid"), _v(0.65, 4)),  # 'dragon' modifies
     ], recall=["a"])
     assert [s.entity.name for s in _pool(cfg, idx, "a dragon")] == \
-        ["Wisteria Dragon", "Clockdrake", "Red Dragon"]
+        ["Lantern Dragon", "Cogdrake", "Red Dragon"]
 
 
 def test_name_hit_head_versus_modifier():
     assert S._name_hit("Giant Spider", "giant") == "mid"
     assert S._name_hit("Field Giant", "giant") == "head"
-    assert S._name_hit("Clockdrake", "dragon") == "head"
-    assert S._name_hit("LUMIDRAKE Pup", "dragon") == "mid"
+    assert S._name_hit("Cogdrake", "dragon") == "head"
+    assert S._name_hit("GLOWDRAKE Pup", "dragon") == "mid"
     assert S._name_hit("Silver Dragon (CR 5)", "dragon") == "head"
-    assert S._name_hit("瀬戸大将", "dragon") is None
+    assert S._name_hit("石灯籠", "dragon") is None
 
 
 def test_feature_names_that_act_on_a_type_are_not_evidence():
@@ -375,16 +375,16 @@ def test_feature_names_that_act_on_a_type_are_not_evidence():
 
 
 def test_relaxed_floor_admits_only_entries_that_satisfy_every_facet(tmp_path):
-    # regression: Wisteria Dragon was recalled and is a dragon with 'Fey Ancestry', but its
+    # regression: Lantern Dragon was recalled and is a dragon with 'Fey Ancestry', but its
     # cosine (0.516) sat under the 0.52 floor and it was cut
     cfg, idx = _setup(tmp_path, [
-        (_creature("w", "Wisteria Dragon", "dragon", traits=("Fey Ancestry",)), _v(0.516)),
-        (_creature("p", "Peony Dragon", "dragon"), _v(0.55, 2)),
+        (_creature("w", "Lantern Dragon", "dragon", traits=("Fey Ancestry",)), _v(0.516)),
+        (_creature("p", "Kiln Dragon", "dragon"), _v(0.55, 2)),
         (_creature("s", "Slate Dragon", "dragon"), _v(0.50, 3)),        # no fey evidence
     ])
     pool = _pool(cfg, idx, "a fey dragon")
     assert [(s.entity.name, s.tier, s.relaxed) for s in pool] == \
-        [("Wisteria Dragon", 1, True), ("Peony Dragon", 3, False)]
+        [("Lantern Dragon", 1, True), ("Kiln Dragon", 3, False)]
 
 
 def test_relax_needs_an_explicit_facet(tmp_path):
@@ -409,22 +409,22 @@ def test_query_gate_refuses_when_nothing_clears_the_floor(tmp_path):
 
 def test_content_dedupe_within_kind_keeps_the_higher_scored(tmp_path):
     cfg, idx = _setup(tmp_path, [
-        (_creature("v1", "Netherpossum", "beast", src="Spread.pdf"), _v(0.60)),
-        (_creature("v2", "Netherpossum", "beast", src="Single.pdf"), _v(0.62)),   # same body
-        (_other("t1", "Critical Codex (1d12)", "table"), _v(0.59, 2)),
-        (_other("t2", "Critical Codex (1d12)", "table"), _v(0.58, 3)),          # distinct rows
-        (_other("i1", "Netherpossum Charm", "item"), _v(0.60)),                 # other kind
+        (_creature("v1", "Mirefox", "beast", src="Spread.pdf"), _v(0.60)),
+        (_creature("v2", "Mirefox", "beast", src="Single.pdf"), _v(0.62)),   # same body
+        (_other("t1", "Critical Ledger (1d12)", "table"), _v(0.59, 2)),
+        (_other("t2", "Critical Ledger (1d12)", "table"), _v(0.58, 3)),          # distinct rows
+        (_other("i1", "Mirefox Charm", "item"), _v(0.60)),                 # other kind
     ])
-    pool = _pool(cfg, idx, "critical netherpossum")
+    pool = _pool(cfg, idx, "critical mirefox")
     assert [s.entity.id for s in pool] == ["v2", "i1", "t1", "t2"]
 
 
 # --- select prompt --------------------------------------------------------------------
 def test_select_prompt_shows_matches_line_and_evidence_window(tmp_path):
     filler = "It coils around old ruins and sings in the evening. " * 6
-    wis = _creature("w", "Wisteria Dragon", "dragon", traits=("Fey Ancestry",),
+    lan = _creature("w", "Lantern Dragon", "dragon", traits=("Fey Ancestry",),
                     body=filler + "Fey Ancestry. It has advantage against being charmed.")
-    pool = [S.Suggestion(entity=wis, reason="", summary="Huge dragon", score=0.52, tier=1)]
+    pool = [S.Suggestion(entity=lan, reason="", summary="Huge dragon", score=0.52, tier=1)]
     prompt = S._select_prompt(pool, "a fey dragon", ["fey", "dragon"])
     assert "Matches: fey (trait “Fey Ancestry”), dragon (type)" in prompt
     snippet = prompt.splitlines()[-3]
@@ -432,7 +432,7 @@ def test_select_prompt_shows_matches_line_and_evidence_window(tmp_path):
     assert " … " in snippet
     plain = S._select_prompt(pool, "a fey dragon", [])
     assert "Matches:" not in plain
-    body = re.sub(r"\s+", " ", wis.body_text).strip()
+    body = re.sub(r"\s+", " ", lan.body_text).strip()
     assert plain.splitlines()[-3] == "    " + body[:220]      # untyped: the plain head
 
 
@@ -445,26 +445,26 @@ def test_select_system_asks_for_every_fitting_entry():
 # --- backfill + reply -----------------------------------------------------------------
 def _fey_dragon_library(tmp_path):
     return _setup(tmp_path, [
-        (_creature("cw", "Corrupted Wisteria Dragon", "dragon", traits=("Fey Ancestry",)),
+        (_creature("cw", "Corrupted Lantern Dragon", "dragon", traits=("Fey Ancestry",)),
          _v(0.537)),
-        (_creature("w", "Wisteria Dragon", "dragon", traits=("Fey Ancestry",)), _v(0.516, 2)),
-        (_creature("lp", "LUMIDRAKE Pup", "fey"), _v(0.478, 3)),
-        (_creature("md", "Master Dobbs", "fey", body="dragon leather boots"), _v(0.521, 4)),
-        (_creature("pd", "Peony Dragon", "dragon"), _v(0.573, 5)),
+        (_creature("w", "Lantern Dragon", "dragon", traits=("Fey Ancestry",)), _v(0.516, 2)),
+        (_creature("lp", "GLOWDRAKE Pup", "fey"), _v(0.478, 3)),
+        (_creature("md", "Master Quillby", "fey", body="dragon leather boots"), _v(0.521, 4)),
+        (_creature("pd", "Kiln Dragon", "dragon"), _v(0.573, 5)),
         (_creature("wd", "White Dragon", "dragon"), _v(0.563, 6)),
     ])
 
 
 def test_backfill_adds_every_all_types_entry_the_llm_skipped(tmp_path, monkeypatch):
     cfg, idx = _fey_dragon_library(tmp_path)
-    _stub_llm(monkeypatch, {"picks": [{"i": 5, "reason": "a dragon"}]})   # picks Peony only
+    _stub_llm(monkeypatch, {"picks": [{"i": 5, "reason": "a dragon"}]})   # picks Kiln only
     res = S.suggest_turn(cfg, idx, S.ChatSession(id="t"), "suggest a fey dragon for my party")
     got = [(s.entity.name, s.reason) for s in res.suggestions]
-    assert got[0] == ("Peony Dragon", "a dragon")
+    assert got[0] == ("Kiln Dragon", "a dragon")
     assert got[1:] == [
-        ("Corrupted Wisteria Dragon", "Matches: fey (trait “Fey Ancestry”), dragon (type)"),
-        ("Wisteria Dragon", "Matches: fey (trait “Fey Ancestry”), dragon (type)"),
-        ("LUMIDRAKE Pup", "Matches: fey (type), dragon (name)"),
+        ("Corrupted Lantern Dragon", "Matches: fey (trait “Fey Ancestry”), dragon (type)"),
+        ("Lantern Dragon", "Matches: fey (trait “Fey Ancestry”), dragon (type)"),
+        ("GLOWDRAKE Pup", "Matches: fey (type), dragon (name)"),
     ]
     assert res.reply == "Here are 4 from your library (3 match all of: fey, dragon):"
 
@@ -500,7 +500,7 @@ def test_honest_reply_when_no_entry_matches_every_type(tmp_path, monkeypatch):
     cfg, idx = _setup(tmp_path, [
         (_creature("sw", "Silver Dragon Wyrmling", "dragon", cr=2.0), _v(0.55)),
         (_creature("fw", "Feywolf", "fey", cr=3.0), _v(0.547, 2)),
-        (_creature("big", "Moonlit Dragon", "dragon", cr=17.0,
+        (_creature("big", "Duskmere Dragon", "dragon", cr=17.0,
                    traits=("Fey Ancestry",)), _v(0.60, 3)),           # outside CR 1-5
     ])
     _stub_llm(monkeypatch, {"picks": [{"i": 1, "reason": "a young dragon"}]})
@@ -545,7 +545,7 @@ def test_no_llm_and_no_all_types_entry_labels_every_partial_match(tmp_path, monk
 def test_all_types_entries_displace_partial_picks_when_slots_run_out(tmp_path, monkeypatch):
     cfg, idx = _fey_dragon_library(tmp_path)
     cfg.suggest.max_suggestions = 4
-    # the selector spends its slots on partial matches: Peony, White Dragon, Master Dobbs
+    # the selector spends its slots on partial matches: Kiln, White Dragon, Master Quillby
     _stub_llm(monkeypatch, {"picks": [{"i": 5, "reason": "a dragon"},
                                       {"i": 6, "reason": "a dragon"},
                                       {"i": 4, "reason": "a fey"}]})

@@ -30,16 +30,16 @@ def _ids(pool) -> dict[str, int]:
     return {s.entity.id: k for k, s in enumerate(pool, 1)}
 
 
-# --- S4: Cormoran — a living giant whose ghost is only lore ---------------------------
-_LORE = ("Giant Ghosts of the Coast. Storytellers might have a good story of a boulder-island "
-         "where a giant was slain by a local hero and its ghost haunts the rocks till this day.")
+# --- S4: Brannoc — a living giant whose ghost is only lore ----------------------------
+_LORE = ("Giant Ghosts of the Cliffs. Fishermen like to tell of a sea stack where a giant was "
+         "drowned by a village hero and its ghost walks the cliffs on stormy nights.")
 
 
-def _cormoran() -> Entity:
-    return _creature("cor", "Cormoran", "giant", cr=5.0,
-                     traits=("Loyal Spouse", "Heavy Rocker", "Giant Ghosts of the Coast"),
-                     actions=("Multiattack", "Greatclub", "Giant Boulder (2 actions)"),
-                     body="This coarse giant is 18 feet tall. Greatclub. Melee Weapon Attack. "
+def _brannoc() -> Entity:
+    return _creature("cor", "Brannoc", "giant", cr=5.0,
+                     traits=("Faithful Mate", "Stone Hurler", "Giant Ghosts of the Cliffs"),
+                     actions=("Multiattack", "Greatclub", "Hurl Boulder (2 actions)"),
+                     body="This craggy giant is 16 feet tall. Greatclub. Melee Weapon Attack. "
                           + _LORE)
 
 
@@ -48,21 +48,21 @@ def _skeleton() -> Entity:
                      body="The bones of a stone giant, raised to fight again.")
 
 
-def test_lore_feature_is_no_type_evidence_cormoran():
-    # regression S4: the lore heading 'Giant Ghosts of the Coast' (stored as a trait) was medium
+def test_lore_feature_is_no_type_evidence_brannoc():
+    # regression S4: the lore heading 'Giant Ghosts of the Cliffs' (stored as a trait) was medium
     # undead evidence, so a living Huge giant counted as an undead giant
-    cor = _cormoran()
+    cor = _brannoc()
     assert S._evidence(cor, "undead") == ("weak", "text “Ghosts”")
     assert S._tier(cor, ["undead", "giant"], ("undead", "giant")) == 2
     assert S._tier(_skeleton(), ["undead", "giant"], ("undead", "giant")) == 1
 
 
-def test_wild_shape_form_is_no_type_evidence_wildsea_hag():
+def test_wild_shape_form_is_no_type_evidence_sea_crone():
     # regression S1: 'Wild Shape (Dragon Turtle)' made a fey sea hag a fey dragon
-    hag = _creature("hag", "Wildsea Hag (Granny)", "fey (sea hag)", cr=14.0,
+    hag = _creature("hag", "Brinewater Crone (Old Mag)", "fey (sea hag)", cr=14.0,
                     actions=("Bite", "Claw", "Wild Shape (Dragon Turtle)"),
-                    body="Wild Shape (Dragon Turtle). The hag transforms into a mutated sea "
-                         "beast; its scores become that of a Dragon Turtle.")
+                    body="Wild Shape (Dragon Turtle). The crone becomes a monstrous sea "
+                         "creature; its scores turn into those of a Dragon Turtle.")
     assert S._evidence(hag, "dragon") == ("weak", "text “Dragon”")
     assert S._tier(hag, ["fey", "dragon"], ("fey", "dragon")) == 2
 
@@ -74,12 +74,12 @@ def test_feature_name_rule_head_adjective_plural_other_type():
     assert hit("Undead Fortitude", "undead", True)
     assert hit("Draconic Senses", "dragon", True)
     # not adjectives that mostly say what a feature deals or is made of: on the live index they
-    # made monks elementals ('Elemental Strike'), cultists fiends ('Infernal Blast'), merfolk
-    # fiends ('Abyssal Trident attack …') and a wisteria dragon a plant ('Fungal Presence')
-    assert not hit("Elemental Strike", "elemental", True)
-    assert not hit("Infernal Blast", "fiend", True)
-    assert not hit("Abyssal Trident attack against an adjacent target", "fiend", True)
-    assert not hit("Fungal Presence", "plant", True)
+    # made monks elementals ('Elemental Fist'), cultists fiends ('Infernal Bolt'), merfolk
+    # fiends ('Abyssal Spear attack …') and a lantern dragon a plant ('Fungal Aura')
+    assert not hit("Elemental Fist", "elemental", True)
+    assert not hit("Infernal Bolt", "fiend", True)
+    assert not hit("Abyssal Spear attack against an adjacent target", "fiend", True)
+    assert not hit("Fungal Aura", "plant", True)
     assert not hit("Elemental Plane of Fire through a ritual", "elemental", True)
     # a singular noun form as the head, when the type field names no other type
     assert hit("Swarm", "swarm", S._other_type("beast", "swarm"))   # swarm is a form
@@ -90,19 +90,19 @@ def test_feature_name_rule_head_adjective_plural_other_type():
     assert not hit("Giant Strength", "giant", False)
     assert not hit("Animal Friend", "beast", False)
     assert not hit("Friend of the Fey", "fey", False)
-    assert not hit("Giant Ghosts of the Coast", "undead", False)
+    assert not hit("Giant Ghosts of the Cliffs", "undead", False)
     assert not hit("Its type becomes construct", "construct", False)
-    assert not hit("Virelle may release a swarm of moths", "swarm", False)
+    assert not hit("Odalys may release a swarm of moths", "swarm", False)
     assert not hit("Turn Undead", "undead", False)
     assert S._other_type("fey (sea hag)", "dragon") and not S._other_type("demon", "undead")
 
 
 def test_header_counts_only_entries_evidencing_every_type(tmp_path, monkeypatch):
-    # regression S4: 'Here are 2 (2 match all of: undead, giant)' counted Cormoran, and its
+    # regression S4: 'Here are 2 (2 match all of: undead, giant)' counted Brannoc, and its
     # reason 'A giant ghost …' was shown; now its own evidence line replaces it
     cfg, idx = _setup(tmp_path, [
         (_skeleton(), _v(0.593)),
-        (_cormoran(), _v(0.53, 2)),
+        (_brannoc(), _v(0.53, 2)),
         (_creature("fg", "Frost Giant", "giant"), _v(0.56, 3)),
     ])
     pos = _ids(_pool(cfg, idx, "an undead giant for a boss fight"))
@@ -119,41 +119,41 @@ def test_header_counts_only_entries_evidencing_every_type(tmp_path, monkeypatch)
 
 
 def test_partial_match_below_the_floor_never_enters_the_pool(tmp_path):
-    # the live Cormoran sat at 0.517, under the 0.52 floor: only a full match may be relaxed
-    cfg, idx = _setup(tmp_path, [(_skeleton(), _v(0.593)), (_cormoran(), _v(0.517, 2))])
+    # the live giant sat at 0.517, under the 0.52 floor: only a full match may be relaxed
+    cfg, idx = _setup(tmp_path, [(_skeleton(), _v(0.593)), (_brannoc(), _v(0.517, 2))])
     assert [s.entity.id for s in _pool(cfg, idx, "an undead giant")] == ["sgs"]
 
 
 # --- S1: the requested type phrase in the creature's own text -------------------------
-def _minstyglow(needs_review: bool = False) -> Entity:
-    stats = ("MINSTYGLOW DRAKE\nSmall dragon\nArmor Class: 15\nInnate Spellcasting: 1/day each: "
+def _glimmermoss(needs_review: bool = False) -> Entity:
+    stats = ("GLIMMERMOSS DRAKE\nSmall dragon\nArmor Class: 14\nInnate Spellcasting: 1/day each: "
              "Blur, Faerie Fire\nBite. Melee Weapon Attack.")
-    lore = ("Minstyglow Drake\nThe Minstyglow Drake is a small, fey dragon, its \nscales "
-            "shimmering with vibrant greens. They form strong bonds with fey creatures.")
-    return Entity(id="md", name="MINSTYGLOW DRAKE", kind="creature", type="dragon",
-                  size="Small", cr=3.0, source_pdf="Arcane.pdf", pages=[33],
+    lore = ("Glimmermoss Drake\nThe Glimmermoss Drake is a small, fey dragon, its \nhide "
+            "flickering with pale blue light. It keeps close company with fey creatures.")
+    return Entity(id="md", name="GLIMMERMOSS DRAKE", kind="creature", type="dragon",
+                  size="Small", cr=3.0, source_pdf="Drakes.pdf", pages=[21],
                   needs_review=needs_review, raw_span=stats + "\n" + lore,
                   body_text=stats)                  # the lore lies beyond the embedded head
 
 
 def test_type_phrase_predicated_of_the_creature_is_strong_evidence():
-    md = _minstyglow()
+    md = _glimmermoss()
     assert S._evidence(md, "fey") == ("weak", "text “Faerie”")          # without the phrase
     assert S._evidence(md, "fey", ("fey", "dragon")) == \
         ("strong", "text “is a small, fey dragon”")
     assert S._tier(md, ["fey", "dragon"], ("fey", "dragon")) == 0
     # not predicated of the creature: a transformation, or a phrase modifying another noun
-    seed = _creature("sb", "Elementalwyrm Seed Bearer", "dragon",
-                     body="For Druids: Elder Elemental Form - Transform into an ancient "
-                          "elemental dragon with enhanced stats.")
+    seed = _creature("sb", "Stormwyrm Seed Carrier", "dragon",
+                     body="For Druids: Storm Elemental Form - Transform into an ancient "
+                          "elemental dragon with boosted stats.")
     assert S._evidence(seed, "elemental", ("elemental", "dragon"))[0] == "weak"
-    tree = _creature("gt", "Great Tree of Corruption", "plant and undead",
-                     body="The great tree's body is home for countless insect and undead animal "
+    tree = _creature("gt", "Blighted Elder Oak", "plant and undead",
+                     body="The old oak's trunk shelters countless insect and undead animal "
                           "swarms.")
     assert S._evidence(tree, "beast", ("undead", "beast"))[0] == "weak"
-    thrall = _creature("th", "Thrall", "beast", body="Description This tiny fey beast looks like "
-                                                     "a hedgehog with a squirrel's tail.")
-    assert S._evidence(thrall, "fey", ("fey", "beast")) == \
+    kin = _creature("th", "Bristlekin", "beast", body="Description This tiny fey beast resembles "
+                                                      "a hedgehog with a fox's tail.")
+    assert S._evidence(kin, "fey", ("fey", "beast")) == \
         ("strong", "text “This tiny fey beast”")
 
 
@@ -182,36 +182,36 @@ def test_type_phrase_from_the_request():
     assert "phrase" not in S._local_facets("treasure for an undead dragon hoard")  # no creature
 
 
-def test_fey_dragon_reaches_the_user_minstyglow(tmp_path, monkeypatch):
-    # regression S1: the MINSTYGLOW DRAKE ('a small, fey dragon') never reached the pool, and a
+def test_fey_dragon_reaches_the_user_glimmermoss(tmp_path, monkeypatch):
+    # regression S1: the GLIMMERMOSS DRAKE ('a small, fey dragon') never reached the pool, and a
     # sea hag whose Wild Shape is a Dragon Turtle was backfilled as a fey dragon instead
-    hag = _creature("hag", "Wildsea Hag (Granny)", "fey (sea hag)",
+    hag = _creature("hag", "Brinewater Crone (Old Mag)", "fey (sea hag)",
                     actions=("Wild Shape (Dragon Turtle)",), body="scores of a Dragon Turtle")
-    lump = _creature("lp", "LUMIDRAKE Pup", "fey")
+    lump = _creature("lp", "GLOWDRAKE Pup", "fey")
     lump.needs_review = True                                    # core statblock fields unparsed
     cw, w = (_creature(i, n, "dragon", traits=("Fey Ancestry",))
-             for i, n in (("cw", "Corrupted Wisteria Dragon"), ("w", "Wisteria Dragon")))
+             for i, n in (("cw", "Corrupted Lantern Dragon"), ("w", "Lantern Dragon")))
     cw.size = w.size = "Huge"
     cfg, idx = _setup(tmp_path, [
         (cw, _v(0.537)),
         (w, _v(0.516, 2)),
         (hag, _v(0.5207, 3)),
         (lump, _v(0.478, 4)),
-        (_minstyglow(), _v(0.4945, 5)),                        # under the floor: relaxed
-        (_creature("pd", "Peony Dragon", "dragon"), _v(0.573, 6)),
+        (_glimmermoss(), _v(0.4945, 5)),                        # under the floor: relaxed
+        (_creature("pd", "Kiln Dragon", "dragon"), _v(0.573, 6)),
     ])
     pool = _pool(cfg, idx, "a fey dragon")
     assert [(s.entity.id, s.tier, s.relaxed) for s in pool[:4]] == \
         [("md", 0, True), ("cw", 1, False), ("w", 1, True), ("lp", 1, True)]
     pos = _ids(pool)
     calls = _stub_llm(monkeypatch, {"picks": [
-        {"i": pos["cw"], "reason": "Corrupted Wisteria Dragon is a Huge dragon with Fey "
+        {"i": pos["cw"], "reason": "Corrupted Lantern Dragon is a Huge dragon with Fey "
                                    "Ancestry trait"},
-        {"i": pos["w"], "reason": "Wisteria Dragon is a Huge dragon with Fey Ancestry trait"}]})
+        {"i": pos["w"], "reason": "Lantern Dragon is a Huge dragon with Fey Ancestry trait"}]})
     res = S.suggest_turn(cfg, idx, S.ChatSession(id="t"), "suggest a fey dragon for my party")
     assert [(s.entity.id, s.reason) for s in res.suggestions] == [
-        ("cw", "Corrupted Wisteria Dragon is a Huge dragon with Fey Ancestry trait"),
-        ("w", "Wisteria Dragon is a Huge dragon with Fey Ancestry trait"),
+        ("cw", "Corrupted Lantern Dragon is a Huge dragon with Fey Ancestry trait"),
+        ("w", "Lantern Dragon is a Huge dragon with Fey Ancestry trait"),
         ("md", "Matches: fey (text “is a small, fey dragon”), dragon (type)")]
     assert res.reply == "Here are 3 from your library (3 match all of: fey, dragon):"
     prompt = calls[-1][1]                                       # what the selector was shown
@@ -220,7 +220,7 @@ def test_fey_dragon_reaches_the_user_minstyglow(tmp_path, monkeypatch):
 
 
 def test_needs_review_pick_carries_a_note(tmp_path, monkeypatch):
-    cfg, idx = _setup(tmp_path, [(_minstyglow(needs_review=True), _v(0.60))])
+    cfg, idx = _setup(tmp_path, [(_glimmermoss(needs_review=True), _v(0.60))])
     _stub_llm(monkeypatch, {"picks": [{"i": 1, "reason": "a small fey dragon"}]})
     res = S.suggest_turn(cfg, idx, S.ChatSession(id="t"), "a fey dragon")
     assert res.suggestions[0].reason == \
@@ -231,7 +231,7 @@ def test_needs_review_pick_carries_a_note(tmp_path, monkeypatch):
 def test_only_flagged_matches_are_listed_as_flagged_not_denied(tmp_path, monkeypatch):
     # review: with every evidencing entry flagged, the turn said 'No close fit in your library.'
     # though the library holds the match; it is listed under a header that says it is flagged
-    cfg, idx = _setup(tmp_path, [(_minstyglow(needs_review=True), _v(0.60))])
+    cfg, idx = _setup(tmp_path, [(_glimmermoss(needs_review=True), _v(0.60))])
     for picks in ({"picks": []}, None):                         # judged nothing / LLM down
         _stub_llm(monkeypatch, picks)
         res = S.suggest_turn(cfg, idx, S.ChatSession(id="t"), "a fey dragon")
@@ -242,7 +242,7 @@ def test_only_flagged_matches_are_listed_as_flagged_not_denied(tmp_path, monkeyp
                              "page (1 matches all of: fey, dragon):")
     # a subclass request whose only named match is flagged (live: 'a druid subclass')
     subs = [_other(f"s{k}", "Subclass", "subclass", body="Choose a path.") for k in range(3)]
-    druid = _other("dr", "Druid: Circle of Sands", "subclass", body="A druid circle.")
+    druid = _other("dr", "Druid: Circle of Ash", "subclass", body="A druid circle.")
     for e in (*subs, druid):
         e.needs_review = True
     cfg, idx = _setup(tmp_path / "b", [(subs[0], _v(0.57)), (subs[1], _v(0.565, 2)),
@@ -264,16 +264,16 @@ def test_only_flagged_matches_are_listed_as_flagged_not_denied(tmp_path, monkeyp
 
 
 # --- reasons must be supported by the entry's own text --------------------------------
-_OGRE_ROWS = ["Angry goblin in a bag; unstable and hostile to any non-goblins",
-              "Burlap sack with the corpse of a halfling covered in bite marks",
-              "Tattered bag of bones belonging to dwarves, elves, and halflings",
-              "Filthy hide wraps held together by worn leather straps"]
+_OGRE_ROWS = ["Angry goblin stuffed in a sack; wild and hostile to any non-goblins",
+              "Grain sack with the corpse of a gnome covered in tooth marks",
+              "Torn pouch of knucklebones from dwarves, elves, and gnomes",
+              "Greasy hide wraps tied together with frayed rope"]
 
 
 def test_unsupported_reasons_are_cut():
     # S4: 'giant ghost' for a living giant
     assert S._safe_reason("A giant ghost with traits indicating it fits both the giant and "
-                          "undead categories.", _cormoran()) == ""
+                          "undead categories.", _brannoc()) == ""
     # S3: the cave fit comes from the request, the entry never mentions caves
     spider = _creature("te", "Giant Spider CR 1 (200xp)", "monstrosity",
                        body="Spider Climb. Web Sense. Web Walker. Bite. Melee Weapon Attack. "
@@ -294,14 +294,14 @@ def test_supported_reasons_survive():
                           "criteria.", _skeleton()) == \
         "It is a stone giant skeleton, fitting both the undead and giant criteria."
     rumours = _table("tr", "TAVERN RUMOURS", [
-        "An experienced warrior warns a local priest of a group of masked thieves.",
-        "A runaway princess was guided back to safety by a strange black mist."])
-    reason = "It includes a rumor about masked thieves encountered by an experienced warrior."
+        "A veteran sellsword warns the town priest of a band of masked thieves.",
+        "A lost princess was led home by a strange black mist."])
+    reason = "It includes a rumor about masked thieves encountered by a veteran sellsword."
     assert S._safe_reason(reason, rumours) == reason            # 'rumor' ~ 'RUMOURS'
     # sentence by sentence: the supported one stays
-    assert S._safe_reason("A strange black mist guides a runaway princess. It suits a cave "
+    assert S._safe_reason("A strange black mist led a lost princess home. It suits a cave "
                           "crawl in deep tunnels underground.", rumours) == \
-        "A strange black mist guides a runaway princess."
+        "A strange black mist led a lost princess home."
     assert S._safe_reason("Fits the theme.", rumours) == "Fits the theme."   # claims nothing
     # a short claim with one of its two words in the entry's text, as ground_qa allows
     assert S._safe_reason("A fey creature.", _creature("sy", "Sylph", "fey")) == "A fey creature."
@@ -319,23 +319,23 @@ def test_short_unsupported_reasons_are_cut():
     for reason in ("Perfect for a cave.", "Lurks in caves.", "A cave predator.",
                    "Ideal for cave lairs.", "Great for dark tunnels."):
         assert S._safe_reason(reason, _spider()) == "", reason
-    assert S._safe_reason("Undead brute.", _cormoran()) == ""
+    assert S._safe_reason("Undead brute.", _brannoc()) == ""
 
 
 def test_type_claims_need_the_creatures_own_evidence_giant_ghost():
-    # review: the task's wording of the S4 reason passed the lexical share on Cormoran (giant and
+    # review: the task's wording of the S4 reason passed the lexical share on Brannoc (giant and
     # 'Ghosts' are both in its lore); a type the request asks about needs statblock evidence
     claim = S._claim_types("an undead giant for a boss fight", ["undead", "giant"])
     assert claim == {"undead", "giant"}
     for reason in ("A giant ghost that fits the undead category.", "An undead giant."):
-        assert S._safe_reason(reason, _cormoran(), claim) == "", reason
-    assert S._safe_reason("A coarse giant, 18 feet tall.", _cormoran(), claim) == \
-        "A coarse giant, 18 feet tall."
+        assert S._safe_reason(reason, _brannoc(), claim) == "", reason
+    assert S._safe_reason("A craggy giant, 16 feet tall.", _brannoc(), claim) == \
+        "A craggy giant, 16 feet tall."
     assert S._safe_reason("A stone giant skeleton raised to fight again.", _skeleton(), claim) == \
         "A stone giant skeleton raised to fight again."
     # 'ghost' names undead in the request too: 'a giant ghost' asks about both
     assert S._claim_types("a giant ghost", ["giant"]) == {"giant", "undead"}
-    assert S._safe_reason("A giant ghost that fits the undead category.", _cormoran(),
+    assert S._safe_reason("A giant ghost that fits the undead category.", _brannoc(),
                           S._claim_types("a giant ghost", ["giant"])) == ""
     # a type the request does not ask about: a mention in the creature's text is enough for
     # what it does ('commands undead'), none at all is a fabricated type
@@ -348,15 +348,15 @@ def test_type_claims_need_the_creatures_own_evidence_giant_ghost():
 
 def test_type_word_stacked_on_a_type_word_is_a_claim_giant_ghost():
     # review: for a request that doesn't ask about undead ('a giant for a boss fight'), 'A giant
-    # ghost' still passed on Cormoran — its lore says 'Ghosts' and the word wasn't claimed. A
+    # ghost' still passed on Brannoc — its lore says 'Ghosts' and the word wasn't claimed. A
     # type word stacked on another type word names the creature's kind: statblock evidence only
     for claim in ({"giant"}, frozenset()):
         for reason in ("A giant ghost.", "A ghostly undead giant.",
-                       "A giant ghost haunting the coast."):
-            assert S._safe_reason(reason, _cormoran(), frozenset(claim)) == "", (claim, reason)
+                       "A giant ghost haunting the cliffs."):
+            assert S._safe_reason(reason, _brannoc(), frozenset(claim)) == "", (claim, reason)
         # what its lore says of it — not stacked on a type word — is no claim about its kind
-        assert S._safe_reason("Its ghost haunts the rocks till this day.", _cormoran(),
-                              frozenset(claim)) == "Its ghost haunts the rocks till this day."
+        assert S._safe_reason("Its ghost walks the cliffs on stormy nights.", _brannoc(),
+                              frozenset(claim)) == "Its ghost walks the cliffs on stormy nights."
     # a creature whose statblock evidences both types keeps its compound ('stone giant skeleton':
     # giant from its name, undead from its type)
     assert S._safe_reason("An undead giant raised to fight again.", _skeleton()) == \
@@ -377,7 +377,7 @@ def test_claim_types_leave_out_a_noun_adjunct_the_library_uses(tmp_path):
 def test_weak_evidence_is_no_match_in_prompt_or_card_shadow(tmp_path, monkeypatch):
     # review: Shadow's 'giant' comes from a neighbouring statblock ('The giant octopus …'); the
     # prompt called it a match and the LLM's 'An undead giant shadow' was shown
-    shadow = _creature("sh", "Shadow", "undead", body="a new shadow rises from the corpse. "
+    shadow = _creature("sh", "Shadow", "undead", body="a fresh shadow crawls out of the corpse. "
                                                       "Unyielding. The giant octopus has advantage")
     cfg, idx = _setup(tmp_path, [(_skeleton(), _v(0.593)), (shadow, _v(0.57, 2))])
     pos = _ids(_pool(cfg, idx, "an undead giant for a boss fight"))
@@ -399,10 +399,10 @@ def test_weak_evidence_is_no_match_in_prompt_or_card_shadow(tmp_path, monkeypatc
 # --- S2 / T1: deterministic additions never bring in a table that can't be rolled ----
 def _rumour_library(tmp_path):
     location = _table("loc", "Location", [
-        "On its surface, Beginner's Luck is a mildly fancy tavern targeted at travellers",
-        "and adventurers with coin to spare. However,", "the second floor hides a gambling den",
-        "catering to wealthy patrons", "Background", "When William Chaucer accomplished",
-        "his dream of opening an inn", "despite whispered Page rumours"],
+        "At first glance, The Copper Kettle is a modestly smart tavern aimed at merchants",
+        "and pilgrims with silver to spend. Yet,", "the cellar hides a smuggling ring",
+        "serving rich clients", "History", "When Oswin Tallow achieved",
+        "his wish of owning an inn", "despite muttered Page rumours"],
         keys=[46, 57, 61, 65, 71, 79, 87, 91], die="1d100", needs_review=True)
     d101 = _table("t101", "Tavern (1d101)",
                   [f"A tavern patron number {k} drinks." for k in range(1, 102)], die="1d101")
@@ -504,20 +504,20 @@ def test_planner_failure_is_never_added_and_noted_without_a_verdict(tmp_path, mo
 # --- S5: kind-set pool composition + evidence for the request ------------------------
 def _goblin_loot_library(tmp_path):
     return _setup(tmp_path, [
-        (_table("rot", "the underside of a rotten log",
-                ["A ghastly grey fungi.", "A bright red toad.", "Squirmy worms.",
-                 "Rusty arrowheads.", "A lost pouch of jewellery.", "A scroll tube."]),
+        (_table("rot", "the hollow of a mossy stump",
+                ["A pale grey mushroom.", "A bright green frog.", "Wriggling grubs.",
+                 "Bent nails.", "A dropped purse of trinkets.", "A map case."]),
          _v(0.5933)),
-        (_table("mim", "GARGANTUAN MIMIC", ["A sticky chest.", "Teeth.", "Gold teeth.",
-                                            "A saddle."]), _v(0.5926, 2)),
-        (_other("i85", "85", "item", body="Wondrous item, rare. Wizzie was a little gnome who "
-                                          "hated goblins and made boom-stones."), _v(0.5924, 3)),
-        (_table("lb", "Loot the Body (1d4)", ["Lint.", "A button.", "A coin.", "A key."]),
+        (_table("mim", "ELDER MIMIC", ["A gluey coffer.", "Fangs.", "Silver fangs.",
+                                       "A bridle."]), _v(0.5926, 2)),
+        (_other("i85", "85", "item", body="Wondrous item, rare. Pip was a tiny gnome who loathed "
+                                          "goblins and brewed pop-powders."), _v(0.5924, 3)),
+        (_table("lb", "Pocket Loot (1d4)", ["Lint.", "A button.", "A coin.", "A key."]),
          _v(0.5877, 4)),
         (_table("og", "OGRE", _OGRE_ROWS), _v(0.5723, 5)),
-        (_table("bag", "the goblin shaman's bag",
-                ["A Goblin Stink Bag.", "Gurzag's Good Gunk.", "A map to the lost Goblin city.",
-                 "A bone rattle."]), _v(0.5425, 6)),
+        (_table("bag", "the goblin chieftain's pouch",
+                ["A Goblin Snot Jar.", "Grubnik's Grand Glue.", "A map to the buried Goblin fort.",
+                 "A tooth necklace."]), _v(0.5425, 6)),
         (_creature("gob", "Goblin", "humanoid (goblinoid)"), _v(0.5453, 7)),
     ])
 
@@ -528,8 +528,8 @@ def test_loot_for_an_encounter_asks_for_loot_not_creatures():
     assert S._local_facets("a goblin boss with loot")["kinds"] == {"creature", "item", "table"}
 
 
-def test_kind_set_pool_keeps_the_subject_match_goblin_shamans_bag(tmp_path):
-    # regression S5: the goblin shaman's bag (0.5425) was in recall but cut from the pool by
+def test_kind_set_pool_keeps_the_subject_match_goblin_chieftains_pouch(tmp_path):
+    # regression S5: the goblin chieftain's pouch (0.5425) was in recall but cut from the pool by
     # generic loot tables the kind word made cosine-closer
     cfg, idx = _goblin_loot_library(tmp_path)
     cfg.suggest.pool_k = 4
@@ -539,8 +539,8 @@ def test_kind_set_pool_keeps_the_subject_match_goblin_shamans_bag(tmp_path):
     assert [s.entity.id for s in _pool(cfg, idx, "a goblin table")][:2] == ["rot", "mim"]
 
 
-def test_top_up_needs_evidence_for_the_request_rotten_log(tmp_path, monkeypatch):
-    # regression S5: the top-up added 'the underside of a rotten log' (no goblin anywhere) with
+def test_top_up_needs_evidence_for_the_request_mossy_stump(tmp_path, monkeypatch):
+    # regression S5: the top-up added 'the hollow of a mossy stump' (no goblin anywhere) with
     # an empty reason, and the OGRE card misread an ogre's loot as goblin loot
     cfg, idx = _goblin_loot_library(tmp_path)
     pos = _ids(_pool(cfg, idx, "loot for a goblin encounter"))
@@ -622,4 +622,4 @@ def test_request_terms_and_word_folding():
     assert S._request_terms("loot for a goblin encounter") == [("goblin", "goblin")]
     assert [w for w, _ in S._request_terms("a random tavern rumor")] == ["tavern", "rumor"]
     assert [w for w, _ in S._request_terms("the perfect boss for my party")] == []
-    assert "rumor" in S._words("TAVERN RUMOURS") and "shaman" in S._words("the shaman's bag")
+    assert "rumor" in S._words("TAVERN RUMOURS") and "chieftain" in S._words("the chieftain's pouch")

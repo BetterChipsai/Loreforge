@@ -164,9 +164,9 @@ def test_fraction_glyphs():
     (["Armor Class 12", "Challenge ½ (100 XP)"], "", 0.5, "1/2 (100 XP)"),
     (["Armor Class 12", "XP 1,800"], "", 5.0, "5 (1,800 XP)"),
     (["Armor Class 12", "XP 123"], "", None, None),                       # off the 5e table
-    (["Armor Class 12"], "Baneberry Leshy\nCR 1 (200 XP)", 1.0, "1 (200 XP)"),
+    (["Armor Class 12"], "Bramblecap Leshy\nCR 1 (200 XP)", 1.0, "1 (200 XP)"),
     # a printed CR beats one derived from XP (base XP 120,000 would read as CR 28)
-    (["Armor Class 25", "Base XP 120,000"], "ZALMOXIS\nCR 32", 32.0, "32"),
+    (["Armor Class 25", "Base XP 120,000"], "VORTHANAX\nCR 32", 32.0, "32"),
     # the block's own CR line beats a heading's
     (["Armor Class 12", "Challenge 3 (700 XP)"], "CR 5", 3.0, "3 (700 XP)"),
 ])
@@ -176,11 +176,11 @@ def test_cr_sources(lines, heading, cr, cr_text):
 
 
 def test_heading_cr_from_the_blocks_above_the_anchor():
-    blocks = [_blk("Baneberry Leshy", 20, size=16), _blk("CR 1 (200 XP)", 38),
+    blocks = [_blk("Bramblecap Leshy", 20, size=16), _blk("CR 1 (200 XP)", 38),
               _blk("Small plant, neutral", 50), _blk("Armor Class 13", 62),
               _blk("Hit Points 9 (2d6 + 2)", 74)]
     (ent,) = segment_creatures(_result(blocks), "t.pdf")
-    assert (ent.name, ent.cr, ent.cr_text) == ("Baneberry Leshy", 1.0, "1 (200 XP)")
+    assert (ent.name, ent.cr, ent.cr_text) == ("Bramblecap Leshy", 1.0, "1 (200 XP)")
 
 
 def _ash_wraith() -> list[Block]:
@@ -205,10 +205,10 @@ def test_heading_cr_is_never_the_previous_statblocks_own_challenge_line(mote):
 
 def test_cr_heading_above_the_next_creature_still_counts():
     # some books print each creature's 'CR n' above its name, right after the block before it
-    blocks = [_blk("CR 14", 104), _blk("Eos\nLarge celestial, neutral good", 120, size=14),
+    blocks = [_blk("CR 14", 104), _blk("Oza\nLarge celestial, neutral good", 120, size=14),
               _blk("Armor Class 18", 140), _blk("Hit Points 200 (16d10 + 112)", 152)]
-    eos = segment_creatures(_result(_ash_wraith() + blocks), "t.pdf")[-1]
-    assert (eos.name, eos.cr) == ("Eos", 14.0)
+    oza = segment_creatures(_result(_ash_wraith() + blocks), "t.pdf")[-1]
+    assert (oza.name, oza.cr) == ("Oza", 14.0)
     # ...and so does a 'Challenge' heading when no statblock precedes it
     blocks = [_blk("Challenge 2 (450 XP)", 8), _blk("Bog Hag", 20, size=16),
               _blk("Medium fey, neutral evil", 40), _blk("Armor Class 14", 52),
@@ -365,21 +365,21 @@ def test_typed_statblock_is_not_anchored_twice():
 def test_an_anchor_without_a_statblock_does_not_claim_the_name():
     # a doubled type-line block opens an empty region; the heading above belongs to the real
     # statblock at the next anchor (it used to go Unnamed, or take the previous heading)
-    blocks = [_blk("Duke of Decapitation", 20, size=16), _blk("Large construct, chaotic evil", 40),
+    blocks = [_blk("Baron of Broken Bells", 20, size=16), _blk("Large construct, chaotic evil", 40),
               _blk("Large construct, chaotic evil", 40), _blk("Armor Class 16 (natural armor)", 52),
               _blk("Hit Points 82 (11d10 + 22)", 64)]
     (ent,) = segment_creatures(_result(blocks), "t.pdf")
-    assert (ent.name, ent.ac, ent.hp) == ("Duke of Decapitation", 16, 82)
+    assert (ent.name, ent.ac, ent.hp) == ("Baron of Broken Bells", 16, 82)
 
 
 def test_cr_versions_of_one_npc_stay_distinct():
     blocks = []
     for k, (cr, ac, hp) in enumerate(((7, 16, 90), (10, 17, 120), (13, 18, 150))):
         y = 20 + 200 * k
-        blocks += [_blk(f"Commander Thorne (CR {cr})", y, size=16),
+        blocks += [_blk(f"Captain Crowe (CR {cr})", y, size=16),
                    _blk("Medium humanoid (human), lawful evil", y + 20),
                    _blk(f"Armor Class {ac}", y + 32), _blk(f"Hit Points {hp}", y + 44)]
     ents = segment_creatures(_result(blocks), "t.pdf")
-    assert [e.name for e in ents] == [f"Commander Thorne (CR {c})" for c in (7, 10, 13)]
+    assert [e.name for e in ents] == [f"Captain Crowe (CR {c})" for c in (7, 10, 13)]
     assert [e.cr for e in ents] == [7.0, 10.0, 13.0]
     assert len({e.id for e in ents}) == 3

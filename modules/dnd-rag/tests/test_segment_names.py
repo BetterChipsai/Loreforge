@@ -81,24 +81,24 @@ def test_doubled_text_dedup_keeps_named():
 
 
 def test_dedup_prefers_more_specific_name():
-    # 'Azalea' (bare heading) vs 'Azalea Dragon' (fuller) for the same statblock -> keep fuller
+    # 'Quillback' (bare heading) vs 'Quillback Dragon' (fuller) for the same statblock -> keep fuller
     blocks = [
-        _blk("Azalea", 10, size=20.0, bold=True, page=9),
+        _blk("Quillback", 10, size=20.0, bold=True, page=9),
         _blk("Dragon", 30, size=16.0, bold=True, page=9),
         *_statblock(9, 50, "Medium dragon, any neutral alignment"),
-        # doubled copy whose only heading above the 2nd type line is the bare 'Azalea'
-        _blk("Azalea", 300, size=20.0, bold=True, page=9),
+        # doubled copy whose only heading above the 2nd type line is the bare 'Quillback'
+        _blk("Quillback", 300, size=20.0, bold=True, page=9),
         *_statblock(9, 330, "Medium dragon, any neutral alignment"),
     ]
     ent = _only(segment_creatures(_result(blocks), "t.pdf"))
-    assert ent.name == "Azalea Dragon"
+    assert ent.name == "Quillback Dragon"
 
 
 def test_adjacent_name_still_works_and_generic_rejected():
     # regression: ordinary adjacent big-font name is recovered as before
-    ok = [_blk("Aconite Dragon", 20, size=18.0, bold=True, page=2),
+    ok = [_blk("Cinderhorn Dragon", 20, size=18.0, bold=True, page=2),
           *_statblock(2, 40, "Large dragon, lawful good")]
-    assert _only(segment_creatures(_result(ok), "t.pdf")).name == "Aconite Dragon"
+    assert _only(segment_creatures(_result(ok), "t.pdf")).name == "Cinderhorn Dragon"
     # a lone generic type word is never a name -> Unnamed (no outline / heading to save it)
     bare = [_blk("Dragon", 20, size=18.0, bold=True, page=4),
             *_statblock(4, 40, "Large dragon, lawful good")]
@@ -106,15 +106,15 @@ def test_adjacent_name_still_works_and_generic_rejected():
 
 
 @pytest.mark.parametrize("raw,clean", [
-    ("Azalea Dragon Dragon", "Azalea Dragon"),
+    ("Quillback Dragon Dragon", "Quillback Dragon"),
     ("Dragon Dragon", "Dragon"),
     ("Copyblob Sage", "Copyblob Sage"),
     # a doubled trailing phrase of up to 5 words
-    ("Flesh Fairy Flesh Fairy", "Flesh Fairy"),
-    ("CR ½ Flesh Fairy Flesh Fairy", "CR ½ Flesh Fairy"),
-    ("Star-Chosen Spirit Star-Chosen Spirit", "Star-Chosen Spirit"),
-    ("Night Hag of the Night", "Night Hag of the Night"),
-    ("Gnoll Putrifier", "Gnoll Putrifier"),
+    ("Moss Sprite Moss Sprite", "Moss Sprite"),
+    ("CR ½ Moss Sprite Moss Sprite", "CR ½ Moss Sprite"),
+    ("Moon-Bound Wisp Moon-Bound Wisp", "Moon-Bound Wisp"),
+    ("Mire Witch of the Mire", "Mire Witch of the Mire"),
+    ("Gnoll Rotmonger", "Gnoll Rotmonger"),
 ])
 def test_clean_name_collapses_repeats(raw, clean):
     assert _clean_name(raw) == clean
@@ -123,8 +123,8 @@ def test_clean_name_collapses_repeats(raw, clean):
 @pytest.mark.parametrize("name, lines, cr, cr_text", [
     ("Ogre Chief", ["Armor Class 11", "Hit Points 59 (7d10 + 21)", "Challenge 2 (450 XP)"],
      2.0, "2 (450 XP)"),
-    ("Chronoficer", ["Armor Class 15", "CR: 5 (1800 XP)  Proficiency Bonus: +3"], 5.0, "5 (1800 XP)"),
-    ("Commander Thorne (CR 7)", ["Armor Class 18 (Plate Armor)"], 7.0, "7"),
+    ("Clockwarden", ["Armor Class 15", "CR: 5 (1800 XP)  Proficiency Bonus: +3"], 5.0, "5 (1800 XP)"),
+    ("Captain Crowe (CR 7)", ["Armor Class 18 (Plate Armor)"], 7.0, "7"),
     ("Kobold CR 1/8 (25xp)", ["Small humanoid (kobold), lawful evil"], 0.125, "1/8"),
     # a CR mentioned inside an action is not the creature's own
     ("Shade Caller", ["Armor Class 12", "Summon. One shadow (CR 1/2 monster) rises."], None, None),

@@ -53,7 +53,7 @@ _WORDS = ["Amber", "Birch", "Cedar", "Dusk", "Ember", "Fern", "Gale", "Heron", "
 
 # --- Fix B: a key reclaims its own visual line from the bucket above ---------------------------
 def test_key_straddling_a_row_bucket_keeps_its_own_text():
-    # Tavern Rumours #2: key y0=70.04 -> bucket 18, its text y0=69.15 -> bucket 17. Before, the
+    # a rumour list's row #2: key y0=70.04 -> bucket 18, its text y0=69.15 -> bucket 17. Before, the
     # text became a wrapped line of rumour #1 and the empty key #2 was dropped.
     spans = []
     for i in range(1, 11):
@@ -126,7 +126,7 @@ def test_top_aligned_cell_with_paragraph_break_is_untouched():
 
 # --- F1b: a stray number left of the key column does not hijack the band -----------------------
 def test_folio_left_of_keys_does_not_hijack_the_key_band():
-    # Loot the Body p66: page number '65' at x=300 sets min(x0); the 10 keys at x=332 fell out of
+    # a loot book p66: page number '65' at x=300 sets min(x0); the 10 keys at x=332 fell out of
     # band and only a bogus '65-65' raw remained.
     rows = [(str(i), f"Loot item {_WORDS[i]} lies here") for i in range(1, 11)]
     folio = _block([_span("65", 300.3, 773.9, w=10)])
@@ -157,26 +157,26 @@ def test_number_at_start_of_wrapped_line_is_not_a_key():
 
 
 def test_restart_keyed_at_another_indent_in_the_same_column():
-    # God Rules p393: a '1st d12 Descriptor' header line splits into spans '1' 'st' 'd12' ..., so
+    # a gods sourcebook p393: a '1st d12 Aspect' header line splits into spans '1' 'st' 'd12' ..., so
     # its '1' reads as a key. The real key '1' below sits 9pt right of the column's median key x
     # (the column's other table is keyed further left) and was swallowed as wrapped text: row 1
-    # became 'st d12 Descriptor The Burning'. It is at the x of the key '2' below it: a restart.
+    # became 'st d12 Aspect The Hollow'. It is at the x of the key '2' below it: a restart.
     spans, y = [], 100.0
     for i in range(1, 21):
         spans += [_span(str(i), 55, y, w=5), _span(f"Spell {_WORDS[i - 1]} component", 70, y,
                                                        w=200)]
         y += 12
     spans += [_span("1", 55.0, y + 8, w=4), _span("st", 59.0, y + 8, w=8),
-              _span("d12", 70, y + 8, w=15), _span("Descriptor", 90, y + 8, w=50)]
+              _span("d12", 70, y + 8, w=15), _span("Aspect", 90, y + 8, w=50)]
     y += 20
     for i in range(1, 13):
-        text = "The Burning" if i == 1 else f"The {_WORDS[i]} omen"
+        text = "The Hollow" if i == 1 else f"The {_WORDS[i]} omen"
         spans += [_span(str(i), 63.9, y, w=5), _span(text, 80, y, w=200)]
         y += 12
     t = _run([_pg([_block(spans)])], name="Gods.pdf")
     d12 = next(tb for tb in t if len(tb.rows) == 12)
     assert [r.lo for r in d12.rows] == list(range(1, 13)) and d12.die == "1d12"
-    assert d12.rows[0].text == "The Burning"
+    assert d12.rows[0].text == "The Hollow"
 
 
 # --- F2b: look-back stitch over fragments, with the die-header guard ---------------------------
@@ -237,7 +237,7 @@ def test_table_completed_by_its_die_header_is_not_extended_by_a_stray():
 
 
 def test_certified_odd_die_keeps_its_own_die():
-    # God Rules 'd3 LAIR ACTIONS': snapping 1..3 to 1d4 rolled a face with no result
+    # a gods sourcebook's d3 lair table: snapping 1..3 to 1d4 rolled a face with no result
     t = _small(3, "d3 Moods")
     assert len(t) == 1 and t[0].die == "1d3" and t[0].name == "Ideals (1d3)"
     assert _small(5, "d5 Moods")[0].die == "1d5"
@@ -255,15 +255,15 @@ def test_contiguous_table_under_its_own_header_takes_that_die():
 
 # --- the last row ends where the table ends -------------------------------------------------
 def test_last_row_stops_at_the_next_heading_and_prose():
-    # Arcane Seeds 'Drawback Roll Table': the walk chained the next seed's heading and lore onto
-    # row 6 ('... charged presence. The Sunflare Seed Seed Description The Sunflare ...')
+    # a seed-magic book's drawback table: the walk chained the next seed's heading and lore onto
+    # row 6 ('... the last result. The next seed's heading, its description, its lore ...')
     spans, y = [_span("d6 Drawback", 11, 80, w=60)], 100.0
     for i in range(1, 7):
         spans += [_span(str(i), 11, y, w=10), _span(f"{_WORDS[i]} drawback begins", 26, y, w=300),
                   _span(f"{_WORDS[i]} drawback ends", 26, y + 12, w=300)]
         y += 24
     spans.append(_span(f"{_WORDS[6]} third line", 26, y, w=300))     # row 6 wraps twice
-    spans.append(_span("The Sunflare Seed", 11, y + 24, h=14, size=14.0, w=150))
+    spans.append(_span("The Duskroot Seed", 11, y + 24, h=14, size=14.0, w=150))
     spans += [_span(f"Lore line {w} of the next seed", 11, y + 42 + 12 * k, w=300)
               for k, w in enumerate(_WORDS[10:14])]
     t = _run([_pg([_block(spans)])], name="Seeds.pdf")
@@ -273,7 +273,7 @@ def test_last_row_stops_at_the_next_heading_and_prose():
 
 
 def test_last_row_gap_counts_lines_the_walk_passed_over():
-    # D100 Intrigue: a cell line led by a separate '“' span is not attached as text, but it is
+    # an intrigue hooks list: a cell line led by a separate '“' span is not attached as text, but it is
     # still a line: the cell's next line is no paragraph gap and stays in the last row
     spans, y = [_span("d6 Hooks", 11, 80, w=60)], 100.0
     for i in range(1, 7):
@@ -282,25 +282,25 @@ def test_last_row_gap_counts_lines_the_walk_passed_over():
             spans.append(_span(f"{_WORDS[i]} hook line", 26, y + 12, w=300))
         y += 24
     y -= 24
-    spans += [_span("“", 26, y + 12, w=4), _span("A hidden shrine amidst the hills", 31, y + 12,
+    spans += [_span("“", 26, y + 12, w=4), _span("A sunken chapel beneath the moor", 31, y + 12,
                                                     w=300),
-              _span("a sapphire of unparalleled beauty", 26, y + 24, w=300)]
+              _span("a lantern of uncommon brightness", 26, y + 24, w=300)]
     t = _run([_pg([_block(spans)])], name="Hooks.pdf")[0]
-    assert t.rows[-1].text.endswith("a sapphire of unparalleled beauty")
+    assert t.rows[-1].text.endswith("a lantern of uncommon brightness")
 
 
 def test_last_key_with_its_result_below_it_keeps_the_result():
     # the final key stands alone on its line and its result starts a gap below it: that gap is
     # the cell's layout, not the table's end
-    spans, y = [_span("d6 Omens", 11, 80, w=60)], 100.0
+    spans, y = [_span("d6 Signs", 11, 80, w=60)], 100.0
     for i in range(1, 6):
-        spans += [_span(str(i), 11, y, w=10), _span(f"{_WORDS[i]} omen begins", 26, y, w=300),
-                  _span(f"{_WORDS[i]} omen ends", 26, y + 12, w=300)]
+        spans += [_span(str(i), 11, y, w=10), _span(f"{_WORDS[i]} sign begins", 26, y, w=300),
+                  _span(f"{_WORDS[i]} sign ends", 26, y + 12, w=300)]
         y += 24
-    spans += [_span("6", 11, y, w=10), _span("Gale omen begins", 26, y + 20, w=300),
-              _span("Gale omen ends", 26, y + 32, w=300)]
-    t = _run([_pg([_block(spans)])], name="Omens.pdf")
-    assert len(t) == 1 and t[0].rows[-1].text == "Gale omen begins Gale omen ends"
+    spans += [_span("6", 11, y, w=10), _span("Gale sign begins", 26, y + 20, w=300),
+              _span("Gale sign ends", 26, y + 32, w=300)]
+    t = _run([_pg([_block(spans)])], name="Signs.pdf")
+    assert len(t) == 1 and t[0].rows[-1].text == "Gale sign begins Gale sign ends"
 
 
 def test_last_row_keeps_a_paragraph_break_its_table_has_in_every_row():
@@ -354,11 +354,11 @@ def _two_column_page():
     """Right-hand table under its own heading at the top of the right column; a lower heading in
     the left column belongs to the left table."""
     body = _block([_span("Some introduction words for the chapter", 30, 20, w=200)])
-    head_r = _block([_span("THE PLANESEER", 320, 100, h=14, size=14.0, w=150)])
-    head_l = _block([_span("THE BEGGAR'S POCKETS", 30, 300, h=14, size=14.0, w=150)])
-    left = _keyed([(str(i), f"Pocket {_WORDS[i]} item") for i in range(1, 11)],
+    head_r = _block([_span("THE STARWRIGHT", 320, 100, h=14, size=14.0, w=150)])
+    head_l = _block([_span("THE TINKER'S SATCHEL", 30, 300, h=14, size=14.0, w=150)])
+    left = _keyed([(str(i), f"Satchel {_WORDS[i]} item") for i in range(1, 11)],
                   key_x=30.0, text_x=45.0, y0=330.0, dy=12.0)
-    right = _keyed([(str(i), f"Cosmic {_WORDS[i]} conquest") for i in range(1, 11)],
+    right = _keyed([(str(i), f"Starry {_WORDS[i]} wonder") for i in range(1, 11)],
                    key_x=320.0, text_x=335.0, y0=400.0, dy=12.0)
     return _pg([body, head_r, head_l, left, right])
 
@@ -366,14 +366,14 @@ def _two_column_page():
 def test_heading_comes_from_the_tables_own_column():
     t = _run([_two_column_page()], name="Loot.pdf")
     names = {tb.rows[0].text.split()[0]: tb.name for tb in t}
-    assert names == {"Pocket": "THE BEGGAR'S POCKETS", "Cosmic": "THE PLANESEER"}
+    assert names == {"Satchel": "THE TINKER'S SATCHEL", "Starry": "THE STARWRIGHT"}
 
 
 def test_heading_falls_back_to_page_wide_when_column_has_none():
     page = _two_column_page()
-    page.blocks = [b for b in page.blocks if b.text != "THE PLANESEER"]
+    page.blocks = [b for b in page.blocks if b.text != "THE STARWRIGHT"]
     t = _run([page], name="Loot.pdf")
-    assert {tb.name for tb in t} == {"THE BEGGAR'S POCKETS"}
+    assert {tb.name for tb in t} == {"THE TINKER'S SATCHEL"}
 
 
 def _titled(title, x, w, y=49.0):
@@ -381,55 +381,55 @@ def _titled(title, x, w, y=49.0):
 
 
 def test_side_by_side_card_titles_name_each_card_by_its_half():
-    # Deck of Loot 3 p.7: two cards side by side, titles on one line. A stray '1/day' (x=475) in
+    # a loot-card deck p.7: two cards side by side, titles on one line. A stray '1/day' (x=475) in
     # the right card makes a third key band, so the right column's heading range (327..408) misses
-    # its title (427..489). Before: both tables were named 'ANCIENT TREANT' (the first of the two
-    # level titles), the Balor loot under the wrong card's name
-    left = _keyed([(str(i), f"Treant {_WORDS[i]} bark") for i in range(1, 11)],
+    # its title (427..489). Before: both tables were named 'ANCIENT OAKHEART' (the first of the
+    # two level titles), the Cinderfiend loot under the wrong card's name
+    left = _keyed([(str(i), f"Oakheart {_WORDS[i]} bark") for i in range(1, 11)],
                   key_x=40.0, text_x=57.0, y0=80.0)
-    right = _keyed([(str(i), f"Balor {_WORDS[i]} ash") for i in range(1, 11)],
+    right = _keyed([(str(i), f"Cinderfiend {_WORDS[i]} ash") for i in range(1, 11)],
                    key_x=342.0, text_x=361.0, y0=80.0)
-    stray = _block([_span("1/day, area has blizzard conditions", 475, 220, w=100)])
-    page = _pg([_titled("ANCIENT TREANT", 75, 158), _titled("BALOR", 427, 62), left, right,
+    stray = _block([_span("1/day, area fills with choking smoke", 475, 220, w=100)])
+    page = _pg([_titled("ANCIENT OAKHEART", 75, 158), _titled("CINDERFIEND", 427, 62), left, right,
                 stray], width=612.0)
-    names = {tb.rows[0].text.split()[0]: tb.name for tb in _run([page], name="DoL.pdf")}
-    assert names == {"Treant": "ANCIENT TREANT", "Balor": "BALOR"}
+    names = {tb.rows[0].text.split()[0]: tb.name for tb in _run([page], name="Cards.pdf")}
+    assert names == {"Oakheart": "ANCIENT OAKHEART", "Cinderfiend": "CINDERFIEND"}
 
 
 def test_spread_title_on_the_tables_half_beats_a_nearer_one_across_the_fold():
-    # Waifu Handbook p.81 (a two-page spread, 1224pt wide): the left page's right-hand column has
-    # no title over it. Its page's title 'Just Married' (left edge) names it, not 'Matchmaker'
-    # across the fold, though that one is nearer (137pt vs 154pt) and listed first
-    blocks = [_titled("Matchmaker", 621, 130), _titled("Just Married", 27, 136)]
-    for key_x, word in ((40.0, "Vow"), (332.0, "Bond"), (636.0, "Match")):
+    # a romance supplement p.81 (a two-page spread, 1224pt wide): the left page's right-hand
+    # column has no title over it. Its page's title 'Wedding Bells' (left edge) names it, not
+    # 'Love Letters' across the fold, though that one is nearer (137pt vs 154pt) and listed first
+    blocks = [_titled("Love Letters", 621, 130), _titled("Wedding Bells", 27, 136)]
+    for key_x, word in ((40.0, "Vow"), (332.0, "Bond"), (636.0, "Letter")):
         blocks.append(_keyed([(str(i), f"{word} {_WORDS[i]} kept") for i in range(1, 11)],
                              key_x=key_x, text_x=key_x + 15.0, y0=120.0))
     names = {tb.rows[0].text.split()[0]: tb.name
-             for tb in _run([_pg(blocks, width=1224.0)], name="Waifu.pdf")}
-    assert names == {"Vow": "Just Married", "Bond": "Just Married", "Match": "Matchmaker"}
+             for tb in _run([_pg(blocks, width=1224.0)], name="Vows.pdf")}
+    assert names == {"Vow": "Wedding Bells", "Bond": "Wedding Bells", "Letter": "Love Letters"}
 
 
 def _counted(title):
     blocks = [_block([_span("Some body words here", 11, 30, w=150)]),
               _block([_span(title, 11, 60, h=14, size=14.0, w=150)]),
-              _keyed([(str(i), f"Omen {_WORDS[i]} appears") for i in range(1, 13)])]
-    return _run([_pg(blocks)], name="Omens_v1.1.pdf")
+              _keyed([(str(i), f"Portent {_WORDS[i]} appears") for i in range(1, 13)])]
+    return _run([_pg(blocks)], name="Portents_v1.1.pdf")
 
 
 def test_count_led_heading_matching_the_die_names_the_table():
-    t = _counted("12 STRANGE OMENS")
-    assert len(t) == 1 and t[0].name == "STRANGE OMENS"
-    assert t[0].aliases == ["Omens (1d12)"]        # single-table file keeps its file title
+    t = _counted("12 STRANGE PORTENTS")
+    assert len(t) == 1 and t[0].name == "STRANGE PORTENTS"
+    assert t[0].aliases == ["Portents (1d12)"]        # single-table file keeps its file title
 
 
 def test_count_led_heading_not_matching_the_table_is_rejected():
-    t = _counted("3 STRANGE OMENS")
-    assert t[0].name == "Omens (1d12)" and t[0].aliases == []
+    t = _counted("3 STRANGE PORTENTS")
+    assert t[0].name == "Portents (1d12)" and t[0].aliases == []
 
 
 # --- run-on spans: a long line's tail past the midpoint between two key columns ---------------
 def _side_by_side(tails=True, n=10):
-    """Deck of Loot p.5 geometry: two d10 tables side by side, keys at x=40 and x=342. Each left
+    """A loot-card deck's p.5 geometry: two d10 tables side by side, keys at x=40 and x=342. Each left
     result ends with a price span starting past the band midpoint (x=191) on its key's line."""
     spans = []
     for i in range(1, n + 1):
@@ -445,7 +445,7 @@ def _side_by_side(tails=True, n=10):
 
 def test_run_on_span_past_the_midpoint_does_not_hide_the_next_columns_key():
     # before: '(3d6 gp)' fell into the right column, led each y-row there and hid the right key on
-    # that line -> the right table lost those rows (Deck of Loot GOBLIN/GHOUL/GRIFFON dropped)
+    # that line -> the right table lost those rows (three cards' loot rows dropped)
     t = _run([_side_by_side()], name="Loot.pdf")
     assert len(t) == 2
     left, right = sorted(t, key=lambda tb: tb.rows[0].text)
@@ -497,14 +497,14 @@ def test_reclaim_never_moves_a_span_reaching_past_the_key():
 
 
 def test_reclaim_moves_a_run_on_reaching_into_the_key_band():
-    # DMG p.134 (OCR word spans): 'or' then 'violet)' continue a gemstone line; 'violet)' ends
-    # within the key band's tolerance (x1 144 > 167 - 24) but left of key 7. Before: only 'or'
-    # moved, 'violet)' still hid key 7 and rows 6-7 were merged in a new table
-    left = ("Amethyst (transparent deep purple)", 57.0, 100.0, 124.0, 108.0)
+    # a core rulebook p.134 (OCR word spans): 'or' then 'black)' continue a gemstone line; 'black)'
+    # ends within the key band's tolerance (x1 144 > 167 - 24) but left of key 7. Before: only
+    # 'or' moved, 'black)' still hid key 7 and rows 6-7 were merged in a new table
+    left = ("Duskstone (cloudy smoke grey", 57.0, 100.0, 124.0, 108.0)
     w1 = ("or", 126.9, 100.0, 131.0, 108.0)
-    w2 = ("violet)", 132.2, 100.0, 144.3, 108.0)
+    w2 = ("black)", 132.2, 100.0, 144.3, 108.0)
     key = ("7", 166.8, 100.0, 172.0, 108.0)
-    res = ("Pair of engraved bone dice", 178.0, 100.0, 280.0, 108.0)
+    res = ("Carved jade hair comb", 178.0, 100.0, 280.0, 108.0)
     cols = [[left], [w1, w2, key, res]]
     T._reclaim_overflow(cols, [40.0, 166.8])
     assert cols == [[left, w1, w2], [key, res]]
@@ -516,8 +516,8 @@ def _merged(texts):
 
 
 def test_row_holding_the_next_missing_key_flags_the_table_for_review():
-    # DMG p.295 (OCR): key '63-64' read inside row 62 ('Office latrine 63-64 Pantry'), so a roll
-    # of 62 or 63 returns both rooms
+    # a core rulebook p.295 (OCR): key '63-64' read inside row 62 ('Guard post 63-64 Larder'), so
+    # a roll of 62 or 63 returns both rooms
     rows = [(i, f"Room {_WORDS[i]} hall") for i in range(1, 11) if i != 7]
     rows[5] = (6, "Room Gale hall 7 Kitchen")
     t = _merged(rows)

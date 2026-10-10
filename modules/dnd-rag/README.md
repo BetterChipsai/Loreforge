@@ -31,7 +31,7 @@ browser ──▶ Loreforge  /api/v1/rag/*  (DMs only) ──▶ rag:8000  (inte
 ## Configuration
 
 `config.yaml` holds every threshold and model; `aliases.yaml` holds editable aliases
-(`Apfeldrache: Apple Tree Dragon`). The environment overrides the paths and a few settings
+(`Aschewurm: Ash Wyrmling`). The environment overrides the paths and a few settings
 on top of it (`src/config.py`):
 
 | Variable | Overrides | Container default |

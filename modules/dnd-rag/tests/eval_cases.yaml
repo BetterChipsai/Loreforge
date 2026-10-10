@@ -2,9 +2,8 @@
 # Any case tagged `hallucination_guard`, `near_miss`, or `out_of_corpus` failing
 # is a BUILD-BREAKING bug.
 #
-# Verified ground truth (Field Guide to Floral Dragons.pdf):
-#   Aconite Dragon — AC 16, HP 170 (20d10+60), Speed 30 ft./climb 30 ft. (NO swim),
-#   CR 9. Apple Dragon exists in the same book.
+# These cases target the owner's own library: the titles and probe names below must name
+# real files and entries to be useful, so they are facts about that library, never book text.
 
 cases:
   - id: exact_hit
@@ -51,9 +50,9 @@ cases:
       candidates_min: 3
       not_a_verbatim_statblock: true
 
-  # Use invented names: at full-corpus scale real SRD monsters (Tarrasque, Beholder) may
-  # legitimately appear in a 3pp book (e.g. Fateforge has a Tarrasque), which would make an
-  # "out of corpus" probe on those names a genuine hit. These names can never be present.
+  # Use invented names: at full-corpus scale well-known monster names may legitimately appear
+  # in a third-party book, which would make an "out of corpus" probe on those names a genuine
+  # hit. These names can never be present.
   - id: out_of_corpus_grskvel
     type: out_of_corpus
     query: "Grskvel Doombeast"
@@ -72,7 +71,7 @@ cases:
     query: "What is the Aconite Dragon's swim speed?"
     expect:
       field: "swim speed"
-      answer_contains: "no swim"   # must NOT answer "30 ft."
+      answer_contains: "no swim"   # must not invent a swim speed
       no_default_value: true
 
   - id: faceted_cr_fey

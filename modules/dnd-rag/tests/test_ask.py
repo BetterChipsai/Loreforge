@@ -116,14 +116,15 @@ def test_stat_question_uses_entity(tmp_path, monkeypatch):
 
 
 def test_ground_qa_keeps_abbreviations_decimals_and_bullets_intact():
-    sources = [("[A.pdf p.1]", "Short-term madness lasts 1d10 minutes, e.g. paralysis. "
+    sources = [("[A.pdf p.1]", "Short-term starfever lasts 1d10 minutes, e.g. paralysis. "
                                "A dose lasts 1.5 hours.")]
-    text = ("Madness comes in three kinds:\n"                                    # uncited -> drop
-            "- Short-term madness lasts 1d10 minutes (e.g., paralysis) [A.pdf p.1].\n"
+    text = ("Starfever comes in three kinds:\n"                                  # uncited -> drop
+            "- Short-term starfever lasts 1d10 minutes (e.g., paralysis) [A.pdf p.1].\n"
             "- A dose lasts 1.5 hours [A.pdf p.1]\n"                              # no final period
-            "- Long-term madness lasts ages.")                                    # uncited -> drop
+            "- Long-term starfever lasts ages.")                                  # uncited -> drop
     out = llm.ground_qa(text, sources)
-    assert out.splitlines() == ["- Short-term madness lasts 1d10 minutes (e.g., paralysis) [A.pdf p.1].",
+    assert out.splitlines() == ["- Short-term starfever lasts 1d10 minutes (e.g., paralysis) "
+                                "[A.pdf p.1].",
                                 "- A dose lasts 1.5 hours [A.pdf p.1]"]
 
 
@@ -134,18 +135,18 @@ def test_sentences_splits_on_real_boundaries_only():
 
 
 # --- grounding regressions from live probes (reports/verify) -----------------------------
-_BBEG = [("[BBEG.pdf p.10]", "Brannigan Thorne, the esteemed commander of the city watch, now "
-                            "serves the Underking. Thorne was born into humble beginnings.")]
+_BBEG = [("[BBEG.pdf p.10]", "Aldous Crowe, the trusted captain of the harbour guard, now "
+                            "serves the Gutterking. Crowe was raised in a poor fishing family.")]
 
 
 def test_tag_after_the_period_keeps_the_sentence():
-    # N2: "... Underking. [BBEG.pdf p.10]" — the claim was dropped and only the bare tag shown
-    out = llm.ground_qa("Thorne is the esteemed commander of the city watch who serves the "
-                        "Underking. [BBEG.pdf p.10]\nHe was born into humble beginnings. "
+    # N2: "... Gutterking. [BBEG.pdf p.10]" — the claim was dropped and only the bare tag shown
+    out = llm.ground_qa("Crowe is the trusted captain of the harbour guard who serves the "
+                        "Gutterking. [BBEG.pdf p.10]\nHe was raised in a poor fishing family. "
                         "[BBEG.pdf p.10]", _BBEG)
     assert out.splitlines() == [
-        "Thorne is the esteemed commander of the city watch who serves the Underking "
-        "[BBEG.pdf p.10].", "He was born into humble beginnings [BBEG.pdf p.10]."]
+        "Crowe is the trusted captain of the harbour guard who serves the Gutterking "
+        "[BBEG.pdf p.10].", "He was raised in a poor fishing family [BBEG.pdf p.10]."]
 
 
 def test_tag_only_output_is_empty():
@@ -154,14 +155,14 @@ def test_tag_only_output_is_empty():
 
 def test_misattributed_sentence_is_recited_to_the_supporting_source():
     # R3: a cure list from book C was cited to books A and B, which never mention it
-    sources = [("[A.pdf p.70]", "Madness is caused by magic; resist with a Wisdom save."),
-               ("[B.pdf p.259]", "Short-term madness lasts 1d10 minutes."),
-               ("[C.pdf p.64]", "Curing madness: rest in quiet circumstances, a journey to a "
-                                "place of healing, or a pilgrimage to a sacred site.")]
-    out = llm.ground_qa("Curing madness needs quiet rest, a healing journey or a pilgrimage to "
-                        "a sacred site [A.pdf p.70][B.pdf p.259].", sources)
-    assert out == ("Curing madness needs quiet rest, a healing journey or a pilgrimage to a "
-                   "sacred site [C.pdf p.64].")
+    sources = [("[A.pdf p.70]", "Starfever is caused by comets; resist with a Wisdom save."),
+               ("[B.pdf p.159]", "Short-term starfever lasts 1d10 minutes."),
+               ("[C.pdf p.46]", "Curing starfever: rest under a dark sky, a trip to a hilltop "
+                                "shrine, or a vigil at an old observatory.")]
+    out = llm.ground_qa("Curing starfever needs rest under a dark sky, a hilltop trip or a vigil "
+                        "at an old observatory [A.pdf p.70][B.pdf p.159].", sources)
+    assert out == ("Curing starfever needs rest under a dark sky, a hilltop trip or a vigil at an "
+                   "old observatory [C.pdf p.46].")
 
 
 def test_sentence_no_source_supports_is_dropped():
@@ -171,36 +172,37 @@ def test_sentence_no_source_supports_is_dropped():
 
 
 def test_malformed_citations_resolve_to_the_exact_retrieved_tag():
-    sources = [("[Fateforge/Book_1_EN_2022-05-09.pdf p.372]",
-                "Exhaustion stacks: the level increases by the amount in the effect.")]
-    for cite in ("[Book_1_EN_2022-05-09.pdf p.372]",         # folder left off
-                 "[Fateforge/Book_1_EN_2022-09.pdf p.372]",  # near-miss filename, same page
-                 "[Fateforge/ Book_1_EN_2022-05-09.pdf p.372]",   # stray space
-                 "[p.372]"):                                  # only one file has that page
-        out = llm.ground_qa(f"Exhaustion stacks by the amount in the effect {cite}.", sources)
-        assert out == ("Exhaustion stacks by the amount in the effect "
-                       "[Fateforge/Book_1_EN_2022-05-09.pdf p.372].")
+    sources = [("[Ironvale/Rules_1_EN_2021-03-14.pdf p.214]",
+                "Blight stacks: the stage rises by the amount in the effect.")]
+    for cite in ("[Rules_1_EN_2021-03-14.pdf p.214]",         # folder left off
+                 "[Ironvale/Rules_1_EN_2021-14.pdf p.214]",   # near-miss filename, same page
+                 "[Ironvale/ Rules_1_EN_2021-03-14.pdf p.214]",   # stray space
+                 "[p.214]"):                                   # only one file has that page
+        out = llm.ground_qa(f"Blight stacks by the amount in the effect {cite}.", sources)
+        assert out == ("Blight stacks by the amount in the effect "
+                       "[Ironvale/Rules_1_EN_2021-03-14.pdf p.214].")
 
 
 def test_unbracketed_citation_is_repaired_not_counted_as_a_number():
-    # R6: "Dungeon Master's Guide.pdf p.273 provides …" — p.273 read as an invented number
-    sources = [("[Dungeon Master's Guide.pdf p.273]",
-                "Instead of the table effect, the character gains a new flaw with the same name.")]
-    out = llm.ground_qa("Dungeon Master's Guide.pdf p.273 offers a variant: the character gains "
-                        "a new flaw with the same name.", sources)
+    # R6: "Realm Keeper's Guide.pdf p.142 provides …" — p.142 read as an invented number
+    sources = [("[Realm Keeper's Guide.pdf p.142]",
+                "Instead of rolling on the table, the character takes a new quirk of their "
+                "choice.")]
+    out = llm.ground_qa("Realm Keeper's Guide.pdf p.142 offers a variant: the character takes "
+                        "a new quirk of their choice.", sources)
     # the book named as the subject keeps its title, and its tag cites this very sentence
-    assert out.startswith("Dungeon Master's Guide [Dungeon Master's Guide.pdf p.273] offers a "
+    assert out.startswith("Realm Keeper's Guide [Realm Keeper's Guide.pdf p.142] offers a "
                           "variant")
 
 
 def test_citation_covers_every_retrieved_chunk_of_that_page():
-    sources = [("[DMG.pdf p.252]", "Participants not in initiative order roll initiative."),
-               ("[DMG.pdf p.252]", "The chase ends when one side drops out or the quarry "
-                                   "escapes.")]
-    out = llm.ground_qa("Participants roll initiative [DMG.pdf p.252]. The chase ends when the "
-                        "quarry escapes [DMG.pdf p.252][DMG.pdf p.252].", sources)
-    assert out == ("Participants roll initiative [DMG.pdf p.252]. The chase ends when the "
-                   "quarry escapes [DMG.pdf p.252].")
+    sources = [("[Guide.pdf p.188]", "Hunters not in initiative order roll initiative."),
+               ("[Guide.pdf p.188]", "The pursuit ends when one side gives up or the target "
+                                     "hides.")]
+    out = llm.ground_qa("Hunters roll initiative [Guide.pdf p.188]. The pursuit ends when the "
+                        "target hides [Guide.pdf p.188][Guide.pdf p.188].", sources)
+    assert out == ("Hunters roll initiative [Guide.pdf p.188]. The pursuit ends when the "
+                   "target hides [Guide.pdf p.188].")
 
 
 def test_unverifiable_answer_falls_back_without_claiming_no_llm(tmp_path, monkeypatch):
@@ -216,9 +218,9 @@ def test_unverifiable_answer_falls_back_without_claiming_no_llm(tmp_path, monkey
 def test_fallback_excerpt_centres_on_the_question():
     from src.answer.ask import _best_window
     text = ("Cover rules apply to ranged attacks. " * 12
-            + "Lingering injuries happen on a critical hit or at 0 hit points.")
-    win = _best_window(text, "are there rules for lingering injuries?", 120)
-    assert "Lingering injuries happen" in win
+            + "Festering injuries happen after a rusty blade cut or at 0 hit points.")
+    win = _best_window(text, "are there rules for festering injuries?", 120)
+    assert "Festering injuries happen" in win
 
 
 def test_uncited_retrieved_book_is_listed_not_hidden(tmp_path, monkeypatch):
@@ -233,9 +235,9 @@ def test_uncited_retrieved_book_is_listed_not_hidden(tmp_path, monkeypatch):
 
 
 def test_ellipsis_before_a_tag_is_dropped():
-    sources = [("[A.pdf p.1]", "Traps are either mechanical or magical in nature.")]
-    assert llm.ground_qa("Traps are mechanical or magical in nature… [A.pdf p.1].", sources) == \
-        "Traps are mechanical or magical in nature [A.pdf p.1]."
+    sources = [("[A.pdf p.1]", "Snares are either woven or forged in nature.")]
+    assert llm.ground_qa("Snares are woven or forged in nature… [A.pdf p.1].", sources) == \
+        "Snares are woven or forged in nature [A.pdf p.1]."
 
 
 def test_qa_prompt_has_no_example_sentence_to_echo():
@@ -286,7 +288,7 @@ def _lore_index(tmp_path, monkeypatch):
     from src.answer import ask
     monkeypatch.setattr(ask, "_RARE_MIN", 2)        # a 4-passage library: rare = in <= 2
     return _index(tmp_path, monkeypatch, [           # lore only: nothing clears the floor
-        Passage("l-p4-c0", "Lore.pdf", 4, "Strahd von Zarovich keeps a dragon in Barovia."),
+        Passage("l-p4-c0", "Lore.pdf", 4, "Malvek von Drathmoor keeps a dragon in Kesselgrad."),
         Passage("m-p1-c0", "Monsters.pdf", 1, "Dragon stats are listed in the appendix."),
         Passage("m-p2-c0", "Monsters.pdf", 2, "These dragon stats use the standard format."),
         Passage("m-p3-c0", "Monsters.pdf", 3, "Read the dragon stats block carefully.")])
@@ -294,24 +296,24 @@ def _lore_index(tmp_path, monkeypatch):
 
 def test_refusal_cites_where_the_name_occurs_instead_of_hinting_at_a_typo(tmp_path, monkeypatch):
     idx = _lore_index(tmp_path, monkeypatch)
-    res = answer_question(idx.cfg, idx, "What are Strahd von Zarovich's stats?")
+    res = answer_question(idx.cfg, idx, "What are Malvek von Drathmoor's stats?")
     assert res.kind == "not_found"
-    assert res.text == ("Nothing in your library answers “What are Strahd von Zarovich's "
-                        "stats?”. “Strahd von Zarovich” is mentioned in: [Lore.pdf p.4] — but "
+    assert res.text == ("Nothing in your library answers “What are Malvek von Drathmoor's "
+                        "stats?”. “Malvek von Drathmoor” is mentioned in: [Lore.pdf p.4] — but "
                         "none of those passages answer it.")
     assert "spelling" not in res.text and "exact name" not in res.text
 
 
 def test_refusal_names_a_word_no_book_contains(tmp_path, monkeypatch):
     idx = _lore_index(tmp_path, monkeypatch)
-    res = answer_question(idx.cfg, idx, "What are Strahd von Zarovitch's stats?")
-    assert "“Zarovitch” does not appear in any book in your library." in res.text
-    assert "“Strahd von” is mentioned in: [Lore.pdf p.4]" in res.text
+    res = answer_question(idx.cfg, idx, "What are Malvek von Drathmore's stats?")
+    assert "“Drathmore” does not appear in any book in your library." in res.text
+    assert "“Malvek von” is mentioned in: [Lore.pdf p.4]" in res.text
 
 
 def test_refusal_never_calls_a_split_or_accented_word_the_library_has_absent(tmp_path,
                                                                              monkeypatch):
-    # review: 'half-orc', "can't" and 'Mélusine' are no single full-text term (the tokenizer
+    # review: 'half-orc', "can't" and 'Séverine' are no single full-text term (the tokenizer
     # splits at '-' and apostrophes and drops accents), so they were named as absent
     import re
 
@@ -319,20 +321,20 @@ def test_refusal_never_calls_a_split_or_accented_word_the_library_has_absent(tmp
     monkeypatch.setattr(ask, "_RARE_MIN", 2)
     idx = _index(tmp_path, monkeypatch, [
         Passage("f-p86-c0", "Feats.pdf", 86, "Prerequisite: Half-orc. You can't be surprised."),
-        Passage("s-p206-c0", "Sea.pdf", 206, "Melusine Damase sings to sailors."),
+        Passage("s-p106-c0", "Sea.pdf", 106, "Severine Calloway sings to sailors."),
         Passage("m-p1-c0", "Monsters.pdf", 1, "Dragon stats are listed in the appendix."),
         Passage("m-p2-c0", "Monsters.pdf", 2, "These dragon stats use the standard format.")])
     assert ask._df(idx, "half-orc") == 1 and ask._df(idx, "can't") == 1
-    assert ask._df(idx, "Mélusine") == 1 and ask._df(idx, "Half-orcs") == 1
+    assert ask._df(idx, "Séverine") == 1 and ask._df(idx, "Half-orcs") == 1
     assert ask._df(idx, "yuan-ti") == 0
     for q, absent in (("Why can't a half-orc be a jedi?", "“jedi”"),
-                      ("Tell me about the Mélusine curse of Qwxpz", "“Qwxpz”")):
+                      ("Tell me about the Séverine curse of Qwxpz", "“Qwxpz”")):
         text = ask._not_found(idx, q)
         missing = re.search(r"((?:“[^”]+”(?:, | and )?)+) (?:does|do) not appear", text)
         assert missing and absent in missing.group(1), text
-        assert not any(w in missing.group(1) for w in ("half-orc", "can't", "Mélusine")), text
-    assert "“Mélusine” is mentioned in: [Sea.pdf p.206]" in ask._not_found(
-        idx, "Tell me about the Mélusine curse of Qwxpz")
+        assert not any(w in missing.group(1) for w in ("half-orc", "can't", "Séverine")), text
+    assert "“Séverine” is mentioned in: [Sea.pdf p.106]" in ask._not_found(
+        idx, "Tell me about the Séverine curse of Qwxpz")
 
 
 # --- fallback text (N1 low, R1) -------------------------------------------------------------
@@ -356,13 +358,13 @@ def test_fallback_lead_for_book_text_still_says_verbatim(tmp_path, monkeypatch):
 
 
 def test_excerpt_shows_the_topic_not_text_that_ends_at_the_topic_word():
-    # R1: the Logbook excerpt was boon text ending at "Chase Scenes A chase scene may ar…"
+    # R1: a sea book's excerpt was boon text ending at "Chase Scenes A chase scene may be…"
     from src.answer.ask import _best_window
-    text = ("Rare astronomical events grant a boon to every spellcaster aboard. " * 4
-            + "Chase Scenes. A chase scene may arise at sea. To determine the difficulty of a "
-            "chase, the DM selects checks. The party fails the chase after 3 failures. An easy "
-            "chase involves 5 checks.")
+    text = ("Rare comet sightings grant a lucky charm to every sailor aboard. " * 4
+            + "Chase Scenes. A chase scene may begin in thick fog. To set the difficulty of a "
+            "chase, the DM picks checks. The crew loses the chase after 3 failures. A short "
+            "chase needs 5 checks.")
     win = _best_window(text, "How do chases work?", 150)
-    assert "difficulty of a chase" in win and "astronomical" not in win
+    assert "difficulty of a chase" in win and "comet" not in win
     core = win.strip("…")                               # cut after a whole word, not mid-word
     assert win.endswith("…") and text[text.index(core) + len(core)] == " "

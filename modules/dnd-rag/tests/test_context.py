@@ -14,12 +14,12 @@ from src.retrieve.search import Hit
 from src.retrieve.topic import Topic
 from tests._library import build_index
 
-_CLIMB = ("Climbing a sheer wall costs extra movement and may need a check. Swimming through "
-          "rough water is slow. A long jump covers a number of feet up to your Strength score "
-          "if you move first. A high jump reaches three feet plus your Strength modifier.")
-_GRAB = ("When you want to grab a creature or wrestle with it, you can make a grapple attack. "
-         "Using a free hand, you try to seize the target with a grapple check, contested by "
-         "the target's Athletics or Acrobatics.")
+_CLIMB = ("Scaling a sheer cliff costs extra movement and may need a check. Wading through a "
+          "fast river is slow. A running leap clears a number of feet equal to your Strength "
+          "score after a run-up. A standing leap clears half that distance, rounded down.")
+_GRAB = ("To pin a creature or wrestle it to the ground, you make a grapple attack. With a "
+         "free hand, you try to hold the target with a grapple check, opposed by the "
+         "target's Athletics or Acrobatics.")
 
 
 def _grapple_book() -> list[Passage]:
@@ -31,8 +31,8 @@ def _grapple_book() -> list[Passage]:
             Passage("r-p12-c0", "Rules.pdf", 12, "Falling damage is 1d6 per 10 feet fallen.")]
 
 
-_VOCAB = ["grappl", "athletics", "climb", "wall", "falling", "commander", "thorne", "watch",
-          "underking", "contents", "gradford"]
+_VOCAB = ["grappl", "athletics", "climb", "wall", "falling", "captain", "crowe", "watch",
+          "gutterking", "contents", "osric"]
 
 
 def test_heading_at_the_end_of_the_previous_chunk_is_pulled_in(tmp_path, monkeypatch):
@@ -49,11 +49,11 @@ def test_heading_at_the_end_of_the_previous_chunk_is_pulled_in(tmp_path, monkeyp
 
 def test_assembly_never_reencodes_stored_text(tmp_path, monkeypatch):
     # regression: every candidate passage and entity body was re-encoded per question (~30 s)
-    idx = build_index(tmp_path, monkeypatch, _VOCAB, _grapple_book(), _thorne())
+    idx = build_index(tmp_path, monkeypatch, _VOCAB, _grapple_book(), _crowe())
     idx.emb.encoded.clear()
     assemble(idx.cfg, idx, "How does grappling work?")
-    assemble(idx.cfg, idx, "Who is Commander Thorne?")
-    assert idx.emb.encoded == ["How does grappling work?", "Who is Commander Thorne?"]
+    assemble(idx.cfg, idx, "Who is Captain Crowe?")
+    assert idx.emb.encoded == ["How does grappling work?", "Who is Captain Crowe?"]
 
 
 def test_sections_follow_reading_order_one_source_per_page(tmp_path, monkeypatch):
@@ -83,8 +83,8 @@ def test_contents_page_never_leads_into_a_section(tmp_path, monkeypatch):
     # naming the topic) was pulled in as the seed's lead-in and took Source 1
     toc = "\n".join(["Contents", "Introduction 1", "Grappling 3", "Grappling Holds 4",
                      "Climbing 5", "Swimming 6", "Falling 7", "Credits 8"])
-    rule = ("You can use the Attack action to make a special melee attack, a grapple. You try to "
-            "seize the target with a grapple check, an Athletics check contested by the "
+    rule = ("A grapple is a special melee attack you make in place of a weapon blow. You try to "
+            "hold the target with a grapple check, an Athletics check opposed by the "
             "target's Athletics or Acrobatics check.")
     book = [Passage("r-p2-c0", "Rules.pdf", 2, toc), Passage("r-p3-c0", "Rules.pdf", 3, rule),
             Passage("r-p40-c0", "Rules.pdf", 40, "Index of everything. The end.")]
@@ -95,10 +95,10 @@ def test_contents_page_never_leads_into_a_section(tmp_path, monkeypatch):
 
 def _warden(raw_extra: int) -> tuple[Passage, Entity]:
     """A creature whose page chunk is its statblock; the entity's own text is longer."""
-    block = ("Grimlock Warden\nMedium humanoid\nArmor Class 15 (hide)\nHit Points 60 (8d8 + 24)\n"
+    block = ("Tunnel Warden\nMedium humanoid\nArmor Class 15 (hide)\nHit Points 60 (8d8 + 24)\n"
              "Speed 30 ft.\nChallenge 4\n")
-    e = Entity(id="w-warden", name="Grimlock Warden", kind="creature", source_pdf="W.pdf",
-               pages=[5], cr=4, cr_text="4", body_text="grimlock warden",
+    e = Entity(id="w-warden", name="Tunnel Warden", kind="creature", source_pdf="W.pdf",
+               pages=[5], cr=4, cr_text="4", body_text="tunnel warden",
                raw_span=block + "The warden guards the deep gate. " * raw_extra)
     return Passage("w-p5-c0", "W.pdf", 5, block + "It guards the deep gate."), e
 
@@ -107,17 +107,17 @@ def test_statblock_chunk_stands_in_when_its_entity_does_not_fit(tmp_path, monkey
     # regression: the entity superseded its page's statblock chunk before packing; when the
     # entity then lost the budget race, the creature was in neither form (here: no context)
     chunk, e = _warden(raw_extra=40)                         # entity ~1400 chars, chunk ~150
-    idx = build_index(tmp_path, monkeypatch, ["grimlock", "warden"], [chunk], [e],
+    idx = build_index(tmp_path, monkeypatch, ["tunnel", "warden"], [chunk], [e],
                       max_context_chars=1000)
-    srcs = assemble(idx.cfg, idx, "What is the Armor Class of the Grimlock Warden?")
+    srcs = assemble(idx.cfg, idx, "What is the Armor Class of the Tunnel Warden?")
     assert [(s.citation, s.kind, s.ids) for s in srcs] == [("[W.pdf p.5]", "passage", ["w-p5-c0"])]
     assert "Armor Class 15" in srcs[0].text
 
 
 def test_statblock_chunk_stays_out_when_its_entity_is_packed(tmp_path, monkeypatch):
     chunk, e = _warden(raw_extra=2)
-    idx = build_index(tmp_path, monkeypatch, ["grimlock", "warden"], [chunk], [e])
-    srcs = assemble(idx.cfg, idx, "What is the Armor Class of the Grimlock Warden?")
+    idx = build_index(tmp_path, monkeypatch, ["tunnel", "warden"], [chunk], [e])
+    srcs = assemble(idx.cfg, idx, "What is the Armor Class of the Tunnel Warden?")
     assert [(s.kind, s.ids) for s in srcs] == [("entity", ["w-warden"])]
 
 
@@ -152,30 +152,31 @@ def test_a_version_group_clears_the_floor_when_any_version_does():
 
 
 def _statblock(cr: int, ac: int, hp: int) -> str:
-    return (f"Commander Thorne (CR {cr})\nMedium humanoid, lawful evil\nArmor Class {ac} (plate)\n"
-            f"Hit Points {hp} (20d8 + 60)\nSpeed 30 ft.\nChallenge {cr}\nCommander Thorne leads "
-            "the city watch and secretly serves the Underking. " + "He drills the watch at dawn. " * 12)
+    return (f"Captain Crowe (CR {cr})\nMedium humanoid, lawful evil\nArmor Class {ac} (plate)\n"
+            f"Hit Points {hp} (20d8 + 60)\nSpeed 30 ft.\nChallenge {cr}\nCaptain Crowe leads "
+            "the harbour watch and secretly serves the Gutterking. "
+            + "He drills the watch at dawn. " * 12)
 
 
-def _thorne() -> list[Entity]:
-    body = "commander thorne of the city watch serves the underking"
-    vers = [Entity(id=f"b-thorne-cr-{cr}", name=f"Commander Thorne (CR {cr})", kind="creature",
+def _crowe() -> list[Entity]:
+    body = "captain crowe of the harbour watch serves the gutterking"
+    vers = [Entity(id=f"b-crowe-cr-{cr}", name=f"Captain Crowe (CR {cr})", kind="creature",
                    source_pdf="BBEG.pdf", pages=[pg], cr=cr, cr_text=str(cr), body_text=body,
-                   raw_span=_statblock(cr, ac, hp), abilities={"STR": 18, "DEX": 12})
-            for cr, pg, ac, hp in ((7, 6, 18, 150), (10, 7, 19, 210), (13, 8, 20, 262))]
+                   raw_span=_statblock(cr, ac, hp), abilities={"STR": 17, "DEX": 12})
+            for cr, pg, ac, hp in ((7, 6, 17, 144), (10, 7, 18, 198), (13, 8, 19, 252))]
     toc = Entity(id="b-toc", name="Table of Contents", kind="unknown", source_pdf="BBEG.pdf",
-                 pages=[2], raw_span="Table of Contents\n2-4 Gradford\n5-7 Commander Thorne",
-                 body_text="contents commander thorne gradford")
+                 pages=[2], raw_span="Table of Contents\n2-4 Osric\n5-7 Captain Crowe",
+                 body_text="contents captain crowe osric")
     return [toc, *vers]
 
 
 def test_cr_versions_grouped_and_contents_entity_dropped(tmp_path, monkeypatch):
-    # regression (Thorne): the TOC entity took a slot and only one CR version was used
-    page6 = Passage("b-p6-c0", "BBEG.pdf", 6, _statblock(7, 18, 150))
+    # regression (Crowe): the TOC entity took a slot and only one CR version was used
+    page6 = Passage("b-p6-c0", "BBEG.pdf", 6, _statblock(7, 17, 144))
     lore = Passage("b-p10-c0", "BBEG.pdf", 10,
-                   "Commander Thorne was born into humble beginnings and rose in the watch.")
-    idx = build_index(tmp_path, monkeypatch, _VOCAB, [page6, lore], _thorne())
-    srcs = assemble(idx.cfg, idx, "Who is Commander Thorne?")
+                   "Captain Crowe was raised in a fishing family and rose in the watch.")
+    idx = build_index(tmp_path, monkeypatch, _VOCAB, [page6, lore], _crowe())
+    srcs = assemble(idx.cfg, idx, "Who is Captain Crowe?")
     ents = [s for s in srcs if s.kind == "entity"]
     assert sorted(s.citation for s in ents) == ["[BBEG.pdf p.6]", "[BBEG.pdf p.7]",
                                                 "[BBEG.pdf p.8]"]
@@ -185,7 +186,7 @@ def test_cr_versions_grouped_and_contents_entity_dropped(tmp_path, monkeypatch):
         if s not in full:                                   # the others: compact stat lines
             assert len(s.text) <= 420 and "Armor Class" in s.text and "Hit Points" in s.text
     ctx = "\n".join(s.text for s in srcs)
-    for stat in ("Armor Class 18", "Armor Class 19", "Armor Class 20", "Hit Points 262"):
+    for stat in ("Armor Class 17", "Armor Class 18", "Armor Class 19", "Hit Points 252"):
         assert stat in ctx
     assert "Table of Contents" not in ctx and all(s.page != 2 for s in srcs)
     assert not any(s.kind == "passage" and s.page == 6 for s in srcs)   # superseded by entity
@@ -301,38 +302,38 @@ def test_continuations_ride_on_their_seed_and_lead_in_ranks_with_it():
 
 
 def test_base_name_and_compact_statblock():
-    assert context.base_name("Commander Thorne (CR 7)") == "commander thorne"
+    assert context.base_name("Captain Crowe (CR 7)") == "captain crowe"
     assert context.base_name("Lich [Level 15 Version]") == "lich"
     assert context.base_name("Goblin Boss CR 1/2") == "goblin boss"
-    e = Entity(id="x", name="Commander Thorne (CR 10)", kind="creature", source_pdf="B.pdf",
-               pages=[7], cr_text="10", abilities={"STR": 18}, raw_span=_statblock(10, 19, 210))
+    e = Entity(id="x", name="Captain Crowe (CR 10)", kind="creature", source_pdf="B.pdf",
+               pages=[7], cr_text="10", abilities={"STR": 17}, raw_span=_statblock(10, 18, 198))
     lines = context.compact_statblock(e).split("\n")
-    assert lines == ["Commander Thorne (CR 10)", "Armor Class 19 (plate)",
-                     "Hit Points 210 (20d8 + 60)", "Speed 30 ft.", "Challenge 10", "STR 18"]
+    assert lines == ["Captain Crowe (CR 10)", "Armor Class 18 (plate)",
+                     "Hit Points 198 (20d8 + 60)", "Speed 30 ft.", "Challenge 10", "STR 17"]
 
 
 def test_compact_statblock_rejoins_wrapped_stat_lines():
     # regression: only a stat line's first physical line was kept, so a qualifier was lost
     # ('Damage Immunities Bludgeoning, Piercing, and' — immune to ALL physical damage)
-    raw = ("Commander Thorne (CR 7)\nArmor Class 18 (plate)\nHit Points 150 (20d8 + 60)\n"
-           "Saving Throws Con +7, Wis +9, +1 to other saves due \nto ring of protection\n"
-           "Skills Insight +8, Intimidation +9\n"
+    raw = ("Captain Crowe (CR 7)\nArmor Class 17 (plate)\nHit Points 144 (20d8 + 54)\n"
+           "Saving Throws Str +6, Cha +8, +1 to other saves due \nto cloak of protection\n"
+           "Skills Perception +7, Deception +8\n"
            "Damage Immunities Bludgeoning, Piercing, and \n"
            "Slashing from nonmagical attacks not made with \nsilvered weapons\n"
-           "Damage Resistance Necrotic, Poison\n"
-           "Legendary Resistance (2/Day) If Thorne fails a saving \n"
+           "Damage Resistance Cold, Lightning\n"
+           "Legendary Resistance (2/Day) If Crowe fails a saving \n"
            "throw, he can choose to succeed instead.\n"
-           "Relentless. If damage reduces Thorne to 0\n"
+           "Relentless. If damage reduces Crowe to 0\n"
            "hit points but not killed outright, he drops to 1 hit point instead.\n")
-    e = Entity(id="x", name="Commander Thorne (CR 7)", kind="creature", source_pdf="B.pdf",
+    e = Entity(id="x", name="Captain Crowe (CR 7)", kind="creature", source_pdf="B.pdf",
                pages=[6], cr_text="7", raw_span=raw)
     assert context.compact_statblock(e).split("\n")[1:] == [
-        "Armor Class 18 (plate)", "Hit Points 150 (20d8 + 60)",
-        "Saving Throws Con +7, Wis +9, +1 to other saves due to ring of protection",
+        "Armor Class 17 (plate)", "Hit Points 144 (20d8 + 54)",
+        "Saving Throws Str +6, Cha +8, +1 to other saves due to cloak of protection",
         "Damage Immunities Bludgeoning, Piercing, and Slashing from nonmagical attacks not "
         "made with silvered weapons",
-        "Damage Resistance Necrotic, Poison",
-        "Legendary Resistance (2/Day) If Thorne fails a saving throw, he can choose to "
+        "Damage Resistance Cold, Lightning",
+        "Legendary Resistance (2/Day) If Crowe fails a saving throw, he can choose to "
         "succeed instead.",
         "Challenge 7"]                    # the trait's wrapped 'hit points but ...' is no stat
 

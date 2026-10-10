@@ -21,28 +21,28 @@ def test_page_list_at_the_front_or_back_of_a_book_is_toc():
 
 
 def test_page_range_first_lines_under_a_heading_are_toc():
-    text = "\n".join(["Table of Contents", "2-4 Gradford Primwell, the Underking",
-                      "5-7 Commander Brannigan Thorne", "8-10 Lavinia the Pale",
-                      "11-13 The Grey Seer", "14-16 Appendix"])
+    text = "\n".join(["Table of Contents", "2-4 Osric Vellmane, the Gutterking",
+                      "5-7 Captain Aldous Crowe", "8-10 Mirela the Ashen",
+                      "11-13 The Blind Oracle", "14-16 Appendix"])
     assert is_toc_page(text, page=2, last_page=40)
 
 
 def test_roll_table_with_die_header_is_not_toc():
     # regression: d100 name tables, menus and class tables at a book's front were flagged
     rows = "\n".join(["d100", "01-05 The Rusty Nail 3", "06-10 The Golden Goose 4",
-                      "11-15 The Drunken Dragon 2", "16-20 The Prancing Pony 5",
+                      "11-15 The Drunken Dragon 2", "16-20 The Limping Mule 5",
                       "21-25 The Gilded Lily 6", "26-30 The Sleeping Giant 7"])
     assert not is_toc_page(rows, page=3, last_page=200)
     assert is_toc_page("Contents\n" + rows, page=3, last_page=200)   # a real TOC heading wins
 
 
 def test_rules_prose_is_not_toc():
-    prose = "\n".join(["Grappling", "When you want to grab a creature or wrestle with it, you "
-                       "can use the Attack action to make a special melee attack.",
-                       "If you're able to make multiple attacks, this attack replaces one.",
-                       "The target must be no more than one size larger than you.",
-                       "Using at least one free hand, you try to seize the target.",
-                       "You succeed automatically if the target is incapacitated."])
+    prose = "\n".join(["Grappling", "To hold on to a struggling foe, you spend your attack on "
+                       "a grab instead of a weapon blow.",
+                       "When you get several attacks a turn, the grab uses up only one.",
+                       "Nothing far bigger than you can be held this way.",
+                       "You need a hand free, and you clamp it around the foe.",
+                       "A foe that cannot act is held without any contest."])
     assert not is_toc_page(prose, page=2, last_page=300)
     assert not is_toc_page("Contents\nshort", page=1, last_page=10)    # too few lines
 
@@ -51,7 +51,7 @@ def test_toc_entities():
     toc = Entity(id="t", name="Table of Contents", kind="unknown", source_pdf="B.pdf", pages=[2])
     table = Entity(id="u", name="Statblocks", kind="table", source_pdf="B.pdf", pages=[2],
                    raw_span=_CONTENTS)
-    npc = Entity(id="n", name="Commander Thorne", kind="creature", source_pdf="B.pdf", pages=[6],
+    npc = Entity(id="n", name="Captain Crowe", kind="creature", source_pdf="B.pdf", pages=[6],
                  raw_span=_CONTENTS)                     # only tables are judged by their text
     assert is_toc_entity(toc, 40) and is_toc_entity(table, 40)
     assert not is_toc_entity(npc, 40)

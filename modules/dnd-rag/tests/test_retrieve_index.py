@@ -22,7 +22,7 @@ _LIB = [_p("A.pdf", 1, 0, "Climb and swim rules for the wilds."),
         _p("A.pdf", 2, 0, "Escaping a grapple uses Athletics or Acrobatics."),
         _p("A.pdf", 4, 0, "Madness lingers. Injuries heal slowly."),
         _p("B.pdf", 7, 0, "Grappled creatures in this book."),
-        _p("B.pdf", 8, 0, "A climb check. Swim speed. A lingering injury on a crit.")]
+        _p("B.pdf", 8, 0, "A climb check. Swim speed. A festering injury from a rusty blade.")]
 
 
 @pytest.fixture

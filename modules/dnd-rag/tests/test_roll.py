@@ -77,8 +77,8 @@ def _roll(con, table: Entity, value=None, rng=None) -> R.RollResult:
     ("roll it", "roll"), ("roll on it", "roll"), ("roll again", "roll"), ("reroll", "roll"),
     ("roll the second one", "roll"), ("roll one for me", "roll"), ("ok roll it", "roll"),
     ("give me a random result", "roll"), ("pick one at random", "roll"),
-    ("roll on the wild magic surge table", "roll"), ("roll for me", "roll"),
-    ("I rolled a 17 on the wild magic table, what happens?", "lookup"),
+    ("roll on the arcane backlash table", "roll"), ("roll for me", "roll"),
+    ("I rolled a 17 on the backlash table, what happens?", "lookup"),
     ("I got a 42 on it", "lookup"),
     ("I rolled a 17 on the critical hit table", "lookup"),
     # a table as the thing asked for, a dice expression, a question, a game mechanic: no roll
@@ -122,7 +122,7 @@ def test_route_intent_dispatches_rolls_before_suggest_and_ask():
 
 
 def test_rolled_value_and_content_words():
-    assert R.rolled_value("I rolled a 17 on the wild magic table") == 17
+    assert R.rolled_value("I rolled a 17 on the backlash table") == 17
     assert R.rolled_value("I got a natural 20 on it") == 20
     assert R.rolled_value("I rolled a 00 on it") == 0              # read as 100 on a d100
     assert R.rolled_value("roll it") is None
@@ -197,8 +197,8 @@ def test_double_zero_is_100_on_a_d100(make_con):
 
 
 def test_header_die_agreeing_is_labelled_declared(make_con):
-    t = _d20("Wild Magic Surge")
-    con = make_con([t], {("book.pdf", 3): "Chapter 2. Wild Magic Surge d20 Effect 1 Result one"})
+    t = _d20("Arcane Backlash")
+    con = make_con([t], {("book.pdf", 3): "Chapter 2. Arcane Backlash d20 Effect 1 Result one"})
     plan = R.build_plan(con, t)
     assert plan.dice_source == "header" and plan.declared == (1, 20) and plan.status == "ok"
     res = R.roll_plan(con, plan, rng=FixedRng(4))
@@ -206,8 +206,8 @@ def test_header_die_agreeing_is_labelled_declared(make_con):
 
 
 def test_header_die_conflict_refuses_and_shows_the_table(make_con):
-    t = _table("Sadistic Artist Flaws", [(i, i, f"Flaw {i}.") for i in range(1, 9)], "1d8")
-    con = make_con([t], {("book.pdf", 3): "Sadistic Artist Flaws d6 Flaw 1 I hate light."})
+    t = _table("Gloomy Painter Flaws", [(i, i, f"Flaw {i}.") for i in range(1, 9)], "1d8")
+    con = make_con([t], {("book.pdf", 3): "Gloomy Painter Flaws d6 Flaw 1 I fear rain."})
     plan = R.build_plan(con, t)
     assert plan.status == "die_conflict"
     rng = FixedRng()
@@ -261,17 +261,17 @@ def test_a_die_the_rows_tile_exactly_is_rolled(make_con):
 
 
 FRAGMENTED = [
-    (1, 1, "A coil of silk rope that can be commanded by its owner"),
-    (2, 2, "to tie itself around a post. A small brass key with no lock"),
-    (3, 3, "anywhere in the realm. A pouch of seven copper coins minted"),
-    (4, 4, "in a kingdom that no longer exists. A bone flute."),
-    (5, 5, "A jar of pickled eyes."),
-    (6, 6, "A wooden spoon."),
+    (1, 1, "A coil of hemp cord that knots itself at its owner's word"),
+    (2, 2, "to bind a crate shut. A small iron key that fits no door"),
+    (3, 3, "known in the land. A purse of nine silver coins struck"),
+    (4, 4, "in a city that sank beneath the sea. A clay whistle."),
+    (5, 5, "A jar of pickled toes."),
+    (6, 6, "A tin cup."),
 ]
 
 
 def test_fragmented_table_gives_value_and_page_not_the_fragment(make_con):
-    t = _table("Bag of Squirms", FRAGMENTED, "1d6")
+    t = _table("Bag of Wriggles", FRAGMENTED, "1d6")
     con = make_con([t])
     plan = R.build_plan(con, t)
     assert plan.status == "fragmented" and plan.split_pairs == {0, 1, 2}
@@ -302,11 +302,11 @@ def test_hit_on_a_line_split_row_or_review_flag_carries_a_caveat(make_con):
 # --- duplicates and continuations ---------------------------------------------------------
 def test_sibling_duplicate_collapses_to_the_most_complete(make_con):
     texts = {i: f"Treasure {i}." for i in range(1, 21)}
-    full = _table("Young Brass Dragon", [(i, i, texts[i]) for i in range(1, 21)], "1d20",
+    full = _table("Young Moss Drake", [(i, i, texts[i]) for i in range(1, 21)], "1d20",
                   pages=(13,))
-    dup = _table("YOUNG BRASS DRAGON", [(i, i, texts[i]) for i in range(2, 21)], "1d20",
+    dup = _table("YOUNG MOSS DRAKE", [(i, i, texts[i]) for i in range(2, 21)], "1d20",
                  pages=(13,), suffix="-2")
-    other = _table("Young Brass Dragon", [(i, i, f"Other {i}.") for i in range(1, 9)], "1d8",
+    other = _table("Young Moss Drake", [(i, i, f"Other {i}.") for i in range(1, 9)], "1d8",
                    pages=(13,), suffix="-3")                    # same name, different table
     con = make_con([full, dup, other])
     assert R.collapse_siblings(con, dup).id == full.id
@@ -316,22 +316,22 @@ def test_sibling_duplicate_collapses_to_the_most_complete(make_con):
 
 
 def test_same_name_tables_with_different_rows_are_both_offered(make_con):
-    # two loot cards on one page, both headed by one dragon's name: only the rows tell them apart
-    brass = _table("YOUNG BRASS DRAGON", [(2, 3, "Sleep gas gland explodes."),
-                                          (4, 20, "Brass scales.")], "1d20", pages=(13,),
-                   suffix="-2")
-    blue = _table("YOUNG BRASS DRAGON", [(1, 1, "Discharge; looters are shocked."),
-                                         (2, 20, "Young blue dragon claws.")], "1d20",
-                  pages=(13,))
-    con = make_con([brass, blue])
-    assert R.collapse_siblings(con, brass).id == brass.id
+    # two loot cards on one page, both headed by one drake's name: only the rows tell them apart
+    moss = _table("YOUNG MOSS DRAKE", [(2, 3, "Spore sac bursts."),
+                                       (4, 20, "Mossy hide.")], "1d20", pages=(13,),
+                  suffix="-2")
+    storm = _table("YOUNG MOSS DRAKE", [(1, 1, "Static jolt; looters are stunned."),
+                                        (2, 20, "Young storm drake talons.")], "1d20",
+                   pages=(13,))
+    con = make_con([moss, storm])
+    assert R.collapse_siblings(con, moss).id == moss.id
     res = R.roll_turn(Config(), con, _session(),
-                      "roll on the young brass dragon table", rng=FixedRng())
-    assert res.outcome == "clarify" and {e.id for e in res.options} == {brass.id, blue.id}
-    assert "“Sleep gas gland explodes.”" in res.message
-    assert "“Discharge; looters are shocked.”" in res.message
+                      "roll on the young moss drake table", rng=FixedRng())
+    assert res.outcome == "clarify" and {e.id for e in res.options} == {moss.id, storm.id}
+    assert "“Spore sac bursts.”" in res.message
+    assert "“Static jolt; looters are stunned.”" in res.message
     assert {o["preview"] for o in res.to_dict()["options"]} == {
-        "Sleep gas gland explodes.", "Discharge; looters are shocked."}
+        "Spore sac bursts.", "Static jolt; looters are stunned."}
 
 
 def test_continued_table_rolls_over_both_parts_and_cites_both_pages(make_con):
@@ -381,8 +381,8 @@ def test_a_head_cut_short_is_not_rolled_on_its_own_small_die(make_con):
     nxt = _table("Pocket Dimension II", [(i, i, f"Pocket {i}.") for i in range(17, 36)], "1d100",
                  pages=(25,))
     con = make_con([head, nxt], {("book.pdf", 24): (
-        "Pocket Dimension This is a cosmic collection so vast, so utterly teeming with oddities, "
-        "that it needs a full four-page d100 roll table. Cornucopia d100 1 Pocket 1.")})
+        "Pocket Dimension This hoard is so huge, so crammed with curios, odds and ends, that it "
+        "fills a full four-page d100 roll table. Curios d100 1 Pocket 1.")})
     assert R.declared_die(con, head) is None             # beyond the header window: no check
     assert [p.id for p in R.continuation(con, head)] == [head.id, nxt.id]
     assert [p.id for p in R.continuation(con, nxt)] == [head.id, nxt.id]
@@ -419,8 +419,8 @@ def test_users_double_zero_is_100_on_a_d100(make_con):
 
 
 def test_lookup_on_a_refused_table_marks_the_users_row(make_con):
-    t = _table("Sadistic Artist Flaws", [(i, i, f"Flaw {i}.") for i in range(1, 9)], "1d8")
-    con = make_con([t], {("book.pdf", 3): "Sadistic Artist Flaws d6 Flaw 1 I hate light."})
+    t = _table("Gloomy Painter Flaws", [(i, i, f"Flaw {i}.") for i in range(1, 9)], "1d8")
+    con = make_con([t], {("book.pdf", 3): "Gloomy Painter Flaws d6 Flaw 1 I fear rain."})
     res = _roll(con, t, value=5)
     assert res.outcome == "refused" and res.value == 5
     assert [r.lo for r in res.rows if r.match] == [5]
@@ -561,7 +561,7 @@ def test_exact_name_first_and_same_name_tables_narrowed_by_page_die_or_book(make
     exact = _table("Traits", [(i, i, f"Trait {i}.") for i in range(1, 7)], "1d6", pages=(70,))
     trinkets = [_table("Trinkets", [(i, i, f"Trinket {k}-{i}.") for i in range(1, n + 1)],
                        f"1d{n}", pages=(40 + k,),
-                       pdf="Dwarven Market.pdf" if k == 9 else "Gnomish Bazaar.pdf")
+                       pdf="Tinker Fair.pdf" if k == 9 else "Goblin Bazaar.pdf")
                 for k, n in enumerate([6, 6, 6, 8, 6, 6, 6, 6, 6, 6])]
     con = make_con([*longer, exact, *trinkets])
     t = R.resolve_target(con, _session(), "roll on the traits table")
@@ -576,8 +576,8 @@ def test_exact_name_first_and_same_name_tables_narrowed_by_page_die_or_book(make
         trinkets[5].id
     assert R.resolve_target(con, _session(), "roll on the d8 trinkets table").table.id == \
         trinkets[3].id
-    assert R.resolve_target(con, _session(), "roll on the trinkets table from the dwarven "
-                                             "market").table.id == trinkets[9].id
+    assert R.resolve_target(con, _session(), "roll on the trinkets table from the tinker "
+                                             "fair").table.id == trinkets[9].id
 
 
 # --- the chat turn ------------------------------------------------------------------------------
@@ -686,21 +686,21 @@ def test_the_only_roll_table_on_a_list_is_it_and_the_rest_are_named(make_con):
 
 
 def test_a_looser_name_is_never_rolled_in_place_of_a_closer_one_that_cant_be(make_con):
-    # review round 2: 'roll on the Catalysts List table' rolled “Necromancer's Catalyst CR 2
+    # review round 2: 'roll on the Reagents List table' rolled “Alchemist's Reagent CR 2
     # (undead) …” from another book, because the exact-named table can't be rolled
-    exact = _junk("Catalysts List", 14)
-    looser = _table("Necromancer's Catalyst CR 2 (undead)",
-                    [(i, i, f"Catalyst effect {i}.") for i in range(1, 11)], "1d10", pages=(25,),
-                    pdf="Petra.pdf")
+    exact = _junk("Reagents List", 14)
+    looser = _table("Alchemist's Reagent CR 2 (undead)",
+                    [(i, i, f"Reagent effect {i}.") for i in range(1, 11)], "1d10", pages=(25,),
+                    pdf="Hollis.pdf")
     con = make_con([exact, looser])
     s = _session()
     rng = FixedRng()
-    res = R.roll_turn(Config(), con, s, "roll on the Catalysts List table", rng=rng)
+    res = R.roll_turn(Config(), con, s, "roll on the Reagents List table", rng=rng)
     assert rng.calls == [] and res.outcome == "clarify"
     assert [e.id for e in res.options] == [looser.id, exact.id] and res.excluded == []
     assert res.message.startswith("1 roll table and 1 table that can't be rolled faithfully in "
-                                  "your library match “catalysts” — which one?")
-    assert (f"2. Catalysts List [book.pdf p.14] — can't be rolled faithfully: {JUNK_WHY}"
+                                  "your library match “reagents” — which one?")
+    assert (f"2. Reagents List [book.pdf p.14] — can't be rolled faithfully: {JUNK_WHY}"
             in res.message)
     assert [(o["rollable"], o["note"]) for o in res.to_dict()["options"]] == \
         [(True, ""), (False, JUNK_WHY)]
@@ -709,24 +709,24 @@ def test_a_looser_name_is_never_rolled_in_place_of_a_closer_one_that_cant_be(mak
     assert rng.calls == [] and res.outcome == "refused" and res.table.id == exact.id
     assert len(res.rows) == 8
     res = R.roll_turn(Config(), con, s, "roll the 1st one", rng=FixedRng(4))
-    assert res.outcome == "hit" and res.rows[0].text == "Catalyst effect 4."
+    assert res.outcome == "hit" and res.rows[0].text == "Reagent effect 4."
     # the same when both were shown in the conversation
-    res = R.roll_turn(Config(), con, _session([exact.id, looser.id]), "roll the catalysts one",
+    res = R.roll_turn(Config(), con, _session([exact.id, looser.id]), "roll the reagents one",
                       rng=rng)
     assert rng.calls == [] and [e.id for e in res.options] == [looser.id, exact.id]
     assert res.message.startswith("1 roll table and 1 table that can't be rolled faithfully fit "
                                   "— which one?")
     # the exact name that can be rolled still is, past a looser one that can't
-    drow, dread = _d20("DROW", pages=(3,), pdf="Deck.pdf"), _junk("dreadshot of the drowned", 120)
+    drow, dread = _d20("DROW", pages=(3,), pdf="Deck.pdf"), _junk("lantern of the drowned", 120)
     con = make_con([drow, dread])
     res = R.roll_turn(Config(), con, _session(), "roll on the drow table", rng=FixedRng(5))
     assert res.outcome == "hit" and res.table.id == drow.id
     assert res.rows[0].text == "Result number 5."
-    assert res.lead == f"Not counted as a roll table: dreadshot of the drowned [book.pdf p.120] — " \
+    assert res.lead == f"Not counted as a roll table: lantern of the drowned [book.pdf p.120] — " \
                        f"{JUNK_WHY}."
     # a plural is another name too ('OBSTACLES' is not 'Obstacle'): offered, not picked
     obstacles = _junk("OBSTACLES", 51)
-    obstacle = _d20("Obstacle", pages=(297,), pdf="DMG.pdf")
+    obstacle = _d20("Obstacle", pages=(197,), pdf="Guide.pdf")
     con = make_con([obstacles, obstacle])
     res = R.roll_turn(Config(), con, _session(), "roll on the obstacles table", rng=rng)
     assert rng.calls == [] and res.outcome == "clarify"
@@ -900,9 +900,9 @@ def test_cli_labels_the_fragment_and_the_table_shown_instead(make_con, monkeypat
     import src.cli as cli
     out = StringIO()
     monkeypatch.setattr(cli, "console", Console(file=out, width=200, color_system=None))
-    frag = _table("Bag of Squirms", FRAGMENTED, "1d6")
-    flaws = _table("Sadistic Artist Flaws", [(i, i, f"Flaw [{i}].") for i in range(1, 9)], "1d8")
-    con = make_con([frag, flaws], {("book.pdf", 3): "Sadistic Artist Flaws d6 Flaw 1 I hate."})
+    frag = _table("Bag of Wriggles", FRAGMENTED, "1d6")
+    flaws = _table("Gloomy Painter Flaws", [(i, i, f"Flaw [{i}].") for i in range(1, 9)], "1d8")
+    con = make_con([frag, flaws], {("book.pdf", 3): "Gloomy Painter Flaws d6 Flaw 1 I fear."})
     cli._print_roll(_roll(con, frag, rng=FixedRng(2)))
     cli._print_roll(_roll(con, flaws, value=5))
     text = out.getvalue()

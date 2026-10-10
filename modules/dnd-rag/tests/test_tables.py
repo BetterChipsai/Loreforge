@@ -23,7 +23,7 @@ def _page(rows, page=1, num_x=11.0, text_x=26.0, y0=100.0, dy=12.0, width=595.0)
     return PageBlocks(page=page, width=width, height=842.0, blocks=[blk])
 
 
-def _result(pages, name="Forest_D100_v1.1.pdf"):
+def _result(pages, name="Marsh_D100_v1.1.pdf"):
     return ParseResult(pdf_path=name, sha256="x", parser="pymupdf", parser_version="2",
                        pages=pages)
 
@@ -33,17 +33,17 @@ def _cfg():
 
 
 def test_single_column_reconstruction_and_continuation():
-    rows = [(str(i), f"Event number {i} happens in the woods.") for i in range(1, 13)]
+    rows = [(str(i), f"Event number {i} happens in the reeds.") for i in range(1, 13)]
     rows.insert(2, (None, "and it continues onto a second line."))  # wraps row #2
     res = _result([_page(rows)])
-    tables = segment_tables(res, "Forest_D100_v1.1.pdf", set(), _cfg())
+    tables = segment_tables(res, "Marsh_D100_v1.1.pdf", set(), _cfg())
     assert len(tables) == 1
     t = tables[0]
     assert t.kind == "table" and t.die == "1d12" and len(t.rows) == 12
     assert t.rows[0].lo == 1 and t.rows[0].hi == 1
     assert t.rows[1].text.endswith("second line")            # continuation appended
     assert "Event number 5" in t.body_text                   # results are searchable
-    assert t.name == "Forest (1d12)"                         # filename-derived (D100/version stripped)
+    assert t.name == "Marsh (1d12)"                       # filename-derived (D100/version stripped)
 
 
 def test_range_keys():
@@ -87,24 +87,24 @@ def test_ability_grid_is_not_a_table():
 
 
 def test_embedded_flagged_needs_review_and_can_be_disabled():
-    rows = [(str(i), f"Wild magic surge effect {i} occurs.") for i in range(1, 11)]
-    res = _result([_page(rows)], name="DMG.pdf")
-    t = segment_tables(res, "DMG.pdf", claimed_pages={1}, cfg=_cfg())[0]
+    rows = [(str(i), f"Arcane backlash effect {i} occurs.") for i in range(1, 11)]
+    res = _result([_page(rows)], name="Guide.pdf")
+    t = segment_tables(res, "Guide.pdf", claimed_pages={1}, cfg=_cfg())[0]
     assert t.needs_review is True                             # embedded in a statblock page
 
     cfg = _cfg()
     cfg.tables.emit_embedded = False
-    assert segment_tables(res, "DMG.pdf", claimed_pages={1}, cfg=cfg) == []
+    assert segment_tables(res, "Guide.pdf", claimed_pages={1}, cfg=cfg) == []
 
 
 def test_catalogue_links_numbered_items():
-    items = [Entity(id=f"pet-{i}", name=f"{i}. Item {i}", kind="item",
-                    source_pdf="100 Magic Items for Pets.pdf", pages=[i]) for i in range(1, 11)]
-    tables = synthesize_catalogue_tables("100 Magic Items for Pets.pdf", items, _cfg())
+    items = [Entity(id=f"charm-{i}", name=f"{i}. Item {i}", kind="item",
+                    source_pdf="100 Charms for Familiars.pdf", pages=[i]) for i in range(1, 11)]
+    tables = synthesize_catalogue_tables("100 Charms for Familiars.pdf", items, _cfg())
     assert len(tables) == 1
     t = tables[0]
     assert t.kind == "table" and t.die == "1d10" and len(t.rows) == 10
-    assert t.rows[0].lo == 1 and t.rows[0].link == "pet-1"
+    assert t.rows[0].lo == 1 and t.rows[0].link == "charm-1"
     assert t.extra.get("catalogue") is True
 
 

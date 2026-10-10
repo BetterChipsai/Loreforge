@@ -33,30 +33,30 @@ def _seed(cfg, source: str, names: list[str]):
 
 def test_variant_key_strips_format_tokens_keeps_content_numbers():
     vk = ingest.variant_key
-    base = vk("The Witchwood Bestiary.pdf")
-    assert vk("The Witchwood Bestiary Spread.pdf") == base
-    assert vk("Songs of the Spellbound Sea (300ppi).pdf") == vk("Songs of the Spellbound Sea.pdf")
-    assert vk("Dr Dhrolin High res.pdf") == vk("Dr Dhrolin Lower Resolution.pdf")
-    assert vk("Satzija's Tome of Hag - Compressed.pdf") == vk("Satzija's Tome of Hag.pdf")
-    # the whole Waifu ×6 family collapses to one key
-    waifu = {vk("Complete Waifu Handbook.pdf"),
-             vk("Complete Waifu Handbook (with Errata).pdf"),
-             vk("Complete Waifu Handbook (with Errata Horizontal).pdf"),
-             vk("Complete Waifu Handbook (horizontal spreads).pdf"),
-             vk("waifu handbook (final final).pdf"),
-             vk("waifu handbook (final final) horizontal.pdf")}
-    assert len(waifu) == 1
+    base = vk("The Hollowmere Bestiary.pdf")
+    assert vk("The Hollowmere Bestiary Spread.pdf") == base
+    assert vk("Ballads of the Drowned Bell (300ppi).pdf") == vk("Ballads of the Drowned Bell.pdf")
+    assert vk("Mr Quellan High res.pdf") == vk("Mr Quellan Lower Resolution.pdf")
+    assert vk("Vossa's Book of Crones - Compressed.pdf") == vk("Vossa's Book of Crones.pdf")
+    # the whole Goblin Handbook ×6 family collapses to one key
+    goblin = {vk("Complete Goblin Handbook.pdf"),
+              vk("Complete Goblin Handbook (with Errata).pdf"),
+              vk("Complete Goblin Handbook (with Errata Horizontal).pdf"),
+              vk("Complete Goblin Handbook (horizontal spreads).pdf"),
+              vk("goblin handbook (final final).pdf"),
+              vk("goblin handbook (final final) horizontal.pdf")}
+    assert len(goblin) == 1
     # content distinguishers stay distinct (NOT variants)
-    assert vk("Pokedex_vol1-10.pdf") != vk("Pokedex_vol1-11.pdf")
-    assert vk("Deck of Loot 1.pdf") != vk("Deck of Loot 2.pdf")
+    assert vk("Beastdex_vol1-10.pdf") != vk("Beastdex_vol1-11.pdf")
+    assert vk("Bag of Plunder 1.pdf") != vk("Bag of Plunder 2.pdf")
 
 
 def test_variant_key_drops_browser_copy_suffix_and_reads_ampersand_as_and():
     vk = ingest.variant_key
     assert vk("Monsters & Myths (1).pdf") == vk("Monsters and Myths.pdf") == "monsters and myths"
-    assert vk("Purrson's Caravan (1).pdf") == vk("Purrson's Caravan.pdf")
-    assert vk("Secret Art of Game Mastery (2).pdf") == vk("Secret Art of Game Mastery.pdf")
-    assert vk("Dungeons&Dragons Extras.pdf") == vk("Dungeons and Dragons Extras.pdf")
+    assert vk("Whisker's Wagon (1).pdf") == vk("Whisker's Wagon.pdf")
+    assert vk("Hidden Craft of Storytelling (2).pdf") == vk("Hidden Craft of Storytelling.pdf")
+    assert vk("Swords&Sorcery Extras.pdf") == vk("Swords and Sorcery Extras.pdf")
     # only a trailing 1-2 digit copy number: a year or a numbered title is content
     assert vk("Tome (2023).pdf") != vk("Tome.pdf")
     assert vk("Tome (1) Maps.pdf") != vk("Tome Maps.pdf")
@@ -98,9 +98,9 @@ def test_pass_low_overlap_not_suppressed(tmp_path):
 
 def test_pass_nway_single_canonical_no_chains(tmp_path):
     cfg = _cfg(tmp_path)
-    _seed(cfg, "Waifu Handbook.pdf", ["A", "B", "C"])
-    _seed(cfg, "Complete Waifu Handbook.pdf", ["A", "B", "C", "D", "E"])  # most entities -> canonical
-    _seed(cfg, "Waifu Handbook Spread.pdf", ["A", "B"])
+    _seed(cfg, "Goblin Handbook.pdf", ["A", "B", "C"])
+    _seed(cfg, "Complete Goblin Handbook.pdf", ["A", "B", "C", "D", "E"])  # most entities -> canonical
+    _seed(cfg, "Goblin Handbook Spread.pdf", ["A", "B"])
     con = db.connect(cfg.index_dir)
     ingest._dedupe_variants_pass(cfg, con, _VS)
     canon = dict(db.canonical_files(con))
@@ -108,15 +108,15 @@ def test_pass_nway_single_canonical_no_chains(tmp_path):
     suppressed = con.execute(
         "SELECT path, duplicate_of FROM files WHERE duplicate_of IS NOT NULL").fetchall()
     con.close()
-    assert "Complete Waifu Handbook.pdf" in canon
-    assert "Waifu Handbook.pdf" not in canon and "Waifu Handbook Spread.pdf" not in canon
-    assert all(r["duplicate_of"] == "Complete Waifu Handbook.pdf" for r in suppressed)
+    assert "Complete Goblin Handbook.pdf" in canon
+    assert "Goblin Handbook.pdf" not in canon and "Goblin Handbook Spread.pdf" not in canon
+    assert all(r["duplicate_of"] == "Complete Goblin Handbook.pdf" for r in suppressed)
 
 
 def test_content_number_not_grouped(tmp_path):
     cfg = _cfg(tmp_path)
-    _seed(cfg, "Pokedex_vol1-10.pdf", ["Wartortle"])
-    _seed(cfg, "Pokedex_vol1-11.pdf", ["Wartortle"])  # same content, distinct sheet number
+    _seed(cfg, "Beastdex_vol1-10.pdf", ["Pebbleshell"])
+    _seed(cfg, "Beastdex_vol1-11.pdf", ["Pebbleshell"])  # same content, distinct sheet number
     con = db.connect(cfg.index_dir)
     sup = ingest._dedupe_variants_pass(cfg, con, _VS)
     con.close()
@@ -126,16 +126,16 @@ def test_content_number_not_grouped(tmp_path):
 def test_byte_identical_files_are_duplicates_whatever_their_names(tmp_path):
     # same bytes (same sha256) under unrelated names: the name-based pass can't group them
     cfg = _cfg(tmp_path)
-    _seed(cfg, "Rumors/Tavern_Rumours_List.pdf", ["Rumour A", "Rumour B"])
-    _seed(cfg, "Rumors/Tavern_Romours_List.pdf", ["Rumour A", "Rumour B"])
+    _seed(cfg, "Gossip/Inn_Gossip_Sheet.pdf", ["Rumour A", "Rumour B"])
+    _seed(cfg, "Gossip/Inn_Gosip_Sheet.pdf", ["Rumour A", "Rumour B"])
     _seed(cfg, "Other Book.pdf", ["Goblin"])
     con = db.connect(cfg.index_dir)
-    con.execute("UPDATE files SET sha256='same' WHERE path LIKE 'Rumors/%'")
+    con.execute("UPDATE files SET sha256='same' WHERE path LIKE 'Gossip/%'")
     con.commit()
     sup = ingest._dedupe_variants_pass(cfg, con, _VS)
-    assert sup == [("Rumors/Tavern_Rumours_List.pdf", "Rumors/Tavern_Romours_List.pdf")]
-    assert sorted(p for p, _ in db.canonical_files(con)) == ["Other Book.pdf",
-                                                             "Rumors/Tavern_Romours_List.pdf"]
+    assert sup == [("Gossip/Inn_Gossip_Sheet.pdf", "Gossip/Inn_Gosip_Sheet.pdf")]
+    assert sorted(p for p, _ in db.canonical_files(con)) == ["Gossip/Inn_Gosip_Sheet.pdf",
+                                                             "Other Book.pdf"]
 
 
 _RULES = ("When a creature drops to zero hit points it falls unconscious and must make death "

@@ -26,10 +26,10 @@ def _cand(name: str, score: float, stage: str) -> Candidate:
 
 
 def test_semantic_only_refuses():
-    # 'Beholder' (out of corpus): only dense-semantic neighbours ~0.5 -> honest refusal
+    # 'Glimmerhulk' (out of corpus): only dense-semantic neighbours ~0.5 -> honest refusal
     r = _resolver()
-    cands = [_cand("Nachzehrer", 0.55, "semantic"), _cand("Minor Demon", 0.52, "semantic")]
-    res = r._apply_policy("Beholder", "Beholder", cands)
+    cands = [_cand("Gravecrawler", 0.55, "semantic"), _cand("Minor Demon", 0.52, "semantic")]
+    res = r._apply_policy("Glimmerhulk", "Glimmerhulk", cands)
     assert res.decision == "not_found"
     assert res.candidates  # still lists the nearest, labelled NOT a match
 
@@ -37,8 +37,9 @@ def test_semantic_only_refuses():
 def test_lexical_fuzzy_still_resolves():
     # a real typo keeps working — fuzzy is a lexical signal
     r = _resolver()
-    cands = [_cand("Apple Tree Dragon", 0.75, "fuzzy"), _cand("Aconite Dragon", 0.71, "fuzzy")]
-    res = r._apply_policy("aple dragn", "aple dragn", cands)
+    cands = [_cand("Tallow Lamp Dragon", 0.75, "fuzzy"),
+             _cand("Cinderhorn Dragon", 0.71, "fuzzy")]
+    res = r._apply_policy("talow dragn", "talow dragn", cands)
     assert res.decision in ("answer", "disambiguate")
 
 
@@ -53,6 +54,6 @@ def test_mixed_lexical_signal_keeps_disambiguation():
 def test_flag_off_restores_old_behavior():
     # with the gate disabled, a semantic-only ~0.5 disambiguates as before
     r = _resolver(disambig_requires_lexical=False)
-    cands = [_cand("Nachzehrer", 0.55, "semantic")]
-    res = r._apply_policy("Beholder", "Beholder", cands)
+    cands = [_cand("Gravecrawler", 0.55, "semantic")]
+    res = r._apply_policy("Glimmerhulk", "Glimmerhulk", cands)
     assert res.decision == "disambiguate"

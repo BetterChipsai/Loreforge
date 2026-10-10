@@ -49,8 +49,8 @@ def test_repeated_page_number_still_gets_unique_ids():
 
 def test_sibling_files_get_distinct_passage_ids():
     # a 40-char slug alone collides for sibling files that differ only near the end
-    # (e.g. the 59 Dungemon/…/Pokedex_vol1-NNN.pdf sheets) — the path hash keeps them apart
+    # (e.g. a folder of numbered Beastdex_vol1-NNN.pdf sheets) — the path hash keeps them apart
     res = _result([_page("Some monster sheet text that is long enough. " * 5, 1)])
-    a = chunk_pages(res, "Dungemon/Monster Sheet D&D/Pokedex_vol1-001.pdf")
-    b = chunk_pages(res, "Dungemon/Monster Sheet D&D/Pokedex_vol1-002.pdf")
+    a = chunk_pages(res, "Critterdex/Creature Sheets D&D/Beastdex_vol1-001.pdf")
+    b = chunk_pages(res, "Critterdex/Creature Sheets D&D/Beastdex_vol1-002.pdf")
     assert a and b and {p.id for p in a}.isdisjoint({p.id for p in b})
