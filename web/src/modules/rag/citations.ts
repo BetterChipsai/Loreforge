@@ -15,7 +15,7 @@ export interface Citation {
 export type Segment = { type: 'text'; text: string } | { type: 'citation'; citation: Citation }
 
 /** `[<file>.pdf p.<pages>]`, never across brackets or lines. */
-const MARKER = /\[([^[\]\n]{1,300}?\.pdf)\s+p\.\s*([^[\]\n]{1,80})\]/giu
+const MARKER = /\[([^[\]\n]{1,300}?\.pdf)[ \t\u00a0]+p\.[ \t\u00a0]*([^[\]\n]{1,80})\]/giu
 const SINGLE = /^(\d{1,6})$/u
 const RANGE = /^(\d{1,6})\s*[-–—]\s*(\d{1,6})$/u
 /** At most this many pages of one citation are offered (a range can be long). */

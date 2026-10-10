@@ -97,7 +97,7 @@ export function AskPanel({
         <div className="flex flex-wrap items-center gap-3">
           <p role="status" className="flex items-center gap-2 text-sm text-muted">
             <Loader className="size-4 animate-spin motion-reduce:animate-none" aria-hidden />
-            {t('chat.thinking')}
+            {t('chat.thinking')}{' '}
             <span aria-hidden className="tabular-nums">
               {t('chat.seconds', { seconds })}
             </span>
