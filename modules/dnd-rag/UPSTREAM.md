@@ -38,3 +38,4 @@ R1 — the service for Loreforge's gateway (`contract/README.md`):
 R2 — review fixes:
 
 - **Uploads write safely.** The part file is written buffered (a short write can't go unnoticed) and its size is checked against the bytes received before it is published; a full disk while writing is 507 `insufficient_storage`. Every cleanup step after a failure (closing and removing the part, the unlink and directory fsync after publishing) logs an `OSError` instead of raising it, so the queue slot is always given back and a published book always gets its job. A client that drops mid-upload is one warning line, not a 500 with a traceback.
+- **Export leftovers are swept.** The export's temporary zip and work directory are named `loreforge-rag-export-*` (was `foundry-*`, too generic for a tmp dir that may be the system temp), and whatever a killed process left under that prefix in `RAG_TMP_DIR` is removed at startup.

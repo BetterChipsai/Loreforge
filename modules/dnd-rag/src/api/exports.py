@@ -2,12 +2,15 @@
 
 Built in a temporary directory under the configured tmp dir (RAG_TMP_DIR, default the system
 temp), zipped into a temporary file, and streamed from it; the directory goes as soon as the zip
-is written, the zip once the response is over — also when the client drops mid-download.
-Nothing is written to reports/. One export runs at a time; a second gets 409 `export_running`.
+is written, the zip once the response is over — also when the client drops mid-download. Both
+carry the TMP_PREFIX, and whatever a killed process left under it is swept at startup
+(`sweep_leftovers`). Nothing is written to reports/. One export runs at a time; a second gets
+409 `export_running`.
 """
 from __future__ import annotations
 
 import os
+import shutil
 import tempfile
 import threading
 import zipfile
@@ -24,6 +27,30 @@ from src.logging_setup import get_logger
 log = get_logger(__name__)
 
 ZIP_NAME = "foundry-library.zip"
+# every temporary file and directory of an export starts with this, and nothing else in the tmp
+# dir (which may be the system temp) does: the startup sweep removes only these
+TMP_PREFIX = "loreforge-rag-export-"
+
+
+def sweep_leftovers(tmp_dir: Path) -> list[str]:
+    """Remove the export files and work directories a killed process left in `tmp_dir` (at
+    startup no export can be running). Returns the names removed."""
+    removed = []
+    try:
+        entries = [p for p in Path(tmp_dir).iterdir() if p.name.startswith(TMP_PREFIX)]
+    except FileNotFoundError:
+        return removed
+    for p in entries:
+        try:
+            if p.is_dir() and not p.is_symlink():
+                shutil.rmtree(p)
+            else:
+                p.unlink()
+            removed.append(p.name)
+            log.info("removed a stale export leftover %s", p.name)
+        except OSError:
+            log.warning("could not remove the stale export leftover %s", p.name, exc_info=True)
+    return removed
 
 
 class CleanupFileResponse(FileResponse):
@@ -80,10 +107,10 @@ class LibraryExport:
         try:
             root = self.cfg.tmp_dir
             root.mkdir(parents=True, exist_ok=True)
-            fd, name = tempfile.mkstemp(prefix="foundry-", suffix=".zip", dir=root)
+            fd, name = tempfile.mkstemp(prefix=TMP_PREFIX, suffix=".zip", dir=root)
             os.close(fd)
             zip_path = Path(name)
-            with tempfile.TemporaryDirectory(prefix="foundry-", dir=root) as work:
+            with tempfile.TemporaryDirectory(prefix=TMP_PREFIX, dir=root) as work:
                 summary = self._export(Path(work))
                 with zipfile.ZipFile(zip_path, "w", zipfile.ZIP_DEFLATED) as zf:
                     for fp in summary["files"]:

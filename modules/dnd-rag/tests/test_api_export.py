@@ -1,5 +1,6 @@
 """The whole-library Foundry export: built and zipped in the tmp dir, streamed, cleaned up
-(also on a dropped download), never written to reports/, one at a time (409)."""
+(also on a dropped download, and a killed process's leftovers at startup), never written to
+reports/, one at a time (409)."""
 from __future__ import annotations
 
 import asyncio
@@ -100,6 +101,24 @@ def test_a_dropped_download_still_cleans_up(tmp_path, monkeypatch):
     with pytest.raises(OSError):
         asyncio.run(response(scope, receive, send))
     assert not export.running and _tree(lib.cfg.tmp_dir) == []
+
+
+def test_leftovers_of_a_killed_export_are_swept_at_startup(tmp_path, monkeypatch):
+    from src.api.exports import TMP_PREFIX
+
+    lib = library(tmp_path, monkeypatch)
+    tmp = lib.cfg.tmp_dir
+    tmp.mkdir(parents=True, exist_ok=True)
+    (tmp / f"{TMP_PREFIX}k1ll3d.zip").write_bytes(b"PK half a zip")
+    (tmp / f"{TMP_PREFIX}w0rk").mkdir()
+    (tmp / f"{TMP_PREFIX}w0rk" / "example-bestiary.json").write_text("[]")
+    # the tmp dir may be the system temp: nothing without the module's prefix is touched
+    (tmp / "foundry-someone-else.zip").write_bytes(b"PK")
+    (tmp / "other-tool").mkdir()
+    with serve(make_app(lib)) as client:
+        assert _tree(tmp) == ["foundry-someone-else.zip", "other-tool"]
+        assert client.get("/api/foundry/library.zip").status_code == 200
+        assert _tree(tmp) == ["foundry-someone-else.zip", "other-tool"]
 
 
 def test_the_export_needs_the_index(tmp_path):

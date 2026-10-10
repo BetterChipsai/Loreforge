@@ -39,7 +39,7 @@ from pydantic import BaseModel, Field
 from src.api import errors
 from src.api.auth import MIN_TOKEN_LEN, AuthConfigError, BearerAuth
 from src.api.errors import ApiError, invalid, not_found
-from src.api.exports import LibraryExport
+from src.api.exports import LibraryExport, sweep_leftovers
 from src.api.jobs import JOB_ID, Job, JobFailed, JobQueue
 from src.api.sessions import SESSION_ID, SessionBusy, SessionStore
 from src.api.state import Snapshot, SnapshotHolder, build_snapshot
@@ -187,6 +187,7 @@ def create_app(cfg: Config | None = None, *,
             uploads.prepare()
         except OSError:
             log.exception("could not prepare the upload folder %s", uploads.incoming)
+        sweep_leftovers(cfg.tmp_dir)
         jobs.start()
         threading.Thread(target=holder.load_until_ready, name="rag-index-loader",
                          daemon=True).start()
