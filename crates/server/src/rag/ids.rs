@@ -41,14 +41,18 @@ const RESERVED_NAMES: &[&str] = &[
     "LPT1", "LPT2", "LPT3", "LPT4", "LPT5", "LPT6", "LPT7", "LPT8", "LPT9",
 ];
 
+/// The longest file name in UTF-8 bytes (Linux's limit; 180 characters of a non-Latin script can
+/// be more).
+const MAX_NAME_BYTES: usize = 255;
+
 /// A book's file name, as the service accepts it:
-/// - 1–180 characters ending in `.pdf` (any case);
+/// - 1–180 characters ending in `.pdf` (any case), and at most 255 bytes in UTF-8;
 /// - no `/`, `\`, NUL, control characters or any of `<>:"|?*`;
 /// - no leading `.` or space, no trailing space or dot before the extension, no `..`;
 /// - not a Windows reserved device name, with any extension (`CON.pdf`, `com1.notes.pdf`).
 pub fn is_upload_name(name: &str) -> bool {
     let length = name.chars().count();
-    if !(1..=180).contains(&length) {
+    if !(1..=180).contains(&length) || name.len() > MAX_NAME_BYTES {
         return false;
     }
     let Some(split) = name.len().checked_sub(4) else {
@@ -165,6 +169,21 @@ mod tests {
         ] {
             assert!(!is_upload_name(bad), "{bad:?}");
         }
+    }
+
+    #[test]
+    fn upload_names_fit_in_255_bytes() {
+        // 180 characters, but two bytes each: 356 bytes.
+        let wide = format!("{}.pdf", "ä".repeat(176));
+        assert_eq!(wide.chars().count(), 180);
+        assert!(!is_upload_name(&wide));
+        // 125 two-byte characters and `.pdf`: exactly 254 bytes; one more character is 256.
+        assert!(is_upload_name(&format!("{}.pdf", "ä".repeat(125))));
+        assert!(!is_upload_name(&format!("{}.pdf", "ä".repeat(126))));
+        // Three-byte characters: 83 of them and `.pdf` are 253 bytes, 84 are 256.
+        assert!(is_upload_name(&format!("{}.pdf", "書".repeat(83))));
+        assert!(!is_upload_name(&format!("{}.pdf", "書".repeat(84))));
+        assert!(is_upload_name(&format!("{}x.pdf", "ä".repeat(125))), "255 bytes");
     }
 
     #[test]
