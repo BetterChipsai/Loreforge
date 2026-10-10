@@ -1,7 +1,8 @@
 //! Sourcebooks routes (feature `rag`), under `/api/v1/rag`: DM only. Every handler checks the
-//! session (a DM's own, never view-as) before anything else, validates its input against the
-//! service's contract, and only then calls the service. Path parameters are all `{id}`; pages and
-//! names travel as query parameters.
+//! session (a DM's own, never view-as: `RequireDm`, and the grant built from the viewer the
+//! request is projected for) before anything else, validates its input against the service's
+//! contract, and only then calls the service. Path parameters are all `{id}`; pages and names
+//! travel as query parameters.
 
 use axum::extract::rejection::QueryRejection;
 use axum::extract::{DefaultBodyLimit, Query, Request, State};
@@ -22,8 +23,9 @@ use super::ids;
 use super::reply::{RagFile, RagFileKind};
 use crate::api_routes;
 use crate::app::AppState;
-use crate::auth::{AuthSession, RequireDm};
+use crate::auth::RequireDm;
 use crate::http::csrf::SameOriginFetch;
+use crate::http::view_as::CurrentViewer;
 use crate::http::{ApiError, ApiJson, ApiPath, NoContent, Reply};
 
 #[derive(OpenApi)]
@@ -53,8 +55,10 @@ fn forbidden(_: NotPermitted) -> ApiError {
     ApiError::forbidden()
 }
 
-fn grant(auth: &AuthSession) -> Result<RagGrant, ApiError> {
-    authorize_rag(&auth.viewer()).map_err(forbidden)
+/// The grant, for the viewer the request is projected for: under view-as that is the player, who
+/// gets none. So view-as is refused here on its own, not only by `RequireDm`.
+fn grant(current: &CurrentViewer) -> Result<RagGrant, ApiError> {
+    authorize_rag(&current.viewer).map_err(forbidden)
 }
 
 /// The highest page number accepted: far beyond any book.
@@ -90,9 +94,10 @@ fn entity_id(id: String) -> Result<String, ApiError> {
 pub async fn get_rag_status(
     State(state): State<AppState>,
     _: SameOriginFetch,
-    RequireDm(auth): RequireDm,
+    _: RequireDm,
+    current: CurrentViewer,
 ) -> Result<Reply<RagStatusView>, ApiError> {
-    let grant = grant(&auth)?;
+    let grant = grant(&current)?;
     Ok(Reply::ok(project_rag(&grant, state.rag.status().await)))
 }
 
@@ -124,10 +129,11 @@ pub struct RagLookupQuery {
 pub async fn lookup_rag(
     State(state): State<AppState>,
     _: SameOriginFetch,
-    RequireDm(auth): RequireDm,
+    _: RequireDm,
+    current: CurrentViewer,
     query: Result<Query<RagLookupQuery>, QueryRejection>,
 ) -> Result<Reply<RagLookupView>, ApiError> {
-    let grant = grant(&auth)?;
+    let grant = grant(&current)?;
     let Query(query) = query.map_err(|_| invalid_query())?;
     let q = query.q.trim();
     if !(1..=200).contains(&q.chars().count()) || query.pick.is_some_and(|pick| !(1..=10).contains(&pick)) {
@@ -153,10 +159,11 @@ pub async fn lookup_rag(
 pub async fn get_rag_entity(
     State(state): State<AppState>,
     _: SameOriginFetch,
-    RequireDm(auth): RequireDm,
+    _: RequireDm,
+    current: CurrentViewer,
     ApiPath(id): ApiPath<String>,
 ) -> Result<Reply<RagEntityView>, ApiError> {
-    let grant = grant(&auth)?;
+    let grant = grant(&current)?;
     let id = entity_id(id)?;
     let view = state.rag.entity(&id).await?;
     Ok(Reply::ok(project_rag(&grant, view)))
@@ -186,11 +193,12 @@ pub struct RagEntityPageQuery {
 pub async fn get_rag_entity_source(
     State(state): State<AppState>,
     _: SameOriginFetch,
-    RequireDm(auth): RequireDm,
+    _: RequireDm,
+    current: CurrentViewer,
     ApiPath(id): ApiPath<String>,
     query: Result<Query<RagEntityPageQuery>, QueryRejection>,
 ) -> Result<RagFile, ApiError> {
-    let grant = grant(&auth)?;
+    let grant = grant(&current)?;
     let id = entity_id(id)?;
     let Query(query) = query.map_err(|_| invalid_query())?;
     let page = page(query.page)?;
@@ -226,11 +234,12 @@ pub struct RagBookPageQuery {
 pub async fn get_rag_book_page(
     State(state): State<AppState>,
     _: SameOriginFetch,
-    RequireDm(auth): RequireDm,
+    _: RequireDm,
+    current: CurrentViewer,
     ApiPath(id): ApiPath<String>,
     query: Result<Query<RagBookPageQuery>, QueryRejection>,
 ) -> Result<RagFile, ApiError> {
-    let grant = grant(&auth)?;
+    let grant = grant(&current)?;
     if !ids::is_book_id(&id) {
         return Err(ApiError::not_found());
     }
@@ -264,10 +273,11 @@ pub async fn get_rag_book_page(
 pub async fn download_rag_foundry_entity(
     State(state): State<AppState>,
     _: SameOriginFetch,
-    RequireDm(auth): RequireDm,
+    _: RequireDm,
+    current: CurrentViewer,
     ApiPath(id): ApiPath<String>,
 ) -> Result<RagFile, ApiError> {
-    let grant = grant(&auth)?;
+    let grant = grant(&current)?;
     let id = entity_id(id)?;
     let (body, permit) = state.rag.foundry_entity(&id).await?;
     RagFile::new(
@@ -295,8 +305,9 @@ pub async fn download_rag_foundry_library(
     State(state): State<AppState>,
     _: SameOriginFetch,
     RequireDm(auth): RequireDm,
+    current: CurrentViewer,
 ) -> Result<RagFile, ApiError> {
-    let grant = grant(&auth)?;
+    let grant = grant(&current)?;
     let (body, permit) = state.rag.foundry_library().await?;
     let at = crate::clock::datetime(crate::clock::now_ms());
     let name = format!(
@@ -339,10 +350,11 @@ pub async fn send_rag_message(
     State(state): State<AppState>,
     _: SameOriginFetch,
     RequireDm(auth): RequireDm,
+    current: CurrentViewer,
     ApiPath(conversation): ApiPath<Uuid>,
     ApiJson(request): ApiJson<RagMessageRequest>,
 ) -> Result<Reply<RagTurnView>, ApiError> {
-    let grant = grant(&auth)?;
+    let grant = grant(&current)?;
     let message = request.message.trim();
     if !(1..=2000).contains(&message.chars().count()) {
         return Err(invalid_message());
@@ -369,9 +381,10 @@ pub async fn delete_rag_conversation(
     State(state): State<AppState>,
     _: SameOriginFetch,
     RequireDm(auth): RequireDm,
+    current: CurrentViewer,
     ApiPath(conversation): ApiPath<Uuid>,
 ) -> Result<NoContent, ApiError> {
-    grant(&auth)?;
+    grant(&current)?;
     state
         .rag
         .forget(&ids::session_id(auth.user_id, conversation))
@@ -412,10 +425,11 @@ const MIN_PDF: u64 = 5;
 pub async fn check_rag_upload(
     State(state): State<AppState>,
     _: SameOriginFetch,
-    RequireDm(auth): RequireDm,
+    _: RequireDm,
+    current: CurrentViewer,
     ApiJson(request): ApiJson<RagUploadCheckRequest>,
 ) -> Result<NoContent, ApiError> {
-    grant(&auth)?;
+    grant(&current)?;
     if !ids::is_upload_name(&request.name) || request.size < MIN_PDF {
         return Err(invalid_upload());
     }
@@ -462,10 +476,11 @@ pub async fn upload_rag_book(
     State(state): State<AppState>,
     _: SameOriginFetch,
     RequireDm(auth): RequireDm,
+    current: CurrentViewer,
     query: Result<Query<RagUploadQuery>, QueryRejection>,
     request: Request,
 ) -> Result<Reply<RagJobView>, ApiError> {
-    let grant = grant(&auth)?;
+    let grant = grant(&current)?;
     // Everything is checked before the body is read.
     let pdf = request
         .headers()
@@ -517,9 +532,10 @@ pub async fn upload_rag_book(
 pub async fn list_rag_jobs(
     State(state): State<AppState>,
     _: SameOriginFetch,
-    RequireDm(auth): RequireDm,
+    _: RequireDm,
+    current: CurrentViewer,
 ) -> Result<Reply<Vec<RagJobView>>, ApiError> {
-    let grant = grant(&auth)?;
+    let grant = grant(&current)?;
     let jobs = state.rag.jobs().await?;
     Ok(Reply::ok(project_rag(&grant, jobs)))
 }
@@ -540,13 +556,63 @@ pub async fn list_rag_jobs(
 pub async fn get_rag_job(
     State(state): State<AppState>,
     _: SameOriginFetch,
-    RequireDm(auth): RequireDm,
+    _: RequireDm,
+    current: CurrentViewer,
     ApiPath(id): ApiPath<String>,
 ) -> Result<Reply<RagJobView>, ApiError> {
-    let grant = grant(&auth)?;
+    let grant = grant(&current)?;
     if !ids::is_job_id(&id) {
         return Err(ApiError::not_found());
     }
     let job = state.rag.job(&id).await?;
     Ok(Reply::ok(project_rag(&grant, job)))
+}
+
+#[cfg(test)]
+mod tests {
+    use loreforge_domain::accounts::Role;
+    use loreforge_domain::viewer::Viewer;
+
+    use super::*;
+    use crate::auth::AuthSession;
+
+    fn session(role: Role) -> AuthSession {
+        AuthSession {
+            user_id: Uuid::from_u128(1),
+            username: "gamemaster".to_owned(),
+            display_name: "Gamemaster".to_owned(),
+            role,
+            token_hash: [0; 32],
+        }
+    }
+
+    #[test]
+    fn the_grant_follows_the_viewer_the_request_is_projected_for() {
+        let dm = session(Role::Dm);
+        let own = CurrentViewer {
+            viewer: dm.viewer(),
+            session: dm.clone(),
+        };
+        assert!(grant(&own).is_ok());
+
+        // A DM viewing as a player: the DM's own session, the player's viewer (what
+        // `CurrentViewer` resolves the `ViewAs` extension to). No grant, even without `RequireDm`.
+        let viewing_as = CurrentViewer {
+            viewer: Viewer::new(Uuid::from_u128(7), Role::Player),
+            session: dm,
+        };
+        let refused = grant(&viewing_as).expect_err("view-as gets no grant");
+        assert_eq!(
+            (refused.status(), refused.code()),
+            (StatusCode::FORBIDDEN, "forbidden")
+        );
+
+        let player = session(Role::Player);
+        let refused = grant(&CurrentViewer {
+            viewer: player.viewer(),
+            session: player,
+        })
+        .expect_err("players get no grant");
+        assert_eq!(refused.status(), StatusCode::FORBIDDEN);
+    }
 }
