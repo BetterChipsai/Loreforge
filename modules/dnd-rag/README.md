@@ -83,9 +83,9 @@ docker compose --profile rag run --rm rag rag eval
 
 Every command takes `--json`. An upload through Loreforge (`PUT /api/books/{name}`) is ingested
 incrementally by the service's own worker and searchable as soon as its job is `done`; a
-`rag ingest` from the CLI is picked up by the running service after its next upload or restart.
-Don't run one while the service's own jobs are ingesting (`GET /api/jobs`): two processes would
-write the index at once.
+`rag ingest` from the CLI is picked up by the running service within a few seconds (it checks
+the index for another process's writes every 5 s). Don't run one while the service's own jobs
+are ingesting (`GET /api/jobs`): two processes would write the index at once.
 
 Jobs live in memory. At startup the service therefore queues an ingest job for every PDF in the
 library that the index doesn't know (an upload whose job a restart lost, or a file copied in by
@@ -132,8 +132,10 @@ chat   ─▶ a roll on a roll table (verbatim row, no LLM) | a grounded, per-cl
 
 - Ingest is incremental (sha256-keyed); duplicate layout editions of a book are suppressed
   (`reports/duplicates.md`); a book that fails is rolled back and retried by the next ingest.
-- The server answers from an immutable snapshot of the index, swapped atomically after each
-  ingest. Each chat turn's LLM calls share one 320 s budget.
+- The server answers from a snapshot of the index (its SQLite and vector reads are live; the
+  book map and the resolver's name tables are cached), swapped atomically after each ingest
+  and whenever another process wrote the index. Each chat turn's LLM calls share one 320 s
+  budget.
 - Design rationale and thresholds: `docs/DECISIONS.md` (from the original project).
 
 Licence: AGPL-3.0-or-later, like the rest of Loreforge (see `UPSTREAM.md`).

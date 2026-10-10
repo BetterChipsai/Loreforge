@@ -1,10 +1,12 @@
 """The serving snapshot is swapped atomically: requests during swaps never fail, a retired
-snapshot is closed only after its last request, an older build never replaces a newer one, the
-endpoints that need the index answer 503 until it is loaded. (That the vector store reads on
-while an ingest compacts it: test_vectors_concurrent.py.)"""
+snapshot is closed only after its last request, an older build never replaces a newer one, a
+write by another process (a CLI ingest) is picked up without a restart, the endpoints that need
+the index answer 503 until it is loaded. (That the vector store reads on while an ingest
+compacts it: test_vectors_concurrent.py.)"""
 from __future__ import annotations
 
 import threading
+import time
 from types import SimpleNamespace
 
 import pytest
@@ -134,6 +136,52 @@ def test_build_snapshot_warms_the_resolver_and_maps_the_books(tmp_path, monkeypa
                               "tables-road-encounters-78c20092": "Tables/Road Encounters.pdf"}
     finally:
         snap.close()
+
+
+def test_a_write_by_another_process_is_picked_up_without_a_restart(tmp_path, monkeypatch):
+    # what a CLI `rag ingest` does while the service runs: commit through its own connection
+    from src.index import db
+    from src.ingest.ids import file_slug
+    from tests._api import make_pdf
+
+    lib = library(tmp_path, monkeypatch)
+    app = make_app(lib, reload_check_s=0.05)
+    holder = app.state.rag.holder
+    book = "Later Addition.pdf"
+    with serve(app) as client:
+        first = holder._current
+        r = client.get(f"/api/books/{file_slug(book)}/pages/1")
+        assert r.status_code == 404 and r.json()["message"] == "No book with this id."
+        make_pdf(lib.cfg.pdf_dir / book, 3)
+        con = db.connect(lib.cfg.index_dir)
+        db.record_file(con, book, "f" * 64, "pymupdf", 0, "now")
+        con.commit()
+        con.close()
+        deadline = time.monotonic() + 10
+        while client.get(f"/api/books/{file_slug(book)}/pages/1").status_code != 200:
+            assert time.monotonic() < deadline, "the new book never appeared"
+            time.sleep(0.02)
+        assert holder._current is not first and holder._current.seq > first.seq
+        assert first._closed                              # the stale one was retired
+
+
+def test_an_unchanged_index_is_not_reloaded(tmp_path, monkeypatch):
+    lib = library(tmp_path, monkeypatch)
+    app = make_app(lib, reload_check_s=0.02)
+    holder = app.state.rag.holder
+    with serve(app) as client:
+        first = holder._current
+        for _ in range(10):                               # reads, even many, are no change
+            assert client.get("/api/ask", params={"q": "ash wyrmling"}).status_code == 200
+        time.sleep(0.3)
+        assert holder._current is first and not holder.changed()
+
+
+def test_change_detection_needs_an_sqlite_connection():
+    holder = SnapshotHolder(lambda: _snap("a"))
+    assert not holder.changed()                           # nothing loaded yet
+    holder.rebuild()
+    assert holder._current.data_version is None and not holder.changed()
 
 
 def test_until_the_index_is_loaded_only_what_needs_it_is_503(tmp_path):

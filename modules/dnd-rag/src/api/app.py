@@ -19,7 +19,8 @@ module implements it.
 Everything except /health needs the bearer token (auth.py). The index loads on a background
 thread at startup; until it is ready the endpoints that need it answer 503 `unavailable`. Then
 every PDF the index doesn't know (an upload whose job a restart lost) gets an ingest job
-(recovery.py).
+(recovery.py), and a write by another process (a CLI `rag ingest`) is picked up within
+RELOAD_CHECK_S (state.py, `watch`).
 """
 from __future__ import annotations
 
@@ -59,6 +60,7 @@ ENTITY_ID = re.compile(r"^[a-z0-9][a-z0-9-]{0,199}$")
 BOOK_ID = ENTITY_ID
 TURN_BUDGET_S = 320.0          # every LLM call of one chat turn shares this
 LLM_PROBE_TTL_S = 30.0         # how long /api/status trusts an Ollama availability check
+RELOAD_CHECK_S = 5.0           # how often the index is checked for another process's writes
 MAX_MESSAGE = 2000
 
 
@@ -219,9 +221,11 @@ def create_app(cfg: Config | None = None, *,
                job_runner: Callable[[Job], dict] | None = None,
                clock: Callable[[], float] = time.monotonic,
                llm_probe: Callable[[], bool] | None = None,
-               insecure_no_auth: bool = False) -> FastAPI:
+               insecure_no_auth: bool = False,
+               reload_check_s: float = RELOAD_CHECK_S) -> FastAPI:
     """The service. Test seams: `snapshot_factory` (instead of opening the real index),
-    `job_runner` (instead of the real ingest), `clock` (session TTLs), `llm_probe`.
+    `job_runner` (instead of the real ingest), `clock` (session TTLs), `llm_probe`,
+    `reload_check_s` (how often the index is checked for another process's writes).
     Without `insecure_no_auth` a token of MIN_TOKEN_LEN+ characters (cfg.server.token, i.e.
     RAG_TOKEN) is required."""
     cfg = cfg or load_config()
@@ -248,10 +252,17 @@ def create_app(cfg: Config | None = None, *,
         jobs.start()
         threading.Thread(target=holder.load_until_ready, name="rag-index-loader",
                          daemon=True).start()
+        stop_watch = threading.Event()
+        watcher = threading.Thread(target=holder.watch, name="rag-index-watch", daemon=True,
+                                   args=(reload_check_s, stop_watch,
+                                         lambda: jobs.running_id() is not None))
+        watcher.start()
         try:
             yield
         finally:
             recovery.stop()
+            stop_watch.set()
+            watcher.join(5)
             jobs.stop()
             holder.close()
 

@@ -1,8 +1,15 @@
 """The search state the API serves from, swapped atomically after every ingest.
 
 A `Snapshot` bundles what one request needs — the index (SQLite connection, embedder, vector
-store), the resolver and the book map — and is never mutated after it is built. The
-`SnapshotHolder` replaces it under a lock; the new one is built outside the lock, so requests
+store), the resolver and the book map. The snapshot object is never mutated after it is built,
+but what it reads is partly live: its SQLite connection (autocommit) and LanceDB store
+(`fresh_reads`) see every committed write at once, while the book map and the resolver's name
+tables are cached at build time. So a write by another process (a CLI `rag ingest`) would leave
+new passages citing books the book map doesn't know. `watch` closes that gap: every few seconds
+it compares SQLite's `PRAGMA data_version` on the snapshot's connection with the value at build
+time — it changes whenever another connection commits — and rebuilds the snapshot when it did.
+
+The `SnapshotHolder` replaces it under a lock; the new one is built outside the lock, so requests
 keep being answered from the old one meanwhile. Each request takes the current snapshot once
 (`with holder.use() as snap:`) and keeps it for the whole request, so a swap mid-request can't
 mix two states. A retired snapshot's SQLite connection is closed when its last request is done.
@@ -36,6 +43,8 @@ class Snapshot:
     resolver: object | None            # src.retrieve.cascade.Resolver
     books: dict[str, str]              # book id (file_slug) -> path relative to the PDF dir
     seq: int = 0
+    # `PRAGMA data_version` of index.con when the build started (None: not an SQLite index)
+    data_version: int | None = None
     _users: int = field(default=0, repr=False)
     _retired: bool = field(default=False, repr=False)
     _closed: bool = field(default=False, repr=False)
@@ -49,6 +58,18 @@ class Snapshot:
                     close()
                 except Exception:  # noqa: BLE001 — closing is best effort
                     log.warning("closing a retired index failed", exc_info=True)
+
+
+def data_version(con) -> int | None:
+    """SQLite's `PRAGMA data_version` on `con`: it changes when another connection commits to
+    the database. None for something that isn't an SQLite connection (test doubles)."""
+    execute = getattr(con, "execute", None)
+    if execute is None:
+        return None
+    try:
+        return int(execute("PRAGMA data_version").fetchone()[0])
+    except Exception:  # noqa: BLE001 — no version, no change detection
+        return None
 
 
 def load_books(con) -> dict[str, str]:
@@ -65,9 +86,11 @@ def build_snapshot(cfg: Config) -> Snapshot:
 
     idx = Index(cfg, fresh_reads=True)
     try:
+        version = data_version(idx.con)      # before reading: a commit meanwhile is a change
         resolver = Resolver(cfg, idx)
         resolver._load_names()
-        return Snapshot(index=idx, resolver=resolver, books=load_books(idx.con))
+        return Snapshot(index=idx, resolver=resolver, books=load_books(idx.con),
+                        data_version=version)
     except BaseException:
         idx.close()
         raise
@@ -122,6 +145,8 @@ class SnapshotHolder:
         return self.install(snap)
 
     def install(self, snap: Snapshot) -> bool:
+        if snap.data_version is None:          # a factory that didn't take it (tests)
+            snap.data_version = data_version(getattr(snap.index, "con", None))
         with self._lock:
             old = self._current
             if old is not None and old.seq > snap.seq:
@@ -154,6 +179,33 @@ class SnapshotHolder:
             except Exception:  # noqa: BLE001 — logged, retried
                 log.exception("loading the index failed; retrying in %.0fs", retry_s)
                 self._stop.wait(retry_s)
+
+    def changed(self) -> bool:
+        """Whether another connection has committed to the current snapshot's index since it
+        was built (False before the first snapshot, or without an SQLite connection)."""
+        try:
+            with self.use() as snap:
+                if snap.data_version is None:
+                    return False
+                now = data_version(snap.index.con)
+                return now is not None and now != snap.data_version
+        except NotReady:
+            return False
+
+    def watch(self, interval_s: float, stop: threading.Event,
+              busy: Callable[[], bool] = lambda: False) -> None:
+        """Rebuild the snapshot when the index changed on disk (run on a background thread):
+        every `interval_s`, unless `busy()` — an ingest job running, which rebuilds when it
+        is done anyway."""
+        while not stop.wait(interval_s):
+            if busy() or not self.changed():
+                continue
+            log.info("the index changed on disk (another process wrote it); reloading it")
+            try:
+                self.rebuild()
+            except Exception:  # noqa: BLE001 — logged; the next tick retries
+                log.exception("reloading the changed index failed; retrying in %.0fs",
+                              interval_s)
 
     def close(self) -> None:
         self._stop.set()
