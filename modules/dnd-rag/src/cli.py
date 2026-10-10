@@ -308,7 +308,7 @@ def chat(
                "roll": roll.to_dict() if roll else None}, True)
     else:
         _print_suggestions(res)
-        if roll:                              # under the cards, as the web UI shows it
+        if roll:                              # under the cards, as the chat shows it
             _print_roll(roll)
 
 

@@ -7,7 +7,7 @@ Two modes:
                 in-image content). provenance='ocr_derived' (weaker; fidelity-gated).
 
 Model artifacts live under models/docling (settings.cache_dir) + HF_HOME so the
-system loads them fully offline after `make fetch-models`.
+system loads them fully offline after `scripts/fetch_models.py`.
 """
 from __future__ import annotations
 

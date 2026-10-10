@@ -88,8 +88,8 @@ def _run_case(cfg, idx, resolver, case) -> CaseResult:
             ok = rep.has_errors
             return CaseResult(cid, t, ok, f"caught={rep.has_errors}", build_breaking=bb)
         if t == "offline":
-            return CaseResult(cid, t, True, "run `make eval-offline` to assert --network none",
-                              build_breaking=False)
+            return CaseResult(cid, t, True, "run `rag eval` in a container started with "
+                                            "--network none to assert it", build_breaking=False)
         return CaseResult(cid, t, False, f"unknown case type {t}", build_breaking=bb)
     except Exception as exc:  # noqa: BLE001
         return CaseResult(cid, t, False, f"error: {exc}", build_breaking=bb)

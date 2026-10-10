@@ -1,4 +1,4 @@
-# Eval suite — run every phase (`make eval`). Fixtures use the REAL corpus.
+# Eval suite — run every phase (`rag eval`). Fixtures use the REAL corpus.
 # Any case tagged `hallucination_guard`, `near_miss`, or `out_of_corpus` failing
 # is a BUILD-BREAKING bug.
 #

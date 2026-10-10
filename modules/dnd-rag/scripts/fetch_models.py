@@ -1,7 +1,13 @@
-"""Fetch all model weights into ./models for airgapped use.
+"""Fetch all model weights into the models dir (RAG_MODELS_DIR, `/models` in the container)
+for airgapped use.
 
-Run ONCE with network (`make fetch-models`, which sets ALLOW_NETWORK=1 and clears
-the offline flags). After this the system runs fully offline.
+This is the ONLY step of the service that needs the network. Run it once, e.g. in a
+one-off container that has network access and the models volume mounted:
+
+    ALLOW_NETWORK=1 HF_HUB_OFFLINE=0 TRANSFORMERS_OFFLINE=0 python -m scripts.fetch_models
+
+After this the service runs fully offline (the image sets HF_HUB_OFFLINE=1 and
+TRANSFORMERS_OFFLINE=1).
 
 Weights fetched:
   - BAAI/bge-m3                (dense multilingual embeddings)
@@ -23,8 +29,8 @@ from src.offline import network_allowed
 def _refuse_if_offline() -> None:
     if not network_allowed():
         print(
-            "ERROR: fetch-models needs network. Run via `make fetch-models` "
-            "(sets ALLOW_NETWORK=1). Refusing to run airgapped.",
+            "ERROR: fetch-models needs network. Run it with ALLOW_NETWORK=1 "
+            "HF_HUB_OFFLINE=0 TRANSFORMERS_OFFLINE=0. Refusing to run airgapped.",
             file=sys.stderr,
         )
         raise SystemExit(2)
