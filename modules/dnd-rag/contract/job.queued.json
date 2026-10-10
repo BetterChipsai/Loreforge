@@ -7,5 +7,6 @@
   "entities": null,
   "error": null,
   "created_at": 1791590400000,
-  "finished_at": null
+  "finished_at": null,
+  "duplicate_of": null
 }

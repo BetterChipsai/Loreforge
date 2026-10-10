@@ -9,7 +9,8 @@
       "entities": 42,
       "error": null,
       "created_at": 1791590400000,
-      "finished_at": 1791590521000
+      "finished_at": 1791590521000,
+      "duplicate_of": null
     },
     {
       "id": "0b8e6d2c5a91",
@@ -20,7 +21,20 @@
       "entities": null,
       "error": "The PDF could not be opened.",
       "created_at": 1791504000000,
-      "finished_at": 1791504003000
+      "finished_at": 1791504003000,
+      "duplicate_of": null
+    },
+    {
+      "id": "5d7c3e9a1f20",
+      "status": "done",
+      "files": [
+        "Example Bestiary Copy.pdf"
+      ],
+      "entities": 0,
+      "error": null,
+      "created_at": 1791417600000,
+      "finished_at": 1791417662000,
+      "duplicate_of": "Example Bestiary.pdf"
     }
   ]
 }
