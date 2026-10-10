@@ -42,6 +42,27 @@ const CANARY_COVERED_OPERATIONS: &[&str] = &[
     "downloadExport",
 ];
 
+/// The Sourcebooks module's GET operations (feature `rag`): DM only, so a player gets 403 and no
+/// data. Their views hold the DM's rulebook library, never world content.
+#[cfg(feature = "rag")]
+const RAG_OPERATIONS: &[&str] = &[
+    "getRagStatus",
+    "lookupRag",
+    "getRagEntity",
+    "getRagEntitySource",
+    "downloadRagFoundryEntity",
+    "getRagBookPage",
+    "downloadRagFoundryLibrary",
+    "listRagJobs",
+    "getRagJob",
+];
+#[cfg(not(feature = "rag"))]
+const RAG_OPERATIONS: &[&str] = &[];
+
+fn covered(operation: &str) -> bool {
+    CANARY_COVERED_OPERATIONS.contains(&operation) || RAG_OPERATIONS.contains(&operation)
+}
+
 #[test]
 fn every_get_operation_is_classified() {
     let document = serde_json::to_value(openapi::document()).unwrap();
@@ -50,7 +71,7 @@ fn every_get_operation_is_classified() {
     for (path, item) in paths {
         if let Some(get) = item.get("get") {
             let id = get["operationId"].as_str().unwrap_or(path);
-            if !NON_CONTENT_OPERATIONS.contains(&id) && !CANARY_COVERED_OPERATIONS.contains(&id) {
+            if !NON_CONTENT_OPERATIONS.contains(&id) && !covered(id) {
                 unclassified.push(format!("{id} ({path})"));
             }
         }
@@ -344,6 +365,10 @@ fn by_rule(property: &str, sections: &BTreeSet<String>) -> Option<&'static str> 
     if matches!(owner, "InstanceView" | "StorageView" | "InstanceCounts") {
         return Some(DM_ONLY_OPERATION);
     }
+    // The Sourcebooks module's views (feature `rag`): only its DM-only operations return them.
+    if owner.starts_with("Rag") {
+        return Some(DM_ONLY_OPERATION);
+    }
     if rest == "audience" && (sections.contains(owner) || owner.starts_with("Gated")) {
         return Some(SLOT_AUDIENCE);
     }
@@ -451,7 +476,7 @@ fn every_response_string_is_covered_by_a_sentinel_or_declared_harmless() {
     let mut seen = BTreeSet::new();
     for (_, item) in document["paths"].as_object().unwrap() {
         let Some(get) = item.get("get") else { continue };
-        if !CANARY_COVERED_OPERATIONS.contains(&get["operationId"].as_str().unwrap()) {
+        if !covered(get["operationId"].as_str().unwrap()) {
             continue;
         }
         let schema = &get["responses"]["200"]["content"]["application/json"]["schema"];

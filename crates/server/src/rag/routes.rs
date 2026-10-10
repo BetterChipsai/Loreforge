@@ -1,0 +1,551 @@
+//! Sourcebooks routes (feature `rag`), under `/api/v1/rag`: DM only. Every handler checks the
+//! session (a DM's own, never view-as) before anything else, validates its input against the
+//! service's contract, and only then calls the service. Path parameters are all `{id}`; pages and
+//! names travel as query parameters.
+
+use axum::extract::rejection::QueryRejection;
+use axum::extract::{DefaultBodyLimit, Query, Request, State};
+use axum::http::{StatusCode, header};
+use loreforge_domain::accounts::NotPermitted;
+use loreforge_domain::rag::{
+    RagEntityView, RagGrant, RagJobView, RagLookupView, RagStatusView, RagTurnView, authorize_rag,
+    project_rag,
+};
+use loreforge_domain::views::ErrorEnvelope;
+use serde::Deserialize;
+use utoipa::{IntoParams, OpenApi, ToSchema};
+use utoipa_axum::router::OpenApiRouter;
+use uuid::Uuid;
+
+use super::client::{invalid_message, invalid_query, invalid_upload};
+use super::ids;
+use super::reply::{RagFile, RagFileKind};
+use crate::api_routes;
+use crate::app::AppState;
+use crate::auth::{AuthSession, RequireDm};
+use crate::http::csrf::SameOriginFetch;
+use crate::http::{ApiError, ApiJson, ApiPath, NoContent, Reply};
+
+#[derive(OpenApi)]
+#[openapi(tags((name = "rag", description = "Sourcebooks: the DM's rulebook library, with lookups, chat, Foundry exports and book uploads.")))]
+struct RagDoc;
+
+pub fn router() -> OpenApiRouter<AppState> {
+    OpenApiRouter::with_openapi(RagDoc::openapi())
+        // A book streams through to the service; the handler checks its length itself.
+        .routes(api_routes!(upload_rag_book))
+        .layer(DefaultBodyLimit::disable())
+        .routes(api_routes!(get_rag_status))
+        .routes(api_routes!(lookup_rag))
+        .routes(api_routes!(get_rag_entity))
+        .routes(api_routes!(get_rag_entity_source))
+        .routes(api_routes!(download_rag_foundry_entity))
+        .routes(api_routes!(get_rag_book_page))
+        .routes(api_routes!(download_rag_foundry_library))
+        .routes(api_routes!(send_rag_message))
+        .routes(api_routes!(delete_rag_conversation))
+        .routes(api_routes!(check_rag_upload))
+        .routes(api_routes!(list_rag_jobs))
+        .routes(api_routes!(get_rag_job))
+}
+
+fn forbidden(_: NotPermitted) -> ApiError {
+    ApiError::forbidden()
+}
+
+fn grant(auth: &AuthSession) -> Result<RagGrant, ApiError> {
+    authorize_rag(&auth.viewer()).map_err(forbidden)
+}
+
+/// The longest page number asked for: far beyond any book.
+const MAX_PAGE: u32 = 100_000;
+
+fn page(page: Option<u32>) -> Result<Option<u32>, ApiError> {
+    match page {
+        Some(page) if !(1..=MAX_PAGE).contains(&page) => Err(invalid_query()),
+        page => Ok(page),
+    }
+}
+
+fn entity_id(id: String) -> Result<String, ApiError> {
+    if ids::is_entity_id(&id) {
+        Ok(id)
+    } else {
+        Err(ApiError::not_found())
+    }
+}
+
+// ---- status -------------------------------------------------------------------------------------
+
+/// Whether Sourcebooks is set up and its service is up, and what the library holds. Always 200:
+/// when `RAG_URL` isn't set, `configured` is false and the service isn't asked.
+#[utoipa::path(
+    get, path = "/rag/status", tag = "rag", operation_id = "getRagStatus",
+    security(("session" = [])),
+    responses(
+        (status = 200, description = "The module's status.", body = RagStatusView),
+        (status = 403, description = "Only DMs use Sourcebooks.", body = ErrorEnvelope),
+    ),
+)]
+pub async fn get_rag_status(
+    State(state): State<AppState>,
+    _: SameOriginFetch,
+    RequireDm(auth): RequireDm,
+) -> Result<Reply<RagStatusView>, ApiError> {
+    let grant = grant(&auth)?;
+    Ok(Reply::ok(project_rag(&grant, state.rag.status().await)))
+}
+
+// ---- lookup and entities ------------------------------------------------------------------------
+
+#[derive(Debug, Deserialize, IntoParams)]
+#[into_params(parameter_in = Query)]
+pub struct RagLookupQuery {
+    /// What to look up: a name, or a name and a field ("ash wyrmling swim speed"); 1–200
+    /// characters.
+    pub q: String,
+    /// Picks the n-th candidate of an earlier disambiguation (1–10).
+    pub pick: Option<u8>,
+}
+
+/// Looks something up in the library. Never uses the language model.
+#[utoipa::path(
+    get, path = "/rag/lookup", tag = "rag", operation_id = "lookupRag",
+    security(("session" = [])),
+    params(RagLookupQuery),
+    responses(
+        (status = 200, description = "The answer: a statblock, a field, a disambiguation or nothing found.", body = RagLookupView),
+        (status = 403, description = "Only DMs use Sourcebooks.", body = ErrorEnvelope),
+        (status = 422, description = "`q` is missing, empty or longer than 200 characters, or `pick` is not 1–10.", body = ErrorEnvelope),
+        (status = 429, description = "Too many lookups at once.", body = ErrorEnvelope),
+        (status = 503, description = "Sourcebooks isn't set up, or its service is unavailable.", body = ErrorEnvelope),
+    ),
+)]
+pub async fn lookup_rag(
+    State(state): State<AppState>,
+    _: SameOriginFetch,
+    RequireDm(auth): RequireDm,
+    query: Result<Query<RagLookupQuery>, QueryRejection>,
+) -> Result<Reply<RagLookupView>, ApiError> {
+    let grant = grant(&auth)?;
+    let Query(query) = query.map_err(|_| invalid_query())?;
+    let q = query.q.trim();
+    if !(1..=200).contains(&q.chars().count()) || query.pick.is_some_and(|pick| !(1..=10).contains(&pick)) {
+        return Err(invalid_query());
+    }
+    let view = state.rag.lookup(q, query.pick).await?;
+    Ok(Reply::ok(project_rag(&grant, view)))
+}
+
+/// An entity with its verbatim text.
+#[utoipa::path(
+    get, path = "/rag/entities/{id}", tag = "rag", operation_id = "getRagEntity",
+    security(("session" = [])),
+    params(("id" = String, Path, description = "Entity id")),
+    responses(
+        (status = 200, description = "The entity.", body = RagEntityView),
+        (status = 403, description = "Only DMs use Sourcebooks.", body = ErrorEnvelope),
+        (status = 404, description = "No such entity.", body = ErrorEnvelope),
+        (status = 429, description = "Too many lookups at once.", body = ErrorEnvelope),
+        (status = 503, description = "Sourcebooks isn't set up, or its service is unavailable.", body = ErrorEnvelope),
+    ),
+)]
+pub async fn get_rag_entity(
+    State(state): State<AppState>,
+    _: SameOriginFetch,
+    RequireDm(auth): RequireDm,
+    ApiPath(id): ApiPath<String>,
+) -> Result<Reply<RagEntityView>, ApiError> {
+    let grant = grant(&auth)?;
+    let id = entity_id(id)?;
+    let view = state.rag.entity(&id).await?;
+    Ok(Reply::ok(project_rag(&grant, view)))
+}
+
+#[derive(Debug, Deserialize, IntoParams)]
+#[into_params(parameter_in = Query)]
+pub struct RagEntityPageQuery {
+    /// One of the entity's pages, whole. Without it, the entity's own region of its first page.
+    pub page: Option<u32>,
+}
+
+/// The picture of an entity as printed: its region of its first page, or one of its pages whole.
+#[utoipa::path(
+    get, path = "/rag/entities/{id}/source", tag = "rag", operation_id = "getRagEntitySource",
+    security(("session" = [])),
+    params(("id" = String, Path, description = "Entity id"), RagEntityPageQuery),
+    responses(
+        (status = 200, description = "The picture.", content_type = "image/png", body = Vec<u8>),
+        (status = 403, description = "Only DMs use Sourcebooks.", body = ErrorEnvelope),
+        (status = 404, description = "No such entity, or the page isn't one of its pages.", body = ErrorEnvelope),
+        (status = 422, description = "`page` is not a page number.", body = ErrorEnvelope),
+        (status = 429, description = "Too many pictures at once.", body = ErrorEnvelope),
+        (status = 503, description = "Sourcebooks isn't set up, or its service is unavailable.", body = ErrorEnvelope),
+    ),
+)]
+pub async fn get_rag_entity_source(
+    State(state): State<AppState>,
+    _: SameOriginFetch,
+    RequireDm(auth): RequireDm,
+    ApiPath(id): ApiPath<String>,
+    query: Result<Query<RagEntityPageQuery>, QueryRejection>,
+) -> Result<RagFile, ApiError> {
+    let grant = grant(&auth)?;
+    let id = entity_id(id)?;
+    let Query(query) = query.map_err(|_| invalid_query())?;
+    let page = page(query.page)?;
+    let (body, permit) = state.rag.entity_source(&id, page).await?;
+    let name = match page {
+        Some(page) => format!("{id}-p{page}.png"),
+        None => format!("{id}.png"),
+    };
+    RagFile::new(&grant, RagFileKind::Page, &name, body, permit)
+}
+
+#[derive(Debug, Deserialize, IntoParams)]
+#[into_params(parameter_in = Query)]
+pub struct RagBookPageQuery {
+    /// The page, from 1.
+    pub page: u32,
+}
+
+/// A whole page of a book (what an answer's citation points at).
+#[utoipa::path(
+    get, path = "/rag/books/{id}/source", tag = "rag", operation_id = "getRagBookPage",
+    security(("session" = [])),
+    params(("id" = String, Path, description = "Book id"), RagBookPageQuery),
+    responses(
+        (status = 200, description = "The page.", content_type = "image/png", body = Vec<u8>),
+        (status = 403, description = "Only DMs use Sourcebooks.", body = ErrorEnvelope),
+        (status = 404, description = "No such book, or the book has no such page.", body = ErrorEnvelope),
+        (status = 422, description = "`page` is missing or not a page number.", body = ErrorEnvelope),
+        (status = 429, description = "Too many pictures at once.", body = ErrorEnvelope),
+        (status = 503, description = "Sourcebooks isn't set up, or its service is unavailable.", body = ErrorEnvelope),
+    ),
+)]
+pub async fn get_rag_book_page(
+    State(state): State<AppState>,
+    _: SameOriginFetch,
+    RequireDm(auth): RequireDm,
+    ApiPath(id): ApiPath<String>,
+    query: Result<Query<RagBookPageQuery>, QueryRejection>,
+) -> Result<RagFile, ApiError> {
+    let grant = grant(&auth)?;
+    if !ids::is_book_id(&id) {
+        return Err(ApiError::not_found());
+    }
+    let Query(query) = query.map_err(|_| invalid_query())?;
+    let page = page(Some(query.page))?.unwrap_or(1);
+    let (body, permit) = state.rag.book_page(&id, page).await?;
+    RagFile::new(
+        &grant,
+        RagFileKind::Page,
+        &format!("{id}-p{page}.png"),
+        body,
+        permit,
+    )
+}
+
+// ---- Foundry VTT --------------------------------------------------------------------------------
+
+/// An entity as a Foundry VTT (dnd5e) document, to import.
+#[utoipa::path(
+    get, path = "/rag/entities/{id}/foundry", tag = "rag", operation_id = "downloadRagFoundryEntity",
+    security(("session" = [])),
+    params(("id" = String, Path, description = "Entity id")),
+    responses(
+        (status = 200, description = "The document, as an attachment.", content_type = "application/json", body = Object),
+        (status = 403, description = "Only DMs use Sourcebooks.", body = ErrorEnvelope),
+        (status = 404, description = "No such entity, or its kind has no Foundry form.", body = ErrorEnvelope),
+        (status = 429, description = "Too many exports at once.", body = ErrorEnvelope),
+        (status = 503, description = "Sourcebooks isn't set up, or its service is unavailable.", body = ErrorEnvelope),
+    ),
+)]
+pub async fn download_rag_foundry_entity(
+    State(state): State<AppState>,
+    _: SameOriginFetch,
+    RequireDm(auth): RequireDm,
+    ApiPath(id): ApiPath<String>,
+) -> Result<RagFile, ApiError> {
+    let grant = grant(&auth)?;
+    let id = entity_id(id)?;
+    let (body, permit) = state.rag.foundry_entity(&id).await?;
+    RagFile::new(
+        &grant,
+        RagFileKind::FoundryDocument,
+        &format!("{id}.foundry.json"),
+        body,
+        permit,
+    )
+}
+
+/// The whole library for Foundry VTT: one JSON document per book, zipped. One export at a time.
+#[utoipa::path(
+    get, path = "/rag/foundry", tag = "rag", operation_id = "downloadRagFoundryLibrary",
+    security(("session" = [])),
+    responses(
+        (status = 200, description = "The archive, as an attachment.", content_type = "application/zip", body = Vec<u8>),
+        (status = 403, description = "Only DMs use Sourcebooks.", body = ErrorEnvelope),
+        (status = 409, description = "The library is already being exported.", body = ErrorEnvelope),
+        (status = 503, description = "Sourcebooks isn't set up, or its service is unavailable.", body = ErrorEnvelope),
+    ),
+)]
+pub async fn download_rag_foundry_library(
+    State(state): State<AppState>,
+    _: SameOriginFetch,
+    RequireDm(auth): RequireDm,
+) -> Result<RagFile, ApiError> {
+    let grant = grant(&auth)?;
+    let (body, permit) = state.rag.foundry_library().await?;
+    let at = crate::clock::datetime(crate::clock::now_ms());
+    let name = format!(
+        "foundry-library-{:04}{:02}{:02}.zip",
+        at.year(),
+        u8::from(at.month()),
+        at.day()
+    );
+    tracing::info!(user = %auth.user_id, "a DM downloaded the Sourcebooks library for Foundry");
+    RagFile::new(&grant, RagFileKind::FoundryLibrary, &name, body, permit)
+}
+
+// ---- chat ---------------------------------------------------------------------------------------
+
+#[derive(Debug, Deserialize, ToSchema)]
+#[serde(rename_all = "camelCase", deny_unknown_fields)]
+pub struct RagMessageRequest {
+    /// 1–2000 characters.
+    pub message: String,
+}
+
+/// Asks the library something in a conversation: an answer with citations, suggestions, or a roll
+/// on a table. The conversation's id is chosen by the client; its history is kept by the service,
+/// per DM, for a while.
+#[utoipa::path(
+    post, path = "/rag/conversations/{id}/messages", tag = "rag", operation_id = "sendRagMessage",
+    security(("session" = [])),
+    params(("id" = Uuid, Path, description = "The conversation (a UUID the client chooses)")),
+    request_body = RagMessageRequest,
+    responses(
+        (status = 200, description = "The answer.", body = RagTurnView),
+        (status = 403, description = "Only DMs use Sourcebooks.", body = ErrorEnvelope),
+        (status = 404, description = "The conversation id is not a UUID.", body = ErrorEnvelope),
+        (status = 422, description = "The message is empty or longer than 2000 characters.", body = ErrorEnvelope),
+        (status = 429, description = "Another answer is being written. Try again when it is done.", body = ErrorEnvelope),
+        (status = 503, description = "Sourcebooks isn't set up, or its service is unavailable or took too long.", body = ErrorEnvelope),
+    ),
+)]
+pub async fn send_rag_message(
+    State(state): State<AppState>,
+    _: SameOriginFetch,
+    RequireDm(auth): RequireDm,
+    ApiPath(conversation): ApiPath<Uuid>,
+    ApiJson(request): ApiJson<RagMessageRequest>,
+) -> Result<Reply<RagTurnView>, ApiError> {
+    let grant = grant(&auth)?;
+    let message = request.message.trim();
+    if !(1..=2000).contains(&message.chars().count()) {
+        return Err(invalid_message());
+    }
+    let session = ids::session_id(auth.user_id, conversation);
+    let turn = state.rag.chat(&session, message).await?;
+    Ok(Reply::ok(project_rag(&grant, turn)))
+}
+
+/// Forgets a conversation's history. Idempotent.
+#[utoipa::path(
+    delete, path = "/rag/conversations/{id}", tag = "rag", operation_id = "deleteRagConversation",
+    security(("session" = [])),
+    params(("id" = Uuid, Path, description = "The conversation")),
+    responses(
+        (status = 204, description = "Forgotten."),
+        (status = 403, description = "Only DMs use Sourcebooks.", body = ErrorEnvelope),
+        (status = 404, description = "The conversation id is not a UUID.", body = ErrorEnvelope),
+        (status = 429, description = "Too many requests at once.", body = ErrorEnvelope),
+        (status = 503, description = "Sourcebooks isn't set up, or its service is unavailable.", body = ErrorEnvelope),
+    ),
+)]
+pub async fn delete_rag_conversation(
+    State(state): State<AppState>,
+    _: SameOriginFetch,
+    RequireDm(auth): RequireDm,
+    ApiPath(conversation): ApiPath<Uuid>,
+) -> Result<NoContent, ApiError> {
+    grant(&auth)?;
+    state
+        .rag
+        .forget(&ids::session_id(auth.user_id, conversation))
+        .await?;
+    Ok(NoContent::new())
+}
+
+// ---- books --------------------------------------------------------------------------------------
+
+#[derive(Debug, Deserialize, ToSchema)]
+#[serde(rename_all = "camelCase", deny_unknown_fields)]
+pub struct RagUploadCheckRequest {
+    /// The book's file name: 1–180 characters ending in `.pdf`, without path separators,
+    /// reserved characters or a Windows device name.
+    pub name: String,
+    /// Its size in bytes.
+    pub size: u64,
+}
+
+/// The smallest PDF: its `%PDF-` header.
+const MIN_PDF: u64 = 5;
+
+/// Whether a book would be taken now: before the browser sends the whole file.
+#[utoipa::path(
+    post, path = "/rag/books/check", tag = "rag", operation_id = "checkRagUpload",
+    security(("session" = [])),
+    request_body = RagUploadCheckRequest,
+    responses(
+        (status = 204, description = "An upload of this book would be taken now."),
+        (status = 400, description = "The file name isn't allowed, or the size is too small for a PDF.", body = ErrorEnvelope),
+        (status = 403, description = "Only DMs use Sourcebooks.", body = ErrorEnvelope),
+        (status = 409, description = "A book with this file name is already in the library.", body = ErrorEnvelope),
+        (status = 413, description = "The book is larger than this server accepts.", body = ErrorEnvelope),
+        (status = 429, description = "The upload queue is full.", body = ErrorEnvelope),
+        (status = 503, description = "Sourcebooks isn't set up, or its service is unavailable or out of space.", body = ErrorEnvelope),
+    ),
+)]
+pub async fn check_rag_upload(
+    State(state): State<AppState>,
+    _: SameOriginFetch,
+    RequireDm(auth): RequireDm,
+    ApiJson(request): ApiJson<RagUploadCheckRequest>,
+) -> Result<NoContent, ApiError> {
+    grant(&auth)?;
+    if !ids::is_upload_name(&request.name) || request.size < MIN_PDF {
+        return Err(invalid_upload());
+    }
+    if request.size > state.rag.max_upload_bytes()? {
+        return Err(crate::routes::assets::too_large());
+    }
+    state.rag.check_upload(&request.name, request.size).await?;
+    Ok(NoContent::new())
+}
+
+#[derive(Debug, Deserialize, IntoParams)]
+#[into_params(parameter_in = Query)]
+pub struct RagUploadQuery {
+    /// The book's file name: 1–180 characters ending in `.pdf`, without path separators,
+    /// reserved characters or a Windows device name.
+    pub name: String,
+}
+
+/// The PDF's bytes.
+#[derive(ToSchema)]
+#[schema(value_type = String, format = Binary)]
+#[allow(dead_code)]
+pub struct RagPdf(Vec<u8>);
+
+/// Adds a book to the library: the PDF streams through to the service, which reads it in the
+/// background. Send it with its Content-Length.
+#[utoipa::path(
+    post, path = "/rag/books", tag = "rag", operation_id = "uploadRagBook",
+    security(("session" = [])),
+    params(RagUploadQuery),
+    request_body(content = RagPdf, content_type = "application/pdf"),
+    responses(
+        (status = 202, description = "The book is stored and queued to be read.", body = RagJobView),
+        (status = 400, description = "No valid `name`, no Content-Length, not a PDF, or the upload broke off.", body = ErrorEnvelope),
+        (status = 403, description = "Only DMs use Sourcebooks.", body = ErrorEnvelope),
+        (status = 409, description = "A book with this file name is already in the library.", body = ErrorEnvelope),
+        (status = 413, description = "The book is larger than this server accepts, or longer than its Content-Length.", body = ErrorEnvelope),
+        (status = 415, description = "The body is not `application/pdf`.", body = ErrorEnvelope),
+        (status = 429, description = "Another book is being uploaded, or the upload queue is full.", body = ErrorEnvelope),
+        (status = 503, description = "Sourcebooks isn't set up, or its service is unavailable or out of space.", body = ErrorEnvelope),
+    ),
+)]
+pub async fn upload_rag_book(
+    State(state): State<AppState>,
+    _: SameOriginFetch,
+    RequireDm(auth): RequireDm,
+    query: Result<Query<RagUploadQuery>, QueryRejection>,
+    request: Request,
+) -> Result<Reply<RagJobView>, ApiError> {
+    let grant = grant(&auth)?;
+    // Everything is checked before the body is read.
+    let pdf = request
+        .headers()
+        .get(header::CONTENT_TYPE)
+        .and_then(|value| value.to_str().ok())
+        .and_then(|value| value.split(';').next())
+        .is_some_and(|essence| essence.trim().eq_ignore_ascii_case("application/pdf"));
+    if !pdf {
+        return Err(ApiError::new(
+            StatusCode::UNSUPPORTED_MEDIA_TYPE,
+            "unsupported_media_type",
+            "Send the book as a PDF (Content-Type: application/pdf).",
+        ));
+    }
+    let Ok(Query(query)) = query else {
+        return Err(invalid_upload());
+    };
+    if !ids::is_upload_name(&query.name) {
+        return Err(invalid_upload());
+    }
+    let length = request
+        .headers()
+        .get(header::CONTENT_LENGTH)
+        .and_then(|value| value.to_str().ok())
+        .and_then(|value| value.parse::<u64>().ok())
+        .filter(|&length| length >= MIN_PDF)
+        .ok_or_else(invalid_upload)?;
+    if length > state.rag.max_upload_bytes()? {
+        return Err(crate::routes::assets::too_large());
+    }
+    let job = state.rag.upload(&query.name, length, request.into_body()).await?;
+    tracing::info!(user = %auth.user_id, bytes = length, "a DM added a book to Sourcebooks");
+    Ok(Reply::accepted(project_rag(&grant, job)))
+}
+
+// ---- jobs ---------------------------------------------------------------------------------------
+
+/// The latest book uploads being read, newest first.
+#[utoipa::path(
+    get, path = "/rag/jobs", tag = "rag", operation_id = "listRagJobs",
+    security(("session" = [])),
+    responses(
+        (status = 200, description = "The jobs.", body = Vec<RagJobView>),
+        (status = 403, description = "Only DMs use Sourcebooks.", body = ErrorEnvelope),
+        (status = 429, description = "Too many requests at once.", body = ErrorEnvelope),
+        (status = 503, description = "Sourcebooks isn't set up, or its service is unavailable.", body = ErrorEnvelope),
+    ),
+)]
+pub async fn list_rag_jobs(
+    State(state): State<AppState>,
+    _: SameOriginFetch,
+    RequireDm(auth): RequireDm,
+) -> Result<Reply<Vec<RagJobView>>, ApiError> {
+    let grant = grant(&auth)?;
+    let jobs = state.rag.jobs().await?;
+    Ok(Reply::ok(project_rag(&grant, jobs)))
+}
+
+/// One upload being read.
+#[utoipa::path(
+    get, path = "/rag/jobs/{id}", tag = "rag", operation_id = "getRagJob",
+    security(("session" = [])),
+    params(("id" = String, Path, description = "Job id")),
+    responses(
+        (status = 200, description = "The job.", body = RagJobView),
+        (status = 403, description = "Only DMs use Sourcebooks.", body = ErrorEnvelope),
+        (status = 404, description = "No such job (only the latest are kept).", body = ErrorEnvelope),
+        (status = 429, description = "Too many requests at once.", body = ErrorEnvelope),
+        (status = 503, description = "Sourcebooks isn't set up, or its service is unavailable.", body = ErrorEnvelope),
+    ),
+)]
+pub async fn get_rag_job(
+    State(state): State<AppState>,
+    _: SameOriginFetch,
+    RequireDm(auth): RequireDm,
+    ApiPath(id): ApiPath<String>,
+) -> Result<Reply<RagJobView>, ApiError> {
+    let grant = grant(&auth)?;
+    if !ids::is_job_id(&id) {
+        return Err(ApiError::not_found());
+    }
+    let job = state.rag.job(&id).await?;
+    Ok(Reply::ok(project_rag(&grant, job)))
+}

@@ -104,6 +104,26 @@ const OPERATIONS: &[(&str, Access)] = &[
     ("downloadExport", Access::Dm),
 ];
 
+/// The Sourcebooks module's operations (feature `rag`): all DM only.
+#[cfg(feature = "rag")]
+const RAG_OPERATIONS: &[(&str, Access)] = &[
+    ("getRagStatus", Access::Dm),
+    ("lookupRag", Access::Dm),
+    ("getRagEntity", Access::Dm),
+    ("getRagEntitySource", Access::Dm),
+    ("downloadRagFoundryEntity", Access::Dm),
+    ("getRagBookPage", Access::Dm),
+    ("downloadRagFoundryLibrary", Access::Dm),
+    ("sendRagMessage", Access::Dm),
+    ("deleteRagConversation", Access::Dm),
+    ("checkRagUpload", Access::Dm),
+    ("uploadRagBook", Access::Dm),
+    ("listRagJobs", Access::Dm),
+    ("getRagJob", Access::Dm),
+];
+#[cfg(not(feature = "rag"))]
+const RAG_OPERATIONS: &[(&str, Access)] = &[];
+
 #[derive(Debug, Clone)]
 struct Operation {
     id: String,
@@ -156,6 +176,7 @@ fn operations() -> Vec<Operation> {
             let id = operation["operationId"].as_str().unwrap().to_owned();
             let access = OPERATIONS
                 .iter()
+                .chain(RAG_OPERATIONS)
                 .find(|(name, _)| *name == id)
                 .map(|(_, access)| *access);
             let Some(access) = access else {
@@ -206,7 +227,11 @@ async fn call(
 #[test]
 fn every_operation_is_classified_exactly_once() {
     let documented: BTreeSet<String> = operations().into_iter().map(|op| op.id).collect();
-    let classified: BTreeSet<String> = OPERATIONS.iter().map(|(id, _)| (*id).to_owned()).collect();
+    let classified: BTreeSet<String> = OPERATIONS
+        .iter()
+        .chain(RAG_OPERATIONS)
+        .map(|(id, _)| (*id).to_owned())
+        .collect();
     assert_eq!(
         documented, classified,
         "OPERATIONS must list exactly the documented operations"

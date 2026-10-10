@@ -25,6 +25,11 @@ impl sealed::Sealed for AssetFile {}
 impl ApiResponse for AssetFile {}
 impl sealed::Sealed for Download {}
 impl ApiResponse for Download {}
+// Files from the Sourcebooks module's service, made only with its grant (feature `rag`).
+#[cfg(feature = "rag")]
+impl sealed::Sealed for crate::rag::reply::RagFile {}
+#[cfg(feature = "rag")]
+impl ApiResponse for crate::rag::reply::RagFile {}
 
 /// Implemented for async handler functions whose output is `Result<impl ApiResponse, ApiError>`.
 pub trait ApiHandler<Args> {}

@@ -1,0 +1,705 @@
+//! The gateway's client for the RAG service (`modules/dnd-rag/contract/README.md`).
+//!
+//! Plain HTTP/1 on the internal network: no proxy, no redirects, no cookies, a 3 s connect timeout
+//! and a timeout per call. The bearer token goes on every request, marked sensitive; it, the
+//! service's session ids and its headers never reach the browser. JSON answers are read up to
+//! 8 MiB and converted by [`super::upstream`]; files stream through. Each kind of call has its own
+//! small concurrency limit, so one DM can't flood the service.
+//!
+//! Every failure maps to an existing error code: the service being away, slow, misconfigured or
+//! talking nonsense is `503 unavailable`; what it doesn't have is `404 not_found`; a full queue or
+//! limit is `429 busy`.
+
+use std::fmt;
+use std::io;
+use std::sync::{Arc, Mutex};
+use std::time::Duration;
+
+use axum::body::{Body, Bytes};
+use axum::http::{HeaderValue, StatusCode, header};
+use futures_util::StreamExt;
+use futures_util::stream::BoxStream;
+use loreforge_domain::rag::{RagEntityView, RagJobView, RagLookupView, RagStatusView, RagTurnView};
+use reqwest::{Method, RequestBuilder, Response};
+use tokio::sync::{Notify, OwnedSemaphorePermit, Semaphore};
+use url::Url;
+
+use super::config::{RagSettings, RagToken};
+use super::upstream::{self, Malformed};
+use crate::http::ApiError;
+
+const MIB: u64 = 1024 * 1024;
+/// The largest JSON answer read from the service.
+const MAX_JSON: u64 = 8 * MIB;
+/// The largest error body read, for its code.
+const MAX_ERROR: u64 = 64 * 1024;
+
+const CONNECT_TIMEOUT: Duration = Duration::from_secs(3);
+const STATUS_TIMEOUT: Duration = Duration::from_secs(5);
+const LOOKUP_TIMEOUT: Duration = Duration::from_secs(30);
+/// Jobs, the upload check and forgetting a conversation.
+const LIGHT_TIMEOUT: Duration = Duration::from_secs(15);
+/// Page pictures and single Foundry documents: until the headers, then between chunks.
+const FILE_TIMEOUT: Duration = Duration::from_secs(60);
+const FILE_IDLE: Duration = Duration::from_secs(30);
+/// The whole-library export is built before it is sent.
+const EXPORT_TIMEOUT: Duration = Duration::from_secs(15 * 60);
+const EXPORT_IDLE: Duration = Duration::from_secs(60);
+/// An upload may pause this long between chunks from the browser.
+const UPLOAD_IDLE: Duration = Duration::from_secs(60);
+/// After the last byte, the service has this long to store the book and answer.
+const UPLOAD_ANSWER: Duration = Duration::from_secs(5 * 60);
+
+/// The gateway, shared by every request. Off (every call `503`, the status says so) unless
+/// `RAG_URL` and `RAG_TOKEN` are set.
+#[derive(Clone, Default)]
+pub struct Gateway {
+    inner: Option<Arc<Inner>>,
+}
+
+struct Inner {
+    http: reqwest::Client,
+    base: Url,
+    token: RagToken,
+    max_upload_bytes: u64,
+    chat_timeout: Duration,
+    /// Status, jobs, the upload check and forgetting a conversation.
+    light: Arc<Semaphore>,
+    /// Lookups and entities.
+    lookups: Arc<Semaphore>,
+    /// Page pictures.
+    images: Arc<Semaphore>,
+    /// Single Foundry documents.
+    foundry: Arc<Semaphore>,
+    /// The whole-library export.
+    export: Arc<Semaphore>,
+    /// One chat answer at a time: each runs the language model.
+    chat: Arc<Semaphore>,
+    /// One book upload at a time.
+    uploads: Arc<Semaphore>,
+}
+
+impl fmt::Debug for Gateway {
+    fn fmt(&self, f: &mut fmt::Formatter<'_>) -> fmt::Result {
+        match &self.inner {
+            None => f.write_str("Gateway(not configured)"),
+            Some(inner) => f
+                .debug_struct("Gateway")
+                .field("base", &inner.base.as_str())
+                .field("token", &inner.token)
+                .finish_non_exhaustive(),
+        }
+    }
+}
+
+/// Why a call to the service failed. Logged (as the source of a `503`), never sent.
+#[derive(Debug, thiserror::Error)]
+pub enum Failure {
+    #[error("could not reach the RAG service: {0}")]
+    Transport(reqwest::Error),
+    #[error("the RAG service did not answer in time")]
+    Timeout,
+    #[error("the RAG service refused RAG_TOKEN: set the same token on both sides")]
+    Unauthorized,
+    #[error("the RAG service answered {status} ({code})")]
+    Status { status: StatusCode, code: String },
+    #[error(transparent)]
+    Malformed(#[from] Malformed),
+    #[error("the RAG service's answer is larger than this gateway accepts")]
+    TooLarge,
+}
+
+impl Failure {
+    fn transport(err: reqwest::Error) -> Self {
+        if err.is_timeout() {
+            Self::Timeout
+        } else {
+            // Without the URL: it can carry the DM's query.
+            Self::Transport(err.without_url())
+        }
+    }
+}
+
+/// What a call was, for mapping the service's answers to this API's errors.
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub enum Call {
+    Lookup,
+    /// An entity, a page picture, a Foundry document or a job, by id.
+    ById,
+    ExportAll,
+    Chat,
+    Forget,
+    Upload,
+    Jobs,
+}
+
+/// Sourcebooks isn't set up: an expected state, so nothing is logged.
+pub fn not_configured() -> ApiError {
+    ApiError::new(
+        StatusCode::SERVICE_UNAVAILABLE,
+        "unavailable",
+        "Sourcebooks is not set up on this server.",
+    )
+}
+
+pub fn invalid_query() -> ApiError {
+    ApiError::new(
+        StatusCode::UNPROCESSABLE_ENTITY,
+        "invalid_query",
+        "The lookup parameters are not valid.",
+    )
+}
+
+pub fn invalid_upload() -> ApiError {
+    ApiError::bad_request(
+        "invalid_upload",
+        "Send one PDF with its Content-Length and a valid file name ending in .pdf.",
+    )
+}
+
+pub fn book_exists() -> ApiError {
+    ApiError::conflict(
+        "invalid_upload",
+        "A book with this file name is already in the library. Rename the file to add it again.",
+    )
+}
+
+pub fn export_in_progress() -> ApiError {
+    ApiError::conflict(
+        "download_in_progress",
+        "The library is already being exported. Try again when that download has finished.",
+    )
+}
+
+pub fn invalid_message() -> ApiError {
+    ApiError::invalid_field("invalid_body", "Messages are 1–2000 characters.", "message")
+}
+
+impl Failure {
+    /// The error this API answers with.
+    pub fn into_api(self, call: Call) -> ApiError {
+        let (status, code) = match self {
+            Self::Status { status, code } => (status, code),
+            // `unavailable` logs the source at error level: a wrong token says so.
+            other => return ApiError::unavailable(other),
+        };
+        match (status.as_u16(), call) {
+            (429, _) => ApiError::busy(),
+            // Every id was checked against the contract: a 400 means the service doesn't have it.
+            (400 | 404, Call::ById) => ApiError::not_found(),
+            (400, Call::Lookup) => invalid_query(),
+            (400, Call::Chat) => invalid_message(),
+            (400, Call::Upload) => invalid_upload(),
+            (409, Call::Upload) if code == "exists" => book_exists(),
+            (409, Call::ExportAll) => export_in_progress(),
+            (413, Call::Upload) => crate::routes::assets::too_large(),
+            _ => ApiError::unavailable(Self::Status { status, code }),
+        }
+    }
+}
+
+/// A file streaming from the service, read with an idle timeout.
+pub struct UpstreamBody {
+    /// The length the service declared.
+    pub length: Option<u64>,
+    pub chunks: BoxStream<'static, io::Result<Bytes>>,
+}
+
+fn body_stream(response: Response, idle: Duration) -> BoxStream<'static, io::Result<Bytes>> {
+    futures_util::stream::try_unfold(response, move |mut response| async move {
+        match tokio::time::timeout(idle, response.chunk()).await {
+            Err(_) => Err(io::Error::new(
+                io::ErrorKind::TimedOut,
+                "the RAG service stopped sending",
+            )),
+            Ok(Err(err)) => Err(io::Error::other(err.without_url())),
+            Ok(Ok(None)) => Ok(None),
+            Ok(Ok(Some(chunk))) => Ok(Some((chunk, response))),
+        }
+    })
+    .boxed()
+}
+
+impl Gateway {
+    pub fn new(settings: Option<&RagSettings>) -> Self {
+        let Some(settings) = settings else {
+            return Self { inner: None };
+        };
+        let http = reqwest::Client::builder()
+            .no_proxy()
+            .redirect(reqwest::redirect::Policy::none())
+            .retry(reqwest::retry::never())
+            .referer(false)
+            .connect_timeout(CONNECT_TIMEOUT)
+            .pool_idle_timeout(Duration::from_secs(30))
+            .user_agent(concat!("loreforge-gateway/", env!("CARGO_PKG_VERSION")))
+            .build()
+            .expect("a plain-HTTP client always builds");
+        let semaphore = |permits| Arc::new(Semaphore::new(permits));
+        Self {
+            inner: Some(Arc::new(Inner {
+                http,
+                base: settings.url.clone(),
+                token: settings.token.clone(),
+                max_upload_bytes: settings.max_upload_bytes,
+                chat_timeout: settings.chat_timeout,
+                light: semaphore(4),
+                lookups: semaphore(4),
+                images: semaphore(3),
+                foundry: semaphore(2),
+                export: semaphore(1),
+                chat: semaphore(1),
+                uploads: semaphore(1),
+            })),
+        }
+    }
+
+    pub fn is_configured(&self) -> bool {
+        self.inner.is_some()
+    }
+
+    fn inner(&self) -> Result<&Inner, ApiError> {
+        self.inner.as_deref().ok_or_else(not_configured)
+    }
+
+    /// The largest upload passed on, once configured.
+    pub fn max_upload_bytes(&self) -> Result<u64, ApiError> {
+        self.inner().map(|inner| inner.max_upload_bytes)
+    }
+
+    /// The module's status. Never fails: an unconfigured module answers without a network call,
+    /// and a service that doesn't answer properly is `reachable: false`.
+    pub async fn status(&self) -> RagStatusView {
+        let Some(inner) = self.inner.as_deref() else {
+            return upstream::unconfigured_status();
+        };
+        let max_upload_mb = inner.max_upload_bytes / MIB;
+        let fetched = tokio::time::timeout(STATUS_TIMEOUT, async {
+            let _permit = inner.light.acquire().await;
+            let bytes = inner.json(inner.get(&["api", "status"]), STATUS_TIMEOUT).await?;
+            Ok::<_, Failure>(upstream::parse::<upstream::Status>(&bytes)?)
+        })
+        .await;
+        match fetched {
+            Ok(Ok(status)) => status.into_view(max_upload_mb),
+            Ok(Err(Failure::Unauthorized)) => {
+                tracing::error!("the RAG service refused RAG_TOKEN: set the same token on both sides");
+                upstream::unreachable_status(max_upload_mb)
+            }
+            Ok(Err(err)) => {
+                tracing::warn!(error = %err, "the RAG service is unavailable");
+                upstream::unreachable_status(max_upload_mb)
+            }
+            Err(_) => {
+                tracing::warn!("the RAG service did not answer its status in time");
+                upstream::unreachable_status(max_upload_mb)
+            }
+        }
+    }
+
+    /// A lookup: `q` and `pick` are already validated.
+    pub async fn lookup(&self, q: &str, pick: Option<u8>) -> Result<RagLookupView, ApiError> {
+        let inner = self.inner()?;
+        let _permit = try_permit(&inner.lookups)?;
+        let mut url = inner.url(&["api", "ask"]);
+        url.query_pairs_mut().append_pair("q", q);
+        if let Some(pick) = pick {
+            url.query_pairs_mut().append_pair("pick", &pick.to_string());
+        }
+        let bytes = inner
+            .json(inner.request(Method::GET, url), LOOKUP_TIMEOUT)
+            .await
+            .map_err(|err| err.into_api(Call::Lookup))?;
+        let lookup: upstream::Lookup = upstream::parse(&bytes).map_err(unavailable)?;
+        Ok(lookup.into_view())
+    }
+
+    pub async fn entity(&self, id: &str) -> Result<RagEntityView, ApiError> {
+        let inner = self.inner()?;
+        let _permit = try_permit(&inner.lookups)?;
+        let bytes = inner
+            .json(inner.get(&["api", "entities", id]), LOOKUP_TIMEOUT)
+            .await
+            .map_err(|err| err.into_api(Call::ById))?;
+        upstream::parse::<upstream::Entity>(&bytes)
+            .and_then(upstream::Entity::into_view)
+            .map_err(unavailable)
+    }
+
+    /// The picture of an entity (its region, or one of its whole pages).
+    pub async fn entity_source(
+        &self,
+        id: &str,
+        page: Option<u32>,
+    ) -> Result<(UpstreamBody, OwnedSemaphorePermit), ApiError> {
+        let inner = self.inner()?;
+        let permit = try_owned_permit(&inner.images)?;
+        let mut url = inner.url(&["api", "entities", id, "source"]);
+        if let Some(page) = page {
+            url.query_pairs_mut().append_pair("page", &page.to_string());
+        }
+        let body = inner
+            .stream(inner.request(Method::GET, url), FILE_TIMEOUT, FILE_IDLE)
+            .await
+            .map_err(|err| err.into_api(Call::ById))?;
+        Ok((body, permit))
+    }
+
+    /// A whole page of a book.
+    pub async fn book_page(
+        &self,
+        id: &str,
+        page: u32,
+    ) -> Result<(UpstreamBody, OwnedSemaphorePermit), ApiError> {
+        let inner = self.inner()?;
+        let permit = try_owned_permit(&inner.images)?;
+        let page = page.to_string();
+        let body = inner
+            .stream(
+                inner.get(&["api", "books", id, "pages", &page]),
+                FILE_TIMEOUT,
+                FILE_IDLE,
+            )
+            .await
+            .map_err(|err| err.into_api(Call::ById))?;
+        Ok((body, permit))
+    }
+
+    /// An entity as a Foundry VTT document.
+    pub async fn foundry_entity(&self, id: &str) -> Result<(UpstreamBody, OwnedSemaphorePermit), ApiError> {
+        let inner = self.inner()?;
+        let permit = try_owned_permit(&inner.foundry)?;
+        let body = inner
+            .stream(
+                inner.get(&["api", "entities", id, "foundry"]),
+                FILE_TIMEOUT,
+                FILE_IDLE,
+            )
+            .await
+            .map_err(|err| err.into_api(Call::ById))?;
+        Ok((body, permit))
+    }
+
+    /// The whole library for Foundry VTT, one at a time.
+    pub async fn foundry_library(&self) -> Result<(UpstreamBody, OwnedSemaphorePermit), ApiError> {
+        let inner = self.inner()?;
+        let permit = inner
+            .export
+            .clone()
+            .try_acquire_owned()
+            .map_err(|_| export_in_progress())?;
+        let body = inner
+            .stream(
+                inner.get(&["api", "foundry", "library.zip"]),
+                EXPORT_TIMEOUT,
+                EXPORT_IDLE,
+            )
+            .await
+            .map_err(|err| err.into_api(Call::ExportAll))?;
+        Ok((body, permit))
+    }
+
+    /// One chat turn in the service's session `session`.
+    pub async fn chat(&self, session: &str, message: &str) -> Result<RagTurnView, ApiError> {
+        let inner = self.inner()?;
+        let _permit = try_permit(&inner.chat)?;
+        let body = serde_json::json!({"session_id": session, "message": message});
+        let bytes = inner
+            .json(
+                inner
+                    .request(Method::POST, inner.url(&["api", "chat"]))
+                    .header(header::CONTENT_TYPE, "application/json")
+                    .body(body.to_string()),
+                inner.chat_timeout,
+            )
+            .await
+            .map_err(|err| err.into_api(Call::Chat))?;
+        upstream::turn(&bytes).map_err(unavailable)
+    }
+
+    /// Forgets a conversation's history (idempotent).
+    pub async fn forget(&self, session: &str) -> Result<(), ApiError> {
+        let inner = self.inner()?;
+        let _permit = try_permit(&inner.light)?;
+        let request = inner.request(Method::DELETE, inner.url(&["api", "chat", "sessions", session]));
+        inner
+            .json(request, LIGHT_TIMEOUT)
+            .await
+            .map(drop)
+            .map_err(|err| err.into_api(Call::Forget))
+    }
+
+    /// Whether the service would take a book of `size` bytes named `name` now.
+    pub async fn check_upload(&self, name: &str, size: u64) -> Result<(), ApiError> {
+        let inner = self.inner()?;
+        let _permit = try_permit(&inner.light)?;
+        inner.preflight(name, size).await
+    }
+
+    /// Streams a book to the service: `body` must be exactly `length` bytes of PDF. `name` and
+    /// `length` are already validated.
+    pub async fn upload(&self, name: &str, length: u64, body: Body) -> Result<RagJobView, ApiError> {
+        let inner = self.inner()?;
+        let _permit = try_permit(&inner.uploads)?;
+        // Ask first, so a refused upload doesn't stream the whole file.
+        inner.preflight(name, length).await?;
+
+        let watch = Arc::new(UploadWatch::default());
+        let stream = upload_stream(body, length, watch.clone());
+        let request = inner
+            .request(Method::PUT, inner.url(&["api", "books", name]))
+            .header(header::CONTENT_TYPE, "application/pdf")
+            .header(header::CONTENT_LENGTH, HeaderValue::from(length))
+            .body(reqwest::Body::wrap_stream(stream));
+        let answered = async {
+            let response = inner.send(request).await?;
+            read_capped(response, MAX_JSON).await
+        };
+        let answer_deadline = async {
+            watch.done.notified().await;
+            tokio::time::sleep(UPLOAD_ANSWER).await;
+        };
+        let outcome = tokio::select! {
+            outcome = answered => outcome,
+            () = answer_deadline => Err(Failure::Timeout),
+        };
+        // Why the body stopped decides first: the service may have answered while it was cut off.
+        if let Some(stop) = watch.stop() {
+            return Err(match stop {
+                Stop::TooLong => crate::routes::assets::too_large(),
+                Stop::NotPdf | Stop::Short | Stop::Stalled | Stop::ClientGone => invalid_upload(),
+            });
+        }
+        let bytes = outcome.map_err(|err| err.into_api(Call::Upload))?;
+        upstream::parse::<upstream::Job>(&bytes)
+            .and_then(upstream::Job::into_view)
+            .map_err(unavailable)
+    }
+
+    pub async fn jobs(&self) -> Result<Vec<RagJobView>, ApiError> {
+        let inner = self.inner()?;
+        let _permit = try_permit(&inner.light)?;
+        let bytes = inner
+            .json(inner.get(&["api", "jobs"]), LIGHT_TIMEOUT)
+            .await
+            .map_err(|err| err.into_api(Call::Jobs))?;
+        upstream::parse::<upstream::Jobs>(&bytes)
+            .map(upstream::Jobs::into_view)
+            .map_err(unavailable)
+    }
+
+    pub async fn job(&self, id: &str) -> Result<RagJobView, ApiError> {
+        let inner = self.inner()?;
+        let _permit = try_permit(&inner.light)?;
+        let bytes = inner
+            .json(inner.get(&["api", "jobs", id]), LIGHT_TIMEOUT)
+            .await
+            .map_err(|err| err.into_api(Call::ById))?;
+        upstream::parse::<upstream::Job>(&bytes)
+            .and_then(upstream::Job::into_view)
+            .map_err(unavailable)
+    }
+}
+
+fn unavailable(err: Malformed) -> ApiError {
+    ApiError::unavailable(Failure::Malformed(err))
+}
+
+fn try_permit(semaphore: &Semaphore) -> Result<tokio::sync::SemaphorePermit<'_>, ApiError> {
+    semaphore.try_acquire().map_err(|_| ApiError::busy())
+}
+
+fn try_owned_permit(semaphore: &Arc<Semaphore>) -> Result<OwnedSemaphorePermit, ApiError> {
+    semaphore
+        .clone()
+        .try_acquire_owned()
+        .map_err(|_| ApiError::busy())
+}
+
+impl Inner {
+    /// `base` with `segments` appended, each percent-encoded.
+    fn url(&self, segments: &[&str]) -> Url {
+        let mut url = self.base.clone();
+        if let Ok(mut path) = url.path_segments_mut() {
+            path.pop_if_empty().extend(segments);
+        }
+        url
+    }
+
+    fn request(&self, method: Method, url: Url) -> RequestBuilder {
+        self.http.request(method, url).bearer_auth(self.token.expose())
+    }
+
+    fn get(&self, segments: &[&str]) -> RequestBuilder {
+        self.request(Method::GET, self.url(segments))
+    }
+
+    /// Sends a request; a success is returned as is, anything else becomes a [`Failure`].
+    async fn send(&self, request: RequestBuilder) -> Result<Response, Failure> {
+        let response = request.send().await.map_err(Failure::transport)?;
+        let status = response.status();
+        if status.is_success() {
+            return Ok(response);
+        }
+        if status == StatusCode::UNAUTHORIZED {
+            return Err(Failure::Unauthorized);
+        }
+        let code = read_capped(response, MAX_ERROR)
+            .await
+            .ok()
+            .and_then(|bytes| upstream::parse::<upstream::ErrorBody>(&bytes).ok())
+            .map(|body| body.error.chars().take(64).collect())
+            .unwrap_or_default();
+        Err(Failure::Status { status, code })
+    }
+
+    /// A JSON call: the whole exchange within `timeout`, the answer at most 8 MiB.
+    async fn json(&self, request: RequestBuilder, timeout: Duration) -> Result<Bytes, Failure> {
+        tokio::time::timeout(timeout, async {
+            let response = self.send(request).await?;
+            read_capped(response, MAX_JSON).await
+        })
+        .await
+        .map_err(|_| Failure::Timeout)?
+    }
+
+    /// A file: the headers within `timeout`, then chunks at most `idle` apart.
+    async fn stream(
+        &self,
+        request: RequestBuilder,
+        timeout: Duration,
+        idle: Duration,
+    ) -> Result<UpstreamBody, Failure> {
+        let response = tokio::time::timeout(timeout, self.send(request))
+            .await
+            .map_err(|_| Failure::Timeout)??;
+        Ok(UpstreamBody {
+            length: response.content_length(),
+            chunks: body_stream(response, idle),
+        })
+    }
+
+    async fn preflight(&self, name: &str, size: u64) -> Result<(), ApiError> {
+        let body = serde_json::json!({"name": name, "size": size});
+        let request = self
+            .request(Method::POST, self.url(&["api", "books", "preflight"]))
+            .header(header::CONTENT_TYPE, "application/json")
+            .body(body.to_string());
+        self.json(request, LIGHT_TIMEOUT)
+            .await
+            .map(drop)
+            .map_err(|err| err.into_api(Call::Upload))
+    }
+}
+
+/// Reads a whole answer of at most `cap` bytes.
+async fn read_capped(mut response: Response, cap: u64) -> Result<Bytes, Failure> {
+    if response.content_length().is_some_and(|length| length > cap) {
+        return Err(Failure::TooLarge);
+    }
+    let mut body = Vec::new();
+    while let Some(chunk) = response.chunk().await.map_err(Failure::transport)? {
+        if (body.len() + chunk.len()) as u64 > cap {
+            return Err(Failure::TooLarge);
+        }
+        body.extend_from_slice(&chunk);
+    }
+    Ok(Bytes::from(body))
+}
+
+// ---- uploads ------------------------------------------------------------------------------------
+
+/// Why an upload's body stopped before its end.
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+enum Stop {
+    /// More bytes than its Content-Length.
+    TooLong,
+    /// Fewer bytes than its Content-Length.
+    Short,
+    /// It doesn't start with `%PDF-`.
+    NotPdf,
+    /// The browser paused too long.
+    Stalled,
+    /// The browser's connection failed.
+    ClientGone,
+}
+
+/// Shared between the body stream (which the HTTP client polls) and the handler.
+#[derive(Default)]
+struct UploadWatch {
+    stop: Mutex<Option<Stop>>,
+    /// Signalled when the whole body was sent.
+    done: Notify,
+}
+
+impl UploadWatch {
+    fn stop(&self) -> Option<Stop> {
+        *self
+            .stop
+            .lock()
+            .unwrap_or_else(std::sync::PoisonError::into_inner)
+    }
+
+    /// Records why the body stopped (the first reason wins) as the stream's error.
+    fn fail(&self, stop: Stop) -> io::Error {
+        let mut slot = self
+            .stop
+            .lock()
+            .unwrap_or_else(std::sync::PoisonError::into_inner);
+        slot.get_or_insert(stop);
+        io::Error::other(format!("the upload stopped: {stop:?}"))
+    }
+}
+
+const PDF_MAGIC: &[u8] = b"%PDF-";
+
+struct UploadState {
+    data: axum::body::BodyDataStream,
+    declared: u64,
+    seen: u64,
+    watch: Arc<UploadWatch>,
+}
+
+/// The browser's body, passed on chunk by chunk: never more than `declared` bytes (the request's
+/// Content-Length, already within the limit), starting with `%PDF-`, with no long pauses.
+fn upload_stream(
+    body: Body,
+    declared: u64,
+    watch: Arc<UploadWatch>,
+) -> impl futures_util::Stream<Item = io::Result<Bytes>> + Send + 'static {
+    let state = UploadState {
+        data: body.into_data_stream(),
+        declared,
+        seen: 0,
+        watch,
+    };
+    futures_util::stream::try_unfold(state, |mut state| async move {
+        let chunk = match tokio::time::timeout(UPLOAD_IDLE, state.data.next()).await {
+            Err(_) => return Err(state.watch.fail(Stop::Stalled)),
+            Ok(None) => {
+                if state.seen < state.declared {
+                    return Err(state.watch.fail(Stop::Short));
+                }
+                state.watch.done.notify_one();
+                return Ok(None);
+            }
+            Ok(Some(Err(_))) => return Err(state.watch.fail(Stop::ClientGone)),
+            Ok(Some(Ok(chunk))) => chunk,
+        };
+        let start = state.seen;
+        state.seen += chunk.len() as u64;
+        if state.seen > state.declared {
+            return Err(state.watch.fail(Stop::TooLong));
+        }
+        // The first five bytes, wherever the chunks split them.
+        let checked = usize::try_from(start).unwrap_or(usize::MAX);
+        if checked < PDF_MAGIC.len() {
+            let expected = &PDF_MAGIC[checked..];
+            let n = expected.len().min(chunk.len());
+            if chunk[..n] != expected[..n] {
+                return Err(state.watch.fail(Stop::NotPdf));
+            }
+        }
+        Ok(Some((chunk, state)))
+    })
+}

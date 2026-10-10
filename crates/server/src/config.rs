@@ -27,6 +27,12 @@ pub const ENV_VARS: &[&str] = &[
     "RUST_LOG",
 ];
 
+/// The environment variables of optional modules compiled in (feature `rag`).
+#[cfg(feature = "rag")]
+const MODULE_ENV_VARS: &[&str] = crate::rag::config::ENV_VARS;
+#[cfg(not(feature = "rag"))]
+const MODULE_ENV_VARS: &[&str] = &[];
+
 #[derive(Debug, Clone)]
 pub struct Config {
     pub data_dir: PathBuf,
@@ -44,6 +50,9 @@ pub struct Config {
     pub log_format: LogFormat,
     /// Validated `RUST_LOG` directives (default `info`).
     pub log_filter: String,
+    /// The Sourcebooks module: `None` unless `RAG_URL` and `RAG_TOKEN` are set.
+    #[cfg(feature = "rag")]
+    pub rag: Option<crate::rag::config::RagSettings>,
 }
 
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
@@ -72,7 +81,7 @@ const MB: u64 = 1024 * 1024;
 
 impl Config {
     pub fn from_env() -> Result<Self, ConfigError> {
-        for &name in ENV_VARS {
+        for &name in ENV_VARS.iter().chain(MODULE_ENV_VARS) {
             if let Err(std::env::VarError::NotUnicode(_)) = std::env::var(name) {
                 return Err(ConfigError::new(name, "must be valid UTF-8"));
             }
@@ -143,6 +152,8 @@ impl Config {
             trusted_proxies,
             log_format,
             log_filter,
+            #[cfg(feature = "rag")]
+            rag: crate::rag::config::from_lookup(&var)?,
         })
     }
 

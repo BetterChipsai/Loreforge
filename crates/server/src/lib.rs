@@ -14,6 +14,8 @@ pub mod http;
 pub mod jobs;
 pub mod maps;
 pub mod openapi;
+#[cfg(feature = "rag")]
+pub mod rag;
 pub mod repo;
 pub mod routes;
 #[cfg(feature = "dev-tools")]

@@ -27,7 +27,7 @@ pub fn api() -> OpenApiRouter<AppState> {
 }
 
 fn v1() -> OpenApiRouter<AppState> {
-    OpenApiRouter::new()
+    let router = OpenApiRouter::new()
         .merge(health::router())
         .merge(auth::router())
         .merge(account::router())
@@ -41,5 +41,9 @@ fn v1() -> OpenApiRouter<AppState> {
         .merge(search::router())
         .merge(home::router())
         .merge(tags::router())
-        .merge(admin::router())
+        .merge(admin::router());
+    // The optional Sourcebooks module (feature `rag`).
+    #[cfg(feature = "rag")]
+    let router = router.merge(crate::rag::routes::router());
+    router
 }

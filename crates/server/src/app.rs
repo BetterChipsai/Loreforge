@@ -53,6 +53,9 @@ pub struct AppState {
     pub derive: DeriveJobs,
     /// One backup or export at a time: each holds a copy of the campaign on disk (ADR-128).
     pub admin_downloads: Arc<Semaphore>,
+    /// The Sourcebooks module's client for the RAG service (off unless `RAG_URL` is set).
+    #[cfg(feature = "rag")]
+    pub rag: crate::rag::Gateway,
 }
 
 impl AppState {
@@ -68,6 +71,8 @@ impl AppState {
     ) -> Self {
         let assets = AssetStore::new(&config.data_dir);
         let map_store = MapStore::new(&config.data_dir);
+        #[cfg(feature = "rag")]
+        let rag = crate::rag::Gateway::new(config.rag.as_ref());
         let state = Self {
             assets,
             images: Arc::new(Semaphore::new(1)),
@@ -83,6 +88,8 @@ impl AppState {
             setup: Arc::new(SetupGate::default()),
             limits: Arc::new(RateLimits::new(rate_limits)),
             passwords: Passwords::new(),
+            #[cfg(feature = "rag")]
+            rag,
         };
         // The workers for map uploads and derived data; they stop with the server.
         MapJobs::start(&state);
