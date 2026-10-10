@@ -19,6 +19,8 @@ path = "src/lib.rs"
 default = []
 # Developer-only commands such as `seed-demo`. Not enabled in the release Docker image.
 dev-tools = []
+# The optional, DM-only Sourcebooks module: a gateway to the RAG service at RAG_URL.
+rag = ["loreforge-domain/rag", "dep:reqwest"]
 
 [dependencies]
 loreforge-domain = { workspace = true, features = ["openapi"] }
@@ -53,6 +55,7 @@ image.workspace = true
 fast_image_resize.workspace = true
 tempfile.workspace = true
 http-body-util.workspace = true
+reqwest = { workspace = true, optional = true }
 
 [dev-dependencies]
 tempfile.workspace = true

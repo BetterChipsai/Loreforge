@@ -64,6 +64,9 @@ proptest = "1.11.0"
 tar = { version = "0.4", default-features = false }
 tempfile = "3"
 http-body-util = "0.1"
+# The Sourcebooks gateway's client for the RAG service (feature `rag`): plain HTTP/1 on the internal
+# network, streamed bodies. No TLS, no system proxy, no cookies.
+reqwest = { version = "0.13.5", default-features = false, features = ["stream"] }
 
 [workspace.lints.rust]
 unsafe_code = "forbid"
@@ -135,3 +138,7 @@ lto = false
 codegen-units = 16
 incremental = true
 strip = false
+
+# The same, built with the Sourcebooks module (`--features rag`), for its end-to-end tests.
+[profile.e2e-rag]
+inherits = "e2e"

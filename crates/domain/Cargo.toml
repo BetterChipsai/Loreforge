@@ -11,6 +11,8 @@ publish.workspace = true
 default = []
 # Derives utoipa::ToSchema on view DTOs so the server can publish them in its OpenAPI document.
 openapi = ["dep:utoipa"]
+# The optional, DM-only Sourcebooks module (its grant and view DTOs).
+rag = []
 
 # This crate must never depend on axum, sqlx or tokio (see deny.toml and tests/purity.rs).
 [dependencies]
