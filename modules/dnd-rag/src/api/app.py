@@ -114,10 +114,17 @@ class LlmProbe:
 def _pdf_path(cfg: Config, rel: str) -> Path:
     """The PDF for an index path (from the index, never from the request), confined to the
     PDF dir. 404 if it is gone from disk."""
+    gone = not_found("The book's PDF is not in the library any more.")
     root = cfg.pdf_dir.resolve()
-    path = (root / rel).resolve()
-    if root not in path.parents or not path.is_file():
-        raise not_found("The book's PDF is not in the library any more.")
+    try:
+        # both sides resolved: `..`, an absolute path and a symlink pointing out all land
+        # outside `root`
+        path = (root / rel).resolve()
+        inside = path != root and path.is_relative_to(root) and path.is_file()
+    except (OSError, RuntimeError, ValueError):       # a symlink loop, a NUL byte, …
+        raise gone from None
+    if not inside:
+        raise gone
     return path
 
 
