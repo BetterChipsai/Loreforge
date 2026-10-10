@@ -63,6 +63,14 @@ jobs:
       - name: Definition of done
         run: cargo xtask ci
 
+      # rust-cache archives target/ and ~/.cargo after the last step, which needs free space of its
+      # own; the Docker images and build cache from the steps above are no longer needed.
+      - name: Make room for the cache upload
+        if: always()
+        run: |
+          docker system prune --all --force > /dev/null
+          df -h /
+
   # The optional Sourcebooks module (ADR-133): its Python tests in Docker, the default-feature test
   # suite, the browser tests with the module, the image built with it, and the compose profile.
   sourcebooks:
@@ -105,3 +113,11 @@ jobs:
 
       - name: Sourcebooks checks
         run: cargo xtask rag-ci
+
+      # rust-cache archives target/ and ~/.cargo after the last step, which needs free space of its
+      # own; the Docker images and build cache from the steps above are no longer needed.
+      - name: Make room for the cache upload
+        if: always()
+        run: |
+          docker system prune --all --force > /dev/null
+          df -h /
