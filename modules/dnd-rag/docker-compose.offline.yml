@@ -1,6 +1,0 @@
-# Offline-enforcement override: `docker compose -f docker-compose.yml
-# -f docker-compose.offline.yml run --rm --no-deps app rag eval`.
-# network_mode:none gives the container NO network — proves the system is airgapped.
-services:
-  app:
-    network_mode: none
