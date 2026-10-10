@@ -86,6 +86,7 @@ def test_framework_errors_have_the_contract_shape(client):
                                                  "message": "The request body is not valid JSON."}
     r = client.get("/api/chat", headers=AUTH)
     assert r.status_code == 405 and r.json()["error"] == "method_not_allowed"
+    assert r.headers["allow"] == "POST"                           # the contract promises it
 
 
 def test_the_app_refuses_to_exist_without_a_token(tmp_path):
