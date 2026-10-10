@@ -1,0 +1,211 @@
+"""Ingest jobs: the queue (FIFO, 8 waiting, last 50 kept, statuses and times), the job API, and
+the real job — an incremental ingest of the uploaded file followed by a snapshot swap — on a
+PDF drawn in the test (fake embedder, no models)."""
+from __future__ import annotations
+
+import threading
+import time
+
+import pytest
+
+from src.api.jobs import JOB_ID, KEEP, MAX_QUEUED, JobFailed, JobQueue, QueueFull
+from src.index import db
+from tests._api import api_config, con_app, library, make_app, pdf_bytes, serve
+
+
+def _wait(pred, timeout: float = 15.0) -> None:
+    end = time.monotonic() + timeout
+    while not pred():
+        assert time.monotonic() < end, "timed out"
+        time.sleep(0.01)
+
+
+def _done(q: JobQueue, jid: str) -> bool:
+    return q.get(jid)["status"] in ("done", "error")
+
+
+def test_the_contract_limits():
+    assert (MAX_QUEUED, KEEP) == (8, 50)
+
+
+def test_jobs_run_one_at_a_time_in_order():
+    order, gate = [], threading.Event()
+    running = []
+
+    def runner(job):
+        running.append(job.id)
+        assert len(running) - len(order) == 1          # never two at once
+        gate.wait(5)
+        order.append(job.files[0])
+        return {"entities": len(order)}
+
+    q = JobQueue(runner)
+    q.start()
+    try:
+        ids = [q.submit(q.reserve(), [f"b{n}.pdf"])["id"] for n in range(4)]
+        _wait(lambda: q.running_id() == ids[0])
+        assert q.queued() == 3
+        gate.set()
+        _wait(lambda: all(_done(q, i) for i in ids))
+        assert order == ["b0.pdf", "b1.pdf", "b2.pdf", "b3.pdf"]
+        assert [q.get(i)["entities"] for i in ids] == [1, 2, 3, 4]
+        assert q.running_id() is None and q.queued() == 0
+    finally:
+        gate.set()
+        q.stop()
+
+
+def test_at_most_eight_wait():
+    q = JobQueue(lambda job: {})                       # not started: nothing leaves the queue
+    for n in range(MAX_QUEUED):
+        q.submit(q.reserve(), [f"{n}.pdf"])
+    assert not q.has_room()
+    with pytest.raises(QueueFull):
+        q.reserve()
+
+
+def test_a_released_reservation_frees_its_slot_once():
+    q = JobQueue(lambda job: {}, max_queued=1)
+    res = q.reserve()
+    with pytest.raises(QueueFull):
+        q.reserve()
+    q.release(res)
+    q.release(res)                                     # idempotent
+    q.release(q.reserve())
+    assert q.has_room()
+    with pytest.raises(RuntimeError):
+        q.submit(res, ["x.pdf"])                       # a used reservation can't be submitted
+
+
+def test_statuses_times_and_errors():
+    clock = [1_000]
+
+    def tick() -> int:
+        clock[0] += 1000
+        return clock[0]
+
+    def runner(job):
+        if job.files[0] == "broken.pdf":
+            raise JobFailed("The PDF could not be opened.")
+        if job.files[0] == "crash.pdf":
+            raise KeyError("internal detail")
+        return {"entities": 7, "duplicate_of": "Original.pdf"}
+
+    q = JobQueue(runner, clock_ms=tick)
+    queued = q.submit(q.reserve(), ["good.pdf"])
+    assert queued["status"] == "queued" and queued["created_at"] == 2000
+    assert queued["entities"] is None and queued["error"] is None and queued["finished_at"] is None
+    bad = q.submit(q.reserve(), ["broken.pdf"])["id"]
+    crash = q.submit(q.reserve(), ["crash.pdf"])["id"]
+    q.start()
+    try:
+        _wait(lambda: all(_done(q, i) for i in (queued["id"], bad, crash)))
+    finally:
+        q.stop()
+    good = q.get(queued["id"])
+    assert good["status"] == "done" and good["entities"] == 7 and good["error"] is None
+    assert good["finished_at"] > good["created_at"] and good["duplicate_of"] == "Original.pdf"
+    assert q.get(bad) | {"finished_at": 0} == {
+        "id": bad, "status": "error", "files": ["broken.pdf"], "entities": None,
+        "error": "The PDF could not be opened.", "created_at": 3000, "finished_at": 0,
+        "duplicate_of": None}
+    assert q.get(crash)["error"] == "The ingest failed unexpectedly."     # no internals leak
+    assert JOB_ID.fullmatch(good["id"])
+
+
+def test_the_last_50_are_kept_newest_first():
+    q = JobQueue(lambda job: {"entities": 1}, max_queued=100)
+    q.start()
+    try:
+        ids = []
+        for n in range(60):
+            ids.append(q.submit(q.reserve(), [f"{n}.pdf"])["id"])
+        _wait(lambda: _done(q, ids[-1]))
+    finally:
+        q.stop()
+    listed = q.recent()
+    assert len(listed) == KEEP
+    assert [j["id"] for j in listed] == list(reversed(ids))[:KEEP]
+    assert q.get(ids[0]) is None
+
+
+# --- the job API --------------------------------------------------------------------------
+def test_job_endpoints(tmp_path):
+    con = db.connect(tmp_path / "idx")
+    gate = threading.Event()
+    app = con_app(api_config(tmp_path), con, job_runner=lambda job: gate.wait(10) and {
+        "entities": 3})
+    with serve(app) as client:
+        assert client.get("/api/jobs").json() == {"jobs": []}
+        job = client.put("/api/books/One.pdf", content=pdf_bytes()).json()
+        _wait(lambda: client.get("/api/status").json()["ingest"]["running"] == job["id"])
+        second = client.put("/api/books/Two.pdf", content=pdf_bytes()).json()
+        status = client.get("/api/status").json()["ingest"]
+        assert status == {"running": job["id"], "queued": 1}
+        assert [j["id"] for j in client.get("/api/jobs").json()["jobs"]] == [second["id"],
+                                                                            job["id"]]
+        assert client.get(f"/api/jobs/{job['id']}").json()["status"] == "running"
+        gate.set()
+        _wait(lambda: client.get(f"/api/jobs/{second['id']}").json()["status"] == "done")
+        assert client.get(f"/api/jobs/{job['id']}").json()["entities"] == 3
+        r = client.get("/api/jobs/0123456789abcdef")
+        assert r.status_code == 404 and r.json()["error"] == "not_found"
+        for bad in ("XYZ", "0123", "0123456789abcdefg", "../etc"):
+            r = client.get(f"/api/jobs/{bad}")
+            assert r.status_code in (400, 404) and r.json()["error"] in ("invalid", "not_found")
+        assert client.get("/api/jobs/0123456789ABCDEF").json()["error"] == "invalid"
+    con.close()
+
+
+# --- the real job: ingest the upload, then swap the snapshot ---------------------------------
+_PROSE = "\n".join([
+    "The lantern keepers of the marsh road walk out at night.",
+    "They carry a lantern on a long pole and sing to the",
+    "travellers on the road. When a cart is stuck in the mud,",
+    "the keepers help to pull it out, and they ask for a song",
+    "in return. Nobody knows where the keepers sleep by day,",
+    "but every inn along the road keeps a bowl of soup for them.",
+])
+
+
+def test_an_uploaded_book_is_ingested_and_becomes_searchable(tmp_path, monkeypatch):
+    from src.index import ingest
+
+    lib = library(tmp_path, monkeypatch)
+    lib.cfg.ingest.image_page_parser = lib.cfg.ingest.image_page_fallback = "ocr"
+    monkeypatch.setattr(ingest, "embedder", lambda _cfg: lib.emb)
+    app = make_app(lib)
+    holder = app.state.rag.holder
+    with serve(app) as client:
+        first = holder._current
+        before = client.get("/api/status").json()["stats"]
+        job = client.put("/api/books/Lantern%20Keepers.pdf",
+                         content=pdf_bytes(pages=2, text=_PROSE)).json()
+        _wait(lambda: client.get(f"/api/jobs/{job['id']}").json()["status"] in ("done",
+                                                                                   "error"))
+        done = client.get(f"/api/jobs/{job['id']}").json()
+        assert done["status"] == "done", done
+        assert isinstance(done["entities"], int) and done["finished_at"] >= done["created_at"]
+        after = client.get("/api/status").json()["stats"]
+        assert after["files"] == before["files"] + 1         # served from the new snapshot
+        assert holder._current is not first and first._closed   # the old one is released
+        con = db.connect(lib.cfg.index_dir)
+        assert db.file_sha(con, "Lantern Keepers.pdf") is not None
+        con.close()
+
+
+def test_a_pdf_that_fails_to_ingest_is_a_job_error(tmp_path, monkeypatch):
+    from src.index import ingest
+
+    lib = library(tmp_path, monkeypatch)
+    lib.cfg.ingest.image_page_parser = lib.cfg.ingest.image_page_fallback = "ocr"
+    monkeypatch.setattr(ingest, "embedder", lambda _cfg: lib.emb)
+    app = make_app(lib)
+    with serve(app) as client:
+        job = client.put("/api/books/Broken%20Scan.pdf",
+                         content=b"%PDF-1.4\nthis is not really a pdf\n").json()
+        _wait(lambda: client.get(f"/api/jobs/{job['id']}").json()["status"] in ("done",
+                                                                                   "error"))
+        failed = client.get(f"/api/jobs/{job['id']}").json()
+        assert failed["status"] == "error" and failed["error"] and failed["entities"] is None
+        assert client.get("/api/status").json()["ready"] is True    # still serving

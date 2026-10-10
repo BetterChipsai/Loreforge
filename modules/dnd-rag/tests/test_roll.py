@@ -858,20 +858,24 @@ def test_a_question_back_is_clarify_and_a_refusal_stays_not_found(make_con):
         assert R.roll_turn(cfg, con, s, msg, rng=FixedRng()).outcome == "not_found", msg
 
 
-def test_api_chat_dispatches_rolls_and_keeps_the_session(library, monkeypatch):
-    import json
+def test_api_chat_dispatches_rolls_and_keeps_the_session(library, tmp_path):
+    from tests._api import SID, api_config, con_app, serve
 
-    import src.api.app as api
     lib = library
-    monkeypatch.setattr(api, "_index", lambda: (SimpleNamespace(con=lib.con), None))
-    monkeypatch.setattr(api, "_chats", {})
-    out = json.loads(api.api_chat(api.ChatReq(message="roll on the desert weather table")).body)
-    assert out["mode"] == "roll" and out["outcome"] == "hit" and out["value_source"] == "rng"
-    assert out["table"]["id"] == lib.desert.id and out["rows"][0]["text"].startswith("Weather ")
-    again = json.loads(api.api_chat(api.ChatReq(message="I rolled a 3 on it",
-                                                session_id=out["session_id"])).body)
-    assert again["outcome"] == "hit" and again["rows"][0]["text"] == "Weather 3."
-    assert api._chats[out["session_id"]].last_rolled_id == lib.desert.id
+    app = con_app(api_config(tmp_path), lib.con)
+    with serve(app) as client:
+        out = client.post("/api/chat", json={"session_id": SID,
+                                             "message": "roll on the desert weather table"})
+        out = out.json()
+        assert out["mode"] == "roll" and out["outcome"] == "hit" and out["value_source"] == "rng"
+        assert out["table"]["id"] == lib.desert.id
+        assert out["rows"][0]["text"].startswith("Weather ")
+        assert out["source"] == {"entity_id": lib.desert.id, "page": 12}
+        again = client.post("/api/chat", json={"session_id": SID,
+                                               "message": "I rolled a 3 on it"}).json()
+        assert again["outcome"] == "hit" and again["rows"][0]["text"] == "Weather 3."
+        with app.state.rag.sessions.turn(SID) as session:
+            assert session.last_rolled_id == lib.desert.id
 
 
 def test_cli_chat_rolls_without_loading_the_index(library, tmp_path, monkeypatch):
@@ -909,18 +913,24 @@ def test_cli_labels_the_fragment_and_the_table_shown_instead(make_con, monkeypat
 
 def test_api_source_renders_the_page_a_row_is_on(make_con, tmp_path, monkeypatch):
     import src.answer.crops as crops
-    import src.api.app as api
+    from tests._api import api_config, con_app, serve
+
     t = _table("Long Table", [(i, i, f"Row {i}.") for i in range(1, 21)], "1d20", pages=(5, 6))
     t.bbox = (1.0, 2.0, 3.0, 4.0)
-    make_con([t])                                      # the first index: idx0
-    cfg = Config()
-    cfg.root = tmp_path
-    cfg.paths.index_dir = "idx0"
-    monkeypatch.setattr(api, "_cfg", cfg)
+    con = make_con([t])
+    cfg = api_config(tmp_path)
+    cfg.pdf_dir.mkdir(parents=True)
+    (cfg.pdf_dir / "book.pdf").write_bytes(b"%PDF-1.4\n")
     calls = []
     monkeypatch.setattr(crops, "render_crop_png",
                         lambda pdf, page, bbox=None, dpi=0: calls.append((page, bbox)) or b"png")
-    for page in (6, 99, None):                         # a page not the entity's: its first page
-        assert api.api_source(t.id, page=page).body == b"png"
-    assert calls == [(6, None), (5, t.bbox), (5, t.bbox)]   # the region crop is first-page only
-    assert api.api_source("no-such-id").status_code == 404
+    with serve(con_app(cfg, con)) as client:
+        url = f"/api/entities/{t.id}/source"
+        assert client.get(url, params={"page": 6}).content == b"png"   # the page a row is on
+        assert client.get(url).content == b"png"                       # the region crop
+        assert calls == [(6, None), (5, t.bbox)]       # the region crop is first-page only
+        # a page that is not one of the entity's is no fallback any more: 404
+        assert client.get(url, params={"page": 99}).json()["error"] == "not_found"
+        assert client.get("/api/entities/no-such-id/source").status_code == 404
+        assert client.get("/api/entities/Bad_Id/source").status_code == 400
+    assert len(calls) == 2

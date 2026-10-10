@@ -349,8 +349,14 @@ def to_foundry_table(ent: Entity) -> tuple[dict, list[str]]:
     return doc, []
 
 
+# the kinds to_foundry_document maps; every other kind has no Foundry document
+EXPORTABLE_KINDS = frozenset({"creature", "spell", "item", "table"})
+
+
 def to_foundry_document(ent: Entity) -> tuple[dict | None, list[str]]:
     """Dispatch by kind: creature->NPC actor, spell->spell item, item->item, table->RollTable."""
+    if ent.kind not in EXPORTABLE_KINDS:
+        return None, [f"{ent.kind} not exported to Foundry"]
     if ent.kind == "creature":
         return to_foundry_actor(ent)
     if ent.kind == "spell":

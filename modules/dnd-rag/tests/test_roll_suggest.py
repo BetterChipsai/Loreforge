@@ -4,7 +4,6 @@ SQLite index, a fixed RNG, the suggestion result built directly — no LLM, no e
 """
 from __future__ import annotations
 
-import json
 from io import StringIO
 from types import SimpleNamespace
 
@@ -300,33 +299,34 @@ def test_a_top_table_with_gaps_is_rolled_and_a_gap_says_so(make_con):
     assert res.outcome == "hit" and res.rows[0].text == "Row 12."
 
 
-def test_api_chat_returns_the_cards_and_the_roll(make_con, monkeypatch):
+def test_api_chat_returns_the_cards_and_the_roll(make_con, tmp_path, monkeypatch):
     import src.answer.suggest as suggest
-    import src.api.app as api
+    from tests._api import SID, api_config, con_app, serve
 
     tavern, jungle, junk = _rumours(TAVERN, "-a"), _rumours(JUNGLE, "-b"), _junk()
     con = make_con([tavern, jungle, junk])
-    monkeypatch.setattr(api, "_index", lambda: (SimpleNamespace(con=con), None))
-    monkeypatch.setattr(api, "_chats", {})
     monkeypatch.setattr(suggest, "suggest_turn",
                         lambda cfg, idx, session, message: _suggested(session, tavern, jungle,
                                                                       junk))
     monkeypatch.setattr(R.secrets, "SystemRandom", lambda: FixedRng(37))
-    out = json.loads(api.api_chat(api.ChatReq(message=S2)).body)
-    assert out["mode"] == "suggestion" and len(out["suggestions"]) == 3
-    assert [x["needs_review"] for x in out["suggestions"]] == [False, False, True]
-    roll = out["roll"]
-    assert roll["outcome"] == "hit" and roll["rows"][0]["text"] == f"{TAVERN} rumour 37."
-    assert roll["table"]["id"] == tavern.id and roll["alternatives"][0]["card"] == 2
-    assert "has the same name" in roll["lead"]
-    nxt = json.loads(api.api_chat(api.ChatReq(message="roll the 2nd one",
-                                              session_id=out["session_id"])).body)
-    assert nxt["mode"] == "roll" and nxt["rows"][0]["text"] == f"{JUNGLE} rumour 37."
-    out = json.loads(api.api_chat(api.ChatReq(message="suggest a tavern rumours table")).body)
-    assert out["mode"] == "suggestion" and out["roll"] is None
-    # X3: a bare 'roll it' in a new chat is a question back, not an error
-    out = json.loads(api.api_chat(api.ChatReq(message="roll it")).body)
-    assert out["mode"] == "roll" and out["outcome"] == "clarify" and out["options"] == []
+    with serve(con_app(api_config(tmp_path), con)) as client:
+        def say(message: str, sid: str) -> dict:
+            return client.post("/api/chat", json={"session_id": sid, "message": message}).json()
+
+        out = say(S2, SID)
+        assert out["mode"] == "suggestion" and len(out["suggestions"]) == 3
+        assert [x["needs_review"] for x in out["suggestions"]] == [False, False, True]
+        roll = out["roll"]
+        assert roll["outcome"] == "hit" and roll["rows"][0]["text"] == f"{TAVERN} rumour 37."
+        assert roll["table"]["id"] == tavern.id and roll["alternatives"][0]["card"] == 2
+        assert "has the same name" in roll["lead"]
+        nxt = say("roll the 2nd one", SID)
+        assert nxt["mode"] == "roll" and nxt["rows"][0]["text"] == f"{JUNGLE} rumour 37."
+        out = say("suggest a tavern rumours table", SID + "01")
+        assert out["mode"] == "suggestion" and out["roll"] is None
+        # X3: a bare 'roll it' in a new chat is a question back, not an error
+        out = say("roll it", SID + "02")
+        assert out["mode"] == "roll" and out["outcome"] == "clarify" and out["options"] == []
 
 
 def test_cli_chat_prints_the_cards_then_the_roll(make_con, monkeypatch):

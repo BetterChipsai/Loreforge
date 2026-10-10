@@ -515,17 +515,35 @@ def report(json: bool = typer.Option(False, "--json")) -> None:
 def serve(
     host: str = typer.Option(None, "--host"),
     port: int = typer.Option(None, "--port"),
+    insecure_no_auth: bool = typer.Option(
+        False, "--insecure-no-auth",
+        help="Development only: start without RAG_TOKEN. Allowed on a loopback host only."),
 ) -> None:
-    """Start the FastAPI server + web UI."""
+    """Start the HTTP service (contract/README.md). Requires RAG_TOKEN (32+ characters); it
+    must only ever be reachable by the Loreforge gateway, never published."""
     import uvicorn
+
+    from src.api.auth import AuthConfigError, serve_token
 
     cfg = load_config()
     setup_logging(cfg.logging.level, cfg.logging.as_json)
+    host = host or cfg.server.host
+    try:
+        token = serve_token(cfg.server.token, host, insecure_no_auth)
+    except AuthConfigError as exc:
+        err_console.print(f"[red]Refusing to start:[/] {escape(str(exc))}")
+        raise typer.Exit(2) from None
+    if token is None:
+        err_console.print("[yellow]Authentication is disabled (--insecure-no-auth). Never "
+                          "expose this server.[/]")
+    from src.api.app import create_app
+
     uvicorn.run(
-        "src.api.app:app",
-        host=host or cfg.server.host,
+        create_app(cfg, insecure_no_auth=token is None),
+        host=host,
         port=port or cfg.server.port,
         log_level=cfg.logging.level.lower(),
+        server_header=False,
     )
 
 

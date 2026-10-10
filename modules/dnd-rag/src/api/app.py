@@ -1,274 +1,388 @@
-"""FastAPI backend + single-page web UI. localhost / LAN only, single user by design.
+"""The HTTP service Loreforge's DM-only gateway talks to (and nothing else: it listens on an
+internal network, never on a published port). `contract/README.md` is the interface; this
+module implements it.
 
-Endpoints:
-  GET /               -> web UI
-  GET /api/ask        -> resolve + answer (verbatim / did-you-mean / refusal / faceted)
-  GET /api/show/{id}  -> full entity JSON
-  GET /api/source/{id}-> PNG crop of the source region
-  GET /api/stats      -> corpus/index stats
+  GET    /health                              no token; {"status": "ok"}
+  GET    /api/status                          readiness, LLM availability, stats, ingest queue
+  GET    /api/ask?q=&pick=                    the lookup (never the LLM)
+  GET    /api/entities/{id}                   one entity, rendered verbatim
+  GET    /api/entities/{id}/source[?page=N]   PNG: the entity's region, or one of its pages
+  GET    /api/books/{book_id}/pages/{page}    PNG: a whole page of a book
+  GET    /api/entities/{id}/foundry           the Foundry VTT dnd5e document
+  GET    /api/foundry/library.zip             every book's Foundry documents
+  POST   /api/chat                            one chat turn (answer | suggestion | roll)
+  DELETE /api/chat/sessions/{session_id}      forget a conversation
+  POST   /api/books/preflight                 would this upload be accepted?
+  PUT    /api/books/{name}                    upload a PDF (streamed) and queue its ingest
+  GET    /api/jobs, /api/jobs/{id}            ingest jobs
+
+Everything except /health needs the bearer token (auth.py). The index loads on a background
+thread at startup; until it is ready the endpoints that need it answer 503 `unavailable`.
 """
 from __future__ import annotations
 
+import json
+import re
 import threading
-import uuid
+import time
+from collections.abc import Callable
+from contextlib import asynccontextmanager
 from pathlib import Path
+from types import SimpleNamespace
+from typing import Annotated
 
-from fastapi import FastAPI, File, Query, UploadFile
-from fastapi.responses import HTMLResponse, JSONResponse, Response
-from pydantic import BaseModel
+from fastapi import FastAPI, Query, Request
+from fastapi import Path as PathParam
+from fastapi.responses import JSONResponse, Response
+from pydantic import BaseModel, Field
 
-from src.answer.answer import answer_query
-from src.config import load_config
-from src.index import db
+from src.api import errors
+from src.api.auth import MIN_TOKEN_LEN, AuthConfigError, BearerAuth
+from src.api.errors import ApiError, invalid, not_found
+from src.api.exports import LibraryExport
+from src.api.jobs import JOB_ID, Job, JobFailed, JobQueue
+from src.api.sessions import SESSION_ID, SessionBusy, SessionStore
+from src.api.state import Snapshot, SnapshotHolder, build_snapshot
+from src.api.uploads import Uploads
+from src.config import Config, load_config
+from src.ingest.entities import Entity
+from src.ingest.ids import file_slug
 from src.logging_setup import get_logger
-from src.retrieve.cascade import Resolver
-from src.retrieve.search import Index
 
 log = get_logger(__name__)
-app = FastAPI(title="D&D 5e Homebrew RAG", version="0.1.0")
-_cfg = load_config()
-_state: dict = {}
-_state_lock = threading.Lock()
-_jobs: dict = {}  # job_id -> {status, ...} for background ingest of uploads
-_chats: dict = {}  # session_id -> ChatSession (grounded suggestion chatbot, in-memory)
-_chats_lock = threading.Lock()
+
+VERSION = "0.1.0"
+ENTITY_ID = re.compile(r"^[a-z0-9][a-z0-9-]{0,199}$")
+BOOK_ID = ENTITY_ID
+TURN_BUDGET_S = 320.0          # every LLM call of one chat turn shares this
+LLM_PROBE_TTL_S = 30.0         # how long /api/status trusts an Ollama availability check
+MAX_MESSAGE = 2000
 
 
-def _index() -> tuple[Index, Resolver]:
-    # Locked double-check: the embedding model loads lazily on first use, and torch model
-    # construction is not thread-safe. Without this, a cold burst of concurrent requests
-    # (page load + a query) races and can fail with 'Cannot copy out of meta tensor',
-    # 500-ing the query so the UI shows nothing.
-    if "index" not in _state:
-        with _state_lock:
-            if "index" not in _state:
-                idx = Index(_cfg)
-                _state["index"] = idx
-                _state["resolver"] = Resolver(_cfg, idx)
-    return _state["index"], _state["resolver"]
+# --- request bodies -----------------------------------------------------------------------
+class ChatRequest(BaseModel):
+    session_id: str
+    message: str
 
 
-@app.on_event("startup")
-def _warm() -> None:
-    """Build the index + load the embedding model once, single-threaded, before serving —
-    so the first real request never triggers a cold concurrent model load."""
+class PreflightRequest(BaseModel):
+    name: str
+    size: Annotated[int, Field(strict=True)]
+
+
+# --- helpers ------------------------------------------------------------------------------
+def _check_id(value: str, pattern: re.Pattern, what: str) -> str:
+    if not pattern.fullmatch(value):
+        raise invalid(f"Malformed {what}.")
+    return value
+
+
+def entity_summary(ent: Entity) -> dict:
+    from src.export.foundry import EXPORTABLE_KINDS
+
+    return {"id": ent.id, "name": ent.name, "kind": ent.kind, "cr": ent.cr,
+            "provenance": ent.provenance, "needs_review": ent.needs_review,
+            "pages": ent.pages, "source_pdf": ent.source_pdf,
+            "book_id": file_slug(ent.source_pdf), "exportable": ent.kind in EXPORTABLE_KINDS}
+
+
+class LlmProbe:
+    """Whether Ollama answers (2 s timeout), cached for LLM_PROBE_TTL_S; one probe at a time."""
+
+    def __init__(self, cfg: Config, probe: Callable[[], bool] | None = None,
+                 ttl_s: float = LLM_PROBE_TTL_S, clock: Callable[[], float] = time.monotonic):
+        from src.answer import llm
+
+        self._probe = probe or (lambda: llm.is_available(cfg))
+        self._ttl, self._clock = ttl_s, clock
+        self._lock = threading.Lock()
+        self._at: float | None = None
+        self._value = False
+
+    def available(self) -> bool:
+        with self._lock:
+            now = self._clock()
+            if self._at is None or now - self._at >= self._ttl:
+                try:
+                    self._value = bool(self._probe())
+                except Exception:  # noqa: BLE001 — unreachable is just "not available"
+                    self._value = False
+                self._at = self._clock()
+            return self._value
+
+
+def _pdf_path(cfg: Config, rel: str) -> Path:
+    """The PDF for an index path (from the index, never from the request), confined to the
+    PDF dir. 404 if it is gone from disk."""
+    root = cfg.pdf_dir.resolve()
+    path = (root / rel).resolve()
+    if root not in path.parents or not path.is_file():
+        raise not_found("The book's PDF is not in the library any more.")
+    return path
+
+
+def _render(cfg: Config, rel: str, page: int, bbox=None) -> Response:
+    from src.answer import crops
+
+    path = _pdf_path(cfg, rel)
     try:
-        _index()
-        log.info("warmup complete: index + embedding model loaded")
-    except Exception:
-        log.exception("warmup failed; will retry lazily on first request")
-
-
-@app.get("/health")
-def health() -> dict:
-    return {"status": "ok"}
-
-
-@app.get("/api/version")
-def version() -> dict:
-    return {"version": "0.1.0", "default_parser": _cfg.ingest.default_parser,
-            "embedding": _cfg.models.embedding.repo, "llm_enabled": _cfg.models.llm.enabled}
-
-
-@app.get("/api/stats")
-def stats() -> dict:
-    con = db.connect(_cfg.index_dir)
-    s = db.stats(con)
-    con.close()
-    return s
-
-
-@app.post("/api/ingest")
-async def api_ingest(files: list[UploadFile] = File(...)) -> JSONResponse:
-    """Accept PDF upload(s), save into pdf_dir, and ingest them INCREMENTALLY in the
-    background (a scanned book goes through OCR and must not block the request)."""
-    saved = []
-    _cfg.pdf_dir.mkdir(parents=True, exist_ok=True)
-    for f in files:
-        if not (f.filename or "").lower().endswith(".pdf"):
-            continue
-        dest = _cfg.pdf_dir / Path(f.filename).name
-        dest.write_bytes(await f.read())
-        saved.append(dest)
-    if not saved:
-        return JSONResponse({"error": "no .pdf files in upload"}, status_code=400)
-    job_id = uuid.uuid4().hex[:12]
-    _jobs[job_id] = {"status": "running", "files": [p.name for p in saved]}
-    threading.Thread(target=_run_ingest_job, args=(job_id, saved), daemon=True).start()
-    return JSONResponse({"job_id": job_id, "status": "running",
-                         "files": [p.name for p in saved]})
-
-
-def _run_ingest_job(job_id: str, saved: list[Path]) -> None:
-    from src.index.ingest import ingest_paths
-
-    try:
-        summary = ingest_paths(_cfg, saved, force=True)  # force: re-uploaded file replaces
-        _state.clear()  # drop cached Index/Resolver so new entities are searchable at once
-        _jobs[job_id] = {"status": "done", "summary": summary,
-                         "files": [p.name for p in saved]}
-        log.info("upload ingest %s done: %s entities", job_id, summary["entities"])
-    except Exception as exc:  # noqa: BLE001
-        _jobs[job_id] = {"status": "error", "error": str(exc),
-                         "files": [p.name for p in saved]}
-        log.warning("upload ingest %s failed: %s", job_id, exc)
-
-
-@app.get("/api/ingest/status/{job_id}")
-def api_ingest_status(job_id: str) -> JSONResponse:
-    return JSONResponse(_jobs.get(job_id, {"status": "unknown"}))
-
-
-@app.get("/api/ask")
-def api_ask(q: str = Query(...), pick: int | None = None, llm: bool = False) -> JSONResponse:
-    idx, resolver = _index()
-    a = answer_query(_cfg, idx, resolver, q, llm=llm, pick=pick)
-    ent = a.entity
-    return JSONResponse({
-        "query": q, "kind": a.kind, "stage": a.stage, "text": a.text,
-        "citation": a.citation, "resolved_from": a.resolved_from,
-        "entity": ({"id": ent.id, "name": ent.name, "kind": ent.kind, "cr": ent.cr,
-                    "provenance": ent.provenance, "needs_review": ent.needs_review,
-                    "pages": ent.pages, "source_pdf": ent.source_pdf} if ent else None),
-        "candidates": [{"id": c.entity.id, "name": c.entity.name, "cr": c.entity.cr,
-                        "citation": c.entity.citation(), "score": round(c.score, 3),
-                        "stage": c.stage} for c in a.candidates],
-        "data": a.data,
-    })
-
-
-class ChatReq(BaseModel):
-    message: str = ""
-    session_id: str | None = None
-
-
-@app.post("/api/chat")
-def api_chat(req: ChatReq) -> JSONResponse:
-    """Unified grounded chatbot (multi-turn). A question ('how does X work?', 'the NPC's AC')
-    is answered from the book text with citations; a 'suggest a…' request returns entity picks
-    from a closed candidate pool — and, when it asks for a random result ('a random tavern
-    rumour'), the top table card rolled, under `roll`; 'roll it' / 'I rolled a 17 on that
-    table' rolls on (or looks up) a roll table and returns its row verbatim. None ever invents.
-    Session memory is kept server-side."""
-    from src.answer.roll import roll_after_suggest
-    from src.answer.suggest import ChatSession, route_intent, suggest_turn
-
-    message = (req.message or "").strip()
-    if not message:
-        return JSONResponse({"error": "empty message"}, status_code=400)
-    idx, _resolver = _index()
-    sid = req.session_id or uuid.uuid4().hex[:12]
-    with _chats_lock:
-        session = _chats.get(sid) or ChatSession(id=sid)
-        _chats[sid] = session
-
-    intent = route_intent(message)
-    if intent in ("roll", "lookup"):
-        from src.answer.roll import roll_turn
-        return JSONResponse({"session_id": sid,
-                             **roll_turn(_cfg, idx.con, session, message).to_dict()})
-
-    if intent == "ask":
-        from src.answer.ask import answer_question
-        res = answer_question(_cfg, idx, message, session)
-        return JSONResponse({
-            "session_id": sid, "mode": "answer", "kind": res.kind, "text": res.text,
-            "sources": [{"citation": s.citation, "source_pdf": s.source_pdf, "page": s.page}
-                        for s in res.sources],
-        })
-
-    result = suggest_turn(_cfg, idx, session, message)
-    roll = roll_after_suggest(_cfg, idx.con, session, message, result)
-    return JSONResponse({
-        "session_id": sid, "mode": "suggestion", "kind": result.kind, "reply": result.reply,
-        "query_used": result.query_used,
-        "suggestions": [{"id": s.entity.id, "name": s.entity.name, "kind": s.entity.kind,
-                         "cr": s.entity.cr, "citation": s.entity.citation(),
-                         "reason": s.reason, "summary": s.summary,
-                         "needs_review": s.entity.needs_review}
-                        for s in result.suggestions],
-        "roll": roll.to_dict() if roll else None,
-    })
-
-
-@app.post("/api/chat/reset")
-def api_chat_reset(req: ChatReq) -> JSONResponse:
-    """Forget a conversation (the 'New chat' button)."""
-    if req.session_id:
-        with _chats_lock:
-            _chats.pop(req.session_id, None)
-    return JSONResponse({"status": "ok"})
-
-
-@app.get("/api/show/{entity_id}")
-def api_show(entity_id: str) -> JSONResponse:
-    con = db.connect(_cfg.index_dir)
-    ent = db.get_entity(con, entity_id)
-    con.close()
-    if ent is None:
-        return JSONResponse({"error": "not found"}, status_code=404)
-    return JSONResponse(ent.model_dump())
-
-
-@app.get("/api/source/{entity_id}")
-def api_source(entity_id: str, page: int | None = None) -> Response:
-    """PNG crop of the entity's source region; `page` (one of the entity's pages) renders that
-    whole page instead — e.g. the page a rolled table row is on."""
-    from src.answer.crops import render_crop_png
-
-    con = db.connect(_cfg.index_dir)
-    ent = db.get_entity(con, entity_id)
-    con.close()
-    if ent is None or not ent.pages:
-        return JSONResponse({"error": "not found"}, status_code=404)
-    pg = page if page in ent.pages else ent.pages[0]
-    png = render_crop_png(_cfg.pdf_dir / ent.source_pdf, pg,
-                          ent.bbox if pg == ent.pages[0] else None,
-                          dpi=_cfg.answer.show_source_dpi)
+        png = crops.render_crop_png(path, page, bbox, dpi=cfg.answer.show_source_dpi)
+    except crops.PageNotFound:
+        raise not_found(f"The book has no page {page}.") from None
     return Response(content=png, media_type="image/png")
 
 
-@app.get("/api/export/foundry/{entity_id}")
-def api_export_one(entity_id: str) -> Response:
-    """Download one entity as a Foundry dnd5e document JSON (creature/spell/item)."""
-    import json as _j
+def _ingest_job(cfg: Config, holder: SnapshotHolder, job: Job) -> dict:
+    """The worker's job: ingest the one uploaded file incrementally, then swap in a fresh
+    snapshot so the book is searchable."""
+    from src.index import db
+    from src.index.ingest import _rel_key, ingest_paths
 
-    from src.export.foundry import to_foundry_document
-
-    con = db.connect(_cfg.index_dir)
-    ent = db.get_entity(con, entity_id)
-    con.close()
-    if ent is None:
-        return JSONResponse({"error": "not found"}, status_code=404)
-    doc, _unmapped = to_foundry_document(ent)
-    if doc is None:
-        return JSONResponse({"error": f"{ent.kind} not exported to Foundry"}, status_code=400)
-    body = _j.dumps(doc, ensure_ascii=False, indent=2)
-    return Response(content=body, media_type="application/json",
-                    headers={"Content-Disposition": f'attachment; filename="{entity_id}.foundry.json"'})
-
-
-@app.get("/api/export/foundry-all.zip")
-def api_export_all() -> Response:
-    """Export the whole library — one JSON per book — and stream it as a ZIP download."""
-    import io
-    import zipfile
-
-    from src.export.foundry import export_library
-
-    out_dir = _cfg.reports_dir / "exports" / "foundry"
-    summary = export_library(_cfg, out_dir)
-    buf = io.BytesIO()
-    with zipfile.ZipFile(buf, "w", zipfile.ZIP_DEFLATED) as zf:
-        for fp in summary["files"]:
-            zf.write(fp, arcname=Path(fp).name)
-    log.info("foundry export-all: %s books, %s actors / %s spells / %s items",
-             summary["books"], summary["actors"], summary["spells"], summary["items"])
-    return Response(content=buf.getvalue(), media_type="application/zip",
-                    headers={"Content-Disposition": 'attachment; filename="foundry-library.zip"'})
+    summary = ingest_paths(cfg, [job.path], force=True)
+    if summary["failed"]:
+        raise JobFailed(summary["failed"][0]["error"])
+    key = _rel_key(cfg, job.path)
+    con = db.connect(cfg.index_dir)
+    try:
+        row = con.execute("SELECT n_entities, duplicate_of FROM files WHERE path=?",
+                          (key,)).fetchone()
+    finally:
+        con.close()
+    try:
+        holder.rebuild()
+    except Exception as exc:
+        log.exception("reloading the index after ingest job %s failed", job.id)
+        raise JobFailed("The book was ingested, but reloading the index failed.") from exc
+    if row is None:
+        return {"entities": summary["entities"], "duplicate_of": None}
+    return {"entities": row["n_entities"], "duplicate_of": row["duplicate_of"]}
 
 
-@app.get("/", response_class=HTMLResponse)
-def index() -> str:
-    html = Path(__file__).parent / "web" / "index.html"
-    return html.read_text(encoding="utf-8")
+# --- the app ------------------------------------------------------------------------------
+def create_app(cfg: Config | None = None, *,
+               snapshot_factory: Callable[[], Snapshot] | None = None,
+               job_runner: Callable[[Job], dict] | None = None,
+               clock: Callable[[], float] = time.monotonic,
+               llm_probe: Callable[[], bool] | None = None,
+               insecure_no_auth: bool = False) -> FastAPI:
+    """The service. Test seams: `snapshot_factory` (instead of opening the real index),
+    `job_runner` (instead of the real ingest), `clock` (session TTLs), `llm_probe`.
+    Without `insecure_no_auth` a token of MIN_TOKEN_LEN+ characters (cfg.server.token, i.e.
+    RAG_TOKEN) is required."""
+    cfg = cfg or load_config()
+    token = cfg.server.token
+    if not insecure_no_auth and (not token or len(token) < MIN_TOKEN_LEN):
+        raise AuthConfigError(f"a bearer token of at least {MIN_TOKEN_LEN} characters is "
+                              "required (RAG_TOKEN)")
+    holder = SnapshotHolder(snapshot_factory or (lambda: build_snapshot(cfg)))
+    jobs = JobQueue(job_runner or (lambda job: _ingest_job(cfg, holder, job)))
+    sessions = SessionStore(clock=clock)
+    uploads = Uploads(cfg.pdf_dir, jobs, max_bytes=cfg.server.max_upload_mb * 1024 * 1024)
+    export = LibraryExport(cfg)
+    probe = LlmProbe(cfg, llm_probe)
+
+    @asynccontextmanager
+    async def lifespan(_app: FastAPI):
+        try:
+            uploads.prepare()
+        except OSError:
+            log.exception("could not prepare the upload folder %s", uploads.incoming)
+        jobs.start()
+        threading.Thread(target=holder.load_until_ready, name="rag-index-loader",
+                         daemon=True).start()
+        try:
+            yield
+        finally:
+            jobs.stop()
+            holder.close()
+
+    app = FastAPI(title="Sourcebooks RAG service", version=VERSION, docs_url=None,
+                  redoc_url=None, openapi_url=None, lifespan=lifespan)
+    app.state.rag = SimpleNamespace(cfg=cfg, holder=holder, jobs=jobs, sessions=sessions,
+                                    uploads=uploads, export=export, probe=probe)
+    errors.install(app)
+    if token and len(token) >= MIN_TOKEN_LEN:          # a valid token always enforces auth
+        app.add_middleware(BearerAuth, token=token)
+    else:
+        log.warning("AUTHENTICATION IS DISABLED (--insecure-no-auth); never expose this server")
+
+    # --- status ------------------------------------------------------------------------
+    @app.get("/health")
+    def health() -> dict:
+        return {"status": "ok"}
+
+    @app.get("/api/status")
+    def status() -> dict:
+        stats = None
+        if holder.ready:
+            try:
+                with holder.use() as snap:
+                    from src.index import db
+
+                    stats = db.stats(snap.index.con)
+            except ApiError:
+                stats = None
+        llm_cfg = cfg.models.llm
+        return {"version": VERSION, "ready": holder.ready,
+                "llm": {"enabled": llm_cfg.enabled, "model": llm_cfg.model,
+                        "available": probe.available() if llm_cfg.enabled else False},
+                "stats": stats,
+                "ingest": {"running": jobs.running_id(), "queued": jobs.queued()},
+                "max_upload_mb": cfg.server.max_upload_mb}
+
+    # --- lookup ------------------------------------------------------------------------
+    @app.get("/api/ask")
+    def ask(q: Annotated[str, Query(min_length=1, max_length=200)],
+            pick: Annotated[int | None, Query(ge=1, le=10)] = None) -> dict:
+        from src.answer.answer import answer_query
+
+        if not q.strip():
+            raise invalid("q must not be blank.")
+        with holder.use() as snap:
+            a = answer_query(cfg, snap.index, snap.resolver, q, llm=False, pick=pick)
+        return {"query": q, "kind": a.kind, "stage": a.stage, "text": a.text,
+                "citation": a.citation, "resolved_from": a.resolved_from,
+                "entity": entity_summary(a.entity) if a.entity else None,
+                "candidates": [{"id": c.entity.id, "name": c.entity.name, "cr": c.entity.cr,
+                                "citation": c.entity.citation(), "score": round(c.score, 3),
+                                "stage": c.stage} for c in a.candidates],
+                "data": a.data}
+
+    def _entity(snap: Snapshot, entity_id: str) -> Entity:
+        from src.index import db
+
+        _check_id(entity_id, ENTITY_ID, "entity id")
+        ent = db.get_entity(snap.index.con, entity_id)
+        if ent is None:
+            raise not_found("No entity with this id.")
+        return ent
+
+    @app.get("/api/entities/{entity_id}")
+    def entity(entity_id: str) -> dict:
+        from src.answer.render import render_statblock
+
+        with holder.use() as snap:
+            ent = _entity(snap, entity_id)
+        return {"entity": entity_summary(ent), "text": render_statblock(ent),
+                "citation": ent.citation()}
+
+    @app.get("/api/entities/{entity_id}/source")
+    def entity_source(entity_id: str,
+                      page: Annotated[int | None, Query(ge=1)] = None) -> Response:
+        with holder.use() as snap:
+            ent = _entity(snap, entity_id)
+        if not ent.pages:
+            raise not_found("This entity has no source page.")
+        if page is None:
+            return _render(cfg, ent.source_pdf, ent.pages[0], ent.bbox)
+        if page not in ent.pages:
+            raise not_found("That page is not one of this entity's pages.")
+        return _render(cfg, ent.source_pdf, page)
+
+    @app.get("/api/books/{book_id}/pages/{page}")
+    def book_page(book_id: str, page: Annotated[int, PathParam(ge=1)]) -> Response:
+        _check_id(book_id, BOOK_ID, "book id")
+        with holder.use() as snap:
+            rel = snap.books.get(book_id)
+        if rel is None:
+            raise not_found("No book with this id.")
+        return _render(cfg, rel, page)
+
+    # --- Foundry -----------------------------------------------------------------------
+    @app.get("/api/entities/{entity_id}/foundry")
+    def entity_foundry(entity_id: str) -> Response:
+        from src.export.foundry import to_foundry_document
+
+        with holder.use() as snap:
+            ent = _entity(snap, entity_id)
+        doc, _unmapped = to_foundry_document(ent)
+        if doc is None:
+            raise ApiError(404, "not_exportable",
+                           f"Entries of kind {ent.kind!r} have no Foundry mapping.")
+        return Response(content=json.dumps(doc, ensure_ascii=False, indent=2),
+                        media_type="application/json", headers={
+                            "Content-Disposition":
+                                f'attachment; filename="{ent.id}.foundry.json"'})
+
+    @app.get("/api/foundry/library.zip")
+    def library_zip() -> Response:
+        holder.require_ready()
+        return export.response()
+
+    # --- chat --------------------------------------------------------------------------
+    @app.post("/api/chat")
+    def chat(req: ChatRequest) -> dict:
+        from src.answer import llm
+
+        sid = _check_id(req.session_id, SESSION_ID, "session id")
+        message = req.message.strip()
+        if not message:
+            raise invalid("The message is empty.")
+        if len(req.message) > MAX_MESSAGE:
+            raise invalid(f"The message is longer than {MAX_MESSAGE} characters.")
+        with holder.use() as snap:
+            try:
+                with sessions.turn(sid) as session, llm.turn_budget(TURN_BUDGET_S):
+                    out = _chat_turn(cfg, snap, session, message)
+            except SessionBusy:
+                raise ApiError(429, "busy", "This chat session is still answering the "
+                                            "previous message.") from None
+        return {"session_id": sid, **out}
+
+    @app.delete("/api/chat/sessions/{session_id}", status_code=204)
+    def forget_session(session_id: str) -> Response:
+        sessions.forget(_check_id(session_id, SESSION_ID, "session id"))
+        return Response(status_code=204)
+
+    # --- uploads and jobs --------------------------------------------------------------
+    @app.post("/api/books/preflight", status_code=204)
+    def preflight(req: PreflightRequest) -> Response:
+        uploads.preflight(req.name, req.size)
+        return Response(status_code=204)
+
+    @app.put("/api/books/{name:path}", status_code=202)
+    async def upload(name: str, request: Request) -> JSONResponse:
+        job = await uploads.receive(request, name)
+        return JSONResponse(job, status_code=202, headers={"Location": f"/api/jobs/{job['id']}"})
+
+    @app.get("/api/jobs")
+    def list_jobs() -> dict:
+        return {"jobs": jobs.recent()}
+
+    @app.get("/api/jobs/{job_id}")
+    def get_job(job_id: str) -> dict:
+        job = jobs.get(_check_id(job_id, JOB_ID, "job id"))
+        if job is None:
+            raise not_found("No job with this id.")
+        return job
+
+    return app
+
+
+def _chat_turn(cfg: Config, snap: Snapshot, session, message: str) -> dict:
+    """Route one message: a roll / lookup on a roll table, a grounded question, or a
+    suggestion (which may add a roll of its top table card)."""
+    from src.answer.ask import answer_question
+    from src.answer.roll import roll_after_suggest, roll_turn
+    from src.answer.suggest import route_intent, suggest_turn
+
+    idx = snap.index
+    intent = route_intent(message)
+    if intent in ("roll", "lookup"):
+        return roll_turn(cfg, idx.con, session, message).to_dict()
+    if intent == "ask":
+        res = answer_question(cfg, idx, message, session)
+        return {"mode": "answer", "kind": res.kind, "text": res.text,
+                "sources": [{"citation": s.citation, "source_pdf": s.source_pdf,
+                             "book_id": file_slug(s.source_pdf), "page": s.page}
+                            for s in res.sources]}
+    result = suggest_turn(cfg, idx, session, message)
+    roll = roll_after_suggest(cfg, idx.con, session, message, result)
+    return {"mode": "suggestion", "kind": result.kind, "reply": result.reply,
+            "query_used": result.query_used,
+            "suggestions": [{"id": s.entity.id, "name": s.entity.name, "kind": s.entity.kind,
+                             "cr": s.entity.cr, "citation": s.entity.citation(),
+                             "reason": s.reason, "summary": s.summary,
+                             "needs_review": s.entity.needs_review}
+                            for s in result.suggestions],
+            "roll": roll.to_dict() if roll else None}

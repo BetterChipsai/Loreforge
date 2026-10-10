@@ -11,6 +11,10 @@ from pathlib import Path
 import pymupdf
 
 
+class PageNotFound(LookupError):
+    """The PDF has no such page."""
+
+
 def render_crop_png(
     pdf_path: Path,
     page: int,
@@ -18,9 +22,12 @@ def render_crop_png(
     dpi: int = 150,
     pad: float = 6.0,
 ) -> bytes:
-    """Return PNG bytes of `page` (1-based), cropped to `bbox` (+padding) if given."""
+    """Return PNG bytes of `page` (1-based), cropped to `bbox` (+padding) if given. Raises
+    PageNotFound for a page the PDF doesn't have."""
     doc = pymupdf.open(pdf_path)
     try:
+        if not 1 <= page <= doc.page_count:
+            raise PageNotFound(f"{Path(pdf_path).name} has no page {page}")
         pg = doc[page - 1]
         zoom = dpi / 72.0
         matrix = pymupdf.Matrix(zoom, zoom)
