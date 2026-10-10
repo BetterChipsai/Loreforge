@@ -66,3 +66,15 @@ def test_discovery_recurses_and_keys_are_collision_safe(tmp_path):
     found = ingest.discover_pdfs(cfg)
     keys = sorted(ingest._rel_key(cfg, p) for p in found)
     assert keys == ["A/dup.pdf", "B/dup.pdf", "top.pdf"]
+
+
+def test_discovery_skips_dot_folders_and_resource_forks(tmp_path):
+    # .incoming/ holds uploads still streaming in; they must never be ingested half-written
+    cfg = _cfg(tmp_path)
+    root = tmp_path / "pdfs"
+    for rel in ("Book.pdf", "Tables/Road.pdf", ".incoming/abc.pdf", ".incoming/x.part",
+                "Tables/.hidden/Old.pdf", "._Book.pdf"):
+        (root / rel).parent.mkdir(parents=True, exist_ok=True)
+        (root / rel).write_bytes(b"%PDF-1.4\n")
+    found = [p.relative_to(root).as_posix() for p in ingest.discover_pdfs(cfg)]
+    assert found == ["Book.pdf", "Tables/Road.pdf"]

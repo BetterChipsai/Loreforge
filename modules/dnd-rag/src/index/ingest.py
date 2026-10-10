@@ -366,9 +366,12 @@ def _apply_alias_yaml(con, alias_map: dict[str, str]) -> None:
 
 
 def discover_pdfs(cfg: Config) -> list[Path]:
-    """Every PDF under pdf_dir, recursively (subfolders included). Skips macOS
-    resource-fork junk ('._name.pdf')."""
-    return sorted(p for p in cfg.pdf_dir.rglob("*.pdf") if not p.name.startswith("._"))
+    """Every PDF under pdf_dir, recursively (subfolders included). Skips macOS resource-fork
+    junk ('._name.pdf') and anything inside a dot-folder — e.g. `.incoming/`, where the API
+    streams uploads before publishing them."""
+    root = cfg.pdf_dir
+    return sorted(p for p in root.rglob("*.pdf") if not p.name.startswith("._")
+                  and not any(part.startswith(".") for part in p.relative_to(root).parts[:-1]))
 
 
 def _rel_key(cfg: Config, pdf: Path) -> str:
