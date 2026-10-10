@@ -11,6 +11,7 @@ export default defineConfig([
   globalIgnores([
     'dist',
     'src/api/schema.gen.ts',
+    'src/modules/rag/api/schema.gen.ts',
     'src/kinds/meta.gen.ts',
     'src/routeTree.gen.ts',
     'playwright-report',

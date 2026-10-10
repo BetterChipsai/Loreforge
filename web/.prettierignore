@@ -4,6 +4,8 @@ playwright-report
 test-results
 src/api/schema.gen.ts
 src/api/openapi.json
+src/modules/rag/api/schema.gen.ts
+src/modules/rag/api/openapi.json
 src/kinds/meta.gen.ts
 src/routeTree.gen.ts
 package-lock.json
