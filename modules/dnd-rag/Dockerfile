@@ -71,8 +71,9 @@ COPY tests ./tests
 
 USER app
 # src is imported from /app (the project itself is not installed in this stage); /app is
-# read-only for the app user, so neither tool writes a cache there
-CMD ["sh", "-c", "ruff check --no-cache src tests && pytest -q -p no:cacheprovider"]
+# read-only for the app user, so neither tool writes a cache there. (-o addopts= drops the
+# second -q from pyproject, which would hide the pass/fail counts.)
+CMD ["sh", "-c", "ruff check --no-cache src tests && pytest -q -o addopts= -p no:cacheprovider"]
 
 
 # --- runtime -----------------------------------------------------------------------------------
