@@ -1,11 +1,29 @@
-"""Typed configuration loaded from config.yaml.
+"""Typed configuration loaded from config.yaml, with environment overrides on top.
 
-All paths are resolved relative to the project root (the directory containing
-config.yaml). Everything is POSIX/Linux — no cross-platform path handling.
+Relative paths are resolved against the project root (the directory containing config.yaml).
+
+Environment overrides (applied by `load_config` after the YAML; see `apply_env`):
+
+| Variable            | Overrides                                                         |
+|---------------------|-------------------------------------------------------------------|
+| `RAG_CONFIG`        | which config.yaml to load                                         |
+| `RAG_PDF_DIR`       | `paths.pdf_dir`                                                   |
+| `RAG_INDEX_DIR`     | `paths.index_dir` (and `paths.cache_dir` = `<index>/cache`, unless `RAG_CACHE_DIR` is set) |
+| `RAG_CACHE_DIR`     | `paths.cache_dir` (the parse cache)                               |
+| `RAG_MODELS_DIR`    | `paths.models_dir`                                                |
+| `RAG_REPORTS_DIR`   | `paths.reports_dir`                                               |
+| `RAG_TMP_DIR`       | `paths.tmp_dir` (scratch space for exports; default: system temp) |
+| `OLLAMA_BASE_URL`   | `models.llm.base_url`                                             |
+| `RAG_TOKEN`         | `server.token` (the API's bearer token; never written anywhere)  |
+| `RAG_MAX_UPLOAD_MB` | `server.max_upload_mb` (default 1536)                             |
+
+An empty variable counts as unset.
 """
 from __future__ import annotations
 
 import os
+import tempfile
+from collections.abc import Mapping
 from functools import lru_cache
 from pathlib import Path
 
@@ -20,6 +38,7 @@ class Paths(BaseModel):
     cache_dir: str = "data/index/cache"
     models_dir: str = "models"
     reports_dir: str = "reports"
+    tmp_dir: str | None = None        # scratch space for exports; None = the system temp dir
 
 
 class Logging(BaseModel):
@@ -216,6 +235,9 @@ class Tables(BaseModel):
 class Server(BaseModel):
     host: str = "0.0.0.0"
     port: int = 8000
+    # The API's bearer token. Only ever set from RAG_TOKEN; excluded from every dump.
+    token: str | None = Field(default=None, exclude=True, repr=False)
+    max_upload_mb: int = 1536         # largest accepted PDF upload (RAG_MAX_UPLOAD_MB)
 
 
 class Config(BaseModel):
@@ -262,9 +284,46 @@ class Config(BaseModel):
     def reports_dir(self) -> Path:
         return self._p(self.paths.reports_dir)
 
+    @property
+    def tmp_dir(self) -> Path:
+        return self._p(self.paths.tmp_dir) if self.paths.tmp_dir else Path(tempfile.gettempdir())
+
     def model_path(self, local_dir: str) -> Path:
         """Absolute path to a fetched model directory under models_dir."""
         return self.models_dir / local_dir
+
+
+_PATH_VARS = {"RAG_PDF_DIR": "pdf_dir", "RAG_INDEX_DIR": "index_dir",
+              "RAG_CACHE_DIR": "cache_dir", "RAG_MODELS_DIR": "models_dir",
+              "RAG_REPORTS_DIR": "reports_dir", "RAG_TMP_DIR": "tmp_dir"}
+
+
+def apply_env(cfg: Config, environ: Mapping[str, str] | None = None) -> Config:
+    """Apply the environment overrides listed in the module docstring to `cfg` (in place) and
+    return it. A malformed RAG_MAX_UPLOAD_MB raises ValueError: a typo must not silently fall
+    back to a different limit."""
+    env = os.environ if environ is None else environ
+
+    def get(name: str) -> str | None:
+        value = env.get(name)
+        return value if value else None
+
+    for var, attr in _PATH_VARS.items():
+        if (value := get(var)) is not None:
+            setattr(cfg.paths, attr, value)
+    if get("RAG_INDEX_DIR") is not None and get("RAG_CACHE_DIR") is None:
+        # the parse cache lives inside the index dir (<index>/cache), as in the YAML default
+        cfg.paths.cache_dir = str(Path(cfg.paths.index_dir) / "cache")
+    if (url := get("OLLAMA_BASE_URL")) is not None:
+        cfg.models.llm.base_url = url
+    if (token := get("RAG_TOKEN")) is not None:
+        cfg.server.token = token
+    if (mb := get("RAG_MAX_UPLOAD_MB")) is not None:
+        value = int(mb.strip())
+        if value <= 0:
+            raise ValueError(f"RAG_MAX_UPLOAD_MB must be a positive number of MiB, not {mb!r}")
+        cfg.server.max_upload_mb = value
+    return cfg
 
 
 def find_config_path(explicit: str | None = None) -> Path:
@@ -291,4 +350,4 @@ def load_config(path: str | None = None) -> Config:
             data = yaml.safe_load(fh) or {}
     cfg = Config.model_validate(data)
     cfg.root = cfg_path.parent
-    return cfg
+    return apply_env(cfg)
