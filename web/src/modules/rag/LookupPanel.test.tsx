@@ -1,13 +1,13 @@
 import '@/i18n'
 import './i18n'
 
-import { screen, within } from '@testing-library/react'
+import { render, screen, within } from '@testing-library/react'
 import userEvent from '@testing-library/user-event'
 import { useState } from 'react'
 import { beforeEach, describe, expect, it, vi } from 'vitest'
 
 import type { RagLookup } from './api/client'
-import { type LookupTarget, LookupPanel } from './LookupPanel'
+import { LookupAnswer, type LookupTarget, LookupPanel } from './LookupPanel'
 import {
   ashWyrmling,
   entity,
@@ -154,6 +154,25 @@ describe('looking something up', () => {
     expect(await screen.findByRole('article', { name: 'Ash Wyrmling' })).toBeInTheDocument()
   })
 
+  it('shows faceted answers and kinds it doesn’t know as plain text', () => {
+    const faceted: RagLookup = {
+      ...lookupField,
+      kind: 'faceted',
+      text: 'Creatures of CR 2 in your library:\n- Ash Wyrmling\n- Cinder Hound',
+      entity: null,
+    }
+    const { unmount } = render(<LookupAnswer lookup={faceted} onTarget={vi.fn()} />)
+    expect(screen.getByText(/Creatures of CR 2 in your library:/).textContent).toBe(faceted.text)
+    expect(screen.getByText('[Example Bestiary.pdf p.12]')).toBeInTheDocument()
+    expect(screen.queryByRole('button')).not.toBeInTheDocument()
+    unmount()
+
+    render(
+      <LookupAnswer lookup={{ ...lookupNotFound, kind: 'unknown', candidates: [] }} onTarget={vi.fn()} />,
+    )
+    expect(screen.getByText('“grskvel doombeast” is not in your library.')).toBeInTheDocument()
+    expect(screen.queryByText('Not in your library')).not.toBeInTheDocument()
+  })
   it('says what went wrong', async () => {
     serve({})
     await lookUp('anything')

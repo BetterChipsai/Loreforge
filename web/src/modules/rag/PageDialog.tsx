@@ -59,13 +59,13 @@ export function PageDialog({
           ) : null}
           {current ? (
             <>
-              <div className="min-h-0 overflow-auto">
-                <SourceImage
-                  key={current.src}
-                  src={current.src}
-                  alt={t('page.alt', { page: current.page, book })}
-                />
-              </div>
+              {/* The page fits the dialog (nothing to scroll); the new tab shows it full size. */}
+              <SourceImage
+                key={current.src}
+                src={current.src}
+                alt={t('page.alt', { page: current.page, book })}
+                imageClassName="max-h-[65dvh] w-auto object-contain"
+              />
               <a
                 href={current.src}
                 target="_blank"

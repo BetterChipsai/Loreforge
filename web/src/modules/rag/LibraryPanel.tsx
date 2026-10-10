@@ -160,17 +160,20 @@ function UploadRow({
 }) {
   const { t } = useTranslation('rag')
   const bytes = useBytes()
+  const nameId = useId()
   const percent = item.total > 0 ? Math.min(100, Math.floor((item.loaded / item.total) * 100)) : 0
   return (
     <li className="flex flex-col gap-1.5 py-2">
       <div className="flex flex-wrap items-baseline justify-between gap-x-3">
-        <span className="font-medium break-all">{item.name}</span>
+        <span id={nameId} className="font-medium break-all">
+          {item.name}
+        </span>
         <span className="text-sm text-muted">{bytes(item.size)}</span>
       </div>
       {item.state === 'waiting' ? (
         <div className="flex items-center gap-3">
           <span className="text-sm text-muted">{t('upload.waiting')}</span>
-          <Button size="sm" onClick={onAbort}>
+          <Button size="sm" aria-describedby={nameId} onClick={onAbort}>
             {t('upload.abort')}
           </Button>
         </div>
@@ -185,7 +188,7 @@ function UploadRow({
             className="h-2 min-w-40 flex-1 accent-verdigris"
           />
           <span className="text-sm tabular-nums">{t('upload.uploading', { percent })}</span>
-          <Button size="sm" onClick={onAbort}>
+          <Button size="sm" aria-describedby={nameId} onClick={onAbort}>
             {t('upload.abort')}
           </Button>
         </div>

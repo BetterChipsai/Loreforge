@@ -153,7 +153,7 @@ function Entry({
   switch (entry.kind) {
     case 'question':
       return (
-        <div className="flex max-w-[85%] flex-col gap-1 self-end rounded-sm bg-ink/6 px-3 py-2">
+        <div className="flex max-w-[85%] flex-col gap-1 self-end rounded-sm border border-line bg-surface px-3 py-2">
           <p className="text-xs font-medium text-muted">{t('chat.you')}</p>
           <p className="break-words whitespace-pre-wrap">{entry.text}</p>
         </div>

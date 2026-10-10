@@ -8,7 +8,17 @@ import { cn } from '@/lib/cn'
  * A page (or a region of one) as printed, loaded when it scrolls into view. The parent keys it by
  * `src`, so another page starts loading afresh.
  */
-export function SourceImage({ src, alt, className }: { src: string; alt: string; className?: string }) {
+export function SourceImage({
+  src,
+  alt,
+  className,
+  imageClassName,
+}: {
+  src: string
+  alt: string
+  className?: string
+  imageClassName?: string
+}) {
   const { t } = useTranslation('rag')
   const [state, setState] = useState<'loading' | 'loaded' | 'failed'>('loading')
   return (
@@ -30,6 +40,7 @@ export function SourceImage({ src, alt, className }: { src: string; alt: string;
         className={cn(
           'h-auto max-w-full rounded-sm border border-line bg-white',
           state === 'failed' && 'hidden',
+          imageClassName,
         )}
       />
     </div>
