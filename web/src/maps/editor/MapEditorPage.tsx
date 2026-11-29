@@ -15,7 +15,6 @@ import {
   type MapView,
   type MapViewport,
   type PinView,
-  setMapData,
   updatePin,
 } from '@/api/maps'
 import { usePlayers } from '@/api/users'
@@ -27,6 +26,7 @@ import { ViewingAsNotice } from '@/components/ViewingAsNotice'
 import { useErrorMessage } from '@/lib/errors'
 import { useDocumentTitle } from '@/lib/useDocumentTitle'
 import { mapSpace, toLatLng } from '@/maps/mapCoords'
+import { type PlaceKey, placeKey } from '@/maps/places'
 
 import { BaseImage } from './BaseImage'
 import { BulkPanel } from './BulkPanel'
@@ -51,11 +51,13 @@ import { PinPanel } from './PinPanel'
 import { PreviewAsPlayer } from './PreviewAsPlayer'
 import { SaveStatus } from './SaveStatus'
 import {
-  checkPin,
-  clickPin,
+  checkPlace,
+  clickPlace,
   EMPTY_SELECTION,
+  idsOf,
   isEmpty,
-  type PinSelection,
+  openOf,
+  type PlaceSelection,
   prune,
   selectAll,
   selectOnly,
@@ -126,25 +128,33 @@ export function MapEditorPage({ mapId }: { mapId: string }) {
   )
 }
 
-function MapEditor({ map, scope }: { map: MapView; scope: ViewerScope }) {
+function MapEditor({ map: cached, scope }: { map: MapView; scope: ViewerScope }) {
   const { t } = useTranslation('mapEditor')
   const { t: maps } = useTranslation('maps')
   const queryClient = useQueryClient()
   const { players, names } = usePlayers(true)
   const writes = useMapWrites(scope)
-  const { write, changed, announce } = writes
+  const { write, changed, announce, hold } = writes
+  // The map as the editor shows it: the cached one (what the server last said) with the changes
+  // still on their way held over it, so no read of the map puts them back meanwhile. This only
+  // reads the cache; MapEditorPage's query fetches.
+  const shown = useQuery({ ...mapQuery(scope, cached.id), enabled: false, select: writes.held })
+  const map = shown.data ?? cached
 
   const [chosenFloor, setChosenFloor] = useState<string | null>(null)
   const floorId = activeFloor(map, chosenFloor)
   const [overlayChoice, setOverlayChoice] = useState<Set<string> | null>(null)
   const overlayIds = useMemo(() => overlayChoice ?? defaultOverlayIds(map), [overlayChoice, map])
 
-  // Pins that are gone (deleted here or by a panel) drop out of the selection.
-  const [rawSelection, setSelection] = useState<PinSelection>(EMPTY_SELECTION)
-  const pinIds = useMemo(() => new Set((map.pins ?? []).map((pin) => pin.id)), [map.pins])
-  const selection = useMemo(() => prune(rawSelection, (id) => pinIds.has(id)), [rawSelection, pinIds])
+  // Places that are gone (deleted here or by a panel) drop out of the selection. Only pins so far.
+  const [rawSelection, setSelection] = useState<PlaceSelection>(EMPTY_SELECTION)
+  const placeKeys = useMemo(
+    () => new Set<PlaceKey>((map.pins ?? []).map((pin) => placeKey('pin', pin.id))),
+    [map.pins],
+  )
+  const selection = useMemo(() => prune(rawSelection, (key) => placeKeys.has(key)), [rawSelection, placeKeys])
   const [tab, setTab] = useState<Tab>('pins')
-  const [panelFocus, setPanelFocus] = useState<{ pin: string; target: 'label' | 'heading' } | null>(null)
+  const [panelFocus, setPanelFocus] = useState<{ key: PlaceKey; target: 'label' | 'heading' } | null>(null)
   const clearPanelFocus = useCallback(() => setPanelFocus(null), [])
 
   const root = useRef<HTMLDivElement>(null)
@@ -195,16 +205,17 @@ function MapEditor({ map, scope }: { map: MapView; scope: ViewerScope }) {
   }, [hasSelection, closeSelection])
 
   // When a new image is done, maps lists and pages show its thumbnail, and the status line says so.
-  const processing = isProcessing(map)
+  // The cache gets the map as the server sent it, never with what is held over it.
+  const processing = isProcessing(cached)
   const wasProcessing = useRef(processing)
   useEffect(() => {
     if (wasProcessing.current && !processing) {
-      mapChanged(queryClient, scope, map)
-      const failed = map.dm?.pendingImage?.status === 'failed'
+      mapChanged(queryClient, scope, cached)
+      const failed = cached.dm?.pendingImage?.status === 'failed'
       if (!failed) announce({ kind: 'saved', message: t('status.imageReady') })
     }
     wasProcessing.current = processing
-  }, [processing, map, queryClient, scope, announce, t])
+  }, [processing, cached, queryClient, scope, announce, t])
 
   const currentView = useCallback((): MapViewport | null => {
     const instance = leaflet.current
@@ -228,9 +239,10 @@ function MapEditor({ map, scope }: { map: MapView; scope: ViewerScope }) {
           t('status.pinAdded'),
         )
         if (!result.ok) return
-        setSelection(selectOnly(result.reply.id))
+        const key = placeKey('pin', result.reply.id)
+        setSelection(selectOnly(key))
         setTab('pins')
-        setPanelFocus({ pin: result.reply.id, target: 'label' })
+        setPanelFocus({ key, target: 'label' })
       })()
     },
     [map.id, floorId, write, t],
@@ -241,33 +253,34 @@ function MapEditor({ map, scope }: { map: MapView; scope: ViewerScope }) {
     if (view) addPin(view.x, view.y)
   }
 
-  // A drag shows the pin at its new place at once; if the server refuses, it goes back. A read of
-  // the map under way began before the drag, so it doesn't get to put the pin back.
+  // A drag shows the pin at its new place at once, held there until the server answers, so a read
+  // of the map meanwhile doesn't put it back. If the server refuses, it goes back where it was.
   const movePin = useCallback(
     (pin: PinView, x: number, y: number) => {
-      setMapData(queryClient, scope, map.id, (current) => current && withPinMoved(current, pin.id, x, y))
-      void write(
-        () => updatePin(pin.id, { x, y }),
-        (reply) => reply,
-      ).then((result) => {
-        if (result.ok) return
-        setMapData(
-          queryClient,
-          scope,
-          map.id,
-          (current) => current && withPinMoved(current, pin.id, pin.x, pin.y),
-        )
-        announce({ kind: 'error', message: t('status.moveFailed', { reason: result.error.message }) })
-      })
+      const release = hold((current) => withPinMoved(current, pin.id, x, y))
+      void (async () => {
+        try {
+          const result = await write(
+            () => updatePin(pin.id, { x, y }),
+            (reply) => reply,
+          )
+          if (!result.ok) {
+            announce({ kind: 'error', message: t('status.moveFailed', { reason: result.error.message }) })
+          }
+        } finally {
+          release()
+        }
+      })()
     },
-    [map.id, queryClient, scope, write, announce, t],
+    [hold, write, announce, t],
   )
 
   // From the keyboard, a pin opened on its own takes focus to its panel (past every other marker).
   const activate = useCallback((pin: PinView, additive: boolean, keyboard: boolean) => {
-    setSelection((current) => clickPin(current, pin.id, additive))
+    const key = placeKey('pin', pin.id)
+    setSelection((current) => clickPlace(current, key, additive))
     setTab('pins')
-    if (keyboard && !additive) setPanelFocus({ pin: pin.id, target: 'heading' })
+    if (keyboard && !additive) setPanelFocus({ key, target: 'heading' })
   }, [])
 
   const switchFloor = (id: string | null) => {
@@ -281,9 +294,10 @@ function MapEditor({ map, scope }: { map: MapView; scope: ViewerScope }) {
       const pin = findPin(map, id)
       if (!pin) return
       setChosenFloor(pin.floorId ?? null)
-      setSelection(selectOnly(id))
+      const key = placeKey('pin', id)
+      setSelection(selectOnly(key))
       setTab('pins')
-      setPanelFocus({ pin: id, target: 'heading' })
+      setPanelFocus({ key, target: 'heading' })
       const instance = leaflet.current
       if (instance && image) {
         instance.panTo(toLatLng(mapSpace(image), pin.x, pin.y), { animate: !prefersReducedMotion() })
@@ -294,8 +308,10 @@ function MapEditor({ map, scope }: { map: MapView; scope: ViewerScope }) {
 
   const floors = floorsOf(map)
   const floorName = floors.find((floor) => floor.id === floorId)?.name ?? map.baseLabel ?? maps('baseLabel')
-  const openPin = selection.open ? findPin(map, selection.open) : undefined
-  const selectedPins = (map.pins ?? []).filter((pin) => selection.ids.has(pin.id))
+  const openPinId = openOf(selection, 'pin')
+  const openPin = openPinId !== null ? findPin(map, openPinId) : undefined
+  const selectedPinIds = new Set(idsOf(selection, 'pin'))
+  const selectedPins = (map.pins ?? []).filter((pin) => selectedPinIds.has(pin.id))
 
   const pinsTab = !image ? (
     <p className="text-sm text-muted">{t('pins.noImage')}</p>
@@ -309,7 +325,7 @@ function MapEditor({ map, scope }: { map: MapView; scope: ViewerScope }) {
         players={players}
         names={names}
         write={write}
-        focus={panelFocus?.pin === openPin.id ? panelFocus.target : null}
+        focus={panelFocus?.key === placeKey('pin', openPin.id) ? panelFocus.target : null}
         onFocused={clearPanelFocus}
         onClose={() => closeSelection({ focusList: true })}
         onDeleted={() => closeSelection({ focusList: true })}
@@ -336,11 +352,14 @@ function MapEditor({ map, scope }: { map: MapView; scope: ViewerScope }) {
         selection={selection}
         headingRef={listHeading}
         onOpen={(pin) => {
-          setSelection(selectOnly(pin.id))
-          setPanelFocus({ pin: pin.id, target: 'heading' })
+          const key = placeKey('pin', pin.id)
+          setSelection(selectOnly(key))
+          setPanelFocus({ key, target: 'heading' })
         }}
-        onCheck={(pin, checked) => setSelection((current) => checkPin(current, pin.id, checked))}
-        onSelectAll={(pins) => setSelection(selectAll(pins.map((pin) => pin.id)))}
+        onCheck={(pin, checked) =>
+          setSelection((current) => checkPlace(current, placeKey('pin', pin.id), checked))
+        }
+        onSelectAll={(pins) => setSelection(selectAll(pins.map((pin) => placeKey('pin', pin.id))))}
       />
     </div>
   )

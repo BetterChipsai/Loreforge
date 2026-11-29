@@ -4,7 +4,10 @@ import { fireEvent, render, screen, within } from '@testing-library/react'
 import type { Map as LeafletMap } from 'leaflet'
 import { afterAll, beforeAll, describe, expect, it, vi } from 'vitest'
 
+import { placeKey } from '@/maps/places'
+
 import { EditorCanvas, type EditorCanvasProps } from './EditorCanvas'
+import { EMPTY_SELECTION, selectOnly } from './selection'
 import { ALL, testMap, testPin } from './testing'
 
 // Leaflet sizes the map from its container, which jsdom never lays out: give it a size.
@@ -26,7 +29,7 @@ function renderCanvas(extra: Partial<EditorCanvasProps> = {}) {
     map,
     floorId: null,
     overlayIds: new Set(),
-    selection: { ids: new Set(), open: null },
+    selection: EMPTY_SELECTION,
     label: 'The Vale, being edited',
     onMapClick: vi.fn(),
     onActivate: vi.fn(),
@@ -72,7 +75,7 @@ describe('EditorCanvas', () => {
   )
 
   it('says which pins are selected, and which not every player can see', () => {
-    renderCanvas({ selection: { ids: new Set(['b']), open: 'b' } })
+    renderCanvas({ selection: selectOnly(placeKey('pin', 'b')) })
     const region = screen.getByRole('region', { name: 'The Vale, being edited' })
     expect(within(region).getByRole('button', { name: 'Emberfall' })).toHaveAttribute('aria-pressed', 'false')
     const tower = within(region).getByRole('button', { name: /^Old tower/ })

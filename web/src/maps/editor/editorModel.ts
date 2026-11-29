@@ -105,17 +105,20 @@ export function linkedMapId(link: PinLink | null | undefined): string | undefine
   return link && 'map' in link ? link.map : undefined
 }
 
-/** The pins whose label contains `query` (any case), by label. */
-export function matchPins(pins: readonly PinView[], query: string): PinView[] {
+/** The pins (or areas) whose label contains `query` (any case), by label. */
+export function matchParts<T extends { id: string; label: string }>(parts: readonly T[], query: string): T[] {
   const needle = query.trim().toLocaleLowerCase()
-  return pins
-    .filter((pin) => needle === '' || pin.label.toLocaleLowerCase().includes(needle))
+  return parts
+    .filter((part) => needle === '' || part.label.toLocaleLowerCase().includes(needle))
     .sort((a, b) => a.label.localeCompare(b.label) || a.id.localeCompare(b.id))
 }
 
-/** The audience several pins share, as the starting point of "Reveal to…"; DM-only when they differ. */
-export function sharedAudience(pins: readonly PinView[]): Audience {
-  const [first, ...rest] = pins.map((pin) => pin.dm?.audience ?? DM_ONLY)
+/**
+ * The audience several pins (or areas) share, as the starting point of "Reveal to…"; DM-only when
+ * they differ.
+ */
+export function sharedAudience(parts: readonly { dm?: { audience: Audience } | null }[]): Audience {
+  const [first, ...rest] = parts.map((part) => part.dm?.audience ?? DM_ONLY)
   if (!first) return DM_ONLY
   return rest.every((audience) => sameAudience(audience, first)) ? first : DM_ONLY
 }
@@ -133,11 +136,20 @@ export function viewportOf(space: MapSpace, lat: number, lng: number, zoom: numb
 /** The kind a page made from a pin starts as (SPEC §8). */
 export const PIN_PAGE_KIND: PageKind = 'site'
 
-/** Where a page of `kind` made from a pin goes: under the page the map depicts, if it may sit there. */
-export function pinPageParent(map: MapView, kind: PageKind): MapView['depicts'] {
+/** The kind a page made from an area starts as (ADR-135). */
+export const AREA_PAGE_KIND: PageKind = 'region'
+
+/**
+ * Where a page of `kind` made from a pin or an area goes: under the page the map depicts, if it may
+ * sit there.
+ */
+export function partPageParent(map: MapView, kind: PageKind): MapView['depicts'] {
   const depicts = map.depicts
   return depicts && kindMeta(kind).allowedParents.includes(depicts.kind) ? depicts : undefined
 }
+
+/** The name it had while only pins made pages. */
+export const pinPageParent = partPageParent
 
 /** A pixel coordinate typed by the DM, or `undefined` when it isn't a number on the image. */
 export function parseCoordinate(text: string, max: number): number | undefined {

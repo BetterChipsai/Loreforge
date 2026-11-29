@@ -103,6 +103,11 @@
     "pageMissing": "The linked page no longer exists. Choose another page.",
     "mapMissing": "The linked map no longer exists. Choose another map."
   },
+  "areaLink": {
+    "createPage": "Create page from area",
+    "pageNarrower": "Some players who can see this area can’t see the linked page. For them, the area shows its description instead.",
+    "mapNarrower": "Some players who can see this area can’t see the linked map. For them, the area shows its description instead."
+  },
   "createPage": {
     "title": "Create a page from this pin",
     "intro": "The new page is visible only to DMs until you publish it. The pin then links to it.",
@@ -113,6 +118,12 @@
     "submit": "Create and link",
     "retry": "Link the pin again",
     "linkFailed": "The page “{{title}}” was created, but the pin couldn’t be linked to it. {{reason}}"
+  },
+  "createAreaPage": {
+    "title": "Create a page from this area",
+    "intro": "The new page is visible only to DMs until you publish it. The area then links to it.",
+    "retry": "Link the area again",
+    "linkFailed": "The page “{{title}}” was created, but the area couldn’t be linked to it. {{reason}}"
   },
   "bulk": {
     "heading_one": "{{count}} pin selected",

@@ -13,16 +13,17 @@ import {
   linkChoice,
   linkedMapId,
   linkedPageId,
-  matchPins,
+  matchParts,
   parseCoordinate,
   pinEffective,
+  partPageParent,
   pinPageParent,
   pinsOn,
   sharedAudience,
   viewportOf,
   withPinMoved,
 } from './editorModel'
-import { ALL, DM, testFloor, testGroup, testMap, testPin } from './testing'
+import { ALL, DM, testArea, testFloor, testGroup, testMap, testPin } from './testing'
 
 const mira: Audience = { kind: 'players', players: ['mira'] }
 const both: Audience = { kind: 'players', players: ['mira', 'tobin'] }
@@ -107,6 +108,9 @@ describe('audiences', () => {
     expect(sharedAudience([testPin('a', {}, both), testPin('b', {}, both)])).toEqual(both)
     expect(sharedAudience([testPin('a', {}, both), testPin('b', {}, ALL)])).toEqual(DM)
     expect(sharedAudience([])).toEqual(DM)
+    // Pins and areas selected together.
+    expect(sharedAudience([testPin('a', {}, both), testArea('r', {}, both)])).toEqual(both)
+    expect(sharedAudience([testPin('a', {}, both), testArea('r', {}, ALL)])).toEqual(DM)
   })
 })
 
@@ -143,14 +147,24 @@ describe('descriptions and links', () => {
     expect(pinPageParent(map, 'region')?.id).toBe('vale')
     expect(pinPageParent(map, 'character')).toBeUndefined()
     expect(pinPageParent(testMap(), 'site')).toBeUndefined()
+    // Areas make regions; a region may sit under the region a map shows.
+    expect(partPageParent(map, 'region')?.id).toBe('vale')
+    const town = testMap({ depicts: { id: 'town', title: 'Emberfall', slug: 'emberfall', kind: 'site' } })
+    expect(partPageParent(town, 'region')).toBeUndefined()
   })
 })
 
-describe('the pin list', () => {
+describe('the list of pins and areas', () => {
   it('finds pins by label in any case, sorted', () => {
     const pins = [testPin('b', { label: 'Old tower' }), testPin('a', { label: 'Emberfall' })]
-    expect(matchPins(pins, '').map((pin) => pin.label)).toEqual(['Emberfall', 'Old tower'])
-    expect(matchPins(pins, ' TOW ').map((pin) => pin.label)).toEqual(['Old tower'])
+    expect(matchParts(pins, '').map((pin) => pin.label)).toEqual(['Emberfall', 'Old tower'])
+    expect(matchParts(pins, ' TOW ').map((pin) => pin.label)).toEqual(['Old tower'])
+  })
+
+  it('finds areas the same way', () => {
+    const areas = [testArea('w', { label: 'Witchwood' }), testArea('e', { label: 'Emberreach' })]
+    expect(matchParts(areas, 'reach').map((area) => area.id)).toEqual(['e'])
+    expect(matchParts(areas, '').map((area) => area.id)).toEqual(['e', 'w'])
   })
 })
 

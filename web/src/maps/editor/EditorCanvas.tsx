@@ -6,9 +6,10 @@ import type { MapView, PinView } from '@/api/maps'
 import { MapCanvas } from '@/maps/MapCanvas'
 import { mapSpace } from '@/maps/mapCoords'
 import { PinMarker } from '@/maps/PinMarker'
+import { placeKey } from '@/maps/places'
 
 import { isSealed, pinsOn } from './editorModel'
-import type { PinSelection } from './selection'
+import type { PlaceSelection } from './selection'
 
 /**
  * Hands the Leaflet map to the editor (for the current view, the centre and panning to a pin) and
@@ -34,7 +35,7 @@ export interface EditorCanvasProps {
   map: MapView
   floorId: string | null
   overlayIds: ReadonlySet<string>
-  selection: PinSelection
+  selection: PlaceSelection
   label: string
   /**
    * A plain click on the map. Clicks with Shift, Ctrl or Cmd held (meant for selecting pins) and
@@ -107,7 +108,7 @@ export function EditorCanvas({
                 pin={pin}
                 group={pin.groupId ? groups.get(pin.groupId) : undefined}
                 space={space}
-                selected={selection.ids.has(pin.id)}
+                selected={selection.ids.has(placeKey('pin', pin.id))}
                 sealed={isSealed(pin)}
                 draggable
                 onActivate={activate}

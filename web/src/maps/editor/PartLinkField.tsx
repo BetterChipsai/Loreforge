@@ -4,37 +4,62 @@ import { CircleAlert, FilePlus2 } from 'lucide-react'
 import { useId, useRef, useState } from 'react'
 import { useTranslation } from 'react-i18next'
 
-import { type MapView, mapsQuery, type PinLink, type PinView, updatePin } from '@/api/maps'
+import { type MapView, mapsQuery, type PinLink, type PinView } from '@/api/maps'
 import type { ViewerScope } from '@/api/viewer'
 import { Button } from '@/components/ui/button'
 import { Field } from '@/components/ui/field'
+import type { PageKind } from '@/kinds/meta'
 import { type PickedPage, PagePicker } from '@/kinds/relations/PagePicker'
+import type { PlaceKind } from '@/maps/places'
 
 import { CreatePageDialog } from './CreatePageDialog'
 import { type LinkChoice, linkChoice, linkedMapId, linkedPageId } from './editorModel'
+import type { PartDm } from './partFields'
 import type { MapWrite } from './writes'
 
-/**
- * Where a pin leads (SPEC §8): nowhere (its own description), a page, or another map of the
- * universe. The DM sees when the target is narrower than the pin, in the trash, or gone.
- */
-export function PinLinkField({
-  map,
-  pin,
-  label,
-  scope,
-  write,
-}: {
+/** Where a pin or an area leads, as the DM sees it. */
+export interface LinkedPart {
+  linkPage?: PinView['linkPage']
+  linkMap?: PinView['linkMap']
+  dm?: PartDm | null | undefined
+}
+
+export interface PartLinkFieldProps {
   map: MapView
-  pin: PinView
-  /** The pin's label as the DM last set it (its save may still be under way): a new page's title. */
+  part: LinkedPart
+  /** What the copy calls the part ("Create page from pin", "… from area"). */
+  noun: PlaceKind
+  /** The part's label as the DM last set it (its save may still be under way): a new page's title. */
   label: string
   scope: ViewerScope
   write: MapWrite
-}) {
+  /** Sends the part's new link (`null`: its own description); answers with the map. */
+  saveLink: (link: PinLink | null) => Promise<MapView>
+  /** The kind a page made from the part starts as. */
+  defaultKind: PageKind
+  /** What the status line says once a page made from the part is linked, given its title. */
+  doneMessage: (title: string) => string
+}
+
+/**
+ * Where a pin or an area leads (SPEC §8): nowhere (its own description), a page, or another map of
+ * the universe. The DM sees when the target is narrower than the part, in the trash, or gone.
+ */
+export function PartLinkField({
+  map,
+  part,
+  noun,
+  label,
+  scope,
+  write,
+  saveLink,
+  defaultKind,
+  doneMessage,
+}: PartLinkFieldProps) {
   const { t } = useTranslation('mapEditor')
   const name = useId()
-  const link = pin.dm?.link
+  const copy = noun === 'area' ? 'areaLink' : 'link'
+  const link = part.dm?.link
   const [choice, setChoice] = useState<LinkChoice>(() => linkChoice(link))
   // The page picker shows the linked page; "Choose another" clears it until a page is picked.
   const [cleared, setCleared] = useState(false)
@@ -45,14 +70,14 @@ export function PinLinkField({
   const others = (maps.data ?? []).filter((other) => other.id !== map.id)
 
   const linkedPage =
-    pin.linkPage && linkedPageId(link) === pin.linkPage.id
-      ? { id: pin.linkPage.id, title: pin.linkPage.title, kind: pin.linkPage.kind }
+    part.linkPage && linkedPageId(link) === part.linkPage.id
+      ? { id: part.linkPage.id, title: part.linkPage.title, kind: part.linkPage.kind }
       : undefined
   const pageValue = cleared ? undefined : (picked ?? linkedPage)
 
   const save = (next: PinLink | null) =>
     write(
-      () => updatePin(pin.id, { link: next }),
+      () => saveLink(next),
       (reply) => reply,
     )
 
@@ -62,20 +87,22 @@ export function PinLinkField({
     if (next === 'none' && link) void save(null)
   }
 
-  const status = pin.dm?.linkStatus
+  const status = part.dm?.linkStatus
   const target = linkChoice(link)
   const hint =
     status === undefined || status === null || status === 'ok' || target === 'none'
       ? undefined
       : target === 'page'
         ? {
-            narrower: t('link.pageNarrower'),
+            narrower: t(`${copy}.pageNarrower`),
             deleted: t('link.pageDeleted'),
             missing: t('link.pageMissing'),
           }[status]
-        : { narrower: t('link.mapNarrower'), deleted: t('link.mapMissing'), missing: t('link.mapMissing') }[
-            status
-          ]
+        : {
+            narrower: t(`${copy}.mapNarrower`),
+            deleted: t('link.mapMissing'),
+            missing: t('link.mapMissing'),
+          }[status]
 
   const options: [LinkChoice, string][] = [
     ['none', t('link.none')],
@@ -140,7 +167,7 @@ export function PinLinkField({
             {/* A linked map that is gone still names the choice, so the select isn't blank. */}
             {linkedMapId(link) && !others.some((other) => other.id === linkedMapId(link)) ? (
               <option value={linkedMapId(link)} disabled>
-                {pin.linkMap?.title ?? t('link.goneMap')}
+                {part.linkMap?.title ?? t('link.goneMap')}
               </option>
             ) : null}
           </select>
@@ -157,15 +184,15 @@ export function PinLinkField({
       <div className="flex flex-wrap items-center gap-x-4 gap-y-2">
         <Button ref={createButton} variant="secondary" size="sm" onClick={() => setCreating(true)}>
           <FilePlus2 aria-hidden />
-          {t('link.createPage')}
+          {t(`${copy}.createPage`)}
         </Button>
-        {pin.linkPage && target === 'page' ? (
+        {part.linkPage && target === 'page' ? (
           <Link
             to="/edit/$pageId"
-            params={{ pageId: pin.linkPage.id }}
+            params={{ pageId: part.linkPage.id }}
             className="text-sm underline underline-offset-4"
           >
-            {t('link.editPage', { title: pin.linkPage.title })}
+            {t('link.editPage', { title: part.linkPage.title })}
           </Link>
         ) : null}
       </div>
@@ -173,9 +200,17 @@ export function PinLinkField({
       {creating ? (
         <CreatePageDialog
           map={map}
-          pin={pin}
           title={label}
-          write={write}
+          defaultKind={defaultKind}
+          copy={noun === 'area' ? 'createAreaPage' : 'createPage'}
+          link={(pageId, done) =>
+            write(
+              () => saveLink({ page: pageId }),
+              (reply) => reply,
+              done,
+            )
+          }
+          doneMessage={doneMessage}
           returnFocusTo={createButton}
           onClose={() => setCreating(false)}
           onLinked={() => {

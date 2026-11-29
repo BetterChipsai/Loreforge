@@ -103,6 +103,11 @@
     "pageMissing": "Die verknüpfte Seite gibt es nicht mehr. Wähle eine andere Seite.",
     "mapMissing": "Die verknüpfte Karte gibt es nicht mehr. Wähle eine andere Karte."
   },
+  "areaLink": {
+    "createPage": "Seite aus Gebiet anlegen",
+    "pageNarrower": "Manche Spieler, die dieses Gebiet sehen, sehen die verknüpfte Seite nicht. Ihnen zeigt das Gebiet stattdessen seine Beschreibung.",
+    "mapNarrower": "Manche Spieler, die dieses Gebiet sehen, sehen die verknüpfte Karte nicht. Ihnen zeigt das Gebiet stattdessen seine Beschreibung."
+  },
   "createPage": {
     "title": "Seite aus diesem Pin anlegen",
     "intro": "Die neue Seite sehen nur DMs, bis du sie veröffentlichst. Der Pin wird dann mit ihr verknüpft.",
@@ -113,6 +118,12 @@
     "submit": "Anlegen und verknüpfen",
     "retry": "Pin erneut verknüpfen",
     "linkFailed": "Die Seite „{{title}}“ ist angelegt, aber der Pin ließ sich nicht mit ihr verknüpfen. {{reason}}"
+  },
+  "createAreaPage": {
+    "title": "Seite aus diesem Gebiet anlegen",
+    "intro": "Die neue Seite sieht nur die SL, bis du sie veröffentlichst. Das Gebiet wird dann mit ihr verknüpft.",
+    "retry": "Gebiet erneut verknüpfen",
+    "linkFailed": "Die Seite „{{title}}“ ist angelegt, aber das Gebiet ließ sich nicht mit ihr verknüpfen. {{reason}}"
   },
   "bulk": {
     "heading_one": "{{count}} Pin ausgewählt",

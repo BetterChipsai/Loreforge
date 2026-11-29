@@ -7,9 +7,10 @@ import { Button } from '@/components/ui/button'
 import { Input } from '@/components/ui/input'
 import { cn } from '@/lib/cn'
 import { PIN_ICONS, pinLook } from '@/maps/pinStyle'
+import { placeKey } from '@/maps/places'
 
-import { isSealed, matchPins } from './editorModel'
-import type { PinSelection } from './selection'
+import { isSealed, matchParts } from './editorModel'
+import type { PlaceSelection } from './selection'
 
 /**
  * The pins on the floor being edited, by label: the keyboard's way to open a pin and to select
@@ -28,7 +29,7 @@ export function PinList({
   pins: PinView[]
   groups: PinGroupView[]
   floorName: string
-  selection: PinSelection
+  selection: PlaceSelection
   /** Focus lands here when the panel of a pin closes. */
   headingRef: RefObject<HTMLHeadingElement | null>
   onOpen: (pin: PinView) => void
@@ -38,8 +39,9 @@ export function PinList({
   const { t } = useTranslation('mapEditor')
   const ids = { heading: useId(), find: useId() }
   const [query, setQuery] = useState('')
-  const shown = matchPins(pins, query)
-  const allChecked = shown.length > 0 && shown.every((pin) => selection.ids.has(pin.id))
+  const shown = matchParts(pins, query)
+  const isChecked = (pin: PinView) => selection.ids.has(placeKey('pin', pin.id))
+  const allChecked = shown.length > 0 && shown.every(isChecked)
   const groupOf = (pin: PinView) => groups.find((group) => group.id === pin.groupId)
 
   return (
@@ -75,7 +77,7 @@ export function PinList({
                 {shown.map((pin) => {
                   const group = groupOf(pin)
                   const Icon = PIN_ICONS[pinLook(pin, group).icon]
-                  const checked = selection.ids.has(pin.id)
+                  const checked = isChecked(pin)
                   return (
                     <li
                       key={pin.id}

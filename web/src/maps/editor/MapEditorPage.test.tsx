@@ -92,7 +92,7 @@ vi.mock('./EditorCanvas', async () => {
             key={pin.id}
             data-testid={`pin-${pin.id}`}
             data-x={pin.x}
-            data-selected={selection.ids.has(pin.id)}
+            data-selected={selection.ids.has(`pin:${pin.id}`)}
           >
             <button type="button" onClick={() => onActivate(pin, false, false)}>
               Click {pin.label}
@@ -312,6 +312,8 @@ describe('MapEditorPage', () => {
         /Couldn’t move the pin, so it’s back where it was\. The server could not be reached/,
       ),
     ).toBeInTheDocument()
+    // Back on the canvas: the drag's hold is released (the cache never had the dragged place).
+    expect(screen.getByTestId('pin-a')).toHaveAttribute('data-x', '100')
     const cached = client.getQueryData<MapView>(mapKeys.map(dmScope, 'map'))
     expect(cached?.pins?.find((pin) => pin.id === 'a')).toMatchObject({ x: 100, y: 50 })
   })
