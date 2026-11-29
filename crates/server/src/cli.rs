@@ -73,7 +73,7 @@ pub struct SeedDemoArgs {
     #[arg(long)]
     pub password_stdin: bool,
     /// Seed the large world for the performance check instead: 5,000 pages, 10 players and 3 maps
-    /// with 500 pins each.
+    /// with 500 pins and 40 areas each.
     #[arg(long)]
     pub perf: bool,
 }

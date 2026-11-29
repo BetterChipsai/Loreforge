@@ -279,6 +279,105 @@ async fn seed_demo_fills_only_an_empty_instance() {
     for view in [&reach_mira, &reach_tobin] {
         assert!(view.contains("Port Emberly") && !view.contains("Ashfall") && !view.contains("Smugglers"));
     }
+    // Areas (ADR-134): the Grimwood is Mira's through her Rumours group, the temple the DM's.
+    assert!(output.contains("4 areas"), "{output}");
+    let areas_for = |cookie: String| {
+        let app = &app;
+        let reach = reach.clone();
+        async move {
+            let view = body_json(app.get_as(&format!("/api/v1/maps/{reach}"), &cookie).await).await;
+            let mut labels: Vec<String> = view["areas"]
+                .as_array()
+                .into_iter()
+                .flatten()
+                .map(|area| area["label"].as_str().unwrap().to_owned())
+                .collect();
+            labels.sort();
+            labels
+        }
+    };
+    assert_eq!(
+        areas_for(dm.cookie.clone()).await,
+        [
+            "Port Emberly",
+            "Salt marshes",
+            "The Grimwood",
+            "The drowned temple"
+        ]
+    );
+    assert_eq!(
+        areas_for(mira.cookie.clone()).await,
+        ["Port Emberly", "Salt marshes", "The Grimwood"]
+    );
+    assert_eq!(
+        areas_for(tobin.cookie.clone()).await,
+        ["Port Emberly", "Salt marshes"]
+    );
+    // Each area shows its case: a linked polygon opened only by its group, a linked circle with its
+    // label hidden whose chip doesn't sit under the port's pin, marshes with no link (a popover),
+    // and the DM's rectangle.
+    let reach_dm = body_json(app.get_as(&format!("/api/v1/maps/{reach}"), &dm.cookie).await).await;
+    let find = |list: &str, field: &str, value: &str| {
+        reach_dm[list]
+            .as_array()
+            .unwrap()
+            .iter()
+            .find(|item| item[field] == value)
+            .unwrap_or_else(|| panic!("{value} is in the Reach's {list}"))
+            .clone()
+    };
+    let rumours = find("groups", "name", "Rumours")["id"].clone();
+    let towns = find("groups", "name", "Towns")["id"].clone();
+    let grimwood_area = find("areas", "label", "The Grimwood");
+    assert_eq!(grimwood_area["shape"]["kind"], "polygon");
+    assert_eq!(grimwood_area["groupId"], rumours);
+    assert_eq!(grimwood_area["dm"]["audience"]["kind"], "allPlayers");
+    assert_eq!(grimwood_area["linkPage"]["title"], "The Grimwood");
+    let port_area = find("areas", "label", "Port Emberly");
+    assert_eq!(port_area["shape"]["kind"], "circle");
+    assert_eq!(port_area["showLabel"], false);
+    assert_eq!(port_area["groupId"], towns);
+    assert_eq!(port_area["linkPage"]["title"], "Port Emberly");
+    let port_pin = find("pins", "label", "Port Emberly");
+    let (pin_x, pin_y) = (port_pin["x"].as_f64().unwrap(), port_pin["y"].as_f64().unwrap());
+    let shape = &port_area["shape"];
+    let (centre_x, centre_y, radius) = (
+        shape["x"].as_f64().unwrap(),
+        shape["y"].as_f64().unwrap(),
+        shape["radius"].as_f64().unwrap(),
+    );
+    let off_pin = (centre_x - pin_x).hypot(centre_y - pin_y);
+    assert!(
+        (150.0..radius).contains(&off_pin),
+        "the port's chip is off its pin ({off_pin} px), which the circle still covers"
+    );
+    let marshes = find("areas", "label", "Salt marshes");
+    assert_eq!(marshes["shape"]["kind"], "polygon");
+    assert!(marshes["linkPage"].is_null() && marshes["linkMap"].is_null());
+    assert!(marshes["description"].is_object());
+    let temple = find("areas", "label", "The drowned temple");
+    assert_eq!(temple["shape"]["kind"], "rectangle");
+    assert_eq!(temple["dm"]["audience"]["kind"], "dm");
+    // The port's page lists its area for Tobin ("On maps").
+    let port_page = body_json(
+        app.get_as(&format!("/api/v1/pages/{}", id_of("Port Emberly")), &tobin.cookie)
+            .await,
+    )
+    .await;
+    let port_areas: Vec<&str> = port_page["derived"]["areas"]
+        .as_array()
+        .unwrap()
+        .iter()
+        .map(|area| area["label"].as_str().unwrap())
+        .collect();
+    assert_eq!(port_areas, ["Port Emberly"]);
+    // The Grimwood region lists its area for Mira ("On maps").
+    let grimwood = body_json(
+        app.get_as(&format!("/api/v1/pages/{}", id_of("The Grimwood")), &mira.cookie)
+            .await,
+    )
+    .await;
+    assert_eq!(grimwood["derived"]["areas"][0]["label"], "The Grimwood");
     let goose = maps[1]["id"].as_str().unwrap().to_owned();
     let goose_dm = text(app.get_as(&format!("/api/v1/maps/{goose}"), &dm.cookie).await).await;
     let goose_tobin = text(app.get_as(&format!("/api/v1/maps/{goose}"), &tobin.cookie).await).await;

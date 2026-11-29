@@ -3,8 +3,9 @@ import { dirname, resolve } from 'node:path'
 
 import { type APIRequestContext, expect, test } from '@playwright/test'
 
-// SPEC §12 M8: on seeded data (5,000 pages, 10 players, 3 maps with 500 pins each), page views
-// answer in under 100 ms at the 95th percentile, and the map stays smooth. Run by `cargo xtask perf`.
+// SPEC §12 M8: on seeded data (5,000 pages, 10 players, 3 maps with 500 pins each, and since
+// ADR-134 40 areas each), page views answer in under 100 ms at the 95th percentile, and the map
+// stays smooth. Run by `cargo xtask perf`.
 
 const PASSWORD = process.env.PERF_PASSWORD ?? 'correct horse battery staple'
 const REPORT = process.env.PERF_REPORT ?? resolve(import.meta.dirname, '../../target/perf/report.json')

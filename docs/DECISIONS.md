@@ -510,7 +510,7 @@ Also fixed, each with a regression test:
 - **The world.** `seed-demo --perf` (dev-tools) builds it through the in-process API, like the demo campaign:
   - 5,000 pages: 50 regions, 500 sites, 1,500 characters, 150 session logs and 2,800 articles.
   - 10 players and 1,500 relations.
-  - 3 maps with 6000×4000 tiled images, 5 pin groups and 500 pins each.
+  - 3 maps with 6000×4000 tiled images, 5 pin groups and 500 pins each. Since ADR-134 each map also has 40 areas (polygons of 8–24 corners, rectangles and circles), with the pins' audience, group and link mix.
   - About 70 % of pages are open to everyone, 20 % to one to three players and 10 % to the DM only. Each page has two mentions, and a third have a secret block.
   - A fixed seed makes every run the same.
 - **The check.** `cargo xtask perf` seeds a fresh `target/perf/data` (`--reuse` keeps it), starts the release-like e2e binary and runs `web/e2e-perf/perf.spec.ts`:
@@ -667,6 +667,7 @@ SPEC §1 promises "one container, SQLite, local file storage, no external servic
 - **Projection.** Areas take the pins' path through `project_map`: containers that fail closed (a missing group, or a floor that is missing or an overlay, hides the area from players), links that show only while their target is visible (INV-5), and the DM block (`AreaDmView`, the same fields as `PinDmView`). `MapView.areas` is sorted by id and omitted when empty. Still hidden lists an area, kind `area`, when it narrows its container; one hidden only by its group or floor shows as that container.
 - **On maps.** `DerivedView.areas` (`{map, areaId, label}`) lists the visible areas that link to a page, sorted like pins: map title, map id, label, id. Like `derived.pins` it is computed live per viewer and not hashed into the page state.
 - **Export.** A `mapAreas` table, with shapes as JSON; `formatVersion` stays 1.
+- **Seeds.** The demo's Ember Reach gets four areas: the Grimwood (a polygon in Mira's Rumours group, linking her region), Port Emberly (a circle whose label stays hidden, since its pin names it; centred well off the pin, so the pin doesn't cover the chip), the Salt marshes (no link, so they open a popover) and the drowned temple (a DM-only rectangle). The performance world (ADR-131) gets 40 areas per map.
 
 **Why.** One more part on the pins' machinery keeps one visibility chain, one Still-hidden rule, one link degradation and one canary, instead of a second set to keep in step.
 

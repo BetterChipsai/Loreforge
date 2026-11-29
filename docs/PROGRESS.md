@@ -150,7 +150,7 @@ Areas on maps (polygons, rectangles, circles), several maps per region or site, 
 - [x] The projection hash of a page with one main map pinned by golden hashes, before the map field changes
 - [x] Pins' projection, reference checks and placement rows shared, ready for a second kind of part (no behaviour change)
 - [x] Areas: domain, migration 0011, API (`createArea`, `updateAreas`, `updateArea`, `deleteArea`), rescaling on a new base image, export, `derived.areas`; tests (domain proptests, `tests/maps.rs`, canary, canary guard, actor matrix, differential, predicates, admin) (ADR-134)
-- [ ] Seeds: four areas in the Ember Reach, 40 per map in the performance world
+- [x] Seeds: four areas in the Ember Reach, 40 per map in the performance world
 - [ ] Web viewer: areas on the map, popovers and search, `?area=` deep links (ADR-135)
 - [ ] Pages: areas listed under "On maps"
 - [ ] Web editor: draw and edit polygons, rectangles and circles (ADR-135)

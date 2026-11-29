@@ -441,9 +441,9 @@ fn e2e_rag_steps() -> Result {
 const PERF_PASSWORD: &str = "correct horse battery staple";
 
 /// The performance check (SPEC §12 M8, ADR-131): fills a fresh data directory with
-/// `seed-demo --perf` (5,000 pages, 10 players, 3 maps with 500 pins each), then times page views
-/// and samples the map's frame rate in a browser (web/e2e-perf). The report and a Playwright trace
-/// of the map land in target/perf.
+/// `seed-demo --perf` (5,000 pages, 10 players, 3 maps with 500 pins and 40 areas each), then
+/// times page views and samples the map's frame rate in a browser (web/e2e-perf). The report and a
+/// Playwright trace of the map land in target/perf.
 fn perf(reuse: bool) -> Result {
     let binary = e2e_binary()?;
     let dir = root().join("target").join("perf");
