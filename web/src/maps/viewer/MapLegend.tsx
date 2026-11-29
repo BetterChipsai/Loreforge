@@ -14,9 +14,9 @@ import { floorsOf, hasDescription, type LegendState, overlaysOf } from './legend
 
 /**
  * The map's legend (SPEC §8, DESIGN.md "Map view"): floors as a radio group (the base image, then
- * each floor), overlays and pin groups as checkboxes, then the map's description and scale. A
- * layer without an image can't be shown and says so. DMs see a lock on layers and groups that not
- * every player can see.
+ * each floor), overlays and groups (of pins and areas) as checkboxes, then the map's description
+ * and scale. A layer without an image can't be shown and says so. DMs see a lock on layers and
+ * groups that not every player can see.
  */
 export function MapLegend({
   map,

@@ -1,19 +1,19 @@
 import { pageHref } from '@/api/content'
-import { mapHref, type MapLink, type MapView, type PinView } from '@/api/maps'
+import { type AreaView, mapHref, type MapLink, type MapView, type PinView } from '@/api/maps'
 
 /**
- * What activating a pin does (SPEC §8): open its linked page if the viewer can see it, else its
- * linked map (a drill-down that remembers the way back), else show the pin's own label and
- * description. The server only sends links the viewer may follow, so this is never a control.
+ * What activating a pin or an area does (SPEC §8, ADR-135): open its linked page if the viewer can
+ * see it, else its linked map (a drill-down that remembers the way back), else show its own label
+ * and description. The server only sends links the viewer may follow, so this is never a control.
  */
-export type PinTarget =
+export type PartTarget =
   | { kind: 'page'; href: ReturnType<typeof pageHref> }
   | { kind: 'map'; href: ReturnType<typeof mapHref> }
   | { kind: 'popover' }
 
-export function pinTarget(pin: PinView, mapId: string): PinTarget {
-  if (pin.linkPage) return { kind: 'page', href: pageHref(pin.linkPage) }
-  if (pin.linkMap) return { kind: 'map', href: mapHref(pin.linkMap.id, { from: mapId }) }
+export function partTarget(part: Pick<PinView, 'linkPage' | 'linkMap'>, mapId: string): PartTarget {
+  if (part.linkPage) return { kind: 'page', href: pageHref(part.linkPage) }
+  if (part.linkMap) return { kind: 'map', href: mapHref(part.linkMap.id, { from: mapId }) }
   return { kind: 'popover' }
 }
 
@@ -36,4 +36,9 @@ export function wayBack(map: MapView, from: MapLink | null): WayBack {
 /** A pin by id, if the viewer can see it (unknown and hidden ids are the same: absent). */
 export function findPin(map: MapView, pinId: string | null): PinView | undefined {
   return pinId ? map.pins?.find((pin) => pin.id === pinId) : undefined
+}
+
+/** An area by id, if the viewer can see it (unknown and hidden ids are the same: absent). */
+export function findArea(map: MapView, areaId: string | null): AreaView | undefined {
+  return areaId ? map.areas?.find((area) => area.id === areaId) : undefined
 }

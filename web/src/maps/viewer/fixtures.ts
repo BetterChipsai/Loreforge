@@ -1,6 +1,6 @@
-import type { LayerView, MapImage, MapView, PinGroupView, PinView } from '@/api/maps'
+import type { AreaShape, AreaView, LayerView, MapImage, MapView, PinGroupView, PinView } from '@/api/maps'
 
-/** Test data for the map viewer: a two-floor keep with an overlay and two pin groups. */
+/** Test data for the map viewer: a two-floor keep with overlays, two groups, pins and areas. */
 export const image: MapImage = {
   id: 'img-base',
   width: 2000,
@@ -25,6 +25,54 @@ export function group(overrides: Partial<PinGroupView> & Pick<PinGroupView, 'id'
 
 export function pin(overrides: Partial<PinView> & Pick<PinView, 'id' | 'label'>): PinView {
   return { x: 100, y: 200, showLabel: true, ...overrides }
+}
+
+export const shapes = {
+  polygon: (...points: [number, number][]): AreaShape => ({
+    kind: 'polygon',
+    points: points.map(([x, y]) => ({ x, y })),
+  }),
+  rectangle: (x: number, y: number, width: number, height: number): AreaShape => ({
+    kind: 'rectangle',
+    x,
+    y,
+    width,
+    height,
+  }),
+  circle: (x: number, y: number, radius: number): AreaShape => ({ kind: 'circle', x, y, radius }),
+}
+
+/** An area: a 200 × 100 rectangle at (100, 100) unless given a shape. */
+export function area(overrides: Partial<AreaView> & Pick<AreaView, 'id' | 'label'>): AreaView {
+  return { shape: shapes.rectangle(100, 100, 200, 100), showLabel: true, ...overrides }
+}
+
+/**
+ * The keep's areas, for tests that want them (`keep({ areas: keepAreas() })`): the "Old walls" on
+ * the base image (ungrouped, a large polygon), the "Market square" in Towns (a rectangle), and the
+ * "Haunted cellar" on the cellar in Rumours (a circle).
+ */
+export function keepAreas(): AreaView[] {
+  return [
+    area({
+      id: 'walls',
+      label: 'Old walls',
+      shape: shapes.polygon([200, 100], [1800, 100], [1800, 900], [200, 900]),
+    }),
+    area({
+      id: 'market',
+      label: 'Market square',
+      groupId: 'towns',
+      shape: shapes.rectangle(600, 400, 300, 200),
+    }),
+    area({
+      id: 'haunt',
+      label: 'Haunted cellar',
+      floorId: 'cellar',
+      groupId: 'rumours',
+      shape: shapes.circle(1200, 500, 100),
+    }),
+  ]
 }
 
 /**

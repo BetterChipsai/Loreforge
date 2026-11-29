@@ -20,6 +20,11 @@
     "results_one": "{{count}} pin found",
     "results_other": "{{count}} pins found",
     "none": "No pin matches “{{query}}”. Try a shorter or different name.",
+    "labelAll": "Find a pin or area",
+    "placeholderAll": "Find a pin or area…",
+    "resultsAll_one": "{{count}} match",
+    "resultsAll_other": "{{count}} matches",
+    "noneAll": "Nothing matches “{{query}}”. Try a shorter or different name.",
     "more": "Showing the first {{shown}}. Type more of the name to narrow it down."
   },
   "legend": {
@@ -28,7 +33,7 @@
     "close": "Close legend",
     "floors": "Floors",
     "overlays": "Overlays",
-    "groups": "Pin groups",
+    "groups": "Groups",
     "unavailable": "No image yet",
     "sealed": "Not every player can see this",
     "about": "About this map",

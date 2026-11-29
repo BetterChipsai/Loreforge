@@ -85,7 +85,7 @@ test('page views answer in under 100 ms at the 95th percentile', async ({ playwr
   }
 })
 
-test('the map with 500 pins pans and zooms smoothly', async ({ page, context, baseURL }) => {
+test('the map with 500 pins and 40 areas pans and zooms smoothly', async ({ page, context, baseURL }) => {
   const origin = new URL(String(baseURL)).origin
   await signIn(context.request, 'player01', origin)
   const universes = (await (await context.request.get('/api/v1/universes')).json()) as { id: string }[]
@@ -93,10 +93,16 @@ test('the map with 500 pins pans and zooms smoothly', async ({ page, context, ba
     id: string
   }[]
   const map = maps[0]!.id
+  // Every group the player sees is on when the map opens and the areas lie on the base image, so
+  // each area the server sends is drawn: as an SVG path, its label chip a marker but not a pin.
+  const { areas: sent = [] } = (await (await context.request.get(`/api/v1/maps/${map}`)).json()) as {
+    areas?: unknown[]
+  }
   await page.goto(`/maps/${map}`)
-  const pins = page.locator('.leaflet-marker-icon')
+  const pins = page.locator('.lf-pin-icon')
   await expect(pins.first()).toBeVisible({ timeout: 30_000 })
   const visiblePins = await pins.count()
+  const visibleAreas = await page.locator('path.lf-area').count()
 
   const trace = resolve(dirname(REPORT), 'map-trace.zip')
   await context.tracing.start({ screenshots: true, snapshots: false })
@@ -141,7 +147,11 @@ test('the map with 500 pins pans and zooms smoothly', async ({ page, context, ba
 
   const frameStats = stats(frames)
   const longFrames = frames.filter((ms) => ms > 50).length
-  report.map = { visiblePins, frames: frameStats, longFrames, trace }
+  report.map = { visiblePins, visibleAreas, frames: frameStats, longFrames, trace }
   expect(visiblePins).toBeGreaterThan(50)
+  // 40 areas per map (ADR-131), of which the player sees some.
+  expect(sent.length).toBeGreaterThan(0)
+  expect(sent.length).toBeLessThanOrEqual(40)
+  expect(visibleAreas).toBe(sent.length)
   expect(frameStats.p95, 'p95 frame time while panning and zooming').toBeLessThan(FRAME_P95_MS)
 })

@@ -141,20 +141,29 @@ On phones the sidebar becomes a drawer, and the infobox moves above the article 
 
 ```
 ┌──────────────────────────────────────────────────────────────────────────────┐
-│ ← The Vale        Map of the Vale                       [Find a pin…]  [Edit]│
+│ ← The Vale        Map of the Vale              [Find a pin or area…]  [Edit]│
 ├───────────────────────────────────────────────────────────────┬──────────────┤
-│                                                               │ Floors       │
-│        ●Emberfall          ▲Old Tower                         │ (•) Surface  │
-│                  ◆ Crossing                                   │ ( ) Mines    │
-│                                                               │ Overlays     │
+│   ░░░░░░░░░░░░░░░░                                            │ Floors       │
+│   ░ ●Emberfall    ░        ▲Old Tower                         │ (•) Surface  │
+│   ░  [■ Grimwood] ░◆ Crossing                                 │ ( ) Mines    │
+│   ░░░░░░░░░░░░░░░░                                            │ Overlays     │
 │   [+]                                                         │ [x] Borders ▭│
-│   [−]              ●Hollow Pass                               │ Pin groups   │
+│   [−]              ●Hollow Pass                               │ Groups       │
 │                                                               │ [x] Towns    │
 │                                                               │ [ ] Rumours  │
 └───────────────────────────────────────────────────────────────┴──────────────┘
 ```
 
 On phones the legend becomes a bottom sheet. Pins are at least 32 px touch targets.
+
+**Areas** (ADR-134, ADR-135) mark whole regions as polygons, rectangles or circles:
+- A translucent fill (18 %) with a solid 2 px outline, in the area's own colour or else its group's, from the pin palette.
+- A label chip at the area's label point: the dark label of a pin with a colour dot in front, at least a 32 px target. With the label hidden, the chip is just the dot. Screen readers hear the label and the kind ("Port Emberly, area"), so a chip isn't taken for a pin with the same label.
+- Areas lie under every pin, larger ones under smaller ones, so a town inside a kingdom stays clickable.
+- A click on the fill or the chip does what a pin does: it opens the linked page or map, or a popover with the area's own label and description at the point clicked. From the keyboard, the chip is the button; the chips come before the pins, largest area first.
+- Highlighted (a deep link, a search match): a bolder outline and fill, and a Verdigris ring on the chip. Selected (in the editor): a Wax ring.
+- The seal, in DM views only: a dashed outline in the area's colour and the dashed Wax ring on the chip, as on pins.
+- The legend's **Groups** switch a group's pins and areas together. The search finds both and marks each with its kind.
 
 ## Copy
 

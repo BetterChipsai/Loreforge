@@ -7,6 +7,17 @@ import reactRefresh from 'eslint-plugin-react-refresh'
 import globals from 'globals'
 import tseslint from 'typescript-eslint'
 
+// ADR-009: only MIT TipTap packages.
+const noTiptapPro = {
+  group: ['@tiptap-pro/*'],
+  message: 'Paid TipTap packages are not allowed (ADR-009).',
+}
+// A schema built before Zod's eval-free config probes `new Function`, which the CSP blocks.
+const noDirectZod = {
+  regex: '^zod(/|$)',
+  message: "Import z from '@/lib/zod': it turns off Zod's eval probe, which the CSP blocks (ADR-056).",
+}
+
 export default defineConfig([
   globalIgnores([
     'dist',
@@ -76,16 +87,13 @@ export default defineConfig([
           ],
         },
       ],
-      // ADR-009: only MIT TipTap packages.
-      'no-restricted-imports': [
-        'error',
-        {
-          patterns: [
-            { group: ['@tiptap-pro/*'], message: 'Paid TipTap packages are not allowed (ADR-009).' },
-          ],
-        },
-      ],
+      'no-restricted-imports': ['error', { patterns: [noTiptapPro, noDirectZod] }],
     },
+  },
+  {
+    // The one module that may import Zod: it switches it to its eval-free mode first.
+    files: ['src/lib/zod.ts'],
+    rules: { 'no-restricted-imports': ['error', { patterns: [noTiptapPro] }] },
   },
   {
     // TanStack Router route files export `Route`; the router plugin handles their hot reload.

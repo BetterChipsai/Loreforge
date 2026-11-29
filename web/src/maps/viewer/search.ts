@@ -1,29 +1,36 @@
-import type { PinView } from '@/api/maps'
-
 /** Text folded for matching: case- and accent-insensitive ("Élan" finds "elan" and back). */
 export function foldText(text: string): string {
   return text.normalize('NFD').replace(/\p{M}/gu, '').toLocaleLowerCase().trim()
 }
 
-export interface PinMatches {
+export interface Matches<T> {
   /** The first `limit` matches: labels starting with the query first, then the rest, each by label. */
-  pins: PinView[]
-  /** How many pins match in all. */
+  items: T[]
+  /** How many match in all. */
   total: number
 }
 
-/** The map's pins whose label contains `query` (all of them when the query is blank). */
-export function searchPins(pins: readonly PinView[], query: string, limit = 50): PinMatches {
+/**
+ * The pins and areas whose label contains `query` (all of them when the query is blank). Equal
+ * labels go pins first, then by id, so the order never depends on the input's.
+ */
+export function searchParts<T extends { id: string; label: string; kind?: string }>(
+  parts: readonly T[],
+  query: string,
+  limit = 50,
+): Matches<T> {
   const needle = foldText(query)
-  const ranked = pins
-    .map((pin) => ({ pin, label: foldText(pin.label) }))
+  const kindRank = (part: T) => (part.kind === 'area' ? 1 : 0)
+  const ranked = parts
+    .map((part) => ({ part, label: foldText(part.label) }))
     .filter((entry) => entry.label.includes(needle))
     .map((entry) => ({ ...entry, prefix: needle !== '' && entry.label.startsWith(needle) }))
     .sort(
       (a, b) =>
         Number(b.prefix) - Number(a.prefix) ||
         a.label.localeCompare(b.label) ||
-        a.pin.id.localeCompare(b.pin.id),
+        kindRank(a.part) - kindRank(b.part) ||
+        a.part.id.localeCompare(b.part.id),
     )
-  return { pins: ranked.slice(0, limit).map((entry) => entry.pin), total: ranked.length }
+  return { items: ranked.slice(0, limit).map((entry) => entry.part), total: ranked.length }
 }

@@ -20,6 +20,11 @@
     "results_one": "{{count}} Pin gefunden",
     "results_other": "{{count}} Pins gefunden",
     "none": "Kein Pin passt zu „{{query}}“. Versuch es mit einem kürzeren oder anderen Namen.",
+    "labelAll": "Pin oder Gebiet finden",
+    "placeholderAll": "Pin oder Gebiet finden …",
+    "resultsAll_one": "{{count}} Treffer",
+    "resultsAll_other": "{{count}} Treffer",
+    "noneAll": "Nichts passt zu „{{query}}“. Versuch es mit einem kürzeren oder anderen Namen.",
     "more": "Hier stehen die ersten {{shown}}. Gib mehr vom Namen ein, um die Suche einzugrenzen."
   },
   "legend": {
@@ -28,7 +33,7 @@
     "close": "Legende schließen",
     "floors": "Ebenen",
     "overlays": "Überlagerungen",
-    "groups": "Pin-Gruppen",
+    "groups": "Gruppen",
     "unavailable": "Noch kein Bild",
     "sealed": "Nicht alle Spieler sehen das",
     "about": "Über diese Karte",

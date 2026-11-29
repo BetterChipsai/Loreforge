@@ -1,5 +1,8 @@
 import type { LayerView, MapView, PinGroupView, PinView } from '@/api/maps'
 
+/** What the legend decides on for a pin or an area: its floor and its group. */
+type Placed = Pick<PinView, 'floorId' | 'groupId'>
+
 /** What the legend has switched on (SPEC §8: floor, overlay and group toggles). */
 export interface LegendState {
   /** The floor shown instead of the base image; `null` shows the base. */
@@ -29,7 +32,7 @@ export function overlaysOf(map: Pick<MapView, 'layers'>): LayerView[] {
 
 /**
  * The legend when the map opens: the first floor marked "on by default" (else the base image),
- * the overlays and pin groups marked so. A layer without an image can't be shown, so it never
+ * the overlays and groups marked so. A layer without an image can't be shown, so it never
  * starts out chosen.
  */
 export function initialLegend(map: MapView): LegendState {
@@ -59,28 +62,29 @@ export function toggled(set: ReadonlySet<string>, id: string, on: boolean): Read
 }
 
 /**
- * The pins drawn for the legend's choice: those on the shown floor (or on the base image when no
- * floor is chosen) whose group is switched on. Pins without a group always show, and so do pins of
- * a group the legend doesn't list, since nothing could switch them on.
+ * The pins or areas drawn for the legend's choice: those on the shown floor (or on the base image
+ * when no floor is chosen) whose group is switched on. A group's toggle covers its pins and its
+ * areas alike (ADR-134). Parts without a group always show, and so do parts of a group the legend
+ * doesn't list, since nothing could switch them on.
  */
-export function visiblePins(
-  pins: readonly PinView[],
+export function visibleParts<T extends Placed>(
+  parts: readonly T[],
   floorId: string | null,
   groupIds: ReadonlySet<string>,
   groups: ReadonlyMap<string, PinGroupView>,
-): PinView[] {
-  return pins.filter(
-    (pin) =>
-      (pin.floorId ?? null) === floorId &&
-      (!pin.groupId || !groups.has(pin.groupId) || groupIds.has(pin.groupId)),
+): T[] {
+  return parts.filter(
+    (part) =>
+      (part.floorId ?? null) === floorId &&
+      (!part.groupId || !groups.has(part.groupId) || groupIds.has(part.groupId)),
   )
 }
 
-/** The legend switched so that `pin` shows: its floor chosen and its group on. */
-export function showingPin(state: LegendState, pin: PinView): LegendState {
+/** The legend switched so that a pin or an area shows: its floor chosen and its group on. */
+export function showingPart(state: LegendState, part: Placed): LegendState {
   return {
     ...state,
-    floorId: pin.floorId ?? null,
-    groupIds: pin.groupId ? toggled(state.groupIds, pin.groupId, true) : state.groupIds,
+    floorId: part.floorId ?? null,
+    groupIds: part.groupId ? toggled(state.groupIds, part.groupId, true) : state.groupIds,
   }
 }

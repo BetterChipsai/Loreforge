@@ -9,9 +9,11 @@ import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest'
 
 import type { MapView } from '@/api/maps'
 import { setViewAs } from '@/api/viewer'
+import type { MapAreaProps } from '@/maps/MapArea'
+import type { MapFocus } from '@/maps/mapCoords'
 import type { PinMarkerProps } from '@/maps/PinMarker'
 
-import { group, keep, pin } from './fixtures'
+import { area, group, keep, keepAreas, pin } from './fixtures'
 import { MapViewerPage } from './MapViewerPage'
 
 /** The maps the server answers with; any other id is a 404, like a hidden map. */
@@ -37,7 +39,8 @@ vi.mock('@/api/maps', async (original) => {
   }
 })
 
-// Leaflet doesn't lay out in jsdom: the canvas shows what it was asked to draw, pins are buttons.
+// Leaflet doesn't lay out in jsdom: the canvas shows what it was asked to draw, pins and areas
+// are buttons (MapArea.test covers the real thing).
 vi.mock('@/maps/MapCanvas', () => ({
   MapCanvas: ({
     floorId,
@@ -48,7 +51,7 @@ vi.mock('@/maps/MapCanvas', () => ({
   }: {
     floorId: string | null
     overlayIds: ReadonlySet<string>
-    focus?: { x: number; y: number } | null
+    focus?: MapFocus | null
     label: string
     children?: ReactNode
   }) => (
@@ -57,7 +60,13 @@ vi.mock('@/maps/MapCanvas', () => ({
       aria-label={label}
       data-floor={floorId ?? 'base'}
       data-overlays={[...overlayIds].sort().join(',')}
-      data-focus={focus ? `${focus.x},${focus.y}` : ''}
+      data-focus={
+        !focus
+          ? ''
+          : 'box' in focus
+            ? `box:${focus.box.minX},${focus.box.minY},${focus.box.maxX},${focus.box.maxY}`
+            : `${focus.x},${focus.y}`
+      }
     >
       {children}
     </div>
@@ -77,7 +86,45 @@ vi.mock('@/maps/PinMarker', () => ({
     </button>
   ),
 }))
-const leaflet = vi.hoisted(() => ({ setView: vi.fn(), getZoom: vi.fn(() => 1) }))
+vi.mock('@/maps/MapArea', () => ({
+  MapArea: ({
+    area: shown,
+    group: shownGroup,
+    highlighted,
+    sealed,
+    interactive,
+    stack,
+    onActivate,
+    onHover,
+  }: MapAreaProps) => (
+    <button
+      type="button"
+      data-kind="area"
+      data-group={shownGroup?.id ?? ''}
+      data-stack={stack ?? ''}
+      data-interactive={String(interactive ?? true)}
+      data-highlighted={highlighted ? 'true' : 'false'}
+      data-sealed={sealed ? 'true' : 'false'}
+      // Like a click on the fill: the popover points at the spot clicked (not an element), and
+      // focus goes back to the chip.
+      onClick={(event) =>
+        onActivate?.(
+          shown,
+          {
+            anchor: { getBoundingClientRect: () => new DOMRect(240, 260, 0, 0) },
+            focus: event.currentTarget,
+          },
+          event.nativeEvent,
+        )
+      }
+      onMouseEnter={(event) => onHover?.(shown, event.currentTarget)}
+      onMouseLeave={() => onHover?.(shown, null)}
+    >
+      {shown.label}
+    </button>
+  ),
+}))
+const leaflet = vi.hoisted(() => ({ setView: vi.fn(), fitBounds: vi.fn(), getZoom: vi.fn(() => 1) }))
 vi.mock('react-leaflet', () => ({ useMap: () => leaflet }))
 
 const DM_ONLY = { kind: 'dm' } as const
@@ -94,12 +141,14 @@ function renderViewer({
   maps = [keep()],
   mapId = 'm1',
   pinId = null,
+  areaId = null,
   from = null,
   role = 'player',
 }: {
   maps?: MapView[]
   mapId?: string
   pinId?: string | null
+  areaId?: string | null
   from?: string | null
   role?: 'dm' | 'player'
 } = {}) {
@@ -108,7 +157,7 @@ function renderViewer({
   client.setQueryData(['me'], { id: role === 'dm' ? 'dm' : 'a', username: role, displayName: role, role })
   client.setQueryData(['users'], [])
   const root = createRootRoute({
-    component: () => <MapViewerPage mapId={mapId} pin={pinId} from={from} />,
+    component: () => <MapViewerPage mapId={mapId} pin={pinId} area={areaId} from={from} />,
   })
   const router = createRouter({
     routeTree: root,
@@ -126,10 +175,17 @@ const pinButton = (name: string) => screen.getByRole('button', { name })
 const shownPins = () =>
   within(screen.getByRole('region', { name: 'Map: Ravenhold keep' }))
     .queryAllByRole('button')
+    .filter((button) => button.dataset.kind !== 'area')
+    .map((button) => button.textContent)
+const shownAreas = () =>
+  within(screen.getByRole('region', { name: 'Map: Ravenhold keep' }))
+    .queryAllByRole('button')
+    .filter((button) => button.dataset.kind === 'area')
     .map((button) => button.textContent)
 
 beforeEach(() => {
   leaflet.setView.mockReset()
+  leaflet.fitBounds.mockReset()
   leaflet.getZoom.mockReturnValue(1)
 })
 
@@ -150,7 +206,7 @@ describe('the legend', () => {
     expect(fog).toBeDisabled()
     expect(fog).not.toBeChecked()
 
-    const groups = screen.getByRole('group', { name: 'Pin groups' })
+    const groups = screen.getByRole('group', { name: 'Groups' })
     expect(within(groups).getByRole('checkbox', { name: 'Towns' })).toBeChecked()
     expect(within(groups).getByRole('checkbox', { name: 'Rumours' })).not.toBeChecked()
 
@@ -168,10 +224,10 @@ describe('the legend', () => {
     const floors = await screen.findByRole('group', { name: 'Floors' })
     expect(within(floors).getByRole('radio', { name: 'Base map' })).toBeInTheDocument()
     expect(screen.queryByRole('group', { name: 'Overlays' })).not.toBeInTheDocument()
-    expect(screen.queryByRole('group', { name: 'Pin groups' })).not.toBeInTheDocument()
+    expect(screen.queryByRole('group', { name: 'Groups' })).not.toBeInTheDocument()
   })
 
-  it('switches floors, overlays and pin groups', async () => {
+  it('switches floors, overlays and groups', async () => {
     const user = userEvent.setup()
     renderViewer()
     const canvas = await screen.findByRole('region', { name: 'Map: Ravenhold keep' })
@@ -190,6 +246,33 @@ describe('the legend', () => {
     await user.click(screen.getByRole('checkbox', { name: 'Rumours' }))
     await user.click(screen.getByRole('radio', { name: 'Cellar' }))
     expect(shownPins()).toEqual(['Whispering wall', 'Wine cask'])
+  })
+
+  it('draws the areas of the shown floor whose group is on, largest first, and hides a group’s areas with it', async () => {
+    const user = userEvent.setup()
+    // Sent smallest first.
+    renderViewer({ maps: [keep({ areas: keepAreas().reverse() })] })
+    await screen.findByRole('region', { name: 'Map: Ravenhold keep' })
+    // The cellar is on by default; its area is in Rumours, which is off.
+    expect(shownAreas()).toEqual([])
+
+    await user.click(screen.getByRole('radio', { name: 'Grounds' }))
+    expect(shownAreas()).toEqual(['Old walls', 'Market square'])
+    // Each with its group (for its colour), its fill taking clicks, all in one stack.
+    expect(pinButton('Old walls')).toHaveAttribute('data-group', '')
+    expect(pinButton('Market square')).toHaveAttribute('data-group', 'towns')
+    for (const name of ['Old walls', 'Market square']) {
+      expect(pinButton(name)).toHaveAttribute('data-interactive', 'true')
+      expect(pinButton(name)).toHaveAttribute('data-stack', 'walls:polygon market:rectangle')
+    }
+    await user.click(screen.getByRole('checkbox', { name: 'Towns' }))
+    expect(shownAreas()).toEqual(['Old walls'])
+    expect(pinButton('Old walls')).toHaveAttribute('data-stack', 'walls:polygon')
+    expect(shownPins()).toEqual(['Well'])
+
+    await user.click(screen.getByRole('checkbox', { name: 'Rumours' }))
+    await user.click(screen.getByRole('radio', { name: 'Cellar' }))
+    expect(shownAreas()).toEqual(['Haunted cellar'])
   })
 
   it('shows the map’s description and scale', async () => {
@@ -337,6 +420,81 @@ describe('activating a pin', () => {
   })
 })
 
+describe('activating an area (ADR-135)', () => {
+  beforeEach(() => {
+    vi.spyOn(HTMLElement.prototype, 'getBoundingClientRect').mockReturnValue(
+      DOMRect.fromRect({ x: 200, y: 200, width: 32, height: 32 }),
+    )
+    vi.spyOn(document.documentElement, 'clientWidth', 'get').mockReturnValue(1024)
+    vi.spyOn(document.documentElement, 'clientHeight', 'get').mockReturnValue(768)
+  })
+  afterEach(() => {
+    vi.restoreAllMocks()
+  })
+
+  const marsh = {
+    type: 'doc',
+    content: [{ type: 'paragraph', content: [{ type: 'text', text: 'Reeds and old bones.' }] }],
+  }
+  const linked = () =>
+    keep({
+      layers: [],
+      groups: [],
+      areas: [
+        area({ id: 'inn-yard', label: 'Inn yard', linkPage: innPage }),
+        area({ id: 'vaults', label: 'Vault district', linkMap: { id: 'm2', title: 'Deep vaults' } }),
+        area({ id: 'marsh', label: 'Salt marshes', description: marsh }),
+      ],
+    })
+
+  it('opens the linked page', async () => {
+    const user = userEvent.setup()
+    const { router } = renderViewer({ maps: [linked()] })
+    await user.click(await screen.findByRole('button', { name: 'Inn yard' }))
+    await waitFor(() => expect(router.state.location.pathname).toBe('/p/p9/the-gilded-inn'))
+  })
+
+  it('drills down into the linked map with the way back', async () => {
+    const user = userEvent.setup()
+    const { router } = renderViewer({ maps: [linked()] })
+    await user.click(await screen.findByRole('button', { name: 'Vault district' }))
+    await waitFor(() => expect(router.state.location.pathname).toBe('/maps/m2'))
+    expect(router.state.location.search).toEqual({ from: 'm1' })
+  })
+
+  it('shows its own label and description at the spot clicked otherwise; Escape returns to its label', async () => {
+    const user = userEvent.setup()
+    const { router } = renderViewer({ maps: [linked()] })
+    const chip = await screen.findByRole('button', { name: 'Salt marshes' })
+    await user.click(chip)
+
+    const popover = await screen.findByRole('dialog', { name: 'Salt marshes' })
+    expect(within(popover).getByText('Reeds and old bones.')).toBeInTheDocument()
+    expect(router.state.location.pathname).toBe('/maps/m1')
+
+    await user.keyboard('{Escape}')
+    await waitFor(() => expect(screen.queryByRole('dialog')).not.toBeInTheDocument())
+    await waitFor(() => expect(chip).toHaveFocus())
+  })
+
+  it('previews a linked page on hover, where the pointer can hover', async () => {
+    const plain = window.matchMedia.bind(window)
+    vi.spyOn(window, 'matchMedia').mockImplementation((query: string) => ({
+      ...plain(query),
+      matches: query === '(hover: hover)',
+    }))
+    const user = userEvent.setup()
+    renderViewer({ maps: [linked()] })
+    await user.hover(await screen.findByRole('button', { name: 'Inn yard' }))
+    expect(await screen.findByText('Warm beds, cold ale.')).toBeInTheDocument()
+    await user.unhover(screen.getByRole('button', { name: 'Inn yard' }))
+    await waitFor(() => expect(screen.queryByText('Warm beds, cold ale.')).not.toBeInTheDocument())
+    // An area without a visible linked page has nothing to preview.
+    await user.hover(screen.getByRole('button', { name: 'Salt marshes' }))
+    expect(document.querySelector('[data-radix-popper-content-wrapper]')).toBeNull()
+  })
+})
+
 describe('deep links', () => {
   it('open centred on the pin, with its floor and group shown and the pin highlighted', async () => {
     renderViewer({ pinId: 'whisper' })
@@ -361,6 +519,37 @@ describe('deep links', () => {
     expect(canvas).toHaveAttribute('data-focus', '')
     expect(canvas).toHaveAttribute('data-floor', 'cellar')
     expect(screen.queryByRole('alert')).not.toBeInTheDocument()
+  })
+
+  it('fit the map to a linked area, with its floor and group shown and the area highlighted', async () => {
+    renderViewer({ maps: [keep({ areas: keepAreas() })], areaId: 'haunt' })
+    const canvas = await screen.findByRole('region', { name: 'Map: Ravenhold keep' })
+    expect(canvas).toHaveAttribute('data-focus', 'box:1100,400,1300,600')
+    expect(canvas).toHaveAttribute('data-floor', 'cellar')
+    expect(screen.getByRole('checkbox', { name: 'Rumours' })).toBeChecked()
+    expect(pinButton('Haunted cellar')).toHaveAttribute('data-highlighted', 'true')
+    expect(pinButton('Whispering wall')).toHaveAttribute('data-highlighted', 'false')
+  })
+
+  it('ignore unknown or hidden areas silently', async () => {
+    renderViewer({ maps: [keep({ areas: keepAreas() })], areaId: 'not-yours' })
+    const canvas = await screen.findByRole('region', { name: 'Map: Ravenhold keep' })
+    expect(canvas).toHaveAttribute('data-focus', '')
+    expect(canvas).toHaveAttribute('data-floor', 'cellar')
+    expect(screen.queryByRole('alert')).not.toBeInTheDocument()
+    for (const button of within(canvas).getAllByRole('button')) {
+      expect(button).toHaveAttribute('data-highlighted', 'false')
+    }
+  })
+
+  it('let a visible pin win over an area', async () => {
+    renderViewer({ maps: [keep({ areas: keepAreas() })], pinId: 'gate', areaId: 'haunt' })
+    const canvas = await screen.findByRole('region', { name: 'Map: Ravenhold keep' })
+    expect(canvas).toHaveAttribute('data-focus', '100,200')
+    expect(canvas).toHaveAttribute('data-floor', 'base')
+    expect(pinButton('Gate')).toHaveAttribute('data-highlighted', 'true')
+    expect(shownAreas()).toEqual(['Old walls', 'Market square'])
+    expect(pinButton('Market square')).toHaveAttribute('data-highlighted', 'false')
   })
 })
 
@@ -397,6 +586,55 @@ describe('finding a pin', () => {
     expect(screen.getByRole('radio', { name: 'Grounds' })).toBeChecked()
     expect(pinButton('Élan shrine')).toHaveAttribute('data-highlighted', 'true')
     expect(leaflet.setView).toHaveBeenCalledTimes(2)
+  })
+
+  it('finds areas too when the map has them, and fits the map to the one chosen', async () => {
+    const user = userEvent.setup()
+    renderViewer({ maps: [keep({ areas: keepAreas() })] })
+    const search = await screen.findByRole('combobox', { name: 'Find a pin or area' })
+
+    await user.type(search, 'market')
+    expect(screen.getByRole('status')).toHaveTextContent('1 match')
+    await user.click(screen.getByRole('option', { name: 'Area Market square' }))
+    expect(screen.getByRole('radio', { name: 'Grounds' })).toBeChecked()
+    expect(pinButton('Market square')).toHaveAttribute('data-highlighted', 'true')
+    // The box (600, 400)–(900, 600) at 2^3 map pixels per unit; never zoomed in past native size.
+    expect(leaflet.fitBounds).toHaveBeenCalledWith(
+      [
+        [-75, 75],
+        [-50, 112.5],
+      ],
+      { padding: [48, 48], maxZoom: 3, animate: true },
+    )
+
+    await user.clear(search)
+    await user.type(search, 'wall')
+    expect(screen.getByRole('status')).toHaveTextContent('2 matches')
+    expect(screen.getByRole('option', { name: 'Pin Whispering wall Cellar' })).toBeInTheDocument()
+    expect(screen.getByRole('option', { name: 'Area Old walls' })).toBeInTheDocument()
+    // Labels by name, so the area comes first; the pin is one down.
+    await user.keyboard('{ArrowDown}{Enter}')
+    expect(screen.getByRole('radio', { name: 'Cellar' })).toBeChecked()
+    expect(pinButton('Whispering wall')).toHaveAttribute('data-highlighted', 'true')
+    expect(leaflet.setView).toHaveBeenCalledWith([-480 / 8, 640 / 8], 3, { animate: true })
+  })
+
+  it('fits a chosen area without zooming out when the reader is closer than native size', async () => {
+    leaflet.getZoom.mockReturnValue(5)
+    const user = userEvent.setup()
+    renderViewer({ maps: [keep({ areas: keepAreas() })] })
+    await user.type(await screen.findByRole('combobox', { name: 'Find a pin or area' }), 'market')
+    await user.click(screen.getByRole('option', { name: 'Area Market square' }))
+    expect(leaflet.fitBounds).toHaveBeenCalledWith(expect.anything(), {
+      padding: [48, 48],
+      maxZoom: 5,
+      animate: true,
+    })
+  })
+
+  it('is there on a map with areas and no pins', async () => {
+    renderViewer({ maps: [keep({ pins: [], areas: keepAreas() })] })
+    expect(await screen.findByRole('combobox', { name: 'Find a pin or area' })).toBeInTheDocument()
   })
 
   it('says when nothing matches', async () => {
@@ -452,6 +690,10 @@ describe('who sees what', () => {
         pin({ id: 'crypt', label: 'Crypt', floorId: 'cellar', dm: pinDm(DM_ONLY) }),
         pin({ id: 'cask', label: 'Wine cask', floorId: 'cellar', dm: pinDm(ALL_PLAYERS) }),
       ],
+      areas: [
+        area({ id: 'dark', label: 'Dark corner', floorId: 'cellar', dm: pinDm(DM_ONLY) }),
+        area({ id: 'stairs', label: 'Cellar stairs', floorId: 'cellar', dm: pinDm(ALL_PLAYERS) }),
+      ],
       dm: {
         audience: ALL_PLAYERS,
         effectiveAudience: ALL_PLAYERS,
@@ -468,6 +710,8 @@ describe('who sees what', () => {
     expect(edit).toHaveAttribute('href', '/maps/m1/edit')
     expect(pinButton('Crypt')).toHaveAttribute('data-sealed', 'true')
     expect(pinButton('Wine cask')).toHaveAttribute('data-sealed', 'false')
+    expect(pinButton('Dark corner')).toHaveAttribute('data-sealed', 'true')
+    expect(pinButton('Cellar stairs')).toHaveAttribute('data-sealed', 'false')
     expect(screen.getByRole('checkbox', { name: 'Towns Not every player can see this' })).toBeChecked()
   })
 
@@ -504,6 +748,18 @@ describe('viewing as a player', () => {
     await user.click(screen.getByRole('button', { name: 'Edit as DM' }))
     await waitFor(() => expect(router.state.location.pathname).toBe('/maps/m1/edit'))
     expect(window.sessionStorage.getItem('loreforge.viewAs')).toBeNull()
+  })
+
+  it('seals nothing while a DM views as a player', async () => {
+    setViewAs('mira')
+    const sealedArea = area({
+      id: 'dark',
+      label: 'Dark corner',
+      floorId: 'cellar',
+      dm: { audience: DM_ONLY, effectiveAudience: DM_ONLY, mentions: [] },
+    })
+    renderViewer({ maps: [keep({ areas: [sealedArea] })], role: 'dm' })
+    expect(await screen.findByRole('button', { name: 'Dark corner' })).toHaveAttribute('data-sealed', 'false')
   })
 
   it('offers players no way into the editor', async () => {

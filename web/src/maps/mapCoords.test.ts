@@ -1,10 +1,15 @@
 import { describe, expect, it } from 'vitest'
 
 import {
+  boxToBounds,
   clampPixel,
+  focusPlan,
   imageBounds,
+  leafletShape,
   tileOptions,
   toLatLng,
+  toLatLngs,
+  toLeafletRadius,
   toLeafletZoom,
   toPixel,
   toRelativeZoom,
@@ -70,6 +75,83 @@ describe('map coordinates', () => {
     expect(options.tileSize.x).toBeCloseTo((256 * 5000) / 4800)
     expect(options.tileSize.y).toBeCloseTo(128)
     expect(options.bounds).toEqual(imageBounds(space))
+  })
+})
+
+describe('area shapes (ADR-135)', () => {
+  it('scales a circle’s radius like x, so it is that many pixels at the native zoom', () => {
+    expect(toLeafletRadius(space, 64)).toBe(2)
+    expect(toLeafletRadius({ width: 100, height: 100, nativeZoom: 0 }, 7)).toBe(7)
+  })
+
+  it('draws a rectangle as its four corners, clockwise from the top left', () => {
+    expect(leafletShape(space, { kind: 'rectangle', x: 32, y: 64, width: 96, height: 32 })).toEqual({
+      kind: 'polygon',
+      positions: [
+        toLatLng(space, 32, 64),
+        toLatLng(space, 128, 64),
+        toLatLng(space, 128, 96),
+        toLatLng(space, 32, 96),
+      ],
+    })
+  })
+
+  it('draws a polygon point by point, and a circle as its centre and radius', () => {
+    const points = [
+      { x: 0, y: 0 },
+      { x: 64, y: 0 },
+      { x: 32, y: 32 },
+    ]
+    expect(leafletShape(space, { kind: 'polygon', points })).toEqual({
+      kind: 'polygon',
+      positions: toLatLngs(space, points),
+    })
+    expect(toLatLngs(space, points)).toEqual([toLatLng(space, 0, 0), [-0, 2], [-1, 1]])
+    expect(leafletShape(space, { kind: 'circle', x: 320, y: 96, radius: 32 })).toEqual({
+      kind: 'circle',
+      centre: [-3, 10],
+      radius: 1,
+    })
+  })
+
+  it('bounds a box like the image, without negative zeros', () => {
+    expect(boxToBounds(space, { minX: 0, minY: 0, maxX: 5000, maxY: 300 })).toEqual(imageBounds(space))
+    const [south, north] = boxToBounds(space, { minX: 0, minY: 0, maxX: 64, maxY: 32 })
+    expect(Object.is(north[0], 0)).toBe(true)
+    expect(Object.is(south[1], 0)).toBe(true)
+    expect(boxToBounds(space, { minX: 32, minY: 64, maxX: 96, maxY: 128 })).toEqual([
+      [-4, 1],
+      [-2, 3],
+    ])
+  })
+})
+
+describe('where a map opens', () => {
+  const view = { x: 64, y: 32, zoom: -1 }
+
+  it('centres on a point at its zoom relative to the native size (0 unless given)', () => {
+    expect(focusPlan(space, { x: 320, y: 96 }, view)).toEqual({ kind: 'view', centre: [-3, 10], zoom: 5 })
+    expect(focusPlan(space, { x: 320, y: 96, zoom: 1 }, null)).toEqual({
+      kind: 'view',
+      centre: [-3, 10],
+      zoom: 6,
+    })
+  })
+
+  it('fits a box, never zooming in past the native size', () => {
+    expect(focusPlan(space, { box: { minX: 32, minY: 64, maxX: 96, maxY: 128 } }, view)).toEqual({
+      kind: 'fit',
+      bounds: [
+        [-4, 1],
+        [-2, 3],
+      ],
+      maxZoom: 5,
+    })
+  })
+
+  it('falls back to the default view, then to the whole image', () => {
+    expect(focusPlan(space, null, view)).toEqual({ kind: 'view', centre: [-1, 2], zoom: 4 })
+    expect(focusPlan(space, undefined, null)).toEqual({ kind: 'whole' })
   })
 })
 

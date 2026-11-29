@@ -1,7 +1,7 @@
 import { QueryClient } from '@tanstack/react-query'
 import { describe, expect, it } from 'vitest'
 
-import { mapChanged, mapKeys, type MapView } from './maps'
+import { mapChanged, mapHref, mapKeys, mapSearchSchema, type MapView } from './maps'
 import type { ViewerScope } from './viewer'
 
 const dm: ViewerScope = { key: 'dm', headers: {}, isDm: true, viewingAs: null }
@@ -46,5 +46,17 @@ describe('mapChanged', () => {
     await reading.catch(() => undefined)
 
     expect(client.getQueryData(mapKeys.map(dm, 'm1'))).toEqual(map('After'))
+  })
+})
+
+describe('the map route’s search', () => {
+  it('keeps every key a map link carries, and drops anything else', () => {
+    const link = mapHref('m1', { pin: 'p1', area: 'a1', from: 'm0' })
+    expect(mapSearchSchema.parse({ ...link.search, zoom: '3' })).toEqual({
+      pin: 'p1',
+      area: 'a1',
+      from: 'm0',
+    })
+    expect(mapSearchSchema.parse(mapHref('m1', { area: 'a1' }).search)).toEqual({ area: 'a1' })
   })
 })

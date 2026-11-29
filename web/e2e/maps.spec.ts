@@ -68,7 +68,9 @@ async function uploadImage(
 // SPEC §12 M6 done-criterion: the DM uploads a map and adds a pin linked to a player-visible Site
 // plus a DM-only pin; the player sees only the first, and clicking it opens the Site page; a pin
 // linked to a hidden page shows only its own label; tiles of hidden maps and layers return 404.
-test('players see only their pins, and tiles of hidden maps and layers are missing', async ({
+// Areas: `?area=` highlights a visible area alone and a hidden one not at all; the fill and the
+// label chip open the linked page.
+test('players see only their pins and areas, and tiles of hidden maps and layers are missing', async ({
   page,
   browser,
 }, testInfo) => {
@@ -154,6 +156,28 @@ test('players see only their pins, and tiles of hidden maps and layers are missi
       content: [{ type: 'paragraph', content: [{ type: 'text', text: 'Crumbling walls.' }] }],
     },
   })
+  // An area linked to the Site and shown to all players, and a DM-only one (ADR-134). They are made
+  // through the API here; drawing them is the editor's test.
+  const groveTitle = `Glimmer grove ${run}`
+  const grove = await post(`/api/v1/maps/${mapId}/areas`, {
+    shape: {
+      kind: 'polygon',
+      points: [
+        { x: 3600, y: 30 },
+        { x: 4400, y: 30 },
+        { x: 4400, y: 270 },
+        { x: 3700, y: 270 },
+        { x: 3600, y: 200 },
+      ],
+    },
+    label: groveTitle,
+    link: { page: site.id },
+    audience: { kind: 'allPlayers' },
+  })
+  const glade = await post(`/api/v1/maps/${mapId}/areas`, {
+    shape: { kind: 'circle', x: 1600, y: 150, radius: 100 },
+    label: `Hidden glade ${run}`,
+  })
   // A DM-only overlay with a tiled image, and the map published.
   const overlay = (await post(`/api/v1/maps/${mapId}/layers`, { kind: 'overlay', name: `Borders ${run}` })).id
   await uploadImage(
@@ -219,6 +243,33 @@ test('players see only their pins, and tiles of hidden maps and layers are missi
   await expect(miraPage).toHaveURL(new RegExp(`/p/${site.id}`))
   await expect(miraPage.getByRole('heading', { level: 1, name: siteTitle })).toBeVisible()
 
+  // `?area=` fits the map to an area Mira can see and highlights it alone (ADR-135).
+  await miraPage.goto(`/maps/${mapId}?area=${grove.id}`)
+  const groveChip = canvas.getByRole('button', { name: `${groveTitle}, area` })
+  await expect(groveChip).toBeVisible()
+  const areaPaths = canvas.locator('path.lf-area')
+  await expect(areaPaths).toHaveCount(1)
+  await expect(canvas.locator('path.lf-area--highlighted')).toHaveCount(1)
+  await expect(canvas.locator('.lf-area-label--highlighted')).toHaveCount(1)
+  await expectAccessible(miraPage)
+  // A click on its fill opens the Site. The label chip lies over the middle, so click near the
+  // lower left corner, inside the cut-off edge.
+  const box = await areaPaths.boundingBox()
+  expect(box).not.toBeNull()
+  await areaPaths.click({ position: { x: (box?.width ?? 0) * 0.12, y: (box?.height ?? 0) * 0.8 } })
+  await expect(miraPage).toHaveURL(new RegExp(`/p/${site.id}`))
+
+  // A hidden area's id in `?area=` highlights nothing, just as an unknown one would (INV-4).
+  await miraPage.goto(`/maps/${mapId}?area=${glade.id}`)
+  await expect(groveChip).toBeVisible()
+  await expect(areaPaths).toHaveCount(1)
+  await expect(canvas.locator('.lf-area--highlighted, .lf-area-label--highlighted')).toHaveCount(0)
+  await expect(miraPage.getByText(`Hidden glade ${run}`)).toHaveCount(0)
+  // Enter on the area's label chip opens the Site too.
+  await groveChip.focus()
+  await miraPage.keyboard.press('Enter')
+  await expect(miraPage).toHaveURL(new RegExp(`/p/${site.id}`))
+
   // Tiles: the open map's load; the DM-only map's and the DM-only overlay's are missing.
   const tile = (image: string) => `/api/v1/map-images/${image}/tiles/0/0/0`
   const request = mira.context.request
@@ -240,6 +291,8 @@ test('players see only their pins, and tiles of hidden maps and layers are missi
       vault.id,
       `Under the Vale ${run}`,
       overlay,
+      `Hidden glade ${run}`,
+      glade.id,
     ]) {
       expect(text).not.toContain(hidden)
     }

@@ -42,14 +42,14 @@ describe('GroupsPanel', () => {
 
   it('invites the first group when there is none', () => {
     renderPanel(dmMap())
-    expect(screen.getByText(/No pin groups yet/)).toBeInTheDocument()
+    expect(screen.getByText(/No groups yet/)).toBeInTheDocument()
   })
 
   it('adds a DM-only group with its colour and icon', async () => {
     const reply = dmMap({ groups: [towns] })
     api.createPinGroup.mockResolvedValue({ id: 'g1', map: reply })
     const { onChanged } = renderPanel(dmMap())
-    const form = screen.getByRole('form', { name: 'Add a pin group' })
+    const form = screen.getByRole('form', { name: 'Add a group' })
     await userEvent.type(within(form).getByRole('textbox', { name: 'Name' }), 'Towns')
     await userEvent.click(within(form).getByRole('radio', { name: 'Sea blue' }))
     await userEvent.click(within(form).getByRole('button', { name: 'Icon: Pin' }))
@@ -68,7 +68,7 @@ describe('GroupsPanel', () => {
 
   it('asks for a name before adding', async () => {
     renderPanel(dmMap())
-    const form = screen.getByRole('form', { name: 'Add a pin group' })
+    const form = screen.getByRole('form', { name: 'Add a group' })
     await userEvent.click(within(form).getByRole('button', { name: 'Add group' }))
     expect(within(form).getByText('Give the group a name.')).toBeInTheDocument()
     expect(within(form).getByRole('textbox', { name: 'Name' })).toHaveFocus()

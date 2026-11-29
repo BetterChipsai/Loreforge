@@ -25,7 +25,9 @@ import {
   type LucideIcon,
   MapPin,
   Mountain,
+  Pentagon,
   Pickaxe,
+  RectangleHorizontal,
   Scroll,
   Shield,
   Ship,
@@ -40,7 +42,7 @@ import {
   Wheat,
 } from 'lucide-react'
 
-import type { PinColor, PinGroupView, PinIcon, PinView } from '@/api/maps'
+import type { AreaShape, AreaView, PinColor, PinGroupView, PinIcon, PinView } from '@/api/maps'
 
 /** The Lucide icon for each pin icon key (the server's vocabulary, ADR-110). */
 export const PIN_ICONS: Record<PinIcon, LucideIcon> = {
@@ -108,4 +110,16 @@ export function pinLook(pin: PinView, group: PinGroupView | undefined): { icon: 
     icon: pin.icon ?? group?.icon ?? 'mapPin',
     color: pin.color ?? group?.color ?? 'ink',
   }
+}
+
+/** An area's colour: its own, else its group's, else the default (like a pin's, ADR-134). */
+export function areaColor(area: Pick<AreaView, 'color'>, group: PinGroupView | undefined): PinColor {
+  return area.color ?? group?.color ?? 'ink'
+}
+
+/** The icon for each kind of shape, where areas are listed (search, the editor's list). */
+export const AREA_SHAPE_ICONS: Record<AreaShape['kind'], LucideIcon> = {
+  polygon: Pentagon,
+  rectangle: RectangleHorizontal,
+  circle: Circle,
 }

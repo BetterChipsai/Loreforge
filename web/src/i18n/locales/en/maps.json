@@ -6,6 +6,12 @@
   "noImage": "This map has no image yet.",
   "baseLabel": "Base map",
   "pinSealed": "{{label}}, not every player can see this pin",
+  "areaName": "{{label}}, area",
+  "areaSealed": "{{label}}, not every player can see this area",
+  "places": {
+    "pin": "Pin",
+    "area": "Area"
+  },
   "layerKinds": {
     "floor": "Floor",
     "overlay": "Overlay"

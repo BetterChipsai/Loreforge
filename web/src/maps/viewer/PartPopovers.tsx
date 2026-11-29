@@ -7,33 +7,34 @@ import type { PinView } from '@/api/maps'
 import { AssetImage } from '@/components/assets/AssetImage'
 import { RichText, type RichTextContext } from '@/components/RichText'
 import { Button } from '@/components/ui/button'
-
-/** The pin as Leaflet draws it: the focusable marker around what PinMarker renders. */
-function markerOf(element: HTMLElement): HTMLElement {
-  return element.closest<HTMLElement>('.leaflet-marker-icon') ?? element
-}
+import type { Measurable } from '@/maps/anchors'
 
 /**
- * A pin's own label and description, for a pin that leads nowhere the viewer can follow (SPEC §8).
- * Anchored at the pin, following it while the map moves. Escape or the close button closes it
- * and puts focus back on the pin; a click elsewhere just closes it.
+ * A pin's or an area's own label and description, for one that leads nowhere the viewer can follow
+ * (SPEC §8, ADR-135). Anchored at the pin, or at the point clicked inside an area, and following it
+ * while the map moves. Escape or the close button closes it and puts focus back on the pin or the
+ * area's label chip; a click elsewhere just closes it.
  */
-export function PinPopover({
-  pin,
-  element,
+export function PartPopover({
+  part,
+  anchor,
+  returnFocusTo,
   context,
   onClose,
 }: {
-  pin: PinView
-  /** The pin's element on the map, from PinMarker's `onActivate`. */
-  element: HTMLElement
+  /** A pin or an area (they share these fields). */
+  part: Pick<PinView, 'label' | 'description'>
+  /** What it points at: the pin's element, an area's chip, or the point clicked in an area. */
+  anchor: Measurable
+  /** The element that had the keyboard, focused again on a close the keyboard asked for. */
+  returnFocusTo: HTMLElement
   context: RichTextContext
   onClose: () => void
 }) {
   const { t } = useTranslation()
   const titleId = useId()
-  const anchor = useMemo(() => ({ current: element }), [element])
-  // Only a close the keyboard asked for returns focus to the pin; a click elsewhere keeps it there.
+  const virtualRef = useMemo(() => ({ current: anchor }), [anchor])
+  // Only a close the keyboard asked for returns focus; a click elsewhere keeps it there.
   const returnFocus = useRef(false)
   return (
     <Popover.Root
@@ -42,7 +43,7 @@ export function PinPopover({
         if (!open) onClose()
       }}
     >
-      <Popover.Anchor virtualRef={anchor} />
+      <Popover.Anchor virtualRef={virtualRef} />
       <Popover.Portal>
         <Popover.Content
           aria-labelledby={titleId}
@@ -56,13 +57,13 @@ export function PinPopover({
           }}
           onCloseAutoFocus={(event) => {
             event.preventDefault()
-            if (returnFocus.current) markerOf(element).focus()
+            if (returnFocus.current) returnFocusTo.focus()
           }}
           className="z-50 flex w-80 max-w-[calc(100vw-2rem)] flex-col gap-2 rounded-md border border-line bg-surface p-4 text-ink shadow-popover data-[state=open]:animate-fade-in"
         >
           <div className="flex items-start justify-between gap-3">
             <h2 id={titleId} className="pt-1 font-serif text-lg font-semibold">
-              {pin.label}
+              {part.label}
             </h2>
             <Popover.Close asChild>
               <Button
@@ -78,7 +79,7 @@ export function PinPopover({
               </Button>
             </Popover.Close>
           </div>
-          <RichText doc={pin.description} context={context} />
+          <RichText doc={part.description} context={context} />
         </Popover.Content>
       </Popover.Portal>
     </Popover.Root>
@@ -86,21 +87,22 @@ export function PinPopover({
 }
 
 /**
- * The preview card for a pin linking to a page the viewer can see (SPEC §8: title, summary,
- * portrait), on hover only: on touch screens a tap opens the page instead. It repeats what the
- * page shows, so it stays out of the way of screen readers and the pointer.
+ * The preview card for a pin or an area linking to a page the viewer can see (SPEC §8: title,
+ * summary, portrait), on hover only: on touch screens a tap opens the page instead. For areas it
+ * shows over the label chip, never over the fill, which can cover most of the map. It repeats what
+ * the page shows, so it stays out of the way of screen readers and the pointer.
  */
-export function PinHoverCard({
-  pin,
+export function PartHoverCard({
+  part,
   element,
   onClose,
 }: {
-  pin: PinView
+  part: Pick<PinView, 'linkPage'>
   element: HTMLElement
   onClose: () => void
 }) {
   const anchor = useMemo(() => ({ current: element }), [element])
-  const page = pin.linkPage
+  const page = part.linkPage
   if (!page) return null
   return (
     <Popover.Root

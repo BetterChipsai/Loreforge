@@ -677,6 +677,34 @@ SPEC §1 promises "one container, SQLite, local file storage, no external servic
 - **A column per shape field:** a polygon needs a list anyway, and nullable columns per kind need cross-checks.
 - **Ellipses for circles on a stretched image:** the owner asked for a centre and a radius.
 
+### ADR-135 Map areas in the browser (after M8)
+**Context.** ADR-134 gives maps areas. The browser has to draw them on Leaflet under the CSP (`style-src 'self' 'nonce-…'`, no `style=` attributes), make them work like pins for every viewer and from the keyboard, and link to them.
+
+**Decision: the viewer.**
+- **One geometry module.** `web/src/maps/areaGeometry.ts` is pure (no React, no Leaflet): boxes, areas, the label point, even-odd point-in-polygon, clamping and moving shapes on the image, rounding to whole pixels, a shape signature, and `parseAreaShape`, the server's shape rule computed the same way (the same exact cross product, in the same order). Its tests mirror the Rust cases: a bowtie passes, three points on one line fail, a circle touching all four edges passes and fails 1 px further out. `mapCoords.ts` stays the one pixel ↔ Leaflet module (ADR-113): `toLeafletRadius` (r / 2^nativeZoom, since `L.Circle` under `CRS.Simple` measures in longitude units), `toLatLngs`, `boxToBounds` (without `-0`), `leafletShape` (rectangles as four corners) and `focusPlan`.
+- **Drawing.** `MapArea` draws polygons and rectangles with react-leaflet's `Polygon` and circles with `Circle`, on Leaflet's default SVG renderer only: a canvas can't take CSS classes.
+  - Colour and state are classes on the SVG path (`lf-area lf-pin--<colour> lf-area--highlighted|selected|sealed`), styled from `--pin` in maps.css. The full class string goes into Leaflet's `className` option when the path is built, so every `<path>` Leaflet makes (each add, and StrictMode's second one) starts out right; a passive effect then updates the option and the live element's classes. A layout effect would run before react-leaflet adds the layer, and `setStyle` never touches the class attribute. No colour is passed in JavaScript.
+  - Shapes are memoized by their signature, and the map space by its numbers, so a refetch with the same geometry moves no layer.
+  - Areas are drawn largest first, so smaller ones lie on top: by bounding box, which a shape inside another can't exceed (a self-crossing polygon's signed area can cancel out), then by area (a circle in its square), then by id. A `stack` key (`stackKey`: the drawn areas' ids and kinds of shape) moves each path and its label chip to the front in turn whenever the drawn areas change, so one switched back on by the legend, or rebuilt as another kind of shape, doesn't land on top, and the chips keep the drawing order for the keyboard. A chip that had focus gets it back after the move.
+  - Paths use `bubblingMouseEvents: false`: a click on an area isn't also the map's.
+- **Panes.** Paths sit in Leaflet's overlay pane (400), under the pins (marker pane, 600). `MapCanvas` creates two panes once per Leaflet map: `lfAreaLabels` (550) for the label chips and `lfHandles` (640) for the editor's handles. Their z-index is set on the pane element through the CSSOM when it is created (CSP-safe), because a style sheet rule ties with leaflet.css's `.leaflet-pane` and editor chunks load maps.css first. The z-index alone decides the stacking, so the label pane goes before the marker pane in the document: the keyboard reaches the areas' chips, largest first, before the pins.
+- **The label chip** is an `L.Marker` with a `divIcon` whose element React fills through a portal, like a pin. `iconSize` is left unset (an explicit `undefined` replaces DivIcon's 12 px default), so Leaflet writes no size or margins: the element is the visible chip, as large as its content and at least 32 px (WCAG 2.5.8), centred by the CSS `translate` property, which adds to the transform Leaflet positions it with. It is the keyboard target: Leaflet makes it a focusable button, named by the label and the kind ("The Grimwood, area", so it isn't taken for a pin with the same label; the label is sr-only when hidden), and Enter or Space activates it. A sealed area adds "not every player can see this area" to its name, in DM views only.
+- **Activating.** Pins and areas share the viewer's helpers (`partTarget`, `visibleParts`, `showingPart`, `searchParts`, `findArea`): an area opens its linked page, else drills into its linked map, else opens `PartPopover` with its own label and description. A click on the fill anchors the popover at the point clicked (`pointAnchor`, a virtual element measured afresh through `latLngToContainerPoint`, with the map container as its context so it hides when the point leaves the map); a click or a key on the chip anchors it at the chip. Escape returns focus to the chip. Hover cards show over the chip only, never over a fill that may cover the map.
+- **Keys.** Pins and areas share one key space, `pin:<id>` and `area:<id>` (`web/src/maps/places.ts`), for the highlight now and the editor's selection later.
+- **Deep links.** `/maps/{id}?area=<id>` fits the map to the area's box (never zooming in past the native size), shows its floor, turns its group on and highlights it. A visible `?pin=` wins over `?area=`. A hidden or unknown area is ignored silently, exactly like a missing one (INV-4). `mapHref(mapId, {pin?, area?, from?})` builds both.
+- **Search.** "Find a pin…" also finds areas once a map has any ("Find a pin or area…"), each match marked with its kind; choosing an area fits the map to it.
+- **Groups.** The legend's and the settings' "Pin groups" become "Groups" ("Gruppen"): a group's toggle and colour cover its areas too (ADR-134).
+- **Tests.** `src/test/setup.ts` stubs `SVGSVGElement.prototype.createSVGRect`, from which Leaflet decides at import whether it can draw vectors, so `MapArea.test` runs real Leaflet in jsdom (classes under StrictMode, the circle radius, keyboard activation, click-through).
+- **Performance.** The performance check counts pins by `.lf-pin-icon` (area chips are markers too) and checks that every area the player is sent is drawn as a `path.lf-area`.
+
+**Decision: the editor.** *To be completed with the drawing tools* (planned: area fills don't take clicks there, so a click inside an area still drops a pin and an area is selected by its chip or from the list; a pure drawing reducer with a keyboard path; edit handles; serial writes with optimistic holds).
+
+**Alternatives considered.**
+- **Canvas rendering:** faster with thousands of shapes, but it can't take CSS classes, so colours would need JavaScript styles.
+- **Colours through `pathOptions`:** Leaflet writes them as presentation attributes from JavaScript, which works under the CSP but splits the palette between CSS and code; the classes keep it in maps.css with the pins'.
+- **A fixed-size icon for the chip:** a 0 × 0 icon with an overflowing child has no box of its own, so it can't be hit-tested or measured for target size; a fixed size would cut long labels.
+- **polylabel for the label point:** the centroid with a widest-span fallback is linear and deterministic, and good enough for labels.
+
 ## Admin
 
 ## Decisions made while building M1
@@ -783,6 +811,8 @@ Both return 429 with `Retry-After`. `ClientIp` implements ADR-029: forwarding he
 **Why.** Zod 4 probes `new Function` to compile fast parsers. Our CSP (`script-src 'self'`, no `'unsafe-eval'`) blocks the probe, and the e2e CSP guard caught it.
 
 **Decision.** `src/lib/zod.ts` sets `z.config({ jitless: true })`, and it is imported first in `main.tsx`.
+
+**Every module takes `z` from `@/lib/zod`** (ESLint bans importing `zod` anywhere else). Zod probes when an object schema is built. A bundle chunk also runs all its modules before the entry's own code. So a module-level schema in a shared chunk would probe before `main.tsx`'s import ran. This happened to the map route's search schema once it moved to `api/maps.ts`. Importing from `lib/zod` makes the config run first wherever the bundler puts it.
 
 ### ADR-057 End-to-end tests use the real first run (M2)
 **How it works.**
@@ -1173,7 +1203,7 @@ Areas (ADR-134) follow the same rules as pins: their own audience, a floor and a
 - Pins are Leaflet markers whose element React fills through a portal (`PinMarker`). No HTML string is ever built from content. Each pin is a focusable button named by its label (shown or visually hidden). Enter or Space activates it: Leaflet 1.9.4 handles keys only on markers that open its own popups, so `PinMarker` listens itself, and passes the event so the editor can read Shift, Ctrl or Cmd. Pins are memoized, so 500 of them don't redraw while the map moves. Whether 500+ pins stay smooth (SPEC §8) is measured in M8's performance check (`seed-demo --perf`: 3 maps × 500 pins, a Playwright trace), as planned; clustering comes only if that trace shows jank.
 - Tiles go through `QuietTileLayer`, a `TileLayer` that cancels an unwanted tile by removing its `src`. Leaflet points it at a `data:` GIF instead, which `img-src 'self'` blocks and reports (the e2e CSP guard caught it). The CSP stays as it is.
 - Pins not every player can see carry the seal (a dashed Wax ring) in DM views.
-- Map routes: `/maps` (the current universe's maps), `/maps/{id}?pin=&from=` (deep links and drill-down), `/maps/{id}/edit` (DM). Their copy lives in the `maps`, `mapViewer`, `mapEditor` and `mapSettings` namespaces.
+- Map routes: `/maps` (the current universe's maps), `/maps/{id}?pin=&from=` (deep links and drill-down; `?area=` since ADR-135), `/maps/{id}/edit` (DM). Their copy lives in the `maps`, `mapViewer`, `mapEditor` and `mapSettings` namespaces.
 - The viewer: a legend (floors as exclusive choices, overlays and pin groups as toggles, each starting from its default), pin search, `?pin=` deep links that switch floor and group, drill-down to a linked map with a way back (`?from=`), a popover for pins without a visible link, and hover cards only under `(hover: hover)`. On phones the legend is a bottom sheet.
 - The editor: clicking the map (or "Add pin in the centre") adds a DM-only pin; pins drag; a side panel edits every pin field, including "Create page from pin"; Shift- or Ctrl-click selects several for a bulk group change or reveal; panels manage the map's settings, layers, groups and "Still hidden".
 

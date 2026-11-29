@@ -76,10 +76,8 @@ export function pinEffective(map: MapView, pin: PinView, audience: Audience): Au
   return intersectAudience(audience, containerAudience(map, pin))
 }
 
-/** Drawn with the seal: not every player can see it. */
-export function isSealed(pin: PinView): boolean {
-  return pin.dm !== undefined && pin.dm !== null && pin.dm.effectiveAudience.kind !== 'allPlayers'
-}
+/** Drawn with the seal: not every player can see it (shared with the viewer and areas). */
+export { isSealed } from '@/maps/places'
 
 /** A document without any text or mention: saved as no description at all. */
 export function isBlankDoc(doc: JSONContent | null | undefined): boolean {

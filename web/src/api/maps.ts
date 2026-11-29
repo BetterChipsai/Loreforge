@@ -1,5 +1,7 @@
 import { queryOptions, type QueryClient } from '@tanstack/react-query'
 
+import { z } from '@/lib/zod'
+
 import { fetchClient, unwrap } from './client'
 import { contentKeys } from './content'
 import type { components } from './schema.gen'
@@ -63,7 +65,7 @@ export const mapsQuery = (viewer: ViewerScope, universe: string) =>
       ),
   })
 
-/** One map with the layers, groups and pins the viewer can see. */
+/** One map with the layers, groups, pins and areas the viewer can see. */
 export const mapQuery = (viewer: ViewerScope, id: string) =>
   queryOptions({
     queryKey: mapKeys.map(viewer, id),
@@ -84,11 +86,31 @@ export function mapTileTemplate(id: string): string {
   return `/api/v1/map-images/${id}/tiles/{z}/{x}/{y}`
 }
 
-/** The map URL, optionally centred on a pin (`?pin=`, SPEC §8 deep links). */
+/** Where a map link points: a pin or an area to show (SPEC §8 deep links), the map it came from. */
+export interface MapSearch {
+  pin?: string
+  area?: string
+  from?: string
+}
+
+/**
+ * The map route's search (its `validateSearch`). The router keeps only the keys listed here: one
+ * missing would silently drop from every link `mapHref` builds, such as "Show on map" (`?area=`).
+ */
+export const mapSearchSchema = z.object({
+  pin: z.string().optional(),
+  area: z.string().optional(),
+  from: z.string().optional(),
+})
+
+/**
+ * The map URL, optionally centred on a pin (`?pin=`) or fitted to an area (`?area=`, ADR-135), and
+ * with the map a drill-down came from (`?from=`).
+ */
 export function mapHref(
   mapId: string,
-  search: { pin?: string; from?: string } = {},
-): { to: '/maps/$mapId'; params: { mapId: string }; search: { pin?: string; from?: string } } {
+  search: MapSearch = {},
+): { to: '/maps/$mapId'; params: { mapId: string }; search: MapSearch } {
   return { to: '/maps/$mapId', params: { mapId }, search }
 }
 
