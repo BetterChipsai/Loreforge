@@ -9,8 +9,6 @@
   "name": "Name",
   "nameOf": "Name of {{name}}",
   "nameRequired": "Give it a name. Press Escape to keep the old one.",
-  "moveUp": "Move {{name}} up",
-  "moveDown": "Move {{name}} down",
   "delete": "Delete {{name}}",
   "audienceOf": "Who can see {{name}}",
   "newMap": {

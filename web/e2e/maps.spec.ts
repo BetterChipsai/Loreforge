@@ -548,3 +548,45 @@ test('the DM draws areas in the editor, and players see only theirs', async ({ p
   expect(await wrenCsp(), 'Content-Security-Policy violations').toEqual([])
   await wren.context.close()
 })
+
+// Moving a group keeps focus with it, from the keyboard, in a real browser: React moves the row's
+// node, and at either end the pressed button turns aria-disabled, so focus goes to the other one.
+test('the DM reorders groups from the keyboard, and focus stays with the moved group', async ({
+  page,
+}, testInfo) => {
+  const run = `${testInfo.project.name}${Date.now().toString(36)}`
+  const origin = new URL(String(testInfo.project.use.baseURL)).origin
+  const api = page.request
+  const post = async (url: string, data: unknown) => {
+    const response = await api.post(url, { data, headers: { Origin: origin } })
+    expect(response.ok(), await response.text()).toBe(true)
+    return (await response.json()) as { id: string }
+  }
+  const universe = await post('/api/v1/universes', { name: `Legend ${run}` })
+  const map = await post('/api/v1/maps', { universeId: universe.id, title: `Legend map ${run}` })
+  for (const name of ['Towns', 'Ruins', 'Camps']) await post(`/api/v1/maps/${map.id}/groups`, { name })
+  const names = async () =>
+    ((await (await api.get(`/api/v1/maps/${map.id}`)).json()) as { groups?: { name: string }[] }).groups?.map(
+      (group) => group.name,
+    )
+
+  await page.goto(`/maps/${map.id}/edit`)
+  await page.getByRole('tab', { name: 'Groups' }).click()
+  const button = (name: string) => page.getByRole('button', { name, exact: true })
+  await button('Move Towns down').focus()
+  await page.keyboard.press('Enter')
+  await expect.poll(names).toEqual(['Ruins', 'Towns', 'Camps'])
+  await expect(button('Move Towns down')).toBeFocused()
+  // To the bottom: Down turns aria-disabled, and focus moves to Up.
+  await page.keyboard.press('Enter')
+  await expect.poll(names).toEqual(['Ruins', 'Camps', 'Towns'])
+  await expect(button('Move Towns down')).toHaveAttribute('aria-disabled', 'true')
+  await expect(button('Move Towns up')).toBeFocused()
+  // And back to the top, where focus moves to Down.
+  await page.keyboard.press('Enter')
+  await page.keyboard.press('Enter')
+  await expect.poll(names).toEqual(['Towns', 'Ruins', 'Camps'])
+  await expect(button('Move Towns up')).toHaveAttribute('aria-disabled', 'true')
+  await expect(button('Move Towns down')).toBeFocused()
+  await expectAccessible(page)
+})

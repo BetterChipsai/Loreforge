@@ -8,7 +8,9 @@
     "copy": "Copy",
     "copied": "Copied",
     "save": "Save changes",
-    "loading": "Loading…"
+    "loading": "Loading…",
+    "moveUp": "Move {{name}} up",
+    "moveDown": "Move {{name}} down"
   },
   "nav": {
     "label": "Main navigation",

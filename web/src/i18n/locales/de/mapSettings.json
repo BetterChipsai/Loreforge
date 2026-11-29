@@ -9,8 +9,6 @@
   "name": "Name",
   "nameOf": "Name von {{name}}",
   "nameRequired": "Gib einen Namen ein. Mit Escape bleibt der alte.",
-  "moveUp": "{{name}} nach oben schieben",
-  "moveDown": "{{name}} nach unten schieben",
   "delete": "{{name}} löschen",
   "audienceOf": "Wer {{name}} sieht",
   "newMap": {

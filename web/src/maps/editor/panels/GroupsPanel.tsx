@@ -15,6 +15,7 @@ import {
 import type { User } from '@/api/users'
 import { usePlayers } from '@/api/users'
 import { useViewerScope } from '@/api/viewer'
+import { MoveButtons } from '@/components/MoveButtons'
 import { Alert } from '@/components/ui/alert'
 import { Button } from '@/components/ui/button'
 import { ConfirmDialog } from '@/components/ui/dialog'
@@ -32,7 +33,6 @@ import {
   GroupBadge,
   IconChoice,
   InlineError,
-  MoveButtons,
   NameField,
   PanelHeading,
   PartAudience,
@@ -105,8 +105,8 @@ export function GroupsPanel({ map, onChanged }: MapPanelProps) {
               key={group.id}
               map={map}
               group={group}
-              first={index === 0}
-              last={index === groups.length - 1}
+              index={index}
+              total={groups.length}
               players={players}
               names={names}
               writes={writes}
@@ -142,8 +142,8 @@ export function GroupsPanel({ map, onChanged }: MapPanelProps) {
 function GroupRow({
   map,
   group,
-  first,
-  last,
+  index,
+  total,
   players,
   names,
   writes,
@@ -153,8 +153,9 @@ function GroupRow({
 }: {
   map: MapView
   group: PinGroupView
-  first: boolean
-  last: boolean
+  /** Where the group is in the legend, and how many groups there are. */
+  index: number
+  total: number
   players: User[]
   names: Map<string, string>
   writes: MapWrites
@@ -192,7 +193,7 @@ function GroupRow({
             onSave={(name) => save({ name }, () => undefined)}
           />
         </div>
-        <MoveButtons name={group.name} canUp={!first} canDown={!last} onMove={onMove} />
+        <MoveButtons name={group.name} index={index} count={total} onMove={onMove} />
         <Button
           variant="ghost"
           size="icon"

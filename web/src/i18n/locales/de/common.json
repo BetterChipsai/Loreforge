@@ -8,7 +8,9 @@
     "copy": "Kopieren",
     "copied": "Kopiert",
     "save": "Änderungen speichern",
-    "loading": "Wird geladen …"
+    "loading": "Wird geladen …",
+    "moveUp": "{{name}} nach oben schieben",
+    "moveDown": "{{name}} nach unten schieben"
   },
   "nav": {
     "label": "Hauptnavigation",
