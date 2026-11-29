@@ -277,7 +277,7 @@ describe('PinPanel', () => {
   it('goes back to the list', async () => {
     const user = userEvent.setup()
     const callbacks = renderPanel(testPin('a'))
-    await user.click(await screen.findByRole('button', { name: 'All pins' }))
+    await user.click(await screen.findByRole('button', { name: 'All pins and areas' }))
     expect(callbacks.onClose).toHaveBeenCalled()
   })
 

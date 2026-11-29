@@ -95,7 +95,10 @@
     "deleteOverlayBody": "The overlay and its image are deleted for good. This can’t be undone.",
     "deleteFloorBody": "The floor and its image are deleted for good. This can’t be undone.",
     "deleteFloorPins_one": "The floor and its image are deleted for good, and so is the pin on it. This can’t be undone.",
-    "deleteFloorPins_other": "The floor and its image are deleted for good, and so are the {{count}} pins on it. This can’t be undone."
+    "deleteFloorPins_other": "The floor and its image are deleted for good, and so are the {{count}} pins on it. This can’t be undone.",
+    "deleteFloorAreas_one": "The floor and its image are deleted for good, and so is the area on it. This can’t be undone.",
+    "deleteFloorAreas_other": "The floor and its image are deleted for good, and so are the {{count}} areas on it. This can’t be undone.",
+    "deleteFloorParts": "The floor and its image are deleted for good, and so are {{pins}} and {{areas}} on it. This can’t be undone."
   },
   "groups": {
     "title": "Groups",
@@ -114,6 +117,9 @@
     "defaultOn": "Show when the map opens",
     "pins_one": "{{count}} pin",
     "pins_other": "{{count}} pins",
+    "areas_one": "{{count}} area",
+    "areas_other": "{{count}} areas",
+    "pinsAndAreas": "{{pins}} and {{areas}}",
     "deleteTitle": "Delete {{name}}?",
     "deleteBody": "The group is deleted. Its pins and areas stay on the map without a group, and each keeps exactly who can see it now."
   },

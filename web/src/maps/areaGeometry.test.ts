@@ -6,18 +6,28 @@ import openapi from '@/api/openapi.json'
 import {
   clampShape,
   drawOrder,
+  edgeMidpoint,
+  insertVertex,
   labelPoint,
   MAX_AREA_POINTS,
   maxRadius,
   MIN_AREA_POINTS,
+  moveRectCorner,
+  moveVertex,
   parseAreaShape,
   pointInPolygon,
+  type PolygonShape,
+  radiusHandle,
+  rectangleCorners,
+  type RectangleShape,
+  removeVertex,
   roundShape,
   shapeArea,
   shapeBox,
   shapeSignature,
   stackKey,
   translateShape,
+  withRadius,
 } from './areaGeometry'
 
 const polygon = (...points: [number, number][]): AreaShape => ({
@@ -327,5 +337,59 @@ describe('keeping areas on the image', () => {
     )
     expect(shapeSignature(rectangle(1, 2, 3, 4))).not.toBe(shapeSignature(circle(1, 2, 3)))
     expect(shapeSignature(circle(1, 2, 3))).toBe('circle:1,2,3')
+  })
+})
+
+describe('editing a shape with its handles', () => {
+  const space = { width: 1000, height: 500 }
+  const triangle = polygon([100, 100], [300, 100], [200, 300]) as PolygonShape
+
+  it('moves, adds and removes a polygon’s corners, on the image', () => {
+    expect(moveVertex(triangle, 1, { x: 1200, y: -4 }, space)).toEqual(
+      polygon([100, 100], [1000, 0], [200, 300]),
+    )
+    expect(edgeMidpoint(triangle, 0)).toEqual({ x: 200, y: 100 })
+    // The last edge closes the polygon.
+    expect(edgeMidpoint(triangle, 2)).toEqual({ x: 150, y: 200 })
+    expect(insertVertex(triangle, 1, { x: 200, y: 50 }, space)).toEqual(
+      polygon([100, 100], [200, 50], [300, 100], [200, 300]),
+    )
+    expect(insertVertex(triangle, 3, { x: 50, y: 600 }, space)).toEqual(
+      polygon([100, 100], [300, 100], [200, 300], [50, 500]),
+    )
+    const square = polygon([0, 0], [10, 0], [10, 10], [0, 10]) as PolygonShape
+    expect(removeVertex(square, 2)).toEqual(polygon([0, 0], [10, 0], [0, 10]))
+  })
+
+  it('never goes past the most corners or below the fewest', () => {
+    const full = polygon(...ring(MAX_AREA_POINTS)) as PolygonShape
+    expect(insertVertex(full, 0, { x: 1, y: 1 }, space)).toBeNull()
+    expect(
+      insertVertex(polygon(...ring(MAX_AREA_POINTS - 1)) as PolygonShape, 0, { x: 1, y: 1 }, space),
+    ).not.toBeNull()
+    expect(removeVertex(triangle, 0)).toBeNull()
+  })
+
+  it('drags a rectangle’s corner, the opposite one staying put, and turns it over past it', () => {
+    const box = rectangle(100, 100, 200, 100) as RectangleShape
+    expect(rectangleCorners(box)).toEqual([
+      { x: 100, y: 100 },
+      { x: 300, y: 100 },
+      { x: 300, y: 200 },
+      { x: 100, y: 200 },
+    ])
+    expect(moveRectCorner(box, 2, { x: 400, y: 250 }, space)).toEqual(rectangle(100, 100, 300, 150))
+    expect(moveRectCorner(box, 0, { x: 50, y: 20 }, space)).toEqual(rectangle(50, 20, 250, 180))
+    // The bottom-right corner dragged past the top-left one.
+    expect(moveRectCorner(box, 2, { x: 40, y: 60 }, space)).toEqual(rectangle(40, 60, 60, 40))
+    expect(moveRectCorner(box, 1, { x: 2000, y: -100 }, space)).toEqual(rectangle(100, 0, 900, 200))
+  })
+
+  it('changes a circle’s radius only as far as it fits', () => {
+    const round = circle(100, 250, 50) as Extract<AreaShape, { kind: 'circle' }>
+    expect(withRadius(round, 80, space)).toEqual(circle(100, 250, 80))
+    expect(withRadius(round, 400, space)).toEqual(circle(100, 250, 100))
+    expect(withRadius(round, -3, space)).toEqual(circle(100, 250, 0))
+    expect(radiusHandle(round)).toEqual({ x: 150, y: 250 })
   })
 })

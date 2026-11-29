@@ -25,7 +25,7 @@ const KINDS: HiddenKind[] = ['map', 'layer', 'group', 'pin', 'area', 'secretBloc
  * can see it now and one-click reveals. A reveal is an ordinary audience change. Parts that only
  * inherit a narrower container aren't listed (the server lists the container instead).
  */
-export function StillHiddenPanel({ map, onChanged, onSelectPin }: StillHiddenPanelProps) {
+export function StillHiddenPanel({ map, onChanged, onSelectPin, onSelectArea }: StillHiddenPanelProps) {
   const { t } = useTranslation('mapSettings')
   const scope = useViewerScope()
   const { players, names } = usePlayers(scope.isDm)
@@ -109,12 +109,12 @@ export function StillHiddenPanel({ map, onChanged, onSelectPin }: StillHiddenPan
                           onReveal={(audience) => reveal(item, audience)}
                         />
                       )}
-                      {item.kind === 'pin' ? (
+                      {item.kind === 'pin' || item.kind === 'area' ? (
                         <Button
                           variant="ghost"
                           size="sm"
                           aria-label={t('stillHidden.showPinLabel', { label })}
-                          onClick={() => onSelectPin(item.id)}
+                          onClick={() => (item.kind === 'pin' ? onSelectPin(item.id) : onSelectArea(item.id))}
                         >
                           <Crosshair aria-hidden />
                           {t('stillHidden.showPin')}

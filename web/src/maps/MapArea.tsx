@@ -1,16 +1,16 @@
-import L, { type LeafletKeyboardEvent, type LeafletMouseEvent } from 'leaflet'
+import L, { type LeafletEvent, type LeafletKeyboardEvent, type LeafletMouseEvent } from 'leaflet'
 import { memo, useCallback, useEffect, useMemo, useRef, useState } from 'react'
 import { createPortal } from 'react-dom'
 import { useTranslation } from 'react-i18next'
 import { Circle, Marker, Polygon, useMap } from 'react-leaflet'
 
-import type { AreaView, PinColor, PinGroupView } from '@/api/maps'
+import type { AreaShape, AreaView, PinColor, PinGroupView } from '@/api/maps'
 import { cn } from '@/lib/cn'
 
 import { type MapAnchor, pointAnchor } from './anchors'
-import { labelPoint, shapeSignature } from './areaGeometry'
+import { labelPoint, roundShape, shapeSignature, translateShape } from './areaGeometry'
 import { AREA_LABEL_PANE } from './MapCanvas'
-import { leafletShape, type MapSpace, toLatLng } from './mapCoords'
+import { type LatLngTuple, leafletShape, type MapSpace, toLatLng, toPixel } from './mapCoords'
 import { areaColor, pinColorClass } from './pinStyle'
 
 export interface MapAreaProps {
@@ -40,6 +40,15 @@ export interface MapAreaProps {
   onActivate?: (area: AreaView, anchor: MapAnchor, event: MouseEvent | KeyboardEvent) => void
   /** Pointer over the label chip (`element`) and off it again (`null`), for hover cards. */
   onHover?: (area: AreaView, element: HTMLElement | null) => void
+  /**
+   * The label chip can be dragged to move the whole area (the editor's open area). The shape
+   * follows while it is dragged (`onReshaping`); the chip stays where the pointer puts it.
+   */
+  movable?: boolean
+  /** The shape while the chip is dragged; `null` when the drag moved nothing after all. */
+  onReshaping?: (area: AreaView, shape: AreaShape | null) => void
+  /** The shape once the chip is dropped, kept on the image and in whole pixels. */
+  onReshaped?: (area: AreaView, shape: AreaShape) => void
   /**
    * Changes whenever the areas drawn with this one change: which they are, or the kind of a shape
    * (`stackKey`). Each area then moves its path and its label chip to the front in turn, so both
@@ -88,6 +97,9 @@ export const MapArea = memo(function MapArea({
   interactive = true,
   onActivate,
   onHover,
+  movable = false,
+  onReshaping,
+  onReshaped,
   stack,
 }: MapAreaProps) {
   const { t } = useTranslation('maps')
@@ -155,6 +167,10 @@ export const MapArea = memo(function MapArea({
     [element],
   )
   const chip = useCallback(() => marker.current?.getElement() ?? element, [element])
+  // While the chip is dragged, its position stays what it was: Leaflet moves the marker, and React
+  // setting it as well would fight the drag. The shape follows, kept on the image.
+  const [frozen, setFrozen] = useState<LatLngTuple | null>(null)
+  const move = useRef<{ from: { x: number; y: number }; shape: AreaShape; latest: AreaShape } | null>(null)
   const chipHandlers = useMemo(
     () => ({
       click: (event: LeafletMouseEvent) => {
@@ -171,8 +187,31 @@ export const MapArea = memo(function MapArea({
       },
       mouseover: () => onHover?.(area, chip()),
       mouseout: () => onHover?.(area, null),
+      dragstart: (event: LeafletEvent) => {
+        const { lat, lng } = (event.target as L.Marker).getLatLng()
+        move.current = { from: toPixel(space, lat, lng), shape, latest: shape }
+        setFrozen(position)
+      },
+      drag: (event: LeafletEvent) => {
+        const current = move.current
+        if (!current) return
+        const { lat, lng } = (event as LeafletMouseEvent).latlng
+        const to = toPixel(space, lat, lng)
+        current.latest = translateShape(current.shape, to.x - current.from.x, to.y - current.from.y, space)
+        onReshaping?.(area, current.latest)
+      },
+      dragend: () => {
+        const current = move.current
+        move.current = null
+        setFrozen(null)
+        if (!current) return
+        const moved = roundShape(current.latest, space)
+        if (shapeSignature(moved) === shapeSignature(roundShape(current.shape, space)))
+          onReshaping?.(area, null)
+        else onReshaped?.(area, moved)
+      },
     }),
-    [area, chip, onActivate, onHover],
+    [area, chip, onActivate, onHover, onReshaping, onReshaped, position, shape, space],
   )
   const pathHandlers = useMemo(
     () =>
@@ -216,9 +255,10 @@ export const MapArea = memo(function MapArea({
       )}
       <Marker
         ref={marker}
-        position={position}
+        position={frozen ?? position}
         icon={icon}
         keyboard
+        draggable={movable}
         pane={AREA_LABEL_PANE}
         eventHandlers={chipHandlers}
         zIndexOffset={highlighted || selected ? 1000 : 0}

@@ -5,8 +5,11 @@ import { mapSpace, toLatLng, toLeafletZoom } from '@/maps/mapCoords'
 
 import {
   activeFloor,
+  areaEffective,
+  areasOn,
   containerAudience,
   defaultOverlayIds,
+  findArea,
   isBlankDoc,
   isProcessing,
   isSealed,
@@ -15,12 +18,15 @@ import {
   linkedPageId,
   matchParts,
   parseCoordinate,
+  parseOffset,
+  parseSize,
   pinEffective,
   partPageParent,
   pinPageParent,
   pinsOn,
   sharedAudience,
   viewportOf,
+  withAreaShape,
   withPinMoved,
 } from './editorModel'
 import { ALL, DM, testArea, testFloor, testGroup, testMap, testPin } from './testing'
@@ -49,6 +55,25 @@ describe('floors and pins', () => {
   it('lists the pins of one floor', () => {
     expect(pinsOn(map, null).map((pin) => pin.id)).toEqual(['town'])
     expect(pinsOn(map, 'mines').map((pin) => pin.id)).toEqual(['shaft'])
+  })
+
+  it('lists the areas of one floor, and finds one by id', () => {
+    const drawn = testMap({ ...map, areas: [testArea('kingdom'), testArea('cellar', { floorId: 'mines' })] })
+    expect(areasOn(drawn, null).map((area) => area.id)).toEqual(['kingdom'])
+    expect(areasOn(drawn, 'mines').map((area) => area.id)).toEqual(['cellar'])
+    expect(areasOn(map, null)).toEqual([])
+    expect(findArea(drawn, 'cellar')?.floorId).toBe('mines')
+    expect(findArea(drawn, 'gone')).toBeUndefined()
+    expect(findArea(map, 'kingdom')).toBeUndefined()
+  })
+
+  it('gives one area a new shape and leaves the rest', () => {
+    const drawn = testMap({ ...map, areas: [testArea('kingdom'), testArea('cellar', { floorId: 'mines' })] })
+    const circle = { kind: 'circle' as const, x: 500, y: 400, radius: 30 }
+    const reshaped = withAreaShape(drawn, 'kingdom', circle)
+    expect(findArea(reshaped, 'kingdom')?.shape).toEqual(circle)
+    expect(findArea(reshaped, 'cellar')?.shape).toEqual(testArea('cellar').shape)
+    expect(findArea(drawn, 'kingdom')?.shape).toEqual(testArea('kingdom').shape)
   })
 
   it('starts with the overlays that are on by default', () => {
@@ -96,6 +121,14 @@ describe('audiences', () => {
   it('fails closed for a group or floor that is named but missing', () => {
     expect(containerAudience(map, { groupId: 'gone' })).toEqual(DM)
     expect(containerAudience(map, { floorId: 'gone' })).toEqual(DM)
+  })
+
+  it('narrows an area by its map, group and floor, failing closed for missing ones', () => {
+    expect(areaEffective(map, testArea('r', { groupId: 'towns' }), ALL)).toEqual(mira)
+    expect(areaEffective(map, testArea('r', { floorId: 'mines' }), ALL)).toEqual(both)
+    expect(areaEffective(map, testArea('r'), ALL)).toEqual(both)
+    expect(areaEffective(map, testArea('r', { groupId: 'gone' }), ALL)).toEqual(DM)
+    expect(areaEffective(map, testArea('r', { floorId: 'gone' }), ALL)).toEqual(DM)
   })
 
   it('seals pins not every player can see', () => {
@@ -185,5 +218,19 @@ describe('coordinates', () => {
     expect(parseCoordinate('abc', 100)).toBeUndefined()
     expect(parseCoordinate('101', 100)).toBeUndefined()
     expect(parseCoordinate('-1', 100)).toBeUndefined()
+  })
+
+  it('reads typed sizes from 1 pixel, and moves either way', () => {
+    expect(parseSize('12,5', 100)).toBe(12.5)
+    expect(parseSize('1', 100)).toBe(1)
+    expect(parseSize('0', 100)).toBeUndefined()
+    expect(parseSize('0.5', 100)).toBeUndefined()
+    expect(parseSize('101', 100)).toBeUndefined()
+    expect(parseSize('', 100)).toBeUndefined()
+    expect(parseOffset('-20')).toBe(-20)
+    expect(parseOffset('−20')).toBe(-20)
+    expect(parseOffset('3,5')).toBe(3.5)
+    expect(parseOffset('')).toBeUndefined()
+    expect(parseOffset('left')).toBeUndefined()
   })
 })

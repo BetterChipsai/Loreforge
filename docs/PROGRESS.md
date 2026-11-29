@@ -154,7 +154,7 @@ Areas on maps (polygons, rectangles, circles), several maps per region or site, 
 - [x] Web viewer: areas on the map, popovers and search, `?area=` deep links (ADR-135)
 - [x] Pages: areas listed with the pins under "On maps", in the server's order (`web/src/kinds/placement.ts`, ADR-135)
 - [x] Editor groundwork: the fields, the link field, page creation and serial writes shared by pins and areas, optimistic holds applied where the editor reads the map, and the selection keyed by `PlaceKey` (no behaviour change, ADR-135)
-- [ ] Web editor: draw and edit polygons, rectangles and circles (ADR-135)
+- [x] Web editor: draw polygons, rectangles and circles (a pure drawing reducer, the tool switch, the drawing bar as the keyboard path), edit them with handles and as numbers, pins and areas in one list and one bulk panel, "Show on the map" for areas in Still hidden; e2e: the DM draws with the mouse and from the keyboard, the player sees only the published area (ADR-135)
 - [ ] Region and site pages list several maps; stored sheet format 2 (ADR-136, ADR-137)
 - [ ] "Show on map" from a page's header (ADR-138)
 - [ ] Security review focused on the new player-facing slots: `MapView.areas`, `DerivedView.areas` and the maps field (`GatedMaps`)

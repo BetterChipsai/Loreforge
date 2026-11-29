@@ -35,12 +35,18 @@ function renderPanel(map: MapView) {
   client.setQueryData(['me'], { id: 'dm', username: 'dm', displayName: 'DM', role: 'dm' })
   const onChanged = vi.fn()
   const onSelectPin = vi.fn()
+  const onSelectArea = vi.fn()
   render(
     <QueryClientProvider client={client}>
-      <StillHiddenPanel map={map} onChanged={onChanged} onSelectPin={onSelectPin} />
+      <StillHiddenPanel
+        map={map}
+        onChanged={onChanged}
+        onSelectPin={onSelectPin}
+        onSelectArea={onSelectArea}
+      />
     </QueryClientProvider>,
   )
-  return { onChanged, onSelectPin }
+  return { onChanged, onSelectPin, onSelectArea }
 }
 
 describe('StillHiddenPanel', () => {
@@ -144,6 +150,16 @@ describe('StillHiddenPanel', () => {
     )
     await userEvent.click(screen.getByRole('button', { name: 'Show on the map: Old tower' }))
     expect(onSelectPin).toHaveBeenCalledWith('p1')
+  })
+
+  it('selects an area on the map', async () => {
+    const { onSelectArea, onSelectPin } = renderPanel(
+      dmMap({ areas: [area('a1', 'Witchwood')] }, { stillHidden: [hidden('area', 'a1')] }),
+    )
+    const areas = screen.getByRole('region', { name: 'Areas' })
+    await userEvent.click(within(areas).getByRole('button', { name: 'Show on the map: Witchwood' }))
+    expect(onSelectArea).toHaveBeenCalledExactlyOnceWith('a1')
+    expect(onSelectPin).not.toHaveBeenCalled()
   })
 
   it('explains a part only its container hides instead of offering a reveal', () => {

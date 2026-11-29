@@ -165,6 +165,30 @@ On phones the legend becomes a bottom sheet. Pins are at least 32 px touch targe
 - The seal, in DM views only: a dashed outline in the area's colour and the dashed Wax ring on the chip, as on pins.
 - The legend's **Groups** switch a group's pins and areas together. The search finds both and marks each with its kind.
 
+### Map editor
+
+```
+┌──────────────────────────────────────────────────────────────────────────────┐
+│ Editing map · The Vale                     Saved ✓ [Preview as player] [View]│
+├──────────────────────────────────────────────────────┬───────────────────────┤
+│ (•) Surface ( ) Mines  [◉ Pin][⬠ Polygon][▭ Rect][○] │ Pins and areas │ Map …│
+│ ┌──────────────────────────────────────────────────┐ │ Edit area  ← All pins │
+│ │   ░░░░░░░░░░●                                    │ │ Label [Grimwood     ] │
+│ │   ░ [■ Grimwood] ◦                               │ │ Colour ■■■■■■■■       │
+│ │   ●░░░░░◦░░░░●            ┼                      │ │ Opens (•) A page      │
+│ │                                                  │ │ Shape                 │
+│ └──────────────────────────────────────────────────┘ │ Move by → [  ] ↓ [  ] │
+│ 3 corners set. Click to add more. To finish, …       │ Who can see this area │
+│ [Place a point in the centre] [Remove last point]    │                       │
+│ [Finish shape] [Cancel shape]                        │                       │
+└──────────────────────────────────────────────────────┴───────────────────────┘
+```
+
+- **Tools** above the map, as radio tiles: Pin (the default), Polygon, Rectangle and Circle. With a shape tool the cursor is a crosshair, a Verdigris cross marks the map's centre, and the drawing bar under the map says what to do next and offers the keyboard's buttons. The shape so far is dashed in Verdigris and follows the pointer; the points set are white dots, and the first corner of a polygon that can be closed is a larger filled one.
+- **Area fills let clicks through** in the editor, so a pin can go inside an area. An area is chosen by its label chip or from the list; the selected one has a Wax ring on its chip and a bolder outline.
+- **Edit handles** on the open area, above everything: white dots ringed in Verdigris at its corners (squares on a rectangle), smaller hollow ones in the middle of a polygon's edges, which add a corner when dragged, and a filled one on a circle's edge for its radius. The label chip moves the whole area. Every handle is a 24 px target.
+- **The side panel** lists pins and areas in two sections under one search ("Pins and areas on Surface"), with checkboxes for bulk changes to both. An area's panel mirrors a pin's, with a colour but no icon, "Create page from area" (a region), and the shape as numbers, the keyboard's way to edit it, including "Move by".
+
 ## Copy
 
 - Sentence case and plain active verbs: "Reveal to all players", "Save changes", "Invite a player".

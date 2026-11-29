@@ -1,14 +1,14 @@
 import '@/i18n'
 
 import { QueryClient, QueryClientProvider } from '@tanstack/react-query'
-import { fireEvent, render, screen, waitFor, within } from '@testing-library/react'
+import { cleanup, fireEvent, render, screen, waitFor, within } from '@testing-library/react'
 import userEvent from '@testing-library/user-event'
 import { beforeEach, describe, expect, it, vi } from 'vitest'
 
 import type { LayerView, MapView } from '@/api/maps'
 import { ALL_PLAYERS, DM_ONLY } from '@/lib/audience'
 
-import { dmMap, layer, pin } from './fixtures'
+import { area, dmMap, layer, pin } from './fixtures'
 import { LayersPanel } from './LayersPanel'
 
 const api = vi.hoisted(() => ({
@@ -296,5 +296,35 @@ describe('LayersPanel', () => {
     await userEvent.click(within(dialog).getByRole('button', { name: 'Delete Mines' }))
     await waitFor(() => expect(onChanged).toHaveBeenCalledWith(reply))
     expect(api.deleteLayer).toHaveBeenCalledWith('f1')
+  })
+
+  it('warns that deleting a floor deletes its areas, and its pins and areas', async () => {
+    renderPanel(
+      dmMap({
+        layers: [mines],
+        areas: [
+          area('a1', 'Vein', { floorId: 'f1' }),
+          area('a2', 'Seam', { floorId: 'f1' }),
+          area('a3', 'Vale'),
+        ],
+      }),
+    )
+    await userEvent.click(screen.getByRole('button', { name: 'Delete Mines' }))
+    expect(screen.getByRole('dialog', { name: 'Delete Mines?' })).toHaveTextContent(
+      'and so are the 2 areas on it',
+    )
+    cleanup()
+
+    renderPanel(
+      dmMap({
+        layers: [mines],
+        pins: [pin('p1', 'Shaft', { floorId: 'f1' }), pin('p2', 'Vein', { floorId: 'f1' })],
+        areas: [area('a1', 'Seam', { floorId: 'f1' })],
+      }),
+    )
+    await userEvent.click(screen.getByRole('button', { name: 'Delete Mines' }))
+    expect(screen.getByRole('dialog', { name: 'Delete Mines?' })).toHaveTextContent(
+      'and so are 2 pins and 1 area on it',
+    )
   })
 })

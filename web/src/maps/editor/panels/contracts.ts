@@ -17,4 +17,6 @@ export interface MapSettingsPanelProps extends MapPanelProps {
 export interface StillHiddenPanelProps extends MapPanelProps {
   /** Selects a pin on the canvas (and opens its side panel). */
   onSelectPin: (pinId: string) => void
+  /** Selects an area on the canvas, fitted into view (and opens its side panel). */
+  onSelectArea: (areaId: string) => void
 }

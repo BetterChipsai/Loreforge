@@ -65,7 +65,7 @@ describe('BaseImage', () => {
     renderImage(testMap())
     const button = screen.getByRole('button', { name: 'Replace image' })
     expect(button).toHaveAccessibleDescription(
-      'The map keeps its current image until the new one is ready. Pins keep their relative positions.',
+      'The map keeps its current image until the new one is ready. Pins and areas keep their relative positions.',
     )
     await user.upload(screen.getByLabelText('Map image file'), png())
     expect(uploadMapImage).toHaveBeenCalled()

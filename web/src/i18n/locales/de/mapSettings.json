@@ -95,7 +95,10 @@
     "deleteOverlayBody": "Die Überlagerung und ihr Bild werden endgültig gelöscht. Das lässt sich nicht rückgängig machen.",
     "deleteFloorBody": "Die Ebene und ihr Bild werden endgültig gelöscht. Das lässt sich nicht rückgängig machen.",
     "deleteFloorPins_one": "Die Ebene und ihr Bild werden endgültig gelöscht, ebenso der Pin darauf. Das lässt sich nicht rückgängig machen.",
-    "deleteFloorPins_other": "Die Ebene und ihr Bild werden endgültig gelöscht, ebenso die {{count}} Pins darauf. Das lässt sich nicht rückgängig machen."
+    "deleteFloorPins_other": "Die Ebene und ihr Bild werden endgültig gelöscht, ebenso die {{count}} Pins darauf. Das lässt sich nicht rückgängig machen.",
+    "deleteFloorAreas_one": "Die Ebene und ihr Bild werden endgültig gelöscht, ebenso das Gebiet darauf. Das lässt sich nicht rückgängig machen.",
+    "deleteFloorAreas_other": "Die Ebene und ihr Bild werden endgültig gelöscht, ebenso die {{count}} Gebiete darauf. Das lässt sich nicht rückgängig machen.",
+    "deleteFloorParts": "Die Ebene und ihr Bild werden endgültig gelöscht, ebenso {{pins}} und {{areas}} darauf. Das lässt sich nicht rückgängig machen."
   },
   "groups": {
     "title": "Gruppen",
@@ -114,6 +117,9 @@
     "defaultOn": "Beim Öffnen der Karte zeigen",
     "pins_one": "{{count}} Pin",
     "pins_other": "{{count}} Pins",
+    "areas_one": "{{count}} Gebiet",
+    "areas_other": "{{count}} Gebiete",
+    "pinsAndAreas": "{{pins}} und {{areas}}",
     "deleteTitle": "{{name}} löschen?",
     "deleteBody": "Die Gruppe wird gelöscht. Ihre Pins und Gebiete bleiben ohne Gruppe auf der Karte, und jedes behält genau die Sichtbarkeit, die es jetzt hat."
   },

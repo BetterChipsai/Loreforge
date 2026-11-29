@@ -38,7 +38,7 @@ import {
   useMapWrites,
   usePendingValue,
 } from './hooks'
-import { layerProcessing, moved, opacityPercent, pinsOnFloor, POLL_MS } from './logic'
+import { areasOnFloor, layerProcessing, moved, opacityPercent, pinsOnFloor, POLL_MS } from './logic'
 import { InlineError, MoveButtons, NameField, PanelHeading, PartAudience } from './parts'
 
 /** How long the opacity slider may rest before its value is saved. */
@@ -128,13 +128,21 @@ export function LayersPanel({ map, onChanged }: MapPanelProps) {
   }
 
   const deletePins = deleting ? pinsOnFloor(map, deleting) : 0
+  const deleteAreas = deleting ? areasOnFloor(map, deleting) : 0
   const deleteBody = !deleting
     ? ''
     : deleting.kind === 'overlay'
       ? t('layers.deleteOverlayBody')
-      : deletePins > 0
-        ? t('layers.deleteFloorPins', { count: deletePins })
-        : t('layers.deleteFloorBody')
+      : deletePins > 0 && deleteAreas > 0
+        ? t('layers.deleteFloorParts', {
+            pins: t('groups.pins', { count: deletePins }),
+            areas: t('groups.areas', { count: deleteAreas }),
+          })
+        : deletePins > 0
+          ? t('layers.deleteFloorPins', { count: deletePins })
+          : deleteAreas > 0
+            ? t('layers.deleteFloorAreas', { count: deleteAreas })
+            : t('layers.deleteFloorBody')
 
   return (
     <section

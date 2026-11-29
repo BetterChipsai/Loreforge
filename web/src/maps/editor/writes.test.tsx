@@ -263,4 +263,43 @@ describe('useSerialWrite', () => {
     expect(thrown?.ok).toBe(false)
     expect(sent?.ok).toBe(true)
   })
+
+  it('uses a queue it is handed as it is, so a panel on the editor’s queue keeps its place in it', async () => {
+    const { wrapper } = setup()
+    // The editor's queue, and a panel's queue made over it, as MapEditor hands it to a panel.
+    const { result } = renderHook(
+      () => {
+        const canvas = useQueue()
+        const panel = useSerialWrite(canvas)
+        return { canvas, panel }
+      },
+      { wrapper },
+    )
+    expect(result.current.panel).toBe(result.current.canvas)
+    const label = deferred<MapView>()
+    const sent: string[] = []
+    const send = (queued: MapWrite, name: string, reply: Promise<MapView>) =>
+      queued(
+        () => {
+          sent.push(name)
+          return reply
+        },
+        (map) => map,
+      )
+    let outcomes: Promise<WriteResult<MapView>>[] = []
+    act(() => {
+      const { canvas, panel } = result.current
+      outcomes = [
+        send(panel, 'panel: label', label.promise),
+        send(panel, 'panel: position', Promise.resolve(testMap())),
+        send(canvas, 'canvas: drag', Promise.resolve(testMap())),
+      ]
+    })
+    await act(async () => {
+      label.resolve(testMap())
+      await Promise.all(outcomes)
+    })
+    // In the order they were made: a drag made after the typed position never lands before it.
+    expect(sent).toEqual(['panel: label', 'panel: position', 'canvas: drag'])
+  })
 })

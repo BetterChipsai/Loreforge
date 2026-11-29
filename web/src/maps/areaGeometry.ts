@@ -215,6 +215,93 @@ export function translateShape(shape: AreaShape, dx: number, dy: number, space: 
   }
 }
 
+/** A polygon, rectangle or circle, by kind. */
+export type PolygonShape = Extract<AreaShape, { kind: 'polygon' }>
+export type RectangleShape = Extract<AreaShape, { kind: 'rectangle' }>
+export type CircleShape = Extract<AreaShape, { kind: 'circle' }>
+
+function onTheImage(point: MapPoint, space: Size): MapPoint {
+  return { x: clamp(point.x, 0, space.width), y: clamp(point.y, 0, space.height) }
+}
+
+/** The polygon with its corner `index` moved to `point`, kept on the image. */
+export function moveVertex(shape: PolygonShape, index: number, point: MapPoint, space: Size): PolygonShape {
+  const moved = onTheImage(point, space)
+  return { kind: 'polygon', points: shape.points.map((corner, at) => (at === index ? moved : corner)) }
+}
+
+/** The middle of the edge from corner `index` to the next one (the last edge closes the polygon). */
+export function edgeMidpoint(shape: PolygonShape, index: number): MapPoint {
+  const a = shape.points[index] ?? { x: 0, y: 0 }
+  const b = shape.points[(index + 1) % shape.points.length] ?? a
+  return { x: (a.x + b.x) / 2, y: (a.y + b.y) / 2 }
+}
+
+/**
+ * The polygon with a new corner at `point` before corner `index` (at the end for `index` equal to
+ * the number of corners), kept on the image; `null` once it has the most corners it may have.
+ */
+export function insertVertex(
+  shape: PolygonShape,
+  index: number,
+  point: MapPoint,
+  space: Size,
+): PolygonShape | null {
+  if (shape.points.length >= MAX_AREA_POINTS) return null
+  const points = [...shape.points]
+  points.splice(index, 0, onTheImage(point, space))
+  return { kind: 'polygon', points }
+}
+
+/** The polygon without corner `index`; `null` when it has only the fewest corners it may have. */
+export function removeVertex(shape: PolygonShape, index: number): PolygonShape | null {
+  if (shape.points.length <= MIN_AREA_POINTS) return null
+  return { kind: 'polygon', points: shape.points.filter((_, at) => at !== index) }
+}
+
+/** A rectangle's corners, clockwise from the top left: the order its handles go in. */
+export function rectangleCorners(shape: RectangleShape): MapPoint[] {
+  const { x, y, width, height } = shape
+  return [
+    { x, y },
+    { x: x + width, y },
+    { x: x + width, y: y + height },
+    { x, y: y + height },
+  ]
+}
+
+/**
+ * The rectangle with its corner `corner` (0–3, clockwise from the top left) dragged to `point`,
+ * the opposite corner staying where it is. Dragged past that corner, the rectangle turns over
+ * rather than getting a negative size.
+ */
+export function moveRectCorner(
+  shape: RectangleShape,
+  corner: number,
+  point: MapPoint,
+  space: Size,
+): RectangleShape {
+  const fixed = rectangleCorners(shape)[(corner + 2) % 4] ?? { x: shape.x, y: shape.y }
+  const moved = onTheImage(point, space)
+  return {
+    kind: 'rectangle',
+    x: Math.min(fixed.x, moved.x),
+    y: Math.min(fixed.y, moved.y),
+    width: Math.abs(moved.x - fixed.x),
+    height: Math.abs(moved.y - fixed.y),
+  }
+}
+
+/** The circle with a new radius, no larger than fits on the image around its centre. */
+export function withRadius(shape: CircleShape, radius: number, space: Size): CircleShape {
+  return { ...shape, radius: clamp(radius, 0, maxRadius(shape, space)) }
+}
+
+/** Where a circle's radius handle sits: on its edge, to the right of its centre. */
+export function radiusHandle(shape: CircleShape): MapPoint {
+  return { x: shape.x + shape.radius, y: shape.y }
+}
+
 function samePoint(a: MapPoint | undefined, b: MapPoint | undefined): boolean {
   return a !== undefined && b !== undefined && a.x === b.x && a.y === b.y
 }

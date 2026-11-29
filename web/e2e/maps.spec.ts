@@ -1,6 +1,6 @@
 import { crc32, deflateSync } from 'node:zlib'
 
-import type { APIRequestContext } from '@playwright/test'
+import type { APIRequestContext, Page } from '@playwright/test'
 
 import { expect, expectAccessible, test, watchCsp } from './fixtures'
 import { invitePlayer } from './players'
@@ -42,6 +42,33 @@ interface MapJson {
   image?: { id: string }
   layers?: { id: string; image?: { id: string } }[]
   pins?: { id: string; label: string; linkPage?: { id: string }; dm?: { audience: { kind: string } } }[]
+  areas?: {
+    id: string
+    label: string
+    shape: { kind: string; points?: { x: number; y: number }[] }
+    linkPage?: { id: string }
+    dm?: { audience: { kind: string } }
+  }[]
+}
+
+/**
+ * The API bodies a page receives, to check that none names what its viewer can't see. Only
+ * requests that finished: a body a navigation cut off never arrives, and waiting for it would hang.
+ */
+function collectBodies(page: Page): Promise<string>[] {
+  const bodies: Promise<string>[] = []
+  page.on('requestfinished', (request) => {
+    const url = request.url()
+    if (url.includes('/api/') && !url.includes('/map-images/')) {
+      bodies.push(
+        request
+          .response()
+          .then((response) => response?.text() ?? '')
+          .catch(() => ''),
+      )
+    }
+  })
+  return bodies
 }
 
 /** Uploads an image to a map or layer through the API and waits until it is processed. */
@@ -212,12 +239,7 @@ test('players see only their pins and areas, and tiles of hidden maps and layers
   // Mira sees the map with the open pins only.
   const miraPage = await mira.context.newPage()
   const miraCsp = await watchCsp(miraPage)
-  const bodies: Promise<string>[] = []
-  miraPage.on('response', (response) => {
-    if (response.url().includes('/api/') && !response.url().includes('/map-images/')) {
-      bodies.push(response.text().catch(() => ''))
-    }
-  })
+  const bodies = collectBodies(miraPage)
   await miraPage.goto(`/maps/${mapId}`)
   const canvas = miraPage.getByRole('region', { name: `Map: ${mapTitle}` })
   await expect(canvas.getByRole('button', { name: siteTitle })).toBeVisible()
@@ -283,8 +305,11 @@ test('players see only their pins and areas, and tiles of hidden maps and layers
   }
   expect((await request.get(`/api/v1/maps/${secret.id}`)).status()).toBe(404)
 
-  // Nothing Mira's browser received names what she can't see.
-  for (const text of await Promise.all(bodies)) {
+  // Nothing Mira's browser received names what she can't see; what she can see is there, so the
+  // bodies were read.
+  const texts = await Promise.all(bodies)
+  expect(texts.some((text) => text.includes(grove.id))).toBe(true)
+  for (const text of texts) {
     for (const hidden of [
       `Smugglers cove ${run}`,
       `Hidden vault ${run}`,
@@ -299,4 +324,227 @@ test('players see only their pins and areas, and tiles of hidden maps and layers
   }
   expect(await miraCsp(), 'Content-Security-Policy violations').toEqual([])
   await mira.context.close()
+})
+
+// The editor half of ADR-135: the DM draws a polygon with the mouse and a circle from the keyboard,
+// links the polygon to a region and shows it to all players, and changes it with a handle. The
+// player sees only the polygon, whose fill and label chip both open the region; nothing she
+// receives names the DM-only circle.
+test('the DM draws areas in the editor, and players see only theirs', async ({ page, browser }, testInfo) => {
+  test.setTimeout(240_000)
+  const run = `${testInfo.project.name}${Date.now().toString(36)}`
+  const origin = new URL(String(testInfo.project.use.baseURL)).origin
+  const api = page.request
+  const post = async (url: string, data: unknown) => {
+    const response = await api.post(url, { data, headers: { Origin: origin } })
+    expect(response.ok(), await response.text()).toBe(true)
+    return (await response.json()) as { id: string }
+  }
+  const readMap = async (id: string) => (await (await api.get(`/api/v1/maps/${id}`)).json()) as MapJson
+  const mapTitle = `The Reach ${run}`
+  const regionTitle = `Emberreach ${run}`
+  const circleTitle = `Witchwood ${run}`
+
+  // Named to sort after the other tests' players, so audience lists elsewhere keep their order.
+  const wren = await invitePlayer(api, browser, testInfo, origin, `wren-areas-${run}`, `Wren ${run}`)
+  const universe = await post('/api/v1/universes', { name: `Reach ${run}`, audience: { kind: 'allPlayers' } })
+  const region = await post('/api/v1/pages', {
+    universeId: universe.id,
+    kind: 'region',
+    title: regionTitle,
+    audience: { kind: 'allPlayers' },
+  })
+  const map = await post('/api/v1/maps', { universeId: universe.id, title: mapTitle })
+  // Small enough to be served whole.
+  await uploadImage(
+    api,
+    origin,
+    `maps/${map.id}/image`,
+    map.id,
+    (view) => Boolean(view.image),
+    png(1600, 1000, 6),
+  )
+  const published = await api.patch(`/api/v1/maps/${map.id}`, {
+    data: { audience: { kind: 'allPlayers' } },
+    headers: { Origin: origin },
+  })
+  expect(published.ok()).toBe(true)
+
+  await page.goto(`/maps/${map.id}/edit`)
+  const editor = page.getByRole('region', { name: `${mapTitle}, being edited` })
+  await expect(editor).toBeVisible()
+  const image = editor.locator('img.leaflet-image-layer')
+  await expect(image).toBeVisible()
+  /** A point of the map image, by fractions of its size, with the map scrolled into view first. */
+  const at = async (fx: number, fy: number) => {
+    await editor.scrollIntoViewIfNeeded()
+    const box = await image.boundingBox()
+    if (!box) throw new Error('the map image has no box')
+    return { x: box.x + box.width * fx, y: box.y + box.height * fy }
+  }
+  const tool = (name: string) => page.getByRole('radio', { name, exact: true })
+
+  // A polygon, with the mouse: four corners, then "Finish shape".
+  await tool('Polygon').check()
+  for (const [fx, fy] of [
+    [0.3, 0.3],
+    [0.6, 0.3],
+    [0.6, 0.7],
+    [0.3, 0.7],
+  ] as const) {
+    const point = await at(fx, fy)
+    await page.mouse.click(point.x, point.y)
+  }
+  await expect(page.getByText('4 corners set.', { exact: false })).toBeVisible()
+  await page.getByRole('button', { name: 'Finish shape' }).click()
+  const label = page.getByLabel('Label', { exact: true })
+  await expect(label).toBeFocused()
+  await expect(tool('Pin')).toBeChecked()
+  await label.fill(regionTitle)
+  await label.press('Enter')
+  // Linked to the region and shown to all players.
+  await page.getByRole('group', { name: 'Opens' }).getByLabel('A page', { exact: true }).check()
+  await page.getByLabel('Linked page', { exact: true }).fill(regionTitle)
+  await page
+    .getByRole('list', { name: 'Linked page' })
+    .getByRole('button', { name: new RegExp(`^${regionTitle}`) })
+    .click()
+  await page.getByRole('group', { name: 'Who can see this area' }).getByLabel('All players').check()
+  await expect
+    .poll(async () => {
+      const area = (await readMap(map.id)).areas?.find((candidate) => candidate.label === regionTitle)
+      return area?.linkPage?.id === region.id && area.dm?.audience.kind === 'allPlayers'
+    })
+    .toBe(true)
+  const polygon = (await readMap(map.id)).areas?.find((candidate) => candidate.label === regionTitle)
+  expect(polygon?.shape.kind).toBe('polygon')
+  expect(polygon?.shape.points).toHaveLength(4)
+  const before = polygon?.shape.points?.[0]
+
+  // The open area's handles: its first corner dragged a little further out.
+  const corner = editor.locator('.lf-handle-icon--vertex').first()
+  await editor.scrollIntoViewIfNeeded()
+  const handle = await corner.boundingBox()
+  if (!handle) throw new Error('no corner handle')
+  const from = { x: handle.x + handle.width / 2, y: handle.y + handle.height / 2 }
+  await page.mouse.move(from.x, from.y)
+  await page.mouse.down()
+  await page.mouse.move(from.x - 30, from.y - 20, { steps: 6 })
+  await page.mouse.up()
+  await expect
+    .poll(async () => {
+      const area = (await readMap(map.id)).areas?.find((candidate) => candidate.id === polygon?.id)
+      const moved = area?.shape.points?.[0]
+      return Boolean(before && moved && moved.x < before.x && moved.y < before.y)
+    })
+    .toBe(true)
+
+  // A circle from the keyboard: the centre at the cross in the middle, the map moved with the
+  // arrow keys, then the edge at the cross again.
+  await tool('Pin').focus()
+  await page.keyboard.press('ArrowRight')
+  await page.keyboard.press('ArrowRight')
+  await page.keyboard.press('ArrowRight')
+  await expect(tool('Circle')).toBeChecked()
+  await page.getByRole('button', { name: 'Place a point in the centre' }).press('Enter')
+  await expect(page.getByText('Click where the edge goes.')).toBeVisible()
+  const surface = editor.locator('.leaflet-container')
+  await surface.focus()
+  await page.keyboard.press('ArrowRight')
+  await page.keyboard.press('ArrowRight')
+  // Leaflet pans in an animation; the point goes where the cross is once it has stopped.
+  await page.waitForTimeout(500)
+  await page.keyboard.press(' ')
+  await expect(label).toBeFocused()
+  await label.fill(circleTitle)
+  await label.press('Enter')
+  await expect
+    .poll(
+      async () =>
+        (await readMap(map.id)).areas?.find((candidate) => candidate.label === circleTitle)?.shape.kind,
+    )
+    .toBe('circle')
+  const circle = (await readMap(map.id)).areas?.find((candidate) => candidate.label === circleTitle)
+  // DM-only, as every new area (INV-6).
+  expect(circle?.dm?.audience.kind).toBe('dm')
+
+  // The drawing tools on screen, with a shape begun, pass axe. "Cancel shape" from the keyboard
+  // drops it and keeps focus, though there is nothing left to cancel then.
+  await tool('Rectangle').check()
+  const start = await at(0.8, 0.2)
+  await page.mouse.click(start.x, start.y)
+  await expect(page.getByText('Click the opposite corner.')).toBeVisible()
+  await expectAccessible(page)
+  const cancel = page.getByRole('button', { name: 'Cancel shape' })
+  await cancel.focus()
+  await page.keyboard.press('Enter')
+  await expect(page.getByText('Click the map to set one corner.')).toBeVisible()
+  await expect(cancel).toHaveAttribute('aria-disabled', 'true')
+  await expect(cancel).toBeFocused()
+  // Esc drops a shape begun again first, then closes the area, then goes back to the pin tool.
+  // (Focusing the button may have scrolled the page: the point is found again.)
+  const again = await at(0.8, 0.2)
+  await page.mouse.click(again.x, again.y)
+  await expect(page.getByText('Click the opposite corner.')).toBeVisible()
+  await page.keyboard.press('Escape')
+  await expect(page.getByText('Click the map to set one corner.')).toBeVisible()
+  await expect(page.getByRole('heading', { name: 'Edit area' })).toBeVisible()
+  await expect(tool('Rectangle')).toBeChecked()
+  await page.keyboard.press('Escape')
+  await expect(page.getByRole('heading', { name: 'Edit area' })).toBeHidden()
+  await expect(tool('Rectangle')).toBeChecked()
+  await page.keyboard.press('Escape')
+  await expect(tool('Pin')).toBeChecked()
+  expect((await readMap(map.id)).areas).toHaveLength(2)
+
+  // The player sees the polygon and nothing of the circle.
+  const wrenPage = await wren.context.newPage()
+  const wrenCsp = await watchCsp(wrenPage)
+  const bodies = collectBodies(wrenPage)
+  await wrenPage.goto(`/maps/${map.id}`)
+  const canvas = wrenPage.getByRole('region', { name: `Map: ${mapTitle}` })
+  const chip = canvas.getByRole('button', { name: `${regionTitle}, area` })
+  await expect(chip).toBeVisible()
+  await expect(canvas.locator('path.lf-area')).toHaveCount(1)
+  await expect(wrenPage.getByText(circleTitle)).toHaveCount(0)
+  await expectAccessible(wrenPage)
+
+  // A click inside the fill, away from the label chip, opens the region: on the path itself, so
+  // the click fails should the chip lie over that point.
+  const wrenImage = await canvas.locator('img.leaflet-image-layer').boundingBox()
+  const fill = canvas.locator('path.lf-area')
+  const fillBox = await fill.boundingBox()
+  if (!wrenImage || !fillBox) throw new Error('the map image or the area has no box')
+  await fill.click({
+    position: {
+      x: wrenImage.x + wrenImage.width * 0.34 - fillBox.x,
+      y: wrenImage.y + wrenImage.height * 0.64 - fillBox.y,
+    },
+  })
+  await expect(wrenPage).toHaveURL(new RegExp(`/p/${region.id}`))
+  await expect(wrenPage.getByRole('heading', { level: 1, name: regionTitle })).toBeVisible()
+
+  // So does Enter on the label chip.
+  await wrenPage.goBack()
+  await expect(chip).toBeVisible()
+  await chip.focus()
+  await wrenPage.keyboard.press('Enter')
+  await expect(wrenPage).toHaveURL(new RegExp(`/p/${region.id}`))
+  // The region lists the area, and "Show on map" opens the map with it highlighted.
+  await wrenPage.getByRole('link', { name: 'Show on map' }).click()
+  await expect(wrenPage).toHaveURL(new RegExp(`/maps/${map.id}\\?area=${polygon?.id ?? ''}`))
+  await expect(canvas.locator('path.lf-area--highlighted')).toHaveCount(1)
+  // The circle's id in `?area=` shows nothing, like any unknown id (INV-4).
+  await wrenPage.goto(`/maps/${map.id}?area=${circle?.id ?? ''}`)
+  await expect(chip).toBeVisible()
+  await expect(canvas.locator('.lf-area--highlighted, .lf-area-label--highlighted')).toHaveCount(0)
+
+  const texts = await Promise.all(bodies)
+  // The bodies were read: the polygon Wren sees is in them.
+  expect(texts.some((text) => text.includes(polygon?.id ?? 'no polygon id'))).toBe(true)
+  for (const text of texts) {
+    for (const hidden of [circleTitle, circle?.id ?? 'no circle id']) expect(text).not.toContain(hidden)
+  }
+  expect(await wrenCsp(), 'Content-Security-Policy violations').toEqual([])
+  await wren.context.close()
 })

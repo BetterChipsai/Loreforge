@@ -1,7 +1,7 @@
 import type { JSONContent } from '@tiptap/core'
 
 import type { Audience } from '@/api/content'
-import type { LayerView, MapView, MapViewport, PinLink, PinView } from '@/api/maps'
+import type { AreaShape, AreaView, LayerView, MapView, MapViewport, PinLink, PinView } from '@/api/maps'
 import { kindMeta, type PageKind } from '@/kinds/meta'
 import { ALL_PLAYERS, DM_ONLY, intersectAudience, sameAudience } from '@/lib/audience'
 import { clampPixel, type MapSpace, toPixel, toRelativeZoom } from '@/maps/mapCoords'
@@ -42,9 +42,23 @@ export function findPin(map: MapView, id: string): PinView | undefined {
   return (map.pins ?? []).find((pin) => pin.id === id)
 }
 
+/** The areas on a floor (`null`: on the base image). */
+export function areasOn(map: MapView, floorId: string | null): AreaView[] {
+  return (map.areas ?? []).filter((area) => (area.floorId ?? null) === floorId)
+}
+
+export function findArea(map: MapView, id: string): AreaView | undefined {
+  return (map.areas ?? []).find((area) => area.id === id)
+}
+
 /** The map with one pin at a new place (a drag, before the server has answered). */
 export function withPinMoved(map: MapView, id: string, x: number, y: number): MapView {
   return { ...map, pins: (map.pins ?? []).map((pin) => (pin.id === id ? { ...pin, x, y } : pin)) }
+}
+
+/** The map with one area in a new shape (a drag, before the server has answered). */
+export function withAreaShape(map: MapView, id: string, shape: AreaShape): MapView {
+  return { ...map, areas: (map.areas ?? []).map((area) => (area.id === id ? { ...area, shape } : area)) }
 }
 
 /** Whether a new base or layer image is being processed (the editor then polls for progress). */
@@ -55,8 +69,8 @@ export function isProcessing(map: MapView | undefined): boolean {
 }
 
 /**
- * What a pin's containers leave of any audience: the map (with its universe), its group and its
- * floor (SPEC §8). A group or floor that is named but missing counts as DM-only, as on the server.
+ * What a pin's or an area's containers leave of any audience: the map (with its universe), its
+ * group and its floor (SPEC §8). A group or floor that is named but missing counts as DM-only, as on the server.
  */
 export function containerAudience(map: MapView, pin: Pick<PinView, 'groupId' | 'floorId'>): Audience {
   let audience = map.dm?.effectiveAudience ?? ALL_PLAYERS
@@ -74,6 +88,11 @@ export function containerAudience(map: MapView, pin: Pick<PinView, 'groupId' | '
 /** A pin's effective audience if it were given `audience` (pin ∩ group ∩ floor ∩ map ∩ universe). */
 export function pinEffective(map: MapView, pin: PinView, audience: Audience): Audience {
   return intersectAudience(audience, containerAudience(map, pin))
+}
+
+/** An area's effective audience if it were given `audience`, as for pins. */
+export function areaEffective(map: MapView, area: AreaView, audience: Audience): Audience {
+  return intersectAudience(audience, containerAudience(map, area))
 }
 
 /** Drawn with the seal: not every player can see it (shared with the viewer and areas). */
@@ -155,5 +174,19 @@ export const pinPageParent = partPageParent
 export function parseCoordinate(text: string, max: number): number | undefined {
   const value = Number(text.trim().replace(',', '.'))
   if (text.trim() === '' || !Number.isFinite(value) || value < 0 || value > max) return undefined
+  return value
+}
+
+/** A size in pixels typed by the DM (a width, a radius), or `undefined` unless it is 1 to `max`. */
+export function parseSize(text: string, max: number): number | undefined {
+  const value = Number(text.trim().replace(',', '.'))
+  if (text.trim() === '' || !Number.isFinite(value) || value < 1 || value > max) return undefined
+  return value
+}
+
+/** A move in pixels typed by the DM (negative: left or up), or `undefined` when it isn't a number. */
+export function parseOffset(text: string): number | undefined {
+  const value = Number(text.trim().replace(',', '.').replace('−', '-'))
+  if (text.trim() === '' || !Number.isFinite(value)) return undefined
   return value
 }

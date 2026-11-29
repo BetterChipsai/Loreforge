@@ -8,7 +8,7 @@ import { beforeEach, describe, expect, it, vi } from 'vitest'
 import type { MapView } from '@/api/maps'
 import { ALL_PLAYERS, DM_ONLY } from '@/lib/audience'
 
-import { dmMap, group, pin } from './fixtures'
+import { area, dmMap, group, pin } from './fixtures'
 import { GroupsPanel } from './GroupsPanel'
 
 const api = vi.hoisted(() => ({
@@ -151,5 +151,22 @@ describe('GroupsPanel', () => {
     await waitFor(() => expect(onChanged).toHaveBeenCalledWith(reply))
     expect(api.deletePinGroup).toHaveBeenCalledWith('g1')
     await waitFor(() => expect(screen.queryByRole('dialog')).toBeNull())
+  })
+
+  it('counts a group’s pins and areas, and keeps them when it is deleted', async () => {
+    renderPanel(
+      dmMap({
+        groups: [towns, rumours],
+        pins: [pin('p1', 'Emberfall', { groupId: 'g1' }), pin('p2', 'Hollow', { groupId: 'g1' })],
+        areas: [area('a1', 'Witchwood', { groupId: 'g1' }), area('a2', 'Marsh', { groupId: 'g2' })],
+      }),
+    )
+    expect(screen.getByRole('heading', { name: 'Groups' })).toBeInTheDocument()
+    expect(screen.getByText('2 pins and 1 area')).toBeInTheDocument()
+    expect(screen.getByText('1 area')).toBeInTheDocument()
+    await userEvent.click(screen.getByRole('button', { name: 'Delete Towns' }))
+    expect(screen.getByRole('dialog', { name: 'Delete Towns?' })).toHaveTextContent(
+      'Its pins and areas stay on the map without a group',
+    )
   })
 })

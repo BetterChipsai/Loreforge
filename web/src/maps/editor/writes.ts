@@ -133,27 +133,41 @@ export function useMapWrites(scope: ViewerScope): MapWrites {
   )
 }
 
+/** One queue of writes: each is sent once the one before it is answered. */
+class WriteQueue {
+  /** Settles once every write so far is answered. */
+  last: Promise<unknown> = Promise.resolve()
+  waiting = 0
+
+  send<T>(write: MapWrite, run: () => Promise<T>, mapOf: (reply: T) => MapView, done?: string) {
+    this.waiting += 1
+    const next = this.last.then(() => write(run, mapOf, done))
+    const settle = () => {
+      this.waiting -= 1
+    }
+    // A write answers either way; should one ever throw, the queue still goes on.
+    this.last = next.then(settle, settle)
+    return next
+  }
+}
+
+/** The writes `useSerialWrite` made: already one at a time. */
+const serialWrites = new WeakSet<MapWrite>()
+
 /**
  * `write`, one at a time in the order the writes were made: each reply is the whole map, so an older
  * one landing last would undo a newer change. For a panel's fields, or for the canvas's drags. Until
- * the queue is empty, leaving the editor waits for it.
+ * the queue is empty, leaving the editor waits for it. A `write` that is already serial (the
+ * editor's queue, handed to a panel) is used as it is: a queue of its own on top would send a
+ * panel's write only once its previous one is answered, after a drag made in between.
  */
 export function useSerialWrite(write: MapWrite): MapWrite {
-  const queue = useRef<Promise<unknown>>(Promise.resolve())
-  const waiting = useRef(0)
-  const queued = useCallback<MapWrite>(
-    (run, mapOf, done) => {
-      waiting.current += 1
-      const next = queue.current.then(() => write(run, mapOf, done))
-      const settle = () => {
-        waiting.current -= 1
-      }
-      // A write answers either way; should one ever throw, the queue still goes on.
-      queue.current = next.then(settle, settle)
-      return next
-    },
-    [write],
-  )
-  useUnsaved({ unsaved: () => waiting.current > 0, settled: () => queue.current })
-  return queued
+  const [queue] = useState(() => new WriteQueue())
+  const queued = useMemo(() => {
+    const serial: MapWrite = (run, mapOf, done) => queue.send(write, run, mapOf, done)
+    serialWrites.add(serial)
+    return serial
+  }, [queue, write])
+  useUnsaved({ unsaved: () => queue.waiting > 0, settled: () => queue.last })
+  return serialWrites.has(write) ? write : queued
 }
