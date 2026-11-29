@@ -3,7 +3,7 @@ import { useId } from 'react'
 import { useTranslation } from 'react-i18next'
 
 import type { Audience } from '@/api/content'
-import { type MapHidden, updateLayer, updateMap, updatePin, updatePinGroup } from '@/api/maps'
+import { type MapHidden, updateArea, updateLayer, updateMap, updatePin, updatePinGroup } from '@/api/maps'
 import { usePlayers } from '@/api/users'
 import { useViewerScope } from '@/api/viewer'
 import { SealLabel } from '@/components/audience'
@@ -18,7 +18,7 @@ import { InlineError } from './parts'
 type HiddenKind = MapHidden['kind']
 
 /** The order the list goes in: from the outermost container inwards. */
-const KINDS: HiddenKind[] = ['map', 'layer', 'group', 'pin', 'secretBlock']
+const KINDS: HiddenKind[] = ['map', 'layer', 'group', 'pin', 'area', 'secretBlock']
 
 /**
  * The map's "Still hidden" list (SPEC §4): every part not all players can see, by kind, with who
@@ -44,6 +44,8 @@ export function StillHiddenPanel({ map, onChanged, onSelectPin }: StillHiddenPan
         return item.label ?? map.groups?.find((group) => group.id === item.id)?.name ?? ''
       case 'pin':
         return item.label ?? map.pins?.find((pin) => pin.id === item.id)?.label ?? ''
+      case 'area':
+        return item.label ?? map.areas?.find((area) => area.id === item.id)?.label ?? ''
       case 'secretBlock':
         return item.label ?? t('stillHidden.secretBlock')
     }
@@ -55,6 +57,7 @@ export function StillHiddenPanel({ map, onChanged, onSelectPin }: StillHiddenPan
       layer: () => updateLayer(item.id, { audience }),
       group: () => updatePinGroup(item.id, { audience }),
       pin: () => updatePin(item.id, { audience }),
+      area: () => updateArea(item.id, { audience }),
       secretBlock: null,
     }[item.kind]
     if (write) void writes.run(write, item.id)

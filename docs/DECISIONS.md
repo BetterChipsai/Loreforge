@@ -485,7 +485,7 @@ Also fixed, each with a regression test:
   - timestamps as unix milliseconds
   - JSON columns (rich text, sheets, audiences, notes, dates) as JSON; which columns these are is read from each table's `json_valid` CHECK
 - **Tables.**
-  - Exported: users, universes, pages (trashed ones too), tags, page_tags, page_revisions, relations, relation_gates, assets, maps, map_layers, pin_groups, pins and map_images.
+  - Exported: users, universes, pages (trashed ones too), tags, page_tags, page_revisions, relations, relation_gates, assets, maps, map_layers, pin_groups, pins, map_areas (ADR-134) and map_images.
   - Columns dropped: visit bookkeeping on users; `attempts` and `error` on map_images.
   - Left out entirely: credentials, sessions, invites, password resets, instance_meta, migrations, and everything derived (page_refs, page_map_refs, asset_refs, viewer_page_state, search slots and full-text tables, derive_queue). `reindex` rebuilds the derived tables.
 - **Completeness test.** A test fails if any table in the schema is in neither list. Each exported table also lists its exported and skipped columns: the export selects exactly those (never `SELECT *`), and a test compares them with `pragma_table_info`. A new table or column is therefore a deliberate decision, and a column nobody listed stays out of the export (ADR-132).
@@ -641,6 +641,40 @@ SPEC §1 promises "one container, SQLite, local file storage, no external servic
 - Python is tested in its own Docker image (`--target test`, without torch or CUDA) and locally in a venv. `cargo xtask rag-ci` covers the module: the Python tests, the rag e2e suite against a Node fake of the contract, and the rag Docker build.
 - Only one language model fits on an 8 GB GPU, so the original stack and the module shouldn't run at the same time.
 - Upstream changes don't flow in automatically. Porting a change from the original means re-applying it to the copy and listing it in `UPSTREAM.md`.
+
+### ADR-134 Map areas: polygons, rectangles and circles (after M8)
+**Context.** The product owner asked to mark whole regions on a map, not only points, with clicks that behave like a pin's, and for regions and sites to list the areas that lead to them. SPEC §13 lists "territory areas" as later; this builds them at the owner's request, and SPEC.md stays verbatim.
+
+**Decision.**
+- **A new map part.** An area has everything a pin has except an icon:
+  - a label (the pin label rule and its code `invalid_pin_label`) and "show label", on by default;
+  - a colour (absent: the group's, then the default) and a `PinDescription`;
+  - a link to a page or another map, or none;
+  - an optional floor and an optional pin group;
+  - its own audience, DM-only when created (INV-6).
+
+  Its effective audience is area ∩ group ∩ floor ∩ map ∩ universe, computed by the pins' `pin_audience`. Areas join the pin groups: one legend toggle and one colour cover a group's pins and areas.
+- **Shapes.** `AreaShape` is internally tagged on `kind`, in f64 base-image pixels with the origin at the top left: `{kind:"polygon", points:[{x,y}…]}`, `{kind:"rectangle", x, y, width, height}` or `{kind:"circle", x, y, radius}`. One rule, the same on the server and in the web app, else 422 `invalid_shape` (field `shape`):
+  - every number is finite;
+  - the shape's whole bounding box lies on the image, and is at least 1 px wide and 1 px high (a rectangle's sides at least 1 px, a circle's radius at least 0.5 px, with x ± r and y ± r on the image);
+  - a polygon loses repeated points in a row and a closing copy of its first point, then keeps 3–500 corners that don't all lie on one line (an exact cross product). It may cross itself; it is drawn even-odd.
+
+  A map without a ready base image answers 422 `map_has_no_image` with field `shape`.
+- **Storage.** `map_areas` (migration 0011) mirrors `pins`, with the shape in one JSON column in its wire form. Stored shapes are read strictly, like audiences (ADR-013), not leniently like documents (ADR-014): a shape is a closed value, so a format change ships with a migration that rewrites the column. serde_json's `float_roundtrip` makes a stored coordinate read back bit for bit, so an edit that doesn't send a shape never moves it.
+- **Writes mirror pins (ADR-110).** `createArea` (`POST /maps/{id}/areas`), `updateAreas` (`PATCH /maps/{id}/areas`, 1–1000 `areaIds`, else 422 `invalid_area_selection`), `updateArea` (`PATCH /areas/{id}`, where a shape replaces the whole shape, its kind included) and `deleteArea` (`DELETE /areas/{id}`). They are DM-only, share the pins' floor, group and link checks, keep an unchanged link into the trash (ADR-112) and check an audience only when it is sent (ADR-074). Every reply is the whole map as the DM sees it. Area writes derive nothing (ADR-116, ADR-117).
+- **Deleting.** A floor takes its areas with it. A group's areas stay, ungrouped, with their audience narrowed by the group's. A map takes its areas with it, and areas elsewhere that led to it lose their link.
+- **A new base image of another size (ADR-111).** Polygons and rectangles scale exactly; a circle's centre scales by fx and fy, and its radius by √(fx·fy), which keeps its area. The result is clamped onto the new image (a radius to min(r, x, y, W−x, H−y)), so rounding never leaves a shape just off an edge where the next edit would be refused. Stored shapes aren't checked against the minimum size again (ADR-074).
+- **Projection.** Areas take the pins' path through `project_map`: containers that fail closed (a missing group, or a floor that is missing or an overlay, hides the area from players), links that show only while their target is visible (INV-5), and the DM block (`AreaDmView`, the same fields as `PinDmView`). `MapView.areas` is sorted by id and omitted when empty. Still hidden lists an area, kind `area`, when it narrows its container; one hidden only by its group or floor shows as that container.
+- **On maps.** `DerivedView.areas` (`{map, areaId, label}`) lists the visible areas that link to a page, sorted like pins: map title, map id, label, id. Like `derived.pins` it is computed live per viewer and not hashed into the page state.
+- **Export.** A `mapAreas` table, with shapes as JSON; `formatVersion` stays 1.
+
+**Why.** One more part on the pins' machinery keeps one visibility chain, one Still-hidden rule, one link degradation and one canary, instead of a second set to keep in step.
+
+**Alternatives considered.**
+- **GeoJSON:** longitude and latitude semantics, closed rings and nested arrays that don't narrow in TypeScript.
+- **Separate area groups:** the owner wanted the pin groups.
+- **A column per shape field:** a polygon needs a list anyway, and nullable columns per kind need cross-checks.
+- **Ellipses for circles on a stretched image:** the owner asked for a centre and a radius.
 
 ## Admin
 
@@ -1097,6 +1131,8 @@ A five-dimension review (leaks, domain, web, spec, tests) with an adversarial ve
 - **Still hidden.** It lists the map, and each layer, group, pin or description secret block that narrows its container. A pin hidden only because its group is hidden shows as the group, so a DM-only map lists one entry, not five hundred.
 
 **Why.** SPEC §8 and INV-3 to INV-6. Required audiences keep "who sees this" readable in the editor, and the delete rules never widen anything.
+
+Areas (ADR-134) follow the same rules as pins: their own audience, a floor and a group, the same delete rules and the same Still-hidden rule.
 
 ### ADR-111 Map images: upload, processing and files (M6)
 **Decision.**

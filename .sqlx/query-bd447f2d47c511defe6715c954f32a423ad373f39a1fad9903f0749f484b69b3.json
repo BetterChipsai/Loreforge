@@ -1,0 +1,12 @@
+{
+  "db_name": "SQLite",
+  "query": "DELETE FROM map_areas WHERE floor_id = ?",
+  "describe": {
+    "columns": [],
+    "parameters": {
+      "Right": 1
+    },
+    "nullable": []
+  },
+  "hash": "bd447f2d47c511defe6715c954f32a423ad373f39a1fad9903f0749f484b69b3"
+}

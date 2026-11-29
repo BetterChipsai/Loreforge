@@ -1,5 +1,6 @@
-//! Maps (SPEC §8): DMs build maps from an uploaded image, floors and overlays, pin groups and pins;
-//! everyone reads them through the map view, which shows each viewer only what they may see.
+//! Maps (SPEC §8): DMs build maps from an uploaded image, floors and overlays, pin groups, pins
+//! and areas (ADR-134); everyone reads them through the map view, which shows each viewer only
+//! what they may see.
 //!
 //! Every DM write answers with the whole map as the DM sees it, so the editor keeps one copy.
 //! Image files are fetched like assets: a hidden image and a missing one take the same path to the
@@ -10,10 +11,11 @@ use std::collections::BTreeSet;
 use axum::extract::{DefaultBodyLimit, Request, State};
 use loreforge_domain::audience::Audience;
 use loreforge_domain::maps::{
-    ImageStatus, LayerKind, LayerRecord, MapFile, MapImageRecord, MapPartCreated, MapRecord, MapScale,
-    MapSummaryView, MapView, MapViewport, PendingImageView, PinColor, PinGroupRecord, PinIcon, PinLink,
-    PinRecord, check_position, created_in, grant_map_file, parse_base_label, parse_name, parse_opacity,
-    parse_pin_label, parse_scale, parse_view, project_pending_image,
+    AreaRecord, AreaShape, ImageStatus, LayerKind, LayerRecord, MapFile, MapImageRecord, MapPartCreated,
+    MapRecord, MapScale, MapSummaryView, MapView, MapViewport, PendingImageView, PinColor, PinGroupRecord,
+    PinIcon, PinLink, PinRecord, check_position, created_in, grant_map_file, parse_area_shape,
+    parse_base_label, parse_name, parse_opacity, parse_pin_label, parse_scale, parse_view,
+    project_pending_image,
 };
 use loreforge_domain::pages::{PageKind, Title};
 use loreforge_domain::policy::authorize_content_write;
@@ -56,6 +58,8 @@ pub fn router() -> OpenApiRouter<AppState> {
         .routes(api_routes!(update_pin_group, delete_pin_group))
         .routes(api_routes!(create_pin, update_pins))
         .routes(api_routes!(update_pin, delete_pin))
+        .routes(api_routes!(create_area, update_areas))
+        .routes(api_routes!(update_area, delete_area))
         .routes(api_routes!(get_map_thumb))
         .routes(api_routes!(get_map_image))
         .routes(api_routes!(get_map_tile))
@@ -90,7 +94,7 @@ async fn find_map(conn: &mut SqliteConnection, id: Uuid) -> Result<MapRecord, Ap
         .into_record()
 }
 
-/// The ready base image of a map, whose pixels pins and the default view are given in.
+/// The ready base image of a map, whose pixels pins, areas and the default view are given in.
 async fn base_image(conn: &mut SqliteConnection, map: Uuid) -> Result<Option<MapImageRecord>, ApiError> {
     let dm = ViewerKey {
         is_dm: true,
@@ -109,7 +113,7 @@ async fn base_image(conn: &mut SqliteConnection, map: Uuid) -> Result<Option<Map
 fn no_image(field: &'static str) -> ApiError {
     ApiError::invalid_field(
         "map_has_no_image",
-        "Upload the map's image and wait until it is processed first.",
+        "Upload the map’s image and wait until it is ready before placing pins or drawing areas.",
         field,
     )
 }
@@ -378,8 +382,8 @@ pub async fn update_map(
     Ok(Reply::ok(view))
 }
 
-/// Deletes a map with its layers, groups, pins and images. Pins on other maps that led here lose
-/// their link; map fields naming it read as empty.
+/// Deletes a map with its layers, groups, pins, areas and images. Pins and areas on other maps that
+/// led here lose their link; map fields naming it read as empty.
 #[utoipa::path(
     delete, path = "/maps/{id}", tag = "maps", operation_id = "deleteMap",
     security(("session" = [])),
@@ -746,7 +750,7 @@ pub async fn update_layer(
     Ok(Reply::ok(view))
 }
 
-/// Deletes a floor or overlay with its image. A floor's pins go with it.
+/// Deletes a floor or overlay with its image. A floor's pins and areas go with it.
 #[utoipa::path(
     delete, path = "/map-layers/{id}", tag = "maps", operation_id = "deleteLayer",
     security(("session" = [])),
@@ -937,8 +941,8 @@ pub async fn update_pin_group(
     Ok(Reply::ok(view))
 }
 
-/// Deletes a pin group. Its pins stay, ungrouped, with their audiences narrowed by the group's, so
-/// deleting a group never shows a pin to anyone new (INV-3).
+/// Deletes a pin group. Its pins and areas stay, ungrouped, with their audiences narrowed by the
+/// group's, so deleting a group never shows a pin or an area to anyone new (INV-3).
 #[utoipa::path(
     delete, path = "/pin-groups/{id}", tag = "maps", operation_id = "deletePinGroup",
     security(("session" = [])),
@@ -965,6 +969,14 @@ pub async fn delete_pin_group(
             pin.audience = pin.audience.intersect(&group.audience);
             pin.group = None;
             repo::update_pin(&mut tx, &pin, now).await?;
+        }
+    }
+    for row in repo::all_areas(&mut *tx, group.map).await? {
+        let mut area = row.into_record()?;
+        if area.group == Some(id) {
+            area.audience = area.audience.intersect(&group.audience);
+            area.group = None;
+            repo::update_area(&mut tx, &area, now).await?;
         }
     }
     repo::delete_group(&mut tx, id).await?;
@@ -1066,7 +1078,7 @@ async fn check_refs(
         if !found.is_some_and(|group| group.map_id == map) {
             return Err(ApiError::invalid_field(
                 "invalid_group",
-                "Choose a pin group of this map.",
+                "Choose a group of this map.",
                 "groupId",
             ));
         }
@@ -1079,7 +1091,7 @@ async fn check_refs(
     if !link_ok {
         return Err(ApiError::invalid_field(
             "invalid_link",
-            "Link the pin to an existing page, or to another map.",
+            "Link it to an existing page, or to another map.",
             "link",
         ));
     }
@@ -1308,6 +1320,286 @@ pub async fn delete_pin(
     repo::delete_pin(&mut tx, id).await?;
     repo::touch_map(&mut tx, pin.map, auth.user_id, now_ms()).await?;
     let view = reply(&mut tx, &state, &viewer, pin.map).await?;
+    tx.commit().await?;
+    Ok(Reply::ok(view))
+}
+
+#[derive(Debug, Deserialize, ToSchema)]
+#[serde(rename_all = "camelCase", deny_unknown_fields)]
+pub struct CreateAreaRequest {
+    /// Base-image pixels, origin top-left; the whole shape lies on the base image.
+    pub shape: AreaShape,
+    pub label: String,
+    /// Defaults to on.
+    pub show_label: Option<bool>,
+    /// Absent: the group's, or the default.
+    pub color: Option<PinColor>,
+    /// TipTap JSON: paragraphs, emphasis, links and page mentions (SPEC §8).
+    #[schema(value_type = Option<Doc>)]
+    pub description: Option<Value>,
+    pub link: Option<PinLink>,
+    /// A floor of this map; absent: the base image.
+    pub floor_id: Option<Uuid>,
+    pub group_id: Option<Uuid>,
+    /// Defaults to DM-only (INV-6).
+    pub audience: Option<Audience>,
+}
+
+#[derive(Debug, Deserialize, ToSchema)]
+#[serde(rename_all = "camelCase", deny_unknown_fields)]
+pub struct UpdateAreaRequest {
+    /// Replaces the whole shape; its kind may change.
+    pub shape: Option<AreaShape>,
+    pub label: Option<String>,
+    pub show_label: Option<bool>,
+    #[serde(default, deserialize_with = "double_option")]
+    #[schema(value_type = Option<PinColor>, nullable)]
+    pub color: Option<Option<PinColor>>,
+    #[serde(default, deserialize_with = "double_option")]
+    #[schema(value_type = Option<Doc>, nullable)]
+    pub description: Option<Option<Value>>,
+    #[serde(default, deserialize_with = "double_option")]
+    #[schema(value_type = Option<PinLink>, nullable)]
+    pub link: Option<Option<PinLink>>,
+    #[serde(default, deserialize_with = "double_option")]
+    #[schema(value_type = Option<Uuid>, nullable)]
+    pub floor_id: Option<Option<Uuid>>,
+    #[serde(default, deserialize_with = "double_option")]
+    #[schema(value_type = Option<Uuid>, nullable)]
+    pub group_id: Option<Option<Uuid>>,
+    pub audience: Option<Audience>,
+}
+
+#[derive(Debug, Deserialize, ToSchema)]
+#[serde(rename_all = "camelCase", deny_unknown_fields)]
+pub struct UpdateAreasRequest {
+    /// Areas of this map (1–1000).
+    pub area_ids: Vec<Uuid>,
+    /// Moves every area into this group; `null` ungroups them.
+    #[serde(default, deserialize_with = "double_option")]
+    #[schema(value_type = Option<Uuid>, nullable)]
+    pub group_id: Option<Option<Uuid>>,
+    /// Sets every area's audience (bulk reveal).
+    pub audience: Option<Audience>,
+}
+
+/// An area's shape on the map's ready base image (ADR-134).
+fn shape_on(image: Option<&MapImageRecord>, shape: AreaShape) -> Result<AreaShape, ApiError> {
+    let image = image.ok_or_else(|| no_image("shape"))?;
+    Ok(parse_area_shape(shape, image.width, image.height)?)
+}
+
+/// Adds an area: a polygon, a rectangle or a circle (ADR-134). The map needs its image first,
+/// since areas lie on its pixels.
+#[utoipa::path(
+    post, path = "/maps/{id}/areas", tag = "maps", operation_id = "createArea",
+    security(("session" = [])),
+    params(("id" = Uuid, Path, description = "Map id")),
+    request_body = CreateAreaRequest,
+    responses(
+        (status = 201, description = "The new part and the changed map.", body = MapPartCreated),
+        (status = 403, description = "Only DMs change maps.", body = ErrorEnvelope),
+        (status = 404, description = "No such map.", body = ErrorEnvelope),
+    ),
+)]
+pub async fn create_area(
+    State(state): State<AppState>,
+    RequireDm(auth): RequireDm,
+    ApiPath(id): ApiPath<Uuid>,
+    ApiJson(request): ApiJson<CreateAreaRequest>,
+) -> Result<Reply<MapPartCreated>, ApiError> {
+    let viewer = auth.viewer();
+    authorize_content_write(&viewer).map_err(forbidden)?;
+    let label = parse_pin_label(&request.label)?;
+    let mut tx = begin_dm_write(&state, &auth).await?;
+    find_map(&mut tx, id).await?;
+    let image = base_image(&mut tx, id).await?;
+    let shape = shape_on(image.as_ref(), request.shape)?;
+    let description = match &request.description {
+        Some(value) => description(&mut tx, value, Profile::PinDescription).await?,
+        None => None,
+    };
+    let area = AreaRecord {
+        id: Uuid::now_v7(),
+        map: id,
+        shape,
+        label,
+        show_label: request.show_label.unwrap_or(true),
+        color: request.color,
+        description,
+        link: request.link,
+        floor: request.floor_id,
+        group: request.group_id,
+        audience: request.audience.unwrap_or_default(),
+    };
+    check_refs(&mut tx, &viewer, area.map, area.floor, area.group, area.link).await?;
+    validate_audience(&mut tx, &area.audience).await?;
+    let now = now_ms();
+    repo::insert_area(&mut tx, &area, now).await?;
+    repo::touch_map(&mut tx, id, auth.user_id, now).await?;
+    let view = reply(&mut tx, &state, &viewer, id).await?;
+    tx.commit().await?;
+    Ok(Reply::created(created_in(view, area.id)))
+}
+
+/// Changes many areas of a map at once: their group, their audience (bulk reveal), or both.
+#[utoipa::path(
+    patch, path = "/maps/{id}/areas", tag = "maps", operation_id = "updateAreas",
+    security(("session" = [])),
+    params(("id" = Uuid, Path, description = "Map id")),
+    request_body = UpdateAreasRequest,
+    responses(
+        (status = 200, description = "The changed map.", body = MapView),
+        (status = 403, description = "Only DMs change maps.", body = ErrorEnvelope),
+        (status = 404, description = "No such map, or an area that isn't on it.", body = ErrorEnvelope),
+    ),
+)]
+pub async fn update_areas(
+    State(state): State<AppState>,
+    RequireDm(auth): RequireDm,
+    ApiPath(id): ApiPath<Uuid>,
+    ApiJson(request): ApiJson<UpdateAreasRequest>,
+) -> Result<Reply<MapView>, ApiError> {
+    let viewer = auth.viewer();
+    authorize_content_write(&viewer).map_err(forbidden)?;
+    let wanted: BTreeSet<Uuid> = request.area_ids.iter().copied().collect();
+    if wanted.is_empty() || wanted.len() > 1000 {
+        return Err(ApiError::invalid_field(
+            "invalid_area_selection",
+            "Select between 1 and 1000 areas of this map.",
+            "areaIds",
+        ));
+    }
+    let mut tx = begin_dm_write(&state, &auth).await?;
+    find_map(&mut tx, id).await?;
+    if let Some(audience) = &request.audience {
+        validate_audience(&mut tx, audience).await?;
+    }
+    let mut found = 0;
+    let now = now_ms();
+    for row in repo::all_areas(&mut *tx, id).await? {
+        if !wanted.contains(&row.id) {
+            continue;
+        }
+        found += 1;
+        let mut area = row.into_record()?;
+        if let Some(group) = request.group_id {
+            area.group = group;
+        }
+        if let Some(audience) = &request.audience {
+            area.audience = audience.clone();
+        }
+        // Links don't change here, so one to a page in the trash now stays (ADR-112).
+        check_refs(&mut tx, &viewer, area.map, area.floor, area.group, None).await?;
+        repo::update_area(&mut tx, &area, now).await?;
+    }
+    if found != wanted.len() {
+        return Err(ApiError::not_found());
+    }
+    repo::touch_map(&mut tx, id, auth.user_id, now).await?;
+    let view = reply(&mut tx, &state, &viewer, id).await?;
+    tx.commit().await?;
+    Ok(Reply::ok(view))
+}
+
+async fn find_area(conn: &mut SqliteConnection, id: Uuid) -> Result<AreaRecord, ApiError> {
+    repo::find_area(&mut *conn, id)
+        .await?
+        .ok_or_else(ApiError::not_found)?
+        .into_record()
+}
+
+/// Changes an area; send only what changes. A shape replaces the whole shape, and its kind may
+/// change. Reveal is an audience change like any other.
+#[utoipa::path(
+    patch, path = "/areas/{id}", tag = "maps", operation_id = "updateArea",
+    security(("session" = [])),
+    params(("id" = Uuid, Path, description = "Area id")),
+    request_body = UpdateAreaRequest,
+    responses(
+        (status = 200, description = "The changed map.", body = MapView),
+        (status = 403, description = "Only DMs change maps.", body = ErrorEnvelope),
+        (status = 404, description = "No such area.", body = ErrorEnvelope),
+    ),
+)]
+pub async fn update_area(
+    State(state): State<AppState>,
+    RequireDm(auth): RequireDm,
+    ApiPath(id): ApiPath<Uuid>,
+    ApiJson(request): ApiJson<UpdateAreaRequest>,
+) -> Result<Reply<MapView>, ApiError> {
+    let viewer = auth.viewer();
+    authorize_content_write(&viewer).map_err(forbidden)?;
+    let label = request.label.as_deref().map(parse_pin_label).transpose()?;
+    let mut tx = begin_dm_write(&state, &auth).await?;
+    let mut area = find_area(&mut tx, id).await?;
+    if let Some(shape) = request.shape {
+        let image = base_image(&mut tx, area.map).await?;
+        area.shape = shape_on(image.as_ref(), shape)?;
+    }
+    if let Some(label) = label {
+        area.label = label;
+    }
+    if let Some(show_label) = request.show_label {
+        area.show_label = show_label;
+    }
+    if let Some(color) = request.color {
+        area.color = color;
+    }
+    if let Some(value) = request.description {
+        area.description = match value {
+            Some(value) => description(&mut tx, &value, Profile::PinDescription).await?,
+            None => None,
+        };
+    }
+    // An unchanged link stays even if its target is in the trash now: a restore brings it back.
+    let link_changed = request.link.is_some_and(|link| link != area.link);
+    if let Some(link) = request.link {
+        area.link = link;
+    }
+    if let Some(floor) = request.floor_id {
+        area.floor = floor;
+    }
+    if let Some(group) = request.group_id {
+        area.group = group;
+    }
+    if let Some(audience) = request.audience {
+        validate_audience(&mut tx, &audience).await?;
+        area.audience = audience;
+    }
+    let link = if link_changed { area.link } else { None };
+    check_refs(&mut tx, &viewer, area.map, area.floor, area.group, link).await?;
+    let now = now_ms();
+    repo::update_area(&mut tx, &area, now).await?;
+    repo::touch_map(&mut tx, area.map, auth.user_id, now).await?;
+    let view = reply(&mut tx, &state, &viewer, area.map).await?;
+    tx.commit().await?;
+    Ok(Reply::ok(view))
+}
+
+/// Deletes an area.
+#[utoipa::path(
+    delete, path = "/areas/{id}", tag = "maps", operation_id = "deleteArea",
+    security(("session" = [])),
+    params(("id" = Uuid, Path, description = "Area id")),
+    responses(
+        (status = 200, description = "The changed map.", body = MapView),
+        (status = 403, description = "Only DMs change maps.", body = ErrorEnvelope),
+        (status = 404, description = "No such area.", body = ErrorEnvelope),
+    ),
+)]
+pub async fn delete_area(
+    State(state): State<AppState>,
+    RequireDm(auth): RequireDm,
+    ApiPath(id): ApiPath<Uuid>,
+) -> Result<Reply<MapView>, ApiError> {
+    let viewer = auth.viewer();
+    authorize_content_write(&viewer).map_err(forbidden)?;
+    let mut tx = begin_dm_write(&state, &auth).await?;
+    let area = find_area(&mut tx, id).await?;
+    repo::delete_area(&mut tx, id).await?;
+    repo::touch_map(&mut tx, area.map, auth.user_id, now_ms()).await?;
+    let view = reply(&mut tx, &state, &viewer, area.map).await?;
     tx.commit().await?;
     Ok(Reply::ok(view))
 }

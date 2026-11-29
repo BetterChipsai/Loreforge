@@ -3,8 +3,8 @@
 A self-hosted, open-source campaign wiki for one tabletop group. The DM documents the world and the campaign, and every player sees exactly what the DM has revealed to them, down to a single paragraph.
 
 - **Pages** for characters, regions, sites, session logs and free-form articles. They have structured sheets, relations, mentions, revisions and a trash.
-- **Secrets at any level.** You can hide a whole universe, a page, a section, a single field, a paragraph, a relation or a map pin. Reveal it to all players or to some of them with one click.
-- **Maps** with floors, overlays, pin groups and deep links. Large maps are tiled.
+- **Secrets at any level.** You can hide a whole universe, a page, a section, a single field, a paragraph, a relation, or a map pin or area. Reveal it to all players or to some of them with one click.
+- **Maps** with floors, overlays, pin groups, areas and deep links. Large maps are tiled.
 - **Search and a "New for you" feed** for each player, built only from what that player can see.
 - **View as player**, so you can check what someone sees before the session.
 - **English and German**, dark and light themes, and phone-friendly.

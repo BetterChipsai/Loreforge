@@ -1,6 +1,6 @@
 //! Map views and their projectors (INV-2 to INV-5).
 //!
-//! Hidden layers, groups and pins are left out entirely, like missing ones. DM-only facts
+//! Hidden layers, groups, pins and areas are left out entirely, like missing ones. DM-only facts
 //! (audiences, stored links, processing state, "Still hidden") travel in `dm` blocks that are only
 //! filled for a DM (ADR-015).
 
@@ -11,8 +11,8 @@ use time::OffsetDateTime;
 use uuid::Uuid;
 
 use super::model::{
-    ImageStatus, LayerKind, LayerRecord, MapCandidate, MapImageRecord, MapRecord, MapScale, MapViewport,
-    PinColor, PinGroupRecord, PinIcon, PinLink, PinRecord,
+    AreaRecord, AreaShape, ImageStatus, LayerKind, LayerRecord, MapCandidate, MapImageRecord, MapRecord,
+    MapScale, MapViewport, PinColor, PinGroupRecord, PinIcon, PinLink, PinRecord,
 };
 use super::tiles::{TileLayout, native_zoom};
 use crate::accounts::NotPermitted;
@@ -37,8 +37,8 @@ pub fn map_visible(viewer: &Viewer, universe: &Audience, map: &Audience) -> bool
     map_audience(universe, map).admits(viewer)
 }
 
-/// A pin's effective audience: pin ∩ group ∩ floor ∩ map ∩ universe (SPEC §8). `map` is the map's
-/// effective audience.
+/// A pin's or area's effective audience: part ∩ group ∩ floor ∩ map ∩ universe (SPEC §8). `map` is
+/// the map's effective audience.
 pub fn pin_audience(
     map: &Audience,
     group: Option<&Audience>,
@@ -194,6 +194,57 @@ pub struct PinView {
     pub dm: Option<PinDmView>,
 }
 
+/// What only DMs see about an area: the same as for a pin.
+#[derive(Debug, Clone, PartialEq, Eq, Serialize)]
+#[cfg_attr(feature = "openapi", derive(utoipa::ToSchema))]
+#[serde(rename_all = "camelCase")]
+pub struct AreaDmView {
+    pub audience: Audience,
+    /// area ∩ group ∩ floor ∩ map ∩ universe.
+    pub effective_audience: Audience,
+    /// The stored link, also when its target is hidden from players or in the trash.
+    #[serde(skip_serializing_if = "Option::is_none")]
+    pub link: Option<PinLink>,
+    /// How the link's target looks from the area: narrower (some who see the area can't follow
+    /// it), in the trash, or gone.
+    #[serde(skip_serializing_if = "Option::is_none")]
+    pub link_status: Option<MentionStatus>,
+    /// Mentions in the description, with the same statuses.
+    #[serde(skip_serializing_if = "Vec::is_empty")]
+    pub mentions: Vec<MentionStatusView>,
+}
+
+/// An area the viewer can see (ADR-134): a part of the map drawn as a polygon, a rectangle or a
+/// circle, which behaves like a pin.
+#[derive(Debug, Clone, PartialEq, Serialize)]
+#[cfg_attr(feature = "openapi", derive(utoipa::ToSchema))]
+#[serde(rename_all = "camelCase")]
+pub struct AreaView {
+    pub id: Uuid,
+    pub shape: AreaShape,
+    pub label: String,
+    pub show_label: bool,
+    /// Absent: the group's, or the default.
+    #[serde(skip_serializing_if = "Option::is_none")]
+    pub color: Option<PinColor>,
+    #[serde(skip_serializing_if = "Option::is_none")]
+    pub description: Option<Doc>,
+    /// The floor it lies on; absent: the base image.
+    #[serde(skip_serializing_if = "Option::is_none")]
+    pub floor_id: Option<Uuid>,
+    /// Its pin group, whose legend toggle shows and hides it too.
+    #[serde(skip_serializing_if = "Option::is_none")]
+    pub group_id: Option<Uuid>,
+    /// The linked page, while the viewer can see it (also for the hover card).
+    #[serde(skip_serializing_if = "Option::is_none")]
+    pub link_page: Option<MentionTargetView>,
+    /// The linked map, while the viewer can see it.
+    #[serde(skip_serializing_if = "Option::is_none")]
+    pub link_map: Option<MapLinkView>,
+    #[serde(skip_serializing_if = "Option::is_none")]
+    pub dm: Option<AreaDmView>,
+}
+
 #[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize)]
 #[cfg_attr(feature = "openapi", derive(utoipa::ToSchema))]
 #[serde(rename_all = "camelCase")]
@@ -202,6 +253,7 @@ pub enum MapHiddenKind {
     Layer,
     Group,
     Pin,
+    Area,
     SecretBlock,
 }
 
@@ -213,7 +265,7 @@ pub enum MapHiddenKind {
 pub struct MapHiddenView {
     pub kind: MapHiddenKind,
     pub id: Uuid,
-    /// The layer's or group's name, the pin's label, or the secret block's label.
+    /// The layer's or group's name, the pin's or area's label, or the secret block's label.
     #[serde(skip_serializing_if = "Option::is_none")]
     pub label: Option<String>,
     /// The start of a hidden secret block's text.
@@ -280,6 +332,9 @@ pub struct MapView {
     pub groups: Vec<PinGroupView>,
     #[serde(skip_serializing_if = "Vec::is_empty")]
     pub pins: Vec<PinView>,
+    /// Areas the viewer can see, by id (the web app picks the drawing order).
+    #[serde(skip_serializing_if = "Vec::is_empty")]
+    pub areas: Vec<AreaView>,
     /// Pages mentioned in the visible descriptions that the viewer can see, for previews.
     #[serde(skip_serializing_if = "Vec::is_empty")]
     pub mentions: Vec<MentionTargetView>,
@@ -313,7 +368,17 @@ pub struct PinPlacementView {
     pub label: String,
 }
 
-/// A map part linking to a page, with what decides whether a viewer may see it.
+/// A visible area that links to a page, as that page lists it ("On maps").
+#[derive(Debug, Clone, PartialEq, Eq, Serialize)]
+#[cfg_attr(feature = "openapi", derive(utoipa::ToSchema))]
+#[serde(rename_all = "camelCase")]
+pub struct AreaPlacementView {
+    pub map: MapLinkView,
+    pub area_id: Uuid,
+    pub label: String,
+}
+
+/// A map part (a pin or an area) linking to a page, with what decides whether a viewer may see it.
 #[derive(Debug, Clone)]
 pub struct PlacementCandidate {
     pub map: MapCandidate,
@@ -335,10 +400,12 @@ pub struct MapContext<'a> {
     pub layers: &'a [LayerRecord],
     pub groups: &'a [PinGroupRecord],
     pub pins: &'a [PinRecord],
-    /// Pages the map names (what it depicts, its pins' links, mentions in its descriptions) that
-    /// exist, in or out of the trash.
+    /// The map's areas (for players, those the SQL filter admitted).
+    pub areas: &'a [AreaRecord],
+    /// Pages the map names (what it depicts, its pins' and areas' links, mentions in its
+    /// descriptions) that exist, in or out of the trash.
     pub pages: &'a [MentionCandidate],
-    /// Maps its pins link to that exist.
+    /// Maps its pins and areas link to that exist.
     pub maps: &'a [MapCandidate],
     /// Percent done of images being processed.
     pub progress: &'a HashMap<Uuid, u8>,
@@ -615,6 +682,53 @@ pub fn project_map(viewer: &Viewer, map: &MapRecord, ctx: &MapContext<'_>) -> Op
     }
     pins.sort_by_key(|pin| pin.id);
 
+    let mut areas: Vec<AreaView> = Vec::new();
+    let mut area_effective: Vec<(&AreaRecord, Audience, Audience)> = Vec::new();
+    for area in ctx.areas.iter().filter(|area| area.map == map.id) {
+        let (group, floor) = containers(area.group, area.floor);
+        let container = pin_audience(
+            &map_effective,
+            group.as_ref(),
+            floor.as_ref(),
+            &Audience::AllPlayers,
+        );
+        let effective = area.audience.intersect(&container);
+        area_effective.push((area, container, effective.clone()));
+        if !effective.admits(viewer) {
+            continue;
+        }
+        let description = area
+            .description
+            .as_ref()
+            .map(|doc| richtext::project(doc, viewer, &effective, &page_shown))
+            .filter(|doc| !doc.is_blank());
+        if let Some(doc) = &description {
+            shown_mentions.extend(mentioned_pages(doc));
+        }
+        let (link_page, link_map) = link_view(area.link);
+        let dm = viewer.is_dm().then(|| AreaDmView {
+            audience: area.audience.clone(),
+            effective_audience: effective.clone(),
+            link: area.link,
+            link_status: area.link.map(|link| link_status(&effective, link)),
+            mentions: mention_statuses(area.description.as_ref(), &effective, &pages),
+        });
+        areas.push(AreaView {
+            id: area.id,
+            shape: area.shape.clone(),
+            label: area.label.clone(),
+            show_label: area.show_label,
+            color: area.color,
+            description,
+            floor_id: area.floor,
+            group_id: area.group,
+            link_page,
+            link_map,
+            dm,
+        });
+    }
+    areas.sort_by_key(|area| area.id);
+
     let mut mentions: Vec<MentionTargetView> = shown_mentions
         .into_iter()
         .filter(|id| page_shown(*id))
@@ -706,6 +820,19 @@ pub fn project_map(viewer: &Viewer, map: &MapRecord, ctx: &MapContext<'_>) -> Op
                 });
             }
         }
+        area_effective.sort_by_key(|(area, _, _)| area.id);
+        for (area, container, effective) in &area_effective {
+            if narrows(effective, container) {
+                still_hidden.push(MapHiddenView {
+                    kind: MapHiddenKind::Area,
+                    id: area.id,
+                    label: Some(area.label.clone()),
+                    excerpt: None,
+                    audience: area.audience.clone(),
+                    effective_audience: effective.clone(),
+                });
+            }
+        }
         MapDmView {
             audience: map.audience.clone(),
             effective_audience: map_effective.clone(),
@@ -736,6 +863,7 @@ pub fn project_map(viewer: &Viewer, map: &MapRecord, ctx: &MapContext<'_>) -> Op
         layers,
         groups,
         pins,
+        areas,
         mentions,
         dm,
     }))
@@ -813,7 +941,8 @@ pub fn visible_map_links(viewer: &Viewer, maps: &[MapCandidate]) -> Vec<MapLinkV
     links
 }
 
-/// The visible parts among `candidates` ("On maps"), by map title and part label.
+/// The visible parts among `candidates` ("On maps"), by map title and part label: part ∩ group ∩
+/// floor ∩ map ∩ universe, as on the map itself.
 fn placed<'a>(viewer: &Viewer, candidates: &'a [PlacementCandidate]) -> Vec<&'a PlacementCandidate> {
     let mut out: Vec<&PlacementCandidate> = candidates
         .iter()
@@ -855,6 +984,21 @@ pub fn project_placements(viewer: &Viewer, candidates: &[PlacementCandidate]) ->
         .collect()
 }
 
+/// The visible areas among `candidates` ("On maps"), by map title and area label.
+pub fn project_area_placements(viewer: &Viewer, candidates: &[PlacementCandidate]) -> Vec<AreaPlacementView> {
+    placed(viewer, candidates)
+        .into_iter()
+        .map(|candidate| AreaPlacementView {
+            map: MapLinkView {
+                id: candidate.map.id,
+                title: candidate.map.title.clone(),
+            },
+            area_id: candidate.part_id,
+            label: candidate.label.clone(),
+        })
+        .collect()
+}
+
 /// One map or layer image's metadata for a DM (the upload reply).
 pub fn project_pending_image(
     viewer: &Viewer,
@@ -873,7 +1017,7 @@ pub fn project_pending_image(
     }))
 }
 
-/// The reply to adding a layer, group or pin: its id, and the map as the DM now sees it.
+/// The reply to adding a layer, group, pin or area: its id, and the map as the DM now sees it.
 #[derive(Debug, Clone, PartialEq, Serialize)]
 #[cfg_attr(feature = "openapi", derive(utoipa::ToSchema))]
 #[serde(rename_all = "camelCase")]

@@ -17,8 +17,8 @@ use crate::audience::Audience;
 use crate::fields::SectionFields;
 use crate::kinds::Sheet;
 use crate::maps::{
-    MapCandidate, MapLinkView, PinPlacementView, PlacementCandidate, map_visible, project_placements,
-    visible_map_links,
+    AreaPlacementView, MapCandidate, MapLinkView, PinPlacementView, PlacementCandidate, map_visible,
+    project_area_placements, project_placements, visible_map_links,
 };
 use crate::relations::{
     RelationCandidate, RelationKind, RelationNotes, RelationView, project_relation, sort_relations,
@@ -235,11 +235,18 @@ pub struct DerivedView {
     /// Visible pins linking to the page ("On maps"), by map and label.
     #[serde(skip_serializing_if = "Vec::is_empty")]
     pub pins: Vec<PinPlacementView>,
+    /// Visible areas linking to the page ("On maps"), by map and label.
+    #[serde(skip_serializing_if = "Vec::is_empty")]
+    pub areas: Vec<AreaPlacementView>,
 }
 
 impl DerivedView {
     pub fn is_empty(&self) -> bool {
-        self.sessions.is_empty() && self.residents.is_empty() && self.maps.is_empty() && self.pins.is_empty()
+        self.sessions.is_empty()
+            && self.residents.is_empty()
+            && self.maps.is_empty()
+            && self.pins.is_empty()
+            && self.areas.is_empty()
     }
 }
 
@@ -347,6 +354,8 @@ pub struct PageContext<'a> {
     pub depicting: &'a [MapCandidate],
     /// Pins linking to the page.
     pub placements: &'a [PlacementCandidate],
+    /// Areas linking to the page.
+    pub area_placements: &'a [PlacementCandidate],
     /// Maps named in the sheet's map fields that exist.
     pub map_refs: &'a [MapCandidate],
     /// When what this viewer can see of the page last changed (its `visible_changed_at`), if the
@@ -532,6 +541,7 @@ pub fn project_page(
         residents: residents(viewer, page, ctx),
         maps: visible_map_links(viewer, ctx.depicting),
         pins: project_placements(viewer, ctx.placements),
+        areas: project_area_placements(viewer, ctx.area_placements),
     };
     // Maps named in the visible sheet: for DMs every stored one that exists, for players those the
     // projection kept (a hidden map's field is empty for them).

@@ -239,6 +239,7 @@ impl TestApp {
             "SELECT hex(id) || '|' || kind || '|' || name || '|' || audience_kind || coalesce(audience_players, '') || '|' || default_on || '|' || opacity || '|' || position FROM map_layers ORDER BY id",
             "SELECT hex(id) || '|' || name || '|' || color || '|' || icon || '|' || audience_kind || coalesce(audience_players, '') || '|' || default_on || '|' || position FROM pin_groups ORDER BY id",
             "SELECT hex(id) || '|' || x || '|' || y || '|' || label || '|' || show_label || '|' || coalesce(icon, '') || coalesce(color, '') || '|' || coalesce(description, '') || '|' || coalesce(hex(link_page_id), '') || coalesce(hex(link_map_id), '') || '|' || coalesce(hex(floor_id), '') || coalesce(hex(group_id), '') || '|' || audience_kind || coalesce(audience_players, '') FROM pins ORDER BY id",
+            "SELECT hex(id) || '|' || shape || '|' || label || '|' || show_label || '|' || coalesce(color, '') || '|' || coalesce(description, '') || '|' || coalesce(hex(link_page_id), '') || coalesce(hex(link_map_id), '') || '|' || coalesce(hex(floor_id), '') || coalesce(hex(group_id), '') || '|' || audience_kind || coalesce(audience_players, '') FROM map_areas ORDER BY id",
             "SELECT hex(id) || '|' || hex(map_id) || '|' || coalesce(hex(layer_id), '') || '|' || status || '|' || coalesce(format, '') FROM map_images ORDER BY id",
         ] {
             let found: Vec<String> = sqlx::query_scalar(sqlx::AssertSqlSafe(query))
@@ -471,7 +472,8 @@ impl World {
         created["id"].as_str().unwrap().parse().unwrap()
     }
 
-    /// Adds a layer, group or pin (`part` is `layers`, `groups` or `pins`) and returns its id.
+    /// Adds a layer, group, pin or area (`part` is `layers`, `groups`, `pins` or `areas`) and returns
+    /// its id.
     pub async fn map_part(&self, map: Uuid, part: &str, request: Value) -> Uuid {
         let response = self
             .app

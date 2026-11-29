@@ -25,7 +25,7 @@ const ENDPOINTS: [&str; 3] = [
     "/api/v1/admin/export",
 ];
 
-/// A small campaign with a secret, an image and a tiled map.
+/// A small campaign with a secret, an image and a tiled map with an area.
 async fn campaign(world: &World) -> (Uuid, Uuid, Uuid) {
     let universe = world.universe("Aldermoor", everyone()).await;
     let page = world
@@ -43,6 +43,14 @@ async fn campaign(world: &World) -> (Uuid, Uuid, Uuid) {
     let image = world.image("keeper.png", 3).await;
     let map = world.map(universe, "The coast", everyone()).await;
     world.map_image(map, 5_000, 300, 7).await;
+    world
+        .map_part(
+            map,
+            "areas",
+            json!({"shape": {"kind": "rectangle", "x": 100, "y": 50, "width": 200, "height": 120},
+                   "label": "The shoals"}),
+        )
+        .await;
     (page, image, map)
 }
 
@@ -459,6 +467,19 @@ async fn the_export_holds_the_content_but_no_credentials() {
             .iter()
             .any(|row| row["id"] == json!(map))
     );
+    // An area's shape is JSON too.
+    let area = tables["mapAreas"]
+        .as_array()
+        .unwrap()
+        .iter()
+        .find(|row| row["mapId"] == json!(map))
+        .unwrap();
+    assert_eq!(area["label"], "The shoals");
+    assert_eq!(
+        area["shape"],
+        json!({"kind": "rectangle", "x": 100.0, "y": 50.0, "width": 200.0, "height": 120.0})
+    );
+    assert_eq!(area["audienceKind"], "dm");
     let users = tables["users"].as_array().unwrap();
     assert_eq!(users.len(), 3);
     assert!(users[0].get("lastSeenAt").is_none());

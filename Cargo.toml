@@ -35,7 +35,8 @@ rust-embed = { version = "8.12.0", features = ["mime-guess", "debug-embed"] }
 sqlx = { version = "0.9.0", default-features = false, features = ["runtime-tokio", "sqlite", "macros", "migrate", "uuid", "json", "time"] }
 
 serde = { version = "1.0.229", features = ["derive"] }
-serde_json = "1.0.151"
+# float_roundtrip: area shapes are stored as JSON text, and a stored f64 must read back exactly.
+serde_json = { version = "1.0.151", features = ["float_roundtrip"] }
 thiserror = "2.0.20"
 clap = { version = "4.6.7", features = ["derive", "env"] }
 tracing = "0.1.44"

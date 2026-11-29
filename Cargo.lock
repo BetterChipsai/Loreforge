@@ -1334,6 +1334,7 @@ dependencies = [
  "image",
  "ipnet",
  "loreforge-domain",
+ "proptest",
  "reqwest",
  "rpassword",
  "rust-embed",

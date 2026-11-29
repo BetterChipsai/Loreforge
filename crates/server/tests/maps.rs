@@ -1,5 +1,5 @@
-//! Maps (SPEC §8, M6): who sees maps, layers, groups and pins; image processing and tiles; pins
-//! and pages; and the DM's writes.
+//! Maps (SPEC §8, M6): who sees maps, layers, groups, pins and areas (ADR-134); image processing
+//! and tiles; pins, areas and pages; and the DM's writes.
 
 #![allow(clippy::unwrap_used)]
 
@@ -31,6 +31,26 @@ fn pin(view: &Value, id: Uuid) -> Option<&Value> {
         .as_array()?
         .iter()
         .find(|pin| pin["id"] == id.to_string())
+}
+
+fn area(view: &Value, id: Uuid) -> Option<&Value> {
+    view["areas"]
+        .as_array()?
+        .iter()
+        .find(|area| area["id"] == id.to_string())
+}
+
+/// The labels of a page's "On maps" list of `key` (`pins` or `areas`).
+fn placed(view: &Value, key: &str) -> Vec<String> {
+    view["derived"][key]
+        .as_array()
+        .map(|items| {
+            items
+                .iter()
+                .map(|item| item["label"].as_str().unwrap().to_owned())
+                .collect()
+        })
+        .unwrap_or_default()
 }
 
 async fn status(world: &World, uri: &str, cookie: &str) -> StatusCode {
@@ -302,15 +322,34 @@ async fn pins_are_narrowed_by_their_group_and_floor() {
             json!({"x": 2, "y": 2, "label": "Ghost", "groupId": group, "audience": everyone()}),
         )
         .await;
+    let area_on_floor = world
+        .map_part(
+            map,
+            "areas",
+            json!({"shape": {"kind": "rectangle", "x": 10, "y": 10, "width": 20, "height": 20},
+                   "label": "Flooded hall", "floorId": floor, "audience": everyone()}),
+        )
+        .await;
+    let area_in_group = world
+        .map_part(
+            map,
+            "areas",
+            json!({"shape": {"kind": "circle", "x": 100, "y": 100, "radius": 30},
+                   "label": "Haunted wing", "groupId": group, "audience": everyone()}),
+        )
+        .await;
 
     let a = world.map_view(map, &world.a.cookie).await.unwrap();
     let b = world.map_view(map, &world.b.cookie).await.unwrap();
     assert_eq!(ids(&a, "pins"), vec![on_floor]);
+    assert_eq!(ids(&a, "areas"), vec![area_on_floor]);
     assert_eq!(ids(&a, "layers"), vec![floor]);
     assert!(a.get("groups").is_none());
     assert_eq!(ids(&b, "pins"), vec![in_group]);
+    assert_eq!(ids(&b, "areas"), vec![area_in_group]);
     assert_eq!(ids(&b, "groups"), vec![group]);
-    assert!(!b.to_string().contains("Cellars"));
+    assert!(!b.to_string().contains("Cellars") && !b.to_string().contains("Flooded"));
+    assert!(!a.to_string().contains("Haunted"));
 
     // Deleting the group keeps its pin, narrowed by the group's audience: nobody new sees it.
     let response = world
@@ -326,16 +365,20 @@ async fn pins_are_narrowed_by_their_group_and_floor() {
     let dm = body_json(response).await;
     assert_eq!(pin(&dm, in_group).unwrap()["dm"]["audience"], only(&[world.b.id]));
     assert!(pin(&dm, in_group).unwrap().get("groupId").is_none());
+    // Its areas too.
     assert_eq!(
-        ids(&world.map_view(map, &world.a.cookie).await.unwrap(), "pins"),
-        vec![on_floor]
+        area(&dm, area_in_group).unwrap()["dm"]["audience"],
+        only(&[world.b.id])
     );
-    assert_eq!(
-        ids(&world.map_view(map, &world.b.cookie).await.unwrap(), "pins"),
-        vec![in_group]
-    );
+    assert!(area(&dm, area_in_group).unwrap().get("groupId").is_none());
+    let a = world.map_view(map, &world.a.cookie).await.unwrap();
+    assert_eq!(ids(&a, "pins"), vec![on_floor]);
+    assert_eq!(ids(&a, "areas"), vec![area_on_floor]);
+    let b = world.map_view(map, &world.b.cookie).await.unwrap();
+    assert_eq!(ids(&b, "pins"), vec![in_group]);
+    assert_eq!(ids(&b, "areas"), vec![area_in_group]);
 
-    // Deleting a floor takes its pins with it.
+    // Deleting a floor takes its pins and areas with it.
     let response = world
         .app
         .call(
@@ -346,7 +389,136 @@ async fn pins_are_narrowed_by_their_group_and_floor() {
         )
         .await;
     assert_eq!(response.status(), StatusCode::OK);
-    assert_eq!(ids(&body_json(response).await, "pins"), vec![in_group]);
+    let dm = body_json(response).await;
+    assert_eq!(ids(&dm, "pins"), vec![in_group]);
+    assert_eq!(ids(&dm, "areas"), vec![area_in_group]);
+}
+
+/// Each player sees exactly the areas the chain area ∩ group ∩ floor ∩ map admits, and nothing of
+/// the others (ADR-134).
+#[tokio::test]
+async fn players_see_only_their_areas() {
+    let world = World::new().await;
+    let universe = world.universe("Aldermoor", everyone()).await;
+    let map = world.map(universe, "The Vale", everyone()).await;
+    world.map_image(map, 1000, 500, 21).await;
+    let floor_a = world
+        .map_part(
+            map,
+            "layers",
+            json!({"kind": "floor", "name": "Undercroft", "audience": only(&[world.a.id])}),
+        )
+        .await;
+    let group_b = world
+        .map_part(
+            map,
+            "groups",
+            json!({"name": "Hunting grounds", "audience": only(&[world.b.id])}),
+        )
+        .await;
+    let add = |shape: Value, label: &str, extra: Value| {
+        let world = &world;
+        let mut request = json!({"shape": shape, "label": label,
+            "description": doc(vec![paragraph(&format!("{label} notes"))])});
+        for (key, value) in extra.as_object().unwrap() {
+            request[key] = value.clone();
+        }
+        async move { world.map_part(map, "areas", request).await }
+    };
+    let open = add(
+        json!({"kind": "polygon", "points": [{"x": 10, "y": 10}, {"x": 200, "y": 20}, {"x": 90, "y": 180}]}),
+        "Greenmarch",
+        json!({"audience": everyone()}),
+    )
+    .await;
+    let for_a = add(
+        json!({"kind": "rectangle", "x": 300, "y": 40, "width": 120, "height": 60}),
+        "Smugglers quarter",
+        json!({"audience": only(&[world.a.id])}),
+    )
+    .await;
+    let for_b = add(
+        json!({"kind": "circle", "x": 600, "y": 250, "radius": 80}),
+        "Witchwood",
+        json!({"audience": only(&[world.b.id])}),
+    )
+    .await;
+    let for_dm = add(
+        json!({"kind": "rectangle", "x": 700, "y": 300, "width": 50, "height": 50}),
+        "Sunken crypt",
+        json!({}),
+    )
+    .await;
+    let in_group_b = add(
+        json!({"kind": "circle", "x": 900, "y": 100, "radius": 40}),
+        "Stag meadows",
+        json!({"groupId": group_b, "audience": everyone()}),
+    )
+    .await;
+    let on_floor_a = add(
+        json!({"kind": "rectangle", "x": 10, "y": 300, "width": 40, "height": 40}),
+        "Ossuary",
+        json!({"floorId": floor_a, "audience": everyone()}),
+    )
+    .await;
+
+    let dm = world.map_view(map, &world.dm.cookie).await.unwrap();
+    assert_eq!(
+        ids(&dm, "areas"),
+        vec![open, for_a, for_b, for_dm, in_group_b, on_floor_a]
+    );
+    assert_eq!(area(&dm, for_dm).unwrap()["dm"]["audience"]["kind"], "dm");
+    for (who, visible, hidden) in [
+        (
+            &world.a,
+            vec![open, for_a, on_floor_a],
+            ["Witchwood", "Sunken crypt", "Stag meadows"],
+        ),
+        (
+            &world.b,
+            vec![open, for_b, in_group_b],
+            ["Smugglers", "Sunken crypt", "Ossuary"],
+        ),
+    ] {
+        let view = world.map_view(map, &who.cookie).await.unwrap();
+        assert_eq!(ids(&view, "areas"), visible);
+        assert!(
+            view["areas"]
+                .as_array()
+                .unwrap()
+                .iter()
+                .all(|area| area.get("dm").is_none()),
+            "players get no DM block"
+        );
+        let text = view.to_string();
+        for word in hidden {
+            assert!(!text.contains(word), "{word} leaks: {text}");
+        }
+    }
+    let shown = area(&world.map_view(map, &world.a.cookie).await.unwrap(), open)
+        .unwrap()
+        .clone();
+    assert_eq!(
+        shown["shape"],
+        json!({"kind": "polygon", "points": [{"x": 10.0, "y": 10.0}, {"x": 200.0, "y": 20.0}, {"x": 90.0, "y": 180.0}]})
+    );
+    assert_eq!(
+        shown["description"]["content"][0]["content"][0]["text"],
+        "Greenmarch notes"
+    );
+
+    // A map with only a hidden area sends no `areas` at all (hidden = empty).
+    let quiet = world.map(universe, "Quiet map", everyone()).await;
+    world.map_image(quiet, 100, 100, 22).await;
+    world
+        .map_part(
+            quiet,
+            "areas",
+            json!({"shape": {"kind": "rectangle", "x": 1, "y": 1, "width": 9, "height": 9}, "label": "Secret"}),
+        )
+        .await;
+    let view = world.map_view(quiet, &world.a.cookie).await.unwrap();
+    assert!(view.get("areas").is_none(), "{view}");
 }
 
 #[tokio::test]
@@ -576,7 +748,628 @@ async fn pin_edits_keep_what_they_dont_change() {
 }
 
 #[tokio::test]
-async fn a_new_base_image_keeps_pins_in_place_and_retires_the_old_files() {
+async fn area_writes_are_checked() {
+    let world = World::new().await;
+    let universe = world.universe("Aldermoor", everyone()).await;
+    let map = world.map(universe, "Keep", everyone()).await;
+    let other = world.map(universe, "Other", everyone()).await;
+    let areas = format!("/api/v1/maps/{map}/areas");
+    let post = |body: Value| {
+        let world = &world;
+        let areas = areas.clone();
+        async move { world.app.post(&areas, Some(&world.dm.cookie), body).await }
+    };
+    let rect = json!({"kind": "rectangle", "x": 10, "y": 10, "width": 20, "height": 20});
+    // No image yet: nowhere to draw an area.
+    let response = post(json!({"shape": rect, "label": "A"})).await;
+    assert_eq!(response.status(), StatusCode::UNPROCESSABLE_ENTITY);
+    let body = body_json(response).await;
+    assert_eq!(body["error"]["code"], "map_has_no_image");
+    assert_eq!(body["error"]["field"], "shape");
+    world.map_image(map, 1000, 500, 23).await;
+    world.map_image(other, 400, 400, 24).await;
+    let other_floor = world
+        .map_part(other, "layers", json!({"kind": "floor", "name": "Up"}))
+        .await;
+    let overlay = world
+        .map_part(map, "layers", json!({"kind": "overlay", "name": "Roads"}))
+        .await;
+    let other_group = world
+        .map_part(other, "groups", json!({"name": "Elsewhere"}))
+        .await;
+    let trashed = world.page(universe, "Gone", everyone(), doc(vec![]), None).await;
+    world
+        .app
+        .call(
+            Method::DELETE,
+            &format!("/api/v1/pages/{trashed}"),
+            Some(&world.dm.cookie),
+            None,
+        )
+        .await;
+    let points = |count: u32| -> Vec<Value> {
+        (0..count)
+            .map(|i| json!({"x": f64::from(i % 900), "y": f64::from((i * 7) % 400)}))
+            .collect()
+    };
+    for shape in [
+        json!({"kind": "polygon", "points": [{"x": 1, "y": 1}, {"x": 50, "y": 1}]}),
+        json!({"kind": "polygon", "points": points(501)}),
+        json!({"kind": "polygon", "points": [{"x": 1, "y": 1}, {"x": 50, "y": 1}, {"x": 50, "y": 501}]}),
+        json!({"kind": "polygon", "points": [{"x": 1, "y": 1}, {"x": 2, "y": 2}, {"x": 3, "y": 3}]}),
+        json!({"kind": "rectangle", "x": 990, "y": 10, "width": 20, "height": 20}),
+        json!({"kind": "rectangle", "x": 10, "y": 10, "width": 0, "height": 20}),
+        json!({"kind": "circle", "x": 500, "y": 250, "radius": 0}),
+        json!({"kind": "circle", "x": 500, "y": 250, "radius": 251}),
+        json!({"kind": "circle", "x": 1100, "y": 250, "radius": 5}),
+    ] {
+        let response = post(json!({"shape": shape, "label": "A"})).await;
+        assert_eq!(response.status(), StatusCode::UNPROCESSABLE_ENTITY, "{shape}");
+        let body = body_json(response).await;
+        assert_eq!(body["error"]["code"], "invalid_shape", "{shape}: {body}");
+        assert_eq!(body["error"]["field"], "shape");
+    }
+    for shape in [
+        json!({"kind": "ellipse", "x": 1, "y": 1, "radius": 5}),
+        json!({"kind": "circle", "x": 50, "y": 50, "radius": 5, "colour": "red"}),
+        json!({"kind": "polygon", "points": [{"x": 1, "y": 1, "z": 0}, {"x": 50, "y": 1}, {"x": 9, "y": 40}]}),
+        json!({"kind": "rectangle", "x": 1, "y": 1, "width": 5}),
+    ] {
+        assert_error(
+            post(json!({"shape": shape, "label": "A"})).await,
+            StatusCode::UNPROCESSABLE_ENTITY,
+            "invalid_body",
+        )
+        .await;
+    }
+    for (body, code) in [
+        (json!({"shape": rect, "label": " "}), "invalid_pin_label"),
+        (
+            json!({"shape": rect, "label": "A", "floorId": other_floor}),
+            "invalid_floor",
+        ),
+        (
+            json!({"shape": rect, "label": "A", "floorId": overlay}),
+            "invalid_floor",
+        ),
+        (
+            json!({"shape": rect, "label": "A", "groupId": other_group}),
+            "invalid_group",
+        ),
+        (
+            json!({"shape": rect, "label": "A", "link": {"page": trashed}}),
+            "invalid_link",
+        ),
+        (
+            json!({"shape": rect, "label": "A", "link": {"map": map}}),
+            "invalid_link",
+        ),
+        (
+            json!({"shape": rect, "label": "A", "description": doc(vec![json!({"type": "heading", "attrs": {"level": 2}, "content": [{"type": "text", "text": "No"}]})])}),
+            "rich_text_invalid",
+        ),
+    ] {
+        assert_error(post(body.clone()).await, StatusCode::UNPROCESSABLE_ENTITY, code).await;
+    }
+    // A new area is DM-only (INV-6) and shows its label by default. A polygon's closing point is
+    // dropped; one at the far corner of the image is still on it.
+    let response = post(json!({"shape": {"kind": "polygon", "points": [
+            {"x": 0, "y": 0}, {"x": 1000, "y": 500}, {"x": 0, "y": 500}, {"x": 0, "y": 0}]},
+        "label": "Lowlands", "link": {"map": other}}))
+    .await;
+    assert_eq!(response.status(), StatusCode::CREATED);
+    let created = body_json(response).await;
+    let lowlands: Uuid = created["id"].as_str().unwrap().parse().unwrap();
+    let shown = area(&created["map"], lowlands).unwrap();
+    assert_eq!(shown["dm"]["audience"]["kind"], "dm");
+    assert_eq!(shown["showLabel"], true);
+    assert_eq!(shown["linkMap"]["title"], "Other");
+    assert_eq!(
+        shown["shape"],
+        json!({"kind": "polygon", "points": [{"x": 0.0, "y": 0.0}, {"x": 1000.0, "y": 500.0}, {"x": 0.0, "y": 500.0}]})
+    );
+    // 500 corners are fine.
+    let response = post(json!({"shape": {"kind": "polygon", "points": points(500)}, "label": "Coast"})).await;
+    assert_eq!(response.status(), StatusCode::CREATED);
+
+    // Bulk: group and reveal many areas at once.
+    let group = world
+        .map_part(map, "groups", json!({"name": "Realms", "audience": everyone()}))
+        .await;
+    let second = world
+        .map_part(map, "areas", json!({"shape": rect, "label": "Mill pond"}))
+        .await;
+    let response = patch(
+        &world,
+        &areas,
+        json!({"areaIds": [lowlands, second], "groupId": group, "audience": everyone()}),
+    )
+    .await;
+    assert_eq!(response.status(), StatusCode::OK);
+    let view = world.map_view(map, &world.a.cookie).await.unwrap();
+    assert_eq!(ids(&view, "areas"), vec![lowlands, second]);
+    assert!(
+        view["areas"]
+            .as_array()
+            .unwrap()
+            .iter()
+            .all(|area| area["groupId"] == group.to_string())
+    );
+    // An area of another map is not this map's.
+    let elsewhere = world
+        .map_part(other, "areas", json!({"shape": rect, "label": "Far"}))
+        .await;
+    let response = patch(
+        &world,
+        &areas,
+        json!({"areaIds": [elsewhere], "audience": everyone()}),
+    )
+    .await;
+    assert_eq!(response.status(), StatusCode::NOT_FOUND);
+    // The whole selection or nothing: with an area of another map in it, the area of this map
+    // keeps its group and its audience.
+    let response = patch(
+        &world,
+        &areas,
+        json!({"areaIds": [second, elsewhere], "groupId": null, "audience": dm_only()}),
+    )
+    .await;
+    assert_eq!(response.status(), StatusCode::NOT_FOUND);
+    let view = world.map_view(map, &world.a.cookie).await.unwrap();
+    let kept = area(&view, second).expect("the refused change left the area visible");
+    assert_eq!(kept["groupId"], group.to_string());
+    // Edits check the floor, group and link they set, as a new area does; nothing changes.
+    for (body, code) in [
+        (json!({"floorId": other_floor}), "invalid_floor"),
+        (json!({"floorId": overlay}), "invalid_floor"),
+        (json!({"groupId": other_group}), "invalid_group"),
+        (json!({"link": {"page": trashed}}), "invalid_link"),
+        (json!({"link": {"map": map}}), "invalid_link"),
+    ] {
+        let response = patch(&world, &format!("/api/v1/areas/{second}"), body.clone()).await;
+        assert_error(response, StatusCode::UNPROCESSABLE_ENTITY, code).await;
+    }
+    let response = patch(
+        &world,
+        &areas,
+        json!({"areaIds": [lowlands, second], "groupId": other_group}),
+    )
+    .await;
+    assert_error(response, StatusCode::UNPROCESSABLE_ENTITY, "invalid_group").await;
+    let view = world.map_view(map, &world.dm.cookie).await.unwrap();
+    for id in [lowlands, second] {
+        let kept = area(&view, id).unwrap();
+        assert_eq!(kept["groupId"], group.to_string(), "{kept}");
+        assert!(kept.get("floorId").is_none(), "{kept}");
+    }
+    assert!(area(&view, second).unwrap()["dm"].get("link").is_none());
+    // A selection of no areas, or of more than 1000, is refused as such.
+    let too_many: Vec<Uuid> = (0..1001).map(|_| Uuid::now_v7()).collect();
+    for selection in [vec![], too_many] {
+        let response = patch(
+            &world,
+            &areas,
+            json!({"areaIds": selection, "audience": everyone()}),
+        )
+        .await;
+        assert_eq!(response.status(), StatusCode::UNPROCESSABLE_ENTITY);
+        let body = body_json(response).await;
+        assert_eq!(body["error"]["code"], "invalid_area_selection");
+        assert_eq!(body["error"]["field"], "areaIds");
+    }
+
+    // A shape replaces the whole shape, its kind included; off the image is refused.
+    let response = patch(
+        &world,
+        &format!("/api/v1/areas/{second}"),
+        json!({"shape": {"kind": "circle", "x": 40.5, "y": 60.25, "radius": 12}}),
+    )
+    .await;
+    assert_eq!(response.status(), StatusCode::OK);
+    assert_eq!(
+        area(&body_json(response).await, second).unwrap()["shape"],
+        json!({"kind": "circle", "x": 40.5, "y": 60.25, "radius": 12.0})
+    );
+    let response = patch(
+        &world,
+        &format!("/api/v1/areas/{second}"),
+        json!({"shape": {"kind": "rectangle", "x": 10, "y": 490, "width": 5, "height": 20}}),
+    )
+    .await;
+    assert_error(response, StatusCode::UNPROCESSABLE_ENTITY, "invalid_shape").await;
+
+    // Deleting an area removes it; a second delete finds nothing.
+    let delete = |id: Uuid| {
+        let world = &world;
+        async move {
+            world
+                .app
+                .call(
+                    Method::DELETE,
+                    &format!("/api/v1/areas/{id}"),
+                    Some(&world.dm.cookie),
+                    None,
+                )
+                .await
+        }
+    };
+    let response = delete(second).await;
+    assert_eq!(response.status(), StatusCode::OK);
+    assert_eq!(ids(&body_json(response).await, "areas").len(), 2);
+    assert_eq!(delete(second).await.status(), StatusCode::NOT_FOUND);
+
+    // Deleting a map takes its areas with it, grouped and on floors too; areas of other maps that
+    // led there lose their link.
+    let floor = world
+        .map_part(map, "layers", json!({"kind": "floor", "name": "Cellar"}))
+        .await;
+    let on_floor = world
+        .map_part(
+            map,
+            "areas",
+            json!({"shape": rect, "label": "Vault", "floorId": floor}),
+        )
+        .await;
+    let leading = world
+        .map_part(
+            other,
+            "areas",
+            json!({"shape": rect, "label": "To the keep", "link": {"map": map}, "audience": everyone()}),
+        )
+        .await;
+    let response = world
+        .app
+        .call(
+            Method::DELETE,
+            &format!("/api/v1/maps/{map}"),
+            Some(&world.dm.cookie),
+            None,
+        )
+        .await;
+    assert_eq!(response.status(), StatusCode::NO_CONTENT);
+    for gone in [lowlands, on_floor] {
+        let response = patch(
+            &world,
+            &format!("/api/v1/areas/{gone}"),
+            json!({"label": "Again"}),
+        )
+        .await;
+        assert_eq!(response.status(), StatusCode::NOT_FOUND);
+    }
+    let view = world.map_view(other, &world.dm.cookie).await.unwrap();
+    let kept = area(&view, leading).unwrap();
+    assert!(
+        kept.get("linkMap").is_none() && kept["dm"].get("link").is_none(),
+        "{kept}"
+    );
+}
+
+/// Area edits check what they change, like pin edits: a link left alone may point into the trash,
+/// an audience left alone may name a player promoted since, and a shape left alone stays as stored.
+#[tokio::test]
+async fn area_edits_keep_what_they_dont_change() {
+    let world = World::new().await;
+    let universe = world.universe("Aldermoor", everyone()).await;
+    let map = world.map(universe, "Keep", everyone()).await;
+    world.map_image(map, 1000, 500, 25).await;
+    let areas = format!("/api/v1/maps/{map}/areas");
+    let ferry = world.page(universe, "Ferry", everyone(), doc(vec![]), None).await;
+    let shape = json!({"kind": "polygon", "points": [
+        {"x": 0.1, "y": 0.2}, {"x": 333.333_333_333_333_3, "y": 1.0 / 3.0}, {"x": 99.999_999_999_999_99, "y": 250.123_456_789_012_34}]});
+    let linked = world
+        .map_part(
+            map,
+            "areas",
+            json!({"shape": shape, "label": "Ferry", "link": {"page": ferry}}),
+        )
+        .await;
+    let for_a = world
+        .map_part(
+            map,
+            "areas",
+            json!({"shape": {"kind": "rectangle", "x": 5, "y": 5, "width": 10, "height": 10},
+                   "label": "Hideout", "audience": only(&[world.a.id])}),
+        )
+        .await;
+    let group = world
+        .map_part(map, "groups", json!({"name": "Docks", "audience": everyone()}))
+        .await;
+    let stored = || {
+        let world = &world;
+        async move {
+            sqlx::query_scalar::<_, String>("SELECT shape FROM map_areas WHERE id = ?")
+                .bind(linked)
+                .fetch_one(&world.app.db.reader)
+                .await
+                .unwrap()
+        }
+    };
+    let before = stored().await;
+
+    // The linked page goes to the trash: a bulk reveal or regroup still applies, link and all.
+    let response = world
+        .app
+        .call(
+            Method::DELETE,
+            &format!("/api/v1/pages/{ferry}"),
+            Some(&world.dm.cookie),
+            None,
+        )
+        .await;
+    assert_eq!(response.status(), StatusCode::NO_CONTENT);
+    let response = patch(
+        &world,
+        &areas,
+        json!({"areaIds": [linked, for_a], "groupId": group}),
+    )
+    .await;
+    assert_eq!(response.status(), StatusCode::OK);
+    let response = patch(
+        &world,
+        &areas,
+        json!({"areaIds": [linked], "audience": everyone()}),
+    )
+    .await;
+    assert_eq!(response.status(), StatusCode::OK);
+    let response = patch(
+        &world,
+        &format!("/api/v1/areas/{linked}"),
+        json!({"label": "Old ferry"}),
+    )
+    .await;
+    assert_eq!(response.status(), StatusCode::OK);
+    let dm = body_json(response).await;
+    assert_eq!(
+        area(&dm, linked).unwrap()["dm"]["link"]["page"],
+        ferry.to_string()
+    );
+    assert_eq!(area(&dm, linked).unwrap()["groupId"], group.to_string());
+    assert_eq!(area(&dm, linked).unwrap()["label"], "Old ferry");
+    // The shape was never sent, so it is stored exactly as before.
+    assert_eq!(stored().await, before);
+    assert_eq!(area(&dm, linked).unwrap()["shape"], shape);
+
+    // A is promoted to DM: the area naming A can still be reshaped, renamed and regrouped.
+    let response = world
+        .app
+        .call(
+            Method::POST,
+            &format!("/api/v1/users/{}/promote", world.a.id),
+            Some(&world.dm.cookie),
+            None,
+        )
+        .await;
+    assert_eq!(response.status(), StatusCode::OK);
+    let response = patch(
+        &world,
+        &format!("/api/v1/areas/{for_a}"),
+        json!({"shape": {"kind": "circle", "x": 20, "y": 30, "radius": 5}, "label": "Old hideout"}),
+    )
+    .await;
+    assert_eq!(response.status(), StatusCode::OK);
+    let response = patch(&world, &areas, json!({"areaIds": [for_a], "groupId": null})).await;
+    assert_eq!(response.status(), StatusCode::OK);
+    // Setting an audience is still checked.
+    let response = patch(
+        &world,
+        &format!("/api/v1/areas/{for_a}"),
+        json!({"audience": only(&[world.a.id])}),
+    )
+    .await;
+    assert_error(response, StatusCode::UNPROCESSABLE_ENTITY, "unknown_player").await;
+}
+
+/// Asserts `fields` of area `id` in `view`: each key is a JSON pointer into the area, and `null`
+/// means the field is absent.
+fn assert_area(view: &Value, id: Uuid, fields: &Value) {
+    let shown = area(view, id).unwrap_or_else(|| panic!("no area {id}: {view}"));
+    for (pointer, expected) in fields.as_object().unwrap() {
+        match shown.pointer(pointer) {
+            None => assert!(expected.is_null(), "{pointer} is missing: {shown}"),
+            Some(found) => assert_eq!(found, expected, "{pointer}: {shown}"),
+        }
+    }
+}
+
+/// Every field of an area is stored as sent and shown to the DM and to a player who sees it; a
+/// PATCH changes one field at a time, and `null` clears what can be cleared.
+#[tokio::test]
+async fn area_fields_are_stored_and_shown() {
+    let world = World::new().await;
+    let universe = world.universe("Aldermoor", everyone()).await;
+    let map = world.map(universe, "Keep", everyone()).await;
+    let downriver = world.map(universe, "Downriver", everyone()).await;
+    world.map_image(map, 1000, 500, 26).await;
+    let add = |part: &'static str, request: Value| {
+        let world = &world;
+        async move { world.map_part(map, part, request).await }
+    };
+    let cellar = add(
+        "layers",
+        json!({"kind": "floor", "name": "Cellar", "audience": everyone()}),
+    )
+    .await;
+    let attic = add(
+        "layers",
+        json!({"kind": "floor", "name": "Attic", "audience": everyone()}),
+    )
+    .await;
+    let docks = add("groups", json!({"name": "Docks", "audience": everyone()})).await;
+    let market = add("groups", json!({"name": "Market", "audience": everyone()})).await;
+    let ferry = world.page(universe, "Ferry", everyone(), doc(vec![]), None).await;
+    let text = "/description/content/0/content/0/text";
+
+    let response = world
+        .app
+        .post(
+            &format!("/api/v1/maps/{map}/areas"),
+            Some(&world.dm.cookie),
+            json!({"shape": {"kind": "rectangle", "x": 10, "y": 10, "width": 20, "height": 20},
+                   "label": "Landing", "showLabel": false, "color": "plum",
+                   "description": doc(vec![paragraph("Boats leave at dawn.")]), "link": {"page": ferry},
+                   "floorId": cellar, "groupId": docks, "audience": everyone()}),
+        )
+        .await;
+    assert_eq!(response.status(), StatusCode::CREATED);
+    let created = body_json(response).await;
+    let id: Uuid = created["id"].as_str().unwrap().parse().unwrap();
+    let sent = json!({"/label": "Landing", "/showLabel": false, "/color": "plum",
+        text: "Boats leave at dawn.", "/linkPage/id": ferry, "/linkPage/title": "Ferry", "/linkMap": null,
+        "/floorId": cellar, "/groupId": docks});
+    assert_area(&created["map"], id, &sent);
+    assert_area(
+        &created["map"],
+        id,
+        &json!({"/dm/link/page": ferry, "/dm/audience/kind": "allPlayers"}),
+    );
+    let seen = world.map_view(map, &world.a.cookie).await.unwrap();
+    assert_area(&seen, id, &sent);
+    assert_area(&seen, id, &json!({"/dm": null}));
+
+    // One field at a time; the others stay as they were.
+    let uri = format!("/api/v1/areas/{id}");
+    for (change, expected) in [
+        (
+            json!({"showLabel": true}),
+            json!({"/showLabel": true, "/color": "plum"}),
+        ),
+        (
+            json!({"color": "sea"}),
+            json!({"/color": "sea", "/showLabel": true}),
+        ),
+        (
+            json!({"description": doc(vec![paragraph("Closed in winter.")])}),
+            json!({text: "Closed in winter.", "/color": "sea"}),
+        ),
+        (
+            json!({"link": {"map": downriver}}),
+            json!({"/linkMap/id": downriver, "/linkMap/title": "Downriver", "/linkPage": null,
+                   "/dm/link/map": downriver, text: "Closed in winter."}),
+        ),
+        (
+            json!({"floorId": attic}),
+            json!({"/floorId": attic, "/groupId": docks}),
+        ),
+        (
+            json!({"groupId": market}),
+            json!({"/groupId": market, "/floorId": attic}),
+        ),
+        (
+            json!({"label": "Old landing"}),
+            json!({"/label": "Old landing", "/groupId": market}),
+        ),
+    ] {
+        let response = patch(&world, &uri, change.clone()).await;
+        assert_eq!(response.status(), StatusCode::OK, "{change}");
+        assert_area(&body_json(response).await, id, &expected);
+    }
+    let changed = json!({"/label": "Old landing", "/showLabel": true, "/color": "sea",
+        text: "Closed in winter.", "/linkMap/id": downriver, "/linkPage": null,
+        "/floorId": attic, "/groupId": market});
+    assert_area(&world.map_view(map, &world.a.cookie).await.unwrap(), id, &changed);
+
+    // `null` clears the colour, description, link, floor and group, one at a time.
+    for (change, expected) in [
+        (
+            json!({"color": null}),
+            json!({"/color": null, text: "Closed in winter."}),
+        ),
+        (
+            json!({"description": null}),
+            json!({"/description": null, "/linkMap/id": downriver}),
+        ),
+        (
+            json!({"link": null}),
+            json!({"/linkMap": null, "/dm/link": null, "/floorId": attic}),
+        ),
+        (
+            json!({"floorId": null}),
+            json!({"/floorId": null, "/groupId": market}),
+        ),
+        (
+            json!({"groupId": null}),
+            json!({"/groupId": null, "/label": "Old landing"}),
+        ),
+    ] {
+        let response = patch(&world, &uri, change.clone()).await;
+        assert_eq!(response.status(), StatusCode::OK, "{change}");
+        assert_area(&body_json(response).await, id, &expected);
+    }
+    let cleared = json!({"/label": "Old landing", "/showLabel": true, "/color": null, "/description": null,
+        "/linkPage": null, "/linkMap": null, "/floorId": null, "/groupId": null});
+    assert_area(&world.map_view(map, &world.a.cookie).await.unwrap(), id, &cleared);
+}
+
+/// Players can't write areas, whether they see them or not, and neither can a DM viewing as a
+/// player. The actor matrix checks the answers; here the targets exist and every body would apply,
+/// so a broken guard would change data.
+#[tokio::test]
+async fn players_cannot_change_areas() {
+    let world = World::new().await;
+    let universe = world.universe("Aldermoor", everyone()).await;
+    let map = world.map(universe, "Keep", everyone()).await;
+    world.map_image(map, 1000, 500, 27).await;
+    let rect = json!({"kind": "rectangle", "x": 10, "y": 10, "width": 20, "height": 20});
+    let seen = world
+        .map_part(
+            map,
+            "areas",
+            json!({"shape": rect, "label": "Market", "audience": everyone()}),
+        )
+        .await;
+    let hidden = world
+        .map_part(map, "areas", json!({"shape": rect, "label": "Vault"}))
+        .await;
+    let before = world.app.snapshot().await;
+    let a = world.a.id;
+    for target in [seen, hidden] {
+        for (method, uri, body) in [
+            (
+                Method::POST,
+                format!("/api/v1/maps/{map}/areas"),
+                Some(json!({"shape": rect, "label": "Mine", "audience": everyone()})),
+            ),
+            (
+                Method::PATCH,
+                format!("/api/v1/maps/{map}/areas"),
+                Some(json!({"areaIds": [target], "audience": only(&[a])})),
+            ),
+            (
+                Method::PATCH,
+                format!("/api/v1/areas/{target}"),
+                Some(json!({"label": "Mine", "audience": only(&[a])})),
+            ),
+            (Method::DELETE, format!("/api/v1/areas/{target}"), None),
+        ] {
+            for player in [&world.a, &world.b] {
+                let response = world
+                    .app
+                    .call(method.clone(), &uri, Some(&player.cookie), body.clone())
+                    .await;
+                assert_error(response, StatusCode::FORBIDDEN, "forbidden").await;
+            }
+            let response = world
+                .app
+                .call_viewing_as(
+                    method.clone(),
+                    &uri,
+                    Some(&world.dm.cookie),
+                    &a.to_string(),
+                    body.clone(),
+                )
+                .await;
+            assert_error(response, StatusCode::FORBIDDEN, "view_as_read_only").await;
+        }
+    }
+    assert_eq!(
+        before,
+        world.app.snapshot().await,
+        "a refused area write changed data"
+    );
+}
+
+#[tokio::test]
+async fn a_new_base_image_keeps_pins_and_areas_in_place_and_retires_the_old_files() {
     let world = World::new().await;
     let universe = world.universe("Aldermoor", everyone()).await;
     let map = world.map(universe, "Keep", everyone()).await;
@@ -588,6 +1381,23 @@ async fn a_new_base_image_keeps_pins_in_place_and_retires_the_old_files() {
             json!({"x": 250, "y": 100, "label": "Mill", "audience": everyone()}),
         )
         .await;
+    let add_area = |shape: Value| {
+        let world = &world;
+        async move {
+            world
+                .map_part(
+                    map,
+                    "areas",
+                    json!({"shape": shape, "label": "Area", "audience": everyone()}),
+                )
+                .await
+        }
+    };
+    let fields = json!({"kind": "polygon", "points": [{"x": 100, "y": 50}, {"x": 300, "y": 50}, {"x": 200, "y": 150}]});
+    let fields = add_area(fields).await;
+    let yard = add_area(json!({"kind": "rectangle", "x": 400, "y": 100, "width": 100, "height": 50})).await;
+    let pond = add_area(json!({"kind": "circle", "x": 600, "y": 250, "radius": 40})).await;
+    let shape_of = |view: &Value, id: Uuid| area(view, id).unwrap()["shape"].clone();
     let response = patch(
         &world,
         &format!("/api/v1/maps/{map}"),
@@ -602,6 +1412,19 @@ async fn a_new_base_image_keeps_pins_in_place_and_retires_the_old_files() {
     assert_eq!(
         (moved["x"].as_f64(), moved["y"].as_f64()),
         (Some(500.0), Some(200.0))
+    );
+    // Areas follow: every coordinate doubles, and so does the circle's radius (√(2·2)).
+    assert_eq!(
+        shape_of(&view, fields),
+        json!({"kind": "polygon", "points": [{"x": 200.0, "y": 100.0}, {"x": 600.0, "y": 100.0}, {"x": 400.0, "y": 300.0}]})
+    );
+    assert_eq!(
+        shape_of(&view, yard),
+        json!({"kind": "rectangle", "x": 800.0, "y": 200.0, "width": 200.0, "height": 100.0})
+    );
+    assert_eq!(
+        shape_of(&view, pond),
+        json!({"kind": "circle", "x": 1200.0, "y": 500.0, "radius": 80.0})
     );
     assert!(
         view.get("defaultView").is_none(),
@@ -646,6 +1469,22 @@ async fn a_new_base_image_keeps_pins_in_place_and_retires_the_old_files() {
         (moved["x"].as_f64(), moved["y"].as_f64()),
         (Some(500.0), Some(400.0))
     );
+    // Only heights stretch; a circle keeps its area, its radius times √(1·2).
+    assert_eq!(
+        shape_of(&view, fields),
+        json!({"kind": "polygon", "points": [{"x": 200.0, "y": 200.0}, {"x": 600.0, "y": 200.0}, {"x": 400.0, "y": 600.0}]})
+    );
+    assert_eq!(
+        shape_of(&view, yard),
+        json!({"kind": "rectangle", "x": 800.0, "y": 400.0, "width": 200.0, "height": 200.0})
+    );
+    let circle = shape_of(&view, pond);
+    assert_eq!(
+        (circle["x"].as_f64(), circle["y"].as_f64()),
+        (Some(1200.0), Some(1000.0))
+    );
+    let radius = circle["radius"].as_f64().unwrap();
+    assert!((radius - 80.0 * 2_f64.sqrt()).abs() < 1e-9, "{radius}");
 }
 
 /// A phone photo stores its pixels sideways with an orientation tag; the map is the upright image,
@@ -1084,6 +1923,75 @@ async fn pages_list_the_maps_and_pins_their_viewer_may_see() {
     assert!(a["sheet"]["quickFacts"].get("mainMap").is_none());
 }
 
+/// A page's "On maps" lists the areas linking to it that its viewer may see, live: no derive job
+/// stands between a reveal and the list (ADR-134).
+#[tokio::test]
+async fn pages_list_the_areas_their_viewer_may_see() {
+    let world = World::new().await;
+    let universe = world.universe("Aldermoor", everyone()).await;
+    let region = world
+        .typed_page(universe, "region", "The Vale", everyone(), json!({}), None)
+        .await;
+    let open = world.map(universe, "Vale map", everyone()).await;
+    let secret = world.map(universe, "War map", dm_only()).await;
+    world.map_image(open, 400, 300, 26).await;
+    world.map_image(secret, 400, 300, 27).await;
+    let hidden_group = world.map_part(open, "groups", json!({"name": "Plots"})).await;
+    let rect = json!({"kind": "rectangle", "x": 1, "y": 1, "width": 50, "height": 50});
+    let add = |map: Uuid, label: &str, extra: Value| {
+        let world = &world;
+        let mut request = json!({"shape": rect, "label": label, "link": {"page": region}});
+        for (key, value) in extra.as_object().unwrap() {
+            request[key] = value.clone();
+        }
+        async move { world.map_part(map, "areas", request).await }
+    };
+    let heartland = add(open, "Vale heartland", json!({"audience": everyone()})).await;
+    add(open, "Secret hollow", json!({"audience": only(&[world.b.id])})).await;
+    let muster = add(secret, "Muster field", json!({"audience": everyone()})).await;
+    add(
+        open,
+        "Plotted ground",
+        json!({"audience": everyone(), "groupId": hidden_group}),
+    )
+    .await;
+
+    let a = world.view(region, &world.a.cookie).await.unwrap();
+    assert_eq!(
+        a["derived"]["areas"],
+        json!([{"map": {"id": open, "title": "Vale map"}, "areaId": heartland, "label": "Vale heartland"}])
+    );
+    let text = a.to_string();
+    for word in ["Secret hollow", "Muster", "Plotted", "War map"] {
+        assert!(!text.contains(word), "{word} leaks: {text}");
+    }
+    let b = world.view(region, &world.b.cookie).await.unwrap();
+    assert_eq!(placed(&b, "areas"), ["Secret hollow", "Vale heartland"]);
+    let dm = world.view(region, &world.dm.cookie).await.unwrap();
+    assert_eq!(
+        placed(&dm, "areas"),
+        [
+            "Plotted ground",
+            "Secret hollow",
+            "Vale heartland",
+            "Muster field"
+        ]
+    );
+
+    // Revealing the war map shows its area at once, with no derive job in between.
+    world.app.state.derive.pause();
+    let response = patch(
+        &world,
+        &format!("/api/v1/maps/{secret}"),
+        json!({"audience": everyone()}),
+    )
+    .await;
+    assert_eq!(response.status(), StatusCode::OK);
+    let a = world.view(region, &world.a.cookie).await.unwrap();
+    assert_eq!(placed(&a, "areas"), ["Vale heartland", "Muster field"]);
+    assert_eq!(a["derived"]["areas"][1]["areaId"], muster.to_string());
+}
+
 #[tokio::test]
 async fn descriptions_hide_secrets_and_mentions_of_hidden_pages() {
     let world = World::new().await;
@@ -1191,6 +2099,22 @@ async fn viewing_as_a_player_shows_exactly_their_map() {
         .await;
     world
         .map_part(map, "pins", json!({"x": 2, "y": 2, "label": "Hidden"}))
+        .await;
+    world
+        .map_part(
+            map,
+            "areas",
+            json!({"shape": {"kind": "circle", "x": 50, "y": 50, "radius": 20}, "label": "A's grove",
+                   "audience": only(&[world.a.id])}),
+        )
+        .await;
+    world
+        .map_part(
+            map,
+            "areas",
+            json!({"shape": {"kind": "rectangle", "x": 100, "y": 100, "width": 20, "height": 20},
+                   "label": "Hidden field"}),
+        )
         .await;
     let own = world
         .app

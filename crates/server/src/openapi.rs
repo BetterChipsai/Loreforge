@@ -33,7 +33,7 @@ pub const SESSION_SCHEME: &str = "session";
         (name = "home", description = "The home screen: a player's feed or the DM's dashboard."),
         (name = "tags", description = "Tag management for DMs."),
         (name = "assets", description = "Uploaded images and their files."),
-        (name = "maps", description = "Maps, their floors, overlays, pin groups and pins, and their image files."),
+        (name = "maps", description = "Maps, their floors, overlays, pin groups, pins and areas, and their image files."),
         (name = "admin", description = "Instance settings, backups and the full export, for DMs."),
     ),
 )]

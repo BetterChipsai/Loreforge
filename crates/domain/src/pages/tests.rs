@@ -8,6 +8,7 @@ use uuid::Uuid;
 use super::*;
 use crate::accounts::Role;
 use crate::audience::Audience;
+use crate::maps::PlacementCandidate;
 use crate::richtext::{Profile, validate};
 use crate::universes::UniverseRecord;
 use crate::viewer::Viewer;
@@ -106,6 +107,7 @@ struct Fixture {
     backlinks: Vec<BacklinkCandidate>,
     mentions: Vec<MentionCandidate>,
     names: HashMap<Uuid, String>,
+    area_placements: Vec<PlacementCandidate>,
 }
 
 impl Fixture {
@@ -116,6 +118,7 @@ impl Fixture {
             backlinks: Vec::new(),
             mentions: Vec::new(),
             names: HashMap::from([(DM, "zqdmdisplayname".to_owned())]),
+            area_placements: Vec::new(),
         }
     }
 
@@ -132,6 +135,7 @@ impl Fixture {
             names: &self.names,
             depicting: &[],
             placements: &[],
+            area_placements: &self.area_placements,
             map_refs: &[],
             changed_at: None,
         };
@@ -247,11 +251,51 @@ fn a_tree_built_for_someone_else_is_refused() {
         names: &fixture.names,
         depicting: &[],
         placements: &[],
+        area_placements: &[],
         map_refs: &[],
         changed_at: None,
     };
     assert!(project_page(&player(A), &page, &ctx).is_none());
     assert!(project_tree(&player(A), &fixture.universe, &dm_tree).is_none());
+}
+
+#[test]
+fn derived_lists_the_areas_its_viewer_may_see() {
+    use crate::maps::MapCandidate;
+    let candidate = |id: u128, label: &str, audience: Audience| PlacementCandidate {
+        map: MapCandidate {
+            id: Uuid::from_u128(0x600),
+            title: "The Vale".into(),
+            audience: Audience::AllPlayers,
+            universe_audience: Audience::AllPlayers,
+            image: None,
+        },
+        part_id: Uuid::from_u128(id),
+        label: label.into(),
+        audience,
+        group: None,
+        floor: None,
+    };
+    let page = record(1, Audience::AllPlayers, doc(json!([])));
+    let mut fixture = Fixture::new(Audience::AllPlayers, vec![]);
+    fixture.area_placements = vec![
+        candidate(0x801, "zqforbonlyzq", Audience::players([B])),
+        candidate(0x802, "The mill", Audience::AllPlayers),
+    ];
+    let for_a = fixture.project(&player(A), &page).unwrap();
+    assert_eq!(
+        for_a["derived"],
+        json!({"areas": [{"map": {"id": Uuid::from_u128(0x600), "title": "The Vale"}, "areaId": Uuid::from_u128(0x802), "label": "The mill"}]})
+    );
+    assert!(!for_a.to_string().contains("zqforbonlyzq"));
+    let for_b = fixture.project(&player(B), &page).unwrap();
+    assert_eq!(for_b["derived"]["areas"].as_array().unwrap().len(), 2);
+
+    // Nothing visible: no `derived` at all, as if the page had no areas (hidden = empty).
+    fixture.area_placements.truncate(1);
+    let for_a = fixture.project(&player(A), &page).unwrap();
+    assert!(for_a.get("derived").is_none(), "{for_a}");
+    assert!(!for_a.to_string().contains(&Uuid::from_u128(0x801).to_string()));
 }
 
 #[test]

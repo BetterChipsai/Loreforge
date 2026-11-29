@@ -1,0 +1,12 @@
+{
+  "db_name": "SQLite",
+  "query": "INSERT INTO map_areas (id, map_id, shape, label, show_label, color, description, link_page_id,\n                                  link_map_id, floor_id, group_id, audience_kind, audience_players,\n                                  created_at, updated_at)\n           VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)",
+  "describe": {
+    "columns": [],
+    "parameters": {
+      "Right": 15
+    },
+    "nullable": []
+  },
+  "hash": "3530d119287bc5f70566503a975edddb0e13772ddbab570553beeeee95d0c2df"
+}

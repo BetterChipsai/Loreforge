@@ -126,6 +126,7 @@
       "layer": "Floors and overlays",
       "group": "Pin groups",
       "pin": "Pins",
+      "area": "Areas",
       "secretBlock": "Secret blocks in the description"
     },
     "thisMap": "This map: {{title}}",
@@ -137,7 +138,8 @@
       "map": "This is set for all players, but the universe narrows who sees it.",
       "layer": "This is set for all players, but the map or the universe still narrows who sees it.",
       "group": "This is set for all players, but the map or the universe still narrows who sees it.",
-      "pin": "This is set for all players, but its group, its floor, the map or the universe still narrows who sees it."
+      "pin": "This is set for all players, but its group, its floor, the map or the universe still narrows who sees it.",
+      "area": "This is set for all players, but its group, its floor, the map or the universe still narrows who sees it."
     }
   }
 }

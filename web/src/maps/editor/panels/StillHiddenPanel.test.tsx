@@ -9,7 +9,7 @@ import type { MapHidden, MapView } from '@/api/maps'
 import type { User } from '@/api/users'
 import { ALL_PLAYERS, DM_ONLY, playersAudience } from '@/lib/audience'
 
-import { dmMap, layer, pin } from './fixtures'
+import { area, dmMap, layer, pin } from './fixtures'
 import { StillHiddenPanel } from './StillHiddenPanel'
 
 const api = vi.hoisted(() => ({
@@ -17,6 +17,7 @@ const api = vi.hoisted(() => ({
   updateLayer: vi.fn(),
   updatePinGroup: vi.fn(),
   updatePin: vi.fn(),
+  updateArea: vi.fn(),
 }))
 vi.mock('@/api/maps', async (original) => ({ ...(await original<typeof import('@/api/maps')>()), ...api }))
 
@@ -104,6 +105,37 @@ describe('StillHiddenPanel', () => {
     await waitFor(() =>
       expect(api.updatePin).toHaveBeenCalledWith('p1', { audience: playersAudience(['mira']) }),
     )
+  })
+
+  it('lists areas after pins and reveals one through the area', async () => {
+    const reply = dmMap({ title: 'After' })
+    api.updateArea.mockResolvedValue(reply)
+    const { onChanged } = renderPanel(
+      dmMap(
+        { areas: [area('a1', 'Witchwood')] },
+        { stillHidden: [hidden('area', 'a1'), hidden('pin', 'p1', { label: 'Old tower' })] },
+      ),
+    )
+    const headings = screen.getAllByRole('heading', { level: 3 }).map((heading) => heading.textContent)
+    expect(headings).toEqual(['Pins', 'Areas'])
+    const areas = screen.getByRole('region', { name: 'Areas' })
+    // Without a label of its own, the item is named after the area.
+    expect(within(areas).getByText('Witchwood')).toBeInTheDocument()
+    await userEvent.click(within(areas).getByRole('button', { name: 'Reveal to all players' }))
+    await waitFor(() => expect(onChanged).toHaveBeenCalledWith(reply))
+    expect(api.updateArea).toHaveBeenCalledWith('a1', { audience: ALL_PLAYERS })
+    expect(api.updatePin).not.toHaveBeenCalled()
+  })
+
+  it('explains an area only its containers hide instead of offering a reveal', () => {
+    renderPanel(
+      dmMap({}, { stillHidden: [hidden('area', 'a2', { label: 'Stag meadows', audience: ALL_PLAYERS })] }),
+    )
+    const areas = screen.getByRole('region', { name: 'Areas' })
+    expect(
+      within(areas).getByText(/its group, its floor, the map or the universe still narrows/),
+    ).toBeInTheDocument()
+    expect(within(areas).queryByRole('button', { name: 'Reveal to all players' })).toBeNull()
   })
 
   it('selects a pin on the map', async () => {

@@ -112,7 +112,7 @@ describe('PinPanel', () => {
     await user.tab()
     expect(updatePin).toHaveBeenCalledTimes(1)
     expect(screen.getByRole('textbox', { name: 'Label' })).toHaveAccessibleDescription(
-      'Pin labels are 1–100 characters on one line.',
+      'Labels are 1–100 characters on one line.',
     )
   })
 
@@ -122,10 +122,8 @@ describe('PinPanel', () => {
     renderPanel(testPin('a', { label: 'Tower' }))
     const label = await screen.findByRole('textbox', { name: 'Label' })
     await user.type(label, '!{Enter}')
-    await waitFor(() =>
-      expect(label).toHaveAccessibleDescription('Pin labels are 1–100 characters on one line.'),
-    )
-    expect(screen.getByTestId('status')).toHaveTextContent('Pin labels are 1–100 characters')
+    await waitFor(() => expect(label).toHaveAccessibleDescription('Labels are 1–100 characters on one line.'))
+    expect(screen.getByTestId('status')).toHaveTextContent('Labels are 1–100 characters')
   })
 
   it('shows the label on the map or not', async () => {

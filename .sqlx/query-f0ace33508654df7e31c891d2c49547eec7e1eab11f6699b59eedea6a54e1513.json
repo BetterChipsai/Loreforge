@@ -1,0 +1,12 @@
+{
+  "db_name": "SQLite",
+  "query": "DELETE FROM map_areas WHERE map_id = ?",
+  "describe": {
+    "columns": [],
+    "parameters": {
+      "Right": 1
+    },
+    "nullable": []
+  },
+  "hash": "f0ace33508654df7e31c891d2c49547eec7e1eab11f6699b59eedea6a54e1513"
+}

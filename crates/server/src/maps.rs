@@ -670,11 +670,15 @@ async fn swap_in(
         && previous.layer_id.is_none()
         && (previous.width, previous.height) != (width, height)
     {
-        // A base image of another size: pins keep their relative positions, the scale (distance
-        // per pixel) follows the new pixels, and the default view (in the old image's pixels) is
-        // dropped.
+        // A base image of another size: pins and areas keep their relative positions (a circle's
+        // radius scales by √(fx·fy), ADR-134), the scale (distance per pixel) follows the new
+        // pixels, and the default view (in the old image's pixels) is dropped.
         #[allow(clippy::cast_precision_loss)]
         let factor = |new: i64, old: i64| new as f64 / old as f64;
+        let old_size = (
+            u32::try_from(previous.width).map_err(ApiError::internal)?,
+            u32::try_from(previous.height).map_err(ApiError::internal)?,
+        );
         repo::scale_pins(
             &mut tx,
             row.map_id,
@@ -682,10 +686,7 @@ async fn swap_in(
             factor(height, previous.height),
         )
         .await?;
-        let old_size = (
-            u32::try_from(previous.width).map_err(ApiError::internal)?,
-            u32::try_from(previous.height).map_err(ApiError::internal)?,
-        );
+        repo::scale_areas(&mut tx, row.map_id, old_size, (built.width, built.height)).await?;
         let scale = repo::find(&mut *tx, row.map_id)
             .await?
             .ok_or_else(|| ApiError::internal("the map of a swapped image is gone"))?

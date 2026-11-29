@@ -1,0 +1,170 @@
+{
+  "db_name": "SQLite",
+  "query": "SELECT a.id AS \"id: Uuid\", a.map_id AS \"map_id: Uuid\", a.shape, a.label,\n                  a.show_label AS \"show_label: bool\", a.color, a.description,\n                  a.link_page_id AS \"link_page_id?: Uuid\", a.link_map_id AS \"link_map_id?: Uuid\",\n                  a.floor_id AS \"floor_id?: Uuid\", a.group_id AS \"group_id?: Uuid\", a.audience_kind,\n                  a.audience_players\n           FROM map_areas a\n           LEFT JOIN pin_groups g ON g.id = a.group_id\n           LEFT JOIN map_layers f ON f.id = a.floor_id\n           WHERE a.map_id = ?3\n             AND (?1 OR (\n                 (a.audience_kind = 'all' OR (a.audience_kind = 'players'\n                     AND EXISTS (SELECT 1 FROM json_each(a.audience_players) WHERE value = ?2)))\n                 AND (a.group_id IS NULL OR g.audience_kind = 'all' OR (g.audience_kind = 'players'\n                     AND EXISTS (SELECT 1 FROM json_each(g.audience_players) WHERE value = ?2)))\n                 AND (a.floor_id IS NULL OR (f.kind = 'floor' AND (f.audience_kind = 'all'\n                     OR (f.audience_kind = 'players'\n                         AND EXISTS (SELECT 1 FROM json_each(f.audience_players) WHERE value = ?2)))))))\n           ORDER BY a.id",
+  "describe": {
+    "columns": [
+      {
+        "name": "id: Uuid",
+        "ordinal": 0,
+        "type_info": "Blob",
+        "origin": {
+          "Table": {
+            "table": "map_areas",
+            "name": "id"
+          }
+        }
+      },
+      {
+        "name": "map_id: Uuid",
+        "ordinal": 1,
+        "type_info": "Blob",
+        "origin": {
+          "Table": {
+            "table": "map_areas",
+            "name": "map_id"
+          }
+        }
+      },
+      {
+        "name": "shape",
+        "ordinal": 2,
+        "type_info": "Text",
+        "origin": {
+          "Table": {
+            "table": "map_areas",
+            "name": "shape"
+          }
+        }
+      },
+      {
+        "name": "label",
+        "ordinal": 3,
+        "type_info": "Text",
+        "origin": {
+          "Table": {
+            "table": "map_areas",
+            "name": "label"
+          }
+        }
+      },
+      {
+        "name": "show_label: bool",
+        "ordinal": 4,
+        "type_info": "Integer",
+        "origin": {
+          "Table": {
+            "table": "map_areas",
+            "name": "show_label"
+          }
+        }
+      },
+      {
+        "name": "color",
+        "ordinal": 5,
+        "type_info": "Text",
+        "origin": {
+          "Table": {
+            "table": "map_areas",
+            "name": "color"
+          }
+        }
+      },
+      {
+        "name": "description",
+        "ordinal": 6,
+        "type_info": "Text",
+        "origin": {
+          "Table": {
+            "table": "map_areas",
+            "name": "description"
+          }
+        }
+      },
+      {
+        "name": "link_page_id?: Uuid",
+        "ordinal": 7,
+        "type_info": "Blob",
+        "origin": {
+          "Table": {
+            "table": "map_areas",
+            "name": "link_page_id"
+          }
+        }
+      },
+      {
+        "name": "link_map_id?: Uuid",
+        "ordinal": 8,
+        "type_info": "Blob",
+        "origin": {
+          "Table": {
+            "table": "map_areas",
+            "name": "link_map_id"
+          }
+        }
+      },
+      {
+        "name": "floor_id?: Uuid",
+        "ordinal": 9,
+        "type_info": "Blob",
+        "origin": {
+          "Table": {
+            "table": "map_areas",
+            "name": "floor_id"
+          }
+        }
+      },
+      {
+        "name": "group_id?: Uuid",
+        "ordinal": 10,
+        "type_info": "Blob",
+        "origin": {
+          "Table": {
+            "table": "map_areas",
+            "name": "group_id"
+          }
+        }
+      },
+      {
+        "name": "audience_kind",
+        "ordinal": 11,
+        "type_info": "Text",
+        "origin": {
+          "Table": {
+            "table": "map_areas",
+            "name": "audience_kind"
+          }
+        }
+      },
+      {
+        "name": "audience_players",
+        "ordinal": 12,
+        "type_info": "Text",
+        "origin": {
+          "Table": {
+            "table": "map_areas",
+            "name": "audience_players"
+          }
+        }
+      }
+    ],
+    "parameters": {
+      "Right": 3
+    },
+    "nullable": [
+      false,
+      false,
+      false,
+      false,
+      false,
+      true,
+      true,
+      true,
+      true,
+      true,
+      true,
+      false,
+      true
+    ]
+  },
+  "hash": "1e7a170b05fab92b09af32417e004ed9af0b222fd6e53fa1dfe6f42dcdcd18b3"
+}

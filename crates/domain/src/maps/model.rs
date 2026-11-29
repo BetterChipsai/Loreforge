@@ -151,6 +151,33 @@ pub enum PinLink {
     Map(Uuid),
 }
 
+/// A point in base-image pixels, origin top-left.
+#[derive(Debug, Clone, Copy, PartialEq, Serialize, Deserialize)]
+#[cfg_attr(feature = "openapi", derive(utoipa::ToSchema))]
+#[serde(rename_all = "camelCase", deny_unknown_fields)]
+pub struct MapPoint {
+    pub x: f64,
+    pub y: f64,
+}
+
+/// The outline of an area (ADR-134), in base-image pixels with the origin at the top left. The
+/// whole shape lies on the image, and its bounding box is at least 1 px wide and 1 px high.
+#[derive(Debug, Clone, PartialEq, Serialize, Deserialize)]
+#[cfg_attr(feature = "openapi", derive(utoipa::ToSchema))]
+#[serde(tag = "kind", rename_all = "camelCase", deny_unknown_fields)]
+pub enum AreaShape {
+    /// 3–500 corners in drawing order, not all on one line; the last joins the first. It may cross
+    /// itself (drawn even-odd).
+    Polygon {
+        #[cfg_attr(feature = "openapi", schema(min_items = 3, max_items = 500))]
+        points: Vec<MapPoint>,
+    },
+    /// Axis-aligned: the top-left corner and the size, each side at least 1 px.
+    Rectangle { x: f64, y: f64, width: f64, height: f64 },
+    /// The centre and the radius, at least 0.5 px; the whole circle lies on the image.
+    Circle { x: f64, y: f64, radius: f64 },
+}
+
 /// The processing state of a map or layer image.
 #[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize)]
 #[cfg_attr(feature = "openapi", derive(utoipa::ToSchema))]
@@ -248,6 +275,26 @@ pub struct PinRecord {
     pub description: Option<Doc>,
     pub link: Option<PinLink>,
     /// `None`: the pin sits on the base image.
+    pub floor: Option<Uuid>,
+    pub group: Option<Uuid>,
+    pub audience: Audience,
+}
+
+/// A region of a map drawn as a polygon, a rectangle or a circle (ADR-134). Everything else works
+/// like a pin, without an icon.
+#[derive(Debug, Clone, PartialEq)]
+pub struct AreaRecord {
+    pub id: Uuid,
+    pub map: Uuid,
+    pub shape: AreaShape,
+    pub label: String,
+    pub show_label: bool,
+    /// `None`: the group's, or the default.
+    pub color: Option<PinColor>,
+    /// Pin-description profile (paragraphs, emphasis, links, mentions).
+    pub description: Option<Doc>,
+    pub link: Option<PinLink>,
+    /// `None`: the area lies on the base image.
     pub floor: Option<Uuid>,
     pub group: Option<Uuid>,
     pub audience: Audience,

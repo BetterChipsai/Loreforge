@@ -242,6 +242,27 @@ pub const EXPORTED: &[ExportedTable] = &[
         skipped: &[],
     },
     ExportedTable {
+        name: "map_areas",
+        columns: &[
+            "id",
+            "map_id",
+            "shape",
+            "label",
+            "show_label",
+            "color",
+            "description",
+            "link_page_id",
+            "link_map_id",
+            "floor_id",
+            "group_id",
+            "audience_kind",
+            "audience_players",
+            "created_at",
+            "updated_at",
+        ],
+        skipped: &[],
+    },
+    ExportedTable {
         name: "map_images",
         columns: &[
             "id",

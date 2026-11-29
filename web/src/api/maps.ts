@@ -23,6 +23,11 @@ export type PinLink = components['schemas']['PinLink']
 export type PinIcon = components['schemas']['PinIcon']
 export type PinColor = components['schemas']['PinColor']
 export type PinPlacement = components['schemas']['PinPlacementView']
+export type AreaView = components['schemas']['AreaView']
+export type AreaDm = components['schemas']['AreaDmView']
+export type AreaShape = components['schemas']['AreaShape']
+export type MapPoint = components['schemas']['MapPoint']
+export type AreaPlacement = components['schemas']['AreaPlacementView']
 export type CreateMapRequest = components['schemas']['CreateMapRequest']
 export type UpdateMapRequest = components['schemas']['UpdateMapRequest']
 export type CreateLayerRequest = components['schemas']['CreateLayerRequest']
@@ -32,6 +37,9 @@ export type UpdatePinGroupRequest = components['schemas']['UpdatePinGroupRequest
 export type CreatePinRequest = components['schemas']['CreatePinRequest']
 export type UpdatePinRequest = components['schemas']['UpdatePinRequest']
 export type UpdatePinsRequest = components['schemas']['UpdatePinsRequest']
+export type CreateAreaRequest = components['schemas']['CreateAreaRequest']
+export type UpdateAreaRequest = components['schemas']['UpdateAreaRequest']
+export type UpdateAreasRequest = components['schemas']['UpdateAreasRequest']
 
 /**
  * Map queries (SPEC §8). Like content queries, keys start with `['v', viewer]` and requests carry
@@ -183,3 +191,18 @@ export const updatePin = (id: string, body: UpdatePinRequest) =>
 
 export const deletePin = (id: string) =>
   unwrap(fetchClient.DELETE('/api/v1/pins/{id}', { params: { path: { id } } }))
+
+/** Adds an area: a polygon, a rectangle or a circle in base-image pixels (ADR-134). */
+export const createArea = (mapId: string, body: CreateAreaRequest) =>
+  unwrap(fetchClient.POST('/api/v1/maps/{id}/areas', { params: { path: { id: mapId } }, body }))
+
+/** Changes many areas at once: their group, their audience (bulk reveal), or both. */
+export const updateAreas = (mapId: string, body: UpdateAreasRequest) =>
+  unwrap(fetchClient.PATCH('/api/v1/maps/{id}/areas', { params: { path: { id: mapId } }, body }))
+
+/** Changes an area; a shape replaces the whole shape. */
+export const updateArea = (id: string, body: UpdateAreaRequest) =>
+  unwrap(fetchClient.PATCH('/api/v1/areas/{id}', { params: { path: { id } }, body }))
+
+export const deleteArea = (id: string) =>
+  unwrap(fetchClient.DELETE('/api/v1/areas/{id}', { params: { path: { id } } }))

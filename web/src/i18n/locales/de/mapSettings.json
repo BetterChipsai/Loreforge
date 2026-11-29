@@ -126,6 +126,7 @@
       "layer": "Ebenen und Überlagerungen",
       "group": "Pin-Gruppen",
       "pin": "Pins",
+      "area": "Gebiete",
       "secretBlock": "Geheime Abschnitte in der Beschreibung"
     },
     "thisMap": "Diese Karte: {{title}}",
@@ -137,7 +138,8 @@
       "map": "Das ist für alle Spieler freigegeben, aber das Universum schränkt ein, wer es sieht.",
       "layer": "Das ist für alle Spieler freigegeben, aber die Karte oder das Universum schränkt noch ein, wer es sieht.",
       "group": "Das ist für alle Spieler freigegeben, aber die Karte oder das Universum schränkt noch ein, wer es sieht.",
-      "pin": "Das ist für alle Spieler freigegeben, aber Gruppe, Ebene, Karte oder Universum schränken noch ein, wer es sieht."
+      "pin": "Das ist für alle Spieler freigegeben, aber Gruppe, Ebene, Karte oder Universum schränken noch ein, wer es sieht.",
+      "area": "Das ist für alle Spieler freigegeben, aber Gruppe, Ebene, Karte oder Universum schränken noch ein, wer es sieht."
     }
   }
 }

@@ -1,14 +1,14 @@
-//! Map storage (SPEC §8): maps, layers, pin groups, pins and map images.
+//! Map storage (SPEC §8): maps, layers, pin groups, pins, areas (ADR-134) and map images.
 //!
 //! Reads for a viewer carry the whole visibility predicate in SQL (universe ∩ map, ∩ layer for
-//! layers and their images, ∩ group ∩ floor for pins), and the domain checks every row again
-//! (ADR-016). DMs get every row.
+//! layers and their images, ∩ group ∩ floor for pins and areas), and the domain checks every row
+//! again (ADR-016). DMs get every row.
 
 use loreforge_domain::assets::ImageFormat;
 use loreforge_domain::audience::Audience;
 use loreforge_domain::maps::{
-    ImageStatus, LayerKind, LayerRecord, MapCandidate, MapImageRecord, MapRecord, MapScale, MapViewport,
-    PinColor, PinGroupRecord, PinIcon, PinLink, PinRecord, PlacementCandidate,
+    AreaRecord, AreaShape, ImageStatus, LayerKind, LayerRecord, MapCandidate, MapImageRecord, MapRecord,
+    MapScale, MapViewport, PinColor, PinGroupRecord, PinIcon, PinLink, PinRecord, PlacementCandidate,
 };
 use loreforge_domain::richtext::{Doc, Profile, validate};
 use serde_json::Value;
@@ -235,14 +235,19 @@ pub async fn touch_map(conn: &mut SqliteConnection, id: Uuid, by: Uuid, now: i64
     Ok(())
 }
 
-/// Deletes a map with its layers, groups, pins and image rows; pins elsewhere that linked to it
-/// lose their link. Returns the ids of its images, whose files the caller removes.
+/// Deletes a map with its layers, groups, pins, areas and image rows; pins and areas elsewhere
+/// that linked to it lose their link. Returns the ids of its images, whose files the caller
+/// removes.
 pub async fn delete_map(conn: &mut SqliteConnection, id: Uuid) -> Result<Option<Vec<Uuid>>, sqlx::Error> {
     let images = sqlx::query_scalar!(r#"SELECT id AS "id: Uuid" FROM map_images WHERE map_id = ?"#, id)
         .fetch_all(&mut *conn)
         .await?;
-    // Pins first: a pin's group reference has no cascade (deleting a group alone narrows its pins).
+    // Pins and areas first: their group reference has no cascade (deleting a group alone narrows
+    // them).
     sqlx::query!("DELETE FROM pins WHERE map_id = ?", id)
+        .execute(&mut *conn)
+        .await?;
+    sqlx::query!("DELETE FROM map_areas WHERE map_id = ?", id)
         .execute(&mut *conn)
         .await?;
     let deleted = sqlx::query!("DELETE FROM maps WHERE id = ?", id)
@@ -468,8 +473,8 @@ pub async fn update_layer(conn: &mut SqliteConnection, layer: &LayerRecord) -> R
     Ok(())
 }
 
-/// Deletes a layer; a floor takes its pins with it. Returns its image ids, whose files the caller
-/// removes.
+/// Deletes a layer; a floor takes its pins and areas with it. Returns its image ids, whose files
+/// the caller removes.
 pub async fn delete_layer(conn: &mut SqliteConnection, id: Uuid) -> Result<Vec<Uuid>, sqlx::Error> {
     let images = sqlx::query_scalar!(
         r#"SELECT id AS "id: Uuid" FROM map_images WHERE layer_id = ?"#,
@@ -478,6 +483,9 @@ pub async fn delete_layer(conn: &mut SqliteConnection, id: Uuid) -> Result<Vec<U
     .fetch_all(&mut *conn)
     .await?;
     sqlx::query!("DELETE FROM pins WHERE floor_id = ?", id)
+        .execute(&mut *conn)
+        .await?;
+    sqlx::query!("DELETE FROM map_areas WHERE floor_id = ?", id)
         .execute(&mut *conn)
         .await?;
     sqlx::query!("DELETE FROM map_layers WHERE id = ?", id)
@@ -846,6 +854,217 @@ pub async fn scale_pins(conn: &mut SqliteConnection, map: Uuid, x: f64, y: f64) 
     Ok(())
 }
 
+/// A shape as stored: its wire JSON (ADR-134).
+pub fn store_shape(shape: &AreaShape) -> String {
+    serde_json::to_string(shape).expect("a shape serializes")
+}
+
+/// A stored shape, read strictly like a stored audience (ADR-013): a row that doesn't parse is a
+/// bug, not something to work around (ADR-134).
+pub fn read_shape(text: &str) -> Result<AreaShape, ApiError> {
+    serde_json::from_str(text).map_err(ApiError::internal)
+}
+
+#[derive(Debug)]
+pub struct AreaRow {
+    pub id: Uuid,
+    pub map_id: Uuid,
+    pub shape: String,
+    pub label: String,
+    pub show_label: bool,
+    pub color: Option<String>,
+    pub description: Option<String>,
+    pub link_page_id: Option<Uuid>,
+    pub link_map_id: Option<Uuid>,
+    pub floor_id: Option<Uuid>,
+    pub group_id: Option<Uuid>,
+    pub audience_kind: String,
+    pub audience_players: Option<String>,
+}
+
+impl AreaRow {
+    pub fn into_record(self) -> Result<AreaRecord, ApiError> {
+        Ok(AreaRecord {
+            id: self.id,
+            map: self.map_id,
+            shape: read_shape(&self.shape)?,
+            label: self.label,
+            show_label: self.show_label,
+            color: parse_color(self.color)?,
+            description: stored_doc(self.description.as_deref(), Profile::PinDescription)?,
+            link: stored_link(self.link_page_id, self.link_map_id),
+            floor: self.floor_id,
+            group: self.group_id,
+            audience: audience::load(&self.audience_kind, self.audience_players.as_deref())?,
+        })
+    }
+}
+
+/// A map's areas: all for DMs; for players those admitted by area, group and floor (the caller
+/// has checked the map). An area whose group or floor row is gone is left out.
+pub async fn areas(
+    exec: impl SqliteExecutor<'_>,
+    viewer: &ViewerKey,
+    map: Uuid,
+) -> Result<Vec<AreaRow>, sqlx::Error> {
+    sqlx::query_as!(
+        AreaRow,
+        r#"SELECT a.id AS "id: Uuid", a.map_id AS "map_id: Uuid", a.shape, a.label,
+                  a.show_label AS "show_label: bool", a.color, a.description,
+                  a.link_page_id AS "link_page_id?: Uuid", a.link_map_id AS "link_map_id?: Uuid",
+                  a.floor_id AS "floor_id?: Uuid", a.group_id AS "group_id?: Uuid", a.audience_kind,
+                  a.audience_players
+           FROM map_areas a
+           LEFT JOIN pin_groups g ON g.id = a.group_id
+           LEFT JOIN map_layers f ON f.id = a.floor_id
+           WHERE a.map_id = ?3
+             AND (?1 OR (
+                 (a.audience_kind = 'all' OR (a.audience_kind = 'players'
+                     AND EXISTS (SELECT 1 FROM json_each(a.audience_players) WHERE value = ?2)))
+                 AND (a.group_id IS NULL OR g.audience_kind = 'all' OR (g.audience_kind = 'players'
+                     AND EXISTS (SELECT 1 FROM json_each(g.audience_players) WHERE value = ?2)))
+                 AND (a.floor_id IS NULL OR (f.kind = 'floor' AND (f.audience_kind = 'all'
+                     OR (f.audience_kind = 'players'
+                         AND EXISTS (SELECT 1 FROM json_each(f.audience_players) WHERE value = ?2)))))))
+           ORDER BY a.id"#,
+        viewer.is_dm,
+        viewer.player,
+        map
+    )
+    .fetch_all(exec)
+    .await
+}
+
+pub async fn find_area(exec: impl SqliteExecutor<'_>, id: Uuid) -> Result<Option<AreaRow>, sqlx::Error> {
+    sqlx::query_as!(
+        AreaRow,
+        r#"SELECT id AS "id: Uuid", map_id AS "map_id: Uuid", shape, label, show_label AS "show_label: bool",
+                  color, description, link_page_id AS "link_page_id?: Uuid",
+                  link_map_id AS "link_map_id?: Uuid", floor_id AS "floor_id?: Uuid",
+                  group_id AS "group_id?: Uuid", audience_kind, audience_players
+           FROM map_areas WHERE id = ?"#,
+        id
+    )
+    .fetch_optional(exec)
+    .await
+}
+
+pub async fn insert_area(
+    conn: &mut SqliteConnection,
+    area: &AreaRecord,
+    now: i64,
+) -> Result<(), sqlx::Error> {
+    let stored = audience::store(&area.audience);
+    let shape = store_shape(&area.shape);
+    let description = store_doc(area.description.as_ref());
+    let (page, map) = link_columns(area.link);
+    let color = area.color.map(PinColor::key);
+    sqlx::query!(
+        r#"INSERT INTO map_areas (id, map_id, shape, label, show_label, color, description, link_page_id,
+                                  link_map_id, floor_id, group_id, audience_kind, audience_players,
+                                  created_at, updated_at)
+           VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)"#,
+        area.id,
+        area.map,
+        shape,
+        area.label,
+        area.show_label,
+        color,
+        description,
+        page,
+        map,
+        area.floor,
+        area.group,
+        stored.kind,
+        stored.players,
+        now,
+        now
+    )
+    .execute(conn)
+    .await?;
+    Ok(())
+}
+
+pub async fn update_area(
+    conn: &mut SqliteConnection,
+    area: &AreaRecord,
+    now: i64,
+) -> Result<(), sqlx::Error> {
+    let stored = audience::store(&area.audience);
+    let shape = store_shape(&area.shape);
+    let description = store_doc(area.description.as_ref());
+    let (page, map) = link_columns(area.link);
+    let color = area.color.map(PinColor::key);
+    sqlx::query!(
+        r#"UPDATE map_areas SET shape = ?, label = ?, show_label = ?, color = ?, description = ?,
+                  link_page_id = ?, link_map_id = ?, floor_id = ?, group_id = ?, audience_kind = ?,
+                  audience_players = ?, updated_at = ?
+           WHERE id = ?"#,
+        shape,
+        area.label,
+        area.show_label,
+        color,
+        description,
+        page,
+        map,
+        area.floor,
+        area.group,
+        stored.kind,
+        stored.players,
+        now,
+        area.id
+    )
+    .execute(conn)
+    .await?;
+    Ok(())
+}
+
+pub async fn delete_area(conn: &mut SqliteConnection, id: Uuid) -> Result<bool, sqlx::Error> {
+    let deleted = sqlx::query!("DELETE FROM map_areas WHERE id = ?", id)
+        .execute(conn)
+        .await?;
+    Ok(deleted.rows_affected() > 0)
+}
+
+/// Every area of a map, for writes that touch many (DMs only).
+pub async fn all_areas(exec: impl SqliteExecutor<'_>, map: Uuid) -> Result<Vec<AreaRow>, sqlx::Error> {
+    sqlx::query_as!(
+        AreaRow,
+        r#"SELECT id AS "id: Uuid", map_id AS "map_id: Uuid", shape, label, show_label AS "show_label: bool",
+                  color, description, link_page_id AS "link_page_id?: Uuid",
+                  link_map_id AS "link_map_id?: Uuid", floor_id AS "floor_id?: Uuid",
+                  group_id AS "group_id?: Uuid", audience_kind, audience_players
+           FROM map_areas WHERE map_id = ? ORDER BY id"#,
+        map
+    )
+    .fetch_all(exec)
+    .await
+}
+
+/// Reshapes every area of a map for a new base image of another size, `old` → `new` pixels, so
+/// that areas keep their relative place (ADR-134). Like `scale_pins`, it isn't an edit and leaves
+/// `updated_at` alone.
+pub async fn scale_areas(
+    conn: &mut SqliteConnection,
+    map: Uuid,
+    old: (u32, u32),
+    new: (u32, u32),
+) -> Result<(), ApiError> {
+    let rows = sqlx::query!(
+        r#"SELECT id AS "id: Uuid", shape FROM map_areas WHERE map_id = ? ORDER BY id"#,
+        map
+    )
+    .fetch_all(&mut *conn)
+    .await?;
+    for row in rows {
+        let shape = store_shape(&read_shape(&row.shape)?.rescaled(old, new));
+        sqlx::query!("UPDATE map_areas SET shape = ? WHERE id = ?", shape, row.id)
+            .execute(&mut *conn)
+            .await?;
+    }
+    Ok(())
+}
+
 /// A map part linking to a page, with what decides who may see it.
 #[derive(Debug)]
 pub struct PlacementRow {
@@ -941,6 +1160,48 @@ pub async fn placements(
                  AND (p.group_id IS NULL OR g.audience_kind = 'all' OR (g.audience_kind = 'players'
                      AND EXISTS (SELECT 1 FROM json_each(g.audience_players) WHERE value = ?2)))
                  AND (p.floor_id IS NULL OR (f.kind = 'floor' AND (f.audience_kind = 'all'
+                     OR (f.audience_kind = 'players'
+                         AND EXISTS (SELECT 1 FROM json_each(f.audience_players) WHERE value = ?2)))))))"#,
+        viewer.is_dm,
+        viewer.player,
+        page
+    )
+    .fetch_all(exec)
+    .await
+}
+
+/// Areas linking to `page` that the viewer may see (area ∩ group ∩ floor ∩ map ∩ universe).
+pub async fn area_placements(
+    exec: impl SqliteExecutor<'_>,
+    viewer: &ViewerKey,
+    page: Uuid,
+) -> Result<Vec<PlacementRow>, sqlx::Error> {
+    sqlx::query_as!(
+        PlacementRow,
+        r#"SELECT m.id AS "map_id: Uuid", m.title AS map_title, m.audience_kind AS map_audience_kind,
+                  m.audience_players AS map_audience_players,
+                  u.audience_kind AS universe_audience_kind, u.audience_players AS universe_audience_players,
+                  a.id AS "part_id: Uuid", a.label, a.audience_kind, a.audience_players,
+                  a.group_id AS "group_id?: Uuid", g.audience_kind AS "group_audience_kind?",
+                  g.audience_players AS "group_audience_players?",
+                  a.floor_id AS "floor_id?: Uuid", f.kind AS "floor_kind?", f.audience_kind AS "floor_audience_kind?",
+                  f.audience_players AS "floor_audience_players?"
+           FROM map_areas a
+           JOIN maps m ON m.id = a.map_id
+           JOIN universes u ON u.id = m.universe_id
+           LEFT JOIN pin_groups g ON g.id = a.group_id
+           LEFT JOIN map_layers f ON f.id = a.floor_id
+           WHERE a.link_page_id = ?3
+             AND (?1 OR (
+                 (u.audience_kind = 'all' OR (u.audience_kind = 'players'
+                     AND EXISTS (SELECT 1 FROM json_each(u.audience_players) WHERE value = ?2)))
+                 AND (m.audience_kind = 'all' OR (m.audience_kind = 'players'
+                     AND EXISTS (SELECT 1 FROM json_each(m.audience_players) WHERE value = ?2)))
+                 AND (a.audience_kind = 'all' OR (a.audience_kind = 'players'
+                     AND EXISTS (SELECT 1 FROM json_each(a.audience_players) WHERE value = ?2)))
+                 AND (a.group_id IS NULL OR g.audience_kind = 'all' OR (g.audience_kind = 'players'
+                     AND EXISTS (SELECT 1 FROM json_each(g.audience_players) WHERE value = ?2)))
+                 AND (a.floor_id IS NULL OR (f.kind = 'floor' AND (f.audience_kind = 'all'
                      OR (f.audience_kind = 'players'
                          AND EXISTS (SELECT 1 FROM json_each(f.audience_players) WHERE value = ?2)))))))"#,
         viewer.is_dm,
@@ -1281,4 +1542,50 @@ pub async fn live_images(exec: impl SqliteExecutor<'_>) -> Result<Vec<Uuid>, sql
     sqlx::query_scalar!(r#"SELECT id AS "id: Uuid" FROM map_images WHERE status != 'failed'"#)
         .fetch_all(exec)
         .await
+}
+
+#[cfg(test)]
+#[allow(clippy::unwrap_used)]
+mod tests {
+    use loreforge_domain::maps::{AreaShape, MapPoint};
+    use proptest::prelude::*;
+
+    use super::{read_shape, store_shape};
+
+    /// Any finite coordinate, including the long fractions rescaling and the browser produce.
+    fn coordinate() -> impl Strategy<Value = f64> {
+        prop_oneof![
+            proptest::num::f64::NORMAL | proptest::num::f64::SUBNORMAL | proptest::num::f64::ZERO,
+            (0.0..10_000.0_f64),
+            (0_u32..10_000).prop_map(f64::from),
+        ]
+    }
+
+    fn shape() -> impl Strategy<Value = AreaShape> {
+        prop_oneof![
+            proptest::collection::vec((coordinate(), coordinate()), 0..12).prop_map(|points| {
+                AreaShape::Polygon {
+                    points: points.into_iter().map(|(x, y)| MapPoint { x, y }).collect(),
+                }
+            }),
+            (coordinate(), coordinate(), coordinate(), coordinate())
+                .prop_map(|(x, y, width, height)| AreaShape::Rectangle { x, y, width, height }),
+            (coordinate(), coordinate(), coordinate()).prop_map(|(x, y, radius)| AreaShape::Circle {
+                x,
+                y,
+                radius
+            }),
+        ]
+    }
+
+    proptest! {
+        /// A stored shape reads back bit for bit (serde_json's `float_roundtrip`, ADR-134), so an
+        /// edit that leaves the shape alone never moves it.
+        #[test]
+        fn stored_shapes_read_back_exactly(shape in shape()) {
+            let read = read_shape(&store_shape(&shape)).unwrap();
+            prop_assert_eq!(&read, &shape);
+            prop_assert_eq!(store_shape(&read), store_shape(&shape));
+        }
+    }
 }

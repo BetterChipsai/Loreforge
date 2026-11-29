@@ -95,6 +95,27 @@ export interface paths {
         patch?: never;
         trace?: never;
     };
+    "/api/v1/areas/{id}": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get?: never;
+        put?: never;
+        post?: never;
+        /** Deletes an area. */
+        delete: operations["deleteArea"];
+        options?: never;
+        head?: never;
+        /**
+         * Changes an area; send only what changes. A shape replaces the whole shape, and its kind may
+         *     change. Reveal is an audience change like any other.
+         */
+        patch: operations["updateArea"];
+        trace?: never;
+    };
     "/api/v1/assets": {
         parameters: {
             query?: never;
@@ -454,7 +475,7 @@ export interface paths {
         get?: never;
         put?: never;
         post?: never;
-        /** Deletes a floor or overlay with its image. A floor's pins go with it. */
+        /** Deletes a floor or overlay with its image. A floor's pins and areas go with it. */
         delete: operations["deleteLayer"];
         options?: never;
         head?: never;
@@ -508,14 +529,35 @@ export interface paths {
         put?: never;
         post?: never;
         /**
-         * Deletes a map with its layers, groups, pins and images. Pins on other maps that led here lose
-         *     their link; map fields naming it read as empty.
+         * Deletes a map with its layers, groups, pins, areas and images. Pins and areas on other maps that
+         *     led here lose their link; map fields naming it read as empty.
          */
         delete: operations["deleteMap"];
         options?: never;
         head?: never;
         /** Changes a map; send only what changes. Reveal is an audience change like any other. */
         patch: operations["updateMap"];
+        trace?: never;
+    };
+    "/api/v1/maps/{id}/areas": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get?: never;
+        put?: never;
+        /**
+         * Adds an area: a polygon, a rectangle or a circle (ADR-134). The map needs its image first,
+         *     since areas lie on its pixels.
+         */
+        post: operations["createArea"];
+        delete?: never;
+        options?: never;
+        head?: never;
+        /** Changes many areas of a map at once: their group, their audience (bulk reveal), or both. */
+        patch: operations["updateAreas"];
         trace?: never;
     };
     "/api/v1/maps/{id}/groups": {
@@ -727,8 +769,8 @@ export interface paths {
         put?: never;
         post?: never;
         /**
-         * Deletes a pin group. Its pins stay, ungrouped, with their audiences narrowed by the group's, so
-         *     deleting a group never shows a pin to anyone new (INV-3).
+         * Deletes a pin group. Its pins and areas stay, ungrouped, with their audiences narrowed by the
+         *     group's, so deleting a group never shows a pin or an area to anyone new (INV-3).
          */
         delete: operations["deletePinGroup"];
         options?: never;
@@ -1136,6 +1178,78 @@ export interface components {
             id: string;
             displayName: string;
         };
+        /** @description What only DMs see about an area: the same as for a pin. */
+        AreaDmView: {
+            audience: components["schemas"]["Audience"];
+            /** @description area ∩ group ∩ floor ∩ map ∩ universe. */
+            effectiveAudience: components["schemas"]["Audience"];
+            link?: null | components["schemas"]["PinLink"];
+            linkStatus?: null | components["schemas"]["MentionStatus"];
+            /** @description Mentions in the description, with the same statuses. */
+            mentions?: components["schemas"]["MentionStatusView"][];
+        };
+        /** @description A visible area that links to a page, as that page lists it ("On maps"). */
+        AreaPlacementView: {
+            map: components["schemas"]["MapLinkView"];
+            /** Format: uuid */
+            areaId: string;
+            label: string;
+        };
+        /**
+         * @description The outline of an area (ADR-134), in base-image pixels with the origin at the top left. The
+         *     whole shape lies on the image, and its bounding box is at least 1 px wide and 1 px high.
+         */
+        AreaShape: {
+            points: components["schemas"]["MapPoint"][];
+            /** @enum {string} */
+            kind: "polygon";
+        } | {
+            /** Format: double */
+            x: number;
+            /** Format: double */
+            y: number;
+            /** Format: double */
+            width: number;
+            /** Format: double */
+            height: number;
+            /** @enum {string} */
+            kind: "rectangle";
+        } | {
+            /** Format: double */
+            x: number;
+            /** Format: double */
+            y: number;
+            /** Format: double */
+            radius: number;
+            /** @enum {string} */
+            kind: "circle";
+        };
+        /**
+         * @description An area the viewer can see (ADR-134): a part of the map drawn as a polygon, a rectangle or a
+         *     circle, which behaves like a pin.
+         */
+        AreaView: {
+            /** Format: uuid */
+            id: string;
+            shape: components["schemas"]["AreaShape"];
+            label: string;
+            showLabel: boolean;
+            color?: null | components["schemas"]["PinColor"];
+            description?: null | components["schemas"]["RichTextDoc"];
+            /**
+             * Format: uuid
+             * @description The floor it lies on; absent: the base image.
+             */
+            floorId?: string | null;
+            /**
+             * Format: uuid
+             * @description Its pin group, whose legend toggle shows and hides it too.
+             */
+            groupId?: string | null;
+            linkPage?: null | components["schemas"]["MentionTargetView"];
+            linkMap?: null | components["schemas"]["MapLinkView"];
+            dm?: null | components["schemas"]["AreaDmView"];
+        };
         /**
          * @description The two files kept for every asset.
          * @enum {string}
@@ -1341,6 +1455,24 @@ export interface components {
             /** @description "Other", with a free value. */
             other: string;
         };
+        CreateAreaRequest: {
+            /** @description Base-image pixels, origin top-left; the whole shape lies on the base image. */
+            shape: components["schemas"]["AreaShape"];
+            label: string;
+            /** @description Defaults to on. */
+            showLabel?: boolean | null;
+            color?: null | components["schemas"]["PinColor"];
+            description?: null | components["schemas"]["RichTextDoc"];
+            link?: null | components["schemas"]["PinLink"];
+            /**
+             * Format: uuid
+             * @description A floor of this map; absent: the base image.
+             */
+            floorId?: string | null;
+            /** Format: uuid */
+            groupId?: string | null;
+            audience?: null | components["schemas"]["Audience"];
+        };
         CreateInviteRequest: {
             presetDisplayName?: string | null;
         };
@@ -1497,6 +1629,8 @@ export interface components {
             maps?: components["schemas"]["MapLinkView"][];
             /** @description Visible pins linking to the page ("On maps"), by map and label. */
             pins?: components["schemas"]["PinPlacementView"][];
+            /** @description Visible areas linking to the page ("On maps"), by map and label. */
+            areas?: components["schemas"]["AreaPlacementView"][];
         };
         /** @enum {string} */
         DiffKind: "unchanged" | "added" | "removed";
@@ -1514,7 +1648,7 @@ export interface components {
              * @description Stable machine-readable code, e.g. `not_found`. Clients localize by code.
              * @enum {string}
              */
-            code: "not_found" | "method_not_allowed" | "unauthenticated" | "forbidden" | "csrf_rejected" | "invalid_credentials" | "rate_limited" | "busy" | "internal" | "unavailable" | "unsupported_media_type" | "invalid_json" | "invalid_body" | "payload_too_large" | "invalid_username" | "invalid_display_name" | "invalid_password" | "invalid_setup_token" | "already_set_up" | "username_taken" | "wrong_password" | "last_dm" | "user_inactive" | "reset_invalid" | "invite_invalid" | "invalid_title" | "invalid_summary" | "invalid_tag" | "invalid_universe_name" | "rich_text_invalid" | "rich_text_unsafe_link" | "rich_text_too_large" | "version_conflict" | "invalid_parent" | "invalid_universe" | "invalid_home_page" | "unknown_player" | "universe_not_empty" | "restore_widens" | "tag_exists" | "invalid_query" | "invalid_sheet" | "invalid_text" | "invalid_number" | "unknown_option" | "invalid_list" | "invalid_date" | "invalid_relation_page" | "relation_to_self" | "relation_source_kind" | "relation_target_kind" | "relation_target_rule" | "relation_cardinality" | "relation_exists" | "invalid_relation_label" | "invalid_descriptor" | "invalid_attitude" | "invalid_note" | "invalid_image" | "unknown_asset" | "invalid_upload" | "upload_too_large" | "unsupported_image" | "image_too_large" | "image_needs_too_much_memory" | "invalid_map_name" | "invalid_pin_label" | "invalid_base_label" | "invalid_position" | "invalid_opacity" | "invalid_scale" | "invalid_view" | "invalid_depicts" | "invalid_floor" | "invalid_group" | "invalid_link" | "invalid_order" | "invalid_pin_selection" | "map_has_no_image" | "unknown_map" | "map_image_too_large" | "map_image_interrupted" | "download_in_progress" | "view_as_not_allowed" | "view_as_invalid" | "view_as_read_only";
+            code: "not_found" | "method_not_allowed" | "unauthenticated" | "forbidden" | "csrf_rejected" | "invalid_credentials" | "rate_limited" | "busy" | "internal" | "unavailable" | "unsupported_media_type" | "invalid_json" | "invalid_body" | "payload_too_large" | "invalid_username" | "invalid_display_name" | "invalid_password" | "invalid_setup_token" | "already_set_up" | "username_taken" | "wrong_password" | "last_dm" | "user_inactive" | "reset_invalid" | "invite_invalid" | "invalid_title" | "invalid_summary" | "invalid_tag" | "invalid_universe_name" | "rich_text_invalid" | "rich_text_unsafe_link" | "rich_text_too_large" | "version_conflict" | "invalid_parent" | "invalid_universe" | "invalid_home_page" | "unknown_player" | "universe_not_empty" | "restore_widens" | "tag_exists" | "invalid_query" | "invalid_sheet" | "invalid_text" | "invalid_number" | "unknown_option" | "invalid_list" | "invalid_date" | "invalid_relation_page" | "relation_to_self" | "relation_source_kind" | "relation_target_kind" | "relation_target_rule" | "relation_cardinality" | "relation_exists" | "invalid_relation_label" | "invalid_descriptor" | "invalid_attitude" | "invalid_note" | "invalid_image" | "unknown_asset" | "invalid_upload" | "upload_too_large" | "unsupported_image" | "image_too_large" | "image_needs_too_much_memory" | "invalid_map_name" | "invalid_pin_label" | "invalid_base_label" | "invalid_position" | "invalid_opacity" | "invalid_scale" | "invalid_view" | "invalid_shape" | "invalid_depicts" | "invalid_floor" | "invalid_group" | "invalid_link" | "invalid_order" | "invalid_pin_selection" | "invalid_area_selection" | "map_has_no_image" | "unknown_map" | "map_image_too_large" | "map_image_interrupted" | "download_in_progress" | "view_as_not_allowed" | "view_as_invalid" | "view_as_read_only";
             /** @description Short English description. Never contains internals. */
             message: string;
             /** @description For validation errors: the request field at fault (camelCase). */
@@ -1836,7 +1970,7 @@ export interface components {
             stillHidden: components["schemas"]["MapHiddenView"][];
         };
         /** @enum {string} */
-        MapHiddenKind: "map" | "layer" | "group" | "pin" | "secretBlock";
+        MapHiddenKind: "map" | "layer" | "group" | "pin" | "area" | "secretBlock";
         /**
          * @description A part of the map that not every player can see (the DM's "Still hidden" list). Parts that
          *     merely inherit a narrower container are left out: the container is listed.
@@ -1845,7 +1979,7 @@ export interface components {
             kind: components["schemas"]["MapHiddenKind"];
             /** Format: uuid */
             id: string;
-            /** @description The layer's or group's name, the pin's label, or the secret block's label. */
+            /** @description The layer's or group's name, the pin's or area's label, or the secret block's label. */
             label?: string | null;
             /** @description The start of a hidden secret block's text. */
             excerpt?: string | null;
@@ -1884,11 +2018,18 @@ export interface components {
             id: string;
             title: string;
         };
-        /** @description The reply to adding a layer, group or pin: its id, and the map as the DM now sees it. */
+        /** @description The reply to adding a layer, group, pin or area: its id, and the map as the DM now sees it. */
         MapPartCreated: {
             /** Format: uuid */
             id: string;
             map: components["schemas"]["MapView"];
+        };
+        /** @description A point in base-image pixels, origin top-left. */
+        MapPoint: {
+            /** Format: double */
+            x: number;
+            /** Format: double */
+            y: number;
         };
         /**
          * Format: uuid
@@ -1933,6 +2074,8 @@ export interface components {
             /** @description Pin groups the viewer can see, in order. */
             groups?: components["schemas"]["PinGroupView"][];
             pins?: components["schemas"]["PinView"][];
+            /** @description Areas the viewer can see, by id (the web app picks the drawing order). */
+            areas?: components["schemas"]["AreaView"][];
             /** @description Pages mentioned in the visible descriptions that the viewer can see, for previews. */
             mentions?: components["schemas"]["MentionTargetView"][];
             dm?: null | components["schemas"]["MapDmView"];
@@ -2716,6 +2859,29 @@ export interface components {
         UpdateAccountRequest: {
             displayName: string;
         };
+        UpdateAreaRequest: {
+            shape?: null | components["schemas"]["AreaShape"];
+            label?: string | null;
+            showLabel?: boolean | null;
+            color?: null | components["schemas"]["PinColor"];
+            description?: null | components["schemas"]["RichTextDoc"];
+            link?: null | components["schemas"]["PinLink"];
+            /** Format: uuid */
+            floorId?: string | null;
+            /** Format: uuid */
+            groupId?: string | null;
+            audience?: null | components["schemas"]["Audience"];
+        };
+        UpdateAreasRequest: {
+            /** @description Areas of this map (1–1000). */
+            areaIds: string[];
+            /**
+             * Format: uuid
+             * @description Moves every area into this group; `null` ungroups them.
+             */
+            groupId?: string | null;
+            audience?: null | components["schemas"]["Audience"];
+        };
         UpdateLayerRequest: {
             name?: string | null;
             audience?: null | components["schemas"]["Audience"];
@@ -3199,6 +3365,161 @@ export interface operations {
             };
             /** @description Only DMs administer the instance. */
             403: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorEnvelope"];
+                };
+            };
+        };
+    };
+    deleteArea: {
+        parameters: {
+            query?: never;
+            header?: {
+                /** @description DMs only: the id of an active player to view the wiki as. Requests become read-only. */
+                "X-View-As"?: string;
+            };
+            path: {
+                /** @description Area id */
+                id: string;
+            };
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description The changed map. */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["MapView"];
+                };
+            };
+            /** @description `X-View-As` was sent by someone who isn't a DM, or doesn't name an active player. */
+            400: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorEnvelope"];
+                };
+            };
+            /** @description Not signed in, or the session has ended. */
+            401: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorEnvelope"];
+                };
+            };
+            /** @description Only DMs change maps. Also: The request did not come from this site (its Origin doesn't match PUBLIC_URL), or a DM viewing as a player tried to change something (view-as is read-only). */
+            403: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorEnvelope"];
+                };
+            };
+            /** @description No such area. */
+            404: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorEnvelope"];
+                };
+            };
+        };
+    };
+    updateArea: {
+        parameters: {
+            query?: never;
+            header?: {
+                /** @description DMs only: the id of an active player to view the wiki as. Requests become read-only. */
+                "X-View-As"?: string;
+            };
+            path: {
+                /** @description Area id */
+                id: string;
+            };
+            cookie?: never;
+        };
+        requestBody: {
+            content: {
+                "application/json": components["schemas"]["UpdateAreaRequest"];
+            };
+        };
+        responses: {
+            /** @description The changed map. */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["MapView"];
+                };
+            };
+            /** @description The request body is not valid JSON. Also: `X-View-As` was sent by someone who isn't a DM, or doesn't name an active player. */
+            400: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorEnvelope"];
+                };
+            };
+            /** @description Not signed in, or the session has ended. */
+            401: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorEnvelope"];
+                };
+            };
+            /** @description Only DMs change maps. Also: The request did not come from this site (its Origin doesn't match PUBLIC_URL), or a DM viewing as a player tried to change something (view-as is read-only). */
+            403: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorEnvelope"];
+                };
+            };
+            /** @description No such area. */
+            404: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorEnvelope"];
+                };
+            };
+            /** @description The request body is too large. */
+            413: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorEnvelope"];
+                };
+            };
+            /** @description The request body is not JSON. */
+            415: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorEnvelope"];
+                };
+            };
+            /** @description A field is missing, has the wrong type, or is invalid. */
+            422: {
                 headers: {
                     [name: string]: unknown;
                 };
@@ -5037,6 +5358,192 @@ export interface operations {
                 };
             };
             /** @description No such map. */
+            404: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorEnvelope"];
+                };
+            };
+            /** @description The request body is too large. */
+            413: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorEnvelope"];
+                };
+            };
+            /** @description The request body is not JSON. */
+            415: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorEnvelope"];
+                };
+            };
+            /** @description A field is missing, has the wrong type, or is invalid. */
+            422: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorEnvelope"];
+                };
+            };
+        };
+    };
+    createArea: {
+        parameters: {
+            query?: never;
+            header?: {
+                /** @description DMs only: the id of an active player to view the wiki as. Requests become read-only. */
+                "X-View-As"?: string;
+            };
+            path: {
+                /** @description Map id */
+                id: string;
+            };
+            cookie?: never;
+        };
+        requestBody: {
+            content: {
+                "application/json": components["schemas"]["CreateAreaRequest"];
+            };
+        };
+        responses: {
+            /** @description The new part and the changed map. */
+            201: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["MapPartCreated"];
+                };
+            };
+            /** @description The request body is not valid JSON. Also: `X-View-As` was sent by someone who isn't a DM, or doesn't name an active player. */
+            400: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorEnvelope"];
+                };
+            };
+            /** @description Not signed in, or the session has ended. */
+            401: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorEnvelope"];
+                };
+            };
+            /** @description Only DMs change maps. Also: The request did not come from this site (its Origin doesn't match PUBLIC_URL), or a DM viewing as a player tried to change something (view-as is read-only). */
+            403: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorEnvelope"];
+                };
+            };
+            /** @description No such map. */
+            404: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorEnvelope"];
+                };
+            };
+            /** @description The request body is too large. */
+            413: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorEnvelope"];
+                };
+            };
+            /** @description The request body is not JSON. */
+            415: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorEnvelope"];
+                };
+            };
+            /** @description A field is missing, has the wrong type, or is invalid. */
+            422: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorEnvelope"];
+                };
+            };
+        };
+    };
+    updateAreas: {
+        parameters: {
+            query?: never;
+            header?: {
+                /** @description DMs only: the id of an active player to view the wiki as. Requests become read-only. */
+                "X-View-As"?: string;
+            };
+            path: {
+                /** @description Map id */
+                id: string;
+            };
+            cookie?: never;
+        };
+        requestBody: {
+            content: {
+                "application/json": components["schemas"]["UpdateAreasRequest"];
+            };
+        };
+        responses: {
+            /** @description The changed map. */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["MapView"];
+                };
+            };
+            /** @description The request body is not valid JSON. Also: `X-View-As` was sent by someone who isn't a DM, or doesn't name an active player. */
+            400: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorEnvelope"];
+                };
+            };
+            /** @description Not signed in, or the session has ended. */
+            401: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorEnvelope"];
+                };
+            };
+            /** @description Only DMs change maps. Also: The request did not come from this site (its Origin doesn't match PUBLIC_URL), or a DM viewing as a player tried to change something (view-as is read-only). */
+            403: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorEnvelope"];
+                };
+            };
+            /** @description No such map, or an area that isn't on it. */
             404: {
                 headers: {
                     [name: string]: unknown;

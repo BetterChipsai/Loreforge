@@ -144,3 +144,17 @@ Built only with `LOREFORGE_FEATURES=rag` / `--features rag`. Its own definition 
 - [x] Review: three reviewers plus adversarial verifiers (27 findings, 9 serious confirmed, none a leak to players). All fixed: uploads lost on restart are recovered and failed ones set aside; every upload phase bounded; nullable fields; the grant built from the projected viewer; the chat permit held until the service answers; the service on internal networks only; invented content in the imported tests
 - [x] R4 Compose profile with internal-only networks, GPU override, the library copied into the module's volumes, `cargo xtask rag-ci` and the CI job, README and ADR-133
 - [x] Done (2026-10-10, live, with GPU and the copied library: 372 books, 11,325 entries): a DM looked up a statblock with its page image and Foundry export, got a cited answer in 20 s and a suggestion and roll in the chat (browser and API), and uploaded and indexed a PDF. A player got 403, view-as 403, anonymous 401. Only Loreforge published a port. `cargo xtask ci` 21/21 and `cargo xtask rag-ci` 7/7 green.
+
+## After M8: map areas and map lists (product owner request)
+Areas on maps (polygons, rectangles, circles), several maps per region or site, and "Show on map" from a page. SPEC §13 lists territory areas as later; the owner asked for them now (ADR-134).
+- [x] The projection hash of a page with one main map pinned by golden hashes, before the map field changes
+- [x] Pins' projection, reference checks and placement rows shared, ready for a second kind of part (no behaviour change)
+- [x] Areas: domain, migration 0011, API (`createArea`, `updateAreas`, `updateArea`, `deleteArea`), rescaling on a new base image, export, `derived.areas`; tests (domain proptests, `tests/maps.rs`, canary, canary guard, actor matrix, differential, predicates, admin) (ADR-134)
+- [ ] Seeds: four areas in the Ember Reach, 40 per map in the performance world
+- [ ] Web viewer: areas on the map, popovers and search, `?area=` deep links (ADR-135)
+- [ ] Pages: areas listed under "On maps"
+- [ ] Web editor: draw and edit polygons, rectangles and circles (ADR-135)
+- [ ] Region and site pages list several maps; stored sheet format 2 (ADR-136, ADR-137)
+- [ ] "Show on map" from a page's header (ADR-138)
+- [ ] Security review focused on the new player-facing slots: `MapView.areas`, `DerivedView.areas` and the maps field (`GatedMaps`)
+- [ ] Done: `cargo xtask ci`, `cargo xtask perf` (500 pins and 40 areas per map), and the manual check with `seed-demo`

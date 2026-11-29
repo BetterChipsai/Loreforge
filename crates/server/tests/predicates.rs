@@ -615,8 +615,9 @@ async fn every_query_agrees_with_the_visibility_rule() {
 
 #[tokio::test]
 async fn maps_agree_with_the_visibility_rule() {
-    // Maps: universe ∩ map. Layers and their image files: ∩ layer. Pins: ∩ group ∩ floor ∩ pin,
-    // on the map and in the linked page's "On maps" list (SPEC §8, INV-3).
+    // Maps: universe ∩ map. Layers and their image files: ∩ layer. Pins and areas (ADR-134):
+    // ∩ group ∩ floor ∩ own audience, on the map and in the linked page's "On maps" list (SPEC §8,
+    // INV-3).
     let world = World::new().await;
     let app = &world.app;
     let audiences = [Aud::Dm, Aud::All, Aud::A, Aud::B, Aud::AB];
@@ -694,8 +695,8 @@ async fn maps_agree_with_the_visibility_rule() {
         }
     }
 
-    // One open map: layers of every audience with images, and pins in every group × floor ×
-    // own audience, all linking to one open page.
+    // One open map: layers of every audience with images, and pins and areas in every group ×
+    // floor × own audience, all linking to one open page.
     let open = maps[1].1;
     let (map, base_image) = maps
         .iter()
@@ -737,6 +738,7 @@ async fn maps_agree_with_the_visibility_rule() {
         groups.push((Some(group), Some(audience)));
     }
     let mut pins: Vec<(Uuid, Option<Aud>, Option<Aud>, Aud)> = Vec::new();
+    let mut areas: Vec<(Uuid, Option<Aud>, Option<Aud>, Aud)> = Vec::new();
     for (group, group_audience) in &groups {
         for (floor, floor_audience) in &floors {
             for audience in [Aud::Dm, Aud::All, Aud::A, Aud::B] {
@@ -749,34 +751,83 @@ async fn maps_agree_with_the_visibility_rule() {
                     )
                     .await;
                 pins.push((id, *group_audience, *floor_audience, audience));
+                let id = world
+                    .map_part(
+                        map,
+                        "areas",
+                        json!({"shape": {"kind": "rectangle", "x": 1, "y": 1, "width": 2, "height": 2},
+                               "label": "a", "groupId": group, "floorId": floor, "link": {"page": page},
+                               "audience": json_audience(audience, &world)}),
+                    )
+                    .await;
+                areas.push((id, *group_audience, *floor_audience, audience));
             }
         }
     }
-    for (who, actor) in viewers {
-        let expected: BTreeSet<Uuid> = pins
-            .iter()
-            .filter(|(_, group, floor, own)| {
-                group.is_none_or(|group| admits(group, who))
-                    && floor.is_none_or(|floor| admits(floor, who))
-                    && admits(*own, who)
-            })
-            .map(|(id, ..)| *id)
-            .collect();
-        let view = body_json(app.get_as(&format!("/api/v1/maps/{map}"), &actor.cookie).await).await;
-        assert_eq!(ids(&view, "pins"), expected, "{who:?} pins");
-        let placed: BTreeSet<Uuid> = body_json(
-            app.get_as(&format!("/api/v1/pages/{page}"), &actor.cookie).await,
-        )
-        .await["derived"]["pins"]
+    let placed = |page: &Value, key: &str, id: &str| -> BTreeSet<Uuid> {
+        page["derived"][key]
             .as_array()
             .map(|items| {
                 items
                     .iter()
-                    .map(|item| item["pinId"].as_str().unwrap().parse().unwrap())
+                    .map(|item| item[id].as_str().unwrap().parse().unwrap())
                     .collect()
             })
-            .unwrap_or_default();
-        assert_eq!(placed, expected, "{who:?} pins on the linked page");
+            .unwrap_or_default()
+    };
+    for (who, actor) in viewers {
+        let key = if who == Who::Dm {
+            ViewerKey::dm()
+        } else {
+            ViewerKey {
+                is_dm: false,
+                player: actor.id.hyphenated().to_string(),
+            }
+        };
+        let admitted = |parts: &[(Uuid, Option<Aud>, Option<Aud>, Aud)]| -> BTreeSet<Uuid> {
+            parts
+                .iter()
+                .filter(|(_, group, floor, own)| {
+                    group.is_none_or(|group| admits(group, who))
+                        && floor.is_none_or(|floor| admits(floor, who))
+                        && admits(*own, who)
+                })
+                .map(|(id, ..)| *id)
+                .collect()
+        };
+        let expected = admitted(&pins);
+        let view = body_json(app.get_as(&format!("/api/v1/maps/{map}"), &actor.cookie).await).await;
+        assert_eq!(ids(&view, "pins"), expected, "{who:?} pins");
+        let linked = body_json(app.get_as(&format!("/api/v1/pages/{page}"), &actor.cookie).await).await;
+        assert_eq!(
+            placed(&linked, "pins", "pinId"),
+            expected,
+            "{who:?} pins on the linked page"
+        );
+
+        // Areas: the view, the page's list, and the SQL lists behind both agree (ADR-016).
+        let expected = admitted(&areas);
+        assert_eq!(ids(&view, "areas"), expected, "{who:?} areas");
+        assert_eq!(
+            placed(&linked, "areas", "areaId"),
+            expected,
+            "{who:?} areas on the linked page"
+        );
+        let listed: BTreeSet<Uuid> = loreforge_server::repo::maps::areas(&app.db.reader, &key, map)
+            .await
+            .unwrap()
+            .into_iter()
+            .map(|row| row.id)
+            .collect();
+        assert_eq!(listed, expected, "{who:?} areas in SQL");
+        let listed: BTreeSet<Uuid> =
+            loreforge_server::repo::maps::area_placements(&app.db.reader, &key, page)
+                .await
+                .unwrap()
+                .into_iter()
+                .map(|row| row.part_id)
+                .collect();
+        assert_eq!(listed, expected, "{who:?} area placements in SQL");
 
         // The map's images: the base one and those of the layers the viewer may see, both in the
         // list SQL hands the projector (pre-filtered like every other list, ADR-016) and in the view.
@@ -786,14 +837,6 @@ async fn maps_agree_with_the_visibility_rule() {
             .map(|(_, image)| *image)
             .collect();
         expected.insert(base_image);
-        let key = if who == Who::Dm {
-            ViewerKey::dm()
-        } else {
-            ViewerKey {
-                is_dm: false,
-                player: actor.id.hyphenated().to_string(),
-            }
-        };
         let listed: BTreeSet<Uuid> = loreforge_server::repo::maps::images(&app.db.reader, &key, map)
             .await
             .unwrap()
@@ -825,8 +868,9 @@ async fn maps_agree_with_the_visibility_rule() {
     }
 
     // Every map above (universe × map) reached from open places: it depicts an open region, a pin
-    // on it leads to an open site, an open pin on an open map leads to it, and an open region names
-    // it as its main map. Each shows exactly where the map itself may be seen.
+    // and an area on it lead to an open site, an open pin and an open area on an open map lead to
+    // it, and an open region names it as its main map. Each shows exactly where the map itself may
+    // be seen.
     let depicted = world
         .typed_page(open, "region", "Depicted", everyone(), json!({}), None)
         .await;
@@ -837,6 +881,9 @@ async fn maps_agree_with_the_visibility_rule() {
     world.map_image(hub, 16, 16, seed).await;
     // (map, universe audience, map audience, its pin, the hub's pin to it, the region naming it)
     let mut reached: Vec<(Uuid, Aud, Aud, Uuid, Uuid, Uuid)> = Vec::new();
+    // (its area, the hub's area to it), in the same order.
+    let mut reached_areas: Vec<(Uuid, Uuid)> = Vec::new();
+    let square = json!({"kind": "rectangle", "x": 1, "y": 1, "width": 2, "height": 2});
     for (map, _, universe_audience, audience, _) in &maps {
         let response = app
             .call(
@@ -861,6 +908,21 @@ async fn maps_agree_with_the_visibility_rule() {
                 json!({"x": 1, "y": 1, "label": "to the map", "link": {"map": map}, "audience": everyone()}),
             )
             .await;
+        let area = world
+            .map_part(
+                *map,
+                "areas",
+                json!({"shape": square, "label": "to the site", "link": {"page": pinned}, "audience": everyone()}),
+            )
+            .await;
+        let area_link = world
+            .map_part(
+                hub,
+                "areas",
+                json!({"shape": square, "label": "to the map", "link": {"map": map}, "audience": everyone()}),
+            )
+            .await;
+        reached_areas.push((area, area_link));
         let region = world
             .typed_page(
                 open,
@@ -889,18 +951,26 @@ async fn maps_agree_with_the_visibility_rule() {
             .map(|r| r.3)
             .collect();
         let page = view(format!("/api/v1/pages/{pinned}")).await;
-        let placed: BTreeSet<Uuid> = page["derived"]["pins"]
-            .as_array()
-            .map(|items| {
-                items
-                    .iter()
-                    .map(|item| item["pinId"].as_str().unwrap().parse().unwrap())
-                    .collect()
-            })
-            .unwrap_or_default();
-        assert_eq!(placed, expected_pins, "{who:?} pins on the site");
+        assert_eq!(
+            placed(&page, "pins", "pinId"),
+            expected_pins,
+            "{who:?} pins on the site"
+        );
+        let expected_areas: BTreeSet<Uuid> = reached
+            .iter()
+            .zip(&reached_areas)
+            .filter(|(r, _)| visible(r.1, r.2))
+            .map(|(_, (area, _))| *area)
+            .collect();
+        assert_eq!(
+            placed(&page, "areas", "areaId"),
+            expected_areas,
+            "{who:?} areas on the site"
+        );
         let hub_view = view(format!("/api/v1/maps/{hub}")).await;
-        for (map, universe_audience, audience, _, link, region) in &reached {
+        for ((map, universe_audience, audience, _, link, region), (_, area_link)) in
+            reached.iter().zip(&reached_areas)
+        {
             let shown = visible(*universe_audience, *audience);
             let pin = hub_view["pins"]
                 .as_array()
@@ -912,6 +982,17 @@ async fn maps_agree_with_the_visibility_rule() {
                 pin.get("linkMap").map(|target| target["id"].clone()),
                 shown.then(|| json!(map.to_string())),
                 "{who:?} hub pin to {universe_audience:?} {audience:?}"
+            );
+            let area = hub_view["areas"]
+                .as_array()
+                .unwrap()
+                .iter()
+                .find(|area| area["id"] == area_link.to_string())
+                .unwrap();
+            assert_eq!(
+                area.get("linkMap").map(|target| target["id"].clone()),
+                shown.then(|| json!(map.to_string())),
+                "{who:?} hub area to {universe_audience:?} {audience:?}"
             );
             let page = view(format!("/api/v1/pages/{region}")).await;
             assert_eq!(
