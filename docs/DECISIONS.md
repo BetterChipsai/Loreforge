@@ -228,6 +228,8 @@ Setup, invite and reset tokens (256-bit, stored as SHA-256) travel in the URL fr
 ### ADR-033 Hidden `healthcheck` subcommand (M1)
 The runtime image has no curl. The Docker `HEALTHCHECK` runs `loreforge healthcheck`, a hidden subcommand that GETs `/api/v1/health` on the configured bind address.
 
+Since in-app updates, it reads only `BIND_ADDR`, never the full configuration. After an update the image's own binary still runs the probe, against a newer server whose settings may hold values that only the newer version accepts. A bad `BIND_ADDR` is still a configuration error (exit 2).
+
 ### ADR-034 `seed-demo` is dev-only (M4)
 `seed-demo` sits behind the `dev-tools` Cargo feature. It's enabled for dev and e2e builds, not in the release Docker image, and it refuses to run against a non-empty database.
 

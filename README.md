@@ -81,6 +81,8 @@ All settings are environment variables. In Docker, set them in `.env` or in `doc
 | `LOG_FORMAT` | `pretty` | `json` for machine-readable logs. |
 | `RUST_LOG` | `info` | Log level, e.g. `warn` or `info,loreforge_server=debug`. |
 
+When the server is asked to stop (`SIGTERM` or Ctrl+C), requests in flight get up to 10 seconds to finish, and closing takes up to 10 seconds more. `docker-compose.yml` therefore gives the container 30 seconds (`stop_grace_period`) before Docker kills it. With plain `docker run`, add `--stop-timeout 30`.
+
 ## Backups
 
 A backup is one `.tar` file holding a consistent snapshot of the database and every image and map tile. You can make one while the server runs.

@@ -3,6 +3,7 @@
 use std::net::{Ipv4Addr, Ipv6Addr, SocketAddr};
 use std::time::Duration;
 
+use axum::Router;
 use loreforge_domain::accounts::{DisplayName, Role, Username, validate_password};
 use loreforge_domain::brand::brand;
 use tokio::io::{AsyncReadExt, AsyncWriteExt};
@@ -54,7 +55,8 @@ impl From<loreforge_domain::accounts::AccountInputError> for CommandError {
     }
 }
 
-/// `loreforge serve`: runs the HTTP server until SIGTERM or Ctrl+C.
+/// `loreforge serve`: runs the HTTP server until SIGTERM or Ctrl+C. Requests in flight then get
+/// [`DRAIN_TIMEOUT`] to finish.
 pub async fn serve(config: Config) -> Result<(), CommandError> {
     if !config.uses_tls() && !config.is_loopback() {
         tracing::warn!(
@@ -66,8 +68,18 @@ pub async fn serve(config: Config) -> Result<(), CommandError> {
     }
 
     let db = Db::open(&config.database_path()).await?;
-    let shutdown = CancellationToken::new();
+    // Listen before anything starts in the background, so a taken port stops the server while
+    // nothing has started yet.
     let bind_addr = config.bind_addr;
+    let listener = TcpListener::bind(bind_addr)
+        .await
+        .map_err(|source| CommandError::Bind {
+            addr: bind_addr,
+            source,
+        })?;
+    let shutdown = CancellationToken::new();
+    // However `serve` returns, an error included, the background work stops.
+    let _stop_background = shutdown.clone().drop_guard();
     let public_url = config.public_url.clone();
     let public_origin = config.public_origin.clone();
     let state = AppState::with_rate_limits(config, db.clone(), shutdown.clone(), rate_limits());
@@ -89,27 +101,88 @@ pub async fn serve(config: Config) -> Result<(), CommandError> {
     }
     spawn_housekeeping(state.clone());
     let app = build_router(state);
-
-    let listener = TcpListener::bind(bind_addr)
-        .await
-        .map_err(|source| CommandError::Bind {
-            addr: bind_addr,
-            source,
-        })?;
-    tracing::info!(addr = %bind_addr, url = %public_url, "listening");
+    // The address actually bound: with port 0 the system picks the port.
+    let addr = listener.local_addr().unwrap_or(bind_addr);
+    tracing::info!(%addr, url = %public_url, "listening");
 
     let signal = shutdown.clone();
-    let result = axum::serve(listener, app.into_make_service_with_connect_info::<SocketAddr>())
-        .with_graceful_shutdown(async move {
+    let result = serve_until(
+        listener,
+        app,
+        async move {
             shutdown_signal().await;
             tracing::info!("shutting down");
             signal.cancel();
-        })
-        .await;
+        },
+        DRAIN_TIMEOUT,
+    )
+    .await;
 
     shutdown.cancel();
-    db.close().await;
-    result.map_err(CommandError::Serve)
+    if tokio::time::timeout(DB_CLOSE_TIMEOUT, db.close()).await.is_err() {
+        // A request the drain stopped waiting for still holds a connection: it ends with the process.
+        tracing::warn!("database connections were still in use at shutdown");
+    }
+    result.map(drop).map_err(CommandError::Serve)
+}
+
+/// How long requests in flight get to finish once the server stops. Requests still running then
+/// are no longer waited for.
+pub const DRAIN_TIMEOUT: Duration = Duration::from_secs(10);
+
+/// How long closing the database waits for connections still in use after the drain.
+const DB_CLOSE_TIMEOUT: Duration = Duration::from_secs(5);
+
+/// How [`serve_until`] ended.
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub enum Drain {
+    /// Every request in flight finished.
+    Finished,
+    /// Requests were still running when the drain time was up, and are no longer waited for.
+    TimedOut,
+}
+
+/// Serves `app` on `listener` until `stop` completes. Then it accepts no new connections, gives the
+/// requests in flight `drain` to finish, and stops waiting for them.
+pub async fn serve_until(
+    listener: TcpListener,
+    app: Router,
+    stop: impl Future<Output = ()>,
+    drain: Duration,
+) -> std::io::Result<Drain> {
+    let stopping = CancellationToken::new();
+    let mut server = tokio::spawn(
+        axum::serve(listener, app.into_make_service_with_connect_info::<SocketAddr>())
+            .with_graceful_shutdown(stopping.clone().cancelled_owned())
+            .into_future(),
+    );
+    tokio::select! {
+        // axum doesn't stop on its own; should its task end anyway, say how.
+        joined = &mut server => return server_result(joined).map(|()| Drain::Finished),
+        () = stop => {}
+    }
+    stopping.cancel();
+    match tokio::time::timeout(drain, &mut server).await {
+        Ok(joined) => server_result(joined).map(|()| Drain::Finished),
+        Err(_) => {
+            server.abort();
+            tracing::warn!(
+                seconds = drain.as_secs_f64(),
+                "requests were still running when the drain time was up; no longer waiting for them"
+            );
+            Ok(Drain::TimedOut)
+        }
+    }
+}
+
+fn server_result(joined: Result<std::io::Result<()>, tokio::task::JoinError>) -> std::io::Result<()> {
+    match joined {
+        Ok(result) => result,
+        Err(err) => match err.try_into_panic() {
+            Ok(panic) => std::panic::resume_unwind(panic),
+            Err(err) => Err(std::io::Error::other(err)),
+        },
+    }
 }
 
 /// The credential rate limits. Builds with the `dev-tools` feature (dev and end-to-end tests, never
@@ -395,9 +468,10 @@ pub async fn restore(config: Config, args: RestoreArgs) -> Result<(), CommandErr
     Ok(())
 }
 
-/// `loreforge healthcheck`: a dependency-free HTTP probe of `/api/v1/health` on the local server.
-pub async fn healthcheck(config: &Config) -> bool {
-    let target = local_target(config.bind_addr);
+/// `loreforge healthcheck`: a dependency-free HTTP probe of `/api/v1/health` on the local server
+/// listening on `bind_addr` (`BIND_ADDR`, see `config::bind_addr_from_env`).
+pub async fn healthcheck(bind_addr: SocketAddr) -> bool {
+    let target = local_target(bind_addr);
     let probe = async {
         let mut stream = TcpStream::connect(target).await.ok()?;
         let request = format!(

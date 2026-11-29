@@ -274,7 +274,7 @@ impl Gateway {
             .referer(false)
             .connect_timeout(CONNECT_TIMEOUT)
             .pool_idle_timeout(Duration::from_secs(30))
-            .user_agent(concat!("loreforge-gateway/", env!("CARGO_PKG_VERSION")))
+            .user_agent(format!("loreforge-gateway/{}", crate::version::current()))
             .build()
             .expect("a plain-HTTP client always builds");
         let semaphore = |permits| Arc::new(Semaphore::new(permits));

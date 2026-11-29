@@ -1,61 +1,104 @@
+use std::panic::{self, AssertUnwindSafe};
 use std::process::ExitCode;
+use std::time::Duration;
 
-use clap::Parser;
+use clap::{CommandFactory, FromArgMatches};
 use loreforge_server::cli::{Cli, Command};
-use loreforge_server::config::Config;
-use loreforge_server::{commands, openapi, telemetry};
+use loreforge_server::config::{self, Config};
+use loreforge_server::{commands, openapi, telemetry, version};
 
-#[tokio::main]
-async fn main() -> ExitCode {
-    let cli = Cli::parse();
+/// How long the runtime's blocking threads get once a command has finished. Dropping the runtime
+/// instead would wait for `spawn_blocking` work (a stuck file or stdin read) without a bound.
+const RUNTIME_SHUTDOWN_TIMEOUT: Duration = Duration::from_secs(5);
+
+/// What `main` does once a command has finished and the runtime has shut down.
+enum Outcome {
+    Exit(ExitCode),
+}
+
+/// A plain `main` that builds the runtime itself: the command runs on it, and the runtime has shut
+/// down (within [`RUNTIME_SHUTDOWN_TIMEOUT`]) before `main` acts on the outcome.
+fn main() -> ExitCode {
+    // `--version` says what the health endpoint says.
+    let matches = Cli::command().version(version::current()).get_matches();
+    let cli = Cli::from_arg_matches(&matches).unwrap_or_else(|err| err.exit());
     let command = cli.command.unwrap_or(Command::Serve);
 
-    if matches!(command, Command::Openapi) {
-        return match serde_json::to_string_pretty(&openapi::document()) {
-            Ok(json) => {
-                println!("{json}");
-                ExitCode::SUCCESS
-            }
-            Err(err) => {
-                eprintln!("failed to serialize the OpenAPI document: {err}");
-                ExitCode::FAILURE
-            }
-        };
-    }
-    if matches!(command, Command::KindsMeta) {
-        return match serde_json::to_string_pretty(&loreforge_domain::kinds::meta()) {
-            Ok(json) => {
-                println!("{json}");
-                ExitCode::SUCCESS
-            }
-            Err(err) => {
-                eprintln!("failed to serialize the kinds metadata: {err}");
-                ExitCode::FAILURE
-            }
-        };
+    match command {
+        Command::Openapi => return print_json("the OpenAPI document", &openapi::document()),
+        Command::KindsMeta => {
+            return print_json("the kinds metadata", &loreforge_domain::kinds::meta());
+        }
+        Command::Healthcheck => return healthcheck(),
+        _ => {}
     }
 
-    let config = match Config::from_env() {
-        Ok(config) => config,
+    let runtime = match tokio::runtime::Builder::new_multi_thread().enable_all().build() {
+        Ok(runtime) => runtime,
+        Err(err) => {
+            eprintln!("could not start the async runtime: {err}");
+            return ExitCode::FAILURE;
+        }
+    };
+    // A panic gets the same bounded shutdown before it carries on: the runtime dropped while
+    // unwinding would wait for blocking work without a bound.
+    let outcome = panic::catch_unwind(AssertUnwindSafe(|| runtime.block_on(run(command))));
+    runtime.shutdown_timeout(RUNTIME_SHUTDOWN_TIMEOUT);
+    match outcome {
+        Ok(Outcome::Exit(code)) => code,
+        Err(panic) => panic::resume_unwind(panic),
+    }
+}
+
+fn print_json(what: &str, value: &impl serde::Serialize) -> ExitCode {
+    match serde_json::to_string_pretty(value) {
+        Ok(json) => {
+            println!("{json}");
+            ExitCode::SUCCESS
+        }
+        Err(err) => {
+            eprintln!("failed to serialize {what}: {err}");
+            ExitCode::FAILURE
+        }
+    }
+}
+
+/// The container health check. It reads only `BIND_ADDR`, never the full configuration, and needs
+/// no more than a single-threaded runtime.
+fn healthcheck() -> ExitCode {
+    let bind_addr = match config::bind_addr_from_env() {
+        Ok(addr) => addr,
         Err(err) => {
             eprintln!("configuration error: {err}");
             return ExitCode::from(2);
         }
     };
-
-    if matches!(command, Command::Healthcheck) {
-        return if commands::healthcheck(&config).await {
-            ExitCode::SUCCESS
-        } else {
-            ExitCode::FAILURE
-        };
+    let healthy = tokio::runtime::Builder::new_current_thread()
+        .enable_all()
+        .build()
+        .is_ok_and(|runtime| runtime.block_on(commands::healthcheck(bind_addr)));
+    if healthy {
+        ExitCode::SUCCESS
+    } else {
+        ExitCode::FAILURE
     }
+}
+
+async fn run(command: Command) -> Outcome {
+    let config = match Config::from_env() {
+        Ok(config) => config,
+        Err(err) => {
+            eprintln!("configuration error: {err}");
+            return Outcome::Exit(ExitCode::from(2));
+        }
+    };
 
     telemetry::init(
         config.log_format,
         &config.log_filter,
         !matches!(command, Command::Serve | Command::Migrate),
     );
+    version::log_override();
 
     // Account commands talk to a person at a terminal: errors go to stderr as plain text.
     #[cfg(feature = "dev-tools")]
@@ -89,7 +132,7 @@ async fn main() -> ExitCode {
         Command::SeedDemo(args) => loreforge_server::seed::seed_demo(config, args).await,
         Command::Healthcheck | Command::Openapi | Command::KindsMeta => unreachable!("handled above"),
     };
-    match result {
+    Outcome::Exit(match result {
         Ok(()) => ExitCode::SUCCESS,
         Err(err) if interactive => {
             eprintln!("{err}");
@@ -99,5 +142,5 @@ async fn main() -> ExitCode {
             tracing::error!(error = %err, "fatal error");
             ExitCode::FAILURE
         }
-    }
+    })
 }

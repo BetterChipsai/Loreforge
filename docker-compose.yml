@@ -25,6 +25,9 @@ services:
         LOREFORGE_FEATURES: ${LOREFORGE_FEATURES:-}
     image: loreforge:latest
     restart: unless-stopped
+    # On SIGTERM requests in flight get up to 10 s, then closing up to 10 s more. Docker's default
+    # of 10 s would kill the server in the middle of that.
+    stop_grace_period: 30s
     ports:
       - "${LOREFORGE_PORT:-8080}:8080"
     environment:

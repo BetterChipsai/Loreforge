@@ -226,3 +226,41 @@ async fn security_headers_are_present() {
         );
     }
 }
+
+/// A `dev-tools` build reports `LOREFORGE_DEV_VERSION` in the health endpoint and in `--version`,
+/// so a test can stand it in for a newer release, and ignores a value that isn't a version.
+#[cfg(feature = "dev-tools")]
+#[test]
+fn a_development_build_reports_the_version_it_is_given() {
+    use common::process::{Server, get, loreforge, serve_command};
+
+    let dir = tempfile::tempdir().unwrap();
+    let mut command = serve_command(dir.path());
+    command.env("LOREFORGE_DEV_VERSION", "9.9.9");
+    let server = Server::start_with(command);
+    let (status, body) = get(server.addr, "/api/v1/health");
+    assert_eq!(status, "HTTP/1.1 200 OK", "{body}");
+    let health: serde_json::Value = serde_json::from_str(&body).unwrap();
+    assert_eq!(health["version"], "9.9.9");
+    drop(server);
+
+    let version = |value: &str| {
+        let output = loreforge(dir.path())
+            .arg("--version")
+            .env("LOREFORGE_DEV_VERSION", value)
+            .output()
+            .unwrap();
+        assert!(output.status.success(), "{output:?}");
+        String::from_utf8(output.stdout).unwrap()
+    };
+    assert!(version("9.9.9").trim_end().ends_with(" 9.9.9"));
+    for ignored in ["v9.9.9", "9.9", "09.9.9"] {
+        let reported = version(ignored);
+        assert!(
+            reported
+                .trim_end()
+                .ends_with(&format!(" {}", env!("CARGO_PKG_VERSION"))),
+            "{ignored}: {reported}"
+        );
+    }
+}

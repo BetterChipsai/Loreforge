@@ -28,6 +28,6 @@ pub async fn get_health(State(state): State<AppState>) -> Result<Reply<HealthVie
     Ok(Reply::ok(Projected::non_content(HealthView {
         status: HealthStatus::Ok,
         product: brand().product_name.as_str(),
-        version: env!("CARGO_PKG_VERSION"),
+        version: crate::version::current(),
     })))
 }

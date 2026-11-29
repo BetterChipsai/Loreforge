@@ -79,34 +79,37 @@ impl ConfigError {
 
 const MB: u64 = 1024 * 1024;
 
+/// The listen address when `BIND_ADDR` is unset: loopback. The container image sets 0.0.0.0:8080
+/// explicitly (ADR-048).
+const DEFAULT_BIND_ADDR: &str = "127.0.0.1:8080";
+
+/// `BIND_ADDR` alone, for `loreforge healthcheck`. The probe reads no other variable, so a value
+/// that only a newer version accepts (an installed update runs a newer binary than the image's)
+/// can't fail the image binary's container health check.
+pub fn bind_addr_from_env() -> Result<SocketAddr, ConfigError> {
+    require_unicode("BIND_ADDR")?;
+    bind_addr_from_lookup(|key| std::env::var(key).ok())
+}
+
+/// `BIND_ADDR` from any key lookup, with the same default and parsing as [`Config::from_lookup`].
+pub fn bind_addr_from_lookup(get: impl Fn(&str) -> Option<String>) -> Result<SocketAddr, ConfigError> {
+    parse_bind_addr(present(get("BIND_ADDR")))
+}
+
 impl Config {
     pub fn from_env() -> Result<Self, ConfigError> {
         for &name in ENV_VARS.iter().chain(MODULE_ENV_VARS) {
-            if let Err(std::env::VarError::NotUnicode(_)) = std::env::var(name) {
-                return Err(ConfigError::new(name, "must be valid UTF-8"));
-            }
+            require_unicode(name)?;
         }
         Self::from_lookup(|key| std::env::var(key).ok())
     }
 
     /// Builds the configuration from any key lookup (the environment in production, a map in tests).
     pub fn from_lookup(get: impl Fn(&str) -> Option<String>) -> Result<Self, ConfigError> {
-        let var = |name: &str| {
-            get(name)
-                .map(|value| value.trim().to_owned())
-                .filter(|value| !value.is_empty())
-        };
+        let var = |name: &str| present(get(name));
 
         let data_dir = PathBuf::from(var("DATA_DIR").unwrap_or_else(|| "./data".to_owned()));
-
-        // Loopback by default; the container image sets 0.0.0.0:8080 explicitly (ADR-048).
-        let bind_addr = var("BIND_ADDR").unwrap_or_else(|| "127.0.0.1:8080".to_owned());
-        let bind_addr = SocketAddr::from_str(&bind_addr).map_err(|_| {
-            ConfigError::new(
-                "BIND_ADDR",
-                format!("expected an address like 0.0.0.0:8080, got {bind_addr:?}"),
-            )
-        })?;
+        let bind_addr = parse_bind_addr(var("BIND_ADDR"))?;
 
         let public_url =
             parse_public_url(&var("PUBLIC_URL").unwrap_or_else(|| "http://localhost:8080".to_owned()))?;
@@ -174,6 +177,30 @@ impl Config {
     pub fn database_path(&self) -> PathBuf {
         self.data_dir.join(DATABASE_FILE)
     }
+}
+
+fn require_unicode(name: &'static str) -> Result<(), ConfigError> {
+    match std::env::var(name) {
+        Err(std::env::VarError::NotUnicode(_)) => Err(ConfigError::new(name, "must be valid UTF-8")),
+        _ => Ok(()),
+    }
+}
+
+/// A set variable's value without surrounding whitespace; blank counts as unset.
+fn present(value: Option<String>) -> Option<String> {
+    value
+        .map(|value| value.trim().to_owned())
+        .filter(|value| !value.is_empty())
+}
+
+fn parse_bind_addr(raw: Option<String>) -> Result<SocketAddr, ConfigError> {
+    let raw = raw.unwrap_or_else(|| DEFAULT_BIND_ADDR.to_owned());
+    SocketAddr::from_str(&raw).map_err(|_| {
+        ConfigError::new(
+            "BIND_ADDR",
+            format!("expected an address like 0.0.0.0:8080, got {raw:?}"),
+        )
+    })
 }
 
 fn parse_public_url(raw: &str) -> Result<Url, ConfigError> {
@@ -318,6 +345,30 @@ mod tests {
             config(&[("RUST_LOG", "info,[[[")]).expect_err("invalid").var,
             "RUST_LOG"
         );
+    }
+
+    fn bind_addr(vars: &[(&str, &str)]) -> Result<SocketAddr, ConfigError> {
+        let map: HashMap<&str, &str> = vars.iter().copied().collect();
+        bind_addr_from_lookup(|key| map.get(key).map(|value| (*value).to_owned()))
+    }
+
+    #[test]
+    fn bind_addr_alone_parses_like_the_full_configuration() {
+        assert_eq!(
+            bind_addr(&[]).expect("default"),
+            config(&[]).expect("defaults").bind_addr
+        );
+        assert_eq!(
+            bind_addr(&[("BIND_ADDR", " [::]:9000 ")]).expect("trimmed"),
+            "[::]:9000".parse::<SocketAddr>().expect("valid")
+        );
+        assert_eq!(
+            bind_addr(&[("BIND_ADDR", "  ")]).expect("blank is unset"),
+            config(&[]).expect("defaults").bind_addr
+        );
+        let alone = bind_addr(&[("BIND_ADDR", "8080")]).expect_err("no host");
+        let full = config(&[("BIND_ADDR", "8080")]).expect_err("no host");
+        assert_eq!((alone.var, alone.problem), (full.var, full.problem));
     }
 
     #[test]

@@ -23,5 +23,6 @@ pub mod seed;
 pub mod services;
 pub mod setup;
 pub mod telemetry;
+pub mod version;
 
 mod spa;

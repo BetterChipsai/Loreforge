@@ -307,7 +307,7 @@ pub async fn write<W: AsyncWrite + Unpin>(
         "format": FORMAT,
         "formatVersion": FORMAT_VERSION,
         "product": brand().product_name,
-        "version": env!("CARGO_PKG_VERSION"),
+        "version": crate::version::current(),
         "exportedAt": now_ms(),
     });
     let mut header = serde_json::to_vec(&header)?;

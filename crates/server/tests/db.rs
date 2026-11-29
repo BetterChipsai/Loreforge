@@ -7,7 +7,10 @@ mod common;
 use std::time::{Duration, Instant};
 
 use common::TestApp;
-use loreforge_server::db::WRITER_ACQUIRE_TIMEOUT;
+use loreforge_domain::brand::brand;
+use loreforge_server::config::DATABASE_FILE;
+use loreforge_server::db::{Db, DbError, WRITER_ACQUIRE_TIMEOUT};
+use sqlx::sqlite::{SqliteConnectOptions, SqlitePoolOptions};
 
 #[tokio::test]
 async fn pools_use_wal_and_foreign_keys() {
@@ -51,6 +54,26 @@ async fn nested_writer_acquisition_fails_fast() {
     assert!(started.elapsed() < WRITER_ACQUIRE_TIMEOUT + Duration::from_secs(2));
 }
 
+/// A shutdown stops waiting for `close` when a request it gave up on still holds a connection.
+/// Neither pool may stay open then, or that request could still start a write.
+#[tokio::test]
+async fn closing_closes_both_pools_even_when_a_reader_is_still_in_use() {
+    let dir = tempfile::tempdir().unwrap();
+    let db = Db::open(&dir.path().join(DATABASE_FILE)).await.unwrap();
+    let held = db.reader.acquire().await.unwrap();
+
+    let waited = tokio::time::timeout(Duration::from_millis(200), db.close()).await;
+    assert!(waited.is_err(), "close waits for the reader in use");
+    assert!(db.reader.is_closed());
+    assert!(db.writer.is_closed(), "the writer closed too");
+    assert!(matches!(db.write().await, Err(sqlx::Error::PoolClosed)));
+
+    drop(held);
+    tokio::time::timeout(Duration::from_secs(5), db.close())
+        .await
+        .expect("close returns once the reader is back");
+}
+
 #[tokio::test]
 async fn the_page_tree_is_read_from_its_covering_index() {
     // Every tree view reads these columns (repo::pages::skeleton) for all of a universe's pages.
@@ -69,4 +92,53 @@ async fn the_page_tree_is_read_from_its_covering_index() {
         details,
         ["SEARCH pages USING COVERING INDEX pages_skeleton (universe_id=?)"]
     );
+}
+
+#[tokio::test]
+async fn a_database_migrated_by_a_newer_version_is_refused_with_a_clear_message() {
+    let dir = tempfile::tempdir().unwrap();
+    let path = dir.path().join(DATABASE_FILE);
+    let db = Db::open(&path).await.unwrap();
+    // What a newer version leaves behind: a migration this binary doesn't have.
+    sqlx::query(
+        "INSERT INTO _sqlx_migrations (version, description, success, checksum, execution_time)
+         VALUES (99990101000000, 'from a newer version', TRUE, x'00', 0)",
+    )
+    .execute(&db.writer)
+    .await
+    .unwrap();
+    db.close().await;
+
+    let err = Db::open(&path).await.expect_err("a newer database is refused");
+    assert!(
+        matches!(
+            err,
+            DbError::NewerDatabase {
+                version: 99_990_101_000_000
+            }
+        ),
+        "{err:?}"
+    );
+    assert_eq!(
+        err.to_string(),
+        format!(
+            "the database was migrated by a newer version of {} (migration 99990101000000 is \
+             unknown to version {}): run that newer version again, or restore a backup made with \
+             this one",
+            brand().product_name,
+            loreforge_server::version::current()
+        )
+    );
+
+    // Refusing changed nothing: the newer version still finds its migration.
+    let raw = SqlitePoolOptions::new()
+        .connect_with(SqliteConnectOptions::new().filename(&path).read_only(true))
+        .await
+        .unwrap();
+    let newest: i64 = sqlx::query_scalar("SELECT max(version) FROM _sqlx_migrations")
+        .fetch_one(&raw)
+        .await
+        .unwrap();
+    raw.close().await;
+    assert_eq!(newest, 99_990_101_000_000);
 }

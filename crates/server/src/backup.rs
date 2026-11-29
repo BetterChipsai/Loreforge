@@ -174,7 +174,7 @@ fn write_archive(
         format: FORMAT.to_owned(),
         format_version: FORMAT_VERSION,
         product: brand().product_name.to_owned(),
-        version: env!("CARGO_PKG_VERSION").to_owned(),
+        version: crate::version::current().to_owned(),
         created_at: now_ms(),
         assets: inventory.assets.len(),
         map_images: inventory.ready_images.len() + inventory.waiting_images.len(),

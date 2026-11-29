@@ -47,6 +47,9 @@ pub fn document() -> OpenApiDocument {
 
 pub(crate) fn finalize(mut document: OpenApiDocument) -> OpenApiDocument {
     document.info.title = format!("{} API", brand().product_name);
+    // The build's own version, not `version::current()`: the document describes the API compiled
+    // into this binary, and `cargo xtask openapi` must write the same file whatever the
+    // environment (a development build may report another version, see `version::current`).
     document.info.version = env!("CARGO_PKG_VERSION").to_owned();
     document.info.license = Some(License::new("AGPL-3.0-or-later"));
 
