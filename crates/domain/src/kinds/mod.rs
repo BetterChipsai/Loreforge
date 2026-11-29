@@ -122,8 +122,28 @@ pub struct StoredSheetError {
     pub reason: String,
 }
 
-/// The version of the stored sheet format. Older versions get upgrade functions here.
-const STORED_VERSION: u64 = 1;
+/// The version of the stored sheet format. Older versions get upgrade functions here:
+/// - 1: a region's and a site's `mainMap` held one map id, not a list ([`upgrade_v1`]).
+const STORED_VERSION: u64 = 2;
+
+/// The map fields of format 1, frozen: they held one map id where format 2 holds a list.
+const V1_MAP_FIELDS: &[(PageKind, &str, &str)] = &[
+    (PageKind::Region, "quickFacts", "mainMap"),
+    (PageKind::Site, "quickFacts", "mainMap"),
+];
+
+/// Format 1 to format 2: a map id becomes a list of that one map (ADR-136). Slots with only an
+/// audience, or anything else that isn't an id, are left for the reader to judge.
+fn upgrade_v1(kind: PageKind, mut data: Value) -> Value {
+    for (_, group, field) in V1_MAP_FIELDS.iter().filter(|(of, _, _)| *of == kind) {
+        if let Some(value) = data.pointer_mut(&format!("/{group}/{field}/value"))
+            && value.is_string()
+        {
+            *value = Value::Array(vec![value.take()]);
+        }
+    }
+    data
+}
 
 fn parse_as<S: SheetSpec>(value: Value) -> Result<S, SheetInputError> {
     // Rich text first, so its specific error code and the field survive (ADR-060).
@@ -245,7 +265,7 @@ impl Sheet {
         })
     }
 
-    /// The stored form: `{"v": 1, "data": {…}}`.
+    /// The stored form: `{"v": 2, "data": {…}}`.
     pub fn to_stored(&self) -> String {
         let data = with_sheet!(self, s => serde_json::to_value(s).unwrap_or(Value::Null));
         json!({"v": STORED_VERSION, "data": data}).to_string()
@@ -256,10 +276,12 @@ impl Sheet {
         let error = |reason: String| StoredSheetError { kind, reason };
         let mut value: Value = serde_json::from_str(stored).map_err(|err| error(err.to_string()))?;
         let version = value.get("v").and_then(Value::as_u64);
-        if version != Some(STORED_VERSION) {
-            return Err(error(format!("unknown version {version:?}")));
-        }
         let data = value.get_mut("data").map(Value::take).unwrap_or(Value::Null);
+        let data = match version {
+            Some(STORED_VERSION) => data,
+            Some(1) => upgrade_v1(kind, data),
+            _ => return Err(error(format!("unknown version {version:?}"))),
+        };
         Ok(match kind {
             PageKind::Generic => return Err(error("generic pages have no sheet".to_owned())),
             PageKind::Character => Self::Character(Box::new(load_as(kind, data)?)),

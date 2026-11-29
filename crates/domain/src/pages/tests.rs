@@ -612,9 +612,10 @@ fn restoring_a_sheet_asks_before_showing_a_hidden_main_map() {
         let sheet = Sheet::parse(PageKind::Region, json!({"quickFacts": {"mainMap": main_map}})).unwrap();
         RevisionSnapshot::new("The Vale".into(), None, Doc::default(), vec![], None, Some(sheet))
     };
-    let for_dm = snapshot(json!({"value": map, "audience": {"kind": "dm"}}));
-    let for_all = snapshot(json!({"value": map, "audience": {"kind": "allPlayers"}}));
-    let for_b = snapshot(json!({"value": map, "audience": {"kind": "players", "players": [B]}}));
+    let second = Uuid::from_u128(0x601);
+    let for_dm = snapshot(json!({"value": [map], "audience": {"kind": "dm"}}));
+    let for_all = snapshot(json!({"value": [map], "audience": {"kind": "allPlayers"}}));
+    let for_b = snapshot(json!({"value": [map], "audience": {"kind": "players", "players": [B]}}));
     // Players would learn which map is the region's main map.
     assert!(restore_widens(&for_dm, &for_all));
     assert!(restore_widens(&for_dm, &for_b));
@@ -622,8 +623,56 @@ fn restoring_a_sheet_asks_before_showing_a_hidden_main_map() {
     assert!(!restore_widens(&for_all, &for_dm));
     assert!(!restore_widens(&for_all, &for_all));
     // Another map in the same slot is restored content, not a widening.
-    let other = snapshot(json!({"value": Uuid::from_u128(0x601), "audience": {"kind": "allPlayers"}}));
+    let other = snapshot(json!({"value": [second], "audience": {"kind": "allPlayers"}}));
     assert!(!restore_widens(&for_dm, &other));
+    // Each listed map counts on its own: a map added back is restored content, and a list the
+    // DM alone could see widens whatever its order.
+    let both_for_all = snapshot(json!({"value": [map, second], "audience": {"kind": "allPlayers"}}));
+    let both_for_dm = snapshot(json!({"value": [second, map], "audience": {"kind": "dm"}}));
+    assert!(!restore_widens(&for_all, &both_for_all));
+    assert!(restore_widens(&both_for_dm, &both_for_all));
+    assert!(restore_widens(&for_dm, &both_for_all));
+    assert!(!restore_widens(&both_for_all, &both_for_dm));
+}
+
+/// A revision saved while the main map held one id reads as a list of that map, so comparing it
+/// with the page as it is now shows no change and restores the same map.
+#[test]
+fn a_revision_with_one_main_map_reads_and_diffs_like_its_list() {
+    use crate::kinds::Sheet;
+    let map = Uuid::from_u128(0x600);
+    let old: RevisionSnapshot = serde_json::from_value(json!({
+        "schemaVersion": 1,
+        "title": "The Vale",
+        "body": {"type": "doc", "content": []},
+        "sheet": {"kind": "region", "v": 1, "data": {"quickFacts": {"mainMap": {"value": map, "audience": {"kind": "dm"}}}}},
+    }))
+    .unwrap();
+    let sheet = Sheet::parse(
+        PageKind::Region,
+        json!({"quickFacts": {"mainMap": {"value": [map], "audience": {"kind": "dm"}}}}),
+    )
+    .unwrap();
+    let new = RevisionSnapshot::new("The Vale".into(), None, Doc::default(), vec![], None, Some(sheet));
+    assert_eq!(old.sheet(), new.sheet());
+    let diff = diff_snapshots(&old, &new);
+    assert!(
+        diff.iter().all(|line| line.kind == DiffKind::Unchanged),
+        "{diff:?}"
+    );
+    assert!(
+        diff.iter()
+            .any(|line| line.text == format!("quickFacts.mainMap: map:{map}")),
+        "{diff:?}"
+    );
+    // Written back, the snapshot is in the current format.
+    let written = serde_json::to_value(&old).unwrap();
+    assert_eq!(written["sheet"]["v"], 2);
+    assert_eq!(
+        written["sheet"]["data"]["quickFacts"]["mainMap"]["value"],
+        json!([map])
+    );
+    assert!(!restore_widens(&new, &old));
 }
 
 #[test]
@@ -1149,7 +1198,7 @@ fn a_page_with_one_main_map_keeps_its_projection_hash() {
     use crate::maps::MapCandidate;
     use sha2::{Digest, Sha256};
     let map = Uuid::from_u128(0x600);
-    let sheet = json!({"quickFacts": {"mainMap": {"value": map, "audience": {"kind": "allPlayers"}}}});
+    let sheet = json!({"quickFacts": {"mainMap": {"value": [map], "audience": {"kind": "allPlayers"}}}});
     let page = PageRecord {
         kind: PageKind::Region,
         title: "The Vale".into(),
@@ -1174,21 +1223,167 @@ fn a_page_with_one_main_map_keeps_its_projection_hash() {
         };
         project_content(viewer, &page, &ctx).unwrap()
     };
-    // The exact bytes behind each hash: players never get the slot's audience, the DM does.
-    let for_player = format!(
-        r#"{{"kind":"region","title":"The Vale","sheet":{{"kind":"region","quickFacts":{{"mainMap":{{"value":"{map}"}}}}}}}}"#
-    );
-    let for_dm = format!(
-        r#"{{"kind":"region","title":"The Vale","sheet":{{"kind":"region","quickFacts":{{"mainMap":{{"value":"{map}","audience":{{"kind":"allPlayers"}}}}}}}}}}"#
-    );
-    for (viewer, bytes, golden) in [
-        (player(A), &for_player, ONE_MAIN_MAP_PLAYER_HASH),
-        (dm(), &for_dm, ONE_MAIN_MAP_DM_HASH),
+    // The exact bytes behind each hash: players never get the slot's audience, the DM does. The
+    // content now holds a list of one map, and the hash covers the bytes it had with one id
+    // (ADR-137).
+    let as_list = |audience: &str| {
+        format!(
+            r#"{{"kind":"region","title":"The Vale","sheet":{{"kind":"region","quickFacts":{{"mainMap":{{"value":["{map}"]{audience}}}}}}}}}"#
+        )
+    };
+    let as_id = |audience: &str| {
+        format!(
+            r#"{{"kind":"region","title":"The Vale","sheet":{{"kind":"region","quickFacts":{{"mainMap":{{"value":"{map}"{audience}}}}}}}}}"#
+        )
+    };
+    let shared = r#","audience":{"kind":"allPlayers"}"#;
+    for (viewer, audience, golden) in [
+        (player(A), "", ONE_MAIN_MAP_PLAYER_HASH),
+        (dm(), shared, ONE_MAIN_MAP_DM_HASH),
     ] {
         let content = content(&viewer);
-        assert_eq!(&serde_json::to_string(&content).unwrap(), bytes);
-        assert_eq!(hex(&Sha256::digest(bytes.as_bytes())), golden);
+        assert_eq!(serde_json::to_string(&content).unwrap(), as_list(audience));
+        assert_eq!(hex(&Sha256::digest(as_id(audience).as_bytes())), golden);
+        assert_ne!(hex(&Sha256::digest(as_list(audience).as_bytes())), golden);
         assert_eq!(hex(&content.hash()), golden);
+    }
+}
+
+/// A region page whose maps field lists `maps` (shared with every player), as `viewer` sees it
+/// when the universe holds the maps `refs`.
+fn map_list_content(
+    viewer: &Viewer,
+    kind: PageKind,
+    title: &str,
+    maps: &[Uuid],
+    refs: &[crate::maps::MapCandidate],
+) -> Option<PageContent> {
+    use crate::kinds::Sheet;
+    let sheet = json!({"quickFacts": {"mainMap": {"value": maps, "audience": {"kind": "allPlayers"}}}});
+    let page = PageRecord {
+        kind,
+        title: title.into(),
+        summary: None,
+        sheet: Some(Sheet::parse(kind, sheet).unwrap()),
+        tags: vec![],
+        ..record(1, Audience::AllPlayers, Doc::default())
+    };
+    let ctx = ContentContext {
+        universe_audience: &Audience::AllPlayers,
+        mentions: &[],
+        relations: &[],
+        map_refs: refs,
+    };
+    project_content(viewer, &page, &ctx)
+}
+
+fn map_candidate(id: Uuid, audience: Audience) -> crate::maps::MapCandidate {
+    crate::maps::MapCandidate {
+        id,
+        title: format!("Map {id}"),
+        audience,
+        universe_audience: Audience::AllPlayers,
+        image: None,
+    }
+}
+
+/// The page hash covers lists of one map as the bare id they were saved as before (ADR-137), and
+/// nothing else is rewritten: different content never shares a hash.
+#[test]
+fn the_page_hash_tells_map_lists_apart() {
+    use sha2::{Digest, Sha256};
+    let ids: Vec<Uuid> = (0..3).map(|n| Uuid::from_u128(0x610 + n)).collect();
+    let refs: Vec<_> = ids
+        .iter()
+        .map(|id| map_candidate(*id, Audience::AllPlayers))
+        .collect();
+    let (m1, m2, m3) = (ids[0], ids[1], ids[2]);
+    let lists: Vec<Vec<Uuid>> = vec![
+        vec![],
+        vec![m1],
+        vec![m2],
+        vec![m1, m2],
+        vec![m2, m1],
+        vec![m1, m2, m3],
+    ];
+    let plain =
+        |content: &PageContent| -> [u8; 32] { Sha256::digest(serde_json::to_vec(content).unwrap()).into() };
+    for viewer in [player(A), dm()] {
+        let mut seen = std::collections::BTreeSet::new();
+        for kind in [PageKind::Region, PageKind::Site] {
+            for list in &lists {
+                let content = map_list_content(&viewer, kind, "The Vale", list, &refs).unwrap();
+                assert!(seen.insert(content.hash()), "{kind:?} {list:?}");
+                let bytes = serde_json::to_string(&content).unwrap();
+                if let [one] = list.as_slice() {
+                    // The bytes it had with one id: the list's brackets are left out.
+                    let as_id = bytes.replace(&format!(r#"["{one}"]"#), &format!(r#""{one}""#));
+                    assert_ne!(as_id, bytes);
+                    assert_eq!(content.hash(), <[u8; 32]>::from(Sha256::digest(as_id.as_bytes())));
+                } else {
+                    assert_eq!(content.hash(), plain(&content), "{kind:?} {list:?}");
+                }
+            }
+        }
+        // The pattern inside a string is escaped, so it is never rewritten.
+        let lookalike = format!(r#""mainMap":{{"value":["{m1}"]"#);
+        let content = map_list_content(&viewer, PageKind::Region, &lookalike, &[m1, m2], &refs).unwrap();
+        assert!(
+            serde_json::to_string(&content)
+                .unwrap()
+                .contains(&lookalike.replace('"', "\\\""))
+        );
+        assert_eq!(content.hash(), plain(&content));
+        assert!(seen.insert(content.hash()));
+    }
+}
+
+/// Only `mainMap` lists are rewritten (ADR-137): other lists of one id, a session's one attendee
+/// or a list field holding text that reads as an id, hash as they serialize. Rewriting those too
+/// would move every such page's hash once and put it in "New for you".
+#[test]
+fn the_page_hash_rewrites_no_other_list() {
+    use crate::kinds::Sheet;
+    use sha2::{Digest, Sha256};
+    let id = Uuid::from_u128(0x620);
+    let shared = json!({"kind": "allPlayers"});
+    let cases = [
+        (
+            PageKind::SessionLog,
+            json!({"session": {"attendees": {"value": [A], "audience": shared}}}),
+            format!(r#""attendees":{{"value":["{A}"]"#),
+        ),
+        (
+            PageKind::Region,
+            json!({"quickFacts": {"otherNames": {"value": [id.to_string()], "audience": shared}}}),
+            format!(r#""otherNames":{{"value":["{id}"]"#),
+        ),
+    ];
+    for (kind, sheet, list) in cases {
+        let page = PageRecord {
+            kind,
+            title: "One of them".into(),
+            summary: None,
+            sheet: Some(Sheet::parse(kind, sheet).unwrap()),
+            tags: vec![],
+            ..record(1, Audience::AllPlayers, Doc::default())
+        };
+        let ctx = ContentContext {
+            universe_audience: &Audience::AllPlayers,
+            mentions: &[],
+            relations: &[],
+            map_refs: &[],
+        };
+        for viewer in [player(A), dm()] {
+            let content = project_content(&viewer, &page, &ctx).unwrap();
+            let bytes = serde_json::to_vec(&content).unwrap();
+            assert!(String::from_utf8_lossy(&bytes).contains(&list), "{kind:?}");
+            assert_eq!(
+                content.hash(),
+                <[u8; 32]>::from(Sha256::digest(&bytes)),
+                "{kind:?}"
+            );
+        }
     }
 }
 
@@ -1256,5 +1451,75 @@ proptest! {
             prop_assert_eq!(relation_hidden, !document.body.contains("zzrelationzz"));
             prop_assert!(!document.body.contains("zqdmonlytag"));
         }
+    }
+}
+
+proptest! {
+    /// Hidden maps in a map list never reach a player: adding, moving or removing them leaves the
+    /// player's content and hash as they were, the player gets exactly the visible maps in the
+    /// DM's order, and a different visible list always hashes differently.
+    #[test]
+    fn hidden_entries_of_a_map_list_change_nothing_for_a_player(
+        audiences in prop::collection::vec(arb_audience(), 5),
+        list in prop::collection::vec(0_usize..5, 0..8),
+        other in prop::collection::vec(0_usize..5, 0..8),
+        noise in prop::collection::vec(0_usize..5, 0..8),
+        picks in prop::collection::vec(any::<bool>(), 16),
+        viewer_is_a in any::<bool>(),
+    ) {
+        let viewer = player(if viewer_is_a { A } else { B });
+        let ids: Vec<Uuid> = (0..5).map(|n| Uuid::from_u128(0x620 + n)).collect();
+        let refs: Vec<_> = ids
+            .iter()
+            .zip(&audiences)
+            .map(|(id, audience)| map_candidate(*id, audience.clone()))
+            .collect();
+        let visible = |id: &Uuid| {
+            refs.iter()
+                .any(|map| map.id == *id && map.audience.admits(&viewer))
+        };
+        let distinct_visible = |list: &[usize]| {
+            let mut out: Vec<Uuid> = Vec::new();
+            for id in list.iter().map(|n| ids[*n]) {
+                if visible(&id) && !out.contains(&id) {
+                    out.push(id);
+                }
+            }
+            out
+        };
+        let as_ids = |list: &[usize]| list.iter().map(|n| ids[*n]).collect::<Vec<_>>();
+        let content = |list: &[Uuid]| {
+            map_list_content(&viewer, PageKind::Region, "The Vale", list, &refs).unwrap()
+        };
+        let shown = |content: &PageContent| {
+            serde_json::to_value(content).unwrap()["sheet"]["quickFacts"].get("mainMap").cloned()
+        };
+
+        // Exactly the visible maps, in order; no slot when none is visible (hidden = empty).
+        let expected = distinct_visible(&list);
+        let base = content(&as_ids(&list));
+        let want = (!expected.is_empty()).then(|| json!({"value": expected}));
+        prop_assert_eq!(shown(&base), want);
+
+        // The visible maps with hidden ones mixed in anywhere.
+        let mut hidden = noise.iter().map(|n| ids[*n]).filter(|id| !visible(id));
+        let mut kept = expected.iter().copied();
+        let mut mixed: Vec<Uuid> = Vec::new();
+        for pick in &picks {
+            let next = if *pick { hidden.next().or_else(|| kept.next()) } else { kept.next() };
+            mixed.extend(next);
+        }
+        mixed.extend(kept);
+        mixed.extend(hidden);
+        let noisy = content(&mixed);
+        prop_assert_eq!(&noisy, &base);
+        prop_assert_eq!(noisy.hash(), base.hash());
+
+        // Another list hashes alike exactly when it shows the same maps.
+        let different = content(&as_ids(&other));
+        prop_assert_eq!(
+            different.hash() == base.hash(),
+            distinct_visible(&other) == expected
+        );
     }
 }

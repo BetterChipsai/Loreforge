@@ -1,6 +1,8 @@
 import type { PageView } from '@/api/content'
 import { type MapLink, type MapSearch, mapHref } from '@/api/maps'
 
+import type { MapTargets } from './fields/values'
+
 /** What marks a page on a map: a pin or an area linking to it (SPEC §8, ADR-134). */
 export type PlacementKind = 'pin' | 'area'
 
@@ -74,4 +76,22 @@ export function placementSearch(placement: Placement): { pin: string } | { area:
 export function placementHref(placement: Placement, from?: string): ReturnType<typeof mapHref> {
   const search: MapSearch = placementSearch(placement)
   return mapHref(placement.map.id, from === undefined ? search : { ...search, from })
+}
+
+/**
+ * Where a page's map links open each map (ADR-136): on the page's own placement there, an area
+ * before a pin, the first of each in the "On maps" order. A map that depicts the page gets none:
+ * it is a map of the place itself, so it opens as it is (its default view). Everything comes from
+ * the viewer's own projection (INV-8).
+ */
+export function mapTargets(derived: PageView['derived']): MapTargets {
+  const depicting = new Set((derived?.maps ?? []).map((map) => map.id))
+  const targets: MapTargets = new Map()
+  for (const placement of placementsOf(derived)) {
+    if (depicting.has(placement.map.id)) continue
+    const chosen = targets.get(placement.map.id)
+    if (chosen === undefined || (placement.kind === 'area' && 'pin' in chosen))
+      targets.set(placement.map.id, placementSearch(placement))
+  }
+  return targets
 }

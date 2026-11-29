@@ -1283,14 +1283,14 @@ async fn maps(b: &mut Builder<'_>, places: Places, mira: Uuid) -> Result<(), Com
         b.map_part(reach_map, "areas", area).await?;
     }
 
-    // The main map of the Reach, and the Goose's floor plan, in their sheets.
-    for (page, map) in [(reach, reach_map), (goose, goose_map)] {
+    // The maps of the Reach, and the Goose's floor plan followed by the map of the Reach around it.
+    for (page, maps) in [(reach, vec![reach_map]), (goose, vec![goose_map, reach_map])] {
         let view = b
             .client
             .send(Method::GET, &format!("/api/v1/pages/{page}"), None)
             .await?;
         let mut sheet = view["sheet"].clone();
-        sheet["quickFacts"]["mainMap"] = json!({"value": map});
+        sheet["quickFacts"]["mainMap"] = json!({"value": maps});
         b.client
             .send(
                 Method::PATCH,

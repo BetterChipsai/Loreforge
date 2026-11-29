@@ -11302,12 +11302,15 @@
           }
         }
       },
-      "GatedMap": {
+      "GatedMaps": {
         "type": "object",
-        "description": "A gated map.",
+        "description": "Gated maps in the order the DM chose; the first is the main map.",
         "properties": {
           "value": {
-            "$ref": "#/components/schemas/MapRef",
+            "type": "array",
+            "items": {
+              "$ref": "#/components/schemas/MapRef"
+            },
             "description": "Absent: the field is empty, or hidden from the viewer."
           },
           "audience": {
@@ -11988,7 +11991,7 @@
       "MapRef": {
         "type": "string",
         "format": "uuid",
-        "description": "A map named in a sheet field. Players get it only while they can see the map; a hidden or\ndeleted map reads as an empty field (INV-4)."
+        "description": "A map named in a sheet field's list. Players get only the maps they can see, in the DM's order;\nhidden and deleted maps are left out, and a list with none left reads as an empty field (INV-4)."
       },
       "MapScale": {
         "type": "object",
@@ -14200,7 +14203,7 @@
             "$ref": "#/components/schemas/GatedDate"
           },
           "mainMap": {
-            "$ref": "#/components/schemas/GatedMap"
+            "$ref": "#/components/schemas/GatedMaps"
           }
         },
         "additionalProperties": false
@@ -15060,7 +15063,7 @@
             "$ref": "#/components/schemas/GatedFixedChoice"
           },
           "mainMap": {
-            "$ref": "#/components/schemas/GatedMap"
+            "$ref": "#/components/schemas/GatedMaps"
           }
         },
         "additionalProperties": false

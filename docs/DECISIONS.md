@@ -310,7 +310,7 @@ Tiles are built level by level from one native decode, with a pixel budget of �
 ### ADR-116 Per-viewer page state: what the hash covers (M7)
 **Decision.**
 - `viewer_page_state(viewer_key, page_seq, projection_hash, visible_changed_at)`. Viewer keys are `dm` (every DM shares it, ADR-019) and each active player's id.
-- The hash is SHA-256 of the canonical JSON of the page's *own* content as the viewer sees it (`domain::pages::project_content`): kind, title, summary, image, projected body and sheet, visible tag names, and the visible relations from this page's side, by id, with the other page's id but not its title.
+- The hash is SHA-256 of the canonical JSON of the page's *own* content as the viewer sees it (`domain::pages::project_content`): kind, title, summary, image, projected body and sheet, visible tag names, and the visible relations from this page's side, by id, with the other page's id but not its title. Since map lists, a list of one map is hashed as its bare id, so hashes stored before them still match (ADR-137).
 - That content comes from the same function as the page view's body, sheet, tags and relations (`own_content`), so the two can't disagree.
 - Nothing derived from other pages is hashed: tree, children, backlinks, mention previews, derived lists, account names, the maps depicting the page. Two things that depend on other objects are hashed, because they are part of the page's own projection: whether a mention is a link or its label, and whether a map field shows its map. Changes to them re-derive the page (ADR-117, ADR-122).
 - `visible_changed_at` moves when the hash changes, and when the page becomes visible to the viewer (a new row). A page the viewer can't see has no row.
@@ -484,6 +484,7 @@ Also fixed, each with a regression test:
   - ids as UUID strings
   - timestamps as unix milliseconds
   - JSON columns (rich text, sheets, audiences, notes, dates) as JSON; which columns these are is read from each table's `json_valid` CHECK
+- **Sheets.** A page's sheet, and a revision's, is its stored form `{"v", "data"}`, and `v` is 1 or 2 (ADR-136). A row saved before map lists keeps format 1, where a region's or a site's `mainMap` value is one map id, until its page is next saved; revisions keep it. Backups hold the same rows, and a backup taken before map lists restores as it is: the server upgrades format 1 as it reads it.
 - **Tables.**
   - Exported: users, universes, pages (trashed ones too), tags, page_tags, page_revisions, relations, relation_gates, assets, maps, map_layers, pin_groups, pins, map_areas (ADR-134) and map_images.
   - Columns dropped: visit bookkeeping on users; `attempts` and `error` on map_images.
@@ -725,6 +726,44 @@ SPEC §1 promises "one container, SQLite, local file storage, no external servic
 - **Leaflet.draw or Geoman for drawing:** they style their previews and handles inline, bring controls of their own and offer no keyboard path; the reducer is small and tested alone.
 - **Drag-to-draw rectangles and circles:** it fights panning, and doesn't work from the keyboard or reliably on touch; two clicks do all three.
 - **Arrow keys nudging a selected area:** a second keyboard model on the map; the shape fields' "Move by" does the same and also moves it far.
+
+### ADR-136 Several maps in one field; stored sheet format 2 (after M8)
+**Context.** The product owner asked for several maps per region or site. ADR-112 gave both kinds one map field (`mainMap`, type `map`) holding one id. SPEC §6.3 speaks of a "main map"; SPEC.md stays verbatim, and this records the change.
+
+**Decision.**
+- **The field.** `FieldType::Map` gives way to `FieldType::Maps` (`"maps"`): an ordered list of map ids, the first being the main map. A region's is called "Maps" ("Karten"), a site's "Maps and floor plans" ("Karten und Grundrisse"). The key stays `mainMap`, so saved data, revisions, backups, the canary (ADR-081) and the locale keys still address the slot; only the value changes, from one id to a list.
+- **Limits.** At most 10 distinct maps, else 422 `invalid_list` at `sheet.quickFacts.mainMap` (ADR-101). A repeated id keeps its first place, and validation stops at the eleventh distinct id, so a long body costs O(n·10), not O(n²). An empty list drops the value and keeps the audience. The storeys of one building are floors of one map (ADR-110), so 10 leaves room for an overview, a few route or political maps and some floor plans, and the infobox stays readable.
+- **Players** get the maps they can see, in the DM's order, and no slot at all when none is left (ADR-017). The order of the visible maps says nothing about hidden ones: `[hidden, A]` and `[A, hidden]` both read `[A]`. Each map is one `map:<id>` unit, so a restore asks before showing a map that is hidden now, map by map (ADR-067), and a diff shows one line per map. `PageView.maps`, `check_maps` (only newly listed maps must exist; one deleted since doesn't block a save), `page_map_refs` and the 0009 backfill already worked on sets.
+- **Input stays strict.** A bare id is 422 `invalid_sheet` at `sheet.quickFacts.mainMap`. A browser tab still running the old app fails one autosave until it reloads.
+- **Stored sheet format 2.** Sheets are stored as `{"v":2,"data":…}`. `Sheet::from_stored` still reads format 1: `upgrade_v1` wraps a string at `/quickFacts/mainMap/value` of a region or a site in a list of one (`V1_MAP_FIELDS`, frozen). Slots with only an audience, or with null, are left to the reader, and any other version is still an error. Every reader of stored sheets goes through it: page rows, revision snapshots, restored backups and the derive job. There is no SQL migration: a row becomes format 2 when its page is next saved, and revisions stay format 1 on disk and are upgraded as they are read, so an old revision equals its list of one and diffs without a change (ADR-014). The page hash stays the same through a canonical form (ADR-137).
+- **Editing** (`MapsInput`). The maps are listed in order, the first marked "Main map" once there are two or more, each with its seal when not every player sees it (from `MapSummaryView.dm`, INV-3), move buttons (focus stays with the moved row, `MoveButtons`) and a remove button. A map of the universe is picked in a select and added with "Add map", never on the pick alone: arrow keys change a closed select, so adding on `change` would add every map passed on the way (WCAG 3.2.2). At 10 maps, once every map of the universe is listed, and while the maps load, the select is disabled and says why; the button stays focusable (`aria-disabled`), so focus isn't lost when the tenth map goes in. After a remove, focus moves to the select. A listed map of another universe (only the API lists one) takes its title from the live page (`mapNames`) and its seal from the map itself (`MapView.dm`); one that is gone stays, marked unavailable, until it is removed.
+- **Reading** (`MapsValue`). One map reads inline, several as a list, in the DM's order. Each link opens its map on this page's own pin or area there (`mapTargets` in `web/src/kinds/placement.ts`, an area before a pin, from the viewer's own `derived` lists, INV-8), except on a map that depicts the page: that is a map of the place itself, so it opens as it is.
+
+**Why.** The owner's request, on the existing field and stored-format machinery (ADR-014), without rewriting user content.
+
+**Deferred.** The DM's read view doesn't seal each map: `PageView.maps` carries only ids and titles. INV-3 is met by the editor's seal on each row.
+
+**Alternatives considered.**
+- **A second field for the other maps:** two places for one thing, and the main map couldn't be changed by reordering.
+- **A SQL migration rewriting sheets and revision snapshots:** it rewrites user content, while one tested function upgrades every reader, restored backups included.
+- **Input that also takes a bare id:** two shapes accepted forever, the second one undocumented in OpenAPI.
+
+### ADR-137 The page hash covers a canonical form (after M8)
+**Context.** ADR-116 stamps `visible_changed_at` (and so the `updatedAt` players see, ADR-121) whenever a viewer's projection hash changes. Format 2 (ADR-136) serializes a page's one main map as `["<id>"]` instead of `"<id>"`, which would change the hash for every viewer who sees such a map. The next derive, often a DM edit the player can't see (ADR-117, ADR-122), would then put the page in their "New for you": a spurious entry, and a hint that something hidden changed.
+
+**Decision.**
+- `PageContent::hash()` is SHA-256 of a canonical form of the serialization: every `"mainMap":{"value":["<id>"]` holding exactly one id (36 bytes that parse as a UUID) is written `"mainMap":{"value":"<id>"`, as format 1 serialized it. Every other byte is copied unchanged.
+- Hashes stored before format 2 therefore keep matching for every viewer, whenever the page is derived: from the queue, by `reindex`, after its first edit, or after an old backup is restored. There is no second hash, no rehash query and no change to the derive service.
+- **Exact and injective.** serde_json escapes every `"` inside a string, so the pattern only occurs where `mainMap` is an object key, and only sheets have that key (field keys are static). Content never holds a bare id there any more, so every bare id in the canonical form comes from the rewrite, and putting the brackets back gives the serialization again: equal canonical bytes still mean equal content. An empty list, or one of two maps or more, is copied unchanged.
+- **Tests.** A player's and a DM's hash of a page with one main map were pinned in a commit of their own before the field changed (`ONE_MAIN_MAP_PLAYER_HASH`, `ONE_MAIN_MAP_DM_HASH`), and they stay byte-equal. Lists of no, one, two and three maps, in either order, hash apart, and a title holding the pattern's text isn't rewritten, nor is any other list of one id (a session's one attendee, a list field's text). A proptest checks that no sheet of any kind, stored or projected, writes a bare string as a `mainMap` value, which the injectivity rests on.
+- **Permanent.** The form can't be dropped: that would re-stamp every page with one main map once, for every viewer who sees the map, and old backups would do so again whenever they are restored.
+
+**Why.** It keeps ADR-116's rule (a new hash means new content for that viewer) true across the format change, with one pure function rather than a second hash path that would have to stay forever too.
+
+**Alternatives considered.**
+- **A second, format-1 hash and a query that replaces a stored hash without a stamp:** the same guarantee, but a branch in the derive service, new SQL, and both kept forever for old backups.
+- **Re-stamping once:** every player would see every region and site with a visible main map as updated, at the moment of some DM edit.
+- **Hashing a `serde_json::Value` rebuilt from the content:** serde_json is built without `preserve_order` here, so keys would be re-sorted and every hash would change.
 
 ## Admin
 
@@ -1212,7 +1251,7 @@ Areas (ADR-134) follow the same rules as pins: their own audience, a floor and a
 **Decision.**
 - **Depicted page.** A map may depict a region or a site (422 `invalid_depicts` otherwise). That page lists the map under "Maps" (`derived.maps`) for viewers who can see the map, and the map links to the page for viewers who can see the page.
 - **On maps.** A page lists the visible pins that link to it (`derived.pins`), each filtered by the pin's full effective audience (pin ∩ group ∩ floor ∩ map ∩ universe), with a "Show on map" deep link (`/maps/{id}?pin=`).
-- **Main map.** Region and site quick facts get a map field (`mainMap`, field type `map`). Like any field it has its own audience, and it also shows only while its map is visible: for a player a hidden or deleted map reads as an empty field. `PageView.maps` names the visible maps such fields refer to. Saving a field that newly names a map that doesn't exist is a 422 `unknown_map`. A map deleted since doesn't block saving the rest (as for players, ADR-074).
+- **Main map.** Region and site quick facts get a map field (`mainMap`, field type `map`). Like any field it has its own audience, and it also shows only while its map is visible: for a player a hidden or deleted map reads as an empty field. `PageView.maps` names the visible maps such fields refer to. Saving a field that newly names a map that doesn't exist is a 422 `unknown_map`. A map deleted since doesn't block saving the rest (as for players, ADR-074). Since ADR-136 the field lists up to 10 maps (type `maps`), the first being the main map, and each one shows only while it is visible.
 - **Pin links.** A link shows only while its target is visible: the page not in the trash, the map admitted. Otherwise the pin shows its own label and description and leads nowhere (INV-5). Links are checked when set (an existing page outside the trash, or another map). DMs get the stored link and its status (`ok`, `narrower`, `deleted`, `missing`), and a link to a trashed page is kept, so restoring the page brings it back.
 
 **Why.** SPEC §6 ("maps depicting this", "main map"), §8 ("On maps") and INV-5, on the same machinery as mentions: one projection decides, and the DM sees what players don't.

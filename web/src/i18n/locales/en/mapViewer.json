@@ -50,6 +50,11 @@
   "field": {
     "unavailable": "Map unavailable",
     "loading": "Loading maps…",
-    "noMaps": "This universe has no maps yet. Create one under Maps, then choose it here."
+    "noMaps": "This universe has no maps yet. Create one under Maps, then choose it here.",
+    "add": "Add map",
+    "addLabel": "Map to add",
+    "main": "Main map",
+    "full": "You can list up to {{max}} maps.",
+    "allListed": "Every map of this universe is listed."
   }
 }

@@ -43,8 +43,9 @@ pub enum FieldType {
     Account,
     /// Several player accounts.
     Accounts,
-    /// A map (a region's main map, a site's floor plan).
-    Map,
+    /// Several maps, in the order the DM chose; the first is the main map (a region's maps, a
+    /// site's maps and floor plans).
+    Maps,
 }
 
 /// The audience a field has when none is set.
@@ -94,6 +95,7 @@ impl FieldMeta {
             FieldType::LongText => 4000,
             FieldType::MultiSelect => 200,
             FieldType::List | FieldType::Accounts => 50,
+            FieldType::Maps => 10,
             _ => 0,
         };
         Self {
@@ -171,8 +173,8 @@ impl Choice {
 #[serde(transparent)]
 pub struct RealDate(pub String);
 
-/// A map named in a sheet field. Players get it only while they can see the map; a hidden or
-/// deleted map reads as an empty field (INV-4).
+/// A map named in a sheet field's list. Players get only the maps they can see, in the DM's order;
+/// hidden and deleted maps are left out, and a list with none left reads as an empty field (INV-4).
 #[derive(Debug, Clone, Copy, PartialEq, Eq, Hash, Serialize, Deserialize)]
 #[cfg_attr(feature = "openapi", derive(utoipa::ToSchema))]
 #[cfg_attr(feature = "openapi", schema(value_type = String, format = Uuid))]
@@ -571,30 +573,51 @@ impl FieldValue for Vec<Uuid> {
     }
 }
 
-impl FieldValue for MapRef {
-    fn validate(self, _meta: &FieldMeta) -> Result<Option<Self>, FieldError> {
-        Ok(Some(self))
+impl FieldValue for Vec<MapRef> {
+    /// Keeps the first occurrence of each map, in the DM's order. It stops as soon as the list
+    /// holds more maps than the field allows, so a long body of ids costs at most `max` checks each.
+    fn validate(self, meta: &FieldMeta) -> Result<Option<Self>, FieldError> {
+        let mut out: Vec<MapRef> = Vec::new();
+        for map in self {
+            if out.contains(&map) {
+                continue;
+            }
+            if out.len() == meta.max {
+                return Err(FieldError::InvalidList);
+            }
+            out.push(map);
+        }
+        Ok((!out.is_empty()).then_some(out))
     }
 
+    /// The maps the viewer may see, in the DM's order: `[hidden, a]` and `[a, hidden]` both read
+    /// `[a]`, and a list with none left is an empty field.
     fn project(
         &self,
         _viewer: &Viewer,
         _container: &Audience,
         visibility: &dyn MentionVisibility,
     ) -> Option<Self> {
-        visibility.map_visible(self.0).then_some(*self)
+        let visible: Self = self
+            .iter()
+            .copied()
+            .filter(|map| visibility.map_visible(map.0))
+            .collect();
+        (!visible.is_empty()).then_some(visible)
     }
 
     fn text_units(&self) -> Vec<String> {
         Vec::new()
     }
 
+    /// One unit per map, so restoring a revision asks before showing each hidden map, and a list
+    /// of one has the unit a single map had.
     fn value_units(&self) -> Vec<String> {
-        vec![format!("map:{}", self.0)]
+        self.iter().map(|map| format!("map:{}", map.0)).collect()
     }
 
     fn maps(&self) -> Vec<Uuid> {
-        vec![self.0]
+        self.iter().map(|map| map.0).collect()
     }
 }
 
@@ -615,7 +638,7 @@ pub mod types {
     pub type RealDate = super::RealDate;
     pub type Account = uuid::Uuid;
     pub type Accounts = Vec<uuid::Uuid>;
-    pub type Map = super::MapRef;
+    pub type Maps = Vec<super::MapRef>;
 }
 
 /// Named OpenAPI schemas for gated values, one per value type (`GatedText`, `GatedRichText`…).
@@ -692,7 +715,11 @@ pub mod schema {
         Vec<uuid::Uuid>,
         "Gated player accounts."
     );
-    gated_schema!(Map as GatedMap, super::MapRef, "A gated map.");
+    gated_schema!(
+        Maps as GatedMaps,
+        Vec<super::MapRef>,
+        "Gated maps in the order the DM chose; the first is the main map."
+    );
 }
 
 /// One field of a section, whatever its value type. Every method that reads the field's
@@ -1036,8 +1063,8 @@ macro_rules! __field_meta {
     ($key:literal, Accounts) => {
         $crate::fields::FieldMeta::new($key, $crate::fields::FieldType::Accounts)
     };
-    ($key:literal, Map) => {
-        $crate::fields::FieldMeta::new($key, $crate::fields::FieldType::Map)
+    ($key:literal, Maps) => {
+        $crate::fields::FieldMeta::new($key, $crate::fields::FieldType::Maps)
     };
 }
 
@@ -1060,7 +1087,7 @@ macro_rules! __field_meta {
 /// Type names come from [`types`]: `Text[(max)]`, `LongText`, `RichText`, `Number`,
 /// `Select(options)` (with "Other"), `Fixed(options)`, `Grouped(options, groups)`,
 /// `MultiSelect(options)`, `Tags(options)` (with free values), `List`, `WorldDate`, `RealDate`,
-/// `Account`, `Accounts`, `Map`. `@dm` makes a field DM-only unless explicitly shared.
+/// `Account`, `Accounts`, `Maps`. `@dm` makes a field DM-only unless explicitly shared.
 ///
 /// Name section structs `<Kind><Group>` (e.g. `CharacterAppearance`): they become OpenAPI schemas,
 /// and `kinds::tests` checks that every schema a sheet reaches carries its kind's prefix.
@@ -1415,6 +1442,143 @@ mod tests {
             "players never receive audiences"
         );
     }
+
+    /// Answers which maps a viewer may see.
+    struct SeesMaps(Vec<Uuid>);
+
+    impl MentionVisibility for SeesMaps {
+        fn is_visible(&self, _page_id: Uuid) -> bool {
+            true
+        }
+
+        fn map_visible(&self, map_id: Uuid) -> bool {
+            self.0.contains(&map_id)
+        }
+    }
+
+    fn maps_meta() -> FieldMeta {
+        FieldMeta::new("maps", FieldType::Maps)
+    }
+
+    fn map_list(ids: &[u128]) -> Vec<MapRef> {
+        ids.iter().map(|id| MapRef(Uuid::from_u128(*id))).collect()
+    }
+
+    #[test]
+    fn map_lists_keep_the_dms_order_without_duplicates() {
+        let meta = maps_meta();
+        assert_eq!(meta.max, 10);
+        let check = |ids: &[u128]| map_list(ids).validate(&meta);
+        assert_eq!(check(&[2, 1, 2, 3, 1]), Ok(Some(map_list(&[2, 1, 3]))));
+        assert_eq!(check(&[]), Ok(None));
+        let ten: Vec<u128> = (1..=10).collect();
+        assert_eq!(check(&ten), Ok(Some(map_list(&ten))));
+        // Repeats don't count towards the limit; an eleventh map does.
+        let repeated: Vec<u128> = ten.iter().chain(&ten).copied().collect();
+        assert_eq!(check(&repeated), Ok(Some(map_list(&ten))));
+        let eleven: Vec<u128> = (1..=11).collect();
+        assert_eq!(check(&eleven), Err(FieldError::InvalidList));
+        // A huge body of ids stops at the eleventh distinct map.
+        let huge: Vec<u128> = (1..=100_000).collect();
+        assert_eq!(check(&huge), Err(FieldError::InvalidList));
+
+        // An empty list drops the value and keeps the audience, like any empty field.
+        let mut slot: Gated<Vec<MapRef>> = serde_json::from_value(json!({
+            "value": [],
+            "audience": {"kind": "allPlayers"},
+        }))
+        .unwrap();
+        AnySlot::validate(&mut slot, &meta).unwrap();
+        assert!(slot.value.is_none());
+        assert_eq!(slot.audience, Some(Audience::AllPlayers));
+        // One id alone is not a list.
+        assert!(serde_json::from_value::<Gated<Vec<MapRef>>>(json!({"value": Uuid::nil()})).is_err());
+    }
+
+    #[test]
+    fn map_lists_show_only_the_visible_maps() {
+        let meta = maps_meta();
+        let player = Viewer::new(Uuid::now_v7(), Role::Player);
+        let dm = Viewer::new(Uuid::now_v7(), Role::Dm);
+        let sees = SeesMaps(map_list(&[2, 4]).iter().map(|map| map.0).collect());
+        let slot = Gated {
+            value: Some(map_list(&[1, 2, 3, 4])),
+            audience: Some(Audience::AllPlayers),
+        };
+        let project = |viewer: &Viewer, slot: &Gated<Vec<MapRef>>| {
+            let mut copy = slot.clone();
+            AnySlot::project(&mut copy, &meta, viewer, &Audience::AllPlayers, &sees);
+            copy
+        };
+        // Players get the maps they may see, in the DM's order, and never the audience.
+        assert_eq!(
+            project(&player, &slot),
+            Gated {
+                value: Some(map_list(&[2, 4])),
+                audience: None,
+            }
+        );
+        // Where hidden maps sit in the list changes nothing.
+        let reordered = Gated {
+            value: Some(map_list(&[3, 2, 1, 4])),
+            ..slot.clone()
+        };
+        assert_eq!(project(&player, &reordered), project(&player, &slot));
+        // Only hidden maps: the slot is omitted, as if the field were empty (hidden = empty).
+        let hidden = Gated {
+            value: Some(map_list(&[1, 3])),
+            ..slot.clone()
+        };
+        assert!(project(&player, &hidden).is_empty());
+        // DMs get the stored list, hidden maps and order included.
+        assert_eq!(project(&dm, &slot), slot);
+    }
+
+    #[test]
+    fn map_lists_name_every_listed_map() {
+        let list = map_list(&[3, 1]);
+        assert_eq!(
+            FieldValue::maps(&list),
+            vec![Uuid::from_u128(3), Uuid::from_u128(1)]
+        );
+        assert_eq!(
+            FieldValue::value_units(&list),
+            vec![
+                format!("map:{}", Uuid::from_u128(3)),
+                format!("map:{}", Uuid::from_u128(1)),
+            ]
+        );
+        assert!(FieldValue::text_units(&list).is_empty());
+        assert_eq!(
+            serde_json::to_value(&list).unwrap(),
+            json!([Uuid::from_u128(3), Uuid::from_u128(1)])
+        );
+    }
+
+    proptest::proptest! {
+        /// A list shows a player exactly its distinct visible maps, in the order the DM listed
+        /// them first, and the slot is omitted when none are left.
+        #[test]
+        fn a_map_list_shows_exactly_its_visible_maps_in_order(
+            ids in proptest::collection::vec(0_u128..6, 0..12),
+            visible in proptest::collection::vec(0_u128..6, 0..6),
+        ) {
+            let meta = maps_meta();
+            let player = Viewer::new(Uuid::now_v7(), Role::Player);
+            let sees = SeesMaps(visible.iter().map(|id| Uuid::from_u128(*id)).collect());
+            let mut slot = Gated { value: Some(map_list(&ids)), audience: None };
+            AnySlot::validate(&mut slot, &meta).unwrap();
+            AnySlot::project(&mut slot, &meta, &player, &Audience::AllPlayers, &sees);
+            let mut expected: Vec<MapRef> = Vec::new();
+            for map in map_list(&ids) {
+                if sees.0.contains(&map.0) && !expected.contains(&map) {
+                    expected.push(map);
+                }
+            }
+            proptest::prop_assert_eq!(slot.value, (!expected.is_empty()).then_some(expected));
+            proptest::prop_assert!(slot.audience.is_none());
+        }
+    }
 }
 
 #[cfg(all(test, feature = "openapi"))]
@@ -1432,6 +1596,7 @@ mod schema_tests {
             played "played": RealDate,
             count "count": Number,
             who "who": Accounts,
+            maps "maps": Maps,
         }
     }
 
@@ -1448,6 +1613,7 @@ mod schema_tests {
         assert_eq!(reference("played"), "#/components/schemas/GatedRealDate");
         assert_eq!(reference("count"), "#/components/schemas/GatedNumber");
         assert_eq!(reference("who"), "#/components/schemas/GatedAccounts");
+        assert_eq!(reference("maps"), "#/components/schemas/GatedMaps");
         assert!(schema["required"].is_null(), "every field is optional");
     }
 }

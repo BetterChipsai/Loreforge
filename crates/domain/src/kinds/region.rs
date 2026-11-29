@@ -52,7 +52,7 @@ section! {
         danger_level "dangerLevel": Fixed(DANGER_LEVELS),
         founded "founded": WorldDate,
         dissolved "dissolved": WorldDate,
-        main_map "mainMap": Map,
+        main_map "mainMap": Maps,
     }
 }
 

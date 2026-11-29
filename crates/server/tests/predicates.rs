@@ -929,12 +929,29 @@ async fn maps_agree_with_the_visibility_rule() {
                 "region",
                 "Named",
                 everyone(),
-                json!({"quickFacts": {"mainMap": {"value": map}}}),
+                json!({"quickFacts": {"mainMap": {"value": [map]}}}),
                 None,
             )
             .await;
         reached.push((*map, *universe_audience, *audience, pin, link, region));
     }
+    // Every reached map listed in creation order, over two regions (a field holds ten at most).
+    let mut listings = Vec::new();
+    for (n, chunk) in reached.chunks(8).enumerate() {
+        let listed: Vec<Uuid> = chunk.iter().map(|r| r.0).collect();
+        let region = world
+            .typed_page(
+                open,
+                "region",
+                &format!("Listing {n}"),
+                everyone(),
+                json!({"quickFacts": {"mainMap": {"value": listed}}}),
+                None,
+            )
+            .await;
+        listings.push((region, chunk));
+    }
+    assert_eq!(listings.len(), 2);
     for (who, actor) in viewers {
         let view = |path: String| async move { body_json(app.get_as(&path, &actor.cookie).await).await };
         let visible = |universe: Aud, audience: Aud| admits(universe, who) && admits(audience, who);
@@ -999,7 +1016,7 @@ async fn maps_agree_with_the_visibility_rule() {
                 page.get("sheet")
                     .and_then(|sheet| sheet["quickFacts"].get("mainMap"))
                     .map(|field| field["value"].clone()),
-                shown.then(|| json!(map.to_string())),
+                shown.then(|| json!([map])),
                 "{who:?} main map {universe_audience:?} {audience:?}"
             );
             assert_eq!(
@@ -1010,6 +1027,23 @@ async fn maps_agree_with_the_visibility_rule() {
                     BTreeSet::new()
                 },
                 "{who:?} named maps {universe_audience:?} {audience:?}"
+            );
+        }
+        // A list shows exactly the listed maps the viewer may see, in the DM's order.
+        for (region, chunk) in &listings {
+            let expected: Vec<Uuid> = chunk.iter().filter(|r| visible(r.1, r.2)).map(|r| r.0).collect();
+            let page = view(format!("/api/v1/pages/{region}")).await;
+            assert_eq!(
+                page.get("sheet")
+                    .and_then(|sheet| sheet["quickFacts"].get("mainMap"))
+                    .map(|field| field["value"].clone()),
+                (!expected.is_empty()).then(|| json!(expected)),
+                "{who:?} listed maps"
+            );
+            assert_eq!(
+                ids(&page, "maps"),
+                expected.iter().copied().collect::<BTreeSet<_>>(),
+                "{who:?} named maps of a list"
             );
         }
     }

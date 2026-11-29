@@ -1984,10 +1984,10 @@ export interface components {
             /** @description Absent: none set. Only ever sent to DMs. */
             audience?: components["schemas"]["Audience"];
         };
-        /** @description A gated map. */
-        GatedMap: {
+        /** @description Gated maps in the order the DM chose; the first is the main map. */
+        GatedMaps: {
             /** @description Absent: the field is empty, or hidden from the viewer. */
-            value?: components["schemas"]["MapRef"];
+            value?: components["schemas"]["MapRef"][];
             /** @description Absent: none set. Only ever sent to DMs. */
             audience?: components["schemas"]["Audience"];
         };
@@ -2264,8 +2264,8 @@ export interface components {
         };
         /**
          * Format: uuid
-         * @description A map named in a sheet field. Players get it only while they can see the map; a hidden or
-         *     deleted map reads as an empty field (INV-4).
+         * @description A map named in a sheet field's list. Players get only the maps they can see, in the DM's order;
+         *     hidden and deleted maps are left out, and a list with none left reads as an empty field (INV-4).
          */
         MapRef: string;
         /** @description Distance per base-image pixel (SPEC §8 "optional scale"), kept for a later measuring tool. */
@@ -2951,7 +2951,7 @@ export interface components {
             dangerLevel?: components["schemas"]["GatedFixedChoice"];
             founded?: components["schemas"]["GatedDate"];
             dissolved?: components["schemas"]["GatedDate"];
-            mainMap?: components["schemas"]["GatedMap"];
+            mainMap?: components["schemas"]["GatedMaps"];
         };
         /** @description The region sheet (SPEC §6.2). */
         RegionSheet: {
@@ -3227,7 +3227,7 @@ export interface components {
             dangerLevel?: components["schemas"]["GatedFixedChoice"];
             levelRange?: components["schemas"]["GatedText"];
             explorationStatus?: components["schemas"]["GatedFixedChoice"];
-            mainMap?: components["schemas"]["GatedMap"];
+            mainMap?: components["schemas"]["GatedMaps"];
         };
         /** @description Settlement prompts. */
         SiteSettlement: {

@@ -15,6 +15,17 @@ export type AccountNames = Map<string, string>
 /** Titles of the maps the viewer may see in map fields (`PageView.maps`). */
 export type MapNames = Map<string, string>
 
+/**
+ * Where a map field's link opens each map (ADR-136): on this page's own pin or area there, by map
+ * id. A map without one opens as it is.
+ */
+export type MapTargets = Map<string, { pin: string } | { area: string }>
+
+/** The ids of a list value (map fields); anything else (a malformed value) holds none. */
+export function idsOf(value: unknown): string[] {
+  return Array.isArray(value) ? value.filter((id): id is string => typeof id === 'string') : []
+}
+
 /** A scalar value as text; anything else (a malformed value) renders as nothing. */
 export function textOf(value: unknown): string {
   return typeof value === 'string' || typeof value === 'number' ? String(value) : ''

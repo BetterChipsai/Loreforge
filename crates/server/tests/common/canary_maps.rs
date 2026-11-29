@@ -610,9 +610,9 @@ pub async fn plant(world: &World, universes: (Uuid, Uuid, Uuid), pages: (Uuid, U
     ]);
     probes.extend(plant.probes.iter().cloned());
 
-    // Regions whose open main-map field names the DM-only map, or an open map in a universe the
-    // viewer can't see: for them the field reads as empty.
-    for (title, main_map) in [
+    // Regions whose open maps field lists the open map and then the DM-only map, or an open map
+    // in a universe the viewer can't see: for them the list holds the open map alone.
+    for (title, hidden_map) in [
         ("Region with a secret map", map_dm),
         ("Region with a far map", map_in_dm_universe),
         ("Region with A's far map", map_in_a_universe),
@@ -623,7 +623,7 @@ pub async fn plant(world: &World, universes: (Uuid, Uuid, Uuid), pages: (Uuid, U
                 "region",
                 title,
                 everyone(),
-                json!({"quickFacts": {"mainMap": {"value": main_map}}}),
+                json!({"quickFacts": {"mainMap": {"value": [map_open, hidden_map]}}}),
                 None,
             )
             .await;

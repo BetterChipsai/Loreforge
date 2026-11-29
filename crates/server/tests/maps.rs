@@ -1851,11 +1851,11 @@ async fn pages_list_the_maps_and_pins_their_viewer_may_see() {
             )
             .await;
     }
-    // The main map field shows a map only to those who may see it.
+    // The maps field shows a map only to those who may see it.
     let response = world
         .update_page(
             region,
-            json!({"sheet": {"quickFacts": {"mainMap": {"value": secret}}}}),
+            json!({"sheet": {"quickFacts": {"mainMap": {"value": [secret]}}}}),
         )
         .await;
     assert_eq!(response.status(), StatusCode::OK);
@@ -1886,7 +1886,26 @@ async fn pages_list_the_maps_and_pins_their_viewer_may_see() {
     let b = world.view(region, &world.b.cookie).await.unwrap();
     assert_eq!(b["derived"]["pins"].as_array().unwrap().len(), 2);
 
-    // Revealing the map shows it in the field and the lists.
+    // A list shows the maps a player may see, in the DM's order, and nothing of the others.
+    let response = world
+        .update_page(
+            region,
+            json!({"sheet": {"quickFacts": {"mainMap": {"value": [secret, open, secret]}}}}),
+        )
+        .await;
+    assert_eq!(response.status(), StatusCode::OK);
+    let dm = world.view(region, &world.dm.cookie).await.unwrap();
+    assert_eq!(
+        dm["sheet"]["quickFacts"]["mainMap"]["value"],
+        json!([secret, open])
+    );
+    let a = world.view(region, &world.a.cookie).await.unwrap();
+    assert_eq!(a["sheet"]["quickFacts"]["mainMap"], json!({"value": [open]}));
+    assert_eq!(a["maps"], json!([{"id": open, "title": "Vale map"}]));
+    let text = a.to_string();
+    assert!(!text.contains("War map") && !text.contains(&secret.to_string()));
+
+    // Revealing the map shows it in the field, in the DM's order, and in the lists.
     patch(
         &world,
         &format!("/api/v1/maps/{secret}"),
@@ -1894,18 +1913,76 @@ async fn pages_list_the_maps_and_pins_their_viewer_may_see() {
     )
     .await;
     let a = world.view(region, &world.a.cookie).await.unwrap();
-    assert_eq!(a["sheet"]["quickFacts"]["mainMap"]["value"], secret.to_string());
-    assert_eq!(a["maps"][0]["title"], "War map");
+    assert_eq!(
+        a["sheet"]["quickFacts"]["mainMap"]["value"],
+        json!([secret, open])
+    );
+    let titles: Vec<&str> = a["maps"]
+        .as_array()
+        .unwrap()
+        .iter()
+        .map(|map| map["title"].as_str().unwrap())
+        .collect();
+    assert_eq!(titles, ["Vale map", "War map"]);
     assert_eq!(a["derived"]["maps"].as_array().unwrap().len(), 2);
 
-    // A map field must name a map; one deleted since doesn't block saving the rest.
+    // Every listed map must exist; at most ten; a list, not one id.
     let response = world
         .update_page(
             region,
-            json!({"sheet": {"quickFacts": {"mainMap": {"value": Uuid::now_v7()}}}}),
+            json!({"sheet": {"quickFacts": {"mainMap": {"value": [open, Uuid::now_v7()]}}}}),
         )
         .await;
     assert_error(response, StatusCode::UNPROCESSABLE_ENTITY, "unknown_map").await;
+    let mut eleven = vec![open, secret];
+    for n in 0..9 {
+        eleven.push(world.map(universe, &format!("Map {n}"), everyone()).await);
+    }
+    let response = world
+        .update_page(
+            region,
+            json!({"sheet": {"quickFacts": {"mainMap": {"value": eleven}}}}),
+        )
+        .await;
+    assert_eq!(response.status(), StatusCode::UNPROCESSABLE_ENTITY);
+    let error = body_json(response).await;
+    assert_eq!(error["error"]["code"], "invalid_list", "{error}");
+    assert_eq!(error["error"]["field"], "sheet.quickFacts.mainMap", "{error}");
+    let ten = &eleven[..10];
+    let response = world
+        .update_page(
+            region,
+            json!({"sheet": {"quickFacts": {"mainMap": {"value": ten}}}}),
+        )
+        .await;
+    assert_eq!(response.status(), StatusCode::OK);
+    let dm = world.view(region, &world.dm.cookie).await.unwrap();
+    assert_eq!(dm["sheet"]["quickFacts"]["mainMap"]["value"], json!(ten));
+    let response = world
+        .update_page(
+            region,
+            json!({"sheet": {"quickFacts": {"mainMap": {"value": open}}}}),
+        )
+        .await;
+    assert_eq!(response.status(), StatusCode::UNPROCESSABLE_ENTITY);
+    let error = body_json(response).await;
+    assert_eq!(error["error"]["code"], "invalid_sheet", "{error}");
+    assert_eq!(error["error"]["field"], "sheet.quickFacts.mainMap", "{error}");
+    // A map listed twice is kept once, where it came first.
+    let response = world
+        .update_page(
+            region,
+            json!({"sheet": {"quickFacts": {"mainMap": {"value": [secret, open, open, secret]}}}}),
+        )
+        .await;
+    assert_eq!(response.status(), StatusCode::OK);
+    let dm = world.view(region, &world.dm.cookie).await.unwrap();
+    assert_eq!(
+        dm["sheet"]["quickFacts"]["mainMap"]["value"],
+        json!([secret, open])
+    );
+
+    // A map deleted since doesn't block saving the rest, and drops out for players only.
     world
         .app
         .call(
@@ -1916,11 +1993,151 @@ async fn pages_list_the_maps_and_pins_their_viewer_may_see() {
         )
         .await;
     let response = world
-        .update_page(region, json!({"sheet": {"quickFacts": {"mainMap": {"value": secret}, "population": {"value": "2,400"}}}}))
+        .update_page(
+            region,
+            json!({"sheet": {"quickFacts": {"mainMap": {"value": [secret, open]}, "population": {"value": "2,400"}}}}),
+        )
+        .await;
+    assert_eq!(response.status(), StatusCode::OK);
+    let a = world.view(region, &world.a.cookie).await.unwrap();
+    assert_eq!(a["sheet"]["quickFacts"]["mainMap"], json!({"value": [open]}));
+    assert!(!a.to_string().contains(&secret.to_string()));
+    let dm = world.view(region, &world.dm.cookie).await.unwrap();
+    assert_eq!(
+        dm["sheet"]["quickFacts"]["mainMap"]["value"],
+        json!([secret, open])
+    );
+    assert_eq!(dm["maps"], json!([{"id": open, "title": "Vale map"}]));
+    // With only deleted maps left, players see no field at all.
+    let response = world
+        .update_page(
+            region,
+            json!({"sheet": {"quickFacts": {"mainMap": {"value": [secret]}, "population": {"value": "2,400"}}}}),
+        )
         .await;
     assert_eq!(response.status(), StatusCode::OK);
     let a = world.view(region, &world.a.cookie).await.unwrap();
     assert!(a["sheet"]["quickFacts"].get("mainMap").is_none());
+}
+
+/// Pages and revisions saved while a main map held one map id (stored sheet format 1) read as a
+/// list of that map: the page, the revision's diff and its restore, and the next save writes the
+/// sheet in format 2.
+#[tokio::test]
+async fn sheets_saved_with_one_main_map_read_as_a_list_of_one() {
+    let world = World::new().await;
+    let universe = world.universe("Aldermoor", everyone()).await;
+    let first = world.map(universe, "Vale map", everyone()).await;
+    let second = world.map(universe, "War map", everyone()).await;
+    let site = world
+        .typed_page(
+            universe,
+            "site",
+            "The Goose",
+            everyone(),
+            json!({"quickFacts": {"mainMap": {"value": [first]}}}),
+            None,
+        )
+        .await;
+    let revisions = || async {
+        let response = world
+            .app
+            .get_as(&format!("/api/v1/pages/{site}/revisions"), &world.dm.cookie)
+            .await;
+        assert_eq!(response.status(), StatusCode::OK);
+        body_json(response).await
+    };
+    let list = revisions().await;
+    assert_eq!(list.as_array().unwrap().len(), 1);
+    let revision: Uuid = list[0]["id"].as_str().unwrap().parse().unwrap();
+
+    // The row and the revision as the release before lists wrote them; the revision is an hour
+    // old, so the next save starts a new one.
+    let v1 = json!({"v": 1, "data": {"quickFacts": {"mainMap": {"value": first}}}});
+    let mut snapshot = v1.clone();
+    snapshot["kind"] = json!("site");
+    let mut conn = world.app.db.writer.acquire().await.unwrap();
+    sqlx::query("UPDATE pages SET sheet = ?1 WHERE id = ?2")
+        .bind(v1.to_string())
+        .bind(site)
+        .execute(&mut *conn)
+        .await
+        .unwrap();
+    sqlx::query(
+        "UPDATE page_revisions SET snapshot = json_set(snapshot, '$.sheet', json(?1)),
+         created_at = created_at - 3600000, updated_at = updated_at - 3600000 WHERE id = ?2",
+    )
+    .bind(snapshot.to_string())
+    .bind(revision)
+    .execute(&mut *conn)
+    .await
+    .unwrap();
+    drop(conn);
+    let stored_format = || async {
+        let format: i64 = sqlx::query_scalar("SELECT json_extract(sheet, '$.v') FROM pages WHERE id = ?")
+            .bind(site)
+            .fetch_one(&world.app.db.reader)
+            .await
+            .unwrap();
+        format
+    };
+    assert_eq!(stored_format().await, 1);
+
+    for cookie in [&world.dm.cookie, &world.a.cookie] {
+        let view = world.view(site, cookie).await.unwrap();
+        assert_eq!(view["sheet"]["quickFacts"]["mainMap"]["value"], json!([first]));
+    }
+    // The revision differs from the page in nothing.
+    let detail_uri = format!("/api/v1/pages/{site}/revisions/{revision}");
+    let response = world.app.get_as(&detail_uri, &world.dm.cookie).await;
+    assert_eq!(response.status(), StatusCode::OK);
+    let detail = body_json(response).await;
+    assert_eq!(detail["widensAudience"], false, "{detail}");
+    let changes = detail["changes"].as_array().unwrap();
+    assert!(changes.iter().all(|line| line["kind"] == "unchanged"), "{detail}");
+    assert!(
+        changes
+            .iter()
+            .any(|line| line["text"] == format!("quickFacts.mainMap: map:{first}")),
+        "{detail}"
+    );
+
+    // A save writes format 2; the old revision then shows only the map added since.
+    let response = world
+        .update_page(
+            site,
+            json!({"sheet": {"quickFacts": {"mainMap": {"value": [first, second]}}}}),
+        )
+        .await;
+    assert_eq!(response.status(), StatusCode::OK);
+    assert_eq!(stored_format().await, 2);
+    assert_eq!(revisions().await.as_array().unwrap().len(), 2);
+    let detail = body_json(world.app.get_as(&detail_uri, &world.dm.cookie).await).await;
+    let changed: Vec<(&str, &str)> = detail["changes"]
+        .as_array()
+        .unwrap()
+        .iter()
+        .filter(|line| line["kind"] != "unchanged")
+        .map(|line| (line["kind"].as_str().unwrap(), line["text"].as_str().unwrap()))
+        .collect();
+    let added = format!("quickFacts.mainMap: map:{second}");
+    assert_eq!(changed.len(), 1, "{detail}");
+    assert_eq!(changed[0].1, added, "{detail}");
+
+    // Restoring the old revision brings back the list of one.
+    let version = world.version(site).await;
+    let response = world
+        .app
+        .post(
+            &format!("{detail_uri}/restore"),
+            Some(&world.dm.cookie),
+            json!({"version": version}),
+        )
+        .await;
+    assert_eq!(response.status(), StatusCode::OK);
+    let view = world.view(site, &world.a.cookie).await.unwrap();
+    assert_eq!(view["sheet"]["quickFacts"]["mainMap"], json!({"value": [first]}));
+    assert_eq!(stored_format().await, 2);
 }
 
 /// A page's "On maps" lists the areas linking to it that its viewer may see, live: no derive job
@@ -2147,7 +2364,7 @@ async fn the_maps_a_sheet_names_are_recorded_by_saves_and_by_the_migration() {
             "region",
             "Region",
             everyone(),
-            json!({"quickFacts": {"mainMap": {"value": first}}}),
+            json!({"quickFacts": {"mainMap": {"value": [first]}}}),
             None,
         )
         .await;
@@ -2157,7 +2374,7 @@ async fn the_maps_a_sheet_names_are_recorded_by_saves_and_by_the_migration() {
             "site",
             "Site",
             everyone(),
-            json!({"quickFacts": {"mainMap": {"value": second, "audience": dm_only()}}}),
+            json!({"quickFacts": {"mainMap": {"value": [second], "audience": dm_only()}}}),
             None,
         )
         .await;
@@ -2176,23 +2393,51 @@ async fn the_maps_a_sheet_names_are_recorded_by_saves_and_by_the_migration() {
     expected.sort();
     assert_eq!(refs().await, expected);
 
-    // A save that changes the field moves the row.
+    // A save that changes the field moves the rows: one per listed map, whatever its place.
     let response = world
         .update_page(
             region,
-            json!({"sheet": {"quickFacts": {"mainMap": {"value": second}}}}),
+            json!({"sheet": {"quickFacts": {"mainMap": {"value": [second, first]}}}}),
+        )
+        .await;
+    assert_eq!(response.status(), StatusCode::OK);
+    let mut expected = vec![(region, first), (region, second), (site, second)];
+    expected.sort();
+    assert_eq!(refs().await, expected);
+    let response = world
+        .update_page(
+            region,
+            json!({"sheet": {"quickFacts": {"mainMap": {"value": [second]}}}}),
         )
         .await;
     assert_eq!(response.status(), StatusCode::OK);
     let mut expected = vec![(region, second), (site, second)];
     expected.sort();
     assert_eq!(refs().await, expected);
+    let response = world
+        .update_page(
+            region,
+            json!({"sheet": {"quickFacts": {"mainMap": {"value": [first, second]}}}}),
+        )
+        .await;
+    assert_eq!(response.status(), StatusCode::OK);
+    let mut expected = vec![(region, first), (region, second), (site, second)];
+    expected.sort();
+    assert_eq!(refs().await, expected);
 
-    // The migration's backfill, run on these sheets, finds the same rows.
+    // The migration's backfill, run on these sheets, finds the same rows: in lists, and in a sheet
+    // still stored with one map id (format 1).
     let migration = include_str!("../migrations/0009_map_refs.sql");
     let start = migration.find("INSERT OR IGNORE INTO page_map_refs").unwrap();
     let backfill = &migration[start..start + migration[start..].find(';').unwrap()];
     let mut conn = world.app.db.writer.acquire().await.unwrap();
+    let v1 = json!({"v": 1, "data": {"quickFacts": {"mainMap": {"value": second, "audience": dm_only()}}}});
+    sqlx::query("UPDATE pages SET sheet = ?1 WHERE id = ?2")
+        .bind(v1.to_string())
+        .bind(site)
+        .execute(&mut *conn)
+        .await
+        .unwrap();
     sqlx::query("DELETE FROM page_map_refs")
         .execute(&mut *conn)
         .await

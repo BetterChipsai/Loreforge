@@ -1127,9 +1127,9 @@ export const KIND_META = {
             },
             {
               "key": "mainMap",
-              "type": "map",
+              "type": "maps",
               "custom": false,
-              "max": 0,
+              "max": 10,
               "defaultAudience": "inherit"
             }
           ]
@@ -1711,9 +1711,9 @@ export const KIND_META = {
             },
             {
               "key": "mainMap",
-              "type": "map",
+              "type": "maps",
               "custom": false,
-              "max": 0,
+              "max": 10,
               "defaultAudience": "inherit"
             }
           ]

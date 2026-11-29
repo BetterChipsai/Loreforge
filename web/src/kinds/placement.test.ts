@@ -2,7 +2,7 @@ import { describe, expect, it } from 'vitest'
 
 import type { PageView } from '@/api/content'
 
-import { type Placement, placementHref, placementSearch, placementsOf } from './placement'
+import { mapTargets, type Placement, placementHref, placementSearch, placementsOf } from './placement'
 
 type Derived = NonNullable<PageView['derived']>
 type PinRow = NonNullable<Derived['pins']>[number]
@@ -113,5 +113,33 @@ describe('placement links (ADR-135)', () => {
       params: { mapId: 'm2' },
       search: { area: 'a1', from: 'm0' },
     })
+  })
+})
+
+describe('mapTargets (map fields, ADR-136)', () => {
+  it('has none without pins or areas', () => {
+    expect(mapTargets(undefined).size).toBe(0)
+    expect(mapTargets({ maps: [{ id: 'm1', title: 'Vale' }] }).size).toBe(0)
+  })
+
+  it('opens each map on the first pin there, or on its first area if it has one', () => {
+    const targets = mapTargets({
+      pins: [
+        pin('m1', 'Vale', 'p2', 'Keep'),
+        pin('m1', 'Vale', 'p1', 'Bridge'),
+        pin('m2', 'Roads', 'p3', 'Inn'),
+      ],
+      areas: [area('m2', 'Roads', 'a2', 'Woods'), area('m2', 'Roads', 'a1', 'Fields')],
+    })
+    expect(Object.fromEntries(targets)).toStrictEqual({ m1: { pin: 'p1' }, m2: { area: 'a1' } })
+  })
+
+  it('leaves a map that depicts the page as it is', () => {
+    const targets = mapTargets({
+      maps: [{ id: 'm1', title: 'Vale' }],
+      pins: [pin('m1', 'Vale', 'p1', 'Keep'), pin('m2', 'Roads', 'p2', 'Keep')],
+      areas: [area('m1', 'Vale', 'a1', 'Keep')],
+    })
+    expect([...targets]).toEqual([['m2', { pin: 'p2' }]])
   })
 })

@@ -50,6 +50,11 @@
   "field": {
     "unavailable": "Karte nicht verfügbar",
     "loading": "Karten werden geladen …",
-    "noMaps": "Dieses Universum hat noch keine Karten. Lege unter „Karten“ eine an und wähle sie dann hier."
+    "noMaps": "Dieses Universum hat noch keine Karten. Lege unter „Karten“ eine an und wähle sie dann hier.",
+    "add": "Karte hinzufügen",
+    "addLabel": "Hinzuzufügende Karte",
+    "main": "Hauptkarte",
+    "full": "Du kannst bis zu {{max}} Karten angeben.",
+    "allListed": "Alle Karten dieses Universums sind angegeben."
   }
 }

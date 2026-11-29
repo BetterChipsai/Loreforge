@@ -73,10 +73,16 @@ interface Controls {
 }
 
 /** The editor in a router (relation values link to their pages), with a DM signed in. */
-async function renderLive(kind: PageKind, livePage: PageView | undefined, initial: SheetData = {}) {
+async function renderLive(
+  kind: PageKind,
+  livePage: PageView | undefined,
+  initial: SheetData = {},
+  cached: [readonly unknown[], unknown][] = [],
+) {
   const controls: RefObject<Controls | null> = createRef()
   const client = new QueryClient({ defaultOptions: { queries: { retry: false, staleTime: Infinity } } })
   client.setQueryData(['me'], { id: 'dm', username: 'dm', displayName: 'DM', role: 'dm' })
+  for (const [key, data] of cached) client.setQueryData(key, data)
   function Harness() {
     const [sheet, setSheet] = useState(initial)
     const [error, setError] = useState<SaveError>(undefined)
@@ -359,6 +365,27 @@ describe('SheetEditor', () => {
     // Once it's in, the tab goes as any closed tab does.
     await waitFor(() => expect(screen.getAllByRole('tabpanel', { hidden: true })).toHaveLength(1))
     expect(surface).not.toBeInTheDocument()
+  })
+
+  it('names a listed map of another universe from the live page', async () => {
+    const region: PageView = {
+      id: 'r',
+      universe: { id: 'u', name: 'U' },
+      kind: 'region',
+      title: 'The Vale',
+      slug: 'the-vale',
+      maps: [{ id: 'm-far', title: 'Far isles' }],
+      dm: { effectiveAudience: ALL_PLAYERS } as PageView['dm'],
+    }
+    // The universe's maps don't include it, but the live page names it.
+    await renderLive('region', region, { quickFacts: { mainMap: { value: ['m-far'] } } }, [
+      [['v', 'dm', 'maps', 'u'], [{ id: 'm1', title: 'Map of the Vale' }]],
+      [['v', 'dm', 'map', 'm-far'], { id: 'm-far', title: 'Far isles' }],
+    ])
+    const list = await screen.findByRole('list', { name: 'Maps' })
+    expect(within(list).getByRole('listitem')).toHaveTextContent('Far isles')
+    expect(screen.getByRole('button', { name: 'Remove Far isles' })).toBeInTheDocument()
+    expect(screen.queryByText('Map unavailable')).not.toBeInTheDocument()
   })
 
   it('moves focus to the field’s label when an added relation fills it', async () => {

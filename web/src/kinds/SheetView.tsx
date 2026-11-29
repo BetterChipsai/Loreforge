@@ -12,8 +12,9 @@ import { sameAudience } from '@/lib/audience'
 import { cn } from '@/lib/cn'
 
 import { FieldValue } from './fields/FieldValue'
-import { type AccountNames, isBlockField, type MapNames } from './fields/values'
+import { type AccountNames, isBlockField, type MapNames, type MapTargets } from './fields/values'
 import { conditionFor, type FieldMeta, type GroupMeta, groupEntries, kindMeta, type PageKind } from './meta'
+import { mapTargets } from './placement'
 import { kindModule } from './registry'
 import { relationsOf } from './relations/select'
 import {
@@ -69,6 +70,8 @@ export function SheetView({
     (page.accounts ?? []).map((account) => [account.id, account.displayName]),
   )
   const maps: MapNames = new Map((page.maps ?? []).map((map) => [map.id, map.title]))
+  // Map fields open each map on this page's own pin or area there (ADR-136).
+  const targets = mapTargets(page.derived)
   const relations = page.relations ?? []
   const groups = meta.groups.filter((group) => group.key !== infobox)
   const infoboxGroup = meta.groups.find((group) => group.key === infobox)
@@ -82,6 +85,7 @@ export function SheetView({
           context={context}
           accounts={accounts}
           maps={maps}
+          targets={targets}
           relations={relations}
           dm={dm}
         />
@@ -95,6 +99,7 @@ export function SheetView({
           context={context}
           accounts={accounts}
           maps={maps}
+          targets={targets}
           relations={relations}
           dm={dm}
         />
@@ -168,6 +173,7 @@ interface SectionProps {
   context: RichTextContext
   accounts: AccountNames
   maps: MapNames
+  targets: MapTargets
   relations: readonly RelationView[]
   dm?: DmTools | undefined
 }
@@ -254,6 +260,7 @@ function Infobox({
   context,
   accounts,
   maps,
+  targets,
   relations,
   dm,
 }: Omit<SectionProps, 'group'> & { group: GroupMeta | undefined }) {
@@ -288,6 +295,7 @@ function Infobox({
             context={dm ? dm.slotContext(group?.key ?? '', row.field.key) : context}
             accounts={accounts}
             maps={maps}
+            mapTargets={targets}
             isDm={Boolean(dm)}
           />
         ),
@@ -330,7 +338,7 @@ function Infobox({
   )
 }
 
-function Section({ page, group, sheet, context, accounts, maps, relations, dm }: SectionProps) {
+function Section({ page, group, sheet, context, accounts, maps, targets, relations, dm }: SectionProps) {
   const text = useKindText()
   const kind = page.kind
   const inline = factRows(kind, group, sheet, relations, false)
@@ -366,6 +374,7 @@ function Section({ page, group, sheet, context, accounts, maps, relations, dm }:
                       context={dm ? dm.slotContext(group.key, row.field.key) : context}
                       accounts={accounts}
                       maps={maps}
+                      mapTargets={targets}
                       isDm={Boolean(dm)}
                     />
                     {dm ? <DmSeal page={page} group={group} field={row.field} sheet={sheet} dm={dm} /> : null}
@@ -393,6 +402,7 @@ function Section({ page, group, sheet, context, accounts, maps, relations, dm }:
                 context={dm ? dm.slotContext(group.key, field.key) : context}
                 accounts={accounts}
                 maps={maps}
+                mapTargets={targets}
                 isDm={Boolean(dm)}
               />
             </div>

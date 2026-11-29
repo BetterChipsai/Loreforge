@@ -6,9 +6,18 @@ import { RichText, type RichTextContext } from '@/components/RichText'
 
 import type { FieldMeta, PageKind } from '../meta'
 import { useKindText } from '../text'
-import { type AccountNames, type Choice, type InWorldDate, type MapNames, textOf } from './values'
+import {
+  type AccountNames,
+  type Choice,
+  idsOf,
+  type InWorldDate,
+  type MapNames,
+  type MapTargets,
+  textOf,
+} from './values'
 
 const NO_MAPS: MapNames = new Map()
+const NO_TARGETS: MapTargets = new Map()
 
 function choiceLabel(kind: PageKind, field: FieldMeta, choice: Choice, text: ReturnType<typeof useKindText>) {
   return 'key' in choice ? text.option(kind, field.key, choice.key) : choice.other
@@ -22,6 +31,7 @@ export function FieldValue({
   context,
   accounts,
   maps = NO_MAPS,
+  mapTargets = NO_TARGETS,
   isDm = false,
 }: {
   kind: PageKind
@@ -31,6 +41,8 @@ export function FieldValue({
   accounts: AccountNames
   /** Titles for map fields (`PageView.maps`). */
   maps?: MapNames
+  /** Where a map field opens each map: on this page's pin or area there (`mapTargets`). */
+  mapTargets?: MapTargets
   /** The viewer is a DM (not viewing as a player): a map field whose map is gone says so. */
   isDm?: boolean
 }) {
@@ -78,23 +90,48 @@ export function FieldValue({
             .join(', ')}
         </span>
       )
-    case 'map':
-      return <MapValue id={textOf(value)} maps={maps} isDm={isDm} />
+    case 'maps':
+      return <MapsValue ids={idsOf(value)} maps={maps} targets={mapTargets} isDm={isDm} />
   }
 }
 
 /**
- * A map field (SPEC §6.2, §6.3 "main map"): a link to the map, titled from the page's `maps`.
- * Players only get the field while they can see the map; a DM whose map is gone sees so.
+ * A map field (SPEC §6.2, §6.3; ADR-136): links to its maps in the DM's order, the first being
+ * the main map, titled from the page's `maps`. One map reads inline, several as a list. Each link
+ * opens the map on this page's own pin or area there, if the viewer can see one. Players only get
+ * the maps they can see; a DM whose map is gone sees so.
  */
-function MapValue({ id, maps, isDm }: { id: string; maps: MapNames; isDm: boolean }) {
+function MapsValue({
+  ids,
+  maps,
+  targets,
+  isDm,
+}: {
+  ids: string[]
+  maps: MapNames
+  targets: MapTargets
+  isDm: boolean
+}) {
+  const shown = ids.filter((id) => isDm || maps.has(id))
+  if (shown.length === 0) return null
+  if (shown.length === 1) return <MapValue id={shown[0] ?? ''} maps={maps} targets={targets} />
+  return (
+    <ul className="flex flex-col gap-0.5">
+      {shown.map((id) => (
+        <li key={id}>
+          <MapValue id={id} maps={maps} targets={targets} />
+        </li>
+      ))}
+    </ul>
+  )
+}
+
+function MapValue({ id, maps, targets }: { id: string; maps: MapNames; targets: MapTargets }) {
   const { t } = useTranslation('mapViewer')
   const title = maps.get(id)
-  if (title === undefined) {
-    return isDm ? <span className="text-muted">{t('field.unavailable')}</span> : null
-  }
+  if (title === undefined) return <span className="text-muted">{t('field.unavailable')}</span>
   return (
-    <Link {...mapHref(id)} className="underline underline-offset-2 hover:text-ink">
+    <Link {...mapHref(id, targets.get(id))} className="underline underline-offset-2 hover:text-ink">
       {title}
     </Link>
   )

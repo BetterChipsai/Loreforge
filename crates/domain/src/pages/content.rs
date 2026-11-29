@@ -123,6 +123,50 @@ pub fn project_content(viewer: &Viewer, page: &PageRecord, ctx: &ContentContext<
     })
 }
 
+/// The start of a map list in a sheet's `mainMap` field, as serde_json writes it.
+const MAP_LIST: &[u8] = br#""mainMap":{"value":["#;
+
+/// The canonical form the page hash covers (ADR-137): the serialization with every `mainMap` list
+/// of exactly one map written as that map's bare id, `"mainMap":{"value":["<id>"]` as
+/// `"mainMap":{"value":"<id>"`. That is how a page with one main map serialized before the field
+/// took a list (stored sheet format 1), so the hashes stored then still match and no viewer sees
+/// such a page as new or updated. The form is permanent: dropping it would re-stamp every page
+/// with one main map once, for every viewer who sees the map.
+///
+/// The rewrite is exact and injective, so equal canonical bytes still mean equal content:
+/// - The pattern only occurs where it means a `mainMap` key: serde_json escapes every `"` inside a
+///   string, and `"mainMap":` can only be an object key. Only sheets have that key (field keys
+///   are static, and rich text keeps only allowlisted attributes).
+/// - A list is rewritten only when it holds one id, checked as a 36-byte hyphenated UUID, so
+///   empty, longer or unexpected lists are copied unchanged.
+/// - Content never holds a bare id there any more, so every `"mainMap":{"value":"` in the output
+///   comes from the rewrite, and putting the brackets back recovers the input.
+fn canonical(json: &[u8]) -> Vec<u8> {
+    let mut out = Vec::with_capacity(json.len());
+    let mut rest = json;
+    while let Some(at) = rest.windows(MAP_LIST.len()).position(|window| window == MAP_LIST) {
+        let (head, tail) = rest.split_at(at + MAP_LIST.len());
+        // After the `[`, a list of one id is `"`, the 36 bytes of the id, `"` and `]`.
+        match (head.split_last(), tail.split_at_checked(39)) {
+            (Some((b'[', key)), Some(([b'"', id @ .., b'"', b']'], after)))
+                if Uuid::try_parse_ascii(id).is_ok() =>
+            {
+                out.extend_from_slice(key);
+                out.push(b'"');
+                out.extend_from_slice(id);
+                out.push(b'"');
+                rest = after;
+            }
+            _ => {
+                out.extend_from_slice(head);
+                rest = tail;
+            }
+        }
+    }
+    out.extend_from_slice(rest);
+    out
+}
+
 /// The private-use characters the search wraps matched words in (SPEC §7 snippets). They are
 /// stripped from indexed text, so a marker in a snippet always comes from the search itself.
 pub const SNIPPET_START: char = '\u{E000}';
@@ -133,10 +177,11 @@ fn indexable(text: &str) -> String {
 }
 
 impl PageContent {
-    /// SHA-256 of the canonical serialization: equal content, equal hash.
+    /// SHA-256 of the canonical form of the serialization ([`canonical`]): equal content, equal
+    /// hash.
     pub fn hash(&self) -> [u8; 32] {
         let bytes = serde_json::to_vec(self).expect("page content serializes");
-        Sha256::digest(&bytes).into()
+        Sha256::digest(canonical(&bytes)).into()
     }
 
     /// The text the viewer can find the page by: the title, and the summary, the image's
