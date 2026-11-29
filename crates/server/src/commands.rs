@@ -410,7 +410,13 @@ async fn write_backup(
     output: Option<std::path::PathBuf>,
 ) -> Result<String, CommandError> {
     let data_dir = &config.data_dir;
-    let failed = |err: BackupError| CommandError::Input(format!("The backup failed: {err}"));
+    let failed = |err: BackupError| match err {
+        BackupError::Save { path, source } => CommandError::Input(format!(
+            "Could not save the backup as {}: {source}",
+            path.display()
+        )),
+        err => CommandError::Input(format!("The backup failed: {err}")),
+    };
     if output.as_deref() == Some(std::path::Path::new("-")) {
         let file = tempfile::tempfile_in(data_dir)?;
         let (mut file, manifest) = backup::create(db, data_dir, file).await.map_err(failed)?;
@@ -422,34 +428,51 @@ async fn write_backup(
             backup::file_name(&manifest)
         ));
     }
-    let (dir, chosen) = match output {
+    let target = match output {
         Some(path) => {
+            let Some(name) = output_file_name(&path).map(ToOwned::to_owned) else {
+                return Err(CommandError::Input(format!(
+                    "Could not save the backup as {}: --output must end in a file name.",
+                    path.display()
+                )));
+            };
             let dir = match path.parent() {
                 Some(parent) if !parent.as_os_str().is_empty() => parent.to_owned(),
                 _ => std::path::PathBuf::from("."),
             };
-            (dir, Some(path))
+            backup::write_new_file(db, data_dir, &dir, |_| name)
+                .await
+                .map_err(|err| match err {
+                    // Named as written, not as `./name`.
+                    BackupError::Save { source, .. } => failed(BackupError::Save {
+                        path: path.clone(),
+                        source,
+                    }),
+                    err => failed(err),
+                })?;
+            path
         }
-        None => (data_dir.join("backups"), None),
-    };
-    std::fs::create_dir_all(&dir)?;
-    let partial = tempfile::Builder::new()
-        .prefix(".backup-")
-        .suffix(".partial")
-        .tempfile_in(&dir)?;
-    let (written, manifest) = backup::create(db, data_dir, partial.as_file().try_clone()?)
+        None => backup::write_new_file(
+            db,
+            data_dir,
+            &data_dir.join(backup::BACKUPS_DIR),
+            backup::file_name,
+        )
         .await
-        .map_err(failed)?;
-    drop(written);
-    let target = chosen.unwrap_or_else(|| dir.join(backup::file_name(&manifest)));
-    partial.persist_noclobber(&target).map_err(|err| {
-        CommandError::Input(format!(
-            "Could not save the backup as {}: {}",
-            target.display(),
-            err.error
-        ))
-    })?;
+        .map_err(failed)?,
+    };
     Ok(format!("Backup written to {}", target.display()))
+}
+
+/// The file `--output` names: its last component, when that is a file name as written, not `.`,
+/// `..` or a directory with a trailing separator (which `Path::file_name` would look past).
+fn output_file_name(path: &std::path::Path) -> Option<&std::ffi::OsStr> {
+    let written = path.as_os_str().to_string_lossy();
+    let last = written
+        .rsplit(|c| std::path::is_separator(c) || (cfg!(windows) && c == ':'))
+        .next()
+        .unwrap_or_default();
+    path.file_name().filter(|name| name.to_string_lossy() == last)
 }
 
 /// `loreforge restore <archive>`: unpacks a backup into an empty DATA_DIR (ADR-128).
@@ -533,6 +556,39 @@ mod tests {
         assert_eq!(stdin_password("\u{feff}secret pass\r\n"), "secret pass");
         assert_eq!(stdin_password("secret pass\n"), "secret pass");
         assert_eq!(stdin_password("  spaced  \n"), "  spaced  ");
+    }
+
+    #[test]
+    fn a_backup_goes_only_to_a_file_the_output_names() {
+        use std::path::Path;
+        for (output, name) in [
+            ("nightly.tar", "nightly.tar"),
+            ("out/nightly.tar", "nightly.tar"),
+            ("/srv/backups/nightly.tar", "nightly.tar"),
+            ("../nightly.tar", "nightly.tar"),
+            (".hidden.tar", ".hidden.tar"),
+        ] {
+            assert_eq!(
+                output_file_name(Path::new(output)),
+                Some(std::ffi::OsStr::new(name)),
+                "{output}"
+            );
+        }
+        for output in ["", ".", "..", "/", "out/", "out/.", "out/..", "/srv/backups/"] {
+            assert_eq!(output_file_name(Path::new(output)), None, "{output:?}");
+        }
+        #[cfg(windows)]
+        {
+            assert_eq!(
+                output_file_name(Path::new(r"C:\backups\nightly.tar")),
+                Some(std::ffi::OsStr::new("nightly.tar"))
+            );
+            assert_eq!(
+                output_file_name(Path::new("C:nightly.tar")),
+                Some(std::ffi::OsStr::new("nightly.tar"))
+            );
+            assert_eq!(output_file_name(Path::new(r"C:\backups\")), None);
+        }
     }
 
     #[test]

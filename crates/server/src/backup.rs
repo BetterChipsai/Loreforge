@@ -11,7 +11,11 @@
 //! maps/<image id>/…               every ready map or layer image (thumbnail, image or tiles)
 //! maps/incoming/<image id>.upload uploads still waiting to be processed
 //! ```
+//!
+//! Only those paths go in: anything else in the data directory (`backups/`, `updates/`, lock and
+//! scratch files) never does, because the archive lists what the database snapshot names.
 
+use std::ffi::OsStr;
 use std::fs::File;
 use std::io::{Seek, SeekFrom};
 use std::path::{Component, Path, PathBuf};
@@ -34,9 +38,18 @@ const FORMAT: &str = "backup";
 const FORMAT_VERSION: u32 = 1;
 /// How often a backup starts over when a map image disappears while it is being copied.
 const ATTEMPTS: usize = 3;
-/// Prefixes of the scratch directories a backup or restore makes inside the data directory.
+/// Prefixes of the scratch directories a backup or restore makes inside the data directory. A
+/// backup file being written ([`write_new_file`]) has the same prefix, and [`PARTIAL_SUFFIX`].
 const BACKUP_SCRATCH: &str = ".backup-";
 const RESTORE_SCRATCH: &str = ".restore-";
+const PARTIAL_SUFFIX: &str = ".partial";
+/// Where backup files are saved inside the data directory, unless `loreforge backup --output`
+/// says otherwise.
+pub const BACKUPS_DIR: &str = "backups";
+/// The middle of a pre-update backup's file name ([`pre_update_file_name`]).
+const PRE_UPDATE: &str = "-pre-update-";
+/// The length of the UTC time in a backup's file name, `YYYYMMDD-HHMMSS`.
+const STAMP_LEN: usize = 15;
 
 #[derive(Debug, thiserror::Error)]
 pub enum BackupError {
@@ -50,6 +63,13 @@ pub enum BackupError {
     Unstable,
     #[error("{0}")]
     Invalid(String),
+    /// The finished archive couldn't take its name, for example because a file has it already.
+    #[error("could not save the backup as {}: {source}", .path.display())]
+    Save {
+        path: PathBuf,
+        #[source]
+        source: std::io::Error,
+    },
 }
 
 /// `BACKUP.json`: what made the archive, and when.
@@ -93,6 +113,79 @@ pub async fn create(db: &Db, data_dir: &Path, out: File) -> Result<(File, Manife
             Ok(manifest) => return Ok((out, manifest)),
         }
     }
+}
+
+/// Writes a backup into a new file in `dir`, which it creates if needed, and returns the file's
+/// path. `name` picks the file name once the backup is made, from its manifest (for example
+/// [`file_name`] or [`pre_update_file_name`]), and must be a plain file name.
+///
+/// The archive is written into a hidden `.backup-*.partial` file in `dir` and only then takes its
+/// name, so a file with that name is always a whole backup, and an existing file is never
+/// replaced ([`BackupError::Save`]). The name is synced to disk before this returns. A crash
+/// leaves the partial file behind; [`clear_scratch`] removes those in `DATA_DIR/backups` and
+/// `DATA_DIR`.
+pub async fn write_new_file<N: AsRef<OsStr>>(
+    db: &Db,
+    data_dir: &Path,
+    dir: &Path,
+    name: impl FnOnce(&Manifest) -> N,
+) -> Result<PathBuf, BackupError> {
+    std::fs::create_dir_all(dir)?;
+    let partial = tempfile::Builder::new()
+        .prefix(BACKUP_SCRATCH)
+        .suffix(PARTIAL_SUFFIX)
+        .tempfile_in(dir)?;
+    let (written, manifest) = create(db, data_dir, partial.as_file().try_clone()?).await?;
+    drop(written);
+    let name = name(&manifest);
+    let name = name.as_ref();
+    if !is_file_name(name) {
+        // Dropping `partial` deletes it.
+        return Err(BackupError::Invalid(format!(
+            "{} isn't a file name",
+            Path::new(name).display()
+        )));
+    }
+    let target = dir.join(name);
+    if let Err(err) = partial.persist_noclobber(&target) {
+        return Err(BackupError::Save {
+            path: target,
+            source: err.error,
+        });
+    }
+    // Until the directory is synced, a crash could undo the rename and leave the whole backup
+    // under its partial name, which the next start removes.
+    match sync_dir(dir) {
+        Ok(()) => Ok(target),
+        Err(source) => Err(BackupError::Save { path: target, source }),
+    }
+}
+
+/// Makes the entries of `dir` durable. Unix only: Windows can't open a directory to sync it.
+fn sync_dir(dir: &Path) -> std::io::Result<()> {
+    #[cfg(unix)]
+    {
+        let dir = if dir.as_os_str().is_empty() {
+            Path::new(".")
+        } else {
+            dir
+        };
+        File::open(dir)?.sync_all()
+    }
+    #[cfg(not(unix))]
+    {
+        let _ = dir;
+        Ok(())
+    }
+}
+
+/// One plain path component: no separator, no `.` or `..`, no drive or root.
+fn is_file_name(name: &OsStr) -> bool {
+    let mut parts = Path::new(name).components();
+    matches!(
+        (parts.next(), parts.next()),
+        (Some(Component::Normal(part)), None) if part == name
+    )
 }
 
 /// One attempt. Gives `out` back even when the attempt failed, so the caller can retry with it.
@@ -240,10 +333,29 @@ fn vanished_means_unstable(err: std::io::Error) -> BackupError {
 
 /// The archive's file name: `<product>-backup-<UTC date>-<time>.tar`.
 pub fn file_name(manifest: &Manifest) -> String {
-    let at = crate::clock::datetime(manifest.created_at);
     format!(
-        "{}-backup-{:04}{:02}{:02}-{:02}{:02}{:02}.tar",
+        "{}-backup-{}.tar",
         brand().product_name.to_lowercase(),
+        utc_stamp(manifest.created_at)
+    )
+}
+
+/// The file name of the backup made before an update from version `from` (`x.y.z`, the running
+/// version): `<product>-pre-update-<from>-<UTC date>-<time>.tar`. Saved beside the other backups
+/// in `DATA_DIR/backups`, where [`prune_pre_update`] keeps only the newest of them.
+pub fn pre_update_file_name(manifest: &Manifest, from: &str) -> String {
+    format!(
+        "{}{PRE_UPDATE}{from}-{}.tar",
+        brand().product_name.to_lowercase(),
+        utc_stamp(manifest.created_at)
+    )
+}
+
+/// `YYYYMMDD-HHMMSS`, in UTC.
+fn utc_stamp(at_ms: i64) -> String {
+    let at = crate::clock::datetime(at_ms);
+    format!(
+        "{:04}{:02}{:02}-{:02}{:02}{:02}",
         at.year(),
         u8::from(at.month()),
         at.day(),
@@ -253,18 +365,117 @@ pub fn file_name(manifest: &Manifest) -> String {
     )
 }
 
-/// Removes scratch directories a crashed backup or restore left in the data directory. Only
-/// safe while neither runs (at startup).
+/// The `YYYYMMDD-HHMMSS` of a name [`pre_update_file_name`] made, or `None` for any other name.
+fn pre_update_stamp(name: &str) -> Option<&str> {
+    let prefix = format!("{}{PRE_UPDATE}", brand().product_name.to_lowercase());
+    let rest = name.strip_prefix(prefix.as_str())?.strip_suffix(".tar")?;
+    let split = rest.len().checked_sub(STAMP_LEN + 1)?;
+    if !rest.is_char_boundary(split) {
+        return None;
+    }
+    let (from, stamp) = rest.split_at(split);
+    let stamp = stamp.strip_prefix('-')?;
+    let shaped = stamp.bytes().enumerate().all(|(at, byte)| {
+        if at == 8 {
+            byte == b'-'
+        } else {
+            byte.is_ascii_digit()
+        }
+    });
+    (shaped && is_plain_version(from)).then_some(stamp)
+}
+
+/// `x.y.z`, three runs of digits.
+fn is_plain_version(text: &str) -> bool {
+    let parts: Vec<&str> = text.split('.').collect();
+    parts.len() == 3
+        && parts
+            .iter()
+            .all(|part| !part.is_empty() && part.bytes().all(|byte| byte.is_ascii_digit()))
+}
+
+/// Deletes all but the newest `keep` pre-update backups in `dir`, newest by the time in their
+/// names, and returns the paths it deleted. Only regular files whose whole name has the shape
+/// [`pre_update_file_name`] gives count: backups a DM made, partial files, links, directories and
+/// anything else in `dir` are never touched. A missing `dir` holds none.
+///
+/// `written`, the backup just made in `dir`, is never deleted and counts as one of the `keep`,
+/// whatever the time in its name: with a clock that is behind, it would otherwise look oldest.
+pub fn prune_pre_update(dir: &Path, keep: usize, written: Option<&Path>) -> std::io::Result<Vec<PathBuf>> {
+    let written = written.and_then(Path::file_name);
+    let entries = match std::fs::read_dir(dir) {
+        Ok(entries) => entries,
+        Err(err) if err.kind() == std::io::ErrorKind::NotFound => return Ok(Vec::new()),
+        Err(err) => return Err(err),
+    };
+    let mut found: Vec<(String, String)> = Vec::new();
+    for entry in entries {
+        let entry = entry?;
+        // The entry's own type: a link is never followed.
+        if !entry.file_type()?.is_file() {
+            continue;
+        }
+        let Ok(name) = entry.file_name().into_string() else {
+            continue;
+        };
+        if let Some(stamp) = pre_update_stamp(&name) {
+            found.push((stamp.to_owned(), name));
+        }
+    }
+    let before = found.len();
+    found.retain(|(_, name)| Some(OsStr::new(name)) != written);
+    let keep = keep.saturating_sub(before - found.len());
+    // Newest first: by the time, then by the whole name, so the order never depends on the
+    // directory listing.
+    found.sort_unstable_by(|a, b| b.cmp(a));
+    let mut removed = Vec::new();
+    for (_, name) in found.into_iter().skip(keep) {
+        let path = dir.join(name);
+        match std::fs::remove_file(&path) {
+            Ok(()) => removed.push(path),
+            Err(err) if err.kind() == std::io::ErrorKind::NotFound => {}
+            Err(err) => return Err(err),
+        }
+    }
+    Ok(removed)
+}
+
+/// Removes what a crashed backup or restore left behind: scratch directories and partial backup
+/// files in the data directory, and partial backup files in `DATA_DIR/backups`. Only safe while
+/// neither runs (at startup).
 pub async fn clear_scratch(data_dir: &Path) {
-    let Ok(mut entries) = tokio::fs::read_dir(data_dir).await else {
+    if let Ok(mut entries) = tokio::fs::read_dir(data_dir).await {
+        while let Ok(Some(entry)) = entries.next_entry().await {
+            let name = entry.file_name().to_string_lossy().into_owned();
+            if !(name.starts_with(BACKUP_SCRATCH) || name.starts_with(RESTORE_SCRATCH)) {
+                continue;
+            }
+            // The entry's own type: a link is never followed.
+            let removed = match entry.file_type().await {
+                Ok(kind) if kind.is_dir() => tokio::fs::remove_dir_all(entry.path()).await,
+                // A partial file of `loreforge backup --output` into the data directory.
+                Ok(kind) if kind.is_file() && name.ends_with(PARTIAL_SUFFIX) => {
+                    tokio::fs::remove_file(entry.path()).await
+                }
+                _ => continue,
+            };
+            if let Err(err) = removed {
+                tracing::warn!(path = %entry.path().display(), error = %err, "could not remove a leftover backup scratch file");
+            }
+        }
+    }
+    let Ok(mut entries) = tokio::fs::read_dir(data_dir.join(BACKUPS_DIR)).await else {
         return;
     };
     while let Ok(Some(entry)) = entries.next_entry().await {
         let name = entry.file_name().to_string_lossy().into_owned();
-        if (name.starts_with(BACKUP_SCRATCH) || name.starts_with(RESTORE_SCRATCH))
-            && let Err(err) = tokio::fs::remove_dir_all(entry.path()).await
+        let is_file = entry.file_type().await.is_ok_and(|kind| kind.is_file());
+        if is_file
+            && name.starts_with(BACKUP_SCRATCH)
+            && name.ends_with(PARTIAL_SUFFIX)
+            && let Err(err) = tokio::fs::remove_file(entry.path()).await
         {
-            tracing::warn!(path = %entry.path().display(), error = %err, "could not remove a leftover backup scratch directory");
+            tracing::warn!(path = %entry.path().display(), error = %err, "could not remove a leftover partial backup file");
         }
     }
 }
@@ -412,4 +623,264 @@ async fn prepare_restored(db: &Db) -> Result<(), BackupError> {
     .await?;
     tx.commit().await?;
     Ok(())
+}
+
+#[cfg(test)]
+mod tests {
+    #![allow(clippy::unwrap_used)]
+
+    use super::*;
+
+    /// 2026-11-29 12:34:56 UTC.
+    const AT: i64 = 1_795_955_696_000;
+
+    fn manifest(created_at: i64) -> Manifest {
+        Manifest {
+            format: FORMAT.to_owned(),
+            format_version: FORMAT_VERSION,
+            product: brand().product_name.to_owned(),
+            version: "0.1.0".to_owned(),
+            created_at,
+            assets: 0,
+            map_images: 0,
+        }
+    }
+
+    /// A file name in the product's style: `product("-backup-…")` is `loreforge-backup-…`.
+    fn product(rest: &str) -> String {
+        format!("{}{rest}", brand().product_name.to_lowercase())
+    }
+
+    #[test]
+    fn pre_update_backups_are_named_like_the_others_and_recognised_by_their_name() {
+        let made = manifest(AT);
+        assert_eq!(file_name(&made), product("-backup-20261129-123456.tar"));
+        let name = pre_update_file_name(&made, "0.2.0");
+        assert_eq!(name, product("-pre-update-0.2.0-20261129-123456.tar"));
+        assert_eq!(pre_update_stamp(&name), Some("20261129-123456"));
+        assert_eq!(
+            pre_update_stamp(&pre_update_file_name(&made, "10.20.30")),
+            Some("20261129-123456")
+        );
+        // The running version always makes a name that pruning recognises.
+        assert!(pre_update_stamp(&pre_update_file_name(&made, crate::version::current())).is_some());
+        assert_eq!(pre_update_stamp(&file_name(&made)), None, "a DM's backup");
+        for other in [
+            product("-pre-update-0.2.0-20261129-123456.tar.partial"),
+            product("-pre-update-0.2.0-20261129-123456.TAR"),
+            product("-pre-update-0.2.0-20261129-123456"),
+            product("-pre-update-0.2.0-20261129-12345.tar"),
+            product("-pre-update-0.2.0-2026112-123456.tar"),
+            product("-pre-update-0.2.0-20261129_123456.tar"),
+            product("-pre-update-0.2.0-2026112a-123456.tar"),
+            product("-pre-update-0.2.0--20261129-123456.tar"),
+            product("-pre-update-0.2.0-x-20261129-123456.tar"),
+            product("-pre-update-v0.2.0-20261129-123456.tar"),
+            product("-pre-update-0.2-20261129-123456.tar"),
+            product("-pre-update-0.2.0.1-20261129-123456.tar"),
+            product("-pre-update-0.2.0-rc.1-20261129-123456.tar"),
+            product("-pre-update--20261129-123456.tar"),
+            product("-pre-update-20261129-123456.tar"),
+            product("-pre-update-é-20261129-123456.tar"),
+            product("-pre-update-0.2.0-20261129-123456.tar "),
+            // The time would start inside a character.
+            product("-pre-update-0.2.0é123456789012345.tar"),
+            format!(" {}", product("-pre-update-0.2.0-20261129-123456.tar")),
+            "other-pre-update-0.2.0-20261129-123456.tar".to_owned(),
+            format!("my-{}", product("-pre-update-0.2.0-20261129-123456.tar")),
+            ".backup-abc123.partial".to_owned(),
+            String::new(),
+        ] {
+            assert_eq!(pre_update_stamp(&other), None, "{other:?}");
+        }
+    }
+
+    #[test]
+    fn pruning_keeps_the_newest_pre_update_backups_and_touches_nothing_else() {
+        let dir = tempfile::tempdir().unwrap();
+        // Oldest to newest. By name, 0.10.0 sorts before 0.9.0; the time in the name decides.
+        let pre_update = [
+            product("-pre-update-0.1.0-20260101-000000.tar"),
+            product("-pre-update-0.2.0-20260201-000000.tar"),
+            product("-pre-update-0.9.0-20260301-000000.tar"),
+            product("-pre-update-0.10.0-20260301-000001.tar"),
+        ];
+        let others = [
+            product("-backup-20250101-000000.tar"),
+            product("-backup-20270101-000000.tar"),
+            product("-pre-update-0.1.0-20200101-000000.tar.partial"),
+            product("-pre-update-v0.1.0-20200101-000000.tar"),
+            "other-pre-update-0.1.0-20200101-000000.tar".to_owned(),
+            ".backup-abc123.partial".to_owned(),
+            "notes.txt".to_owned(),
+        ];
+        for name in pre_update.iter().chain(&others) {
+            std::fs::write(dir.path().join(name), name).unwrap();
+        }
+        // A directory with a pre-update name is not a backup.
+        let folder = product("-pre-update-0.1.0-20100101-000000.tar");
+        std::fs::create_dir(dir.path().join(&folder)).unwrap();
+
+        let removed = prune_pre_update(dir.path(), 2, None).unwrap();
+        assert_eq!(
+            removed,
+            vec![dir.path().join(&pre_update[1]), dir.path().join(&pre_update[0])]
+        );
+        let mut left: Vec<String> = std::fs::read_dir(dir.path())
+            .unwrap()
+            .map(|entry| entry.unwrap().file_name().into_string().unwrap())
+            .collect();
+        left.sort();
+        let mut expected: Vec<String> = pre_update[2..]
+            .iter()
+            .chain(&others)
+            .cloned()
+            .chain([folder.clone()])
+            .collect();
+        expected.sort();
+        assert_eq!(left, expected);
+
+        assert_eq!(
+            prune_pre_update(dir.path(), 2, None).unwrap(),
+            Vec::<PathBuf>::new()
+        );
+        assert_eq!(
+            prune_pre_update(dir.path(), 5, None).unwrap(),
+            Vec::<PathBuf>::new()
+        );
+        assert_eq!(prune_pre_update(dir.path(), 0, None).unwrap().len(), 2);
+        for name in others.iter().chain([&folder]) {
+            assert!(dir.path().join(name).exists(), "{name} is kept");
+        }
+        assert_eq!(
+            prune_pre_update(&dir.path().join("missing"), 2, None).unwrap(),
+            Vec::<PathBuf>::new()
+        );
+    }
+
+    #[test]
+    fn pruning_keeps_the_backup_just_written_whatever_the_time_in_its_name() {
+        let dir = tempfile::tempdir().unwrap();
+        // The clock was ahead when these were made, or is behind now.
+        let earlier = [
+            product("-pre-update-0.1.0-20300101-000000.tar"),
+            product("-pre-update-0.2.0-20300201-000000.tar"),
+            product("-pre-update-0.3.0-20300301-000000.tar"),
+        ];
+        let written = dir.path().join(product("-pre-update-0.4.0-20260101-000000.tar"));
+        for path in earlier
+            .iter()
+            .map(|name| dir.path().join(name))
+            .chain([written.clone()])
+        {
+            std::fs::write(path, b"whole").unwrap();
+        }
+
+        let removed = prune_pre_update(dir.path(), 2, Some(&written)).unwrap();
+        assert_eq!(
+            removed,
+            vec![dir.path().join(&earlier[1]), dir.path().join(&earlier[0])]
+        );
+        assert!(written.exists() && dir.path().join(&earlier[2]).exists());
+        // It counts as one kept even with nothing else to keep, and survives keep 0.
+        assert_eq!(
+            prune_pre_update(dir.path(), 1, Some(&written)).unwrap(),
+            vec![dir.path().join(&earlier[2])]
+        );
+        assert_eq!(
+            prune_pre_update(dir.path(), 0, Some(&written)).unwrap(),
+            Vec::<PathBuf>::new()
+        );
+        assert!(written.exists());
+        // A name that isn't there protects nothing.
+        let elsewhere = dir.path().join(product("-pre-update-0.9.0-20260101-000000.tar"));
+        assert_eq!(
+            prune_pre_update(dir.path(), 0, Some(&elsewhere)).unwrap(),
+            vec![written.clone()]
+        );
+    }
+
+    #[cfg(unix)]
+    #[test]
+    fn pruning_never_deletes_a_link_or_what_it_points_to() {
+        let dir = tempfile::tempdir().unwrap();
+        let mine = dir.path().join(product("-backup-20250101-000000.tar"));
+        std::fs::write(&mine, b"a DM's backup").unwrap();
+        let link = dir.path().join(product("-pre-update-0.1.0-20200101-000000.tar"));
+        std::os::unix::fs::symlink(&mine, &link).unwrap();
+        assert_eq!(
+            prune_pre_update(dir.path(), 0, None).unwrap(),
+            Vec::<PathBuf>::new()
+        );
+        assert!(std::fs::symlink_metadata(&link).is_ok());
+        assert_eq!(std::fs::read(&mine).unwrap(), b"a DM's backup");
+    }
+
+    #[test]
+    fn a_backup_file_name_is_one_plain_path_component() {
+        for good in [
+            "backup.tar",
+            "loreforge-backup-20261129-123456.tar",
+            ".hidden",
+            "a b.tar",
+        ] {
+            assert!(is_file_name(OsStr::new(good)), "{good:?}");
+        }
+        for bad in [
+            "", ".", "..", "a/b.tar", "../b.tar", "/b.tar", "b.tar/", "./b.tar",
+        ] {
+            assert!(!is_file_name(OsStr::new(bad)), "{bad:?}");
+        }
+        #[cfg(windows)]
+        for bad in [r"a\b.tar", "C:b.tar", r"\\server\share"] {
+            assert!(!is_file_name(OsStr::new(bad)), "{bad:?}");
+        }
+    }
+
+    #[tokio::test]
+    async fn leftover_partial_backups_are_cleared_at_startup_and_finished_ones_kept() {
+        let data_dir = tempfile::tempdir().unwrap();
+        let backups = data_dir.path().join(BACKUPS_DIR);
+        std::fs::create_dir(&backups).unwrap();
+        let partial = backups.join(".backup-a1B2c3.partial");
+        let finished = [
+            product("-backup-20250101-000000.tar"),
+            product("-pre-update-0.1.0-20250101-000000.tar"),
+            ".backup-notes.txt".to_owned(),
+            "draft.partial".to_owned(),
+        ];
+        std::fs::write(&partial, b"cut off").unwrap();
+        for name in &finished {
+            std::fs::write(backups.join(name), b"whole").unwrap();
+        }
+        // A directory that only looks like a partial file is someone else's.
+        let folder = backups.join(".backup-folder.partial");
+        std::fs::create_dir(&folder).unwrap();
+        let scratch = data_dir.path().join(".backup-x1y2z3");
+        std::fs::create_dir(&scratch).unwrap();
+        std::fs::write(scratch.join(DATABASE_FILE), b"snapshot").unwrap();
+        let restoring = data_dir.path().join(".restore-q1w2e3");
+        std::fs::create_dir(&restoring).unwrap();
+        // `loreforge backup --output` into the data directory writes its partial file there.
+        let top_partial = data_dir.path().join(".backup-r4t5y6.partial");
+        std::fs::write(&top_partial, b"cut off").unwrap();
+        let top_other = data_dir.path().join(".backup-notes.txt");
+        std::fs::write(&top_other, b"someone's").unwrap();
+        let updates = data_dir.path().join("updates");
+        std::fs::create_dir(&updates).unwrap();
+
+        clear_scratch(data_dir.path()).await;
+        assert!(!partial.exists());
+        assert!(!scratch.exists());
+        assert!(!restoring.exists());
+        assert!(!top_partial.exists());
+        assert!(top_other.exists());
+        for name in &finished {
+            assert!(backups.join(name).exists(), "{name} is kept");
+        }
+        assert!(folder.is_dir());
+        assert!(updates.is_dir());
+        // Nothing to clear is fine too.
+        clear_scratch(&data_dir.path().join("missing")).await;
+    }
 }
