@@ -152,7 +152,7 @@ Areas on maps (polygons, rectangles, circles), several maps per region or site, 
 - [x] Areas: domain, migration 0011, API (`createArea`, `updateAreas`, `updateArea`, `deleteArea`), rescaling on a new base image, export, `derived.areas`; tests (domain proptests, `tests/maps.rs`, canary, canary guard, actor matrix, differential, predicates, admin) (ADR-134)
 - [x] Seeds: four areas in the Ember Reach, 40 per map in the performance world
 - [x] Web viewer: areas on the map, popovers and search, `?area=` deep links (ADR-135)
-- [ ] Pages: areas listed under "On maps"
+- [x] Pages: areas listed with the pins under "On maps", in the server's order (`web/src/kinds/placement.ts`, ADR-135)
 - [ ] Web editor: draw and edit polygons, rectangles and circles (ADR-135)
 - [ ] Region and site pages list several maps; stored sheet format 2 (ADR-136, ADR-137)
 - [ ] "Show on map" from a page's header (ADR-138)

@@ -44,6 +44,7 @@
     "maps": "Karten",
     "onMaps": "Auf Karten",
     "pinOnMap": "{{label}} auf {{map}}",
+    "areaOnMap": "{{label}} (Gebiet) auf {{map}}",
     "showOnMap": "Auf der Karte zeigen"
   },
   "field": {
