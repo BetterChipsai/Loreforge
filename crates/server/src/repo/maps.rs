@@ -653,18 +653,29 @@ pub struct PinRow {
     pub audience_players: Option<String>,
 }
 
+/// A stored colour key; an unknown one is a bug, not the client's fault.
+fn parse_color(key: Option<String>) -> Result<Option<PinColor>, ApiError> {
+    key.map(|key| {
+        PinColor::parse(&key).ok_or_else(|| ApiError::internal(format!("unknown pin colour {key:?}")))
+    })
+    .transpose()
+}
+
+/// A stored link: a page or a map (the table allows only one of them).
+fn stored_link(page: Option<Uuid>, map: Option<Uuid>) -> Option<PinLink> {
+    match (page, map) {
+        (Some(page), _) => Some(PinLink::Page(page)),
+        (None, Some(map)) => Some(PinLink::Map(map)),
+        (None, None) => None,
+    }
+}
+
 impl PinRow {
     pub fn into_record(self) -> Result<PinRecord, ApiError> {
         let icon = self
             .icon
             .map(|key| {
                 PinIcon::parse(&key).ok_or_else(|| ApiError::internal(format!("unknown pin icon {key:?}")))
-            })
-            .transpose()?;
-        let color = self
-            .color
-            .map(|key| {
-                PinColor::parse(&key).ok_or_else(|| ApiError::internal(format!("unknown pin colour {key:?}")))
             })
             .transpose()?;
         Ok(PinRecord {
@@ -675,13 +686,9 @@ impl PinRow {
             label: self.label,
             show_label: self.show_label,
             icon,
-            color,
+            color: parse_color(self.color)?,
             description: stored_doc(self.description.as_deref(), Profile::PinDescription)?,
-            link: match (self.link_page_id, self.link_map_id) {
-                (Some(page), _) => Some(PinLink::Page(page)),
-                (None, Some(map)) => Some(PinLink::Map(map)),
-                (None, None) => None,
-            },
+            link: stored_link(self.link_page_id, self.link_map_id),
             floor: self.floor_id,
             group: self.group_id,
             audience: audience::load(&self.audience_kind, self.audience_players.as_deref())?,
@@ -839,7 +846,7 @@ pub async fn scale_pins(conn: &mut SqliteConnection, map: Uuid, x: f64, y: f64) 
     Ok(())
 }
 
-/// A pin linking to a page, with what decides who may see it.
+/// A map part linking to a page, with what decides who may see it.
 #[derive(Debug)]
 pub struct PlacementRow {
     pub map_id: Uuid,
@@ -848,7 +855,7 @@ pub struct PlacementRow {
     pub map_audience_players: Option<String>,
     pub universe_audience_kind: String,
     pub universe_audience_players: Option<String>,
-    pub pin_id: Uuid,
+    pub part_id: Uuid,
     pub label: String,
     pub audience_kind: String,
     pub audience_players: Option<String>,
@@ -863,7 +870,7 @@ pub struct PlacementRow {
 
 impl PlacementRow {
     pub fn into_candidate(self) -> Result<PlacementCandidate, ApiError> {
-        // A group or floor that is named but gone (or a "floor" that is an overlay) hides the pin.
+        // A group or floor that is named but gone (or a "floor" that is an overlay) hides the part.
         let group = match self.group_id {
             None => None,
             Some(_) => Some(match self.group_audience_kind.as_deref() {
@@ -893,7 +900,7 @@ impl PlacementRow {
                 )?,
                 image: None,
             },
-            pin_id: self.pin_id,
+            part_id: self.part_id,
             label: self.label,
             audience: audience::load(&self.audience_kind, self.audience_players.as_deref())?,
             group,
@@ -913,7 +920,7 @@ pub async fn placements(
         r#"SELECT m.id AS "map_id: Uuid", m.title AS map_title, m.audience_kind AS map_audience_kind,
                   m.audience_players AS map_audience_players,
                   u.audience_kind AS universe_audience_kind, u.audience_players AS universe_audience_players,
-                  p.id AS "pin_id: Uuid", p.label, p.audience_kind, p.audience_players,
+                  p.id AS "part_id: Uuid", p.label, p.audience_kind, p.audience_players,
                   p.group_id AS "group_id?: Uuid", g.audience_kind AS "group_audience_kind?",
                   g.audience_players AS "group_audience_players?",
                   p.floor_id AS "floor_id?: Uuid", f.kind AS "floor_kind?", f.audience_kind AS "floor_audience_kind?",

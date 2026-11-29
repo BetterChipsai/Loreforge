@@ -624,7 +624,7 @@ fn placements_follow_the_pin_audience() {
             universe_audience: all.clone(),
             image: None,
         },
-        pin_id: Uuid::from_u128(1),
+        part_id: Uuid::from_u128(1),
         label: "Mill".into(),
         audience,
         group,

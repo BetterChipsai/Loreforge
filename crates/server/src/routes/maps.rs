@@ -105,11 +105,12 @@ async fn base_image(conn: &mut SqliteConnection, map: Uuid) -> Result<Option<Map
         .find(|image| image.layer.is_none() && image.status == ImageStatus::Ready))
 }
 
-fn no_image() -> ApiError {
+/// The map has no ready base image yet; `field` is the request field that needs one.
+fn no_image(field: &'static str) -> ApiError {
     ApiError::invalid_field(
         "map_has_no_image",
         "Upload the map's image and wait until it is processed first.",
-        "x",
+        field,
     )
 }
 
@@ -1037,13 +1038,22 @@ pub struct UpdatePinsRequest {
     pub audience: Option<Audience>,
 }
 
-/// Checks a pin's references against its map: a floor of the map, a group of the map, a link to
-/// an existing page outside the trash or another existing map. Its audience is checked only where
-/// a request sets it (ADR-074), so a stored one naming a player promoted since doesn't block edits.
-async fn check_pin(conn: &mut SqliteConnection, viewer: &Viewer, pin: &PinRecord) -> Result<(), ApiError> {
-    if let Some(floor) = pin.floor {
+/// Checks a map part's references against its map: a floor of the map, a group of the map, and a
+/// link to an existing page outside the trash or another existing map. `link` is passed only where
+/// a request sets or changes it, so an unchanged link to a page in the trash stays (ADR-112). The
+/// part's audience is checked only where a request sets it (ADR-074), so a stored one naming a
+/// player promoted since doesn't block edits.
+async fn check_refs(
+    conn: &mut SqliteConnection,
+    viewer: &Viewer,
+    map: Uuid,
+    floor: Option<Uuid>,
+    group: Option<Uuid>,
+    link: Option<PinLink>,
+) -> Result<(), ApiError> {
+    if let Some(floor) = floor {
         let layer = repo::find_layer(&mut *conn, floor).await?;
-        if !layer.is_some_and(|layer| layer.map_id == pin.map && layer.kind == LayerKind::Floor.key()) {
+        if !layer.is_some_and(|layer| layer.map_id == map && layer.kind == LayerKind::Floor.key()) {
             return Err(ApiError::invalid_field(
                 "invalid_floor",
                 "Choose a floor of this map.",
@@ -1051,9 +1061,9 @@ async fn check_pin(conn: &mut SqliteConnection, viewer: &Viewer, pin: &PinRecord
             ));
         }
     }
-    if let Some(group) = pin.group {
+    if let Some(group) = group {
         let found = repo::find_group(&mut *conn, group).await?;
-        if !found.is_some_and(|group| group.map_id == pin.map) {
+        if !found.is_some_and(|group| group.map_id == map) {
             return Err(ApiError::invalid_field(
                 "invalid_group",
                 "Choose a pin group of this map.",
@@ -1061,10 +1071,10 @@ async fn check_pin(conn: &mut SqliteConnection, viewer: &Viewer, pin: &PinRecord
             ));
         }
     }
-    let link_ok = match pin.link {
+    let link_ok = match link {
         None => true,
         Some(PinLink::Page(page)) => load_page(&mut *conn, viewer, page).await?.is_some(),
-        Some(PinLink::Map(map)) => map != pin.map && repo::find(&mut *conn, map).await?.is_some(),
+        Some(PinLink::Map(other)) => other != map && repo::find(&mut *conn, other).await?.is_some(),
     };
     if !link_ok {
         return Err(ApiError::invalid_field(
@@ -1077,7 +1087,7 @@ async fn check_pin(conn: &mut SqliteConnection, viewer: &Viewer, pin: &PinRecord
 }
 
 fn position(image: Option<&MapImageRecord>, x: f64, y: f64) -> Result<(), ApiError> {
-    let image = image.ok_or_else(no_image)?;
+    let image = image.ok_or_else(|| no_image("x"))?;
     Ok(check_position(x, y, image.width, image.height)?)
 }
 
@@ -1125,7 +1135,7 @@ pub async fn create_pin(
         group: request.group_id,
         audience: request.audience.unwrap_or_default(),
     };
-    check_pin(&mut tx, &viewer, &pin).await?;
+    check_refs(&mut tx, &viewer, pin.map, pin.floor, pin.group, pin.link).await?;
     validate_audience(&mut tx, &pin.audience).await?;
     let now = now_ms();
     repo::insert_pin(&mut tx, &pin, now).await?;
@@ -1183,9 +1193,7 @@ pub async fn update_pins(
             pin.audience = audience.clone();
         }
         // Links don't change here, so one to a page in the trash now stays (ADR-112).
-        let mut checked = pin.clone();
-        checked.link = None;
-        check_pin(&mut tx, &viewer, &checked).await?;
+        check_refs(&mut tx, &viewer, pin.map, pin.floor, pin.group, None).await?;
         repo::update_pin(&mut tx, &pin, now).await?;
     }
     if found != wanted.len() {
@@ -1267,11 +1275,8 @@ pub async fn update_pin(
         validate_audience(&mut tx, &audience).await?;
         pin.audience = audience;
     }
-    let mut checked = pin.clone();
-    if !link_changed {
-        checked.link = None;
-    }
-    check_pin(&mut tx, &viewer, &checked).await?;
+    let link = if link_changed { pin.link } else { None };
+    check_refs(&mut tx, &viewer, pin.map, pin.floor, pin.group, link).await?;
     let now = now_ms();
     repo::update_pin(&mut tx, &pin, now).await?;
     repo::touch_map(&mut tx, pin.map, auth.user_id, now).await?;

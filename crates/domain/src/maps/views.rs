@@ -313,11 +313,11 @@ pub struct PinPlacementView {
     pub label: String,
 }
 
-/// A pin linking to a page, with what decides whether a viewer may see it.
+/// A map part linking to a page, with what decides whether a viewer may see it.
 #[derive(Debug, Clone)]
 pub struct PlacementCandidate {
     pub map: MapCandidate,
-    pub pin_id: Uuid,
+    pub part_id: Uuid,
     pub label: String,
     pub audience: Audience,
     /// The audience of its group and its floor, if it has them. A group or floor that has to be
@@ -519,24 +519,57 @@ pub fn project_map(viewer: &Viewer, map: &MapRecord, ctx: &MapContext<'_>) -> Op
         })
         .collect();
 
-    // A pin's containers: its group and its floor. One that is named but missing (or not a floor)
-    // hides the pin, so a broken reference fails closed.
-    let containers = |pin: &PinRecord| -> (Option<Audience>, Option<Audience>) {
-        let group = pin
-            .group
-            .map(|id| group_audience.get(&id).cloned().unwrap_or(Audience::Dm));
-        let floor = pin.floor.map(|id| match layer_audience.get(&id) {
+    // A map part's containers: its group and its floor. One that is named but missing (or not a
+    // floor) hides the part, so a broken reference fails closed.
+    let containers = |group: Option<Uuid>, floor: Option<Uuid>| -> (Option<Audience>, Option<Audience>) {
+        let group = group.map(|id| group_audience.get(&id).cloned().unwrap_or(Audience::Dm));
+        let floor = floor.map(|id| match layer_audience.get(&id) {
             Some((LayerKind::Floor, audience)) => audience.clone(),
             _ => Audience::Dm,
         });
         (group, floor)
+    };
+    // Where a part's link leads, as far as the viewer may follow it: a hidden page or map leaves
+    // only the part's own label and description (INV-5).
+    let link_view = |link: Option<PinLink>| -> (Option<MentionTargetView>, Option<MapLinkView>) {
+        let link_page = match link {
+            Some(PinLink::Page(id)) if page_shown(id) => pages.get(&id).map(|page| mention_target(page)),
+            _ => None,
+        };
+        let link_map = match link {
+            Some(PinLink::Map(id)) => maps
+                .get(&id)
+                .filter(|other| map_visible(viewer, &other.universe_audience, &other.audience))
+                .map(|other| MapLinkView {
+                    id: other.id,
+                    title: other.title.clone(),
+                }),
+            _ => None,
+        };
+        (link_page, link_map)
+    };
+    // How a link from a part with effective audience `effective` looks to the DM.
+    let link_status = |effective: &Audience, link: PinLink| -> MentionStatus {
+        match link {
+            PinLink::Page(id) => page_status(effective, pages.get(&id).copied()),
+            PinLink::Map(id) => match maps.get(&id) {
+                None => MentionStatus::Missing,
+                Some(other) => {
+                    if effective.is_within(&map_audience(&other.universe_audience, &other.audience)) {
+                        MentionStatus::Ok
+                    } else {
+                        MentionStatus::Narrower
+                    }
+                }
+            },
+        }
     };
 
     let mut shown_mentions: BTreeSet<Uuid> = description.as_ref().map(mentioned_pages).unwrap_or_default();
     let mut pins: Vec<PinView> = Vec::new();
     let mut pin_effective: Vec<(&PinRecord, Audience, Audience)> = Vec::new();
     for pin in ctx.pins.iter().filter(|pin| pin.map == map.id) {
-        let (group, floor) = containers(pin);
+        let (group, floor) = containers(pin.group, pin.floor);
         let container = pin_audience(
             &map_effective,
             group.as_ref(),
@@ -556,37 +589,12 @@ pub fn project_map(viewer: &Viewer, map: &MapRecord, ctx: &MapContext<'_>) -> Op
         if let Some(doc) = &description {
             shown_mentions.extend(mentioned_pages(doc));
         }
-        let link_page = match pin.link {
-            Some(PinLink::Page(id)) if page_shown(id) => pages.get(&id).map(|page| mention_target(page)),
-            _ => None,
-        };
-        let link_map = match pin.link {
-            Some(PinLink::Map(id)) => maps
-                .get(&id)
-                .filter(|other| map_visible(viewer, &other.universe_audience, &other.audience))
-                .map(|other| MapLinkView {
-                    id: other.id,
-                    title: other.title.clone(),
-                }),
-            _ => None,
-        };
+        let (link_page, link_map) = link_view(pin.link);
         let dm = viewer.is_dm().then(|| PinDmView {
             audience: pin.audience.clone(),
             effective_audience: effective.clone(),
             link: pin.link,
-            link_status: pin.link.map(|link| match link {
-                PinLink::Page(id) => page_status(&effective, pages.get(&id).copied()),
-                PinLink::Map(id) => match maps.get(&id) {
-                    None => MentionStatus::Missing,
-                    Some(other) => {
-                        if effective.is_within(&map_audience(&other.universe_audience, &other.audience)) {
-                            MentionStatus::Ok
-                        } else {
-                            MentionStatus::Narrower
-                        }
-                    }
-                },
-            }),
+            link_status: pin.link.map(|link| link_status(&effective, link)),
             mentions: mention_statuses(pin.description.as_ref(), &effective, &pages),
         });
         pins.push(PinView {
@@ -805,9 +813,9 @@ pub fn visible_map_links(viewer: &Viewer, maps: &[MapCandidate]) -> Vec<MapLinkV
     links
 }
 
-/// The visible pins among `candidates` ("On maps"), by map title and pin label.
-pub fn project_placements(viewer: &Viewer, candidates: &[PlacementCandidate]) -> Vec<PinPlacementView> {
-    let mut out: Vec<PinPlacementView> = candidates
+/// The visible parts among `candidates` ("On maps"), by map title and part label.
+fn placed<'a>(viewer: &Viewer, candidates: &'a [PlacementCandidate]) -> Vec<&'a PlacementCandidate> {
+    let mut out: Vec<&PlacementCandidate> = candidates
         .iter()
         .filter(|candidate| {
             let map = map_audience(&candidate.map.universe_audience, &candidate.map.audience);
@@ -819,14 +827,6 @@ pub fn project_placements(viewer: &Viewer, candidates: &[PlacementCandidate]) ->
             )
             .admits(viewer)
         })
-        .map(|candidate| PinPlacementView {
-            map: MapLinkView {
-                id: candidate.map.id,
-                title: candidate.map.title.clone(),
-            },
-            pin_id: candidate.pin_id,
-            label: candidate.label.clone(),
-        })
         .collect();
     out.sort_by(|a, b| {
         a.map
@@ -835,9 +835,24 @@ pub fn project_placements(viewer: &Viewer, candidates: &[PlacementCandidate]) ->
             .cmp(&b.map.title.to_lowercase())
             .then_with(|| a.map.id.cmp(&b.map.id))
             .then_with(|| a.label.to_lowercase().cmp(&b.label.to_lowercase()))
-            .then_with(|| a.pin_id.cmp(&b.pin_id))
+            .then_with(|| a.part_id.cmp(&b.part_id))
     });
     out
+}
+
+/// The visible pins among `candidates` ("On maps"), by map title and pin label.
+pub fn project_placements(viewer: &Viewer, candidates: &[PlacementCandidate]) -> Vec<PinPlacementView> {
+    placed(viewer, candidates)
+        .into_iter()
+        .map(|candidate| PinPlacementView {
+            map: MapLinkView {
+                id: candidate.map.id,
+                title: candidate.map.title.clone(),
+            },
+            pin_id: candidate.part_id,
+            label: candidate.label.clone(),
+        })
+        .collect()
 }
 
 /// One map or layer image's metadata for a DM (the upload reply).
