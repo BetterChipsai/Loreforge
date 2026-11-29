@@ -29,6 +29,7 @@ import { Button } from '@/components/ui/button'
 import { ConfirmDialog } from '@/components/ui/dialog'
 import { DerivedLists } from '@/kinds/DerivedLists'
 import { conditionFor, kindMeta } from '@/kinds/meta'
+import { NotMarkedHint, PlaceOnMap } from '@/kinds/PlaceOnMap'
 import { kindModule } from '@/kinds/registry'
 import { RelationsPanel } from '@/kinds/relations/RelationsPanel'
 import { type SheetData, sheetData, sheetRequest, slotOf, withSectionAudience, withSlot } from '@/kinds/sheet'
@@ -197,6 +198,7 @@ export function PageDisplay({ page, scope }: { page: PageView; scope: ViewerScop
               ))}
             </ul>
           ) : null}
+          <PlaceOnMap page={page} />
         </header>
 
         {dm ? (
@@ -365,6 +367,7 @@ function DmTools({
           {t('page.trash')}
         </Button>
       </div>
+      <NotMarkedHint page={page} />
       <ConfirmDialog
         open={trashing}
         onOpenChange={setTrashing}

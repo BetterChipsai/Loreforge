@@ -119,6 +119,20 @@ Headings in articles use the serif, semibold, and sentence case. There are no le
 
 On phones the sidebar becomes a drawer, and the infobox moves above the article (portrait, then quick facts).
 
+**The page header** holds, in this order: the title, the kind's subtitle, the summary, the tags, and the page's place on its maps (ADR-138):
+
+```
+Grimwood
+Forest · The Ember Reach
+An old wood the roads go around. (summary)
+[Rumours] [Cursed]
+◉ Show on map  on The Ember Reach          ← or "▦ Open The Ember Reach"
+```
+
+- "Show on map" is a Verdigris link with a pin icon, described by the muted "on {{map}}"; it opens the map fitted to the page's own area or centred on its pin, highlighted. Without a place it reads "Open {{map}}" for a map the page lists or that depicts it, and without either the line isn't there.
+- The DM's page tools under the header (the seal line, Edit, Reveal, History, Trash) end with a muted "Not marked on a map yet." and a "Mark it on {{map}}" link to the map editor, for a region or site with a map but no place yet for "Show on map". It is a DM tool, so it is gone under "View as".
+- **The maps field** in a region's or site's infobox ("Maps", "Maps and floor plans") reads one map inline and several as a list, in the DM's order, each opening its map on the page's place there. The editor lists them as rows with "Main map" on the first of two or more, a seal where not every player sees the map, move and remove buttons, and below them a select and an "Add map" button.
+
 ### Page editor
 
 ```

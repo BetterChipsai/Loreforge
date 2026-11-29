@@ -56,5 +56,11 @@
     "main": "Main map",
     "full": "You can list up to {{max}} maps.",
     "allListed": "Every map of this universe is listed."
+  },
+  "place": {
+    "onMap": "on {{map}}",
+    "openMap": "Open {{map}}",
+    "notMarked": "Not marked on a map yet.",
+    "markOn": "Mark it on {{map}}"
   }
 }

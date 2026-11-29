@@ -56,5 +56,11 @@
     "main": "Hauptkarte",
     "full": "Du kannst bis zu {{max}} Karten angeben.",
     "allListed": "Alle Karten dieses Universums sind angegeben."
+  },
+  "place": {
+    "onMap": "auf {{map}}",
+    "openMap": "{{map}} öffnen",
+    "notMarked": "Noch auf keiner Karte markiert.",
+    "markOn": "Auf {{map}} markieren"
   }
 }

@@ -3,6 +3,7 @@ import { useTranslation } from 'react-i18next'
 
 import { mapHref } from '@/api/maps'
 import { RichText, type RichTextContext } from '@/components/RichText'
+import { cn } from '@/lib/cn'
 
 import type { FieldMeta, PageKind } from '../meta'
 import { useKindText } from '../text'
@@ -119,19 +120,36 @@ function MapsValue({
     <ul className="flex flex-col gap-0.5">
       {shown.map((id) => (
         <li key={id}>
-          <MapValue id={id} maps={maps} targets={targets} />
+          <MapValue id={id} maps={maps} targets={targets} listed />
         </li>
       ))}
     </ul>
   )
 }
 
-function MapValue({ id, maps, targets }: { id: string; maps: MapNames; targets: MapTargets }) {
+function MapValue({
+  id,
+  maps,
+  targets,
+  listed = false,
+}: {
+  id: string
+  maps: MapNames
+  targets: MapTargets
+  /** A row of a list, not a link in a line of text: it needs a 24 px target (WCAG 2.5.8). */
+  listed?: boolean
+}) {
   const { t } = useTranslation('mapViewer')
   const title = maps.get(id)
   if (title === undefined) return <span className="text-muted">{t('field.unavailable')}</span>
   return (
-    <Link {...mapHref(id, targets.get(id))} className="underline underline-offset-2 hover:text-ink">
+    <Link
+      {...mapHref(id, targets.get(id))}
+      className={cn(
+        'underline underline-offset-2 hover:text-ink',
+        listed && 'inline-flex min-h-6 items-center',
+      )}
+    >
       {title}
     </Link>
   )

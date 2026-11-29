@@ -130,9 +130,14 @@ test('players see only their pins and areas, and tiles of hidden maps and layers
     title: `Hidden vault ${run}`,
   })
 
-  // The DM creates the map from the universe's maps list.
+  // The DM creates the map from the universe's maps list. The universe page remembers the universe
+  // once it has loaded; until then "Maps" would list the first universe by name, which other tests'
+  // DM-only universes may be.
   await page.goto(`/u/${universe.id}`)
+  await expect(page.getByRole('heading', { level: 1, name: `Vale ${run}` })).toBeVisible()
+  await expect.poll(() => page.evaluate(() => localStorage.getItem('loreforge.universe'))).toBe(universe.id)
   await page.goto('/maps')
+  await expect(page.getByText(`The maps of Vale ${run}`)).toBeVisible()
   await page.getByRole('button', { name: 'New map' }).click()
   const dialog = page.getByRole('dialog', { name: 'Create a map' })
   await dialog.getByLabel('Title', { exact: true }).fill(mapTitle)
@@ -235,6 +240,19 @@ test('players see only their pins and areas, and tiles of hidden maps and layers
     png(4200, 40, 5),
   )
   const secretImage = ((await (await api.get(`/api/v1/maps/${secret.id}`)).json()) as MapJson).image?.id ?? ''
+  // The site lists both maps, the DM-only one second (ADR-136). Only now: a map the list names must
+  // exist.
+  const siteVersion = (
+    (await (await api.get(`/api/v1/pages/${site.id}`)).json()) as { dm: { version: number } }
+  ).dm.version
+  const listed = await api.patch(`/api/v1/pages/${site.id}`, {
+    data: {
+      version: siteVersion,
+      sheet: { kind: 'site', quickFacts: { mainMap: { value: [mapId, secret.id] } } },
+    },
+    headers: { Origin: origin },
+  })
+  expect(listed.ok(), await listed.text()).toBe(true)
 
   // Mira sees the map with the open pins only.
   const miraPage = await mira.context.newPage()
@@ -265,8 +283,23 @@ test('players see only their pins and areas, and tiles of hidden maps and layers
   await expect(miraPage).toHaveURL(new RegExp(`/p/${site.id}`))
   await expect(miraPage.getByRole('heading', { level: 1, name: siteTitle })).toBeVisible()
 
-  // `?area=` fits the map to an area Mira can see and highlights it alone (ADR-135).
-  await miraPage.goto(`/maps/${mapId}?area=${grove.id}`)
+  // The site's maps field shows Mira the open map alone, opening on the site's area there (an
+  // area before a pin); the DM-only map isn't listed at all (ADR-136, INV-4).
+  const facts = miraPage.getByRole('complementary', { name: 'Site facts' })
+  await expect(facts.getByRole('link', { name: mapTitle })).toHaveAttribute(
+    'href',
+    `/maps/${mapId}?area=${grove.id}`,
+  )
+  await expect(facts.getByRole('link')).toHaveCount(1)
+  await expect(miraPage.getByText(`Under the Vale ${run}`)).toHaveCount(0)
+  // "Show on map" in the header leads there too (ADR-138).
+  const showOnMap = miraPage.getByRole('article').locator('header').getByRole('link', { name: 'Show on map' })
+  await expect(showOnMap).toHaveAccessibleDescription(`on ${mapTitle}`)
+  await expectAccessible(miraPage)
+
+  // It fits the map to the area Mira can see and highlights it alone (ADR-135).
+  await showOnMap.click()
+  await expect(miraPage).toHaveURL(new RegExp(`/maps/${mapId}\\?area=${grove.id}$`))
   const groveChip = canvas.getByRole('button', { name: `${groveTitle}, area` })
   await expect(groveChip).toBeVisible()
   const areaPaths = canvas.locator('path.lf-area')
@@ -315,6 +348,7 @@ test('players see only their pins and areas, and tiles of hidden maps and layers
       `Hidden vault ${run}`,
       vault.id,
       `Under the Vale ${run}`,
+      secret.id,
       overlay,
       `Hidden glade ${run}`,
       glade.id,
@@ -530,10 +564,17 @@ test('the DM draws areas in the editor, and players see only theirs', async ({ p
   await chip.focus()
   await wrenPage.keyboard.press('Enter')
   await expect(wrenPage).toHaveURL(new RegExp(`/p/${region.id}`))
-  // The region lists the area, and "Show on map" opens the map with it highlighted.
-  await wrenPage.getByRole('link', { name: 'Show on map' }).click()
-  await expect(wrenPage).toHaveURL(new RegExp(`/maps/${map.id}\\?area=${polygon?.id ?? ''}`))
+  // The region lists the area under "On maps", and "Show on map" in its header opens the map with
+  // that area highlighted alone (ADR-138). The region lists no maps: the area is its place.
+  const onMaps = wrenPage.getByRole('region', { name: 'On maps' })
+  await expect(onMaps.getByRole('link', { name: 'Show on map' })).toHaveAttribute(
+    'href',
+    `/maps/${map.id}?area=${polygon?.id ?? ''}`,
+  )
+  await wrenPage.getByRole('article').locator('header').getByRole('link', { name: 'Show on map' }).click()
+  await expect(wrenPage).toHaveURL(new RegExp(`/maps/${map.id}\\?area=${polygon?.id ?? ''}$`))
   await expect(canvas.locator('path.lf-area--highlighted')).toHaveCount(1)
+  await expect(canvas.locator('.lf-area-label--highlighted')).toHaveCount(1)
   // The circle's id in `?area=` shows nothing, like any unknown id (INV-4).
   await wrenPage.goto(`/maps/${map.id}?area=${circle?.id ?? ''}`)
   await expect(chip).toBeVisible()
@@ -588,5 +629,107 @@ test('the DM reorders groups from the keyboard, and focus stays with the moved g
   await expect.poll(names).toEqual(['Towns', 'Ruins', 'Camps'])
   await expect(button('Move Towns up')).toHaveAttribute('aria-disabled', 'true')
   await expect(button('Move Towns down')).toBeFocused()
+  await expectAccessible(page)
+})
+
+// ADR-136 and ADR-138 from the DM's side: a region's maps are added and reordered from the
+// keyboard (a select plus "Add map", which never adds on its own, and the move buttons, which keep
+// focus), and the page shows them in that order, the first being the one its header opens.
+test('the DM lists a region’s maps from the keyboard, in the order the page shows', async ({
+  page,
+}, testInfo) => {
+  const run = `${testInfo.project.name}${Date.now().toString(36)}`
+  const origin = new URL(String(testInfo.project.use.baseURL)).origin
+  const api = page.request
+  const post = async (url: string, data: unknown) => {
+    const response = await api.post(url, { data, headers: { Origin: origin } })
+    expect(response.ok(), await response.text()).toBe(true)
+    return (await response.json()) as { id: string }
+  }
+  const universe = await post('/api/v1/universes', { name: `Atlas ${run}` })
+  const region = await post('/api/v1/pages', {
+    universeId: universe.id,
+    kind: 'region',
+    title: `Ashvale ${run}`,
+  })
+  // The universe's maps come sorted by title: Coast, Hills, Mines.
+  const coast = await post('/api/v1/maps', { universeId: universe.id, title: `Coast ${run}` })
+  const hills = await post('/api/v1/maps', { universeId: universe.id, title: `Hills ${run}` })
+  const mines = await post('/api/v1/maps', { universeId: universe.id, title: `Mines ${run}` })
+  const listed = async () =>
+    (
+      (await (await api.get(`/api/v1/pages/${region.id}`)).json()) as {
+        sheet?: { quickFacts?: { mainMap?: { value?: string[] } } }
+      }
+    ).sheet?.quickFacts?.mainMap?.value
+
+  await page.goto(`/edit/${region.id}`)
+  const select = page.getByRole('combobox', { name: 'Maps Map to add' })
+  const add = page.getByRole('button', { name: 'Add map', exact: true })
+  const rows = page.getByRole('list', { name: 'Maps', exact: true }).getByRole('listitem')
+  await expect(select).toHaveValue(coast.id)
+
+  // The first map offered, added with Enter on the button.
+  await select.focus()
+  await page.keyboard.press('Tab')
+  await expect(add).toBeFocused()
+  await page.keyboard.press('Enter')
+  await expect(rows).toHaveCount(1)
+  await expect(rows.first()).not.toContainText('Main map')
+  // Choosing another map in the select only picks it; the button adds it.
+  await page.keyboard.press('Shift+Tab')
+  await expect(select).toBeFocused()
+  await expect(select).toHaveValue(hills.id)
+  await page.keyboard.press('ArrowDown')
+  await expect(select).toHaveValue(mines.id)
+  await expect(rows).toHaveCount(1)
+  await page.keyboard.press('Tab')
+  await page.keyboard.press('Enter')
+  await expect(rows).toHaveCount(2)
+  await expect(rows.first()).toContainText('Main map')
+  // The last one: the select has nothing left to offer, the button stays focused and says so.
+  await page.keyboard.press('Shift+Tab')
+  await page.keyboard.press('Tab')
+  await expect(add).toBeFocused()
+  await page.keyboard.press('Enter')
+  await expect(rows).toHaveCount(3)
+  await expect(select).toBeDisabled()
+  await expect(add).toBeFocused()
+  await expect(add).toHaveAttribute('aria-disabled', 'true')
+  await expect(add).toHaveAccessibleDescription('Every map of this universe is listed.')
+  await expect.poll(listed).toEqual([coast.id, mines.id, hills.id])
+
+  // Hills moved to the top, from the keyboard: focus stays on the moved row's button, and moves
+  // to its other button at the top, where "up" turns aria-disabled.
+  const up = page.getByRole('button', { name: `Move Hills ${run} up`, exact: true })
+  await up.focus()
+  await page.keyboard.press('Enter')
+  await expect(up).toBeFocused()
+  await page.keyboard.press('Enter')
+  await expect(up).toHaveAttribute('aria-disabled', 'true')
+  await expect(page.getByRole('button', { name: `Move Hills ${run} down`, exact: true })).toBeFocused()
+  await expect(rows.first()).toContainText(`Hills ${run}`)
+  await expect(rows.first()).toContainText('Main map')
+  await expect.poll(listed).toEqual([hills.id, coast.id, mines.id])
+  await expect(page.getByRole('status').filter({ hasText: /^Saved$/ })).toBeVisible({ timeout: 10_000 })
+  await expectAccessible(page)
+
+  // The page lists the maps in the DM's order, not by title, and its header opens the main map.
+  // Nothing links the region on a map yet, so the DM is told where to mark it.
+  await page.getByRole('button', { name: 'Done', exact: true }).click()
+  await expect(page).toHaveURL(new RegExp(`/p/${region.id}`))
+  const facts = page.getByRole('complementary', { name: 'Region facts' })
+  await expect(facts.getByRole('listitem')).toHaveText([`Hills ${run}`, `Coast ${run}`, `Mines ${run}`])
+  await expect(
+    page
+      .getByRole('article')
+      .locator('header')
+      .getByRole('link', { name: `Open Hills ${run}` }),
+  ).toHaveAttribute('href', `/maps/${hills.id}`)
+  await expect(page.getByText('Not marked on a map yet.')).toBeVisible()
+  await expect(page.getByRole('link', { name: `Mark it on Hills ${run}` })).toHaveAttribute(
+    'href',
+    `/maps/${hills.id}/edit`,
+  )
   await expectAccessible(page)
 })

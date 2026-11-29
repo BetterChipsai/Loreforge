@@ -765,6 +765,32 @@ SPEC §1 promises "one container, SQLite, local file storage, no external servic
 - **Re-stamping once:** every player would see every region and site with a visible main map as updated, at the moment of some DM edit.
 - **Hashing a `serde_json::Value` rebuilt from the content:** serde_json is built without `preserve_order` here, so keys would be re-sorted and every hash would change.
 
+### ADR-138 "Show on map" from the page (after M8)
+**Context.** The product owner asked that a page lead to its own place on a map: the map opened centred on that pin or area, with it highlighted. ADR-135 gives the deep links (`?pin=`, `?area=`) and "On maps"; ADR-136 lets a region or site list several maps.
+
+**Decision.**
+- **In the header.** `PlaceOnMap` (`web/src/kinds/PlaceOnMap.tsx`) sits in the page's header, under the title, summary and tags. With a place it is a "Show on map" link (`mapViewer.derived.showOnMap`, a pin icon) described by "on {{map}}"; without one it is "Open {{map}}". Any kind of page gets it once the viewer can see something to show, a character's home pin as much as a region's area: the data decides, there is no flag per kind.
+- **Which place** (`placeOnMap` in `web/src/kinds/placement.ts`, a pure function of the page as the viewer got it):
+  1. the first map the page lists (`fieldMaps`: its map fields as projected, in the DM's order, each map titled in `page.maps`) that has a placement of this page and doesn't depict it: its first area there, else its first pin, in the "On maps" order;
+  2. else the first placement in the "On maps" order, pin or area, on any map that doesn't depict the page;
+  3. else "Open {{map}}" for the first listed map, then for the first map depicting the page; else nothing at all.
+
+  The DM listed those maps for this page, so they come first, in the DM's order. A map that depicts the page (`derived.maps`) is a map of the place itself: its pins and areas mark parts of the place, never the place, so they don't count, just as its link in the maps field opens it as it is (ADR-136).
+- **Per viewer (INV-8).** Everything comes from the viewer's own projection: a player's maps field holds only the maps they can see (ADR-136), and `derived` only the pins, areas and maps they can see. A hidden map, pin or area therefore never decides anything and no link names it. No id is built that the server didn't send. A DM's list may still name a map deleted since; it has no title in `page.maps` and is passed over.
+- **No `?from=`.** It names the map a drill-down came from (ADR-113), never a page; a page's id there would only ask for a map that doesn't exist. The map's way back leads to the page it depicts, else to all maps, and the browser's Back returns to the page.
+- **The DM's hint.** "Not marked on a map yet." with "Mark it on {{map}}", a link to the editor of the first listed map, else of the first map depicting the page. It shows among the DM's page tools only, so never under "View as", and only for kinds whose metadata has a `maps` field (regions and sites, from `meta.gen.ts`), only while the header has no place to show (no "Show on map") and such a map exists, and not once the page is marked on the map it names. A pin or area on a map depicting the page doesn't count, but the hint never asks for what is done: a page marked only on its own map, listing no other, gets none. The place is linked from the map's side, with the existing "Linked page" and "Create page from pin/area".
+- **Limitation: a drill-down is not a placement.** A placement is a pin or area that links to the page. A link goes to a page or to a map, never both (`PinLink`, ADR-112), so an area on the world map that opens the region's own map doesn't count: the region shows no "Show on map" for it. The DM links that area to the region's page instead and lists the regional map in the page's maps field. The area then opens the page, and the page leads on to its map.
+- **Tests.** `placement.test.ts` has a table of the rules (a listed map's order, area before pin, depicting maps passed over, hidden maps absent from the projection, the fallbacks); `PlaceOnMap.test.tsx` renders the link and the hint; `PageDisplay.test.tsx` shows the hint to the DM and never under "View as", to players or without a map. The e2e tests follow a player's "Show on map" to `?area=` with one area highlighted, add and reorder a region's maps from the keyboard and read the order on the page, and check that a player never sees a hidden map in the list.
+
+**Why.** The page answers "where is this?" in one step (DESIGN.md's first principle), from what the viewer may see, with the deep links that already exist.
+
+**Follow-up idea.** Count a pin or area that opens a map of the page (one it lists or one depicting it) as a place of the page. It needs a second visibility join on the linked map, which must be visible too (INV-4), and waits for the owner's answer.
+
+**Alternatives considered.**
+- **Depicting maps ranked second, with placement targets:** a map of the place itself would open on a part of the place.
+- **A flag per kind for the header action:** every kind can be marked on a map, and the data says when there is something to show.
+- **Prefilling the editor from the hint (`?linkPage=`) or the new page's maps field:** more routes and state for a step the DM takes once per place.
+
 ## Admin
 
 ## Decisions made while building M1
