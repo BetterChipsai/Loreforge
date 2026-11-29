@@ -5,6 +5,7 @@ use std::time::Duration;
 use clap::{CommandFactory, FromArgMatches};
 use loreforge_server::cli::{Cli, Command};
 use loreforge_server::config::{self, Config};
+use loreforge_server::serve_lock::{self, Acquired};
 use loreforge_server::{commands, openapi, telemetry, version};
 
 /// How long the runtime's blocking threads get once a command has finished. Dropping the runtime
@@ -40,10 +41,15 @@ fn main() -> ExitCode {
             return ExitCode::FAILURE;
         }
     };
+    // `serve`'s hold on DATA_DIR/.serve.lock lives out here, not in the command, so it is let go
+    // only once the runtime has shut down: until then a request the drain stopped waiting for, or
+    // blocking work, may still use the data directory.
+    let mut held = None;
     // A panic gets the same bounded shutdown before it carries on: the runtime dropped while
     // unwinding would wait for blocking work without a bound.
-    let outcome = panic::catch_unwind(AssertUnwindSafe(|| runtime.block_on(run(command))));
+    let outcome = panic::catch_unwind(AssertUnwindSafe(|| runtime.block_on(run(command, &mut held))));
     runtime.shutdown_timeout(RUNTIME_SHUTDOWN_TIMEOUT);
+    drop(held);
     match outcome {
         Ok(Outcome::Exit(code)) => code,
         Err(panic) => panic::resume_unwind(panic),
@@ -84,7 +90,9 @@ fn healthcheck() -> ExitCode {
     }
 }
 
-async fn run(command: Command) -> Outcome {
+/// Runs `command`. For `serve` it first takes the serve lock into `held`, which the caller keeps
+/// until the runtime has shut down.
+async fn run(command: Command, held: &mut Option<Acquired>) -> Outcome {
     let config = match Config::from_env() {
         Ok(config) => config,
         Err(err) => {
@@ -121,7 +129,10 @@ async fn run(command: Command) -> Outcome {
             | Command::Restore(_)
     );
     let result = match command {
-        Command::Serve => commands::serve(config).await,
+        Command::Serve => match serve_lock::acquire(&config.data_dir) {
+            Ok(lock) => commands::serve(config, held.insert(lock)).await,
+            Err(err) => Err(err.into()),
+        },
         Command::Migrate => commands::migrate(config).await,
         Command::CreateUser(args) => commands::create_user(config, args).await,
         Command::ResetPassword(args) => commands::reset_password(config, args).await,

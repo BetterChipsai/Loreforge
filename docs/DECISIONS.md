@@ -475,9 +475,9 @@ Also fixed, each with a regression test:
 **Consequences.** A backup is as sensitive as the server: it holds every secret and the password hashes (README). Restoring an older backup into a newer version works through migrations; going back to an older version means restoring with that version.
 
 Since in-app updates:
-- **One writer of backup files.** The CLI and the updater both use `backup::write_new_file`. The archive goes into a hidden `.backup-*.partial` file beside its final name and takes the name only once it is whole and synced, never replacing an existing file; the new name is synced too. A server start removes partial files a crash left in `DATA_DIR/backups` or `DATA_DIR`.
+- **One writer of backup files.** The CLI and the updater both use `backup::write_new_file`. The archive goes into a hidden `.backup-*.partial` file beside its final name and takes the name only once it is whole and synced, never replacing an existing file; the new name is synced too. A server start removes partial files a crash left in `DATA_DIR/backups` or `DATA_DIR`, but only while no backup runs: every backup holds a shared lock on `DATA_DIR/.backup.lock`, and the start clears leftovers only when it gets that lock alone, so a `loreforge backup` running beside it keeps its files.
 - **Pre-update backups.** The backup made before an update is `DATA_DIR/backups/<product>-pre-update-<from version>-<UTC>.tar`, and only the newest 2 are kept, always including the one just made, even when a wrong clock dates it before the others. Pruning (`backup::prune_pre_update`) matches only that exact name on a regular file, so a DM's own backups are never deleted.
-- **Exclusions.** Archives, the export and the storage numbers in Admin → Settings cover only the database, `assets/` and `maps/`. Saved backups, `updates/` and `.serve.lock` never enter them (`tests/admin.rs`).
+- **Exclusions.** Archives, the export and the storage numbers in Admin → Settings cover only the database, `assets/` and `maps/`. Saved backups, `updates/`, `.serve.lock` and `.backup.lock` never enter them (`tests/admin.rs`).
 
 ### ADR-129 The full JSON export is the stored tables, for the DM (M8)
 

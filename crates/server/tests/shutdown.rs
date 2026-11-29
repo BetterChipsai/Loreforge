@@ -171,6 +171,7 @@ fn sigterm_stops_an_idle_server_at_once() {
         .expect("an idle server stops well before the drain time is up");
     assert!(status.success(), "{status}");
     assert!(!server.log().contains(GAVE_UP));
+    assert_lock_free(dir.path());
 }
 
 #[cfg(unix)]
@@ -207,4 +208,16 @@ fn sigterm_stops_waiting_for_a_stuck_request_once_the_drain_time_is_up() {
     assert!(asked.elapsed() >= DRAIN_TIMEOUT, "{:?}", asked.elapsed());
     let log = server.log();
     assert!(log.contains(GAVE_UP), "{log}");
+    assert_lock_free(dir.path());
+}
+
+/// The stopped server let go of its data directory: the next one may start.
+#[cfg(unix)]
+fn assert_lock_free(data_dir: &std::path::Path) {
+    use loreforge_server::serve_lock::{self, Acquired};
+
+    match serve_lock::acquire(data_dir) {
+        Ok(Acquired::Locked(lock)) => drop(lock),
+        other => panic!("the data directory is still locked: {other:?}"),
+    }
 }

@@ -65,6 +65,9 @@ proptest = "1.11.0"
 tar = { version = "0.4", default-features = false }
 tempfile = "3"
 http-body-util = "0.1"
+# Unix error codes (`ENOLCK`, `EOPNOTSUPP`) for the serve lock; already in the tree through tempfile.
+# At least 1.1.6, which fixes RUSTSEC-2026-0486 (its xattr functions, unused here).
+rustix = { version = "1.1.6", default-features = false, features = ["std"] }
 # The Sourcebooks gateway's client for the RAG service (feature `rag`): plain HTTP/1 on the internal
 # network, streamed bodies. No TLS, no system proxy, no cookies.
 reqwest = { version = "0.13.5", default-features = false, features = ["stream"] }

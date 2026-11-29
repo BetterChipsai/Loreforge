@@ -16,9 +16,10 @@
 //! scratch files) never does, because the archive lists what the database snapshot names.
 
 use std::ffi::OsStr;
-use std::fs::File;
+use std::fs::{File, TryLockError};
 use std::io::{Seek, SeekFrom};
 use std::path::{Component, Path, PathBuf};
+use std::time::{Duration, Instant};
 
 use loreforge_domain::brand::brand;
 use serde::{Deserialize, Serialize};
@@ -29,6 +30,7 @@ use uuid::Uuid;
 use crate::clock::now_ms;
 use crate::config::DATABASE_FILE;
 use crate::db::{Db, DbError};
+use crate::serve_lock;
 
 /// The manifest's name inside the archive.
 pub const MANIFEST_FILE: &str = "BACKUP.json";
@@ -43,6 +45,13 @@ const ATTEMPTS: usize = 3;
 const BACKUP_SCRATCH: &str = ".backup-";
 const RESTORE_SCRATCH: &str = ".restore-";
 const PARTIAL_SUFFIX: &str = ".partial";
+/// `DATA_DIR/.backup.lock`. A backup holds a shared lock on it while its scratch directory or
+/// partial file exists, and [`clear_scratch`] removes leftovers only while it holds the lock
+/// alone, so a server start never deletes the files of a `loreforge backup` running beside it
+/// (ADR-012). The file stays empty and is never removed.
+pub const IN_USE_FILE: &str = ".backup.lock";
+/// How long a backup waits for a server start to finish clearing leftovers.
+const IN_USE_WAIT: Duration = Duration::from_secs(30);
 /// Where backup files are saved inside the data directory, unless `loreforge backup --output`
 /// says otherwise.
 pub const BACKUPS_DIR: &str = "backups";
@@ -99,6 +108,17 @@ struct Inventory {
 /// `VACUUM INTO`, and if a map image the snapshot names is deleted before it was copied (a DM
 /// replaced it meanwhile), the backup starts over.
 pub async fn create(db: &Db, data_dir: &Path, out: File) -> Result<(File, Manifest), BackupError> {
+    let in_use = InUse::hold(data_dir).await?;
+    create_holding(db, data_dir, out, &in_use).await
+}
+
+/// [`create`], for a caller that holds [`IN_USE_FILE`] already.
+async fn create_holding(
+    db: &Db,
+    data_dir: &Path,
+    out: File,
+    _in_use: &InUse,
+) -> Result<(File, Manifest), BackupError> {
     let mut out = out;
     let mut attempt = 1;
     loop {
@@ -130,12 +150,14 @@ pub async fn write_new_file<N: AsRef<OsStr>>(
     dir: &Path,
     name: impl FnOnce(&Manifest) -> N,
 ) -> Result<PathBuf, BackupError> {
+    // From before the partial file exists until it has its name.
+    let in_use = InUse::hold(data_dir).await?;
     std::fs::create_dir_all(dir)?;
     let partial = tempfile::Builder::new()
         .prefix(BACKUP_SCRATCH)
         .suffix(PARTIAL_SUFFIX)
         .tempfile_in(dir)?;
-    let (written, manifest) = create(db, data_dir, partial.as_file().try_clone()?).await?;
+    let (written, manifest) = create_holding(db, data_dir, partial.as_file().try_clone()?, &in_use).await?;
     drop(written);
     let name = name(&manifest);
     let name = name.as_ref();
@@ -440,10 +462,102 @@ pub fn prune_pre_update(dir: &Path, keep: usize, written: Option<&Path>) -> std:
     Ok(removed)
 }
 
-/// Removes what a crashed backup or restore left behind: scratch directories and partial backup
-/// files in the data directory, and partial backup files in `DATA_DIR/backups`. Only safe while
-/// neither runs (at startup).
+/// A backup's shared lock on [`IN_USE_FILE`], let go when dropped.
+struct InUse(Option<File>);
+
+impl InUse {
+    /// Takes the lock, waiting while a server start clears leftovers (moments). A file system
+    /// that can't lock files, or a lock file this process can't open, only loses the protection.
+    async fn hold(data_dir: &Path) -> Result<Self, BackupError> {
+        let file = match open_in_use(data_dir) {
+            Ok(file) => file,
+            Err(err) => {
+                tracing::warn!(error = %err, "could not open the backup lock; a server starting meanwhile may remove this backup's files");
+                return Ok(Self(None));
+            }
+        };
+        let deadline = Instant::now() + IN_USE_WAIT;
+        loop {
+            match file.try_lock_shared() {
+                Ok(()) => return Ok(Self(Some(file))),
+                Err(TryLockError::WouldBlock) if Instant::now() < deadline => {
+                    tokio::time::sleep(Duration::from_millis(50)).await;
+                }
+                Err(TryLockError::WouldBlock) => {
+                    return Err(BackupError::Invalid(
+                        "a starting server is still clearing files earlier backups left behind; \
+                         try again"
+                            .to_owned(),
+                    ));
+                }
+                Err(TryLockError::Error(err)) if serve_lock::locking_unsupported(&err) => {
+                    return Ok(Self(None));
+                }
+                Err(TryLockError::Error(err)) => return Err(err.into()),
+            }
+        }
+    }
+}
+
+impl Drop for InUse {
+    fn drop(&mut self) {
+        if let Some(file) = &self.0 {
+            let _ = file.unlock();
+        }
+    }
+}
+
+/// Opens [`IN_USE_FILE`], creating it when missing. Reading is enough to lock it, so a file
+/// another user made (a `loreforge backup` run as root) still works.
+fn open_in_use(data_dir: &Path) -> std::io::Result<File> {
+    let path = data_dir.join(IN_USE_FILE);
+    let opened = File::options()
+        .read(true)
+        .write(true)
+        .create(true)
+        .truncate(false)
+        .open(&path);
+    match opened {
+        Err(err) if err.kind() == std::io::ErrorKind::PermissionDenied => File::open(&path),
+        opened => opened,
+    }
+}
+
+/// Removes what crashed backups and restores left behind: scratch directories and partial backup
+/// files in the data directory, and partial backup files in `DATA_DIR/backups`. Run at server
+/// start, under the serve lock, so no restore runs (`loreforge restore` holds that lock too).
+/// While a backup runs beside the server ([`IN_USE_FILE`]), everything stays until the next
+/// start: its files can't be told from older ones.
 pub async fn clear_scratch(data_dir: &Path) {
+    let lock = match open_in_use(data_dir) {
+        Ok(file) => file,
+        // No data directory: nothing to clear.
+        Err(err) if err.kind() == std::io::ErrorKind::NotFound => return,
+        Err(err) => {
+            tracing::warn!(error = %err, "could not check for a running backup; files earlier backups left behind stay");
+            return;
+        }
+    };
+    match lock.try_lock() {
+        Ok(()) => {}
+        Err(TryLockError::WouldBlock) => {
+            tracing::info!(
+                "a backup is running, so files earlier backups left behind stay until the next start"
+            );
+            return;
+        }
+        // Without locks a running backup can't be seen, as before the lock existed.
+        Err(TryLockError::Error(err)) if serve_lock::locking_unsupported(&err) => {}
+        Err(TryLockError::Error(err)) => {
+            tracing::warn!(error = %err, "could not check for a running backup; files earlier backups left behind stay");
+            return;
+        }
+    }
+    clear_leftovers(data_dir).await;
+    let _ = lock.unlock();
+}
+
+async fn clear_leftovers(data_dir: &Path) {
     if let Ok(mut entries) = tokio::fs::read_dir(data_dir).await {
         while let Ok(Some(entry)) = entries.next_entry().await {
             let name = entry.file_name().to_string_lossy().into_owned();
@@ -485,6 +599,9 @@ pub async fn clear_scratch(data_dir: &Path) {
 /// directory), unpacked beside the target, migrated to this version's schema, and only then moved
 /// into place. Every session in the backup is ended, so everyone signs in again, and its reset
 /// and invite links no longer work.
+///
+/// The caller holds the serve lock of `data_dir` ([`serve_lock`]), so no server starts on it
+/// meanwhile: that start would remove the scratch directory ([`clear_scratch`]).
 pub async fn restore(archive: &Path, data_dir: &Path) -> Result<Manifest, BackupError> {
     ensure_empty(data_dir)?;
     std::fs::create_dir_all(data_dir)?;
@@ -882,5 +999,46 @@ mod tests {
         assert!(updates.is_dir());
         // Nothing to clear is fine too.
         clear_scratch(&data_dir.path().join("missing")).await;
+    }
+
+    #[tokio::test]
+    async fn a_running_backup_keeps_every_leftover_until_the_next_start() {
+        let data_dir = tempfile::tempdir().unwrap();
+        let backups = data_dir.path().join(BACKUPS_DIR);
+        std::fs::create_dir(&backups).unwrap();
+        let partial = backups.join(".backup-a1B2c3.partial");
+        std::fs::write(&partial, b"being written").unwrap();
+        let scratch = data_dir.path().join(".backup-x1y2z3");
+        std::fs::create_dir(&scratch).unwrap();
+
+        // A `loreforge backup` beside the server holds the lock while it writes these.
+        let running = InUse::hold(data_dir.path()).await.unwrap();
+        assert!(running.0.is_some(), "the test directory can lock files");
+        clear_scratch(data_dir.path()).await;
+        assert!(partial.exists() && scratch.exists());
+
+        drop(running);
+        clear_scratch(data_dir.path()).await;
+        assert!(!partial.exists() && !scratch.exists());
+    }
+
+    #[tokio::test]
+    async fn a_backup_waits_while_a_starting_server_clears_leftovers() {
+        let data_dir = tempfile::tempdir().unwrap();
+        let clearing = open_in_use(data_dir.path()).unwrap();
+        clearing.try_lock().unwrap();
+
+        let dir = data_dir.path().to_owned();
+        let backup = tokio::spawn(async move { InUse::hold(&dir).await.map(|held| held.0.is_some()) });
+        tokio::time::sleep(Duration::from_millis(200)).await;
+        assert!(!backup.is_finished(), "the backup waits");
+
+        clearing.unlock().unwrap();
+        let held = tokio::time::timeout(Duration::from_secs(5), backup)
+            .await
+            .unwrap()
+            .unwrap()
+            .unwrap();
+        assert!(held);
     }
 }

@@ -270,7 +270,7 @@ async fn the_command_line_backup_matches_and_refuses_to_overwrite() {
     let leftovers: Vec<_> = std::fs::read_dir(&data_dir)
         .unwrap()
         .map(|entry| entry.unwrap().file_name().to_string_lossy().into_owned())
-        .filter(|name| name.starts_with('.'))
+        .filter(|name| name.starts_with('.') && name != backup::IN_USE_FILE)
         .collect();
     assert!(leftovers.is_empty(), "{leftovers:?}");
 }
@@ -303,6 +303,7 @@ async fn saved_backups_installed_updates_and_the_lock_stay_out_of_backups_export
     let filler: Vec<u8> = OUTSIDE.iter().copied().cycle().take(2 << 20).collect();
     let planted = [
         ".serve.lock",
+        backup::IN_USE_FILE,
         "updates/launch.json",
         "updates/9.9.9/loreforge",
         "updates/9.9.9/rollback.db",
@@ -406,6 +407,50 @@ async fn a_backup_file_is_saved_whole_under_a_new_plain_name() {
     assert!(!out.path().join("escaped.tar").exists());
     // Every refused attempt took its partial file with it.
     assert_eq!(files(&dir), [name]);
+}
+
+/// A starting server clears what crashed backups left behind only while no backup runs: every
+/// backup holds `DATA_DIR/.backup.lock` (shared) from before its first file exists, and waits
+/// while a start holds it alone.
+#[tokio::test]
+async fn backups_wait_while_a_starting_server_clears_leftovers() {
+    let world = World::new().await;
+    campaign(&world).await;
+    let data_dir = world.app.state.config.data_dir.clone();
+    let clearing = std::fs::File::options()
+        .read(true)
+        .write(true)
+        .create(true)
+        .truncate(false)
+        .open(data_dir.join(backup::IN_USE_FILE))
+        .unwrap();
+    clearing.try_lock().unwrap();
+
+    let out = tempfile::tempdir().unwrap();
+    let dir = out.path().join("saved");
+    let saving = {
+        let (db, data_dir, dir) = (world.app.db.clone(), data_dir.clone(), dir.clone());
+        tokio::spawn(async move { backup::write_new_file(&db, &data_dir, &dir, backup::file_name).await })
+    };
+    let downloading = {
+        let (db, data_dir) = (world.app.db.clone(), data_dir.clone());
+        let file = tempfile::tempfile().unwrap();
+        tokio::spawn(async move { backup::create(&db, &data_dir, file).await.map(drop) })
+    };
+    tokio::time::sleep(std::time::Duration::from_millis(300)).await;
+    assert!(!saving.is_finished() && !downloading.is_finished(), "both wait");
+    assert!(!dir.exists(), "no partial file yet");
+    let scratch: Vec<_> = std::fs::read_dir(&data_dir)
+        .unwrap()
+        .map(|entry| entry.unwrap().file_name().to_string_lossy().into_owned())
+        .filter(|name| name.starts_with(".backup-"))
+        .collect();
+    assert!(scratch.is_empty(), "no scratch directory yet: {scratch:?}");
+
+    clearing.unlock().unwrap();
+    let saved = saving.await.unwrap().unwrap();
+    assert!(saved.is_file());
+    downloading.await.unwrap().unwrap();
 }
 
 /// One entry of a hand-made archive: its raw name, type and contents.

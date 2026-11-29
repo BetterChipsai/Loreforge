@@ -21,12 +21,16 @@ use crate::config::Config;
 use crate::db::{Db, DbError};
 use crate::http::ApiError;
 use crate::repo::{resets, sessions, users};
+use crate::serve_lock::{self, Acquired, ServeLockError};
 use crate::services::accounts::{NewAccount, insert_account};
 
 #[derive(Debug, thiserror::Error)]
 pub enum CommandError {
     #[error(transparent)]
     Db(#[from] DbError),
+    /// `serve` or `restore` found a server on its data directory, or couldn't take the lock.
+    #[error(transparent)]
+    ServeLock(#[from] ServeLockError),
     #[error("could not listen on {addr}: {source}")]
     Bind {
         addr: SocketAddr,
@@ -57,7 +61,13 @@ impl From<loreforge_domain::accounts::AccountInputError> for CommandError {
 
 /// `loreforge serve`: runs the HTTP server until SIGTERM or Ctrl+C. Requests in flight then get
 /// [`DRAIN_TIMEOUT`] to finish.
-pub async fn serve(config: Config) -> Result<(), CommandError> {
+///
+/// `lock` is this process's hold on `DATA_DIR/.serve.lock` ([`serve_lock`]), taken before the
+/// database is opened, so a second server on the same data directory refuses to start. The
+/// caller keeps it until the runtime has shut down: a request the drain stopped waiting for may
+/// still use the data directory until then.
+pub async fn serve(config: Config, lock: &Acquired) -> Result<(), CommandError> {
+    warn_if_unlocked(lock, &config);
     if !config.uses_tls() && !config.is_loopback() {
         tracing::warn!(
             public_url = %config.public_url,
@@ -124,6 +134,18 @@ pub async fn serve(config: Config) -> Result<(), CommandError> {
         tracing::warn!("database connections were still in use at shutdown");
     }
     result.map(drop).map_err(CommandError::Serve)
+}
+
+/// Warns when the file system of `DATA_DIR` couldn't take the serve lock.
+fn warn_if_unlocked(lock: &Acquired, config: &Config) {
+    if let Acquired::Unsupported(err) = lock {
+        tracing::warn!(
+            path = %serve_lock::path(&config.data_dir).display(),
+            error = %err,
+            "the file system of DATA_DIR can't lock files, so nothing stops a second server \
+             from using the same data directory at the same time"
+        );
+    }
 }
 
 /// How long requests in flight get to finish once the server stops. Requests still running then
@@ -476,7 +498,12 @@ fn output_file_name(path: &std::path::Path) -> Option<&std::ffi::OsStr> {
 }
 
 /// `loreforge restore <archive>`: unpacks a backup into an empty DATA_DIR (ADR-128).
+///
+/// It holds the serve lock ([`serve_lock`]) throughout: a server must not start on the data
+/// directory while it is being filled, and refuses to.
 pub async fn restore(config: Config, args: RestoreArgs) -> Result<(), CommandError> {
+    let lock = serve_lock::acquire(&config.data_dir)?;
+    warn_if_unlocked(&lock, &config);
     let manifest = backup::restore(&args.archive, &config.data_dir)
         .await
         .map_err(|err| CommandError::Input(format!("The restore failed: {err}")))?;
