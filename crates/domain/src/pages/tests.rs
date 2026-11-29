@@ -1089,6 +1089,65 @@ fn relation_order_and_the_other_pages_title_dont_move_the_hash() {
     assert_ne!(hash(&relations), hash(&described));
 }
 
+/// The projection hashes of a region page whose main map was saved as one map id, pinned while
+/// the field still held one id. They must never change (ADR-116): a stored hash that moves with
+/// nothing new to see would put the page in "New for you" and stamp a new `updatedAt`.
+const ONE_MAIN_MAP_PLAYER_HASH: &str = "67b52393b56873336a8c35e0824de67920feb3d2d7bfa8b65e948dd4b7a50fca";
+const ONE_MAIN_MAP_DM_HASH: &str = "3d6d3880a81d82849f75a7301fbbf379a6e0702a71ca643b0872c0bd9c798471";
+
+fn hex(bytes: &[u8]) -> String {
+    bytes.iter().map(|byte| format!("{byte:02x}")).collect()
+}
+
+#[test]
+fn a_page_with_one_main_map_keeps_its_projection_hash() {
+    use crate::kinds::Sheet;
+    use crate::maps::MapCandidate;
+    use sha2::{Digest, Sha256};
+    let map = Uuid::from_u128(0x600);
+    let sheet = json!({"quickFacts": {"mainMap": {"value": map, "audience": {"kind": "allPlayers"}}}});
+    let page = PageRecord {
+        kind: PageKind::Region,
+        title: "The Vale".into(),
+        summary: None,
+        sheet: Some(Sheet::parse(PageKind::Region, sheet).unwrap()),
+        tags: vec![],
+        ..record(1, Audience::AllPlayers, Doc::default())
+    };
+    let map_refs = [MapCandidate {
+        id: map,
+        title: "The Vale".into(),
+        audience: Audience::AllPlayers,
+        universe_audience: Audience::AllPlayers,
+        image: None,
+    }];
+    let content = |viewer: &Viewer| {
+        let ctx = ContentContext {
+            universe_audience: &Audience::AllPlayers,
+            mentions: &[],
+            relations: &[],
+            map_refs: &map_refs,
+        };
+        project_content(viewer, &page, &ctx).unwrap()
+    };
+    // The exact bytes behind each hash: players never get the slot's audience, the DM does.
+    let for_player = format!(
+        r#"{{"kind":"region","title":"The Vale","sheet":{{"kind":"region","quickFacts":{{"mainMap":{{"value":"{map}"}}}}}}}}"#
+    );
+    let for_dm = format!(
+        r#"{{"kind":"region","title":"The Vale","sheet":{{"kind":"region","quickFacts":{{"mainMap":{{"value":"{map}","audience":{{"kind":"allPlayers"}}}}}}}}}}"#
+    );
+    for (viewer, bytes, golden) in [
+        (player(A), &for_player, ONE_MAIN_MAP_PLAYER_HASH),
+        (dm(), &for_dm, ONE_MAIN_MAP_DM_HASH),
+    ] {
+        let content = content(&viewer);
+        assert_eq!(&serde_json::to_string(&content).unwrap(), bytes);
+        assert_eq!(hex(&Sha256::digest(bytes.as_bytes())), golden);
+        assert_eq!(hex(&content.hash()), golden);
+    }
+}
+
 #[test]
 fn the_page_view_and_the_content_agree_on_the_body() {
     let fixture = Fixture::new(Audience::AllPlayers, vec![]);

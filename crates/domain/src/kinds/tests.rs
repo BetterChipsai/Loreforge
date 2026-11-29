@@ -991,3 +991,32 @@ fn player_ids_cover_audiences_and_accounts() {
     assert_eq!(sheet.player_ids(), BTreeSet::from([PLAYER_A, PLAYER_B]));
     assert_eq!(sheet.accounts(), BTreeSet::from([PLAYER_B]));
 }
+
+/// A region's or a site's sheet as stored while its main map held one map id (format 1). Page
+/// rows, revision snapshots and backups hold sheets like these, so they must stay readable.
+#[test]
+fn stored_sheets_with_one_main_map_read_back() {
+    let map = Uuid::from_u128(0x300);
+    let stored = format!(
+        r#"{{"v":1,"data":{{"quickFacts":{{"mainMap":{{"value":"{map}","audience":{{"kind":"allPlayers"}}}}}}}}}}"#
+    );
+    for kind in [PageKind::Region, PageKind::Site] {
+        let sheet = Sheet::from_stored(kind, &stored).unwrap();
+        let slot = json!({"value": map, "audience": {"kind": "allPlayers"}});
+        assert_eq!(
+            sheet,
+            Sheet::parse(kind, json!({"quickFacts": {"mainMap": slot}})).unwrap()
+        );
+        assert_eq!(sheet.maps(), BTreeSet::from([map]));
+        // Revision snapshots hold the same form with the kind beside it.
+        let mut snapshot: Value = serde_json::from_str(&stored).unwrap();
+        snapshot["kind"] = json!(kind.as_str());
+        let snapshot: StoredSheet = serde_json::from_value(snapshot).unwrap();
+        assert_eq!(snapshot.0, sheet);
+        let for_a = sheet.project(&player(PLAYER_A), &Audience::AllPlayers, &AllVisible);
+        assert_eq!(
+            serde_json::to_value(&for_a).unwrap()["quickFacts"]["mainMap"],
+            json!({"value": map})
+        );
+    }
+}
