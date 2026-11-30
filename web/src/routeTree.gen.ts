@@ -25,6 +25,7 @@ import { Route as AppAdminSettingsRouteImport } from './routes/_app/admin/settin
 import { Route as AppAdminTagsRouteImport } from './routes/_app/admin/tags'
 import { Route as AppAdminTrashRouteImport } from './routes/_app/admin/trash'
 import { Route as AppAdminUniversesRouteImport } from './routes/_app/admin/universes'
+import { Route as AppAdminUpdatesRouteImport } from './routes/_app/admin/updates'
 import { Route as AppEditPageIdRouteImport } from './routes/_app/edit/$pageId'
 import { Route as AppMapsIndexRouteImport } from './routes/_app/maps/index'
 import { Route as AppMapsMapIdRouteImport } from './routes/_app/maps/$mapId'
@@ -110,6 +111,11 @@ const AppAdminUniversesRoute = AppAdminUniversesRouteImport.update({
   path: '/universes',
   getParentRoute: () => AppAdminRouteRoute,
 } as any)
+const AppAdminUpdatesRoute = AppAdminUpdatesRouteImport.update({
+  id: '/updates',
+  path: '/updates',
+  getParentRoute: () => AppAdminRouteRoute,
+} as any)
 const AppEditPageIdRoute = AppEditPageIdRouteImport.update({
   id: '/edit/$pageId',
   path: '/edit/$pageId',
@@ -157,6 +163,7 @@ export interface FileRoutesByFullPath {
   '/admin/tags': typeof AppAdminTagsRoute
   '/admin/trash': typeof AppAdminTrashRoute
   '/admin/universes': typeof AppAdminUniversesRoute
+  '/admin/updates': typeof AppAdminUpdatesRoute
   '/edit/$pageId': typeof AppEditPageIdRoute
   '/maps/$mapId': typeof AppMapsMapIdRoute
   '/u/$universeId': typeof AppUUniverseIdRoute
@@ -179,6 +186,7 @@ export interface FileRoutesByTo {
   '/admin/tags': typeof AppAdminTagsRoute
   '/admin/trash': typeof AppAdminTrashRoute
   '/admin/universes': typeof AppAdminUniversesRoute
+  '/admin/updates': typeof AppAdminUpdatesRoute
   '/edit/$pageId': typeof AppEditPageIdRoute
   '/maps/$mapId': typeof AppMapsMapIdRoute
   '/u/$universeId': typeof AppUUniverseIdRoute
@@ -204,6 +212,7 @@ export interface FileRoutesById {
   '/_app/admin/tags': typeof AppAdminTagsRoute
   '/_app/admin/trash': typeof AppAdminTrashRoute
   '/_app/admin/universes': typeof AppAdminUniversesRoute
+  '/_app/admin/updates': typeof AppAdminUpdatesRoute
   '/_app/edit/$pageId': typeof AppEditPageIdRoute
   '/_app/maps/$mapId': typeof AppMapsMapIdRoute
   '/_app/u/$universeId': typeof AppUUniverseIdRoute
@@ -228,6 +237,7 @@ export interface FileRouteTypes {
     | '/admin/tags'
     | '/admin/trash'
     | '/admin/universes'
+    | '/admin/updates'
     | '/edit/$pageId'
     | '/maps/$mapId'
     | '/u/$universeId'
@@ -250,6 +260,7 @@ export interface FileRouteTypes {
     | '/admin/tags'
     | '/admin/trash'
     | '/admin/universes'
+    | '/admin/updates'
     | '/edit/$pageId'
     | '/maps/$mapId'
     | '/u/$universeId'
@@ -274,6 +285,7 @@ export interface FileRouteTypes {
     | '/_app/admin/tags'
     | '/_app/admin/trash'
     | '/_app/admin/universes'
+    | '/_app/admin/updates'
     | '/_app/edit/$pageId'
     | '/_app/maps/$mapId'
     | '/_app/u/$universeId'
@@ -401,6 +413,13 @@ declare module '@tanstack/react-router' {
       preLoaderRoute: typeof AppAdminUniversesRouteImport
       parentRoute: typeof AppAdminRouteRoute
     }
+    '/_app/admin/updates': {
+      id: '/_app/admin/updates'
+      path: '/updates'
+      fullPath: '/admin/updates'
+      preLoaderRoute: typeof AppAdminUpdatesRouteImport
+      parentRoute: typeof AppAdminRouteRoute
+    }
     '/_app/edit/$pageId': {
       id: '/_app/edit/$pageId'
       path: '/edit/$pageId'
@@ -453,6 +472,7 @@ interface AppAdminRouteRouteChildren {
   AppAdminTagsRoute: typeof AppAdminTagsRoute
   AppAdminTrashRoute: typeof AppAdminTrashRoute
   AppAdminUniversesRoute: typeof AppAdminUniversesRoute
+  AppAdminUpdatesRoute: typeof AppAdminUpdatesRoute
 }
 
 const AppAdminRouteRouteChildren: AppAdminRouteRouteChildren = {
@@ -462,6 +482,7 @@ const AppAdminRouteRouteChildren: AppAdminRouteRouteChildren = {
   AppAdminTagsRoute: AppAdminTagsRoute,
   AppAdminTrashRoute: AppAdminTrashRoute,
   AppAdminUniversesRoute: AppAdminUniversesRoute,
+  AppAdminUpdatesRoute: AppAdminUpdatesRoute,
 }
 
 const AppAdminRouteRouteWithChildren = AppAdminRouteRoute._addFileChildren(

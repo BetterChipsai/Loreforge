@@ -1,13 +1,15 @@
 import { useQuery } from '@tanstack/react-query'
-import type { ReactNode } from 'react'
 import { useTranslation } from 'react-i18next'
 
 import { instanceQuery } from '@/api/admin'
 import { useViewerScope } from '@/api/viewer'
 import { Alert } from '@/components/ui/alert'
+import { brand } from '@/lib/brand'
 import { useBytes } from '@/lib/bytes'
 import { useErrorMessage } from '@/lib/errors'
 import { useDocumentTitle } from '@/lib/useDocumentTitle'
+
+import { Fact, Facts } from './Facts'
 
 /**
  * Admin → Settings (SPEC §10): read-only facts about the instance. Settings come from the
@@ -42,6 +44,9 @@ export function SettingsPage() {
                 ? t('admin.settings.noProxies')
                 : t('admin.settings.proxies', { count: info.trustedProxies })}
             </Fact>
+            <Fact label={t('admin.updates.checks')}>
+              {t(`admin.updates.mode.${info.updateCheck}`, { product: brand.productName })}
+            </Fact>
           </Facts>
           <Facts title={t('admin.settings.limits')}>
             <Fact label={t('admin.settings.maxUpload')}>
@@ -73,24 +78,6 @@ export function SettingsPage() {
           </Facts>
         </>
       ) : null}
-    </div>
-  )
-}
-
-function Facts({ title, children }: { title: string; children: ReactNode }) {
-  return (
-    <section className="flex flex-col gap-2">
-      <h2 className="font-serif text-xl font-semibold">{title}</h2>
-      <dl className="divide-y divide-line border-y border-line">{children}</dl>
-    </section>
-  )
-}
-
-function Fact({ label, children }: { label: string; children: ReactNode }) {
-  return (
-    <div className="flex flex-col gap-1 py-2 sm:flex-row sm:gap-4">
-      <dt className="text-muted sm:w-64 sm:shrink-0">{label}</dt>
-      <dd className="break-all">{children}</dd>
     </div>
   )
 }

@@ -306,6 +306,79 @@ async fn a_command_reaching_the_database_during_a_trial_is_refused_before_it_ope
     assert!(!config.database_path().exists(), "never opened");
 }
 
+/// The reasons an install can fail (`FailReason`) or be rolled back for (`RollbackReason`) reach
+/// the Updates page as plain strings, so nothing typed ties them to the page's copy: every one
+/// needs a sentence under `admin.updates.result` in both languages (the web's own lists in
+/// `web/src/api/updates.ts` are checked against those keys in `UpdatesPage.test.tsx`).
+#[test]
+fn every_failure_and_rollback_reason_has_copy_on_the_updates_page() {
+    use loreforge_server::update::apply::FailReason;
+    use loreforge_server::update::launch_state::RollbackReason;
+
+    let failures = [
+        FailReason::Interrupted,
+        FailReason::Unavailable,
+        FailReason::Unverified,
+        FailReason::Storage,
+        FailReason::Noexec,
+        FailReason::Baseline,
+        FailReason::Preflight,
+        FailReason::PreflightTimeout,
+        FailReason::MigrationTooLong,
+        FailReason::Backup,
+        FailReason::Busy,
+        FailReason::SnapshotFailed,
+    ];
+    let rollbacks = [
+        RollbackReason::DidNotStart,
+        RollbackReason::Unverified,
+        RollbackReason::ExecFailed,
+    ];
+    // A reason added to either enum doesn't compile here until it is listed above.
+    for reason in failures {
+        match reason {
+            FailReason::Interrupted
+            | FailReason::Unavailable
+            | FailReason::Unverified
+            | FailReason::Storage
+            | FailReason::Noexec
+            | FailReason::Baseline
+            | FailReason::Preflight
+            | FailReason::PreflightTimeout
+            | FailReason::MigrationTooLong
+            | FailReason::Backup
+            | FailReason::Busy
+            | FailReason::SnapshotFailed => {}
+        }
+    }
+    for reason in rollbacks {
+        match reason {
+            RollbackReason::DidNotStart | RollbackReason::Unverified | RollbackReason::ExecFailed => {}
+        }
+    }
+
+    let locales = std::path::Path::new(env!("CARGO_MANIFEST_DIR")).join("../../web/src/i18n/locales");
+    for language in ["en", "de"] {
+        let path = locales.join(language).join("common.json");
+        let copy: serde_json::Value = serde_json::from_str(&std::fs::read_to_string(&path).unwrap()).unwrap();
+        let result = &copy["admin"]["updates"]["result"];
+        let failure_keys: BTreeSet<&str> = failures.iter().map(|reason| reason.as_str()).collect();
+        let listed: BTreeSet<&str> = result["failure"]
+            .as_object()
+            .unwrap()
+            .keys()
+            .map(String::as_str)
+            .collect();
+        assert_eq!(listed, failure_keys, "{language}: admin.updates.result.failure");
+        let rollback_keys: BTreeSet<String> = rollbacks
+            .iter()
+            .map(|reason| serde_json::to_value(reason).unwrap().as_str().unwrap().to_owned())
+            .collect();
+        let listed: BTreeSet<String> = result["rollback"].as_object().unwrap().keys().cloned().collect();
+        assert_eq!(listed, rollback_keys, "{language}: admin.updates.result.rollback");
+    }
+}
+
 // ---- Checks of GitHub (ADR-139), against a fake GitHub on this machine ---------------------------
 
 mod checks {

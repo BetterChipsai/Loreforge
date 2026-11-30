@@ -49,7 +49,9 @@
     "newSession": "New session log",
     "newArticle": "New article",
     "settings": "Settings",
-    "backup": "Backup & export"
+    "backup": "Backup & export",
+    "updates": "Updates",
+    "updateAvailable": "(update available)"
   },
   "theme": {
     "label": "Theme",
@@ -288,6 +290,132 @@
       "restoreTitle": "Restore",
       "restoreBody": "Restoring replaces a whole wiki, so it runs on the server. Stop the server, then restore the backup into an empty data directory. With Docker, the README's Backups section has every step:",
       "restoreCommand": "loreforge restore <backup file>"
+    },
+    "updates": {
+      "title": "Updates",
+      "intro": "{{product}} can look for a newer release on GitHub and install it for you. GitHub sees only this server's address.",
+      "server": "This server",
+      "version": "Version",
+      "variant": "Build",
+      "variants": {
+        "base": "Standard",
+        "rag": "With Sourcebooks"
+      },
+      "checks": "Update checks (UPDATE_CHECK)",
+      "mode": {
+        "off": "Off. {{product}} never contacts GitHub.",
+        "manual": "Manual. {{product}} asks GitHub only when a DM chooses Check for updates.",
+        "daily": "Daily. {{product}} also asks GitHub once a day by itself and shows DMs when a new release is out."
+      },
+      "installHere": "Installing in the app",
+      "installState": {
+        "supported": "Possible on this server",
+        "platform": "Not on this platform",
+        "checksOff": "Not while update checks are off",
+        "noKey": "Not with this build: it trusts no release key",
+        "noexec": "Not while the data directory is mounted noexec"
+      },
+      "check": {
+        "title": "Check for updates",
+        "action": "Check for updates",
+        "never": "Not checked yet.",
+        "checking": "Checking GitHub…",
+        "last": "Last checked {{date}}.",
+        "outcome": {
+          "upToDate": "This is the latest release.",
+          "available": "A newer release is available.",
+          "unavailable": "GitHub couldn't be reached.",
+          "rateLimited": "GitHub asked us to wait.",
+          "unverified": "A newer release was found, but its signature couldn't be verified, so it isn't offered.",
+          "noKey": "A newer release was found, but this build trusts no release key, so it can't verify it."
+        },
+        "offHint": "To check for updates, set UPDATE_CHECK to manual or daily in the server's environment, then restart it. With Docker Compose, set it in the .env file next to docker-compose.yml and run docker compose up -d (docker compose restart keeps the old setting).",
+        "busyHint": "An update is being installed. Check again when it has finished."
+      },
+      "available": {
+        "title": "Version {{version}} is available",
+        "published": "Published",
+        "needed": "Free space needed",
+        "free": "Free space now",
+        "freeUnknown": "Unknown",
+        "tooLittle": "There isn't enough free space for this update. Free some space in the data directory first.",
+        "notes": "What's new",
+        "releasePage": "Release page",
+        "install": "Install update"
+      },
+      "blocked": {
+        "image": "This release needs a new image: it changes more than the program inside it.",
+        "runtime": "This release is built for a newer image.",
+        "launcher": "This release needs a newer launcher, which comes with the new image.",
+        "sourcebooks": "This release works with another version of the Sourcebooks service, which comes with the new images.",
+        "platform": "This release has no program for this server's platform and build.",
+        "fromRelease": "The release says:",
+        "pull": "To update, pull the new image and restart the server. With Docker Compose:",
+        "pullCommand": "docker compose pull\ndocker compose up -d",
+        "readme": "The README's Upgrades section has every step."
+      },
+      "notSupported": {
+        "platform": "Updates can be installed in the app only in the Docker image on Linux, on x86-64 or ARM64. Update this server the way you installed it.",
+        "checksOff": "An install asks GitHub for the release, and update checks are off. To install in the app, set UPDATE_CHECK to manual or daily and restart the server (with Docker Compose, docker compose up -d).",
+        "noKey": "This build trusts no release key, so it can't verify a release. Update the image instead, as the README describes.",
+        "noexec": "The data directory is mounted noexec, so the new version can't run from it. Mount it without noexec, or update the image instead."
+      },
+      "confirm": {
+        "title": "Install version {{version}}?",
+        "body": "{{product}} makes a backup first. Then the wiki is offline for about a minute while the server restarts, and other open tabs ask to reload. If the new version fails to start, the current one comes back by itself.",
+        "action": "Install update"
+      },
+      "progress": {
+        "title": "Installing version {{version}}",
+        "steps": {
+          "check": "Check the release again",
+          "download": "Download the new version",
+          "verify": "Verify it against the signed release",
+          "test": "Test it on a copy of the database",
+          "backup": "Back up the wiki",
+          "settle": "Wait for map images to finish",
+          "restart": "Restart into the new version"
+        },
+        "done": "(done)",
+        "now": "Step {{step}} of {{total}}: {{name}}",
+        "download": "Download",
+        "downloaded": "{{done}} of {{total}}",
+        "restarting": "Restarting… This page reloads when the server answers again.",
+        "slow": "The server hasn't answered for 2 minutes. Its log says why it isn't back. With Docker Compose:",
+        "logsCommand": "docker compose logs loreforge"
+      },
+      "result": {
+        "updated": "Updated from {{from}} to {{to}}.",
+        "updatedTo": "Updated to {{to}}.",
+        "rolledBack": "Rolled back to {{back}}. Version {{to}} didn't work, so the version before it came back by itself, with every edit kept.",
+        "failed": "The update to {{to}} failed. Nothing changed.",
+        "at": "On {{date}}.",
+        "rollback": {
+          "did_not_start": "The new version didn't start, or failed its own check, twice.",
+          "unverified": "The new version's files no longer matched the signed release.",
+          "exec_failed": "The server couldn't run the new version's program."
+        },
+        "failure": {
+          "interrupted": "The server stopped before the update could finish.",
+          "unavailable": "The download from GitHub failed. Try again later.",
+          "unverified": "The download didn't match the signed release.",
+          "storage": "A file couldn't be written, for example because the disk is full.",
+          "noexec": "The data directory is mounted noexec, so the new version can't run from it.",
+          "baseline": "The current version couldn't read the database to compare the test with, for example because it was busy. Try again.",
+          "preflight": "The new version failed its test on a copy of the database.",
+          "preflight_timeout": "The new version's test on a copy of the database took too long.",
+          "migration_too_long": "Updating the database would take too long for an install in the app. Update the image instead.",
+          "backup": "The backup before the update failed.",
+          "busy": "A command kept the database open. Try again when it has finished.",
+          "snapshot_failed": "The copy of the database for a rollback couldn't be made, so the server restarted with the current version."
+        }
+      },
+      "errors": {
+        "unavailable": "GitHub can't be reached right now. Check the server's internet connection, or try again later.",
+        "rateLimited_one": "GitHub asked us to wait. Try again in {{count}} minute.",
+        "rateLimited_other": "GitHub asked us to wait. Try again in {{count}} minutes.",
+        "rateLimitedLater": "GitHub asked us to wait. Try again later."
+      }
     }
   },
   "errors": {
