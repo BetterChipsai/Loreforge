@@ -79,6 +79,9 @@ impl ConfigError {
 
 const MB: u64 = 1024 * 1024;
 
+/// The data directory when `DATA_DIR` is unset.
+const DEFAULT_DATA_DIR: &str = "./data";
+
 /// The listen address when `BIND_ADDR` is unset: loopback. The container image sets 0.0.0.0:8080
 /// explicitly (ADR-048).
 const DEFAULT_BIND_ADDR: &str = "127.0.0.1:8080";
@@ -96,6 +99,18 @@ pub fn bind_addr_from_lookup(get: impl Fn(&str) -> Option<String>) -> Result<Soc
     parse_bind_addr(present(get("BIND_ADDR")))
 }
 
+/// `DATA_DIR` alone, for the update launcher, which runs before the full configuration is read:
+/// a newer version it starts may accept settings this one refuses.
+pub fn data_dir_from_env() -> Result<PathBuf, ConfigError> {
+    require_unicode("DATA_DIR")?;
+    Ok(data_dir_from_lookup(|key| std::env::var(key).ok()))
+}
+
+/// `DATA_DIR` from any key lookup, with the same default as [`Config::from_lookup`].
+pub fn data_dir_from_lookup(get: impl Fn(&str) -> Option<String>) -> PathBuf {
+    PathBuf::from(present(get("DATA_DIR")).unwrap_or_else(|| DEFAULT_DATA_DIR.to_owned()))
+}
+
 impl Config {
     pub fn from_env() -> Result<Self, ConfigError> {
         for &name in ENV_VARS.iter().chain(MODULE_ENV_VARS) {
@@ -108,7 +123,7 @@ impl Config {
     pub fn from_lookup(get: impl Fn(&str) -> Option<String>) -> Result<Self, ConfigError> {
         let var = |name: &str| present(get(name));
 
-        let data_dir = PathBuf::from(var("DATA_DIR").unwrap_or_else(|| "./data".to_owned()));
+        let data_dir = data_dir_from_lookup(&get);
         let bind_addr = parse_bind_addr(var("BIND_ADDR"))?;
 
         let public_url =
@@ -369,6 +384,25 @@ mod tests {
         let alone = bind_addr(&[("BIND_ADDR", "8080")]).expect_err("no host");
         let full = config(&[("BIND_ADDR", "8080")]).expect_err("no host");
         assert_eq!((alone.var, alone.problem), (full.var, full.problem));
+    }
+
+    #[test]
+    fn data_dir_alone_reads_like_the_full_configuration() {
+        let alone = |vars: &[(&str, &str)]| {
+            let map: HashMap<&str, &str> = vars.iter().copied().collect();
+            data_dir_from_lookup(|key| map.get(key).map(|value| (*value).to_owned()))
+        };
+        for vars in [
+            &[][..],
+            &[("DATA_DIR", "  ")],
+            &[("DATA_DIR", " /srv/loreforge ")],
+        ] {
+            assert_eq!(alone(vars), config(vars).expect("valid").data_dir, "{vars:?}");
+        }
+        assert_eq!(
+            alone(&[("DATA_DIR", " /srv/loreforge ")]),
+            PathBuf::from("/srv/loreforge")
+        );
     }
 
     #[test]

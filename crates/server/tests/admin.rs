@@ -270,7 +270,11 @@ async fn the_command_line_backup_matches_and_refuses_to_overwrite() {
     let leftovers: Vec<_> = std::fs::read_dir(&data_dir)
         .unwrap()
         .map(|entry| entry.unwrap().file_name().to_string_lossy().into_owned())
-        .filter(|name| name.starts_with('.') && name != backup::IN_USE_FILE)
+        .filter(|name| {
+            name.starts_with('.')
+                && name != backup::IN_USE_FILE
+                && name != loreforge_server::update::command_lock::LOCK_FILE
+        })
         .collect();
     assert!(leftovers.is_empty(), "{leftovers:?}");
 }
@@ -304,7 +308,7 @@ async fn saved_backups_installed_updates_and_the_lock_stay_out_of_backups_export
     let planted = [
         ".serve.lock",
         backup::IN_USE_FILE,
-        "updates/launch.json",
+        loreforge_server::update::command_lock::LOCK_FILE,
         "updates/9.9.9/loreforge",
         "updates/9.9.9/rollback.db",
         "updates/.staging-9.9.9-abc123/loreforge",
@@ -316,6 +320,14 @@ async fn saved_backups_installed_updates_and_the_lock_stay_out_of_backups_export
         std::fs::create_dir_all(path.parent().unwrap()).unwrap();
         std::fs::write(path, &filler).unwrap();
     }
+    // The launcher's state, readable (with no trial pending, or the command below would wait for
+    // it), and with the marker in a key nobody reads.
+    let marker: String = String::from_utf8(OUTSIDE.to_vec()).unwrap().repeat(1000);
+    std::fs::write(
+        data_dir.join("updates/launch.json"),
+        serde_json::to_vec(&serde_json::json!({ "format": 1, "padding": marker })).unwrap(),
+    )
+    .unwrap();
     // And a real backup saved where `loreforge backup` saves them.
     let config = world.app.state.config.as_ref().clone();
     loreforge_server::commands::backup(config, loreforge_server::cli::BackupArgs { output: None })

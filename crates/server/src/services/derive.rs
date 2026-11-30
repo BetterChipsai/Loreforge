@@ -15,8 +15,11 @@ use std::collections::{BTreeSet, HashMap};
 
 use loreforge_domain::accounts::Role;
 use loreforge_domain::audience::Audience;
-use loreforge_domain::pages::{ContentContext, PageRecord, project_content};
+use loreforge_domain::maps::MapCandidate;
+use loreforge_domain::pages::{ContentContext, MentionCandidate, PageRecord, project_content};
+use loreforge_domain::relations::RelationCandidate;
 use loreforge_domain::richtext::mentioned_pages;
+use loreforge_domain::universes::UniverseRecord;
 use loreforge_domain::viewer::Viewer;
 use sqlx::SqliteConnection;
 use uuid::Uuid;
@@ -70,6 +73,68 @@ impl Viewers {
     }
 }
 
+/// A page and everything its own content's projection depends on, loaded once for every viewer:
+/// the domain decides per viewer what of it they may see.
+pub struct ContentInputs {
+    pub page: PageRecord,
+    universe: UniverseRecord,
+    mentions: Vec<MentionCandidate>,
+    relations: Vec<RelationCandidate>,
+    map_refs: Vec<MapCandidate>,
+}
+
+impl ContentInputs {
+    /// Loads the page `id`, in or out of the trash; `None` when there is none. An error when its
+    /// stored content, or its universe's, no longer reads back.
+    pub async fn load(conn: &mut SqliteConnection, id: Uuid) -> Result<Option<Self>, ApiError> {
+        let Some(row) = pages::find_any(&mut *conn, id).await? else {
+            return Ok(None);
+        };
+        let page_tags = tags::for_page(&mut *conn, id).await?;
+        let page: PageRecord = row.into_record(page_tags)?;
+        let Some(universe) = universes::find_visible(&mut *conn, &ViewerKey::dm(), page.universe_id).await?
+        else {
+            return Err(ApiError::internal("a page's universe is missing"));
+        };
+        let (universe, _) = universe.into_record()?;
+
+        let mut targets: BTreeSet<Uuid> = mentioned_pages(&page.body);
+        if let Some(sheet) = &page.sheet {
+            targets.extend(sheet.refs().into_iter().map(|reference| reference.target));
+        }
+        let targets: Vec<Uuid> = targets.into_iter().collect();
+        let mentions = mention_candidates(&mut *conn, &ViewerKey::dm(), &targets).await?;
+        let relations = relations_at(&mut *conn, id).await?;
+        let named_maps: Vec<Uuid> = page
+            .sheet
+            .as_ref()
+            .map(|sheet| sheet.maps().into_iter().collect())
+            .unwrap_or_default();
+        let map_refs = maps::candidates(&mut *conn, &ViewerKey::dm(), &named_maps)
+            .await?
+            .into_iter()
+            .map(maps::CandidateRow::into_candidate)
+            .collect::<Result<Vec<_>, _>>()?;
+        Ok(Some(Self {
+            page,
+            universe,
+            mentions,
+            relations,
+            map_refs,
+        }))
+    }
+
+    /// What [`project_content`] projects the page with.
+    pub fn context(&self) -> ContentContext<'_> {
+        ContentContext {
+            universe_audience: &self.universe.audience,
+            mentions: &self.mentions,
+            relations: &self.relations,
+            map_refs: &self.map_refs,
+        }
+    }
+}
+
 /// Recomputes one page for every viewer: a viewer who may see it gets its hash (and a new
 /// `visible_changed_at` when the hash changed) and its search document; everyone else loses both.
 pub async fn refresh_page(
@@ -81,42 +146,10 @@ pub async fn refresh_page(
     let Some(seq) = derived::page_seq(&mut *conn, id).await? else {
         return Ok(());
     };
-    let Some(row) = pages::find_any(&mut *conn, id).await? else {
+    let Some(inputs) = ContentInputs::load(&mut *conn, id).await? else {
         return Ok(());
     };
-    let page_tags = tags::for_page(&mut *conn, id).await?;
-    let page: PageRecord = row.into_record(page_tags)?;
-    let Some(universe) = universes::find_visible(&mut *conn, &ViewerKey::dm(), page.universe_id).await?
-    else {
-        return Err(ApiError::internal("a page's universe is missing"));
-    };
-    let (universe, _) = universe.into_record()?;
-
-    // Everything the page's own content depends on, loaded once for every viewer: the domain
-    // decides per viewer what of it they may see.
-    let mut targets: BTreeSet<Uuid> = mentioned_pages(&page.body);
-    if let Some(sheet) = &page.sheet {
-        targets.extend(sheet.refs().into_iter().map(|reference| reference.target));
-    }
-    let targets: Vec<Uuid> = targets.into_iter().collect();
-    let mentions = mention_candidates(&mut *conn, &ViewerKey::dm(), &targets).await?;
-    let relations = relations_at(&mut *conn, id).await?;
-    let named_maps: Vec<Uuid> = page
-        .sheet
-        .as_ref()
-        .map(|sheet| sheet.maps().into_iter().collect())
-        .unwrap_or_default();
-    let map_refs = maps::candidates(&mut *conn, &ViewerKey::dm(), &named_maps)
-        .await?
-        .into_iter()
-        .map(maps::CandidateRow::into_candidate)
-        .collect::<Result<Vec<_>, _>>()?;
-    let ctx = ContentContext {
-        universe_audience: &universe.audience,
-        mentions: &mentions,
-        relations: &relations,
-        map_refs: &map_refs,
-    };
+    let (page, ctx) = (&inputs.page, inputs.context());
 
     let stored: HashMap<String, Vec<u8>> = derived::states_for_page(&mut *conn, seq)
         .await?
@@ -124,7 +157,7 @@ pub async fn refresh_page(
         .collect();
     let everyone = viewers.viewers.clone();
     for (key, viewer) in &everyone {
-        match project_content(viewer, &page, &ctx) {
+        match project_content(viewer, page, &ctx) {
             None => {
                 if stored.contains_key(key) {
                     derived::delete_state(&mut *conn, key, seq).await?;

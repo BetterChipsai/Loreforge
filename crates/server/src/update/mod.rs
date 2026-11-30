@@ -8,12 +8,24 @@
 //! - [`layout`]: `DATA_DIR/updates`, its names, and how an installed release is checked (ADR-141).
 //! - [`launch_state`]: `updates/launch.json`, the launcher's frozen state (ADR-141).
 //! - [`launcher`]: which binary runs a command, and the file operations that get there (ADR-141).
+//! - [`start`]: the launcher at work, first thing in `main`: it decides, then execs (ADR-141).
+//! - [`trial`]: a new version's first start (watchdog, self-check, confirm), and the tidying of
+//!   `updates/` at every server start (ADR-141).
+//! - [`preflight`]: a release's check of a copy of the database before it is started (ADR-141).
+//! - [`command_lock`]: `DATA_DIR/.cli.lock`, which keeps commands that have the database open and a
+//!   rollback apart (ADR-141).
+//! - [`status`]: `updates/status.json`, what the server remembers for DMs.
 
+pub mod command_lock;
 pub mod keys;
 pub mod launch_state;
 pub mod launcher;
 pub mod layout;
 pub mod manifest;
+pub mod preflight;
+pub mod start;
+pub mod status;
+pub mod trial;
 
 #[cfg(test)]
 pub(crate) mod test_support;

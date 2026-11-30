@@ -32,6 +32,7 @@ use semver::Version;
 use serde::{Deserialize, Deserializer};
 
 use super::keys::{KeyId, ReleaseKey, TrustRoots};
+use super::launcher::{ENV_LAUNCHED, ENV_LAUNCHER_FORMAT, is_launched};
 use crate::version;
 
 /// The `format` of a release manifest.
@@ -402,11 +403,8 @@ pub struct Host {
 }
 
 impl Host {
-    /// This binary, from [`version`].
-    ///
-    /// Its launcher format is this binary's own. A version the launcher started must instead use
-    /// the format of the launcher that started it (the image binary's), which the launcher hands
-    /// down.
+    /// This binary, from [`version`], with the launcher format [`launcher_format`] reads from the
+    /// environment: only the image's launcher ever starts the next version.
     pub fn this() -> Self {
         #[cfg(feature = "rag")]
         let sourcebooks_contract = Some(crate::rag::CONTRACT_VERSION);
@@ -417,10 +415,29 @@ impl Host {
             target: version::TARGET.and_then(Target::from_name),
             variant: Variant::from_name(version::VARIANT).expect("VARIANT is a release variant"),
             runtime: version::RUNTIME.to_owned(),
-            launcher_format: version::LAUNCHER_FORMAT,
+            launcher_format: launcher_format(
+                is_launched(std::env::var_os(ENV_LAUNCHED).as_deref()),
+                std::env::var_os(ENV_LAUNCHER_FORMAT).as_deref(),
+            ),
             sourcebooks_contract,
         }
     }
+}
+
+/// The format of the launcher that would start the next version. The image's binary is that
+/// launcher: its own format. A version a launcher started uses the format that launcher handed
+/// down (`LOREFORGE_LAUNCHER_FORMAT`), never more than its own; when it handed down none that
+/// reads, 0, so every release needs a newer launcher and nothing is offered that the image's
+/// launcher would then refuse to start.
+pub fn launcher_format(launched: bool, handed_down: Option<&std::ffi::OsStr>) -> u32 {
+    if !launched {
+        return version::LAUNCHER_FORMAT;
+    }
+    handed_down
+        .and_then(|format| format.to_str())
+        .filter(|format| !format.is_empty() && format.bytes().all(|byte| byte.is_ascii_digit()))
+        .and_then(|format| format.parse::<u32>().ok())
+        .map_or(0, |format| format.min(version::LAUNCHER_FORMAT))
 }
 
 /// Why a verified release can't be installed in the app.
@@ -1695,6 +1712,37 @@ mod tests {
         }
         for variant in Variant::ALL {
             assert_eq!(Variant::from_name(variant.name()), Some(variant));
+        }
+    }
+
+    #[test]
+    fn a_launched_version_uses_the_launcher_format_handed_down() {
+        use std::ffi::OsStr;
+        let own = version::LAUNCHER_FORMAT;
+        // The image's binary is the launcher.
+        assert_eq!(launcher_format(false, None), own);
+        assert_eq!(launcher_format(false, Some(OsStr::new("0"))), own);
+        // A version the image's launcher started: that launcher's format, at most its own.
+        assert_eq!(launcher_format(true, Some(OsStr::new(&own.to_string()))), own);
+        assert_eq!(launcher_format(true, Some(OsStr::new("0"))), 0);
+        assert_eq!(
+            launcher_format(true, Some(OsStr::new(&(own + 1).to_string()))),
+            own
+        );
+        // Handed down none that reads: nothing it could start.
+        for unreadable in [
+            None,
+            Some(""),
+            Some(" 1"),
+            Some("+1"),
+            Some("one"),
+            Some("99999999999"),
+        ] {
+            assert_eq!(
+                launcher_format(true, unreadable.map(OsStr::new)),
+                0,
+                "{unreadable:?}"
+            );
         }
     }
 

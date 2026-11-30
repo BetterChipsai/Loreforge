@@ -36,7 +36,7 @@ use serde::{Deserialize, Deserializer, Serialize, Serializer};
 use sha2::{Digest, Sha256};
 
 use super::keys::TrustRoots;
-use super::manifest::{self, Asset, Host, ManifestError, VerifiedManifest};
+use super::manifest::{self, Asset, Host, Manifest, ManifestError, Variant, VerifiedManifest};
 use crate::config::DATABASE_FILE;
 
 /// The updater's directory in `DATA_DIR`.
@@ -431,9 +431,24 @@ pub enum DirProblem {
     BinarySize,
     #[error("its binary doesn't match the SHA-256 its release manifest lists")]
     BinaryHash,
+    /// The binary is the one the manifest lists for another variant: installed under an image of
+    /// that variant, which was then switched (to enable Sourcebooks, say).
+    #[error(
+        "its binary is the {installed} variant's, and this image is {image}: run a {image} image \
+         of its version or newer, or a {installed} image again"
+    )]
+    OtherVariant { installed: Variant, image: Variant },
     /// Not newer than the image binary: the launcher never starts it, so it isn't checked.
     #[error("it is not newer than the image's version, so it is never started")]
     NotChecked,
+}
+
+impl DirProblem {
+    /// Whether the release is known not to verify, rather than couldn't be read just now: only a
+    /// read error may pass.
+    pub fn is_lasting(&self) -> bool {
+        !matches!(self, Self::Read { .. })
+    }
 }
 
 /// Checks the release installed for `version`, as the launcher must before it starts it:
@@ -452,6 +467,17 @@ pub fn verify_installed(
     roots: &TrustRoots,
     host: &Host,
 ) -> Result<VerifiedManifest, DirProblem> {
+    verify_release(layout, version, roots, host).map(|(verified, _)| verified)
+}
+
+/// [`verify_installed`], keeping the binary open as it was hashed: what the launcher execs, so the
+/// bytes it runs are the bytes it checked ([`VerifiedBinary`]).
+pub fn verify_release(
+    layout: &Layout,
+    version: &ReleaseVersion,
+    roots: &TrustRoots,
+    host: &Host,
+) -> Result<(VerifiedManifest, VerifiedBinary), DirProblem> {
     let dir = layout.version_dir(version);
     match fs::symlink_metadata(&dir) {
         Err(err) if err.kind() == io::ErrorKind::NotFound => return Err(DirProblem::Missing),
@@ -492,30 +518,127 @@ pub fn verify_installed(
         .target
         .and_then(|target| release.asset(target, host.variant))
         .ok_or(DirProblem::NoAsset)?;
-    check_binary(&dir.join(BINARY_FILE), asset)?;
-    Ok(verified)
+    let binary = match check_binary(&dir.join(BINARY_FILE), asset) {
+        Err(problem @ (DirProblem::BinarySize | DirProblem::BinaryHash)) => {
+            return Err(other_variant(&dir, release, host).unwrap_or(problem));
+        }
+        checked => checked?,
+    };
+    Ok((verified, binary))
 }
 
-/// The binary has exactly the asset's `binarySize` bytes and its `binarySha256`.
-fn check_binary(path: &Path, asset: &Asset) -> Result<(), DirProblem> {
+/// [`DirProblem::OtherVariant`] when the binary that didn't match is the one `release` lists for
+/// another variant of `host`'s target: hashed once more, only when the check failed.
+fn other_variant(dir: &Path, release: &Manifest, host: &Host) -> Option<DirProblem> {
+    let target = host.target?;
+    Variant::ALL
+        .into_iter()
+        .filter(|variant| *variant != host.variant)
+        .find(|variant| {
+            release
+                .asset(target, *variant)
+                .is_some_and(|asset| check_binary(&dir.join(BINARY_FILE), asset).is_ok())
+        })
+        .map(|installed| DirProblem::OtherVariant {
+            installed,
+            image: host.variant,
+        })
+}
+
+/// A release's binary, open as it was verified. The launcher execs this open file, not the path,
+/// once [`VerifiedBinary::unchanged`] says it is still what was hashed: a file renamed over the
+/// path since is never run, and one written in place shows in its times.
+#[derive(Debug)]
+pub struct VerifiedBinary {
+    file: File,
+    stamp: Stamp,
+    script: bool,
+}
+
+impl VerifiedBinary {
+    /// The open file.
+    pub fn file(&self) -> &File {
+        &self.file
+    }
+
+    /// It starts with `#!`: a script, whose interpreter opens it again by its name (only tests
+    /// install scripts; a release is a binary).
+    pub fn is_script(&self) -> bool {
+        self.script
+    }
+
+    /// It is still the file hashed, unchanged: the same file, length, and modification and change
+    /// times (a write changes the change time, which no user can set).
+    pub fn unchanged(&self) -> io::Result<bool> {
+        Ok(Stamp::of(&self.file.metadata()?) == self.stamp)
+    }
+
+    /// `path` names this very file (not a link), unchanged: for when the open file itself can't be
+    /// executed.
+    pub fn is_at(&self, path: &Path) -> io::Result<bool> {
+        let named = fs::symlink_metadata(path)?;
+        Ok(named.file_type().is_file() && Stamp::of(&named) == self.stamp && self.unchanged()?)
+    }
+}
+
+/// What identifies a file and its last change.
+#[derive(Debug, Clone, PartialEq, Eq)]
+struct Stamp {
+    len: u64,
+    #[cfg(unix)]
+    file: (u64, u64),
+    #[cfg(unix)]
+    changed: (i64, i64, i64, i64),
+    #[cfg(not(unix))]
+    modified: Option<std::time::SystemTime>,
+}
+
+impl Stamp {
+    fn of(meta: &fs::Metadata) -> Self {
+        #[cfg(unix)]
+        {
+            use std::os::unix::fs::MetadataExt;
+            Self {
+                len: meta.len(),
+                file: (meta.dev(), meta.ino()),
+                changed: (meta.mtime(), meta.mtime_nsec(), meta.ctime(), meta.ctime_nsec()),
+            }
+        }
+        #[cfg(not(unix))]
+        {
+            Self {
+                len: meta.len(),
+                modified: meta.modified().ok(),
+            }
+        }
+    }
+}
+
+/// The binary has exactly the asset's `binarySize` bytes and its `binarySha256`; it stays open.
+fn check_binary(path: &Path, asset: &Asset) -> Result<VerifiedBinary, DirProblem> {
     let read_error = |err: io::Error| DirProblem::Read {
         file: BINARY_FILE,
         error: err.to_string(),
     };
-    let file = open_regular(path).map_err(|problem| problem.into_dir_problem(BINARY_FILE))?;
-    if file.metadata().map_err(read_error)?.len() != asset.binary_size {
+    let mut file = open_regular(path).map_err(|problem| problem.into_dir_problem(BINARY_FILE))?;
+    let meta = file.metadata().map_err(read_error)?;
+    if meta.len() != asset.binary_size {
         return Err(DirProblem::BinarySize);
     }
+    let stamp = Stamp::of(&meta);
     // One byte past the size is enough to see that the file grew since.
-    let mut reader = file.take(asset.binary_size.saturating_add(1));
+    let mut reader = (&mut file).take(asset.binary_size.saturating_add(1));
     let mut hasher = Sha256::new();
     let mut buffer = vec![0; 64 * 1024];
     let mut total: u64 = 0;
+    let mut start = Vec::with_capacity(2);
     loop {
         match reader.read(&mut buffer) {
             Ok(0) => break,
             Ok(read) => {
                 hasher.update(&buffer[..read]);
+                let wanted = 2_usize.saturating_sub(start.len()).min(read);
+                start.extend_from_slice(&buffer[..wanted]);
                 total += read as u64;
             }
             Err(err) if err.kind() == io::ErrorKind::Interrupted => {}
@@ -529,7 +652,11 @@ fn check_binary(path: &Path, asset: &Asset) -> Result<(), DirProblem> {
     if digest != *asset.binary_sha256.as_bytes() {
         return Err(DirProblem::BinaryHash);
     }
-    Ok(())
+    Ok(VerifiedBinary {
+        file,
+        stamp,
+        script: start == b"#!",
+    })
 }
 
 /// Why [`open_regular`] didn't open a file.
@@ -1000,6 +1127,53 @@ mod tests {
     }
 
     #[test]
+    fn the_verified_binary_stays_open_and_tells_when_it_changed() {
+        let signer = Signer::new();
+        let (_data, layout) = installed(&signer, "0.4.0", b"the new binary");
+        let path = layout.binary(&v("0.4.0"));
+        let verify = || {
+            verify_release(&layout, &v("0.4.0"), &signer.roots(), &host("0.1.0"))
+                .unwrap()
+                .1
+        };
+
+        let binary = verify();
+        assert!(!binary.is_script());
+        assert!(binary.unchanged().unwrap());
+        assert!(binary.is_at(&path).unwrap());
+        // Another file renamed over the path: the open file is still the one verified.
+        let other = layout.version_dir(&v("0.4.0")).join("other");
+        fs::write(&other, b"the old binary").unwrap();
+        fs::rename(&other, &path).unwrap();
+        assert!(!binary.is_at(&path).unwrap());
+        let mut opened = String::new();
+        let mut file = binary.file();
+        std::io::Seek::rewind(&mut file).unwrap();
+        file.read_to_string(&mut opened).unwrap();
+        assert_eq!(opened, "the new binary");
+
+        // Written in place after it was verified.
+        let (_data, layout) = installed(&signer, "0.4.0", b"the new binary");
+        let binary = verify_release(&layout, &v("0.4.0"), &signer.roots(), &host("0.1.0"))
+            .unwrap()
+            .1;
+        std::thread::sleep(std::time::Duration::from_millis(20));
+        fs::OpenOptions::new()
+            .write(true)
+            .open(layout.binary(&v("0.4.0")))
+            .unwrap()
+            .write_all(b"THE")
+            .unwrap();
+        assert!(!binary.unchanged().unwrap());
+
+        let (_data, layout) = installed(&signer, "0.4.0", b"#!/bin/sh\nexit 0\n");
+        let binary = verify_release(&layout, &v("0.4.0"), &signer.roots(), &host("0.1.0"))
+            .unwrap()
+            .1;
+        assert!(binary.is_script());
+    }
+
+    #[test]
     fn a_missing_directory_or_file_does_not_verify() {
         let signer = Signer::new();
         let image = host("0.1.0");
@@ -1141,6 +1315,63 @@ mod tests {
         fs::write(&path, binary).unwrap();
         verify_installed(&layout, &v("0.4.0"), &signer.roots(), &image).unwrap();
         assert_eq!(binary_for(&layout, "0.4.0"), binary);
+    }
+
+    #[test]
+    fn a_binary_of_the_other_variant_says_so() {
+        let signer = Signer::new();
+        let image = host("0.1.0");
+        let (base, rag) = (&b"the base binary"[..], &b"the Sourcebooks binary"[..]);
+        let mut manifest = release("0.4.0", base);
+        manifest["assets"].as_array_mut().unwrap().push(json!({
+            "target": "x86_64-linux-gnu",
+            "variant": "rag",
+            "file": "loreforge-0.4.0-x86_64-linux-gnu-rag.gz",
+            "size": rag.len(),
+            "sha256": "33".repeat(32),
+            "binarySize": rag.len(),
+            "binarySha256": crate::update::test_support::sha256_hex(rag),
+        }));
+        let data = tempfile::tempdir().unwrap();
+        let layout = Layout::new(data.path());
+        // Installed under a Sourcebooks image, started by a base one.
+        install_manifest(&layout, &signer, "0.4.0", &manifest, rag);
+        let problem = verify_installed(&layout, &v("0.4.0"), &signer.roots(), &image).unwrap_err();
+        assert_eq!(
+            problem,
+            DirProblem::OtherVariant {
+                installed: Variant::Rag,
+                image: Variant::Base
+            }
+        );
+        assert_eq!(
+            problem.to_string(),
+            "its binary is the rag variant's, and this image is base: run a base image of its \
+             version or newer, or a rag image again"
+        );
+        assert!(problem.is_lasting());
+        // And the other way round.
+        let mut rag_image = image.clone();
+        rag_image.variant = Variant::Rag;
+        install_manifest(&layout, &signer, "0.4.0", &manifest, base);
+        assert_eq!(
+            verify_installed(&layout, &v("0.4.0"), &signer.roots(), &rag_image),
+            Err(DirProblem::OtherVariant {
+                installed: Variant::Base,
+                image: Variant::Rag
+            })
+        );
+        verify_installed(&layout, &v("0.4.0"), &signer.roots(), &image).unwrap();
+        // A binary that is neither is just that.
+        fs::write(layout.binary(&v("0.4.0")), b"the base binarY").unwrap();
+        assert_eq!(
+            verify_installed(&layout, &v("0.4.0"), &signer.roots(), &rag_image),
+            Err(DirProblem::BinarySize)
+        );
+        assert_eq!(
+            verify_installed(&layout, &v("0.4.0"), &signer.roots(), &image),
+            Err(DirProblem::BinaryHash)
+        );
     }
 
     #[test]

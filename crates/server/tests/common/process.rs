@@ -24,9 +24,19 @@ pub fn loreforge(data_dir: &Path) -> Command {
         .env("PUBLIC_URL", PUBLIC_URL)
         .env("RUST_LOG", "info")
         .env("LOG_FORMAT", "pretty")
-        .env_remove("LOREFORGE_DEV_VERSION")
-        .env_remove("LOREFORGE_DEV_UPDATE_KEY")
         .stdin(Stdio::null());
+    // Nothing a launcher hands down, or a developer exported, reaches a test's process unasked.
+    for inherited in [
+        "LOREFORGE_DEV_VERSION",
+        "LOREFORGE_DEV_UPDATE_KEY",
+        "LOREFORGE_DEV_LAUNCHER_VERSION",
+        "LOREFORGE_LAUNCHED",
+        "LOREFORGE_LAUNCHER",
+        "LOREFORGE_LAUNCHER_FORMAT",
+        "LOREFORGE_TRIAL",
+    ] {
+        command.env_remove(inherited);
+    }
     command
 }
 

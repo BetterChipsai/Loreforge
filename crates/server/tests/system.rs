@@ -303,3 +303,76 @@ fn only_a_development_build_reads_the_development_release_key() {
         }
     }
 }
+
+/// A release build trusts no key from the environment: an update installed and signed with the key
+/// in `LOREFORGE_DEV_UPDATE_KEY` is never started, and the launcher says why (no release key is
+/// configured). A `dev-tools` build would start it.
+#[cfg(all(unix, not(feature = "dev-tools")))]
+#[test]
+fn a_release_build_never_starts_an_update_signed_with_a_key_from_the_environment() {
+    use std::os::unix::fs::PermissionsExt;
+
+    use common::process::loreforge;
+    use loreforge_server::update::launch_state::{self, LaunchState};
+    use loreforge_server::update::layout::{Layout, ReleaseVersion};
+    use loreforge_server::version::{RUNTIME, TARGET, VARIANT};
+    use sha2::{Digest, Sha256};
+
+    let Some(target) = TARGET else {
+        return;
+    };
+    let key = minisign::KeyPair::generate_unencrypted_keypair().unwrap();
+    let data = tempfile::tempdir().unwrap();
+    let layout = Layout::new(data.path());
+    let version = ReleaseVersion::parse("9.9.9").unwrap();
+    std::fs::create_dir_all(layout.version_dir(&version)).unwrap();
+    let script = b"#!/bin/sh\necho STARTED-THE-UNTRUSTED-UPDATE\n";
+    std::fs::write(layout.binary(&version), script).unwrap();
+    std::fs::set_permissions(layout.binary(&version), std::fs::Permissions::from_mode(0o755)).unwrap();
+    let digest: String = Sha256::digest(script)
+        .iter()
+        .map(|byte| format!("{byte:02x}"))
+        .collect();
+    let manifest = serde_json::to_vec(&serde_json::json!({
+        "format": "loreforge-release", "formatVersion": 1, "product": "Loreforge",
+        "version": "9.9.9", "tag": "v9.9.9", "publishedAt": 1, "notes": "",
+        "runtime": RUNTIME, "requiresLauncher": 1, "sourcebooksContract": 1,
+        "imageRequired": { "base": null, "rag": null },
+        "assets": [{
+            "target": target, "variant": VARIANT, "file": "loreforge.gz", "size": 1,
+            "sha256": "00".repeat(32), "binarySize": script.len(), "binarySha256": digest,
+        }],
+        "keyEndorsements": [],
+    }))
+    .unwrap();
+    let signature = minisign::sign(
+        Some(&key.pk),
+        &key.sk,
+        manifest.as_slice(),
+        Some("loreforge-release 9.9.9"),
+        None,
+    )
+    .unwrap();
+    std::fs::write(layout.release(&version), &manifest).unwrap();
+    std::fs::write(layout.signature(&version), signature.to_string()).unwrap();
+    launch_state::write(
+        &layout,
+        &LaunchState {
+            active: Some(version),
+            ..LaunchState::default()
+        },
+    )
+    .unwrap();
+
+    let output = loreforge(data.path())
+        .arg("--version")
+        .env("LOREFORGE_DEV_UPDATE_KEY", key.pk.to_base64())
+        .output()
+        .unwrap();
+    assert!(output.status.success(), "{output:?}");
+    let stdout = String::from_utf8_lossy(&output.stdout);
+    let stderr = String::from_utf8_lossy(&output.stderr);
+    assert!(!stdout.contains("STARTED-THE-UNTRUSTED-UPDATE"), "{stdout}");
+    assert!(stdout.trim_end().ends_with(env!("CARGO_PKG_VERSION")), "{stdout}");
+    assert!(stderr.contains("no release key configured"), "{stderr}");
+}

@@ -44,7 +44,7 @@ pub async fn seed_demo(config: Config, args: SeedDemoArgs) -> Result<(), Command
     } else {
         None
     };
-    let db = Db::open(&config.database_path()).await?;
+    let db = crate::commands::open_for_command(&config).await?;
     let result = if args.perf {
         seed_perf(&db, &config, password).await
     } else {

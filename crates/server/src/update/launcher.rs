@@ -70,9 +70,13 @@
 //!   - A verifies (and its exec didn't just fail) → exec A;
 //!   - else say why, and run this binary.
 //!
-//! A rollback happens only while a trial is pending: the trial confirms before it serves anything,
-//! and commands started meanwhile are refused (R1).
+//! A rollback happens only while a trial is pending, and nothing but the trial writes to the
+//! database from the snapshot on: the trial confirms before it serves anything, commands started
+//! meanwhile are refused (R1), any other server refuses to start
+//! ([`super::trial::ensure_no_trial`]), and a command that started earlier refuses once it holds
+//! `DATA_DIR/.cli.lock`, which a restore takes exclusively ([`super::command_lock`]).
 
+use std::collections::BTreeMap;
 use std::ffi::OsStr;
 use std::fmt;
 use std::fs;
@@ -83,6 +87,7 @@ use super::keys::TrustRoots;
 use super::launch_state::{self, LaunchState, RollbackReason, RolledBack, Stored, Trial};
 use super::layout::{
     self, DirProblem, LAUNCH_FILE, Layout, ReleaseVersion, SNAPSHOT_FILE, Snapshot, UPDATES_DIR,
+    VerifiedBinary,
 };
 use super::manifest::Host;
 use crate::backup::BACKUPS_DIR;
@@ -266,14 +271,34 @@ impl fmt::Display for Effect {
 /// Reads `DATA_DIR/updates` for [`decide`]: the state and every version-named entry, each checked
 /// ([`layout::verify_installed`]) when it is newer than `image`.
 pub fn observe(layout: &Layout, image: &ReleaseVersion, roots: &TrustRoots, host: &Host) -> Disk {
+    observe_binaries(layout, image, roots, host).0
+}
+
+/// The binaries [`observe_binaries`] verified, open as they were hashed.
+pub type Binaries = BTreeMap<ReleaseVersion, VerifiedBinary>;
+
+/// [`observe`], with the binary of each release that verified kept open as it was hashed: the
+/// launcher execs that file ([`VerifiedBinary`]).
+pub fn observe_binaries(
+    layout: &Layout,
+    image: &ReleaseVersion,
+    roots: &TrustRoots,
+    host: &Host,
+) -> (Disk, Binaries) {
+    let mut binaries = Binaries::new();
     let found = match layout::scan(layout) {
-        Ok(None) => return Disk::Absent,
+        Ok(None) => return (Disk::Absent, binaries),
         Ok(Some(found)) => found,
-        Err(err) => return Disk::Unusable(err.to_string()),
+        Err(err) => return (Disk::Unusable(err.to_string()), binaries),
     };
     let state = match launch_state::read(layout) {
         Ok(state) => state,
-        Err(err) => return Disk::Unusable(format!("its {LAUNCH_FILE} can't be read: {err}")),
+        Err(err) => {
+            return (
+                Disk::Unusable(format!("its {LAUNCH_FILE} can't be read: {err}")),
+                binaries,
+            );
+        }
     };
     let installed = found
         .into_iter()
@@ -281,7 +306,9 @@ pub fn observe(layout: &Layout, image: &ReleaseVersion, roots: &TrustRoots, host
             let check = if found.version <= *image {
                 Err(DirProblem::NotChecked)
             } else {
-                layout::verify_installed(layout, &found.version, roots, host).map(drop)
+                layout::verify_release(layout, &found.version, roots, host).map(|(_, binary)| {
+                    binaries.insert(found.version.clone(), binary);
+                })
             };
             Installed {
                 version: found.version,
@@ -290,7 +317,7 @@ pub fn observe(layout: &Layout, image: &ReleaseVersion, roots: &TrustRoots, host
             }
         })
         .collect();
-    Disk::Present { state, installed }
+    (Disk::Present { state, installed }, binaries)
 }
 
 /// The launcher's rules (see the module documentation). Pure: the same inputs always give the same
@@ -510,7 +537,7 @@ impl Planner<'_> {
             return None;
         }
         if let Err(problem) = self.check(version) {
-            if trial.attempts == 0 && matches!(problem, DirProblem::Read { .. }) {
+            if trial.attempts == 0 && !problem.is_lasting() {
                 // Nothing ran: waiting loses nothing, and a file that can't be read just now may
                 // well read at the next start.
                 self.refuse(format!(
