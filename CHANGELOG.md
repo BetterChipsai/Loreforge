@@ -33,4 +33,11 @@ line, which the Updates page wraps to its width.
   `release-sign`, `release-verify`, `release-keygen`, and `check-authors`, which keeps every
   commit email a noreply address.
 
+### Changed
+- `docker-compose.yml` runs the published image, `ghcr.io/betterchipsai/loreforge`, instead of
+  building Loreforge from the checkout: `LOREFORGE_TAG` picks a release (`latest` by default), and
+  `LOREFORGE_FEATURES=rag` the build with Sourcebooks. `docker-compose.build.yml` still builds the
+  checkout. Installs on 0.1.0 move over once: `git pull`, `docker compose pull`, then
+  `docker compose up -d` (the README's "Upgrades" has the details).
+
 [Unreleased]: https://github.com/BetterChipsai/Loreforge/commits/main
