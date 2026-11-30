@@ -1,8 +1,10 @@
 import { describe, expect, it } from 'vitest'
 
-import { dmMap, layer, pin } from './fixtures'
+import { area, dmMap, layer, pin } from './fixtures'
 import {
   afterSave,
+  areasInGroup,
+  areasOnFloor,
   EMPTY_DOC,
   layerProcessing,
   moved,
@@ -132,6 +134,23 @@ describe('map facts', () => {
     expect(pinsOnFloor(map, floor)).toBe(1)
     expect(pinsOnFloor(map, layer('o1', 'overlay', 'Borders'))).toBe(0)
     expect(pinsInGroup(map, 'g1')).toBe(2)
+  })
+
+  it('counts the areas on a floor and in a group', () => {
+    const floor = layer('f1', 'floor', 'Mines')
+    const map = dmMap({
+      layers: [floor],
+      pins: [pin('p1', 'A', { floorId: 'f1', groupId: 'g1' })],
+      areas: [
+        area('a1', 'Vale', { floorId: 'f1' }),
+        area('a2', 'Wood', { floorId: 'f1', groupId: 'g1' }),
+        area('a3', 'Marsh'),
+      ],
+    })
+    expect(areasOnFloor(map, floor)).toBe(2)
+    expect(areasOnFloor(map, layer('o1', 'overlay', 'Borders'))).toBe(0)
+    expect(areasInGroup(map, 'g1')).toBe(1)
+    expect(areasInGroup(map, 'g2')).toBe(0)
   })
 
   it('shows opacity in whole percent', () => {

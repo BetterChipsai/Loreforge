@@ -60,7 +60,7 @@ pub async fn instance(
     let config = &state.config;
     let mb = |bytes: u64| bytes / (1024 * 1024);
     let info = InstanceView {
-        version: env!("CARGO_PKG_VERSION").to_owned(),
+        version: crate::version::current().to_owned(),
         public_url: config.public_origin.clone(),
         tls: config.uses_tls(),
         data_dir: config.data_dir.display().to_string(),

@@ -20,6 +20,7 @@ import {
 import type { User } from '@/api/users'
 import { usePlayers } from '@/api/users'
 import { useViewerScope } from '@/api/viewer'
+import { MoveButtons } from '@/components/MoveButtons'
 import { Alert } from '@/components/ui/alert'
 import { Button } from '@/components/ui/button'
 import { ConfirmDialog } from '@/components/ui/dialog'
@@ -38,8 +39,8 @@ import {
   useMapWrites,
   usePendingValue,
 } from './hooks'
-import { layerProcessing, moved, opacityPercent, pinsOnFloor, POLL_MS } from './logic'
-import { InlineError, MoveButtons, NameField, PanelHeading, PartAudience } from './parts'
+import { areasOnFloor, layerProcessing, moved, opacityPercent, pinsOnFloor, POLL_MS } from './logic'
+import { InlineError, NameField, PanelHeading, PartAudience } from './parts'
 
 /** How long the opacity slider may rest before its value is saved. */
 const OPACITY_MS = 400
@@ -128,13 +129,21 @@ export function LayersPanel({ map, onChanged }: MapPanelProps) {
   }
 
   const deletePins = deleting ? pinsOnFloor(map, deleting) : 0
+  const deleteAreas = deleting ? areasOnFloor(map, deleting) : 0
   const deleteBody = !deleting
     ? ''
     : deleting.kind === 'overlay'
       ? t('layers.deleteOverlayBody')
-      : deletePins > 0
-        ? t('layers.deleteFloorPins', { count: deletePins })
-        : t('layers.deleteFloorBody')
+      : deletePins > 0 && deleteAreas > 0
+        ? t('layers.deleteFloorParts', {
+            pins: t('groups.pins', { count: deletePins }),
+            areas: t('groups.areas', { count: deleteAreas }),
+          })
+        : deletePins > 0
+          ? t('layers.deleteFloorPins', { count: deletePins })
+          : deleteAreas > 0
+            ? t('layers.deleteFloorAreas', { count: deleteAreas })
+            : t('layers.deleteFloorBody')
 
   return (
     <section
@@ -168,8 +177,8 @@ export function LayersPanel({ map, onChanged }: MapPanelProps) {
                     <LayerRow
                       key={layer.id}
                       layer={layer}
-                      first={index === 0}
-                      last={index === list.length - 1}
+                      index={index}
+                      count={list.length}
                       players={players}
                       names={names}
                       writes={writes}
@@ -211,8 +220,8 @@ export function LayersPanel({ map, onChanged }: MapPanelProps) {
 
 function LayerRow({
   layer,
-  first,
-  last,
+  index,
+  count,
   players,
   names,
   writes,
@@ -224,8 +233,9 @@ function LayerRow({
   onDelete,
 }: {
   layer: LayerView
-  first: boolean
-  last: boolean
+  /** Where the layer is among the floors or the overlays, and how many there are. */
+  index: number
+  count: number
   players: User[]
   names: Map<string, string>
   writes: MapWrites
@@ -286,7 +296,7 @@ function LayerRow({
             onSave={(name) => save({ name }, () => undefined)}
           />
         </div>
-        <MoveButtons name={layer.name} canUp={!first} canDown={!last} onMove={onMove} />
+        <MoveButtons name={layer.name} index={index} count={count} onMove={onMove} />
         <Button
           variant="ghost"
           size="icon"

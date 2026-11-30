@@ -173,7 +173,7 @@ section! {
         danger_level "dangerLevel": Fixed(DANGER_LEVELS),
         level_range "levelRange": Text(40),
         exploration_status "explorationStatus": Fixed(EXPLORATION_STATUSES),
-        main_map "mainMap": Map,
+        main_map "mainMap": Maps,
     }
 }
 

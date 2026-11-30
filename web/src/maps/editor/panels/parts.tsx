@@ -1,6 +1,6 @@
 import '@/maps/maps.css'
 
-import { ArrowDown, ArrowUp, Check, CircleAlert, LoaderCircle, UsersRound } from 'lucide-react'
+import { Check, CircleAlert, LoaderCircle, UsersRound } from 'lucide-react'
 import { Popover } from 'radix-ui'
 import { type KeyboardEvent, type ReactNode, useId, useState } from 'react'
 import { useTranslation } from 'react-i18next'
@@ -102,48 +102,6 @@ export function PartAudience({
         onReveal={onReveal}
         size="xs"
       />
-    </div>
-  )
-}
-
-/**
- * Up and down within a list. At either end the button stays focusable (so focus never drops to
- * the page after a move) but does nothing and says so.
- */
-export function MoveButtons({
-  name,
-  canUp,
-  canDown,
-  onMove,
-}: {
-  name: string
-  canUp: boolean
-  canDown: boolean
-  onMove: (step: -1 | 1) => void
-}) {
-  const { t } = useTranslation('mapSettings')
-  const buttons: [-1 | 1, boolean, string, typeof ArrowUp][] = [
-    [-1, canUp, t('moveUp', { name }), ArrowUp],
-    [1, canDown, t('moveDown', { name }), ArrowDown],
-  ]
-  return (
-    <div className="flex shrink-0 gap-0.5">
-      {buttons.map(([step, can, label, Icon]) => (
-        <Button
-          key={step}
-          variant="ghost"
-          size="icon"
-          className="size-8 aria-disabled:cursor-not-allowed aria-disabled:opacity-40"
-          aria-label={label}
-          title={label}
-          aria-disabled={can ? undefined : true}
-          onClick={() => {
-            if (can) onMove(step)
-          }}
-        >
-          <Icon aria-hidden />
-        </Button>
-      ))}
     </div>
   )
 }

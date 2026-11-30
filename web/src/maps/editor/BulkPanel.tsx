@@ -1,9 +1,9 @@
-import { X } from 'lucide-react'
+import { CircleAlert, X } from 'lucide-react'
 import { useId, useState } from 'react'
 import { useTranslation } from 'react-i18next'
 
 import type { Audience } from '@/api/content'
-import { type MapView, type PinView, updatePins } from '@/api/maps'
+import { type AreaView, type MapView, type PinView, updateAreas, updatePins } from '@/api/maps'
 import type { User } from '@/api/users'
 import { RevealActions } from '@/components/RevealActions'
 import { Button } from '@/components/ui/button'
@@ -11,19 +11,25 @@ import { Button } from '@/components/ui/button'
 import { sharedAudience } from './editorModel'
 import type { MapWrite } from './writes'
 
+type Change = { groupId: string | null } | { audience: Audience }
+
 /**
- * Bulk changes to the selected pins (SPEC §8): move them into a group (or out of every group), or
- * reveal them to all players or to chosen ones. One request changes them all.
+ * Bulk changes to the selected pins and areas (SPEC §8): move them into a group (or out of every
+ * group), or reveal them to all players or to chosen ones. One request changes all the pins and
+ * one all the areas: the pins' first, then, once that went through, the areas'. Should the second
+ * be refused, the panel says that the pins changed and the areas didn't.
  */
 export function BulkPanel({
   map,
   pins,
+  areas,
   players,
   write,
   onClear,
 }: {
   map: MapView
   pins: PinView[]
+  areas: AreaView[]
   players: User[]
   write: MapWrite
   onClear: () => void
@@ -32,16 +38,48 @@ export function BulkPanel({
   const ids = { heading: useId(), group: useId() }
   const [groupId, setGroupId] = useState('')
   const [pending, setPending] = useState(false)
+  const [partial, setPartial] = useState<string | null>(null)
   const pinIds = pins.map((pin) => pin.id)
-  const count = pins.length
+  const areaIds = areas.map((area) => area.id)
+  const counts = {
+    pins: t('counts.pins', { count: pins.length }),
+    areas: t('counts.areas', { count: areas.length }),
+  }
+  const mixed = pins.length > 0 && areas.length > 0
+  const heading = mixed
+    ? t('bulk.headingMixed', counts)
+    : areas.length > 0
+      ? t('bulk.headingAreas', { count: areas.length })
+      : t('bulk.heading', { count: pins.length })
 
-  const run = async (body: { groupId: string | null } | { audience: Audience }, done: string) => {
+  const done = (kind: 'Moved' | 'Audience') =>
+    mixed
+      ? t(`status.bulk${kind}Mixed`, counts)
+      : areas.length > 0
+        ? t(`status.bulk${kind}Areas`, { count: areas.length })
+        : t(`status.bulk${kind}`, { count: pins.length })
+
+  const run = async (body: Change, message: string) => {
     setPending(true)
-    await write(
-      () => updatePins(map.id, { pinIds, ...body }),
-      (reply) => reply,
-      done,
-    )
+    setPartial(null)
+    const changedPins =
+      pinIds.length === 0
+        ? { ok: true as const }
+        : await write(
+            () => updatePins(map.id, { pinIds, ...body }),
+            (reply) => reply,
+            areaIds.length === 0 ? message : undefined,
+          )
+    if (changedPins.ok && areaIds.length > 0) {
+      const changedAreas = await write(
+        () => updateAreas(map.id, { areaIds, ...body }),
+        (reply) => reply,
+        message,
+      )
+      if (!changedAreas.ok && pinIds.length > 0) {
+        setPartial(t('status.bulkAreasFailed', { reason: changedAreas.error.message }))
+      }
+    }
     setPending(false)
   }
 
@@ -52,7 +90,7 @@ export function BulkPanel({
     >
       <div className="flex items-center justify-between gap-2">
         <h2 id={ids.heading} className="text-sm font-medium">
-          {t('bulk.heading', { count })}
+          {heading}
         </h2>
         <Button variant="ghost" size="sm" onClick={onClear}>
           <X aria-hidden />
@@ -81,7 +119,7 @@ export function BulkPanel({
         <Button
           variant="secondary"
           disabled={pending}
-          onClick={() => void run({ groupId: groupId || null }, t('status.bulkMoved', { count }))}
+          onClick={() => void run({ groupId: groupId || null }, done('Moved'))}
         >
           {t('bulk.move')}
         </Button>
@@ -89,14 +127,20 @@ export function BulkPanel({
       <div className="flex flex-col gap-1.5">
         <p className="text-sm font-medium">{t('bulk.reveal')}</p>
         <RevealActions
-          audience={sharedAudience(pins)}
+          audience={sharedAudience([...pins, ...areas])}
           effective={undefined}
           players={players}
           pending={pending}
-          legend={t('bulk.whoSees')}
-          onReveal={(audience) => void run({ audience }, t('status.bulkAudience', { count }))}
+          legend={areas.length > 0 ? t('bulk.whoSeesSelection') : t('bulk.whoSees')}
+          onReveal={(audience) => void run({ audience }, done('Audience'))}
         />
       </div>
+      {partial ? (
+        <p role="alert" className="flex items-start gap-1.5 text-sm text-wax">
+          <CircleAlert className="mt-0.5 size-4 shrink-0" aria-hidden />
+          {partial}
+        </p>
+      ) : null}
     </section>
   )
 }

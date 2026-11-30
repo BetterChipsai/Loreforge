@@ -119,6 +119,20 @@ Headings in articles use the serif, semibold, and sentence case. There are no le
 
 On phones the sidebar becomes a drawer, and the infobox moves above the article (portrait, then quick facts).
 
+**The page header** holds, in this order: the title, the kind's subtitle, the summary, the tags, and the page's place on its maps (ADR-138):
+
+```
+Grimwood
+Forest · The Ember Reach
+An old wood the roads go around. (summary)
+[Rumours] [Cursed]
+◉ Show on map  on The Ember Reach          ← or "▦ Open The Ember Reach"
+```
+
+- "Show on map" is a Verdigris link with a pin icon, described by the muted "on {{map}}"; it opens the map fitted to the page's own area or centred on its pin, highlighted. Without a place it reads "Open {{map}}" for a map the page lists or that depicts it, and without either the line isn't there.
+- The DM's page tools under the header (the seal line, Edit, Reveal, History, Trash) end with a muted "Not marked on a map yet." and a "Mark it on {{map}}" link to the map editor, for a region or site with a map but no place yet for "Show on map". It is a DM tool, so it is gone under "View as".
+- **The maps field** in a region's or site's infobox ("Maps", "Maps and floor plans") reads one map inline and several as a list, in the DM's order, each opening its map on the page's place there. The editor lists them as rows with "Main map" on the first of two or more, a seal where not every player sees the map, move and remove buttons, and below them a select and an "Add map" button.
+
 ### Page editor
 
 ```
@@ -141,20 +155,53 @@ On phones the sidebar becomes a drawer, and the infobox moves above the article 
 
 ```
 ┌──────────────────────────────────────────────────────────────────────────────┐
-│ ← The Vale        Map of the Vale                       [Find a pin…]  [Edit]│
+│ ← The Vale        Map of the Vale              [Find a pin or area…]  [Edit]│
 ├───────────────────────────────────────────────────────────────┬──────────────┤
-│                                                               │ Floors       │
-│        ●Emberfall          ▲Old Tower                         │ (•) Surface  │
-│                  ◆ Crossing                                   │ ( ) Mines    │
-│                                                               │ Overlays     │
+│   ░░░░░░░░░░░░░░░░                                            │ Floors       │
+│   ░ ●Emberfall    ░        ▲Old Tower                         │ (•) Surface  │
+│   ░  [■ Grimwood] ░◆ Crossing                                 │ ( ) Mines    │
+│   ░░░░░░░░░░░░░░░░                                            │ Overlays     │
 │   [+]                                                         │ [x] Borders ▭│
-│   [−]              ●Hollow Pass                               │ Pin groups   │
+│   [−]              ●Hollow Pass                               │ Groups       │
 │                                                               │ [x] Towns    │
 │                                                               │ [ ] Rumours  │
 └───────────────────────────────────────────────────────────────┴──────────────┘
 ```
 
 On phones the legend becomes a bottom sheet. Pins are at least 32 px touch targets.
+
+**Areas** (ADR-134, ADR-135) mark whole regions as polygons, rectangles or circles:
+- A translucent fill (18 %) with a solid 2 px outline, in the area's own colour or else its group's, from the pin palette.
+- A label chip at the area's label point: the dark label of a pin with a colour dot in front, at least a 32 px target. With the label hidden, the chip is just the dot. Screen readers hear the label and the kind ("Port Emberly, area"), so a chip isn't taken for a pin with the same label.
+- Areas lie under every pin, larger ones under smaller ones, so a town inside a kingdom stays clickable.
+- A click on the fill or the chip does what a pin does: it opens the linked page or map, or a popover with the area's own label and description at the point clicked. From the keyboard, the chip is the button; the chips come before the pins, largest area first.
+- Highlighted (a deep link, a search match): a bolder outline and fill, and a Verdigris ring on the chip. Selected (in the editor): a Wax ring.
+- The seal, in DM views only: a dashed outline in the area's colour and the dashed Wax ring on the chip, as on pins.
+- The legend's **Groups** switch a group's pins and areas together. The search finds both and marks each with its kind.
+
+### Map editor
+
+```
+┌──────────────────────────────────────────────────────────────────────────────┐
+│ Editing map · The Vale                     Saved ✓ [Preview as player] [View]│
+├──────────────────────────────────────────────────────┬───────────────────────┤
+│ (•) Surface ( ) Mines  [◉ Pin][⬠ Polygon][▭ Rect][○] │ Pins and areas │ Map …│
+│ ┌──────────────────────────────────────────────────┐ │ Edit area  ← All pins │
+│ │   ░░░░░░░░░░●                                    │ │ Label [Grimwood     ] │
+│ │   ░ [■ Grimwood] ◦                               │ │ Colour ■■■■■■■■       │
+│ │   ●░░░░░◦░░░░●            ┼                      │ │ Opens (•) A page      │
+│ │                                                  │ │ Shape                 │
+│ └──────────────────────────────────────────────────┘ │ Move by → [  ] ↓ [  ] │
+│ 3 corners set. Click to add more. To finish, …       │ Who can see this area │
+│ [Place a point in the centre] [Remove last point]    │                       │
+│ [Finish shape] [Cancel shape]                        │                       │
+└──────────────────────────────────────────────────────┴───────────────────────┘
+```
+
+- **Tools** above the map, as radio tiles: Pin (the default), Polygon, Rectangle and Circle. With a shape tool the cursor is a crosshair, a Verdigris cross marks the map's centre, and the drawing bar under the map says what to do next and offers the keyboard's buttons. The shape so far is dashed in Verdigris and follows the pointer; the points set are white dots, and the first corner of a polygon that can be closed is a larger filled one.
+- **Area fills let clicks through** in the editor, so a pin can go inside an area. An area is chosen by its label chip or from the list; the selected one has a Wax ring on its chip and a bolder outline.
+- **Edit handles** on the open area, above everything: white dots ringed in Verdigris at its corners (squares on a rectangle), smaller hollow ones in the middle of a polygon's edges, which add a corner when dragged, and a filled one on a circle's edge for its radius. The label chip moves the whole area. Every handle is a 24 px target.
+- **The side panel** lists pins and areas in two sections under one search ("Pins and areas on Surface"), with checkboxes for bulk changes to both. An area's panel mirrors a pin's, with a colour but no icon, "Create page from area" (a region), and the shape as numbers, the keyboard's way to edit it, including "Move by".
 
 ## Copy
 

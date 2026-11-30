@@ -2,7 +2,6 @@ import { useMutation, useQueryClient, useSuspenseQuery } from '@tanstack/react-q
 import { createFileRoute, redirect, useRouter } from '@tanstack/react-router'
 import { type FormEvent, useState } from 'react'
 import { useTranslation } from 'react-i18next'
-import { z } from 'zod'
 
 import { fetchClient, unwrap } from '@/api/client'
 import { meQueryOptions, setupStatusQueryOptions, startSession } from '@/api/session'
@@ -13,6 +12,7 @@ import { Input } from '@/components/ui/input'
 import { useErrorMessage } from '@/lib/errors'
 import { safeRedirect } from '@/lib/redirect'
 import { useDocumentTitle } from '@/lib/useDocumentTitle'
+import { z } from '@/lib/zod'
 
 export const Route = createFileRoute('/_auth/login')({
   validateSearch: z.object({ redirect: z.string().optional() }),

@@ -457,6 +457,220 @@
         ]
       }
     },
+    "/api/v1/areas/{id}": {
+      "delete": {
+        "tags": [
+          "maps"
+        ],
+        "summary": "Deletes an area.",
+        "operationId": "deleteArea",
+        "parameters": [
+          {
+            "name": "id",
+            "in": "path",
+            "description": "Area id",
+            "required": true,
+            "schema": {
+              "type": "string",
+              "format": "uuid"
+            }
+          },
+          {
+            "name": "X-View-As",
+            "in": "header",
+            "description": "DMs only: the id of an active player to view the wiki as. Requests become read-only.",
+            "required": false,
+            "schema": {
+              "type": "string",
+              "format": "uuid"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "description": "The changed map.",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/MapView"
+                }
+              }
+            }
+          },
+          "400": {
+            "description": "`X-View-As` was sent by someone who isn't a DM, or doesn't name an active player.",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorEnvelope"
+                }
+              }
+            }
+          },
+          "401": {
+            "description": "Not signed in, or the session has ended.",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorEnvelope"
+                }
+              }
+            }
+          },
+          "403": {
+            "description": "Only DMs change maps. Also: The request did not come from this site (its Origin doesn't match PUBLIC_URL), or a DM viewing as a player tried to change something (view-as is read-only).",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorEnvelope"
+                }
+              }
+            }
+          },
+          "404": {
+            "description": "No such area.",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorEnvelope"
+                }
+              }
+            }
+          }
+        },
+        "security": [
+          {
+            "session": []
+          }
+        ]
+      },
+      "patch": {
+        "tags": [
+          "maps"
+        ],
+        "summary": "Changes an area; send only what changes. A shape replaces the whole shape, and its kind may\nchange. Reveal is an audience change like any other.",
+        "operationId": "updateArea",
+        "parameters": [
+          {
+            "name": "id",
+            "in": "path",
+            "description": "Area id",
+            "required": true,
+            "schema": {
+              "type": "string",
+              "format": "uuid"
+            }
+          },
+          {
+            "name": "X-View-As",
+            "in": "header",
+            "description": "DMs only: the id of an active player to view the wiki as. Requests become read-only.",
+            "required": false,
+            "schema": {
+              "type": "string",
+              "format": "uuid"
+            }
+          }
+        ],
+        "requestBody": {
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/UpdateAreaRequest"
+              }
+            }
+          },
+          "required": true
+        },
+        "responses": {
+          "200": {
+            "description": "The changed map.",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/MapView"
+                }
+              }
+            }
+          },
+          "400": {
+            "description": "The request body is not valid JSON. Also: `X-View-As` was sent by someone who isn't a DM, or doesn't name an active player.",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorEnvelope"
+                }
+              }
+            }
+          },
+          "401": {
+            "description": "Not signed in, or the session has ended.",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorEnvelope"
+                }
+              }
+            }
+          },
+          "403": {
+            "description": "Only DMs change maps. Also: The request did not come from this site (its Origin doesn't match PUBLIC_URL), or a DM viewing as a player tried to change something (view-as is read-only).",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorEnvelope"
+                }
+              }
+            }
+          },
+          "404": {
+            "description": "No such area.",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorEnvelope"
+                }
+              }
+            }
+          },
+          "413": {
+            "description": "The request body is too large.",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorEnvelope"
+                }
+              }
+            }
+          },
+          "415": {
+            "description": "The request body is not JSON.",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorEnvelope"
+                }
+              }
+            }
+          },
+          "422": {
+            "description": "A field is missing, has the wrong type, or is invalid.",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorEnvelope"
+                }
+              }
+            }
+          }
+        },
+        "security": [
+          {
+            "session": []
+          }
+        ]
+      }
+    },
     "/api/v1/assets": {
       "get": {
         "tags": [
@@ -2289,7 +2503,7 @@
         "tags": [
           "maps"
         ],
-        "summary": "Deletes a floor or overlay with its image. A floor's pins go with it.",
+        "summary": "Deletes a floor or overlay with its image. A floor's pins and areas go with it.",
         "operationId": "deleteLayer",
         "parameters": [
           {
@@ -2805,7 +3019,7 @@
         "tags": [
           "maps"
         ],
-        "summary": "Deletes a map with its layers, groups, pins and images. Pins on other maps that led here lose\ntheir link; map fields naming it read as empty.",
+        "summary": "Deletes a map with its layers, groups, pins, areas and images. Pins and areas on other maps that\nled here lose their link; map fields naming it read as empty.",
         "operationId": "deleteMap",
         "parameters": [
           {
@@ -2961,6 +3175,260 @@
           },
           "404": {
             "description": "No such map.",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorEnvelope"
+                }
+              }
+            }
+          },
+          "413": {
+            "description": "The request body is too large.",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorEnvelope"
+                }
+              }
+            }
+          },
+          "415": {
+            "description": "The request body is not JSON.",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorEnvelope"
+                }
+              }
+            }
+          },
+          "422": {
+            "description": "A field is missing, has the wrong type, or is invalid.",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorEnvelope"
+                }
+              }
+            }
+          }
+        },
+        "security": [
+          {
+            "session": []
+          }
+        ]
+      }
+    },
+    "/api/v1/maps/{id}/areas": {
+      "post": {
+        "tags": [
+          "maps"
+        ],
+        "summary": "Adds an area: a polygon, a rectangle or a circle (ADR-134). The map needs its image first,\nsince areas lie on its pixels.",
+        "operationId": "createArea",
+        "parameters": [
+          {
+            "name": "id",
+            "in": "path",
+            "description": "Map id",
+            "required": true,
+            "schema": {
+              "type": "string",
+              "format": "uuid"
+            }
+          },
+          {
+            "name": "X-View-As",
+            "in": "header",
+            "description": "DMs only: the id of an active player to view the wiki as. Requests become read-only.",
+            "required": false,
+            "schema": {
+              "type": "string",
+              "format": "uuid"
+            }
+          }
+        ],
+        "requestBody": {
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/CreateAreaRequest"
+              }
+            }
+          },
+          "required": true
+        },
+        "responses": {
+          "201": {
+            "description": "The new part and the changed map.",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/MapPartCreated"
+                }
+              }
+            }
+          },
+          "400": {
+            "description": "The request body is not valid JSON. Also: `X-View-As` was sent by someone who isn't a DM, or doesn't name an active player.",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorEnvelope"
+                }
+              }
+            }
+          },
+          "401": {
+            "description": "Not signed in, or the session has ended.",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorEnvelope"
+                }
+              }
+            }
+          },
+          "403": {
+            "description": "Only DMs change maps. Also: The request did not come from this site (its Origin doesn't match PUBLIC_URL), or a DM viewing as a player tried to change something (view-as is read-only).",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorEnvelope"
+                }
+              }
+            }
+          },
+          "404": {
+            "description": "No such map.",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorEnvelope"
+                }
+              }
+            }
+          },
+          "413": {
+            "description": "The request body is too large.",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorEnvelope"
+                }
+              }
+            }
+          },
+          "415": {
+            "description": "The request body is not JSON.",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorEnvelope"
+                }
+              }
+            }
+          },
+          "422": {
+            "description": "A field is missing, has the wrong type, or is invalid.",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorEnvelope"
+                }
+              }
+            }
+          }
+        },
+        "security": [
+          {
+            "session": []
+          }
+        ]
+      },
+      "patch": {
+        "tags": [
+          "maps"
+        ],
+        "summary": "Changes many areas of a map at once: their group, their audience (bulk reveal), or both.",
+        "operationId": "updateAreas",
+        "parameters": [
+          {
+            "name": "id",
+            "in": "path",
+            "description": "Map id",
+            "required": true,
+            "schema": {
+              "type": "string",
+              "format": "uuid"
+            }
+          },
+          {
+            "name": "X-View-As",
+            "in": "header",
+            "description": "DMs only: the id of an active player to view the wiki as. Requests become read-only.",
+            "required": false,
+            "schema": {
+              "type": "string",
+              "format": "uuid"
+            }
+          }
+        ],
+        "requestBody": {
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/UpdateAreasRequest"
+              }
+            }
+          },
+          "required": true
+        },
+        "responses": {
+          "200": {
+            "description": "The changed map.",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/MapView"
+                }
+              }
+            }
+          },
+          "400": {
+            "description": "The request body is not valid JSON. Also: `X-View-As` was sent by someone who isn't a DM, or doesn't name an active player.",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorEnvelope"
+                }
+              }
+            }
+          },
+          "401": {
+            "description": "Not signed in, or the session has ended.",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorEnvelope"
+                }
+              }
+            }
+          },
+          "403": {
+            "description": "Only DMs change maps. Also: The request did not come from this site (its Origin doesn't match PUBLIC_URL), or a DM viewing as a player tried to change something (view-as is read-only).",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorEnvelope"
+                }
+              }
+            }
+          },
+          "404": {
+            "description": "No such map, or an area that isn't on it.",
             "content": {
               "application/json": {
                 "schema": {
@@ -4634,7 +5102,7 @@
         "tags": [
           "maps"
         ],
-        "summary": "Deletes a pin group. Its pins stay, ungrouped, with their audiences narrowed by the group's, so\ndeleting a group never shows a pin to anyone new (INV-3).",
+        "summary": "Deletes a pin group. Its pins and areas stay, ungrouped, with their audiences narrowed by the\ngroup's, so deleting a group never shows a pin or an area to anyone new (INV-3).",
         "operationId": "deletePinGroup",
         "parameters": [
           {
@@ -8925,6 +9393,261 @@
           }
         }
       },
+      "AreaDmView": {
+        "type": "object",
+        "description": "What only DMs see about an area: the same as for a pin.",
+        "required": [
+          "audience",
+          "effectiveAudience"
+        ],
+        "properties": {
+          "audience": {
+            "$ref": "#/components/schemas/Audience"
+          },
+          "effectiveAudience": {
+            "$ref": "#/components/schemas/Audience",
+            "description": "area ∩ group ∩ floor ∩ map ∩ universe."
+          },
+          "link": {
+            "oneOf": [
+              {
+                "type": "null"
+              },
+              {
+                "$ref": "#/components/schemas/PinLink",
+                "description": "The stored link, also when its target is hidden from players or in the trash."
+              }
+            ]
+          },
+          "linkStatus": {
+            "oneOf": [
+              {
+                "type": "null"
+              },
+              {
+                "$ref": "#/components/schemas/MentionStatus",
+                "description": "How the link's target looks from the area: narrower (some who see the area can't follow\nit), in the trash, or gone."
+              }
+            ]
+          },
+          "mentions": {
+            "type": "array",
+            "items": {
+              "$ref": "#/components/schemas/MentionStatusView"
+            },
+            "description": "Mentions in the description, with the same statuses."
+          }
+        }
+      },
+      "AreaPlacementView": {
+        "type": "object",
+        "description": "A visible area that links to a page, as that page lists it (\"On maps\").",
+        "required": [
+          "map",
+          "areaId",
+          "label"
+        ],
+        "properties": {
+          "map": {
+            "$ref": "#/components/schemas/MapLinkView"
+          },
+          "areaId": {
+            "type": "string",
+            "format": "uuid"
+          },
+          "label": {
+            "type": "string"
+          }
+        }
+      },
+      "AreaShape": {
+        "oneOf": [
+          {
+            "type": "object",
+            "description": "3–500 corners in drawing order, not all on one line; the last joins the first. It may cross\nitself (drawn even-odd).",
+            "required": [
+              "points",
+              "kind"
+            ],
+            "properties": {
+              "points": {
+                "type": "array",
+                "items": {
+                  "$ref": "#/components/schemas/MapPoint"
+                },
+                "maxItems": 500,
+                "minItems": 3
+              },
+              "kind": {
+                "type": "string",
+                "enum": [
+                  "polygon"
+                ]
+              }
+            }
+          },
+          {
+            "type": "object",
+            "description": "Axis-aligned: the top-left corner and the size, each side at least 1 px.",
+            "required": [
+              "x",
+              "y",
+              "width",
+              "height",
+              "kind"
+            ],
+            "properties": {
+              "x": {
+                "type": "number",
+                "format": "double"
+              },
+              "y": {
+                "type": "number",
+                "format": "double"
+              },
+              "width": {
+                "type": "number",
+                "format": "double"
+              },
+              "height": {
+                "type": "number",
+                "format": "double"
+              },
+              "kind": {
+                "type": "string",
+                "enum": [
+                  "rectangle"
+                ]
+              }
+            }
+          },
+          {
+            "type": "object",
+            "description": "The centre and the radius, at least 0.5 px; the whole circle lies on the image.",
+            "required": [
+              "x",
+              "y",
+              "radius",
+              "kind"
+            ],
+            "properties": {
+              "x": {
+                "type": "number",
+                "format": "double"
+              },
+              "y": {
+                "type": "number",
+                "format": "double"
+              },
+              "radius": {
+                "type": "number",
+                "format": "double"
+              },
+              "kind": {
+                "type": "string",
+                "enum": [
+                  "circle"
+                ]
+              }
+            }
+          }
+        ],
+        "description": "The outline of an area (ADR-134), in base-image pixels with the origin at the top left. The\nwhole shape lies on the image, and its bounding box is at least 1 px wide and 1 px high."
+      },
+      "AreaView": {
+        "type": "object",
+        "description": "An area the viewer can see (ADR-134): a part of the map drawn as a polygon, a rectangle or a\ncircle, which behaves like a pin.",
+        "required": [
+          "id",
+          "shape",
+          "label",
+          "showLabel"
+        ],
+        "properties": {
+          "id": {
+            "type": "string",
+            "format": "uuid"
+          },
+          "shape": {
+            "$ref": "#/components/schemas/AreaShape"
+          },
+          "label": {
+            "type": "string"
+          },
+          "showLabel": {
+            "type": "boolean"
+          },
+          "color": {
+            "oneOf": [
+              {
+                "type": "null"
+              },
+              {
+                "$ref": "#/components/schemas/PinColor",
+                "description": "Absent: the group's, or the default."
+              }
+            ]
+          },
+          "description": {
+            "oneOf": [
+              {
+                "type": "null"
+              },
+              {
+                "$ref": "#/components/schemas/RichTextDoc"
+              }
+            ]
+          },
+          "floorId": {
+            "type": [
+              "string",
+              "null"
+            ],
+            "format": "uuid",
+            "description": "The floor it lies on; absent: the base image."
+          },
+          "groupId": {
+            "type": [
+              "string",
+              "null"
+            ],
+            "format": "uuid",
+            "description": "Its pin group, whose legend toggle shows and hides it too."
+          },
+          "linkPage": {
+            "oneOf": [
+              {
+                "type": "null"
+              },
+              {
+                "$ref": "#/components/schemas/MentionTargetView",
+                "description": "The linked page, while the viewer can see it (also for the hover card)."
+              }
+            ]
+          },
+          "linkMap": {
+            "oneOf": [
+              {
+                "type": "null"
+              },
+              {
+                "$ref": "#/components/schemas/MapLinkView",
+                "description": "The linked map, while the viewer can see it."
+              }
+            ]
+          },
+          "dm": {
+            "oneOf": [
+              {
+                "type": "null"
+              },
+              {
+                "$ref": "#/components/schemas/AreaDmView"
+              }
+            ]
+          }
+        }
+      },
       "AssetVariant": {
         "type": "string",
         "description": "The two files kept for every asset.",
@@ -9475,6 +10198,88 @@
           }
         ],
         "description": "A chosen option: one of the field's option keys, or (for fields that allow it) a free value."
+      },
+      "CreateAreaRequest": {
+        "type": "object",
+        "required": [
+          "shape",
+          "label"
+        ],
+        "properties": {
+          "shape": {
+            "$ref": "#/components/schemas/AreaShape",
+            "description": "Base-image pixels, origin top-left; the whole shape lies on the base image."
+          },
+          "label": {
+            "type": "string"
+          },
+          "showLabel": {
+            "type": [
+              "boolean",
+              "null"
+            ],
+            "description": "Defaults to on."
+          },
+          "color": {
+            "oneOf": [
+              {
+                "type": "null"
+              },
+              {
+                "$ref": "#/components/schemas/PinColor",
+                "description": "Absent: the group's, or the default."
+              }
+            ]
+          },
+          "description": {
+            "oneOf": [
+              {
+                "type": "null"
+              },
+              {
+                "$ref": "#/components/schemas/RichTextDoc",
+                "description": "TipTap JSON: paragraphs, emphasis, links and page mentions (SPEC §8)."
+              }
+            ]
+          },
+          "link": {
+            "oneOf": [
+              {
+                "type": "null"
+              },
+              {
+                "$ref": "#/components/schemas/PinLink"
+              }
+            ]
+          },
+          "floorId": {
+            "type": [
+              "string",
+              "null"
+            ],
+            "format": "uuid",
+            "description": "A floor of this map; absent: the base image."
+          },
+          "groupId": {
+            "type": [
+              "string",
+              "null"
+            ],
+            "format": "uuid"
+          },
+          "audience": {
+            "oneOf": [
+              {
+                "type": "null"
+              },
+              {
+                "$ref": "#/components/schemas/Audience",
+                "description": "Defaults to DM-only (INV-6)."
+              }
+            ]
+          }
+        },
+        "additionalProperties": false
       },
       "CreateInviteRequest": {
         "type": "object",
@@ -10088,6 +10893,13 @@
               "$ref": "#/components/schemas/PinPlacementView"
             },
             "description": "Visible pins linking to the page (\"On maps\"), by map and label."
+          },
+          "areas": {
+            "type": "array",
+            "items": {
+              "$ref": "#/components/schemas/AreaPlacementView"
+            },
+            "description": "Visible areas linking to the page (\"On maps\"), by map and label."
           }
         }
       },
@@ -10205,12 +11017,14 @@
               "invalid_opacity",
               "invalid_scale",
               "invalid_view",
+              "invalid_shape",
               "invalid_depicts",
               "invalid_floor",
               "invalid_group",
               "invalid_link",
               "invalid_order",
               "invalid_pin_selection",
+              "invalid_area_selection",
               "map_has_no_image",
               "unknown_map",
               "map_image_too_large",
@@ -10488,12 +11302,15 @@
           }
         }
       },
-      "GatedMap": {
+      "GatedMaps": {
         "type": "object",
-        "description": "A gated map.",
+        "description": "Gated maps in the order the DM chose; the first is the main map.",
         "properties": {
           "value": {
-            "$ref": "#/components/schemas/MapRef",
+            "type": "array",
+            "items": {
+              "$ref": "#/components/schemas/MapRef"
+            },
             "description": "Absent: the field is empty, or hidden from the viewer."
           },
           "audience": {
@@ -11029,6 +11846,7 @@
           "layer",
           "group",
           "pin",
+          "area",
           "secretBlock"
         ]
       },
@@ -11054,7 +11872,7 @@
               "string",
               "null"
             ],
-            "description": "The layer's or group's name, the pin's label, or the secret block's label."
+            "description": "The layer's or group's name, the pin's or area's label, or the secret block's label."
           },
           "excerpt": {
             "type": [
@@ -11136,7 +11954,7 @@
       },
       "MapPartCreated": {
         "type": "object",
-        "description": "The reply to adding a layer, group or pin: its id, and the map as the DM now sees it.",
+        "description": "The reply to adding a layer, group, pin or area: its id, and the map as the DM now sees it.",
         "required": [
           "id",
           "map"
@@ -11151,10 +11969,29 @@
           }
         }
       },
+      "MapPoint": {
+        "type": "object",
+        "description": "A point in base-image pixels, origin top-left.",
+        "required": [
+          "x",
+          "y"
+        ],
+        "properties": {
+          "x": {
+            "type": "number",
+            "format": "double"
+          },
+          "y": {
+            "type": "number",
+            "format": "double"
+          }
+        },
+        "additionalProperties": false
+      },
       "MapRef": {
         "type": "string",
         "format": "uuid",
-        "description": "A map named in a sheet field. Players get it only while they can see the map; a hidden or\ndeleted map reads as an empty field (INV-4)."
+        "description": "A map named in a sheet field's list. Players get only the maps they can see, in the DM's order;\nhidden and deleted maps are left out, and a list with none left reads as an empty field (INV-4)."
       },
       "MapScale": {
         "type": "object",
@@ -11321,6 +12158,13 @@
             "items": {
               "$ref": "#/components/schemas/PinView"
             }
+          },
+          "areas": {
+            "type": "array",
+            "items": {
+              "$ref": "#/components/schemas/AreaView"
+            },
+            "description": "Areas the viewer can see, by id (the web app picks the drawing order)."
           },
           "mentions": {
             "type": "array",
@@ -13359,7 +14203,7 @@
             "$ref": "#/components/schemas/GatedDate"
           },
           "mainMap": {
-            "$ref": "#/components/schemas/GatedMap"
+            "$ref": "#/components/schemas/GatedMaps"
           }
         },
         "additionalProperties": false
@@ -14219,7 +15063,7 @@
             "$ref": "#/components/schemas/GatedFixedChoice"
           },
           "mainMap": {
-            "$ref": "#/components/schemas/GatedMap"
+            "$ref": "#/components/schemas/GatedMaps"
           }
         },
         "additionalProperties": false
@@ -14674,6 +15518,125 @@
         "properties": {
           "displayName": {
             "type": "string"
+          }
+        },
+        "additionalProperties": false
+      },
+      "UpdateAreaRequest": {
+        "type": "object",
+        "properties": {
+          "shape": {
+            "oneOf": [
+              {
+                "type": "null"
+              },
+              {
+                "$ref": "#/components/schemas/AreaShape",
+                "description": "Replaces the whole shape; its kind may change."
+              }
+            ]
+          },
+          "label": {
+            "type": [
+              "string",
+              "null"
+            ]
+          },
+          "showLabel": {
+            "type": [
+              "boolean",
+              "null"
+            ]
+          },
+          "color": {
+            "oneOf": [
+              {
+                "type": "null"
+              },
+              {
+                "$ref": "#/components/schemas/PinColor"
+              }
+            ]
+          },
+          "description": {
+            "oneOf": [
+              {
+                "type": "null"
+              },
+              {
+                "$ref": "#/components/schemas/RichTextDoc"
+              }
+            ]
+          },
+          "link": {
+            "oneOf": [
+              {
+                "type": "null"
+              },
+              {
+                "$ref": "#/components/schemas/PinLink"
+              }
+            ]
+          },
+          "floorId": {
+            "type": [
+              "string",
+              "null"
+            ],
+            "format": "uuid"
+          },
+          "groupId": {
+            "type": [
+              "string",
+              "null"
+            ],
+            "format": "uuid"
+          },
+          "audience": {
+            "oneOf": [
+              {
+                "type": "null"
+              },
+              {
+                "$ref": "#/components/schemas/Audience"
+              }
+            ]
+          }
+        },
+        "additionalProperties": false
+      },
+      "UpdateAreasRequest": {
+        "type": "object",
+        "required": [
+          "areaIds"
+        ],
+        "properties": {
+          "areaIds": {
+            "type": "array",
+            "items": {
+              "type": "string",
+              "format": "uuid"
+            },
+            "description": "Areas of this map (1–1000)."
+          },
+          "groupId": {
+            "type": [
+              "string",
+              "null"
+            ],
+            "format": "uuid",
+            "description": "Moves every area into this group; `null` ungroups them."
+          },
+          "audience": {
+            "oneOf": [
+              {
+                "type": "null"
+              },
+              {
+                "$ref": "#/components/schemas/Audience",
+                "description": "Sets every area's audience (bulk reveal)."
+              }
+            ]
           }
         },
         "additionalProperties": false
@@ -15352,7 +16315,7 @@
     },
     {
       "name": "maps",
-      "description": "Maps, their floors, overlays, pin groups and pins, and their image files."
+      "description": "Maps, their floors, overlays, pin groups, pins and areas, and their image files."
     },
     {
       "name": "admin",

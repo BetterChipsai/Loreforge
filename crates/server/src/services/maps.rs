@@ -58,21 +58,30 @@ pub async fn map_view(
         .into_iter()
         .map(repo::PinRow::into_record)
         .collect::<Result<Vec<_>, _>>()?;
+    let areas = repo::areas(&mut *conn, &key, id)
+        .await?
+        .into_iter()
+        .map(repo::AreaRow::into_record)
+        .collect::<Result<Vec<_>, _>>()?;
     let images = repo::images(&mut *conn, &key, id)
         .await?
         .into_iter()
         .map(repo::ImageRow::into_record)
         .collect::<Result<Vec<_>, _>>()?;
 
-    // Pages the map names: what it depicts, pin links, and mentions in every description (hidden
-    // ones too: the projector decides).
+    // Pages the map names: what it depicts, pin and area links, and mentions in every description
+    // (hidden ones too: the projector decides).
     let mut page_ids: BTreeSet<Uuid> = map.depicts.into_iter().collect();
     if let Some(description) = &map.description {
         page_ids.extend(mentioned_pages(description));
     }
     let mut map_ids: BTreeSet<Uuid> = BTreeSet::new();
-    for pin in &pins {
-        match pin.link {
+    let parts = pins
+        .iter()
+        .map(|pin| (pin.link, pin.description.as_ref()))
+        .chain(areas.iter().map(|area| (area.link, area.description.as_ref())));
+    for (link, description) in parts {
+        match link {
             Some(PinLink::Page(page)) => {
                 page_ids.insert(page);
             }
@@ -81,7 +90,7 @@ pub async fn map_view(
             }
             None => {}
         }
-        if let Some(description) = &pin.description {
+        if let Some(description) = description {
             page_ids.extend(mentioned_pages(description));
         }
     }
@@ -104,6 +113,7 @@ pub async fn map_view(
         layers: &layers,
         groups: &groups,
         pins: &pins,
+        areas: &areas,
         pages: &pages,
         maps: &maps,
         progress: &progress,

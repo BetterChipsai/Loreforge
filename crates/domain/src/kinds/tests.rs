@@ -363,9 +363,17 @@ fn arb_value(field: &'static FieldMeta) -> BoxedStrategy<Value> {
         FieldType::Accounts => prop::sample::subsequence(vec![PLAYER_A, PLAYER_B], 1..=2)
             .prop_map(|ids| json!(ids))
             .boxed(),
-        FieldType::Map => prop::sample::select(vec![Uuid::from_u128(0x3a9), Uuid::from_u128(0x3aa)])
-            .prop_map(|id| json!(id))
-            .boxed(),
+        // Repeats included, so the de-duplication runs too.
+        FieldType::Maps => prop::collection::vec(
+            prop::sample::select(vec![
+                Uuid::from_u128(0x3a9),
+                Uuid::from_u128(0x3aa),
+                Uuid::from_u128(0x3ab),
+            ]),
+            1..4,
+        )
+        .prop_map(|ids| json!(ids))
+        .boxed(),
     }
 }
 
@@ -640,6 +648,21 @@ proptest! {
         // Validation is idempotent: re-saving a stored sheet changes nothing.
         let again = serde_json::to_value(&sheet).unwrap();
         prop_assert_eq!(&Sheet::parse(kind, again).unwrap(), &sheet);
+    }
+
+    /// The page hash's canonical form is injective only while no sheet serializes a `mainMap`
+    /// value as a bare string (ADR-137): format 2 writes a list there, also for one map, in what
+    /// is stored and in every viewer's projection.
+    #[test]
+    fn no_sheet_writes_a_bare_map_id((kind, json, page) in arb_case()) {
+        let sheet = Sheet::parse(kind, json).unwrap();
+        let bare = r#""mainMap":{"value":""#;
+        let stored = serde_json::to_string(&sheet).unwrap();
+        prop_assert!(!stored.contains(bare), "{}", stored);
+        for viewer in [dm(), player(PLAYER_A), player(PLAYER_B)] {
+            let projected = serde_json::to_string(&sheet.project(&viewer, &page, &AllVisible)).unwrap();
+            prop_assert!(!projected.contains(bare), "{}", projected);
+        }
     }
 
     #[test]
@@ -990,4 +1013,136 @@ fn player_ids_cover_audiences_and_accounts() {
     let sheet = Sheet::parse(PageKind::SessionLog, sheet).unwrap();
     assert_eq!(sheet.player_ids(), BTreeSet::from([PLAYER_A, PLAYER_B]));
     assert_eq!(sheet.accounts(), BTreeSet::from([PLAYER_B]));
+}
+
+/// A region's or a site's sheet as stored while its main map held one map id (format 1). Page
+/// rows, revision snapshots and backups hold sheets like these, so they must stay readable: they
+/// read as a list of that one map.
+#[test]
+fn stored_sheets_with_one_main_map_read_back() {
+    let map = Uuid::from_u128(0x300);
+    let stored = format!(
+        r#"{{"v":1,"data":{{"quickFacts":{{"mainMap":{{"value":"{map}","audience":{{"kind":"allPlayers"}}}}}}}}}}"#
+    );
+    for kind in [PageKind::Region, PageKind::Site] {
+        let sheet = Sheet::from_stored(kind, &stored).unwrap();
+        let slot = json!({"value": [map], "audience": {"kind": "allPlayers"}});
+        assert_eq!(
+            sheet,
+            Sheet::parse(kind, json!({"quickFacts": {"mainMap": slot}})).unwrap()
+        );
+        assert_eq!(sheet.maps(), BTreeSet::from([map]));
+        // Revision snapshots hold the same form with the kind beside it.
+        let mut snapshot: Value = serde_json::from_str(&stored).unwrap();
+        snapshot["kind"] = json!(kind.as_str());
+        let snapshot: StoredSheet = serde_json::from_value(snapshot).unwrap();
+        assert_eq!(snapshot.0, sheet);
+        let for_a = sheet.project(&player(PLAYER_A), &Audience::AllPlayers, &AllVisible);
+        assert_eq!(
+            serde_json::to_value(&for_a).unwrap()["quickFacts"]["mainMap"],
+            json!({"value": [map]})
+        );
+    }
+}
+
+/// Format 1 is upgraded where it differs and nowhere else; the current format is written back,
+/// and a format this server doesn't know stays unreadable.
+#[test]
+fn stored_sheets_of_format_1_read_as_one_map_lists() {
+    let map = Uuid::from_u128(0x300);
+    let v1 = |quick_facts: Value| json!({"v": 1, "data": {"quickFacts": quick_facts}}).to_string();
+    let main_map = |slot: Value| {
+        let stored = v1(json!({"mainMap": slot}));
+        Sheet::from_stored(PageKind::Region, &stored).unwrap()
+    };
+    let parsed =
+        |slot: Value| Sheet::parse(PageKind::Region, json!({"quickFacts": {"mainMap": slot}})).unwrap();
+    assert_eq!(main_map(json!({"value": map})), parsed(json!({"value": [map]})));
+    // An audience-only slot has nothing to upgrade.
+    let dm_only = json!({"audience": {"kind": "dm"}});
+    assert_eq!(main_map(dm_only.clone()), parsed(dm_only));
+    assert_eq!(
+        main_map(json!({"value": null})),
+        Sheet::empty(PageKind::Region).unwrap()
+    );
+    // Other fields and other kinds read as before.
+    let population = json!({"population": {"value": "2,400"}});
+    assert_eq!(
+        Sheet::from_stored(PageKind::Region, &v1(population.clone())).unwrap(),
+        Sheet::parse(PageKind::Region, json!({"quickFacts": population})).unwrap()
+    );
+    let character = json!({"v": 1, "data": {"quickFacts": {"age": {"value": "40"}}}}).to_string();
+    assert_eq!(
+        Sheet::from_stored(PageKind::Character, &character).unwrap(),
+        Sheet::parse(
+            PageKind::Character,
+            json!({"quickFacts": {"age": {"value": "40"}}})
+        )
+        .unwrap()
+    );
+    // A character never had a map field to upgrade.
+    let stray = json!({"v": 1, "data": {"quickFacts": {"mainMap": {"value": map}}}}).to_string();
+    assert!(Sheet::from_stored(PageKind::Character, &stray).is_err());
+    // Saved sheets are written in format 2, lists as they are.
+    let sheet = main_map(json!({"value": map}));
+    let stored: Value = serde_json::from_str(&sheet.to_stored()).unwrap();
+    assert_eq!(stored["v"], 2);
+    assert_eq!(stored["data"]["quickFacts"]["mainMap"], json!({"value": [map]}));
+    assert_eq!(
+        Sheet::from_stored(PageKind::Region, &sheet.to_stored()).unwrap(),
+        sheet
+    );
+    // Format 2 holds lists only, and unknown formats are errors.
+    let bare = json!({"v": 2, "data": {"quickFacts": {"mainMap": {"value": map}}}}).to_string();
+    assert!(Sheet::from_stored(PageKind::Region, &bare).is_err());
+    for version in [json!(0), json!(3), json!(null), json!("2")] {
+        let stored = json!({"v": version, "data": {}}).to_string();
+        assert!(
+            Sheet::from_stored(PageKind::Region, &stored).is_err(),
+            "{version}"
+        );
+    }
+}
+
+/// The API takes lists only: one bare id, the shape of format 1, is a malformed field.
+#[test]
+fn the_maps_field_takes_a_list_of_maps() {
+    let (first, second) = (Uuid::from_u128(0x301), Uuid::from_u128(0x302));
+    for kind in [PageKind::Region, PageKind::Site] {
+        let meta = kind_meta_of(kind)
+            .groups
+            .iter()
+            .find(|group| group.key == "quickFacts")
+            .and_then(|group| group.field("mainMap"))
+            .map(|(_, field)| *field)
+            .unwrap();
+        assert_eq!((meta.ty, meta.max), (FieldType::Maps, 10));
+        let sheet = Sheet::parse(
+            kind,
+            json!({"quickFacts": {"mainMap": {"value": [second, first, second]}}}),
+        )
+        .unwrap();
+        let stored: Value = serde_json::from_str(&sheet.to_stored()).unwrap();
+        assert_eq!(
+            stored["data"]["quickFacts"]["mainMap"]["value"],
+            json!([second, first])
+        );
+        assert_eq!(sheet.maps(), BTreeSet::from([first, second]));
+        assert!(matches!(
+            Sheet::parse(kind, json!({"quickFacts": {"mainMap": {"value": first}}})),
+            Err(SheetInputError::Shape {
+                at: Some(("quickFacts", "mainMap")),
+                ..
+            })
+        ));
+        let eleven: Vec<Uuid> = (0..11).map(|n| Uuid::from_u128(0x310 + n)).collect();
+        assert!(matches!(
+            Sheet::parse(kind, json!({"quickFacts": {"mainMap": {"value": eleven}}})),
+            Err(SheetInputError::Field(SheetError {
+                group: "quickFacts",
+                field: "mainMap",
+                error: FieldError::InvalidList,
+            }))
+        ));
+    }
 }

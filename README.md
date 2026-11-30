@@ -3,8 +3,8 @@
 A self-hosted, open-source campaign wiki for one tabletop group. The DM documents the world and the campaign, and every player sees exactly what the DM has revealed to them, down to a single paragraph.
 
 - **Pages** for characters, regions, sites, session logs and free-form articles. They have structured sheets, relations, mentions, revisions and a trash.
-- **Secrets at any level.** You can hide a whole universe, a page, a section, a single field, a paragraph, a relation or a map pin. Reveal it to all players or to some of them with one click.
-- **Maps** with floors, overlays, pin groups and deep links. Large maps are tiled.
+- **Secrets at any level.** You can hide a whole universe, a page, a section, a single field, a paragraph, a relation, or a map pin or area. Reveal it to all players or to some of them with one click.
+- **Maps** with floors, overlays, pin groups, areas and deep links. Large maps are tiled.
 - **Search and a "New for you" feed** for each player, built only from what that player can see.
 - **View as player**, so you can check what someone sees before the session.
 - **English and German**, dark and light themes, and phone-friendly.
@@ -72,7 +72,7 @@ All settings are environment variables. In Docker, set them in `.env` or in `doc
 | Variable | Default | Meaning |
 |---|---|---|
 | `PUBLIC_URL` | `http://localhost:8080` | The address people open. It's used for links and for the CSRF check. |
-| `DATA_DIR` | `./data` (`/data` in Docker) | Where the database, images and maps live. |
+| `DATA_DIR` | `./data` (`/data` in Docker) | Where the database, images and maps live. Keep it on a local disk, not a network share: the database and the lock that keeps a second server away need a local file system. |
 | `BIND_ADDR` | `127.0.0.1:8080` (`0.0.0.0:8080` in Docker) | The address and port the server listens on. |
 | `MAX_UPLOAD_MB` | `20` | Largest image upload. |
 | `MAX_MAP_UPLOAD_MB` | `200` | Largest map image upload. |
@@ -80,6 +80,8 @@ All settings are environment variables. In Docker, set them in `.env` or in `doc
 | `TRUSTED_PROXIES` | (none) | Comma-separated addresses of reverse proxies whose `X-Forwarded-For` is trusted. Prefer exact addresses to networks. |
 | `LOG_FORMAT` | `pretty` | `json` for machine-readable logs. |
 | `RUST_LOG` | `info` | Log level, e.g. `warn` or `info,loreforge_server=debug`. |
+
+When the server is asked to stop (`SIGTERM` or Ctrl+C), requests in flight get up to 10 seconds to finish, and closing takes up to 10 seconds more. `docker-compose.yml` therefore gives the container 30 seconds (`stop_grace_period`) before Docker kills it. With plain `docker run`, add `--stop-timeout 30`.
 
 ## Backups
 
@@ -126,7 +128,7 @@ The restore checks the archive and brings the database up to the current version
 
 ### Export
 
-**Admin → Backup & export → Download export** gives you the whole campaign as one JSON document. You can read it or move it to another tool. It contains every universe, page (with revisions), relation, tag, map, layer, pin group and pin as stored, plus the accounts' names and roles. Passwords, sessions and invite links are left out. Images and tiles are only in the backup.
+**Admin → Backup & export → Download export** gives you the whole campaign as one JSON document. You can read it or move it to another tool. It contains every universe, page (with revisions), relation, tag, map, layer, pin group, pin and area as stored, plus the accounts' names and roles. Passwords, sessions and invite links are left out. Images and tiles are only in the backup.
 
 ## Upgrades
 
@@ -247,6 +249,7 @@ docker run --rm -v loreforge_rag-pdfs:/v:ro -v "$PWD":/backup debian:trixie-slim
 - **The log warns about plain http.** Without HTTPS on an address other than `localhost`, session cookies can't be marked `Secure`, and anyone on the network path can read them. Serve over HTTPS (see above).
 - **On Windows, `docker compose exec loreforge rm /data/…` or the restore can't find the file.** Git Bash turns arguments that look like paths into Windows paths. Run the commands in PowerShell, or put `MSYS_NO_PATHCONV=1` in front of them.
 - **A big map upload fails.** Raise `MAX_MAP_UPLOAD_MB`, and also your proxy's body limit. Make sure the server has about 1 GB of free memory.
+- **The server stops with "another … server is already using the data directory".** Two servers, such as two containers on one volume, use the same `DATA_DIR`, and only one may at a time. Stop the other one, or give each its own data directory. Commands such as `loreforge backup` run beside the server and aren't affected, but `loreforge restore` refuses while a server uses the data directory.
 
 ## Development
 

@@ -35,7 +35,8 @@ rust-embed = { version = "8.12.0", features = ["mime-guess", "debug-embed"] }
 sqlx = { version = "0.9.0", default-features = false, features = ["runtime-tokio", "sqlite", "macros", "migrate", "uuid", "json", "time"] }
 
 serde = { version = "1.0.229", features = ["derive"] }
-serde_json = "1.0.151"
+# float_roundtrip: area shapes are stored as JSON text, and a stored f64 must read back exactly.
+serde_json = { version = "1.0.151", features = ["float_roundtrip"] }
 thiserror = "2.0.20"
 clap = { version = "4.6.7", features = ["derive", "env"] }
 tracing = "0.1.44"
@@ -64,9 +65,27 @@ proptest = "1.11.0"
 tar = { version = "0.4", default-features = false }
 tempfile = "3"
 http-body-util = "0.1"
-# The Sourcebooks gateway's client for the RAG service (feature `rag`): plain HTTP/1 on the internal
-# network, streamed bodies. No TLS, no system proxy, no cookies.
-reqwest = { version = "0.13.5", default-features = false, features = ["stream"] }
+# Unix error codes (`ENOLCK`, `EOPNOTSUPP`) for the serve lock; already in the tree through tempfile.
+# At least 1.1.6, which fixes RUSTSEC-2026-0486 (its xattr functions, unused here).
+rustix = { version = "1.1.6", default-features = false, features = ["std"] }
+# The one HTTP client (crates/server/src/net.rs): update checks over HTTPS, and the Sourcebooks
+# gateway's plain HTTP/1 to the RAG service. HTTP/1 only, streamed bodies, no cookies, no OS proxy
+# settings. TLS is rustls with ring and the webpki roots, handed in through
+# `tls_backend_preconfigured`: reqwest's own `rustls` feature means aws-lc (OpenSSL licence, refused
+# by deny.toml), and the image has no CA files for the platform verifier.
+reqwest = { version = "0.13.5", default-features = false, features = ["stream", "rustls-no-provider"] }
+rustls = { version = "0.23.46", default-features = false, features = ["ring", "std", "tls12"] }
+webpki-roots = "1.0.12"
+# Tests only: a throwaway certificate for a local HTTPS server (net.rs), made with ring.
+rcgen = { version = "0.14.10", default-features = false, features = ["crypto", "ring"] }
+# Signed releases (ADR-140): minisign signatures checked by a crate with no dependencies of its own
+# (legacy signatures refused), and release versions compared as SemVer.
+minisign-verify = "0.3.0"
+semver = "1.0.28"
+# Signing release manifests: tests with throwaway keys, and later the release tooling.
+minisign = "0.10.0"
+# Tests only: a legacy (not prehashed) minisign signature, which the minisign crate no longer makes.
+ring = "0.17.14"
 
 [workspace.lints.rust]
 unsafe_code = "forbid"

@@ -20,6 +20,11 @@
     "results_one": "{{count}} Pin gefunden",
     "results_other": "{{count}} Pins gefunden",
     "none": "Kein Pin passt zu „{{query}}“. Versuch es mit einem kürzeren oder anderen Namen.",
+    "labelAll": "Pin oder Gebiet finden",
+    "placeholderAll": "Pin oder Gebiet finden …",
+    "resultsAll_one": "{{count}} Treffer",
+    "resultsAll_other": "{{count}} Treffer",
+    "noneAll": "Nichts passt zu „{{query}}“. Versuch es mit einem kürzeren oder anderen Namen.",
     "more": "Hier stehen die ersten {{shown}}. Gib mehr vom Namen ein, um die Suche einzugrenzen."
   },
   "legend": {
@@ -28,7 +33,7 @@
     "close": "Legende schließen",
     "floors": "Ebenen",
     "overlays": "Überlagerungen",
-    "groups": "Pin-Gruppen",
+    "groups": "Gruppen",
     "unavailable": "Noch kein Bild",
     "sealed": "Nicht alle Spieler sehen das",
     "about": "Über diese Karte",
@@ -39,11 +44,23 @@
     "maps": "Karten",
     "onMaps": "Auf Karten",
     "pinOnMap": "{{label}} auf {{map}}",
+    "areaOnMap": "{{label}} (Gebiet) auf {{map}}",
     "showOnMap": "Auf der Karte zeigen"
   },
   "field": {
     "unavailable": "Karte nicht verfügbar",
     "loading": "Karten werden geladen …",
-    "noMaps": "Dieses Universum hat noch keine Karten. Lege unter „Karten“ eine an und wähle sie dann hier."
+    "noMaps": "Dieses Universum hat noch keine Karten. Lege unter „Karten“ eine an und wähle sie dann hier.",
+    "add": "Karte hinzufügen",
+    "addLabel": "Hinzuzufügende Karte",
+    "main": "Hauptkarte",
+    "full": "Du kannst bis zu {{max}} Karten angeben.",
+    "allListed": "Alle Karten dieses Universums sind angegeben."
+  },
+  "place": {
+    "onMap": "auf {{map}}",
+    "openMap": "{{map}} öffnen",
+    "notMarked": "Noch auf keiner Karte markiert.",
+    "markOn": "Auf {{map}} markieren"
   }
 }

@@ -1,0 +1,12 @@
+{
+  "db_name": "SQLite",
+  "query": "UPDATE map_areas SET shape = ? WHERE id = ?",
+  "describe": {
+    "columns": [],
+    "parameters": {
+      "Right": 2
+    },
+    "nullable": []
+  },
+  "hash": "4e6b9a0a20dcb4e285ec09364e87eeccb15a0ff63957621abbc6e88c6694889e"
+}

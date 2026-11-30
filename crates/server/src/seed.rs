@@ -44,7 +44,7 @@ pub async fn seed_demo(config: Config, args: SeedDemoArgs) -> Result<(), Command
     } else {
         None
     };
-    let db = Db::open(&config.database_path()).await?;
+    let db = crate::commands::open_for_command(&config).await?;
     let result = if args.perf {
         seed_perf(&db, &config, password).await
     } else {
@@ -74,12 +74,13 @@ pub async fn seed_perf(db: &Db, config: &Config, password: Option<String>) -> Re
     client.state.derive.drain(db).await.map_err(CommandError::from)?;
 
     let mut out = format!(
-        "Seeded the performance world: {} pages, {} relations and {} maps with {} pins.\n\
+        "Seeded the performance world: {} pages, {} relations and {} maps with {} pins and {} areas.\n\
          Accounts: {} (DM); {} to {} (players).\n",
         counts.pages,
         counts.relations,
         counts.maps,
         counts.pins,
+        counts.areas,
         perf::DM,
         perf::player_name(1),
         perf::player_name(perf::PLAYERS),
@@ -154,9 +155,16 @@ pub async fn seed(db: &Db, config: &Config, password: Option<String>) -> Result<
     client.state.derive.drain(db).await.map_err(CommandError::from)?;
 
     let mut out = format!(
-        "Seeded the demo campaign: {} universes, {} pages, {} relations, {} images and {} maps with {} pins.\n\
+        "Seeded the demo campaign: {} universes, {} pages, {} relations, {} images and {} maps with {} pins \
+         and {} areas.\n\
          Accounts: gamemaster (DM); mira, tobin and sela (players).\n",
-        counts.universes, counts.pages, counts.relations, counts.images, counts.maps, counts.pins
+        counts.universes,
+        counts.pages,
+        counts.relations,
+        counts.images,
+        counts.maps,
+        counts.pins,
+        counts.areas
     );
     if shared {
         out.push_str("Every demo account uses the password you entered.");
@@ -185,6 +193,7 @@ struct Counts {
     images: usize,
     maps: usize,
     pins: usize,
+    areas: usize,
 }
 
 /// Requests to the in-process API, as a browser on `PUBLIC_URL` would send them.
@@ -452,10 +461,12 @@ impl Builder<'_> {
         self.client.id("/api/v1/maps", body).await
     }
 
-    /// Adds a layer, group or pin (`part` is `layers`, `groups` or `pins`).
+    /// Adds a layer, group, pin or area (`part` is `layers`, `groups`, `pins` or `areas`).
     async fn map_part(&mut self, map: Uuid, part: &str, body: Value) -> Result<Uuid, CommandError> {
-        if part == "pins" {
-            self.counts.pins += 1;
+        match part {
+            "pins" => self.counts.pins += 1,
+            "areas" => self.counts.areas += 1,
+            _ => {}
         }
         self.client.id(&format!("/api/v1/maps/{map}/{part}"), body).await
     }
@@ -1089,7 +1100,8 @@ struct Places {
 }
 
 /// Two maps (SPEC §8): the Ember Reach, large enough to be tiled, with towns, rumours for Mira and
-/// the DM's notes; and the Gilded Goose's floor plan, whose cellar only the DM sees.
+/// the DM's notes, and four areas (ADR-134); and the Gilded Goose's floor plan, whose cellar only
+/// the DM sees.
 async fn maps(b: &mut Builder<'_>, places: Places, mira: Uuid) -> Result<(), CommandError> {
     use Part::{Mention, Text};
     let Places {
@@ -1224,15 +1236,61 @@ async fn maps(b: &mut Builder<'_>, places: Places, mira: Uuid) -> Result<(), Com
     ] {
         b.map_part(reach_map, "pins", pin).await?;
     }
+    // Areas (ADR-134): the forest only Mira has heard of (open itself, but in her Rumours group);
+    // the port, whose pin already names it; marshes with no link, which open a popover; and a
+    // temple only the DM knows of. The port's circle reaches from its pin towards the coast: its
+    // centre, where the label chip sits, lies well off the pin, which would otherwise cover it.
+    let polygon = |points: &[(u32, u32)]| {
+        let points: Vec<Value> = points.iter().map(|(x, y)| json!({"x": x, "y": y})).collect();
+        json!({"kind": "polygon", "points": points})
+    };
+    let forest = polygon(&[
+        (2900, 820),
+        (3070, 700),
+        (3300, 730),
+        (3420, 860),
+        (3360, 1040),
+        (3180, 1150),
+        (2960, 1110),
+        (2850, 960),
+    ]);
+    // A crescent along the coast north of the port.
+    let marshes = polygon(&[
+        (2110, 380),
+        (2340, 550),
+        (2370, 660),
+        (2260, 820),
+        (2040, 960),
+        (1800, 1030),
+        (1880, 1130),
+        (2280, 1080),
+        (2560, 880),
+        (2640, 640),
+        (2500, 420),
+        (2240, 340),
+    ]);
+    for area in [
+        json!({"shape": forest, "label": "The Grimwood", "groupId": rumours, "link": {"page": grimwood},
+               "audience": everyone()}),
+        json!({"shape": {"kind": "circle", "x": 1910, "y": 1350, "radius": 190}, "label": "Port Emberly",
+               "showLabel": false, "groupId": towns, "link": {"page": port}, "audience": everyone()}),
+        json!({"shape": marshes, "label": "Salt marshes", "color": "moss", "audience": everyone(),
+               "description": doc(vec![text("Reed beds and tidal channels; the paths move with every tide.")])}),
+        json!({"shape": {"kind": "rectangle", "x": 1400, "y": 2400, "width": 440, "height": 240},
+               "label": "The drowned temple", "color": "wax", "audience": dm_only(),
+               "description": doc(vec![text("Off the southern cliffs; the Pale King's servants dive here.")])}),
+    ] {
+        b.map_part(reach_map, "areas", area).await?;
+    }
 
-    // The main map of the Reach, and the Goose's floor plan, in their sheets.
-    for (page, map) in [(reach, reach_map), (goose, goose_map)] {
+    // The maps of the Reach, and the Goose's floor plan followed by the map of the Reach around it.
+    for (page, maps) in [(reach, vec![reach_map]), (goose, vec![goose_map, reach_map])] {
         let view = b
             .client
             .send(Method::GET, &format!("/api/v1/pages/{page}"), None)
             .await?;
         let mut sheet = view["sheet"].clone();
-        sheet["quickFacts"]["mainMap"] = json!({"value": map});
+        sheet["quickFacts"]["mainMap"] = json!({"value": maps});
         b.client
             .send(
                 Method::PATCH,

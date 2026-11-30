@@ -380,3 +380,86 @@ describe('PageDisplay and view as player (ADR-068)', () => {
     expect(screen.queryByText('in the body')).not.toBeInTheDocument()
   })
 })
+
+describe('PageDisplay and the page’s place on its maps (ADR-138)', () => {
+  const reach = { id: 'm1', title: 'The Ember Reach' }
+  const dmMe = { id: 'dm', username: 'dm', displayName: 'DM', role: 'dm' as const }
+
+  /** A region listing the Ember Reach map, not marked on it; `dm` as a DM gets it, else as a player. */
+  function region(change: Partial<PageView> = {}, dm = true): PageView {
+    const base = page()
+    return {
+      ...base,
+      kind: 'region',
+      title: 'Grimwood',
+      body: null,
+      sheet: { kind: 'region', quickFacts: { mainMap: { value: ['m1'] } } } as unknown as PageView['sheet'],
+      maps: [reach],
+      dm: dm ? base.dm : null,
+      ...change,
+    }
+  }
+
+  /** The page's header: its title, subtitle, summary, tags and place on its maps. */
+  async function header(): Promise<HTMLElement> {
+    const title = await screen.findByRole('heading', { level: 1, name: 'Grimwood' })
+    const element = title.closest('header')
+    if (!element) throw new Error('the title is not in a header')
+    return element
+  }
+
+  it('puts "Show on map" in the header for whoever can see the place', async () => {
+    renderPage(
+      region({ derived: { areas: [{ map: reach, areaId: 'a1', label: 'Grimwood' }] } }, false),
+      undefined,
+      playerScope,
+    )
+    const link = within(await header()).getByRole('link', { name: 'Show on map' })
+    expect(link).toHaveAttribute('href', '/maps/m1?area=a1')
+    expect(link).toHaveAccessibleDescription('on The Ember Reach')
+  })
+
+  it('tells the DM the page isn’t marked yet, with a way to the map editor', async () => {
+    renderPage(region())
+    expect(await screen.findByText('Not marked on a map yet.')).toBeInTheDocument()
+    expect(screen.getByRole('link', { name: 'Mark it on The Ember Reach' })).toHaveAttribute(
+      'href',
+      '/maps/m1/edit',
+    )
+    // Without a place, the header opens the listed map.
+    expect(within(await header()).getByRole('link', { name: 'Open The Ember Reach' })).toHaveAttribute(
+      'href',
+      '/maps/m1',
+    )
+  })
+
+  it('never shows the hint to players', async () => {
+    renderPage(region({}, false), undefined, playerScope)
+    expect(await screen.findByRole('link', { name: 'Open The Ember Reach' })).toBeInTheDocument()
+    expect(screen.queryByText('Not marked on a map yet.')).not.toBeInTheDocument()
+  })
+
+  it('hides the hint while the DM views as a player, like every DM tool', async () => {
+    // Even a page still carrying the DM's view: under "View as" the scope is the player's.
+    renderPage(region(), undefined, scopeFor(dmMe, 'a'))
+    expect(await screen.findByRole('link', { name: 'Open The Ember Reach' })).toBeInTheDocument()
+    expect(screen.queryByText('Not marked on a map yet.')).not.toBeInTheDocument()
+    expect(screen.queryByRole('link', { name: 'Edit' })).not.toBeInTheDocument()
+  })
+
+  it('has no hint and no map link when the page names no map', async () => {
+    renderPage(region({ sheet: { kind: 'region' } as unknown as PageView['sheet'], maps: [] }))
+    expect(await screen.findByRole('link', { name: 'Edit' })).toBeInTheDocument()
+    expect(screen.queryByText('Not marked on a map yet.')).not.toBeInTheDocument()
+    expect(screen.queryByRole('link', { name: /^Open / })).not.toBeInTheDocument()
+  })
+
+  it('has no hint once the page is marked on a map', async () => {
+    renderPage(region({ derived: { pins: [{ map: reach, pinId: 'p1', label: 'Grimwood' }] } }))
+    expect(within(await header()).getByRole('link', { name: 'Show on map' })).toHaveAttribute(
+      'href',
+      '/maps/m1?pin=p1',
+    )
+    expect(screen.queryByText('Not marked on a map yet.')).not.toBeInTheDocument()
+  })
+})

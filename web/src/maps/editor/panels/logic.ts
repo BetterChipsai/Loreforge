@@ -49,6 +49,17 @@ export function pinsInGroup(map: MapView, groupId: string): number {
   return (map.pins ?? []).filter((pin) => pin.groupId === groupId).length
 }
 
+/** The areas lying on a floor (deleting the floor deletes them too). */
+export function areasOnFloor(map: MapView, layer: LayerView): number {
+  if (layer.kind !== 'floor') return 0
+  return (map.areas ?? []).filter((area) => area.floorId === layer.id).length
+}
+
+/** The areas in a group (they stay, ungrouped, when it is deleted). */
+export function areasInGroup(map: MapView, groupId: string): number {
+  return (map.areas ?? []).filter((area) => area.groupId === groupId).length
+}
+
 /** A decimal typed with a point or a comma ("0.5", "0,5"), or `null`. */
 export function parseDecimal(text: string): number | null {
   const normalized = text.trim().replace(',', '.')

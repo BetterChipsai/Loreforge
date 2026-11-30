@@ -39,6 +39,10 @@ pub enum Command {
     /// Print the page kinds' metadata as JSON (used to generate the web app's kind registry).
     #[command(hide = true)]
     KindsMeta,
+    /// Migrate and read a copy of the database, and print the result as one JSON line (run by an
+    /// update on the release it is about to start).
+    #[command(hide = true)]
+    Preflight(PreflightArgs),
     /// Fill an empty instance with a demo campaign and demo accounts (development builds only).
     /// Prints one-time sign-in links, or gives every account the password from stdin.
     #[cfg(feature = "dev-tools")]
@@ -73,7 +77,7 @@ pub struct SeedDemoArgs {
     #[arg(long)]
     pub password_stdin: bool,
     /// Seed the large world for the performance check instead: 5,000 pages, 10 players and 3 maps
-    /// with 500 pins each.
+    /// with 500 pins and 40 areas each.
     #[arg(long)]
     pub perf: bool,
 }
@@ -84,6 +88,13 @@ pub struct BackupArgs {
     /// DATA_DIR/backups.
     #[arg(long, short)]
     pub output: Option<std::path::PathBuf>,
+}
+
+#[derive(Debug, Args)]
+pub struct PreflightArgs {
+    /// The database file to migrate and read: a copy, since it is changed in place.
+    #[arg(long)]
+    pub database: std::path::PathBuf,
 }
 
 #[derive(Debug, Args)]

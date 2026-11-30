@@ -1,7 +1,8 @@
 //! `seed-demo --perf` (SPEC §12 M8; ADR-131): the world for the performance check. 5,000 pages,
-//! 10 players and 3 maps with 500 pins each, with the audience mix of a real campaign: most pages
-//! open to everyone, some to a few players, some DM-only, secret blocks, mentions and relations.
-//! Built through the API like the demo campaign, from a fixed seed, so every run is the same.
+//! 10 players and 3 maps with 500 pins and 40 areas each (ADR-134), with the audience mix of a real
+//! campaign: most pages open to everyone, some to a few players, some DM-only, secret blocks,
+//! mentions and relations. Built through the API like the demo campaign, from a fixed seed, so
+//! every run is the same.
 
 use std::collections::HashMap;
 
@@ -27,6 +28,8 @@ pub(super) const PAGES: usize = 5_000;
 const MAPS: usize = 3;
 const GROUPS_PER_MAP: usize = 5;
 pub(super) const PINS_PER_MAP: usize = 500;
+/// A mix of polygons, rectangles and circles (ADR-134).
+const AREAS_PER_MAP: usize = 40;
 /// Map images above 4096 px are tiled (ADR-111), so the check covers real tiles.
 const MAP_SIZE: (u32, u32) = (6_000, 4_000);
 
@@ -54,6 +57,10 @@ impl Dice {
     }
     fn pick<'a, T>(&mut self, items: &'a [T]) -> &'a T {
         &items[self.below(items.len())]
+    }
+    /// A whole number in `low..=high`.
+    fn between(&mut self, low: usize, high: usize) -> usize {
+        low + self.below(high - low + 1)
     }
 }
 
@@ -134,6 +141,40 @@ fn some_players(dice: &mut Dice, players: &[Uuid]) -> Value {
     chosen.sort();
     chosen.dedup();
     only(&chosen)
+}
+
+/// An area's shape, cycling through polygons, rectangles and circles. Its centre lies at least
+/// 400 px inside the image and no point is more than 300 px from it, so every shape fits on the
+/// image. A polygon has 8–24 corners at increasing angles around the centre, 60–100 % of its
+/// radius away, so they never lie on one line.
+fn area_shape(dice: &mut Dice, n: usize) -> Value {
+    let (width, height) = (MAP_SIZE.0 as usize, MAP_SIZE.1 as usize);
+    let (x, y) = (dice.between(400, width - 400), dice.between(400, height - 400));
+    let radius = dice.between(80, 300);
+    match n % 3 {
+        0 => {
+            let corners = dice.between(8, 24);
+            let points: Vec<Value> = (0..corners)
+                .map(|corner| {
+                    let angle = std::f64::consts::TAU
+                        * (corner as f64 + 0.5 * dice.below(100) as f64 / 100.0)
+                        / corners as f64;
+                    let reach = radius as f64 * dice.between(60, 100) as f64 / 100.0;
+                    json!({
+                        "x": (x as f64 + reach * angle.cos()).round(),
+                        "y": (y as f64 + reach * angle.sin()).round(),
+                    })
+                })
+                .collect();
+            json!({"kind": "polygon", "points": points})
+        }
+        1 => {
+            let (half_width, half_height) = (radius, dice.between(80, 300));
+            json!({"kind": "rectangle", "x": x - half_width, "y": y - half_height,
+                   "width": 2 * half_width, "height": 2 * half_height})
+        }
+        _ => json!({"kind": "circle", "x": x, "y": y, "radius": radius}),
+    }
 }
 
 /// About 400 words in three to six paragraphs, mentioning two earlier pages, with a secret block
@@ -277,6 +318,8 @@ pub(super) async fn world(client: &Client, players: &[Uuid]) -> Result<Counts, C
     }
     tracing::info!("perf seed: relations created");
 
+    // Areas roll their own dice, so the pins and everything else stay as they were before areas.
+    let mut areas_dice = Dice(0xA4EA_5EED_2026_0134);
     for m in 0..MAPS {
         let depicts = by_kind["region"][m];
         let map = b
@@ -315,7 +358,39 @@ pub(super) async fn world(client: &Client, players: &[Uuid]) -> Result<Counts, C
             }
             b.map_part(map, "pins", pin).await?;
         }
+        for a in 0..AREAS_PER_MAP {
+            let mut area = json!({
+                "shape": area_shape(&mut areas_dice, a),
+                "label": format!("{} fields {a:02}", capitalized(areas_dice.pick(WORDS))),
+                "audience": audience(&mut areas_dice, players), "groupId": areas_dice.pick(&groups),
+            });
+            if areas_dice.chance(50) {
+                area["link"] = json!({"page": areas_dice.pick(&by_kind["site"])});
+            }
+            b.map_part(map, "areas", area).await?;
+        }
         tracing::info!(map = m + 1, "perf seed: map created");
     }
     Ok(b.counts)
+}
+
+#[cfg(test)]
+mod tests {
+    use loreforge_domain::maps::{AreaShape, parse_area_shape};
+
+    use super::{Dice, MAP_SIZE, area_shape};
+
+    /// Every generated shape passes the server's shape rule, so `seed-demo --perf` never stops on
+    /// a 422 (and a polygon keeps every corner).
+    #[test]
+    fn perf_areas_pass_the_shape_rule() {
+        let mut dice = Dice(0xA4EA_5EED_2026_0134);
+        for n in 0..3_000 {
+            let wire = area_shape(&mut dice, n);
+            let shape: AreaShape =
+                serde_json::from_value(wire.clone()).unwrap_or_else(|err| panic!("{err}: {wire}"));
+            let parsed = parse_area_shape(shape.clone(), MAP_SIZE.0, MAP_SIZE.1);
+            assert_eq!(parsed.as_ref().ok(), Some(&shape), "{wire}");
+        }
+    }
 }

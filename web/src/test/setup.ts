@@ -22,3 +22,13 @@ if (!window.matchMedia) {
 
 // jsdom logs "not implemented" for scrolling; the router restores scroll on navigation.
 window.scrollTo = () => undefined
+
+// Leaflet decides at import whether it can draw vectors (`Browser.svg`) by looking for
+// `createSVGRect`, which jsdom lacks: without it areas would have no renderer. Setup files run
+// before any test module imports Leaflet, so this takes effect.
+if (!('createSVGRect' in SVGSVGElement.prototype)) {
+  Object.defineProperty(SVGSVGElement.prototype, 'createSVGRect', {
+    configurable: true,
+    value: () => new DOMRect(),
+  })
+}

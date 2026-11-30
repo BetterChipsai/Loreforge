@@ -1,8 +1,11 @@
+import type { AreaShape, MapPoint } from '@/api/maps'
+
 /**
  * Base-image pixels ↔ Leaflet coordinates (SPEC §8: "one tested utility module"). Maps use
  * `CRS.Simple`: at zoom `nativeZoom` one image pixel is one screen pixel, and the pixel (x, y)
  * (origin top-left, y down) sits at `LatLng(-y / 2^nativeZoom, x / 2^nativeZoom)`. Every image of
- * a map (the base, its floors and overlays) is stretched to the base image's bounds.
+ * a map (the base, its floors and overlays) is stretched to the base image's bounds. Areas
+ * (ADR-134) are drawn from here too, so pins and shapes can never disagree on where a pixel is.
  */
 
 /** The coordinate space of a map: its base image's size and native zoom. */
@@ -45,6 +48,19 @@ export function clampPixel(space: MapSpace, x: number, y: number): { x: number; 
   }
 }
 
+/** A box in base-image pixels: its left, top, right and bottom edges. */
+export interface PixelBox {
+  minX: number
+  minY: number
+  maxX: number
+  maxY: number
+}
+
+/** Leaflet writes `-0` for the top edge; bounds compare equal to `imageBounds` without it. */
+function unsigned(value: number): number {
+  return value === 0 ? 0 : value
+}
+
 /** The image's bounds: from the bottom-left corner to the top-right one. */
 export function imageBounds(space: MapSpace): BoundsTuple {
   const s = scale(space)
@@ -52,6 +68,90 @@ export function imageBounds(space: MapSpace): BoundsTuple {
     [-space.height / s, 0],
     [0, space.width / s],
   ]
+}
+
+/** A box's bounds, south-west to north-east like `imageBounds`. */
+export function boxToBounds(space: MapSpace, box: PixelBox): BoundsTuple {
+  const [south, west] = toLatLng(space, box.minX, box.maxY)
+  const [north, east] = toLatLng(space, box.maxX, box.minY)
+  return [
+    [unsigned(south), unsigned(west)],
+    [unsigned(north), unsigned(east)],
+  ]
+}
+
+export function toLatLngs(space: MapSpace, points: readonly MapPoint[]): LatLngTuple[] {
+  return points.map((point) => toLatLng(space, point.x, point.y))
+}
+
+/**
+ * A circle's radius for `L.Circle`. Under `CRS.Simple` Leaflet measures it in longitude units
+ * (`Circle._project` subtracts it from the projected centre), and `toLatLng` divides x by
+ * 2^nativeZoom, so the radius is divided the same way: at the native zoom it is `r` screen pixels.
+ */
+export function toLeafletRadius(space: MapSpace, radius: number): number {
+  return radius / scale(space)
+}
+
+/**
+ * An area's shape as Leaflet draws it: polygons and rectangles as polygons (a rectangle's corners
+ * clockwise from the top left), circles as a centre and a radius.
+ */
+export type LeafletShape =
+  { kind: 'polygon'; positions: LatLngTuple[] } | { kind: 'circle'; centre: LatLngTuple; radius: number }
+
+export function leafletShape(space: MapSpace, shape: AreaShape): LeafletShape {
+  switch (shape.kind) {
+    case 'polygon':
+      return { kind: 'polygon', positions: toLatLngs(space, shape.points) }
+    case 'rectangle': {
+      const { x, y, width, height } = shape
+      return {
+        kind: 'polygon',
+        positions: [
+          toLatLng(space, x, y),
+          toLatLng(space, x + width, y),
+          toLatLng(space, x + width, y + height),
+          toLatLng(space, x, y + height),
+        ],
+      }
+    }
+    case 'circle':
+      return {
+        kind: 'circle',
+        centre: toLatLng(space, shape.x, shape.y),
+        radius: toLeafletRadius(space, shape.radius),
+      }
+  }
+}
+
+/**
+ * Where a map opens: a point in base-image pixels and a zoom relative to the native size (a pin,
+ * a default view), or a box to fit (an area).
+ */
+export type MapFocus = { x: number; y: number; zoom?: number } | { box: PixelBox }
+
+/** How the map gets to a focus: centred on a point, fitted to a box, or showing the whole image. */
+export type FocusPlan =
+  | { kind: 'view'; centre: LatLngTuple; zoom: number }
+  | { kind: 'fit'; bounds: BoundsTuple; maxZoom: number }
+  | { kind: 'whole' }
+
+/**
+ * The view a map opens on: the focus if there is one, else the map's default view, else the whole
+ * image. A box is fitted, never zoomed in past the native size, so a small area isn't blown up.
+ */
+export function focusPlan(
+  space: MapSpace,
+  focus: MapFocus | null | undefined,
+  defaultView: { x: number; y: number; zoom: number } | null | undefined,
+): FocusPlan {
+  if (focus && 'box' in focus) {
+    return { kind: 'fit', bounds: boxToBounds(space, focus.box), maxZoom: toLeafletZoom(space, 0) }
+  }
+  const view = focus ?? defaultView
+  if (!view) return { kind: 'whole' }
+  return { kind: 'view', centre: toLatLng(space, view.x, view.y), zoom: toLeafletZoom(space, view.zoom ?? 0) }
 }
 
 /** The Leaflet zoom for a zoom relative to the native size (0: one image pixel per screen pixel). */

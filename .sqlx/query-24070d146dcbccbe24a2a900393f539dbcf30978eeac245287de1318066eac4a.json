@@ -1,0 +1,170 @@
+{
+  "db_name": "SQLite",
+  "query": "SELECT id AS \"id: Uuid\", map_id AS \"map_id: Uuid\", shape, label, show_label AS \"show_label: bool\",\n                  color, description, link_page_id AS \"link_page_id?: Uuid\",\n                  link_map_id AS \"link_map_id?: Uuid\", floor_id AS \"floor_id?: Uuid\",\n                  group_id AS \"group_id?: Uuid\", audience_kind, audience_players\n           FROM map_areas WHERE id = ?",
+  "describe": {
+    "columns": [
+      {
+        "name": "id: Uuid",
+        "ordinal": 0,
+        "type_info": "Blob",
+        "origin": {
+          "Table": {
+            "table": "map_areas",
+            "name": "id"
+          }
+        }
+      },
+      {
+        "name": "map_id: Uuid",
+        "ordinal": 1,
+        "type_info": "Blob",
+        "origin": {
+          "Table": {
+            "table": "map_areas",
+            "name": "map_id"
+          }
+        }
+      },
+      {
+        "name": "shape",
+        "ordinal": 2,
+        "type_info": "Text",
+        "origin": {
+          "Table": {
+            "table": "map_areas",
+            "name": "shape"
+          }
+        }
+      },
+      {
+        "name": "label",
+        "ordinal": 3,
+        "type_info": "Text",
+        "origin": {
+          "Table": {
+            "table": "map_areas",
+            "name": "label"
+          }
+        }
+      },
+      {
+        "name": "show_label: bool",
+        "ordinal": 4,
+        "type_info": "Integer",
+        "origin": {
+          "Table": {
+            "table": "map_areas",
+            "name": "show_label"
+          }
+        }
+      },
+      {
+        "name": "color",
+        "ordinal": 5,
+        "type_info": "Text",
+        "origin": {
+          "Table": {
+            "table": "map_areas",
+            "name": "color"
+          }
+        }
+      },
+      {
+        "name": "description",
+        "ordinal": 6,
+        "type_info": "Text",
+        "origin": {
+          "Table": {
+            "table": "map_areas",
+            "name": "description"
+          }
+        }
+      },
+      {
+        "name": "link_page_id?: Uuid",
+        "ordinal": 7,
+        "type_info": "Blob",
+        "origin": {
+          "Table": {
+            "table": "map_areas",
+            "name": "link_page_id"
+          }
+        }
+      },
+      {
+        "name": "link_map_id?: Uuid",
+        "ordinal": 8,
+        "type_info": "Blob",
+        "origin": {
+          "Table": {
+            "table": "map_areas",
+            "name": "link_map_id"
+          }
+        }
+      },
+      {
+        "name": "floor_id?: Uuid",
+        "ordinal": 9,
+        "type_info": "Blob",
+        "origin": {
+          "Table": {
+            "table": "map_areas",
+            "name": "floor_id"
+          }
+        }
+      },
+      {
+        "name": "group_id?: Uuid",
+        "ordinal": 10,
+        "type_info": "Blob",
+        "origin": {
+          "Table": {
+            "table": "map_areas",
+            "name": "group_id"
+          }
+        }
+      },
+      {
+        "name": "audience_kind",
+        "ordinal": 11,
+        "type_info": "Text",
+        "origin": {
+          "Table": {
+            "table": "map_areas",
+            "name": "audience_kind"
+          }
+        }
+      },
+      {
+        "name": "audience_players",
+        "ordinal": 12,
+        "type_info": "Text",
+        "origin": {
+          "Table": {
+            "table": "map_areas",
+            "name": "audience_players"
+          }
+        }
+      }
+    ],
+    "parameters": {
+      "Right": 1
+    },
+    "nullable": [
+      false,
+      false,
+      false,
+      false,
+      false,
+      true,
+      true,
+      true,
+      true,
+      true,
+      true,
+      false,
+      true
+    ]
+  },
+  "hash": "24070d146dcbccbe24a2a900393f539dbcf30978eeac245287de1318066eac4a"
+}

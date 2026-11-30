@@ -6,7 +6,7 @@ import { useTranslation } from 'react-i18next'
 import { useMap } from 'react-leaflet'
 
 import { ApiRequestError } from '@/api/client'
-import { mapQuery, type MapView, type PinView } from '@/api/maps'
+import { type AreaView, mapQuery, type MapView, type PinView } from '@/api/maps'
 import { usePlayers } from '@/api/users'
 import { setViewAs, useViewerScope, type ViewerScope } from '@/api/viewer'
 import { SealLabel } from '@/components/audience'
@@ -18,31 +18,39 @@ import { cn } from '@/lib/cn'
 import { setCurrentUniverse } from '@/lib/currentUniverse'
 import { useErrorMessage } from '@/lib/errors'
 import { useDocumentTitle } from '@/lib/useDocumentTitle'
+import { type MapAnchor, markerOf, type Measurable } from '@/maps/anchors'
+import { drawOrder, stackKey } from '@/maps/areaGeometry'
+import { MapArea } from '@/maps/MapArea'
 import { MapCanvas } from '@/maps/MapCanvas'
-import { mapSpace, type MapSpace, toLatLng, toLeafletZoom } from '@/maps/mapCoords'
+import { boxToBounds, mapSpace, type MapSpace, toLatLng, toLeafletZoom } from '@/maps/mapCoords'
+import { isSealed, placeKey } from '@/maps/places'
 import { PinMarker } from '@/maps/PinMarker'
 
-import { floorsOf, hasLegend, visiblePins } from './legend'
+import { floorsOf, hasLegend, visibleParts } from './legend'
 import { MapLegend } from './MapLegend'
-import { pinTarget, wayBack } from './navigation'
-import { PinHoverCard, PinPopover } from './PinPopovers'
+import { partTarget, wayBack } from './navigation'
+import { PartHoverCard, PartPopover } from './PartPopovers'
 import { PinSearch } from './PinSearch'
 import { useMapViewer, type CentreRequest } from './useMapViewer'
 import { useMediaQuery } from './useMediaQuery'
 
 const NO_PINS: readonly PinView[] = []
+const NO_AREAS: readonly AreaView[] = []
 
 /**
- * A map for any viewer (SPEC §8, DESIGN.md "Map view"): `?pin=` opens centred on a pin, `?from=`
- * is the map a drill-down came from. Hidden and missing maps look the same (INV-4).
+ * A map for any viewer (SPEC §8, DESIGN.md "Map view"): `?pin=` opens centred on a pin, `?area=`
+ * fitted to an area (a visible pin wins), `?from=` is the map a drill-down came from. Hidden and
+ * missing maps look the same (INV-4), and so do hidden and missing pins and areas.
  */
 export function MapViewerPage({
   mapId,
   pin,
+  area,
   from,
 }: {
   mapId: string
   pin: string | null
+  area: string | null
   from: string | null
 }) {
   const { t } = useTranslation()
@@ -68,11 +76,19 @@ export function MapViewerPage({
     return <Alert tone="error">{toMessage(map.error).message}</Alert>
   }
   // One viewer per map: nothing (legend, highlight, popover) carries over to a drilled-down map.
-  return <MapViewer key={map.data.id} map={map.data} scope={scope} pinId={pin} from={from} />
+  return <MapViewer key={map.data.id} map={map.data} scope={scope} pinId={pin} areaId={area} from={from} />
 }
 
-interface AnchoredPin {
-  pin: PinView
+/** A pin or an area that opened its popover: where it points and where focus goes back. */
+interface OpenPart {
+  part: PinView | AreaView
+  anchor: Measurable
+  focus: HTMLElement
+}
+
+/** A pin or an area whose label the pointer is over. */
+interface HoveredPart {
+  part: PinView | AreaView
   element: HTMLElement
 }
 
@@ -80,11 +96,13 @@ function MapViewer({
   map,
   scope,
   pinId,
+  areaId,
   from,
 }: {
   map: MapView
   scope: ViewerScope
   pinId: string | null
+  areaId: string | null
   from: string | null
 }) {
   const { t } = useTranslation('mapViewer')
@@ -94,10 +112,20 @@ function MapViewer({
   const dm = scope.isDm ? (map.dm ?? undefined) : undefined
   const isDm = Boolean(dm)
   const { names } = usePlayers(isDm)
-  const viewer = useMapViewer(map, pinId)
+  const viewer = useMapViewer(map, pinId, areaId)
   const { legend, setFloor, setOverlay, setGroup, choose } = viewer
 
-  const space = useMemo(() => (map.image ? mapSpace(map.image) : null), [map.image])
+  // Keyed on the numbers, not the image object a refetch replaces: every pin and area reads it.
+  const width = map.image?.width
+  const height = map.image?.height
+  const nativeZoom = map.image?.nativeZoom
+  const space = useMemo(
+    () =>
+      width !== undefined && height !== undefined && nativeZoom !== undefined
+        ? mapSpace({ width, height, nativeZoom })
+        : null,
+    [width, height, nativeZoom],
+  )
   const groups = useMemo(() => new Map((map.groups ?? []).map((group) => [group.id, group])), [map.groups])
   const layers = map.layers
   const floorNames = useMemo(
@@ -106,28 +134,41 @@ function MapViewer({
   )
   const allPins = map.pins ?? NO_PINS
   const pins = useMemo(
-    () => visiblePins(allPins, legend.floorId, legend.groupIds, groups),
+    () => visibleParts(allPins, legend.floorId, legend.groupIds, groups),
     [allPins, legend.floorId, legend.groupIds, groups],
   )
+  // Largest first, so smaller areas inside larger ones lie on top and stay clickable; all of
+  // them under the pins (Leaflet's overlay pane is below its marker pane).
+  const allAreas = map.areas ?? NO_AREAS
+  const areas = useMemo(
+    () => drawOrder(visibleParts(allAreas, legend.floorId, legend.groupIds, groups)),
+    [allAreas, legend.floorId, legend.groupIds, groups],
+  )
+  const areaStack = stackKey(areas)
 
   // Handlers keep their identity, so hundreds of memoized pins don't redraw on every change.
-  const [popover, setPopover] = useState<AnchoredPin | null>(null)
-  const [hovered, setHovered] = useState<AnchoredPin | null>(null)
+  const [popover, setPopover] = useState<OpenPart | null>(null)
+  const [hovered, setHovered] = useState<HoveredPart | null>(null)
   const canHover = useMediaQuery('(hover: hover)')
   const mapId = map.id
-  const onActivate = useCallback(
-    (pin: PinView, element: HTMLElement) => {
-      const target = pinTarget(pin, mapId)
+  const activate = useCallback(
+    (part: PinView | AreaView, at: MapAnchor) => {
+      const target = partTarget(part, mapId)
       setHovered(null)
       if (target.kind === 'page') void navigate(target.href)
       else if (target.kind === 'map') void navigate(target.href)
-      else setPopover({ pin, element })
+      else setPopover({ part, anchor: at.anchor, focus: at.focus })
     },
     [mapId, navigate],
   )
-  const onHover = useCallback((pin: PinView, element: HTMLElement | null) => {
-    if (!pin.linkPage) return
-    setHovered((current) => (element ? { pin, element } : current?.pin.id === pin.id ? null : current))
+  const onActivatePin = useCallback(
+    (pin: PinView, element: HTMLElement) => activate(pin, { anchor: element, focus: markerOf(element) }),
+    [activate],
+  )
+  const onActivateArea = useCallback((area: AreaView, at: MapAnchor) => activate(area, at), [activate])
+  const onHover = useCallback((part: PinView | AreaView, element: HTMLElement | null) => {
+    if (!part.linkPage) return
+    setHovered((current) => (element ? { part, element } : current?.part.id === part.id ? null : current))
   }, [])
 
   const context = useMemo<RichTextContext>(
@@ -143,11 +184,11 @@ function MapViewer({
     }),
     [map.mentions, dm, names],
   )
-  const pinContext = (pin: PinView): RichTextContext => ({
+  const partContext = (part: PinView | AreaView): RichTextContext => ({
     mentions: map.mentions ?? [],
-    ...(pin.dm
+    ...(part.dm
       ? {
-          mentionStatus: new Map((pin.dm.mentions ?? []).map((mention) => [mention.pageId, mention.status])),
+          mentionStatus: new Map((part.dm.mentions ?? []).map((mention) => [mention.pageId, mention.status])),
           names,
         }
       : {}),
@@ -181,9 +222,10 @@ function MapViewer({
       <header className="flex flex-wrap items-center gap-x-6 gap-y-3">
         <h1 className="min-w-0 flex-1 basis-64 font-serif text-2xl font-semibold md:text-3xl">{map.title}</h1>
         <div className="flex w-full flex-wrap items-center gap-2 sm:w-auto">
-          {space && allPins.length ? (
+          {space && (allPins.length || allAreas.length) ? (
             <PinSearch
               pins={allPins}
+              areas={allAreas}
               floorNames={floorNames}
               onChoose={choose}
               className="min-w-0 flex-1 sm:w-72 sm:flex-none"
@@ -244,15 +286,28 @@ function MapViewer({
               className="isolate h-[calc(100dvh-16rem)] min-h-80 w-full overflow-hidden rounded-sm border border-line"
             >
               <CentreOn request={viewer.centre} space={space} />
+              {areas.map((area) => (
+                <MapArea
+                  key={area.id}
+                  area={area}
+                  group={area.groupId ? groups.get(area.groupId) : undefined}
+                  space={space}
+                  highlighted={placeKey('area', area.id) === viewer.highlight}
+                  sealed={isDm && isSealed(area)}
+                  onActivate={onActivateArea}
+                  onHover={canHover ? onHover : undefined}
+                  stack={areaStack}
+                />
+              ))}
               {pins.map((pin) => (
                 <PinMarker
                   key={pin.id}
                   pin={pin}
                   group={pin.groupId ? groups.get(pin.groupId) : undefined}
                   space={space}
-                  highlighted={pin.id === viewer.highlightId}
-                  sealed={isDm && Boolean(pin.dm) && pin.dm?.effectiveAudience.kind !== 'allPlayers'}
-                  onActivate={onActivate}
+                  highlighted={placeKey('pin', pin.id) === viewer.highlight}
+                  sealed={isDm && isSealed(pin)}
+                  onActivate={onActivatePin}
                   onHover={canHover ? onHover : undefined}
                 />
               ))}
@@ -312,18 +367,19 @@ function MapViewer({
       </div>
 
       {popover ? (
-        <PinPopover
-          key={popover.pin.id}
-          pin={popover.pin}
-          element={popover.element}
-          context={pinContext(popover.pin)}
+        <PartPopover
+          key={popover.part.id}
+          part={popover.part}
+          anchor={popover.anchor}
+          returnFocusTo={popover.focus}
+          context={partContext(popover.part)}
           onClose={() => setPopover(null)}
         />
       ) : null}
       {hovered && canHover ? (
-        <PinHoverCard
-          key={hovered.pin.id}
-          pin={hovered.pin}
+        <PartHoverCard
+          key={hovered.part.id}
+          part={hovered.part}
           element={hovered.element}
           onClose={() => setHovered(null)}
         />
@@ -332,7 +388,11 @@ function MapViewer({
   )
 }
 
-/** Centres the map on each pin chosen in the search, never zooming out to do it. */
+/**
+ * Shows each place chosen in the search: centres on a pin, never zooming out to do it; fits an
+ * area, zooming out as far as its box needs but never in past the native size (or the current
+ * zoom, if that is closer).
+ */
 function CentreOn({ request, space }: { request: CentreRequest | null; space: MapSpace }) {
   const leaflet = useMap()
   const reduced = useMediaQuery('(prefers-reduced-motion: reduce)')
@@ -344,7 +404,15 @@ function CentreOn({ request, space }: { request: CentreRequest | null; space: Ma
   useEffect(() => {
     if (!request) return
     const zoom = Math.max(leaflet.getZoom(), toLeafletZoom(space, 0))
-    leaflet.setView(toLatLng(space, request.x, request.y), zoom, { animate: animate.current })
+    if ('box' in request) {
+      leaflet.fitBounds(boxToBounds(space, request.box), {
+        padding: [48, 48],
+        maxZoom: zoom,
+        animate: animate.current,
+      })
+    } else {
+      leaflet.setView(toLatLng(space, request.x, request.y), zoom, { animate: animate.current })
+    }
   }, [leaflet, request, space])
   return null
 }

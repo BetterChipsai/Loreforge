@@ -8,7 +8,7 @@ import { beforeEach, describe, expect, it, vi } from 'vitest'
 import type { MapView } from '@/api/maps'
 import { ALL_PLAYERS, DM_ONLY } from '@/lib/audience'
 
-import { dmMap, group, pin } from './fixtures'
+import { area, dmMap, group, pin } from './fixtures'
 import { GroupsPanel } from './GroupsPanel'
 
 const api = vi.hoisted(() => ({
@@ -42,14 +42,14 @@ describe('GroupsPanel', () => {
 
   it('invites the first group when there is none', () => {
     renderPanel(dmMap())
-    expect(screen.getByText(/No pin groups yet/)).toBeInTheDocument()
+    expect(screen.getByText(/No groups yet/)).toBeInTheDocument()
   })
 
   it('adds a DM-only group with its colour and icon', async () => {
     const reply = dmMap({ groups: [towns] })
     api.createPinGroup.mockResolvedValue({ id: 'g1', map: reply })
     const { onChanged } = renderPanel(dmMap())
-    const form = screen.getByRole('form', { name: 'Add a pin group' })
+    const form = screen.getByRole('form', { name: 'Add a group' })
     await userEvent.type(within(form).getByRole('textbox', { name: 'Name' }), 'Towns')
     await userEvent.click(within(form).getByRole('radio', { name: 'Sea blue' }))
     await userEvent.click(within(form).getByRole('button', { name: 'Icon: Pin' }))
@@ -68,7 +68,7 @@ describe('GroupsPanel', () => {
 
   it('asks for a name before adding', async () => {
     renderPanel(dmMap())
-    const form = screen.getByRole('form', { name: 'Add a pin group' })
+    const form = screen.getByRole('form', { name: 'Add a group' })
     await userEvent.click(within(form).getByRole('button', { name: 'Add group' }))
     expect(within(form).getByText('Give the group a name.')).toBeInTheDocument()
     expect(within(form).getByRole('textbox', { name: 'Name' })).toHaveFocus()
@@ -151,5 +151,22 @@ describe('GroupsPanel', () => {
     await waitFor(() => expect(onChanged).toHaveBeenCalledWith(reply))
     expect(api.deletePinGroup).toHaveBeenCalledWith('g1')
     await waitFor(() => expect(screen.queryByRole('dialog')).toBeNull())
+  })
+
+  it('counts a group’s pins and areas, and keeps them when it is deleted', async () => {
+    renderPanel(
+      dmMap({
+        groups: [towns, rumours],
+        pins: [pin('p1', 'Emberfall', { groupId: 'g1' }), pin('p2', 'Hollow', { groupId: 'g1' })],
+        areas: [area('a1', 'Witchwood', { groupId: 'g1' }), area('a2', 'Marsh', { groupId: 'g2' })],
+      }),
+    )
+    expect(screen.getByRole('heading', { name: 'Groups' })).toBeInTheDocument()
+    expect(screen.getByText('2 pins and 1 area')).toBeInTheDocument()
+    expect(screen.getByText('1 area')).toBeInTheDocument()
+    await userEvent.click(screen.getByRole('button', { name: 'Delete Towns' }))
+    expect(screen.getByRole('dialog', { name: 'Delete Towns?' })).toHaveTextContent(
+      'Its pins and areas stay on the map without a group',
+    )
   })
 })

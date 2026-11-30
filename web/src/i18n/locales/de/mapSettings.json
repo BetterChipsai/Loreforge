@@ -9,8 +9,6 @@
   "name": "Name",
   "nameOf": "Name von {{name}}",
   "nameRequired": "Gib einen Namen ein. Mit Escape bleibt der alte.",
-  "moveUp": "{{name}} nach oben schieben",
-  "moveDown": "{{name}} nach unten schieben",
   "delete": "{{name}} löschen",
   "audienceOf": "Wer {{name}} sieht",
   "newMap": {
@@ -52,12 +50,12 @@
     "resetViewLabel": "Startansicht zurücksetzen",
     "noCurrentView": "Die Karte ist noch nicht zu sehen. Warte, bis ihr Bild erscheint, und versuch es dann noch einmal.",
     "audience": "Wer diese Karte sieht",
-    "audienceHint": "Ebenen, Überlagerungen, Pin-Gruppen und Pins sehen nie mehr Leute als die Karte selbst.",
+    "audienceHint": "Ebenen, Überlagerungen, Gruppen, Pins und Gebiete sehen nie mehr Leute als die Karte selbst.",
     "revealMap": "Karte allen Spielern zeigen",
     "danger": "Karte löschen",
     "delete": "Karte löschen",
     "deleteTitle": "{{title}} löschen?",
-    "deleteBody": "Die Karte wird endgültig gelöscht, mit ihren Ebenen, Überlagerungen, Pin-Gruppen, Pins und Bildern. Pins auf anderen Karten, die hierher führen, verlieren ihr Ziel. Das lässt sich nicht rückgängig machen."
+    "deleteBody": "Die Karte wird endgültig gelöscht, mit ihren Ebenen, Überlagerungen, Gruppen, Pins, Gebieten und Bildern. Pins und Gebiete auf anderen Karten, die hierher führen, verlieren ihr Ziel. Das lässt sich nicht rückgängig machen."
   },
   "layers": {
     "title": "Ebenen und Überlagerungen",
@@ -95,13 +93,16 @@
     "deleteOverlayBody": "Die Überlagerung und ihr Bild werden endgültig gelöscht. Das lässt sich nicht rückgängig machen.",
     "deleteFloorBody": "Die Ebene und ihr Bild werden endgültig gelöscht. Das lässt sich nicht rückgängig machen.",
     "deleteFloorPins_one": "Die Ebene und ihr Bild werden endgültig gelöscht, ebenso der Pin darauf. Das lässt sich nicht rückgängig machen.",
-    "deleteFloorPins_other": "Die Ebene und ihr Bild werden endgültig gelöscht, ebenso die {{count}} Pins darauf. Das lässt sich nicht rückgängig machen."
+    "deleteFloorPins_other": "Die Ebene und ihr Bild werden endgültig gelöscht, ebenso die {{count}} Pins darauf. Das lässt sich nicht rückgängig machen.",
+    "deleteFloorAreas_one": "Die Ebene und ihr Bild werden endgültig gelöscht, ebenso das Gebiet darauf. Das lässt sich nicht rückgängig machen.",
+    "deleteFloorAreas_other": "Die Ebene und ihr Bild werden endgültig gelöscht, ebenso die {{count}} Gebiete darauf. Das lässt sich nicht rückgängig machen.",
+    "deleteFloorParts": "Die Ebene und ihr Bild werden endgültig gelöscht, ebenso {{pins}} und {{areas}} darauf. Das lässt sich nicht rückgängig machen."
   },
   "groups": {
-    "title": "Pin-Gruppen",
-    "intro": "Gruppen werden zu Schaltern in der Legende. Pins übernehmen Farbe und Symbol ihrer Gruppe, wenn sie keine eigenen haben.",
-    "empty": "Noch keine Pin-Gruppen. Leg eine an, um Pins in Schalter wie „Städte“ oder „Gerüchte“ zu sortieren.",
-    "add": "Pin-Gruppe anlegen",
+    "title": "Gruppen",
+    "intro": "Gruppen werden zu Schaltern in der Legende. Pins übernehmen Farbe und Symbol ihrer Gruppe, wenn sie keine eigenen haben, Gebiete ihre Farbe.",
+    "empty": "Noch keine Gruppen. Leg eine an, um Pins und Gebiete in Schalter wie „Städte“ oder „Gerüchte“ zu sortieren.",
+    "add": "Neue Gruppe anlegen",
     "namePlaceholder": "Zum Beispiel: Städte",
     "nameRequired": "Gib der Gruppe einen Namen.",
     "color": "Farbe",
@@ -114,8 +115,11 @@
     "defaultOn": "Beim Öffnen der Karte zeigen",
     "pins_one": "{{count}} Pin",
     "pins_other": "{{count}} Pins",
+    "areas_one": "{{count}} Gebiet",
+    "areas_other": "{{count}} Gebiete",
+    "pinsAndAreas": "{{pins}} und {{areas}}",
     "deleteTitle": "{{name}} löschen?",
-    "deleteBody": "Die Gruppe wird gelöscht. Ihre Pins bleiben ohne Gruppe auf der Karte, und jeder behält genau die Sichtbarkeit, die er jetzt hat."
+    "deleteBody": "Die Gruppe wird gelöscht. Ihre Pins und Gebiete bleiben ohne Gruppe auf der Karte, und jedes behält genau die Sichtbarkeit, die es jetzt hat."
   },
   "stillHidden": {
     "title": "Noch verborgen",
@@ -124,8 +128,9 @@
     "kinds": {
       "map": "Die Karte",
       "layer": "Ebenen und Überlagerungen",
-      "group": "Pin-Gruppen",
+      "group": "Gruppen",
       "pin": "Pins",
+      "area": "Gebiete",
       "secretBlock": "Geheime Abschnitte in der Beschreibung"
     },
     "thisMap": "Diese Karte: {{title}}",
@@ -137,7 +142,8 @@
       "map": "Das ist für alle Spieler freigegeben, aber das Universum schränkt ein, wer es sieht.",
       "layer": "Das ist für alle Spieler freigegeben, aber die Karte oder das Universum schränkt noch ein, wer es sieht.",
       "group": "Das ist für alle Spieler freigegeben, aber die Karte oder das Universum schränkt noch ein, wer es sieht.",
-      "pin": "Das ist für alle Spieler freigegeben, aber Gruppe, Ebene, Karte oder Universum schränken noch ein, wer es sieht."
+      "pin": "Das ist für alle Spieler freigegeben, aber Gruppe, Ebene, Karte oder Universum schränken noch ein, wer es sieht.",
+      "area": "Das ist für alle Spieler freigegeben, aber Gruppe, Ebene, Karte oder Universum schränken noch ein, wer es sieht."
     }
   }
 }

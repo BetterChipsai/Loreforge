@@ -3,6 +3,7 @@
 use std::net::{Ipv4Addr, Ipv6Addr, SocketAddr};
 use std::time::Duration;
 
+use axum::Router;
 use loreforge_domain::accounts::{DisplayName, Role, Username, validate_password};
 use loreforge_domain::brand::brand;
 use tokio::io::{AsyncReadExt, AsyncWriteExt};
@@ -14,18 +15,29 @@ use crate::auth::limits::RateLimitConfig;
 use crate::auth::password::Passwords;
 use crate::auth::tokens::Token;
 use crate::backup::{self, BackupError};
-use crate::cli::{BackupArgs, CreateUserArgs, ResetPasswordArgs, RestoreArgs, RoleArg};
+use crate::cli::{BackupArgs, CreateUserArgs, PreflightArgs, ResetPasswordArgs, RestoreArgs, RoleArg};
 use crate::clock::{DAY_MS, now_ms};
 use crate::config::Config;
 use crate::db::{Db, DbError};
 use crate::http::ApiError;
 use crate::repo::{resets, sessions, users};
+use crate::serve_lock::{self, Acquired, ServeLockError};
 use crate::services::accounts::{NewAccount, insert_account};
+use crate::update::command_lock::{self, CommandLockError};
+use crate::update::launcher::{ENV_LAUNCHED, UPDATE_IN_PROGRESS, is_launched};
+use crate::update::layout::Layout;
+use crate::update::trial::{self, Trial, TrialError};
 
 #[derive(Debug, thiserror::Error)]
 pub enum CommandError {
     #[error(transparent)]
     Db(#[from] DbError),
+    /// `serve` or `restore` found a server on its data directory, or couldn't take the lock.
+    #[error(transparent)]
+    ServeLock(#[from] ServeLockError),
+    /// An update on trial didn't pass its self-check, or couldn't confirm.
+    #[error(transparent)]
+    Trial(#[from] TrialError),
     #[error("could not listen on {addr}: {source}")]
     Bind {
         addr: SocketAddr,
@@ -54,8 +66,30 @@ impl From<loreforge_domain::accounts::AccountInputError> for CommandError {
     }
 }
 
-/// `loreforge serve`: runs the HTTP server until SIGTERM or Ctrl+C.
-pub async fn serve(config: Config) -> Result<(), CommandError> {
+/// `loreforge serve`: runs the HTTP server until SIGTERM or Ctrl+C. Requests in flight then get
+/// [`DRAIN_TIMEOUT`] to finish.
+///
+/// `lock` is this process's hold on `DATA_DIR/.serve.lock` ([`serve_lock`]), taken before the
+/// database is opened (and before the update launcher looked at `DATA_DIR`), so a second server on
+/// the same data directory refuses to start. The caller keeps it until the runtime has shut down:
+/// a request the drain stopped waiting for may still use the data directory until then.
+///
+/// An update on trial ([`trial`]) starts its watchdog first, and checks itself through the router
+/// and confirms before the server accepts a connection. Any other server refuses to start while a
+/// trial is pending ([`trial::ensure_no_trial`]). Every start tidies `DATA_DIR/updates` once the
+/// database is open ([`trial::reconcile`]).
+pub async fn serve(config: Config, lock: &Acquired) -> Result<(), CommandError> {
+    let trial = Trial::begin(&config.data_dir)?;
+    trial::ensure_no_trial(
+        &Layout::new(&config.data_dir),
+        trial.as_ref().map(Trial::version),
+        is_launched(std::env::var_os(ENV_LAUNCHED).as_deref()),
+    )?;
+    warn_if_unlocked(lock, &config);
+    // Made by the server's user before any command could make it as another.
+    if let Err(err) = command_lock::create(&config.data_dir) {
+        tracing::warn!(error = %err, "could not create the lock commands hold while they use the database");
+    }
     if !config.uses_tls() && !config.is_loopback() {
         tracing::warn!(
             public_url = %config.public_url,
@@ -66,11 +100,29 @@ pub async fn serve(config: Config) -> Result<(), CommandError> {
     }
 
     let db = Db::open(&config.database_path()).await?;
-    let shutdown = CancellationToken::new();
+    reconcile_updates(&config.data_dir);
+    // Listen before anything starts in the background, so a taken port stops the server while
+    // nothing has started yet.
     let bind_addr = config.bind_addr;
+    let listener = TcpListener::bind(bind_addr)
+        .await
+        .map_err(|source| CommandError::Bind {
+            addr: bind_addr,
+            source,
+        })?;
+    let shutdown = CancellationToken::new();
+    // However `serve` returns, an error included, the background work stops.
+    let _stop_background = shutdown.clone().drop_guard();
     let public_url = config.public_url.clone();
     let public_origin = config.public_origin.clone();
     let state = AppState::with_rate_limits(config, db.clone(), shutdown.clone(), rate_limits());
+    let app = build_router(state.clone());
+    // A new version confirms before it serves anything: once it has, a rollback is no longer
+    // possible, and nothing it served can be lost.
+    if let Some(trial) = trial {
+        trial.check(&app).await?;
+        trial.confirm(&state.config.data_dir, now_ms())?;
+    }
 
     // First run (SPEC §3): only the logged link can create the first DM account.
     if users::count(&db.reader).await? == 0 {
@@ -87,29 +139,177 @@ pub async fn serve(config: Config) -> Result<(), CommandError> {
     if let Err(err) = crate::maps::resume(&state).await {
         tracing::warn!(code = err.code(), "could not resume map image processing");
     }
-    spawn_housekeeping(state.clone());
-    let app = build_router(state);
-
-    let listener = TcpListener::bind(bind_addr)
-        .await
-        .map_err(|source| CommandError::Bind {
-            addr: bind_addr,
-            source,
-        })?;
-    tracing::info!(addr = %bind_addr, url = %public_url, "listening");
+    spawn_housekeeping(state);
+    // The address actually bound: with port 0 the system picks the port.
+    let addr = listener.local_addr().unwrap_or(bind_addr);
+    tracing::info!(%addr, url = %public_url, "listening");
 
     let signal = shutdown.clone();
-    let result = axum::serve(listener, app.into_make_service_with_connect_info::<SocketAddr>())
-        .with_graceful_shutdown(async move {
+    let result = serve_until(
+        listener,
+        app,
+        async move {
             shutdown_signal().await;
             tracing::info!("shutting down");
             signal.cancel();
-        })
-        .await;
+        },
+        DRAIN_TIMEOUT,
+    )
+    .await;
 
     shutdown.cancel();
-    db.close().await;
-    result.map_err(CommandError::Serve)
+    if tokio::time::timeout(DB_CLOSE_TIMEOUT, db.close()).await.is_err() {
+        // A request the drain stopped waiting for still holds a connection: it ends with the process.
+        tracing::warn!("database connections were still in use at shutdown");
+    }
+    result.map(drop).map_err(CommandError::Serve)
+}
+
+/// Tidies `DATA_DIR/updates` ([`trial::reconcile`]). A failure only gets a warning: the server
+/// runs either way, and the next start tries again.
+fn reconcile_updates(data_dir: &std::path::Path) {
+    let layout = Layout::new(data_dir);
+    let done = match trial::reconcile(&layout, &trial::Context::this(&layout, now_ms())) {
+        Ok(done) => done,
+        Err(err) => {
+            tracing::warn!(error = %err, "could not tidy the installed updates");
+            return;
+        }
+    };
+    if let Some(rolled_back) = done.rolled_back {
+        tracing::warn!(
+            version = %rolled_back.version,
+            reason = ?rolled_back.reason,
+            "the update was rolled back to the version before it"
+        );
+    }
+    if let Some(version) = done.dropped {
+        tracing::info!(%version, "no longer starting the installed update, which this version replaces");
+    }
+    if let Some((version, problem)) = done.unread {
+        tracing::warn!(%version, %problem, "the installed update couldn't be read; the next start tries it again");
+    }
+    for name in done.removed {
+        tracing::info!(name = %name.to_string_lossy(), "removed from the installed updates");
+    }
+    for problem in done.problems {
+        tracing::warn!(%problem, "could not tidy the installed updates");
+    }
+}
+
+/// A command's open database, with its hold on `DATA_DIR/.cli.lock` (shared), kept until the
+/// database is closed, so no rollback replaces the database underneath the command
+/// ([`command_lock`]).
+pub struct CommandDb {
+    db: Db,
+    _lock: command_lock::Shared,
+}
+
+impl CommandDb {
+    /// Closes the database, then lets go of the lock.
+    pub async fn close(self) {
+        self.db.close().await;
+    }
+}
+
+impl std::ops::Deref for CommandDb {
+    type Target = Db;
+
+    fn deref(&self) -> &Db {
+        &self.db
+    }
+}
+
+/// Opens the database for a command. It first takes `.cli.lock` shared, and once it holds it
+/// refuses while an update is on trial or being rolled back: the launcher refused commands that
+/// started during a trial, and this catches one that started before (at a password prompt, say).
+pub async fn open_for_command(config: &Config) -> Result<CommandDb, CommandError> {
+    let lock = command_lock::hold_shared(&config.data_dir)
+        .await
+        .map_err(|err| match err {
+            CommandLockError::Held => CommandError::Input(UPDATE_IN_PROGRESS.to_owned()),
+            err => CommandError::Input(err.to_string()),
+        })?;
+    let launched = is_launched(std::env::var_os(ENV_LAUNCHED).as_deref());
+    trial::ensure_no_trial(&Layout::new(&config.data_dir), None, launched).map_err(|err| match err {
+        TrialError::Pending(_) | TrialError::SnapshotWithoutState => {
+            CommandError::Input(UPDATE_IN_PROGRESS.to_owned())
+        }
+        err => CommandError::Trial(err),
+    })?;
+    let db = Db::open(&config.database_path()).await?;
+    Ok(CommandDb { db, _lock: lock })
+}
+
+/// Warns when the file system of `DATA_DIR` couldn't take the serve lock.
+fn warn_if_unlocked(lock: &Acquired, config: &Config) {
+    if let Acquired::Unsupported(err) = lock {
+        tracing::warn!(
+            path = %serve_lock::path(&config.data_dir).display(),
+            error = %err,
+            "the file system of DATA_DIR can't lock files, so nothing stops a second server \
+             from using the same data directory at the same time"
+        );
+    }
+}
+
+/// How long requests in flight get to finish once the server stops. Requests still running then
+/// are no longer waited for.
+pub const DRAIN_TIMEOUT: Duration = Duration::from_secs(10);
+
+/// How long closing the database waits for connections still in use after the drain.
+const DB_CLOSE_TIMEOUT: Duration = Duration::from_secs(5);
+
+/// How [`serve_until`] ended.
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub enum Drain {
+    /// Every request in flight finished.
+    Finished,
+    /// Requests were still running when the drain time was up, and are no longer waited for.
+    TimedOut,
+}
+
+/// Serves `app` on `listener` until `stop` completes. Then it accepts no new connections, gives the
+/// requests in flight `drain` to finish, and stops waiting for them.
+pub async fn serve_until(
+    listener: TcpListener,
+    app: Router,
+    stop: impl Future<Output = ()>,
+    drain: Duration,
+) -> std::io::Result<Drain> {
+    let stopping = CancellationToken::new();
+    let mut server = tokio::spawn(
+        axum::serve(listener, app.into_make_service_with_connect_info::<SocketAddr>())
+            .with_graceful_shutdown(stopping.clone().cancelled_owned())
+            .into_future(),
+    );
+    tokio::select! {
+        // axum doesn't stop on its own; should its task end anyway, say how.
+        joined = &mut server => return server_result(joined).map(|()| Drain::Finished),
+        () = stop => {}
+    }
+    stopping.cancel();
+    match tokio::time::timeout(drain, &mut server).await {
+        Ok(joined) => server_result(joined).map(|()| Drain::Finished),
+        Err(_) => {
+            server.abort();
+            tracing::warn!(
+                seconds = drain.as_secs_f64(),
+                "requests were still running when the drain time was up; no longer waiting for them"
+            );
+            Ok(Drain::TimedOut)
+        }
+    }
+}
+
+fn server_result(joined: Result<std::io::Result<()>, tokio::task::JoinError>) -> std::io::Result<()> {
+    match joined {
+        Ok(result) => result,
+        Err(err) => match err.try_into_panic() {
+            Ok(panic) => std::panic::resume_unwind(panic),
+            Err(err) => Err(std::io::Error::other(err)),
+        },
+    }
 }
 
 /// The credential rate limits. Builds with the `dev-tools` feature (dev and end-to-end tests, never
@@ -162,7 +362,7 @@ pub async fn create_user(config: Config, args: CreateUserArgs) -> Result<(), Com
     // Validate the names before asking for a password.
     Username::parse(&args.username)?;
     let password = read_password(args.password_stdin)?;
-    let db = Db::open(&config.database_path()).await?;
+    let db = open_for_command(&config).await?;
     let result = create_account(&db, &args, password).await;
     db.close().await;
     println!("{}", result?);
@@ -218,7 +418,7 @@ pub async fn reset_password(config: Config, args: ResetPasswordArgs) -> Result<(
     } else {
         None
     };
-    let db = Db::open(&config.database_path()).await?;
+    let db = open_for_command(&config).await?;
     let result = reset_account_password(&db, &config, &username, password).await;
     db.close().await;
     println!("{}", result?);
@@ -304,7 +504,7 @@ pub(crate) fn read_password(from_stdin: bool) -> Result<String, CommandError> {
 
 /// `loreforge migrate`: opening the database applies every pending migration.
 pub async fn migrate(config: Config) -> Result<(), CommandError> {
-    let db = Db::open(&config.database_path()).await?;
+    let db = open_for_command(&config).await?;
     db.close().await;
     tracing::info!(path = %config.database_path().display(), "database is up to date");
     Ok(())
@@ -314,7 +514,7 @@ pub async fn migrate(config: Config) -> Result<(), CommandError> {
 /// (SPEC §7). Safe while the server runs: each step is a short write transaction, and search only
 /// misses pages until their step is done.
 pub async fn reindex(config: Config) -> Result<(), CommandError> {
-    let db = Db::open(&config.database_path()).await?;
+    let db = open_for_command(&config).await?;
     let pages = crate::services::derive::reindex(&db, now_ms).await?;
     db.close().await;
     println!("Reindexed {pages} page(s) for every viewer.");
@@ -324,7 +524,7 @@ pub async fn reindex(config: Config) -> Result<(), CommandError> {
 /// `loreforge backup`: writes a backup archive to a new file in DATA_DIR/backups, to `--output`,
 /// or to stdout (`--output -`). Safe while the server runs (ADR-128).
 pub async fn backup(config: Config, args: BackupArgs) -> Result<(), CommandError> {
-    let db = Db::open(&config.database_path()).await?;
+    let db = open_for_command(&config).await?;
     let result = write_backup(&db, &config, args.output).await;
     db.close().await;
     eprintln!("{}", result?);
@@ -337,7 +537,13 @@ async fn write_backup(
     output: Option<std::path::PathBuf>,
 ) -> Result<String, CommandError> {
     let data_dir = &config.data_dir;
-    let failed = |err: BackupError| CommandError::Input(format!("The backup failed: {err}"));
+    let failed = |err: BackupError| match err {
+        BackupError::Save { path, source } => CommandError::Input(format!(
+            "Could not save the backup as {}: {source}",
+            path.display()
+        )),
+        err => CommandError::Input(format!("The backup failed: {err}")),
+    };
     if output.as_deref() == Some(std::path::Path::new("-")) {
         let file = tempfile::tempfile_in(data_dir)?;
         let (mut file, manifest) = backup::create(db, data_dir, file).await.map_err(failed)?;
@@ -349,38 +555,77 @@ async fn write_backup(
             backup::file_name(&manifest)
         ));
     }
-    let (dir, chosen) = match output {
+    let target = match output {
         Some(path) => {
+            let Some(name) = output_file_name(&path).map(ToOwned::to_owned) else {
+                return Err(CommandError::Input(format!(
+                    "Could not save the backup as {}: --output must end in a file name.",
+                    path.display()
+                )));
+            };
             let dir = match path.parent() {
                 Some(parent) if !parent.as_os_str().is_empty() => parent.to_owned(),
                 _ => std::path::PathBuf::from("."),
             };
-            (dir, Some(path))
+            backup::write_new_file(db, data_dir, &dir, |_| name)
+                .await
+                .map_err(|err| match err {
+                    // Named as written, not as `./name`.
+                    BackupError::Save { source, .. } => failed(BackupError::Save {
+                        path: path.clone(),
+                        source,
+                    }),
+                    err => failed(err),
+                })?;
+            path
         }
-        None => (data_dir.join("backups"), None),
-    };
-    std::fs::create_dir_all(&dir)?;
-    let partial = tempfile::Builder::new()
-        .prefix(".backup-")
-        .suffix(".partial")
-        .tempfile_in(&dir)?;
-    let (written, manifest) = backup::create(db, data_dir, partial.as_file().try_clone()?)
+        None => backup::write_new_file(
+            db,
+            data_dir,
+            &data_dir.join(backup::BACKUPS_DIR),
+            backup::file_name,
+        )
         .await
-        .map_err(failed)?;
-    drop(written);
-    let target = chosen.unwrap_or_else(|| dir.join(backup::file_name(&manifest)));
-    partial.persist_noclobber(&target).map_err(|err| {
-        CommandError::Input(format!(
-            "Could not save the backup as {}: {}",
-            target.display(),
-            err.error
-        ))
-    })?;
+        .map_err(failed)?,
+    };
     Ok(format!("Backup written to {}", target.display()))
 }
 
+/// The file `--output` names: its last component, when that is a file name as written, not `.`,
+/// `..` or a directory with a trailing separator (which `Path::file_name` would look past).
+fn output_file_name(path: &std::path::Path) -> Option<&std::ffi::OsStr> {
+    let written = path.as_os_str().to_string_lossy();
+    let last = written
+        .rsplit(|c| std::path::is_separator(c) || (cfg!(windows) && c == ':'))
+        .next()
+        .unwrap_or_default();
+    path.file_name().filter(|name| name.to_string_lossy() == last)
+}
+
+/// `loreforge preflight --database <path>`: migrates and reads that database file, and prints the
+/// result as one JSON line on stdout ([`crate::update::preflight`]). Fails when the result isn't
+/// `ok`.
+pub async fn preflight(args: PreflightArgs) -> Result<(), CommandError> {
+    let report = crate::update::preflight::run(&args.database).await;
+    let line = serde_json::to_string(&report)
+        .map_err(|err| CommandError::Input(format!("could not write the preflight's result: {err}")))?;
+    println!("{line}");
+    match report.error {
+        None if report.ok => Ok(()),
+        error => Err(CommandError::Input(format!(
+            "The preflight failed: {}",
+            error.unwrap_or_default()
+        ))),
+    }
+}
+
 /// `loreforge restore <archive>`: unpacks a backup into an empty DATA_DIR (ADR-128).
+///
+/// It holds the serve lock ([`serve_lock`]) throughout: a server must not start on the data
+/// directory while it is being filled, and refuses to.
 pub async fn restore(config: Config, args: RestoreArgs) -> Result<(), CommandError> {
+    let lock = serve_lock::acquire(&config.data_dir)?;
+    warn_if_unlocked(&lock, &config);
     let manifest = backup::restore(&args.archive, &config.data_dir)
         .await
         .map_err(|err| CommandError::Input(format!("The restore failed: {err}")))?;
@@ -395,9 +640,10 @@ pub async fn restore(config: Config, args: RestoreArgs) -> Result<(), CommandErr
     Ok(())
 }
 
-/// `loreforge healthcheck`: a dependency-free HTTP probe of `/api/v1/health` on the local server.
-pub async fn healthcheck(config: &Config) -> bool {
-    let target = local_target(config.bind_addr);
+/// `loreforge healthcheck`: a dependency-free HTTP probe of `/api/v1/health` on the local server
+/// listening on `bind_addr` (`BIND_ADDR`, see `config::bind_addr_from_env`).
+pub async fn healthcheck(bind_addr: SocketAddr) -> bool {
+    let target = local_target(bind_addr);
     let probe = async {
         let mut stream = TcpStream::connect(target).await.ok()?;
         let request = format!(
@@ -459,6 +705,39 @@ mod tests {
         assert_eq!(stdin_password("\u{feff}secret pass\r\n"), "secret pass");
         assert_eq!(stdin_password("secret pass\n"), "secret pass");
         assert_eq!(stdin_password("  spaced  \n"), "  spaced  ");
+    }
+
+    #[test]
+    fn a_backup_goes_only_to_a_file_the_output_names() {
+        use std::path::Path;
+        for (output, name) in [
+            ("nightly.tar", "nightly.tar"),
+            ("out/nightly.tar", "nightly.tar"),
+            ("/srv/backups/nightly.tar", "nightly.tar"),
+            ("../nightly.tar", "nightly.tar"),
+            (".hidden.tar", ".hidden.tar"),
+        ] {
+            assert_eq!(
+                output_file_name(Path::new(output)),
+                Some(std::ffi::OsStr::new(name)),
+                "{output}"
+            );
+        }
+        for output in ["", ".", "..", "/", "out/", "out/.", "out/..", "/srv/backups/"] {
+            assert_eq!(output_file_name(Path::new(output)), None, "{output:?}");
+        }
+        #[cfg(windows)]
+        {
+            assert_eq!(
+                output_file_name(Path::new(r"C:\backups\nightly.tar")),
+                Some(std::ffi::OsStr::new("nightly.tar"))
+            );
+            assert_eq!(
+                output_file_name(Path::new("C:nightly.tar")),
+                Some(std::ffi::OsStr::new("nightly.tar"))
+            );
+            assert_eq!(output_file_name(Path::new(r"C:\backups\")), None);
+        }
     }
 
     #[test]

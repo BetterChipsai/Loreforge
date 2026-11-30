@@ -1,0 +1,38 @@
+{
+  "db_name": "SQLite",
+  "query": "SELECT id AS \"id: Uuid\", shape FROM map_areas WHERE map_id = ? ORDER BY id",
+  "describe": {
+    "columns": [
+      {
+        "name": "id: Uuid",
+        "ordinal": 0,
+        "type_info": "Blob",
+        "origin": {
+          "Table": {
+            "table": "map_areas",
+            "name": "id"
+          }
+        }
+      },
+      {
+        "name": "shape",
+        "ordinal": 1,
+        "type_info": "Text",
+        "origin": {
+          "Table": {
+            "table": "map_areas",
+            "name": "shape"
+          }
+        }
+      }
+    ],
+    "parameters": {
+      "Right": 1
+    },
+    "nullable": [
+      false,
+      false
+    ]
+  },
+  "hash": "09455592aa8f1aa5653954a99831118f5e0c7cb700ea9b962dbf4dbc81e8887a"
+}

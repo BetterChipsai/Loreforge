@@ -9,8 +9,6 @@
   "name": "Name",
   "nameOf": "Name of {{name}}",
   "nameRequired": "Give it a name. Press Escape to keep the old one.",
-  "moveUp": "Move {{name}} up",
-  "moveDown": "Move {{name}} down",
   "delete": "Delete {{name}}",
   "audienceOf": "Who can see {{name}}",
   "newMap": {
@@ -52,12 +50,12 @@
     "resetViewLabel": "Reset the default view",
     "noCurrentView": "The map isn’t on screen yet. Wait until its image shows, then try again.",
     "audience": "Who can see this map",
-    "audienceHint": "Floors, overlays, pin groups and pins are never visible to more people than the map itself.",
+    "audienceHint": "Floors, overlays, groups, pins and areas are never visible to more people than the map itself.",
     "revealMap": "Reveal map to all players",
     "danger": "Delete the map",
     "delete": "Delete map",
     "deleteTitle": "Delete {{title}}?",
-    "deleteBody": "The map is deleted for good, with its floors, overlays, pin groups, pins and images. Pins on other maps that lead here lose their link. This can’t be undone."
+    "deleteBody": "The map is deleted for good, with its floors, overlays, groups, pins, areas and images. Pins and areas on other maps that lead here lose their link. This can’t be undone."
   },
   "layers": {
     "title": "Floors and overlays",
@@ -95,13 +93,16 @@
     "deleteOverlayBody": "The overlay and its image are deleted for good. This can’t be undone.",
     "deleteFloorBody": "The floor and its image are deleted for good. This can’t be undone.",
     "deleteFloorPins_one": "The floor and its image are deleted for good, and so is the pin on it. This can’t be undone.",
-    "deleteFloorPins_other": "The floor and its image are deleted for good, and so are the {{count}} pins on it. This can’t be undone."
+    "deleteFloorPins_other": "The floor and its image are deleted for good, and so are the {{count}} pins on it. This can’t be undone.",
+    "deleteFloorAreas_one": "The floor and its image are deleted for good, and so is the area on it. This can’t be undone.",
+    "deleteFloorAreas_other": "The floor and its image are deleted for good, and so are the {{count}} areas on it. This can’t be undone.",
+    "deleteFloorParts": "The floor and its image are deleted for good, and so are {{pins}} and {{areas}} on it. This can’t be undone."
   },
   "groups": {
-    "title": "Pin groups",
-    "intro": "Groups become toggles in the legend. Pins take their group’s colour and icon unless they have their own.",
-    "empty": "No pin groups yet. Add one to sort pins into toggles like “Towns” or “Rumours”.",
-    "add": "Add a pin group",
+    "title": "Groups",
+    "intro": "Groups become toggles in the legend. Pins take their group’s colour and icon unless they have their own; areas take its colour.",
+    "empty": "No groups yet. Add one to sort pins and areas into toggles like “Towns” or “Rumours”.",
+    "add": "Add a group",
     "namePlaceholder": "For example: Towns",
     "nameRequired": "Give the group a name.",
     "color": "Colour",
@@ -114,8 +115,11 @@
     "defaultOn": "Show when the map opens",
     "pins_one": "{{count}} pin",
     "pins_other": "{{count}} pins",
+    "areas_one": "{{count}} area",
+    "areas_other": "{{count}} areas",
+    "pinsAndAreas": "{{pins}} and {{areas}}",
     "deleteTitle": "Delete {{name}}?",
-    "deleteBody": "The group is deleted. Its pins stay on the map without a group, and each keeps exactly who can see it now."
+    "deleteBody": "The group is deleted. Its pins and areas stay on the map without a group, and each keeps exactly who can see it now."
   },
   "stillHidden": {
     "title": "Still hidden",
@@ -124,8 +128,9 @@
     "kinds": {
       "map": "The map",
       "layer": "Floors and overlays",
-      "group": "Pin groups",
+      "group": "Groups",
       "pin": "Pins",
+      "area": "Areas",
       "secretBlock": "Secret blocks in the description"
     },
     "thisMap": "This map: {{title}}",
@@ -137,7 +142,8 @@
       "map": "This is set for all players, but the universe narrows who sees it.",
       "layer": "This is set for all players, but the map or the universe still narrows who sees it.",
       "group": "This is set for all players, but the map or the universe still narrows who sees it.",
-      "pin": "This is set for all players, but its group, its floor, the map or the universe still narrows who sees it."
+      "pin": "This is set for all players, but its group, its floor, the map or the universe still narrows who sees it.",
+      "area": "This is set for all players, but its group, its floor, the map or the universe still narrows who sees it."
     }
   }
 }

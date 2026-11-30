@@ -6,6 +6,12 @@
   "noImage": "Diese Karte hat noch kein Bild.",
   "baseLabel": "Grundkarte",
   "pinSealed": "{{label}}, nicht alle Spieler sehen diesen Pin",
+  "areaName": "{{label}}, Gebiet",
+  "areaSealed": "{{label}}, nicht alle Spieler sehen dieses Gebiet",
+  "places": {
+    "pin": "Pin",
+    "area": "Gebiet"
+  },
   "layerKinds": {
     "floor": "Ebene",
     "overlay": "Überlagerung"

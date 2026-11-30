@@ -44,7 +44,7 @@ The full list is the visibility invariants in [docs/SPEC.md](docs/SPEC.md) §4, 
 - **Send content only through the projection layer.** Handlers return `Reply<T>` built from a `Projected<T>`, which only `crates/domain` can create, and every route is registered with `api_routes!`. The compiler and `tests/route_registration.rs` enforce this.
 - **Treat a hidden thing as a missing thing.** Look it up with one query that carries the whole visibility predicate, and answer 404, never 403. No title, id, count, timestamp or snippet of it may appear anywhere: search, backlinks, trees, maps, feeds, ETags.
 - **Keep derived data narrow.** Search, backlinks and feeds are computed from each viewer's own projection. Narrowing happens inside the write transaction; background jobs may only refresh or widen.
-- **Default to the DM.** New pages, maps, layers, pins, relations and universes start DM-only. Publishing is an explicit action.
+- **Default to the DM.** New pages, maps, layers, pins, areas, relations and universes start DM-only. Publishing is an explicit action.
 - **Store content as data.** Rich text is validated TipTap JSON. Never render content as HTML.
 
 Every hideable field needs a sentinel in the leak-canary fixtures (`crates/server/tests/`), and every endpoint needs a row for each actor in the actor matrix. Both suites block CI.

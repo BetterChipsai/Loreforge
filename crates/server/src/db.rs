@@ -6,8 +6,9 @@
 use std::path::Path;
 use std::time::Duration;
 
+use loreforge_domain::brand::brand;
 use sqlx::SqlitePool;
-use sqlx::migrate::Migrator;
+use sqlx::migrate::{MigrateError, Migrator};
 use sqlx::sqlite::{SqliteConnectOptions, SqliteJournalMode, SqlitePoolOptions, SqliteSynchronous};
 
 /// How long a request waits for the single writer connection.
@@ -27,7 +28,15 @@ pub enum DbError {
     #[error("database error: {0}")]
     Sqlx(#[from] sqlx::Error),
     #[error("database migration failed: {0}")]
-    Migrate(#[from] sqlx::migrate::MigrateError),
+    Migrate(#[source] MigrateError),
+    /// The database has a migration this binary doesn't know: a newer version migrated it.
+    #[error(
+        "the database was migrated by a newer version of {product} (migration {version} is unknown \
+         to version {current}): run that newer version again, or restore a backup made with this one",
+        product = brand().product_name,
+        current = crate::version::current()
+    )]
+    NewerDatabase { version: i64 },
     #[error("the bundled SQLite lacks FTS5 support: {0}")]
     Fts5Missing(#[source] sqlx::Error),
 }
@@ -71,7 +80,7 @@ impl Db {
             )
             .await?;
 
-        MIGRATOR.run(&writer).await?;
+        MIGRATOR.run(&writer).await.map_err(migrate_error)?;
         check_fts5(&writer).await?;
 
         let reader = SqlitePoolOptions::new()
@@ -98,9 +107,20 @@ impl Db {
         Ok(())
     }
 
+    /// Closes both pools: neither hands out a connection any more, and the call returns once every
+    /// connection in use has come back. Both are marked closed at once, so a caller that stops
+    /// waiting (a shutdown timeout) still leaves no pool open for new work.
     pub async fn close(&self) {
-        self.reader.close().await;
-        self.writer.close().await;
+        tokio::join!(self.reader.close(), self.writer.close());
+    }
+}
+
+/// sqlx refuses a database with a migration it doesn't have (`VersionMissing`). That only happens
+/// when a newer version migrated it, for example before going back to an older image, so say so.
+fn migrate_error(err: MigrateError) -> DbError {
+    match err {
+        MigrateError::VersionMissing(version) => DbError::NewerDatabase { version },
+        other => DbError::Migrate(other),
     }
 }
 

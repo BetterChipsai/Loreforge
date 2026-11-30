@@ -1,6 +1,6 @@
 {
   "db_name": "SQLite",
-  "query": "SELECT m.id AS \"map_id: Uuid\", m.title AS map_title, m.audience_kind AS map_audience_kind,\n                  m.audience_players AS map_audience_players,\n                  u.audience_kind AS universe_audience_kind, u.audience_players AS universe_audience_players,\n                  p.id AS \"pin_id: Uuid\", p.label, p.audience_kind, p.audience_players,\n                  p.group_id AS \"group_id?: Uuid\", g.audience_kind AS \"group_audience_kind?\",\n                  g.audience_players AS \"group_audience_players?\",\n                  p.floor_id AS \"floor_id?: Uuid\", f.kind AS \"floor_kind?\", f.audience_kind AS \"floor_audience_kind?\",\n                  f.audience_players AS \"floor_audience_players?\"\n           FROM pins p\n           JOIN maps m ON m.id = p.map_id\n           JOIN universes u ON u.id = m.universe_id\n           LEFT JOIN pin_groups g ON g.id = p.group_id\n           LEFT JOIN map_layers f ON f.id = p.floor_id\n           WHERE p.link_page_id = ?3\n             AND (?1 OR (\n                 (u.audience_kind = 'all' OR (u.audience_kind = 'players'\n                     AND EXISTS (SELECT 1 FROM json_each(u.audience_players) WHERE value = ?2)))\n                 AND (m.audience_kind = 'all' OR (m.audience_kind = 'players'\n                     AND EXISTS (SELECT 1 FROM json_each(m.audience_players) WHERE value = ?2)))\n                 AND (p.audience_kind = 'all' OR (p.audience_kind = 'players'\n                     AND EXISTS (SELECT 1 FROM json_each(p.audience_players) WHERE value = ?2)))\n                 AND (p.group_id IS NULL OR g.audience_kind = 'all' OR (g.audience_kind = 'players'\n                     AND EXISTS (SELECT 1 FROM json_each(g.audience_players) WHERE value = ?2)))\n                 AND (p.floor_id IS NULL OR (f.kind = 'floor' AND (f.audience_kind = 'all'\n                     OR (f.audience_kind = 'players'\n                         AND EXISTS (SELECT 1 FROM json_each(f.audience_players) WHERE value = ?2)))))))",
+  "query": "SELECT m.id AS \"map_id: Uuid\", m.title AS map_title, m.audience_kind AS map_audience_kind,\n                  m.audience_players AS map_audience_players,\n                  u.audience_kind AS universe_audience_kind, u.audience_players AS universe_audience_players,\n                  p.id AS \"part_id: Uuid\", p.label, p.audience_kind, p.audience_players,\n                  p.group_id AS \"group_id?: Uuid\", g.audience_kind AS \"group_audience_kind?\",\n                  g.audience_players AS \"group_audience_players?\",\n                  p.floor_id AS \"floor_id?: Uuid\", f.kind AS \"floor_kind?\", f.audience_kind AS \"floor_audience_kind?\",\n                  f.audience_players AS \"floor_audience_players?\"\n           FROM pins p\n           JOIN maps m ON m.id = p.map_id\n           JOIN universes u ON u.id = m.universe_id\n           LEFT JOIN pin_groups g ON g.id = p.group_id\n           LEFT JOIN map_layers f ON f.id = p.floor_id\n           WHERE p.link_page_id = ?3\n             AND (?1 OR (\n                 (u.audience_kind = 'all' OR (u.audience_kind = 'players'\n                     AND EXISTS (SELECT 1 FROM json_each(u.audience_players) WHERE value = ?2)))\n                 AND (m.audience_kind = 'all' OR (m.audience_kind = 'players'\n                     AND EXISTS (SELECT 1 FROM json_each(m.audience_players) WHERE value = ?2)))\n                 AND (p.audience_kind = 'all' OR (p.audience_kind = 'players'\n                     AND EXISTS (SELECT 1 FROM json_each(p.audience_players) WHERE value = ?2)))\n                 AND (p.group_id IS NULL OR g.audience_kind = 'all' OR (g.audience_kind = 'players'\n                     AND EXISTS (SELECT 1 FROM json_each(g.audience_players) WHERE value = ?2)))\n                 AND (p.floor_id IS NULL OR (f.kind = 'floor' AND (f.audience_kind = 'all'\n                     OR (f.audience_kind = 'players'\n                         AND EXISTS (SELECT 1 FROM json_each(f.audience_players) WHERE value = ?2)))))))",
   "describe": {
     "columns": [
       {
@@ -70,7 +70,7 @@
         }
       },
       {
-        "name": "pin_id: Uuid",
+        "name": "part_id: Uuid",
         "ordinal": 6,
         "type_info": "Blob",
         "origin": {
@@ -214,5 +214,5 @@
       true
     ]
   },
-  "hash": "0fc4c04d6ad050c757df008f6d926b515f5d9113096c4003244d9349163b42bd"
+  "hash": "7a2ec701a26335c495c60e889e094ed715ec904ff7431212a814f9164f662197"
 }

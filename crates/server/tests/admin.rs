@@ -25,7 +25,7 @@ const ENDPOINTS: [&str; 3] = [
     "/api/v1/admin/export",
 ];
 
-/// A small campaign with a secret, an image and a tiled map.
+/// A small campaign with a secret, an image and a tiled map with an area.
 async fn campaign(world: &World) -> (Uuid, Uuid, Uuid) {
     let universe = world.universe("Aldermoor", everyone()).await;
     let page = world
@@ -43,6 +43,14 @@ async fn campaign(world: &World) -> (Uuid, Uuid, Uuid) {
     let image = world.image("keeper.png", 3).await;
     let map = world.map(universe, "The coast", everyone()).await;
     world.map_image(map, 5_000, 300, 7).await;
+    world
+        .map_part(
+            map,
+            "areas",
+            json!({"shape": {"kind": "rectangle", "x": 100, "y": 50, "width": 200, "height": 120},
+                   "label": "The shoals"}),
+        )
+        .await;
     (page, image, map)
 }
 
@@ -243,11 +251,10 @@ async fn the_command_line_backup_matches_and_refuses_to_overwrite() {
         },
     )
     .await;
+    let refused = again.unwrap_err().to_string();
     assert!(
-        again
-            .unwrap_err()
-            .to_string()
-            .contains("Could not save the backup")
+        refused.starts_with(&format!("Could not save the backup as {}: ", target.display())),
+        "{refused}"
     );
 
     // Without --output, the archive goes to DATA_DIR/backups, and nothing else is left behind.
@@ -263,9 +270,199 @@ async fn the_command_line_backup_matches_and_refuses_to_overwrite() {
     let leftovers: Vec<_> = std::fs::read_dir(&data_dir)
         .unwrap()
         .map(|entry| entry.unwrap().file_name().to_string_lossy().into_owned())
-        .filter(|name| name.starts_with('.'))
+        .filter(|name| {
+            name.starts_with('.')
+                && name != backup::IN_USE_FILE
+                && name != loreforge_server::update::command_lock::LOCK_FILE
+        })
         .collect();
     assert!(leftovers.is_empty(), "{leftovers:?}");
+}
+
+/// What sits in a data directory besides the instance: saved backups, installed updates and the
+/// server's lock file. None of it is campaign data.
+const OUTSIDE: &[u8] = b"SENTINEL-OUTSIDE-THE-INSTANCE ";
+
+/// The storage numbers of Admin → Settings: database, assets and maps, in bytes.
+async fn storage_of(world: &World) -> (u64, u64, u64) {
+    let response = world.app.get_as("/api/v1/admin/instance", &world.dm.cookie).await;
+    assert_eq!(response.status(), StatusCode::OK);
+    let view = body_json(response).await;
+    let part = |name: &str| view["storage"][name].as_u64().unwrap();
+    (part("databaseBytes"), part("assetsBytes"), part("mapsBytes"))
+}
+
+fn holds_outside(bytes: &[u8]) -> bool {
+    bytes.windows(OUTSIDE.len()).any(|window| window == OUTSIDE)
+}
+
+#[tokio::test]
+async fn saved_backups_installed_updates_and_the_lock_stay_out_of_backups_exports_and_storage() {
+    let world = World::new().await;
+    campaign(&world).await;
+    let data_dir = world.app.state.config.data_dir.clone();
+    let before = storage_of(&world).await;
+
+    // Each 2 MiB, so any of them counted would show.
+    let filler: Vec<u8> = OUTSIDE.iter().copied().cycle().take(2 << 20).collect();
+    let planted = [
+        ".serve.lock",
+        backup::IN_USE_FILE,
+        loreforge_server::update::command_lock::LOCK_FILE,
+        "updates/9.9.9/loreforge",
+        "updates/9.9.9/rollback.db",
+        "updates/.staging-9.9.9-abc123/loreforge",
+        "backups/loreforge-pre-update-0.1.0-20260101-000000.tar",
+        "backups/loreforge-backup-20260101-000000.tar",
+    ];
+    for path in planted {
+        let path = data_dir.join(path);
+        std::fs::create_dir_all(path.parent().unwrap()).unwrap();
+        std::fs::write(path, &filler).unwrap();
+    }
+    // The launcher's state, readable (with no trial pending, or the command below would wait for
+    // it), and with the marker in a key nobody reads.
+    let marker: String = String::from_utf8(OUTSIDE.to_vec()).unwrap().repeat(1000);
+    std::fs::write(
+        data_dir.join("updates/launch.json"),
+        serde_json::to_vec(&serde_json::json!({ "format": 1, "padding": marker })).unwrap(),
+    )
+    .unwrap();
+    // And a real backup saved where `loreforge backup` saves them.
+    let config = world.app.state.config.as_ref().clone();
+    loreforge_server::commands::backup(config, loreforge_server::cli::BackupArgs { output: None })
+        .await
+        .unwrap();
+
+    let after = storage_of(&world).await;
+    assert_eq!((after.1, after.2), (before.1, before.2), "assets and maps");
+    assert!(
+        after.0 < before.0 + (1 << 20),
+        "the database's size counts only the database: {} then {}",
+        before.0,
+        after.0
+    );
+
+    let downloaded = body_bytes(world.app.get_as("/api/v1/admin/backup", &world.dm.cookie).await).await;
+    let saved = std::fs::read_dir(data_dir.join("backups"))
+        .unwrap()
+        .map(|entry| entry.unwrap().path())
+        .find(|path| !std::fs::read(path).unwrap().starts_with(OUTSIDE))
+        .unwrap();
+    for (made_by, archive) in [
+        ("download", downloaded),
+        ("command", std::fs::read(saved).unwrap()),
+    ] {
+        for (name, bytes) in entries(&archive) {
+            let top = name.split('/').next().unwrap();
+            assert!(
+                [backup::MANIFEST_FILE, DATABASE_FILE, "assets", "maps"].contains(&top),
+                "{made_by}: {name} is in the backup"
+            );
+            assert!(!holds_outside(&bytes), "{made_by}: {name} holds a planted file");
+        }
+    }
+
+    let export = body_bytes(world.app.get_as("/api/v1/admin/export", &world.dm.cookie).await).await;
+    assert!(!holds_outside(&export), "the export holds a planted file");
+}
+
+#[tokio::test]
+async fn a_backup_file_is_saved_whole_under_a_new_plain_name() {
+    let world = World::new().await;
+    campaign(&world).await;
+    let data_dir = world.app.state.config.data_dir.clone();
+    let out = tempfile::tempdir().unwrap();
+    let dir = out.path().join("saved");
+    let files = |dir: &std::path::Path| -> Vec<String> {
+        let mut names: Vec<String> = std::fs::read_dir(dir)
+            .unwrap()
+            .map(|entry| entry.unwrap().file_name().into_string().unwrap())
+            .collect();
+        names.sort();
+        names
+    };
+
+    // The name comes from the finished backup's manifest; the directory is made on the way.
+    let path = backup::write_new_file(&world.app.db, &data_dir, &dir, |made| {
+        assert_eq!(made.version, env!("CARGO_PKG_VERSION"));
+        backup::pre_update_file_name(made, "0.1.0")
+    })
+    .await
+    .unwrap();
+    let name = path.file_name().unwrap().to_str().unwrap().to_owned();
+    assert_eq!(path, dir.join(&name));
+    assert!(
+        name.starts_with("loreforge-pre-update-0.1.0-") && name.ends_with(".tar"),
+        "{name}"
+    );
+    assert_eq!(files(&dir), std::slice::from_ref(&name));
+    let names: Vec<String> = entries(&std::fs::read(&path).unwrap())
+        .into_iter()
+        .map(|(name, _)| name)
+        .collect();
+    assert_eq!(names[..2], [backup::MANIFEST_FILE, DATABASE_FILE]);
+
+    // A taken name is never overwritten, and only a plain file name in `dir` is accepted.
+    let taken = std::fs::read(&path).unwrap();
+    let err = backup::write_new_file(&world.app.db, &data_dir, &dir, |_| name.clone())
+        .await
+        .unwrap_err();
+    assert!(matches!(err, backup::BackupError::Save { .. }), "{err}");
+    assert_eq!(std::fs::read(&path).unwrap(), taken);
+    for bad in ["../escaped.tar", "sub/inner.tar", "..", ""] {
+        let err = backup::write_new_file(&world.app.db, &data_dir, &dir, |_| bad)
+            .await
+            .unwrap_err();
+        assert!(err.to_string().contains("isn't a file name"), "{bad:?}: {err}");
+    }
+    assert!(!out.path().join("escaped.tar").exists());
+    // Every refused attempt took its partial file with it.
+    assert_eq!(files(&dir), [name]);
+}
+
+/// A starting server clears what crashed backups left behind only while no backup runs: every
+/// backup holds `DATA_DIR/.backup.lock` (shared) from before its first file exists, and waits
+/// while a start holds it alone.
+#[tokio::test]
+async fn backups_wait_while_a_starting_server_clears_leftovers() {
+    let world = World::new().await;
+    campaign(&world).await;
+    let data_dir = world.app.state.config.data_dir.clone();
+    let clearing = std::fs::File::options()
+        .read(true)
+        .write(true)
+        .create(true)
+        .truncate(false)
+        .open(data_dir.join(backup::IN_USE_FILE))
+        .unwrap();
+    clearing.try_lock().unwrap();
+
+    let out = tempfile::tempdir().unwrap();
+    let dir = out.path().join("saved");
+    let saving = {
+        let (db, data_dir, dir) = (world.app.db.clone(), data_dir.clone(), dir.clone());
+        tokio::spawn(async move { backup::write_new_file(&db, &data_dir, &dir, backup::file_name).await })
+    };
+    let downloading = {
+        let (db, data_dir) = (world.app.db.clone(), data_dir.clone());
+        let file = tempfile::tempfile().unwrap();
+        tokio::spawn(async move { backup::create(&db, &data_dir, file).await.map(drop) })
+    };
+    tokio::time::sleep(std::time::Duration::from_millis(300)).await;
+    assert!(!saving.is_finished() && !downloading.is_finished(), "both wait");
+    assert!(!dir.exists(), "no partial file yet");
+    let scratch: Vec<_> = std::fs::read_dir(&data_dir)
+        .unwrap()
+        .map(|entry| entry.unwrap().file_name().to_string_lossy().into_owned())
+        .filter(|name| name.starts_with(".backup-"))
+        .collect();
+    assert!(scratch.is_empty(), "no scratch directory yet: {scratch:?}");
+
+    clearing.unlock().unwrap();
+    let saved = saving.await.unwrap().unwrap();
+    assert!(saved.is_file());
+    downloading.await.unwrap().unwrap();
 }
 
 /// One entry of a hand-made archive: its raw name, type and contents.
@@ -459,6 +656,19 @@ async fn the_export_holds_the_content_but_no_credentials() {
             .iter()
             .any(|row| row["id"] == json!(map))
     );
+    // An area's shape is JSON too.
+    let area = tables["mapAreas"]
+        .as_array()
+        .unwrap()
+        .iter()
+        .find(|row| row["mapId"] == json!(map))
+        .unwrap();
+    assert_eq!(area["label"], "The shoals");
+    assert_eq!(
+        area["shape"],
+        json!({"kind": "rectangle", "x": 100.0, "y": 50.0, "width": 200.0, "height": 120.0})
+    );
+    assert_eq!(area["audienceKind"], "dm");
     let users = tables["users"].as_array().unwrap();
     assert_eq!(users.len(), 3);
     assert!(users[0].get("lastSeenAt").is_none());

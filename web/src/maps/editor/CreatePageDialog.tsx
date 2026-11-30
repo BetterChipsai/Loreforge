@@ -3,7 +3,7 @@ import { type FormEvent, type RefObject, useId, useState } from 'react'
 import { useTranslation } from 'react-i18next'
 
 import { contentChanged } from '@/api/content'
-import { type MapView, type PinView, updatePin } from '@/api/maps'
+import type { MapView } from '@/api/maps'
 import { Alert } from '@/components/ui/alert'
 import { Button } from '@/components/ui/button'
 import { Dialog, DialogContent } from '@/components/ui/dialog'
@@ -14,58 +14,67 @@ import { useKindText } from '@/kinds/text'
 import { type FormError, useErrorMessage } from '@/lib/errors'
 
 import { createPage } from './createPage'
-import { PIN_PAGE_KIND, pinPageParent } from './editorModel'
-import type { MapWrite } from './writes'
+import { partPageParent } from './editorModel'
+import type { WriteResult } from './writes'
 
-/**
- * "Create page from pin" (SPEC §8): a page titled like the pin, a site unless the DM picks another
- * kind, under the page the map depicts where that kind may sit. Like every new page it is DM-only
- * (INV-6). Once it exists, the pin links to it.
- */
-export function CreatePageDialog({
-  map,
-  pin,
-  title: initialTitle,
-  write,
-  onClose,
-  onLinked,
-  returnFocusTo,
-}: {
+export interface CreatePageDialogProps {
   map: MapView
-  pin: PinView
-  /** The pin's label as the DM last set it, which its save may not have reached the cache with. */
+  /** The part's label as the DM last set it, which its save may not have reached the cache with. */
   title: string
-  write: MapWrite
+  /** The kind the page starts as: a site for a pin, a region for an area. */
+  defaultKind: PageKind
+  /**
+   * Whose copy the dialog's title, intro, retry and failure use: `createPage` names a pin,
+   * `createAreaPage` an area. The fields' copy is the same for both.
+   */
+  copy: 'createPage' | 'createAreaPage'
+  /** Links the part to the new page; `done` is what the status line then says. */
+  link: (pageId: string, done: string) => Promise<WriteResult<unknown>>
+  /** The status line once the part is linked, given the page's title. */
+  doneMessage: (title: string) => string
   onClose: () => void
   onLinked: () => void
   returnFocusTo?: RefObject<HTMLElement | null>
-}) {
+}
+
+/**
+ * "Create page from pin" (SPEC §8) or "from area": a page titled like the part, of `defaultKind`
+ * unless the DM picks another, under the page the map depicts where that kind may sit. Like every
+ * new page it is DM-only (INV-6). Once it exists, the part links to it.
+ */
+export function CreatePageDialog({
+  map,
+  title: initialTitle,
+  defaultKind,
+  copy,
+  link: linkPart,
+  doneMessage,
+  onClose,
+  onLinked,
+  returnFocusTo,
+}: CreatePageDialogProps) {
   const { t } = useTranslation('mapEditor')
   const text = useKindText()
   const toMessage = useErrorMessage()
   const queryClient = useQueryClient()
   const kindName = useId()
   const [title, setTitle] = useState(initialTitle)
-  const [kind, setKind] = useState<PageKind>(PIN_PAGE_KIND)
+  const [kind, setKind] = useState<PageKind>(defaultKind)
   const [pending, setPending] = useState(false)
   const [error, setError] = useState<FormError>()
   // A page made on an earlier try whose link failed: trying again only links it.
   const [created, setCreated] = useState<{ id: string; title: string }>()
-  const parent = pinPageParent(map, kind)
+  const parent = partPageParent(map, kind)
 
   const link = async (page: { id: string; title: string }) => {
-    const linked = await write(
-      () => updatePin(pin.id, { link: { page: page.id } }),
-      (reply) => reply,
-      t('status.pageCreated', { title: page.title }),
-    )
+    const linked = await linkPart(page.id, doneMessage(page.title))
     if (linked.ok) {
       onLinked()
       onClose()
       return
     }
     setError({
-      message: t('createPage.linkFailed', { title: page.title, reason: linked.error.message }),
+      message: t(`${copy}.linkFailed`, { title: page.title, reason: linked.error.message }),
       field: undefined,
     })
   }
@@ -99,8 +108,8 @@ export function CreatePageDialog({
   return (
     <Dialog open onOpenChange={(open) => !open && onClose()}>
       <DialogContent
-        title={t('createPage.title')}
-        description={t('createPage.intro')}
+        title={t(`${copy}.title`)}
+        description={t(`${copy}.intro`)}
         {...(returnFocusTo ? { returnFocusTo } : {})}
       >
         <form onSubmit={(event) => void submit(event)} className="flex flex-col gap-4" noValidate>
@@ -138,7 +147,7 @@ export function CreatePageDialog({
           </p>
           <div className="flex justify-end">
             <Button type="submit" variant="primary" disabled={pending}>
-              {created ? t('createPage.retry') : t('createPage.submit')}
+              {created ? t(`${copy}.retry`) : t('createPage.submit')}
             </Button>
           </div>
         </form>

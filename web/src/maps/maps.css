@@ -1,7 +1,8 @@
 /*
- * Maps (SPEC §8): the Leaflet canvas in the codex palette, and pins. Pin colours are a fixed
+ * Maps (SPEC §8): the Leaflet canvas in the codex palette, pins and areas. Pin colours are a fixed
  * palette (ADR-110) chosen to read on any map image: white glyphs on a solid badge with a white
- * ring, at least 3:1 against white (WCAG 1.4.11).
+ * ring, at least 3:1 against white (WCAG 1.4.11). Areas (ADR-135) take the same palette through
+ * `--pin`: a translucent fill and a solid outline, with a label chip like a pin's label.
  */
 .lf-map .leaflet-container {
   background: var(--bg);
@@ -84,6 +85,255 @@
 .lf-pin--sealed .lf-pin__badge {
   outline: 2px dashed var(--wax);
   outline-offset: 3px;
+}
+
+/*
+ * Areas: SVG paths in Leaflet's overlay pane, under the pins. These rules beat the presentation
+ * attributes Leaflet writes (stroke, fill), so the colour comes from the classes alone.
+ */
+.lf-map path.lf-area {
+  stroke: var(--pin);
+  stroke-width: 2px;
+  stroke-opacity: 0.9;
+  stroke-linejoin: round;
+  fill: var(--pin);
+  fill-opacity: 0.18;
+  fill-rule: evenodd;
+}
+
+.lf-map path.lf-area.leaflet-interactive:hover {
+  fill-opacity: 0.28;
+}
+
+/* The seal on an area not every player can see (DM views only): a dashed outline in its colour. */
+.lf-map path.lf-area--sealed {
+  stroke-dasharray: 8 5;
+}
+
+.lf-map path.lf-area--selected {
+  stroke-width: 3px;
+  fill-opacity: 0.3;
+}
+
+.lf-map path.lf-area--highlighted {
+  stroke-width: 4px;
+  stroke-opacity: 1;
+  fill-opacity: 0.32;
+}
+
+@media (prefers-reduced-motion: no-preference) {
+  .lf-map path.lf-area {
+    transition: fill-opacity 120ms ease-out;
+  }
+}
+
+/*
+ * An area's label chip: the marker element itself is the button, as large as its content and at
+ * least a 32 px target, centred on its point by `translate` (Leaflet positions it with `transform`).
+ */
+.lf-area-label-icon {
+  display: flex;
+  width: max-content;
+  min-width: 32px;
+  min-height: 32px;
+  align-items: center;
+  justify-content: center;
+  translate: -50% -50%;
+  background: none;
+  border: 0;
+  border-radius: 4px;
+}
+
+.lf-area-label {
+  display: inline-flex;
+  align-items: center;
+  gap: 5px;
+  border-radius: 3px;
+  background: rgb(19 23 30 / 0.78);
+  padding: 1px 6px;
+  color: #ffffff;
+  font-size: 12px;
+  font-weight: 600;
+  line-height: 1.4;
+  white-space: nowrap;
+}
+
+/* With its label hidden, the chip is a dot in the area's colour, still named for screen readers. */
+.lf-area-label--compact {
+  padding: 4px;
+  border-radius: 9999px;
+}
+
+.lf-area-label__swatch {
+  width: 10px;
+  height: 10px;
+  flex-shrink: 0;
+  border-radius: 9999px;
+  background: var(--pin);
+  box-shadow: 0 0 0 1.5px #ffffff;
+}
+
+.lf-area-label--highlighted {
+  box-shadow:
+    0 0 0 2px #ffffff,
+    0 0 0 4px var(--verdigris);
+}
+
+.lf-area-label--selected {
+  box-shadow:
+    0 0 0 2px #ffffff,
+    0 0 0 4px var(--wax);
+}
+
+/* The seal, as on pins: a dashed Wax ring. */
+.lf-area-label--sealed {
+  outline: 2px dashed var(--wax);
+  outline-offset: 3px;
+}
+
+/*
+ * Drawing an area (a shape tool is chosen): a crosshair, a cross at the map's centre where the
+ * keyboard places points, and pins and label chips that let clicks through, so a point can go
+ * anywhere. Only the first corner of a polygon that can be closed still takes clicks.
+ */
+.lf-map.lf-map--drawing {
+  position: relative;
+}
+
+.lf-map--drawing .leaflet-container.leaflet-grab {
+  cursor: crosshair;
+}
+
+body.leaflet-dragging .lf-map--drawing .leaflet-container {
+  cursor: move;
+}
+
+.lf-map--drawing .leaflet-marker-icon.leaflet-interactive:not(.lf-handle-icon--first) {
+  pointer-events: none;
+}
+
+/* Above the map's panes (400), under its controls (1000). */
+.lf-map.lf-map--drawing::after {
+  content: '';
+  position: absolute;
+  top: 50%;
+  left: 50%;
+  z-index: 500;
+  width: 28px;
+  height: 28px;
+  translate: -50% -50%;
+  pointer-events: none;
+  background:
+    linear-gradient(var(--verdigris), var(--verdigris)) center / 2px 100% no-repeat,
+    linear-gradient(var(--verdigris), var(--verdigris)) center / 100% 2px no-repeat;
+  filter: drop-shadow(0 0 1px #ffffff) drop-shadow(0 0 1px #ffffff);
+}
+
+/* The shape being drawn: dashed, in the editor's accent, never taking clicks. */
+.lf-map path.lf-area-draft,
+.lf-map path.lf-area-draft-edge {
+  stroke: var(--verdigris);
+  stroke-width: 2px;
+  stroke-opacity: 1;
+  stroke-dasharray: 6 4;
+  stroke-linejoin: round;
+}
+
+.lf-map path.lf-area-draft {
+  fill: var(--verdigris);
+  fill-opacity: 0.16;
+  fill-rule: evenodd;
+}
+
+.lf-map path.lf-area-draft-edge {
+  fill: none;
+}
+
+/*
+ * Handles in the editor (`lfHandles`): a 24 px box Leaflet positions, with a dot in its middle. A
+ * draft's points; the first corner of a polygon that can be closed is larger and filled.
+ */
+/* Centred without a display of its own: leaflet.css sets the marker's, and may load later. */
+.lf-handle-icon {
+  background: none;
+  border: 0;
+}
+
+.lf-handle-icon::after {
+  content: '';
+  position: absolute;
+  top: 50%;
+  left: 50%;
+  width: 10px;
+  height: 10px;
+  translate: -50% -50%;
+  border-radius: 9999px;
+  background: #ffffff;
+  box-shadow:
+    0 0 0 2px var(--verdigris),
+    0 1px 3px rgb(0 0 0 / 0.45);
+}
+
+.lf-handle-icon--first::after {
+  width: 14px;
+  height: 14px;
+  background: var(--verdigris);
+  box-shadow:
+    0 0 0 2px #ffffff,
+    0 0 0 4px var(--verdigris),
+    0 1px 3px rgb(0 0 0 / 0.45);
+}
+
+.lf-handle-icon--first.leaflet-interactive:hover::after {
+  scale: 1.2;
+}
+
+/*
+ * The open area's edit handles: white dots ringed in the editor's accent at its corners (a square
+ * for a rectangle's), smaller hollow ones in the middle of a polygon's edges, which add a corner
+ * when dragged, and a filled one on a circle's edge for its radius.
+ */
+.lf-handle-icon--edit.leaflet-interactive {
+  cursor: grab;
+}
+
+body.leaflet-dragging .lf-handle-icon--edit {
+  cursor: grabbing;
+}
+
+.lf-handle-icon--edit.leaflet-interactive:hover::after {
+  scale: 1.25;
+}
+
+.lf-handle-icon--corner::after {
+  border-radius: 2px;
+}
+
+.lf-handle-icon--midpoint::after {
+  width: 8px;
+  height: 8px;
+  background: rgb(255 255 255 / 0.7);
+  box-shadow:
+    0 0 0 1.5px var(--verdigris),
+    0 1px 2px rgb(0 0 0 / 0.35);
+}
+
+.lf-handle-icon--radius::after {
+  background: var(--verdigris);
+  box-shadow:
+    0 0 0 2px #ffffff,
+    0 1px 3px rgb(0 0 0 / 0.45);
+}
+
+/* The open area's label chip moves the whole area. */
+.lf-area-label-icon.leaflet-marker-draggable {
+  cursor: move;
+}
+
+@media (prefers-reduced-motion: no-preference) {
+  .lf-handle-icon::after {
+    transition: scale 100ms ease-out;
+  }
 }
 
 .lf-pin--ink {

@@ -1,6 +1,9 @@
 import '@/i18n'
 
-import { render } from '@testing-library/react'
+import { render, waitFor } from '@testing-library/react'
+import type { Map as LeafletMap } from 'leaflet'
+import { StrictMode, useEffect } from 'react'
+import { useMap } from 'react-leaflet'
 import { afterAll, beforeAll, beforeEach, describe, expect, it } from 'vitest'
 
 import type { LayerView, MapImage, MapView } from '@/api/maps'
@@ -49,8 +52,20 @@ function canvas(map: MapView, floorId: string | null, overlayIds: string[], focu
       overlayIds={new Set(overlayIds)}
       focus={focus ?? null}
       label="The Vale"
-    />
+    >
+      <Capture />
+    </MapCanvas>
   )
+}
+
+/** The Leaflet map the canvas made, for tests that check its view. */
+const made: { leaflet: LeafletMap | null } = { leaflet: null }
+function Capture() {
+  const leaflet = useMap()
+  useEffect(() => {
+    made.leaflet = leaflet
+  }, [leaflet])
+  return null
 }
 
 /** What draws an image: its `<img>` when served whole, else the tile layer's container. */
@@ -143,5 +158,73 @@ describe('MapCanvas tiles', () => {
     // Native zoom 5: six steps out is map zoom −1, which the map allows.
     const { container } = render(canvas(map, null, [], { x: 2500, y: 2500, zoom: -6 }))
     expect(tilesOf(container, 'base')).toEqual(['0/0/0'])
+  })
+})
+
+describe('MapCanvas panes', () => {
+  it('adds the area label and handle panes once, each at its place in the stack', () => {
+    const map = testMap({
+      image: image('base', 2000, 1000),
+      layers: [testFloor('cellar', { image: image('cellar-image', 2000, 1000) })],
+    })
+    const { container, rerender } = render(<StrictMode>{canvas(map, null, [])}</StrictMode>)
+    rerender(<StrictMode>{canvas(map, 'cellar', [])}</StrictMode>)
+    rerender(<StrictMode>{canvas(map, null, [])}</StrictMode>)
+    const labels = container.querySelectorAll<HTMLElement>('.leaflet-lfAreaLabels-pane')
+    const handles = container.querySelectorAll<HTMLElement>('.leaflet-lfHandles-pane')
+    expect(labels).toHaveLength(1)
+    expect(handles).toHaveLength(1)
+    // Set on the panes themselves (CSSOM), so style sheet order can't undo it: above the overlay
+    // pane (400, the areas) and below the marker pane (600, the pins); the handles above both.
+    expect(labels[0]?.style.zIndex).toBe('550')
+    expect(handles[0]?.style.zIndex).toBe('640')
+    // In the document the chips come before the pins, so the keyboard reaches areas first.
+    const markers = container.querySelector('.leaflet-marker-pane')
+    if (!markers || !labels[0] || !handles[0]) throw new Error('missing a pane')
+    expect(labels[0].compareDocumentPosition(markers) & Node.DOCUMENT_POSITION_FOLLOWING).toBeTruthy()
+    expect(handles[0].compareDocumentPosition(markers) & Node.DOCUMENT_POSITION_PRECEDING).toBeTruthy()
+  })
+})
+
+describe('MapCanvas focus', () => {
+  it('fits a box, never zooming in past the native size', () => {
+    // 2000 × 1000, native zoom 3; the window is 800 × 600.
+    const map = testMap({ image: image('base', 2000, 1000) })
+    render(canvas(map, null, [], { box: { minX: 400, minY: 200, maxX: 1600, maxY: 800 } }))
+    const leaflet = made.leaflet
+    if (!leaflet) throw new Error('no map')
+    // 1200 px wide plus padding doesn't fit at zoom 3; half the size does.
+    expect(leaflet.getZoom()).toBe(2)
+    const centre = leaflet.getCenter()
+    expect(centre.lng * 8).toBeCloseTo(1000)
+    expect(-centre.lat * 8).toBeCloseTo(500)
+
+    render(canvas(map, null, [], { box: { minX: 990, minY: 490, maxX: 1010, maxY: 510 } }))
+    expect(made.leaflet?.getZoom()).toBe(3)
+  })
+
+  it('fits again for another box, never for the same one or a floor switch', async () => {
+    const map = testMap({
+      image: image('base', 2000, 1000),
+      layers: [testFloor('cellar', { image: image('cellar-image', 2000, 1000) })],
+    })
+    const box = { minX: 400, minY: 200, maxX: 1600, maxY: 800 }
+    const { rerender } = render(canvas(map, null, [], { box }))
+    const leaflet = made.leaflet
+    if (!leaflet) throw new Error('no map')
+    // The reader moves the map.
+    leaflet.setView([-40, 60], 3, { animate: false })
+    const view = () => ({ zoom: leaflet.getZoom(), centre: leaflet.getCenter() })
+    const moved = view()
+    // A refetch hands back an equal box; a floor switch keeps it.
+    rerender(canvas(map, null, [], { box: { ...box } }))
+    expect(view()).toEqual(moved)
+    rerender(canvas(map, 'cellar', [], { box: { ...box } }))
+    expect(view()).toEqual(moved)
+    // Another area's deep link on the same map: Leaflet pans there (animated, at the same zoom).
+    rerender(canvas(map, 'cellar', [], { box: { minX: 990, minY: 490, maxX: 1010, maxY: 510 } }))
+    await waitFor(() => expect(leaflet.getCenter().lng * 8).toBeCloseTo(1000))
+    expect(-leaflet.getCenter().lat * 8).toBeCloseTo(500)
+    expect(leaflet.getZoom()).toBe(3)
   })
 })

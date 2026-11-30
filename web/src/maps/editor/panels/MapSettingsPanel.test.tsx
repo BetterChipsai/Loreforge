@@ -255,7 +255,7 @@ describe('MapSettingsPanel', () => {
     const { router } = renderPanel(dmMap())
     await userEvent.click(await screen.findByRole('button', { name: 'Delete map' }))
     const dialog = screen.getByRole('dialog', { name: 'Delete Map of the Vale?' })
-    expect(dialog).toHaveTextContent('pin groups, pins and images')
+    expect(dialog).toHaveTextContent('groups, pins, areas and images')
     await userEvent.click(within(dialog).getByRole('button', { name: 'Delete map' }))
     await waitFor(() => expect(router.state.location.pathname).toBe('/maps'))
     expect(api.deleteMap).toHaveBeenCalledWith('m1')

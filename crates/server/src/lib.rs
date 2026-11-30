@@ -13,6 +13,7 @@ pub mod export;
 pub mod http;
 pub mod jobs;
 pub mod maps;
+pub mod net;
 pub mod openapi;
 #[cfg(feature = "rag")]
 pub mod rag;
@@ -20,8 +21,11 @@ pub mod repo;
 pub mod routes;
 #[cfg(feature = "dev-tools")]
 pub mod seed;
+pub mod serve_lock;
 pub mod services;
 pub mod setup;
 pub mod telemetry;
+pub mod update;
+pub mod version;
 
 mod spa;

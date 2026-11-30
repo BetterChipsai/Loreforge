@@ -33,7 +33,7 @@ pub const SESSION_SCHEME: &str = "session";
         (name = "home", description = "The home screen: a player's feed or the DM's dashboard."),
         (name = "tags", description = "Tag management for DMs."),
         (name = "assets", description = "Uploaded images and their files."),
-        (name = "maps", description = "Maps, their floors, overlays, pin groups and pins, and their image files."),
+        (name = "maps", description = "Maps, their floors, overlays, pin groups, pins and areas, and their image files."),
         (name = "admin", description = "Instance settings, backups and the full export, for DMs."),
     ),
 )]
@@ -47,6 +47,9 @@ pub fn document() -> OpenApiDocument {
 
 pub(crate) fn finalize(mut document: OpenApiDocument) -> OpenApiDocument {
     document.info.title = format!("{} API", brand().product_name);
+    // The build's own version, not `version::current()`: the document describes the API compiled
+    // into this binary, and `cargo xtask openapi` must write the same file whatever the
+    // environment (a development build may report another version, see `version::current`).
     document.info.version = env!("CARGO_PKG_VERSION").to_owned();
     document.info.license = Some(License::new("AGPL-3.0-or-later"));
 

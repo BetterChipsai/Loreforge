@@ -402,8 +402,9 @@ async fn map_changes_reach_map_fields_at_once_and_hidden_edits_move_nothing_afte
     let open = world.universe("Open", everyone()).await;
     let far = world.universe("Far", everyone()).await;
     let secret_map = world.map(open, "Secret map", dm_only()).await;
+    let open_map = world.map(open, "Open map", everyone()).await;
     let far_map = world.map(far, "Far map", everyone()).await;
-    let region = |title: &'static str, map: uuid::Uuid| {
+    let region = |title: &'static str, maps: Vec<uuid::Uuid>| {
         let world = &world;
         async move {
             world
@@ -412,14 +413,16 @@ async fn map_changes_reach_map_fields_at_once_and_hidden_edits_move_nothing_afte
                     "region",
                     title,
                     everyone(),
-                    json!({"quickFacts": {"mainMap": {"value": map}}}),
+                    json!({"quickFacts": {"mainMap": {"value": maps}}}),
                     None,
                 )
                 .await
         }
     };
-    let near = region("Near", secret_map).await;
-    let distant = region("Distant", far_map).await;
+    let near = region("Near", vec![secret_map]).await;
+    let distant = region("Distant", vec![far_map]).await;
+    // A list holding the hidden map among others: B's list follows the map the same way.
+    let listed = region("Listed", vec![open_map, secret_map]).await;
     world.app.drain().await;
 
     let b = &world.b.cookie;
@@ -432,6 +435,7 @@ async fn map_changes_reach_map_fields_at_once_and_hidden_edits_move_nothing_afte
         for uri in [
             format!("/api/v1/pages/{near}"),
             format!("/api/v1/pages/{distant}"),
+            format!("/api/v1/pages/{listed}"),
             "/api/v1/home".to_owned(),
             "/api/v1/search?mode=full&q=near".to_owned(),
         ] {
@@ -475,6 +479,8 @@ async fn map_changes_reach_map_fields_at_once_and_hidden_edits_move_nothing_afte
         }
     };
     assert!(page_for_b(near).await["sheet"].get("quickFacts").is_none());
+    let listed_for_b = || async { page_for_b(listed).await["sheet"]["quickFacts"]["mainMap"].clone() };
+    assert_eq!(listed_for_b().await, json!({"value": [open_map]}));
 
     // The map is revealed: B sees the field at once, stamped with the reveal.
     clock.advance(60_000);
@@ -483,10 +489,13 @@ async fn map_changes_reach_map_fields_at_once_and_hidden_edits_move_nothing_afte
     let view = page_for_b(near).await;
     assert_eq!(
         view["sheet"]["quickFacts"]["mainMap"]["value"],
-        secret_map.to_string()
+        json!([secret_map])
     );
     assert_eq!(at_ms(&view["updatedAt"]), revealed);
     assert_eq!(feed_time(&home_for_b().await, near), Some(revealed));
+    assert_eq!(listed_for_b().await, json!({"value": [open_map, secret_map]}));
+    assert_eq!(at_ms(&page_for_b(listed).await["updatedAt"]), revealed);
+    assert_eq!(feed_time(&home_for_b().await, listed), Some(revealed));
     world.app.drain().await;
     let before = responses_for_b().await;
     hidden_edit(near, "zqrevealedzq").await;
@@ -499,9 +508,22 @@ async fn map_changes_reach_map_fields_at_once_and_hidden_edits_move_nothing_afte
     let view = page_for_b(near).await;
     assert!(view["sheet"].get("quickFacts").is_none(), "{view}");
     assert_eq!(at_ms(&view["updatedAt"]), hidden);
+    assert_eq!(listed_for_b().await, json!({"value": [open_map]}));
+    assert_eq!(at_ms(&page_for_b(listed).await["updatedAt"]), hidden);
     let before = responses_for_b().await;
     hidden_edit(near, "zqhiddenzq").await;
     assert_eq!(responses_for_b().await, before, "after hiding the map");
+    // Moving the hidden map to the front of the list is an edit B can't see either.
+    clock.advance(60_000);
+    let response = world
+        .update_page(
+            listed,
+            json!({"sheet": {"quickFacts": {"mainMap": {"value": [secret_map, open_map]}}}}),
+        )
+        .await;
+    assert_eq!(response.status(), 200);
+    world.app.drain().await;
+    assert_eq!(responses_for_b().await, before, "after moving the hidden map");
 
     // Shown, then deleted: the field goes with the map.
     map_audience(secret_map, everyone()).await;
@@ -520,6 +542,8 @@ async fn map_changes_reach_map_fields_at_once_and_hidden_edits_move_nothing_afte
     let view = page_for_b(near).await;
     assert!(view["sheet"].get("quickFacts").is_none(), "{view}");
     assert_eq!(at_ms(&view["updatedAt"]), deleted);
+    assert_eq!(listed_for_b().await, json!({"value": [open_map]}));
+    assert_eq!(at_ms(&page_for_b(listed).await["updatedAt"]), deleted);
     let before = responses_for_b().await;
     hidden_edit(near, "zqdeletedzq").await;
     assert_eq!(responses_for_b().await, before, "after deleting the map");
@@ -527,10 +551,7 @@ async fn map_changes_reach_map_fields_at_once_and_hidden_edits_move_nothing_afte
     // The other universe, holding the map a page here names, is hidden from B: the job takes the
     // field away, stamped with the universe change, not with the time it ran.
     let view = page_for_b(distant).await;
-    assert_eq!(
-        view["sheet"]["quickFacts"]["mainMap"]["value"],
-        far_map.to_string()
-    );
+    assert_eq!(view["sheet"]["quickFacts"]["mainMap"]["value"], json!([far_map]));
     world.app.state.derive.pause();
     clock.advance(60_000);
     let narrowed = clock.now_ms();
@@ -555,6 +576,136 @@ async fn map_changes_reach_map_fields_at_once_and_hidden_edits_move_nothing_afte
         responses_for_b().await,
         before,
         "after narrowing the map's universe"
+    );
+}
+
+/// A viewer's stored projection hash and the time of their last visible change.
+async fn page_state(world: &World, key: &str, page: uuid::Uuid) -> (Vec<u8>, i64) {
+    sqlx::query_as(
+        "SELECT s.projection_hash, s.visible_changed_at FROM viewer_page_state s
+         JOIN pages p ON p.seq = s.page_seq WHERE s.viewer_key = ? AND p.id = ?",
+    )
+    .bind(key)
+    .bind(page)
+    .fetch_one(&world.app.db.reader)
+    .await
+    .unwrap()
+}
+
+/// A page whose main map was saved as one map id, before the field took a list, keeps every
+/// viewer's projection hash: the page hash covers a list of one map as its bare id (ADR-137). So
+/// neither reading the old row, nor `reindex`, nor a later edit a player can't see puts it in
+/// that player's "New for you" or moves their `updatedAt`.
+#[tokio::test]
+async fn one_main_map_saved_before_lists_moves_no_ones_updated_at() {
+    use sha2::{Digest, Sha256};
+    let world = World::new().await;
+    let clock = world.app.state.clock.clone();
+    let created = 1_800_000_000_000;
+    clock.set(created);
+    let open = world.universe("Open", everyone()).await;
+    let map = world.map(open, "Vale map", everyone()).await;
+    let region = world
+        .typed_page(
+            open,
+            "region",
+            "Vale",
+            everyone(),
+            json!({"quickFacts": {"mainMap": {"value": [map], "audience": everyone()}}}),
+            None,
+        )
+        .await;
+    world.app.drain().await;
+    let b_key = world.b.id.hyphenated().to_string();
+    // The content each viewer had while the field held one id: B never gets the audience.
+    let v1_content = |audience: &str| {
+        format!(
+            r#"{{"kind":"region","title":"Vale","sheet":{{"kind":"region","quickFacts":{{"mainMap":{{"value":"{map}"{audience}}}}}}}}}"#
+        )
+    };
+    let v1_for_b = Sha256::digest(v1_content("").as_bytes()).to_vec();
+    let v1_for_dm = Sha256::digest(v1_content(r#","audience":{"kind":"allPlayers"}"#).as_bytes()).to_vec();
+    let v2_for_b = Sha256::digest(v1_content("").replace(&format!(r#""{map}""#), &format!(r#"["{map}"]"#)));
+    assert_ne!(v1_for_b, v2_for_b.to_vec());
+    assert_eq!(
+        page_state(&world, &b_key, region).await,
+        (v1_for_b.clone(), created)
+    );
+    assert_eq!(
+        page_state(&world, "dm", region).await,
+        (v1_for_dm.clone(), created)
+    );
+
+    // The database as the release before lists left it: the sheet in format 1, and the hashes
+    // and change times derived from it then.
+    let since = created - 86_400_000;
+    let v1_sheet =
+        json!({"v": 1, "data": {"quickFacts": {"mainMap": {"value": map, "audience": everyone()}}}});
+    sqlx::query("UPDATE pages SET sheet = ? WHERE id = ?")
+        .bind(v1_sheet.to_string())
+        .bind(region)
+        .execute(&world.app.db.writer)
+        .await
+        .unwrap();
+    for (key, hash) in [(b_key.as_str(), &v1_for_b), ("dm", &v1_for_dm)] {
+        sqlx::query(
+            "UPDATE viewer_page_state SET projection_hash = ?, visible_changed_at = ?
+             WHERE viewer_key = ? AND page_seq = (SELECT seq FROM pages WHERE id = ?)",
+        )
+        .bind(hash)
+        .bind(since)
+        .bind(key)
+        .bind(region)
+        .execute(&world.app.db.writer)
+        .await
+        .unwrap();
+    }
+    let b = &world.b.cookie;
+    let responses_for_b = || async {
+        let mut all = Vec::new();
+        for uri in [format!("/api/v1/pages/{region}"), "/api/v1/home".to_owned()] {
+            all.push(transcript(world.app.get_as(&uri, b).await).await);
+        }
+        all
+    };
+    let view = world.view(region, b).await.unwrap();
+    assert_eq!(view["sheet"]["quickFacts"]["mainMap"], json!({"value": [map]}));
+    assert_eq!(at_ms(&view["updatedAt"]), since);
+    let before = responses_for_b().await;
+
+    // Rebuilding every viewer's state finds nothing changed, for B or the DM.
+    clock.advance(60_000);
+    loreforge_server::services::derive::reindex(&world.app.db, || clock.now_ms())
+        .await
+        .unwrap();
+    assert_eq!(
+        page_state(&world, &b_key, region).await,
+        (v1_for_b.clone(), since)
+    );
+    assert_eq!(page_state(&world, "dm", region).await, (v1_for_dm.clone(), since));
+    assert_eq!(responses_for_b().await, before, "after reindex");
+
+    // An edit only the DM can see writes the sheet in format 2 and still changes nothing for B.
+    clock.advance(60_000);
+    let response = world.update_page(region, json!({"tags": ["zqdmonlyzq"]})).await;
+    assert_eq!(response.status(), 200);
+    world.app.drain().await;
+    let format: i64 = sqlx::query_scalar("SELECT json_extract(sheet, '$.v') FROM pages WHERE id = ?")
+        .bind(region)
+        .fetch_one(&world.app.db.reader)
+        .await
+        .unwrap();
+    assert_eq!(format, 2);
+    assert_eq!(page_state(&world, &b_key, region).await, (v1_for_b, since));
+    assert_eq!(responses_for_b().await, before, "after a hidden edit");
+    let home = common::body_json(world.app.get_as("/api/v1/home", b).await).await;
+    assert!(
+        home["feed"]["newForYou"]
+            .as_array()
+            .unwrap()
+            .iter()
+            .all(|item| at_ms(&item["updatedAt"]) == since),
+        "{home}"
     );
 }
 

@@ -14,11 +14,23 @@
     "pinAdded": "Pin gesetzt. Gib ihm in der Seitenleiste einen Namen.",
     "pinDeleted": "Der Pin „{{label}}“ ist gelöscht.",
     "moveFailed": "Der Pin ließ sich nicht verschieben und steht wieder an seinem alten Platz. {{reason}}",
+    "areaAdded": "Gebiet angelegt. Gib ihm in der Seitenleiste einen Namen.",
+    "areaAddFailed": "Das Gebiet ließ sich nicht anlegen. Deine Form ist noch auf der Karte: Schließ sie erneut ab, um es noch einmal zu versuchen. {{reason}}",
+    "areaDeleted": "Das Gebiet „{{label}}“ ist gelöscht.",
+    "reshapeFailed": "Das Gebiet ließ sich nicht ändern und ist wieder wie vorher. {{reason}}",
+    "areaPageCreated": "Die Seite „{{title}}“ ist angelegt und mit dem Gebiet verknüpft.",
     "pageCreated": "Die Seite „{{title}}“ ist angelegt und mit dem Pin verknüpft.",
     "bulkMoved_one": "{{count}} Pin verschoben.",
     "bulkMoved_other": "{{count}} Pins verschoben.",
     "bulkAudience_one": "Sichtbarkeit von {{count}} Pin geändert.",
-    "bulkAudience_other": "Sichtbarkeit von {{count}} Pins geändert."
+    "bulkAudience_other": "Sichtbarkeit von {{count}} Pins geändert.",
+    "bulkMovedAreas_one": "{{count}} Gebiet verschoben.",
+    "bulkMovedAreas_other": "{{count}} Gebiete verschoben.",
+    "bulkAudienceAreas_one": "Sichtbarkeit von {{count}} Gebiet geändert.",
+    "bulkAudienceAreas_other": "Sichtbarkeit von {{count}} Gebieten geändert.",
+    "bulkMovedMixed": "{{pins}} und {{areas}} verschoben.",
+    "bulkAudienceMixed": "Sichtbarkeit geändert: {{pins}} und {{areas}}.",
+    "bulkAreasFailed": "Die Pins sind geändert, die Gebiete nicht. {{reason}}"
   },
   "image": {
     "upload": "Kartenbild hochladen",
@@ -26,43 +38,78 @@
     "file": "Datei für das Kartenbild",
     "uploading": "Wird hochgeladen …",
     "hint": "PNG, JPEG, WebP oder GIF. Große Bilder werden in Kacheln zerlegt, das kann eine Minute dauern.",
-    "replaceHint": "Bis das neue Bild fertig ist, zeigt die Karte das bisherige. Die Pins behalten ihre Lage auf der Karte.",
+    "replaceHint": "Bis das neue Bild fertig ist, zeigt die Karte das bisherige. Pins und Gebiete behalten ihre Lage auf der Karte.",
     "processing": "Das neue Bild wird vorbereitet: {{percent}} %",
     "failed": "Das neue Bild ließ sich nicht verwenden. {{reason}} Lade ein anderes hoch.",
     "emptyTitle": "Diese Karte hat noch kein Bild",
-    "empty": "Lade das Kartenbild hoch, dann kannst du Pins setzen."
+    "empty": "Lade das Kartenbild hoch, dann kannst du Pins setzen und Gebiete zeichnen."
   },
   "canvas": {
     "label": "{{title}} in Bearbeitung",
-    "hint": "Klicke auf die Karte, um einen Pin zu setzen, und zieh Pins an ihren Platz. Mit Umschalt- oder Strg-Klick wählst du mehrere aus; Esc hebt die Auswahl auf.",
+    "hint": "Klicke auf die Karte, um einen Pin zu setzen, und zieh Pins an ihren Platz. Um ein Gebiet zu zeichnen, wählst du Polygon, Rechteck oder Kreis. Ein Gebiet wählst du über seine Beschriftung aus; dann ziehst du die Beschriftung oder die Griffe, um es zu ändern. Mit Umschalt- oder Strg-Klick wählst du mehrere aus; Esc hebt die Auswahl auf.",
     "addPin": "Pin in der Mitte setzen",
     "floor": "Ebene",
     "overlays": "Überlagerungen",
     "noImage": "{{name}} (noch ohne Bild)"
   },
+  "tools": {
+    "legend": "Werkzeug",
+    "pin": "Pin",
+    "polygon": "Polygon",
+    "rectangle": "Rechteck",
+    "circle": "Kreis"
+  },
+  "drawing": {
+    "polygonStart": "Klicke auf die Karte, um die erste Ecke zu setzen.",
+    "polygonNext_one": "{{count}} Ecke gesetzt. Klicke, um die nächste zu setzen.",
+    "polygonNext_other": "{{count}} Ecken gesetzt. Klicke, um die nächste zu setzen.",
+    "polygonReady": "{{corners}} Ecken gesetzt. Klicke, um weitere zu setzen. Zum Abschließen klickst du auf die erste Ecke, doppelklickst oder drückst die Eingabetaste.",
+    "rectangleStart": "Klicke auf die Karte, um eine Ecke zu setzen.",
+    "rectangleEnd": "Klicke auf die gegenüberliegende Ecke.",
+    "circleStart": "Klicke auf die Karte, um den Mittelpunkt zu setzen.",
+    "circleEnd": "Klicke dorthin, wo der Rand liegen soll.",
+    "keyboard": "Mit der Tastatur verschiebst du die Karte mit den Pfeiltasten und setzt mit der Leertaste einen Punkt am Kreuz in der Mitte. Die Eingabetaste schließt ein Polygon ab, die Rücktaste entfernt den letzten Punkt, und Esc verwirft die Form.",
+    "placeCentre": "Punkt in der Mitte setzen",
+    "undo": "Letzten Punkt entfernen",
+    "finish": "Form abschließen",
+    "cancel": "Form verwerfen",
+    "tooMany": "Ein Polygon hat höchstens {{max}} Ecken. Schließ es ab oder entferne eine Ecke.",
+    "degenerate": "Alle Ecken liegen auf einer Linie, die Form hat also keine Fläche. Setz eine Ecke neben diese Linie oder entferne eine.",
+    "samePoint": "Dort liegt schon eine Ecke. Setz die nächste woanders hin oder verschieb zuerst die Karte.",
+    "flatRectangle": "Die gegenüberliegende Ecke darf nicht auf gleicher Höhe oder genau über oder unter der ersten liegen. Setz sie schräg gegenüber.",
+    "flatCircle": "Der Rand braucht Abstand zum Mittelpunkt, und der Mittelpunkt darf nicht am Bildrand liegen."
+  },
   "tabs": {
     "label": "Karte bearbeiten",
-    "pins": "Pins",
+    "pins": "Pins und Gebiete",
     "map": "Karte",
     "layers": "Ebenen",
     "groups": "Gruppen",
     "hidden": "Noch verborgen"
   },
+  "places": {
+    "heading": "Pins und Gebiete auf {{floor}}",
+    "pins": "Pins",
+    "areas": "Gebiete",
+    "find": "Pin oder Gebiet suchen",
+    "empty": "Hier gibt es noch nichts. Klicke auf die Karte, um einen Pin zu setzen, oder wähle eine Form, um ein Gebiet zu zeichnen.",
+    "noMatch": "Hier heißt nichts „{{query}}“.",
+    "noImage": "Lade zuerst das Kartenbild hoch. Danach setzt du Pins und zeichnest Gebiete darauf."
+  },
   "pins": {
-    "heading": "Pins auf {{floor}}",
-    "find": "Pin suchen",
-    "empty": "Hier gibt es noch keine Pins. Klicke auf die Karte, um den ersten zu setzen.",
-    "noImage": "Lade zuerst das Kartenbild hoch. Danach setzt du Pins mit einem Klick auf die Karte.",
-    "noMatch": "Kein Pin heißt „{{query}}“.",
     "select": "{{label}} auswählen",
     "selectAll": "Alle auswählen",
     "selectNone": "Keinen auswählen",
     "sealed": "Nicht alle Spieler sehen diesen Pin",
     "newPin": "Neuer Pin"
   },
+  "areas": {
+    "newArea": "Neues Gebiet",
+    "sealed": "Nicht alle Spieler sehen dieses Gebiet"
+  },
   "pin": {
     "heading": "Pin bearbeiten",
-    "back": "Alle Pins",
+    "back": "Alle Pins und Gebiete",
     "label": "Beschriftung",
     "showLabel": "Beschriftung auf der Karte zeigen",
     "position": "Position",
@@ -85,6 +132,38 @@
     "deleteTitle": "„{{label}}“ löschen?",
     "deleteBody": "Der Pin verschwindet für alle von der Karte. Das lässt sich nicht rückgängig machen."
   },
+  "area": {
+    "heading": "Gebiet bearbeiten",
+    "audience": "Wer dieses Gebiet sieht",
+    "visibleToAll": "Alle Spieler sehen dieses Gebiet.",
+    "descriptionHint": "Erscheint, wenn jemand das Gebiet öffnet. Tippe @ oder [[, um eine Seite zu verlinken.",
+    "shape": "Form",
+    "shapeHint": "In Pixeln des Grundbilds, gemessen von der linken oberen Ecke.",
+    "editHintPolygon": "Auf der Karte ziehst du eine Ecke, um sie zu verschieben, einen Mittelpunkt, um eine Ecke hinzuzufügen, und doppelklickst eine Ecke, um sie zu entfernen. Zieh die Beschriftung, um das ganze Gebiet zu verschieben.",
+    "editHintRectangle": "Auf der Karte ziehst du eine Ecke, um die Größe zu ändern, und die Beschriftung, um das Gebiet zu verschieben.",
+    "editHintCircle": "Auf der Karte ziehst du den Griff am Rand, um den Radius zu ändern, und die Beschriftung, um das Gebiet zu verschieben.",
+    "cornersAsNumbers": "Ecken als Zahlen",
+    "corner": "Ecke {{number}}",
+    "addCorner": "Ecke hinzufügen",
+    "removeCorner": "Ecke {{number}} entfernen",
+    "minCorners": "Ein Polygon braucht mindestens 3 Ecken.",
+    "topLeft": "Linke obere Ecke",
+    "size": "Größe",
+    "width": "Breite (px)",
+    "height": "Höhe (px)",
+    "centre": "Mittelpunkt",
+    "radius": "Radius (px)",
+    "sizeInvalid": "Gib eine Zahl von 1 bis {{max}} ein.",
+    "rangeInvalid": "Gib eine Zahl von {{min}} bis {{max}} ein.",
+    "moveBy": "Verschieben um",
+    "moveRight": "Nach rechts (px)",
+    "moveDown": "Nach unten (px)",
+    "moveHint": "Negative Zahlen verschieben es nach links oder oben. Es hält am Rand des Bilds an.",
+    "move": "Verschieben",
+    "moveInvalid": "Gib eine Anzahl Pixel ein oder lass das Feld leer.",
+    "delete": "Gebiet löschen",
+    "deleteBody": "Das Gebiet verschwindet für alle von der Karte. Das lässt sich nicht rückgängig machen."
+  },
   "link": {
     "legend": "Öffnet",
     "none": "Seine Beschreibung",
@@ -103,6 +182,11 @@
     "pageMissing": "Die verknüpfte Seite gibt es nicht mehr. Wähle eine andere Seite.",
     "mapMissing": "Die verknüpfte Karte gibt es nicht mehr. Wähle eine andere Karte."
   },
+  "areaLink": {
+    "createPage": "Seite aus Gebiet anlegen",
+    "pageNarrower": "Manche Spieler, die dieses Gebiet sehen, sehen die verknüpfte Seite nicht. Ihnen zeigt das Gebiet stattdessen seine Beschreibung.",
+    "mapNarrower": "Manche Spieler, die dieses Gebiet sehen, sehen die verknüpfte Karte nicht. Ihnen zeigt das Gebiet stattdessen seine Beschreibung."
+  },
   "createPage": {
     "title": "Seite aus diesem Pin anlegen",
     "intro": "Die neue Seite sehen nur DMs, bis du sie veröffentlichst. Der Pin wird dann mit ihr verknüpft.",
@@ -114,13 +198,29 @@
     "retry": "Pin erneut verknüpfen",
     "linkFailed": "Die Seite „{{title}}“ ist angelegt, aber der Pin ließ sich nicht mit ihr verknüpfen. {{reason}}"
   },
+  "createAreaPage": {
+    "title": "Seite aus diesem Gebiet anlegen",
+    "intro": "Die neue Seite sieht nur die SL, bis du sie veröffentlichst. Das Gebiet wird dann mit ihr verknüpft.",
+    "retry": "Gebiet erneut verknüpfen",
+    "linkFailed": "Die Seite „{{title}}“ ist angelegt, aber das Gebiet ließ sich nicht mit ihr verknüpfen. {{reason}}"
+  },
   "bulk": {
     "heading_one": "{{count}} Pin ausgewählt",
     "heading_other": "{{count}} Pins ausgewählt",
+    "headingAreas_one": "{{count}} Gebiet ausgewählt",
+    "headingAreas_other": "{{count}} Gebiete ausgewählt",
+    "headingMixed": "{{pins}} und {{areas}} ausgewählt",
     "group": "In Gruppe verschieben",
     "move": "Verschieben",
     "reveal": "Wer sie sieht",
     "whoSees": "Wer diese Pins sieht",
+    "whoSeesSelection": "Wer die Auswahl sieht",
     "clear": "Auswahl aufheben"
+  },
+  "counts": {
+    "pins_one": "{{count}} Pin",
+    "pins_other": "{{count}} Pins",
+    "areas_one": "{{count}} Gebiet",
+    "areas_other": "{{count}} Gebiete"
   }
 }

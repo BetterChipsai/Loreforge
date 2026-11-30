@@ -1,9 +1,9 @@
 import type { Audience } from '@/api/content'
-import type { LayerView, MapView, PinGroupView, PinView } from '@/api/maps'
+import type { AreaView, LayerView, MapView, PinGroupView, PinView } from '@/api/maps'
 import type { User } from '@/api/users'
 import type { ViewerScope } from '@/api/viewer'
 
-/** Test data for the map editor's tests: maps, pins and players as the DM gets them. */
+/** Test data for the map editor's tests: maps, pins, areas and players as the DM gets them. */
 
 export const DM: Audience = { kind: 'dm' }
 export const ALL: Audience = { kind: 'allPlayers' }
@@ -22,6 +22,18 @@ export function testPin(id: string, extra: Partial<PinView> = {}, audience: Audi
     id,
     x: 100,
     y: 50,
+    label: id,
+    showLabel: true,
+    dm: { audience, effectiveAudience: audience },
+    ...extra,
+  }
+}
+
+/** An area: a 200 × 100 rectangle at (100, 100) unless given a shape. */
+export function testArea(id: string, extra: Partial<AreaView> = {}, audience: Audience = DM): AreaView {
+  return {
+    id,
+    shape: { kind: 'rectangle', x: 100, y: 100, width: 200, height: 100 },
     label: id,
     showLabel: true,
     dm: { audience, effectiveAudience: audience },

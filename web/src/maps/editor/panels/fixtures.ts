@@ -1,5 +1,5 @@
 import type { Audience } from '@/api/content'
-import type { LayerView, MapDm, MapView, PinGroupView, PinView } from '@/api/maps'
+import type { AreaView, LayerView, MapDm, MapView, PinGroupView, PinView } from '@/api/maps'
 
 /**
  * Maps as a DM's editor gets them, for the panels' tests: plain data, no test framework, so the
@@ -67,4 +67,14 @@ export function group(
 
 export function pin(id: string, label: string, fields: Partial<PinView> = {}): PinView {
   return { id, x: 10, y: 10, label, showLabel: true, ...fields }
+}
+
+export function area(id: string, label: string, fields: Partial<AreaView> = {}): AreaView {
+  return {
+    id,
+    shape: { kind: 'rectangle', x: 10, y: 10, width: 20, height: 20 },
+    label,
+    showLabel: true,
+    ...fields,
+  }
 }

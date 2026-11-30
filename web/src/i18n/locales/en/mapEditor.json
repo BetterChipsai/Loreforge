@@ -14,11 +14,23 @@
     "pinAdded": "Added a pin. Name it in the side panel.",
     "pinDeleted": "Deleted the pin “{{label}}”.",
     "moveFailed": "Couldn’t move the pin, so it’s back where it was. {{reason}}",
+    "areaAdded": "Added an area. Name it in the side panel.",
+    "areaAddFailed": "Couldn’t add the area. Your shape is still on the map: finish it again to try once more. {{reason}}",
+    "areaDeleted": "Deleted the area “{{label}}”.",
+    "reshapeFailed": "Couldn’t change the area, so it’s back as it was. {{reason}}",
+    "areaPageCreated": "Created the page “{{title}}” and linked the area to it.",
     "pageCreated": "Created the page “{{title}}” and linked the pin to it.",
     "bulkMoved_one": "Moved {{count}} pin.",
     "bulkMoved_other": "Moved {{count}} pins.",
     "bulkAudience_one": "Changed who can see {{count}} pin.",
-    "bulkAudience_other": "Changed who can see {{count}} pins."
+    "bulkAudience_other": "Changed who can see {{count}} pins.",
+    "bulkMovedAreas_one": "Moved {{count}} area.",
+    "bulkMovedAreas_other": "Moved {{count}} areas.",
+    "bulkAudienceAreas_one": "Changed who can see {{count}} area.",
+    "bulkAudienceAreas_other": "Changed who can see {{count}} areas.",
+    "bulkMovedMixed": "Moved {{pins}} and {{areas}}.",
+    "bulkAudienceMixed": "Changed who can see {{pins}} and {{areas}}.",
+    "bulkAreasFailed": "Changed the pins, but not the areas. {{reason}}"
   },
   "image": {
     "upload": "Upload map image",
@@ -26,43 +38,78 @@
     "file": "Map image file",
     "uploading": "Uploading…",
     "hint": "PNG, JPEG, WebP or GIF. Large images are cut into tiles, which can take a minute.",
-    "replaceHint": "The map keeps its current image until the new one is ready. Pins keep their relative positions.",
+    "replaceHint": "The map keeps its current image until the new one is ready. Pins and areas keep their relative positions.",
     "processing": "Preparing the new image: {{percent}} %",
     "failed": "The new image couldn’t be used. {{reason}} Upload another one.",
     "emptyTitle": "This map has no image yet",
-    "empty": "Upload the map’s image to start placing pins."
+    "empty": "Upload the map’s image to start placing pins and drawing areas."
   },
   "canvas": {
     "label": "{{title}}, being edited",
-    "hint": "Click the map to add a pin, and drag pins to move them. Shift- or Ctrl-click pins to select several; Esc clears the selection.",
+    "hint": "Click the map to add a pin, and drag pins to move them. To draw an area, choose Polygon, Rectangle or Circle. Click an area’s label to select it, then drag its label or its handles to change it. Shift- or Ctrl-click to select several; Esc clears the selection.",
     "addPin": "Add pin in the centre",
     "floor": "Floor",
     "overlays": "Overlays",
     "noImage": "{{name}} (no image yet)"
   },
+  "tools": {
+    "legend": "Tool",
+    "pin": "Pin",
+    "polygon": "Polygon",
+    "rectangle": "Rectangle",
+    "circle": "Circle"
+  },
+  "drawing": {
+    "polygonStart": "Click the map to set the first corner.",
+    "polygonNext_one": "{{count}} corner set. Click to add the next one.",
+    "polygonNext_other": "{{count}} corners set. Click to add the next one.",
+    "polygonReady": "{{corners}} corners set. Click to add more. To finish, click the first corner, double-click or press Enter.",
+    "rectangleStart": "Click the map to set one corner.",
+    "rectangleEnd": "Click the opposite corner.",
+    "circleStart": "Click the map to set the centre.",
+    "circleEnd": "Click where the edge goes.",
+    "keyboard": "With the keyboard, move the map with the arrow keys and press Space to place a point at the cross in the centre. Enter finishes a polygon, Backspace removes the last point, and Esc cancels the shape.",
+    "placeCentre": "Place a point in the centre",
+    "undo": "Remove last point",
+    "finish": "Finish shape",
+    "cancel": "Cancel shape",
+    "tooMany": "A polygon has at most {{max}} corners. Finish it, or remove a corner.",
+    "degenerate": "All the corners lie on one line, so the shape has no area. Add a corner off that line, or remove one.",
+    "samePoint": "A corner is already there. Place the next one somewhere else, or move the map first.",
+    "flatRectangle": "The opposite corner can’t be level with the first one, or straight above or below it. Place it diagonally across.",
+    "flatCircle": "The edge has to be some way from the centre, and the centre can’t be on the image’s edge."
+  },
   "tabs": {
     "label": "Edit the map",
-    "pins": "Pins",
+    "pins": "Pins and areas",
     "map": "Map",
     "layers": "Layers",
     "groups": "Groups",
     "hidden": "Still hidden"
   },
+  "places": {
+    "heading": "Pins and areas on {{floor}}",
+    "pins": "Pins",
+    "areas": "Areas",
+    "find": "Find a pin or area",
+    "empty": "Nothing here yet. Click the map to add a pin, or choose a shape tool to draw an area.",
+    "noMatch": "Nothing here is called “{{query}}”.",
+    "noImage": "Upload the map image first. Then place pins and draw areas on it."
+  },
   "pins": {
-    "heading": "Pins on {{floor}}",
-    "find": "Find a pin",
-    "empty": "No pins here yet. Click the map to add the first one.",
-    "noImage": "Upload the map image first. Then click the map to place pins.",
-    "noMatch": "No pin is called “{{query}}”.",
     "select": "Select {{label}}",
     "selectAll": "Select all",
     "selectNone": "Select none",
     "sealed": "Not every player can see this pin",
     "newPin": "New pin"
   },
+  "areas": {
+    "newArea": "New area",
+    "sealed": "Not every player can see this area"
+  },
   "pin": {
     "heading": "Edit pin",
-    "back": "All pins",
+    "back": "All pins and areas",
     "label": "Label",
     "showLabel": "Show the label on the map",
     "position": "Position",
@@ -85,6 +132,38 @@
     "deleteTitle": "Delete “{{label}}”?",
     "deleteBody": "The pin disappears from the map for everyone. This can’t be undone."
   },
+  "area": {
+    "heading": "Edit area",
+    "audience": "Who can see this area",
+    "visibleToAll": "All players can see this area.",
+    "descriptionHint": "Shown when someone opens the area. Type @ or [[ to link a page.",
+    "shape": "Shape",
+    "shapeHint": "In pixels of the base image, from its top-left corner.",
+    "editHintPolygon": "On the map, drag a corner to move it, drag a midpoint to add a corner, and double-click a corner to remove it. Drag the label to move the whole area.",
+    "editHintRectangle": "On the map, drag a corner to resize the area, and drag the label to move it.",
+    "editHintCircle": "On the map, drag the handle on the edge to change the radius, and drag the label to move the area.",
+    "cornersAsNumbers": "Corners as numbers",
+    "corner": "Corner {{number}}",
+    "addCorner": "Add corner",
+    "removeCorner": "Remove corner {{number}}",
+    "minCorners": "A polygon needs at least 3 corners.",
+    "topLeft": "Top-left corner",
+    "size": "Size",
+    "width": "Width (px)",
+    "height": "Height (px)",
+    "centre": "Centre",
+    "radius": "Radius (px)",
+    "sizeInvalid": "Enter a number from 1 to {{max}}.",
+    "rangeInvalid": "Enter a number from {{min}} to {{max}}.",
+    "moveBy": "Move by",
+    "moveRight": "To the right (px)",
+    "moveDown": "Down (px)",
+    "moveHint": "Negative numbers move it left or up. It stops at the image’s edge.",
+    "move": "Move",
+    "moveInvalid": "Enter a number of pixels, or leave the field empty.",
+    "delete": "Delete area",
+    "deleteBody": "The area disappears from the map for everyone. This can’t be undone."
+  },
   "link": {
     "legend": "Opens",
     "none": "Its description",
@@ -103,6 +182,11 @@
     "pageMissing": "The linked page no longer exists. Choose another page.",
     "mapMissing": "The linked map no longer exists. Choose another map."
   },
+  "areaLink": {
+    "createPage": "Create page from area",
+    "pageNarrower": "Some players who can see this area can’t see the linked page. For them, the area shows its description instead.",
+    "mapNarrower": "Some players who can see this area can’t see the linked map. For them, the area shows its description instead."
+  },
   "createPage": {
     "title": "Create a page from this pin",
     "intro": "The new page is visible only to DMs until you publish it. The pin then links to it.",
@@ -114,13 +198,29 @@
     "retry": "Link the pin again",
     "linkFailed": "The page “{{title}}” was created, but the pin couldn’t be linked to it. {{reason}}"
   },
+  "createAreaPage": {
+    "title": "Create a page from this area",
+    "intro": "The new page is visible only to DMs until you publish it. The area then links to it.",
+    "retry": "Link the area again",
+    "linkFailed": "The page “{{title}}” was created, but the area couldn’t be linked to it. {{reason}}"
+  },
   "bulk": {
     "heading_one": "{{count}} pin selected",
     "heading_other": "{{count}} pins selected",
+    "headingAreas_one": "{{count}} area selected",
+    "headingAreas_other": "{{count}} areas selected",
+    "headingMixed": "{{pins}} and {{areas}} selected",
     "group": "Move to group",
     "move": "Move",
     "reveal": "Who can see them",
     "whoSees": "Who can see these pins",
+    "whoSeesSelection": "Who can see what’s selected",
     "clear": "Clear selection"
+  },
+  "counts": {
+    "pins_one": "{{count}} pin",
+    "pins_other": "{{count}} pins",
+    "areas_one": "{{count}} area",
+    "areas_other": "{{count}} areas"
   }
 }

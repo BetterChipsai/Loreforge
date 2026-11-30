@@ -15,6 +15,7 @@ import {
 import type { User } from '@/api/users'
 import { usePlayers } from '@/api/users'
 import { useViewerScope } from '@/api/viewer'
+import { MoveButtons } from '@/components/MoveButtons'
 import { Alert } from '@/components/ui/alert'
 import { Button } from '@/components/ui/button'
 import { ConfirmDialog } from '@/components/ui/dialog'
@@ -26,22 +27,22 @@ import { useFocusOnError } from '@/lib/useFocusOnError'
 
 import type { MapPanelProps } from './contracts'
 import { type MapWrites, useDebounced, useLatestMap, useMapWrites, usePendingValue } from './hooks'
-import { CHOICE_MS, moved, pinsInGroup } from './logic'
+import { areasInGroup, CHOICE_MS, moved, pinsInGroup } from './logic'
 import {
   ColorChoice,
   GroupBadge,
   IconChoice,
   InlineError,
-  MoveButtons,
   NameField,
   PanelHeading,
   PartAudience,
 } from './parts'
 
 /**
- * Pin groups (SPEC §8): the legend's toggles, in order. Each has a name, a colour and an icon its
- * pins wear unless they have their own, an audience that narrows its pins, and whether it is on
- * when the map opens. New groups are DM-only (INV-6).
+ * Groups (SPEC §8, ADR-134): the legend's toggles, in order, for pins and areas alike. Each has a
+ * name, a colour (and an icon for pins) its pins and areas wear unless they have their own, an
+ * audience that narrows them, and whether it is on when the map opens. New groups are DM-only
+ * (INV-6).
  */
 export function GroupsPanel({ map, onChanged }: MapPanelProps) {
   const { t } = useTranslation('mapSettings')
@@ -104,8 +105,8 @@ export function GroupsPanel({ map, onChanged }: MapPanelProps) {
               key={group.id}
               map={map}
               group={group}
-              first={index === 0}
-              last={index === groups.length - 1}
+              index={index}
+              total={groups.length}
               players={players}
               names={names}
               writes={writes}
@@ -141,8 +142,8 @@ export function GroupsPanel({ map, onChanged }: MapPanelProps) {
 function GroupRow({
   map,
   group,
-  first,
-  last,
+  index,
+  total,
   players,
   names,
   writes,
@@ -152,8 +153,9 @@ function GroupRow({
 }: {
   map: MapView
   group: PinGroupView
-  first: boolean
-  last: boolean
+  /** Where the group is in the legend, and how many groups there are. */
+  index: number
+  total: number
   players: User[]
   names: Map<string, string>
   writes: MapWrites
@@ -168,6 +170,7 @@ function GroupRow({
   const defaultOn = usePendingValue(group.defaultOn)
   const failure = writes.failure?.where === group.id ? toMessage(writes.failure.error) : undefined
   const count = pinsInGroup(map, group.id)
+  const areaCount = areasInGroup(map, group.id)
 
   /** Saves a change; if it fails, the control shows the saved value again. */
   const save = (change: Parameters<typeof updatePinGroup>[1], undo: () => void) =>
@@ -190,7 +193,7 @@ function GroupRow({
             onSave={(name) => save({ name }, () => undefined)}
           />
         </div>
-        <MoveButtons name={group.name} canUp={!first} canDown={!last} onMove={onMove} />
+        <MoveButtons name={group.name} index={index} count={total} onMove={onMove} />
         <Button
           variant="ghost"
           size="icon"
@@ -202,7 +205,16 @@ function GroupRow({
           <Trash2 aria-hidden />
         </Button>
       </div>
-      <p className="text-xs text-muted">{t('groups.pins', { count })}</p>
+      <p className="text-xs text-muted">
+        {areaCount > 0 && count > 0
+          ? t('groups.pinsAndAreas', {
+              pins: t('groups.pins', { count }),
+              areas: t('groups.areas', { count: areaCount }),
+            })
+          : areaCount > 0
+            ? t('groups.areas', { count: areaCount })
+            : t('groups.pins', { count })}
+      </p>
       <ColorChoice
         legend={t('groups.color')}
         srLegend={t('groups.colorOf', { name: group.name })}

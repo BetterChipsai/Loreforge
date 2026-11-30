@@ -344,7 +344,7 @@ pub fn plan(
                     secrets.push((date.clone(), who.clone()));
                     (json!(date), json!("1999-01-01"))
                 }
-                FieldType::Map => (json!(maps.0), json!(maps.1)),
+                FieldType::Maps => (json!([maps.0, maps.1]), json!([maps.1])),
                 FieldType::Account | FieldType::Accounts => {
                     // This slot's own player: its name and id are entitled like the slot.
                     let (account, display_name) = &accounts[&name];

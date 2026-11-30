@@ -1,15 +1,15 @@
 import { describe, expect, it } from 'vitest'
 
-import { keep, layer, pin } from './fixtures'
+import { area, keep, keepAreas, layer, pin } from './fixtures'
 import {
   activeFloor,
   floorsOf,
   hasLegend,
   initialLegend,
   overlaysOf,
-  showingPin,
+  showingPart,
   toggled,
-  visiblePins,
+  visibleParts,
 } from './legend'
 
 const ids = (pins: { id: string }[]) => pins.map((item) => item.id)
@@ -50,29 +50,40 @@ describe('the legend when a map opens', () => {
   })
 })
 
-describe('which pins show', () => {
+describe('which pins and areas show', () => {
   const map = keep()
   const groups = new Map((map.groups ?? []).map((group) => [group.id, group]))
   const pins = map.pins ?? []
 
   it('shows the pins of the chosen floor whose group is on, and ungrouped pins', () => {
-    expect(ids(visiblePins(pins, 'cellar', new Set(['towns']), groups))).toEqual(['crypt', 'cask'])
-    expect(ids(visiblePins(pins, 'cellar', new Set(['towns', 'rumours']), groups))).toEqual([
+    expect(ids(visibleParts(pins, 'cellar', new Set(['towns']), groups))).toEqual(['crypt', 'cask'])
+    expect(ids(visibleParts(pins, 'cellar', new Set(['towns', 'rumours']), groups))).toEqual([
       'crypt',
       'whisper',
       'cask',
     ])
-    expect(ids(visiblePins(pins, 'cellar', new Set(), groups))).toEqual(['cask'])
+    expect(ids(visibleParts(pins, 'cellar', new Set(), groups))).toEqual(['cask'])
   })
 
   it('shows the base image’s pins when no floor is chosen', () => {
-    expect(ids(visiblePins(pins, null, new Set(['towns']), groups))).toEqual(['gate', 'well'])
-    expect(ids(visiblePins(pins, null, new Set(), groups))).toEqual(['well'])
+    expect(ids(visibleParts(pins, null, new Set(['towns']), groups))).toEqual(['gate', 'well'])
+    expect(ids(visibleParts(pins, null, new Set(), groups))).toEqual(['well'])
   })
 
   it('shows a pin whose group the legend doesn’t list, since nothing could turn it on', () => {
     const stray = pin({ id: 'stray', label: 'Stray', groupId: 'gone' })
-    expect(ids(visiblePins([stray], null, new Set(), groups))).toEqual(['stray'])
+    expect(ids(visibleParts([stray], null, new Set(), groups))).toEqual(['stray'])
+  })
+
+  it('shows areas by the same floor and group toggles as pins', () => {
+    const areas = keepAreas()
+    expect(ids(visibleParts(areas, null, new Set(['towns']), groups))).toEqual(['walls', 'market'])
+    // Turning Towns off hides its area along with its pins.
+    expect(ids(visibleParts(areas, null, new Set(), groups))).toEqual(['walls'])
+    expect(ids(visibleParts(areas, 'cellar', new Set(['towns']), groups))).toEqual([])
+    expect(ids(visibleParts(areas, 'cellar', new Set(['rumours']), groups))).toEqual(['haunt'])
+    const stray = area({ id: 'stray', label: 'Stray', groupId: 'gone' })
+    expect(ids(visibleParts([stray], null, new Set(), groups))).toEqual(['stray'])
   })
 
   it('falls back to the base image when the chosen floor is gone', () => {
@@ -96,11 +107,20 @@ describe('switching the legend', () => {
     const gate = keep().pins?.find((item) => item.id === 'gate')
     if (!whisper || !gate) throw new Error('fixture pins missing')
 
-    const shown = showingPin(legend, whisper)
+    const shown = showingPart(legend, whisper)
     expect(shown.floorId).toBe('cellar')
     expect([...shown.groupIds].sort()).toEqual(['rumours', 'towns'])
     expect(shown.overlayIds).toBe(legend.overlayIds)
 
-    expect(showingPin(legend, gate).floorId).toBeNull()
+    expect(showingPart(legend, gate).floorId).toBeNull()
+  })
+
+  it('shows an area the same way', () => {
+    const legend = initialLegend(keep())
+    const haunt = keepAreas().find((item) => item.id === 'haunt')
+    if (!haunt) throw new Error('fixture area missing')
+    const shown = showingPart({ ...legend, floorId: null }, haunt)
+    expect(shown.floorId).toBe('cellar')
+    expect([...shown.groupIds].sort()).toEqual(['rumours', 'towns'])
   })
 })

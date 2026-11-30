@@ -226,3 +226,153 @@ async fn security_headers_are_present() {
         );
     }
 }
+
+/// A `dev-tools` build reports `LOREFORGE_DEV_VERSION` in the health endpoint and in `--version`,
+/// so a test can stand it in for a newer release, and ignores a value that isn't a version.
+#[cfg(feature = "dev-tools")]
+#[test]
+fn a_development_build_reports_the_version_it_is_given() {
+    use common::process::{Server, get, loreforge, serve_command};
+
+    let dir = tempfile::tempdir().unwrap();
+    let mut command = serve_command(dir.path());
+    command.env("LOREFORGE_DEV_VERSION", "9.9.9");
+    let server = Server::start_with(command);
+    let (status, body) = get(server.addr, "/api/v1/health");
+    assert_eq!(status, "HTTP/1.1 200 OK", "{body}");
+    let health: serde_json::Value = serde_json::from_str(&body).unwrap();
+    assert_eq!(health["version"], "9.9.9");
+    drop(server);
+
+    let version = |value: &str| {
+        let output = loreforge(dir.path())
+            .arg("--version")
+            .env("LOREFORGE_DEV_VERSION", value)
+            .output()
+            .unwrap();
+        assert!(output.status.success(), "{output:?}");
+        String::from_utf8(output.stdout).unwrap()
+    };
+    assert!(version("9.9.9").trim_end().ends_with(" 9.9.9"));
+    for ignored in ["v9.9.9", "9.9", "09.9.9"] {
+        let reported = version(ignored);
+        assert!(
+            reported
+                .trim_end()
+                .ends_with(&format!(" {}", env!("CARGO_PKG_VERSION"))),
+            "{ignored}: {reported}"
+        );
+    }
+}
+
+/// A `dev-tools` build also trusts the release key in `LOREFORGE_DEV_UPDATE_KEY`, says so once
+/// logging is up, and ignores a value that isn't a minisign public key. A release build never
+/// reads the variable.
+#[test]
+fn only_a_development_build_reads_the_development_release_key() {
+    use common::process::loreforge;
+
+    // minisign's example key, and the ID minisign prints for it.
+    const KEY: &str = "RWQf6LRCGA9i53mlYecO4IzT51TGPpvWucNSCh1CBM0QTaLn73Y7GFO3";
+    let dir = tempfile::tempdir().unwrap();
+    let log = |value: &str| {
+        let output = loreforge(dir.path())
+            .arg("migrate")
+            .env("LOREFORGE_DEV_UPDATE_KEY", value)
+            .output()
+            .unwrap();
+        assert!(output.status.success(), "{output:?}");
+        String::from_utf8(output.stdout).unwrap()
+    };
+    let (valid, invalid) = (log(KEY), log("not a key"));
+    if cfg!(feature = "dev-tools") {
+        assert!(
+            valid.contains("trusting a development release key") && valid.contains("E7620F1842B4E81F"),
+            "{valid}"
+        );
+        assert!(
+            invalid.contains("LOREFORGE_DEV_UPDATE_KEY is not a minisign public key; ignoring it"),
+            "{invalid}"
+        );
+    } else {
+        for log in [valid, invalid] {
+            assert!(
+                !log.contains("LOREFORGE_DEV_UPDATE_KEY") && !log.contains("release key"),
+                "{log}"
+            );
+        }
+    }
+}
+
+/// A release build trusts no key from the environment: an update installed and signed with the key
+/// in `LOREFORGE_DEV_UPDATE_KEY` is never started, and the launcher says why (no release key is
+/// configured). A `dev-tools` build would start it.
+#[cfg(all(unix, not(feature = "dev-tools")))]
+#[test]
+fn a_release_build_never_starts_an_update_signed_with_a_key_from_the_environment() {
+    use std::os::unix::fs::PermissionsExt;
+
+    use common::process::loreforge;
+    use loreforge_server::update::launch_state::{self, LaunchState};
+    use loreforge_server::update::layout::{Layout, ReleaseVersion};
+    use loreforge_server::version::{RUNTIME, TARGET, VARIANT};
+    use sha2::{Digest, Sha256};
+
+    let Some(target) = TARGET else {
+        return;
+    };
+    let key = minisign::KeyPair::generate_unencrypted_keypair().unwrap();
+    let data = tempfile::tempdir().unwrap();
+    let layout = Layout::new(data.path());
+    let version = ReleaseVersion::parse("9.9.9").unwrap();
+    std::fs::create_dir_all(layout.version_dir(&version)).unwrap();
+    let script = b"#!/bin/sh\necho STARTED-THE-UNTRUSTED-UPDATE\n";
+    std::fs::write(layout.binary(&version), script).unwrap();
+    std::fs::set_permissions(layout.binary(&version), std::fs::Permissions::from_mode(0o755)).unwrap();
+    let digest: String = Sha256::digest(script)
+        .iter()
+        .map(|byte| format!("{byte:02x}"))
+        .collect();
+    let manifest = serde_json::to_vec(&serde_json::json!({
+        "format": "loreforge-release", "formatVersion": 1, "product": "Loreforge",
+        "version": "9.9.9", "tag": "v9.9.9", "publishedAt": 1, "notes": "",
+        "runtime": RUNTIME, "requiresLauncher": 1, "sourcebooksContract": 1,
+        "imageRequired": { "base": null, "rag": null },
+        "assets": [{
+            "target": target, "variant": VARIANT, "file": "loreforge.gz", "size": 1,
+            "sha256": "00".repeat(32), "binarySize": script.len(), "binarySha256": digest,
+        }],
+        "keyEndorsements": [],
+    }))
+    .unwrap();
+    let signature = minisign::sign(
+        Some(&key.pk),
+        &key.sk,
+        manifest.as_slice(),
+        Some("loreforge-release 9.9.9"),
+        None,
+    )
+    .unwrap();
+    std::fs::write(layout.release(&version), &manifest).unwrap();
+    std::fs::write(layout.signature(&version), signature.to_string()).unwrap();
+    launch_state::write(
+        &layout,
+        &LaunchState {
+            active: Some(version),
+            ..LaunchState::default()
+        },
+    )
+    .unwrap();
+
+    let output = loreforge(data.path())
+        .arg("--version")
+        .env("LOREFORGE_DEV_UPDATE_KEY", key.pk.to_base64())
+        .output()
+        .unwrap();
+    assert!(output.status.success(), "{output:?}");
+    let stdout = String::from_utf8_lossy(&output.stdout);
+    let stderr = String::from_utf8_lossy(&output.stderr);
+    assert!(!stdout.contains("STARTED-THE-UNTRUSTED-UPDATE"), "{stdout}");
+    assert!(stdout.trim_end().ends_with(env!("CARGO_PKG_VERSION")), "{stdout}");
+    assert!(stderr.contains("no release key configured"), "{stderr}");
+}

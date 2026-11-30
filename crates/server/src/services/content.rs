@@ -206,13 +206,18 @@ pub async fn page_view(
         users::display_names_of(&mut *conn, &accounts).await?
     };
 
-    // Maps depicting the page, pins linking to it, and maps named in its map fields.
+    // Maps depicting the page, pins and areas linking to it, and maps named in its map fields.
     let depicting = maps::depicting(&mut *conn, &key, id)
         .await?
         .into_iter()
         .map(maps::CandidateRow::into_candidate)
         .collect::<Result<Vec<_>, _>>()?;
     let placements = maps::placements(&mut *conn, &key, id)
+        .await?
+        .into_iter()
+        .map(maps::PlacementRow::into_candidate)
+        .collect::<Result<Vec<_>, _>>()?;
+    let area_placements = maps::area_placements(&mut *conn, &key, id)
         .await?
         .into_iter()
         .map(maps::PlacementRow::into_candidate)
@@ -244,6 +249,7 @@ pub async fn page_view(
         names: &names,
         depicting: &depicting,
         placements: &placements,
+        area_placements: &area_placements,
         map_refs: &map_refs,
         changed_at,
     };

@@ -1,21 +1,25 @@
-import { useQuery } from '@tanstack/react-query'
+import { useQueries, useQuery } from '@tanstack/react-query'
 import type { JSONContent } from '@tiptap/core'
-import { X } from 'lucide-react'
-import { type KeyboardEvent, useId, useState } from 'react'
+import { Plus, X } from 'lucide-react'
+import { type KeyboardEvent, useId, useLayoutEffect, useRef, useState } from 'react'
 import { useTranslation } from 'react-i18next'
 
-import { mapsQuery } from '@/api/maps'
+import { mapQuery, mapsQuery } from '@/api/maps'
 import type { User } from '@/api/users'
 import { useViewerScope } from '@/api/viewer'
+import { SealLabel } from '@/components/audience'
+import { MoveButtons } from '@/components/MoveButtons'
+import { Button } from '@/components/ui/button'
 import { Input } from '@/components/ui/input'
 import type { EditorEnvironment } from '@/editor/context'
 import { RichTextEditor } from '@/editor/RichTextEditor'
+import { cn } from '@/lib/cn'
 import { useErrorMessage } from '@/lib/errors'
 
 import type { FieldMeta, PageKind } from '../meta'
 import { useKindText } from '../text'
 import { WorldDateInput } from './DateInput'
-import type { Choice } from './values'
+import { type Choice, idsOf, type MapNames } from './values'
 
 const OTHER = '__other'
 const control = 'h-9 rounded-sm border border-control-border bg-surface px-2 text-sm'
@@ -32,6 +36,11 @@ export interface FieldInputProps {
   onQuickCreate: (title: string) => Promise<{ id: string; title: string }>
   /** The page's universe, whose maps a map field offers. */
   universeId?: string | undefined
+  /**
+   * Titles of the maps the live page names (`PageView.maps`), for a listed map that isn't one of
+   * the universe's: it is still a map, not an unavailable one.
+   */
+  mapNames?: MapNames | undefined
 }
 
 /** The editor for one field, by its type (SPEC §6 field types). */
@@ -94,49 +103,164 @@ export function FieldInput(props: FieldInputProps) {
       return <AccountInput {...props} />
     case 'accounts':
       return <AccountsInput {...props} />
-    case 'map':
-      return <MapInput {...props} />
+    case 'maps':
+      return <MapsInput {...props} />
   }
 }
 
+/** The list with the item at `index` moved one place by `step`. */
+function moved<T>(items: readonly T[], index: number, step: -1 | 1): T[] {
+  const next = [...items]
+  next.splice(index + step, 0, ...next.splice(index, 1))
+  return next
+}
+
 /**
- * A map of the page's universe (SPEC §6.2, §6.3 "main map"), stored as its id. A stored map that
- * is gone stays chosen, marked unavailable, until the DM picks another.
+ * A map field (SPEC §6.2, §6.3; ADR-136): the page's maps in the DM's order, the first being the
+ * main map, each with move and remove buttons and, when not every player sees it, its seal
+ * (INV-3). The DM picks a map of the page's universe and adds it with "Add map", never on the
+ * pick alone: arrow keys change a closed select, so adding on `change` would add every map passed
+ * on the way (WCAG 3.2.2). A listed map that is gone stays, marked unavailable, until removed.
+ * One of another universe (only the API lists one) is named from the live page and sealed from
+ * the map itself.
  */
-function MapInput({ value, onChange, labelledBy, universeId }: FieldInputProps) {
+function MapsInput({ field, value, onChange, labelledBy, players, universeId, mapNames }: FieldInputProps) {
   const { t } = useTranslation()
   const { t: tv } = useTranslation('mapViewer')
   const toMessage = useErrorMessage()
   const scope = useViewerScope()
+  const addLabelId = useId()
   const hintId = useId()
+  const picker = useRef<HTMLSelectElement>(null)
+  const addButton = useRef<HTMLButtonElement>(null)
+  const [picked, setPicked] = useState('')
+  // A removed row takes its focused button with it: focus goes on to the add controls.
+  const removed = useRef(false)
   const maps = useQuery({ ...mapsQuery(scope, universeId ?? ''), enabled: Boolean(universeId) })
   const list = maps.data ?? []
-  const chosen = typeof value === 'string' ? value : ''
-  const listed = list.some((map) => map.id === chosen)
+  const byId = new Map(list.map((map) => [map.id, map]))
+  const names = new Map(players.map((player) => [player.id, player.displayName]))
+  const ids = idsOf(value)
+  const elsewhere = maps.isSuccess ? ids.filter((id) => !byId.has(id) && mapNames?.has(id)) : []
+  const sealsElsewhere = useQueries({
+    queries: elsewhere.map((id) => mapQuery(scope, id)),
+    combine: (results) => new Map(elsewhere.map((id, index) => [id, results[index]?.data?.dm])),
+  })
+  const remaining = list.filter((map) => !ids.includes(map.id))
+  const full = ids.length >= field.max
+  const choice = remaining.some((map) => map.id === picked) ? picked : (remaining[0]?.id ?? '')
+  const canAdd = !full && choice !== ''
+  // Whenever nothing can be added, the select and the button say why.
   const hint = maps.isLoadingError
     ? toMessage(maps.error).message
-    : maps.isSuccess && list.length === 0
-      ? tv('field.noMaps')
-      : undefined
+    : full
+      ? tv('field.full', { max: field.max })
+      : maps.isPending
+        ? tv('field.loading')
+        : list.length === 0
+          ? tv('field.noMaps')
+          : remaining.length === 0
+            ? tv('field.allListed')
+            : undefined
+  const set = (next: string[]) => onChange(next.length > 0 ? next : undefined)
+  const titleOf = (id: string) =>
+    byId.get(id)?.title ??
+    mapNames?.get(id) ??
+    (maps.isSuccess || maps.isLoadingError ? tv('field.unavailable') : tv('field.loading'))
+
+  useLayoutEffect(() => {
+    if (!removed.current) return
+    removed.current = false
+    const select = picker.current
+    if (select && !select.disabled) select.focus()
+    else addButton.current?.focus()
+  })
+
   return (
-    <div className="flex flex-col gap-1.5">
-      <select
-        aria-labelledby={labelledBy}
-        aria-describedby={hint ? hintId : undefined}
-        className={control}
-        value={chosen}
-        onChange={(event) => onChange(event.target.value || undefined)}
-      >
-        <option value="">{t('sheet.none')}</option>
-        {list.map((map) => (
-          <option key={map.id} value={map.id}>
-            {map.title}
-          </option>
-        ))}
-        {chosen && !listed ? (
-          <option value={chosen}>{maps.isSuccess ? tv('field.unavailable') : tv('field.loading')}</option>
-        ) : null}
-      </select>
+    <div className="flex flex-col gap-2">
+      {ids.length > 0 ? (
+        <ol aria-labelledby={labelledBy} className="flex flex-col gap-1">
+          {ids.map((id, index) => {
+            const title = titleOf(id)
+            const known = byId.has(id) || Boolean(mapNames?.has(id))
+            const seal = byId.get(id)?.dm ?? sealsElsewhere.get(id)
+            return (
+              <li
+                key={id}
+                className="flex flex-wrap items-center justify-between gap-2 rounded-sm border border-line py-0.5 pr-0.5 pl-2 text-sm"
+              >
+                <span className="flex min-w-0 flex-wrap items-center gap-x-2 gap-y-1">
+                  <span className={known ? undefined : 'text-muted'}>{title}</span>
+                  {index === 0 && ids.length > 1 ? (
+                    <span className="rounded-sm bg-ink/6 px-1.5 py-0.5 text-xs font-medium text-muted">
+                      {tv('field.main')}
+                    </span>
+                  ) : null}
+                  {seal && seal.effectiveAudience.kind !== 'allPlayers' ? (
+                    <SealLabel audience={seal.audience} effective={seal.effectiveAudience} names={names} />
+                  ) : null}
+                </span>
+                <span className="flex shrink-0 items-center gap-0.5">
+                  <MoveButtons
+                    name={title}
+                    index={index}
+                    count={ids.length}
+                    onMove={(step) => set(moved(ids, index, step))}
+                  />
+                  <Button
+                    variant="ghost"
+                    size="icon"
+                    className="size-8"
+                    aria-label={t('sheet.remove', { item: title })}
+                    title={t('sheet.remove', { item: title })}
+                    onClick={() => {
+                      removed.current = true
+                      set(ids.filter((other) => other !== id))
+                    }}
+                  >
+                    <X aria-hidden />
+                  </Button>
+                </span>
+              </li>
+            )
+          })}
+        </ol>
+      ) : null}
+      <div className="flex flex-wrap items-center gap-2">
+        {/* Named with the field ("Maps Map to add"), like the other parts of a field. */}
+        <span id={addLabelId} className="sr-only">
+          {tv('field.addLabel')}
+        </span>
+        <select
+          ref={picker}
+          aria-labelledby={`${labelledBy} ${addLabelId}`}
+          aria-describedby={hint ? hintId : undefined}
+          className={cn(control, 'min-w-0 flex-1')}
+          value={choice}
+          disabled={full || remaining.length === 0}
+          onChange={(event) => setPicked(event.target.value)}
+        >
+          {remaining.map((map) => (
+            <option key={map.id} value={map.id}>
+              {map.title}
+            </option>
+          ))}
+        </select>
+        {/* Stays focusable when it can't add, so focus stays put once the field is full. */}
+        <Button
+          ref={addButton}
+          size="sm"
+          className="h-9 aria-disabled:cursor-not-allowed aria-disabled:opacity-50"
+          aria-disabled={canAdd ? undefined : true}
+          aria-describedby={hint ? hintId : undefined}
+          onClick={() => {
+            if (canAdd) set([...ids, choice])
+          }}
+        >
+          <Plus aria-hidden />
+          {tv('field.add')}
+        </Button>
+      </div>
       {hint ? (
         <p id={hintId} className={maps.isLoadingError ? 'text-sm text-wax' : 'text-sm text-muted'}>
           {hint}
