@@ -13,7 +13,9 @@ This Windows machine's shells don't inherit PATH. Start every PowerShell command
 `$env:Path = [Environment]::GetEnvironmentVariable("Path","Machine") + ";" + [Environment]::GetEnvironmentVariable("Path","User")`
 
 **Checks**
-- Full definition of done: `cargo xtask ci`. `--quick` skips e2e, the Docker build and actionlint.
+- Full definition of done: `cargo xtask ci`. `--quick` skips e2e, the Docker build, the update smoke test and actionlint. Both start with `check-authors` and `release-check --consistency`.
+- Commit emails: `cargo xtask check-authors [<rev>]`. Every author, committer and trailer address (`Co-Authored-By:` …) reachable from HEAD, and every annotated tag's tagger, must be `*@users.noreply.github.com`, `noreply@github.com` or `noreply@anthropic.com` (other addresses in a message's prose only at `example.com`, `.net`, `.org`); it needs the whole history (not a shallow clone) and prints addresses masked. `.github/author-exemptions.txt` lists commits the owner accepted (ADR-142).
+- Update in the image: `cargo xtask update-smoke --docker` (Linux, Docker, Node; full ci runs it on Linux and skips it elsewhere) runs the runtime image as in production with a `dev-tools` binary against the fake GitHub: an install, and a rollback.
 - Build cache: `cargo xtask prune` (ci runs it first) keeps `target/` bounded (ADR-114); keep it under 20 GB.
 - Format and lint: `cargo fmt --all --check`, then `cargo clippy --workspace --all-targets --all-features -- -D warnings`.
 - Builds use the committed `.sqlx/` offline data whenever `DATABASE_URL` is unset.
@@ -38,6 +40,11 @@ This Windows machine's shells don't inherit PATH. Start every PowerShell command
 - Performance check (not in ci): `cargo xtask perf [--reuse]` seeds `target/perf/data` and runs `web/e2e-perf` (page view p95 < 100 ms, map frame p95 < 50 ms).
 - Optional Sourcebooks module (ADR-133): Rust behind `#[cfg(feature = "rag")]`, web behind the `@rag-module` alias (`LOREFORGE_FEATURES=rag`), service in `modules/dnd-rag` (its own CLAUDE.md; `contract/` is the interface). Check it with `cargo xtask rag-ci` (Python tests, `cargo xtask e2e-rag`, the rag Docker build).
 
+**Releases** (ADR-142; `CHANGELOG.md` entries carry an `Update: in-app` or `Update: image: <why>` line)
+- `cargo xtask release-check <tag> [--since <tag>]`: versions agree and equal the tag, the tag is newer than every `v*` tag and its commit is on origin/main, `TRUSTED_KEYS` isn't empty and new keys are endorsed, the CHANGELOG entry and its marker (`in-app` is refused after a change to the Dockerfile's runtime stage, `LAUNCHER_FORMAT` or `rag::CONTRACT_VERSION` since the previous release; a changed runtime stage needs a higher `RUNTIME`), commit and tag emails. `--consistency`: only what holds at any commit.
+- `cargo xtask release-manifest --version <x.y.z> --artifacts <dir> --notes-from CHANGELOG.md --out <dir>` gzips `loreforge-<target>-<variant>` (targets `x86_64-linux-gnu`, `aarch64-linux-gnu`; variants `base`, `rag`; the Dockerfile's `artifact` stage) and writes `loreforge-release.json`, `notes.txt` and `SHA256SUMS`. `release-sign --dir <dir> --key <file>` (password in `RELEASE_KEY_PASSWORD`, else stdin) signs the manifest and `SHA256SUMS`; `release-verify --dir <dir> [--since <tag>]` checks both with the committed `TRUSTED_KEYS`, and with the previous release's, and every hash.
+- `cargo xtask release-keygen [--out <dir>]` creates the owner's key pair, outside the repository. Only the owner runs it; never commit a secret key (`*.key` is ignored), and tests make throwaway keys.
+
 **Generated code**
 - After any endpoint or DTO change, run `cargo xtask openapi`. It regenerates `web/src/api/openapi.json` and `schema.gen.ts` (and, from M4, `web/src/kinds/meta.gen.ts`). Never hand-edit generated files.
 - After changing the editor's extensions, regenerate the golden corpus (`UPDATE_GOLDEN=1 npm test --prefix web -- golden`); `crates/domain/tests/golden.rs` validates it against the allowlist.
@@ -54,7 +61,7 @@ crates/domain   pure logic (never axum/sqlx/tokio: enforced by crates/domain/den
 crates/server   Axum: http/ (Reply, route builder, extractors, view-as, CSRF), auth/ (sessions, passwords, tokens,
                 rate limits), routes/, repo/ (SQLx),
                 services/ (incl. the derive service), jobs/, assets/, cli, config, migrations/, tests/ (actor matrix, canary)
-xtask           cross-platform runner: openapi, ci, e2e
+xtask           cross-platform runner: openapi, ci, e2e; the release tooling is its library (src/lib.rs)
 web             React SPA: routes/ (TanStack file routes), api/ (generated), kinds/ (registry), editor/ (TipTap), maps/, i18n/locales/{en,de}/, e2e/
 modules/dnd-rag optional Sourcebooks service (Python, FastAPI) behind the DM-only gateway crates/server/src/rag
 ```

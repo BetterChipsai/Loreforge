@@ -86,7 +86,7 @@ semver = "1.0.28"
 # Unpacking an update's binary (ADR-141): gzip in pure Rust, already in the tree through the PNG
 # encoder and tower-http's compression.
 flate2 = { version = "1.1.10", default-features = false, features = ["rust_backend"] }
-# Signing release manifests: tests with throwaway keys, and later the release tooling.
+# Signing release manifests: the release tooling (xtask), and tests with throwaway keys.
 minisign = "0.10.0"
 # Tests only: a legacy (not prehashed) minisign signature, which the minisign crate no longer makes.
 ring = "0.17.14"
@@ -115,6 +115,14 @@ opt-level = 3
 opt-level = 3
 
 [profile.dev.package.blake2]
+opt-level = 3
+
+# The release key's password derivation (scrypt, in the minisign crate): the release tooling's
+# tests decrypt keys with it.
+[profile.dev.package.scrypt]
+opt-level = 3
+
+[profile.dev.package.salsa20]
 opt-level = 3
 
 # Image decoding, resizing and encoding are also far slower unoptimized.

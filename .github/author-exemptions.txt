@@ -1,0 +1,8 @@
+# Commits whose author, committer or trailer email isn't a noreply address, but which the owner
+# accepted after review: they were public already and can't be rewritten any more.
+# `cargo xtask check-authors` (ADR-142) skips them. One full commit SHA per line; `#` starts a
+# comment. Say why each one is here, next to it.
+#
+# Add a commit here only after checking that no personal address it carries needs removing from
+# GitHub (GitHub Support can purge a commit that is only reachable by its SHA). Never add one to
+# let a new commit through: rewrite it with a noreply address before pushing instead.

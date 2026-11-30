@@ -22,7 +22,9 @@ The first start prints a one-time setup link for the first DM account. For a pop
 
 ## Check your change
 
-`cargo xtask ci` runs everything CI runs: formatting, clippy with warnings as errors, Rust tests, the generated-code staleness checks, cargo-deny, the web lint, typecheck, unit tests and build, npm audit, the Playwright suite, the Docker build and actionlint. `cargo xtask ci --quick` skips the slow last three while you iterate. A change is done when the full run passes.
+`cargo xtask ci` runs everything CI runs: the commit-email check, formatting, clippy with warnings as errors, Rust tests, the generated-code staleness checks, cargo-deny, the web lint, typecheck, unit tests and build, npm audit, the Playwright suite, the Docker build, an in-app update inside that image (`cargo xtask update-smoke --docker`, Linux only) and actionlint. `cargo xtask ci --quick` skips the slow last four while you iterate. A change is done when the full run passes.
+
+The repository is public, and so is every address in its history. Commit with your GitHub noreply address (`git config --global user.email <id>+<name>@users.noreply.github.com`, shown under GitHub → Settings → Emails): `cargo xtask check-authors` refuses any other author, committer, trailer or tagger address, and CI runs it. Before you merge, squash, edit or revert anything on github.com, also turn on "Keep my email addresses private" there: GitHub otherwise writes your primary address into the commit it makes. The check only sees an address once it is in a commit, and by then a merge made on github.com is public.
 
 Single tests:
 - `cargo test -p loreforge-server --test <file> -- <name>`
@@ -55,6 +57,18 @@ Every hideable field needs a sentinel in the leak-canary fixtures (`crates/serve
 - Record every non-obvious decision as an ADR in [docs/DECISIONS.md](docs/DECISIONS.md).
 - Commits follow [Conventional Commits](https://www.conventionalcommits.org/): `feat(web): …`, `fix(server): …`, `test: …`, `docs: …`.
 - [CLAUDE.md](CLAUDE.md) has the remaining conventions: storage, transactions, library versions, and how to add a page kind step by step.
+
+## Releases
+
+The owner makes releases (ADR-142): the release key and the GitHub environment that signs with it are theirs. Before each release:
+
+1. Update the TLS stack and its compiled-in root certificates, which every install uses to reach GitHub, and look for advisories:
+   ```sh
+   cargo update -p webpki-roots -p rustls
+   cargo deny check advisories
+   ```
+2. Set the version in `Cargo.toml` and `web/package.json`, update both lock files (`cargo update --workspace`, `npm install --prefix web`), and move the `[Unreleased]` notes of `CHANGELOG.md` into an entry for the version, with its `Update: in-app` or `Update: image: <why>` line (the file's header says which).
+3. Run the full `cargo xtask ci`, merge, then `cargo xtask release-check vX.Y.Z` on main.
 
 ## Security problems
 

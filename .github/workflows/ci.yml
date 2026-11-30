@@ -32,6 +32,9 @@ jobs:
           df -h /
 
       - uses: actions/checkout@v4
+        with:
+          # The whole history: every commit's emails are checked (`cargo xtask check-authors`).
+          fetch-depth: 0
 
       - name: Install Rust toolchain
         uses: dtolnay/rust-toolchain@master
@@ -40,6 +43,12 @@ jobs:
           components: rustfmt, clippy
 
       - uses: Swatinem/rust-cache@v2
+
+      # The repository is public: every author, committer and trailer email must be a noreply
+      # address (ADR-142). Early, so a bad address fails in a minute; `cargo xtask ci` checks again.
+      # In a pull request it checks the head and the base, not GitHub's merge of them.
+      - name: Commit emails
+        run: cargo xtask check-authors
 
       - name: Install cargo-deny and sqlx-cli
         uses: taiki-e/install-action@v2

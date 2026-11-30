@@ -6,7 +6,8 @@
 //!                                web/src/modules/rag/api/openapi.json and schema.gen.ts (with the
 //!                                optional modules: --all-features)
 //! cargo xtask sqlx-prepare       regenerate .sqlx offline query data (needs sqlx-cli)
-//! cargo xtask ci [--quick]       the full definition of done (--quick skips e2e, Docker, actionlint)
+//! cargo xtask ci [--quick]       the full definition of done (--quick skips e2e, Docker, the
+//!                                update smoke test and actionlint)
 //! cargo xtask e2e                build the SPA and an e2e server binary, then run Playwright: the
 //!                                main suite, then installing an update from a fake GitHub
 //! cargo xtask e2e-rag            the same with the Sourcebooks module (web and server built with
@@ -18,20 +19,69 @@
 //! cargo xtask prune             remove stale build artifacts (ci runs it first)
 //! cargo xtask perf [--reuse]     the performance check on a `seed-demo --perf` world (--reuse keeps
 //!                                the last seeded data directory)
+//! cargo xtask update-smoke --docker
+//!                                an update installed in the app inside the image, run as in
+//!                                production, against a fake release server: the happy path and
+//!                                a rollback (Linux with Docker and Node; full ci runs it)
+//! ```
+//!
+//! The release tooling (ADR-142; the code is in the library, `src/lib.rs`):
+//!
+//! ```text
+//! cargo xtask check-authors [<rev>]
+//!         every author, committer and trailer email of the commits reachable from <rev> (HEAD)
+//!         must be a noreply address; in a pull request's CI run, its head and base are checked
+//!         instead of GitHub's merge; .github/author-exemptions.txt lists accepted commits
+//! cargo xtask release-check <tag> [--since <tag>] | --consistency
+//!         whether the tag's commit (HEAD while the tag doesn't exist) may be released: versions,
+//!         tag order, origin/main, the release keys, the CHANGELOG entry and its marker against
+//!         the previous release (--since, else the newest vX.Y.Z tag below), commit and tag
+//!         emails; --consistency only what holds at any commit (quick ci runs it)
+//! cargo xtask release-keygen [--out <dir>] [--password-stdin]
+//!         create the owner's release key pair in <dir> (default: the home directory), outside
+//!         the repository; prints what to commit and what to store as the release secrets
+//! cargo xtask release-manifest --version <x.y.z> --artifacts <dir> --notes-from <CHANGELOG.md> --out <dir>
+//!         gzip the binaries loreforge-<target>-<variant> found in --artifacts and write the
+//!         release's manifest, notes.txt and SHA256SUMS into --out
+//! cargo xtask release-sign --dir <dir> --key <file>
+//!         sign the manifest and SHA256SUMS in <dir>; the key's password comes from
+//!         RELEASE_KEY_PASSWORD, else from stdin
+//! cargo xtask release-verify --dir <dir> [--since <tag>]
+//!         check the release in <dir> as installs will: with the committed TRUSTED_KEYS, and with
+//!         those of the previous release (--since, else the newest vX.Y.Z tag below), which the
+//!         installs that run it have
 //! ```
 
+use std::collections::BTreeMap;
 use std::env;
 use std::ffi::OsStr;
 use std::fs;
+use std::io::{self, BufRead, IsTerminal};
 use std::path::{Path, PathBuf};
 use std::process::{Command, ExitCode, Stdio};
-use std::time::Instant;
+use std::time::{Instant, SystemTime, UNIX_EPOCH};
+
+use xtask::source::{self, Tree, parse_release_version};
+use xtask::{authors, release, release_check, root};
+
+mod update_smoke;
 
 type Result<T = ()> = std::result::Result<T, String>;
+
+const USAGE: &str = "usage: cargo xtask <command>
+  openapi | sqlx-prepare | ci [--quick] | e2e | e2e-rag | rag-ci [--full] | prune | perf [--reuse]
+  update-smoke --docker
+  check-authors [<rev>]
+  release-check <tag> [--since <tag>] | --consistency
+  release-keygen [--out <dir>] [--password-stdin]
+  release-manifest --version <x.y.z> --artifacts <dir> --notes-from <CHANGELOG.md> --out <dir>
+  release-sign --dir <dir> --key <file>       (password: RELEASE_KEY_PASSWORD, else stdin)
+  release-verify --dir <dir> [--since <tag>]";
 
 fn main() -> ExitCode {
     let args: Vec<String> = env::args().skip(1).collect();
     let flag = |name: &str| args.iter().any(|arg| arg == name);
+    let rest = args.get(1..).unwrap_or_default();
     let result = match args.first().map(String::as_str) {
         Some("openapi") => openapi(Mode::Write),
         Some("sqlx-prepare") => sqlx_prepare(Mode::Write),
@@ -41,10 +91,35 @@ fn main() -> ExitCode {
         Some("rag-ci") => rag_ci(flag("--full")),
         Some("prune") => prune(),
         Some("perf") => web_build().and_then(|()| perf(flag("--reuse"))),
+        Some("update-smoke") => parse(rest, &[], &["--docker"], 0).and_then(|args| {
+            if args.flag("--docker") {
+                update_smoke::docker_smoke()
+            } else {
+                Err("update-smoke needs --docker: it runs the image".to_owned())
+            }
+        }),
+        Some("check-authors") => {
+            parse(rest, &[], &[], 1).and_then(|args| check_authors(args.positional.first()))
+        }
+        Some("release-check") => {
+            parse(rest, &["--since"], &["--consistency"], 1).and_then(|args| release_check_command(&args))
+        }
+        Some("release-keygen") => {
+            parse(rest, &["--out"], &["--password-stdin"], 0).and_then(|args| release_keygen(&args))
+        }
+        Some("release-manifest") => parse(
+            rest,
+            &["--version", "--artifacts", "--notes-from", "--out"],
+            &[],
+            0,
+        )
+        .and_then(|args| release_manifest(&args)),
+        Some("release-sign") => parse(rest, &["--dir", "--key"], &[], 0).and_then(|args| release_sign(&args)),
+        Some("release-verify") => {
+            parse(rest, &["--dir", "--since"], &[], 0).and_then(|args| release_verify(&args))
+        }
         _ => {
-            eprintln!(
-                "usage: cargo xtask <openapi | sqlx-prepare | ci [--quick] | e2e | e2e-rag | rag-ci [--full] | prune | perf [--reuse]>"
-            );
+            eprintln!("{USAGE}");
             return ExitCode::from(2);
         }
     };
@@ -57,17 +132,58 @@ fn main() -> ExitCode {
     }
 }
 
+/// A command's arguments: options with a value, flags, and positional arguments.
+struct Args {
+    values: BTreeMap<String, String>,
+    flags: Vec<String>,
+    positional: Vec<String>,
+}
+
+impl Args {
+    fn flag(&self, name: &str) -> bool {
+        self.flags.iter().any(|flag| flag == name)
+    }
+
+    fn value(&self, name: &str) -> Option<&str> {
+        self.values.get(name).map(String::as_str)
+    }
+
+    fn required(&self, name: &str) -> Result<&str> {
+        self.value(name)
+            .ok_or_else(|| format!("{name} is required\n{USAGE}"))
+    }
+}
+
+/// Reads `args` with the options in `with_value` (each followed by its value), the `flags`, and
+/// at most `positional` other arguments. Anything else is an error.
+fn parse(args: &[String], with_value: &[&str], flags: &[&str], positional: usize) -> Result<Args> {
+    let mut parsed = Args {
+        values: BTreeMap::new(),
+        flags: Vec::new(),
+        positional: Vec::new(),
+    };
+    let mut args = args.iter();
+    while let Some(arg) = args.next() {
+        if with_value.contains(&arg.as_str()) {
+            let value = args.next().ok_or_else(|| format!("{arg} needs a value"))?;
+            if parsed.values.insert(arg.clone(), value.clone()).is_some() {
+                return Err(format!("{arg} is given twice"));
+            }
+        } else if flags.contains(&arg.as_str()) {
+            parsed.flags.push(arg.clone());
+        } else if !arg.starts_with('-') && parsed.positional.len() < positional {
+            parsed.positional.push(arg.clone());
+        } else {
+            return Err(format!("unexpected argument `{arg}`\n{USAGE}"));
+        }
+    }
+    Ok(parsed)
+}
+
 #[derive(Clone, Copy, PartialEq, Eq)]
 enum Mode {
     Write,
     Check,
-}
-
-fn root() -> PathBuf {
-    Path::new(env!("CARGO_MANIFEST_DIR"))
-        .parent()
-        .expect("xtask lives in the workspace")
-        .to_path_buf()
 }
 
 fn web() -> PathBuf {
@@ -598,6 +714,207 @@ fn prune() -> Result {
 }
 
 // ---------------------------------------------------------------------------------------------
+// release tooling (ADR-142; the library has the code)
+
+fn check_authors(rev: Option<&String>) -> Result {
+    let event = env::var("GITHUB_EVENT_NAME").ok();
+    authors::check(&root(), rev.map_or("HEAD", String::as_str), event.as_deref())
+}
+
+fn release_consistency() -> Result {
+    let root = root();
+    let version = release_check::consistency(&Tree::working(&root))?;
+    println!("Release consistency: every version is {version}, and CHANGELOG.md reads.");
+    Ok(())
+}
+
+fn release_check_command(args: &Args) -> Result {
+    match (args.flag("--consistency"), args.positional.first()) {
+        (true, None) if args.value("--since").is_none() => release_consistency(),
+        (false, Some(tag)) => release_check::check_tag(&root(), tag, args.value("--since")),
+        _ => Err(format!("release-check takes a tag or --consistency\n{USAGE}")),
+    }
+}
+
+/// One line from stdin, without its line end.
+fn read_line_from_stdin() -> Result<String> {
+    let mut line = String::new();
+    io::stdin()
+        .lock()
+        .read_line(&mut line)
+        .map_err(|err| format!("reading the password from stdin: {err}"))?;
+    let line = line.trim_end_matches(['\n', '\r']).to_owned();
+    if line.is_empty() {
+        return Err("no password on stdin".to_owned());
+    }
+    Ok(line)
+}
+
+fn prompt(text: &str) -> Result<String> {
+    rpassword::prompt_password(text).map_err(|err| format!("reading the password: {err}"))
+}
+
+fn home_dir() -> Option<PathBuf> {
+    let name = if cfg!(windows) { "USERPROFILE" } else { "HOME" };
+    env::var_os(name).filter(|dir| !dir.is_empty()).map(PathBuf::from)
+}
+
+fn release_keygen(args: &Args) -> Result {
+    let dir = match args.value("--out") {
+        Some(dir) => PathBuf::from(dir),
+        None => home_dir().ok_or("no home directory: name one with --out <dir>")?,
+    };
+    let password = if args.flag("--password-stdin") {
+        read_line_from_stdin()?
+    } else {
+        println!(
+            "Choose a password for the release key (at least {} characters). It encrypts the secret key file.",
+            release::MIN_PASSWORD_CHARS
+        );
+        let first = prompt("Password: ")?;
+        if prompt("The same password again: ")? != first {
+            return Err("the two passwords differ".to_owned());
+        }
+        first
+    };
+    let key = release::keygen(&root(), &dir, password)?;
+    let secret = key.secret_key_file.display();
+    println!(
+        "
+Created the release key {id}.
+  secret key: {secret}  (encrypted with your password{mode})
+  public key: {public}
+
+1. Commit the public key, nothing else. In crates/server/src/update/keys.rs:
+
+       pub const TRUSTED_KEYS: &[&str] = &[\"{pk}\"];
+
+   and in docs/release-key.pub, in place of its paragraph \"There is no release key yet. …\":
+
+       key {id} {pk}
+
+2. Store two secrets in the GitHub environment `release` (Settings → Environments → release →
+   Environment secrets), which only the release workflow can read, after your approval:
+
+       {key_secret}            the whole content of {secret} (both lines)
+       {password_secret}   the password you just chose
+
+3. Keep the secret key and its password offline as well (a password manager, and a copy on a
+   medium kept apart). Without them no release can be signed with this key again, and a new key
+   reaches installs only through a release signed with this one (ADR-140). Never put the secret
+   key in the repository or a Docker build context: `*.key` is ignored by both for that reason.",
+        id = key.key_id,
+        mode = if cfg!(unix) { "; mode 0600" } else { "" },
+        public = key.public_key_file.display(),
+        pk = key.public_key,
+        key_secret = release::SECRET_KEY_SECRET,
+        password_secret = release::PASSWORD_SECRET,
+    );
+    Ok(())
+}
+
+fn release_manifest(args: &Args) -> Result {
+    let version = parse_release_version(args.required("--version")?)
+        .ok_or("--version is not a release version like 1.2.3")?;
+    let artifacts = PathBuf::from(args.required("--artifacts")?);
+    let notes_from = PathBuf::from(args.required("--notes-from")?);
+    let out = PathBuf::from(args.required("--out")?);
+    let root = root();
+    let tree = Tree::working(&root);
+    let agreed = source::agreed_version(&tree)?;
+    if agreed != version {
+        return Err(format!(
+            "--version is {version}, but the repository's version is {agreed}"
+        ));
+    }
+    let changelog =
+        fs::read_to_string(&notes_from).map_err(|err| format!("reading {}: {err}", notes_from.display()))?;
+    let facts = release::ReleaseFacts::read(&tree)?;
+    let published_at = SystemTime::now()
+        .duration_since(UNIX_EPOCH)
+        .map_err(|err| err.to_string())?
+        .as_millis();
+    let written = release::write_manifest(&release::ManifestRequest {
+        version: &version,
+        artifacts: &artifacts,
+        changelog: &changelog,
+        out: &out,
+        published_at: i64::try_from(published_at).map_err(|err| err.to_string())?,
+        facts: &facts,
+    })?;
+    for path in &written {
+        println!("wrote {}", path.display());
+    }
+    println!(
+        "Release {version}: sign it with `cargo xtask release-sign --dir {} --key <file>`.",
+        out.display()
+    );
+    Ok(())
+}
+
+fn release_sign(args: &Args) -> Result {
+    let dir = PathBuf::from(args.required("--dir")?);
+    let key = PathBuf::from(args.required("--key")?);
+    // Without a line end, as `--password-stdin` and the prompt read it: a secret pasted with one
+    // would otherwise be "the wrong password".
+    let from_env =
+        env::var(release::PASSWORD_SECRET).map(|password| password.trim_end_matches(['\n', '\r']).to_owned());
+    let password = match from_env {
+        Ok(password) if !password.is_empty() => password,
+        _ if io::stdin().is_terminal() => prompt(&format!("Password for {}: ", key.display()))?,
+        _ => read_line_from_stdin()?,
+    };
+    let signed = release::sign(&dir, &key, password)?;
+    println!(
+        "Signed release {} with key {}: {} and {}.",
+        signed.version,
+        signed.key_id,
+        release::MANIFEST_FILE,
+        release::SUMS_FILE
+    );
+    let root = root();
+    if let Ok((trusted, _)) = source::release_keys(&Tree::working(&root))
+        && !trusted.contains(&signed.public_key)
+    {
+        eprintln!(
+            "Note: key {} is not in TRUSTED_KEYS, so `release-verify` and installs accept this release only through an endorsement in its manifest.",
+            signed.key_id
+        );
+    }
+    Ok(())
+}
+
+fn release_verify(args: &Args) -> Result {
+    let dir = PathBuf::from(args.required("--dir")?);
+    let root = root();
+    let (trusted, revoked) = source::release_keys(&Tree::working(&root))?;
+    let verified = release::verify(&dir, &trusted, &revoked)?;
+    println!(
+        "Release {} verifies: signed by key {}; the manifest, SHA256SUMS and its {} binaries match.",
+        verified.version, verified.signer, verified.assets
+    );
+    // Installs verify with the keys of the version they run, not this one's: a new key reaches them
+    // only through an endorsement (ADR-140).
+    match release_check::previous_release(&root, &verified.version, args.value("--since"))? {
+        None => println!("No earlier release to check it against."),
+        Some(previous) => {
+            let (trusted, revoked) = source::release_keys(&Tree::at(&root, &previous)).unwrap_or_default();
+            if trusted.is_empty() {
+                println!("{previous} trusts no release key: installs on it can't update in the app anyway.");
+            } else {
+                let verified = release::verify(&dir, &trusted, &revoked)
+                    .map_err(|err| format!("installs on {previous} would refuse this release: {err}"))?;
+                println!(
+                    "Installs on {previous} accept it too (signed by key {}).",
+                    verified.signer
+                );
+            }
+        }
+    }
+    Ok(())
+}
+
+// ---------------------------------------------------------------------------------------------
 // ci
 
 type Step = (&'static str, Box<dyn Fn() -> Result>);
@@ -605,6 +922,9 @@ type Step = (&'static str, Box<dyn Fn() -> Result>);
 fn ci(quick: bool) -> Result {
     let mut steps: Vec<Step> = vec![
         ("prune the build cache", Box::new(prune)),
+        // Every commit email a push would publish (ADR-142).
+        ("commit emails", Box::new(|| check_authors(None))),
+        ("release consistency", Box::new(release_consistency)),
         (
             "rustfmt",
             Box::new(|| run(cargo().args(["fmt", "--all", "--check"]))),
@@ -679,6 +999,14 @@ fn ci(quick: bool) -> Result {
             "docker build",
             Box::new(|| run(cmd("docker", &root()).args(["build", "--tag", "loreforge:ci", "."]))),
         ));
+        steps.push((
+            "release artifact is the image's binary",
+            Box::new(artifact_matches_image),
+        ));
+        // It runs the Linux image's binary on the host's network: elsewhere GitHub CI runs it.
+        if cfg!(target_os = "linux") {
+            steps.push(("update smoke test (Docker)", Box::new(update_smoke::docker_smoke)));
+        }
         steps.push(("actionlint", Box::new(actionlint)));
     }
     // Again at the end, so the cache rests small between runs (ADR-114).
@@ -686,11 +1014,54 @@ fn ci(quick: bool) -> Result {
     run_steps(
         &steps,
         if quick {
-            " (quick: skipped e2e, Docker and actionlint)"
-        } else {
+            " (quick: skipped e2e, Docker, the update smoke test and actionlint)"
+        } else if cfg!(target_os = "linux") {
             ""
+        } else {
+            " (not on Linux: skipped the update smoke test, which GitHub CI runs)"
         },
     )
+}
+
+/// The Dockerfile's `artifact` stage, which a release publishes (ADR-142), holds the very binary the
+/// image `loreforge:ci` runs: built from the same cached build stage, as the release workflow builds
+/// both and compares them.
+fn artifact_matches_image() -> Result {
+    let root = root();
+    let out = target_dir().join("ci-artifact");
+    let _ = fs::remove_dir_all(&out);
+    run(cmd("docker", &root).args([
+        "build",
+        "--target",
+        "artifact",
+        "--output",
+        &format!("type=local,dest={}", out.display()),
+        ".",
+    ]))?;
+    let from_image = target_dir().join("ci-artifact-image");
+    let _ = fs::remove_file(&from_image);
+    let container = output(cmd("docker", &root).args(["create", "loreforge:ci"]))?
+        .trim()
+        .to_owned();
+    let copied = run(cmd("docker", &root).args([
+        "cp",
+        &format!("{container}:/usr/local/bin/loreforge"),
+        &from_image.display().to_string(),
+    ]));
+    run(cmd("docker", &root).args(["rm", &container]))?;
+    copied?;
+    let artifact = fs::read(out.join("loreforge")).map_err(|err| format!("reading the artifact: {err}"))?;
+    let image = fs::read(&from_image).map_err(|err| format!("reading the image's binary: {err}"))?;
+    let _ = fs::remove_dir_all(&out);
+    let _ = fs::remove_file(&from_image);
+    if artifact != image {
+        return Err("the artifact stage's /loreforge is not the image's /usr/local/bin/loreforge".to_owned());
+    }
+    println!(
+        "The artifact stage holds the image's binary ({} bytes).",
+        artifact.len()
+    );
+    Ok(())
 }
 
 fn run_steps(steps: &[Step], note: &str) -> Result {
