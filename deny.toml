@@ -43,6 +43,18 @@ ignore = true
 multiple-versions = "allow"
 wildcards = "deny"
 allow-wildcard-paths = true
+# TLS is rustls on ring with compiled-in roots (crates/server/src/net.rs). Some of these pass the
+# licence list, so name them: cargo deny then says which crate pulled one in.
+deny = [
+    { crate = "openssl", reason = "TLS is rustls on ring (net.rs)" },
+    { crate = "openssl-sys", reason = "TLS is rustls on ring (net.rs)" },
+    { crate = "native-tls", reason = "TLS is rustls on ring (net.rs)" },
+    { crate = "hyper-tls", reason = "TLS is rustls on ring (net.rs)" },
+    { crate = "tokio-native-tls", reason = "TLS is rustls on ring (net.rs)" },
+    { crate = "aws-lc-rs", reason = "TLS is rustls on ring (net.rs); aws-lc's OpenSSL licence is refused" },
+    { crate = "aws-lc-sys", reason = "TLS is rustls on ring (net.rs); aws-lc's OpenSSL licence is refused" },
+    { crate = "aws-lc-fips-sys", reason = "TLS is rustls on ring (net.rs); aws-lc's OpenSSL licence is refused" },
+]
 
 [sources]
 unknown-registry = "deny"

@@ -585,7 +585,7 @@ The independent review behind `docs/SECURITY_REVIEW.md` found 16 issues and conf
 
 SPEC §1 promises "one container, SQLite, local file storage, no external services" and lists "plugin systems" as a non-goal. SPEC.md stays verbatim; this ADR records the deviation.
 - **Opt-in.** The module was requested by the product owner, and is off unless chosen at build time.
-- **The base install is unchanged.** It is still one container with no outbound connection.
+- **The base install is unchanged.** It is still one container with no outbound connection. Since in-app updates, the base build carries an HTTPS client (`crates/server/src/net.rs`), which connects out only for the update check (ADR-139, which comes with it). Its TLS is rustls on ring with the Mozilla roots of `webpki-roots` compiled in, never aws-lc (OpenSSL licence, refused by deny.toml, which also bans the native TLS crates) or the platform verifier (the image has no CA files). So the roots are as fresh as the release: each release first updates `webpki-roots` and `rustls` (`cargo update -p webpki-roots -p rustls`) and checks the advisories (`cargo deny check advisories`). No CA can be added, so a proxy that inspects TLS isn't supported.
 - **Not a plugin system.** It is one first-party module with no extension points, no plugin API and no loading at runtime.
 
 **Decision.**
@@ -604,7 +604,7 @@ SPEC §1 promises "one container, SQLite, local file storage, no external servic
   - JSON goes through `project_rag(&RagGrant, view)` with sealed `Rag*` views. File bytes go through a new sealed reply type, `RagFile`, which can only be built from a grant.
   - The browser never talks to the service. The gateway builds each upstream request itself, without cookies, and copies no upstream header. Loreforge's own CSP and security headers apply.
   - Upstream answers are parsed tolerantly into the views: ids validated against the contract, strings and lists capped, unknown enum values mapped to `Unknown`. The service's `session_id` and `data` have no field to land in.
-- **The base files touched**, each change cfg-gated unless marked: the feature and an optional `reqwest` 0.13 dependency (`stream` only: no TLS, proxy, redirects or retries); one `merge` in `routes::v1`; the sealed-list entry in `http/routing.rs`; one optional field each on `Config` and `AppState`; cfg-gated operation lists in the actor matrix and canary guard. Also, ungated:
+- **The base files touched**, each change cfg-gated unless marked: the feature and an optional `reqwest` 0.13 dependency (`stream` only: no TLS, proxy, redirects or retries; since in-app updates, reqwest is a base dependency with TLS, built only by `net::client_builder()`, and the gateway's client still turns off proxies, redirects and retries); one `merge` in `routes::v1`; the sealed-list entry in `http/routing.rs`; one optional field each on `Config` and `AppState`; cfg-gated operation lists in the actor matrix and canary guard. Also, ungated:
   - compression skips `application/zip`;
   - every `Rag*` schema counts as DM-only in the canary;
   - `endSession` in `web/src/api/session.ts` calls the module's `forgetRagTab` (a no-op in base builds);

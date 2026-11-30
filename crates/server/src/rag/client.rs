@@ -267,7 +267,7 @@ impl Gateway {
         let Some(settings) = settings else {
             return Self { inner: None };
         };
-        let http = reqwest::Client::builder()
+        let http = crate::net::client_builder()
             .no_proxy()
             .redirect(reqwest::redirect::Policy::none())
             .retry(reqwest::retry::never())
@@ -276,7 +276,7 @@ impl Gateway {
             .pool_idle_timeout(Duration::from_secs(30))
             .user_agent(format!("loreforge-gateway/{}", crate::version::current()))
             .build()
-            .expect("a plain-HTTP client always builds");
+            .expect("the gateway's client always builds");
         let semaphore = |permits| Arc::new(Semaphore::new(permits));
         Self {
             inner: Some(Arc::new(Inner {
@@ -824,6 +824,21 @@ fn upload_stream(
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    /// The gateway's client comes from `net::client_builder()`; reqwest's own builder would panic
+    /// for want of a crypto provider.
+    #[test]
+    fn a_configured_gateway_builds_its_client() {
+        let lookup = |key: &str| match key {
+            "RAG_URL" => Some("http://rag:8000".to_owned()),
+            "RAG_TOKEN" => Some("0123456789abcdef0123456789abcdef".to_owned()),
+            _ => None,
+        };
+        let settings = crate::rag::config::from_lookup(&lookup)
+            .expect("valid settings")
+            .expect("configured");
+        assert!(Gateway::new(Some(&settings)).is_configured());
+    }
 
     #[test]
     fn an_upload_may_take_its_size_at_a_slow_rate_and_ten_minutes() {

@@ -68,9 +68,16 @@ http-body-util = "0.1"
 # Unix error codes (`ENOLCK`, `EOPNOTSUPP`) for the serve lock; already in the tree through tempfile.
 # At least 1.1.6, which fixes RUSTSEC-2026-0486 (its xattr functions, unused here).
 rustix = { version = "1.1.6", default-features = false, features = ["std"] }
-# The Sourcebooks gateway's client for the RAG service (feature `rag`): plain HTTP/1 on the internal
-# network, streamed bodies. No TLS, no system proxy, no cookies.
-reqwest = { version = "0.13.5", default-features = false, features = ["stream"] }
+# The one HTTP client (crates/server/src/net.rs): update checks over HTTPS, and the Sourcebooks
+# gateway's plain HTTP/1 to the RAG service. HTTP/1 only, streamed bodies, no cookies, no OS proxy
+# settings. TLS is rustls with ring and the webpki roots, handed in through
+# `tls_backend_preconfigured`: reqwest's own `rustls` feature means aws-lc (OpenSSL licence, refused
+# by deny.toml), and the image has no CA files for the platform verifier.
+reqwest = { version = "0.13.5", default-features = false, features = ["stream", "rustls-no-provider"] }
+rustls = { version = "0.23.46", default-features = false, features = ["ring", "std", "tls12"] }
+webpki-roots = "1.0.12"
+# Tests only: a throwaway certificate for a local HTTPS server (net.rs), made with ring.
+rcgen = { version = "0.14.10", default-features = false, features = ["crypto", "ring"] }
 
 [workspace.lints.rust]
 unsafe_code = "forbid"

@@ -19,4 +19,21 @@ disallowed-methods = [
     { path = "utoipa_axum::router::OpenApiRouter::nest_service", reason = "use .routes(api_routes!(...)) (INV-2)" },
     { path = "utoipa_axum::router::OpenApiRouter::fallback", reason = "only the router assembly in app.rs sets fallbacks" },
     { path = "utoipa_axum::router::OpenApiRouter::fallback_service", reason = "only the router assembly in app.rs sets fallbacks" },
+    # Every HTTP client comes from net::client_builder(), the one #[allow] (rustls on ring with the
+    # compiled-in roots). Without it a client panics, or would trust the image's missing CA files.
+    # reqwest's Default impls can't be named here: tests/route_registration.rs looks for them.
+    { path = "reqwest::Client::new", reason = "build HTTP clients with net::client_builder() (rustls on ring, compiled-in roots)" },
+    { path = "reqwest::Client::builder", reason = "build HTTP clients with net::client_builder() (rustls on ring, compiled-in roots)" },
+    { path = "reqwest::ClientBuilder::new", reason = "build HTTP clients with net::client_builder() (rustls on ring, compiled-in roots)" },
+    { path = "reqwest::get", reason = "build HTTP clients with net::client_builder() (rustls on ring, compiled-in roots)" },
+    # Choosing reqwest's TLS backend replaces the vetted configuration, or panics in build().
+    { path = "reqwest::ClientBuilder::tls_backend_rustls", reason = "net::client_builder() sets the TLS configuration; change it in net::tls_config()" },
+    { path = "reqwest::ClientBuilder::use_rustls_tls", reason = "net::client_builder() sets the TLS configuration; change it in net::tls_config()" },
+    { path = "reqwest::ClientBuilder::tls_backend_preconfigured", reason = "net::client_builder() sets the TLS configuration; change it in net::tls_config()" },
+    { path = "reqwest::ClientBuilder::use_preconfigured_tls", reason = "net::client_builder() sets the TLS configuration; change it in net::tls_config()" },
+    # These install ring as the process-wide crypto provider. A stray default reqwest builder would
+    # then use the platform verifier, which trusts nothing in the image, instead of failing loudly.
+    { path = "rustls::ClientConfig::builder", reason = "name the provider: ClientConfig::builder_with_provider (the plain builder installs a process-wide default)" },
+    { path = "rustls::ServerConfig::builder", reason = "name the provider: ServerConfig::builder_with_provider (the plain builder installs a process-wide default)" },
+    { path = "rustls::client::WebPkiServerVerifier::builder", reason = "name the provider: WebPkiServerVerifier::builder_with_provider (the plain builder installs a process-wide default)" },
 ]
