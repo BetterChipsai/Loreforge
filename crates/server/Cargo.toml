@@ -58,13 +58,17 @@ http-body-util.workspace = true
 reqwest.workspace = true
 rustls.workspace = true
 webpki-roots.workspace = true
+minisign-verify.workspace = true
+semver.workspace = true
 
 [target.'cfg(unix)'.dependencies]
 rustix.workspace = true
 
 [dev-dependencies]
+minisign.workspace = true
 proptest.workspace = true
 rcgen.workspace = true
+ring.workspace = true
 tempfile.workspace = true
 tower.workspace = true
 

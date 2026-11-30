@@ -6,7 +6,7 @@ use clap::{CommandFactory, FromArgMatches};
 use loreforge_server::cli::{Cli, Command};
 use loreforge_server::config::{self, Config};
 use loreforge_server::serve_lock::{self, Acquired};
-use loreforge_server::{commands, openapi, telemetry, version};
+use loreforge_server::{commands, openapi, telemetry, update, version};
 
 /// How long the runtime's blocking threads get once a command has finished. Dropping the runtime
 /// instead would wait for `spawn_blocking` work (a stuck file or stdin read) without a bound.
@@ -107,6 +107,7 @@ async fn run(command: Command, held: &mut Option<Acquired>) -> Outcome {
         !matches!(command, Command::Serve | Command::Migrate),
     );
     version::log_override();
+    update::keys::log_dev_key();
 
     // Account commands talk to a person at a terminal: errors go to stderr as plain text.
     #[cfg(feature = "dev-tools")]

@@ -25,6 +25,7 @@ pub mod serve_lock;
 pub mod services;
 pub mod setup;
 pub mod telemetry;
+pub mod update;
 pub mod version;
 
 mod spa;

@@ -264,3 +264,42 @@ fn a_development_build_reports_the_version_it_is_given() {
         );
     }
 }
+
+/// A `dev-tools` build also trusts the release key in `LOREFORGE_DEV_UPDATE_KEY`, says so once
+/// logging is up, and ignores a value that isn't a minisign public key. A release build never
+/// reads the variable.
+#[test]
+fn only_a_development_build_reads_the_development_release_key() {
+    use common::process::loreforge;
+
+    // minisign's example key, and the ID minisign prints for it.
+    const KEY: &str = "RWQf6LRCGA9i53mlYecO4IzT51TGPpvWucNSCh1CBM0QTaLn73Y7GFO3";
+    let dir = tempfile::tempdir().unwrap();
+    let log = |value: &str| {
+        let output = loreforge(dir.path())
+            .arg("migrate")
+            .env("LOREFORGE_DEV_UPDATE_KEY", value)
+            .output()
+            .unwrap();
+        assert!(output.status.success(), "{output:?}");
+        String::from_utf8(output.stdout).unwrap()
+    };
+    let (valid, invalid) = (log(KEY), log("not a key"));
+    if cfg!(feature = "dev-tools") {
+        assert!(
+            valid.contains("trusting a development release key") && valid.contains("E7620F1842B4E81F"),
+            "{valid}"
+        );
+        assert!(
+            invalid.contains("LOREFORGE_DEV_UPDATE_KEY is not a minisign public key; ignoring it"),
+            "{invalid}"
+        );
+    } else {
+        for log in [valid, invalid] {
+            assert!(
+                !log.contains("LOREFORGE_DEV_UPDATE_KEY") && !log.contains("release key"),
+                "{log}"
+            );
+        }
+    }
+}

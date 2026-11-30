@@ -78,6 +78,14 @@ rustls = { version = "0.23.46", default-features = false, features = ["ring", "s
 webpki-roots = "1.0.12"
 # Tests only: a throwaway certificate for a local HTTPS server (net.rs), made with ring.
 rcgen = { version = "0.14.10", default-features = false, features = ["crypto", "ring"] }
+# Signed releases (ADR-140): minisign signatures checked by a crate with no dependencies of its own
+# (legacy signatures refused), and release versions compared as SemVer.
+minisign-verify = "0.3.0"
+semver = "1.0.28"
+# Signing release manifests: tests with throwaway keys, and later the release tooling.
+minisign = "0.10.0"
+# Tests only: a legacy (not prehashed) minisign signature, which the minisign crate no longer makes.
+ring = "0.17.14"
 
 [workspace.lints.rust]
 unsafe_code = "forbid"

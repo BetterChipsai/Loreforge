@@ -25,6 +25,7 @@ pub fn loreforge(data_dir: &Path) -> Command {
         .env("RUST_LOG", "info")
         .env("LOG_FORMAT", "pretty")
         .env_remove("LOREFORGE_DEV_VERSION")
+        .env_remove("LOREFORGE_DEV_UPDATE_KEY")
         .stdin(Stdio::null());
     command
 }
