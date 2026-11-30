@@ -1,9 +1,16 @@
 name: CI
 
+# Every action is pinned to a full commit SHA, with the release it is in the comment: a tag can be
+# moved to other code, a commit can't. Update the SHA and the comment together, to a release's
+# commit (`git ls-remote --tags https://github.com/<owner>/<action>`).
+
 on:
   push:
     branches: [main]
   pull_request:
+  # The release workflow (release.yml) runs these same checks on the tagged commit before it
+  # publishes anything.
+  workflow_call:
 
 permissions:
   contents: read
@@ -31,18 +38,20 @@ jobs:
           docker image prune --all --force > /dev/null
           df -h /
 
-      - uses: actions/checkout@v4
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
         with:
           # The whole history: every commit's emails are checked (`cargo xtask check-authors`).
           fetch-depth: 0
+          # Nothing here pushes or fetches again: keep the token out of the checkout.
+          persist-credentials: false
 
       - name: Install Rust toolchain
-        uses: dtolnay/rust-toolchain@master
+        uses: dtolnay/rust-toolchain@df2a88e9fe4098bad09cb42c3dec7187f15861fc # master, 2026-11-14
         with:
           toolchain: 1.98.1
           components: rustfmt, clippy
 
-      - uses: Swatinem/rust-cache@v2
+      - uses: Swatinem/rust-cache@d1527c8f67ef9af357290475d4af4b0fab8f12e0 # v2.9.3
 
       # The repository is public: every author, committer and trailer email must be a noreply
       # address (ADR-142). Early, so a bad address fails in a minute; `cargo xtask ci` checks again.
@@ -51,11 +60,11 @@ jobs:
         run: cargo xtask check-authors
 
       - name: Install cargo-deny and sqlx-cli
-        uses: taiki-e/install-action@v2
+        uses: taiki-e/install-action@073e1fd0bc889c9aee68dbaaa927cde1b5653a83 # v2.90.11
         with:
           tool: cargo-deny@0.20.2,sqlx-cli@0.9.0
 
-      - uses: actions/setup-node@v4
+      - uses: actions/setup-node@949feb2413d6458794dcd2491c4babbbce0c15c1 # v7.1.0
         with:
           node-version: 24
           cache: npm
@@ -94,19 +103,21 @@ jobs:
           docker image prune --all --force > /dev/null
           df -h /
 
-      - uses: actions/checkout@v4
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
 
       - name: Install Rust toolchain
-        uses: dtolnay/rust-toolchain@master
+        uses: dtolnay/rust-toolchain@df2a88e9fe4098bad09cb42c3dec7187f15861fc # master, 2026-11-14
         with:
           toolchain: 1.98.1
           components: rustfmt, clippy
 
-      - uses: Swatinem/rust-cache@v2
+      - uses: Swatinem/rust-cache@d1527c8f67ef9af357290475d4af4b0fab8f12e0 # v2.9.3
         with:
           key: sourcebooks
 
-      - uses: actions/setup-node@v4
+      - uses: actions/setup-node@949feb2413d6458794dcd2491c4babbbce0c15c1 # v7.1.0
         with:
           node-version: 24
           cache: npm

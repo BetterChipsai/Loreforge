@@ -1209,6 +1209,11 @@ fn compose_checks() -> Result {
     Ok(())
 }
 
+/// actionlint 1.7.12 (with shellcheck), pinned by digest like the workflows' actions: a new
+/// release can't change what passes without a commit here.
+const ACTIONLINT_IMAGE: &str =
+    "rhysd/actionlint:1.7.12@sha256:b1934ee5f1c509618f2508e6eb47ee0d3520686341fec936f3b79331f9315667";
+
 fn actionlint() -> Result {
     let mount = format!("{}:/repo", root().display());
     run(cmd("docker", &root()).args([
@@ -1218,7 +1223,7 @@ fn actionlint() -> Result {
         &mount,
         "--workdir",
         "/repo",
-        "rhysd/actionlint:latest",
+        ACTIONLINT_IMAGE,
         "-color",
     ]))
 }
