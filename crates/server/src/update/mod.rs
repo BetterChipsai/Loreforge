@@ -5,6 +5,15 @@
 //! - [`keys`]: the release keys compiled into this binary (ADR-140).
 //! - [`manifest`]: the signed release manifest, its trust chain, and whether a release can be
 //!   installed here (ADR-140).
+//! - [`layout`]: `DATA_DIR/updates`, its names, and how an installed release is checked (ADR-141).
+//! - [`launch_state`]: `updates/launch.json`, the launcher's frozen state (ADR-141).
+//! - [`launcher`]: which binary runs a command, and the file operations that get there (ADR-141).
 
 pub mod keys;
+pub mod launch_state;
+pub mod launcher;
+pub mod layout;
 pub mod manifest;
+
+#[cfg(test)]
+pub(crate) mod test_support;
