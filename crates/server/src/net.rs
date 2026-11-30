@@ -17,8 +17,8 @@
 //! The configuration is the rustls defaults: TLS 1.2 and 1.3, certificate and host name checks,
 //! no client certificate. ALPN offers only HTTP/1.1, the one protocol the workspace's reqwest
 //! speaks. Callers add their own limits (timeouts, redirects, proxy). The base build uses HTTPS
-//! only for the update check (ADR-139, which comes with it); the Sourcebooks gateway talks plain
-//! HTTP to the RAG service.
+//! only for the update check (`update::github`, ADR-139); the Sourcebooks gateway talks plain HTTP
+//! to the RAG service.
 //!
 //! - **TLS settings belong in [`tls_config`].** With a preconfigured backend, reqwest ignores its
 //!   own TLS options (`min_tls_version`, `add_root_certificate`, `danger_accept_invalid_certs`,

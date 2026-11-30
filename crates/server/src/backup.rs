@@ -21,6 +21,7 @@ use std::io::{Seek, SeekFrom};
 use std::path::{Component, Path, PathBuf};
 use std::time::{Duration, Instant};
 
+use loreforge_domain::admin::StorageView;
 use loreforge_domain::brand::brand;
 use serde::{Deserialize, Serialize};
 use sqlx::sqlite::SqliteConnectOptions;
@@ -101,6 +102,40 @@ struct Inventory {
     assets: Vec<Uuid>,
     ready_images: Vec<Uuid>,
     waiting_images: Vec<Uuid>,
+}
+
+/// The disk space of what a backup holds: the database with its write-ahead log, `assets/` and
+/// `maps/` (Admin → Settings, and the space an update needs). Saved backups, `updates/` and the
+/// lock files aren't counted.
+pub fn storage(data_dir: &Path) -> StorageView {
+    let database = [
+        DATABASE_FILE.to_owned(),
+        format!("{DATABASE_FILE}-wal"),
+        format!("{DATABASE_FILE}-shm"),
+    ]
+    .iter()
+    .filter_map(|name| std::fs::metadata(data_dir.join(name)).ok())
+    .map(|meta| meta.len())
+    .sum();
+    StorageView {
+        database_bytes: database,
+        assets_bytes: dir_size(&data_dir.join("assets")),
+        maps_bytes: dir_size(&data_dir.join("maps")),
+    }
+}
+
+fn dir_size(dir: &Path) -> u64 {
+    let Ok(entries) = std::fs::read_dir(dir) else {
+        return 0;
+    };
+    entries
+        .flatten()
+        .map(|entry| match entry.file_type() {
+            Ok(kind) if kind.is_dir() => dir_size(&entry.path()),
+            Ok(kind) if kind.is_file() => entry.metadata().map_or(0, |meta| meta.len()),
+            _ => 0,
+        })
+        .sum()
 }
 
 /// Writes a backup of the instance in `data_dir` into `out`, which it truncates first, and leaves

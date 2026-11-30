@@ -19,6 +19,7 @@ pub mod relations;
 pub mod search;
 pub mod tags;
 pub mod universes;
+pub mod updates;
 pub mod users;
 
 /// The full API, nested under `/api/v1`, with its OpenAPI document.
@@ -41,7 +42,8 @@ fn v1() -> OpenApiRouter<AppState> {
         .merge(search::router())
         .merge(home::router())
         .merge(tags::router())
-        .merge(admin::router());
+        .merge(admin::router())
+        .merge(updates::router());
     // The optional Sourcebooks module (feature `rag`).
     #[cfg(feature = "rag")]
     let router = router.merge(crate::rag::routes::router());

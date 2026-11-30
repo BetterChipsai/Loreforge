@@ -21,6 +21,7 @@ use loreforge_server::app::{AppState, build_router};
 use loreforge_server::auth::limits::RateLimitConfig;
 use loreforge_server::config::Config;
 use loreforge_server::db::Db;
+use loreforge_server::update::github::ReleaseSource;
 use serde_json::{Value, json};
 use tempfile::TempDir;
 use tokio_util::sync::CancellationToken;
@@ -83,6 +84,8 @@ impl TestApp {
         let db = Db::open(&config.database_path()).await.unwrap();
         let state =
             AppState::with_rate_limits(config, db.clone(), CancellationToken::new(), options.rate_limits);
+        // No test may reach GitHub: update checks go nowhere unless a test sets up its own source.
+        state.updates.use_source(ReleaseSource::unreachable());
         let router = build_router(state.clone()).layer(MockConnectInfo(options.peer));
         Self {
             router,

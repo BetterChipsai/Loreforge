@@ -34,7 +34,7 @@ pub const SESSION_SCHEME: &str = "session";
         (name = "tags", description = "Tag management for DMs."),
         (name = "assets", description = "Uploaded images and their files."),
         (name = "maps", description = "Maps, their floors, overlays, pin groups, pins and areas, and their image files."),
-        (name = "admin", description = "Instance settings, backups and the full export, for DMs."),
+        (name = "admin", description = "Instance settings, backups, the full export and updates, for DMs."),
     ),
 )]
 pub struct ApiDoc;

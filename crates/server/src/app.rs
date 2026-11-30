@@ -22,6 +22,7 @@ use crate::http;
 use crate::jobs::DeriveJobs;
 use crate::maps::{MapJobs, MapStore};
 use crate::setup::SetupGate;
+use crate::update::Updates;
 use crate::{openapi, spa};
 
 /// JSON request bodies are small; upload routes set their own, larger limits (ADR-106, ADR-111).
@@ -53,6 +54,8 @@ pub struct AppState {
     pub derive: DeriveJobs,
     /// One backup or export at a time: each holds a copy of the campaign on disk (ADR-128).
     pub admin_downloads: Arc<Semaphore>,
+    /// Checks of GitHub for a newer release, and what DMs see of updates (ADR-139).
+    pub updates: Updates,
     /// The Sourcebooks module's client for the RAG service (off unless `RAG_URL` is set).
     #[cfg(feature = "rag")]
     pub rag: crate::rag::Gateway,
@@ -71,6 +74,7 @@ impl AppState {
     ) -> Self {
         let assets = AssetStore::new(&config.data_dir);
         let map_store = MapStore::new(&config.data_dir);
+        let updates = Updates::new(&config);
         #[cfg(feature = "rag")]
         let rag = crate::rag::Gateway::new(config.rag.as_ref());
         let state = Self {
@@ -82,6 +86,7 @@ impl AppState {
             clock: Clock::system(),
             derive: DeriveJobs::default(),
             admin_downloads: Arc::new(Semaphore::new(1)),
+            updates,
             config: Arc::new(config),
             db,
             shutdown,

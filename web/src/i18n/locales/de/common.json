@@ -380,7 +380,9 @@
     "unknown_map": "Diese Karte gibt es nicht mehr. Wähle eine andere.",
     "map_image_too_large": "Das Kartenbild ist zu groß. Nimm eines mit höchstens 32768 Pixeln pro Seite und 110 Megapixeln.",
     "map_image_interrupted": "Die Verarbeitung dieses Bildes wurde zweimal abgebrochen, etwa weil dem Server der Speicher ausging. Versuche es mit einem kleineren Bild.",
-    "download_in_progress": "Es wird schon eine Sicherung oder ein Export vorbereitet. Versuche es noch einmal, wenn sie fertig ist."
+    "download_in_progress": "Es wird schon eine Sicherung oder ein Export vorbereitet. Versuche es noch einmal, wenn sie fertig ist.",
+    "update_checks_off": "Die Suche nach Updates ist auf diesem Server ausgeschaltet. Um sie zu erlauben, setze UPDATE_CHECK auf manual oder daily und starte neu.",
+    "update_unverified": "Eine neuere Version wurde gefunden, aber ihre Signatur ließ sich nicht prüfen, deshalb wird sie nicht angeboten. Versuche es später noch einmal oder aktualisiere das Image von Hand."
   },
   "universe": {
     "openHome": "Startseite öffnen: {{title}}",

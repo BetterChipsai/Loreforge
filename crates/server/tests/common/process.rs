@@ -29,7 +29,9 @@ pub fn loreforge(data_dir: &Path) -> Command {
     for inherited in [
         "LOREFORGE_DEV_VERSION",
         "LOREFORGE_DEV_UPDATE_KEY",
+        "LOREFORGE_DEV_UPDATE_SOURCE",
         "LOREFORGE_DEV_LAUNCHER_VERSION",
+        "UPDATE_CHECK",
         "LOREFORGE_LAUNCHED",
         "LOREFORGE_LAUNCHER",
         "LOREFORGE_LAUNCHER_FORMAT",

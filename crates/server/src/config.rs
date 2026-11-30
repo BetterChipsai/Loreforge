@@ -7,6 +7,7 @@ use std::str::FromStr;
 use std::time::Duration;
 
 use ipnet::IpNet;
+use loreforge_domain::admin::UpdateCheckMode;
 use tracing_subscriber::EnvFilter;
 use url::Url;
 
@@ -25,6 +26,7 @@ pub const ENV_VARS: &[&str] = &[
     "TRUSTED_PROXIES",
     "LOG_FORMAT",
     "RUST_LOG",
+    "UPDATE_CHECK",
 ];
 
 /// The environment variables of optional modules compiled in (feature `rag`).
@@ -50,6 +52,8 @@ pub struct Config {
     pub log_format: LogFormat,
     /// Validated `RUST_LOG` directives (default `info`).
     pub log_filter: String,
+    /// `UPDATE_CHECK`: whether and when the server asks GitHub for a newer release (ADR-139).
+    pub update_check: UpdateCheckMode,
     /// The Sourcebooks module: `None` unless `RAG_URL` and `RAG_TOKEN` are set.
     #[cfg(feature = "rag")]
     pub rag: Option<crate::rag::config::RagSettings>,
@@ -159,6 +163,16 @@ impl Config {
         EnvFilter::try_new(&log_filter)
             .map_err(|err| ConfigError::new("RUST_LOG", format!("{err} (got {log_filter:?})")))?;
 
+        let update_check = match var("UPDATE_CHECK") {
+            None => UpdateCheckMode::default(),
+            Some(raw) => UpdateCheckMode::parse(&raw).ok_or_else(|| {
+                ConfigError::new(
+                    "UPDATE_CHECK",
+                    format!("expected \"off\", \"manual\" or \"daily\", got {raw:?}"),
+                )
+            })?,
+        };
+
         Ok(Self {
             data_dir,
             bind_addr,
@@ -170,6 +184,7 @@ impl Config {
             trusted_proxies,
             log_format,
             log_filter,
+            update_check,
             #[cfg(feature = "rag")]
             rag: crate::rag::config::from_lookup(&var)?,
         })
@@ -302,6 +317,7 @@ mod tests {
         assert_eq!(config.session_ttl, Duration::from_secs(30 * 86_400));
         assert!(config.trusted_proxies.is_empty());
         assert_eq!(config.log_format, LogFormat::Pretty);
+        assert_eq!(config.update_check, UpdateCheckMode::Manual);
         assert!(!config.uses_tls());
         assert!(config.is_loopback());
     }
@@ -403,6 +419,32 @@ mod tests {
             alone(&[("DATA_DIR", " /srv/loreforge ")]),
             PathBuf::from("/srv/loreforge")
         );
+    }
+
+    #[test]
+    fn update_check_is_validated() {
+        for (value, mode) in [
+            ("off", UpdateCheckMode::Off),
+            ("manual", UpdateCheckMode::Manual),
+            ("daily", UpdateCheckMode::Daily),
+            (" daily ", UpdateCheckMode::Daily),
+            ("  ", UpdateCheckMode::Manual),
+        ] {
+            assert_eq!(
+                config(&[("UPDATE_CHECK", value)]).expect(value).update_check,
+                mode,
+                "{value:?}"
+            );
+        }
+        for bad in ["Daily", "weekly", "on", "0", "manual,daily"] {
+            let err = config(&[("UPDATE_CHECK", bad)]).expect_err(bad);
+            assert_eq!(err.var, "UPDATE_CHECK");
+            assert!(
+                err.problem.contains("\"off\", \"manual\" or \"daily\""),
+                "{}",
+                err.problem
+            );
+        }
     }
 
     #[test]

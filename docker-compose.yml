@@ -37,6 +37,8 @@ services:
       MAX_MAP_UPLOAD_MB: ${MAX_MAP_UPLOAD_MB:-200}
       SESSION_TTL_DAYS: ${SESSION_TTL_DAYS:-30}
       RUST_LOG: ${RUST_LOG:-info}
+      # manual | daily | off: whether the server may ask GitHub for a newer release.
+      UPDATE_CHECK: ${UPDATE_CHECK:-manual}
       # Read only by an image built with LOREFORGE_FEATURES=rag.
       RAG_URL: ${RAG_URL:-}
       RAG_TOKEN: ${RAG_TOKEN:-}

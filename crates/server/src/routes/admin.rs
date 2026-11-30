@@ -1,9 +1,7 @@
 //! Instance administration (SPEC §10 admin → settings, backup/export; ADR-128..130): DM only.
 
-use std::path::Path;
-
 use axum::extract::State;
-use loreforge_domain::admin::{InstanceView, StorageView, authorize_admin, project_instance};
+use loreforge_domain::admin::{InstanceView, authorize_admin, project_instance};
 use loreforge_domain::views::ErrorEnvelope;
 use utoipa_axum::router::OpenApiRouter;
 
@@ -11,7 +9,6 @@ use crate::api_routes;
 use crate::app::AppState;
 use crate::auth::RequireDm;
 use crate::backup;
-use crate::config::DATABASE_FILE;
 use crate::export;
 use crate::http::csrf::SameOriginFetch;
 use crate::http::{ApiError, Download, Reply};
@@ -54,7 +51,7 @@ pub async fn instance(
     let grant = authorize_admin(&auth.viewer()).map_err(forbidden)?;
     let counts = repo::admin::counts(&state.db.reader).await?;
     let data_dir = state.config.data_dir.clone();
-    let storage = tokio::task::spawn_blocking(move || storage(&data_dir))
+    let storage = tokio::task::spawn_blocking(move || backup::storage(&data_dir))
         .await
         .map_err(ApiError::internal)?;
     let config = &state.config;
@@ -68,41 +65,11 @@ pub async fn instance(
         max_map_upload_mb: mb(config.max_map_upload_bytes),
         session_ttl_days: config.session_ttl.as_secs() / 86_400,
         trusted_proxies: config.trusted_proxies.len(),
+        update_check: config.update_check,
         storage,
         counts,
     };
     Ok(Reply::ok(project_instance(&grant, info)))
-}
-
-fn storage(data_dir: &Path) -> StorageView {
-    let database = [
-        DATABASE_FILE.to_owned(),
-        format!("{DATABASE_FILE}-wal"),
-        format!("{DATABASE_FILE}-shm"),
-    ]
-    .iter()
-    .filter_map(|name| std::fs::metadata(data_dir.join(name)).ok())
-    .map(|meta| meta.len())
-    .sum();
-    StorageView {
-        database_bytes: database,
-        assets_bytes: dir_size(&data_dir.join("assets")),
-        maps_bytes: dir_size(&data_dir.join("maps")),
-    }
-}
-
-fn dir_size(dir: &Path) -> u64 {
-    let Ok(entries) = std::fs::read_dir(dir) else {
-        return 0;
-    };
-    entries
-        .flatten()
-        .map(|entry| match entry.file_type() {
-            Ok(kind) if kind.is_dir() => dir_size(&entry.path()),
-            Ok(kind) if kind.is_file() => entry.metadata().map_or(0, |meta| meta.len()),
-            _ => 0,
-        })
-        .sum()
 }
 
 /// A backup of the whole instance: a tar archive with a snapshot of the database and every

@@ -1,18 +1,38 @@
-//! `DATA_DIR/updates/status.json`: what the server remembers about updates, for DMs (ADR-141).
+//! `DATA_DIR/updates/status.json`: what the server remembers about updates, for DMs (ADR-139,
+//! ADR-141).
 //!
 //! Unlike `launch.json` it is the server's own and may change with any version: no launcher reads
-//! it. A file that can't be read counts as empty, and keys a version doesn't know are dropped
-//! when it writes the file.
+//! it. A file that can't be read counts as empty, a key that can't be read counts as missing (the
+//! others stay), and keys a version doesn't know are dropped when it writes the file.
 //!
 //! ```json
 //! { "lastResult": { "kind": "rolledBack", "from": "0.3.0", "to": "0.4.0", "at": 1764400000000,
-//!                   "reason": "did_not_start" } }
+//!                   "reason": "did_not_start" },
+//!   "lastCheck": { "at": 1764400000000, "outcome": "available" },
+//!   "available": { "version": "0.4.0", "tag": "v0.4.0", "publishedAt": 1764300000000,
+//!                  "notes": "…", "runtime": "debian-trixie.1", "requiresLauncher": 1,
+//!                  "sourcebooksContract": 1, "imageRequired": { "base": null, "rag": null },
+//!                  "assets": [ … ] },
+//!   "latest": { "url": "https://api.github.com/repos/BetterChipsai/Loreforge/releases/latest",
+//!               "etag": "W/\"…\"", "tag": "v0.4.0" },
+//!   "nextCheckAt": 1764486400000 }
 //! ```
 //!
-//! `lastResult` is the outcome of the last update, until the next one: `kind` is `updated`,
-//! `rolledBack` or `failed`; `from` is the version the update started from (`null` when that was
-//! the image's binary and its version isn't known) and `to` the version it installed or tried to;
-//! `at` is unix ms; `reason` says why a rollback or failure happened.
+//! - `lastResult` is the outcome of the last update, until the next one: `kind` is `updated`,
+//!   `rolledBack` or `failed`; `from` is the version the update started from (`null` when that was
+//!   the image's binary and its version isn't known) and `to` the version it installed or tried
+//!   to; `at` is unix ms; `reason` says why a rollback or failure happened.
+//! - `lastCheck` is the last check of GitHub: when, and its outcome (`upToDate`, `available`,
+//!   `unavailable`, `rateLimited` or `unverified`).
+//! - `available` is the newer release that check found, as its signed manifest lists it
+//!   ([`Manifest::to_stored`](super::manifest::Manifest::to_stored)), or `{"version", "newerFormat":
+//!   true}` for a release whose manifest only a newer image reads. Shown to DMs, never installed
+//!   from: an install fetches and verifies the manifest again.
+//! - `latest` is what GitHub's API answered last at `url`: its `ETag`, sent back as
+//!   `If-None-Match`, and the tag it named (`null` when it named no usable release), which a `304
+//!   Not Modified` stands for.
+//! - `nextCheckAt` is when the daily check (`UPDATE_CHECK=daily`) is due next, unix ms, so a
+//!   restart doesn't check again at once.
 
 use std::io;
 
@@ -27,8 +47,114 @@ pub const MAX_BYTES: usize = 64 * 1024;
 #[derive(Debug, Clone, Default, PartialEq, Eq, Serialize, Deserialize)]
 #[serde(rename_all = "camelCase")]
 pub struct Status {
-    #[serde(default, skip_serializing_if = "Option::is_none")]
+    #[serde(
+        default,
+        deserialize_with = "lenient",
+        skip_serializing_if = "Option::is_none"
+    )]
     pub last_result: Option<LastResult>,
+    #[serde(
+        default,
+        deserialize_with = "lenient",
+        skip_serializing_if = "Option::is_none"
+    )]
+    pub last_check: Option<LastCheck>,
+    #[serde(
+        default,
+        deserialize_with = "lenient",
+        skip_serializing_if = "Option::is_none"
+    )]
+    pub available: Option<Available>,
+    #[serde(
+        default,
+        deserialize_with = "lenient",
+        skip_serializing_if = "Option::is_none"
+    )]
+    pub latest: Option<Latest>,
+    #[serde(
+        default,
+        deserialize_with = "lenient",
+        skip_serializing_if = "Option::is_none"
+    )]
+    pub next_check_at: Option<i64>,
+}
+
+/// A key read as missing when its value doesn't read, so one bad key doesn't cost the others.
+fn lenient<'de, D, T>(deserializer: D) -> Result<Option<T>, D::Error>
+where
+    D: serde::Deserializer<'de>,
+    T: serde::de::DeserializeOwned,
+{
+    let value = serde_json::Value::deserialize(deserializer)?;
+    Ok(serde_json::from_value(value).ok())
+}
+
+/// The last check of GitHub.
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize, Deserialize)]
+#[serde(rename_all = "camelCase")]
+pub struct LastCheck {
+    /// Unix ms.
+    pub at: i64,
+    pub outcome: CheckOutcome,
+}
+
+/// What a check of GitHub came to.
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize, Deserialize)]
+#[serde(rename_all = "camelCase")]
+pub enum CheckOutcome {
+    UpToDate,
+    Available,
+    Unavailable,
+    RateLimited,
+    Unverified,
+}
+
+/// A newer release a check found and verified.
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
+#[serde(from = "serde_json::Value", into = "serde_json::Value")]
+pub enum Available {
+    /// Its manifest's fields, as [`Manifest::to_stored`](super::manifest::Manifest::to_stored)
+    /// wrote them.
+    Release(serde_json::Value),
+    /// Its manifest is of a format only a newer image reads: the release needs that image.
+    /// Stored as `{"version", "newerFormat": true}`.
+    NewerFormat { version: String },
+}
+
+impl From<serde_json::Value> for Available {
+    fn from(value: serde_json::Value) -> Self {
+        match (value.get("newerFormat"), value.get("version")) {
+            (Some(serde_json::Value::Bool(true)), Some(serde_json::Value::String(version))) => {
+                Self::NewerFormat {
+                    version: version.clone(),
+                }
+            }
+            _ => Self::Release(value),
+        }
+    }
+}
+
+impl From<Available> for serde_json::Value {
+    fn from(available: Available) -> Self {
+        match available {
+            Available::Release(value) => value,
+            Available::NewerFormat { version } => {
+                serde_json::json!({ "version": version, "newerFormat": true })
+            }
+        }
+    }
+}
+
+/// What GitHub's API answered last.
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
+#[serde(rename_all = "camelCase")]
+pub struct Latest {
+    /// The address asked: an answer elsewhere says nothing about this one.
+    pub url: String,
+    /// The answer's `ETag`.
+    pub etag: String,
+    /// The release tag it named, `None` when it named no release this version uses.
+    pub tag: Option<String>,
 }
 
 /// The outcome of the last update.
@@ -145,6 +271,157 @@ mod tests {
             json!({"lastResult": {"kind": "updated", "from": null, "to": "0.4.0", "at": 1}})
         );
         assert_eq!(read(&layout).last_result, Some(updated));
+    }
+
+    #[test]
+    fn what_a_check_found_round_trips_beside_the_last_result() {
+        let dir = tempfile::tempdir().unwrap();
+        let layout = Layout::new(dir.path());
+        std::fs::create_dir(layout.updates()).unwrap();
+        let status = Status {
+            last_result: Some(rolled_back()),
+            last_check: Some(LastCheck {
+                at: 5,
+                outcome: CheckOutcome::RateLimited,
+            }),
+            available: Some(Available::Release(json!({"version": "0.4.0", "tag": "v0.4.0"}))),
+            latest: Some(Latest {
+                url: "https://api.github.com/repos/BetterChipsai/Loreforge/releases/latest".to_owned(),
+                etag: "W/\"abc\"".to_owned(),
+                tag: None,
+            }),
+            next_check_at: Some(7),
+        };
+        write(&layout, &status).unwrap();
+        let written: serde_json::Value =
+            serde_json::from_slice(&std::fs::read(layout.status_file()).unwrap()).unwrap();
+        assert_eq!(written["lastCheck"], json!({"at": 5, "outcome": "rateLimited"}));
+        assert_eq!(written["available"], json!({"version": "0.4.0", "tag": "v0.4.0"}));
+        assert_eq!(written["latest"]["tag"], json!(null));
+        assert_eq!(written["nextCheckAt"], json!(7));
+        assert_eq!(read(&layout), status);
+
+        // A release whose manifest only a newer image reads.
+        let newer = Status {
+            available: Some(Available::NewerFormat {
+                version: "2.0.0".to_owned(),
+            }),
+            ..Status::default()
+        };
+        write(&layout, &newer).unwrap();
+        let written: serde_json::Value =
+            serde_json::from_slice(&std::fs::read(layout.status_file()).unwrap()).unwrap();
+        assert_eq!(
+            written,
+            json!({"available": {"version": "2.0.0", "newerFormat": true}})
+        );
+        assert_eq!(read(&layout), newer);
+
+        // Recording a result keeps what a check found.
+        write(&layout, &status).unwrap();
+        record(&layout, rolled_back()).unwrap();
+        assert_eq!(read(&layout), status);
+    }
+
+    #[test]
+    fn a_key_that_cannot_be_read_costs_only_itself() {
+        let dir = tempfile::tempdir().unwrap();
+        let layout = Layout::new(dir.path());
+        std::fs::create_dir(layout.updates()).unwrap();
+        std::fs::write(
+            layout.status_file(),
+            serde_json::to_vec(&json!({
+                "lastResult": {"kind": "updated", "from": null, "to": "0.4.0", "at": 1},
+                "lastCheck": {"at": "yesterday", "outcome": "upToDate"},
+                "latest": {"url": 3},
+                "nextCheckAt": "soon",
+                "available": {"version": "0.5.0"},
+            }))
+            .unwrap(),
+        )
+        .unwrap();
+        let read_back = read(&layout);
+        assert_eq!(read_back.last_result.unwrap().to, "0.4.0");
+        assert_eq!(
+            (read_back.last_check, read_back.latest, read_back.next_check_at),
+            (None, None, None)
+        );
+        // `available` is only read as a manifest when it is shown.
+        assert_eq!(
+            read_back.available,
+            Some(Available::Release(json!({"version": "0.5.0"})))
+        );
+
+        // A last result only a later version reads (a kind of its own) costs only itself too.
+        std::fs::write(
+            layout.status_file(),
+            serde_json::to_vec(&json!({
+                "lastResult": {"kind": "cancelled", "from": "0.4.0", "to": "0.5.0", "at": 1},
+                "lastCheck": {"at": 5, "outcome": "upToDate"},
+                "nextCheckAt": 7,
+            }))
+            .unwrap(),
+        )
+        .unwrap();
+        let read_back = read(&layout);
+        assert_eq!(read_back.last_result, None);
+        assert_eq!(
+            read_back.last_check,
+            Some(LastCheck {
+                at: 5,
+                outcome: CheckOutcome::UpToDate
+            })
+        );
+        assert_eq!(read_back.next_check_at, Some(7));
+    }
+
+    /// The largest release a check can remember, with the rest of the status, stays under the cap
+    /// a status is read with.
+    #[test]
+    fn the_largest_status_fits_its_cap() {
+        let quotes = "\"".repeat(super::super::manifest::MAX_IMAGE_REASON_BYTES);
+        let asset = |target: &str, variant: &str| {
+            json!({"target": target, "variant": variant, "file": "f".repeat(128),
+                   "size": u64::MAX, "sha256": "a".repeat(64),
+                   "binarySize": u64::MAX, "binarySha256": "b".repeat(64)})
+        };
+        let release = json!({
+            "version": "18446744073709551615.18446744073709551615.18446744073709551615",
+            "tag": "v18446744073709551615.18446744073709551615.18446744073709551615",
+            "publishedAt": i64::MAX,
+            // Tabs, written as `\t`, take twice their bytes.
+            "notes": "\t".repeat(super::super::manifest::MAX_NOTES_BYTES),
+            "runtime": "r".repeat(64),
+            "requiresLauncher": u32::MAX,
+            "sourcebooksContract": u32::MAX,
+            "imageRequired": {"base": quotes, "rag": quotes},
+            "assets": [asset("x86_64-linux-gnu", "base"), asset("x86_64-linux-gnu", "rag"),
+                       asset("aarch64-linux-gnu", "base"), asset("aarch64-linux-gnu", "rag")],
+        });
+        let status = Status {
+            last_result: Some(LastResult {
+                reason: Some("r".repeat(256)),
+                ..rolled_back()
+            }),
+            last_check: Some(LastCheck {
+                at: i64::MAX,
+                outcome: CheckOutcome::Unverified,
+            }),
+            available: Some(Available::Release(release)),
+            latest: Some(Latest {
+                url: "u".repeat(256),
+                etag: "\"".repeat(512),
+                tag: Some("v18446744073709551615.18446744073709551615.18446744073709551615".to_owned()),
+            }),
+            next_check_at: Some(i64::MAX),
+        };
+        let dir = tempfile::tempdir().unwrap();
+        let layout = Layout::new(dir.path());
+        std::fs::create_dir(layout.updates()).unwrap();
+        write(&layout, &status).unwrap();
+        let size = std::fs::metadata(layout.status_file()).unwrap().len();
+        assert!(size < MAX_BYTES as u64 * 3 / 4, "{size} bytes");
+        assert_eq!(read(&layout), status);
     }
 
     #[test]

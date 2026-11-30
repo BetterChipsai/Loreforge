@@ -380,7 +380,9 @@
     "unknown_map": "That map doesn’t exist any more. Choose another one.",
     "map_image_too_large": "That map image is too large. Use one of at most 32768 pixels on a side and 110 megapixels.",
     "map_image_interrupted": "Processing this image was cut off twice, for example because the server ran out of memory. Try a smaller image.",
-    "download_in_progress": "A backup or export is already being prepared. Try again when it has finished."
+    "download_in_progress": "A backup or export is already being prepared. Try again when it has finished.",
+    "update_checks_off": "Update checks are turned off on this server. To allow them, set UPDATE_CHECK to manual or daily and restart.",
+    "update_unverified": "A newer release was found, but its signature could not be verified, so it isn’t offered. Try again later, or update the image by hand."
   },
   "universe": {
     "openHome": "Open the home page: {{title}}",

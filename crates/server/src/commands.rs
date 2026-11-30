@@ -324,8 +324,9 @@ fn rate_limits() -> RateLimitConfig {
     RateLimitConfig::default()
 }
 
-/// Periodic cleanup: idle rate-limit keys every minute; expired sessions and trashed pages older
-/// than 30 days every hour.
+/// Periodic work: idle rate-limit keys every minute; expired sessions and trashed pages older than
+/// 30 days every hour; with `UPDATE_CHECK=daily`, the daily check for updates when it is due
+/// ([`crate::update::Updates::daily_tick`]; with any other setting it never connects).
 fn spawn_housekeeping(state: AppState) {
     tokio::spawn(async move {
         let mut ticker = tokio::time::interval(Duration::from_secs(60));
@@ -352,6 +353,10 @@ fn spawn_housekeeping(state: AppState) {
                     Ok(_) => {}
                     Err(err) => tracing::warn!(code = err.code(), "could not purge the trash"),
                 }
+            }
+            tokio::select! {
+                () = state.shutdown.cancelled() => break,
+                () = state.updates.daily_tick(now_ms()) => {}
             }
         }
     });

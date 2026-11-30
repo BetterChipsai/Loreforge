@@ -30,7 +30,9 @@
 //!   server start has shown to DMs and cleared by then anyway.
 //! - The launcher takes a snapshot in a release's directory beside a lost state for a trial cut
 //!   short, and restores it. So `launch.json` is written before anything else is put in
-//!   `updates/` ([`init`]), and only a lost file can leave a snapshot without one.
+//!   `updates/` ([`init`]), and only a lost file can leave a snapshot without one. A state lost
+//!   beside installed releases is the launcher's to rebuild from them: [`init`] never writes one
+//!   there.
 
 use std::fs;
 use std::io;
@@ -224,7 +226,10 @@ pub fn write(layout: &Layout, state: &LaunchState) -> io::Result<()> {
 /// does before it puts anything else in `updates/`. A snapshot it leaves behind when its commit
 /// fails is then stale, and the launcher removes it, where beside no state at all it would be
 /// taken for a trial cut short and restored over every edit made since (rule R3). Refuses an
-/// `updates/` that is no directory, and a snapshot already there without a state.
+/// `updates/` that is no directory, and one that holds an installed release's directory (a
+/// snapshot included) but no state: the launcher of the next start rebuilds that state from the
+/// directories ([`awaits_rebuild`]), where an empty one written now would drop the active release
+/// it finds there.
 pub fn init(layout: &Layout) -> io::Result<()> {
     let updates = layout.updates();
     match fs::create_dir(&updates) {
@@ -241,16 +246,23 @@ pub fn init(layout: &Layout) -> io::Result<()> {
     if read(layout)? != Stored::Missing {
         return Ok(());
     }
-    let found = layout::scan(layout)
-        .map_err(io::Error::other)?
-        .unwrap_or_default();
-    if found.iter().any(|found| found.snapshot.is_present()) {
+    if awaits_rebuild(layout)? {
         return Err(io::Error::other(
-            "a database snapshot lies in the installed updates without launch.json: the launcher \
-             of the next start rebuilds the state and rolls that update back",
+            "launch.json is missing, but DATA_DIR/updates holds installed releases: the launcher of \
+             the next start rebuilds it from them (and rolls back an update a database snapshot \
+             belongs to)",
         ));
     }
     write(layout, &LaunchState::default())
+}
+
+/// Whether `updates/` holds an installed release's directory, which a missing state is rebuilt
+/// from at the next start (rule R3): nothing but the launcher writes a state there.
+pub fn awaits_rebuild(layout: &Layout) -> io::Result<bool> {
+    let found = layout::scan(layout)
+        .map_err(io::Error::other)?
+        .unwrap_or_default();
+    Ok(found.iter().any(|found| found.kind == layout::Kind::Directory))
 }
 
 #[derive(Deserialize)]
@@ -670,14 +682,23 @@ mod tests {
         init(&layout).unwrap();
         assert!(matches!(read(&layout).unwrap(), Stored::Corrupt(_)));
 
-        // A snapshot beside a lost state is the launcher's to settle.
+        // A snapshot beside a lost state is the launcher's to settle, and so is an installed
+        // release: the launcher rebuilds the state from it, where an empty one would drop it.
         std::fs::remove_file(layout.launch_file()).unwrap();
         let version = v("0.4.0");
         std::fs::create_dir(layout.version_dir(&version)).unwrap();
         std::fs::write(layout.snapshot(&version), b"a snapshot").unwrap();
+        assert!(awaits_rebuild(&layout).unwrap());
         assert!(init(&layout).is_err());
         assert_eq!(read(&layout).unwrap(), Stored::Missing);
         std::fs::remove_file(layout.snapshot(&version)).unwrap();
+        assert!(awaits_rebuild(&layout).unwrap());
+        assert!(init(&layout).is_err());
+        assert_eq!(read(&layout).unwrap(), Stored::Missing);
+        // Other entries named like a release are no installed release.
+        std::fs::remove_dir(layout.version_dir(&version)).unwrap();
+        std::fs::write(layout.version_dir(&version), b"a file").unwrap();
+        assert!(!awaits_rebuild(&layout).unwrap());
         init(&layout).unwrap();
         assert_eq!(read(&layout).unwrap(), Stored::V1(LaunchState::default()));
 

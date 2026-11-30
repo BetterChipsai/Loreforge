@@ -106,6 +106,8 @@ const OPERATIONS: &[(&str, Access)] = &[
     ("getInstance", Access::Dm),
     ("downloadBackup", Access::Dm),
     ("downloadExport", Access::Dm),
+    ("getUpdateStatus", Access::Dm),
+    ("checkForUpdates", Access::Dm),
 ];
 
 /// The Sourcebooks module's operations (feature `rag`): all DM only.

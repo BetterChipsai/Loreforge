@@ -99,6 +99,7 @@ async fn the_settings_view_shows_the_configuration_and_the_size_of_the_campaign(
     assert_eq!(view["maxUploadMb"], 20);
     assert_eq!(view["maxMapUploadMb"], 200);
     assert_eq!(view["sessionTtlDays"], 30);
+    assert_eq!(view["updateCheck"], "manual");
     assert_eq!(view["version"], env!("CARGO_PKG_VERSION"));
     assert_eq!(
         view["counts"],

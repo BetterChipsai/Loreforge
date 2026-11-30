@@ -304,6 +304,38 @@ fn only_a_development_build_reads_the_development_release_key() {
     }
 }
 
+/// A `dev-tools` build checks for updates at the server `LOREFORGE_DEV_UPDATE_SOURCE` names, and
+/// says so; given something else, it checks nowhere. A release build never reads the variable.
+#[test]
+fn only_a_development_build_reads_the_development_update_source() {
+    use common::process::{Server, serve_command};
+
+    for (value, says) in [
+        (
+            "http://127.0.0.1:1",
+            "checking for updates at a development source, not GitHub (LOREFORGE_DEV_UPDATE_SOURCE)",
+        ),
+        (
+            "not an address",
+            "LOREFORGE_DEV_UPDATE_SOURCE can't be used, so update checks reach nothing",
+        ),
+    ] {
+        let dir = tempfile::tempdir().unwrap();
+        let mut command = serve_command(dir.path());
+        command.env("LOREFORGE_DEV_UPDATE_SOURCE", value);
+        let mut server = Server::start_with(command);
+        let log = server.log();
+        if cfg!(feature = "dev-tools") {
+            assert!(log.contains(says), "{log}");
+        } else {
+            assert!(
+                !log.contains("LOREFORGE_DEV_UPDATE_SOURCE") && !log.contains("development source"),
+                "{log}"
+            );
+        }
+    }
+}
+
 /// A release build trusts no key from the environment: an update installed and signed with the key
 /// in `LOREFORGE_DEV_UPDATE_KEY` is never started, and the launcher says why (no release key is
 /// configured). A `dev-tools` build would start it.
