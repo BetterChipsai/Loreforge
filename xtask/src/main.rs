@@ -6,8 +6,9 @@
 //!                                web/src/modules/rag/api/openapi.json and schema.gen.ts (with the
 //!                                optional modules: --all-features)
 //! cargo xtask sqlx-prepare       regenerate .sqlx offline query data (needs sqlx-cli)
-//! cargo xtask ci [--quick]       the full definition of done (--quick skips e2e, Docker, the
-//!                                update smoke test and actionlint)
+//! cargo xtask ci [--quick]       the full definition of done (--quick skips e2e, Docker: the
+//!                                compose files, the image and the update smoke test, and
+//!                                actionlint)
 //! cargo xtask e2e                build the SPA and an e2e server binary, then run Playwright: the
 //!                                main suite, then installing an update from a fake GitHub
 //! cargo xtask e2e-rag            the same with the Sourcebooks module (web and server built with
@@ -15,7 +16,7 @@
 //!                                the module afterwards
 //! cargo xtask rag-ci [--full]    the Sourcebooks module's checks on top of ci: Python tests in
 //!                                Docker, the default-feature test suite, e2e-rag, the rag image
-//!                                and the compose profile (--full: the service's runtime image too)
+//!                                and the compose files (--full: the service's runtime image too)
 //! cargo xtask prune             remove stale build artifacts (ci runs it first)
 //! cargo xtask perf [--reuse]     the performance check on a `seed-demo --perf` world (--reuse keeps
 //!                                the last seeded data directory)
@@ -995,6 +996,7 @@ fn ci(quick: bool) -> Result {
     ];
     if !quick {
         steps.push(("end-to-end tests", Box::new(e2e)));
+        steps.push(("compose files", Box::new(compose_checks)));
         steps.push((
             "docker build",
             Box::new(|| run(cmd("docker", &root()).args(["build", "--tag", "loreforge:ci", "."]))),
@@ -1085,7 +1087,7 @@ fn run_steps(steps: &[Step], note: &str) -> Result {
 
 /// The module's checks, on top of `ci`: the service's Python tests in its Docker test image with no
 /// network, the test suite of the default build (`ci` tests with every feature), the browser tests
-/// with the module, the Loreforge image with the module, and the compose profile's isolation.
+/// with the module, the Loreforge image with the module, and the compose files.
 /// `--full` also builds the service's runtime image (several GB of CUDA wheels).
 fn rag_ci(full: bool) -> Result {
     let mut steps: Vec<Step> = vec![
@@ -1122,7 +1124,7 @@ fn rag_ci(full: bool) -> Result {
                 ]))
             }),
         ),
-        ("compose profiles", Box::new(compose_checks)),
+        ("compose files", Box::new(compose_checks)),
     ];
     if full {
         steps.push((
@@ -1150,63 +1152,230 @@ fn rag_ci(full: bool) -> Result {
     )
 }
 
-/// A base `docker compose up` starts only Loreforge; the rag profile's services publish no port and
-/// sit on internal networks only.
+/// The image `docker-compose.yml` runs, which the release workflow publishes (ADR-142).
+const IMAGE: &str = "ghcr.io/betterchipsai/loreforge";
+
+/// The compose setups: the published image, and with `docker-compose.build.yml` a build of this
+/// checkout.
+const COMPOSE_SETUPS: [&[&str]; 2] = [
+    &["docker-compose.yml"],
+    &["docker-compose.yml", "docker-compose.build.yml"],
+];
+
+/// The compose files as `docker compose config` reads them (the Docker CLI with Compose is enough,
+/// no daemon), in both setups:
+/// - Loreforge runs `IMAGE:<LOREFORGE_TAG or latest>`, `-rag` added for `LOREFORGE_FEATURES=rag`,
+///   and nothing builds it; or, with the override, it is built from this checkout with those
+///   features under a local name and never pulled.
+/// - Either way it restarts by itself (an update that fails relies on that to be rolled back,
+///   ADR-141), stops gracefully, keeps its data volume and gets `UPDATE_CHECK`.
+/// - A base `up` starts only Loreforge. The rag profile's services publish no port and sit on
+///   internal networks only, and the service is built from `modules/dnd-rag`; the GPU file adds on.
+///
+/// A `.env` here and the shell's settings don't count: compose reads an empty env file instead,
+/// with only the variables each case sets.
 fn compose_checks() -> Result {
-    let compose = |args: &[&str]| output(cmd("docker", &root()).arg("compose").args(args));
-    let base_services = compose(&["config", "--services"])?;
-    let base_services: Vec<&str> = base_services
-        .lines()
-        .map(str::trim)
-        .filter(|l| !l.is_empty())
-        .collect();
-    if base_services != ["loreforge"] {
-        return Err(format!(
-            "without a profile, compose would run {base_services:?}, not just loreforge"
-        ));
-    }
-    let base = compose(&["config"])?;
-    for module_only in [
-        "loreforge-rag",
-        "rag-pdfs",
-        "rag-state",
-        "rag-models",
-        "rag-ollama",
-        "rag-internal",
-    ] {
-        if base.contains(module_only) {
-            return Err(format!("the base compose configuration mentions {module_only}"));
+    let env_file = target_dir().join("compose-checks.env");
+    fs::create_dir_all(target_dir())
+        .and_then(|()| fs::write(&env_file, ""))
+        .map_err(|err| format!("could not write {}: {err}", env_file.display()))?;
+    let compose = |files: &[&str], vars: &[(&str, &str)], args: &[&str]| {
+        let mut command = cmd("docker", &root());
+        command.arg("compose").arg("--env-file").arg(&env_file);
+        for file in files {
+            command.args(["--file", file]);
         }
-    }
-    let rag_services = compose(&["--profile", "rag", "config", "--services"])?;
-    for service in ["loreforge", "rag", "rag-ollama"] {
-        if !rag_services.lines().any(|line| line.trim() == service) {
-            return Err(format!("the rag profile has no {service} service"));
+        for name in [
+            "COMPOSE_FILE",
+            "COMPOSE_PROFILES",
+            "LOREFORGE_TAG",
+            "LOREFORGE_FEATURES",
+            "UPDATE_CHECK",
+        ] {
+            command.env_remove(name);
         }
+        if !vars.is_empty() {
+            println!("  with {}", show_vars(vars));
+        }
+        output(command.envs(vars.iter().copied()).args(args))
+    };
+    let config = |files: &[&str], vars: &[(&str, &str)], args: &[&str]| {
+        let text = compose(files, vars, &[args, &["--format", "json"]].concat())?;
+        serde_json::from_str::<serde_json::Value>(&text)
+            .map_err(|err| format!("docker compose config printed no JSON: {err}"))
+    };
+    // Whether the service is built from that directory of this checkout.
+    let builds = |service: &serde_json::Value, dir: &str| {
+        let context = service["build"]["context"]
+            .as_str()
+            .and_then(|context| fs::canonicalize(context).ok());
+        context.is_some() && context == fs::canonicalize(root().join(dir)).ok()
+    };
+
+    for files in COMPOSE_SETUPS {
+        let from_source = files.len() > 1;
+        let setup = files.join(" + ");
+        let services = compose(files, &[], &["config", "--services"])?;
+        let services: Vec<&str> = services
+            .lines()
+            .map(str::trim)
+            .filter(|l| !l.is_empty())
+            .collect();
+        if services != ["loreforge"] {
+            return Err(format!(
+                "{setup}: without a profile, compose would run {services:?}, not just loreforge"
+            ));
+        }
+        let base = compose(files, &[], &["config"])?;
+        for module_only in [
+            "loreforge-rag",
+            "rag-pdfs",
+            "rag-state",
+            "rag-models",
+            "rag-ollama",
+            "rag-internal",
+        ] {
+            if base.contains(module_only) {
+                return Err(format!("{setup}: the base configuration mentions {module_only}"));
+            }
+        }
+
+        for (vars, tag, features, update_check) in [
+            (&[][..], "latest", "", "manual"),
+            (
+                &[("LOREFORGE_FEATURES", "rag")][..],
+                "latest-rag",
+                "rag",
+                "manual",
+            ),
+            (
+                &[
+                    ("LOREFORGE_TAG", "1.2.3"),
+                    ("LOREFORGE_FEATURES", "rag"),
+                    ("UPDATE_CHECK", "daily"),
+                ][..],
+                "1.2.3-rag",
+                "rag",
+                "daily",
+            ),
+            (
+                &[("LOREFORGE_TAG", "1.2.3"), ("UPDATE_CHECK", "off")][..],
+                "1.2.3",
+                "",
+                "off",
+            ),
+        ] {
+            let config = config(files, vars, &["config", "loreforge"])?;
+            let service = &config["services"]["loreforge"];
+            let fail = |problem: String| {
+                if vars.is_empty() {
+                    Err(format!("{setup}: {problem}"))
+                } else {
+                    Err(format!("{setup} with {}: {problem}", show_vars(vars)))
+                }
+            };
+            let image = service["image"].as_str().unwrap_or_default();
+            if from_source {
+                if image != "loreforge:local" {
+                    return fail(format!("the build is named {image:?}, not loreforge:local"));
+                }
+                if service["pull_policy"] != "build" {
+                    return fail("the build may be pulled (pull_policy isn't `build`)".to_owned());
+                }
+                if !builds(service, ".") {
+                    return fail(format!("it doesn't build this checkout: {}", service["build"]));
+                }
+                if service["build"]["args"]["LOREFORGE_FEATURES"] != features {
+                    return fail(format!(
+                        "it doesn't build with {features:?}: {}",
+                        service["build"]
+                    ));
+                }
+            } else {
+                if image != format!("{IMAGE}:{tag}") {
+                    return fail(format!("it runs {image:?}, not {IMAGE}:{tag}"));
+                }
+                if !service["build"].is_null() {
+                    return fail("it builds Loreforge instead of pulling the image".to_owned());
+                }
+            }
+            if service["restart"] != "unless-stopped" {
+                return fail(format!(
+                    "restart is {}, not unless-stopped: a failed update would not roll back",
+                    service["restart"]
+                ));
+            }
+            if service["stop_grace_period"] != "30s" {
+                return fail(format!("stop_grace_period is {}", service["stop_grace_period"]));
+            }
+            let volumes = service["volumes"]
+                .as_array()
+                .map(Vec::as_slice)
+                .unwrap_or_default();
+            if !volumes
+                .iter()
+                .any(|volume| volume["source"] == "loreforge-data" && volume["target"] == "/data")
+            {
+                return fail("loreforge-data isn't mounted at /data".to_owned());
+            }
+            if service["environment"]["UPDATE_CHECK"] != update_check {
+                return fail(format!(
+                    "UPDATE_CHECK is {}, not {update_check}",
+                    service["environment"]["UPDATE_CHECK"]
+                ));
+            }
+        }
+
+        let rag_services = compose(files, &[], &["--profile", "rag", "config", "--services"])?;
+        for service in ["loreforge", "rag", "rag-ollama"] {
+            if !rag_services.lines().any(|line| line.trim() == service) {
+                return Err(format!("{setup}: the rag profile has no {service} service"));
+            }
+        }
+        let module = config(files, &[], &["--profile", "rag", "config", "rag", "rag-ollama"])?;
+        if module["services"]["rag"]["image"] != "loreforge-rag:local"
+            || !builds(&module["services"]["rag"], "modules/dnd-rag")
+        {
+            return Err(format!(
+                "{setup}: the Sourcebooks service isn't built from modules/dnd-rag as loreforge-rag:local"
+            ));
+        }
+        for name in ["rag", "rag-ollama"] {
+            let service = &module["services"][name];
+            if service["ports"].as_array().is_some_and(|ports| !ports.is_empty()) {
+                return Err(format!("{setup}: {name} publishes a port"));
+            }
+            let networks = service["networks"].as_object().cloned().unwrap_or_default();
+            if networks.is_empty()
+                || networks
+                    .keys()
+                    .any(|network| module["networks"][network]["internal"] != true)
+            {
+                return Err(format!(
+                    "{setup}: {name} must sit on internal networks only, not {:?}",
+                    networks.keys().collect::<Vec<_>>()
+                ));
+            }
+        }
+        compose(
+            &[files, &["modules/dnd-rag/compose.gpu.yml"]].concat(),
+            &[],
+            &["--profile", "rag", "config", "--quiet"],
+        )?;
     }
-    let module = compose(&["--profile", "rag", "config", "rag", "rag-ollama"])?;
-    if module.contains("ports:") || module.contains("published:") {
-        return Err("a Sourcebooks service publishes a port".to_owned());
-    }
-    let networks = module.split("\nnetworks:").nth(1).unwrap_or_default();
-    let networks = networks.split("\nvolumes:").next().unwrap_or_default();
-    if networks.contains("default") || networks.matches("internal: true").count() != 2 {
-        return Err(format!(
-            "the Sourcebooks services must sit on internal networks only:\n{networks}"
-        ));
-    }
-    compose(&[
-        "-f",
-        "docker-compose.yml",
-        "-f",
-        "modules/dnd-rag/compose.gpu.yml",
-        "--profile",
-        "rag",
-        "config",
-        "--quiet",
-    ])?;
-    println!("Compose: the base runs only loreforge; Sourcebooks publishes no port and has no route out.");
+    println!(
+        "Compose: Loreforge runs {IMAGE} (or a local build with docker-compose.build.yml) and restarts \
+         by itself; the base runs only loreforge; Sourcebooks publishes no port and has no route out."
+    );
     Ok(())
+}
+
+fn show_vars(vars: &[(&str, &str)]) -> String {
+    let vars: Vec<String> = vars
+        .iter()
+        .map(|(name, value)| format!("{name}={value}"))
+        .collect();
+    vars.join(" ")
 }
 
 /// actionlint 1.7.12 (with shellcheck), pinned by digest like the workflows' actions: a new

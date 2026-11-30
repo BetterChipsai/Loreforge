@@ -113,7 +113,7 @@ Keep backups somewhere other than the server. Treat them like the server itself:
 A restore needs an empty data directory. On a new machine:
 
 ```sh
-docker compose build
+docker compose pull
 docker compose run --rm -v "$PWD/loreforge-backup.tar:/backup.tar:ro" loreforge restore /backup.tar
 docker compose up -d
 ```
@@ -134,10 +134,11 @@ The restore checks the archive and brings the database up to the current version
 ## Upgrades
 
 1. Make a backup (see above).
-2. Get the new version, then rebuild and restart:
+2. Get the new version, then restart:
 
    ```sh
    git pull
+   docker compose pull
    docker compose up -d --build        # add --profile tls if you use it
    ```
 
@@ -174,7 +175,7 @@ Players never see any of it. Sourcebooks is an optional module: the standard bui
 1. Add to `.env` next to `docker-compose.yml`:
 
    ```sh
-   LOREFORGE_FEATURES=rag          # build Loreforge with the module
+   LOREFORGE_FEATURES=rag          # run the Loreforge image with the module
    RAG_URL=http://rag:8000
    RAG_TOKEN=<64 random hex characters, e.g. from: openssl rand -hex 32>
    ```
@@ -216,7 +217,7 @@ The service and its model server have no internet access on purpose, so the two 
 
 | Variable | Default | Meaning |
 |---|---|---|
-| `LOREFORGE_FEATURES` | (empty) | `rag` builds Loreforge with Sourcebooks. Changing it needs `--build`. |
+| `LOREFORGE_FEATURES` | (empty) | `rag` runs Loreforge with Sourcebooks: the image tagged `-rag`. |
 | `RAG_URL` | (none) | Where Loreforge reaches the service: `http://rag:8000` in this compose file. |
 | `RAG_TOKEN` | (none) | The shared secret, at least 32 characters. Loreforge sends it, and the service refuses to start without it. |
 | `RAG_MAX_UPLOAD_MB` | `1536` | Largest PDF upload. A reverse proxy in front needs a body limit at least this big. |

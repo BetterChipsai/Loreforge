@@ -13,7 +13,7 @@ This Windows machine's shells don't inherit PATH. Start every PowerShell command
 `$env:Path = [Environment]::GetEnvironmentVariable("Path","Machine") + ";" + [Environment]::GetEnvironmentVariable("Path","User")`
 
 **Checks**
-- Full definition of done: `cargo xtask ci`. `--quick` skips e2e, the Docker build, the update smoke test and actionlint. Both start with `check-authors` and `release-check --consistency`.
+- Full definition of done: `cargo xtask ci`. `--quick` skips e2e, the compose files (`docker compose config`), the Docker build, the update smoke test and actionlint. Both start with `check-authors` and `release-check --consistency`.
 - Commit emails: `cargo xtask check-authors [<rev>]`. Every author, committer and trailer address (`Co-Authored-By:` …) reachable from HEAD, and every annotated tag's tagger, must be `*@users.noreply.github.com`, `noreply@github.com` or `noreply@anthropic.com` (other addresses in a message's prose only at `example.com`, `.net`, `.org`); it needs the whole history (not a shallow clone) and prints addresses masked. `.github/author-exemptions.txt` lists commits the owner accepted (ADR-142).
 - Update in the image: `cargo xtask update-smoke --docker` (Linux, Docker, Node; full ci runs it on Linux and skips it elsewhere) runs the runtime image as in production with a `dev-tools` binary against the fake GitHub: an install, and a rollback.
 - Build cache: `cargo xtask prune` (ci runs it first) keeps `target/` bounded (ADR-114); keep it under 20 GB.
@@ -22,7 +22,7 @@ This Windows machine's shells don't inherit PATH. Start every PowerShell command
 
 **Running**
 - Dev: `cargo run -p loreforge-server` (API on :8080) plus `npm run dev --prefix web` (:5173, proxies `/api`). Set `PUBLIC_URL=http://localhost:5173` so the CSRF Origin check passes.
-- Container: `docker compose up --build`; the one-time setup URL for the first DM is printed in the logs.
+- Container: `docker compose up -d` runs the published image (`ghcr.io/betterchipsai/loreforge`, `LOREFORGE_TAG`, `-rag` with `LOREFORGE_FEATURES=rag`); `docker compose -f docker-compose.yml -f docker-compose.build.yml up -d --build` builds this checkout instead (ADR-142). The one-time setup URL for the first DM is printed in the logs.
 - Accounts from the shell: `loreforge create-user --username <name> --role dm|player` and `loreforge reset-password --username <name>` (prints a one-time link; `--password-stdin` sets it directly). In Docker, prefix `docker compose exec loreforge`.
 - Demo data on an empty `DATA_DIR`: `cargo run -p loreforge-server --features dev-tools -- seed-demo` (prints one-time sign-in links for `gamemaster`, `mira`, `tobin`, `sela`; `--password-stdin` gives them all one password). `seed-demo --perf` builds the 5,000-page performance world instead (`gamemaster`, `player01`…`player10`).
 - Backups: `loreforge backup [--output <file>|-]` (default `DATA_DIR/backups/`) and `loreforge restore <archive>` into an empty `DATA_DIR`; DMs also download them under Admin → Backup & export (ADR-128).

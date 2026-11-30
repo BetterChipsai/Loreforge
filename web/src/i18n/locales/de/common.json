@@ -357,12 +357,12 @@
         "image": "Diese Version braucht ein neues Image: Sie ändert mehr als nur das Programm darin.",
         "runtime": "Diese Version ist für ein neueres Image gebaut.",
         "launcher": "Diese Version braucht ein neueres Startprogramm, und das kommt mit dem neuen Image.",
-        "sourcebooks": "Diese Version arbeitet mit einer anderen Version des Quellenbücher-Dienstes zusammen, und die kommt mit den neuen Images.",
+        "sourcebooks": "Diese Version arbeitet mit einer anderen Version des Quellenbücher-Dienstes zusammen. Der Dienst wird aus deiner Kopie des Repositorys gebaut: Wechsle dort zur neuen Version (git checkout) und baue auch den Dienst neu (docker compose --profile rag up -d --build).",
         "platform": "Diese Version enthält kein Programm für die Plattform und die Ausführung dieses Servers.",
         "fromRelease": "Hinweis der Version:",
         "pull": "Um zu aktualisieren, lade das neue Image herunter und starte den Server neu. Mit Docker Compose:",
         "pullCommand": "docker compose pull\ndocker compose up -d",
-        "readme": "Alle Schritte stehen im Abschnitt Upgrades der README."
+        "readme": "Wenn LOREFORGE_TAG eine Version nennt, setze es zuerst auf die neue. Mit Quellenbüchern wechsle außerdem zur neuen Version und baue den Dienst neu. Alle Schritte stehen im Abschnitt Upgrades der README."
       },
       "notSupported": {
         "platform": "Updates lassen sich in der App nur im Docker-Image unter Linux auf x86-64 oder ARM64 installieren. Aktualisiere diesen Server so, wie du ihn installiert hast.",

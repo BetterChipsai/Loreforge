@@ -315,7 +315,7 @@ describe('the updates page', () => {
     ['launcher', 'This release needs a newer launcher, which comes with the new image.'],
     [
       'sourcebooks',
-      'This release works with another version of the Sourcebooks service, which comes with the new images.',
+      'This release works with another version of the Sourcebooks service. The service is built from your copy of the repository: check out the new release there (git checkout) and rebuild the service too (docker compose --profile rag up -d --build).',
     ],
     ['platform', "This release has no program for this server's platform and build."],
   ] as const)('explains a release blocked by %s and how to pull the image', async (blockedBy, text) => {
@@ -328,6 +328,13 @@ describe('the updates page', () => {
     expect(screen.getByText(/docker compose pull/, { selector: 'code' }).textContent).toBe(
       'docker compose pull\ndocker compose up -d',
     )
+    // A pinned version and the Sourcebooks service built from the checkout don't move by
+    // themselves.
+    expect(
+      screen.getByText(
+        "If LOREFORGE_TAG names a version, set it to the new one first. With Sourcebooks, check out the new release and rebuild the service as well. The README's Upgrades section has every step.",
+      ),
+    ).toBeInTheDocument()
     expect(screen.queryByRole('button', { name: 'Install update' })).not.toBeInTheDocument()
     expect(screen.queryByText('The release says:')).not.toBeInTheDocument()
     // The space an install in the app needs means nothing for pulling an image.
