@@ -34,7 +34,7 @@ This Windows machine's shells don't inherit PATH. Start every PowerShell command
 **Web**
 - `npm run lint|typecheck|test|build --prefix web`.
 - One Vitest: `npm test --prefix web -- <pattern>`.
-- e2e: `cargo xtask e2e`, or `npx playwright test <file>` inside `web/`.
+- e2e: `cargo xtask e2e`, or `npx playwright test <file>` inside `web/`. After the main suite, `cargo xtask e2e` runs `playwright.updates.config.ts` with the same binary: a DM checks for and installs an update from a fake GitHub (`web/e2e-updates/fake-github.mjs`) that publishes that binary as a signed 9.9.9 (it installs only on Linux x86-64/ARM64; elsewhere the spec checks that install isn't offered).
 - Performance check (not in ci): `cargo xtask perf [--reuse]` seeds `target/perf/data` and runs `web/e2e-perf` (page view p95 < 100 ms, map frame p95 < 50 ms).
 - Optional Sourcebooks module (ADR-133): Rust behind `#[cfg(feature = "rag")]`, web behind the `@rag-module` alias (`LOREFORGE_FEATURES=rag`), service in `modules/dnd-rag` (its own CLAUDE.md; `contract/` is the interface). Check it with `cargo xtask rag-ci` (Python tests, `cargo xtask e2e-rag`, the rag Docker build).
 

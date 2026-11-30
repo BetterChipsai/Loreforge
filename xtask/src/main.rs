@@ -7,7 +7,8 @@
 //!                                optional modules: --all-features)
 //! cargo xtask sqlx-prepare       regenerate .sqlx offline query data (needs sqlx-cli)
 //! cargo xtask ci [--quick]       the full definition of done (--quick skips e2e, Docker, actionlint)
-//! cargo xtask e2e                build the SPA and an e2e server binary, then run Playwright
+//! cargo xtask e2e                build the SPA and an e2e server binary, then run Playwright: the
+//!                                main suite, then installing an update from a fake GitHub
 //! cargo xtask e2e-rag            the same with the Sourcebooks module (web and server built with
 //!                                `rag`), against a fake RAG service; web/dist is rebuilt without
 //!                                the module afterwards
@@ -316,15 +317,22 @@ fn tiptap_pro_guard() -> Result {
     Ok(())
 }
 
+/// The browser tests: the main suite, then checking for and installing an update from a fake
+/// GitHub that publishes the same binary as a signed release (web/e2e-updates, ADR-141), on a
+/// server of its own.
 fn e2e() -> Result {
     let binary = e2e_binary()?;
     run(cmd("npx", &web()).args(["playwright", "install", "chromium"]))?;
     run(cmd("npx", &web())
         .args(["playwright", "test"])
+        .env("LOREFORGE_BIN", &binary))?;
+    run(cmd("npx", &web())
+        .args(["playwright", "test", "--config", "playwright.updates.config.ts"])
         .env("LOREFORGE_BIN", &binary))
 }
 
-/// Builds the release-like server binary the browser tests run against, with the dev tools.
+/// Builds the release-like server binary the browser tests run against, with the dev tools
+/// (relaxed rate limits, and the update tests' development release source, key and version).
 fn e2e_binary() -> Result<PathBuf> {
     run(offline(cargo()).args([
         "build",
