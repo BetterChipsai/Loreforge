@@ -24,7 +24,7 @@ use std::sync::{Arc, Mutex, OnceLock};
 use std::thread::JoinHandle;
 use std::time::{Duration, Instant};
 
-use common::process::{PATIENCE, get, loreforge};
+use common::process::{PATIENCE, PUBLIC_URL, get, loreforge};
 use loreforge_server::config::DATABASE_FILE;
 use loreforge_server::update::launch_state::{self, LaunchState, Stored, Trial};
 use loreforge_server::update::launcher::UPDATE_IN_PROGRESS;
@@ -106,6 +106,11 @@ fn binary_facts() -> &'static (u64, String) {
 /// A release manifest of `version` whose binary for this platform and variant has `size` bytes
 /// and the SHA-256 `sha256`.
 fn manifest(version: &str, size: u64, sha256: &str) -> Vec<u8> {
+    manifest_of(version, (1, &"00".repeat(32)), size, sha256)
+}
+
+/// [`manifest`], with the size and SHA-256 of the gzip file the binary is published as.
+fn manifest_of(version: &str, gz: (u64, &str), size: u64, sha256: &str) -> Vec<u8> {
     let target = TARGET.unwrap();
     serde_json::to_vec_pretty(&json!({
         "format": "loreforge-release",
@@ -123,8 +128,8 @@ fn manifest(version: &str, size: u64, sha256: &str) -> Vec<u8> {
             "target": target,
             "variant": VARIANT,
             "file": format!("loreforge-{version}-{target}.gz"),
-            "size": 1,
-            "sha256": "00".repeat(32),
+            "size": gz.0,
+            "sha256": gz.1,
             "binarySize": size,
             "binarySha256": sha256,
         }],
@@ -281,14 +286,246 @@ impl Instance {
 
     /// `serve` under a supervisor that restarts it on every exit.
     fn supervise(&self) -> Supervisor {
+        self.supervise_with(&[])
+    }
+
+    /// [`Instance::supervise`], with `env` set too.
+    fn supervise_with(&self, env: &[(&str, &str)]) -> Supervisor {
         let data = self.data().to_owned();
         let key = self.key.public();
+        let env: Vec<(String, String)> = env
+            .iter()
+            .map(|(name, value)| ((*name).to_owned(), (*value).to_owned()))
+            .collect();
         Supervisor::start(move || {
             let mut command = loreforge(&data);
             command.env("LOREFORGE_DEV_UPDATE_KEY", &key).arg("serve");
+            for (name, value) in &env {
+                command.env(name, value);
+            }
             command
         })
     }
+
+    /// The files GitHub serves for the release `version` whose binary is `binary`: the signed
+    /// manifest, its signature and the gzipped binary.
+    fn release_files(&self, version: &str, binary: &[u8]) -> Vec<(String, Vec<u8>)> {
+        let gz = {
+            let mut encoder = flate2::write::GzEncoder::new(Vec::new(), flate2::Compression::fast());
+            encoder.write_all(binary).unwrap();
+            encoder.finish().unwrap()
+        };
+        let manifest = manifest_of(
+            version,
+            (gz.len() as u64, &sha256_hex(&gz)),
+            binary.len() as u64,
+            &sha256_hex(binary),
+        );
+        let signature = self.key.sign(&manifest, &format!("loreforge-release {version}"));
+        let download = |file: &str| format!("/BetterChipsai/Loreforge/releases/download/v{version}/{file}");
+        let target = TARGET.unwrap();
+        vec![
+            (
+                "/repos/BetterChipsai/Loreforge/releases/latest".to_owned(),
+                serde_json::to_vec(&json!({"tag_name": format!("v{version}")})).unwrap(),
+            ),
+            (download("loreforge-release.json"), manifest),
+            (download("loreforge-release.json.minisig"), signature),
+            (download(&format!("loreforge-{version}-{target}.gz")), gz),
+        ]
+    }
+}
+
+/// The files a [`FakeGitHub`] serves, by path.
+type Files = Arc<Mutex<std::collections::HashMap<String, Vec<u8>>>>;
+
+/// GitHub as an install sees it, on this machine: the files it serves by path, a release's files
+/// through a redirect to its file host as GitHub does (here `/release-assets` on the same server),
+/// and the gzipped binary a second late, so a test can make an edit while the install runs. Stops
+/// when dropped.
+struct FakeGitHub {
+    base: String,
+    files: Files,
+    stop: Option<tokio::sync::oneshot::Sender<()>>,
+    thread: Option<JoinHandle<()>>,
+}
+
+impl FakeGitHub {
+    #[allow(clippy::disallowed_methods)]
+    fn serving(files: Vec<(String, Vec<u8>)>) -> Self {
+        let files: Files = Arc::new(Mutex::new(files.into_iter().collect()));
+        let served = files.clone();
+        let (stop, stopped) = tokio::sync::oneshot::channel::<()>();
+        let (address, bound) = std::sync::mpsc::channel();
+        let thread = std::thread::spawn(move || {
+            let runtime = tokio::runtime::Builder::new_current_thread()
+                .enable_all()
+                .build()
+                .unwrap();
+            runtime.block_on(async move {
+                let listener = tokio::net::TcpListener::bind("127.0.0.1:0").await.unwrap();
+                address.send(listener.local_addr().unwrap()).unwrap();
+                let router = axum::Router::new().fallback(move |request: axum::extract::Request| {
+                    let files = served.clone();
+                    async move {
+                        use axum::response::IntoResponse;
+                        let path = request.uri().path().to_owned();
+                        if path.contains("/releases/download/") && !path.starts_with("/release-assets/") {
+                            let location = format!("/release-assets{path}");
+                            return (
+                                axum::http::StatusCode::FOUND,
+                                [(axum::http::header::LOCATION, location)],
+                            )
+                                .into_response();
+                        }
+                        let path = path.strip_prefix("/release-assets").unwrap_or(&path).to_owned();
+                        if path.ends_with(".gz") {
+                            tokio::time::sleep(Duration::from_secs(1)).await;
+                        }
+                        let found = files.lock().unwrap().get(&path).cloned();
+                        match found {
+                            Some(bytes) => bytes.into_response(),
+                            None => axum::http::StatusCode::NOT_FOUND.into_response(),
+                        }
+                    }
+                });
+                axum::serve(listener, router)
+                    .with_graceful_shutdown(async move {
+                        let _ = stopped.await;
+                    })
+                    .await
+                    .unwrap();
+            });
+        });
+        let address: SocketAddr = bound.recv().unwrap();
+        Self {
+            base: format!("http://{address}"),
+            files,
+            stop: Some(stop),
+            thread: Some(thread),
+        }
+    }
+
+    /// Serves `files` from now on, in place of what it served.
+    fn publish(&self, files: Vec<(String, Vec<u8>)>) {
+        *self.files.lock().unwrap() = files.into_iter().collect();
+    }
+}
+
+impl Drop for FakeGitHub {
+    fn drop(&mut self) {
+        if let Some(stop) = self.stop.take() {
+            let _ = stop.send(());
+        }
+        if let Some(thread) = self.thread.take() {
+            let _ = thread.join();
+        }
+    }
+}
+
+/// One request on a fresh connection, as a browser on `PUBLIC_URL` sends it: the status code, the
+/// `Set-Cookie` session, if any, and the body.
+fn call(
+    addr: SocketAddr,
+    method: &str,
+    path: &str,
+    cookie: Option<&str>,
+    body: Option<&Value>,
+) -> (u16, Option<String>, String) {
+    let body = body
+        .map(|body| serde_json::to_vec(body).unwrap())
+        .unwrap_or_default();
+    let mut stream = std::net::TcpStream::connect(addr).unwrap();
+    stream.set_read_timeout(Some(PATIENCE)).unwrap();
+    let mut head = format!(
+        "{method} {path} HTTP/1.1\r\nHost: {addr}\r\nOrigin: {PUBLIC_URL}\r\nConnection: close\r\nContent-Type: application/json\r\nContent-Length: {}\r\n",
+        body.len()
+    );
+    if let Some(cookie) = cookie {
+        head.push_str(&format!("Cookie: {cookie}\r\n"));
+    }
+    head.push_str("\r\n");
+    stream.write_all(head.as_bytes()).unwrap();
+    stream.write_all(&body).unwrap();
+    let mut response = String::new();
+    stream.read_to_string(&mut response).unwrap();
+    let (head, body) = response.split_once("\r\n\r\n").unwrap_or((&response, ""));
+    let status = head
+        .split_whitespace()
+        .nth(1)
+        .and_then(|code| code.parse().ok())
+        .unwrap_or(0);
+    let session = head
+        .lines()
+        .filter_map(|line| line.split_once(':'))
+        .filter(|(name, _)| name.eq_ignore_ascii_case("set-cookie"))
+        .filter_map(|(_, value)| value.trim().split(';').next())
+        .find(|cookie| cookie.contains("lf_session="))
+        .map(ToOwned::to_owned);
+    (status, session, body.to_owned())
+}
+
+/// Signs `gamemaster` in at `addr`: the session cookie.
+fn sign_in(addr: SocketAddr) -> String {
+    let (status, session, body) = call(
+        addr,
+        "POST",
+        "/api/v1/auth/login",
+        None,
+        Some(&json!({"username": "gamemaster", "password": PASSWORD})),
+    );
+    assert_eq!(status, 200, "{body}");
+    session.unwrap()
+}
+
+/// The names of the universes a DM sees at `addr`.
+fn universes(addr: SocketAddr, cookie: &str) -> Vec<String> {
+    let (status, _, body) = call(addr, "GET", "/api/v1/universes", Some(cookie), None);
+    assert_eq!(status, 200, "{body}");
+    let listed: Value = serde_json::from_str(&body).unwrap();
+    listed
+        .as_array()
+        .unwrap()
+        .iter()
+        .map(|universe| universe["name"].as_str().unwrap().to_owned())
+        .collect()
+}
+
+/// Checks for updates and installs `UPDATE` at `addr`, then makes an edit while the install runs
+/// (its download takes a second).
+fn install_through_the_api(addr: SocketAddr, cookie: &str) {
+    install_version(addr, cookie, UPDATE, "Made during the install");
+}
+
+/// Checks for updates and installs `version` at `addr`, then makes an edit, a universe named
+/// `edit`, while the install runs.
+fn install_version(addr: SocketAddr, cookie: &str, version: &str, edit: &str) {
+    start_install(addr, cookie, version);
+    let (status, _, body) = call(
+        addr,
+        "POST",
+        "/api/v1/universes",
+        Some(cookie),
+        Some(&json!({ "name": edit })),
+    );
+    assert_eq!(status, 201, "{body}");
+}
+
+/// Checks for updates and starts installing `version` at `addr`.
+fn start_install(addr: SocketAddr, cookie: &str, version: &str) {
+    let (status, _, body) = call(addr, "POST", "/api/v1/admin/updates/check", Some(cookie), None);
+    assert_eq!(status, 200, "{body}");
+    let checked: Value = serde_json::from_str(&body).unwrap();
+    assert_eq!(checked["available"]["version"], version, "{checked}");
+    assert_eq!(checked["install"]["supported"], true, "{checked}");
+    let (status, _, body) = call(
+        addr,
+        "POST",
+        "/api/v1/admin/updates/install",
+        Some(cookie),
+        Some(&json!({ "version": version })),
+    );
+    assert_eq!(status, 202, "{body}");
 }
 
 enum Binary {
@@ -311,6 +548,11 @@ fi
 echo "this release can't serve" >&2
 exit 1
 "#;
+
+/// [`FAILING_RELEASE`] as `version`.
+fn failing_release(version: &str) -> String {
+    FAILING_RELEASE.replace("\"9.9.9\"", &format!("\"{version}\""))
+}
 
 fn pending(version: &str) -> LaunchState {
     pending_after(version, 0)
@@ -496,6 +738,31 @@ impl Supervisor {
             assert!(
                 Instant::now() < deadline,
                 "no server listened within {PATIENCE:?}:\n{}",
+                self.log()
+            );
+            std::thread::sleep(Duration::from_millis(20));
+        }
+    }
+
+    /// Waits for the `nth` "listening" line (from 0, over every start), and returns its address.
+    fn nth_listening(&self, nth: usize) -> SocketAddr {
+        let deadline = Instant::now() + PATIENCE;
+        loop {
+            {
+                let runs = self.runs.lock().unwrap();
+                let found = runs
+                    .iter()
+                    .flat_map(|run| run.lines.iter())
+                    .filter_map(|line| listening_addr(line))
+                    .nth(nth);
+                if let Some(addr) = found {
+                    return addr;
+                }
+            }
+            assert!(
+                Instant::now() < deadline,
+                "no server listened a {}th time within {PATIENCE:?}:\n{}",
+                nth + 1,
                 self.log()
             );
             std::thread::sleep(Duration::from_millis(20));
@@ -1105,4 +1372,371 @@ fn a_rollback_waits_for_a_command_that_has_the_database_open() {
     let (_, addr) = server.listening(0);
     assert_eq!(reported_version(addr), IMAGE);
     assert!(!instance.has_account("made-by-the-trial"));
+}
+
+#[test]
+fn an_update_installed_in_the_app_restarts_into_it_and_keeps_the_data() {
+    if !supported() {
+        return;
+    }
+    let started = Instant::now();
+    let instance = Instance::new();
+    let github = FakeGitHub::serving(instance.release_files(UPDATE, &fs::read(BINARY).unwrap()));
+    let server = instance.supervise_with(&[("LOREFORGE_DEV_UPDATE_SOURCE", &github.base)]);
+    let (_, addr) = server.listening(0);
+    let cookie = sign_in(addr);
+    assert_eq!(reported_version(addr), IMAGE);
+    install_through_the_api(addr, &cookie);
+
+    // The same process stops serving, commits, execs the image's binary, whose launcher starts the
+    // trial, which confirms and serves.
+    let addr = server.nth_listening(1);
+    assert_eq!(reported_version(addr), UPDATE);
+    assert_eq!(server.starts(), 1, "one process all along:\n{}", server.log());
+    let printed = server.printed(0);
+    for step in [
+        "restarting to install the update",
+        "the update is committed",
+        "attempt 1 of 2",
+        "the update is confirmed",
+    ] {
+        assert!(printed.contains(step), "{step}:\n{printed}");
+    }
+    assert_eq!(instance.state(), active(Some(UPDATE)));
+    let result = &instance.status()["lastResult"];
+    // From the image's binary, whose version the install knew though the trial doesn't.
+    assert_eq!(
+        (
+            result["kind"].as_str(),
+            result["from"].as_str(),
+            result["to"].as_str()
+        ),
+        (Some("updated"), Some(IMAGE), Some(UPDATE)),
+        "{result}"
+    );
+    assert!(instance.status().get("pending").is_none());
+    assert_eq!(
+        instance.updates(),
+        BTreeSet::from([
+            UPDATE.to_owned(),
+            "launch.json".to_owned(),
+            "status.json".to_owned()
+        ])
+    );
+    // The data, and the edit made while the install ran, are there; the session too.
+    assert_eq!(universes(addr, &cookie), ["Made during the install"]);
+    assert!(instance.has_account("gamemaster"));
+    let backups: Vec<String> = fs::read_dir(instance.data().join("backups"))
+        .unwrap()
+        .map(|entry| entry.unwrap().file_name().to_string_lossy().into_owned())
+        .collect();
+    assert_eq!(backups.len(), 1, "{backups:?}");
+    assert!(
+        backups[0].starts_with(&format!("loreforge-pre-update-{IMAGE}-")),
+        "{backups:?}"
+    );
+    eprintln!("in-app install: {:?}", started.elapsed());
+}
+
+#[test]
+fn a_failing_update_installed_in_the_app_rolls_back_and_keeps_the_edit_made_meanwhile() {
+    if !supported() {
+        return;
+    }
+    let started = Instant::now();
+    let instance = Instance::new();
+    let github = FakeGitHub::serving(instance.release_files(UPDATE, FAILING_RELEASE.as_bytes()));
+    let server = instance.supervise_with(&[("LOREFORGE_DEV_UPDATE_SOURCE", &github.base)]);
+    let (_, addr) = server.listening(0);
+    let cookie = sign_in(addr);
+    install_through_the_api(addr, &cookie);
+
+    // Two attempts of the release, then the launcher rolls back and the image serves.
+    let addr = server.nth_listening(1);
+    assert_eq!(reported_version(addr), IMAGE);
+    assert_eq!(server.exits(), [Some(1), Some(1)], "{}", server.log());
+    assert!(
+        server.printed(0).contains("the update is committed"),
+        "{}",
+        server.log()
+    );
+    assert!(
+        server
+            .printed(2)
+            .contains(&format!("rolling the update {UPDATE} back")),
+        "{}",
+        server.log()
+    );
+    let result = &instance.status()["lastResult"];
+    assert_eq!(
+        (result["kind"].as_str(), result["reason"].as_str()),
+        (Some("rolledBack"), Some("did_not_start"))
+    );
+    assert!(instance.status().get("pending").is_none());
+    assert_eq!(instance.state(), LaunchState::default());
+    // The snapshot was taken after the edit: the rollback keeps it.
+    assert_eq!(universes(addr, &cookie), ["Made during the install"]);
+    assert!(instance.has_account("gamemaster"));
+    eprintln!("failing in-app install: {:?}", started.elapsed());
+}
+
+/// The value of `name` in the environment the process `pid` was started (or exec'd) with.
+fn environment_of(pid: u32, name: &str) -> Option<String> {
+    let environ = fs::read(format!("/proc/{pid}/environ")).ok()?;
+    environ
+        .split(|byte| *byte == 0)
+        .filter_map(|entry| std::str::from_utf8(entry).ok())
+        .find_map(|entry| entry.strip_prefix(&format!("{name}=")).map(ToOwned::to_owned))
+}
+
+#[test]
+fn an_installed_update_installs_the_next_and_a_failed_one_rolls_back_to_it() {
+    if !supported() {
+        return;
+    }
+    let started = Instant::now();
+    let instance = Instance::new();
+    let binary = fs::read(BINARY).unwrap();
+    let github = FakeGitHub::serving(instance.release_files(UPDATE, &binary));
+    let server = instance.supervise_with(&[("LOREFORGE_DEV_UPDATE_SOURCE", &github.base)]);
+    let (_, addr) = server.listening(0);
+    let cookie = sign_in(addr);
+    install_through_the_api(addr, &cookie);
+    let addr = server.nth_listening(1);
+    assert_eq!(reported_version(addr), UPDATE);
+
+    // From the installed 9.9.9, a release that can't serve: two attempts, then back to 9.9.9, not
+    // to the image, with the edit made during the install.
+    github.publish(instance.release_files("9.9.10", failing_release("9.9.10").as_bytes()));
+    install_version(addr, &cookie, "9.9.10", "Made during the second install");
+    let addr = server.nth_listening(2);
+    assert_eq!(reported_version(addr), UPDATE);
+    assert_eq!(server.exits(), [Some(1), Some(1)], "{}", server.log());
+    assert!(
+        server.printed(0).contains("the update is committed"),
+        "{}",
+        server.log()
+    );
+    let result = &instance.status()["lastResult"];
+    assert_eq!(
+        (
+            result["kind"].as_str(),
+            result["from"].as_str(),
+            result["to"].as_str(),
+            result["reason"].as_str()
+        ),
+        (
+            Some("rolledBack"),
+            Some(UPDATE),
+            Some("9.9.10"),
+            Some("did_not_start")
+        ),
+        "{result}"
+    );
+    assert_eq!(instance.state(), active(Some(UPDATE)));
+    assert_eq!(
+        universes(addr, &cookie),
+        ["Made during the install", "Made during the second install"]
+    );
+
+    // From 9.9.9 again, a release that works: the same process stops, execs the image's binary
+    // (`LOREFORGE_LAUNCHER`), whose launcher starts the trial from 9.9.9, which confirms.
+    let starts = server.starts();
+    github.publish(instance.release_files("9.9.11", &binary));
+    install_version(addr, &cookie, "9.9.11", "Made during the third install");
+    let addr = server.nth_listening(3);
+    assert_eq!(reported_version(addr), "9.9.11");
+    assert_eq!(server.starts(), starts, "one process:\n{}", server.log());
+    let pid = server.pid().unwrap();
+    let launcher = environment_of(pid, "LOREFORGE_LAUNCHER").unwrap();
+    assert_eq!(
+        fs::canonicalize(launcher).unwrap(),
+        fs::canonicalize(BINARY).unwrap(),
+        "the image's binary launched it"
+    );
+    assert_eq!(instance.state(), active(Some("9.9.11")));
+    let result = &instance.status()["lastResult"];
+    assert_eq!(
+        (
+            result["kind"].as_str(),
+            result["from"].as_str(),
+            result["to"].as_str()
+        ),
+        (Some("updated"), Some(UPDATE), Some("9.9.11")),
+        "{result}"
+    );
+    assert_eq!(
+        instance.updates(),
+        BTreeSet::from([
+            "9.9.11".to_owned(),
+            "launch.json".to_owned(),
+            "status.json".to_owned()
+        ])
+    );
+    assert_eq!(
+        universes(addr, &cookie),
+        [
+            "Made during the install",
+            "Made during the second install",
+            "Made during the third install"
+        ]
+    );
+    eprintln!("three in-app installs: {:?}", started.elapsed());
+}
+
+#[test]
+fn a_server_killed_during_an_install_records_it_as_interrupted() {
+    if !supported() {
+        return;
+    }
+    let instance = Instance::new();
+    let github = FakeGitHub::serving(instance.release_files(UPDATE, &fs::read(BINARY).unwrap()));
+    let server = instance.supervise_with(&[("LOREFORGE_DEV_UPDATE_SOURCE", &github.base)]);
+    let (_, addr) = server.listening(0);
+    let cookie = sign_in(addr);
+    start_install(addr, &cookie, UPDATE);
+    // Killed while the download takes its second.
+    server.crash();
+
+    let addr = server.nth_listening(1);
+    assert_eq!(reported_version(addr), IMAGE);
+    assert_eq!(server.exits(), [None], "{}", server.log());
+    let status = instance.status();
+    let result = &status["lastResult"];
+    assert_eq!(
+        (
+            result["kind"].as_str(),
+            result["from"].as_str(),
+            result["to"].as_str(),
+            result["reason"].as_str()
+        ),
+        (Some("failed"), Some(IMAGE), Some(UPDATE), Some("interrupted")),
+        "{status}"
+    );
+    assert!(status.get("pending").is_none());
+    assert_eq!(instance.state(), LaunchState::default());
+    // Its download and scratch directories are gone.
+    assert_eq!(
+        instance.updates(),
+        BTreeSet::from(["launch.json".to_owned(), "status.json".to_owned()])
+    );
+}
+
+#[test]
+fn a_snapshot_that_fails_restarts_into_the_version_that_ran() {
+    if !supported() {
+        return;
+    }
+    let instance = Instance::new();
+    let github = FakeGitHub::serving(instance.release_files(UPDATE, &fs::read(BINARY).unwrap()));
+    let server = instance.supervise_with(&[("LOREFORGE_DEV_UPDATE_SOURCE", &github.base)]);
+    let (_, addr) = server.listening(0);
+    let cookie = sign_in(addr);
+    start_install(addr, &cookie, UPDATE);
+    // While the download takes its second, something is put where the snapshot goes: VACUUM INTO
+    // refuses a file that isn't empty.
+    let updates = instance.data().join("updates");
+    let deadline = Instant::now() + PATIENCE;
+    let staging = loop {
+        let found = fs::read_dir(&updates)
+            .unwrap()
+            .map(|entry| entry.unwrap().path())
+            .find(|path| {
+                path.file_name()
+                    .is_some_and(|name| name.to_string_lossy().starts_with(".staging-9.9.9-"))
+            });
+        if let Some(staging) = found {
+            break staging;
+        }
+        assert!(Instant::now() < deadline, "no staging directory");
+        std::thread::sleep(Duration::from_millis(5));
+    };
+    fs::write(staging.join("rollback.db"), b"in the way").unwrap();
+    let (status, _, body) = call(
+        addr,
+        "POST",
+        "/api/v1/universes",
+        Some(&cookie),
+        Some(&json!({"name": "Made during the install"})),
+    );
+    assert_eq!(status, 201, "{body}");
+
+    // The same process stops serving, fails to snapshot, and execs the image's binary, which
+    // serves the version that ran.
+    let addr = server.nth_listening(1);
+    assert_eq!(reported_version(addr), IMAGE);
+    assert_eq!(server.starts(), 1, "one process:\n{}", server.log());
+    assert!(
+        server.printed(0).contains("restarting to install the update"),
+        "{}",
+        server.log()
+    );
+    let result = &instance.status()["lastResult"];
+    assert_eq!(
+        (result["kind"].as_str(), result["reason"].as_str()),
+        (Some("failed"), Some("snapshot_failed")),
+        "{result}"
+    );
+    assert_eq!(instance.state(), LaunchState::default());
+    assert_eq!(
+        instance.updates(),
+        BTreeSet::from(["launch.json".to_owned(), "status.json".to_owned()])
+    );
+    assert_eq!(universes(addr, &cookie), ["Made during the install"]);
+}
+
+#[test]
+fn a_stop_asked_for_during_the_restart_stops_the_server_without_the_update() {
+    if !supported() {
+        return;
+    }
+    let instance = Instance::new();
+    let github = FakeGitHub::serving(instance.release_files(UPDATE, &fs::read(BINARY).unwrap()));
+    let server = instance.supervise_with(&[("LOREFORGE_DEV_UPDATE_SOURCE", &github.base)]);
+    let (_, addr) = server.listening(0);
+    let cookie = sign_in(addr);
+    start_install(addr, &cookie, UPDATE);
+    // A request whose body hasn't arrived yet: the drain waits for it.
+    let body = json!({"name": "Sent during the drain"}).to_string();
+    let mut slow = std::net::TcpStream::connect(addr).unwrap();
+    slow.set_read_timeout(Some(PATIENCE)).unwrap();
+    let head = format!(
+        "POST /api/v1/universes HTTP/1.1\r\nHost: {addr}\r\nOrigin: {PUBLIC_URL}\r\nConnection: close\r\nContent-Type: application/json\r\nContent-Length: {}\r\nCookie: {cookie}\r\n\r\n",
+        body.len()
+    );
+    slow.write_all(head.as_bytes()).unwrap();
+    // The install is ready: the server stops serving for the restart, and is told to stop.
+    let deadline = Instant::now() + PATIENCE;
+    while !server.printed(0).contains("restarting to install the update") {
+        assert!(Instant::now() < deadline, "no restart:\n{}", server.log());
+        std::thread::sleep(Duration::from_millis(10));
+    }
+    let pid = server.pid().unwrap();
+    let killed = Command::new("kill")
+        .args(["-TERM", &pid.to_string()])
+        .status()
+        .unwrap();
+    assert!(killed.success());
+    std::thread::sleep(Duration::from_millis(300));
+    slow.write_all(body.as_bytes()).unwrap();
+    let mut response = String::new();
+    slow.read_to_string(&mut response).unwrap();
+    assert!(response.starts_with("HTTP/1.1 201"), "{response}");
+
+    // It stopped (exit 0) without committing; started again, the image runs without the update.
+    let addr = server.nth_listening(1);
+    assert_eq!(server.exits(), [Some(0)], "{}", server.log());
+    assert_eq!(reported_version(addr), IMAGE);
+    let result = &instance.status()["lastResult"];
+    assert_eq!(
+        (result["kind"].as_str(), result["reason"].as_str()),
+        (Some("failed"), Some("interrupted")),
+        "{result}"
+    );
+    assert_eq!(instance.state(), LaunchState::default());
+    assert_eq!(
+        instance.updates(),
+        BTreeSet::from(["launch.json".to_owned(), "status.json".to_owned()])
+    );
+    assert_eq!(universes(addr, &cookie), ["Sent during the drain"]);
 }

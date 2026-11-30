@@ -318,6 +318,7 @@ mod checks {
     use axum::extract::{Request, State};
     use axum::http::{HeaderMap, Method, Response, StatusCode};
     use axum::response::IntoResponse;
+    use futures_util::StreamExt as _;
     use loreforge_server::update::Updates;
     use loreforge_server::update::github::{Caps, ReleaseSource, SIGNATURE_FILE};
     use loreforge_server::update::keys::{ReleaseKey, TrustRoots};
@@ -407,6 +408,8 @@ mod checks {
         body: Vec<u8>,
         /// Sent in pieces without a length, so only reading it shows its size.
         chunked: bool,
+        /// Its first piece sent, then nothing more, ever.
+        stalls: bool,
     }
 
     impl Answer {
@@ -416,6 +419,7 @@ mod checks {
                 headers: Vec::new(),
                 body: body.into(),
                 chunked: false,
+                stalls: false,
             }
         }
 
@@ -435,6 +439,11 @@ mod checks {
 
         fn chunked(mut self) -> Self {
             self.chunked = true;
+            self
+        }
+
+        fn stalls(mut self) -> Self {
+            self.stalls = true;
             self
         }
     }
@@ -546,7 +555,11 @@ mod checks {
         {
             return (StatusCode::NOT_MODIFIED, [("etag", etag.clone())]).into_response();
         }
-        let body = if answer.chunked {
+        let body = if answer.stalls {
+            let first = Bytes::copy_from_slice(&answer.body[..answer.body.len().min(1024)]);
+            let rest = futures_util::stream::pending::<Result<Bytes, Infallible>>();
+            Body::from_stream(futures_util::stream::iter([Ok(first)]).chain(rest))
+        } else if answer.chunked {
             let pieces: Vec<Result<Bytes, Infallible>> = answer
                 .body
                 .chunks(8 * 1024)
@@ -1525,5 +1538,1507 @@ mod checks {
             .collect();
         required.sort_unstable();
         assert_eq!(required, ["checks", "currentVersion", "install", "variant"]);
+    }
+
+    // ---- Installs (ADR-141), against the same fake GitHub -------------------------------------
+
+    use std::io::Write as _;
+
+    use loreforge_server::update::apply::{JobLimits, Restart};
+    use loreforge_server::update::command_lock;
+    use loreforge_server::update::launch_state::{
+        self, LaunchState, RollbackReason, RolledBack, Stored, Trial,
+    };
+    use loreforge_server::update::layout::{ReleaseVersion, Snapshot, check_snapshot};
+    use loreforge_server::update::space::Disk;
+    use sha2::{Digest, Sha256};
+    use tokio_util::sync::CancellationToken;
+
+    /// How long a test waits for a job.
+    const JOB_PATIENCE: Duration = Duration::from_secs(60);
+
+    /// A release that passes its test (`elapsedMs` 1000: a deadline of 303 s) and can't serve.
+    const SCRIPT: &str = "#!/bin/sh\nif [ \"$1\" = preflight ]; then\n  echo '{\"ok\":true,\"version\":\"9.9.9\",\"migrations\":1,\"unreadable\":0,\"elapsedMs\":1000}'\n  exit 0\nfi\nexit 1\n";
+
+    fn sha256_hex(bytes: &[u8]) -> String {
+        let digest: [u8; 32] = Sha256::digest(bytes).into();
+        digest.iter().map(|byte| format!("{byte:02x}")).collect()
+    }
+
+    fn gzip(bytes: &[u8]) -> Vec<u8> {
+        let mut encoder = flate2::write::GzEncoder::new(Vec::new(), flate2::Compression::fast());
+        encoder.write_all(bytes).unwrap();
+        encoder.finish().unwrap()
+    }
+
+    /// A script release whose test prints `line` and exits with `code`.
+    fn script(line: &str, code: u8) -> Vec<u8> {
+        format!("#!/bin/sh\nif [ \"$1\" = preflight ]; then\n  echo '{line}'\n  exit {code}\nfi\nexit 1\n")
+            .into_bytes()
+    }
+
+    /// What the release's signed manifest says of this platform's binary, and the file served.
+    struct Signed {
+        gz: Vec<u8>,
+        sha256: String,
+        binary_size: u64,
+        binary_sha256: String,
+    }
+
+    impl Signed {
+        /// `binary`, gzipped, as the release tooling signs it.
+        fn of(binary: &[u8]) -> Self {
+            let gz = gzip(binary);
+            Self {
+                sha256: sha256_hex(&gz),
+                gz,
+                binary_size: binary.len() as u64,
+                binary_sha256: sha256_hex(binary),
+            }
+        }
+    }
+
+    /// Installs can run here: a release platform whose data directory may hold programs. On CI, a
+    /// release platform must be able to: a skip there would hide every install test.
+    fn installable_here(setup: &Setup) -> bool {
+        let platform = cfg!(unix) && version::TARGET.is_some();
+        if !platform || setup.app.state.updates.disk().noexec {
+            assert!(
+                !(platform && std::env::var_os("CI").is_some()),
+                "the test data directory is mounted noexec on CI"
+            );
+            eprintln!("skipped: this platform can't install updates");
+            return false;
+        }
+        true
+    }
+
+    impl Fake {
+        /// Publishes `version` as the latest release, with `signed` as this platform's binary.
+        fn publish_release(&self, key: &Key, version: &str, signed: &Signed) -> Value {
+            let mut manifest = release(version);
+            let tag = format!("v{version}");
+            let mut served = None;
+            for asset in manifest["assets"].as_array_mut().unwrap() {
+                if asset["target"] == version::TARGET.unwrap() && asset["variant"] == version::VARIANT {
+                    asset["size"] = json!(signed.gz.len());
+                    asset["sha256"] = json!(signed.sha256);
+                    asset["binarySize"] = json!(signed.binary_size);
+                    asset["binarySha256"] = json!(signed.binary_sha256);
+                    served = Some(asset["file"].as_str().unwrap().to_owned());
+                }
+            }
+            self.publish(key, &manifest);
+            self.answer(
+                &file(&tag, &served.unwrap()),
+                Answer::new(StatusCode::OK, signed.gz.clone()),
+            );
+            manifest
+        }
+
+        /// Serves every file of the release tagged `tag` the way GitHub does: through a redirect
+        /// to its file host (here another path on the same server).
+        fn redirect_files(&self, tag: &str) {
+            let prefix = file(tag, "");
+            let mut answers = self.answers.lock().unwrap();
+            let files: Vec<String> = answers
+                .keys()
+                .filter(|path| path.starts_with(&prefix))
+                .cloned()
+                .collect();
+            for path in files {
+                let hosted = format!("/release-assets{path}");
+                let answer = answers.insert(path, Answer::redirect(&hosted)).unwrap();
+                answers.insert(hosted, answer);
+            }
+        }
+    }
+
+    impl Setup {
+        async fn install(&self, version: &str) -> Response<Body> {
+            self.app
+                .call(
+                    Method::POST,
+                    "/api/v1/admin/updates/install",
+                    Some(&self.dm.cookie),
+                    Some(json!({ "version": version })),
+                )
+                .await
+        }
+
+        /// An install that must start: the status it answers.
+        async fn installing(&self, version: &str) -> Value {
+            let response = self.install(version).await;
+            assert_eq!(response.status(), StatusCode::ACCEPTED);
+            body_json(response).await
+        }
+
+        /// Waits for the job to stop running, and returns the status then.
+        async fn settled(&self) -> Value {
+            let deadline = std::time::Instant::now() + JOB_PATIENCE;
+            loop {
+                let view = self.status().await;
+                if view.get("job").is_none() {
+                    return view;
+                }
+                assert!(std::time::Instant::now() < deadline, "the job still runs: {view}");
+                tokio::time::sleep(Duration::from_millis(20)).await;
+            }
+        }
+
+        /// Waits for the job to reach `step`.
+        async fn at_step(&self, step: &str) -> Value {
+            let deadline = std::time::Instant::now() + JOB_PATIENCE;
+            loop {
+                let view = self.status().await;
+                if view["job"]["step"] == step {
+                    return view;
+                }
+                assert!(
+                    view.get("job").is_some() && std::time::Instant::now() < deadline,
+                    "the job never reached {step}: {view}"
+                );
+                tokio::time::sleep(Duration::from_millis(20)).await;
+            }
+        }
+
+        /// Waits for the job to ask the server to restart.
+        async fn restart_requested(&self) {
+            tokio::time::timeout(JOB_PATIENCE, self.app.state.updates.restart_requested())
+                .await
+                .unwrap_or_else(|_| panic!("no restart was asked for"));
+        }
+
+        /// The job failed with `reason`, and left nothing behind but the state and the status.
+        async fn failed_with(&self, reason: &str) {
+            let view = self.settled().await;
+            let result = &view["lastResult"];
+            assert_eq!(
+                (
+                    result["kind"].as_str(),
+                    result["reason"].as_str(),
+                    result["to"].as_str()
+                ),
+                (Some("failed"), Some(reason), Some("9.9.9")),
+                "{view}"
+            );
+            // The image's binary knows its own version, though a trial's `from` names none.
+            assert_eq!(result["from"], version::current(), "{view}");
+            assert_eq!(self.leftovers(), Vec::<String>::new());
+            assert!(self.stored_status().pending.is_none());
+            assert_eq!(self.launch_state(), LaunchState::default());
+            // The permit is back: a backup can be made, and the server serves on.
+            let backup = self.app.get_as("/api/v1/admin/backup", &self.dm.cookie).await;
+            assert_eq!(backup.status(), StatusCode::OK);
+        }
+
+        /// What is in `updates/` besides `launch.json` and `status.json`.
+        fn leftovers(&self) -> Vec<String> {
+            let mut names: Vec<String> = std::fs::read_dir(self.layout().updates())
+                .unwrap()
+                .map(|entry| entry.unwrap().file_name().to_string_lossy().into_owned())
+                .filter(|name| name != "launch.json" && name != "status.json")
+                .collect();
+            names.sort();
+            names
+        }
+
+        /// What `status.json` holds, read as the server reads it: never while the job replaces it.
+        fn stored_status(&self) -> status::Status {
+            self.app.state.updates.stored_status()
+        }
+
+        fn launch_state(&self) -> LaunchState {
+            match launch_state::read(&self.layout()).unwrap() {
+                Stored::V1(state) => state,
+                other => panic!("{other:?}"),
+            }
+        }
+
+        fn backups(&self) -> Vec<String> {
+            let dir = self.app.state.config.data_dir.join("backups");
+            let mut names: Vec<String> = std::fs::read_dir(dir)
+                .map(|entries| {
+                    entries
+                        .map(|entry| entry.unwrap().file_name().to_string_lossy().into_owned())
+                        .collect()
+                })
+                .unwrap_or_default();
+            names.sort();
+            names
+        }
+
+        /// Takes the ready install, snapshots and commits it, as `serve` does once it stopped.
+        async fn commit(&self) -> Restart {
+            let prepared = self.app.state.updates.take_prepared().unwrap();
+            match prepared.snapshot(&self.app.db, &CancellationToken::new()).await {
+                Ok(snapshotted) => snapshotted.commit(&self.app.db).await,
+                Err(restart) => restart,
+            }
+        }
+
+        /// A universe made through the API, as a DM's edit: its status.
+        async fn edit(&self, name: &str) -> StatusCode {
+            self.app
+                .post(
+                    "/api/v1/universes",
+                    Some(&self.dm.cookie),
+                    json!({ "name": name }),
+                )
+                .await
+                .status()
+        }
+    }
+
+    /// The universes' names in the database file at `path`.
+    async fn universes_in(path: &std::path::Path) -> Vec<String> {
+        use sqlx::ConnectOptions;
+        let mut conn = sqlx::sqlite::SqliteConnectOptions::new()
+            .filename(path)
+            .read_only(true)
+            .connect()
+            .await
+            .unwrap();
+        let names = sqlx::query_scalar("SELECT name FROM universes ORDER BY name")
+            .fetch_all(&mut conn)
+            .await
+            .unwrap();
+        sqlx::Connection::close(conn).await.unwrap();
+        names
+    }
+
+    fn v(text: &str) -> ReleaseVersion {
+        ReleaseVersion::parse(text).unwrap()
+    }
+
+    #[tokio::test]
+    async fn an_install_runs_up_to_its_commit_and_restarts_into_the_trial() {
+        let started = std::time::Instant::now();
+        let setup = setup().await;
+        if !installable_here(&setup) {
+            return;
+        }
+        let binary = SCRIPT.as_bytes();
+        setup
+            .fake
+            .publish_release(&setup.key, "9.9.9", &Signed::of(binary));
+        // As on GitHub, the release files come through a redirect to another host.
+        setup.fake.redirect_files("v9.9.9");
+        // Older pre-update backups: with the new one, only the newest two stay.
+        let backups = setup.app.state.config.data_dir.join("backups");
+        std::fs::create_dir_all(&backups).unwrap();
+        for stamp in ["20260101-000000", "20260201-000000", "20260301-000000"] {
+            std::fs::write(
+                backups.join(format!("loreforge-pre-update-0.0.9-{stamp}.tar")),
+                b"old",
+            )
+            .unwrap();
+        }
+        assert_eq!(setup.edit("Before the install").await, StatusCode::CREATED);
+
+        let accepted = setup.installing("9.9.9").await;
+        let job = &accepted["job"];
+        assert_eq!(job["version"], "9.9.9", "{accepted}");
+        assert!(job["startedAt"].is_i64(), "{accepted}");
+        let pending = setup.stored_status().pending.unwrap();
+        assert_eq!(
+            (pending.version.as_str(), pending.from.as_deref()),
+            ("9.9.9", Some(version::current()))
+        );
+
+        setup.restart_requested().await;
+        let view = setup.status().await;
+        assert_eq!(view["job"]["step"], "restart", "{view}");
+        // The install holds the permit until the restart: no backup meanwhile.
+        assert_error(
+            setup.app.get_as("/api/v1/admin/backup", &setup.dm.cookie).await,
+            StatusCode::CONFLICT,
+            "update_in_progress",
+        )
+        .await;
+        // Still serving until the restart: an edit now is in the snapshot.
+        assert_eq!(setup.edit("During the install").await, StatusCode::CREATED);
+        let prepared = setup.app.state.updates.take_prepared().unwrap();
+        assert_eq!(prepared.version(), &v("9.9.9"));
+        assert_eq!(prepared.deadline_secs(), 303);
+        let staging = prepared.staging().to_owned();
+        let staged = staging.file_name().unwrap().to_str().unwrap().to_owned();
+        assert!(staged.starts_with(".staging-9.9.9-"), "{staged}");
+        // Commands are kept away from the database from now on.
+        assert!(matches!(
+            command_lock::try_exclusive(&setup.app.state.config.data_dir),
+            Err(command_lock::CommandLockError::Held)
+        ));
+
+        let snapshotted = prepared
+            .snapshot(&setup.app.db, &CancellationToken::new())
+            .await
+            .unwrap();
+        // Nothing is committed by the snapshot: the trial is written last.
+        assert_eq!(setup.launch_state(), LaunchState::default());
+        let restart = snapshotted.commit(&setup.app.db).await;
+        assert_eq!(restart.committed(), Some(&v("9.9.9")));
+        // Commands stay away until the exec lets `.cli.lock` go.
+        assert!(matches!(
+            command_lock::try_exclusive(&setup.app.state.config.data_dir),
+            Err(command_lock::CommandLockError::Held)
+        ));
+
+        // The release is in place, verified, with a whole snapshot of the database.
+        let layout = setup.layout();
+        assert!(!staging.exists());
+        assert_eq!(std::fs::read(layout.binary(&v("9.9.9"))).unwrap(), binary);
+        #[cfg(unix)]
+        {
+            use std::os::unix::fs::PermissionsExt;
+            let mode = std::fs::metadata(layout.binary(&v("9.9.9")))
+                .unwrap()
+                .permissions()
+                .mode();
+            assert_eq!(mode & 0o777, 0o755);
+        }
+        let host = loreforge_server::update::manifest::Host::this();
+        loreforge_server::update::layout::verify_installed(&layout, &v("9.9.9"), &setup.key.roots(), &host)
+            .unwrap();
+        assert_eq!(
+            check_snapshot(&layout.snapshot(&v("9.9.9"))).unwrap(),
+            Snapshot::Sound
+        );
+        assert_eq!(
+            universes_in(&layout.snapshot(&v("9.9.9"))).await,
+            ["Before the install", "During the install"]
+        );
+        assert_eq!(setup.leftovers(), ["9.9.9"]);
+        // The commit point: the trial, from the image's binary, with the deadline its test gave.
+        let trial = setup.launch_state();
+        assert_eq!(trial.active, None);
+        assert_eq!(trial.rolled_back, None);
+        let pending_trial = trial.trial.unwrap();
+        assert_eq!(
+            (
+                pending_trial.version.clone(),
+                pending_trial.from.clone(),
+                pending_trial.attempts,
+                pending_trial.deadline_secs
+            ),
+            (v("9.9.9"), None, 0, 303)
+        );
+        assert!(pending_trial.started_at > 0);
+        // The trial settles the job when it confirms.
+        assert_eq!(setup.stored_status().pending.unwrap().version, "9.9.9");
+        assert!(setup.stored_status().last_result.is_none());
+        // A pre-update backup was made, and only two are kept.
+        let kept = setup.backups();
+        assert_eq!(kept.len(), 2, "{kept:?}");
+        assert_eq!(kept[0], "loreforge-pre-update-0.0.9-20260301-000000.tar");
+        assert!(
+            kept[1].starts_with(&format!("loreforge-pre-update-{}-", version::current())),
+            "{kept:?}"
+        );
+        // The database is closed: nothing can write after the snapshot.
+        assert!(setup.app.db.writer.is_closed() && setup.app.db.reader.is_closed());
+        // The fake saw the API, then the manifest, its signature and the download, each once and
+        // each through its redirect.
+        assert_eq!(setup.fake.requests(), 7);
+        assert_eq!(setup.fake.count(LATEST), 1);
+        for name in ["loreforge-release.json", SIGNATURE_FILE] {
+            assert_eq!(
+                setup
+                    .fake
+                    .count(&format!("/release-assets{}", file("v9.9.9", name))),
+                1
+            );
+        }
+        drop(restart);
+        drop(command_lock::try_exclusive(&setup.app.state.config.data_dir).unwrap());
+        eprintln!("install up to the commit: {:?}", started.elapsed());
+    }
+
+    #[tokio::test]
+    async fn an_edit_after_the_snapshot_fails_rather_than_being_lost() {
+        let setup = setup().await;
+        if !installable_here(&setup) {
+            return;
+        }
+        setup
+            .fake
+            .publish_release(&setup.key, "9.9.9", &Signed::of(SCRIPT.as_bytes()));
+        setup.installing("9.9.9").await;
+        setup.restart_requested().await;
+        let prepared = setup.app.state.updates.take_prepared().unwrap();
+        let snapshotted = prepared
+            .snapshot(&setup.app.db, &CancellationToken::new())
+            .await
+            .unwrap();
+        // The writer is held from the snapshot on: the edit can't land, so no rollback can lose it.
+        let refused = setup.edit("After the snapshot").await;
+        assert!(refused.is_server_error(), "{refused}");
+        let restart = snapshotted.commit(&setup.app.db).await;
+        assert!(restart.committed().is_some());
+        let layout = setup.layout();
+        assert_eq!(
+            universes_in(&layout.snapshot(&v("9.9.9"))).await,
+            Vec::<String>::new()
+        );
+        assert_eq!(universes_in(&layout.database()).await, Vec::<String>::new());
+        // And after the commit nothing reaches the database at all.
+        assert!(!setup.edit("After the commit").await.is_success());
+    }
+
+    #[tokio::test]
+    async fn a_failed_commit_removes_the_snapshot_and_restarts_without_the_update() {
+        let setup = setup().await;
+        if !installable_here(&setup) {
+            return;
+        }
+        setup
+            .fake
+            .publish_release(&setup.key, "9.9.9", &Signed::of(SCRIPT.as_bytes()));
+        setup.installing("9.9.9").await;
+        setup.restart_requested().await;
+        let prepared = setup.app.state.updates.take_prepared().unwrap();
+        let snapshotted = prepared
+            .snapshot(&setup.app.db, &CancellationToken::new())
+            .await
+            .unwrap();
+        // launch.json changed under the install: it doesn't commit over it.
+        let changed = LaunchState {
+            active: Some(v("0.0.1")),
+            ..LaunchState::default()
+        };
+        launch_state::write(&setup.layout(), &changed).unwrap();
+        let restart = snapshotted.commit(&setup.app.db).await;
+        assert_eq!(restart.committed(), None);
+        assert_eq!(setup.leftovers(), Vec::<String>::new());
+        assert_eq!(setup.launch_state(), changed);
+        let stored = setup.stored_status();
+        assert!(stored.pending.is_none());
+        let result = stored.last_result.unwrap();
+        assert_eq!(
+            (result.kind, result.reason.as_deref()),
+            (ResultKind::Failed, Some("snapshot_failed"))
+        );
+        assert!(
+            setup.app.db.writer.is_closed(),
+            "the server restarts all the same"
+        );
+    }
+
+    #[tokio::test]
+    async fn a_download_that_is_not_what_the_release_signed_is_not_installed() {
+        let setup = setup().await;
+        if !installable_here(&setup) {
+            return;
+        }
+        let binary = SCRIPT.as_bytes();
+        let mut wrong_hash = Signed::of(binary);
+        wrong_hash.sha256 = "ab".repeat(32);
+        let mut larger = Signed::of(binary);
+        larger.binary_size -= 1;
+        let bomb = Signed {
+            binary_size: 1024,
+            binary_sha256: sha256_hex(&[0; 1024]),
+            ..Signed::of(&vec![0; 64 * 1024 * 1024])
+        };
+        let mut not_gzip = Signed::of(binary);
+        not_gzip.gz = binary.to_vec();
+        not_gzip.sha256 = sha256_hex(binary);
+        for (case, signed) in [
+            ("a .gz with another hash", wrong_hash),
+            ("a binary larger than signed", larger),
+            ("a gzip bomb", bomb),
+            ("not gzip", not_gzip),
+        ] {
+            setup.again();
+            setup.fake.publish_release(&setup.key, "9.9.9", &signed);
+            let started = std::time::Instant::now();
+            setup.installing("9.9.9").await;
+            setup.failed_with("unverified").await;
+            assert!(started.elapsed() < Duration::from_secs(30), "{case}");
+        }
+        // A download larger than signed is cut off where it passes the size.
+        let mut short = Signed::of(binary);
+        short.gz.extend_from_slice(&[0; 4096]);
+        let manifest = setup
+            .fake
+            .publish_release(&setup.key, "9.9.9", &Signed::of(binary));
+        let file_name = manifest["assets"]
+            .as_array()
+            .unwrap()
+            .iter()
+            .find(|asset| asset["target"] == version::TARGET.unwrap() && asset["variant"] == version::VARIANT)
+            .unwrap()["file"]
+            .as_str()
+            .unwrap()
+            .to_owned();
+        setup.fake.answer(
+            &file("v9.9.9", &file_name),
+            Answer::new(StatusCode::OK, short.gz).chunked(),
+        );
+        setup.installing("9.9.9").await;
+        setup.failed_with("unverified").await;
+        // A release whose file is missing can't be fetched.
+        setup.fake.remove(&file("v9.9.9", &file_name));
+        setup.installing("9.9.9").await;
+        setup.failed_with("unavailable").await;
+        // What an earlier install of the version left in its place goes before the download, not
+        // only at the commit once the server has stopped: one that can't go fails the install
+        // while the server serves.
+        let leftover = setup.layout().version_dir(&v("9.9.9"));
+        std::fs::create_dir(&leftover).unwrap();
+        std::fs::write(leftover.join("loreforge"), b"left by an earlier install").unwrap();
+        setup.installing("9.9.9").await;
+        setup.failed_with("unavailable").await;
+        assert!(!leftover.exists());
+    }
+
+    #[tokio::test]
+    async fn an_install_needs_the_space_it_names() {
+        let setup = setup().await;
+        if !installable_here(&setup) {
+            return;
+        }
+        setup
+            .fake
+            .publish_release(&setup.key, "9.9.9", &Signed::of(SCRIPT.as_bytes()));
+        setup.app.state.updates.set_disk(Some(Disk {
+            free_bytes: Some(HEADROOM),
+            noexec: false,
+        }));
+        assert_error(
+            setup.install("9.9.9").await,
+            StatusCode::INSUFFICIENT_STORAGE,
+            "update_no_space",
+        )
+        .await;
+        // Nothing started: no job, nothing pending, and the next try isn't refused as running.
+        let view = setup.status().await;
+        assert!(
+            view.get("job").is_none() && view.get("lastResult").is_none(),
+            "{view}"
+        );
+        assert_eq!(setup.leftovers(), Vec::<String>::new());
+        setup.app.state.updates.set_disk(None);
+        setup.again();
+        setup.installing("9.9.9").await;
+        setup.restart_requested().await;
+    }
+
+    #[tokio::test]
+    async fn a_release_that_fails_its_test_is_not_installed() {
+        let setup = setup().await;
+        if !installable_here(&setup) {
+            return;
+        }
+        // The running version reads every row of the live database: no row may be unreadable.
+        assert_eq!(setup.edit("Aldmere").await, StatusCode::CREATED);
+        for (case, binary) in [
+            (
+                "exits 1",
+                script(
+                    r#"{"ok":true,"version":"9.9.9","migrations":0,"unreadable":0,"elapsedMs":1}"#,
+                    1,
+                ),
+            ),
+            (
+                "says not ok",
+                script(
+                    r#"{"ok":false,"version":"9.9.9","migrations":null,"unreadable":null,"elapsedMs":null,"error":"the migration failed"}"#,
+                    0,
+                ),
+            ),
+            (
+                "reads less",
+                script(
+                    r#"{"ok":true,"version":"9.9.9","migrations":0,"unreadable":1,"elapsedMs":1}"#,
+                    0,
+                ),
+            ),
+            (
+                "is another version",
+                script(
+                    r#"{"ok":true,"version":"9.9.8","migrations":0,"unreadable":0,"elapsedMs":1}"#,
+                    0,
+                ),
+            ),
+            ("prints nothing", b"#!/bin/sh\nexit 0\n".to_vec()),
+        ] {
+            setup.again();
+            setup
+                .fake
+                .publish_release(&setup.key, "9.9.9", &Signed::of(&binary));
+            setup.installing("9.9.9").await;
+            setup.failed_with("preflight").await;
+            eprintln!("{case}: refused");
+        }
+        // A migration that would take longer than a trial may.
+        setup.again();
+        let slow = script(
+            r#"{"ok":true,"version":"9.9.9","migrations":5,"unreadable":0,"elapsedMs":2400001}"#,
+            0,
+        );
+        setup
+            .fake
+            .publish_release(&setup.key, "9.9.9", &Signed::of(&slow));
+        setup.installing("9.9.9").await;
+        setup.failed_with("migration_too_long").await;
+    }
+
+    #[tokio::test]
+    async fn a_live_database_this_version_cannot_scan_is_not_the_release_s_failure() {
+        let setup = setup().await;
+        if !installable_here(&setup) {
+            return;
+        }
+        setup
+            .fake
+            .publish_release(&setup.key, "9.9.9", &Signed::of(SCRIPT.as_bytes()));
+        // This version's own scan, which the release's test is judged by, can't list universes.
+        sqlx::query("ALTER TABLE universes RENAME TO universes_elsewhere")
+            .execute(&setup.app.db.writer)
+            .await
+            .unwrap();
+        setup.installing("9.9.9").await;
+        let view = setup.settled().await;
+        let result = &view["lastResult"];
+        assert_eq!(
+            (result["kind"].as_str(), result["reason"].as_str()),
+            (Some("failed"), Some("baseline")),
+            "{view}"
+        );
+        assert_eq!(setup.leftovers(), Vec::<String>::new());
+        assert!(setup.stored_status().pending.is_none());
+    }
+
+    #[tokio::test]
+    async fn a_test_that_hangs_is_stopped_and_nothing_else_runs_meanwhile() {
+        let setup = setup().await;
+        if !installable_here(&setup) {
+            return;
+        }
+        setup.app.state.updates.set_job_limits(JobLimits {
+            preflight: Duration::from_secs(10),
+            ..JobLimits::DEFAULT
+        });
+        let hangs = b"#!/bin/sh\nexec sleep 60\n".to_vec();
+        setup
+            .fake
+            .publish_release(&setup.key, "9.9.9", &Signed::of(&hangs));
+        setup.installing("9.9.9").await;
+        let view = setup.at_step("test").await;
+        assert_eq!(view["job"]["version"], "9.9.9");
+        // One install at a time, and no backup or export while it runs.
+        setup.again();
+        assert_error(
+            setup.install("9.9.9").await,
+            StatusCode::CONFLICT,
+            "update_in_progress",
+        )
+        .await;
+        for path in ["/api/v1/admin/backup", "/api/v1/admin/export"] {
+            assert_error(
+                setup.app.get_as(path, &setup.dm.cookie).await,
+                StatusCode::CONFLICT,
+                "update_in_progress",
+            )
+            .await;
+        }
+        // The step is shown before the copy of the database it tests is made.
+        let deadline = std::time::Instant::now() + JOB_PATIENCE;
+        let scratch = loop {
+            let scratch: Vec<String> = setup
+                .leftovers()
+                .into_iter()
+                .filter(|name| name.starts_with(".preflight-"))
+                .collect();
+            if !scratch.is_empty() || std::time::Instant::now() > deadline {
+                break scratch;
+            }
+            tokio::time::sleep(Duration::from_millis(20)).await;
+        };
+        assert_eq!(scratch.len(), 1, "the copy of the database it tests");
+        setup.failed_with("preflight_timeout").await;
+    }
+
+    #[tokio::test]
+    async fn a_backup_or_export_in_progress_keeps_an_install_from_starting() {
+        let setup = setup().await;
+        if !installable_here(&setup) {
+            return;
+        }
+        setup
+            .fake
+            .publish_release(&setup.key, "9.9.9", &Signed::of(SCRIPT.as_bytes()));
+        let held = setup
+            .app
+            .state
+            .admin_downloads
+            .clone()
+            .try_acquire_owned()
+            .unwrap();
+        assert_error(
+            setup.install("9.9.9").await,
+            StatusCode::CONFLICT,
+            "download_in_progress",
+        )
+        .await;
+        assert_eq!(setup.fake.requests(), 0, "refused before it asked GitHub");
+        drop(held);
+        setup.installing("9.9.9").await;
+        setup.restart_requested().await;
+    }
+
+    #[tokio::test]
+    async fn an_install_is_refused_when_it_cannot_or_should_not_run() {
+        // No release key: refused before anything connects.
+        let setup = setup().await;
+        setup
+            .fake
+            .publish_release(&setup.key, "9.9.9", &Signed::of(SCRIPT.as_bytes()));
+        setup
+            .app
+            .state
+            .updates
+            .use_source(ReleaseSource::serving(&setup.base, TrustRoots::new([], [])).unwrap());
+        assert_error(
+            setup.install("9.9.9").await,
+            StatusCode::CONFLICT,
+            "update_not_supported",
+        )
+        .await;
+        assert_eq!(setup.fake.requests(), 0);
+        assert!(!setup.layout().updates().exists());
+
+        let setup = super::checks::setup().await;
+        if !installable_here(&setup) {
+            return;
+        }
+        // Every install below asks GitHub again.
+        setup.again();
+        setup
+            .fake
+            .publish_release(&setup.key, "9.9.9", &Signed::of(SCRIPT.as_bytes()));
+        // Not a version.
+        for bad in ["v9.9.9", "9.9", "latest", "9.9.9-rc.1", ""] {
+            let response = setup.install(bad).await;
+            assert_eq!(response.status(), StatusCode::UNPROCESSABLE_ENTITY);
+            let body = body_json(response).await;
+            assert_eq!(
+                (&body["error"]["code"], &body["error"]["field"]),
+                (&json!("invalid_body"), &json!("version")),
+                "{body}"
+            );
+        }
+        // A data directory that can't hold programs: refused before anything connects.
+        setup.app.state.updates.set_disk(Some(Disk {
+            free_bytes: None,
+            noexec: true,
+        }));
+        assert_error(
+            setup.install("9.9.9").await,
+            StatusCode::CONFLICT,
+            "update_not_supported",
+        )
+        .await;
+        setup.app.state.updates.set_disk(None);
+        // A state the commit couldn't go on from (an installed release active while the image's
+        // binary runs): refused before anything connects, not after the job.
+        launch_state::init(&setup.layout()).unwrap();
+        launch_state::write(
+            &setup.layout(),
+            &LaunchState {
+                active: Some(v("0.0.1")),
+                ..LaunchState::default()
+            },
+        )
+        .unwrap();
+        assert_error(
+            setup.install("9.9.9").await,
+            StatusCode::CONFLICT,
+            "update_restart_needed",
+        )
+        .await;
+        assert_eq!(setup.fake.requests(), 0);
+        // A rollback a start couldn't show to DMs yet (`status.json` couldn't take it): a trial is
+        // written without it, so the next start records it first.
+        launch_state::write(
+            &setup.layout(),
+            &LaunchState {
+                rolled_back: Some(RolledBack {
+                    version: v("0.0.2"),
+                    to: None,
+                    at: 1,
+                    reason: RollbackReason::DidNotStart,
+                }),
+                ..LaunchState::default()
+            },
+        )
+        .unwrap();
+        assert_error(
+            setup.install("9.9.9").await,
+            StatusCode::CONFLICT,
+            "update_restart_needed",
+        )
+        .await;
+        // A state lost beside an installed release, which the next start's launcher rebuilds it
+        // from: nothing writes one over that.
+        std::fs::remove_file(setup.layout().launch_file()).unwrap();
+        let installed = setup.layout().version_dir(&v("0.0.2"));
+        std::fs::create_dir(&installed).unwrap();
+        assert_error(
+            setup.install("9.9.9").await,
+            StatusCode::CONFLICT,
+            "update_restart_needed",
+        )
+        .await;
+        assert_eq!(launch_state::read(&setup.layout()).unwrap(), Stored::Missing);
+        assert_eq!(setup.fake.requests(), 0);
+        std::fs::remove_dir(&installed).unwrap();
+        launch_state::write(&setup.layout(), &LaunchState::default()).unwrap();
+        // No longer the latest release: asked again, and what GitHub says now is remembered.
+        assert_error(setup.install("9.9.8").await, StatusCode::CONFLICT, "update_stale").await;
+        assert_eq!(setup.status().await["available"]["version"], "9.9.9");
+        assert_error(
+            setup.install(version::current()).await,
+            StatusCode::CONFLICT,
+            "update_stale",
+        )
+        .await;
+        // A release that needs a new image, for any reason.
+        let mut image = release("9.9.9");
+        image["imageRequired"] = json!({"base": "Pull the new image.", "rag": "Pull the new image."});
+        let mut runtime = release("9.9.9");
+        runtime["runtime"] = json!("debian-forky.1");
+        let mut launcher = release("9.9.9");
+        launcher["requiresLauncher"] = json!(99);
+        for manifest in [image, runtime, launcher] {
+            setup.fake.publish(&setup.key, &manifest);
+            assert_error(
+                setup.install("9.9.9").await,
+                StatusCode::CONFLICT,
+                "update_needs_image",
+            )
+            .await;
+        }
+        // A release without a binary for this platform and build.
+        let mut elsewhere = release("9.9.9");
+        elsewhere["assets"].as_array_mut().unwrap().retain(|asset| {
+            asset["target"] != version::TARGET.unwrap() || asset["variant"] != version::VARIANT
+        });
+        setup.fake.publish(&setup.key, &elsewhere);
+        assert_error(
+            setup.install("9.9.9").await,
+            StatusCode::CONFLICT,
+            "update_not_supported",
+        )
+        .await;
+        // A release that no longer verifies.
+        setup.fake.publish_files(
+            "v9.9.9",
+            &Key::new(),
+            &release("9.9.9"),
+            "loreforge-release 9.9.9",
+        );
+        assert_error(
+            setup.install("9.9.9").await,
+            StatusCode::BAD_GATEWAY,
+            "update_unverified",
+        )
+        .await;
+        // GitHub out of reach.
+        setup
+            .fake
+            .answer(LATEST, Answer::new(StatusCode::BAD_GATEWAY, ""));
+        assert_error(
+            setup.install("9.9.9").await,
+            StatusCode::SERVICE_UNAVAILABLE,
+            "unavailable",
+        )
+        .await;
+        // GitHub's rate limit, passed on; then nothing is asked while it lasts, however often a
+        // DM tries.
+        setup.fake.answer(
+            LATEST,
+            Answer::new(StatusCode::TOO_MANY_REQUESTS, "").with("retry-after", "30"),
+        );
+        let response = setup.install("9.9.9").await;
+        assert_eq!(header(&response, "retry-after"), Some("30"));
+        assert_error(response, StatusCode::TOO_MANY_REQUESTS, "rate_limited").await;
+        let asked = setup.fake.count(LATEST);
+        for _ in 0..3 {
+            let response = setup.install("9.9.9").await;
+            let left: u64 = header(&response, "retry-after").unwrap().parse().unwrap();
+            assert!(left <= 30, "{left}");
+            assert_error(response, StatusCode::TOO_MANY_REQUESTS, "rate_limited").await;
+        }
+        assert_eq!(setup.fake.count(LATEST), asked);
+        // Nothing was started by any of them.
+        let view = setup.status().await;
+        assert!(
+            view.get("job").is_none() && view.get("lastResult").is_none(),
+            "{view}"
+        );
+        assert_eq!(setup.leftovers(), Vec::<String>::new());
+
+        // With checks off, nothing connects, and the status says installs can't be made.
+        let off = setup_with(&[("UPDATE_CHECK", "off")]).await;
+        off.fake
+            .publish_release(&off.key, "9.9.9", &Signed::of(SCRIPT.as_bytes()));
+        assert_error(
+            off.install("9.9.9").await,
+            StatusCode::CONFLICT,
+            "update_checks_off",
+        )
+        .await;
+        assert_eq!(off.fake.requests(), 0);
+        assert_eq!(
+            off.status().await["install"],
+            json!({"supported": false, "reason": "checksOff"})
+        );
+    }
+
+    #[tokio::test]
+    async fn an_install_goes_by_a_check_made_within_the_minute() {
+        let setup = setup().await;
+        if !installable_here(&setup) {
+            return;
+        }
+        setup
+            .fake
+            .publish_release(&setup.key, "9.9.9", &Signed::of(SCRIPT.as_bytes()));
+        setup.checked().await;
+        assert_eq!(setup.fake.requests(), 3);
+        // The check's verified release: GitHub isn't asked again, only the download is fetched.
+        setup.installing("9.9.9").await;
+        setup.restart_requested().await;
+        assert_eq!(setup.fake.count(LATEST), 1);
+        assert_eq!(setup.fake.requests(), 4);
+        setup.app.state.updates.take_prepared().unwrap().abandon().await;
+        setup.failed_with("interrupted").await;
+
+        // What an install found is what a check within the minute answers.
+        let setup = super::checks::setup().await;
+        setup
+            .fake
+            .publish_release(&setup.key, "9.9.9", &Signed::of(SCRIPT.as_bytes()));
+        setup
+            .fake
+            .answer(LATEST, Answer::new(StatusCode::INTERNAL_SERVER_ERROR, ""));
+        assert_error(
+            setup.check().await,
+            StatusCode::SERVICE_UNAVAILABLE,
+            "unavailable",
+        )
+        .await;
+        setup.again();
+        setup.fake.publish(&setup.key, &release("9.9.10"));
+        assert_error(setup.install("9.9.9").await, StatusCode::CONFLICT, "update_stale").await;
+        setup
+            .app
+            .state
+            .updates
+            .set_min_check_interval(loreforge_server::update::MIN_CHECK_INTERVAL);
+        let asked = setup.fake.requests();
+        assert_eq!(setup.checked().await["available"]["version"], "9.9.10");
+        assert_eq!(
+            setup.fake.requests(),
+            asked,
+            "the install's answer, not the failed check's"
+        );
+    }
+
+    #[tokio::test]
+    async fn a_command_that_has_the_database_open_holds_the_restart_back() {
+        let setup = setup().await;
+        if !installable_here(&setup) {
+            return;
+        }
+        let data_dir = setup.app.state.config.data_dir.clone();
+        setup
+            .fake
+            .publish_release(&setup.key, "9.9.9", &Signed::of(SCRIPT.as_bytes()));
+        let command = command_lock::hold_shared(&data_dir).await.unwrap();
+        setup.installing("9.9.9").await;
+        setup.at_step("restart").await;
+        let restart = setup.app.state.updates.restart_requested();
+        tokio::pin!(restart);
+        assert!(
+            tokio::time::timeout(Duration::from_millis(500), &mut restart)
+                .await
+                .is_err(),
+            "the restart waits while the command has the database open"
+        );
+        drop(command);
+        tokio::time::timeout(JOB_PATIENCE, restart).await.unwrap();
+        assert!(setup.commit().await.committed().is_some());
+
+        // One that keeps it open past the limit fails the install; the server serves on.
+        let setup = super::checks::setup().await;
+        let data_dir = setup.app.state.config.data_dir.clone();
+        setup.app.state.updates.set_job_limits(JobLimits {
+            commands: Duration::from_secs(1),
+            ..JobLimits::DEFAULT
+        });
+        setup
+            .fake
+            .publish_release(&setup.key, "9.9.9", &Signed::of(SCRIPT.as_bytes()));
+        let command = command_lock::hold_shared(&data_dir).await.unwrap();
+        setup.installing("9.9.9").await;
+        setup.failed_with("busy").await;
+        drop(command);
+    }
+
+    #[tokio::test]
+    async fn an_install_the_server_stops_during_is_given_up() {
+        let setup = setup().await;
+        if !installable_here(&setup) {
+            return;
+        }
+        let hangs = b"#!/bin/sh\nexec sleep 60\n".to_vec();
+        setup
+            .fake
+            .publish_release(&setup.key, "9.9.9", &Signed::of(&hangs));
+        setup.installing("9.9.9").await;
+        setup.at_step("test").await;
+        // SIGTERM: the job stops at once, and its files go.
+        setup.app.state.shutdown.cancel();
+        setup.failed_with("interrupted").await;
+
+        // A ready install the server stops before it restarts.
+        let setup = super::checks::setup().await;
+        setup
+            .fake
+            .publish_release(&setup.key, "9.9.9", &Signed::of(SCRIPT.as_bytes()));
+        setup.installing("9.9.9").await;
+        setup.restart_requested().await;
+        setup.app.state.updates.take_prepared().unwrap().abandon().await;
+        setup.failed_with("interrupted").await;
+        drop(command_lock::try_exclusive(&setup.app.state.config.data_dir).unwrap());
+    }
+
+    #[tokio::test]
+    async fn the_test_runs_on_a_copy_in_a_scratch_directory_never_on_the_database() {
+        let setup = setup().await;
+        if !installable_here(&setup) {
+            return;
+        }
+        assert_eq!(setup.edit("Aldmere").await, StatusCode::CREATED);
+        let notes = tempfile::tempdir().unwrap();
+        let record = notes.path().join("preflight.txt");
+        // A release whose test writes down what it was given, then empties the database it was
+        // handed: were that the live one, the wiki would lose it.
+        let binary = format!(
+            "#!/bin/sh\nif [ \"$1\" = preflight ]; then\n  {{ printf '%s\\n' \"$@\"; echo \"DATA_DIR=$DATA_DIR\"; echo \"LAUNCHED=${{LOREFORGE_LAUNCHED-unset}}\"; echo \"TRIAL=${{LOREFORGE_TRIAL-unset}}\"; }} > '{}'\n  : > \"$3\"\n  echo '{{\"ok\":true,\"version\":\"9.9.9\",\"migrations\":0,\"unreadable\":0,\"elapsedMs\":1}}'\n  exit 0\nfi\nexit 1\n",
+            record.display()
+        );
+        setup
+            .fake
+            .publish_release(&setup.key, "9.9.9", &Signed::of(binary.as_bytes()));
+        setup.installing("9.9.9").await;
+        setup.restart_requested().await;
+
+        let lines: Vec<String> = std::fs::read_to_string(&record)
+            .unwrap()
+            .lines()
+            .map(ToOwned::to_owned)
+            .collect();
+        assert_eq!(lines.len(), 6, "{lines:?}");
+        assert_eq!(lines[..2], ["preflight", "--database"]);
+        let copy = std::path::Path::new(&lines[2]);
+        let scratch = copy.parent().unwrap();
+        assert_eq!(copy.file_name().unwrap(), "loreforge.db");
+        assert_eq!(scratch.parent().unwrap(), setup.layout().updates());
+        assert!(
+            scratch
+                .file_name()
+                .unwrap()
+                .to_string_lossy()
+                .starts_with(".preflight-"),
+            "{lines:?}"
+        );
+        assert_eq!(lines[3], format!("DATA_DIR={}", scratch.display()));
+        assert_eq!(lines[4..], ["LAUNCHED=1", "TRIAL=unset"]);
+        // The scratch copy is gone, and the live database is whole, with its data.
+        assert!(!scratch.exists());
+        let check: String = sqlx::query_scalar("PRAGMA integrity_check")
+            .fetch_one(&setup.app.db.reader)
+            .await
+            .unwrap();
+        assert_eq!(check, "ok");
+        assert_eq!(setup.edit("Brightwater").await, StatusCode::CREATED);
+        setup.app.state.updates.take_prepared().unwrap().abandon().await;
+    }
+
+    #[tokio::test]
+    async fn a_snapshot_that_fails_undoes_the_install_and_restarts_without_it() {
+        let setup = setup().await;
+        if !installable_here(&setup) {
+            return;
+        }
+        setup
+            .fake
+            .publish_release(&setup.key, "9.9.9", &Signed::of(SCRIPT.as_bytes()));
+        setup.installing("9.9.9").await;
+        setup.restart_requested().await;
+        let prepared = setup.app.state.updates.take_prepared().unwrap();
+        // VACUUM INTO refuses a file that is there already and isn't empty.
+        std::fs::write(prepared.staging().join("rollback.db"), b"in the way").unwrap();
+        let Err(restart) = prepared.snapshot(&setup.app.db, &CancellationToken::new()).await else {
+            panic!("the snapshot was taken");
+        };
+        assert_eq!(restart.committed(), None);
+        assert_eq!(setup.leftovers(), Vec::<String>::new());
+        assert_eq!(setup.launch_state(), LaunchState::default());
+        let result = setup.stored_status().last_result.unwrap();
+        assert_eq!(
+            (result.kind, result.reason.as_deref()),
+            (ResultKind::Failed, Some("snapshot_failed"))
+        );
+        assert!(setup.stored_status().pending.is_none());
+        assert!(setup.app.db.writer.is_closed() && setup.app.db.reader.is_closed());
+        drop(restart);
+        drop(command_lock::try_exclusive(&setup.app.state.config.data_dir).unwrap());
+
+        // The snapshot is taken on the writer connection: while that is in use past the limit,
+        // there is none.
+        let setup = super::checks::setup().await;
+        setup.app.state.updates.set_job_limits(JobLimits {
+            writer: Duration::from_millis(500),
+            ..JobLimits::DEFAULT
+        });
+        setup
+            .fake
+            .publish_release(&setup.key, "9.9.9", &Signed::of(SCRIPT.as_bytes()));
+        setup.installing("9.9.9").await;
+        setup.restart_requested().await;
+        let prepared = setup.app.state.updates.take_prepared().unwrap();
+        let writer = setup.app.db.writer.acquire().await.unwrap();
+        let held = tokio::spawn(async move {
+            tokio::time::sleep(Duration::from_secs(2)).await;
+            drop(writer);
+        });
+        let started = std::time::Instant::now();
+        assert!(
+            prepared
+                .snapshot(&setup.app.db, &CancellationToken::new())
+                .await
+                .is_err()
+        );
+        assert!(started.elapsed() < Duration::from_secs(10));
+        held.await.unwrap();
+        assert_eq!(setup.leftovers(), Vec::<String>::new());
+        assert_eq!(
+            setup.stored_status().last_result.unwrap().reason.as_deref(),
+            Some("snapshot_failed")
+        );
+    }
+
+    #[tokio::test]
+    async fn a_stop_asked_for_during_the_restart_is_honoured() {
+        use loreforge_server::update::apply::{Ending, Prepared, finish};
+
+        /// An install ready to restart into 9.9.9; `None` where installs can't run.
+        async fn ready(limits: JobLimits) -> Option<(Setup, Prepared)> {
+            let setup = setup().await;
+            if !installable_here(&setup) {
+                return None;
+            }
+            setup.app.state.updates.set_job_limits(limits);
+            setup
+                .fake
+                .publish_release(&setup.key, "9.9.9", &Signed::of(SCRIPT.as_bytes()));
+            setup.installing("9.9.9").await;
+            setup.restart_requested().await;
+            let prepared = setup.app.state.updates.take_prepared().unwrap();
+            Some((setup, prepared))
+        }
+
+        /// The install was given up and its snapshot removed: nothing is committed, the database is
+        /// closed, and commands may have it again.
+        fn given_up(setup: &Setup, case: &str) {
+            let stored = setup.stored_status();
+            let result = stored.last_result.unwrap();
+            assert_eq!(
+                (result.kind, result.reason.as_deref()),
+                (ResultKind::Failed, Some("interrupted")),
+                "{case}"
+            );
+            assert!(stored.pending.is_none(), "{case}");
+            assert_eq!(setup.leftovers(), Vec::<String>::new(), "{case}");
+            assert_eq!(setup.launch_state(), LaunchState::default(), "{case}");
+            assert!(setup.app.db.writer.is_closed(), "{case}");
+            drop(command_lock::try_exclusive(&setup.app.state.config.data_dir).unwrap());
+        }
+
+        // Before the snapshot.
+        let Some((setup, prepared)) = ready(JobLimits::DEFAULT).await else {
+            return;
+        };
+        let stop = CancellationToken::new();
+        stop.cancel();
+        assert!(matches!(
+            finish(prepared, &setup.app.db, &stop).await,
+            Ending::Stop
+        ));
+        given_up(&setup, "before the snapshot");
+
+        // While the snapshot waits for the writer: it stops waiting at once, rather than when the
+        // writer comes free or its wait is over. (Closing the database still waits a moment for
+        // the connection held here.)
+        let Some((setup, prepared)) = ready(JobLimits {
+            writer: Duration::from_secs(60),
+            ..JobLimits::DEFAULT
+        })
+        .await
+        else {
+            return;
+        };
+        let writer = setup.app.db.writer.acquire().await.unwrap();
+        let stop = CancellationToken::new();
+        let started = std::time::Instant::now();
+        let ending = tokio::join!(finish(prepared, &setup.app.db, &stop), async {
+            tokio::time::sleep(Duration::from_millis(300)).await;
+            stop.cancel();
+        })
+        .0;
+        assert!(matches!(ending, Ending::Stop));
+        assert!(
+            started.elapsed() < Duration::from_secs(30),
+            "{:?}",
+            started.elapsed()
+        );
+        drop(writer);
+        given_up(&setup, "waiting for the writer");
+
+        // Between the snapshot and the commit.
+        let Some((setup, prepared)) = ready(JobLimits::DEFAULT).await else {
+            return;
+        };
+        let snapshotted = prepared
+            .snapshot(&setup.app.db, &CancellationToken::new())
+            .await
+            .unwrap();
+        snapshotted.abandon(&setup.app.db).await;
+        given_up(&setup, "between the snapshot and the commit");
+
+        // After the commit: the restart tells `main` about a stop asked for until it would exec,
+        // and `main` then ends the process instead; the trial is committed, and starts with the
+        // next start.
+        let Some((setup, prepared)) = ready(JobLimits::DEFAULT).await else {
+            return;
+        };
+        let stop = CancellationToken::new();
+        let Ending::Restart(restart) = finish(prepared, &setup.app.db, &stop).await else {
+            panic!("no restart");
+        };
+        assert_eq!(restart.committed(), Some(&v("9.9.9")));
+        assert!(!restart.stop_asked());
+        stop.cancel();
+        assert!(restart.stop_asked());
+        assert_eq!(setup.launch_state().trial.unwrap().version, v("9.9.9"));
+        assert_eq!(setup.leftovers(), ["9.9.9"]);
+        drop(restart);
+        drop(command_lock::try_exclusive(&setup.app.state.config.data_dir).unwrap());
+    }
+
+    #[tokio::test]
+    async fn only_a_dm_s_own_request_checks_or_installs() {
+        use axum::http::Request;
+
+        let setup = setup().await;
+        setup
+            .fake
+            .publish_release(&setup.key, "9.9.9", &Signed::of(SCRIPT.as_bytes()));
+        let player = setup.app.invite_player(&setup.dm, "tobin", "Tobin").await;
+        let install = json!({"version": "9.9.9"});
+        for (path, body) in [
+            ("/api/v1/admin/updates/check", None),
+            ("/api/v1/admin/updates/install", Some(install.clone())),
+        ] {
+            // A player.
+            assert_error(
+                setup
+                    .app
+                    .call(Method::POST, path, Some(&player.cookie), body.clone())
+                    .await,
+                StatusCode::FORBIDDEN,
+                "forbidden",
+            )
+            .await;
+            // A DM viewing as a player.
+            let response = setup
+                .app
+                .call_viewing_as(
+                    Method::POST,
+                    path,
+                    Some(&setup.dm.cookie),
+                    &player.id.to_string(),
+                    body.clone(),
+                )
+                .await;
+            assert_eq!(response.status(), StatusCode::FORBIDDEN);
+            // A DM's session sent from another site.
+            let request = Request::builder()
+                .method(Method::POST)
+                .uri(path)
+                .header("origin", "https://elsewhere.example")
+                .header("cookie", &setup.dm.cookie)
+                .header("content-type", "application/json")
+                .body(Body::from(
+                    body.as_ref().map(ToString::to_string).unwrap_or_default(),
+                ))
+                .unwrap();
+            assert_eq!(setup.app.send(request).await.status(), StatusCode::FORBIDDEN);
+        }
+        assert_eq!(setup.fake.requests(), 0, "GitHub was never asked");
+        assert!(!setup.layout().updates().exists(), "nothing was written");
+    }
+
+    #[tokio::test]
+    async fn a_download_that_stalls_is_given_up_and_says_nothing_about_the_instance() {
+        let setup = setup().await;
+        if !installable_here(&setup) {
+            return;
+        }
+        let signed = Signed::of(&vec![7; 64 * 1024]);
+        let manifest = setup.fake.publish_release(&setup.key, "9.9.9", &signed);
+        let served = manifest["assets"]
+            .as_array()
+            .unwrap()
+            .iter()
+            .find(|asset| asset["target"] == version::TARGET.unwrap() && asset["variant"] == version::VARIANT)
+            .unwrap()["file"]
+            .as_str()
+            .unwrap()
+            .to_owned();
+        let path = file("v9.9.9", &served);
+        setup
+            .fake
+            .answer(&path, Answer::new(StatusCode::OK, signed.gz.clone()).stalls());
+        setup.app.state.updates.use_source(
+            ReleaseSource::serving(&setup.base, setup.key.roots())
+                .unwrap()
+                .with_download_read_timeout(Duration::from_millis(500)),
+        );
+        let started = std::time::Instant::now();
+        setup.installing("9.9.9").await;
+        setup.failed_with("unavailable").await;
+        assert!(started.elapsed() < Duration::from_secs(20));
+        // The download said no more about the instance than a check does.
+        let headers = setup.fake.last_headers(&path);
+        assert_eq!(headers["user-agent"], "Loreforge-updater");
+        for name in ["cookie", "referer", "authorization", "x-github-api-version"] {
+            assert!(headers.get(name).is_none(), "{name}");
+        }
+    }
+
+    #[tokio::test]
+    async fn a_backup_that_cannot_be_made_stops_the_install() {
+        let setup = setup().await;
+        if !installable_here(&setup) {
+            return;
+        }
+        // `backups` is a file: no backup can go there.
+        std::fs::write(setup.app.state.config.data_dir.join("backups"), b"in the way").unwrap();
+        setup
+            .fake
+            .publish_release(&setup.key, "9.9.9", &Signed::of(SCRIPT.as_bytes()));
+        setup.installing("9.9.9").await;
+        setup.failed_with("backup").await;
+    }
+
+    #[tokio::test]
+    async fn a_job_left_pending_by_a_server_that_stopped_is_settled_at_the_next_start() {
+        use loreforge_server::update::keys::TrustRoots;
+        use loreforge_server::update::manifest::Host;
+        use loreforge_server::update::status::Pending;
+        use loreforge_server::update::trial::{self, Context};
+
+        let setup = setup().await;
+        let layout = setup.layout();
+        let pending = |version: &str| Pending {
+            version: version.to_owned(),
+            from: Some("0.0.1".to_owned()),
+            step: loreforge_domain::admin::UpdateJobStep::Backup,
+            started_at: 1,
+        };
+        let context = Context {
+            launched: false,
+            running: None,
+            host: Host::this(),
+            roots: TrustRoots::new([], []),
+            now_ms: 42,
+        };
+        // Killed during its install: interrupted.
+        setup
+            .app
+            .state
+            .updates
+            .change_status(|status| status.pending = Some(pending("9.9.9")))
+            .unwrap();
+        let done = trial::reconcile(&layout, &context).unwrap();
+        assert_eq!(done.job.unwrap().reason.as_deref(), Some("interrupted"));
+        let view = setup.status().await;
+        assert_eq!(
+            view["lastResult"],
+            json!({"kind": "failed", "from": "0.0.1", "to": "9.9.9", "at": 42, "reason": "interrupted"})
+        );
+        assert!(setup.stored_status().pending.is_none());
+
+        // Its trial confirmed, and only the record of that was lost: updated.
+        setup
+            .app
+            .state
+            .updates
+            .change_status(|status| status.pending = Some(pending("9.9.9")))
+            .unwrap();
+        launch_state::write(
+            &layout,
+            &LaunchState {
+                active: Some(v("9.9.9")),
+                ..LaunchState::default()
+            },
+        )
+        .unwrap();
+        let launched = Context {
+            launched: true,
+            running: Some(v("9.9.9")),
+            ..context.clone()
+        };
+        trial::reconcile(&layout, &launched).unwrap();
+        assert_eq!(
+            setup.status().await["lastResult"],
+            json!({"kind": "updated", "from": "0.0.1", "to": "9.9.9", "at": 42})
+        );
+        assert!(setup.stored_status().pending.is_none());
+
+        // Its trial still pending: the trial settles it.
+        setup
+            .app
+            .state
+            .updates
+            .change_status(|status| status.pending = Some(pending("9.9.10")))
+            .unwrap();
+        launch_state::write(
+            &layout,
+            &LaunchState {
+                active: Some(v("9.9.9")),
+                trial: Some(Trial {
+                    version: v("9.9.10"),
+                    from: Some(v("9.9.9")),
+                    attempts: 1,
+                    deadline_secs: 300,
+                    started_at: 1,
+                }),
+                rolled_back: None,
+            },
+        )
+        .unwrap();
+        let on_trial = Context {
+            running: Some(v("9.9.10")),
+            ..launched
+        };
+        assert_eq!(trial::reconcile(&layout, &on_trial).unwrap().job, None);
+        assert_eq!(setup.stored_status().pending.unwrap().version, "9.9.10");
     }
 }

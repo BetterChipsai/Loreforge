@@ -15,7 +15,8 @@
 //!                  "assets": [ … ] },
 //!   "latest": { "url": "https://api.github.com/repos/BetterChipsai/Loreforge/releases/latest",
 //!               "etag": "W/\"…\"", "tag": "v0.4.0" },
-//!   "nextCheckAt": 1764486400000 }
+//!   "nextCheckAt": 1764486400000,
+//!   "pending": { "version": "0.4.0", "from": "0.3.0", "step": "download", "startedAt": 1764400000000 } }
 //! ```
 //!
 //! - `lastResult` is the outcome of the last update, until the next one: `kind` is `updated`,
@@ -33,9 +34,17 @@
 //!   Not Modified` stands for.
 //! - `nextCheckAt` is when the daily check (`UPDATE_CHECK=daily`) is due next, unix ms, so a
 //!   restart doesn't check again at once.
+//! - `pending` is the install running now ([`super::apply`]): the version it installs, the version
+//!   the server ran when it started (known also for the image's binary), its step and when it
+//!   started. Any result recorded for that version settles it ([`record`]), and gets its `from`
+//!   from it when it has none: a trial from the image's binary knows no `from` of its own. One
+//!   still there at a server start belongs to a server that stopped during its install, which
+//!   [`super::trial::reconcile`] records as `failed` (`interrupted`), or as `updated` when its
+//!   version is the active release by then.
 
 use std::io;
 
+use loreforge_domain::admin::UpdateJobStep;
 use serde::{Deserialize, Serialize};
 
 use super::layout::{self, Layout, OpenProblem, STATUS_FILE};
@@ -77,6 +86,26 @@ pub struct Status {
         skip_serializing_if = "Option::is_none"
     )]
     pub next_check_at: Option<i64>,
+    #[serde(
+        default,
+        deserialize_with = "lenient",
+        skip_serializing_if = "Option::is_none"
+    )]
+    pub pending: Option<Pending>,
+}
+
+/// An install that runs.
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
+#[serde(rename_all = "camelCase")]
+pub struct Pending {
+    /// The version it installs.
+    pub version: String,
+    /// The version the server ran when the install started, which it knows also as the image's
+    /// binary (`None` only from a version that didn't).
+    pub from: Option<String>,
+    pub step: UpdateJobStep,
+    /// Unix ms.
+    pub started_at: i64,
 }
 
 /// A key read as missing when its value doesn't read, so one bad key doesn't cost the others.
@@ -214,11 +243,25 @@ pub fn write(layout: &Layout, status: &Status) -> io::Result<()> {
     layout::write_atomic(&layout.updates(), STATUS_FILE, &bytes)
 }
 
-/// Records `result` as the last result, keeping the rest of the status.
+/// Records `result` as the last result, keeping the rest of the status. It settles an install of
+/// the same version that was pending.
 pub fn record(layout: &Layout, result: LastResult) -> io::Result<()> {
     let mut status = read(layout);
-    status.last_result = Some(result);
+    settle(&mut status, result);
     write(layout, &status)
+}
+
+/// Makes `result` the last result of `status`, and drops a pending install of its version. A result
+/// that doesn't know the version the update started from takes it from that install, which does:
+/// the launcher's state names only installed releases, so a trial from the image's binary has no
+/// `from` of its own.
+pub fn settle(status: &mut Status, mut result: LastResult) {
+    if let Some(pending) = status.pending.take_if(|pending| pending.version == result.to)
+        && result.from.is_none()
+    {
+        result.from = pending.from;
+    }
+    status.last_result = Some(result);
 }
 
 #[cfg(test)]
@@ -291,6 +334,12 @@ mod tests {
                 tag: None,
             }),
             next_check_at: Some(7),
+            pending: Some(Pending {
+                version: "0.4.0".to_owned(),
+                from: None,
+                step: UpdateJobStep::Download,
+                started_at: 3,
+            }),
         };
         write(&layout, &status).unwrap();
         let written: serde_json::Value =
@@ -299,6 +348,10 @@ mod tests {
         assert_eq!(written["available"], json!({"version": "0.4.0", "tag": "v0.4.0"}));
         assert_eq!(written["latest"]["tag"], json!(null));
         assert_eq!(written["nextCheckAt"], json!(7));
+        assert_eq!(
+            written["pending"],
+            json!({"version": "0.4.0", "from": null, "step": "download", "startedAt": 3})
+        );
         assert_eq!(read(&layout), status);
 
         // A release whose manifest only a newer image reads.
@@ -317,10 +370,75 @@ mod tests {
         );
         assert_eq!(read(&layout), newer);
 
-        // Recording a result keeps what a check found.
+        // Recording a result keeps what a check found, and an install of another version.
+        let other = Status {
+            pending: Some(Pending {
+                version: "0.5.0".to_owned(),
+                ..status.pending.clone().unwrap()
+            }),
+            ..status.clone()
+        };
+        write(&layout, &other).unwrap();
+        record(&layout, rolled_back()).unwrap();
+        assert_eq!(read(&layout), other);
+        // A result for the version an install was pending for settles it.
         write(&layout, &status).unwrap();
         record(&layout, rolled_back()).unwrap();
-        assert_eq!(read(&layout), status);
+        assert_eq!(
+            read(&layout),
+            Status {
+                pending: None,
+                ..status
+            }
+        );
+    }
+
+    #[test]
+    fn a_result_without_a_from_takes_it_from_the_install_it_settles() {
+        let pending = |version: &str| Pending {
+            version: version.to_owned(),
+            from: Some("0.2.0".to_owned()),
+            step: UpdateJobStep::Restart,
+            started_at: 3,
+        };
+        // A trial from the image's binary confirms: the install knew the version it ran.
+        let updated = LastResult {
+            kind: ResultKind::Updated,
+            from: None,
+            to: "0.3.0".to_owned(),
+            at: 5,
+            reason: None,
+        };
+        let mut status = Status {
+            pending: Some(pending("0.3.0")),
+            ..Status::default()
+        };
+        settle(&mut status, updated.clone());
+        assert_eq!(status.pending, None);
+        assert_eq!(status.last_result.unwrap().from.as_deref(), Some("0.2.0"));
+        // A result that knows its own keeps it.
+        let mut status = Status {
+            pending: Some(pending("0.3.0")),
+            ..Status::default()
+        };
+        settle(&mut status, rolled_back_to("0.3.0", Some("0.2.1")));
+        assert_eq!(status.last_result.unwrap().from.as_deref(), Some("0.2.1"));
+        // Another version's install neither settles nor lends it.
+        let mut status = Status {
+            pending: Some(pending("0.4.0")),
+            ..Status::default()
+        };
+        settle(&mut status, updated.clone());
+        assert_eq!(status.pending, Some(pending("0.4.0")));
+        assert_eq!(status.last_result, Some(updated));
+    }
+
+    fn rolled_back_to(to: &str, from: Option<&str>) -> LastResult {
+        LastResult {
+            from: from.map(ToOwned::to_owned),
+            to: to.to_owned(),
+            ..rolled_back()
+        }
     }
 
     #[test]
@@ -414,6 +532,12 @@ mod tests {
                 tag: Some("v18446744073709551615.18446744073709551615.18446744073709551615".to_owned()),
             }),
             next_check_at: Some(i64::MAX),
+            pending: Some(Pending {
+                version: "18446744073709551615.18446744073709551615.18446744073709551615".to_owned(),
+                from: Some("18446744073709551615.18446744073709551615.18446744073709551614".to_owned()),
+                step: UpdateJobStep::Restart,
+                started_at: i64::MAX,
+            }),
         };
         let dir = tempfile::tempdir().unwrap();
         let layout = Layout::new(dir.path());
@@ -422,6 +546,25 @@ mod tests {
         let size = std::fs::metadata(layout.status_file()).unwrap().len();
         assert!(size < MAX_BYTES as u64 * 3 / 4, "{size} bytes");
         assert_eq!(read(&layout), status);
+    }
+
+    #[test]
+    fn a_last_result_only_a_later_version_reads_keeps_the_pending_install() {
+        let dir = tempfile::tempdir().unwrap();
+        let layout = Layout::new(dir.path());
+        std::fs::create_dir(layout.updates()).unwrap();
+        std::fs::write(
+            layout.status_file(),
+            serde_json::to_vec(&json!({
+                "lastResult": {"kind": "cancelled", "from": "0.4.0", "to": "0.5.0", "at": 1},
+                "pending": {"version": "0.6.0", "from": "0.4.0", "step": "test", "startedAt": 3},
+            }))
+            .unwrap(),
+        )
+        .unwrap();
+        let read_back = read(&layout);
+        assert_eq!(read_back.last_result, None);
+        assert_eq!(read_back.pending.unwrap().version, "0.6.0");
     }
 
     #[test]

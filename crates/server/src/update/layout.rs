@@ -478,8 +478,28 @@ pub fn verify_release(
     roots: &TrustRoots,
     host: &Host,
 ) -> Result<(VerifiedManifest, VerifiedBinary), DirProblem> {
-    let dir = layout.version_dir(version);
-    match fs::symlink_metadata(&dir) {
+    verify_dir(&layout.version_dir(version), version, roots, host)
+}
+
+/// [`verify_installed`] for a release not installed yet, in `dir`: the install checks its
+/// download this way before it renames it into place, so it commits only what the launcher will
+/// start.
+pub fn verify_staged(
+    dir: &Path,
+    version: &ReleaseVersion,
+    roots: &TrustRoots,
+    host: &Host,
+) -> Result<VerifiedManifest, DirProblem> {
+    verify_dir(dir, version, roots, host).map(|(verified, _)| verified)
+}
+
+fn verify_dir(
+    dir: &Path,
+    version: &ReleaseVersion,
+    roots: &TrustRoots,
+    host: &Host,
+) -> Result<(VerifiedManifest, VerifiedBinary), DirProblem> {
+    match fs::symlink_metadata(dir) {
         Err(err) if err.kind() == io::ErrorKind::NotFound => return Err(DirProblem::Missing),
         Err(err) => {
             return Err(DirProblem::Read {
@@ -520,7 +540,7 @@ pub fn verify_release(
         .ok_or(DirProblem::NoAsset)?;
     let binary = match check_binary(&dir.join(BINARY_FILE), asset) {
         Err(problem @ (DirProblem::BinarySize | DirProblem::BinaryHash)) => {
-            return Err(other_variant(&dir, release, host).unwrap_or(problem));
+            return Err(other_variant(dir, release, host).unwrap_or(problem));
         }
         checked => checked?,
     };

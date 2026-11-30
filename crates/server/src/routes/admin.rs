@@ -13,6 +13,7 @@ use crate::export;
 use crate::http::csrf::SameOriginFetch;
 use crate::http::{ApiError, Download, Reply};
 use crate::repo;
+use crate::update::Busy;
 
 pub fn router() -> OpenApiRouter<AppState> {
     OpenApiRouter::new()
@@ -25,13 +26,20 @@ fn forbidden(_: loreforge_domain::accounts::NotPermitted) -> ApiError {
     ApiError::forbidden()
 }
 
-/// Another backup or export is still being prepared: each holds a full copy of the campaign on
-/// disk while it is made, so they run one at a time.
-fn in_progress() -> ApiError {
-    ApiError::conflict(
-        "download_in_progress",
-        "A backup or export is already being prepared. Try again when it has finished.",
-    )
+/// The permit a backup or export holds while it is made: each holds a full copy of the campaign
+/// on disk meanwhile, so they run one at a time. An update's install holds the same permit while
+/// it runs (it makes a backup of its own, and restarts the server), and is named when it does.
+fn download_permit(state: &AppState) -> Result<tokio::sync::OwnedSemaphorePermit, ApiError> {
+    state
+        .updates
+        .take_download_permit(&state.admin_downloads)
+        .map_err(|busy| match busy {
+            Busy::Installing => crate::routes::updates::update_in_progress(),
+            Busy::Downloading => ApiError::conflict(
+                "download_in_progress",
+                "A backup or export is already being prepared. Try again when it has finished.",
+            ),
+        })
 }
 
 /// Facts about the running instance: its settings, disk use and size (DM only).
@@ -81,7 +89,7 @@ pub async fn instance(
         (status = 200, description = "The backup archive.", content_type = "application/x-tar", body = Vec<u8>),
         (status = 401, description = "Not signed in.", body = ErrorEnvelope),
         (status = 403, description = "Only DMs administer the instance.", body = ErrorEnvelope),
-        (status = 409, description = "Another backup or export is being prepared.", body = ErrorEnvelope),
+        (status = 409, description = "Another backup or export is being prepared (`download_in_progress`), or an update is being installed (`update_in_progress`).", body = ErrorEnvelope),
     ),
 )]
 pub async fn download_backup(
@@ -90,11 +98,7 @@ pub async fn download_backup(
     RequireDm(auth): RequireDm,
 ) -> Result<Download, ApiError> {
     let grant = authorize_admin(&auth.viewer()).map_err(forbidden)?;
-    let permit = state
-        .admin_downloads
-        .clone()
-        .try_acquire_owned()
-        .map_err(|_| in_progress())?;
+    let permit = download_permit(&state)?;
     let data_dir = &state.config.data_dir;
     let file = tempfile::tempfile_in(data_dir).map_err(ApiError::internal)?;
     let (file, manifest) = backup::create(&state.db, data_dir, file)
@@ -116,7 +120,7 @@ pub async fn download_backup(
         (status = 200, description = "The export document.", content_type = "application/json", body = Object),
         (status = 401, description = "Not signed in.", body = ErrorEnvelope),
         (status = 403, description = "Only DMs administer the instance.", body = ErrorEnvelope),
-        (status = 409, description = "Another backup or export is being prepared.", body = ErrorEnvelope),
+        (status = 409, description = "Another backup or export is being prepared (`download_in_progress`), or an update is being installed (`update_in_progress`).", body = ErrorEnvelope),
     ),
 )]
 pub async fn download_export(
@@ -125,11 +129,7 @@ pub async fn download_export(
     RequireDm(auth): RequireDm,
 ) -> Result<Download, ApiError> {
     let grant = authorize_admin(&auth.viewer()).map_err(forbidden)?;
-    let permit = state
-        .admin_downloads
-        .clone()
-        .try_acquire_owned()
-        .map_err(|_| in_progress())?;
+    let permit = download_permit(&state)?;
     let at = crate::clock::now_ms();
     let file = tempfile::tempfile_in(&state.config.data_dir).map_err(ApiError::internal)?;
     let mut out = tokio::io::BufWriter::new(tokio::fs::File::from_std(file));

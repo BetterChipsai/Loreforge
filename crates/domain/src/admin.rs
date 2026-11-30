@@ -143,9 +143,54 @@ pub struct UpdateStatusView {
     /// A newer release that the last successful check found and verified.
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub available: Option<UpdateAvailableView>,
+    /// The install running now, until the server restarts into the new version or the install
+    /// stops.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub job: Option<UpdateJobView>,
     /// How the last update ended, until the next one.
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub last_result: Option<UpdateResultView>,
+}
+
+/// An install in progress (ADR-141).
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
+#[cfg_attr(feature = "openapi", derive(utoipa::ToSchema))]
+#[serde(rename_all = "camelCase")]
+pub struct UpdateJobView {
+    /// The version being installed.
+    pub version: String,
+    pub step: UpdateJobStep,
+    /// While downloading: the bytes received so far.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub done_bytes: Option<u64>,
+    /// While downloading: the size of the download.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub total_bytes: Option<u64>,
+    /// Unix ms.
+    pub started_at: i64,
+}
+
+/// What an install is doing, in the order it does it.
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize, Deserialize)]
+#[cfg_attr(feature = "openapi", derive(utoipa::ToSchema))]
+#[serde(rename_all = "camelCase")]
+pub enum UpdateJobStep {
+    /// Asking GitHub again whether the release is still the latest, and checking its signature
+    /// and the free space.
+    Check,
+    /// Downloading the release's binary.
+    Download,
+    /// Unpacking the binary and checking it against the signed release.
+    Verify,
+    /// The new version opens a copy of the database and reads every page and map.
+    Test,
+    /// Making a backup of the whole instance.
+    Backup,
+    /// Waiting for map images that are being processed.
+    Settle,
+    /// Waiting for requests to finish, keeping a copy of the database for a rollback, and
+    /// restarting into the new version.
+    Restart,
 }
 
 /// Whether this server can install an update at all, and if not, why.
@@ -165,6 +210,8 @@ pub struct UpdateInstallView {
 pub enum UpdateInstallReason {
     /// No release is built for this platform (only Linux on x86-64 and ARM64, as in the image).
     Platform,
+    /// `UPDATE_CHECK=off`: an install asks GitHub too, so none is made.
+    ChecksOff,
     /// This build trusts no release key, so no release can be verified.
     NoKey,
     /// `DATA_DIR` is mounted so that it can't hold programs (`noexec`).

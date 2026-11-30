@@ -28,7 +28,7 @@ use std::time::Instant;
 use loreforge_domain::accounts::Role;
 use loreforge_domain::pages::project_content;
 use loreforge_domain::viewer::Viewer;
-use serde::Serialize;
+use serde::{Deserialize, Serialize};
 use sqlx::sqlite::SqliteConnectOptions;
 use sqlx::{ConnectOptions, Connection};
 use uuid::Uuid;
@@ -127,8 +127,9 @@ fn unreadable(what: &'static str, id: Uuid, err: &ApiError) {
     tracing::warn!(%id, what, ?err, "the preflight can't read this");
 }
 
-/// What `loreforge preflight` prints, as one JSON line.
-#[derive(Debug, Clone, PartialEq, Eq, Serialize)]
+/// What `loreforge preflight` prints, as one JSON line; and what the install reads from the new
+/// version's (fields a later version adds are ignored).
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
 #[serde(rename_all = "camelCase")]
 pub struct Report {
     pub ok: bool,
@@ -136,7 +137,7 @@ pub struct Report {
     pub migrations: Option<u64>,
     pub unreadable: Option<u64>,
     pub elapsed_ms: Option<u64>,
-    #[serde(skip_serializing_if = "Option::is_none")]
+    #[serde(default, skip_serializing_if = "Option::is_none")]
     pub error: Option<String>,
 }
 

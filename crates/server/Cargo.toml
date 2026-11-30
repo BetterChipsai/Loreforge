@@ -60,6 +60,7 @@ rustls.workspace = true
 webpki-roots.workspace = true
 minisign-verify.workspace = true
 semver.workspace = true
+flate2.workspace = true
 
 [target.'cfg(unix)'.dependencies]
 rustix.workspace = true

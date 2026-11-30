@@ -294,7 +294,7 @@
             }
           },
           "409": {
-            "description": "Another backup or export is being prepared.",
+            "description": "Another backup or export is being prepared (`download_in_progress`), or an update is being installed (`update_in_progress`).",
             "content": {
               "application/json": {
                 "schema": {
@@ -372,7 +372,7 @@
             }
           },
           "409": {
-            "description": "Another backup or export is being prepared.",
+            "description": "Another backup or export is being prepared (`download_in_progress`), or an update is being installed (`update_in_progress`).",
             "content": {
               "application/json": {
                 "schema": {
@@ -617,6 +617,164 @@
           },
           "503": {
             "description": "GitHub couldn't be reached, or answered with an error.",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorEnvelope"
+                }
+              }
+            }
+          }
+        },
+        "security": [
+          {
+            "session": []
+          }
+        ]
+      }
+    },
+    "/api/v1/admin/updates/install": {
+      "post": {
+        "tags": [
+          "admin"
+        ],
+        "summary": "Starts installing a newer release (DM only). Before it answers, GitHub is asked as a check asks\n(or a check less than a minute old answers) and the release's signed manifest is verified in\nthe server, never taken from what it remembers: it must still be the latest release,\ninstallable here, with enough free disk space. Then the install runs in the background (`job`\nin the answer, `getUpdateStatus` while it runs): download, check against the signature, a test\nof the new version on a copy of the database, a backup, and a restart into the new version,\nwhich the server rolls back by itself if it doesn't start (ADR-141). The wiki is offline for\nabout a minute during the restart.",
+        "operationId": "installUpdate",
+        "parameters": [
+          {
+            "name": "X-View-As",
+            "in": "header",
+            "description": "DMs only: the id of an active player to view the wiki as. Requests become read-only.",
+            "required": false,
+            "schema": {
+              "type": "string",
+              "format": "uuid"
+            }
+          }
+        ],
+        "requestBody": {
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/InstallUpdateRequest"
+              }
+            }
+          },
+          "required": true
+        },
+        "responses": {
+          "202": {
+            "description": "The install runs; what is known about updates now.",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/UpdateStatusView"
+                }
+              }
+            }
+          },
+          "400": {
+            "description": "The request body is not valid JSON. Also: `X-View-As` was sent by someone who isn't a DM, or doesn't name an active player.",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorEnvelope"
+                }
+              }
+            }
+          },
+          "401": {
+            "description": "Not signed in.",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorEnvelope"
+                }
+              }
+            }
+          },
+          "403": {
+            "description": "Only DMs administer the instance. Also: The request did not come from this site (its Origin doesn't match PUBLIC_URL), or a DM viewing as a player tried to change something (view-as is read-only).",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorEnvelope"
+                }
+              }
+            }
+          },
+          "409": {
+            "description": "Update checks are off (`update_checks_off`), this server can't install updates in the app (`update_not_supported`), an install, backup or export runs (`update_in_progress`, `download_in_progress`), the server isn't running the update it installed last and needs a restart first (`update_restart_needed`), the version is no longer the latest release (`update_stale`), or the release needs a new image (`update_needs_image`).",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorEnvelope"
+                }
+              }
+            }
+          },
+          "413": {
+            "description": "The request body is too large.",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorEnvelope"
+                }
+              }
+            }
+          },
+          "415": {
+            "description": "The request body is not JSON.",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorEnvelope"
+                }
+              }
+            }
+          },
+          "422": {
+            "description": "The body has no valid release version like 1.2.3 (`invalid_body`, with `field` `version` when the version is there but isn't one).",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorEnvelope"
+                }
+              }
+            }
+          },
+          "429": {
+            "description": "GitHub refused: too many requests from this server's address. `Retry-After` says when to try again.",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorEnvelope"
+                }
+              }
+            }
+          },
+          "502": {
+            "description": "The release's signed manifest is missing or doesn't verify.",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorEnvelope"
+                }
+              }
+            }
+          },
+          "503": {
+            "description": "GitHub couldn't be reached, or answered with an error.",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorEnvelope"
+                }
+              }
+            }
+          },
+          "507": {
+            "description": "There isn't enough free disk space in the data directory for the install.",
             "content": {
               "application/json": {
                 "schema": {
@@ -9724,6 +9882,12 @@
               "download_in_progress",
               "update_checks_off",
               "update_unverified",
+              "update_not_supported",
+              "update_in_progress",
+              "update_stale",
+              "update_restart_needed",
+              "update_needs_image",
+              "update_no_space",
               "view_as_not_allowed",
               "view_as_invalid",
               "view_as_read_only"
@@ -10208,6 +10372,20 @@
                 "$ref": "#/components/schemas/DateParts"
               }
             ]
+          }
+        },
+        "additionalProperties": false
+      },
+      "InstallUpdateRequest": {
+        "type": "object",
+        "description": "The release to install.",
+        "required": [
+          "version"
+        ],
+        "properties": {
+          "version": {
+            "type": "string",
+            "description": "The newer release a check found (`available.version`), like `1.2.3`."
           }
         },
         "additionalProperties": false
@@ -13482,6 +13660,7 @@
         "description": "Why this server can't install updates in the app.",
         "enum": [
           "platform",
+          "checksOff",
           "noKey",
           "noexec"
         ]
@@ -13505,6 +13684,60 @@
                 "$ref": "#/components/schemas/UpdateInstallReason"
               }
             ]
+          }
+        }
+      },
+      "UpdateJobStep": {
+        "type": "string",
+        "description": "What an install is doing, in the order it does it.",
+        "enum": [
+          "check",
+          "download",
+          "verify",
+          "test",
+          "backup",
+          "settle",
+          "restart"
+        ]
+      },
+      "UpdateJobView": {
+        "type": "object",
+        "description": "An install in progress (ADR-141).",
+        "required": [
+          "version",
+          "step",
+          "startedAt"
+        ],
+        "properties": {
+          "version": {
+            "type": "string",
+            "description": "The version being installed."
+          },
+          "step": {
+            "$ref": "#/components/schemas/UpdateJobStep"
+          },
+          "doneBytes": {
+            "type": [
+              "integer",
+              "null"
+            ],
+            "format": "int64",
+            "description": "While downloading: the bytes received so far.",
+            "minimum": 0
+          },
+          "totalBytes": {
+            "type": [
+              "integer",
+              "null"
+            ],
+            "format": "int64",
+            "description": "While downloading: the size of the download.",
+            "minimum": 0
+          },
+          "startedAt": {
+            "type": "integer",
+            "format": "int64",
+            "description": "Unix ms."
           }
         }
       },
@@ -14088,6 +14321,17 @@
               {
                 "$ref": "#/components/schemas/UpdateAvailableView",
                 "description": "A newer release that the last successful check found and verified."
+              }
+            ]
+          },
+          "job": {
+            "oneOf": [
+              {
+                "type": "null"
+              },
+              {
+                "$ref": "#/components/schemas/UpdateJobView",
+                "description": "The install running now, until the server restarts into the new version or the install\nstops."
               }
             ]
           },

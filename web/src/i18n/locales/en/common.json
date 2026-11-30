@@ -382,7 +382,13 @@
     "map_image_interrupted": "Processing this image was cut off twice, for example because the server ran out of memory. Try a smaller image.",
     "download_in_progress": "A backup or export is already being prepared. Try again when it has finished.",
     "update_checks_off": "Update checks are turned off on this server. To allow them, set UPDATE_CHECK to manual or daily and restart.",
-    "update_unverified": "A newer release was found, but its signature could not be verified, so it isn’t offered. Try again later, or update the image by hand."
+    "update_unverified": "A newer release was found, but its signature could not be verified, so it isn’t offered. Try again later, or update the image by hand.",
+    "update_not_supported": "This server can’t install updates in the app. Update the image instead, as the README describes.",
+    "update_in_progress": "An update is being installed. Try again when it has finished.",
+    "update_stale": "This version is no longer the latest release. Check for updates again.",
+    "update_restart_needed": "The server isn’t running the update it installed last. Restart it, then try again.",
+    "update_needs_image": "This release can’t be installed in the app: it needs a new image. Update the image instead.",
+    "update_no_space": "There isn’t enough free disk space for the update. Free some space in the data directory and try again."
   },
   "universe": {
     "openHome": "Open the home page: {{title}}",

@@ -390,14 +390,15 @@ fn by_rule(property: &str, sections: &BTreeSet<String>) -> Option<&'static str> 
     if matches!(owner, "InstanceView" | "StorageView" | "InstanceCounts") {
         return Some(DM_ONLY_OPERATION);
     }
-    // The update status (ADR-139): only `getUpdateStatus` and `checkForUpdates`, both DM-only,
-    // return it. It holds no world content.
+    // The update status (ADR-139, ADR-141): only `getUpdateStatus`, `checkForUpdates` and
+    // `installUpdate`, all DM-only, return it. It holds no world content.
     if matches!(
         owner,
         "UpdateStatusView"
             | "UpdateInstallView"
             | "UpdateLastCheckView"
             | "UpdateAvailableView"
+            | "UpdateJobView"
             | "UpdateResultView"
     ) {
         return Some(DM_ONLY_OPERATION);

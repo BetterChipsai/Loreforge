@@ -19,7 +19,10 @@
 //! - [`command_lock`]: `DATA_DIR/.cli.lock`, which keeps commands that have the database open and a
 //!   rollback apart (ADR-141).
 //! - [`status`]: `updates/status.json`, what the server remembers for DMs.
+//! - [`apply`]: the install job, from a DM's "Install update" to the restart into the new version
+//!   (ADR-141).
 
+pub mod apply;
 pub mod command_lock;
 pub mod github;
 pub mod keys;
@@ -38,18 +41,22 @@ pub(crate) mod test_support;
 
 use std::io;
 use std::path::Path;
+use std::sync::atomic::{AtomicU64, Ordering};
 use std::sync::{Arc, Mutex, MutexGuard};
 use std::time::{Duration, Instant};
 
 use futures_util::FutureExt;
 use futures_util::future::{BoxFuture, Shared};
 use loreforge_domain::admin::{
-    UpdateAvailableView, UpdateBlocker, UpdateCheckMode, UpdateCheckOutcome, UpdateInstallReason,
-    UpdateInstallView, UpdateLastCheckView, UpdateResultKind, UpdateResultView, UpdateStatusView,
-    UpdateVariant,
+    StorageView, UpdateAvailableView, UpdateBlocker, UpdateCheckMode, UpdateCheckOutcome,
+    UpdateInstallReason, UpdateInstallView, UpdateJobView, UpdateLastCheckView, UpdateResultKind,
+    UpdateResultView, UpdateStatusView, UpdateVariant,
 };
 use semver::Version;
+use tokio::sync::{OwnedSemaphorePermit, Semaphore};
+use tokio_util::sync::CancellationToken;
 
+use self::apply::{JobLimits, Prepared};
 use self::github::{CheckError, Checked, Found, ReleaseSource, Remember};
 use self::layout::Layout;
 use self::manifest::{Blocked, Host, Manifest};
@@ -68,6 +75,9 @@ pub const DAILY_INTERVAL_MS: i64 = DAY_MS;
 pub const DAILY_JITTER_MS: i64 = 60 * MINUTE_MS;
 /// The first daily check after it is turned on waits at least this long after the server starts.
 pub const FIRST_DAILY_DELAY_MS: i64 = 10 * MINUTE_MS;
+/// How long a measure of what `DATA_DIR` holds is used for the space an install needs: walking
+/// `assets/` and `maps/` stats every map tile, and DMs' pages poll the status during an install.
+pub const STORAGE_FRESH: Duration = Duration::from_secs(60);
 
 /// Why a check of GitHub gave nothing.
 #[derive(Debug, Clone, PartialEq, Eq, thiserror::Error)]
@@ -91,6 +101,9 @@ pub enum CheckFailed {
 /// - **The daily check** ([`Updates::daily_tick`], with `UPDATE_CHECK=daily`) runs a day and up
 ///   to an hour after the last check, at a time also kept in `status.json`.
 /// - **What DMs see** ([`Updates::status_view`]) never contacts GitHub.
+/// - **An install** ([`apply::install`]) runs as a job in the background, whose progress is kept
+///   here, and hands its result to `serve` ([`Updates::restart_requested`],
+///   [`Updates::take_prepared`]), which stops serving and commits it.
 #[derive(Debug, Clone)]
 pub struct Updates {
     inner: Arc<Inner>,
@@ -106,6 +119,39 @@ struct Inner {
     writing: Mutex<()>,
     /// When the daily check is due next, once known.
     next_daily: Mutex<Option<i64>>,
+    /// The install that runs, as DMs see it, with the `admin_downloads` permit it holds: one lock
+    /// for both, so whoever finds the permit taken can tell whether an install holds it.
+    job: Mutex<Option<Job>>,
+    /// The id the next install's job gets.
+    next_job: AtomicU64,
+    /// What `DATA_DIR` held when last measured, and when ([`STORAGE_FRESH`]).
+    storage: Mutex<Option<(Instant, StorageView)>>,
+    /// Cancelled once an install is ready and the server is to restart into it.
+    restart: CancellationToken,
+    /// The install that is ready, until `serve` takes it.
+    prepared: Mutex<Option<Prepared>>,
+    limits: Mutex<JobLimits>,
+    /// What the file system says of itself, when a test says it instead.
+    disk: Mutex<Option<space::Disk>>,
+}
+
+/// The install that runs: what DMs see of it, and its hold on the `admin_downloads` permit, let go
+/// when it is cleared.
+#[derive(Debug)]
+struct Job {
+    /// Which install's it is: one that ends ends only its own.
+    id: u64,
+    view: UpdateJobView,
+    _permit: OwnedSemaphorePermit,
+}
+
+/// Who holds the `admin_downloads` permit, when it can't be had.
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub enum Busy {
+    /// An update's install.
+    Installing,
+    /// A backup or an export.
+    Downloading,
 }
 
 struct State {
@@ -157,6 +203,13 @@ impl Updates {
                 }),
                 writing: Mutex::new(()),
                 next_daily: Mutex::new(None),
+                job: Mutex::new(None),
+                next_job: AtomicU64::new(0),
+                storage: Mutex::new(None),
+                restart: CancellationToken::new(),
+                prepared: Mutex::new(None),
+                limits: Mutex::new(JobLimits::DEFAULT),
+                disk: Mutex::new(None),
             }),
         }
     }
@@ -185,6 +238,131 @@ impl Updates {
     /// The source checks go to.
     pub fn source(&self) -> Arc<ReleaseSource> {
         Arc::clone(&self.state().source)
+    }
+
+    /// How long an install's slow steps may take ([`JobLimits::DEFAULT`] unless a test changes
+    /// them).
+    pub fn job_limits(&self) -> JobLimits {
+        *lock(&self.inner.limits)
+    }
+
+    pub fn set_job_limits(&self, limits: JobLimits) {
+        *lock(&self.inner.limits) = limits;
+    }
+
+    /// What the file system of `DATA_DIR` says about its free space ([`space::disk`]).
+    pub fn disk(&self) -> space::Disk {
+        match *lock(&self.inner.disk) {
+            Some(disk) => disk,
+            None => space::disk(self.inner.layout.data_dir()),
+        }
+    }
+
+    /// Says `disk` instead of asking the file system, or asks it again with `None` (tests).
+    pub fn set_disk(&self, disk: Option<space::Disk>) {
+        *lock(&self.inner.disk) = disk;
+    }
+
+    /// The install that runs, if one does.
+    pub fn job(&self) -> Option<UpdateJobView> {
+        lock(&self.inner.job).as_ref().map(|job| job.view.clone())
+    }
+
+    /// Whether an install runs: it holds the `admin_downloads` permit, so a backup, an export or
+    /// another install that can't have it answers `update_in_progress`.
+    pub fn installing(&self) -> bool {
+        lock(&self.inner.job).is_some()
+    }
+
+    /// The `admin_downloads` permit for a backup or an export, or who holds it: asked under the
+    /// lock an install takes and lets go of the permit under, so the answer is never a backup's
+    /// while an install holds it, nor the other way round.
+    pub fn take_download_permit(&self, downloads: &Arc<Semaphore>) -> Result<OwnedSemaphorePermit, Busy> {
+        let job = lock(&self.inner.job);
+        Arc::clone(downloads).try_acquire_owned().map_err(|_| {
+            if job.is_some() {
+                Busy::Installing
+            } else {
+                Busy::Downloading
+            }
+        })
+    }
+
+    /// Starts an install's job, `view`, with the `admin_downloads` permit, or says who holds it. The
+    /// job's id, which ends it.
+    fn begin_job(&self, downloads: &Arc<Semaphore>, view: UpdateJobView) -> Result<u64, Busy> {
+        let mut job = lock(&self.inner.job);
+        let permit = Arc::clone(downloads).try_acquire_owned().map_err(|_| {
+            if job.is_some() {
+                Busy::Installing
+            } else {
+                Busy::Downloading
+            }
+        })?;
+        let id = self.inner.next_job.fetch_add(1, Ordering::Relaxed);
+        *job = Some(Job {
+            id,
+            view,
+            _permit: permit,
+        });
+        Ok(id)
+    }
+
+    /// Ends the install's job `id`, letting go of its permit; never another install's.
+    fn end_job(&self, id: u64) {
+        lock(&self.inner.job).take_if(|job| job.id == id);
+    }
+
+    /// Changes what DMs see of the install's job `id`, while it runs.
+    fn change_job(&self, id: u64, change: impl FnOnce(&mut UpdateJobView)) {
+        if let Some(job) = lock(&self.inner.job).as_mut().filter(|job| job.id == id) {
+            change(&mut job.view);
+        }
+    }
+
+    /// What `DATA_DIR` holds ([`crate::backup::storage`]), measured again once [`STORAGE_FRESH`] has
+    /// passed, but never while an install runs: it measured when it started, and its own files
+    /// don't count.
+    fn storage(&self) -> StorageView {
+        if let Some((at, storage)) = lock(&self.inner.storage).as_ref()
+            && (at.elapsed() < STORAGE_FRESH || self.installing())
+        {
+            return *storage;
+        }
+        self.measure_storage()
+    }
+
+    /// What `DATA_DIR` holds, measured now.
+    fn measure_storage(&self) -> StorageView {
+        let storage = crate::backup::storage(self.inner.layout.data_dir());
+        *lock(&self.inner.storage) = Some((Instant::now(), storage));
+        storage
+    }
+
+    /// Completes once an install is ready and the server is to restart into it: `serve` then stops
+    /// accepting connections, drains, and commits it ([`Updates::take_prepared`]).
+    pub fn restart_requested(&self) -> impl Future<Output = ()> + Send + 'static {
+        self.inner.restart.clone().cancelled_owned()
+    }
+
+    /// The install that is ready, once [`Updates::restart_requested`] completed.
+    pub fn take_prepared(&self) -> Option<Prepared> {
+        lock(&self.inner.prepared).take()
+    }
+
+    fn request_restart(&self, prepared: Prepared) {
+        *lock(&self.inner.prepared) = Some(prepared);
+        self.inner.restart.cancel();
+    }
+
+    /// What an install goes by: what a check of GitHub finds, its manifest verified in this
+    /// process, never what `status.json` remembers. Like any check it shares the one under way,
+    /// takes the last one's result when that ended less than [`MIN_CHECK_INTERVAL`] ago, and asks
+    /// nothing while a rate limit lasts, so installs tried again and again cost GitHub no more
+    /// than checks do; otherwise it asks GitHub, and what it finds is remembered like a check's,
+    /// so a release that is no longer the latest shows the one that is.
+    async fn check_for_install(&self) -> Result<Found, CheckError> {
+        self.checked().await
     }
 
     fn state(&self) -> MutexGuard<'_, State> {
@@ -428,11 +606,10 @@ impl Updates {
         let source = self.source();
         let status = self.stored_status();
         let host = Host::this();
-        let data_dir = self.inner.layout.data_dir();
-        let disk = space::disk(data_dir);
+        let disk = self.disk();
         let available = status
             .available
-            .and_then(|available| available_view(available, &host, &source, data_dir, &disk));
+            .and_then(|available| available_view(available, &host, &source, || self.storage(), &disk));
         UpdateStatusView {
             current_version: version::current().to_owned(),
             variant: match host.variant {
@@ -440,7 +617,7 @@ impl Updates {
                 manifest::Variant::Rag => UpdateVariant::Rag,
             },
             checks: self.inner.mode,
-            install: install_support(&source, &disk),
+            install: install_support(self.inner.mode, &source, &disk),
             last_check: status.last_check.map(|check| UpdateLastCheckView {
                 at: check.at,
                 outcome: match check.outcome {
@@ -452,6 +629,7 @@ impl Updates {
                 },
             }),
             available,
+            job: self.job(),
             last_result: status.last_result.map(|result| UpdateResultView {
                 kind: match result.kind {
                     ResultKind::Updated => UpdateResultKind::Updated,
@@ -465,6 +643,10 @@ impl Updates {
             }),
         }
     }
+}
+
+fn lock<T>(mutex: &Mutex<T>) -> MutexGuard<'_, T> {
+    mutex.lock().unwrap_or_else(std::sync::PoisonError::into_inner)
 }
 
 /// Ends the check of `generation`, unless the source changed meanwhile: its result counts as the
@@ -546,9 +728,11 @@ fn jitter() -> i64 {
 }
 
 /// Whether this server can install an update in the app at all.
-fn install_support(source: &ReleaseSource, disk: &space::Disk) -> UpdateInstallView {
+fn install_support(mode: UpdateCheckMode, source: &ReleaseSource, disk: &space::Disk) -> UpdateInstallView {
     let reason = if !cfg!(unix) || version::TARGET.is_none() {
         Some(UpdateInstallReason::Platform)
+    } else if mode == UpdateCheckMode::Off {
+        Some(UpdateInstallReason::ChecksOff)
     } else if source.roots().is_empty() {
         Some(UpdateInstallReason::NoKey)
     } else if disk.noexec {
@@ -568,14 +752,14 @@ fn available_view(
     available: Available,
     host: &Host,
     source: &ReleaseSource,
-    data_dir: &Path,
+    storage: impl FnOnce() -> StorageView,
     disk: &space::Disk,
 ) -> Option<UpdateAvailableView> {
     let newer = |version: &Version| version.cmp_precedence(&host.current).is_gt();
     let (manifest, blocked) = match available {
         Available::NewerFormat { version } => {
             let version = manifest::parse_release_version(&version).filter(newer)?;
-            let storage = crate::backup::storage(data_dir);
+            let storage = storage();
             return Some(UpdateAvailableView {
                 version: version.to_string(),
                 published_at: None,
@@ -611,7 +795,7 @@ fn available_view(
         .target
         .and_then(|target| manifest.asset(target, host.variant))
         .map_or((0, 0), |asset| (asset.size, asset.binary_size));
-    let storage = crate::backup::storage(data_dir);
+    let storage = storage();
     Some(UpdateAvailableView {
         version: manifest.version.to_string(),
         published_at: Some(manifest.published_at),
@@ -733,6 +917,98 @@ mod tests {
         );
     }
 
+    fn job(version: &str) -> UpdateJobView {
+        UpdateJobView {
+            version: version.to_owned(),
+            step: loreforge_domain::admin::UpdateJobStep::Check,
+            done_bytes: None,
+            total_bytes: None,
+            started_at: 1,
+        }
+    }
+
+    #[test]
+    fn whoever_finds_the_download_permit_taken_learns_who_holds_it() {
+        let dir = tempfile::tempdir().unwrap();
+        let updates = Updates::with_source(UpdateCheckMode::Manual, dir.path(), ReleaseSource::unreachable());
+        let downloads = Arc::new(Semaphore::new(1));
+
+        // A backup holds it.
+        let backup = updates.take_download_permit(&downloads).unwrap();
+        assert_eq!(
+            updates.begin_job(&downloads, job("9.9.9")),
+            Err(Busy::Downloading)
+        );
+        assert_eq!(
+            updates.take_download_permit(&downloads).err(),
+            Some(Busy::Downloading)
+        );
+        assert!(!updates.installing());
+        drop(backup);
+
+        // An install holds it, from the moment its job shows until it is cleared.
+        let id = updates.begin_job(&downloads, job("9.9.9")).unwrap();
+        assert!(updates.installing());
+        assert_eq!(
+            updates.take_download_permit(&downloads).err(),
+            Some(Busy::Installing)
+        );
+        assert_eq!(
+            updates.begin_job(&downloads, job("9.9.10")),
+            Err(Busy::Installing)
+        );
+        assert_eq!(updates.job().unwrap().version, "9.9.9");
+        updates.end_job(id);
+        assert!(updates.job().is_none());
+        drop(updates.take_download_permit(&downloads).unwrap());
+    }
+
+    #[test]
+    fn an_install_that_ends_ends_only_its_own_job() {
+        let dir = tempfile::tempdir().unwrap();
+        let updates = Updates::with_source(UpdateCheckMode::Manual, dir.path(), ReleaseSource::unreachable());
+        let downloads = Arc::new(Semaphore::new(1));
+        let first = updates.begin_job(&downloads, job("9.9.9")).unwrap();
+        updates.end_job(first);
+        // The next install took the permit at once: the first one ending again, or changing what
+        // DMs see, leaves it alone.
+        let second = updates.begin_job(&downloads, job("9.9.10")).unwrap();
+        assert_ne!(first, second);
+        updates.end_job(first);
+        updates.change_job(first, |job| job.done_bytes = Some(1));
+        assert_eq!(updates.job(), Some(job("9.9.10")));
+        assert_eq!(
+            updates.take_download_permit(&downloads).err(),
+            Some(Busy::Installing)
+        );
+        updates.change_job(second, |job| job.done_bytes = Some(2));
+        assert_eq!(updates.job().unwrap().done_bytes, Some(2));
+        updates.end_job(second);
+        assert!(!updates.installing());
+    }
+
+    #[test]
+    fn what_the_data_directory_holds_is_measured_once_a_minute_and_not_during_an_install() {
+        let dir = tempfile::tempdir().unwrap();
+        let updates = Updates::with_source(UpdateCheckMode::Manual, dir.path(), ReleaseSource::unreachable());
+        let assets = dir.path().join("assets");
+        std::fs::create_dir(&assets).unwrap();
+        std::fs::write(assets.join("a"), [0_u8; 100]).unwrap();
+        assert_eq!(updates.storage().assets_bytes, 100);
+        std::fs::write(assets.join("b"), [0_u8; 50]).unwrap();
+        assert_eq!(updates.storage().assets_bytes, 100, "measured a moment ago");
+        assert_eq!(updates.measure_storage().assets_bytes, 150);
+        // An old measure is taken again, unless an install runs.
+        let old = Instant::now().checked_sub(STORAGE_FRESH * 2).unwrap();
+        lock(&updates.inner.storage).as_mut().unwrap().0 = old;
+        let downloads = Arc::new(Semaphore::new(1));
+        let id = updates.begin_job(&downloads, job("9.9.9")).unwrap();
+        std::fs::write(assets.join("c"), [0_u8; 25]).unwrap();
+        assert_eq!(updates.storage().assets_bytes, 150);
+        updates.end_job(id);
+        assert_eq!(updates.storage().assets_bytes, 175);
+    }
+
     #[test]
     fn a_status_write_leaves_a_lost_launch_state_to_the_launcher() {
         let dir = tempfile::tempdir().unwrap();
@@ -799,7 +1075,7 @@ mod tests {
     }
 
     #[test]
-    fn installs_need_a_platform_a_key_and_a_data_directory_that_runs_programs() {
+    fn installs_need_a_platform_checks_a_key_and_a_data_directory_that_runs_programs() {
         let with_key =
             github::ReleaseSource::serving("http://127.0.0.1:1", test_support::Signer::new().roots())
                 .unwrap();
@@ -807,7 +1083,8 @@ mod tests {
             free_bytes: Some(1),
             noexec: false,
         };
-        let supported = install_support(&with_key, &disk);
+        let manual = UpdateCheckMode::Manual;
+        let supported = install_support(manual, &with_key, &disk);
         if cfg!(unix) && version::TARGET.is_some() {
             assert_eq!(
                 supported,
@@ -817,12 +1094,23 @@ mod tests {
                 }
             );
             assert_eq!(
-                install_support(&ReleaseSource::unreachable(), &disk).reason,
+                install_support(UpdateCheckMode::Daily, &with_key, &disk),
+                supported
+            );
+            assert_eq!(
+                install_support(UpdateCheckMode::Off, &with_key, &disk),
+                UpdateInstallView {
+                    supported: false,
+                    reason: Some(UpdateInstallReason::ChecksOff)
+                }
+            );
+            assert_eq!(
+                install_support(manual, &ReleaseSource::unreachable(), &disk).reason,
                 Some(UpdateInstallReason::NoKey)
             );
             let noexec = space::Disk { noexec: true, ..disk };
             assert_eq!(
-                install_support(&with_key, &noexec).reason,
+                install_support(manual, &with_key, &noexec).reason,
                 Some(UpdateInstallReason::Noexec)
             );
         } else {

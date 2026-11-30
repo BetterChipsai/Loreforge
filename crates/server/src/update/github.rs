@@ -22,6 +22,11 @@
 //! stream ([`Caps`]); no retries; no compression (reqwest is built without it), so a cap is the size
 //! read.
 //!
+//! **Downloads** ([`download`]): an install fetches the binary of the release it installs from the
+//! same place, through the same client: capped at the size its signed manifest lists and hashed
+//! while it streams, with [`DOWNLOAD_READ_TIMEOUT`] for the next bytes and a deadline that grows
+//! with the size ([`download_deadline`]).
+//!
 //! **Proxies:** reqwest, built without its `system-proxy` feature, reads `HTTPS_PROXY` (or
 //! `https_proxy`), `ALL_PROXY` and `NO_PROXY` from the environment when the client is built, the
 //! way curl does, but no operating-system proxy settings. HTTPS goes through the proxy with
@@ -38,8 +43,11 @@ use reqwest::{Client, StatusCode, Url};
 use semver::Version;
 use serde::Deserialize;
 
+use sha2::{Digest, Sha256};
+use tokio::io::AsyncWriteExt;
+
 use super::keys::TrustRoots;
-use super::manifest::{self, ManifestError, VerifiedManifest};
+use super::manifest::{self, Asset, Manifest, ManifestError, VerifiedManifest};
 use super::status::Latest;
 
 /// The repository releases are published in.
@@ -72,6 +80,13 @@ pub const MAX_REDIRECTS: usize = 5;
 pub const CONNECT_TIMEOUT: Duration = Duration::from_secs(10);
 /// How long one request of a check may take, its body included.
 pub const REQUEST_TIMEOUT: Duration = Duration::from_secs(20);
+
+/// How long a download may wait for its next bytes.
+pub const DOWNLOAD_READ_TIMEOUT: Duration = Duration::from_secs(30);
+/// The slowest a download may be on average, in bytes a second ([`download_deadline`]).
+pub const DOWNLOAD_MIN_RATE: u64 = 100 * 1024;
+/// What a download gets on top of its size at [`DOWNLOAD_MIN_RATE`].
+pub const DOWNLOAD_SLACK: Duration = Duration::from_secs(5 * 60);
 
 /// The longest `ETag` remembered.
 const MAX_ETAG_BYTES: usize = 512;
@@ -170,6 +185,8 @@ pub struct ReleaseSource {
     /// Whether the environment's proxy settings apply.
     proxy: bool,
     caps: Caps,
+    /// How long a download may wait for its next bytes ([`DOWNLOAD_READ_TIMEOUT`]).
+    download_read_timeout: Duration,
     roots: TrustRoots,
     client: OnceLock<Result<Client, String>>,
 }
@@ -183,6 +200,7 @@ impl fmt::Debug for ReleaseSource {
             .field("redirects", &self.redirects)
             .field("proxy", &self.proxy)
             .field("caps", &self.caps)
+            .field("download_read_timeout", &self.download_read_timeout)
             .field("roots", &self.roots)
             .finish_non_exhaustive()
     }
@@ -198,6 +216,7 @@ impl ReleaseSource {
             redirects: Redirects::GitHub,
             proxy: true,
             caps: Caps::DEFAULT,
+            download_read_timeout: DOWNLOAD_READ_TIMEOUT,
             roots: TrustRoots::embedded(),
             client: OnceLock::new(),
         }
@@ -228,6 +247,7 @@ impl ReleaseSource {
             redirects: Redirects::Origins(vec![url.origin()]),
             proxy: false,
             caps: Caps::DEFAULT,
+            download_read_timeout: DOWNLOAD_READ_TIMEOUT,
             roots,
             client: OnceLock::new(),
         })
@@ -244,6 +264,13 @@ impl ReleaseSource {
     pub fn with_caps(mut self, caps: Caps) -> Self {
         self.caps = caps;
         self.client = OnceLock::new();
+        self
+    }
+
+    /// The same source with downloads waiting at most `timeout` for their next bytes (tests).
+    #[must_use]
+    pub fn with_download_read_timeout(mut self, timeout: Duration) -> Self {
+        self.download_read_timeout = timeout;
         self
     }
 
@@ -318,13 +345,43 @@ pub enum CheckError {
     Unverified { tag: String, reason: String },
 }
 
+/// A release whose signed manifest verified, with the exact bytes it was verified from: what an
+/// install writes beside the binary as `release.json` and `release.json.minisig`, for the launcher
+/// to verify again before every start.
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub struct SignedRelease {
+    verified: VerifiedManifest,
+    manifest: Vec<u8>,
+    signature: Vec<u8>,
+}
+
+impl SignedRelease {
+    pub fn manifest(&self) -> &Manifest {
+        self.verified.manifest()
+    }
+
+    pub fn verified(&self) -> &VerifiedManifest {
+        &self.verified
+    }
+
+    /// The manifest's bytes, as signed.
+    pub fn manifest_bytes(&self) -> &[u8] {
+        &self.manifest
+    }
+
+    /// The signature's bytes, as published.
+    pub fn signature_bytes(&self) -> &[u8] {
+        &self.signature
+    }
+}
+
 /// What a check found.
 #[derive(Debug, Clone, PartialEq, Eq)]
 pub enum Found {
     /// No release newer than the running version (or none published yet).
     UpToDate,
     /// A newer release whose manifest verified.
-    Available(VerifiedManifest),
+    Available(Box<SignedRelease>),
     /// A newer release whose manifest is authentic but of a format only a newer image reads.
     NewerFormat(Version),
 }
@@ -498,7 +555,11 @@ async fn newer_release(source: &ReleaseSource, current: &Version, tag: &str) -> 
                     verified.manifest().tag
                 )));
             }
-            Ok(Found::Available(verified))
+            Ok(Found::Available(Box::new(SignedRelease {
+                verified,
+                manifest,
+                signature,
+            })))
         }
         // Authentic, but whether it is this release's only its trusted comment says: the tag
         // came from the API, which anyone who can publish a release controls.
@@ -604,6 +665,102 @@ pub fn rate_limit(status: StatusCode, headers: &HeaderMap, now_secs: i64) -> Opt
         .or_else(|| exhausted.then(until_reset).flatten())
         .unwrap_or(DEFAULT_RETRY_SECS);
     Some(wait.clamp(1, MAX_RETRY_SECS))
+}
+
+/// Why a download failed.
+#[derive(Debug, thiserror::Error)]
+pub enum DownloadError {
+    /// It couldn't be fetched: GitHub unreachable or answering with an error, a redirect elsewhere,
+    /// or too slow.
+    #[error("the download couldn't be fetched: {0}")]
+    Unavailable(String),
+    #[error("the download is larger than the release's signed size")]
+    TooLarge,
+    #[error("the download is smaller than the release's signed size")]
+    TooSmall,
+    #[error("the download doesn't match the release's signed SHA-256")]
+    Hash,
+    #[error("the download couldn't be saved: {0}")]
+    Write(#[source] std::io::Error),
+}
+
+impl DownloadError {
+    /// It is not what the release signed: a different file, or one changed on the way.
+    pub fn is_mismatch(&self) -> bool {
+        matches!(self, Self::TooLarge | Self::TooSmall | Self::Hash)
+    }
+}
+
+/// How long the download of `size` bytes may take in all: at [`DOWNLOAD_MIN_RATE`], plus
+/// [`DOWNLOAD_SLACK`].
+pub fn download_deadline(size: u64) -> Duration {
+    DOWNLOAD_SLACK.saturating_add(Duration::from_secs(size.div_ceil(DOWNLOAD_MIN_RATE)))
+}
+
+/// Downloads `asset`'s file of the release tagged `tag` (a tag [`parse_tag`] accepted, from a
+/// verified manifest) into `out`, and syncs it: refused once it would pass the asset's signed
+/// `size` (at once when its length says so), hashed while it streams and refused when it doesn't
+/// have exactly that size and SHA-256. `progress` gets the bytes received so far.
+pub async fn download(
+    source: &ReleaseSource,
+    tag: &str,
+    asset: &Asset,
+    out: &mut tokio::fs::File,
+    mut progress: impl FnMut(u64),
+) -> Result<(), DownloadError> {
+    let client = source
+        .client()
+        .map_err(|err| DownloadError::Unavailable(err.to_string()))?;
+    let unavailable = |err: reqwest::Error| DownloadError::Unavailable(describe(&err));
+    let mut response = client
+        .get(source.download_url(tag, &asset.file))
+        .timeout(download_deadline(asset.size))
+        .send()
+        .await
+        .map_err(unavailable)?;
+    let status = response.status();
+    if status != StatusCode::OK {
+        return Err(DownloadError::Unavailable(format!(
+            "GitHub answered {status} for the release's {}",
+            asset.file
+        )));
+    }
+    if response
+        .content_length()
+        .is_some_and(|length| length > asset.size)
+    {
+        return Err(DownloadError::TooLarge);
+    }
+    let mut hasher = Sha256::new();
+    let mut received: u64 = 0;
+    loop {
+        let chunk = tokio::time::timeout(source.download_read_timeout, response.chunk())
+            .await
+            .map_err(|_| {
+                DownloadError::Unavailable(format!(
+                    "no data for {} seconds",
+                    source.download_read_timeout.as_secs_f64()
+                ))
+            })?
+            .map_err(unavailable)?;
+        let Some(chunk) = chunk else { break };
+        if chunk.len() as u64 > asset.size - received {
+            return Err(DownloadError::TooLarge);
+        }
+        hasher.update(&chunk);
+        out.write_all(&chunk).await.map_err(DownloadError::Write)?;
+        received += chunk.len() as u64;
+        progress(received);
+    }
+    if received != asset.size {
+        return Err(DownloadError::TooSmall);
+    }
+    let digest: [u8; 32] = hasher.finalize().into();
+    if digest != *asset.sha256.as_bytes() {
+        return Err(DownloadError::Hash);
+    }
+    out.flush().await.map_err(DownloadError::Write)?;
+    out.sync_all().await.map_err(DownloadError::Write)
 }
 
 fn unreachable(err: reqwest::Error) -> CheckError {

@@ -23,6 +23,7 @@ use crate::http::ApiError;
 use crate::repo::{resets, sessions, users};
 use crate::serve_lock::{self, Acquired, ServeLockError};
 use crate::services::accounts::{NewAccount, insert_account};
+use crate::update;
 use crate::update::command_lock::{self, CommandLockError};
 use crate::update::launcher::{ENV_LAUNCHED, UPDATE_IN_PROGRESS, is_launched};
 use crate::update::layout::Layout;
@@ -66,8 +67,17 @@ impl From<loreforge_domain::accounts::AccountInputError> for CommandError {
     }
 }
 
-/// `loreforge serve`: runs the HTTP server until SIGTERM or Ctrl+C. Requests in flight then get
-/// [`DRAIN_TIMEOUT`] to finish.
+/// How `serve` ended without an error.
+#[derive(Debug)]
+pub enum Served {
+    /// Stopped by SIGTERM or Ctrl+C.
+    Stopped,
+    /// Stopped to restart: `main` execs the image's binary again ([`update::apply::Restart`]).
+    Restart(update::apply::Restart),
+}
+
+/// `loreforge serve`: runs the HTTP server until SIGTERM or Ctrl+C, or until an update's install
+/// asks to restart. Requests in flight then get [`DRAIN_TIMEOUT`] to finish.
 ///
 /// `lock` is this process's hold on `DATA_DIR/.serve.lock` ([`serve_lock`]), taken before the
 /// database is opened (and before the update launcher looked at `DATA_DIR`), so a second server on
@@ -78,7 +88,14 @@ impl From<loreforge_domain::accounts::AccountInputError> for CommandError {
 /// and confirms before the server accepts a connection. Any other server refuses to start while a
 /// trial is pending ([`trial::ensure_no_trial`]). Every start tidies `DATA_DIR/updates` once the
 /// database is open ([`trial::reconcile`]).
-pub async fn serve(config: Config, lock: &Acquired) -> Result<(), CommandError> {
+///
+/// An install that is ready ([`update::apply`]) stops the server the way a signal does; then, with
+/// requests drained and the background work stopped, the install takes its rollback snapshot on
+/// the writer connection and commits, and `serve` returns [`Served::Restart`]. A signal that comes
+/// first gives the install up instead, and so does one that comes before the commit, also while
+/// the snapshot is taken; one that comes after it stops the server rather than restarting it
+/// ([`update::apply::finish`], and `main` once the runtime has shut down).
+pub async fn serve(config: Config, lock: &Acquired) -> Result<Served, CommandError> {
     let trial = Trial::begin(&config.data_dir)?;
     trial::ensure_no_trial(
         &Layout::new(&config.data_dir),
@@ -139,30 +156,68 @@ pub async fn serve(config: Config, lock: &Acquired) -> Result<(), CommandError> 
     if let Err(err) = crate::maps::resume(&state).await {
         tracing::warn!(code = err.code(), "could not resume map image processing");
     }
+    let updates = state.updates.clone();
     spawn_housekeeping(state);
     // The address actually bound: with port 0 the system picks the port.
     let addr = listener.local_addr().unwrap_or(bind_addr);
     tracing::info!(%addr, url = %public_url, "listening");
 
+    // SIGTERM or Ctrl+C, listened for until the process ends: one that comes once a restart is
+    // under way is still a stop asked for (tokio never gives a signal back to its default).
+    let stop_asked = CancellationToken::new();
+    tokio::spawn({
+        let stop_asked = stop_asked.clone();
+        async move {
+            shutdown_signal().await;
+            stop_asked.cancel();
+        }
+    });
     let signal = shutdown.clone();
+    let restart = updates.restart_requested();
+    let (stopped_by, cause) = tokio::sync::oneshot::channel();
     let result = serve_until(
         listener,
         app,
-        async move {
-            shutdown_signal().await;
-            tracing::info!("shutting down");
-            signal.cancel();
+        {
+            let stop_asked = stop_asked.clone();
+            async move {
+                let to_restart = tokio::select! {
+                    biased;
+                    () = stop_asked.cancelled() => {
+                        tracing::info!("shutting down");
+                        false
+                    }
+                    () = restart => {
+                        tracing::info!("restarting to install the update");
+                        true
+                    }
+                };
+                signal.cancel();
+                let _ = stopped_by.send(to_restart);
+            }
         },
         DRAIN_TIMEOUT,
     )
     .await;
 
     shutdown.cancel();
+    if let Some(prepared) = updates.take_prepared() {
+        if result.is_ok() && matches!(cause.await, Ok(true)) {
+            return Ok(match update::apply::finish(prepared, &db, &stop_asked).await {
+                update::apply::Ending::Restart(restart) => Served::Restart(restart),
+                update::apply::Ending::Stop => {
+                    tracing::info!("shutting down");
+                    Served::Stopped
+                }
+            });
+        }
+        prepared.abandon().await;
+    }
     if tokio::time::timeout(DB_CLOSE_TIMEOUT, db.close()).await.is_err() {
         // A request the drain stopped waiting for still holds a connection: it ends with the process.
         tracing::warn!("database connections were still in use at shutdown");
     }
-    result.map(drop).map_err(CommandError::Serve)
+    result.map(|_| Served::Stopped).map_err(CommandError::Serve)
 }
 
 /// Tidies `DATA_DIR/updates` ([`trial::reconcile`]). A failure only gets a warning: the server
@@ -183,8 +238,31 @@ fn reconcile_updates(data_dir: &std::path::Path) {
             "the update was rolled back to the version before it"
         );
     }
-    if let Some(version) = done.dropped {
-        tracing::info!(%version, "no longer starting the installed update, which this version replaces");
+    if let Some(dropped) = done.dropped {
+        let version = dropped.version;
+        match dropped.why {
+            trial::DropReason::Replaced => tracing::info!(
+                %version,
+                "no longer starting the installed update, which this version replaces"
+            ),
+            trial::DropReason::Unverified(problem) => tracing::warn!(
+                %version,
+                %problem,
+                "no longer starting the installed update, which doesn't verify; this version runs instead"
+            ),
+        }
+    }
+    if let Some(job) = done.job {
+        match job.kind {
+            crate::update::status::ResultKind::Updated => tracing::info!(
+                version = %job.to,
+                "the update installed before the last stop is done"
+            ),
+            _ => tracing::warn!(
+                version = %job.to,
+                "the server stopped while it installed the update; it was not installed"
+            ),
+        }
     }
     if let Some((version, problem)) = done.unread {
         tracing::warn!(%version, %problem, "the installed update couldn't be read; the next start tries it again");

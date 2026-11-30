@@ -25,7 +25,7 @@ tower-http = { version = "0.7.1", features = [
     "catch-panic",
     "sensitive-headers",
 ] }
-tokio = { version = "1.53.1", features = ["rt-multi-thread", "macros", "net", "signal", "fs", "sync", "time", "io-util"] }
+tokio = { version = "1.53.1", features = ["rt-multi-thread", "macros", "net", "signal", "fs", "sync", "time", "io-util", "process"] }
 tokio-util = "0.7"
 futures-util = "0.3"
 utoipa = { version = "5.5.0", features = ["axum_extras", "uuid", "time", "preserve_order"] }
@@ -83,6 +83,9 @@ rcgen = { version = "0.14.10", default-features = false, features = ["crypto", "
 # (legacy signatures refused), and release versions compared as SemVer.
 minisign-verify = "0.3.0"
 semver = "1.0.28"
+# Unpacking an update's binary (ADR-141): gzip in pure Rust, already in the tree through the PNG
+# encoder and tower-http's compression.
+flate2 = { version = "1.1.10", default-features = false, features = ["rust_backend"] }
 # Signing release manifests: tests with throwaway keys, and later the release tooling.
 minisign = "0.10.0"
 # Tests only: a legacy (not prehashed) minisign signature, which the minisign crate no longer makes.

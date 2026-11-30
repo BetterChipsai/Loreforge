@@ -382,7 +382,13 @@
     "map_image_interrupted": "Die Verarbeitung dieses Bildes wurde zweimal abgebrochen, etwa weil dem Server der Speicher ausging. Versuche es mit einem kleineren Bild.",
     "download_in_progress": "Es wird schon eine Sicherung oder ein Export vorbereitet. Versuche es noch einmal, wenn sie fertig ist.",
     "update_checks_off": "Die Suche nach Updates ist auf diesem Server ausgeschaltet. Um sie zu erlauben, setze UPDATE_CHECK auf manual oder daily und starte neu.",
-    "update_unverified": "Eine neuere Version wurde gefunden, aber ihre Signatur ließ sich nicht prüfen, deshalb wird sie nicht angeboten. Versuche es später noch einmal oder aktualisiere das Image von Hand."
+    "update_unverified": "Eine neuere Version wurde gefunden, aber ihre Signatur ließ sich nicht prüfen, deshalb wird sie nicht angeboten. Versuche es später noch einmal oder aktualisiere das Image von Hand.",
+    "update_not_supported": "Dieser Server kann Updates nicht in der App installieren. Aktualisiere stattdessen das Image, wie es die README beschreibt.",
+    "update_in_progress": "Gerade wird ein Update installiert. Versuche es noch einmal, wenn es fertig ist.",
+    "update_stale": "Diese Version ist nicht mehr die neueste. Suche noch einmal nach Updates.",
+    "update_restart_needed": "Der Server läuft nicht mit dem Update, das er zuletzt installiert hat. Starte ihn neu und versuche es dann noch einmal.",
+    "update_needs_image": "Diese Version lässt sich nicht in der App installieren: Sie braucht ein neues Image. Aktualisiere stattdessen das Image.",
+    "update_no_space": "Für das Update ist nicht genug Speicherplatz frei. Schaffe Platz im Datenverzeichnis und versuche es noch einmal."
   },
   "universe": {
     "openHome": "Startseite öffnen: {{title}}",

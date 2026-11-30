@@ -300,6 +300,45 @@ fn launched_env_with(
         .env(ENV_DEV_VERSION, version.to_string());
 }
 
+/// The restart after an install (ADR-141): replaces this process with the image's binary, the
+/// launcher (`LOREFORGE_LAUNCHER` when a launcher started this process, else this binary), with
+/// the arguments `args` and `argv[0]` this process started with and the launcher's environment
+/// ([`restore_launcher_env`]), stdout and stderr flushed first. It decides again, and starts the
+/// trial the install committed, or the version that ran. Whatever this process holds (the serve
+/// lock, `.cli.lock`) is close-on-exec and let go by the exec. Returns only when the exec failed.
+#[cfg(unix)]
+pub fn restart(arg0: Option<&std::ffi::OsStr>, args: &[OsString]) -> std::io::Error {
+    use std::os::unix::process::CommandExt;
+
+    let launched = launcher::is_launched(std::env::var_os(ENV_LAUNCHED).as_deref());
+    let program = std::env::var_os(ENV_LAUNCHER)
+        .filter(|path| launched && !path.is_empty())
+        .map(std::path::PathBuf::from)
+        .map_or_else(std::env::current_exe, Ok);
+    let program = match program {
+        Ok(program) => program,
+        Err(err) => return err,
+    };
+    let mut command = Command::new(program);
+    command.args(args);
+    if let Some(arg0) = arg0 {
+        command.arg0(arg0);
+    }
+    restore_launcher_env(&mut command);
+    let _ = std::io::stdout().flush();
+    let _ = std::io::stderr().flush();
+    command.exec()
+}
+
+/// Nothing is installed in the app elsewhere than on unix, so nothing restarts into an update.
+#[cfg(not(unix))]
+pub fn restart(_arg0: Option<&std::ffi::OsStr>, _args: &[OsString]) -> std::io::Error {
+    std::io::Error::new(
+        std::io::ErrorKind::Unsupported,
+        "restarting into an update is only supported on unix",
+    )
+}
+
 /// Undoes [`launched_env`] on `command`, which starts the launcher (`LOREFORGE_LAUNCHER`) again,
 /// as a restart after an install does: the launcher must decide as the image's binary, with its
 /// own version.

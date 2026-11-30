@@ -27,7 +27,8 @@
 //! - A rollback under way is a `rolledBack` of the pending trial itself (its version, and `to` its
 //!   `from`), recorded with the trial's attempts used up ([`LaunchState::rollback_under_way`]):
 //!   only the launcher goes on from there. So a new trial is written with no `rolledBack`, which a
-//!   server start has shown to DMs and cleared by then anyway.
+//!   server start has shown to DMs and cleared by then: an install doesn't start while one is
+//!   there.
 //! - The launcher takes a snapshot in a release's directory beside a lost state for a trial cut
 //!   short, and restores it. So `launch.json` is written before anything else is put in
 //!   `updates/` ([`init`]), and only a lost file can leave a snapshot without one. A state lost
