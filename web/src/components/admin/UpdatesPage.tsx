@@ -19,6 +19,7 @@ import {
   updateStatusQuery,
 } from '@/api/updates'
 import { useViewerScope } from '@/api/viewer'
+import { versionWatch } from '@/app/versionWatch'
 import { Alert } from '@/components/ui/alert'
 import { Button } from '@/components/ui/button'
 import { ConfirmDialog } from '@/components/ui/dialog'
@@ -140,15 +141,32 @@ export function UpdatesPage() {
   const restarting = Boolean(job) && status.isError
   const updateError = useUpdateError(view?.install.reason)
 
-  // How the install this page saw ended, decided when the server answers without it.
+  // How the install this page saw ended, decided when the server answers without it. While it
+  // follows one, the app's "was updated" banner stays hidden: this page reloads by itself once the
+  // server is back, and keeps it hidden from then on.
   const seen = useRef<SeenJob | null>(null)
   const reloaded = useRef(false)
+  const bannerHold = useRef<(() => void) | null>(null)
   useEffect(() => {
     if (status.isError) {
-      if (seen.current) seen.current.wentAway = true
+      const followed = seen.current
+      if (!followed) return
+      followed.wentAway = true
+      // Another version answered, though not with a status this page can read (a later release
+      // may have moved or refused it): the server is back, on that version.
+      const answered = versionWatch.answered()
+      if (answered && answered !== followed.from && !reloaded.current) {
+        reloaded.current = true
+        reloadPage()
+      }
       return
     }
-    if (!view) return
+    if (!view) {
+      // The page follows nothing while it shows nothing (under view-as, say): the banner may tell.
+      bannerHold.current?.()
+      bannerHold.current = null
+      return
+    }
     if (view.job) {
       const before = seen.current
       seen.current = {
@@ -156,6 +174,7 @@ export function UpdatesPage() {
         startedAt: view.job.startedAt,
         wentAway: false,
       }
+      bannerHold.current ??= versionWatch.hold()
       return
     }
     const ended = seen.current
@@ -163,8 +182,19 @@ export function UpdatesPage() {
     if (ended && !reloaded.current && restarted(view, ended)) {
       reloaded.current = true
       reloadPage()
+    } else if (!reloaded.current) {
+      bannerHold.current?.()
+      bannerHold.current = null
     }
-  }, [view, status.isError])
+  }, [view, status.isError, status.errorUpdatedAt])
+  // Leaving the page while an install runs leaves the banner to tell about it.
+  useEffect(
+    () => () => {
+      bannerHold.current?.()
+      bannerHold.current = null
+    },
+    [],
+  )
 
   // After two minutes without an answer, point at the server's log.
   const [slowSince, setSlowSince] = useState<number | null>(null)

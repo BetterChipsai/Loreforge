@@ -1,6 +1,8 @@
 import createFetchClient from 'openapi-fetch'
 import createClient from 'openapi-react-query'
 
+import { versionWatch } from '@/app/versionWatch'
+
 import type { components, paths } from './schema.gen'
 
 /**
@@ -9,6 +11,10 @@ import type { components, paths } from './schema.gen'
  * `Origin` header the server's CSRF check expects.
  */
 export const fetchClient = createFetchClient<paths>({ baseUrl: '' })
+
+// Once an answer comes from another version of the server than the one that served this page, the
+// app asks to reload (ADR-141).
+fetchClient.use(versionWatch.middleware)
 
 export const $api = createClient(fetchClient)
 

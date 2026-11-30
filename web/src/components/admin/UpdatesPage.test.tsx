@@ -7,6 +7,8 @@ import userEvent from '@testing-library/user-event'
 import type { ReactNode } from 'react'
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest'
 
+import type { Middleware } from 'openapi-fetch'
+
 import {
   UPDATE_FAILURE_REASONS,
   UPDATE_ROLLBACK_REASONS,
@@ -16,18 +18,22 @@ import {
   type UpdateStatus,
 } from '@/api/updates'
 import type { ViewerScope } from '@/api/viewer'
+import { createVersionWatch, VERSION_HEADER, type VersionWatch } from '@/app/versionWatch'
 import { UpdatesNavLink } from '@/components/nav/UpdatesNavLink'
+import { UpdatedBanner } from '@/components/UpdatedBanner'
 import { formatBytes } from '@/lib/bytes'
 
 import en from '@/i18n/locales/en/common.json'
 
 import { SLOW_AFTER_MS, UpdatesPage } from './UpdatesPage'
 
-const { GET, POST, reloadPage, viewer } = vi.hoisted(() => ({
+const { GET, POST, reloadPage, viewer, watch } = vi.hoisted(() => ({
   GET: vi.fn(),
   POST: vi.fn(),
   reloadPage: vi.fn(),
   viewer: { scope: null as ViewerScope | null },
+  /** The app's version watch, a fresh one for each test, of a page loaded from 0.2.0. */
+  watch: { current: null as VersionWatch | null },
 }))
 vi.mock('@/api/client', async (original) => ({
   ...(await original<typeof import('@/api/client')>()),
@@ -35,6 +41,30 @@ vi.mock('@/api/client', async (original) => ({
 }))
 vi.mock('@/api/viewer', () => ({ useViewerScope: () => viewer.scope }))
 vi.mock('@/lib/reload', () => ({ reloadPage }))
+vi.mock('@/app/versionWatch', async (original) => {
+  const actual = await original<typeof import('@/app/versionWatch')>()
+  const current = (): VersionWatch => {
+    if (!watch.current) throw new Error('no version watch')
+    return watch.current
+  }
+  const versionWatch: VersionWatch = {
+    // Registered on the real API client when it loads, before any test made a watch.
+    middleware: { onResponse: (params) => current().middleware.onResponse?.(params) },
+    updated: () => current().updated(),
+    answered: () => current().answered(),
+    subscribe: (listener) => current().subscribe(listener),
+    hold: () => current().hold(),
+  }
+  return { ...actual, versionWatch }
+})
+
+type ResponseParams = Parameters<NonNullable<Middleware['onResponse']>>[0]
+
+/** What the app's version watch sees of an answer: the version of the server that sent it. */
+function answeredBy(version: string) {
+  const response = new Response(null, { headers: { [VERSION_HEADER]: version } })
+  void watch.current?.middleware.onResponse?.({ response } as ResponseParams)
+}
 
 const DM: ViewerScope = { key: 'dm', headers: {}, isDm: true, viewingAs: null }
 const AS_PLAYER: ViewerScope = { key: 'as:p1', headers: { 'X-View-As': 'p1' }, isDm: false, viewingAs: 'p1' }
@@ -88,13 +118,26 @@ function refused(status: number, code: string, headers: Record<string, string> =
   }
 }
 
+/** An error answer, from the server of `version`. */
+interface Refusal {
+  refused: number
+  code: string
+  version: string
+}
+
 /** The server's answers to `GET /admin/updates`, one per request, the last one from then on. */
-function serve(...answers: (UpdateStatus | 'down')[]) {
+function serve(...answers: (UpdateStatus | Refusal | 'down')[]) {
   let index = 0
   GET.mockImplementation(() => {
     const answer = answers[Math.min(index, answers.length - 1)]
     index += 1
-    return answer === 'down' ? Promise.reject(new TypeError('Failed to fetch')) : Promise.resolve(ok(answer))
+    if (answer === 'down') return Promise.reject(new TypeError('Failed to fetch'))
+    if (answer && 'refused' in answer) {
+      act(() => answeredBy(answer.version))
+      return Promise.resolve(refused(answer.refused, answer.code))
+    }
+    if (answer) act(() => answeredBy(answer.currentVersion))
+    return Promise.resolve(ok(answer))
   })
 }
 
@@ -137,6 +180,7 @@ beforeEach(() => {
   POST.mockReset()
   reloadPage.mockReset()
   viewer.scope = DM
+  watch.current = createVersionWatch('0.2.0')
   vi.useFakeTimers({ shouldAdvanceTime: true })
 })
 
@@ -465,6 +509,109 @@ describe('the updates page', () => {
     await tick()
     await tick()
     await waitFor(() => expect(reloadPage).toHaveBeenCalledTimes(1))
+  })
+
+  it('reloads once when another version answers, even though it refuses the status', async () => {
+    serve(running('restart'), 'down', { refused: 404, code: 'not_found', version: '0.3.0' })
+    renderPage()
+    await screen.findByText('Step 7 of 7: Restart into the new version')
+    await tick()
+    await screen.findByText('Restarting… This page reloads when the server answers again.')
+    await tick()
+    await waitFor(() => expect(reloadPage).toHaveBeenCalledTimes(1))
+    await tick(5_000)
+    expect(reloadPage).toHaveBeenCalledTimes(1)
+  })
+
+  it('keeps waiting while the version that ran refuses the status', async () => {
+    serve(running('restart'), { refused: 503, code: 'unavailable', version: '0.2.0' })
+    renderPage()
+    await screen.findByText('Step 7 of 7: Restart into the new version')
+    await tick()
+    expect(
+      await screen.findByText('Restarting… This page reloads when the server answers again.'),
+    ).toBeInTheDocument()
+    await tick(5_000)
+    expect(reloadPage).not.toHaveBeenCalled()
+  })
+
+  describe('and the app’s banner saying the server was updated', () => {
+    const MESSAGE = 'Loreforge was updated. Reload to continue.'
+    const updated: UpdateStatus = {
+      ...idle,
+      currentVersion: '0.3.0',
+      lastResult: { kind: 'updated', from: '0.2.0', to: '0.3.0', at: LATER },
+    }
+
+    /** The page, and apart from it the banner the app shows above every page. */
+    function renderWithBanner() {
+      render(<UpdatedBanner watch={watch.current ?? undefined} />)
+      const page = render(wrap(<UpdatesPage />))
+      return page.unmount
+    }
+
+    it('keeps it hidden while it follows an install, since it reloads by itself', async () => {
+      serve(running('restart'), 'down', updated)
+      renderWithBanner()
+      await screen.findByText('Step 7 of 7: Restart into the new version')
+      await tick()
+      await tick()
+      await waitFor(() => expect(reloadPage).toHaveBeenCalledTimes(1))
+      expect(screen.queryByText(MESSAGE)).not.toBeInTheDocument()
+      // Other answers from the new version, before the reload takes effect, change nothing.
+      act(() => answeredBy('0.3.0'))
+      await tick(5_000)
+      expect(screen.queryByText(MESSAGE)).not.toBeInTheDocument()
+      expect(reloadPage).toHaveBeenCalledTimes(1)
+    })
+
+    it('leaves it to tell about the update once the page is left during an install', async () => {
+      serve(running('download', { done: MIB, total: 12 * MIB }))
+      const leave = renderWithBanner()
+      await screen.findByText('Step 2 of 7: Download the new version')
+      leave()
+      act(() => answeredBy('0.3.0'))
+      expect(await screen.findByText(MESSAGE)).toBeInTheDocument()
+      expect(reloadPage).not.toHaveBeenCalled()
+    })
+
+    it('lets it show while the page follows nothing under view-as, and holds it again after', async () => {
+      serve(running('download', { done: MIB, total: 12 * MIB }))
+      render(<UpdatedBanner watch={watch.current ?? undefined} />)
+      const client = new QueryClient({ defaultOptions: { queries: { retry: false } } })
+      const { rerender } = render(wrap(<UpdatesPage />, false, client))
+      await screen.findByText('Step 2 of 7: Download the new version')
+
+      viewer.scope = AS_PLAYER
+      rerender(wrap(<UpdatesPage />, false, client))
+      await waitFor(() => expect(screen.queryByText(/Step 2 of 7/)).not.toBeInTheDocument())
+      // The server came back on 0.3.0 meanwhile, and answers the player's view.
+      act(() => answeredBy('0.3.0'))
+      expect(await screen.findByText(MESSAGE)).toBeInTheDocument()
+      expect(reloadPage).not.toHaveBeenCalled()
+
+      // Back in the DM's own view, the page follows the install again, and reloads by itself.
+      viewer.scope = DM
+      rerender(wrap(<UpdatesPage />, false, client))
+      await waitFor(() => expect(screen.queryByText(MESSAGE)).not.toBeInTheDocument())
+    })
+
+    it('lets it show once an install that failed before the restart is over', async () => {
+      const failed: UpdateStatus = {
+        ...available,
+        lastResult: { kind: 'failed', from: '0.2.0', to: '0.3.0', at: LATER, reason: 'preflight' },
+      }
+      serve(running('test'), failed)
+      renderWithBanner()
+      await screen.findByText('Step 4 of 7: Test it on a copy of the database')
+      await tick()
+      await screen.findByRole('alert')
+      expect(screen.queryByText(MESSAGE)).not.toBeInTheDocument()
+      // The image was updated by hand, say: the page doesn't reload for that, so the banner asks.
+      act(() => answeredBy('0.3.0'))
+      expect(await screen.findByText(MESSAGE)).toBeInTheDocument()
+      expect(reloadPage).not.toHaveBeenCalled()
+    })
   })
 
   it('shows an install that failed before the restart in place, without reloading', async () => {

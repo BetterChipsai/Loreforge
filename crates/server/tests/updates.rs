@@ -166,7 +166,13 @@ fn stand_in(
 #[tokio::test]
 async fn the_self_check_wants_a_healthy_server_that_serves_its_page() {
     const HEALTHY: (u16, &str, &str) = (200, "application/json", r#"{"version":"9.9.9"}"#);
-    const PAGE: (u16, &str, &str) = (200, "text/html; charset=utf-8", "<!doctype html>");
+    const HTML: &str = "text/html; charset=utf-8";
+    const PAGE: (u16, &str, &str) = (
+        200,
+        HTML,
+        "<!doctype html><head><meta name=\"csp-nonce\" content=\"abc\">\
+         <meta name=\"loreforge-version\" content=\"9.9.9\"></head>",
+    );
     trial::self_check(stand_in(HEALTHY, PAGE), "9.9.9").await.unwrap();
     for (health, page, says) in [
         (
@@ -186,6 +192,20 @@ async fn the_self_check_wants_a_healthy_server_that_serves_its_page() {
             "/ answered 200 OK application/json",
         ),
         (HEALTHY, (404, "text/html", ""), "/ answered 404"),
+        (
+            HEALTHY,
+            (200, HTML, "<!doctype html><head></head>"),
+            "/ names no version",
+        ),
+        (
+            HEALTHY,
+            (
+                200,
+                HTML,
+                "<head><meta name=\"loreforge-version\" content=\"9.9.8\"></head>",
+            ),
+            "/ names version 9.9.8, not 9.9.9",
+        ),
     ] {
         let err = trial::self_check(stand_in(health, page), "9.9.9")
             .await

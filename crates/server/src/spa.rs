@@ -1,7 +1,10 @@
 //! Serves the embedded single-page app with history fallback (SPEC §2).
 //!
 //! `index.html` is rendered per request with a fresh CSP nonce (ADR-032): the SPA reads it from
-//! `<meta name="csp-nonce">` and hands it to the libraries that insert `<style>` elements.
+//! `<meta name="csp-nonce">` and hands it to the libraries that insert `<style>` elements. It also
+//! names the version that served it in `<meta name="loreforge-version">`, which the SPA compares
+//! with each response's `x-loreforge-version` to offer a reload once the server was updated, and
+//! which a new version's trial checks before it confirms (ADR-141).
 //! Files are always embedded (rust-embed `debug-embed`), so no request path reaches the filesystem.
 
 use axum::http::{HeaderValue, Method, StatusCode, Uri, header};
@@ -12,6 +15,7 @@ use rust_embed::Embed;
 
 use crate::http::ApiError;
 use crate::http::reply::weak_etag_from_digest;
+use crate::version;
 
 #[derive(Embed)]
 #[folder = "../../web/dist/"]
@@ -19,6 +23,9 @@ use crate::http::reply::weak_etag_from_digest;
 struct Assets;
 
 const NONCE_PLACEHOLDER: &str = "__LOREFORGE_NONCE__";
+
+/// The `name` of the `<meta>` tag in `index.html` whose `content` is the version that served it.
+pub const VERSION_META: &str = "loreforge-version";
 
 /// Extensions of files the SPA build emits. A missing file with one of these is a 404; any other
 /// unknown path is a client-side route and gets `index.html`.
@@ -126,6 +133,7 @@ fn index() -> Response {
         Some(file) => String::from_utf8_lossy(&file.data).replace(NONCE_PLACEHOLDER, &nonce),
         None => placeholder_page(&nonce),
     };
+    let html = with_version(&html, version::current());
     let mut response = html.into_response();
     let headers = response.headers_mut();
     headers.insert(
@@ -148,6 +156,56 @@ pub(crate) fn document_csp(nonce: &str) -> String {
          font-src 'self'; connect-src 'self'; form-action 'self'; object-src 'none'; base-uri 'none'; \
          frame-ancestors 'none'; manifest-src 'self'"
     )
+}
+
+/// `html` with a `<meta name="loreforge-version">` naming `version` at the end of its `<head>`.
+/// A document without a `</head>` stays as it is, and fails a trial's self-check.
+fn with_version(html: &str, version: &str) -> String {
+    html.replacen("</head>", &format!("{}\n</head>", version_tag(version)), 1)
+}
+
+/// The tag [`with_version`] adds.
+fn version_tag(version: &str) -> String {
+    format!(
+        "<meta name=\"{VERSION_META}\" content=\"{}\">",
+        escape_attribute(version)
+    )
+}
+
+/// The version an `index.html` names in its `<meta name="loreforge-version">`, still escaped as
+/// [`escape_attribute`] wrote it, or `None` when it names none.
+pub(crate) fn version_in_page(html: &str) -> Option<&str> {
+    html.match_indices("<meta ").find_map(|(at, _)| {
+        // The attributes, from the space after `<meta` to the tag's end.
+        let start = at + "<meta".len();
+        let tag = &html[start..start + html[start..].find('>')?];
+        (attribute(tag, "name")? == VERSION_META)
+            .then(|| attribute(tag, "content"))
+            .flatten()
+    })
+}
+
+/// The value of the double-quoted attribute `name` among a tag's attributes, as written.
+fn attribute<'a>(attributes: &'a str, name: &str) -> Option<&'a str> {
+    let key = format!(" {name}=\"");
+    let start = attributes.find(&key)? + key.len();
+    attributes[start..].split_once('"').map(|(value, _)| value)
+}
+
+/// Escapes a value for a double-quoted HTML attribute.
+pub(crate) fn escape_attribute(value: &str) -> String {
+    let mut escaped = String::with_capacity(value.len());
+    for character in value.chars() {
+        match character {
+            '&' => escaped.push_str("&amp;"),
+            '"' => escaped.push_str("&quot;"),
+            '\'' => escaped.push_str("&#39;"),
+            '<' => escaped.push_str("&lt;"),
+            '>' => escaped.push_str("&gt;"),
+            other => escaped.push(other),
+        }
+    }
+    escaped
 }
 
 fn new_nonce() -> String {
@@ -190,5 +248,43 @@ mod tests {
         assert!(has_static_extension("favicon.SVG"));
         assert!(!has_static_extension("p/0199/mr.-smith"));
         assert!(!has_static_extension("maps/42"));
+    }
+
+    #[test]
+    fn the_page_names_its_version_once_at_the_end_of_its_head() {
+        let page = "<html><head><meta charset=\"utf-8\"></head><body></head></body></html>";
+        let named = with_version(page, "1.2.3");
+        assert_eq!(
+            named,
+            "<html><head><meta charset=\"utf-8\"><meta name=\"loreforge-version\" content=\"1.2.3\">\n\
+             </head><body></head></body></html>"
+        );
+        assert_eq!(version_in_page(&named), Some("1.2.3"));
+        assert_eq!(version_in_page(page), None);
+        assert_eq!(with_version("<p>no head</p>", "1.2.3"), "<p>no head</p>");
+
+        let placeholder = with_version(&placeholder_page("n"), "1.2.3");
+        assert_eq!(version_in_page(&placeholder), Some("1.2.3"));
+    }
+
+    #[test]
+    fn the_version_is_escaped_in_its_attribute() {
+        let named = with_version("<head></head>", "1.0.0\"><script>'&");
+        assert_eq!(
+            version_in_page(&named),
+            Some("1.0.0&quot;&gt;&lt;script&gt;&#39;&amp;")
+        );
+        assert!(!named.contains("<script>"));
+    }
+
+    #[test]
+    fn only_the_version_tag_names_the_version() {
+        let page = "<head><meta name=\"csp-nonce\" content=\"abc\"><meta content=\"9.9.9\" \
+                    name=\"loreforge-version\" /><meta name=\"loreforge-version\"></head>";
+        assert_eq!(version_in_page(page), Some("9.9.9"));
+        assert_eq!(version_in_page("<meta name=\"loreforge-version\">"), None);
+        let lookalike = "<meta data-name=\"loreforge-version\" content=\"1.0.0\">\
+                         <meta name=\"loreforge-version-old\" content=\"2.0.0\">";
+        assert_eq!(version_in_page(lookalike), None);
     }
 }

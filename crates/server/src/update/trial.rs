@@ -49,7 +49,7 @@ use super::launcher::{ENV_LAUNCHED, ENV_TRIAL, is_launched};
 use super::layout::{self, DirProblem, Entry, Layout, ReleaseVersion};
 use super::manifest::Host;
 use super::status::{self, LastResult, ResultKind};
-use crate::backup;
+use crate::{backup, spa};
 
 /// The exit code of a trial whose watchdog ran out (`EX_TEMPFAIL`).
 pub const EXIT_UNCONFIRMED: i32 = 75;
@@ -358,7 +358,9 @@ impl Watchdog {
 }
 
 /// Checks a server that accepts nothing yet through its router: `GET /api/v1/health` answers 200
-/// with `version`, and `GET /` serves an HTML page. Returns what failed.
+/// with `version`, and `GET /` serves an HTML page whose `<meta name="loreforge-version">` names
+/// `version` too (the open pages of the version before compare it with what answers them, and ask
+/// to reload). Returns what failed.
 pub async fn self_check(app: Router, version: &str) -> Result<(), String> {
     let (status, content_type, body) = request(&app, "/api/v1/health").await?;
     if status != StatusCode::OK {
@@ -375,11 +377,19 @@ pub async fn self_check(app: Router, version: &str) -> Result<(), String> {
     if !content_type.starts_with("application/json") {
         return Err(format!("/api/v1/health answered {content_type}"));
     }
-    let (status, content_type, _) = request(&app, "/").await?;
+    let (status, content_type, body) = request(&app, "/").await?;
     if status != StatusCode::OK || !content_type.starts_with("text/html") {
         return Err(format!("/ answered {status} {content_type}"));
     }
-    Ok(())
+    let page = String::from_utf8_lossy(&body);
+    match spa::version_in_page(&page) {
+        Some(named) if named == spa::escape_attribute(version) => Ok(()),
+        Some(named) => Err(format!("/ names version {named}, not {version}")),
+        None => Err(format!(
+            "/ names no version (<meta name=\"{}\">)",
+            spa::VERSION_META
+        )),
+    }
 }
 
 async fn request(app: &Router, path: &str) -> Result<(StatusCode, String, Vec<u8>), String> {

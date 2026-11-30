@@ -1,6 +1,11 @@
 {
   "app": {
-    "skipToContent": "Zum Inhalt springen"
+    "skipToContent": "Zum Inhalt springen",
+    "updated": {
+      "label": "Server aktualisiert",
+      "message": "{{product}} wurde aktualisiert. Lade die Seite neu, um weiterzumachen.",
+      "reload": "Neu laden"
+    }
   },
   "common": {
     "close": "Schließen",
@@ -85,7 +90,12 @@
   "error": {
     "title": "Etwas ist schiefgelaufen",
     "body": "Diese Seite konnte nicht angezeigt werden. Versuche es erneut; wenn das Problem bleibt, lade die App neu.",
-    "retry": "Erneut versuchen"
+    "retry": "Erneut versuchen",
+    "outdated": {
+      "title": "Diese Seite muss neu geladen werden",
+      "body": "Ein Teil von {{product}} konnte nicht geladen werden, wahrscheinlich weil es aktualisiert wurde, seit du diese Seite geöffnet hast. Lade die Seite neu, um weiterzumachen.",
+      "reload": "Neu laden"
+    }
   },
   "auth": {
     "username": "Benutzername",

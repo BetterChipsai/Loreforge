@@ -1,6 +1,11 @@
 {
   "app": {
-    "skipToContent": "Skip to content"
+    "skipToContent": "Skip to content",
+    "updated": {
+      "label": "Server updated",
+      "message": "{{product}} was updated. Reload to continue.",
+      "reload": "Reload"
+    }
   },
   "common": {
     "close": "Close",
@@ -85,7 +90,12 @@
   "error": {
     "title": "Something went wrong",
     "body": "This page could not be shown. Try again, and if it keeps happening, reload the app.",
-    "retry": "Try again"
+    "retry": "Try again",
+    "outdated": {
+      "title": "This page needs a reload",
+      "body": "Part of {{product}} could not be loaded, most likely because it was updated since you opened this page. Reload to continue.",
+      "reload": "Reload"
+    }
   },
   "auth": {
     "username": "Username",

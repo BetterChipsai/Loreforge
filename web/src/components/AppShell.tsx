@@ -9,6 +9,7 @@ import { MobileNav } from './MobileNav'
 import { SearchPalette } from './search/SearchPalette'
 import { SidebarNav } from './SidebarNav'
 import { ThemeSwitcher } from './ThemeSwitcher'
+import { UpdatedBanner } from './UpdatedBanner'
 import { UserMenu } from './UserMenu'
 import { ViewAsBanner, ViewAsSwitcher } from './ViewAs'
 
@@ -42,6 +43,9 @@ export function AppShell({ children }: { children: ReactNode }) {
         </div>
       </header>
       <ViewAsBanner />
+      {/* In the flow, not stuck under the header: it scrolls away with the page, so no bar an
+          editor sticks there (the page editor's save bar, say) can cover it. */}
+      <UpdatedBanner />
       <div className="mx-auto flex max-w-screen-2xl">
         <aside className="sticky top-14 hidden h-[calc(100dvh-3.5rem)] w-64 shrink-0 overflow-y-auto border-r border-line md:block">
           <SidebarNav />

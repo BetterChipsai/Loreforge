@@ -124,6 +124,63 @@ async fn spa_index_carries_a_fresh_csp_nonce() {
 }
 
 #[tokio::test]
+async fn the_app_s_page_names_the_version_that_served_it() {
+    let app = TestApp::new().await;
+    let version = loreforge_server::version::current();
+    for uri in ["/", "/index.html", "/p/some-page"] {
+        let response = app.get(uri).await;
+        assert_eq!(response.status(), StatusCode::OK, "{uri}");
+        let html = String::from_utf8(body_bytes(response).await).unwrap();
+        let tag = format!("<meta name=\"loreforge-version\" content=\"{version}\">\n</head>");
+        assert_eq!(html.matches(&tag).count(), 1, "{uri}: {html}");
+        assert_eq!(html.matches("loreforge-version").count(), 1, "{uri}");
+    }
+}
+
+#[tokio::test]
+async fn every_response_names_the_version_that_answered_it() {
+    // The app's open pages compare it with the version they were loaded from (ADR-141): API JSON,
+    // the app's HTML, static files, a 304, and errors of both.
+    let app = TestApp::new().await;
+    let version = loreforge_server::version::current();
+    for uri in [
+        "/api/v1/health",
+        "/",
+        "/p/some-page",
+        // A static file of the web build (a 404 without one).
+        "/favicon.svg",
+        "/api/v1/no-such-thing",
+        "/assets/missing.js",
+        "/api/v1/universes",
+    ] {
+        let response = app.get(uri).await;
+        assert_eq!(
+            header(&response, "x-loreforge-version"),
+            Some(version),
+            "{uri} ({})",
+            response.status()
+        );
+    }
+    let response = app.call(Method::DELETE, "/api/v1/health", None, None).await;
+    assert_eq!(response.status(), StatusCode::METHOD_NOT_ALLOWED);
+    assert_eq!(header(&response, "x-loreforge-version"), Some(version));
+
+    let etag = header(&app.get("/api/v1/health").await, "etag")
+        .unwrap()
+        .to_owned();
+    let not_modified = app
+        .send(
+            Request::get("/api/v1/health")
+                .header("if-none-match", &etag)
+                .body(Body::empty())
+                .unwrap(),
+        )
+        .await;
+    assert_eq!(not_modified.status(), StatusCode::NOT_MODIFIED);
+    assert_eq!(header(&not_modified, "x-loreforge-version"), Some(version));
+}
+
+#[tokio::test]
 async fn missing_static_files_are_404_not_the_spa() {
     let app = TestApp::new().await;
     for uri in ["/assets/does-not-exist.js", "/favicon-missing.svg"] {
