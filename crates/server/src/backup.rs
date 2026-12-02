@@ -662,6 +662,7 @@ pub async fn restore(archive: &Path, data_dir: &Path) -> Result<Manifest, Backup
     let manifest = tokio::task::spawn_blocking(move || unpack(&archive, &staging))
         .await
         .map_err(|err| BackupError::Io(std::io::Error::other(err)))??;
+    ensure_not_newer(&manifest)?;
 
     let database = scratch.path().join(DATABASE_FILE);
     let db = Db::open(&database).await?;
@@ -689,7 +690,26 @@ pub async fn restore(archive: &Path, data_dir: &Path) -> Result<Manifest, Backup
     Ok(manifest)
 }
 
-/// Refuses to restore over an existing instance.
+/// Refuses a backup a newer version made: its data may be in a form this version doesn't know,
+/// also when no migration says so (the database itself records the newest version that opened
+/// it, which refuses it too: [`crate::db::DbError::OpenedByNewer`]).
+fn ensure_not_newer(manifest: &Manifest) -> Result<(), BackupError> {
+    let made_by = semver::Version::parse(&manifest.version);
+    let current = semver::Version::parse(crate::version::current());
+    if let (Ok(made_by), Ok(current)) = (made_by, current)
+        && made_by.cmp_precedence(&current).is_gt()
+    {
+        return Err(BackupError::Invalid(format!(
+            "the backup was made by version {made_by}, which is newer than this version \
+             ({current}): restore it with version {made_by} or newer"
+        )));
+    }
+    Ok(())
+}
+
+/// Refuses to restore over an existing instance: its database, `assets/` or `maps/`, or an
+/// `updates/` that may name an installed update, which the launcher would start on the restored
+/// data instead of the version the operator chose.
 fn ensure_empty(data_dir: &Path) -> Result<(), BackupError> {
     let occupied = |path: PathBuf| -> bool {
         if path.is_dir() {
@@ -701,10 +721,11 @@ fn ensure_empty(data_dir: &Path) -> Result<(), BackupError> {
     if occupied(data_dir.join(DATABASE_FILE))
         || occupied(data_dir.join("assets"))
         || occupied(data_dir.join("maps"))
+        || occupied(data_dir.join(crate::update::layout::UPDATES_DIR))
     {
         return Err(BackupError::Invalid(format!(
-            "{} already holds an instance. Restore into an empty data directory (DATA_DIR), \
-             or move the current one away first.",
+            "{} already holds an instance (its database, assets/, maps/ or updates/). Restore \
+             into an empty data directory (DATA_DIR), or move the current one away first.",
             data_dir.display()
         )));
     }
