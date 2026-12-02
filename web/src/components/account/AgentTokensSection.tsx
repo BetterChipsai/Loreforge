@@ -44,6 +44,7 @@ export function AgentTokensSection({ id, title }: { id: string; title: string })
   const listHeading = useRef<HTMLHeadingElement>(null)
 
   const create = useMutation({
+    gcTime: 0, // the one-time secret must not outlive the component
     mutationFn: () => createAgentToken({ name, expiresInDays, toolSet }),
     onSuccess: () => setName(''),
     onSettled: () => queryClient.invalidateQueries({ queryKey: agentTokensQuery.queryKey }),
