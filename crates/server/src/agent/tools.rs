@@ -344,3 +344,29 @@ async fn search(state: &AppState, actor: &AgentActor, args: SearchArgs) -> Resul
     let hits = catalog::search(&mut tx, &viewer, &params).await?;
     Ok(ToolOutput::from_rendered(&hits, search_markdown))
 }
+
+#[cfg(test)]
+mod tests {
+    use loreforge_domain::agents::AgentToolSet;
+
+    use super::*;
+
+    fn actor(role: Role) -> AgentActor {
+        AgentActor {
+            token_id: Uuid::nil(),
+            user_id: Uuid::nil(),
+            role,
+            tool_set: AgentToolSet::Full,
+        }
+    }
+
+    #[test]
+    fn dm_only_tools_are_offered_to_dms_alone() {
+        let mut tool = tool_defs()[0];
+        tool.dm_only = true;
+        assert!(offered(&tool, &actor(Role::Dm)));
+        assert!(!offered(&tool, &actor(Role::Player)));
+        tool.dm_only = false;
+        assert!(offered(&tool, &actor(Role::Player)));
+    }
+}

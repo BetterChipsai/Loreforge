@@ -84,7 +84,9 @@ pub fn router(state: &AppState) -> Router<AppState> {
                 let service = service.clone();
                 async move { endpoint(&service, request).await }
             })
-            .layer(axum::middleware::from_fn_with_state(state.clone(), authenticate)),
+            .layer(axum::middleware::from_fn_with_state(state.clone(), authenticate))
+            // Outermost, so the 401, 404, 405 and 429 answers carry it too.
+            .layer(axum::middleware::map_response(no_store)),
         )
         .route("/mcp/{*rest}", any(super::error::api_not_found))
 }
@@ -97,9 +99,13 @@ async fn endpoint(service: &Service, request: Request) -> Response {
             .insert(header::ALLOW, HeaderValue::from_static("POST"));
         return response;
     }
-    let mut response = service.handle(request).await.map(Body::new);
-    let headers = response.headers_mut();
-    headers.insert(header::CACHE_CONTROL, HeaderValue::from_static("no-store"));
+    service.handle(request).await.map(Body::new)
+}
+
+async fn no_store(mut response: Response) -> Response {
+    response
+        .headers_mut()
+        .insert(header::CACHE_CONTROL, HeaderValue::from_static("no-store"));
     response
 }
 

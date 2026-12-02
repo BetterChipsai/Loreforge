@@ -169,6 +169,7 @@ async fn every_failed_sign_in_gets_the_same_401() {
             Some("Bearer realm=\"Loreforge\""),
             "{name}"
         );
+        assert_eq!(header(&response, "cache-control"), Some("no-store"), "{name}");
         seen.push((name, response_bytes(response).await));
     }
     for (name, one) in &seen[1..] {
@@ -812,6 +813,37 @@ async fn demoting_a_dm_ends_their_tokens_and_a_promotion_widens_them() {
     assert!(demoted.status().is_success());
     let after = call_tool(w.app(), Some(&w.a), "whoami", json!({})).await;
     assert_eq!(after.status, StatusCode::UNAUTHORIZED);
+}
+
+#[tokio::test]
+async fn a_revoked_token_stops_working() {
+    let w = McpWorld::new().await;
+    let listed = call_tool(w.app(), Some(&w.a), "whoami", json!({})).await;
+    assert!(!listed.is_error);
+    let (status, _) = rpc(w.app(), Some(&w.a), "tools/list", json!({})).await;
+    assert_eq!(status, StatusCode::OK);
+
+    let id: Uuid = sqlx::query_scalar("SELECT id FROM api_tokens WHERE user_id = ?")
+        .bind(w.world.a.id)
+        .fetch_one(&w.app().db.reader)
+        .await
+        .unwrap();
+    let revoked = w
+        .app()
+        .call(
+            Method::DELETE,
+            &format!("/api/v1/account/agent-tokens/{id}"),
+            Some(&w.world.a.cookie),
+            None,
+        )
+        .await;
+    assert!(revoked.status().is_success());
+
+    let body = rpc_body("tools/list", json!({}));
+    let after = response_bytes(w.app().send(request(Some(&w.a), &body)).await).await;
+    let missing = response_bytes(w.app().send(request(None, &body)).await).await;
+    assert_eq!(after.0, StatusCode::UNAUTHORIZED);
+    assert_eq!(after, missing);
 }
 
 // ---- a real client ---------------------------------------------------------------------------
