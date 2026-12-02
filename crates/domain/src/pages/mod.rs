@@ -6,6 +6,7 @@
 mod content;
 mod lists;
 mod markdown;
+mod no_widen;
 mod revisions;
 mod search;
 mod tree;
@@ -21,6 +22,7 @@ pub(crate) use markdown::{escape_lines, map_mention, mention};
 pub use markdown::{
     page_list_markdown, page_markdown, search_markdown, snippet_markdown, tree_markdown, universes_markdown,
 };
+pub use no_widen::{WidenCheck, WidenKind, audience_widens, doc_widening, merge_preserving};
 pub use revisions::{
     DiffKind, DiffLineView, RevisionDetailView, RevisionRecord, RevisionSnapshot, RevisionSummaryView,
     diff_snapshots, project_revision, project_revisions, restore_widens, restore_widens_relations,

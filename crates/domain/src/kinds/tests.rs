@@ -1174,3 +1174,158 @@ fn describe_kind_lists_every_group_and_field_of_the_metadata() {
     let generic = kind_markdown(&describe_kind(PageKind::Generic));
     assert!(generic.contains("no sheet"));
 }
+
+// ---- set_fields -------------------------------------------------------------------------------
+
+fn patch(group: &str, field: &str, value: Option<Value>) -> FieldPatch {
+    FieldPatch {
+        group: group.to_owned(),
+        field: field.to_owned(),
+        value,
+    }
+}
+
+fn character(value: Value) -> Sheet {
+    Sheet::parse(PageKind::Character, value).unwrap()
+}
+
+#[test]
+fn set_fields_sets_values_and_leaves_every_audience_alone() {
+    let before = character(json!({
+        "naming": {"audience": {"kind": "allPlayers"}, "givenName": {"value": "Mira", "audience": {"kind": "dm"}}},
+        "quickFacts": {"status": {"value": {"key": "alive"}}},
+    }));
+    let after = before
+        .set_fields(&[
+            patch("naming", "givenName", Some(json!("Mirabel"))),
+            patch("naming", "epithet", Some(json!("the Quiet"))),
+            patch("quickFacts", "status", None),
+            patch("dm", "secrets", Some(rich_doc("hush"))),
+        ])
+        .unwrap();
+    let json = serde_json::to_value(match &after {
+        Sheet::Character(sheet) => sheet.as_ref(),
+        _ => unreachable!(),
+    })
+    .unwrap();
+    // The values changed and the audience of the slot and of the section did not.
+    assert_eq!(
+        json["naming"]["givenName"],
+        json!({"value": "Mirabel", "audience": {"kind": "dm"}})
+    );
+    assert_eq!(json["naming"]["audience"], json!({"kind": "allPlayers"}));
+    assert_eq!(json["naming"]["epithet"]["value"], "the Quiet");
+    assert!(json["naming"]["epithet"].get("audience").is_none());
+    // Cleared, and the DM group takes a value like any other.
+    assert!(json["quickFacts"].get("status").is_none());
+    assert!(json["dm"]["secrets"]["value"].is_object());
+    // The input is untouched.
+    assert_eq!(
+        before,
+        character(
+            serde_json::to_value(match &before {
+                Sheet::Character(sheet) => sheet.as_ref(),
+                _ => unreachable!(),
+            })
+            .unwrap()
+        )
+    );
+}
+
+fn rich_doc(text: &str) -> Value {
+    json!({"type": "doc", "content": [{"type": "paragraph", "content": [{"type": "text", "text": text}]}]})
+}
+
+#[test]
+fn set_fields_refuses_what_the_kind_does_not_have() {
+    let sheet = Sheet::empty(PageKind::Character).unwrap();
+    for (group, field) in [
+        ("naming", "nope"),
+        ("nope", "givenName"),
+        ("dm", "givenName"),
+        ("", ""),
+    ] {
+        match sheet.set_fields(&[patch(group, field, Some(json!("x")))]) {
+            Err(SheetInputError::Shape { path, at: None }) => assert_eq!(path, format!("{group}.{field}")),
+            other => panic!("{group}.{field}: {other:?}"),
+        }
+    }
+    // A wrong type is located at the field; rich text is checked against the allowlist.
+    match sheet.set_fields(&[patch("naming", "givenName", Some(json!({"a": 1})))]) {
+        Err(SheetInputError::Shape {
+            at: Some(("naming", "givenName")),
+            ..
+        }) => {}
+        other => panic!("{other:?}"),
+    }
+    match sheet.set_fields(&[patch(
+        "dm",
+        "secrets",
+        Some(json!({"type": "doc", "content": [{"type": "script"}]})),
+    )]) {
+        Err(SheetInputError::RichText {
+            group: "dm",
+            field: "secrets",
+            ..
+        }) => {}
+        other => panic!("{other:?}"),
+    }
+    // Several patches apply together or not at all.
+    assert!(
+        sheet
+            .set_fields(&[
+                patch("naming", "givenName", Some(json!("A"))),
+                patch("naming", "nope", None)
+            ])
+            .is_err()
+    );
+    // A page kind without a sheet has no sheet to patch.
+    assert!(Sheet::empty(PageKind::Generic).is_none());
+}
+
+#[test]
+fn set_fields_is_a_value_only_edit_for_every_field_of_every_kind() {
+    // Whatever was there keeps its audience, whatever the field type: set a value taken from the
+    // generator, then clear it, and the sheet's audiences never move.
+    for kind in KINDS {
+        let sheet = Sheet::empty(kind).unwrap();
+        let mut runner = proptest::test_runner::TestRunner::deterministic();
+        for group in kind_meta_of(kind).groups {
+            for field in group.fields {
+                let value = arb_value(field).new_tree(&mut runner).unwrap().current();
+                let Ok(set) = sheet.set_fields(&[patch(group.key, field.key, Some(value))]) else {
+                    // A field with a condition or a dependency may refuse a value alone.
+                    continue;
+                };
+                let audiences = |sheet: &Sheet| {
+                    let value = serde_json::to_value(
+                        match sheet {
+                            Sheet::Character(s) => serde_json::to_value(s.as_ref()),
+                            Sheet::Region(s) => serde_json::to_value(s.as_ref()),
+                            Sheet::Site(s) => serde_json::to_value(s.as_ref()),
+                            Sheet::SessionLog(s) => serde_json::to_value(s.as_ref()),
+                        }
+                        .unwrap(),
+                    )
+                    .unwrap();
+                    value.to_string().matches("audience").count()
+                };
+                let cleared = set.set_fields(&[patch(group.key, field.key, None)]).unwrap();
+                // Setting adds at most the default audience of this one slot; clearing removes the
+                // value and nothing else.
+                assert!(
+                    audiences(&set) <= audiences(&sheet) + 1,
+                    "{kind:?} {}.{}",
+                    group.key,
+                    field.key
+                );
+                assert!(
+                    audiences(&cleared) <= audiences(&set),
+                    "{kind:?} {}.{}",
+                    group.key,
+                    field.key
+                );
+            }
+        }
+    }
+}
