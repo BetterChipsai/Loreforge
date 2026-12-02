@@ -48,6 +48,16 @@ fn body_images(body: &Doc) -> BTreeSet<Uuid> {
     body.images().into_iter().map(|image| image.asset_id).collect()
 }
 
+/// Every asset a page references: its body, image and sheet.
+fn page_assets(page: &PageRecord) -> BTreeSet<Uuid> {
+    let mut assets = body_images(&page.body);
+    assets.extend(page.image.iter().map(|image| image.asset_id));
+    if let Some(sheet) = &page.sheet {
+        assets.extend(sheet.images());
+    }
+    assets
+}
+
 /// What decides who sees a page's relations from the other end: its audience and the gates its
 /// sheet puts on them (ADR-023). When it changes, the related pages are derived again at once.
 fn reach(page: &PageRecord) -> (Audience, Option<Vec<RelationGate>>) {
@@ -278,6 +288,7 @@ pub async fn update_page(
     }
     let before = reach(&page);
     let snapshot_before = snapshot_of(&page);
+    let assets_before = page_assets(&page);
     if let Some(title) = patch.title {
         page.slug = slugify(title.as_str());
         page.title = title.into_string();
@@ -330,8 +341,19 @@ pub async fn update_page(
     }
     // Belt and braces for tokens without `publish`: whatever the callers checked, content that
     // exists now may not become visible to a player through this write.
-    if !actor.can_widen && restore_widens(&snapshot_before, &snapshot_of(&page)) {
-        return Err(needs_publish_scope());
+    if !actor.can_widen {
+        // An asset the page doesn't use yet becomes fetchable by whoever sees the page, whatever
+        // hid it before: bringing one in is a widening.
+        if page.audience != Audience::Dm && !page_assets(&page).is_subset(&assets_before) {
+            return Err(needs_publish_scope());
+        }
+        let after = snapshot_of(&page);
+        // Text units, and the relations a reopened section or condition would bring back.
+        if restore_widens(&snapshot_before, &after)
+            || restore_widens_relations(id, &snapshot_before, &after, &relations_at(&mut *tx, id).await?)
+        {
+            return Err(needs_publish_scope());
+        }
     }
     save(
         &mut *tx,

@@ -3401,3 +3401,270 @@ mod prompts {
         }
     }
 }
+
+#[tokio::test]
+async fn a_sheet_edit_cannot_reopen_a_gate_that_shows_relations_without_publish() {
+    let w = McpWorld::new().await;
+    let universe = w.world.universe("Faerun", everyone()).await;
+    let kind = |key: &str| json!({"quickFacts": {"characterType": {"value": {"key": key}}}});
+    let pale = w
+        .world
+        .typed_page(universe, "character", "Pale", everyone(), kind("deity"), None)
+        .await;
+    let aldric = w
+        .world
+        .typed_page(universe, "character", "Aldric", everyone(), json!({}), None)
+        .await;
+    w.world
+        .relation(
+            json!({"sourcePageId": aldric, "targetPageId": pale, "kind": "worships", "audience": everyone()}),
+        )
+        .await;
+    let shown = |view: &Value| {
+        view.get("relations")
+            .and_then(Value::as_array)
+            .is_some_and(|r| !r.is_empty())
+    };
+    assert!(shown(&w.world.view(aldric, &w.world.b.cookie).await.unwrap()));
+    // The DM narrows it: no longer a deity, so the Divine section and its relations close.
+    let narrowed = w.world.update_page(pale, json!({"sheet": kind("npc")})).await;
+    assert!(narrowed.status().is_success());
+    assert!(!shown(&w.world.view(aldric, &w.world.b.cookie).await.unwrap()));
+
+    let write = w.dm_write().await;
+    let set =
+        json!({"fields": [{"group": "quickFacts", "field": "characterType", "value": {"key": "deity"}}]});
+    let mut args = set.clone();
+    args["pageId"] = json!(pale);
+    args["version"] = json!(w.world.version(pale).await);
+    let refused = w.tool(&write, "set_sheet_fields", args.clone()).await;
+    assert!(
+        refused.is_error && refused.text.contains("publish scope"),
+        "{}",
+        refused.text
+    );
+    assert!(!shown(&w.world.view(aldric, &w.world.b.cookie).await.unwrap()));
+    let publish = w.dm_publish().await;
+    let allowed = w.tool(&publish, "set_sheet_fields", args).await;
+    assert!(!allowed.is_error, "{}", allowed.text);
+    assert!(shown(&w.world.view(aldric, &w.world.b.cookie).await.unwrap()));
+}
+
+#[tokio::test]
+async fn a_body_cannot_bring_in_an_asset_without_publish() {
+    let w = McpWorld::new().await;
+    let universe = w.world.universe("Faerun", everyone()).await;
+    let asset = w.world.image("zq.png", 7).await;
+    let page = w
+        .world
+        .page(universe, "Open", everyone(), doc(vec![paragraph("zqtext")]), None)
+        .await;
+    let write = w.dm_write().await;
+    let args = json!({"pageId": page, "version": w.world.version(page).await,
+                      "body": format!("zqtext\n\n![x](asset:{asset})\n")});
+    let refused = w.tool(&write, "update_page", args.clone()).await;
+    assert!(
+        refused.is_error && refused.text.contains("publish scope"),
+        "{}",
+        refused.text
+    );
+    let publish = w.dm_publish().await;
+    let allowed = w.tool(&publish, "update_page", args).await;
+    assert!(!allowed.is_error, "{}", allowed.text);
+    // A DM-only page takes it with write alone.
+    let hidden = w
+        .world
+        .page(
+            universe,
+            "Hidden",
+            dm_only(),
+            doc(vec![paragraph("zqtext")]),
+            None,
+        )
+        .await;
+    let ok = w
+        .tool(
+            &write,
+            "update_page",
+            json!({"pageId": hidden, "version": w.world.version(hidden).await,
+                   "body": format!("zqtext\n\n![x](asset:{asset})\n")}),
+        )
+        .await;
+    assert!(!ok.is_error, "{}", ok.text);
+}
+
+#[tokio::test]
+async fn agent_relation_notes_stay_hidden_when_the_relation_is_revealed() {
+    let w = McpWorld::new().await;
+    let universe = w.world.universe("Faerun", everyone()).await;
+    let write = w.dm_write().await;
+    let mira = w
+        .world
+        .typed_page(universe, "character", "Mira", everyone(), json!({}), None)
+        .await;
+    let tobin = w
+        .world
+        .typed_page(universe, "character", "Tobin", everyone(), json!({}), None)
+        .await;
+    let made = w
+        .tool(
+            &write,
+            "create_relation",
+            json!({"sourcePageId": mira, "targetPageId": tobin, "kind": "friendOf",
+                   "descriptor": "zqrevealed", "notes": {"reason": "zqagentnote"}}),
+        )
+        .await;
+    let relation = id_of(&made);
+    let revealed = w
+        .app()
+        .call(
+            Method::PATCH,
+            &format!("/api/v1/relations/{relation}"),
+            Some(&w.world.dm.cookie),
+            Some(json!({"version": 1, "audience": everyone()})),
+        )
+        .await;
+    assert!(revealed.status().is_success(), "{}", revealed.status());
+    let view = w.world.view(mira, &w.world.b.cookie).await.unwrap().to_string();
+    assert!(view.contains("zqrevealed"), "{view}");
+    assert!(!view.contains("zqagentnote"), "{view}");
+}
+
+#[tokio::test]
+async fn a_name_that_is_one_players_username_and_anothers_display_name_is_ambiguous() {
+    let w = McpWorld::new().await;
+    let universe = w.world.universe("Faerun", everyone()).await;
+    w.app().invite_player(&w.world.dm, "zqcee", "player-a").await;
+    let publish = w.dm_publish().await;
+    let result = w
+        .tool(
+            &publish,
+            "create_page",
+            json!({"universeId": universe, "kind": "generic", "title": "Who",
+                   "body": ":::secret{audience=\"players: player-a\"}\nx\n:::\n"}),
+        )
+        .await;
+    assert!(
+        result.is_error && result.text.contains("ambiguous"),
+        "{}",
+        result.text
+    );
+}
+
+#[tokio::test]
+async fn a_page_whose_secret_names_a_deactivated_player_still_edits_through_markdown() {
+    let w = McpWorld::new().await;
+    let universe = w.world.universe("Faerun", everyone()).await;
+    let page = w
+        .world
+        .page(
+            universe,
+            "Vault",
+            everyone(),
+            doc(vec![paragraph("zqone"), secret(only(&[w.world.a.id]), "zqforA")]),
+            None,
+        )
+        .await;
+    let deactivated = w
+        .app()
+        .call(
+            Method::POST,
+            &format!("/api/v1/users/{}/deactivate", w.world.a.id),
+            Some(&w.world.dm.cookie),
+            None,
+        )
+        .await;
+    assert!(deactivated.status().is_success());
+    let publish = w.dm_publish().await;
+    let markdown = read_markdown(&w, &publish, page).await;
+    let body = overview(&markdown).replace("zqone", "zqtwo");
+    let edited = w
+        .tool(
+            &publish,
+            "update_page",
+            json!({"pageId": page, "version": w.world.version(page).await, "body": body}),
+        )
+        .await;
+    assert!(!edited.is_error, "{}", edited.text);
+    assert!(dm_page(&w, page).await.to_string().contains("zqtwo"));
+}
+
+#[tokio::test]
+async fn restoring_a_revision_that_brings_back_a_visible_tag_needs_the_publish_scope() {
+    let w = McpWorld::new().await;
+    let universe = w.world.universe("Faerun", everyone()).await;
+    let seed = w
+        .app()
+        .post(
+            "/api/v1/pages",
+            Some(&w.world.dm.cookie),
+            json!({"universeId": universe, "title": "Seed", "tags": ["lore"]}),
+        )
+        .await;
+    assert_eq!(seed.status(), StatusCode::CREATED);
+    let tags = body_json(w.app().get_as("/api/v1/tags", &w.world.dm.cookie).await).await;
+    let lore = tags
+        .as_array()
+        .unwrap()
+        .iter()
+        .find(|t| t["name"] == "lore")
+        .unwrap()["id"]
+        .clone();
+    let visible = w
+        .app()
+        .call(
+            Method::PATCH,
+            &format!("/api/v1/tags/{}", lore.as_str().unwrap()),
+            Some(&w.world.dm.cookie),
+            Some(json!({"playerVisible": true})),
+        )
+        .await;
+    assert!(visible.status().is_success());
+
+    let page = w
+        .world
+        .page(
+            universe,
+            "Tagged",
+            everyone(),
+            doc(vec![paragraph("zqorig")]),
+            None,
+        )
+        .await;
+    let publish = w.dm_publish().await;
+    let tagged = w
+        .tool(
+            &publish,
+            "set_tags",
+            json!({"pageId": page, "version": w.world.version(page).await, "add": ["lore"]}),
+        )
+        .await;
+    assert!(!tagged.is_error, "{}", tagged.text);
+    let listed = w.tool(&w.dm, "list_revisions", json!({"pageId": page})).await;
+    let oldest = listed.structured.as_ref().unwrap()["revisions"][0]["id"]
+        .as_str()
+        .unwrap()
+        .to_owned();
+    let untagged = w
+        .world
+        .update_page(
+            page,
+            json!({"tags": [], "body": doc(vec![paragraph("zqchanged")])}),
+        )
+        .await;
+    assert!(untagged.status().is_success(), "{}", untagged.status());
+    let write = w.dm_write().await;
+    let version = w.world.version(page).await;
+    let args = json!({"pageId": page, "revisionId": oldest, "version": version});
+    let refused = w.tool(&write, "restore_revision", args.clone()).await;
+    assert!(
+        refused.is_error && refused.text.contains("publish scope"),
+        "{}",
+        refused.text
+    );
+    assert_eq!(w.world.version(page).await, version);
+    let mut confirmed = args;
+    confirmed["confirmWidening"] = json!(true);
+    let restored = w.tool(&publish, "restore_revision", confirmed).await;
+    assert!(!restored.is_error, "{}", restored.text);
+}

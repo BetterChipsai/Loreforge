@@ -784,9 +784,9 @@ struct NotesArg {
 
 impl NotesArg {
     /// The stored notes with these values set. A slot that had no value, whatever audience it kept,
-    /// gets a DM-only one when the relation is visible to players, so a new note never shows
-    /// itself.
-    fn apply(self, stored: &RelationNotes, relation_audience: &Audience) -> Result<RelationNotes, ToolError> {
+    /// gets a DM-only one whatever the relation's audience, so revealing the relation later never
+    /// shows an unreviewed note.
+    fn apply(self, stored: &RelationNotes) -> Result<RelationNotes, ToolError> {
         let mut data = serde_json::to_value(stored).unwrap_or(Value::Null);
         let Some(root) = data.as_object_mut() else {
             return Err(ToolError::Internal);
@@ -811,7 +811,7 @@ impl NotesArg {
                 Some(text) => {
                     let first = !slot.contains_key("value");
                     slot.insert("value".to_owned(), Value::String(text));
-                    if first && *relation_audience != Audience::Dm {
+                    if first {
                         slot.insert("audience".to_owned(), dm.clone());
                     }
                 }
@@ -847,10 +847,7 @@ async fn create_relation(
     actor: &AgentActor,
     args: CreateRelationArgs,
 ) -> Result<ToolOutput, ToolError> {
-    let notes = args
-        .notes
-        .unwrap_or_default()
-        .apply(&RelationNotes::default(), &Audience::Dm)?;
+    let notes = args.notes.unwrap_or_default().apply(&RelationNotes::default())?;
     let (mut tx, writer) = begin(state, actor, AgentScope::Write).await?;
     let id = rel::create_relation(
         &mut tx,
@@ -935,7 +932,7 @@ async fn update_relation(
     }
     let notes = args
         .notes
-        .map(|notes| notes.apply(&stored.content.notes, &stored.audience))
+        .map(|notes| notes.apply(&stored.content.notes))
         .transpose()?;
     let now = state.clock.now_ms();
     let patch = RelationPatch {

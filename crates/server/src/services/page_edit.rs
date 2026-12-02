@@ -32,15 +32,18 @@ struct PlayerName {
     id: Uuid,
     display: String,
     username: String,
+    /// A deactivated player still resolves, so a block that names one round-trips.
+    active: bool,
 }
 
-/// The active players, for resolving audiences written as names.
+/// The players, active ones first, for resolving audiences written as names.
 pub async fn player_names(conn: &mut SqliteConnection) -> Result<PlayerNames, ToolError> {
     let rows = users::list(&mut *conn).await?;
     Ok(PlayerNames(
         rows.into_iter()
-            .filter(|row| row.active && row.role == "player")
+            .filter(|row| row.role == "player")
             .map(|row| PlayerName {
+                active: row.active,
                 id: row.id,
                 display: row.display_name,
                 username: row.username,
@@ -61,16 +64,21 @@ impl PlayerNames {
                 NameLookup::Unknown
             };
         }
-        for pick in [
-            (|player: &PlayerName| player.display.clone()) as fn(&PlayerName) -> String,
-            |player: &PlayerName| player.username.clone(),
-        ] {
-            let hits: Vec<Uuid> = self
+        let wanted = name.to_lowercase();
+        // Active players first; accounts that no longer are one only answer when no active
+        // player does (a block may already name them).
+        for active in [true, false] {
+            let mut hits: Vec<Uuid> = self
                 .0
                 .iter()
-                .filter(|player| pick(player).to_lowercase() == name.to_lowercase())
+                .filter(|player| player.active == active)
+                .filter(|player| {
+                    player.display.to_lowercase() == wanted || player.username.to_lowercase() == wanted
+                })
                 .map(|player| player.id)
                 .collect();
+            hits.sort();
+            hits.dedup();
             match hits.as_slice() {
                 [] => {}
                 [one] => return NameLookup::One(*one),
