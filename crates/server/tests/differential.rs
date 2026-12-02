@@ -1152,3 +1152,90 @@ async fn changes_a_player_cannot_see_leave_their_agents_answers_untouched() {
         );
     }
 }
+
+/// What an agent writes lands in DM-only places, so none of a player's responses (REST or their
+/// agent's) changes by a single byte, once the derive queue has run.
+#[tokio::test]
+async fn an_agents_writes_leave_a_players_responses_untouched() {
+    let fixture = Fixture::new().await;
+    let world = &fixture.world;
+    let requests = fixture.mcp_requests();
+    let (who, token) = (Who::PlayerB, &fixture.agent_tokens.b);
+    let cookie = &fixture.actor(who).unwrap().cookie;
+    world.app.state.derive.pause();
+    let rest_before = fixture.transcripts(Some(cookie), None).await;
+    let mcp_before = fixture.mcp_transcripts(Some(token), &requests).await;
+    let (calls, _) = fixture.mcp_write_sweep(&fixture.agent_tokens.dm_write).await;
+    assert!(calls.iter().any(|call| !call.is_error()));
+    world.app.drain().await;
+    let rest_after = fixture.transcripts(Some(cookie), None).await;
+    let mcp_after = fixture.mcp_transcripts(Some(token), &requests).await;
+    for (label, text) in &rest_before {
+        // A token's own list changes whenever it is used.
+        if label.contains("agent-tokens") {
+            continue;
+        }
+        assert_eq!(
+            rest_after.get(label),
+            Some(text),
+            "{who:?}: {label} changed over REST"
+        );
+    }
+    for (label, text) in &mcp_before {
+        assert_eq!(
+            mcp_after.get(label),
+            Some(text),
+            "{who:?}: {label} changed for their agent"
+        );
+    }
+}
+
+/// A write tool answers with the page exactly as REST shows it to the same viewer, plus the facts
+/// about the write.
+#[tokio::test]
+async fn a_write_tools_page_is_the_pages_rest_projection() {
+    use common::mcp::McpWorld;
+    let w = McpWorld::new().await;
+    let universe = w.world.universe("Faerun", everyone()).await;
+    let write = w.dm_write().await;
+    let made = w
+        .tool(
+            &write,
+            "create_page",
+            json!({"universeId": universe, "kind": "site", "title": "Mirror", "body": "Plain text.",
+                   "tags": ["mirror"]}),
+        )
+        .await;
+    assert!(!made.is_error, "{}", made.text);
+    let strip = |mut value: Value| {
+        for key in ["createdRevision", "liveForPlayers", "unresolvedMentions"] {
+            value.as_object_mut().unwrap().remove(key);
+        }
+        value
+    };
+    let id = made.structured.as_ref().unwrap()["id"]
+        .as_str()
+        .unwrap()
+        .to_owned();
+    let rest = |id: String| {
+        let w = &w;
+        async move {
+            let response = w
+                .app()
+                .get_as(&format!("/api/v1/pages/{id}"), &w.world.dm.cookie)
+                .await;
+            common::body_json(response).await
+        }
+    };
+    assert_eq!(strip(made.structured.unwrap()), rest(id.clone()).await);
+    let version = w.world.version(id.parse().unwrap()).await;
+    let edited = w
+        .tool(
+            &write,
+            "update_page",
+            json!({"pageId": id, "version": version, "title": "Mirror two", "summary": "Seen.", "format": "json"}),
+        )
+        .await;
+    assert!(!edited.is_error, "{}", edited.text);
+    assert_eq!(strip(edited.structured.unwrap()), rest(id).await);
+}

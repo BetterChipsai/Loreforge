@@ -8,3 +8,6 @@ pub mod derive;
 pub mod graph;
 pub mod home;
 pub mod maps;
+pub mod page_edit;
+pub mod pages;
+pub mod relations;

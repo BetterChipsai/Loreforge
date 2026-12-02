@@ -389,7 +389,7 @@ fn sheet_path(group: &'static str, field: &'static str) -> &'static str {
         .or_insert_with(|| Box::leak(format!("sheet.{group}.{field}").into_boxed_str()))
 }
 
-fn sheet_error(err: SheetInputError) -> ApiError {
+pub(crate) fn sheet_error(err: SheetInputError) -> ApiError {
     match err {
         SheetInputError::WrongKind => ApiError::invalid_field(
             "invalid_sheet",

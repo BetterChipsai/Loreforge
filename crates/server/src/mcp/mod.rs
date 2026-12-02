@@ -22,13 +22,16 @@ use crate::app::AppState;
 
 /// What the model is told about the server.
 const INSTRUCTIONS: &str = "\
-This server lets you read a tabletop campaign wiki. It is read-only: you cannot change anything. \
-You act as the account the access token belongs to (check with whoami) and can read exactly what that \
-person can read, no more.
+This server lets you work with a tabletop campaign wiki. You act as the account the access token \
+belongs to (check with whoami) and can read exactly what that person can read, no more. Content you \
+create starts DM-only. Write tools appear only if your token has the write scope; you can never \
+publish content to players.
 
 Pages come back as Lore Markdown. A link to another page looks like [[Label|page:<id>]]: pass that \
 id to get_page to follow it. A link with only a label and no id points to a page you cannot see. \
-Blocks starting with :::secret are DM-only notes and appear only for DMs.
+Blocks starting with :::secret are notes with their own audience and appear only for DMs. When you \
+write, send Lore Markdown too: the same dialect, with [[Label|page:<id>]] links and \
+:::secret{audience=\"dm\"} fences; no HTML or code blocks.
 
 Start with search or list_universes, then read pages with get_page. To look around: get_page_tree and \
 list_pages (a universe's pages), list_maps and get_map, whats_new (what changed for you), \

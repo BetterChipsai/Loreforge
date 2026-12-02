@@ -7,6 +7,7 @@
 //! [`ToolError::NotFound`] (INV-4).
 
 mod tools;
+mod writes;
 
 use loreforge_domain::accounts::Role;
 use loreforge_domain::agents::{AgentScopes, AgentToolSet};
@@ -151,7 +152,10 @@ pub enum ToolError {
     )]
     VersionConflict { current_version: i64 },
     /// The change would show content to players, which needs the `publish` scope.
-    #[error("This change would show content to players. It needs a token with the publish scope.")]
+    #[error(
+        "This change would show content to players. It needs a token with the publish scope. Affected: {}.",
+        .kinds.join(", ")
+    )]
     NeedsPublishScope { kinds: Vec<String> },
     /// Something broke on the server; the details are logged, never sent.
     #[error("Something went wrong on the server. Try again later.")]
@@ -166,7 +170,10 @@ impl From<ApiError> for ToolError {
         } else if err.status().is_server_error() {
             Self::Internal
         } else {
-            Self::InvalidArgs(err.message().to_owned())
+            Self::InvalidArgs(match err.field() {
+                Some(field) => format!("{field}: {}", err.message()),
+                None => err.message().to_owned(),
+            })
         }
     }
 }

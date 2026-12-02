@@ -20,7 +20,8 @@ pub use content::{ContentContext, PageContent, SNIPPET_END, SNIPPET_START, Searc
 pub use lists::{ListCandidate, ListFilter, PageListItemView, project_page_list};
 pub(crate) use markdown::{escape_lines, map_mention, mention};
 pub use markdown::{
-    page_list_markdown, page_markdown, search_markdown, snippet_markdown, tree_markdown, universes_markdown,
+    page_list_markdown, page_markdown, page_markdown_with, search_markdown, snippet_markdown, tree_markdown,
+    universes_markdown,
 };
 pub use no_widen::{WidenCheck, WidenKind, audience_widens, doc_widening, merge_preserving};
 pub use revisions::{

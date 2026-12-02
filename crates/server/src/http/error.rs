@@ -48,6 +48,9 @@ pub const ERROR_CODES: &[&str] = &[
     "invalid_token_name",
     "invalid_token_expiry",
     "invalid_token_scope",
+    "needs_publish_scope",
+    "unknown_audience_name",
+    "ambiguous_audience_name",
     "agent_access_disabled",
     "agent_token_limit",
     // Content (M3).
@@ -280,6 +283,11 @@ impl ApiError {
 
     pub fn message(&self) -> &'static str {
         self.message
+    }
+
+    /// The request field a validation error names, if it names one.
+    pub fn field(&self) -> Option<&'static str> {
+        self.field
     }
 }
 

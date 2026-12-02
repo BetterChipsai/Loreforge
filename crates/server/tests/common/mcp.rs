@@ -74,6 +74,16 @@ impl McpWorld {
         &self.world.app
     }
 
+    /// A new full-set token for the DM that may read and write (never publish).
+    pub async fn dm_write(&self) -> String {
+        mint_scoped(self.app(), &self.world.dm, "full", &["read", "write"]).await
+    }
+
+    /// A new full-set token for the DM that may read, write and publish.
+    pub async fn dm_publish(&self) -> String {
+        mint_scoped(self.app(), &self.world.dm, "full", &["read", "write", "publish"]).await
+    }
+
     pub async fn tool(&self, token: &str, name: &str, arguments: Value) -> ToolResult {
         call_tool(self.app(), Some(token), name, arguments).await
     }
