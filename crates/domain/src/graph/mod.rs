@@ -126,8 +126,12 @@ pub struct PathView {
 #[derive(Debug, Clone, PartialEq, Eq, Serialize)]
 #[serde(rename_all = "camelCase")]
 pub struct ConnectionView {
-    pub from: Uuid,
-    pub to: Uuid,
+    /// The two pages, only when both are visible to the viewer: an id the viewer can't see is
+    /// never echoed back (INV-4), so a hidden page and a missing one answer alike.
+    #[serde(skip_serializing_if = "Option::is_none")]
+    pub from: Option<Uuid>,
+    #[serde(skip_serializing_if = "Option::is_none")]
+    pub to: Option<Uuid>,
     pub found: bool,
     /// Set by the caller when it stopped fetching early (its caps), so an empty result may only
     /// mean "not found within what was explored". Never set by anything hidden.
@@ -495,10 +499,11 @@ impl GraphBuilder {
         max_depth: u8,
         truncated: bool,
     ) -> Projected<ConnectionView> {
+        let seen = |id: Uuid| self.nodes.contains_key(&id).then_some(id);
         let not_found = || {
             Projected::new(ConnectionView {
-                from,
-                to,
+                from: seen(from),
+                to: seen(to),
                 found: false,
                 truncated,
                 paths: Vec::new(),
@@ -565,8 +570,8 @@ impl GraphBuilder {
             })
             .collect();
         Projected::new(ConnectionView {
-            from,
-            to,
+            from: Some(from),
+            to: Some(to),
             found: true,
             truncated,
             paths,

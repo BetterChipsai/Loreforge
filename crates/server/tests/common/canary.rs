@@ -105,6 +105,26 @@ pub struct Fixture {
     pub hidden_from_dms: Vec<String>,
     /// One-time tokens (invite and password-reset links): shown once at creation, even to DMs.
     pub one_time: Vec<String>,
+    /// The raw secrets of the agent tokens minted for the DM and both players (ADR-144).
+    pub agent_tokens: AgentTokens,
+}
+
+/// Full-set agent tokens, minted through `POST /api/v1/account/agent-tokens`.
+pub struct AgentTokens {
+    pub dm: String,
+    pub a: String,
+    pub b: String,
+}
+
+impl AgentTokens {
+    /// The bearer token `who` calls the MCP endpoint with (none for an anonymous caller).
+    pub fn of(&self, who: Who) -> Option<&str> {
+        match who {
+            Who::Anonymous => None,
+            Who::PlayerA => Some(&self.a),
+            Who::PlayerB => Some(&self.b),
+        }
+    }
 }
 
 /// Sentinels are single lowercase tokens, so matching is a simple case-insensitive search.
@@ -739,6 +759,7 @@ impl Fixture {
             )
             .await;
         assert_eq!(enabled.status(), StatusCode::OK);
+        let mut minted = Vec::new();
         for (cookie, name, entitled) in [
             (&world.dm.cookie, sentinel("agenttokendm"), &[][..]),
             (&world.a.cookie, sentinel("agenttokena"), &[PlayerA][..]),
@@ -755,8 +776,10 @@ impl Fixture {
             assert_eq!(created.status(), StatusCode::CREATED);
             let secret = body_json(created).await["secret"].as_str().unwrap().to_owned();
             one_time.push(secret.to_lowercase());
+            minted.push(secret.clone());
             hide(secret, &[]);
         }
+        let [dm_token, a_token, b_token]: [String; 3] = minted.try_into().unwrap();
 
         // Hidden ids must not appear either.
         for (id, entitled) in [
@@ -857,6 +880,11 @@ impl Fixture {
             filter_queries: filter_queries.into_iter().collect(),
             hidden_from_dms: vec![sentinel("reltrashedend"), relation_trashed_end.to_string()],
             one_time,
+            agent_tokens: AgentTokens {
+                dm: dm_token,
+                a: a_token,
+                b: b_token,
+            },
         }
     }
 
@@ -998,7 +1026,8 @@ impl Fixture {
         uris
     }
 
-    fn search_queries(&self) -> Vec<String> {
+    /// Every search query worth trying: short probes and a prefix of every planted sentinel.
+    pub fn search_terms(&self) -> BTreeSet<String> {
         let mut queries: BTreeSet<String> = ["", "a", "e", "zq", "market"]
             .iter()
             .map(|q| (*q).to_owned())
@@ -1006,7 +1035,12 @@ impl Fixture {
         for secret in &self.secrets {
             queries.insert(secret.value.chars().take(12).collect());
         }
-        let mut uris: Vec<String> = queries
+        queries
+    }
+
+    fn search_queries(&self) -> Vec<String> {
+        let mut uris: Vec<String> = self
+            .search_terms()
             .iter()
             .map(|q| format!("/api/v1/search?q={}&mode=full&limit=50", urlencode(q)))
             .collect();

@@ -7,8 +7,15 @@
 
 #![allow(clippy::unwrap_used)]
 
+mod common;
+
+use std::collections::BTreeMap;
+
+use common::canary_mcp::{Sweep, requests};
+use loreforge_domain::accounts::Role;
 use loreforge_domain::visibility::NON_CONTENT_TYPES;
-use loreforge_server::openapi;
+use loreforge_server::{agent, openapi};
+use uuid::Uuid;
 
 /// GET operations whose successful reply is a non-content type.
 const NON_CONTENT_OPERATIONS: &[&str] = &["getHealth", "getSetupStatus"];
@@ -558,4 +565,62 @@ fn every_response_string_is_covered_by_a_sentinel_or_declared_harmless() {
         stale.is_empty(),
         "classified properties that no longer exist: {stale:#?}"
     );
+}
+
+/// Every MCP tool in the agent registry must be called by the canary sweep (`tests/canary_mcp.rs`),
+/// with every argument it takes and every value of its enumerated arguments. Adding a tool, an
+/// argument or an option fails this until the sweep in `tests/common/canary_mcp.rs` exercises it.
+#[test]
+fn every_mcp_tool_argument_and_option_is_swept() {
+    let one = Uuid::now_v7();
+    let sweep = Sweep {
+        ids: vec![one],
+        seeds: vec![one],
+        universes: vec![one],
+        terms: vec!["zq".to_owned()],
+        filters: vec!["npc".to_owned()],
+    };
+    let mut arguments: BTreeMap<String, Vec<Value>> = BTreeMap::new();
+    for call in requests(&sweep) {
+        if let (Some(tool), Some(args)) = (&call.tool, call.arguments()) {
+            arguments
+                .entry(tool.clone())
+                .or_default()
+                .push(Value::Object(args.clone()));
+        }
+    }
+    let mut problems = Vec::new();
+    for def in agent::tool_defs() {
+        let Some(calls) = arguments.get(def.name) else {
+            problems.push(format!("the sweep never calls {}", def.name));
+            continue;
+        };
+        let schema = def.input_schema(Role::Dm);
+        let properties = schema["properties"].as_object().unwrap();
+        for (name, property) in properties {
+            if name == "viewAs" {
+                continue;
+            }
+            let used: Vec<&Value> = calls.iter().filter_map(|call| call.get(name)).collect();
+            if used.is_empty() {
+                problems.push(format!("{}: the sweep never passes {name}", def.name));
+                continue;
+            }
+            let options = property
+                .get("enum")
+                .or_else(|| property["items"].get("enum"))
+                .and_then(Value::as_array);
+            for option in options.into_iter().flatten() {
+                let seen = used.iter().any(|value| {
+                    *value == option || value.as_array().is_some_and(|items| items.contains(option))
+                });
+                if !seen {
+                    problems.push(format!("{}: the sweep never passes {name} = {option}", def.name));
+                }
+            }
+        }
+    }
+    let known: BTreeSet<&str> = agent::tool_defs().iter().map(|def| def.name).collect();
+    assert!(known.len() >= 12, "the registry shrank: {known:?}");
+    assert!(problems.is_empty(), "{problems:#?}");
 }

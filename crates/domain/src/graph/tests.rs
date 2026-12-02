@@ -796,10 +796,9 @@ fn a_hidden_target_looks_like_a_missing_one() {
         for hidden in [HIDDEN, BEHIND_HIDDEN, TRASHED] {
             let hidden_answer = ask(&viewer, id(hidden));
             assert_eq!(hidden_answer["found"], false, "{hidden}");
-            // Same shape as for a page that doesn't exist, apart from the id asked about.
-            let mut expected = ask(&viewer, missing);
-            expected["to"] = json!(id(hidden));
-            assert_eq!(hidden_answer, expected);
+            // The very same answer as for a page that doesn't exist: the id asked about isn't echoed.
+            assert_eq!(hidden_answer, ask(&viewer, missing));
+            assert!(hidden_answer.get("to").is_none(), "{hidden_answer}");
         }
     }
     // The DM can reach the page behind the hidden one.

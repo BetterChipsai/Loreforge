@@ -1,0 +1,172 @@
+//! Leak canary for the MCP endpoint (ADR-144). The sentinels of `tests/canary.rs` are swept with
+//! real agent tokens: every tool each token is offered is called with every id the fixture knows
+//! (hidden, trashed and unknown ones included), in both formats, with every search query, from
+//! every page at the deepest graph setting, and every page and map is read as a resource. No
+//! answer may carry a sentinel the token's owner isn't entitled to.
+
+#![allow(clippy::unwrap_used)]
+
+mod common;
+
+use std::collections::BTreeSet;
+
+use axum::http::StatusCode;
+use common::canary::{Fixture, Who};
+use common::mcp::rpc;
+use serde_json::{Value, json};
+
+/// REST operations whose bodies describe the same objects the MCP tools read.
+const SHARED_OPERATIONS: &[&str] = &[
+    "getPage",
+    "getPageTree",
+    "listPages",
+    "searchPages",
+    "listUniverses",
+    "getMap",
+    "listMaps",
+    "getHome",
+];
+
+#[tokio::test]
+async fn no_mcp_tool_leaks_to_players_or_strangers() {
+    let fixture = Fixture::new().await;
+    let requests = fixture.mcp_requests();
+    for who in [Who::Anonymous, Who::PlayerA, Who::PlayerB] {
+        let transcripts = fixture
+            .mcp_transcripts(fixture.agent_tokens.of(who), &requests)
+            .await;
+        let found = fixture.leaks(who, &transcripts);
+        assert!(found.is_empty(), "leaks: {found:#?}");
+    }
+    // A well-formed token nobody minted gets the same nothing.
+    let bogus = format!("lf_{}", "b".repeat(43));
+    let transcripts = fixture.mcp_transcripts(Some(&bogus), &requests).await;
+    let found = fixture.leaks(Who::Anonymous, &transcripts);
+    assert!(found.is_empty(), "leaks: {found:#?}");
+    assert!(
+        transcripts
+            .values()
+            .all(|text| text.starts_with("401 unauthorized")),
+        "a bogus token reached the endpoint"
+    );
+}
+
+#[tokio::test]
+async fn the_sweep_calls_every_offered_tool_and_reaches_content() {
+    // The sweep is not vacuous: every token's tool list is fully called, and the answers are
+    // mostly real content for the people entitled to it.
+    let fixture = Fixture::new().await;
+    let requests = fixture.mcp_requests();
+    let called: BTreeSet<&str> = requests.iter().filter_map(|call| call.tool.as_deref()).collect();
+    eprintln!(
+        "sweep: {} requests, {} tools, {} ids, {} search terms",
+        requests.len(),
+        called.len(),
+        fixture.all_ids().len(),
+        fixture.search_terms().len()
+    );
+    for token in [
+        &fixture.agent_tokens.dm,
+        &fixture.agent_tokens.a,
+        &fixture.agent_tokens.b,
+    ] {
+        let (status, list) = rpc(&fixture.world.app, Some(token), "tools/list", json!({})).await;
+        assert_eq!(status, StatusCode::OK);
+        let offered = list["result"]["tools"].as_array().unwrap();
+        assert!(!offered.is_empty());
+        for tool in offered {
+            let name = tool["name"].as_str().unwrap();
+            assert!(called.contains(name), "the sweep never calls {name}");
+        }
+    }
+    let answers = fixture.mcp_answers(&fixture.agent_tokens.b, &requests).await;
+    let ok = answers
+        .values()
+        .filter(|(status, body)| *status == StatusCode::OK && body["result"]["isError"] != json!(true))
+        .count();
+    assert!(
+        ok > requests.len() / 4,
+        "only {ok} of {} calls succeeded",
+        requests.len()
+    );
+}
+
+/// The sentinels `cookie`'s REST bodies carry for the objects MCP also serves, among those the
+/// viewer (`None`: a DM) is entitled to.
+async fn rest_sentinels(fixture: &Fixture, cookie: &str, who: Option<Who>) -> BTreeSet<String> {
+    let mut found = BTreeSet::new();
+    let operations: BTreeSet<&str> = SHARED_OPERATIONS.iter().copied().collect();
+    for (operation, uri) in fixture.get_requests() {
+        if !operations.contains(operation.as_str()) {
+            continue;
+        }
+        let response = fixture.request(&uri, Some(cookie), None, None).await;
+        let body = String::from_utf8_lossy(&common::body_bytes(response).await).to_lowercase();
+        for secret in &fixture.secrets {
+            let entitled = match who {
+                None => {
+                    !fixture.one_time.contains(&secret.value)
+                        && !fixture.hidden_from_dms.contains(&secret.value)
+                }
+                Some(who) => secret.entitled.contains(&who),
+            };
+            if entitled && body.contains(&secret.value) {
+                found.insert(secret.value.clone());
+            }
+        }
+    }
+    found
+}
+
+#[tokio::test]
+async fn the_mcp_scan_sees_what_the_rest_scan_sees() {
+    // Positive controls: whatever sentinel REST shows a viewer for the same objects reaches that
+    // viewer's agent too, so an empty leak scan can't come from tools that answer nothing.
+    let fixture = Fixture::new().await;
+    let requests = fixture.mcp_requests();
+    let world = &fixture.world;
+    let viewers: [(&str, Option<Who>, &str, &str); 3] = [
+        ("dm", None, &world.dm.cookie, &fixture.agent_tokens.dm),
+        ("a", Some(Who::PlayerA), &world.a.cookie, &fixture.agent_tokens.a),
+        ("b", Some(Who::PlayerB), &world.b.cookie, &fixture.agent_tokens.b),
+    ];
+    for (name, who, cookie, token) in viewers {
+        let expected = rest_sentinels(&fixture, cookie, who).await;
+        assert!(!expected.is_empty(), "{name}: REST shows no sentinel");
+        let joined: String = fixture
+            .mcp_transcripts(Some(token), &requests)
+            .await
+            .into_values()
+            .collect();
+        let missing: Vec<&String> = expected
+            .iter()
+            .filter(|value| !joined.contains(value.as_str()))
+            .collect();
+        assert!(missing.is_empty(), "{name}: MCP never shows {missing:?}");
+        if who.is_some() {
+            // And every entitled sentinel is somewhere: nothing the player may see is withheld
+            // by the sweep itself being too narrow for what the tools can show.
+            assert!(expected.len() > 5, "{name}: only {} sentinels", expected.len());
+        }
+    }
+}
+
+#[tokio::test]
+async fn a_bogus_call_is_a_plain_error_for_everyone() {
+    let fixture = Fixture::new().await;
+    let (status, body): (StatusCode, Value) = rpc(
+        &fixture.world.app,
+        Some(&fixture.agent_tokens.b),
+        "resources/read",
+        json!({"uri": format!("loreforge://page/{}", fixture.ids.page_dm)}),
+    )
+    .await;
+    let (status_missing, missing) = rpc(
+        &fixture.world.app,
+        Some(&fixture.agent_tokens.b),
+        "resources/read",
+        json!({"uri": format!("loreforge://page/{}", fixture.ids.unknown)}),
+    )
+    .await;
+    assert_eq!((status, body), (status_missing, missing));
+}
