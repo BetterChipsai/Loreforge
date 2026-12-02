@@ -1025,6 +1025,46 @@ fn a_tampered_update_is_not_started_and_the_image_runs() {
     eprintln!("tampered binary: {:?}", started.elapsed());
 }
 
+/// An update that ran and then can't be started (its binary damaged here; an image of the other
+/// variant, or an older one, is the same): the image's older binary refuses the database the
+/// update opened rather than run older code on it, also when the update added no migration, and
+/// the update stays for an image that can start it.
+#[test]
+fn an_update_that_ran_and_can_no_longer_start_keeps_older_code_away() {
+    if !supported() {
+        return;
+    }
+    let started = Instant::now();
+    let instance = Instance::new();
+    instance.install(UPDATE, Binary::This);
+    instance.set_state(&active(Some(UPDATE)));
+    // The update runs a command, so it has opened the database.
+    instance.create_user("made-by-the-update");
+    instance.install(UPDATE, Binary::Tampered);
+
+    for args in [&["serve"][..], &["reset-password", "--username", "gamemaster"]] {
+        let output = instance.run(args, None);
+        assert_eq!(output.status.code(), Some(1), "{args:?}: {output:?}");
+        let printed = format!(
+            "{}{}",
+            String::from_utf8_lossy(&output.stdout),
+            String::from_utf8_lossy(&output.stderr)
+        );
+        assert!(printed.contains("SHA-256"), "{args:?}: {printed}");
+        assert!(
+            printed.contains(&format!("the database was opened by version {UPDATE}")),
+            "{args:?}: {printed}"
+        );
+    }
+    assert_eq!(instance.state(), active(Some(UPDATE)));
+    assert!(instance.layout().version_dir(&v(UPDATE)).exists());
+
+    // An image that can start it again (here: the release repaired) finds everything as it was.
+    instance.install(UPDATE, Binary::This);
+    assert!(instance.has_account("made-by-the-update"));
+    eprintln!("an update that can no longer start: {:?}", started.elapsed());
+}
+
 #[test]
 fn an_update_that_cannot_be_executed_is_rolled_back_at_once() {
     if !supported() {

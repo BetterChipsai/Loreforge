@@ -37,6 +37,15 @@ pub enum DbError {
         current = crate::version::current()
     )]
     NewerDatabase { version: i64 },
+    /// A newer version opened the database: one whose changes to stored data needed no migration
+    /// would otherwise be read and written by older code ([`OPENED_BY_KEY`]).
+    #[error(
+        "the database was opened by version {version} of {product}, which is newer than this \
+         version ({current}): run version {version} or newer, or restore a backup made with this one",
+        product = brand().product_name,
+        current = crate::version::current()
+    )]
+    OpenedByNewer { version: String },
     #[error("the bundled SQLite lacks FTS5 support: {0}")]
     Fts5Missing(#[source] sqlx::Error),
 }
@@ -82,6 +91,7 @@ impl Db {
 
         MIGRATOR.run(&writer).await.map_err(migrate_error)?;
         check_fts5(&writer).await?;
+        record_version(&writer).await?;
 
         let reader = SqlitePoolOptions::new()
             .max_connections(reader_connections())
@@ -121,6 +131,64 @@ fn migrate_error(err: MigrateError) -> DbError {
     match err {
         MigrateError::VersionMissing(version) => DbError::NewerDatabase { version },
         other => DbError::Migrate(other),
+    }
+}
+
+/// The key in `instance_meta` holding the newest version that opened the database.
+pub const OPENED_BY_KEY: &str = "opened_by_version";
+
+/// Refuses a database a newer version opened, and otherwise records this version as the newest
+/// that opened it. A migration already keeps an older version away from a newer schema
+/// ([`DbError::NewerDatabase`]); this also keeps it away from data a newer version changed without
+/// one (a stored format written lazily, a new page kind), whichever way it got here: an older
+/// image's binary run when an installed update can't be started, or an older image pulled by
+/// hand. A rollback restores a snapshot taken before the update ran, which still names the
+/// version before it.
+async fn record_version(pool: &SqlitePool) -> Result<(), DbError> {
+    let Ok(current) = semver::Version::parse(crate::version::current()) else {
+        return Ok(());
+    };
+    // Read first: a version that opened it before (every command, every start) writes nothing.
+    if newest_opened(pool, &current).await? == std::cmp::Ordering::Equal {
+        return Ok(());
+    }
+    let mut tx = pool.begin_with("BEGIN IMMEDIATE").await?;
+    if newest_opened(&mut *tx, &current).await? == std::cmp::Ordering::Less {
+        sqlx::query(
+            "INSERT INTO instance_meta (key, value) VALUES (?, ?)
+             ON CONFLICT (key) DO UPDATE SET value = excluded.value",
+        )
+        .bind(OPENED_BY_KEY)
+        .bind(current.to_string())
+        .execute(&mut *tx)
+        .await?;
+    }
+    tx.commit().await?;
+    Ok(())
+}
+
+/// How the version recorded as the newest that opened the database compares with `current`
+/// (`Less` when none is, or one that doesn't read as a version: only this server writes it), or
+/// [`DbError::OpenedByNewer`].
+async fn newest_opened<'c, E>(executor: E, current: &semver::Version) -> Result<std::cmp::Ordering, DbError>
+where
+    E: sqlx::Executor<'c, Database = sqlx::Sqlite>,
+{
+    let stored: Option<String> = sqlx::query_scalar("SELECT value FROM instance_meta WHERE key = ?")
+        .bind(OPENED_BY_KEY)
+        .fetch_optional(executor)
+        .await?;
+    let Some(stored) = stored
+        .as_deref()
+        .and_then(|text| semver::Version::parse(text).ok())
+    else {
+        return Ok(std::cmp::Ordering::Less);
+    };
+    match stored.cmp_precedence(current) {
+        std::cmp::Ordering::Greater => Err(DbError::OpenedByNewer {
+            version: stored.to_string(),
+        }),
+        ordering => Ok(ordering),
     }
 }
 
