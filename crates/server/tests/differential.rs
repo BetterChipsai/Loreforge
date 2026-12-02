@@ -1028,7 +1028,8 @@ async fn narrowing_leaves_every_mcp_tool_at_once() {
         .update_page(ids.page_open, json!({"audience": only(&[world.a.id])}))
         .await;
     assert_eq!(response.status(), 200);
-    let after_page = everything(b).await;
+    let transcripts = fixture.mcp_transcripts(Some(b), &requests).await;
+    let after_page = transcripts.values().cloned().collect::<String>();
     for gone in [
         "market square",
         "the square is busy",
@@ -1037,7 +1038,6 @@ async fn narrowing_leaves_every_mcp_tool_at_once() {
     ] {
         assert!(!after_page.contains(gone), "B's agent still finds {gone}");
     }
-    let transcripts = fixture.mcp_transcripts(Some(b), &requests).await;
     let found = fixture.leaks(Who::PlayerB, &transcripts);
     assert!(found.is_empty(), "leaks: {found:#?}");
 
@@ -1052,13 +1052,13 @@ async fn narrowing_leaves_every_mcp_tool_at_once() {
         )
         .await;
     assert_eq!(response.status(), 200);
-    let after_universe = everything(b).await;
+    let transcripts = fixture.mcp_transcripts(Some(b), &requests).await;
+    let after_universe = transcripts.values().cloned().collect::<String>();
     for gone in ["toll house", "aldermoor"] {
         assert!(!after_universe.contains(gone), "B's agent still finds {gone}");
     }
     // Every sentinel B could see in the narrowed universe is gone, whichever tool shows it: ids of
     // its pages and maps included. B keeps only what is not world content.
-    let transcripts = fixture.mcp_transcripts(Some(b), &requests).await;
     let still: Vec<String> = fixture
         .secrets
         .iter()

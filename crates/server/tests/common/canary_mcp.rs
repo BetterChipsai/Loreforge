@@ -14,8 +14,14 @@ use loreforge_domain::pages::PageKind;
 use serde_json::{Map, Value, json};
 use uuid::Uuid;
 
+use futures_util::{StreamExt, stream};
+
 use super::canary::{Fixture, transcript};
 use super::mcp::{request, rpc, rpc_body};
+
+/// Requests of a sweep in flight at once. They only read, so their order doesn't matter, and the
+/// database work of several runs on SQLite's own threads at the same time.
+const IN_FLIGHT: usize = 8;
 
 /// One JSON-RPC request of the sweep.
 #[derive(Debug, Clone)]
@@ -297,16 +303,18 @@ impl Fixture {
         token: Option<&str>,
         requests: &[McpRequest],
     ) -> BTreeMap<String, String> {
-        let mut all = BTreeMap::new();
-        for call in requests {
-            let response = self
-                .world
-                .app
-                .send(request(token, &rpc_body(call.method, call.params.clone())))
-                .await;
-            all.insert(call.label.clone(), transcript(response).await);
-        }
-        all
+        stream::iter(requests)
+            .map(|call| async move {
+                let response = self
+                    .world
+                    .app
+                    .send(request(token, &rpc_body(call.method, call.params.clone())))
+                    .await;
+                (call.label.clone(), transcript(response).await)
+            })
+            .buffer_unordered(IN_FLIGHT)
+            .collect()
+            .await
     }
 
     /// The JSON-RPC answer to every request as the holder of `token`.
@@ -315,13 +323,13 @@ impl Fixture {
         token: &str,
         requests: &[McpRequest],
     ) -> BTreeMap<String, (StatusCode, Value)> {
-        let mut all = BTreeMap::new();
-        for call in requests {
-            all.insert(
-                call.label.clone(),
-                rpc(&self.world.app, Some(token), call.method, call.params.clone()).await,
-            );
-        }
-        all
+        stream::iter(requests)
+            .map(|call| async move {
+                let answer = rpc(&self.world.app, Some(token), call.method, call.params.clone()).await;
+                (call.label.clone(), answer)
+            })
+            .buffer_unordered(IN_FLIGHT)
+            .collect()
+            .await
     }
 }
