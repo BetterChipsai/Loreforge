@@ -28,6 +28,9 @@ line, which the Updates page wraps to its width.
   read-only: search, pages, page tree and lists, maps, what's new, kinds, links between pages
   and how two pages connect. Pages come back as Markdown. DMs' agents can also read as a player.
   "Fewer tools" suits small local models. The README's "Connect an AI agent" has the steps.
+- With Sourcebooks, a DM can switch the module off and on again under Admin → Modules, without
+  changing `.env` or the containers. Off, its page and link are gone for every DM, and the
+  library stays as it is.
 - Admin → Modules, with the AI agent access switch and every token, which DMs can revoke.
 
 ### Security

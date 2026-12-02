@@ -57,6 +57,7 @@ const CANARY_COVERED_OPERATIONS: &[&str] = &[
 /// data. Their views hold the DM's rulebook library, never world content.
 #[cfg(feature = "rag")]
 const RAG_OPERATIONS: &[&str] = &[
+    "getRagModule",
     "getRagStatus",
     "lookupRag",
     "getRagEntity",

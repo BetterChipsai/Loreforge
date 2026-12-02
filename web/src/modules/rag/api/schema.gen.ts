@@ -165,6 +165,27 @@ export interface paths {
         patch?: never;
         trace?: never;
     };
+    "/api/v1/admin/modules/sourcebooks": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        /** Whether Sourcebooks is switched on (DM only). Answers whether the module is on or off. */
+        get: operations["getRagModule"];
+        /**
+         * Switches Sourcebooks on or off (DM only). Off, its routes answer 404 and the library stays
+         *     where it is; on again, everything is as before.
+         */
+        put: operations["setRagModule"];
+        post?: never;
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
     "/api/v1/admin/updates": {
         parameters: {
             query?: never;
@@ -1157,8 +1178,9 @@ export interface paths {
             cookie?: never;
         };
         /**
-         * Whether Sourcebooks is set up and its service is up, and what the library holds. Always 200:
-         *     when `RAG_URL` isn't set, `configured` is false and the service isn't asked.
+         * Whether Sourcebooks is set up and its service is up, and what the library holds. Always 200
+         *     while the module is on: when `RAG_URL` isn't set, `configured` is false and the service isn't
+         *     asked.
          */
         get: operations["getRagStatus"];
         put?: never;
@@ -2871,6 +2893,16 @@ export interface components {
             message: string;
         };
         /**
+         * @description Whether Sourcebooks is switched on (Admin → Modules, ADR-147). While it is off, every
+         *     `/api/v1/rag` route answers 404, as in a build without the module.
+         */
+        RagModuleView: {
+            /** @description Whether the module is on. */
+            enabled: boolean;
+            /** @description Whether `RAG_URL` and `RAG_TOKEN` are set. The module can only be switched on when they are. */
+            configured: boolean;
+        };
+        /**
          * Format: binary
          * @description The PDF's bytes.
          */
@@ -3357,6 +3389,9 @@ export interface components {
             openThreads?: components["schemas"]["GatedRichText"];
         };
         SetAgentAccessRequest: {
+            enabled: boolean;
+        };
+        SetRagModuleRequest: {
             enabled: boolean;
         };
         SetupRequest: {
@@ -4613,6 +4648,146 @@ export interface operations {
             };
             /** @description Only DMs administer the instance. */
             403: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorEnvelope"];
+                };
+            };
+        };
+    };
+    getRagModule: {
+        parameters: {
+            query?: never;
+            header?: {
+                /** @description DMs only: the id of an active player to view the wiki as. Requests become read-only. */
+                "X-View-As"?: string;
+            };
+            path?: never;
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description Whether the module is on, and whether its service is configured. */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["RagModuleView"];
+                };
+            };
+            /** @description `X-View-As` was sent by someone who isn't a DM, or doesn't name an active player. */
+            400: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorEnvelope"];
+                };
+            };
+            /** @description Not signed in, or the session has ended. */
+            401: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorEnvelope"];
+                };
+            };
+            /** @description Only DMs use Sourcebooks. */
+            403: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorEnvelope"];
+                };
+            };
+        };
+    };
+    setRagModule: {
+        parameters: {
+            query?: never;
+            header?: {
+                /** @description DMs only: the id of an active player to view the wiki as. Requests become read-only. */
+                "X-View-As"?: string;
+            };
+            path?: never;
+            cookie?: never;
+        };
+        requestBody: {
+            content: {
+                "application/json": components["schemas"]["SetRagModuleRequest"];
+            };
+        };
+        responses: {
+            /** @description The switch as it is now. */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["RagModuleView"];
+                };
+            };
+            /** @description The request body is not valid JSON. Also: `X-View-As` was sent by someone who isn't a DM, or doesn't name an active player. */
+            400: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorEnvelope"];
+                };
+            };
+            /** @description Not signed in, or the session has ended. */
+            401: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorEnvelope"];
+                };
+            };
+            /** @description Only DMs use Sourcebooks. Also: The request did not come from this site (its Origin doesn't match PUBLIC_URL), or a DM viewing as a player tried to change something (view-as is read-only). */
+            403: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorEnvelope"];
+                };
+            };
+            /** @description The request body is too large. */
+            413: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorEnvelope"];
+                };
+            };
+            /** @description The request body is not JSON. */
+            415: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorEnvelope"];
+                };
+            };
+            /** @description A field is missing, has the wrong type, or is invalid. */
+            422: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorEnvelope"];
+                };
+            };
+            /** @description Switching on while `RAG_URL` and `RAG_TOKEN` aren't set. */
+            503: {
                 headers: {
                     [name: string]: unknown;
                 };
@@ -8627,6 +8802,15 @@ export interface operations {
                     "application/json": components["schemas"]["ErrorEnvelope"];
                 };
             };
+            /** @description Sourcebooks is switched off. */
+            404: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorEnvelope"];
+                };
+            };
             /** @description A book with this file name is already in the library. */
             409: {
                 headers: {
@@ -8717,6 +8901,15 @@ export interface operations {
             };
             /** @description Only DMs use Sourcebooks. Also: The request did not come from this site (its Origin doesn't match PUBLIC_URL), or a DM viewing as a player tried to change something (view-as is read-only). */
             403: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorEnvelope"];
+                };
+            };
+            /** @description Sourcebooks is switched off. */
+            404: {
                 headers: {
                     [name: string]: unknown;
                 };
@@ -8834,7 +9027,7 @@ export interface operations {
                     "application/json": components["schemas"]["ErrorEnvelope"];
                 };
             };
-            /** @description No such book, or the book has no such page. */
+            /** @description No such book, or the book has no such page. Also while Sourcebooks is switched off. */
             404: {
                 headers: {
                     [name: string]: unknown;
@@ -8921,7 +9114,7 @@ export interface operations {
                     "application/json": components["schemas"]["ErrorEnvelope"];
                 };
             };
-            /** @description The conversation id is not a UUID. */
+            /** @description The conversation id is not a UUID. Also while Sourcebooks is switched off. */
             404: {
                 headers: {
                     [name: string]: unknown;
@@ -9005,7 +9198,7 @@ export interface operations {
                     "application/json": components["schemas"]["ErrorEnvelope"];
                 };
             };
-            /** @description The conversation id is not a UUID. */
+            /** @description The conversation id is not a UUID. Also while Sourcebooks is switched off. */
             404: {
                 headers: {
                     [name: string]: unknown;
@@ -9112,7 +9305,7 @@ export interface operations {
                     "application/json": components["schemas"]["ErrorEnvelope"];
                 };
             };
-            /** @description No such entity. */
+            /** @description No such entity. Also while Sourcebooks is switched off. */
             404: {
                 headers: {
                     [name: string]: unknown;
@@ -9192,7 +9385,7 @@ export interface operations {
                     "application/json": components["schemas"]["ErrorEnvelope"];
                 };
             };
-            /** @description No such entity, or its kind has no Foundry form. */
+            /** @description No such entity, or its kind has no Foundry form. Also while Sourcebooks is switched off. */
             404: {
                 headers: {
                     [name: string]: unknown;
@@ -9275,7 +9468,7 @@ export interface operations {
                     "application/json": components["schemas"]["ErrorEnvelope"];
                 };
             };
-            /** @description No such entity, or the page isn't one of its pages. */
+            /** @description No such entity, or the page isn't one of its pages. Also while Sourcebooks is switched off. */
             404: {
                 headers: {
                     [name: string]: unknown;
@@ -9361,6 +9554,15 @@ export interface operations {
                     "application/json": components["schemas"]["ErrorEnvelope"];
                 };
             };
+            /** @description Sourcebooks is switched off. */
+            404: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorEnvelope"];
+                };
+            };
             /** @description The library is already being exported. */
             409: {
                 headers: {
@@ -9431,6 +9633,15 @@ export interface operations {
             };
             /** @description Only DMs use Sourcebooks. */
             403: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorEnvelope"];
+                };
+            };
+            /** @description Sourcebooks is switched off. */
+            404: {
                 headers: {
                     [name: string]: unknown;
                 };
@@ -9509,7 +9720,7 @@ export interface operations {
                     "application/json": components["schemas"]["ErrorEnvelope"];
                 };
             };
-            /** @description No such job (only the latest are kept). */
+            /** @description No such job (only the latest are kept). Also while Sourcebooks is switched off. */
             404: {
                 headers: {
                     [name: string]: unknown;
@@ -9594,6 +9805,15 @@ export interface operations {
                     "application/json": components["schemas"]["ErrorEnvelope"];
                 };
             };
+            /** @description Sourcebooks is switched off. */
+            404: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorEnvelope"];
+                };
+            };
             /** @description `q` is missing, empty or longer than 200 characters, or `pick` is not 1–10. */
             422: {
                 headers: {
@@ -9664,6 +9884,15 @@ export interface operations {
             };
             /** @description Only DMs use Sourcebooks. */
             403: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorEnvelope"];
+                };
+            };
+            /** @description Sourcebooks is switched off. */
+            404: {
                 headers: {
                     [name: string]: unknown;
                 };

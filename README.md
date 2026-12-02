@@ -413,7 +413,7 @@ Players never see any of it. Sourcebooks is an optional module: the standard bui
    ```
 
    To avoid typing the flags each time, add `COMPOSE_PROFILES=rag` and `COMPOSE_FILE=docker-compose.yml;modules/dnd-rag/compose.gpu.yml` to `.env`. On Linux and macOS, use `:` instead of `;`.
-3. Sign in as a DM. **Sourcebooks** appears in the sidebar, with a status card that says what is missing.
+3. Sign in as a DM. **Sourcebooks** appears in the sidebar, with a status card that says what is missing. Under **Game master → Modules** a DM can switch the module off and on again at any time, without touching `.env` or the containers.
 
 **Fill the library the first time.**
 The service and its model server have no internet access on purpose, so the two downloads below run in temporary containers. Volume names start with your compose project name, which is the folder name (`docker volume ls` shows them); the examples use `loreforge`.
@@ -459,10 +459,12 @@ The service and its model server have no internet access on purpose, so the two 
 docker run --rm -v loreforge_rag-pdfs:/v:ro -v "$PWD":/backup debian:trixie-slim tar -cf /backup/rag-pdfs.tar -C /v .
 ```
 
-**Turn it off.**
+**Switch it off for a while.** Under **Game master → Modules**, turn off **Use Sourcebooks**. The page and its link disappear for every DM and its API answers 404, as in a build without the module, while the service, the library and the settings stay as they are. Turning it on again brings everything back. It can only be turned on while `RAG_URL` and `RAG_TOKEN` are set.
+
+**Remove it.**
 1. Run `docker compose --profile rag stop rag rag-ollama`.
 2. Remove the three lines from `.env`, and `COMPOSE_PROFILES` and `COMPOSE_FILE` if you added them. Otherwise the next `up` starts the service again, and without its token it restarts in a loop.
-3. Run `docker compose pull loreforge`, then `docker compose up -d`. The pull gets the image without Sourcebooks, which must also be at least as new as any update installed from the app. The campaign is untouched, because the module stores nothing in Loreforge's database. The Sourcebooks volumes stay until you delete them.
+3. Run `docker compose pull loreforge`, then `docker compose up -d`. The pull gets the image without Sourcebooks, which must also be at least as new as any update installed from the app. The campaign is untouched: the module keeps only its on/off switch in Loreforge's database. The Sourcebooks volumes stay until you delete them.
 
 **Good to know.**
 - Only one language model fits on an 8 GB GPU. Don't run another copy of the DnD RAG on the same GPU at the same time.

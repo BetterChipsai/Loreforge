@@ -363,12 +363,207 @@ fn reads() -> Vec<String> {
     ]
 }
 
+/// Every route of the module, with valid parameters, as a DM's own requests.
+async fn every_route(app: &TestApp, cookie: &str) -> Vec<Response> {
+    let mut responses = Vec::new();
+    for uri in reads() {
+        responses.push(app.get_as(&uri, cookie).await);
+    }
+    let conversation = Uuid::now_v7();
+    responses.push(
+        app.post(
+            &format!("/api/v1/rag/conversations/{conversation}/messages"),
+            Some(cookie),
+            json!({"message": "What is an ash wyrmling?"}),
+        )
+        .await,
+    );
+    responses.push(
+        app.call(
+            Method::DELETE,
+            &format!("/api/v1/rag/conversations/{conversation}"),
+            Some(cookie),
+            None,
+        )
+        .await,
+    );
+    responses.push(
+        app.post(
+            "/api/v1/rag/books/check",
+            Some(cookie),
+            json!({"name": "New Grimoire.pdf", "size": 1000}),
+        )
+        .await,
+    );
+    responses.push(
+        app.send(upload(
+            cookie,
+            "New Grimoire.pdf",
+            "application/pdf",
+            Some(1000),
+            vec![pdf(1000)],
+        ))
+        .await,
+    );
+    responses
+}
+
+async fn switch(app: &TestApp, cookie: &str, enabled: bool) -> Response {
+    app.call(
+        Method::PUT,
+        "/api/v1/admin/modules/sourcebooks",
+        Some(cookie),
+        Some(json!({"enabled": enabled})),
+    )
+    .await
+}
+
+// ---- the switch (ADR-147) -----------------------------------------------------------------------
+
+#[tokio::test]
+async fn without_rag_url_the_module_is_off_and_can_t_be_switched_on() {
+    let app = TestApp::new().await;
+    let dm = app.setup_dm("gamemaster").await;
+    let module = app.get_as("/api/v1/admin/modules/sourcebooks", &dm.cookie).await;
+    assert_eq!(module.status(), StatusCode::OK);
+    assert_eq!(
+        body_json(module).await,
+        json!({"enabled": false, "configured": false})
+    );
+    for response in every_route(&app, &dm.cookie).await {
+        assert_error(response, StatusCode::NOT_FOUND, "not_found").await;
+    }
+
+    let before = app.snapshot().await;
+    assert_error(
+        switch(&app, &dm.cookie, true).await,
+        StatusCode::SERVICE_UNAVAILABLE,
+        "unavailable",
+    )
+    .await;
+    assert_eq!(before, app.snapshot().await, "a refused switch changed data");
+    let module = app.get_as("/api/v1/admin/modules/sourcebooks", &dm.cookie).await;
+    assert_eq!(body_json(module).await["enabled"], false);
+}
+
+#[tokio::test]
+async fn a_configured_module_is_on_until_a_dm_switches_it_off() {
+    let rag = setup().await;
+    let module = rag
+        .app
+        .get_as("/api/v1/admin/modules/sourcebooks", &rag.dm.cookie)
+        .await;
+    assert_eq!(
+        body_json(module).await,
+        json!({"enabled": true, "configured": true})
+    );
+
+    let off = switch(&rag.app, &rag.dm.cookie, false).await;
+    assert_eq!(off.status(), StatusCode::OK);
+    assert_eq!(
+        body_json(off).await,
+        json!({"enabled": false, "configured": true})
+    );
+    // Off, every route answers as in a build without the module, and the service isn't asked.
+    for response in every_route(&rag.app, &rag.dm.cookie).await {
+        assert_error(response, StatusCode::NOT_FOUND, "not_found").await;
+    }
+    assert!(rag.fake.calls().is_empty(), "{:?}", rag.fake.calls());
+    // Players and view-as get what they always get, so the answer doesn't tell them it's off.
+    for uri in reads() {
+        assert_error(
+            rag.app.get_as(&uri, &rag.player.cookie).await,
+            StatusCode::FORBIDDEN,
+            "forbidden",
+        )
+        .await;
+        let viewing_as = rag
+            .app
+            .call_viewing_as(
+                Method::GET,
+                &uri,
+                Some(&rag.dm.cookie),
+                &rag.player.id.to_string(),
+                None,
+            )
+            .await;
+        assert_error(viewing_as, StatusCode::FORBIDDEN, "forbidden").await;
+    }
+
+    let on = switch(&rag.app, &rag.dm.cookie, true).await;
+    assert_eq!(body_json(on).await, json!({"enabled": true, "configured": true}));
+    let status = rag.app.get_as("/api/v1/rag/status", &rag.dm.cookie).await;
+    assert_eq!(status.status(), StatusCode::OK);
+    assert_eq!(body_json(status).await["configured"], true);
+}
+
+#[tokio::test]
+async fn only_a_dm_s_own_session_reads_or_flips_the_switch() {
+    let rag = setup().await;
+    for cookie in [None, Some(rag.player.cookie.as_str())] {
+        let read = match cookie {
+            Some(cookie) => rag.app.get_as("/api/v1/admin/modules/sourcebooks", cookie).await,
+            None => rag.app.get("/api/v1/admin/modules/sourcebooks").await,
+        };
+        let flip = rag
+            .app
+            .call(
+                Method::PUT,
+                "/api/v1/admin/modules/sourcebooks",
+                cookie,
+                Some(json!({"enabled": false})),
+            )
+            .await;
+        let (status, code) = if cookie.is_some() {
+            (StatusCode::FORBIDDEN, "forbidden")
+        } else {
+            (StatusCode::UNAUTHORIZED, "unauthenticated")
+        };
+        assert_error(read, status, code).await;
+        assert_error(flip, status, code).await;
+    }
+    let viewing_as = rag
+        .app
+        .call_viewing_as(
+            Method::GET,
+            "/api/v1/admin/modules/sourcebooks",
+            Some(&rag.dm.cookie),
+            &rag.player.id.to_string(),
+            None,
+        )
+        .await;
+    assert_error(viewing_as, StatusCode::FORBIDDEN, "forbidden").await;
+    let viewing_as = rag
+        .app
+        .call_viewing_as(
+            Method::PUT,
+            "/api/v1/admin/modules/sourcebooks",
+            Some(&rag.dm.cookie),
+            &rag.player.id.to_string(),
+            Some(json!({"enabled": false})),
+        )
+        .await;
+    assert_error(viewing_as, StatusCode::FORBIDDEN, "view_as_read_only").await;
+    // Still on.
+    let module = rag
+        .app
+        .get_as("/api/v1/admin/modules/sourcebooks", &rag.dm.cookie)
+        .await;
+    assert_eq!(body_json(module).await["enabled"], true);
+}
+
 // ---- not configured -----------------------------------------------------------------------------
 
 #[tokio::test]
-async fn without_rag_url_the_status_says_so_and_everything_else_is_unavailable() {
+async fn switched_on_without_rag_url_the_status_says_so_and_everything_else_is_unavailable() {
     let app = TestApp::new().await;
     let dm = app.setup_dm("gamemaster").await;
+    // Switched on while RAG_URL was set, and started again without it.
+    let mut conn = app.db.write().await.unwrap();
+    loreforge_server::rag::module::set_enabled(&mut conn, true, 1)
+        .await
+        .unwrap();
+    conn.commit().await.unwrap();
     let status = app.get_as("/api/v1/rag/status", &dm.cookie).await;
     assert_eq!(status.status(), StatusCode::OK);
     let status = body_json(status).await;

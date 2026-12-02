@@ -5,6 +5,7 @@
 pub mod client;
 pub mod config;
 pub mod ids;
+pub mod module;
 pub mod reply;
 pub mod routes;
 pub mod upstream;

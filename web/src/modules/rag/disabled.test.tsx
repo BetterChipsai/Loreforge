@@ -16,6 +16,7 @@ describe('the stand-in for builds without Sourcebooks', () => {
       <>
         <disabled.RagNavLink onNavigate={() => undefined} />
         <disabled.RagPage />
+        <disabled.RagModuleCard />
       </>,
     )
     expect(container).toBeEmptyDOMElement()

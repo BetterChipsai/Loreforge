@@ -967,6 +967,190 @@
         ]
       }
     },
+    "/api/v1/admin/modules/sourcebooks": {
+      "get": {
+        "tags": [
+          "rag"
+        ],
+        "summary": "Whether Sourcebooks is switched on (DM only). Answers whether the module is on or off.",
+        "operationId": "getRagModule",
+        "parameters": [
+          {
+            "name": "X-View-As",
+            "in": "header",
+            "description": "DMs only: the id of an active player to view the wiki as. Requests become read-only.",
+            "required": false,
+            "schema": {
+              "type": "string",
+              "format": "uuid"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "description": "Whether the module is on, and whether its service is configured.",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/RagModuleView"
+                }
+              }
+            }
+          },
+          "400": {
+            "description": "`X-View-As` was sent by someone who isn't a DM, or doesn't name an active player.",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorEnvelope"
+                }
+              }
+            }
+          },
+          "401": {
+            "description": "Not signed in, or the session has ended.",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorEnvelope"
+                }
+              }
+            }
+          },
+          "403": {
+            "description": "Only DMs use Sourcebooks.",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorEnvelope"
+                }
+              }
+            }
+          }
+        },
+        "security": [
+          {
+            "session": []
+          }
+        ]
+      },
+      "put": {
+        "tags": [
+          "rag"
+        ],
+        "summary": "Switches Sourcebooks on or off (DM only). Off, its routes answer 404 and the library stays\nwhere it is; on again, everything is as before.",
+        "operationId": "setRagModule",
+        "parameters": [
+          {
+            "name": "X-View-As",
+            "in": "header",
+            "description": "DMs only: the id of an active player to view the wiki as. Requests become read-only.",
+            "required": false,
+            "schema": {
+              "type": "string",
+              "format": "uuid"
+            }
+          }
+        ],
+        "requestBody": {
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/SetRagModuleRequest"
+              }
+            }
+          },
+          "required": true
+        },
+        "responses": {
+          "200": {
+            "description": "The switch as it is now.",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/RagModuleView"
+                }
+              }
+            }
+          },
+          "400": {
+            "description": "The request body is not valid JSON. Also: `X-View-As` was sent by someone who isn't a DM, or doesn't name an active player.",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorEnvelope"
+                }
+              }
+            }
+          },
+          "401": {
+            "description": "Not signed in, or the session has ended.",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorEnvelope"
+                }
+              }
+            }
+          },
+          "403": {
+            "description": "Only DMs use Sourcebooks. Also: The request did not come from this site (its Origin doesn't match PUBLIC_URL), or a DM viewing as a player tried to change something (view-as is read-only).",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorEnvelope"
+                }
+              }
+            }
+          },
+          "413": {
+            "description": "The request body is too large.",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorEnvelope"
+                }
+              }
+            }
+          },
+          "415": {
+            "description": "The request body is not JSON.",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorEnvelope"
+                }
+              }
+            }
+          },
+          "422": {
+            "description": "A field is missing, has the wrong type, or is invalid.",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorEnvelope"
+                }
+              }
+            }
+          },
+          "503": {
+            "description": "Switching on while `RAG_URL` and `RAG_TOKEN` aren't set.",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorEnvelope"
+                }
+              }
+            }
+          }
+        },
+        "security": [
+          {
+            "session": []
+          }
+        ]
+      }
+    },
     "/api/v1/admin/updates": {
       "get": {
         "tags": [
@@ -6448,6 +6632,16 @@
               }
             }
           },
+          "404": {
+            "description": "Sourcebooks is switched off.",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorEnvelope"
+                }
+              }
+            }
+          },
           "409": {
             "description": "A book with this file name is already in the library.",
             "content": {
@@ -6561,6 +6755,16 @@
           },
           "403": {
             "description": "Only DMs use Sourcebooks. Also: The request did not come from this site (its Origin doesn't match PUBLIC_URL), or a DM viewing as a player tried to change something (view-as is read-only).",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorEnvelope"
+                }
+              }
+            }
+          },
+          "404": {
+            "description": "Sourcebooks is switched off.",
             "content": {
               "application/json": {
                 "schema": {
@@ -6723,7 +6927,7 @@
             }
           },
           "404": {
-            "description": "No such book, or the book has no such page.",
+            "description": "No such book, or the book has no such page. Also while Sourcebooks is switched off.",
             "content": {
               "application/json": {
                 "schema": {
@@ -6834,7 +7038,7 @@
             }
           },
           "404": {
-            "description": "The conversation id is not a UUID.",
+            "description": "The conversation id is not a UUID. Also while Sourcebooks is switched off.",
             "content": {
               "application/json": {
                 "schema": {
@@ -6952,7 +7156,7 @@
             }
           },
           "404": {
-            "description": "The conversation id is not a UUID.",
+            "description": "The conversation id is not a UUID. Also while Sourcebooks is switched off.",
             "content": {
               "application/json": {
                 "schema": {
@@ -7089,7 +7293,7 @@
             }
           },
           "404": {
-            "description": "No such entity.",
+            "description": "No such entity. Also while Sourcebooks is switched off.",
             "content": {
               "application/json": {
                 "schema": {
@@ -7196,7 +7400,7 @@
             }
           },
           "404": {
-            "description": "No such entity, or its kind has no Foundry form.",
+            "description": "No such entity, or its kind has no Foundry form. Also while Sourcebooks is switched off.",
             "content": {
               "application/json": {
                 "schema": {
@@ -7319,7 +7523,7 @@
             }
           },
           "404": {
-            "description": "No such entity, or the page isn't one of its pages.",
+            "description": "No such entity, or the page isn't one of its pages. Also while Sourcebooks is switched off.",
             "content": {
               "application/json": {
                 "schema": {
@@ -7431,6 +7635,16 @@
               }
             }
           },
+          "404": {
+            "description": "Sourcebooks is switched off.",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorEnvelope"
+                }
+              }
+            }
+          },
           "409": {
             "description": "The library is already being exported.",
             "content": {
@@ -7524,6 +7738,16 @@
           },
           "403": {
             "description": "Only DMs use Sourcebooks.",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorEnvelope"
+                }
+              }
+            }
+          },
+          "404": {
+            "description": "Sourcebooks is switched off.",
             "content": {
               "application/json": {
                 "schema": {
@@ -7630,7 +7854,7 @@
             }
           },
           "404": {
-            "description": "No such job (only the latest are kept).",
+            "description": "No such job (only the latest are kept). Also while Sourcebooks is switched off.",
             "content": {
               "application/json": {
                 "schema": {
@@ -7747,6 +7971,16 @@
               }
             }
           },
+          "404": {
+            "description": "Sourcebooks is switched off.",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorEnvelope"
+                }
+              }
+            }
+          },
           "422": {
             "description": "`q` is missing, empty or longer than 200 characters, or `pick` is not 1–10.",
             "content": {
@@ -7790,7 +8024,7 @@
         "tags": [
           "rag"
         ],
-        "summary": "Whether Sourcebooks is set up and its service is up, and what the library holds. Always 200:\nwhen `RAG_URL` isn't set, `configured` is false and the service isn't asked.",
+        "summary": "Whether Sourcebooks is set up and its service is up, and what the library holds. Always 200\nwhile the module is on: when `RAG_URL` isn't set, `configured` is false and the service isn't\nasked.",
         "operationId": "getRagStatus",
         "parameters": [
           {
@@ -7837,6 +8071,16 @@
           },
           "403": {
             "description": "Only DMs use Sourcebooks.",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorEnvelope"
+                }
+              }
+            }
+          },
+          "404": {
+            "description": "Sourcebooks is switched off.",
             "content": {
               "application/json": {
                 "schema": {
@@ -14410,6 +14654,24 @@
         },
         "additionalProperties": false
       },
+      "RagModuleView": {
+        "type": "object",
+        "description": "Whether Sourcebooks is switched on (Admin → Modules, ADR-147). While it is off, every\n`/api/v1/rag` route answers 404, as in a build without the module.",
+        "required": [
+          "enabled",
+          "configured"
+        ],
+        "properties": {
+          "enabled": {
+            "type": "boolean",
+            "description": "Whether the module is on."
+          },
+          "configured": {
+            "type": "boolean",
+            "description": "Whether `RAG_URL` and `RAG_TOKEN` are set. The module can only be switched on when they are."
+          }
+        }
+      },
       "RagPdf": {
         "type": "string",
         "format": "binary",
@@ -15867,6 +16129,18 @@
         "additionalProperties": false
       },
       "SetAgentAccessRequest": {
+        "type": "object",
+        "required": [
+          "enabled"
+        ],
+        "properties": {
+          "enabled": {
+            "type": "boolean"
+          }
+        },
+        "additionalProperties": false
+      },
+      "SetRagModuleRequest": {
         "type": "object",
         "required": [
           "enabled"

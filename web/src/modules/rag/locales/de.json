@@ -25,6 +25,19 @@
     "waiting_one": "{{count}} weiteres Buch wartet darauf, gelesen zu werden.",
     "waiting_other": "{{count}} weitere Bücher warten darauf, gelesen zu werden."
   },
+  "module": {
+    "switch": "Sourcebooks verwenden",
+    "on": "An",
+    "off": "Aus",
+    "hint": "Ausgeschaltet verschwinden die Sourcebooks-Seite und ihr Link für alle DMs. Die Bibliothek und ihre Bücher bleiben erhalten, und beim Wiedereinschalten ist alles wie vorher.",
+    "notConfigured": "Der Sourcebooks-Dienst ist auf diesem Server nicht eingerichtet, daher lässt sich das Modul noch nicht einschalten. Starte den Dienst und setze RAG_URL und RAG_TOKEN.",
+    "loadFailed": "Ob Sourcebooks eingeschaltet ist, konnte nicht geladen werden."
+  },
+  "off": {
+    "title": "Sourcebooks ist ausgeschaltet",
+    "body": "Ein DM kann es unter Spielleitung → Module wieder einschalten.",
+    "link": "Module öffnen"
+  },
   "tabs": {
     "label": "Quellenbücher",
     "ask": "Fragen",

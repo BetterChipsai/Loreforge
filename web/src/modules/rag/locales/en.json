@@ -25,6 +25,19 @@
     "waiting_one": "{{count}} more book is waiting to be read.",
     "waiting_other": "{{count}} more books are waiting to be read."
   },
+  "module": {
+    "switch": "Use Sourcebooks",
+    "on": "On",
+    "off": "Off",
+    "hint": "Off, the Sourcebooks page and its link are gone for every DM. The library and its books stay where they are, and switching it on again brings everything back.",
+    "notConfigured": "The Sourcebooks service isn’t set up on this server, so the module can’t be switched on yet. Start the service and set RAG_URL and RAG_TOKEN.",
+    "loadFailed": "Whether Sourcebooks is on couldn’t be loaded."
+  },
+  "off": {
+    "title": "Sourcebooks is switched off",
+    "body": "A DM can switch it on again under Game master → Modules.",
+    "link": "Open modules"
+  },
   "tabs": {
     "label": "Sourcebooks",
     "ask": "Ask",
