@@ -21,6 +21,19 @@ line, which the Updates page wraps to its width.
 
 ## [Unreleased]
 
+### Added
+- AI agents can read your wiki over MCP. A DM turns on Admin → Modules → AI agent access, and
+  each person creates tokens in Account → AI agents (shown once; 30, 90 or 365 days; up to 20).
+  An agent connects to `<PUBLIC_URL>/mcp` with the token and sees exactly what its person sees,
+  read-only: search, pages, page tree and lists, maps, what's new, kinds, links between pages
+  and how two pages connect. Pages come back as Markdown. DMs' agents can also read as a player.
+  "Fewer tools" suits small local models. The README's "Connect an AI agent" has the steps.
+- Admin → Modules, with the AI agent access switch and every token, which DMs can revoke.
+
+### Security
+- A token stops when it expires, when its account is deactivated or demoted, and whenever its
+  password is reset or changed.
+
 ## [0.2.0] - 2026-11-30
 
 Update: image: 0.1.0 can't install updates from the app. Move to 0.2.0 once: git pull, then docker compose pull and docker compose up -d (the README's Upgrades section). From 0.2.0 on, DMs install updates in Admin → Updates.
