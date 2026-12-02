@@ -13,6 +13,7 @@ pub mod brand;
 pub mod dates;
 pub mod fields;
 pub mod gated;
+pub mod graph;
 pub mod home;
 pub mod kinds;
 pub mod labels;
