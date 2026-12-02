@@ -41,9 +41,10 @@
 //! cargo xtask release-keygen [--out <dir>] [--password-stdin]
 //!         create the owner's release key pair in <dir> (default: the home directory), outside
 //!         the repository; prints what to commit and what to store as the release secrets
-//! cargo xtask release-manifest --version <x.y.z> --artifacts <dir> --notes-from <CHANGELOG.md> --out <dir>
+//! cargo xtask release-manifest --version <x.y.z> --artifacts <dir> --images <dir> --notes-from <CHANGELOG.md> --out <dir>
 //!         gzip the binaries loreforge-<target>-<variant> found in --artifacts and write the
-//!         release's manifest, notes.txt and SHA256SUMS into --out
+//!         release's manifest (with each binary's image digest, from the files <target>-<variant>
+//!         in --images), notes.txt and SHA256SUMS into --out
 //! cargo xtask release-sign --dir <dir> --key <file>
 //!         sign the manifest and SHA256SUMS in <dir>; the key's password comes from
 //!         RELEASE_KEY_PASSWORD, else from stdin
@@ -75,7 +76,7 @@ const USAGE: &str = "usage: cargo xtask <command>
   check-authors [<rev>]
   release-check <tag> [--since <tag>] | --consistency
   release-keygen [--out <dir>] [--password-stdin]
-  release-manifest --version <x.y.z> --artifacts <dir> --notes-from <CHANGELOG.md> --out <dir>
+  release-manifest --version <x.y.z> --artifacts <dir> --images <dir> --notes-from <CHANGELOG.md> --out <dir>
   release-sign --dir <dir> --key <file>       (password: RELEASE_KEY_PASSWORD, else stdin)
   release-verify --dir <dir> [--since <tag>]";
 
@@ -110,7 +111,7 @@ fn main() -> ExitCode {
         }
         Some("release-manifest") => parse(
             rest,
-            &["--version", "--artifacts", "--notes-from", "--out"],
+            &["--version", "--artifacts", "--images", "--notes-from", "--out"],
             &[],
             0,
         )
@@ -818,6 +819,7 @@ fn release_manifest(args: &Args) -> Result {
     let version = parse_release_version(args.required("--version")?)
         .ok_or("--version is not a release version like 1.2.3")?;
     let artifacts = PathBuf::from(args.required("--artifacts")?);
+    let images = PathBuf::from(args.required("--images")?);
     let notes_from = PathBuf::from(args.required("--notes-from")?);
     let out = PathBuf::from(args.required("--out")?);
     let root = root();
@@ -838,6 +840,7 @@ fn release_manifest(args: &Args) -> Result {
     let written = release::write_manifest(&release::ManifestRequest {
         version: &version,
         artifacts: &artifacts,
+        images: &images,
         changelog: &changelog,
         out: &out,
         published_at: i64::try_from(published_at).map_err(|err| err.to_string())?,

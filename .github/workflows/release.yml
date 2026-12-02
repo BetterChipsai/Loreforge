@@ -23,8 +23,12 @@ name: Release
 # replace one. So `publish` runs the release tooling only when its SHA-256 is the one `check` put
 # out (a job's outputs are its own), and takes each binary it signs out of the image `build`
 # pushed: an image whose labels name this commit, this version, its target and build, of the
-# right architecture, which only `build` can push (packages: write), and whose binary must also be
-# the artifact `build` uploaded, byte for byte.
+# right architecture, and whose binary must also be the artifact `build` uploaded, byte for byte.
+# In this run only `build` can push (packages: write), but GHCR can't limit pushes to a workflow,
+# ref or environment: any workflow of this repository that asks for packages: write, on any
+# branch, and anyone with write access and a token can push to the package too (ADR-143). So the
+# manifest the release key signs lists each image's digest beside its binary (`image`), and
+# operators who pin or check an image go by that digest, never by a tag.
 #
 # Every action is pinned to a full commit SHA, with the release it is in the comment (see ci.yml).
 # No step writes a `${{ }}` expression into a script: values reach scripts as environment
@@ -455,13 +459,15 @@ jobs:
           done
 
       # The four binaries gzipped, loreforge-release.json (the version, notes and marker from
-      # CHANGELOG.md; runtime, launcher format and Sourcebooks contract from the sources), notes.txt
+      # CHANGELOG.md; runtime, launcher format and Sourcebooks contract from the sources; and each
+      # binary's image digest, checked above, so the signature covers the images too), notes.txt
       # and SHA256SUMS. It refuses a version that isn't the repository's.
       - name: Write the release's files
         run: |
           "$XTASK" release-manifest \
             --version "$VERSION" \
             --artifacts "$RUNNER_TEMP/release/binaries" \
+            --images "$RUNNER_TEMP/release/digests" \
             --notes-from CHANGELOG.md \
             --out "$RUNNER_TEMP/release/files"
 

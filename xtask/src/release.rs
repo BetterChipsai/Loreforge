@@ -17,7 +17,10 @@
 //!
 //! `release-manifest` reads the binaries from a directory where each is named
 //! `loreforge-<target>-<variant>` ([`artifact_name`]), as the Dockerfile's `artifact` stage gives
-//! them out once named.
+//! them out once named, and the digest of the runtime image that holds each from a directory where
+//! each is a file named `<target>-<variant>` ([`image_digest_name`]) holding `sha256:<hex>`. The
+//! manifest lists each image's digest beside its binary (`image`), so the release key signs the
+//! images too (ADR-143): installs ignore the field, and an operator pins or checks an image by it.
 
 use std::collections::{BTreeMap, BTreeSet};
 use std::fs::{self, File, OpenOptions};
@@ -72,6 +75,22 @@ pub const MIN_PASSWORD_CHARS: usize = 12;
 /// manifest format 1.
 pub const TARGETS: [&str; 2] = ["x86_64-linux-gnu", "aarch64-linux-gnu"];
 pub const VARIANTS: [&str; 2] = ["base", "rag"];
+
+/// An image digest's file as `release-manifest` reads it: `x86_64-linux-gnu-base`.
+pub fn image_digest_name(target: &str, variant: &str) -> String {
+    format!("{target}-{variant}")
+}
+
+/// Whether `text` is an OCI digest as the release names images by: `sha256:` and 64 lower-case hex
+/// digits.
+pub fn is_image_digest(text: &str) -> bool {
+    text.strip_prefix("sha256:").is_some_and(|hex| {
+        hex.len() == 64
+            && hex
+                .bytes()
+                .all(|byte| byte.is_ascii_digit() || (b'a'..=b'f').contains(&byte))
+    })
+}
 
 /// A binary as `release-manifest` reads it: `loreforge-x86_64-linux-gnu-base`.
 pub fn artifact_name(target: &str, variant: &str) -> String {
@@ -421,6 +440,8 @@ pub struct ManifestRequest<'a> {
     pub version: &'a Version,
     /// The binaries, named by [`artifact_name`].
     pub artifacts: &'a Path,
+    /// The digest of each binary's runtime image, in files named by [`image_digest_name`].
+    pub images: &'a Path,
     /// The text of `CHANGELOG.md`.
     pub changelog: &'a str,
     /// Where the release's files go: missing or empty.
@@ -465,11 +486,15 @@ struct AssetOut {
     sha256: String,
     binary_size: u64,
     binary_sha256: String,
+    /// The digest of the runtime image (its manifest for this target's platform) that holds this
+    /// very binary. Installs ignore it.
+    image: String,
 }
 
 /// Makes a release's unsigned files in `request.out`: each binary gzipped, the manifest, the
 /// notes and `SHA256SUMS`. Every binary of [`TARGETS`] × [`VARIANTS`] must be there, and nothing
-/// else; the changelog must have the version's entry with its marker. Returns the files written.
+/// else, and so must the digest of its image; the changelog must have the version's entry with its
+/// marker. Returns the files written.
 pub fn write_manifest(request: &ManifestRequest) -> Result<Vec<PathBuf>> {
     let version = request.version;
     let changelog = changelog::parse(request.changelog)?;
@@ -486,6 +511,7 @@ pub fn write_manifest(request: &ManifestRequest) -> Result<Vec<PathBuf>> {
     }
 
     let binaries = find_artifacts(request.artifacts)?;
+    let mut images = find_images(request.images)?;
     match fs::read_dir(request.out) {
         Ok(mut entries) => {
             if entries.next().is_some() {
@@ -520,6 +546,9 @@ pub fn write_manifest(request: &ManifestRequest) -> Result<Vec<PathBuf>> {
                 "{file}: {size} bytes gzipped; installs download at most {MAX_ASSET_BYTES}"
             ));
         }
+        let image = images
+            .remove(&(*target, *variant))
+            .ok_or_else(|| format!("no image digest for {target} {variant}"))?;
         assets.push(AssetOut {
             target,
             variant,
@@ -528,6 +557,7 @@ pub fn write_manifest(request: &ManifestRequest) -> Result<Vec<PathBuf>> {
             sha256,
             binary_size,
             binary_sha256,
+            image,
         });
     }
 
@@ -623,6 +653,53 @@ fn find_artifacts(dir: &Path) -> Result<BTreeMap<(&'static str, &'static str), P
                 .map(|name| name.as_str())
                 .collect::<Vec<_>>()
                 .join(", ")
+        ));
+    }
+    Ok(found)
+}
+
+/// The image digest of each build in `dir`, by (target, variant): all of them, and nothing else.
+fn find_images(dir: &Path) -> Result<BTreeMap<(&'static str, &'static str), String>> {
+    let mut found = BTreeMap::new();
+    for target in TARGETS {
+        for variant in VARIANTS {
+            let path = dir.join(image_digest_name(target, variant));
+            let text = fs::read_to_string(&path).map_err(|err| {
+                format!(
+                    "reading {}: {err}; a release names the image of every target and variant",
+                    path.display()
+                )
+            })?;
+            let digest = text.trim_end_matches('\n');
+            if !is_image_digest(digest) {
+                return Err(format!(
+                    "{} doesn't hold an image digest (`sha256:` and 64 hex digits)",
+                    path.display()
+                ));
+            }
+            found.insert((target, variant), digest.to_owned());
+        }
+    }
+    let entries = fs::read_dir(dir).map_err(|err| format!("reading {}: {err}", dir.display()))?;
+    let mut unexpected = Vec::new();
+    for entry in entries {
+        let entry = entry.map_err(|err| format!("reading {}: {err}", dir.display()))?;
+        let name = entry.file_name().to_string_lossy().into_owned();
+        let known = TARGETS.iter().any(|target| {
+            VARIANTS
+                .iter()
+                .any(|variant| image_digest_name(target, variant) == name)
+        });
+        if !known {
+            unexpected.push(name);
+        }
+    }
+    if !unexpected.is_empty() {
+        unexpected.sort();
+        return Err(format!(
+            "{} holds more than the release's image digests: {}",
+            dir.display(),
+            unexpected.join(", ")
         ));
     }
     Ok(found)
@@ -798,12 +875,13 @@ struct AssetIn {
     sha256: String,
     binary_size: u64,
     binary_sha256: String,
+    image: String,
 }
 
 /// Checks a release in `dir` as installs will: both signatures against `trusted` (the keys compiled
 /// into the server, without `revoked` ones) and the keys they endorse in the manifest, in order;
-/// the trusted comments; every file in `SHA256SUMS`; and each binary, gzipped and unpacked, against
-/// the manifest. Fails closed when no key is trusted.
+/// the trusted comments; every file in `SHA256SUMS`; each binary, gzipped and unpacked, against the
+/// manifest; and that each names the digest of its image. Fails closed when no key is trusted.
 pub fn verify(dir: &Path, trusted: &[String], revoked: &[String]) -> Result<Verified> {
     if trusted.is_empty() {
         return Err(format!(
@@ -872,6 +950,9 @@ pub fn verify(dir: &Path, trusted: &[String], revoked: &[String]) -> Result<Veri
         }
         if !listed.contains(&asset.file) {
             return Err(format!("{SUMS_FILE} doesn't list {}", asset.file));
+        }
+        if !is_image_digest(&asset.image) {
+            return Err(format!("{}: `image` is not an image digest", asset.file));
         }
         check_asset(dir, asset)?;
     }
@@ -999,6 +1080,21 @@ mod tests {
         dir
     }
 
+    /// The digest of each build's image, named as `release-manifest` reads them.
+    pub(crate) fn images() -> tempfile::TempDir {
+        let dir = tempfile::tempdir().unwrap();
+        for (index, target) in TARGETS.iter().enumerate() {
+            for (other, variant) in VARIANTS.iter().enumerate() {
+                fs::write(
+                    dir.path().join(image_digest_name(target, variant)),
+                    format!("sha256:{}\n", format!("{index}{other}").repeat(32)),
+                )
+                .unwrap();
+            }
+        }
+        dir
+    }
+
     /// A release made, then signed with a fresh key: the directory holding the release (in
     /// `release/`) and the key's.
     fn made_and_signed() -> (tempfile::TempDir, tempfile::TempDir, GeneratedKey) {
@@ -1010,12 +1106,14 @@ mod tests {
         )
         .unwrap();
         let artifacts = artifacts();
+        let images = images();
         let out = tempfile::tempdir().unwrap();
         let release = out.path().join("release");
         let version = Version::parse("0.3.0").unwrap();
         write_manifest(&ManifestRequest {
             version: &version,
             artifacts: artifacts.path(),
+            images: images.path(),
             changelog: CHANGELOG,
             out: &release,
             published_at: 1_766_534_400_000,
@@ -1067,6 +1165,20 @@ mod tests {
             "The Sourcebooks service changed."
         );
         assert_eq!(manifest["assets"].as_array().unwrap().len(), 4);
+        // Each binary names its image, which the signature then covers too.
+        for asset in manifest["assets"].as_array().unwrap() {
+            let (index, other) = match (asset["target"].as_str(), asset["variant"].as_str()) {
+                (Some("x86_64-linux-gnu"), Some("base")) => (0, 0),
+                (Some("x86_64-linux-gnu"), Some("rag")) => (0, 1),
+                (Some("aarch64-linux-gnu"), Some("base")) => (1, 0),
+                _ => (1, 1),
+            };
+            assert_eq!(
+                asset["image"],
+                format!("sha256:{}", format!("{index}{other}").repeat(32)),
+                "{asset}"
+            );
+        }
         assert_eq!(manifest["keyEndorsements"], serde_json::json!([]));
         assert_eq!(
             fs::read_to_string(release.join(NOTES_FILE)).unwrap(),
@@ -1161,11 +1273,13 @@ mod tests {
     #[test]
     fn the_manifest_wants_every_binary_and_nothing_else() {
         let version = Version::parse("0.3.0").unwrap();
+        let images = images();
         let make = |artifacts: &Path, changelog: &str| {
             let out = tempfile::tempdir().unwrap();
             write_manifest(&ManifestRequest {
                 version: &version,
                 artifacts,
+                images: images.path(),
                 changelog,
                 out: out.path(),
                 published_at: 0,
@@ -1203,6 +1317,7 @@ mod tests {
         let err = write_manifest(&ManifestRequest {
             version: &version,
             artifacts: artifacts.path(),
+            images: images.path(),
             changelog: CHANGELOG,
             out: out.path(),
             published_at: 0,
@@ -1210,6 +1325,43 @@ mod tests {
         })
         .unwrap_err();
         assert!(err.contains("not empty"), "{err}");
+
+        // Every image's digest, and nothing else.
+        let with_images = |images: &Path| {
+            let out = tempfile::tempdir().unwrap();
+            write_manifest(&ManifestRequest {
+                version: &version,
+                artifacts: artifacts.path(),
+                images,
+                changelog: CHANGELOG,
+                out: out.path(),
+                published_at: 0,
+                facts: &facts(),
+            })
+        };
+        let images = self::images();
+        fs::remove_file(images.path().join("aarch64-linux-gnu-rag")).unwrap();
+        let err = with_images(images.path()).unwrap_err();
+        assert!(err.contains("aarch64-linux-gnu-rag"), "{err}");
+        for wrong in [
+            "sha256:abc".to_owned(),
+            "sha512:".to_owned() + &"0".repeat(64),
+            "0".repeat(64),
+            format!("sha256:{}", "A".repeat(64)),
+        ] {
+            let images = self::images();
+            fs::write(images.path().join("x86_64-linux-gnu-base"), &wrong).unwrap();
+            let err = with_images(images.path()).unwrap_err();
+            assert!(err.contains("doesn't hold an image digest"), "{wrong}: {err}");
+        }
+        let images = self::images();
+        fs::write(
+            images.path().join("riscv64-linux-gnu-base"),
+            "sha256:".to_owned() + &"0".repeat(64),
+        )
+        .unwrap();
+        let err = with_images(images.path()).unwrap_err();
+        assert!(err.contains("more than the release's image digests"), "{err}");
     }
 
     #[test]

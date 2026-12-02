@@ -66,10 +66,22 @@ impl Release {
                 .unwrap();
             }
         }
+        // Installs ignore the images' digests the manifest lists beside the binaries.
+        let images = tempfile::tempdir().unwrap();
+        for target in release::TARGETS {
+            for variant in release::VARIANTS {
+                fs::write(
+                    images.path().join(release::image_digest_name(target, variant)),
+                    format!("sha256:{}\n", "ab".repeat(32)),
+                )
+                .unwrap();
+            }
+        }
         let out = tempfile::tempdir().unwrap();
         release::write_manifest(&ManifestRequest {
             version,
             artifacts: artifacts.path(),
+            images: images.path(),
             changelog,
             out: out.path(),
             published_at: 1_766_534_400_000,
