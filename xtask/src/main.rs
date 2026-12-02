@@ -1019,7 +1019,7 @@ fn ci(quick: bool) -> Result {
     run_steps(
         &steps,
         if quick {
-            " (quick: skipped e2e, Docker, the update smoke test and actionlint)"
+            " (quick: skipped e2e, the compose files, the Docker build, the update smoke test and actionlint)"
         } else if cfg!(target_os = "linux") {
             ""
         } else {
