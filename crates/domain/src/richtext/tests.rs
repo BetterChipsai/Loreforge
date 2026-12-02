@@ -596,6 +596,42 @@ proptest! {
     }
 
     #[test]
+    fn markdown_of_a_projection_has_no_excluded_content(
+        doc in arb_doc(), viewer in arb_player(), container in arb_container()
+    ) {
+        prop_assume!(container.admits(&viewer));
+        let projected = project(&doc, &viewer, &container, &mention_visible);
+        let text = to_markdown(&projected, &|_| None);
+        for (index, block) in doc.blocks.iter().enumerate() {
+            if let Block::Secret(secret) = block {
+                let visible = Audience::narrow(Some(&secret.audience), &container).admits(&viewer);
+                prop_assert_eq!(text.contains(&sentinel(index)), visible, "block {}", index);
+                let image = secret_image(index).to_string();
+                prop_assert_eq!(text.contains(&image), visible, "image in block {}", index);
+            }
+        }
+        for hidden in [0x102u128, 0x103] {
+            prop_assert!(!text.contains(&Uuid::from_u128(hidden).to_string()));
+        }
+        prop_assert!(!text.contains(":::secret"));
+        prop_assert!(!text.contains("secretBlock"));
+        prop_assert_eq!(&text, &to_markdown(&projected, &|_| None));
+    }
+
+    #[test]
+    fn the_dms_markdown_holds_every_sentinel(doc in arb_doc(), container in arb_audience()) {
+        let dm = Viewer::new(Uuid::from_u128(99), Role::Dm);
+        let text = to_markdown(&project(&doc, &dm, &container, &mention_visible), &|_| None);
+        for (index, block) in doc.blocks.iter().enumerate() {
+            if matches!(block, Block::Secret(_)) {
+                prop_assert!(text.contains(&sentinel(index)), "block {index}");
+                prop_assert!(text.contains(":::secret"));
+            }
+        }
+        prop_assert_eq!(&text, &to_markdown(&doc, &|_| None));
+    }
+
+    #[test]
     fn projecting_twice_changes_nothing(doc in arb_doc(), viewer in arb_player(), container in arb_container()) {
         let once = project(&doc, &viewer, &container, &mention_visible);
         prop_assert_eq!(project(&once, &viewer, &container, &mention_visible), once);

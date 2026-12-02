@@ -1,0 +1,107 @@
+//! Lore Markdown for maps: a player's text never holds what the projection hid.
+
+use super::*;
+
+fn markdown_for(viewer: &Viewer) -> String {
+    let all = Audience::AllPlayers;
+    let mut world = World::default();
+    world.pages = vec![page(40, all.clone(), false), page(41, Audience::Dm, false)];
+    world.layers = vec![
+        layer(60, LayerKind::Floor, all.clone()),
+        layer(61, LayerKind::Overlay, Audience::Dm),
+    ];
+    world.groups = vec![group(70, all.clone()), group(71, Audience::Dm)];
+    let mut open = pin(1, all.clone());
+    open.link = Some(PinLink::Page(Uuid::from_u128(40)));
+    open.group = Some(Uuid::from_u128(70));
+    open.floor = Some(Uuid::from_u128(60));
+    open.description = Some(pin_doc(json!([
+        paragraph("Open *door*"),
+        mention(Uuid::from_u128(41), "zqhiddenlabel")
+    ])));
+    let mut hidden_link = pin(2, all.clone());
+    hidden_link.link = Some(PinLink::Page(Uuid::from_u128(41)));
+    let mut dm_pin = pin(3, Audience::Dm);
+    dm_pin.label = "zqdmpinzq".into();
+    world.pins = vec![open, hidden_link, dm_pin];
+    let mut record = map(all.clone());
+    record.depicts = Some(Uuid::from_u128(40));
+    record.scale = Some(MapScale {
+        distance: 5.0,
+        unit: "miles".into(),
+    });
+    record.description = Some(
+        validate(
+            &json!({"type": "doc", "content": [
+                paragraph("The vale."),
+                {"type": "secretBlock", "attrs": {"id": null, "audience": {"kind": "dm"}, "label": null},
+                 "content": [paragraph("zqmapsecretzq")]},
+            ]}),
+            Profile::MapDescription,
+        )
+        .unwrap(),
+    );
+    let progress = HashMap::new();
+    let open_universe = universe(all);
+    let ctx = MapContext {
+        universe: &open_universe,
+        images: &world.images,
+        layers: &world.layers,
+        groups: &world.groups,
+        pins: &world.pins,
+        pages: &world.pages,
+        maps: &world.maps,
+        progress: &progress,
+    };
+    let view = project_map(viewer, &record, &ctx).unwrap();
+    map_markdown(&view, &|_| None)
+}
+
+#[test]
+fn a_players_map_leaves_out_everything_hidden() {
+    let text = markdown_for(&player(A));
+    assert!(text.starts_with("# The Vale\n"), "{text}");
+    assert!(text.contains("**Depicts:** [[Page 40|page:"), "{text}");
+    assert!(text.contains("## Description\n\nThe vale."), "{text}");
+    assert!(text.contains("One image pixel is 5 miles."), "{text}");
+    assert!(text.contains("Layer 60 (floor"), "{text}");
+    assert!(text.contains("Group 70 (wax, castle, on by default)"), "{text}");
+    assert!(
+        text.contains("- **Pin 1** (x 10, y 20; group Group 70; floor Layer 60) → [[Page 40|page:"),
+        "{text}"
+    );
+    assert!(text.contains("Open \\*door\\*"), "{text}");
+    assert!(
+        text.contains("zqhiddenlabel"),
+        "a hidden mention keeps its label: {text}"
+    );
+    assert!(
+        text.contains("- **Pin 2** (x 10, y 20)\n") || text.ends_with("- **Pin 2** (x 10, y 20)\n"),
+        "{text}"
+    );
+    for denied in [
+        "zqmapsecretzq",
+        "zqdmpinzq",
+        "Layer 61",
+        "Group 71",
+        ":::secret",
+        "DM info",
+        &Uuid::from_u128(41).to_string(),
+    ] {
+        assert!(!text.contains(denied), "{denied} in {text}");
+    }
+}
+
+#[test]
+fn a_dms_map_has_everything_and_dm_info() {
+    let text = markdown_for(&dm());
+    assert!(
+        text.contains(":::secret{audience=\"dm\"}\nzqmapsecretzq\n:::"),
+        "{text}"
+    );
+    assert!(text.contains("zqdmpinzq"), "{text}");
+    assert!(text.contains("Layer 61 (overlay"), "{text}");
+    assert!(text.contains("Group 71"), "{text}");
+    assert!(text.contains("## DM info"), "{text}");
+    assert!(text.contains(&Uuid::from_u128(41).to_string()), "{text}");
+}

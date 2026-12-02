@@ -6,6 +6,7 @@
 //! and [`extract`] derives text and references for revisions, backlinks and search.
 
 mod extract;
+mod markdown;
 mod model;
 mod project;
 mod validate;
@@ -14,6 +15,8 @@ pub use extract::{
     ImageRef, MentionRef, extract_image_refs, extract_refs, extract_text_lines, extract_text_units,
     image_label, image_line, mentioned_pages, merge_image_refs,
 };
+pub use markdown::to_markdown;
+pub(crate) use markdown::{attr, audience_label, escape_text, humanize};
 pub use model::{
     Block, Doc, Image, ImageSize, Inline, Link, ListItem, Marks, Mention, SecretBlock, TableCell, TableRow,
 };

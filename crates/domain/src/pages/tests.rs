@@ -1523,3 +1523,5 @@ proptest! {
         );
     }
 }
+
+mod markdown;

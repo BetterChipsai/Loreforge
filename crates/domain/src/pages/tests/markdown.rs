@@ -1,0 +1,215 @@
+//! Lore Markdown for pages: a player's text never holds what the projection hid.
+
+use super::*;
+use crate::kinds::Sheet;
+use crate::relations::RelationCandidate;
+
+const HIDDEN_PAGE: u128 = 0x300;
+const OPEN_PAGE: u128 = 0x301;
+const HIDDEN_RELATED: u128 = 0x302;
+
+fn candidate(id: u128, audience: Audience) -> MentionCandidate {
+    MentionCandidate {
+        node: node(id, None, audience),
+        universe_audience: Audience::AllPlayers,
+        summary: None,
+        image: None,
+    }
+}
+
+/// A character page with a secret block, a DM-only sheet group, a hidden and an open mention, a
+/// hidden and an open relation and a backlink.
+fn world() -> (Fixture, PageRecord, Vec<RelationCandidate>) {
+    let secret_for_dm = json!({"type": "secretBlock", "attrs": {"id": null, "audience": {"kind": "dm"}, "label": "zqlabelzq"},
+        "content": [paragraph("zqsecretbodyzq")]});
+    let body = doc(json!([
+        paragraph("A plain story."),
+        mention(HIDDEN_PAGE, "Hidden Keep"),
+        mention(OPEN_PAGE, "Open Keep"),
+        secret_for_dm,
+    ]));
+    let mut page = record(1, Audience::AllPlayers, body);
+    page.kind = PageKind::Character;
+    page.sheet = Some(
+        Sheet::parse(
+            PageKind::Character,
+            json!({
+                "quickFacts": {
+                    "characterType": {"value": {"key": "npc"}},
+                    "age": {"value": "40"},
+                    "titles": {"value": ["Warden", "Keeper"]},
+                },
+                "appearance": {"physicalCondition": {"value": {"type": "doc", "content": [paragraph("Scarred hands")]}}},
+                "dm": {"secrets": {"value": {"type": "doc", "content": [paragraph("zqdmgroupzq")]}}},
+            }),
+        )
+        .unwrap(),
+    );
+    let mut fixture = Fixture::new(
+        Audience::AllPlayers,
+        vec![node(OPEN_PAGE, None, Audience::AllPlayers)],
+    );
+    fixture.mentions = vec![
+        candidate(HIDDEN_PAGE, Audience::Dm),
+        candidate(OPEN_PAGE, Audience::AllPlayers),
+    ];
+    fixture.backlinks = vec![BacklinkCandidate {
+        source: node(OPEN_PAGE, None, Audience::AllPlayers),
+        universe_audience: Audience::AllPlayers,
+        slot: None,
+    }];
+    let relations = vec![
+        relation_to(
+            OPEN_PAGE,
+            Audience::AllPlayers,
+            Audience::AllPlayers,
+            "old friends",
+        ),
+        relation_to(
+            HIDDEN_RELATED,
+            Audience::AllPlayers,
+            Audience::Dm,
+            "zqhiddenrelationzq",
+        ),
+    ];
+    (fixture, page, relations)
+}
+
+fn markdown_of(
+    fixture: &Fixture,
+    viewer: &Viewer,
+    page: &PageRecord,
+    relations: &[RelationCandidate],
+    sections: Option<&[String]>,
+) -> String {
+    let tree = PageTree::new(
+        viewer,
+        UNIVERSE,
+        &fixture.universe.audience,
+        fixture.nodes.clone(),
+    );
+    let ctx = PageContext {
+        universe: &fixture.universe,
+        tree: &tree,
+        backlinks: &fixture.backlinks,
+        mentions: &fixture.mentions,
+        relations,
+        residents: &[],
+        sessions: &[],
+        names: &fixture.names,
+        depicting: &[],
+        placements: &[],
+        map_refs: &[],
+        changed_at: None,
+    };
+    let view = project_page(viewer, page, &ctx).unwrap();
+    page_markdown(&view, &|_| None, sections)
+}
+
+#[test]
+fn a_players_page_leaves_out_everything_hidden() {
+    let (fixture, page, relations) = world();
+    let text = markdown_of(&fixture, &player(A), &page, &relations, None);
+    let open = Uuid::from_u128(OPEN_PAGE);
+    assert!(text.starts_with("# Page 1\n"), "{text}");
+    assert!(text.contains("**Kind:** Character"), "{text}");
+    assert!(text.contains("**Universe:** Aldermoor"), "{text}");
+    assert!(text.contains("A summary"), "{text}");
+    assert!(text.contains("## Overview"), "{text}");
+    assert!(text.contains("Hidden Keep"), "the label stays as text: {text}");
+    assert!(text.contains(&format!("[[Open Keep|page:{open}]]")), "{text}");
+    assert!(
+        text.contains("## Quickfacts") || text.contains("## Quick facts"),
+        "{text}"
+    );
+    assert!(text.contains("- **Character type:** Npc"), "{text}");
+    assert!(text.contains("- **Age:** 40"), "{text}");
+    assert!(text.contains("- **Titles:**\n  - Warden\n  - Keeper"), "{text}");
+    assert!(
+        text.contains("## Appearance\n\n### Physical condition\n\nScarred hands"),
+        "{text}"
+    );
+    assert!(
+        text.contains(&format!(
+            "- ally of [[Page {OPEN_PAGE}|page:{open}]] — old friends"
+        )),
+        "{text}"
+    );
+    assert!(text.contains("## Referenced by"), "{text}");
+    assert!(text.contains("## Tags\n\n- Lore"), "{text}");
+    for denied in [
+        "zqsecretbodyzq",
+        "zqlabelzq",
+        "zqdmgroupzq",
+        "## DM",
+        ":::secret",
+        "zqdmonlytag",
+        "zqdmdisplayname",
+        "zqhiddenrelationzq",
+        "Version",
+    ] {
+        assert!(!text.contains(denied), "{denied} in {text}");
+    }
+    for hidden in [HIDDEN_PAGE, HIDDEN_RELATED] {
+        assert!(!text.contains(&Uuid::from_u128(hidden).to_string()), "{text}");
+    }
+}
+
+#[test]
+fn a_dms_page_adds_secrets_the_dm_group_and_dm_info() {
+    let (fixture, page, relations) = world();
+    let text = markdown_of(&fixture, &dm(), &page, &relations, None);
+    assert!(
+        text.contains(":::secret{audience=\"dm\" label=\"zqlabelzq\"}\nzqsecretbodyzq\n:::"),
+        "{text}"
+    );
+    assert!(text.contains("## DM\n\n### Secrets\n\nzqdmgroupzq"), "{text}");
+    assert!(
+        text.contains(&format!("[[Hidden Keep|page:{}]]", Uuid::from_u128(HIDDEN_PAGE))),
+        "{text}"
+    );
+    assert!(text.contains("zqhiddenrelationzq"), "{text}");
+    assert!(text.contains("zqdmonlytag (DM only)"), "{text}");
+    let info = text.split("## DM info").nth(1).expect("a DM info section");
+    assert!(info.contains("**Version:** 7"), "{info}");
+    assert!(info.contains("**Audience:** all players"), "{info}");
+    assert!(info.contains("zqdmdisplayname"), "{info}");
+    assert!(text.trim_end().ends_with(info.trim_end()), "DM info comes last");
+}
+
+#[test]
+fn the_sections_filter_matches_headings_and_keys_and_ignores_unknown_names() {
+    let (fixture, page, relations) = world();
+    let wanted = ["appearance", "Referenced By", "quickFacts", "nonsense"].map(str::to_owned);
+    let text = markdown_of(&fixture, &player(A), &page, &relations, Some(&wanted));
+    assert!(text.starts_with("# Page 1"), "{text}");
+    assert!(text.contains("## Appearance"), "{text}");
+    assert!(text.contains("## Referenced by"), "{text}");
+    assert!(text.contains("- **Age:** 40"), "{text}");
+    for skipped in ["## Overview", "## Relations", "## Tags"] {
+        assert!(!text.contains(skipped), "{skipped} in {text}");
+    }
+    let none = markdown_of(&fixture, &player(A), &page, &relations, Some(&[]));
+    assert!(none.starts_with("# Page 1") && !none.contains("## "), "{none}");
+}
+
+#[test]
+fn page_markdown_is_deterministic() {
+    let (fixture, page, relations) = world();
+    assert_eq!(
+        markdown_of(&fixture, &dm(), &page, &relations, None),
+        markdown_of(&fixture, &dm(), &page, &relations, None)
+    );
+}
+
+#[test]
+fn snippets_turn_match_markers_into_bold_and_escape_the_rest() {
+    assert_eq!(
+        snippet_markdown("the \u{E000}dragon\u{E001} *sleeps* [here]"),
+        "the **dragon** \\*sleeps\\* \\[here\\]"
+    );
+    assert_eq!(snippet_markdown("a \u{E000}b c"), "a **b c**");
+    assert_eq!(snippet_markdown("a\u{E001} b \u{E000}\u{E001}c"), "a b c");
+    assert_eq!(snippet_markdown("\u{E000} x \u{E001}"), " **x** ");
+    assert_eq!(snippet_markdown(""), "");
+}

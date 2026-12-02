@@ -5,6 +5,7 @@
 
 mod content;
 mod lists;
+mod markdown;
 mod revisions;
 mod search;
 mod tree;
@@ -16,6 +17,7 @@ use uuid::Uuid;
 
 pub use content::{ContentContext, PageContent, SNIPPET_END, SNIPPET_START, SearchDocument, project_content};
 pub use lists::{ListCandidate, ListFilter, PageListItemView, project_page_list};
+pub use markdown::{page_markdown, snippet_markdown};
 pub use revisions::{
     DiffKind, DiffLineView, RevisionDetailView, RevisionRecord, RevisionSnapshot, RevisionSummaryView,
     diff_snapshots, project_revision, project_revisions, restore_widens, restore_widens_relations,

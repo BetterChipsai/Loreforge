@@ -1467,3 +1467,5 @@ fn meets_the_rules(shape: &AreaShape, width: u32, height: u32) -> bool {
         AreaShape::Circle { radius, .. } => *radius >= 0.5,
     }
 }
+
+mod markdown;
