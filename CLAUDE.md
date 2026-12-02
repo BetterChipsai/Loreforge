@@ -46,8 +46,7 @@ This Windows machine's shells don't inherit PATH. Start every PowerShell command
 - `cargo xtask release-keygen [--out <dir>]` creates the owner's key pair, outside the repository. Only the owner runs it; never commit a secret key (`*.key` is ignored), and tests make throwaway keys.
 
 **AI agents (MCP, ADR-144/145)**
-- `/mcp` is bearer-only (`lf_` tokens, off until a DM enables Admin → Modules); tokens never reach `/api`, cookies never `/mcp`. Tools live in `crates/server/src/agent/tools.rs`; a tool returns a `ToolOutput` built only from `Projected<T>` or a domain renderer over one, and a hidden object is the same `ToolError::NotFound` as a missing one.
-- A new tool needs `minimal`/`dm_only` flags, `viewAs` handling through `viewer_for`, a case in `tests/mcp.rs` and the sweep in `tests/canary_mcp.rs`. Run `cargo test -p loreforge-server --test mcp --test canary_mcp --test agent_tokens`.
+- `/mcp` is bearer-only (`lf_` tokens, off until a DM enables Admin → Modules). A tool in `crates/server/src/agent/tools.rs` returns a `ToolOutput` built only from `Projected<T>` or a domain renderer over one; hidden = the same `ToolError::NotFound` as missing. New tools need `minimal`/`dm_only` flags, `viewAs` via `viewer_for`, a case in `tests/mcp.rs` and the `tests/canary_mcp.rs` sweep (`cargo test -p loreforge-server --test mcp --test canary_mcp --test agent_tokens`).
 
 **Generated code**
 - After any endpoint or DTO change, run `cargo xtask openapi`. It regenerates `web/src/api/openapi.json` and `schema.gen.ts` (and, from M4, `web/src/kinds/meta.gen.ts`). Never hand-edit generated files.
@@ -62,13 +61,12 @@ This Windows machine's shells don't inherit PATH. Start every PowerShell command
 crates/domain   pure logic (never axum/sqlx/tokio: enforced by crates/domain/deny.toml + tests/purity.rs)
                 audience, viewer, richtext/, visibility (Projected<T>), views (account DTOs), pages/ (tree, revisions,
                 search, views), universes, policy; later gated, dates, kinds/, relations/, maps,
-                agents (token limits, views), graph/ (link graph from Projected views), Lore Markdown renderers
-                (richtext/markdown.rs, pages/markdown.rs, maps/markdown.rs)
+                agents, graph/ (from Projected views), Lore Markdown renderers
 crates/server   Axum: http/ (Reply, route builder, extractors, view-as, CSRF), auth/ (sessions, passwords, tokens,
                 rate limits), routes/, repo/ (SQLx),
-                services/ (incl. the derive service, catalog.rs and graph.rs shared by REST and MCP), jobs/, assets/, cli,
+                services/ (incl. the derive service; catalog.rs, graph.rs shared with MCP), jobs/, assets/, cli,
                 config, migrations/, tests/ (actor matrix, canary)
-                agent/ (the tool layer for AI agents: knows no MCP), mcp/ (rmcp handler), http/mcp.rs (`/mcp`, bearer auth)
+                agent/ (tool layer), mcp/ (rmcp), http/mcp.rs
 xtask           cross-platform runner: openapi, ci, e2e; the release tooling is its library (src/lib.rs)
 web             React SPA: routes/ (TanStack file routes), api/ (generated), kinds/ (registry), editor/ (TipTap), maps/, i18n/locales/{en,de}/, e2e/
 modules/dnd-rag optional Sourcebooks service (Python, FastAPI) behind the DM-only gateway crates/server/src/rag
