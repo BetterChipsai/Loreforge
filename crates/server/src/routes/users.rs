@@ -19,7 +19,7 @@ use crate::auth::RequireDm;
 use crate::auth::tokens::Token;
 use crate::clock::{DAY_MS, datetime, now_ms};
 use crate::http::{ApiError, ApiJson, ApiPath, Reply};
-use crate::repo::{invites, resets, sessions, users};
+use crate::repo::{api_tokens, invites, resets, sessions, users};
 use crate::services::accounts::{begin_dm_write, load_user, username_taken};
 use crate::services::derive;
 
@@ -161,6 +161,7 @@ pub async fn deactivate_user(
     guard_last_dm(&mut tx, &user).await?;
     users::set_active(&mut tx, id, false, now).await?;
     sessions::delete_for_user(&mut tx, id).await?;
+    api_tokens::delete_for_user(&mut tx, id).await?;
     // Nothing issued before the deactivation may work after a reactivation: the account's own
     // reset links, and any links or invites it created as a DM.
     resets::invalidate_for_user(&mut tx, id, now).await?;
@@ -255,6 +256,8 @@ pub async fn demote_user(
         users::set_role(&mut tx, id, Role::Player, now).await?;
         // Sign the account out everywhere so no client keeps showing DM-only data it cached.
         sessions::delete_for_user(&mut tx, id).await?;
+        // A token minted as a DM must not outlive the DM rights.
+        api_tokens::delete_for_user(&mut tx, id).await?;
         revoke_issued_links(&mut tx, id, now).await?;
         // Anything left from an earlier time as a player goes now; the job builds their rows anew.
         derive::forget_player(&mut tx, id).await?;

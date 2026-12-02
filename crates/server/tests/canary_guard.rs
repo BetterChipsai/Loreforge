@@ -18,6 +18,9 @@ const CANARY_COVERED_OPERATIONS: &[&str] = &[
     "getMe",
     "listUsers",
     "listInvites",
+    // Account data: a person's own tokens; DMs also see everyone's (agent_tokens.rs, canary.rs).
+    "listAgentTokens",
+    "getAgentAccess",
     "listUniverses",
     "getUniverse",
     "getPageTree",
@@ -139,6 +142,8 @@ const SENTINEL_SLOTS: &[&str] = &[
     "MeView.displayName",
     "UserAdminView.displayName",
     "InviteView.presetDisplayName",
+    // Agent tokens (ADR-142): a token's name is planted per owner in canary.rs.
+    "AgentTokenView.name",
     // Sheets, relations and lists (M4). Sheet fields are covered by rule (see `by_rule`).
     "AccountLinkView.displayName",
     "AccountLinkView.id",
@@ -267,6 +272,19 @@ const NOT_HIDEABLE: &[(&str, &str)] = &[
     ("InviteView.createdBy", ACCOUNT),
     ("InviteView.createdAt", ACCOUNT),
     ("InviteView.expiresAt", ACCOUNT),
+    // Agent tokens (ADR-142): the caller's own, or for DMs everyone's.
+    ("AgentTokenView.id", ACCOUNT),
+    ("AgentTokenView.scopes", ENUM),
+    ("AgentTokenView.toolSet", ENUM),
+    ("AgentTokenView.createdAt", ACCOUNT),
+    ("AgentTokenView.expiresAt", ACCOUNT),
+    ("AgentTokenView.lastUsedAt", ACCOUNT),
+    ("AgentTokenView.expired", ACCOUNT),
+    ("AgentTokenListView.enabled", ACCOUNT),
+    ("AgentAccessView.enabled", ACCOUNT),
+    ("AgentTokenOwnerView.id", ACCOUNT),
+    ("AgentTokenOwnerView.username", ACCOUNT),
+    ("AgentTokenOwnerView.displayName", ACCOUNT),
     // M4.
     ("PageListItemView.kind", ENUM),
     ("PageView.sheet.kind", ENUM),

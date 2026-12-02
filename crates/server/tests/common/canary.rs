@@ -727,6 +727,37 @@ impl Fixture {
         one_time.push(reset_token.to_lowercase());
         hide(reset_token, &[]);
 
+        // AI agent tokens (ADR-142): each name is entitled to its owner (DMs see all of them in
+        // the admin list), and the one-time secrets are shown only at creation.
+        let enabled = world
+            .app
+            .call(
+                Method::PUT,
+                "/api/v1/admin/agent-access",
+                Some(&world.dm.cookie),
+                Some(json!({"enabled": true})),
+            )
+            .await;
+        assert_eq!(enabled.status(), StatusCode::OK);
+        for (cookie, name, entitled) in [
+            (&world.dm.cookie, sentinel("agenttokendm"), &[][..]),
+            (&world.a.cookie, sentinel("agenttokena"), &[PlayerA][..]),
+            (&world.b.cookie, sentinel("agenttokenb"), &[PlayerB][..]),
+        ] {
+            let created = world
+                .app
+                .post(
+                    "/api/v1/account/agent-tokens",
+                    Some(cookie),
+                    json!({"name": hide(name, entitled), "expiresInDays": 30, "toolSet": "full"}),
+                )
+                .await;
+            assert_eq!(created.status(), StatusCode::CREATED);
+            let secret = body_json(created).await["secret"].as_str().unwrap().to_owned();
+            one_time.push(secret.to_lowercase());
+            hide(secret, &[]);
+        }
+
         // Hidden ids must not appear either.
         for (id, entitled) in [
             (universe_dm, &[][..]),

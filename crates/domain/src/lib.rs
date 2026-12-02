@@ -6,6 +6,7 @@
 
 pub mod accounts;
 pub mod admin;
+pub mod agents;
 pub mod assets;
 pub mod audience;
 pub mod brand;

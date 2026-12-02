@@ -1,0 +1,578 @@
+//! AI agent tokens and the agent-access switch (ADR-142): creating, listing and revoking tokens,
+//! the DM's switch, revocation when an account is deactivated or demoted, and the lookup the MCP
+//! endpoint is built on.
+
+#![allow(clippy::unwrap_used)]
+
+mod common;
+
+use axum::http::{Method, StatusCode};
+use common::{Actor, World, assert_error, body_json};
+use loreforge_server::auth::tokens::parse_agent_token;
+use loreforge_server::clock::{DAY_MS, now_ms};
+use loreforge_server::repo::{api_tokens, modules};
+use serde_json::{Value, json};
+use uuid::Uuid;
+
+const TOKENS: &str = "/api/v1/account/agent-tokens";
+const ACCESS: &str = "/api/v1/admin/agent-access";
+
+async fn switch(world: &World, enabled: bool) -> StatusCode {
+    world
+        .app
+        .call(
+            Method::PUT,
+            ACCESS,
+            Some(&world.dm.cookie),
+            Some(json!({"enabled": enabled})),
+        )
+        .await
+        .status()
+}
+
+async fn create(world: &World, who: &Actor, name: &str) -> axum::http::Response<axum::body::Body> {
+    world
+        .app
+        .post(
+            TOKENS,
+            Some(&who.cookie),
+            json!({"name": name, "expiresInDays": 90, "toolSet": "minimal"}),
+        )
+        .await
+}
+
+async fn created(world: &World, who: &Actor, name: &str) -> Value {
+    let response = create(world, who, name).await;
+    assert_eq!(response.status(), StatusCode::CREATED);
+    body_json(response).await
+}
+
+async fn list(world: &World, who: &Actor) -> Value {
+    body_json(world.app.get_as(TOKENS, &who.cookie).await).await
+}
+
+async fn enabled_world() -> World {
+    let world = World::new().await;
+    assert_eq!(switch(&world, true).await, StatusCode::OK);
+    world
+}
+
+async fn revoke(world: &World, who: &Actor, uri: String) -> StatusCode {
+    world
+        .app
+        .call(Method::DELETE, &uri, Some(&who.cookie), None)
+        .await
+        .status()
+}
+
+#[tokio::test]
+async fn agent_access_is_off_until_a_dm_switches_it_on() {
+    let world = World::new().await;
+    assert_eq!(list(&world, &world.a).await["enabled"], false);
+    assert_error(
+        create(&world, &world.a, "Claude").await,
+        StatusCode::CONFLICT,
+        "agent_access_disabled",
+    )
+    .await;
+    assert_eq!(switch(&world, true).await, StatusCode::OK);
+    assert_eq!(list(&world, &world.a).await["enabled"], true);
+    assert_eq!(
+        create(&world, &world.a, "Claude").await.status(),
+        StatusCode::CREATED
+    );
+
+    // Switching off keeps the tokens but refuses new ones.
+    let view = body_json(
+        world
+            .app
+            .call(
+                Method::PUT,
+                ACCESS,
+                Some(&world.dm.cookie),
+                Some(json!({"enabled": false})),
+            )
+            .await,
+    )
+    .await;
+    assert_eq!(view["enabled"], false);
+    assert_eq!(view["tokens"].as_array().unwrap().len(), 1);
+    assert_error(
+        create(&world, &world.a, "Again").await,
+        StatusCode::CONFLICT,
+        "agent_access_disabled",
+    )
+    .await;
+    assert_eq!(
+        list(&world, &world.a).await["tokens"].as_array().unwrap().len(),
+        1
+    );
+    assert_eq!(
+        modules::get_state(&world.app.db.reader, "agent_access")
+            .await
+            .unwrap(),
+        "not_installed"
+    );
+}
+
+#[tokio::test]
+async fn players_cannot_use_the_admin_operations() {
+    let world = enabled_world().await;
+    let made = created(&world, &world.a, "Mine").await;
+    let id = made["token"]["id"].as_str().unwrap();
+    assert_error(
+        world.app.get_as(ACCESS, &world.a.cookie).await,
+        StatusCode::FORBIDDEN,
+        "forbidden",
+    )
+    .await;
+    assert_error(
+        world
+            .app
+            .call(
+                Method::PUT,
+                ACCESS,
+                Some(&world.a.cookie),
+                Some(json!({"enabled": false})),
+            )
+            .await,
+        StatusCode::FORBIDDEN,
+        "forbidden",
+    )
+    .await;
+    assert_error(
+        world
+            .app
+            .call(
+                Method::DELETE,
+                &format!("/api/v1/admin/agent-tokens/{id}"),
+                Some(&world.b.cookie),
+                None,
+            )
+            .await,
+        StatusCode::FORBIDDEN,
+        "forbidden",
+    )
+    .await;
+    assert_eq!(
+        list(&world, &world.a).await["tokens"].as_array().unwrap().len(),
+        1
+    );
+}
+
+#[tokio::test]
+async fn a_token_is_created_listed_and_revoked() {
+    let world = enabled_world().await;
+    let made = created(&world, &world.a, "  Claude Desktop  ").await;
+    let secret = made["secret"].as_str().unwrap();
+    assert_eq!(secret.len(), 46);
+    assert!(secret.starts_with("lf_"));
+    assert_eq!(made["token"]["name"], "Claude Desktop");
+    assert_eq!(made["token"]["scopes"], json!(["read"]));
+    assert_eq!(made["token"]["toolSet"], "minimal");
+    assert_eq!(made["token"]["expired"], false);
+    assert!(made["token"]["lastUsedAt"].is_null());
+
+    // The list never carries the secret, and the database holds only its hash.
+    let listed = list(&world, &world.a).await;
+    assert_eq!(listed["tokens"].as_array().unwrap().len(), 1);
+    assert_eq!(listed["tokens"][0]["id"], made["token"]["id"]);
+    assert!(!listed.to_string().contains(&secret[3..]));
+    let hash = parse_agent_token(secret).unwrap();
+    let stored: Vec<u8> = sqlx::query_scalar("SELECT token_hash FROM api_tokens")
+        .fetch_one(&world.app.db.reader)
+        .await
+        .unwrap();
+    assert_eq!(stored, hash);
+    assert_ne!(stored, secret.as_bytes());
+
+    // Players see only their own.
+    assert!(
+        list(&world, &world.b).await["tokens"]
+            .as_array()
+            .unwrap()
+            .is_empty()
+    );
+
+    let id = made["token"]["id"].as_str().unwrap();
+    assert_eq!(
+        revoke(&world, &world.a, format!("{TOKENS}/{id}")).await,
+        StatusCode::NO_CONTENT
+    );
+    assert!(
+        list(&world, &world.a).await["tokens"]
+            .as_array()
+            .unwrap()
+            .is_empty()
+    );
+    assert!(
+        api_tokens::find_active(&world.app.db.reader, &hash, now_ms())
+            .await
+            .unwrap()
+            .is_none()
+    );
+    assert_error(
+        world
+            .app
+            .call(
+                Method::DELETE,
+                &format!("{TOKENS}/{id}"),
+                Some(&world.a.cookie),
+                None,
+            )
+            .await,
+        StatusCode::NOT_FOUND,
+        "not_found",
+    )
+    .await;
+}
+
+#[tokio::test]
+async fn other_peoples_tokens_cannot_be_revoked_through_the_account_route() {
+    let world = enabled_world().await;
+    let made = created(&world, &world.a, "A's").await;
+    let id = made["token"]["id"].as_str().unwrap().to_owned();
+    for who in [&world.b, &world.dm] {
+        assert_error(
+            world
+                .app
+                .call(Method::DELETE, &format!("{TOKENS}/{id}"), Some(&who.cookie), None)
+                .await,
+            StatusCode::NOT_FOUND,
+            "not_found",
+        )
+        .await;
+    }
+    assert_error(
+        world
+            .app
+            .call(
+                Method::DELETE,
+                &format!("{TOKENS}/{}", Uuid::now_v7()),
+                Some(&world.a.cookie),
+                None,
+            )
+            .await,
+        StatusCode::NOT_FOUND,
+        "not_found",
+    )
+    .await;
+    assert_eq!(
+        list(&world, &world.a).await["tokens"].as_array().unwrap().len(),
+        1
+    );
+}
+
+#[tokio::test]
+async fn dms_see_and_revoke_everyones_tokens() {
+    let world = enabled_world().await;
+    let a = created(&world, &world.a, "A's").await;
+    created(&world, &world.b, "B's").await;
+    let view = body_json(world.app.get_as(ACCESS, &world.dm.cookie).await).await;
+    assert_eq!(view["enabled"], true);
+    let tokens = view["tokens"].as_array().unwrap();
+    assert_eq!(tokens.len(), 2);
+    let owner = tokens.iter().find(|t| t["name"] == "A's").unwrap()["owner"].clone();
+    assert_eq!(owner["id"], json!(world.a.id));
+    assert_eq!(owner["username"], "player-a");
+    assert!(owner["displayName"].is_string());
+    assert!(!view.to_string().contains(a["secret"].as_str().unwrap()));
+
+    let id = a["token"]["id"].as_str().unwrap();
+    assert_eq!(
+        revoke(&world, &world.dm, format!("/api/v1/admin/agent-tokens/{id}")).await,
+        StatusCode::NO_CONTENT
+    );
+    assert!(
+        list(&world, &world.a).await["tokens"]
+            .as_array()
+            .unwrap()
+            .is_empty()
+    );
+    assert_eq!(
+        revoke(&world, &world.dm, format!("/api/v1/admin/agent-tokens/{id}")).await,
+        StatusCode::NOT_FOUND
+    );
+}
+
+#[tokio::test]
+async fn names_and_lifetimes_are_validated() {
+    let world = enabled_world().await;
+    for name in ["", "   ", &"x".repeat(61)] {
+        let response = create(&world, &world.a, name).await;
+        assert_eq!(response.status(), StatusCode::UNPROCESSABLE_ENTITY);
+        let body = body_json(response).await;
+        assert_eq!(body["error"]["code"], "invalid_token_name");
+        assert_eq!(body["error"]["field"], "name");
+    }
+    assert_eq!(
+        create(&world, &world.a, &"x".repeat(60)).await.status(),
+        StatusCode::CREATED
+    );
+    for days in [0, 7, 366] {
+        let response = world
+            .app
+            .post(
+                TOKENS,
+                Some(&world.a.cookie),
+                json!({"name": "n", "expiresInDays": days, "toolSet": "full"}),
+            )
+            .await;
+        assert_eq!(response.status(), StatusCode::UNPROCESSABLE_ENTITY);
+        assert_eq!(body_json(response).await["error"]["code"], "invalid_token_expiry");
+    }
+    let response = world
+        .app
+        .post(
+            TOKENS,
+            Some(&world.a.cookie),
+            json!({"name": "n", "expiresInDays": 30, "toolSet": "everything"}),
+        )
+        .await;
+    assert_eq!(response.status(), StatusCode::UNPROCESSABLE_ENTITY);
+    for days in [30, 90, 365] {
+        let made = world
+            .app
+            .post(
+                TOKENS,
+                Some(&world.b.cookie),
+                json!({"name": "n", "expiresInDays": days, "toolSet": "full"}),
+            )
+            .await;
+        assert_eq!(made.status(), StatusCode::CREATED);
+    }
+}
+
+#[tokio::test]
+async fn an_account_holds_at_most_twenty_tokens() {
+    let world = enabled_world().await;
+    for n in 0..20 {
+        assert_eq!(
+            create(&world, &world.a, &format!("t{n}")).await.status(),
+            StatusCode::CREATED
+        );
+    }
+    assert_error(
+        create(&world, &world.a, "one more").await,
+        StatusCode::CONFLICT,
+        "agent_token_limit",
+    )
+    .await;
+    // The limit is per account.
+    assert_eq!(
+        create(&world, &world.b, "mine").await.status(),
+        StatusCode::CREATED
+    );
+    let first = list(&world, &world.a).await["tokens"][0]["id"]
+        .as_str()
+        .unwrap()
+        .to_owned();
+    revoke(&world, &world.a, format!("{TOKENS}/{first}")).await;
+    assert_eq!(
+        create(&world, &world.a, "room again").await.status(),
+        StatusCode::CREATED
+    );
+}
+
+#[tokio::test]
+async fn deactivating_or_demoting_an_account_deletes_its_tokens() {
+    let world = enabled_world().await;
+    created(&world, &world.a, "A's").await;
+    created(&world, &world.b, "B's").await;
+    let co_dm = world.app.invite_player(&world.dm, "co-dm", "Co DM").await;
+    world
+        .app
+        .call(
+            Method::POST,
+            &format!("/api/v1/users/{}/promote", co_dm.id),
+            Some(&world.dm.cookie),
+            None,
+        )
+        .await;
+    created(&world, &co_dm, "Co-DM's").await;
+    let count = || async {
+        sqlx::query_scalar::<_, i64>("SELECT COUNT(*) FROM api_tokens")
+            .fetch_one(&world.app.db.reader)
+            .await
+            .unwrap()
+    };
+    assert_eq!(count().await, 3);
+
+    let response = world
+        .app
+        .call(
+            Method::POST,
+            &format!("/api/v1/users/{}/deactivate", world.a.id),
+            Some(&world.dm.cookie),
+            None,
+        )
+        .await;
+    assert_eq!(response.status(), StatusCode::OK);
+    assert_eq!(count().await, 2);
+
+    let response = world
+        .app
+        .call(
+            Method::POST,
+            &format!("/api/v1/users/{}/demote", co_dm.id),
+            Some(&world.dm.cookie),
+            None,
+        )
+        .await;
+    assert_eq!(response.status(), StatusCode::OK);
+    assert_eq!(count().await, 1);
+    let owner: Vec<u8> = sqlx::query_scalar("SELECT user_id FROM api_tokens")
+        .fetch_one(&world.app.db.reader)
+        .await
+        .unwrap();
+    assert_eq!(owner, world.b.id.as_bytes());
+}
+
+#[tokio::test]
+async fn find_active_reads_the_live_role_and_rejects_expired_tokens_and_inactive_users() {
+    let world = enabled_world().await;
+    let reader = &world.app.db.reader;
+    let made = created(&world, &world.b, "B's").await;
+    let hash = parse_agent_token(made["secret"].as_str().unwrap()).unwrap();
+
+    let found = api_tokens::find_active(reader, &hash, now_ms())
+        .await
+        .unwrap()
+        .unwrap();
+    assert_eq!(found.user_id, world.b.id);
+    assert_eq!(found.username, "player-b");
+    assert_eq!(found.role, "player");
+    assert_eq!(found.scopes, r#"["read"]"#);
+    assert_eq!(found.tool_set, "minimal");
+    assert_eq!(found.id.to_string(), made["token"]["id"].as_str().unwrap());
+
+    // A promotion applies at once: the role is never copied into the token.
+    world
+        .app
+        .call(
+            Method::POST,
+            &format!("/api/v1/users/{}/promote", world.b.id),
+            Some(&world.dm.cookie),
+            None,
+        )
+        .await;
+    let found = api_tokens::find_active(reader, &hash, now_ms())
+        .await
+        .unwrap()
+        .unwrap();
+    assert_eq!(found.role, "dm");
+
+    // Unknown secrets and plain session-style tokens never match.
+    assert!(parse_agent_token(&"a".repeat(43)).is_none());
+    let other = parse_agent_token(&format!("lf_{}", "a".repeat(43))).unwrap();
+    assert!(
+        api_tokens::find_active(reader, &other, now_ms())
+            .await
+            .unwrap()
+            .is_none()
+    );
+
+    // Expired.
+    let expires: i64 = sqlx::query_scalar("SELECT expires_at FROM api_tokens")
+        .fetch_one(reader)
+        .await
+        .unwrap();
+    assert!((expires - now_ms() - 90 * DAY_MS).abs() < 60_000);
+    assert!(
+        api_tokens::find_active(reader, &hash, expires - 1)
+            .await
+            .unwrap()
+            .is_some()
+    );
+    assert!(
+        api_tokens::find_active(reader, &hash, expires)
+            .await
+            .unwrap()
+            .is_none()
+    );
+    sqlx::query("UPDATE api_tokens SET expires_at = ?")
+        .bind(now_ms() - 1)
+        .execute(&world.app.db.writer)
+        .await
+        .unwrap();
+    assert!(
+        api_tokens::find_active(reader, &hash, now_ms())
+            .await
+            .unwrap()
+            .is_none()
+    );
+    // Expired tokens stay listed, flagged, until housekeeping removes them.
+    assert_eq!(list(&world, &world.b).await["tokens"][0]["expired"], true);
+
+    // An inactive owner.
+    sqlx::query("UPDATE api_tokens SET expires_at = ?")
+        .bind(now_ms() + DAY_MS)
+        .execute(&world.app.db.writer)
+        .await
+        .unwrap();
+    assert!(
+        api_tokens::find_active(reader, &hash, now_ms())
+            .await
+            .unwrap()
+            .is_some()
+    );
+    sqlx::query("UPDATE users SET active = 0 WHERE id = ?")
+        .bind(world.b.id)
+        .execute(&world.app.db.writer)
+        .await
+        .unwrap();
+    assert!(
+        api_tokens::find_active(reader, &hash, now_ms())
+            .await
+            .unwrap()
+            .is_none()
+    );
+}
+
+#[tokio::test]
+async fn last_used_is_touched_at_most_once_a_minute_and_old_tokens_are_swept() {
+    let world = enabled_world().await;
+    let made = created(&world, &world.a, "A's").await;
+    let id: Uuid = made["token"]["id"].as_str().unwrap().parse().unwrap();
+    let mut conn = world.app.db.writer.acquire().await.unwrap();
+    let t0 = now_ms();
+    api_tokens::touch_last_used(&mut conn, id, t0).await.unwrap();
+    api_tokens::touch_last_used(&mut conn, id, t0 + 30_000)
+        .await
+        .unwrap();
+    let row = api_tokens::find(&mut *conn, id).await.unwrap().unwrap();
+    assert_eq!(row.last_used_at, Some(t0));
+    api_tokens::touch_last_used(&mut conn, id, t0 + 60_000)
+        .await
+        .unwrap();
+    let row = api_tokens::find(&mut *conn, id).await.unwrap().unwrap();
+    assert_eq!(row.last_used_at, Some(t0 + 60_000));
+
+    assert_eq!(
+        api_tokens::delete_expired_before(&mut conn, now_ms())
+            .await
+            .unwrap(),
+        0
+    );
+    assert_eq!(
+        api_tokens::delete_expired_before(&mut conn, now_ms() + 91 * DAY_MS)
+            .await
+            .unwrap(),
+        1
+    );
+}
+
+#[tokio::test]
+async fn tokens_and_the_switch_stay_out_of_the_export() {
+    let world = enabled_world().await;
+    let made = created(&world, &world.a, "Sentinel token name").await;
+    let response = world.app.get_as("/api/v1/admin/export", &world.dm.cookie).await;
+    assert_eq!(response.status(), StatusCode::OK);
+    let text = String::from_utf8(common::body_bytes(response).await).unwrap();
+    let export: Value = serde_json::from_str(&text).unwrap();
+    let tables = export["tables"].as_object().unwrap();
+    assert!(!tables.contains_key("api_tokens"));
+    assert!(!tables.contains_key("modules"));
+    assert!(!text.contains("Sentinel token name"));
+    assert!(!text.contains(made["secret"].as_str().unwrap()));
+}

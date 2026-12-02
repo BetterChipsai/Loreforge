@@ -44,6 +44,11 @@ pub const ERROR_CODES: &[&str] = &[
     "user_inactive",
     "reset_invalid",
     "invite_invalid",
+    // AI agent access (ADR-142).
+    "invalid_token_name",
+    "invalid_token_expiry",
+    "agent_access_disabled",
+    "agent_token_limit",
     // Content (M3).
     "invalid_title",
     "invalid_summary",

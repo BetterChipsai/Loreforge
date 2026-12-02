@@ -1,0 +1,12 @@
+{
+  "db_name": "SQLite",
+  "query": "UPDATE api_tokens SET last_used_at = ?\n           WHERE id = ? AND (last_used_at IS NULL OR last_used_at <= ?)",
+  "describe": {
+    "columns": [],
+    "parameters": {
+      "Right": 3
+    },
+    "nullable": []
+  },
+  "hash": "42caeec4f08df736b65fa9e0b994929bb39ffcdf2d0b8c54653981b414e1a4d3"
+}

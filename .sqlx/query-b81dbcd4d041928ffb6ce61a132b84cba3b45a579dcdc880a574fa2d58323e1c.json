@@ -1,0 +1,12 @@
+{
+  "db_name": "SQLite",
+  "query": "INSERT INTO modules (key, state, updated_at) VALUES (?, ?, ?)\n           ON CONFLICT (key) DO UPDATE SET state = excluded.state, updated_at = excluded.updated_at",
+  "describe": {
+    "columns": [],
+    "parameters": {
+      "Right": 3
+    },
+    "nullable": []
+  },
+  "hash": "b81dbcd4d041928ffb6ce61a132b84cba3b45a579dcdc880a574fa2d58323e1c"
+}

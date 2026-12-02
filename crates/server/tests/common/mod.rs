@@ -228,6 +228,8 @@ impl TestApp {
             "SELECT hex(id) || '|' || username || '|' || display_name || '|' || role || '|' || active FROM users ORDER BY id",
             "SELECT hex(user_id) || '|' || password_hash FROM password_credentials ORDER BY user_id",
             "SELECT hex(token_hash) || '|' || hex(user_id) FROM sessions ORDER BY token_hash",
+            "SELECT hex(id) || '|' || hex(user_id) || '|' || name || '|' || hex(token_hash) || '|' || scopes || '|' || tool_set || '|' || expires_at || '|' || coalesce(last_used_at, '') FROM api_tokens ORDER BY id",
+            "SELECT key || '|' || state FROM modules ORDER BY key",
             "SELECT hex(id) || '|' || coalesce(used_at, '') || '|' || coalesce(revoked_at, '') FROM invites ORDER BY id",
             "SELECT hex(token_hash) || '|' || coalesce(used_at, '') FROM password_resets ORDER BY token_hash",
             "SELECT hex(id) || '|' || name || '|' || coalesce(summary, '') || '|' || audience_kind || coalesce(audience_players, '') || '|' || coalesce(hex(home_page_id), '') FROM universes ORDER BY id",
