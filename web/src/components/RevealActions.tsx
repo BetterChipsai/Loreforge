@@ -59,7 +59,7 @@ export function RevealActions({
           <Popover.Content
             align="end"
             sideOffset={6}
-            className="z-50 flex w-80 flex-col gap-3 rounded-md border border-line bg-surface p-4 text-ink shadow-popover data-[state=open]:animate-fade-in"
+            className="z-50 flex max-h-(--radix-popover-content-available-height) w-80 flex-col gap-3 overflow-y-auto rounded-md border border-line bg-surface p-4 text-ink shadow-popover data-[state=open]:animate-fade-in"
           >
             <AudienceControl
               legend={legend ?? t('editor.secret.whoSees')}
