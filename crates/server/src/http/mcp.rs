@@ -140,7 +140,7 @@ fn bearer(request: &Request) -> Option<&str> {
 }
 
 /// Switch off: 404. No token, a malformed, unknown, expired or deactivated one: the same 401 for
-/// each, and each failure counts against the caller's address. Otherwise the token's owner, with
+/// each, and each failure counts against the caller's address (in a bucket apart from sign-in's). Otherwise the token's owner, with
 /// their role as it is now, is handed to the tools as an [`AgentActor`].
 async fn authenticate(
     State(state): State<AppState>,
@@ -157,7 +157,7 @@ async fn authenticate(
         None => None,
     };
     let Some(token) = token else {
-        state.limits.check_ip(ip)?;
+        state.limits.check_agent_failure(ip)?;
         return Ok(unauthorized());
     };
     let role =

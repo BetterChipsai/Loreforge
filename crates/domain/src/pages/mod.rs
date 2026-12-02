@@ -17,7 +17,7 @@ use uuid::Uuid;
 
 pub use content::{ContentContext, PageContent, SNIPPET_END, SNIPPET_START, SearchDocument, project_content};
 pub use lists::{ListCandidate, ListFilter, PageListItemView, project_page_list};
-pub(crate) use markdown::mention;
+pub(crate) use markdown::{escape_lines, map_mention, mention};
 pub use markdown::{
     page_list_markdown, page_markdown, search_markdown, snippet_markdown, tree_markdown, universes_markdown,
 };

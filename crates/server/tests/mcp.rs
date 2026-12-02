@@ -779,10 +779,9 @@ async fn a_token_that_is_too_busy_is_slowed_down() {
 
 #[tokio::test]
 async fn guessing_tokens_is_throttled_by_address() {
-    // Setting the world up (sign-ins and invites) spends some of the same allowance.
-    let quota = Quota::per_hour(NonZeroU32::new(1).unwrap()).allow_burst(NonZeroU32::new(12).unwrap());
+    let quota = Quota::per_hour(NonZeroU32::new(1).unwrap()).allow_burst(NonZeroU32::new(3).unwrap());
     let w = McpWorld::with_limits(RateLimitConfig {
-        per_ip: quota,
+        per_ip_agent: quota,
         ..RateLimitConfig::relaxed()
     })
     .await;
@@ -798,7 +797,7 @@ async fn guessing_tokens_is_throttled_by_address() {
         assert_eq!(status, StatusCode::UNAUTHORIZED);
         refused += 1;
     }
-    assert!(limited && refused > 0, "{refused} refusals before the limit");
+    assert!(limited && refused == 3, "{refused} refusals before the limit");
     // Good tokens are not counted against the address.
     for _ in 0..5 {
         assert_eq!(w.tool(&w.dm, "whoami", json!({})).await.status, StatusCode::OK);

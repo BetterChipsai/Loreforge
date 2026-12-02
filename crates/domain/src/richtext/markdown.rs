@@ -15,7 +15,7 @@
 
 use uuid::Uuid;
 
-use super::model::{Block, Doc, Image, Inline, ListItem, Marks, Mention, SecretBlock, TableRow};
+use super::model::{Block, Doc, Image, Inline, ListItem, Marks, Mention, SecretBlock, TableCell, TableRow};
 use crate::audience::Audience;
 
 /// Renders `doc` as Lore Markdown. `names` resolves player ids to display names for the audience
@@ -138,39 +138,63 @@ fn list(items: &[ListItem], start: Option<u32>, ctx: Ctx, names: &dyn Fn(Uuid) -
 
 fn table(rows: &[TableRow], names: &dyn Fn(Uuid) -> Option<String>) -> Option<String> {
     let ctx = Ctx { table: true };
-    let cells: Vec<Vec<String>> = rows
-        .iter()
-        .map(|row| {
-            row.0
-                .iter()
-                .map(|cell| {
-                    let parts: Vec<String> = cell
-                        .content
-                        .iter()
-                        .filter_map(|block| block_markdown(block, ctx, names))
-                        .map(|text| {
-                            text.split('\n')
-                                .filter(|line| !line.is_empty())
-                                .collect::<Vec<_>>()
-                                .join("<br>")
-                        })
-                        .collect();
-                    parts.join("<br>")
-                })
-                .collect()
-        })
-        .filter(|row: &Vec<String>| !row.is_empty())
-        .collect();
-    let columns = cells.iter().map(Vec::len).max()?;
+    // Pipe tables have no spans, so the cells are laid out on a grid: a cell that spans columns or
+    // rows leaves the slots it covers empty, and every later cell stays under its own column.
+    // The first row is the header row, as pipe tables require one.
+    let mut grid: Vec<Vec<String>> = Vec::new();
+    // Per column, how many more rows a cell from a row above still covers.
+    let mut covered: Vec<u32> = Vec::new();
+    for row in rows {
+        let mut line = Vec::new();
+        let mut cells = row.0.iter();
+        loop {
+            let column = line.len();
+            if covered.get(column).is_some_and(|rows| *rows > 0) {
+                line.push(String::new());
+                continue;
+            }
+            let Some(cell) = cells.next() else { break };
+            let colspan = cell.colspan.max(1) as usize;
+            if covered.len() < column + colspan {
+                covered.resize(column + colspan, 0);
+            }
+            covered[column..column + colspan].fill(cell.rowspan.max(1));
+            line.push(cell_markdown(cell, ctx, names));
+            line.resize(column + colspan, String::new());
+        }
+        for rows in &mut covered {
+            *rows = rows.saturating_sub(1);
+        }
+        if !line.is_empty() {
+            grid.push(line);
+        }
+    }
+    let columns = grid.iter().map(Vec::len).max()?;
     let line = |row: &Vec<String>| {
         let mut cells = row.clone();
         cells.resize(columns, String::new());
         format!("| {} |", cells.join(" | "))
     };
-    let mut out = vec![line(&cells[0])];
+    let mut out = vec![line(&grid[0])];
     out.push(format!("|{}", " --- |".repeat(columns)));
-    out.extend(cells[1..].iter().map(line));
+    out.extend(grid[1..].iter().map(line));
     Some(out.join("\n"))
+}
+
+/// One cell's blocks on a single line, joined by `<br>`.
+fn cell_markdown(cell: &TableCell, ctx: Ctx, names: &dyn Fn(Uuid) -> Option<String>) -> String {
+    let parts: Vec<String> = cell
+        .content
+        .iter()
+        .filter_map(|block| block_markdown(block, ctx, names))
+        .map(|text| {
+            text.split('\n')
+                .filter(|line| !line.is_empty())
+                .collect::<Vec<_>>()
+                .join("<br>")
+        })
+        .collect();
+    parts.join("<br>")
 }
 
 fn secret_block(secret: &SecretBlock, ctx: Ctx, names: &dyn Fn(Uuid) -> Option<String>) -> String {
@@ -655,6 +679,25 @@ mod tests {
             ]},
         ]})]);
         assert_eq!(out, "| H1 | H\\|2 |\n| --- | --- |\n| a<br>b | `c\\|d`<br>e |");
+    }
+
+    #[test]
+    fn spanning_cells_keep_later_cells_under_their_own_column() {
+        let cell = |text_: &str, colspan: u32, rowspan: u32| {
+            json!({"type": "tableCell", "attrs": {"colspan": colspan, "rowspan": rowspan, "colwidth": null},
+                   "content": [para(vec![text(text_)])]})
+        };
+        let header = |text_: &str| json!({"type": "tableHeader", "content": [para(vec![text(text_)])]});
+        let out = render(vec![json!({"type": "table", "content": [
+            {"type": "tableRow", "content": [header("Name"), header("Role"), header("Notes")]},
+            {"type": "tableRow", "content": [cell("Guards", 2, 1), cell("none", 1, 1)]},
+            {"type": "tableRow", "content": [cell("Tall", 1, 2), cell("a", 1, 1), cell("b", 1, 1)]},
+            {"type": "tableRow", "content": [cell("c", 1, 1), cell("d", 1, 1)]},
+        ]})]);
+        assert_eq!(
+            out,
+            "| Name | Role | Notes |\n| --- | --- | --- |\n| Guards |  | none |\n| Tall | a | b |\n|  | c | d |"
+        );
     }
 
     #[test]

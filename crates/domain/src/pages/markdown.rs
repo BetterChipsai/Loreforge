@@ -117,6 +117,15 @@ fn page_sections(page: &PageView, names: Names<'_>) -> Vec<Section> {
 // ---- links and small helpers ----------------------------------------------------------------
 
 pub(crate) fn mention(title: &str, id: Uuid) -> String {
+    format!("[[{}|page:{id}]]", link_label(title))
+}
+
+/// `[[Label|map:<id>]]`: a map, with the same label escaping as a page mention.
+pub(crate) fn map_mention(title: &str, id: Uuid) -> String {
+    format!("[[{}|map:{id}]]", link_label(title))
+}
+
+fn link_label(title: &str) -> String {
     let mut label = String::new();
     for ch in title.chars() {
         match ch {
@@ -128,7 +137,7 @@ pub(crate) fn mention(title: &str, id: Uuid) -> String {
             _ => label.push(ch),
         }
     }
-    format!("[[{label}|page:{id}]]")
+    label
 }
 
 fn page_link(link: &PageLinkView) -> String {
@@ -147,7 +156,7 @@ fn escape_alt(alt: &str) -> String {
 }
 
 /// Plain text with Markdown escaped; line breaks are kept as hard breaks.
-fn escape_lines(text: &str) -> String {
+pub(crate) fn escape_lines(text: &str) -> String {
     text.lines()
         .map(|line| {
             let escaped = escape_text(line.trim());

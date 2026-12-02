@@ -72,7 +72,7 @@ test('the DM creates an agent token, uses it on /mcp and revokes it', async ({
         browser,
         testInfo,
         baseURL ?? 'http://localhost:8080',
-        `agent-${suffix}`,
+        `agent-${suffix}-${Date.now().toString(36)}`,
         `Agent ${suffix}`,
       )
       const playerPage = await player.context.newPage()
@@ -84,6 +84,8 @@ test('the DM creates an agent token, uses it on /mcp and revokes it', async ({
     await anonymous.dispose()
     await page.goto('/admin/modules')
     const off = page.getByRole('switch', { name: /Allow AI agents/ })
+    // The switch reads "off" and is disabled until the state has loaded.
+    await expect(off).toBeEnabled()
     if ((await off.getAttribute('aria-checked')) === 'true') await off.click()
     await expect(off).toHaveAttribute('aria-checked', 'false')
   }

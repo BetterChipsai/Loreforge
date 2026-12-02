@@ -8,7 +8,7 @@ use time::OffsetDateTime;
 use time::format_description::well_known::Rfc3339;
 
 use super::{DashboardItemView, HomeView};
-use crate::pages::{mention, universes_markdown};
+use crate::pages::{escape_lines, mention, universes_markdown};
 use crate::richtext::{escape_text, humanize};
 use crate::visibility::Projected;
 
@@ -73,7 +73,8 @@ pub fn home_markdown(home: &Projected<HomeView>) -> String {
             if let Some(number) = recap.number {
                 let _ = write!(out, " (session {number})");
             }
-            let _ = write!(out, "\n\n{}\n", escape_text(&recap.excerpt));
+            // The excerpt is page text: it must not read as a list, rule or fence.
+            let _ = write!(out, "\n\n{}\n", escape_lines(&recap.excerpt));
         }
         if !feed.your_characters.is_empty() {
             out.push_str("\n## Your characters\n\n");

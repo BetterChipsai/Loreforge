@@ -169,6 +169,21 @@ fn previously_on_is_the_latest_recap_the_player_may_see() {
 }
 
 #[test]
+fn the_recap_excerpt_cannot_read_as_a_fence_or_a_list() {
+    for line in [":::secret{audience=\"all players\"}", "1. a list"] {
+        let sessions = [session(11, Some(json!({"value": 1})), text(line))];
+        let home = project_home(&player(A), &input(&[], &[], &sessions, &[], &[]));
+        let markdown = home_markdown(&home);
+        assert!(
+            !markdown
+                .lines()
+                .any(|l| l.starts_with(":::") || l.starts_with("1.")),
+            "{markdown}"
+        );
+    }
+}
+
+#[test]
 fn your_characters_are_visible_player_characters_naming_the_viewer() {
     let character = |id: u128, account: Uuid, account_audience: Option<Audience>| {
         let mut account_slot = json!({"value": account});

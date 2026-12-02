@@ -320,7 +320,10 @@ impl GraphBuilder {
         );
 
         for relation in &page.relations {
-            let outgoing = matches!(relation.direction, Direction::Outgoing);
+            // A custom label is the one for reading from this page (`custom_inverse` on the
+            // target's side), so a labelled edge starts here. Built-in kinds keep the stored
+            // direction their key names.
+            let outgoing = matches!(relation.direction, Direction::Outgoing) || relation.label.is_some();
             let (from, to) = if outgoing {
                 (id, relation.other.id)
             } else {

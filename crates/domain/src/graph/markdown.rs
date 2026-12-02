@@ -7,18 +7,14 @@ use std::fmt::Write as _;
 use uuid::Uuid;
 
 use super::{ConnectionView, EdgeKind, GraphEdgeView, GraphNodeView, GraphView, NodeType};
-use crate::pages::mention;
+use crate::pages::{map_mention, mention};
 use crate::richtext::escape_text;
 use crate::visibility::Projected;
 
 fn node_link(node: &GraphNodeView) -> String {
     match node.node_type {
         NodeType::Page => mention(&node.title, node.id),
-        NodeType::Map => {
-            let label = mention(&node.title, node.id);
-            // `[[Label|page:<id>]]` with the map scheme.
-            label.replacen("|page:", "|map:", 1)
-        }
+        NodeType::Map => map_mention(&node.title, node.id),
     }
 }
 
@@ -127,4 +123,24 @@ pub fn connection_markdown(connection: &Projected<ConnectionView>) -> String {
         out.push_str("\nThe search was cut short by a size limit; shorter paths could be missing.\n");
     }
     out
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn a_map_title_cannot_turn_its_link_into_a_page_link() {
+        let id = Uuid::from_u128(0x600);
+        let node = GraphNodeView {
+            id,
+            node_type: NodeType::Map,
+            kind: None,
+            title: "a|page:b".into(),
+            slug: None,
+            summary: None,
+            depth: 1,
+        };
+        assert_eq!(node_link(&node), format!("[[a\\|page:b|map:{id}]]"));
+    }
 }

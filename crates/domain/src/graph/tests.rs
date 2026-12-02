@@ -607,6 +607,25 @@ fn relation_edges_read_from_the_source_to_the_target() {
 }
 
 #[test]
+fn a_custom_label_reads_from_the_page_it_belongs_to() {
+    // FRIEND "employs" ROOT; read from ROOT (the target) the relation is "works for".
+    let mut world = world();
+    world.relate(0x1c0, FRIEND, ROOT, RelationKind::Custom, Audience::AllPlayers);
+    let candidate = world.relations.last_mut().unwrap();
+    candidate.record.content.custom_label = Some("employs".into());
+    candidate.record.content.custom_inverse = Some("works for".into());
+    let graph = world.graph(&player(A));
+    let edge = graph
+        .edges
+        .iter()
+        .find(|e| e.relation_id == Some(id(0x1c0)))
+        .unwrap();
+    // The root is expanded first, so its side's label is used: ROOT works for FRIEND.
+    assert_eq!((edge.from, edge.to), (id(ROOT), id(FRIEND)));
+    assert_eq!(edge.label.as_deref(), Some("works for"));
+}
+
+#[test]
 fn the_filter_limits_edge_kinds() {
     let world = world();
     let builder = world.explore(&player(A), EdgeFilter::new([EdgeKind::Relation]), 3);
