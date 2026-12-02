@@ -402,13 +402,14 @@ fn rows() -> Vec<Row> {
             exec("0.4.0"),
         ),
         row(
-            "R3: with several verified releases, none is taken for the active one",
+            "R3: with several verified releases, none is taken for the active one, and nothing is \
+             written: once the operator removed the ones not wanted, the next start rebuilds again",
             inputs(
                 Mode::Serve,
                 IMAGE,
                 present(Stored::Missing, vec![ok("0.3.0"), ok("0.4.0"), bad("0.5.0")]),
             ),
-            vec![write(active(None))],
+            vec![],
             Then::RunSelf,
         ),
         row(
@@ -1405,10 +1406,15 @@ impl Model {
         model
     }
 
-    /// No trial is pending and no snapshot is left.
+    /// No trial is pending and no snapshot is left. A lost state with no snapshot beside it stays
+    /// lost while several releases verify and none can be named active (R3), and means no trial.
     fn settled(&self) -> bool {
-        matches!(&self.state, Stored::V1(state) if state.trial.is_none())
-            && self.dirs.values().all(|dir| !dir.snapshot.is_present())
+        let no_trial = match &self.state {
+            Stored::V1(state) => state.trial.is_none(),
+            Stored::Missing | Stored::Corrupt(_) => true,
+            Stored::NewerFormat(_) => false,
+        };
+        no_trial && self.dirs.values().all(|dir| !dir.snapshot.is_present())
     }
 }
 

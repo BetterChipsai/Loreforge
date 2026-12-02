@@ -32,7 +32,8 @@
 //! - **R3, a missing or corrupt `launch.json`** is rebuilt from the directories (and written, for
 //!   `serve`): a directory holding a snapshot means a trial was pending, with its attempts used up;
 //!   otherwise the one verified release above the image's version is the active one. With several,
-//!   none is (one may be an install cut short that nothing tested), and the image's version runs.
+//!   none is (one may be an install cut short that nothing tested), the image's version runs, and
+//!   nothing is written: once the operator removed the ones not wanted, the next start rebuilds.
 //!   A snapshot beside no state can only mean a trial because an install writes `launch.json`
 //!   before it puts anything else in `updates/` ([`launch_state::init`]), and removes its snapshot
 //!   again when its commit fails.
@@ -379,7 +380,7 @@ struct Planner<'a> {
 }
 
 impl Planner<'_> {
-    /// R3: the state the directories imply, written for `serve`.
+    /// R3: the state the directories imply, written for `serve` once it names what is active.
     fn rebuild(&mut self, stored: &Stored) -> LaunchState {
         let (image, installed) = (&self.inputs.image, self.installed);
         let verified_below = |limit: Option<&ReleaseVersion>| -> Vec<ReleaseVersion> {
@@ -398,6 +399,10 @@ impl Planner<'_> {
             .filter(|dir| dir.snapshot.is_present())
             .map(|dir| dir.version.clone())
             .max();
+        // Several verified releases and nothing to tell which is active: nothing is written, so
+        // once the operator has removed the ones not wanted, the next start rebuilds the state
+        // from the one left (a state written with none active would never be rebuilt again).
+        let mut undecided = false;
         let state = match on_trial {
             Some(version) => {
                 let from = verified_below(Some(&version)).into_iter().max();
@@ -418,11 +423,12 @@ impl Planner<'_> {
             None => {
                 let verified = verified_below(None);
                 if verified.len() > 1 {
+                    undecided = true;
                     let names: Vec<String> = verified.iter().map(ToString::to_string).collect();
                     self.note(format!(
                         "the installed updates {} all verify, and nothing says which of them is active, \
                          so the image's version {image} runs: remove the ones not wanted from \
-                         DATA_DIR/{UPDATES_DIR}",
+                         DATA_DIR/{UPDATES_DIR}, and the next start takes the one left",
                         names.join(", ")
                     ));
                 }
@@ -446,7 +452,7 @@ impl Planner<'_> {
             )),
             _ => {}
         }
-        if self.inputs.mode == Mode::Serve {
+        if self.inputs.mode == Mode::Serve && !undecided {
             self.push(Effect::WriteLaunch(state.clone()));
         }
         state
