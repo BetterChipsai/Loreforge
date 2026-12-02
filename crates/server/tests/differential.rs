@@ -1056,6 +1056,29 @@ async fn narrowing_leaves_every_mcp_tool_at_once() {
     for gone in ["toll house", "aldermoor"] {
         assert!(!after_universe.contains(gone), "B's agent still finds {gone}");
     }
+    // Every sentinel B could see in the narrowed universe is gone, whichever tool shows it: ids of
+    // its pages and maps included. B keeps only what is not world content.
+    let transcripts = fixture.mcp_transcripts(Some(b), &requests).await;
+    let still: Vec<String> = fixture
+        .secrets
+        .iter()
+        .filter(|secret| secret.entitled.contains(&Who::PlayerB))
+        .filter(|secret| {
+            transcripts
+                .values()
+                .any(|text| text.contains(secret.value.as_str()))
+        })
+        .map(|secret| secret.value.clone())
+        .collect();
+    assert_eq!(
+        still,
+        ["zqplayerbnamezq"],
+        "B's agent still shows world content of the narrowed universe"
+    );
+    let opened = [ids.page_open, ids.page_child].map(|id| id.to_string());
+    for id in opened {
+        assert!(!after_universe.contains(&id), "B's agent still finds {id}");
+    }
 }
 
 #[tokio::test]

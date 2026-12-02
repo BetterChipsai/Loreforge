@@ -620,6 +620,21 @@ fn every_mcp_tool_argument_and_option_is_swept() {
             }
         }
     }
+    // Every resource template the endpoint advertises is read by the sweep.
+    let templates = loreforge_server::mcp::RESOURCE_TEMPLATES;
+    assert!(templates.len() >= 2, "{templates:?}");
+    for template in templates {
+        let prefix = template.split('{').next().unwrap();
+        let read = requests(&sweep).iter().any(|call| {
+            call.method == "resources/read"
+                && call.params["uri"]
+                    .as_str()
+                    .is_some_and(|uri| uri.starts_with(prefix) && uri.len() > prefix.len())
+        });
+        if !read {
+            problems.push(format!("the sweep never reads {template}"));
+        }
+    }
     let known: BTreeSet<&str> = agent::tool_defs().iter().map(|def| def.name).collect();
     assert!(known.len() >= 12, "the registry shrank: {known:?}");
     assert!(problems.is_empty(), "{problems:#?}");

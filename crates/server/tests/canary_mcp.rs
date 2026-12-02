@@ -37,6 +37,15 @@ async fn no_mcp_tool_leaks_to_players_or_strangers() {
             .await;
         let found = fixture.leaks(who, &transcripts);
         assert!(found.is_empty(), "leaks: {found:#?}");
+        if who == Who::Anonymous {
+            // Not vacuous: a caller without a token never reaches the endpoint at all.
+            assert!(
+                transcripts
+                    .values()
+                    .all(|text| text.starts_with("401 unauthorized")),
+                "an anonymous call reached the endpoint"
+            );
+        }
     }
     // A well-formed token nobody minted gets the same nothing.
     let bogus = format!("lf_{}", "b".repeat(43));

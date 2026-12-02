@@ -39,6 +39,9 @@ loreforge://page/<id> and loreforge://map/<id> read as the same Markdown get_pag
 to tell which.";
 
 /// The one answer for a resource that is missing, hidden or not a resource at all.
+/// The resource templates the endpoint advertises; the leak canary sweeps each one.
+pub const RESOURCE_TEMPLATES: [&str; 2] = ["loreforge://page/{id}", "loreforge://map/{id}"];
+
 const RESOURCE_NOT_FOUND: &str = "Resource not found: it does not exist, or you cannot see it.";
 
 /// The handler for one request: rmcp builds it per request in stateless mode.
@@ -120,11 +123,11 @@ impl ServerHandler for LoreforgeMcp {
     ) -> Result<ListResourceTemplatesResult, ErrorData> {
         actor(&context)?;
         Ok(ListResourceTemplatesResult::with_all_items(vec![
-            ResourceTemplate::new("loreforge://page/{id}", "page")
+            ResourceTemplate::new(RESOURCE_TEMPLATES[0], "page")
                 .with_title("A wiki page")
                 .with_description("A page as Markdown, the same as the get_page tool.")
                 .with_mime_type("text/markdown"),
-            ResourceTemplate::new("loreforge://map/{id}", "map")
+            ResourceTemplate::new(RESOURCE_TEMPLATES[1], "map")
                 .with_title("A map")
                 .with_description("A map as Markdown, the same as the get_map tool.")
                 .with_mime_type("text/markdown"),
