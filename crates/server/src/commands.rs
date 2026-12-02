@@ -22,7 +22,7 @@ use crate::clock::{DAY_MS, now_ms};
 use crate::config::Config;
 use crate::db::{Db, DbError};
 use crate::http::ApiError;
-use crate::repo::{resets, sessions, users};
+use crate::repo::{api_tokens, resets, sessions, users};
 use crate::serve_lock::{self, Acquired, ServeLockError};
 use crate::services::accounts::{NewAccount, insert_account};
 use crate::update;
@@ -556,6 +556,7 @@ pub async fn reset_account_password(
         users::set_password(&mut tx, user.id, &password_hash, now).await?;
         resets::invalidate_for_user(&mut tx, user.id, now).await?;
         sessions::delete_for_user(&mut tx, user.id).await?;
+        api_tokens::delete_for_user(&mut tx, user.id).await?;
         tx.commit().await?;
         return Ok(format!(
             "Password changed for \"{}\"; all of their sessions have ended.",

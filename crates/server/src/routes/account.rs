@@ -13,7 +13,7 @@ use crate::auth::AuthSession;
 use crate::auth::limits::ClientIp;
 use crate::clock::now_ms;
 use crate::http::{ApiError, ApiJson, NoContent, Reply};
-use crate::repo::{resets, sessions, users};
+use crate::repo::{api_tokens, resets, sessions, users};
 use crate::services::accounts::{begin_account_write, load_user};
 
 pub fn router() -> OpenApiRouter<AppState> {
@@ -103,6 +103,7 @@ pub async fn change_password(
     let mut tx = begin_account_write(&state, &auth).await?;
     users::set_password(&mut tx, auth.user_id, &password_hash, now).await?;
     sessions::delete_for_user_except(&mut tx, auth.user_id, &auth.token_hash).await?;
+    api_tokens::delete_for_user(&mut tx, auth.user_id).await?;
     resets::invalidate_for_user(&mut tx, auth.user_id, now).await?;
     tx.commit().await?;
     Ok(NoContent::new())

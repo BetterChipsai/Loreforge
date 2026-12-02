@@ -576,3 +576,82 @@ async fn tokens_and_the_switch_stay_out_of_the_export() {
     assert!(!text.contains("Sentinel token name"));
     assert!(!text.contains(made["secret"].as_str().unwrap()));
 }
+
+async fn token_count(world: &World) -> i64 {
+    sqlx::query_scalar::<_, i64>("SELECT COUNT(*) FROM api_tokens")
+        .fetch_one(&world.app.db.reader)
+        .await
+        .unwrap()
+}
+
+#[tokio::test]
+async fn credential_resets_delete_the_accounts_agent_tokens() {
+    // Logout everywhere.
+    let world = enabled_world().await;
+    created(&world, &world.a, "A's").await;
+    created(&world, &world.b, "B's").await;
+    let response = world
+        .app
+        .call(
+            Method::POST,
+            "/api/v1/auth/logout-everywhere",
+            Some(&world.a.cookie),
+            None,
+        )
+        .await;
+    assert_eq!(response.status(), StatusCode::NO_CONTENT);
+    assert_eq!(token_count(&world).await, 1, "only B's token survives");
+
+    // Password change.
+    let changed = world
+        .app
+        .post(
+            "/api/v1/account/password",
+            Some(&world.b.cookie),
+            json!({"currentPassword": common::PASSWORD, "newPassword": "a new passphrase"}),
+        )
+        .await;
+    assert_eq!(changed.status(), StatusCode::NO_CONTENT);
+    assert_eq!(token_count(&world).await, 0);
+
+    // Reset link completion.
+    let a = Actor::from_sign_in(world.app.login("player-a", common::PASSWORD).await, "player-a").await;
+    created(&world, &a, "A's again").await;
+    let link = world
+        .app
+        .call(
+            Method::POST,
+            &format!("/api/v1/users/{}/password-reset", world.a.id),
+            Some(&world.dm.cookie),
+            None,
+        )
+        .await;
+    let token = common::token_from_url(body_json(link).await["url"].as_str().unwrap());
+    let done = world
+        .app
+        .post(
+            "/api/v1/auth/password-reset",
+            None,
+            json!({"token": token, "password": "a fresh passphrase"}),
+        )
+        .await;
+    assert_eq!(done.status(), StatusCode::OK);
+    assert_eq!(token_count(&world).await, 0);
+
+    // CLI password set.
+    let b = Actor::from_sign_in(world.app.login("player-b", "a new passphrase").await, "player-b").await;
+    created(&world, &b, "B's again").await;
+    let db = loreforge_server::db::Db::open(&world.app.state.config.database_path())
+        .await
+        .unwrap();
+    loreforge_server::commands::reset_account_password(
+        &db,
+        &world.app.state.config,
+        &loreforge_domain::accounts::Username::parse("player-b").unwrap(),
+        Some("set by the operator".into()),
+    )
+    .await
+    .unwrap();
+    db.close().await;
+    assert_eq!(token_count(&world).await, 0);
+}

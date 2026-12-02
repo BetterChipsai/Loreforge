@@ -19,7 +19,7 @@ use crate::auth::session;
 use crate::auth::tokens::parse_token;
 use crate::clock::now_ms;
 use crate::http::{ApiError, ApiJson, NoContent, Reply};
-use crate::repo::{resets, sessions, users};
+use crate::repo::{api_tokens, resets, sessions, users};
 use crate::services::accounts::{NewAccount, insert_account, load_user, signed_in};
 
 pub fn router() -> OpenApiRouter<AppState> {
@@ -219,6 +219,7 @@ pub async fn logout_everywhere(
 ) -> Result<NoContent, ApiError> {
     let mut tx = state.db.write().await?;
     sessions::delete_for_user(&mut tx, auth.user_id).await?;
+    api_tokens::delete_for_user(&mut tx, auth.user_id).await?;
     tx.commit().await?;
     Ok(signed_out().with_header(header::SET_COOKIE, session::clear_cookie(&state.config)))
 }
@@ -294,6 +295,7 @@ pub async fn complete_password_reset(
     }
     users::set_password(&mut tx, reset.user_id, &password_hash, now).await?;
     sessions::delete_for_user(&mut tx, reset.user_id).await?;
+    api_tokens::delete_for_user(&mut tx, reset.user_id).await?;
     let user = load_user(&mut *tx, reset.user_id)
         .await?
         .ok_or_else(reset_invalid)?;
