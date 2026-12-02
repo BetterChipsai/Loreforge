@@ -142,7 +142,7 @@ const SENTINEL_SLOTS: &[&str] = &[
     "MeView.displayName",
     "UserAdminView.displayName",
     "InviteView.presetDisplayName",
-    // Agent tokens (ADR-142): a token's name is planted per owner in canary.rs.
+    // Agent tokens (ADR-144): a token's name is planted per owner in canary.rs.
     "AgentTokenView.name",
     // Sheets, relations and lists (M4). Sheet fields are covered by rule (see `by_rule`).
     "AccountLinkView.displayName",
@@ -272,7 +272,7 @@ const NOT_HIDEABLE: &[(&str, &str)] = &[
     ("InviteView.createdBy", ACCOUNT),
     ("InviteView.createdAt", ACCOUNT),
     ("InviteView.expiresAt", ACCOUNT),
-    // Agent tokens (ADR-142): the caller's own, or for DMs everyone's.
+    // Agent tokens (ADR-144): the caller's own, or for DMs everyone's.
     ("AgentTokenView.id", ACCOUNT),
     ("AgentTokenView.scopes", ENUM),
     ("AgentTokenView.toolSet", ENUM),

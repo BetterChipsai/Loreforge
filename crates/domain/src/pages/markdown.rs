@@ -14,6 +14,7 @@ use time::OffsetDateTime;
 use time::format_description::well_known::Rfc3339;
 use uuid::Uuid;
 
+use super::search::SearchHitView;
 use super::views::{PageDmView, PageLinkView, PageView};
 use super::{PageKind, SNIPPET_END, SNIPPET_START};
 use crate::audience::Audience;
@@ -23,6 +24,7 @@ use crate::maps::MapLinkView;
 use crate::pages::{HiddenKind, MentionStatus};
 use crate::relations::{Direction, RelationView};
 use crate::richtext::{Doc, audience_label, escape_text, humanize, to_markdown};
+use crate::universes::UniverseView;
 use crate::visibility::Projected;
 
 type Names<'a> = &'a dyn Fn(Uuid) -> Option<String>;
@@ -579,6 +581,78 @@ fn dm_info(dm: &PageDmView, names: Names<'_>) -> String {
     if !dm.relation_conflicts.is_empty() {
         let items = dm.relation_conflicts.iter().map(|id| format!("`{id}`"));
         let _ = write!(out, "\n\n### Relation conflicts\n\n{}", bullets(items));
+    }
+    out
+}
+
+// ---- search results --------------------------------------------------------------------------
+
+/// Search hits as a numbered Markdown list, `[[Title|page:<id>]] (kind) — snippet`, best first.
+/// The titles and snippets come from the projected hits, so nothing hidden can be in it.
+pub fn search_markdown(hits: &Projected<Vec<SearchHitView>>) -> String {
+    let hits = hits.get();
+    if hits.is_empty() {
+        return "No pages found.\n".to_owned();
+    }
+    let mut out = String::new();
+    for (index, hit) in hits.iter().enumerate() {
+        let _ = write!(
+            out,
+            "{}. {} ({})",
+            index + 1,
+            mention(&hit.title, hit.id),
+            hit.kind.as_str()
+        );
+        let detail = match (&hit.snippet, &hit.summary) {
+            (Some(snippet), _) => Some(snippet_markdown(snippet)),
+            (None, Some(summary)) => Some(escape_lines(summary.trim())),
+            (None, None) => None,
+        };
+        if let Some(detail) = detail.filter(|detail| !detail.trim().is_empty()) {
+            let _ = write!(
+                out,
+                " — {}",
+                detail.split_whitespace().collect::<Vec<_>>().join(" ")
+            );
+        }
+        out.push('\n');
+    }
+    out
+}
+
+/// The universes a viewer can see, as a bullet list with ids (agents pass them to other tools).
+pub fn universes_markdown(universes: &Projected<Vec<UniverseView>>) -> String {
+    let universes = universes.get();
+    if universes.is_empty() {
+        return "No universes yet.\n".to_owned();
+    }
+    let mut out = String::new();
+    for universe in universes {
+        let _ = write!(
+            out,
+            "- **{}** — id `{}`",
+            escape_text(&universe.name),
+            universe.id
+        );
+        if let Some(home) = &universe.home_page {
+            let _ = write!(out, " — home page {}", mention(&home.title, home.id));
+        }
+        if let Some(summary) = universe
+            .summary
+            .as_deref()
+            .map(str::trim)
+            .filter(|s| !s.is_empty())
+        {
+            let _ = write!(
+                out,
+                " — {}",
+                escape_lines(summary)
+                    .split_whitespace()
+                    .collect::<Vec<_>>()
+                    .join(" ")
+            );
+        }
+        out.push('\n');
     }
     out
 }

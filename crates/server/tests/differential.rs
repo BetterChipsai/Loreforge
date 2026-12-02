@@ -72,8 +72,8 @@ async fn viewing_as_a_player_matches_that_player_exactly() {
     let fixture = Fixture::new().await;
     let world = &fixture.world;
     for (operation, uri) in fixture.get_requests() {
-        // The session's own account is the one thing that stays the DM's.
-        if operation == "getMe" {
+        // The session's own account (and its own agent tokens) are the one thing that stays the DM's.
+        if operation == "getMe" || operation == "listAgentTokens" {
             continue;
         }
         for player in [&world.a, &world.b] {
@@ -773,6 +773,11 @@ async fn player_responses_never_carry_dm_fields() {
         for (uri, text) in fixture.transcripts(Some(&who.cookie), None).await {
             // Health is registered non-content; its `version` is the application version.
             if uri == "/api/v1/health" {
+                continue;
+            }
+            // A person's own agent tokens are account data, not world content: they carry the
+            // token's own creation time (ADR-144).
+            if uri == "/api/v1/account/agent-tokens" {
                 continue;
             }
             let Some(start) = text.find(['{', '[']) else {

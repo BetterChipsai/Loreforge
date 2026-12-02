@@ -1,4 +1,4 @@
-//! AI agent tokens and the agent-access switch (ADR-142): creating, listing and revoking tokens,
+//! AI agent tokens and the agent-access switch (ADR-144): creating, listing and revoking tokens,
 //! the DM's switch, revocation when an account is deactivated or demoted, and the lookup the MCP
 //! endpoint is built on.
 

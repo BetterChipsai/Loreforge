@@ -44,7 +44,7 @@ pub const ERROR_CODES: &[&str] = &[
     "user_inactive",
     "reset_invalid",
     "invite_invalid",
-    // AI agent access (ADR-142).
+    // AI agent access (ADR-144).
     "invalid_token_name",
     "invalid_token_expiry",
     "agent_access_disabled",
@@ -320,8 +320,9 @@ impl From<MapInputError> for ApiError {
     }
 }
 
-impl IntoResponse for ApiError {
-    fn into_response(self) -> Response {
+impl ApiError {
+    /// Logs the private source of the error (never sent to the client).
+    pub fn log_source(&self) {
         if let Some(source) = &self.source {
             if self.status.is_server_error() {
                 tracing::error!(code = self.code, error = %source, "request failed");
@@ -329,6 +330,12 @@ impl IntoResponse for ApiError {
                 tracing::debug!(code = self.code, error = %source, "request rejected");
             }
         }
+    }
+}
+
+impl IntoResponse for ApiError {
+    fn into_response(self) -> Response {
+        self.log_source();
         let envelope = Projected::non_content(ErrorEnvelope {
             error: ErrorBody {
                 code: self.code,

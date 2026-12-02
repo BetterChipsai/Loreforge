@@ -1,4 +1,4 @@
-//! Runtime module state (ADR-142): one row per optional module the DM can switch on. An absent row
+//! Runtime module state (ADR-144): one row per optional module the DM can switch on. An absent row
 //! means `not_installed`.
 
 use sqlx::{SqliteConnection, SqliteExecutor};

@@ -1,4 +1,4 @@
-//! AI agent access (ADR-142): read-only tokens that let an agent read the wiki as its owner, and the
+//! AI agent access (ADR-144): read-only tokens that let an agent read the wiki as its owner, and the
 //! DM's switch that turns the feature on. People manage their own tokens; DMs also see and revoke
 //! everyone's. A secret is shown once, when its token is created.
 

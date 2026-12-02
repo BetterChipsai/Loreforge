@@ -8,7 +8,7 @@ use loreforge_domain::pages::{
     project_page_list, project_tree,
 };
 use loreforge_domain::policy::authorize_content_write;
-use loreforge_domain::universes::{UniverseView, project_universe, project_universes};
+use loreforge_domain::universes::{UniverseView, project_universe};
 use loreforge_domain::views::ErrorEnvelope;
 use serde::Deserialize;
 use utoipa::{IntoParams, ToSchema};
@@ -25,6 +25,7 @@ use crate::repo::audience::ViewerKey;
 use crate::repo::universes::{self, NewUniverse, UniverseUpdate};
 use crate::repo::{pages, tags};
 use crate::services::accounts::begin_dm_write;
+use crate::services::catalog;
 use crate::services::content::{load_page, load_tree, load_universe, validate_audience};
 use crate::services::derive;
 
@@ -74,12 +75,10 @@ pub async fn list_universes(
     State(state): State<AppState>,
     current: CurrentViewer,
 ) -> Result<Reply<Vec<UniverseView>>, ApiError> {
-    let rows = universes::list_visible(&state.db.reader, &ViewerKey::of(&current.viewer)).await?;
-    let records = rows
-        .into_iter()
-        .map(universes::UniverseRow::into_record)
-        .collect::<Result<Vec<_>, _>>()?;
-    Ok(Reply::ok(project_universes(&current.viewer, &records)))
+    let mut conn = state.db.reader.acquire().await?;
+    Ok(Reply::ok(
+        catalog::universe_list(&mut conn, &current.viewer).await?,
+    ))
 }
 
 /// One universe.

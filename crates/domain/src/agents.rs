@@ -1,4 +1,4 @@
-//! AI agent access (ADR-142): read-only tokens that let an agent read the wiki as its owner, and
+//! AI agent access (ADR-144): read-only tokens that let an agent read the wiki as its owner, and
 //! the views that list them. Token lists are account data, never world content: a person sees
 //! only their own tokens, and DMs see everyone's in the admin view. The secret itself is returned
 //! once, when the token is created, and is never part of a list.

@@ -45,7 +45,7 @@ pub fn parse_token(raw: &str) -> Option<[u8; 32]> {
     well_formed.then(|| hash_token(raw))
 }
 
-/// The prefix of an AI agent token (ADR-142): `lf_` followed by a 43-character token.
+/// The prefix of an AI agent token (ADR-144): `lf_` followed by a 43-character token.
 pub const AGENT_TOKEN_PREFIX: &str = "lf_";
 
 /// Formats the secret of an agent token from a generated token.

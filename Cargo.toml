@@ -91,6 +91,11 @@ minisign = "0.10.0"
 # Tests only: a legacy (not prehashed) minisign signature, which the minisign crate no longer makes.
 ring = "0.17.14"
 
+# The MCP endpoint for AI agents (ADR-144): the server side of the streamable HTTP transport, used
+# statelessly behind our own bearer-token middleware. Never the `reqwest` feature (it pulls aws-lc,
+# banned by deny.toml); the tests' client uses `transport-streamable-http-client-reqwest` instead.
+rmcp = { version = "3.12.0", default-features = false, features = ["server", "transport-streamable-http-server"] }
+
 [workspace.lints.rust]
 unsafe_code = "forbid"
 

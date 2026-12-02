@@ -1,4 +1,4 @@
-//! AI agent tokens (ADR-142). Only the SHA-256 of a secret is stored; revoking deletes the row.
+//! AI agent tokens (ADR-144). Only the SHA-256 of a secret is stored; revoking deletes the row.
 
 use sqlx::{SqliteConnection, SqliteExecutor};
 use uuid::Uuid;

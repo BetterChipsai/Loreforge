@@ -7,6 +7,7 @@
 pub mod canary;
 pub mod canary_maps;
 pub mod canary_sheets;
+pub mod mcp;
 pub mod process;
 
 use std::collections::HashMap;

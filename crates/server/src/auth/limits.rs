@@ -11,6 +11,7 @@ use axum::http::request::Parts;
 use governor::clock::{Clock, DefaultClock};
 use governor::{DefaultKeyedRateLimiter, Quota, RateLimiter};
 use ipnet::IpNet;
+use uuid::Uuid;
 
 use crate::app::AppState;
 use crate::http::ApiError;
@@ -19,6 +20,8 @@ use crate::http::ApiError;
 pub struct RateLimitConfig {
     pub per_ip: Quota,
     pub per_account: Quota,
+    /// Requests to the MCP endpoint per agent token (ADR-144).
+    pub per_token: Quota,
 }
 
 fn nonzero(n: u32) -> NonZeroU32 {
@@ -34,6 +37,8 @@ impl Default for RateLimitConfig {
             per_account: Quota::with_period(Duration::from_secs(60))
                 .unwrap_or_else(|| Quota::per_minute(nonzero(1)))
                 .allow_burst(nonzero(5)),
+            // 120 agent requests per minute per token, in bursts of up to 60.
+            per_token: Quota::per_minute(nonzero(120)).allow_burst(nonzero(60)),
         }
     }
 }
@@ -45,6 +50,7 @@ impl RateLimitConfig {
         Self {
             per_ip: quota,
             per_account: quota,
+            per_token: quota,
         }
     }
 }
@@ -53,6 +59,7 @@ impl RateLimitConfig {
 pub struct RateLimits {
     per_ip: DefaultKeyedRateLimiter<IpNet>,
     per_account: DefaultKeyedRateLimiter<String>,
+    per_token: DefaultKeyedRateLimiter<Uuid>,
     clock: DefaultClock,
 }
 
@@ -61,6 +68,7 @@ impl RateLimits {
         Self {
             per_ip: RateLimiter::keyed(config.per_ip),
             per_account: RateLimiter::keyed(config.per_account),
+            per_token: RateLimiter::keyed(config.per_token),
             clock: DefaultClock::default(),
         }
     }
@@ -78,12 +86,21 @@ impl RateLimits {
             .map_err(|not_until| ApiError::rate_limited(not_until.wait_time_from(self.clock.now()).as_secs()))
     }
 
+    /// One request of an agent token; 429 when the token is going too fast.
+    pub fn check_token(&self, token_id: Uuid) -> Result<(), ApiError> {
+        self.per_token
+            .check_key(&token_id)
+            .map_err(|not_until| ApiError::rate_limited(not_until.wait_time_from(self.clock.now()).as_secs()))
+    }
+
     /// Drops idle keys; called periodically so the maps cannot grow without bound.
     pub fn housekeeping(&self) {
         self.per_ip.retain_recent();
         self.per_account.retain_recent();
+        self.per_token.retain_recent();
         self.per_ip.shrink_to_fit();
         self.per_account.shrink_to_fit();
+        self.per_token.shrink_to_fit();
     }
 }
 
@@ -257,6 +274,7 @@ mod tests {
         let limits = RateLimits::new(RateLimitConfig {
             per_ip: Quota::per_hour(nonzero(1)).allow_burst(nonzero(2)),
             per_account: Quota::per_hour(nonzero(1)).allow_burst(nonzero(1)),
+            ..RateLimitConfig::relaxed()
         });
         let client = ip("198.51.100.1");
         assert!(limits.check_ip(client).is_ok());
@@ -281,6 +299,7 @@ mod tests {
         let limits = RateLimits::new(RateLimitConfig {
             per_ip: Quota::per_hour(nonzero(1)).allow_burst(nonzero(1)),
             per_account: Quota::per_hour(nonzero(1)).allow_burst(nonzero(1)),
+            ..RateLimitConfig::relaxed()
         });
         assert!(limits.check_ip(ip("2001:db8:1:2::1")).is_ok());
         assert!(limits.check_ip(ip("2001:db8:1:2::ffff")).is_err(), "same /64");
@@ -292,6 +311,7 @@ mod tests {
         let limits = RateLimits::new(RateLimitConfig {
             per_ip: Quota::per_hour(nonzero(1)).allow_burst(nonzero(1)),
             per_account: Quota::per_hour(nonzero(1)).allow_burst(nonzero(1)),
+            ..RateLimitConfig::relaxed()
         });
         assert!(limits.check_ip(ip("::ffff:198.51.100.1")).is_ok());
         assert!(limits.check_ip(ip("198.51.100.1")).is_err(), "the same client");

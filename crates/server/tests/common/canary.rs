@@ -727,7 +727,7 @@ impl Fixture {
         one_time.push(reset_token.to_lowercase());
         hide(reset_token, &[]);
 
-        // AI agent tokens (ADR-142): each name is entitled to its owner (DMs see all of them in
+        // AI agent tokens (ADR-144): each name is entitled to its owner (DMs see all of them in
         // the admin list), and the one-time secrets are shown only at creation.
         let enabled = world
             .app

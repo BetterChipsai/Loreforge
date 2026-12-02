@@ -1,4 +1,4 @@
--- AI agent access (ADR-142): the shared runtime module-state store and read-only API tokens for
+-- AI agent access (ADR-144): the shared runtime module-state store and read-only API tokens for
 -- the MCP endpoint.
 --
 -- `modules` holds one row per optional module the DM can switch on at runtime. There is no CHECK

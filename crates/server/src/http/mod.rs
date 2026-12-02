@@ -6,6 +6,7 @@ pub mod csrf;
 pub mod download;
 pub mod error;
 pub mod json;
+pub mod mcp;
 pub mod middleware;
 pub mod path;
 pub mod reply;

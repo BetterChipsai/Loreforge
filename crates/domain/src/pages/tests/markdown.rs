@@ -303,3 +303,29 @@ fn area_placements_and_hidden_labels_are_escaped() {
     let for_dm = markdown_of(&fixture, &dm(), &page, &[], None);
     assert!(for_dm.contains("zqdmareazq"), "{for_dm}");
 }
+
+#[test]
+fn search_hits_become_a_numbered_list_of_links() {
+    let viewer = Viewer::new(Uuid::from_u128(1), crate::accounts::Role::Dm);
+    let mut one = node(0x401, None, Audience::AllPlayers);
+    one.title = "The [Old] Tower".into();
+    let candidates = vec![SearchCandidate {
+        node: one,
+        universe_id: Uuid::from_u128(9),
+        universe_audience: Audience::AllPlayers,
+        summary: Some("A *tall*\nbuilding".into()),
+    }];
+    let hits = project_search(&viewer, "tower", &candidates, 10);
+    let text = search_markdown(&hits);
+    assert_eq!(
+        text,
+        format!(
+            "1. [[The \\[Old\\] Tower|page:{}]] (generic) — A \\*tall\\* building\n",
+            Uuid::from_u128(0x401)
+        )
+    );
+    assert_eq!(
+        search_markdown(&project_search(&viewer, "zzz", &candidates, 10)),
+        "No pages found.\n"
+    );
+}

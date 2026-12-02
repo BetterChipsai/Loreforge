@@ -61,11 +61,14 @@ webpki-roots.workspace = true
 minisign-verify.workspace = true
 semver.workspace = true
 flate2.workspace = true
+rmcp.workspace = true
 
 [target.'cfg(unix)'.dependencies]
 rustix.workspace = true
 
 [dev-dependencies]
+# The client side, for tests: plain HTTP to 127.0.0.1, no TLS and so no aws-lc.
+rmcp = { workspace = true, features = ["client", "transport-streamable-http-client-reqwest"] }
 minisign.workspace = true
 proptest.workspace = true
 rcgen.workspace = true

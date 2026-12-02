@@ -4,10 +4,7 @@
 //! mention picker uses `mode=titles`.
 
 use axum::extract::{Query, State};
-use loreforge_domain::pages::{
-    PageKind, SearchCandidate, SearchHitView, TextHitCandidate, match_expression, project_full_search,
-    project_search,
-};
+use loreforge_domain::pages::{PageKind, SearchHitView};
 use serde::Deserialize;
 use utoipa::{IntoParams, ToSchema};
 use utoipa_axum::router::OpenApiRouter;
@@ -16,9 +13,7 @@ use uuid::Uuid;
 use crate::api_routes;
 use crate::app::AppState;
 use crate::http::{ApiError, CurrentViewer, Reply};
-use crate::repo::audience::ViewerKey;
-use crate::repo::{derived, pages};
-use crate::services::derive::state_key;
+use crate::services::catalog::{self, SearchParams};
 
 pub fn router() -> OpenApiRouter<AppState> {
     OpenApiRouter::new().routes(api_routes!(search_pages))
@@ -54,15 +49,6 @@ pub struct SearchQuery {
     pub limit: Option<u8>,
 }
 
-fn candidate(row: pages::CandidateRow) -> Result<SearchCandidate, ApiError> {
-    Ok(SearchCandidate {
-        node: row.node()?,
-        universe_id: row.universe_id,
-        universe_audience: row.universe_audience()?,
-        summary: row.summary,
-    })
-}
-
 /// Pages matching the query among those the viewer can see: titles first, best first; with
 /// `mode=full`, then pages whose text matches, each with a snippet.
 #[utoipa::path(
@@ -86,40 +72,18 @@ pub async fn search_pages(
             "The search parameters are not valid.",
         )
     })?;
-    let limit = usize::from(query.limit.unwrap_or(20).clamp(1, 50));
-    let viewer = current.viewer;
-    let key = ViewerKey::of(&viewer);
-    let kind = query.kind.map(PageKind::as_str);
     let mut conn = state.db.reader.begin().await?;
-    let candidates = pages::search_candidates(&mut *conn, &key, query.universe, kind)
-        .await?
-        .into_iter()
-        .map(candidate)
-        .collect::<Result<Vec<_>, ApiError>>()?;
-    if query.mode == SearchMode::Titles {
-        return Ok(Reply::ok(project_search(&viewer, &query.q, &candidates, limit)));
-    }
-
-    let mut text_hits = Vec::new();
-    if let Some(expression) = match_expression(&query.q)
-        && let Some(table) = derived::slot_of(&mut *conn, &state_key(&viewer)).await?
-    {
-        // Enough to fill the list after the title hits drop out.
-        let wanted = i64::try_from(limit * 2).unwrap_or(100);
-        for row in
-            derived::text_hits(&mut *conn, table, &expression, &key, query.universe, kind, wanted).await?
-        {
-            text_hits.push(TextHitCandidate {
-                candidate: candidate(row.candidate)?,
-                snippet: row.snippet,
-            });
-        }
-    }
-    Ok(Reply::ok(project_full_search(
-        &viewer,
-        &query.q,
-        &candidates,
-        &text_hits,
-        limit,
-    )))
+    let params = SearchParams {
+        query: query.q,
+        mode: match query.mode {
+            SearchMode::Titles => catalog::SearchMode::Titles,
+            SearchMode::Full => catalog::SearchMode::Full,
+        },
+        kind: query.kind,
+        universe: query.universe,
+        limit: query.limit,
+    };
+    Ok(Reply::ok(
+        catalog::search(&mut conn, &current.viewer, &params).await?,
+    ))
 }
