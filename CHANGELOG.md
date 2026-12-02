@@ -32,8 +32,9 @@ Update: image: 0.1.0 can't install updates from the app. Move to 0.2.0 once: git
   tests the database migration on a copy, makes a backup, and restarts into the new version,
   which rolls back by itself if it doesn't start. Tabs left open say that Loreforge was updated
   and offer to reload. Admin → Settings shows `UPDATE_CHECK` too.
-- Releases are signed: the manifest every install verifies lists each binary's size and SHA-256,
-  and only a key compiled into Loreforge (or one it endorses) can sign it.
+- Releases are signed: the manifest every install verifies lists each binary's size and SHA-256
+  and the digest of each image, and only a key compiled into Loreforge (or one it endorses) can
+  sign it. The README shows how to check an image, or pin it, by that digest.
 - Areas on maps: DMs draw polygons, rectangles and circles, with the mouse or from the keyboard,
   and reveal and link each one like a pin. Players see only the areas revealed to them. A page
   lists its areas with its pins under "On maps", and `?area=` links open a map on one area.
@@ -56,8 +57,12 @@ Update: image: 0.1.0 can't install updates from the app. Move to 0.2.0 once: git
   volume, refuses to start and names `DATA_DIR`.
 - A stopping server lets the requests under way finish (for at most 10 seconds) before it closes
   the database.
-- An older version that starts on a database a newer one has migrated now says so, and that the
-  newer version has to run again or a backup made with the older one has to be restored.
+- An older version refuses to start on a database a newer version has used, also when that
+  version changed no table, and says that the newer version has to run again or a backup made
+  with the older one has to be restored. A restore likewise refuses a backup a newer version
+  made, and a data directory that still holds updates installed from the app.
+- Dependencies are updated, among them the bundled SQLite (libsqlite3-sys 0.37 to 0.39),
+  sqlx 0.9.1, tokio 1.54.1 and the tools that build the web app.
 
 [Unreleased]: https://github.com/BetterChipsai/Loreforge/compare/v0.2.0...HEAD
 [0.2.0]: https://github.com/BetterChipsai/Loreforge/releases/tag/v0.2.0
