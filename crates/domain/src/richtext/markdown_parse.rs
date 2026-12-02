@@ -12,7 +12,7 @@
 //! of a secret block is parsed as written, and refusing to widen is the caller's job
 //! ([`crate::pages::doc_widening`]).
 //!
-//! The parser is bounded: input over 1 MiB, or blocks nested deeper than 24 levels, fail with
+//! The parser is bounded: input over 256 KiB, or blocks nested deeper than 24 levels, fail with
 //! [`MarkdownError::TooLarge`], and every scan is linear or logarithmic per character.
 
 use std::collections::{BTreeSet, HashMap};
@@ -24,7 +24,7 @@ use super::model::Doc;
 use super::validate::{Profile, RichTextError, validate};
 use crate::audience::Audience;
 
-const MAX_INPUT_BYTES: usize = 1 << 20;
+const MAX_INPUT_BYTES: usize = 256 * 1024;
 const MAX_BLOCK_DEPTH: usize = 24;
 /// How far a link destination, image or mention may stretch before it is read as plain text.
 const MAX_CONSTRUCT_CHARS: usize = 4_096;

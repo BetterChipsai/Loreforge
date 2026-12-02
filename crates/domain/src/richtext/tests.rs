@@ -1096,7 +1096,7 @@ mod markdown_input {
 
     #[test]
     fn limits_return_too_large() {
-        let long = "a".repeat((1 << 20) + 1);
+        let long = "a".repeat((256 * 1024) + 1);
         assert_eq!(parse(&long).unwrap_err(), MarkdownError::TooLarge);
         let nested = format!("{}x", "> ".repeat(40));
         assert_eq!(parse(&nested).unwrap_err(), MarkdownError::TooLarge);
