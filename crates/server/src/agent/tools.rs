@@ -865,6 +865,7 @@ mod tests {
             user_id: Uuid::nil(),
             role,
             tool_set: AgentToolSet::Full,
+            scopes: loreforge_domain::agents::AgentScopes::read_only(),
         }
     }
 

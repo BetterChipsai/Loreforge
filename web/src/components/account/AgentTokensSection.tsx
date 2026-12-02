@@ -6,6 +6,7 @@ import {
   type AgentExpiryDays,
   type AgentToken,
   type AgentToolSet,
+  type AgentWriteScope,
   agentTokensQuery,
   createAgentToken,
   revokeAgentToken,
@@ -23,6 +24,7 @@ import { useFocusOnError } from '@/lib/useFocusOnError'
 
 const EXPIRIES: readonly AgentExpiryDays[] = [30, 90, 365]
 const TOOL_SETS: readonly AgentToolSet[] = ['full', 'minimal']
+const WRITE_SCOPES: readonly AgentWriteScope[] = ['write', 'publish']
 
 /** The address of the MCP endpoint on this server. */
 const mcpAddress = () => `${window.location.origin}/mcp`
@@ -31,7 +33,16 @@ const mcpAddress = () => `${window.location.origin}/mcp`
  * Account → AI agents (ADR-144): tokens that let an AI agent read the wiki as the signed-in user.
  * The secret exists only in the create mutation's result and is cleared when dismissed.
  */
-export function AgentTokensSection({ id, title }: { id: string; title: string }) {
+export function AgentTokensSection({
+  id,
+  title,
+  isDm = false,
+}: {
+  id: string
+  title: string
+  /** Only DMs can create tokens that write or publish. */
+  isDm?: boolean
+}) {
   const { t } = useTranslation()
   const queryClient = useQueryClient()
   const toMessage = useErrorMessage()
@@ -39,13 +50,21 @@ export function AgentTokensSection({ id, title }: { id: string; title: string })
   const [name, setName] = useState('')
   const [expiresInDays, setExpiresInDays] = useState<AgentExpiryDays>(90)
   const [toolSet, setToolSet] = useState<AgentToolSet>('full')
+  const [extraScopes, setExtraScopes] = useState<AgentWriteScope[]>([])
   const [revoking, setRevoking] = useState<AgentToken | null>(null)
   const opener = useRef<HTMLElement | null>(null)
   const listHeading = useRef<HTMLHeadingElement>(null)
 
   const create = useMutation({
     gcTime: 0, // the one-time secret must not outlive the component
-    mutationFn: () => createAgentToken({ name, expiresInDays, toolSet }),
+    mutationFn: () =>
+      createAgentToken({
+        name,
+        expiresInDays,
+        toolSet,
+        // Publishing includes writing, so the box for write is held on and locked with it.
+        scopes: isDm ? ['read', ...extraScopes] : ['read'],
+      }),
     onSuccess: () => setName(''),
     onSettled: () => queryClient.invalidateQueries({ queryKey: agentTokensQuery.queryKey }),
   })
@@ -98,7 +117,9 @@ export function AgentTokensSection({ id, title }: { id: string; title: string })
               </div>
             ) : (
               <form ref={formRef} onSubmit={submit} className="flex flex-col gap-4" noValidate>
-                {createError && !createError.field ? <Alert tone="error">{createError.message}</Alert> : null}
+                {createError && createError.field !== 'name' ? (
+                  <Alert tone="error">{createError.message}</Alert>
+                ) : null}
                 <Field
                   label={t('account.agents.name')}
                   hint={t('account.agents.nameHint')}
@@ -142,6 +163,38 @@ export function AgentTokensSection({ id, title }: { id: string; title: string })
                     </label>
                   ))}
                 </fieldset>
+                <fieldset className="flex flex-col gap-2">
+                  <legend className="text-sm font-medium">{t('account.agents.scopes')}</legend>
+                  <label className="flex items-start gap-2 text-sm">
+                    <input type="checkbox" className="mt-1" checked disabled readOnly />
+                    <span>{t('account.agents.scopeOption.read')}</span>
+                  </label>
+                  {isDm
+                    ? WRITE_SCOPES.map((scope) => {
+                        const forced = scope === 'write' && extraScopes.includes('publish')
+                        return (
+                          <label key={scope} className="flex items-start gap-2 text-sm">
+                            <input
+                              type="checkbox"
+                              name={`scope-${scope}`}
+                              className="mt-1"
+                              checked={extraScopes.includes(scope) || forced}
+                              disabled={forced}
+                              onChange={(event) =>
+                                setExtraScopes((current) =>
+                                  event.target.checked
+                                    ? [...current, scope]
+                                    : current.filter((held) => held !== scope),
+                                )
+                              }
+                            />
+                            <span>{t(`account.agents.scopeOption.${scope}`)}</span>
+                          </label>
+                        )
+                      })
+                    : null}
+                  {isDm ? <p className="text-sm text-muted">{t('account.agents.scopesHint')}</p> : null}
+                </fieldset>
                 <div>
                   <Button type="submit" variant="primary" disabled={create.isPending}>
                     {t('account.agents.submit')}
@@ -165,6 +218,12 @@ export function AgentTokensSection({ id, title }: { id: string; title: string })
                   <p className="font-medium break-words">{token.name}</p>
                   <p className="text-sm text-muted">
                     {t(`account.agents.toolSetShort.${token.toolSet}`)}
+                    {' · '}
+                    {token.scopes.includes('publish')
+                      ? t('account.agents.scopeShort.publish')
+                      : token.scopes.includes('write')
+                        ? t('account.agents.scopeShort.write')
+                        : t('account.agents.scopeShort.read')}
                     {' · '}
                     {t('account.agents.createdOn', { date: formatDate(token.createdAt) })}
                     {' · '}

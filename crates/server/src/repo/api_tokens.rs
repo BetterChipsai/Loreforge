@@ -47,6 +47,14 @@ pub struct ActiveToken {
     pub last_used_at: Option<i64>,
 }
 
+/// A token as it stands inside a write transaction.
+#[derive(Debug)]
+pub struct LiveToken {
+    pub name: String,
+    pub role: String,
+    pub scopes: String,
+}
+
 #[allow(clippy::too_many_arguments)]
 pub async fn insert(
     conn: &mut SqliteConnection,
@@ -145,6 +153,26 @@ pub async fn find_active(
            FROM api_tokens t JOIN users u ON u.id = t.user_id
            WHERE t.token_hash = ? AND t.expires_at > ? AND u.active = 1"#,
         token_hash,
+        now
+    )
+    .fetch_optional(exec)
+    .await
+}
+
+/// One token by id if it still exists, has not expired and its owner is active, with the owner's
+/// role as it is now. Called under the write lock, so a revocation, demotion or deactivation that
+/// committed while a tool call waited for the writer wins.
+pub async fn find_live_by_id(
+    exec: impl SqliteExecutor<'_>,
+    id: Uuid,
+    now: i64,
+) -> Result<Option<LiveToken>, sqlx::Error> {
+    sqlx::query_as!(
+        LiveToken,
+        r#"SELECT t.name, u.role AS "role!", t.scopes
+           FROM api_tokens t JOIN users u ON u.id = t.user_id
+           WHERE t.id = ? AND t.expires_at > ? AND u.active = 1"#,
+        id,
         now
     )
     .fetch_optional(exec)

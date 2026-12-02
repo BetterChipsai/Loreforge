@@ -20,7 +20,7 @@ use axum::middleware::Next;
 use axum::response::{IntoResponse, Response};
 use axum::routing::any;
 use loreforge_domain::accounts::Role;
-use loreforge_domain::agents::AgentToolSet;
+use loreforge_domain::agents::{AgentScopes, AgentToolSet};
 use loreforge_domain::brand::brand;
 use rmcp::transport::streamable_http_server::session::never::NeverSessionManager;
 use rmcp::transport::streamable_http_server::{StreamableHttpServerConfig, StreamableHttpService};
@@ -181,6 +181,7 @@ async fn authenticate(
         user_id: token.user_id,
         role,
         tool_set,
+        scopes: AgentScopes::from_stored(&token.scopes),
     });
     Ok(next.run(request).await)
 }

@@ -1,0 +1,12 @@
+{
+  "db_name": "SQLite",
+  "query": "INSERT INTO page_revisions (id, page_id, author_id, via_token_id, via_token_name, created_at, updated_at, snapshot)\n           VALUES (?, ?, ?, ?, ?, ?, ?, ?)",
+  "describe": {
+    "columns": [],
+    "parameters": {
+      "Right": 8
+    },
+    "nullable": []
+  },
+  "hash": "4cb3c1da239a125f031a4e164048204d4ac598fb1cac5dddc780619fb89b13d9"
+}

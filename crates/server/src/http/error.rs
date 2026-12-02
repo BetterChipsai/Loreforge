@@ -47,6 +47,7 @@ pub const ERROR_CODES: &[&str] = &[
     // AI agent access (ADR-144).
     "invalid_token_name",
     "invalid_token_expiry",
+    "invalid_token_scope",
     "agent_access_disabled",
     "agent_token_limit",
     // Content (M3).

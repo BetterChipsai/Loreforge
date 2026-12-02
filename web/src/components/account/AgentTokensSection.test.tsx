@@ -34,11 +34,11 @@ const token = (over: Partial<AgentToken>): AgentToken => ({
   ...over,
 })
 
-function renderSection() {
+function renderSection(isDm = false) {
   const client = new QueryClient({ defaultOptions: { queries: { retry: false } } })
   return render(
     <QueryClientProvider client={client}>
-      <AgentTokensSection id="agents" title="AI agents" />
+      <AgentTokensSection id="agents" title="AI agents" isDm={isDm} />
     </QueryClientProvider>,
   )
 }
@@ -65,7 +65,7 @@ describe('AgentTokensSection', () => {
     )
     expect(screen.getAllByRole('button', { name: 'Copy' }).length).toBeGreaterThan(0)
     expect(POST).toHaveBeenCalledWith('/api/v1/account/agent-tokens', {
-      body: { name: 'Laptop', expiresInDays: 90, toolSet: 'full' },
+      body: { name: 'Laptop', expiresInDays: 90, toolSet: 'full', scopes: ['read'] },
     })
 
     await user.click(screen.getByRole('button', { name: 'Done' }))
@@ -84,9 +84,73 @@ describe('AgentTokensSection', () => {
     await user.click(screen.getByRole('button', { name: 'Create token' }))
     await waitFor(() =>
       expect(POST).toHaveBeenCalledWith('/api/v1/account/agent-tokens', {
-        body: { name: 'Pi', expiresInDays: 365, toolSet: 'minimal' },
+        body: { name: 'Pi', expiresInDays: 365, toolSet: 'minimal', scopes: ['read'] },
       }),
     )
+  })
+
+  it('offers write and publish to DMs only, with read fixed on', async () => {
+    GET.mockResolvedValue(ok({ enabled: true, tokens: [] }))
+    const { unmount } = renderSection(false)
+    expect(await screen.findByLabelText('Read what you can see')).toBeDisabled()
+    expect(screen.queryByLabelText(/^Create and edit pages/)).not.toBeInTheDocument()
+    expect(screen.queryByLabelText(/^Also show content to players/)).not.toBeInTheDocument()
+    unmount()
+
+    renderSection(true)
+    expect(await screen.findByLabelText('Read what you can see')).toBeChecked()
+    expect(screen.getByLabelText(/^Create and edit pages/)).toBeEnabled()
+    expect(screen.getByLabelText(/^Also show content to players/)).toBeEnabled()
+  })
+
+  it('sends the write and publish scopes a DM ticks, and publish includes write', async () => {
+    const user = userEvent.setup()
+    GET.mockResolvedValue(ok({ enabled: true, tokens: [] }))
+    POST.mockResolvedValue(ok({ token: token({ scopes: ['read', 'write', 'publish'] }), secret: SECRET }))
+    renderSection(true)
+    await user.type(await screen.findByLabelText('Name'), 'Scribe')
+    await user.click(screen.getByLabelText(/^Also show content to players/))
+    expect(screen.getByLabelText(/^Create and edit pages/)).toBeDisabled()
+    expect(screen.getByLabelText(/^Create and edit pages/)).toBeChecked()
+    await user.click(screen.getByRole('button', { name: 'Create token' }))
+    await waitFor(() =>
+      expect(POST).toHaveBeenCalledWith('/api/v1/account/agent-tokens', {
+        body: {
+          name: 'Scribe',
+          expiresInDays: 90,
+          toolSet: 'full',
+          scopes: ['read', 'publish'],
+        },
+      }),
+    )
+  })
+
+  it('shows the message for a refused scope', async () => {
+    const user = userEvent.setup()
+    GET.mockResolvedValue(ok({ enabled: true, tokens: [] }))
+    POST.mockResolvedValue({
+      error: { error: { code: 'invalid_token_scope', message: 'x', field: 'scopes' } },
+      response: { ok: false, status: 422 } as Response,
+    })
+    renderSection(true)
+    await user.type(await screen.findByLabelText('Name'), 'x')
+    await user.click(screen.getByRole('button', { name: 'Create token' }))
+    expect(await screen.findByRole('alert')).toHaveTextContent('Only a DM can create a token that writes')
+  })
+
+  it('lists what each token may do', async () => {
+    GET.mockResolvedValue(
+      ok({
+        enabled: true,
+        tokens: [
+          token({}),
+          token({ id: '0190c0de-0000-7000-8000-000000000003', name: 'Scribe', scopes: ['read', 'write'] }),
+        ],
+      }),
+    )
+    renderSection(true)
+    expect(await screen.findByText(/Reads and edits/)).toBeInTheDocument()
+    expect(screen.getAllByText(/Reads(?! and)/).length).toBeGreaterThan(0)
   })
 
   it('lists tokens as never used or expired and revokes by id', async () => {

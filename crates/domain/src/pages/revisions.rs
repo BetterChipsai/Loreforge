@@ -102,6 +102,8 @@ pub struct RevisionRecord {
     pub created_at: OffsetDateTime,
     pub updated_at: OffsetDateTime,
     pub author: Option<String>,
+    /// The name of the agent token the revision was written through, as it was then (ADR-146).
+    pub via_token_name: Option<String>,
     pub snapshot: RevisionSnapshot,
 }
 
@@ -134,6 +136,9 @@ pub struct RevisionSummaryView {
     pub updated_at: OffsetDateTime,
     #[serde(skip_serializing_if = "Option::is_none")]
     pub author: Option<String>,
+    /// The agent token this revision came through, by the name it had then (DMs only; ADR-146).
+    #[serde(skip_serializing_if = "Option::is_none")]
+    pub via_token_name: Option<String>,
     pub title: String,
 }
 
@@ -148,6 +153,9 @@ pub struct RevisionDetailView {
     pub updated_at: OffsetDateTime,
     #[serde(skip_serializing_if = "Option::is_none")]
     pub author: Option<String>,
+    /// The agent token this revision came through, by the name it had then (DMs only; ADR-146).
+    #[serde(skip_serializing_if = "Option::is_none")]
+    pub via_token_name: Option<String>,
     pub title: String,
     #[serde(skip_serializing_if = "Option::is_none")]
     pub summary: Option<String>,
@@ -333,6 +341,7 @@ pub fn project_revisions(
                 created_at: revision.created_at,
                 updated_at: revision.updated_at,
                 author: revision.author.clone(),
+                via_token_name: revision.via_token_name.clone(),
                 title: revision.snapshot.title.clone(),
             })
             .collect(),
@@ -356,6 +365,7 @@ pub fn project_revision(
         created_at: revision.created_at,
         updated_at: revision.updated_at,
         author: revision.author.clone(),
+        via_token_name: revision.via_token_name.clone(),
         title: snapshot.title.clone(),
         summary: snapshot.summary.clone(),
         body: snapshot.body.clone(),

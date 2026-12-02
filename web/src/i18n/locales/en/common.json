@@ -158,7 +158,7 @@
     },
     "agents": {
       "title": "AI agents",
-      "intro": "An AI agent, such as Claude Code or a local model run through Ollama in an MCP client, can read this wiki as you. It sees only what you can see, and it cannot change anything yet. Create a token for each agent and revoke it when you stop using it.",
+      "intro": "An AI agent, such as Claude Code or a local model run through Ollama in an MCP client, can read this wiki as you. It sees only what you can see. A token reads only, unless you are a DM and let it edit too. Create a token for each agent and revoke it when you stop using it.",
       "disabled": "A game master has turned AI agent access off. Your tokens stay listed but do not work until it is turned on again.",
       "address": "Server address",
       "name": "Name",
@@ -177,6 +177,18 @@
       "toolSetShort": {
         "full": "All tools",
         "minimal": "Fewer tools"
+      },
+      "scopes": "What the token may do",
+      "scopeOption": {
+        "read": "Read what you can see",
+        "write": "Create and edit pages, relations and tags. New content starts hidden from players.",
+        "publish": "Also show content to players (includes editing)"
+      },
+      "scopesHint": "A token that edits works as you, so keep it secret. Every change it makes is listed in the page's revisions under its name, and you can restore the previous version.",
+      "scopeShort": {
+        "read": "Reads",
+        "write": "Reads and edits",
+        "publish": "Reads, edits and publishes"
       },
       "submit": "Create token",
       "created": "Token created. Copy it now: it is shown only once.",
@@ -504,6 +516,10 @@
     "invite_invalid": "This invite link is no longer valid. Ask your DM for a new one.",
     "invalid_token_name": "Token names are 1–60 characters.",
     "invalid_token_expiry": "Choose how long the token lasts: 30, 90 or 365 days.",
+    "invalid_token_scope": "Only a DM can create a token that writes or publishes.",
+    "needs_publish_scope": "This change would show content to players. It needs a token with the publish scope.",
+    "unknown_audience_name": "No active player has that name. Check the spelling, or use the player's id.",
+    "ambiguous_audience_name": "More than one player has that name. Use the player's id instead.",
     "agent_access_disabled": "AI agent access is switched off. Ask your DM to turn it on.",
     "agent_token_limit": "You already have 20 agent tokens. Revoke one before creating another.",
     "reset_invalid": "This reset link is no longer valid. Ask your DM for a new one.",
@@ -786,6 +802,7 @@
     }
   },
   "revisions": {
+    "viaToken": "via {{name}}",
     "open": "Revisions",
     "title": "Revisions of {{title}}",
     "list": "Revisions, newest first",

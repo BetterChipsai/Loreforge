@@ -9,7 +9,7 @@
 mod tools;
 
 use loreforge_domain::accounts::Role;
-use loreforge_domain::agents::AgentToolSet;
+use loreforge_domain::agents::{AgentScopes, AgentToolSet};
 use loreforge_domain::viewer::Viewer;
 use loreforge_domain::visibility::Projected;
 use serde::Serialize;
@@ -28,6 +28,9 @@ pub struct AgentActor {
     pub user_id: Uuid,
     pub role: Role,
     pub tool_set: AgentToolSet,
+    /// What the token may do (ADR-146). Write tools also need a DM owner, checked again under the
+    /// write lock.
+    pub scopes: AgentScopes,
 }
 
 impl AgentActor {
@@ -56,6 +59,15 @@ impl ToolOutput {
     /// The same result as a JSON object, for clients that want it.
     pub fn structured(&self) -> Option<&Value> {
         self.structured.as_ref()
+    }
+
+    /// A fixed confirmation for an action with nothing to read back (trash, delete). It carries
+    /// no world content: only text the server wrote.
+    pub fn ack(text: &'static str) -> Self {
+        Self {
+            text: text.to_owned(),
+            structured: None,
+        }
     }
 
     /// A projected object as JSON, exactly as the REST API sends it. The text is the JSON too.
@@ -133,6 +145,14 @@ pub enum ToolError {
     /// No such tool, or it is not offered to this token.
     #[error("Unknown tool.")]
     UnknownTool,
+    /// The page or relation changed since the agent read it; it should re-read and retry.
+    #[error(
+        "The item changed (current version {current_version}). Re-read it, apply your change to the current content and retry."
+    )]
+    VersionConflict { current_version: i64 },
+    /// The change would show content to players, which needs the `publish` scope.
+    #[error("This change would show content to players. It needs a token with the publish scope.")]
+    NeedsPublishScope { kinds: Vec<String> },
     /// Something broke on the server; the details are logged, never sent.
     #[error("Something went wrong on the server. Try again later.")]
     Internal,

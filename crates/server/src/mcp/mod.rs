@@ -173,9 +173,12 @@ impl ServerHandler for LoreforgeMcp {
                 ));
             }
             // What the model can act on: a fixed text, never an echo of anything it asked for.
-            Err(err @ (ToolError::NotFound | ToolError::InvalidArgs(_))) => {
-                CallToolResult::error(vec![ContentBlock::text(err.to_string())])
-            }
+            Err(
+                err @ (ToolError::NotFound
+                | ToolError::InvalidArgs(_)
+                | ToolError::VersionConflict { .. }
+                | ToolError::NeedsPublishScope { .. }),
+            ) => CallToolResult::error(vec![ContentBlock::text(err.to_string())]),
         };
         Ok(result.into())
     }

@@ -1,6 +1,6 @@
 {
   "db_name": "SQLite",
-  "query": "SELECT r.id AS \"id: Uuid\", r.page_id AS \"page_id: Uuid\", r.created_at, r.updated_at,\n                  u.display_name AS \"author?\", r.snapshot\n           FROM page_revisions r LEFT JOIN users u ON u.id = r.author_id\n           WHERE r.page_id = ?\n           ORDER BY r.created_at DESC, r.id DESC",
+  "query": "SELECT id AS \"id: Uuid\", author_id AS \"author_id?: Uuid\",\n                  via_token_id AS \"via_token_id?: Uuid\", created_at, snapshot\n           FROM page_revisions WHERE page_id = ?\n           ORDER BY created_at DESC, id DESC LIMIT 1",
   "describe": {
     "columns": [
       {
@@ -15,19 +15,30 @@
         }
       },
       {
-        "name": "page_id: Uuid",
+        "name": "author_id?: Uuid",
         "ordinal": 1,
         "type_info": "Blob",
         "origin": {
           "Table": {
             "table": "page_revisions",
-            "name": "page_id"
+            "name": "author_id"
+          }
+        }
+      },
+      {
+        "name": "via_token_id?: Uuid",
+        "ordinal": 2,
+        "type_info": "Blob",
+        "origin": {
+          "Table": {
+            "table": "page_revisions",
+            "name": "via_token_id"
           }
         }
       },
       {
         "name": "created_at",
-        "ordinal": 2,
+        "ordinal": 3,
         "type_info": "Integer",
         "origin": {
           "Table": {
@@ -37,30 +48,8 @@
         }
       },
       {
-        "name": "updated_at",
-        "ordinal": 3,
-        "type_info": "Integer",
-        "origin": {
-          "Table": {
-            "table": "page_revisions",
-            "name": "updated_at"
-          }
-        }
-      },
-      {
-        "name": "author?",
-        "ordinal": 4,
-        "type_info": "Text",
-        "origin": {
-          "Table": {
-            "table": "users",
-            "name": "display_name"
-          }
-        }
-      },
-      {
         "name": "snapshot",
-        "ordinal": 5,
+        "ordinal": 4,
         "type_info": "Text",
         "origin": {
           "Table": {
@@ -75,12 +64,11 @@
     },
     "nullable": [
       false,
-      false,
-      false,
-      false,
       true,
+      true,
+      false,
       false
     ]
   },
-  "hash": "243d4de070bf0c3280ac69f7f9c2b344e6a90a87b0aff91198a210fca205bd94"
+  "hash": "8a492988a6a40a833ce365dfca95f191bcc05677d86790e50d84986265391885"
 }

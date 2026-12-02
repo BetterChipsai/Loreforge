@@ -39,6 +39,19 @@ pub async fn mint(app: &TestApp, who: &Actor, tool_set: &str) -> String {
     body_json(response).await["secret"].as_str().unwrap().to_owned()
 }
 
+/// Mints a token with the given scopes (`["read", "write"]`, ...) for `who`. The name is "test".
+pub async fn mint_scoped(app: &TestApp, who: &Actor, tool_set: &str, scopes: &[&str]) -> String {
+    let response = app
+        .post(
+            "/api/v1/account/agent-tokens",
+            Some(&who.cookie),
+            json!({"name": "test", "expiresInDays": 30, "toolSet": tool_set, "scopes": scopes}),
+        )
+        .await;
+    assert_eq!(response.status(), StatusCode::CREATED);
+    body_json(response).await["secret"].as_str().unwrap().to_owned()
+}
+
 /// A world with agent access on and a full-set token each for the DM and both players.
 pub struct McpWorld {
     pub world: World,

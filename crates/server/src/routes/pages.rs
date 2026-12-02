@@ -28,6 +28,7 @@ use crate::http::{ApiError, ApiJson, ApiPath, CurrentViewer, NoContent, Reply};
 use crate::repo::pages::{self, PageWrite};
 use crate::repo::{revisions, tags, users};
 use crate::services::accounts::begin_dm_write;
+use crate::services::actor::WriteActor;
 use crate::services::content::{
     TRASH_RETENTION_MS, check_assets, check_maps, check_new_players, check_parent, load_page, load_universe,
     page_view, parse_sheet, record_revision, refresh_refs, relations_at, resolve_tags, snapshot_of,
@@ -203,7 +204,7 @@ async fn save(
         tags::set_for_page(&mut *tx, page.id, &ids).await?;
         page.tags = tags::for_page(&mut *tx, page.id).await?;
     }
-    record_revision(&mut *tx, page, auth.user_id, now, force_revision).await?;
+    record_revision(&mut *tx, page, &WriteActor::session(auth), now, force_revision).await?;
     refresh_refs(&mut *tx, page).await?;
     derive::page_written(&mut *tx, page.id, now, reach(page) != before).await
 }
@@ -297,7 +298,7 @@ pub async fn create_page(
     let page = load_page(&mut tx, &viewer, id)
         .await?
         .ok_or_else(|| ApiError::internal("page vanished after insert"))?;
-    record_revision(&mut tx, &page, auth.user_id, now, true).await?;
+    record_revision(&mut tx, &page, &WriteActor::session(&auth), now, true).await?;
     refresh_refs(&mut tx, &page).await?;
     // A new page has no relations and nothing mentions it yet.
     derive::page_written(&mut tx, id, now, false).await?;

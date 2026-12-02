@@ -71,6 +71,12 @@ export function RevisionsDialog({
                 >
                   {formatDate(revision.updatedAt)}
                   {revision.author ? <span className="text-muted"> · {revision.author}</span> : null}
+                  {revision.viaTokenName ? (
+                    <span className="text-muted">
+                      {' '}
+                      · {t('revisions.viaToken', { name: revision.viaTokenName })}
+                    </span>
+                  ) : null}
                   <span className="block truncate text-muted">{revision.title}</span>
                 </button>
               </li>

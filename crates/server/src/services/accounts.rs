@@ -2,16 +2,19 @@
 
 use axum::http::header;
 use loreforge_domain::accounts::{DisplayName, MeView, Role, UserRecord, Username, project_me};
+use loreforge_domain::agents::{AgentScope, AgentScopes};
 use loreforge_domain::viewer::Viewer;
 use sqlx::SqliteConnection;
 use uuid::Uuid;
 
+use crate::agent::AgentActor;
 use crate::app::AppState;
 use crate::auth::tokens::Token;
 use crate::auth::{AuthSession, session};
 use crate::clock::{datetime, now_ms};
 use crate::http::{ApiError, Reply};
-use crate::repo::{sessions, users};
+use crate::repo::{api_tokens, sessions, users};
+use crate::services::actor::TokenRef;
 
 /// A validated account to create. The password is already hashed, so the caller can hash it
 /// before opening the write transaction (argon2 must not hold the single writer).
@@ -102,6 +105,46 @@ pub async fn begin_account_write(
     let mut tx = state.db.write().await?;
     live_role(&mut tx, auth).await?;
     Ok(tx)
+}
+
+/// Opens the write transaction for an agent's write and re-checks, under the write lock, that its
+/// token is still live, its owner is still an active DM and the token still holds `need` (and
+/// `write`, for `publish`). Any failure is `None`: the caller answers exactly as for an unknown
+/// tool, so a revoked, expired, demoted or under-scoped token learns nothing. Returns the
+/// transaction and the token's name, for attributing revisions.
+pub async fn begin_agent_write(
+    state: &AppState,
+    actor: &AgentActor,
+    need: AgentScope,
+) -> Result<Option<(sqlx::Transaction<'static, sqlx::Sqlite>, TokenRef)>, ApiError> {
+    let mut tx = state.db.write().await?;
+    let Some(live) = api_tokens::find_live_by_id(&mut *tx, actor.token_id, now_ms()).await? else {
+        return Ok(None);
+    };
+    let scopes = AgentScopes::from_stored(&live.scopes);
+    let allowed = Role::parse(&live.role) == Some(Role::Dm)
+        && scopes.has(need)
+        && (need != AgentScope::Publish || scopes.has(AgentScope::Write));
+    if !allowed {
+        return Ok(None);
+    }
+    Ok(Some((
+        tx,
+        TokenRef {
+            id: actor.token_id,
+            name: live.name,
+        },
+    )))
+}
+
+/// Like [`begin_account_write`], also returning the role the actor has right now.
+pub async fn begin_account_write_with_role(
+    state: &AppState,
+    auth: &AuthSession,
+) -> Result<(sqlx::Transaction<'static, sqlx::Sqlite>, Role), ApiError> {
+    let mut tx = state.db.write().await?;
+    let role = live_role(&mut tx, auth).await?;
+    Ok((tx, role))
 }
 
 async fn live_role(conn: &mut SqliteConnection, auth: &AuthSession) -> Result<Role, ApiError> {
