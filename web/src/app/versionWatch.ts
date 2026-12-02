@@ -89,11 +89,13 @@ export function useServerUpdated(watch: VersionWatch = versionWatch): boolean {
 }
 
 /**
- * Browsers' and Vite's messages for a code chunk that could not be loaded. Nothing reloads the page
- * on Vite's `vite:preloadError`, which also fires for a link that was only hovered (the router
- * preloads on intent) and for a server that is restarting: on a real navigation TanStack Router's
- * lazy routes reload once for a missing chunk themselves (guarded in session storage), and after
- * that the route's error offers a reload (`RouteError`).
+ * Browsers' and Vite's messages for a code chunk that could not be loaded: one that is gone, or one
+ * whose request failed (browsers word both alike). Nothing reloads the page on Vite's
+ * `vite:preloadError`, which also fires for a link that was only hovered (the router preloads on
+ * intent): on a real navigation TanStack Router's lazy routes reload once for a chunk that couldn't
+ * be loaded themselves (guarded per message in session storage), also while the server restarts,
+ * when that reload lands on the browser's error page as any reload then would; after that the
+ * route's error offers a reload (`RouteError`).
  */
 const CHUNK_ERRORS = [
   'Failed to fetch dynamically imported module',

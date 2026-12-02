@@ -394,7 +394,11 @@ function AvailableRelease({
   const reason = view.install.reason ?? undefined
   // The space an install in the app needs means nothing where none can be made.
   const installable = !blocked && !reason
-  const published = typeof available.publishedAt === 'number' ? available.publishedAt : undefined
+  // A time no Date holds (the server refuses one, ADR-143) is left out rather than thrown on.
+  const published =
+    typeof available.publishedAt === 'number' && Number.isFinite(new Date(available.publishedAt).getTime())
+      ? available.publishedAt
+      : undefined
 
   return (
     <section aria-labelledby={titleId} className="flex flex-col items-start gap-4 border-t border-line pt-4">

@@ -309,6 +309,13 @@ describe('the updates page', () => {
     expect(screen.queryByRole('heading', { name: "What's new" })).not.toBeInTheDocument()
   })
 
+  it('leaves out a publication time no date can hold', async () => {
+    serve({ ...available, available: { ...release, publishedAt: 8.64e15 + 1 } })
+    renderPage()
+    await screen.findByRole('heading', { level: 2, name: 'Version 0.3.0 is available' })
+    expect(screen.queryByText('Published', { selector: 'dt' })).not.toBeInTheDocument()
+  })
+
   it.each([
     ['image', 'This release needs a new image: it changes more than the program inside it.'],
     ['runtime', 'This release is built for a newer image.'],
