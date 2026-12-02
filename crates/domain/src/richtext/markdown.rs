@@ -283,7 +283,7 @@ fn run_markdown(pieces: &[Piece<'_>], marks: &Marks, ctx: Ctx) -> String {
             })
             .collect()
     };
-    wrap(&body, marks)
+    wrap(&body, marks, ctx)
 }
 
 fn mention_markdown(mention: &Mention) -> String {
@@ -325,7 +325,7 @@ fn code_span(text: &str, ctx: Ctx) -> String {
 
 /// Applies the marks around `body`, keeping surrounding whitespace outside the markers (`** a**`
 /// is not emphasis).
-fn wrap(body: &str, marks: &Marks) -> String {
+fn wrap(body: &str, marks: &Marks, ctx: Ctx) -> String {
     let core = body.trim_matches(char::is_whitespace);
     if core.is_empty() {
         return body.to_owned();
@@ -345,12 +345,13 @@ fn wrap(body: &str, marks: &Marks) -> String {
         }
     }
     if let Some(link) = &marks.link {
-        text = format!("[{text}]({})", link_destination(&link.href));
+        text = format!("[{text}]({})", link_destination(&link.href, ctx));
     }
     format!("{}{text}{}", &body[..start], &body[end..])
 }
 
-fn link_destination(href: &str) -> String {
+/// In a table cell a pipe would end the cell, so it is percent-encoded.
+fn link_destination(href: &str, ctx: Ctx) -> String {
     let mut out = String::with_capacity(href.len());
     for ch in href.chars() {
         match ch {
@@ -359,6 +360,7 @@ fn link_destination(href: &str) -> String {
             ')' => out.push_str("%29"),
             '<' => out.push_str("%3C"),
             '>' => out.push_str("%3E"),
+            '|' if ctx.table => out.push_str("%7C"),
             '\n' | '\r' => {}
             _ => out.push(ch),
         }
@@ -519,6 +521,21 @@ mod tests {
             one(marked("site", vec![link.clone(), mark("bold")])),
             "[**site**](https://example.com/a%28b%29)"
         );
+    }
+
+    #[test]
+    fn link_hrefs_in_table_cells_cannot_break_the_row() {
+        let link = json!({"type": "link", "attrs": {"href": "https://example.com/a|b"}});
+        let cell = |kind: &str, blocks: Vec<Value>| json!({"type": kind, "content": blocks});
+        let out = render(vec![json!({"type": "table", "content": [
+            {"type": "tableRow", "content": [
+                cell("tableCell", vec![para(vec![marked("x", vec![link.clone()])])]),
+            ]},
+        ]})]);
+        assert!(out.contains("(https://example.com/a%7Cb)"), "{out}");
+        assert_eq!(out.lines().next().unwrap().matches('|').count(), 2, "{out}");
+        // Outside tables the href is left alone.
+        assert_eq!(one(marked("x", vec![link])), "[x](https://example.com/a|b)");
     }
 
     #[test]

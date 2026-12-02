@@ -125,6 +125,9 @@ pub struct ConnectionView {
     pub from: Uuid,
     pub to: Uuid,
     pub found: bool,
+    /// Set by the caller when it stopped fetching early (its caps), so an empty result may only
+    /// mean "not found within what was explored". Never set by anything hidden.
+    pub truncated: bool,
     pub paths: Vec<PathView>,
 }
 
@@ -272,11 +275,20 @@ impl GraphBuilder {
         self.edges.entry(key).or_insert(edge);
     }
 
+    /// A view the fail-closed check refused: the node counts as expanded (with no edges), so the
+    /// frontier never offers it again.
+    fn ignore(&mut self, id: Uuid) {
+        if let Some(node) = self.nodes.get_mut(&id) {
+            node.expanded = true;
+        }
+    }
+
     /// Adds a page's view: the page itself, and an edge for every link the view carries.
     pub fn add_page(&mut self, view: &Projected<PageView>, depth: u8) {
         let page = view.get();
         // A DM-only block in a player's view means it wasn't made for them: fail closed.
         if !self.viewer.is_dm() && page.dm.is_some() {
+            self.ignore(page.id);
             return;
         }
         let id = page.id;
@@ -349,6 +361,10 @@ impl GraphBuilder {
             let edge = plain(id, pin.map.id, EdgeKind::Map, Some("on map"));
             self.map_edge(id, depth, &pin.map, EdgeKey::Map(id, pin.map.id), edge);
         }
+        for area in &page.derived.areas {
+            let edge = plain(id, area.map.id, EdgeKind::Map, Some("on map"));
+            self.map_edge(id, depth, &area.map, EdgeKey::Map(id, area.map.id), edge);
+        }
         for map in &page.maps {
             let edge = plain(id, map.id, EdgeKind::Map, Some("on map"));
             self.map_edge(id, depth, map, EdgeKey::Map(id, map.id), edge);
@@ -360,6 +376,7 @@ impl GraphBuilder {
     pub fn add_map(&mut self, view: &Projected<MapView>, depth: u8) {
         let map = view.get();
         if !self.viewer.is_dm() && map.dm.is_some() {
+            self.ignore(map.id);
             return;
         }
         let id = map.id;
@@ -393,6 +410,22 @@ impl GraphBuilder {
                 self.page_edge(id, depth, &other, EdgeKey::Map(target.id, id), edge);
             }
             if let Some(other) = &pin.link_map {
+                let edge = plain(id, other.id, EdgeKind::Map, Some("on map"));
+                self.map_edge(id, depth, other, EdgeKey::Map(id, other.id), edge);
+            }
+        }
+        for area in &map.areas {
+            if let Some(target) = &area.link_page {
+                let other = PageLinkView {
+                    id: target.id,
+                    title: target.title.clone(),
+                    slug: target.slug.clone(),
+                    kind: target.kind,
+                };
+                let edge = plain(target.id, id, EdgeKind::Map, Some("on map"));
+                self.page_edge(id, depth, &other, EdgeKey::Map(target.id, id), edge);
+            }
+            if let Some(other) = &area.link_map {
                 let edge = plain(id, other.id, EdgeKind::Map, Some("on map"));
                 self.map_edge(id, depth, other, EdgeKey::Map(id, other.id), edge);
             }
@@ -443,13 +476,22 @@ impl GraphBuilder {
 
     /// Shortest paths (at most [`MAX_PATHS`]) between two nodes over the admitted edges, each
     /// followed in both directions, up to `max_depth` links. Unknown, hidden and unreachable ends
-    /// all give the same empty result.
-    pub fn connection(self, from: Uuid, to: Uuid, max_depth: u8) -> Projected<ConnectionView> {
+    /// all give the same empty result. `truncated` is the caller's flag for having stopped
+    /// fetching early; it is passed through so "no path" and "stopped early" differ. `from == to`
+    /// is found at once: one node, no edges.
+    pub fn connection(
+        self,
+        from: Uuid,
+        to: Uuid,
+        max_depth: u8,
+        truncated: bool,
+    ) -> Projected<ConnectionView> {
         let not_found = || {
             Projected::new(ConnectionView {
                 from,
                 to,
                 found: false,
+                truncated,
                 paths: Vec::new(),
             })
         };
@@ -517,6 +559,7 @@ impl GraphBuilder {
             from,
             to,
             found: true,
+            truncated,
             paths,
         })
     }

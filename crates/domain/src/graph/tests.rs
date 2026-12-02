@@ -11,7 +11,10 @@ use uuid::Uuid;
 use super::*;
 use crate::accounts::Role;
 use crate::audience::Audience;
-use crate::maps::{MapCandidate, MapContext, MapRecord, PinLink, PinRecord, PlacementCandidate, project_map};
+use crate::maps::{
+    AreaRecord, AreaShape, MapCandidate, MapContext, MapRecord, PinLink, PinRecord, PlacementCandidate,
+    project_map,
+};
 use crate::pages::{
     BacklinkCandidate, MentionCandidate, PageContext, PageNode, PageRecord, PageTree, project_page,
 };
@@ -25,6 +28,8 @@ const DM: Uuid = Uuid::from_u128(99);
 const UNIVERSE: Uuid = Uuid::from_u128(0x500);
 const MAP: Uuid = Uuid::from_u128(0x600);
 const HIDDEN_MAP: Uuid = Uuid::from_u128(0x601);
+const AREA_MAP: Uuid = Uuid::from_u128(0x602);
+const DM_AREA_MAP: Uuid = Uuid::from_u128(0x603);
 
 const ROOT: u128 = 10;
 const FRIEND: u128 = 11;
@@ -36,6 +41,8 @@ const CHILD: u128 = 16;
 const BEHIND_HIDDEN: u128 = 17;
 const FAR: u128 = 18;
 const UNDER_HIDDEN: u128 = 19;
+const AREA_PAGE: u128 = 20;
+const DM_AREA_PAGE: u128 = 21;
 
 fn id(n: u128) -> Uuid {
     Uuid::from_u128(n)
@@ -134,7 +141,9 @@ struct World {
     backlinks: Vec<(Uuid, BacklinkCandidate)>,
     depicting: Vec<(Uuid, MapCandidate)>,
     placements: Vec<(Uuid, PlacementCandidate)>,
+    area_placements: Vec<(Uuid, PlacementCandidate)>,
     pins: Vec<PinRecord>,
+    areas: Vec<AreaRecord>,
     maps: Vec<MapCandidate>,
 }
 
@@ -208,6 +217,12 @@ impl World {
             .filter(|(page, _)| *page == id(n))
             .map(|(_, placement)| placement.clone())
             .collect();
+        let area_placements: Vec<PlacementCandidate> = self
+            .area_placements
+            .iter()
+            .filter(|(page, _)| *page == id(n))
+            .map(|(_, placement)| placement.clone())
+            .collect();
         let names = HashMap::new();
         let ctx = PageContext {
             universe: &uni,
@@ -220,6 +235,7 @@ impl World {
             names: &names,
             depicting: &depicting,
             placements: &placements,
+            area_placements: &area_placements,
             map_refs: &[],
             changed_at: None,
         };
@@ -249,6 +265,7 @@ impl World {
             layers: &[],
             groups: &[],
             pins: &self.pins,
+            areas: &self.areas,
             pages: &pages,
             maps: &self.maps,
             progress: &progress,
@@ -321,6 +338,8 @@ fn world() -> World {
         node(BEHIND_HIDDEN, None, Audience::AllPlayers, false),
         node(FAR, None, Audience::AllPlayers, false),
         node(UNDER_HIDDEN, Some(HIDDEN), Audience::AllPlayers, false),
+        node(AREA_PAGE, None, Audience::AllPlayers, false),
+        node(DM_AREA_PAGE, None, Audience::AllPlayers, false),
     ];
     let mut world = World {
         nodes,
@@ -329,10 +348,14 @@ fn world() -> World {
         backlinks: Vec::new(),
         depicting: Vec::new(),
         placements: Vec::new(),
+        area_placements: Vec::new(),
         pins: Vec::new(),
+        areas: Vec::new(),
         maps: vec![
             map_candidate(MAP, "The Vale", Audience::AllPlayers),
             map_candidate(HIDDEN_MAP, "Secret Vale", Audience::Dm),
+            map_candidate(AREA_MAP, "Area Vale", Audience::AllPlayers),
+            map_candidate(DM_AREA_MAP, "Hidden Area Vale", Audience::AllPlayers),
         ],
     };
     world.bodies.insert(
@@ -371,13 +394,53 @@ fn world() -> World {
         id(ROOT),
         PlacementCandidate {
             map: map_candidate(HIDDEN_MAP, "Secret Vale", Audience::Dm),
-            pin_id: id(0x700),
+            part_id: id(0x700),
             label: "Root".into(),
             audience: Audience::AllPlayers,
             group: None,
             floor: None,
         },
     ));
+    // The root is in an area on a visible map, and in a DM-only area on another visible map.
+    for (map, label, audience, part) in [
+        (AREA_MAP, "Area Vale", Audience::AllPlayers, 0x701),
+        (DM_AREA_MAP, "Hidden Area Vale", Audience::Dm, 0x702),
+    ] {
+        world.area_placements.push((
+            id(ROOT),
+            PlacementCandidate {
+                map: map_candidate(map, label, Audience::AllPlayers),
+                part_id: id(part),
+                label: "Root area".into(),
+                audience,
+                group: None,
+                floor: None,
+            },
+        ));
+    }
+    let area = |n: u128, link: PinLink, audience: Audience| AreaRecord {
+        id: id(n),
+        map: MAP,
+        shape: AreaShape::Circle {
+            x: 5.0,
+            y: 5.0,
+            radius: 2.0,
+        },
+        label: format!("Area {n}"),
+        show_label: true,
+        color: None,
+        description: None,
+        link: Some(link),
+        floor: None,
+        group: None,
+        audience,
+    };
+    world.areas = vec![
+        area(0x720, PinLink::Page(id(AREA_PAGE)), Audience::AllPlayers),
+        area(0x721, PinLink::Page(id(DM_AREA_PAGE)), Audience::Dm),
+        area(0x722, PinLink::Map(AREA_MAP), Audience::AllPlayers),
+        area(0x723, PinLink::Map(DM_AREA_MAP), Audience::Dm),
+    ];
     let pin = |n: u128, page: u128, audience: Audience| PinRecord {
         id: id(n),
         map: MAP,
@@ -650,7 +713,7 @@ fn connections_find_shortest_paths() {
     let world = world();
     let connection = world
         .explore(&player(A), EdgeFilter::default(), 3)
-        .connection(id(ROOT), id(FAR), 4)
+        .connection(id(ROOT), id(FAR), 4, false)
         .get()
         .clone();
     assert!(connection.found);
@@ -662,7 +725,7 @@ fn connections_find_shortest_paths() {
     // Without mentions the shortest way is through the friend.
     let connection = world
         .explore(&player(A), EdgeFilter::new([EdgeKind::Relation]), 3)
-        .connection(id(ROOT), id(FAR), 4)
+        .connection(id(ROOT), id(FAR), 4, false)
         .get()
         .clone();
     let path = &connection.paths[0];
@@ -677,7 +740,7 @@ fn connections_find_shortest_paths() {
     // Too short a limit.
     let none = world
         .explore(&player(A), EdgeFilter::new([EdgeKind::Relation]), 3)
-        .connection(id(ROOT), id(FAR), 1)
+        .connection(id(ROOT), id(FAR), 1, false)
         .get()
         .clone();
     assert!(!none.found && none.paths.is_empty());
@@ -697,7 +760,7 @@ fn connections_report_at_most_three_paths_in_a_stable_order() {
         serde_json::to_value(
             world
                 .explore(&player(A), EdgeFilter::new([EdgeKind::Relation]), 3)
-                .connection(id(ROOT), id(35), 3)
+                .connection(id(ROOT), id(35), 3, false)
                 .get(),
         )
         .unwrap()
@@ -723,7 +786,7 @@ fn a_hidden_target_looks_like_a_missing_one() {
         serde_json::to_value(
             world
                 .explore(viewer, EdgeFilter::default(), 3)
-                .connection(id(ROOT), to, 5)
+                .connection(id(ROOT), to, 5, false)
                 .get(),
         )
         .unwrap()
@@ -814,7 +877,9 @@ proptest! {
             backlinks: Vec::new(),
             depicting: Vec::new(),
             placements: Vec::new(),
+        area_placements: Vec::new(),
             pins: Vec::new(),
+        areas: Vec::new(),
             maps: Vec::new(),
         };
         let mut content = Vec::new();
@@ -841,4 +906,77 @@ proptest! {
             }
         }
     }
+}
+
+#[test]
+fn areas_make_map_edges_like_pins() {
+    let world = world();
+    for viewer in [player(A), player(B)] {
+        let graph = world.graph(&viewer);
+        // The page's own area placement, and the map's area links.
+        assert!(has_edge(&graph, ROOT, AREA_MAP.as_u128(), EdgeKind::Map));
+        assert!(has_edge(&graph, AREA_PAGE, MAP.as_u128(), EdgeKind::Map));
+        assert!(has_edge(&graph, MAP.as_u128(), AREA_MAP.as_u128(), EdgeKind::Map));
+        // DM-only areas leave no trace.
+        let text = serde_json::to_string(&graph).unwrap();
+        for hidden in [DM_AREA_PAGE, DM_AREA_MAP.as_u128()] {
+            assert!(!text.contains(&id(hidden).to_string()), "{hidden} leaked");
+        }
+        assert!(!text.contains("Hidden Area Vale"));
+    }
+    let graph = world.graph(&dm());
+    assert!(has_edge(&graph, ROOT, DM_AREA_MAP.as_u128(), EdgeKind::Map));
+    assert!(has_edge(&graph, DM_AREA_PAGE, MAP.as_u128(), EdgeKind::Map));
+    assert!(has_edge(
+        &graph,
+        MAP.as_u128(),
+        DM_AREA_MAP.as_u128(),
+        EdgeKind::Map
+    ));
+}
+
+#[test]
+fn a_view_refused_by_the_dm_check_is_not_offered_again() {
+    let world = world();
+    let dm_view = world.page(&dm(), ROOT).unwrap();
+    let friend_for_dm = world.page(&dm(), FRIEND).unwrap();
+    let mut builder = GraphBuilder::new(&player(A), id(ROOT), EdgeFilter::default());
+    let root = world.page(&player(A), ROOT).unwrap();
+    builder.add_page(&root, 0);
+    assert!(builder.next_frontier().iter().any(|(n, _)| *n == id(FRIEND)));
+    builder.add_page(&friend_for_dm, 1);
+    assert!(builder.is_expanded(id(FRIEND)));
+    assert!(builder.next_frontier().iter().all(|(n, _)| *n != id(FRIEND)));
+    let _ = dm_view;
+}
+
+#[test]
+fn a_connection_from_a_node_to_itself_is_found_at_once() {
+    let world = world();
+    let connection = world
+        .explore(&player(A), EdgeFilter::default(), 2)
+        .connection(id(ROOT), id(ROOT), 3, false)
+        .get()
+        .clone();
+    assert!(connection.found && !connection.truncated);
+    assert_eq!(connection.paths.len(), 1);
+    assert_eq!(connection.paths[0].nodes.len(), 1);
+    assert!(connection.paths[0].edges.is_empty());
+}
+
+#[test]
+fn the_truncated_flag_of_a_connection_is_the_callers() {
+    let world = world();
+    let missing = world
+        .explore(&player(A), EdgeFilter::default(), 2)
+        .connection(id(ROOT), id(HIDDEN), 3, true)
+        .get()
+        .clone();
+    assert!(!missing.found && missing.truncated);
+    let none = world
+        .explore(&player(A), EdgeFilter::default(), 2)
+        .connection(id(ROOT), id(HIDDEN), 3, false)
+        .get()
+        .clone();
+    assert!(!none.found && !none.truncated);
 }

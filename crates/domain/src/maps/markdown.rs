@@ -2,18 +2,18 @@
 //!
 //! Everything comes from a [`Projected<MapView>`], so hidden layers, groups, pins and links are
 //! simply not there (INV-2, INV-4, INV-5). A pin whose linked page is hidden shows only its own
-//! label and description. Maps have floors and overlays (layers) and pins; there are no area
-//! shapes in the map model, so none are rendered.
+//! label and description. Areas (ADR-134) render like pins, with their shape instead of a point.
 
 use std::fmt::Write as _;
 
 use time::format_description::well_known::Rfc3339;
 use uuid::Uuid;
 
-use super::views::{MapDmView, MapHiddenKind, MapView, PinView};
+use super::views::{AreaView, MapDmView, MapHiddenKind, MapView, PinView};
+use super::{AreaShape, MapPoint};
 use super::{LayerKind, MapLinkView};
 use crate::audience::Audience;
-use crate::richtext::{attr, audience_label, escape_text, to_markdown};
+use crate::richtext::{audience_label, escape_text, to_markdown};
 use crate::visibility::Projected;
 
 type Names<'a> = &'a dyn Fn(Uuid) -> Option<String>;
@@ -133,6 +133,14 @@ pub fn map_markdown(view: &Projected<MapView>, names: Names<'_>) -> String {
             .collect::<Vec<_>>()
             .join("\n"),
     );
+    section(
+        "Areas",
+        map.areas
+            .iter()
+            .map(|area| area_markdown(map, area, names))
+            .collect::<Vec<_>>()
+            .join("\n"),
+    );
     if let Some(dm) = &map.dm {
         section("DM info", dm_info(dm, names));
     }
@@ -141,34 +149,97 @@ pub fn map_markdown(view: &Projected<MapView>, names: Names<'_>) -> String {
 }
 
 fn pin_markdown(map: &MapView, pin: &PinView, names: Names<'_>) -> String {
-    let mut line = format!("- **{}** (x {}, y {}", escape_text(&pin.label), pin.x, pin.y);
-    if let Some(group) = pin
+    let place = format!("x {}, y {}", pin.x, pin.y);
+    part_markdown(
+        map,
+        &Part {
+            label: &pin.label,
+            place,
+            group_id: pin.group_id,
+            floor_id: pin.floor_id,
+            link_page: pin.link_page.as_ref().map(|page| (page.title.as_str(), page.id)),
+            link_map: pin.link_map.as_ref(),
+            visible_to: pin.dm.as_ref().map(|dm| &dm.effective_audience),
+            description: pin.description.as_ref(),
+        },
+        names,
+    )
+}
+
+fn area_markdown(map: &MapView, area: &AreaView, names: Names<'_>) -> String {
+    part_markdown(
+        map,
+        &Part {
+            label: &area.label,
+            place: shape_text(&area.shape),
+            group_id: area.group_id,
+            floor_id: area.floor_id,
+            link_page: area.link_page.as_ref().map(|page| (page.title.as_str(), page.id)),
+            link_map: area.link_map.as_ref(),
+            visible_to: area.dm.as_ref().map(|dm| &dm.effective_audience),
+            description: area.description.as_ref(),
+        },
+        names,
+    )
+}
+
+fn shape_text(shape: &AreaShape) -> String {
+    match shape {
+        AreaShape::Rectangle { x, y, width, height } => {
+            format!("rectangle at x {x}, y {y}, {width} wide, {height} high")
+        }
+        AreaShape::Circle { x, y, radius } => format!("circle at x {x}, y {y}, radius {radius}"),
+        AreaShape::Polygon { points } => {
+            let corners: Vec<String> = points
+                .iter()
+                .map(|MapPoint { x, y }| format!("({x}, {y})"))
+                .collect();
+            format!("polygon {}", corners.join(" "))
+        }
+    }
+}
+
+/// What a pin and an area have in common.
+struct Part<'a> {
+    label: &'a str,
+    place: String,
+    group_id: Option<Uuid>,
+    floor_id: Option<Uuid>,
+    link_page: Option<(&'a str, Uuid)>,
+    link_map: Option<&'a MapLinkView>,
+    visible_to: Option<&'a Audience>,
+    description: Option<&'a crate::richtext::Doc>,
+}
+
+fn part_markdown(map: &MapView, part: &Part<'_>, names: Names<'_>) -> String {
+    let mut line = format!("- **{}** ({}", escape_text(part.label), part.place);
+    if let Some(group) = part
         .group_id
         .and_then(|id| map.groups.iter().find(|group| group.id == id))
     {
         let _ = write!(line, "; group {}", escape_text(&group.name));
     }
-    if let Some(floor) = pin
+    if let Some(floor) = part
         .floor_id
         .and_then(|id| map.layers.iter().find(|layer| layer.id == id))
     {
         let _ = write!(line, "; floor {}", escape_text(&floor.name));
     }
     line.push(')');
-    if let Some(page) = &pin.link_page {
-        let _ = write!(line, " → {}", page_mention(&page.title, page.id));
+    if let Some((title, id)) = part.link_page {
+        let _ = write!(line, " → {}", page_mention(title, id));
     }
-    if let Some(link) = &pin.link_map {
+    if let Some(link) = part.link_map {
         let _ = write!(line, " → {}", map_link(link));
     }
-    if let Some(dm) = &pin.dm {
+    if let Some(audience) = part.visible_to {
         let _ = write!(
             line,
             " [visible to {}]",
-            escape_text(&audience_label(&dm.effective_audience, names))
+            escape_text(&audience_label(audience, names))
         );
     }
-    if let Some(description) = &pin.description {
+    if let Some(description) = part.description {
         let text = to_markdown(description, names);
         if !text.is_empty() {
             let _ = write!(line, "\n{}", indent(&text));
@@ -205,11 +276,12 @@ fn dm_info(dm: &MapDmView, names: Names<'_>) -> String {
                 MapHiddenKind::Layer => "layer",
                 MapHiddenKind::Group => "pin group",
                 MapHiddenKind::Pin => "pin",
+                MapHiddenKind::Area => "area",
                 MapHiddenKind::SecretBlock => "secret block",
             };
             let mut line = format!("{kind} `{}`", hidden.id);
             if let Some(name) = &hidden.label {
-                let _ = write!(line, " \"{}\"", attr(name));
+                let _ = write!(line, " \"{}\"", escape_text(name));
             }
             let _ = write!(line, " — visible to {}", label(&hidden.effective_audience));
             line

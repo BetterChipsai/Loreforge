@@ -22,7 +22,7 @@ use crate::kinds;
 use crate::maps::MapLinkView;
 use crate::pages::{HiddenKind, MentionStatus};
 use crate::relations::{Direction, RelationView};
-use crate::richtext::{Doc, attr, audience_label, escape_text, humanize, to_markdown};
+use crate::richtext::{Doc, audience_label, escape_text, humanize, to_markdown};
 use crate::visibility::Projected;
 
 type Names<'a> = &'a dyn Fn(Uuid) -> Option<String>;
@@ -278,9 +278,17 @@ fn maps(page: &PageView) -> String {
     for pin in &page.derived.pins {
         lines.push(format!(
             "Pin \"{}\" on {} (pin `{}`)",
-            attr(&pin.label),
+            escape_text(&pin.label),
             map_link(&pin.map),
             pin.pin_id
+        ));
+    }
+    for area in &page.derived.areas {
+        lines.push(format!(
+            "Area \"{}\" on {} (area `{}`)",
+            escape_text(&area.label),
+            map_link(&area.map),
+            area.area_id
         ));
     }
     bullets(lines)
@@ -454,15 +462,22 @@ fn field_markdown(field: &FieldMeta, value: &Value, page: &PageView, names: Name
                 .filter_map(|item| account(item, page, names))
                 .collect(),
         ),
-        FieldType::Map => {
-            let id: Uuid = value.as_str()?.parse().ok()?;
-            Some(Rendered::Line(
-                page.maps
-                    .iter()
-                    .find(|map| map.id == id)
-                    .map_or_else(|| format!("map:{id}"), map_link),
-            ))
-        }
+        FieldType::Maps => list_of(
+            value
+                .as_array()?
+                .iter()
+                .filter_map(|item| {
+                    let id: Uuid = item.as_str()?.parse().ok()?;
+                    match page.maps.iter().find(|map| map.id == id) {
+                        Some(map) => Some(map_link(map)),
+                        // The projection already dropped what a player can't see; a DM's stored
+                        // map that no longer exists is shown by id. Anyone else gets nothing.
+                        None if page.dm.is_some() => Some(format!("map:{id}")),
+                        None => None,
+                    }
+                })
+                .collect(),
+        ),
     }
 }
 
@@ -547,7 +562,7 @@ fn dm_info(dm: &PageDmView, names: Names<'_>) -> String {
         let items = dm.still_hidden.iter().map(|hidden| {
             let mut line = format!("{} `{}`", hidden_text(hidden.kind), hidden.id);
             if let Some(name) = &hidden.label {
-                let _ = write!(line, " \"{}\"", attr(name));
+                let _ = write!(line, " \"{}\"", escape_text(name));
             }
             let _ = write!(
                 line,
@@ -555,7 +570,7 @@ fn dm_info(dm: &PageDmView, names: Names<'_>) -> String {
                 escape_text(&label(&hidden.effective_audience))
             );
             if let Some(excerpt) = &hidden.excerpt {
-                let _ = write!(line, " — \"{}\"", attr(excerpt));
+                let _ = write!(line, " — \"{}\"", escape_text(excerpt));
             }
             line
         });

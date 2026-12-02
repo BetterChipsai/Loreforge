@@ -24,6 +24,22 @@ fn markdown_for(viewer: &Viewer) -> String {
     let mut dm_pin = pin(3, Audience::Dm);
     dm_pin.label = "zqdmpinzq".into();
     world.pins = vec![open, hidden_link, dm_pin];
+    let mut open_area = area(5, all.clone());
+    open_area.link = Some(PinLink::Page(Uuid::from_u128(40)));
+    open_area.group = Some(Uuid::from_u128(70));
+    open_area.label = "Market *square*".into();
+    open_area.description = Some(pin_doc(json!([paragraph("Busy area")])));
+    let mut hidden_area_link = area(6, all.clone());
+    hidden_area_link.link = Some(PinLink::Page(Uuid::from_u128(41)));
+    let mut dm_area = area(7, Audience::Dm);
+    dm_area.label = "zqdmareazq".into();
+    let mut circle = area(8, all.clone());
+    circle.shape = AreaShape::Circle {
+        x: 3.0,
+        y: 4.0,
+        radius: 5.0,
+    };
+    world.areas = vec![open_area, hidden_area_link, dm_area, circle];
     let mut record = map(all.clone());
     record.depicts = Some(Uuid::from_u128(40));
     record.scale = Some(MapScale {
@@ -49,6 +65,7 @@ fn markdown_for(viewer: &Viewer) -> String {
         layers: &world.layers,
         groups: &world.groups,
         pins: &world.pins,
+        areas: &world.areas,
         pages: &world.pages,
         maps: &world.maps,
         progress: &progress,
@@ -79,7 +96,18 @@ fn a_players_map_leaves_out_everything_hidden() {
         text.contains("- **Pin 2** (x 10, y 20)\n") || text.ends_with("- **Pin 2** (x 10, y 20)\n"),
         "{text}"
     );
+    assert!(
+        text.contains("- **Market \\*square\\*** (rectangle at x 10, y 20, 2 wide, 2 high; group Group 70) → [[Page 40|page:"),
+        "{text}"
+    );
+    assert!(text.contains("Busy area"), "{text}");
+    assert!(text.contains("- **Area 6** (rectangle"), "{text}");
+    assert!(
+        text.contains("- **Area 8** (circle at x 3, y 4, radius 5)"),
+        "{text}"
+    );
     for denied in [
+        "zqdmareazq",
         "zqmapsecretzq",
         "zqdmpinzq",
         "Layer 61",
@@ -100,6 +128,8 @@ fn a_dms_map_has_everything_and_dm_info() {
         "{text}"
     );
     assert!(text.contains("zqdmpinzq"), "{text}");
+    assert!(text.contains("zqdmareazq"), "{text}");
+    assert!(text.contains("area `"), "still hidden lists the area: {text}");
     assert!(text.contains("Layer 61 (overlay"), "{text}");
     assert!(text.contains("Group 71"), "{text}");
     assert!(text.contains("## DM info"), "{text}");

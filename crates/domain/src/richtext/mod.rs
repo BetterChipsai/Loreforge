@@ -16,7 +16,7 @@ pub use extract::{
     image_label, image_line, mentioned_pages, merge_image_refs,
 };
 pub use markdown::to_markdown;
-pub(crate) use markdown::{attr, audience_label, escape_text, humanize};
+pub(crate) use markdown::{audience_label, escape_text, humanize};
 pub use model::{
     Block, Doc, Image, ImageSize, Inline, Link, ListItem, Marks, Mention, SecretBlock, TableCell, TableRow,
 };
