@@ -18,7 +18,7 @@ use uuid::Uuid;
 
 use crate::agent::ToolError;
 use crate::http::ApiError;
-use crate::repo::{tags, users};
+use crate::repo::users;
 use crate::services::actor::WriteActor;
 use crate::services::content::{load_page, sheet_error};
 use crate::services::pages::{self, PagePatch, SheetInput};
@@ -198,13 +198,15 @@ pub struct FieldInput {
     pub value: Option<Value>,
 }
 
-/// The sheet with the fields set. Only values are written, never an audience (INV-6): a field
-/// first given a value takes the kind's default, a page's own audience decides what players see.
+/// The sheet with the fields set. Only values are written (INV-6), except that with `pin_dm` (a
+/// new page) each field first given a value is also pinned to `Dm`, so publishing the page later
+/// can't show agent-written content unreviewed. Otherwise a new field takes the kind's default.
 pub async fn patch_sheet(
     actor: &WriteActor,
     sheet: &Sheet,
     patches: Vec<FieldInput>,
     names: &PlayerNames,
+    pin_dm: bool,
 ) -> Result<Sheet, ToolError> {
     let kind = sheet.kind();
     let current = serde_json::to_value(sheet).unwrap_or(Value::Null);
@@ -248,9 +250,12 @@ pub async fn patch_sheet(
             value,
         });
     }
-    sheet
-        .set_fields(&out)
-        .map_err(|err| ToolError::from(sheet_error(err)))
+    let patched = if pin_dm {
+        sheet.set_fields_dm_only(&out)
+    } else {
+        sheet.set_fields(&out)
+    };
+    patched.map_err(|err| ToolError::from(sheet_error(err)))
 }
 
 /// The sheet a new page starts with: empty, then the given fields.
@@ -266,7 +271,7 @@ pub async fn new_sheet(
             "sheetFields: this kind of page has no sheet.".to_owned(),
         )),
         Some(sheet) if patches.is_empty() => Ok(Some(sheet)),
-        Some(sheet) => patch_sheet(actor, &sheet, patches, names).await.map(Some),
+        Some(sheet) => patch_sheet(actor, &sheet, patches, names, true).await.map(Some),
     }
 }
 
@@ -288,7 +293,7 @@ pub async fn set_sheet_fields(
         ));
     };
     let names = player_names(&mut *tx).await?;
-    let patched = patch_sheet(actor, sheet, patches, &names).await?;
+    let patched = patch_sheet(actor, sheet, patches, &names, false).await?;
     pages::update_page(
         &mut *tx,
         actor,
@@ -353,34 +358,15 @@ pub async fn set_tags(
         .ok_or(ToolError::NotFound)?;
     let names = tags_after(&page, &op)?;
     if !actor.can_widen {
-        let have: BTreeSet<_> = page
-            .tags
-            .iter()
-            .filter_map(|tag| TagName::parse(&tag.name).ok().map(|t| t.key()))
-            .collect();
-        let mut added = Vec::new();
-        for name in &names {
-            let parsed = TagName::parse(name).map_err(|err| ToolError::from(ApiError::from(err)))?;
-            if !have.contains(&parsed.key()) {
-                added.push(parsed.key());
-            }
-        }
-        if !added.is_empty() {
-            let visible: Vec<String> = tags::list_with_usage(&mut *tx)
-                .await?
-                .into_iter()
-                .filter(|tag| tag.player_visible)
-                .filter(|tag| TagName::parse(&tag.name).is_ok_and(|parsed| added.contains(&parsed.key())))
-                .map(|tag| tag.name)
-                .collect();
-            if !visible.is_empty() && live_for_players(&mut *tx, actor, page_id).await? {
-                return Err(needs_publish(
-                    &visible
-                        .into_iter()
-                        .map(|name| WidenKind::Tag { name })
-                        .collect::<Vec<_>>(),
-                ));
-            }
+        let have: Vec<String> = page.tags.iter().map(|tag| tag.name.clone()).collect();
+        let visible = crate::services::pages::added_visible_tags(&mut *tx, &have, &names).await?;
+        if !visible.is_empty() && live_for_players(&mut *tx, actor, page_id).await? {
+            return Err(needs_publish(
+                &visible
+                    .into_iter()
+                    .map(|name| WidenKind::Tag { name })
+                    .collect::<Vec<_>>(),
+            ));
         }
     }
     pages::update_page(

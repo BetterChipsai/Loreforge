@@ -783,8 +783,8 @@ struct NotesArg {
 }
 
 impl NotesArg {
-    /// The stored notes with these values set. A slot that had no value and no audience of its
-    /// own gets a DM-only one when the relation is visible to players, so a new note never shows
+    /// The stored notes with these values set. A slot that had no value, whatever audience it kept,
+    /// gets a DM-only one when the relation is visible to players, so a new note never shows
     /// itself.
     fn apply(self, stored: &RelationNotes, relation_audience: &Audience) -> Result<RelationNotes, ToolError> {
         let mut data = serde_json::to_value(stored).unwrap_or(Value::Null);
@@ -809,7 +809,7 @@ impl NotesArg {
             };
             match value {
                 Some(text) => {
-                    let first = !slot.contains_key("value") && !slot.contains_key("audience");
+                    let first = !slot.contains_key("value");
                     slot.insert("value".to_owned(), Value::String(text));
                     if first && *relation_audience != Audience::Dm {
                         slot.insert("audience".to_owned(), dm.clone());

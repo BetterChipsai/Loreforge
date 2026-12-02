@@ -287,6 +287,17 @@ impl Sheet {
     /// the sheet is validated). A group or field the kind doesn't have is a shape error at
     /// `group.field`. The DM group is writable like any other (it is DM-only by type).
     pub fn set_fields(&self, patches: &[FieldPatch]) -> Result<Self, SheetInputError> {
+        self.set_fields_inner(patches, false)
+    }
+
+    /// Like [`Sheet::set_fields`], but a slot that gets its first value (it had none) is also
+    /// pinned to a DM-only audience of its own, so the kind's default can't show it later when
+    /// the page is published (SPEC §3.2, agent-created content).
+    pub fn set_fields_dm_only(&self, patches: &[FieldPatch]) -> Result<Self, SheetInputError> {
+        self.set_fields_inner(patches, true)
+    }
+
+    fn set_fields_inner(&self, patches: &[FieldPatch], pin_dm: bool) -> Result<Self, SheetInputError> {
         let kind = self.kind();
         let kinds = meta().kinds;
         let groups = kinds
@@ -321,6 +332,12 @@ impl Sheet {
             let slot = slot.as_object_mut().ok_or_else(|| unknown(patch))?;
             match &patch.value {
                 Some(value) if !value.is_null() => {
+                    if pin_dm && !slot.contains_key("value") {
+                        slot.insert(
+                            "audience".to_owned(),
+                            serde_json::to_value(Audience::Dm).unwrap_or(Value::Null),
+                        );
+                    }
                     slot.insert("value".to_owned(), value.clone());
                 }
                 _ => {

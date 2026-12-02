@@ -233,6 +233,12 @@ pub async fn update_relation(
             ));
         }
     };
+    if (kind != stored.kind || source != stored.source) && !actor.can_widen && stored.audience != Audience::Dm
+    {
+        // The sheet gates at each end depend on the kind and the side, so a new kind or direction
+        // could make a published relation visible to players that it wasn't to before.
+        return Err(crate::services::pages::needs_publish_scope());
+    }
     if kind != stored.kind || source != stored.source {
         // What doesn't fit is the new kind or direction, whichever end it shows at.
         check_shape(&mut *tx, &viewer, kind, (source, target), Some(stored.id))

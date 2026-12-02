@@ -8,7 +8,7 @@ use std::collections::BTreeSet;
 use loreforge_domain::audience::Audience;
 use loreforge_domain::kinds::Sheet;
 use loreforge_domain::pages::{
-    PageImage, PageKind, PageRecord, Title, restore_widens, restore_widens_relations, slugify,
+    PageImage, PageKind, PageRecord, TagName, Title, restore_widens, restore_widens_relations, slugify,
 };
 use loreforge_domain::richtext::Doc;
 use loreforge_domain::sheets::RelationGate;
@@ -55,6 +55,36 @@ fn reach(page: &PageRecord) -> (Audience, Option<Vec<RelationGate>>) {
         page.audience.clone(),
         page.sheet.as_ref().map(Sheet::relation_gates),
     )
+}
+
+/// The names in `after` that the page doesn't carry yet and that players can already see: showing
+/// them on a page players see is a widening (needs `publish`).
+pub async fn added_visible_tags(
+    tx: &mut SqliteConnection,
+    have: &[String],
+    after: &[String],
+) -> Result<Vec<String>, ApiError> {
+    let have: BTreeSet<_> = have
+        .iter()
+        .filter_map(|name| TagName::parse(name).ok().map(|t| t.key()))
+        .collect();
+    let mut added = Vec::new();
+    for name in after {
+        let parsed = TagName::parse(name).map_err(ApiError::from)?;
+        if !have.contains(&parsed.key()) {
+            added.push(parsed.key());
+        }
+    }
+    if added.is_empty() {
+        return Ok(Vec::new());
+    }
+    Ok(tags::list_with_usage(&mut *tx)
+        .await?
+        .into_iter()
+        .filter(|tag| tag.player_visible)
+        .filter(|tag| TagName::parse(&tag.name).is_ok_and(|parsed| added.contains(&parsed.key())))
+        .map(|tag| tag.name)
+        .collect())
 }
 
 /// A page to create.
@@ -370,6 +400,15 @@ pub async fn restore_revision(
     }
     let snapshot = revision.snapshot;
     let before = reach(&page);
+    if !actor.can_widen && page.audience != Audience::Dm {
+        let have: Vec<String> = page.tags.iter().map(|tag| tag.name.clone()).collect();
+        if !added_visible_tags(&mut *tx, &have, &snapshot.tags)
+            .await?
+            .is_empty()
+        {
+            return Err(needs_publish_scope());
+        }
+    }
     let confirmed = confirm_widening && actor.can_widen;
     if !confirmed {
         let current = snapshot_of(&page);

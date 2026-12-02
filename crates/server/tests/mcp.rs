@@ -2882,6 +2882,61 @@ async fn relations_start_dm_only_and_conflicts_name_the_current_version() {
 }
 
 #[tokio::test]
+async fn changing_a_published_relations_kind_cannot_open_a_sheet_gate_without_publish() {
+    let w = McpWorld::new().await;
+    let universe = w.world.universe("Faerun", everyone()).await;
+    // A deity whose Divine section is DM-only gates the `worships` relations that end at it.
+    let deity = json!({"characterType": {"value": {"key": "deity"}}});
+    let pale = w
+        .world
+        .typed_page(
+            universe,
+            "character",
+            "Pale",
+            everyone(),
+            json!({"quickFacts": deity, "divine": {"audience": dm_only()}}),
+            None,
+        )
+        .await;
+    let aldric = w
+        .world
+        .typed_page(universe, "character", "Aldric", everyone(), json!({}), None)
+        .await;
+    let relation = w
+        .world
+        .relation(
+            json!({"sourcePageId": aldric, "targetPageId": pale, "kind": "worships", "audience": everyone()}),
+        )
+        .await;
+    let shown = |view: &Value| {
+        view.get("relations")
+            .and_then(Value::as_array)
+            .is_some_and(|r| !r.is_empty())
+    };
+    assert!(!shown(&w.world.view(aldric, &w.world.b.cookie).await.unwrap()));
+    let write = w.dm_write().await;
+    let refused = w
+        .tool(
+            &write,
+            "update_relation",
+            json!({"relationId": relation, "version": 1, "kind": "friendOf"}),
+        )
+        .await;
+    assert!(refused.is_error, "{}", refused.text);
+    assert!(refused.text.contains("publish"), "{}", refused.text);
+    assert!(!shown(&w.world.view(aldric, &w.world.b.cookie).await.unwrap()));
+    // Other edits of the same relation still work without publish.
+    let fine = w
+        .tool(
+            &write,
+            "update_relation",
+            json!({"relationId": relation, "version": 1, "descriptor": "zqdevout"}),
+        )
+        .await;
+    assert!(!fine.is_error, "{}", fine.text);
+}
+
+#[tokio::test]
 async fn list_and_restore_revisions_undo_an_agents_work() {
     let w = McpWorld::new().await;
     let universe = w.world.universe("Faerun", everyone()).await;

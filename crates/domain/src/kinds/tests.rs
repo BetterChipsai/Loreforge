@@ -1232,6 +1232,26 @@ fn set_fields_sets_values_and_leaves_every_audience_alone() {
     );
 }
 
+#[test]
+fn set_fields_dm_only_pins_first_values_to_the_dm() {
+    let before = character(json!({"naming": {"givenName": {"value": "Mira"}}}));
+    let after = before
+        .set_fields_dm_only(&[
+            patch("naming", "givenName", Some(json!("Mirabel"))),
+            patch("naming", "epithet", Some(json!("the Quiet"))),
+            patch("dm", "secrets", Some(rich_doc("hush"))),
+        ])
+        .unwrap();
+    let Sheet::Character(sheet) = &after else {
+        unreachable!()
+    };
+    let json = serde_json::to_value(sheet.as_ref()).unwrap();
+    assert_eq!(json["naming"]["epithet"]["audience"], json!({"kind": "dm"}));
+    // A field that already had a value is a plain edit.
+    assert!(json["naming"]["givenName"].get("audience").is_none());
+    assert!(json["dm"]["secrets"]["value"].is_object());
+}
+
 fn rich_doc(text: &str) -> Value {
     json!({"type": "doc", "content": [{"type": "paragraph", "content": [{"type": "text", "text": text}]}]})
 }
