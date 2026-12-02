@@ -516,6 +516,9 @@ impl MapJobs {
         tokio::spawn(async move {
             loop {
                 let id = tokio::select! {
+                    // A queued upload waits for the next start once the server stops: an install's
+                    // restart holds the writer and then closes the database.
+                    biased;
                     () = state.shutdown.cancelled() => break,
                     id = receiver.recv() => match id {
                         Some(id) => id,
@@ -551,9 +554,32 @@ async fn give_up(state: &AppState, id: Uuid, err: ApiError) -> Result<(), ApiErr
     Err(err)
 }
 
+/// Keeps an upload whose processing a shutdown cut short for the next start, which processes it
+/// again: a shutdown says nothing about the image. Only the half-built pyramid goes (a whole one
+/// whose swap didn't commit goes at the next start), and the attempt counted for it is taken back
+/// when the database still answers. Never the upload itself: a stopping server may no longer reach
+/// the database (an install's restart holds the single writer for its snapshot, then closes it).
+async fn keep_for_next_start(state: &AppState, id: Uuid, counted: bool) -> Result<(), ApiError> {
+    MapStore::remove_path(&state.map_store.partial(id)).await;
+    if counted {
+        let uncounted = async {
+            let mut tx = state.db.write().await?;
+            repo::uncount_attempt(&mut tx, id).await?;
+            tx.commit().await?;
+            Ok::<_, ApiError>(())
+        }
+        .await;
+        if let Err(err) = uncounted {
+            tracing::warn!(image = %id, code = err.code(), "could not take back a map image's attempt");
+        }
+    }
+    tracing::info!(image = %id, "the server stopped while it processed a map image; it is processed again at the next start");
+    Ok(())
+}
+
 /// Processes one upload: builds its files and swaps it in, or records why it failed. Every way
-/// out leaves the row ready or failed, except a shutdown (processed again at the next start) and
-/// an upload whose row is gone.
+/// out leaves the row ready or failed, except a shutdown (processed again at the next start:
+/// [`keep_for_next_start`]) and an upload whose row is gone.
 async fn process(state: &AppState, id: Uuid) -> Result<(), ApiError> {
     let Some(row) = repo::find_image(&state.db.reader, id).await? else {
         // Superseded by a newer upload, or its map or layer was deleted.
@@ -587,6 +613,9 @@ async fn process(state: &AppState, id: Uuid) -> Result<(), ApiError> {
     }
     .await;
     if let Err(err) = counted {
+        if state.shutdown.is_cancelled() {
+            return keep_for_next_start(state, id, false).await;
+        }
         return give_up(state, id, err).await;
     }
     let jobs = state.map_jobs.clone();
@@ -607,22 +636,10 @@ async fn process(state: &AppState, id: Uuid) -> Result<(), ApiError> {
         Ok(Ok(built)) => built,
         Ok(Err(BuildError::Cancelled)) => {
             if state.shutdown.is_cancelled() {
-                // Processed again at the next start; a shutdown says nothing about the image.
-                MapStore::remove_path(&partial).await;
-                let uncounted = async {
-                    let mut tx = state.db.write().await?;
-                    repo::uncount_attempt(&mut tx, id).await?;
-                    tx.commit().await?;
-                    Ok::<_, ApiError>(())
-                }
-                .await;
-                if let Err(err) = uncounted {
-                    tracing::warn!(image = %id, code = err.code(), "could not take back a map image's attempt");
-                }
-            } else {
-                // Superseded, or its map or layer deleted: nothing needs its files.
-                state.map_store.remove(id).await;
+                return keep_for_next_start(state, id, true).await;
             }
+            // Superseded, or its map or layer deleted: nothing needs its files.
+            state.map_store.remove(id).await;
             return Ok(());
         }
         Ok(Err(err)) => {
@@ -634,8 +651,14 @@ async fn process(state: &AppState, id: Uuid) -> Result<(), ApiError> {
         // A panic while decoding or tiling.
         Err(panic) => return give_up(state, id, ApiError::internal(panic)).await,
     };
+    // A build that doesn't tile never looks at the shutdown, so it may finish after it: the swap
+    // waits for the next start rather than for a writer a restart holds.
+    if state.shutdown.is_cancelled() {
+        return keep_for_next_start(state, id, true).await;
+    }
     let swapped = match swap_in(state, id, &row, &built).await {
         Ok(swapped) => swapped,
+        Err(_) if state.shutdown.is_cancelled() => return keep_for_next_start(state, id, true).await,
         Err(err) => return give_up(state, id, err).await,
     };
     // Committed: only removing files is left, which can't fail the upload any more.
