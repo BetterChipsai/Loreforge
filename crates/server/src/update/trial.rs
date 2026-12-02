@@ -23,7 +23,8 @@
 //!
 //! **[`reconcile`]** runs at every server start, after the database opened: it shows a rollback to
 //! DMs (in `status.json`) and clears it from `launch.json`; an image binary drops an active release
-//! it doesn't need or that is known not to verify (one that couldn't be read just now stays); and
+//! it doesn't need or whose own files are known not to verify (one that couldn't be read just now
+//! stays, and so does one only this image can't start: the other variant's, say); and
 //! it removes installed versions nothing refers to, stale snapshots and the updater's dot-leftovers.
 //! It never removes the running version, the active one, or a pending trial and the version it
 //! started from.
@@ -537,6 +538,9 @@ pub struct Reconciled {
     /// The active release it kept although it couldn't be read just now, and why: the next start's
     /// launcher tries it again.
     pub unread: Option<(ReleaseVersion, DirProblem)>,
+    /// The active release it kept although this image can't start it, and why: the problem lies
+    /// with the image ([`DirProblem::depends_on_image`]), and another image starts it.
+    pub kept: Option<(ReleaseVersion, DirProblem)>,
     /// The names it removed from `updates/`.
     pub removed: Vec<OsString>,
     /// What it couldn't remove, and why: the rest was still tidied.
@@ -639,6 +643,11 @@ pub fn reconcile(layout: &Layout, ctx: &Context) -> io::Result<Reconciled> {
             // Unreadable just now: dropping it would delete a release that may well be fine.
             Err(DropReason::Unverified(problem)) if !problem.is_lasting() => {
                 done.unread = Some((active, problem));
+            }
+            // Fine for another image (the other variant's, a newer one): switching back starts it
+            // again, as the launcher's note says, so it stays.
+            Err(DropReason::Unverified(problem)) if problem.depends_on_image() => {
+                done.kept = Some((active, problem));
             }
             Err(why) => {
                 state.active = None;

@@ -449,6 +449,26 @@ impl DirProblem {
     pub fn is_lasting(&self) -> bool {
         !matches!(self, Self::Read { .. })
     }
+
+    /// Whether the problem lies with the image that checked the release rather than with the
+    /// release's own files: its binary is the other variant's, the image's launcher or runtime is
+    /// another, it lists no binary for the image's platform and variant, or the image's keys or
+    /// manifest format don't reach it. Another image starts it as it is, so nothing that runs
+    /// under this one removes it.
+    pub fn depends_on_image(&self) -> bool {
+        matches!(
+            self,
+            Self::OtherVariant { .. }
+                | Self::LauncherTooOld { .. }
+                | Self::Runtime
+                | Self::NoAsset
+                | Self::Manifest(
+                    ManifestError::NoReleaseKey
+                        | ManifestError::UntrustedKey
+                        | ManifestError::UnsupportedFormat { .. }
+                )
+        )
+    }
 }
 
 /// Checks the release installed for `version`, as the launcher must before it starts it:

@@ -267,6 +267,9 @@ fn reconcile_updates(data_dir: &std::path::Path) {
     if let Some((version, problem)) = done.unread {
         tracing::warn!(%version, %problem, "the installed update couldn't be read; the next start tries it again");
     }
+    if let Some((version, problem)) = done.kept {
+        tracing::warn!(%version, %problem, "this image can't start the installed update; it is kept for an image that can");
+    }
     for name in done.removed {
         tracing::info!(name = %name.to_string_lossy(), "removed from the installed updates");
     }
