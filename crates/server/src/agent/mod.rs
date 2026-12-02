@@ -18,7 +18,7 @@ use uuid::Uuid;
 
 use crate::http::ApiError;
 
-pub use tools::{ToolDef, call_tool, tool_defs, tools_for};
+pub use tools::{ToolDef, call_tool, read_resource, tool_defs, tools_for};
 
 /// Who is calling: a token's owner, with the role they have right now (it is read on every request,
 /// so a demotion applies to the next call).

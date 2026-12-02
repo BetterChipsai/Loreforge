@@ -2,8 +2,8 @@
 //! takes the viewer and returns only what the projection layer built for them.
 
 use loreforge_domain::pages::{
-    PageKind, SearchCandidate, SearchHitView, TextHitCandidate, match_expression, project_full_search,
-    project_search,
+    ListCandidate, ListFilter, PageKind, PageListItemView, SearchCandidate, SearchHitView, TextHitCandidate,
+    TreeNodeView, match_expression, project_full_search, project_page_list, project_search, project_tree,
 };
 use loreforge_domain::universes::{UniverseView, project_universes};
 use loreforge_domain::viewer::Viewer;
@@ -13,7 +13,8 @@ use uuid::Uuid;
 
 use crate::http::ApiError;
 use crate::repo::audience::ViewerKey;
-use crate::repo::{derived, pages, universes};
+use crate::repo::{derived, pages, tags, universes};
+use crate::services::content::{load_tree, load_universe};
 use crate::services::derive::state_key;
 
 /// The most hits a search returns, and what it returns without a limit.
@@ -115,4 +116,65 @@ pub async fn search(
         &text_hits,
         limit,
     ))
+}
+
+/// The navigation tree of a universe: every page the viewer can see, each under its nearest
+/// visible ancestor. 404 for a hidden or missing universe (INV-4).
+pub async fn page_tree(
+    conn: &mut SqliteConnection,
+    viewer: &Viewer,
+    universe: Uuid,
+) -> Result<Projected<Vec<TreeNodeView>>, ApiError> {
+    let (universe, _) = load_universe(conn, viewer, universe)
+        .await?
+        .ok_or_else(ApiError::not_found)?;
+    let tree = load_tree(conn, viewer, &universe).await?;
+    project_tree(viewer, &universe, &tree).ok_or_else(ApiError::not_found)
+}
+
+/// What `page_list` filters by; every filter matches only what the viewer may see.
+#[derive(Debug, Clone, Default)]
+pub struct PageListParams {
+    pub kind: Option<PageKind>,
+    pub type_: Option<String>,
+    pub status: Option<String>,
+    pub tag: Option<String>,
+}
+
+/// A universe's pages the viewer can see, with their visible quick facts (SPEC §10).
+pub async fn page_list(
+    conn: &mut SqliteConnection,
+    viewer: &Viewer,
+    universe: Uuid,
+    params: PageListParams,
+) -> Result<Projected<Vec<PageListItemView>>, ApiError> {
+    let (record, _) = load_universe(conn, viewer, universe)
+        .await?
+        .ok_or_else(ApiError::not_found)?;
+    let rows = pages::list_visible(
+        &mut *conn,
+        &ViewerKey::of(viewer),
+        universe,
+        params.kind.map(PageKind::as_str),
+    )
+    .await?;
+    let mut tags = tags::for_universe(&mut *conn, universe).await?;
+    let candidates = rows
+        .into_iter()
+        .map(|row| {
+            let node = row.node()?;
+            Ok(ListCandidate {
+                sheet: pages::load_sheet(node.kind, row.sheet.as_deref())?,
+                tags: tags.remove(&node.id).unwrap_or_default(),
+                node,
+            })
+        })
+        .collect::<Result<Vec<_>, ApiError>>()?;
+    let filter = ListFilter {
+        kind: params.kind,
+        type_: params.type_,
+        status: params.status,
+        tag: params.tag,
+    };
+    project_page_list(viewer, &record, &candidates, &filter).ok_or_else(ApiError::not_found)
 }

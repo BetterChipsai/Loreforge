@@ -6,6 +6,8 @@
 //! Every list is worked out from the viewer's own projection: the server hands in candidates, and
 //! every one is checked again here (INV-4, INV-8).
 
+mod markdown;
+
 use serde::Serialize;
 use time::OffsetDateTime;
 use uuid::Uuid;
@@ -17,6 +19,8 @@ use crate::richtext::extract_text_units;
 use crate::universes::{HomePageCandidate, UniverseRecord, UniverseView, project_universes};
 use crate::viewer::Viewer;
 use crate::visibility::Projected;
+
+pub use markdown::home_markdown;
 
 /// At most this many pages in "New for you" and in each dashboard list.
 pub const FEED_LIMIT: usize = 50;

@@ -230,3 +230,31 @@ fn dms_get_the_dashboard_of_drafts_and_recent_edits() {
     let recent: Vec<Uuid> = dashboard.recent_edits.iter().map(|item| item.page.id).collect();
     assert_eq!(recent, [32, 33, 31, 34].map(Uuid::from_u128));
 }
+
+#[test]
+fn the_feed_and_the_dashboard_render_as_markdown() {
+    let a = Uuid::from_u128(0xA);
+    let record = UniverseRecord {
+        id: Uuid::from_u128(0x500),
+        name: "Aldermoor".into(),
+        summary: None,
+        audience: Audience::AllPlayers,
+        home_page_id: None,
+        created_at: at(0),
+        updated_at: at(0),
+    };
+    let candidates = vec![
+        feed_item(1, Audience::AllPlayers, 10),
+        feed_item(2, Audience::Dm, 20),
+    ];
+    let universes = vec![(record, None)];
+    let home = project_home(&player(a), &input(&universes, &candidates, &[], &[], &[]));
+    let text = home_markdown(&home);
+    assert!(text.starts_with("# What's new\n\n## New for you"));
+    assert!(text.contains("[[") && text.contains("2023-11-14T22:13:30Z"));
+    assert!(text.contains("## Universes") && text.contains("Aldermoor"));
+    assert!(
+        !text.contains(&Uuid::from_u128(2).to_string()),
+        "the DM-only page is not there"
+    );
+}

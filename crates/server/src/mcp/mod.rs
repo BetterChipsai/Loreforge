@@ -10,8 +10,10 @@ use axum::http::request::Parts;
 use loreforge_domain::brand::brand;
 use rmcp::ServerHandler;
 use rmcp::model::{
-    CallToolRequestParams, CallToolResult, ContentBlock, ErrorData, Implementation, ListToolsResult,
-    PaginatedRequestParams, ServerCapabilities, ServerConfig, Tool, ToolAnnotations,
+    CallToolRequestParams, CallToolResult, ContentBlock, ErrorData, Implementation,
+    ListResourceTemplatesResult, ListResourcesResult, ListToolsResult, PaginatedRequestParams,
+    ReadResourceRequestParams, ReadResourceResponse, ReadResourceResult, ResourceContents, ResourceTemplate,
+    ServerCapabilities, ServerConfig, Tool, ToolAnnotations,
 };
 use rmcp::service::{RequestContext, RoleServer};
 
@@ -28,8 +30,16 @@ Pages come back as Lore Markdown. A link to another page looks like [[Label|page
 id to get_page to follow it. A link with only a label and no id points to a page you cannot see. \
 Blocks starting with :::secret are DM-only notes and appear only for DMs.
 
-Start with search or list_universes, then read pages with get_page. \"Not found\" means the page does \
-not exist or you are not allowed to see it; there is no way to tell which.";
+Start with search or list_universes, then read pages with get_page. To look around: get_page_tree and \
+list_pages (a universe's pages), list_maps and get_map, whats_new (what changed for you), \
+describe_kind (the fields of a page kind), explore_links (what is connected to a page) and \
+find_connection (how two pages are linked). Pages and maps are also resources: \
+loreforge://page/<id> and loreforge://map/<id> read as the same Markdown get_page and get_map give. \
+\"Not found\" means the page or map does not exist or you are not allowed to see it; there is no way \
+to tell which.";
+
+/// The one answer for a resource that is missing, hidden or not a resource at all.
+const RESOURCE_NOT_FOUND: &str = "Resource not found: it does not exist, or you cannot see it.";
 
 /// The handler for one request: rmcp builds it per request in stateless mode.
 #[derive(Debug, Clone)]
@@ -72,9 +82,14 @@ fn tool(def: &ToolDef, actor: &AgentActor) -> Tool {
 impl ServerHandler for LoreforgeMcp {
     fn get_info(&self) -> ServerConfig {
         let product = brand().product_name.clone();
-        ServerConfig::new(ServerCapabilities::builder().enable_tools().build())
-            .with_server_info(Implementation::new(product, env!("CARGO_PKG_VERSION")))
-            .with_instructions(INSTRUCTIONS)
+        ServerConfig::new(
+            ServerCapabilities::builder()
+                .enable_tools()
+                .enable_resources()
+                .build(),
+        )
+        .with_server_info(Implementation::new(product, env!("CARGO_PKG_VERSION")))
+        .with_instructions(INSTRUCTIONS)
     }
 
     async fn list_tools(
@@ -86,6 +101,51 @@ impl ServerHandler for LoreforgeMcp {
         Ok(ListToolsResult::with_all_items(
             agent::tools_for(&actor).map(|def| tool(def, &actor)).collect(),
         ))
+    }
+
+    async fn list_resources(
+        &self,
+        _request: Option<PaginatedRequestParams>,
+        context: RequestContext<RoleServer>,
+    ) -> Result<ListResourcesResult, ErrorData> {
+        // Pages are found with the tools; only the templates are offered.
+        actor(&context)?;
+        Ok(ListResourcesResult::default())
+    }
+
+    async fn list_resource_templates(
+        &self,
+        _request: Option<PaginatedRequestParams>,
+        context: RequestContext<RoleServer>,
+    ) -> Result<ListResourceTemplatesResult, ErrorData> {
+        actor(&context)?;
+        Ok(ListResourceTemplatesResult::with_all_items(vec![
+            ResourceTemplate::new("loreforge://page/{id}", "page")
+                .with_title("A wiki page")
+                .with_description("A page as Markdown, the same as the get_page tool.")
+                .with_mime_type("text/markdown"),
+            ResourceTemplate::new("loreforge://map/{id}", "map")
+                .with_title("A map")
+                .with_description("A map as Markdown, the same as the get_map tool.")
+                .with_mime_type("text/markdown"),
+        ]))
+    }
+
+    async fn read_resource(
+        &self,
+        request: ReadResourceRequestParams,
+        context: RequestContext<RoleServer>,
+    ) -> Result<ReadResourceResponse, ErrorData> {
+        let actor = actor(&context)?;
+        match agent::read_resource(&self.state, &actor, &request.uri).await {
+            Ok(output) => Ok(ReadResourceResult::new(vec![
+                ResourceContents::text(output.text(), request.uri).with_mime_type("text/markdown"),
+            ])
+            .into()),
+            Err(ToolError::Internal) => Err(ErrorData::internal_error(ToolError::Internal.to_string(), None)),
+            // One fixed message for hidden, missing and malformed alike (INV-4).
+            Err(_) => Err(ErrorData::resource_not_found(RESOURCE_NOT_FOUND, None)),
+        }
     }
 
     async fn call_tool(

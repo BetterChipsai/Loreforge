@@ -7,6 +7,7 @@
 //! the kind's static metadata ([`crate::kinds::meta`]) supplies the order of groups and fields and
 //! each field's type. Slots without a value are skipped, so hidden and empty read alike.
 
+use std::collections::{HashMap, HashSet};
 use std::fmt::Write as _;
 
 use serde_json::Value;
@@ -14,11 +15,12 @@ use time::OffsetDateTime;
 use time::format_description::well_known::Rfc3339;
 use uuid::Uuid;
 
+use super::lists::PageListItemView;
 use super::search::SearchHitView;
-use super::views::{PageDmView, PageLinkView, PageView};
+use super::views::{PageDmView, PageLinkView, PageView, TreeNodeView};
 use super::{PageKind, SNIPPET_END, SNIPPET_START};
 use crate::audience::Audience;
-use crate::fields::{FieldMeta, FieldType};
+use crate::fields::{Choice, FactValue, FieldMeta, FieldType};
 use crate::kinds;
 use crate::maps::MapLinkView;
 use crate::pages::{HiddenKind, MentionStatus};
@@ -114,7 +116,7 @@ fn page_sections(page: &PageView, names: Names<'_>) -> Vec<Section> {
 
 // ---- links and small helpers ----------------------------------------------------------------
 
-fn mention(title: &str, id: Uuid) -> String {
+pub(crate) fn mention(title: &str, id: Uuid) -> String {
     let mut label = String::new();
     for ch in title.chars() {
         match ch {
@@ -651,6 +653,88 @@ pub fn universes_markdown(universes: &Projected<Vec<UniverseView>>) -> String {
                     .collect::<Vec<_>>()
                     .join(" ")
             );
+        }
+        out.push('\n');
+    }
+    out
+}
+
+// ---- tree and lists --------------------------------------------------------------------------
+
+/// The navigation tree as an indented bullet list, `- [[Title|page:<id>]] (kind)`, in the order
+/// the projection gave (children under their nearest visible ancestor).
+pub fn tree_markdown(tree: &Projected<Vec<TreeNodeView>>) -> String {
+    let nodes = tree.get();
+    if nodes.is_empty() {
+        return "No pages yet.\n".to_owned();
+    }
+    let mut children: HashMap<Option<Uuid>, Vec<&TreeNodeView>> = HashMap::new();
+    for node in nodes {
+        children.entry(node.parent_id).or_default().push(node);
+    }
+    let mut out = String::new();
+    let mut seen = HashSet::new();
+    let roots = children.get(&None).cloned().unwrap_or_default();
+    for root in roots {
+        write_tree(&mut out, root, 0, &children, &mut seen);
+    }
+    out
+}
+
+fn write_tree(
+    out: &mut String,
+    node: &TreeNodeView,
+    depth: usize,
+    children: &HashMap<Option<Uuid>, Vec<&TreeNodeView>>,
+    seen: &mut HashSet<Uuid>,
+) {
+    if !seen.insert(node.id) {
+        return;
+    }
+    let _ = writeln!(
+        out,
+        "{}- {} ({})",
+        "  ".repeat(depth),
+        mention(&node.title, node.id),
+        node.kind.as_str()
+    );
+    for child in children.get(&Some(node.id)).into_iter().flatten() {
+        write_tree(out, child, depth + 1, children, seen);
+    }
+}
+
+fn fact_value(value: &FactValue) -> String {
+    match value {
+        FactValue::Choice(Choice::Key(key)) => humanize(key),
+        FactValue::Choice(Choice::Other(text)) | FactValue::Text(text) => escape_lines(text)
+            .split_whitespace()
+            .collect::<Vec<_>>()
+            .join(" "),
+        FactValue::Number(number) => number.to_string(),
+    }
+}
+
+/// A list of pages with their quick facts and tags, one bullet each.
+pub fn page_list_markdown(pages: &Projected<Vec<PageListItemView>>) -> String {
+    let pages = pages.get();
+    if pages.is_empty() {
+        return "No pages match.\n".to_owned();
+    }
+    let mut out = String::new();
+    for page in pages {
+        let _ = write!(
+            out,
+            "- {} ({})",
+            mention(&page.title, page.id),
+            page.kind.as_str()
+        );
+        for fact in &page.facts {
+            let label = fact.key.rsplit('.').next().unwrap_or(&fact.key);
+            let _ = write!(out, " · {}: {}", humanize(label), fact_value(&fact.value));
+        }
+        if !page.tags.is_empty() {
+            let tags: Vec<String> = page.tags.iter().map(|tag| escape_text(&tag.name)).collect();
+            let _ = write!(out, " · tags: {}", tags.join(", "));
         }
         out.push('\n');
     }

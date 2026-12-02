@@ -9,7 +9,7 @@ use std::fmt::Write as _;
 use time::format_description::well_known::Rfc3339;
 use uuid::Uuid;
 
-use super::views::{AreaView, MapDmView, MapHiddenKind, MapView, PinView};
+use super::views::{AreaView, MapDmView, MapHiddenKind, MapSummaryView, MapView, PinView};
 use super::{AreaShape, MapPoint};
 use super::{LayerKind, MapLinkView};
 use crate::audience::Audience;
@@ -56,6 +56,24 @@ fn indent(text: &str) -> String {
         })
         .collect::<Vec<_>>()
         .join("\n")
+}
+
+/// The maps of a universe, one bullet each with the page the map depicts. The id is what
+/// `get_map` takes.
+pub fn map_list_markdown(maps: &Projected<Vec<MapSummaryView>>) -> String {
+    let maps = maps.get();
+    if maps.is_empty() {
+        return "No maps yet.\n".to_owned();
+    }
+    let mut out = String::new();
+    for map in maps {
+        let _ = write!(out, "- [{}](map:{})", escape_text(&map.title), map.id);
+        if let Some(page) = &map.depicts {
+            let _ = write!(out, " — depicts {}", page_mention(&page.title, page.id));
+        }
+        out.push('\n');
+    }
+    out
 }
 
 /// Renders a map for an agent: title and facts, depicted page, description, scale, layers, pin

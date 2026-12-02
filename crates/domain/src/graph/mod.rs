@@ -10,6 +10,8 @@
 //! made by those caps ([`GraphBuilder::note_truncated`], `node_limit`) is the only thing that sets
 //! `truncated`; nothing that was hidden ever does.
 
+mod markdown;
+
 use std::collections::{BTreeMap, BTreeSet, HashMap, VecDeque};
 
 use serde::{Deserialize, Serialize};
@@ -20,6 +22,8 @@ use crate::pages::{PageKind, PageLinkView, PageView};
 use crate::relations::{Direction, RelationKind};
 use crate::viewer::Viewer;
 use crate::visibility::Projected;
+
+pub use markdown::{connection_markdown, graph_markdown};
 
 /// How two nodes are linked.
 #[derive(Debug, Clone, Copy, PartialEq, Eq, Hash, PartialOrd, Ord, Serialize, Deserialize)]
@@ -204,6 +208,11 @@ impl GraphBuilder {
 
     pub fn is_expanded(&self, id: Uuid) -> bool {
         self.nodes.get(&id).is_some_and(|node| node.expanded)
+    }
+
+    /// Whether a node (expanded or only discovered) is in the graph so far.
+    pub fn has_node(&self, id: Uuid) -> bool {
+        self.nodes.contains_key(&id)
     }
 
     /// Records that the caller stopped expanding because of its own cap (depth, fetch budget).

@@ -1146,3 +1146,31 @@ fn the_maps_field_takes_a_list_of_maps() {
         ));
     }
 }
+
+#[test]
+fn describe_kind_lists_every_group_and_field_of_the_metadata() {
+    for kind in meta().kinds {
+        let view = describe_kind(kind.kind);
+        let description = view.get();
+        assert_eq!(description.groups.len(), kind.groups.len());
+        let text = kind_markdown(&view);
+        for group in kind.groups {
+            assert!(text.contains(&format!("(`{}`)", group.key)));
+            assert_eq!(
+                description
+                    .groups
+                    .iter()
+                    .find(|g| g.key == group.key)
+                    .unwrap()
+                    .dm_only,
+                group.dm_only
+            );
+            for field in group.fields {
+                assert!(text.contains(&format!("`{}`", field.key)), "{}", field.key);
+            }
+        }
+        assert_eq!(description.allowed_parents, kind.allowed_parents);
+    }
+    let generic = kind_markdown(&describe_kind(PageKind::Generic));
+    assert!(generic.contains("no sheet"));
+}

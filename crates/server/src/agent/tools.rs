@@ -1,7 +1,13 @@
 //! The read tools: their definitions (what a model is told) and their implementations.
 
 use loreforge_domain::accounts::{Role, project_me};
-use loreforge_domain::pages::{PageKind, page_markdown, search_markdown, universes_markdown};
+use loreforge_domain::graph::{EdgeFilter, EdgeKind, connection_markdown, graph_markdown};
+use loreforge_domain::home::home_markdown;
+use loreforge_domain::kinds::{describe_kind, kind_markdown};
+use loreforge_domain::maps::{map_list_markdown, map_markdown};
+use loreforge_domain::pages::{
+    PageKind, page_list_markdown, page_markdown, search_markdown, tree_markdown, universes_markdown,
+};
 use loreforge_domain::viewer::Viewer;
 use serde::Deserialize;
 use serde::de::DeserializeOwned;
@@ -12,8 +18,11 @@ use super::{AgentActor, ToolError, ToolOutput};
 use crate::app::AppState;
 use crate::repo::users;
 use crate::services::accounts::load_user;
-use crate::services::catalog::{self, SEARCH_DEFAULT_LIMIT, SEARCH_MAX_LIMIT, SearchMode, SearchParams};
+use crate::services::catalog::{
+    self, PageListParams, SEARCH_DEFAULT_LIMIT, SEARCH_MAX_LIMIT, SearchMode, SearchParams,
+};
 use crate::services::content::page_view;
+use crate::services::{graph, home, maps};
 
 /// Hints for clients; every tool here only reads.
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
@@ -65,8 +74,23 @@ impl ToolDef {
     }
 
     fn takes_view_as(&self) -> bool {
-        self.name != "whoami"
+        !matches!(self.name, "whoami" | "describe_kind")
     }
+}
+
+const EXPLORE_MAX_DEPTH: u8 = 3;
+const EXPLORE_DEFAULT_DEPTH: u8 = 2;
+const EXPLORE_MAX_LIMIT: u8 = 200;
+const EXPLORE_DEFAULT_LIMIT: u8 = 60;
+const CONNECTION_MAX_DEPTH: u8 = 4;
+const CONNECTION_DEFAULT_DEPTH: u8 = 3;
+
+fn format_schema() -> Value {
+    json!({
+        "type": "string",
+        "enum": ["markdown", "json"],
+        "description": "markdown (default) is easiest to read; json is the raw structure."
+    })
 }
 
 const TOOLS: &[ToolDef] = &[
@@ -151,6 +175,195 @@ const TOOLS: &[ToolDef] = &[
             })
         },
     },
+    ToolDef {
+        name: "get_page_tree",
+        title: "Get the page tree",
+        description: "Shows every page of a universe as an indented tree of [[Title|page:<id>]] (kind). Good for an overview of how the world is organised.",
+        annotations: READ_ONLY,
+        minimal: false,
+        dm_only: false,
+        schema: || {
+            json!({
+                "type": "object",
+                "properties": {
+                    "universeId": {"type": "string", "description": "The universe id (a UUID from list_universes)."},
+                    "format": format_schema()
+                },
+                "required": ["universeId"],
+                "additionalProperties": false
+            })
+        },
+    },
+    ToolDef {
+        name: "list_pages",
+        title: "List pages",
+        description: "Lists the pages of a universe with their quick facts (for example a character's status). Narrow it with kind, type, status or tag.",
+        annotations: READ_ONLY,
+        minimal: false,
+        dm_only: false,
+        schema: || {
+            json!({
+                "type": "object",
+                "properties": {
+                    "universeId": {"type": "string", "description": "The universe id (a UUID from list_universes)."},
+                    "kind": {
+                        "type": "string",
+                        "enum": ["generic", "character", "region", "site", "sessionLog"],
+                        "description": "Only pages of this kind."
+                    },
+                    "type": {"type": "string", "description": "Only pages of this type (characters, regions, sites), for example npc."},
+                    "status": {"type": "string", "description": "Only pages with this status (characters, sites), for example alive."},
+                    "tag": {"type": "string", "description": "Only pages with this tag."},
+                    "format": format_schema()
+                },
+                "required": ["universeId"],
+                "additionalProperties": false
+            })
+        },
+    },
+    ToolDef {
+        name: "list_maps",
+        title: "List maps",
+        description: "Lists the maps of a universe with their ids. Use get_map with an id to read one.",
+        annotations: READ_ONLY,
+        minimal: false,
+        dm_only: false,
+        schema: || {
+            json!({
+                "type": "object",
+                "properties": {
+                    "universeId": {"type": "string", "description": "The universe id (a UUID from list_universes)."},
+                    "format": format_schema()
+                },
+                "required": ["universeId"],
+                "additionalProperties": false
+            })
+        },
+    },
+    ToolDef {
+        name: "get_map",
+        title: "Get a map",
+        description: "Reads one map by id: its description, layers, pin groups and pins, with links to the pages they point to.",
+        annotations: READ_ONLY,
+        minimal: false,
+        dm_only: false,
+        schema: || {
+            json!({
+                "type": "object",
+                "properties": {
+                    "mapId": {"type": "string", "description": "The map id (a UUID from list_maps)."},
+                    "format": format_schema()
+                },
+                "required": ["mapId"],
+                "additionalProperties": false
+            })
+        },
+    },
+    ToolDef {
+        name: "whats_new",
+        title: "What is new",
+        description: "Shows what changed for you: new or changed pages since your last visit, the latest session recap, your character and the universes. Reading it marks nothing as read.",
+        annotations: READ_ONLY,
+        minimal: true,
+        dm_only: false,
+        schema: || {
+            json!({
+                "type": "object",
+                "properties": {"format": format_schema()},
+                "additionalProperties": false
+            })
+        },
+    },
+    ToolDef {
+        name: "describe_kind",
+        title: "Describe a page kind",
+        description: "Explains the fields of a page kind (character, region, site, sessionLog or generic): sections, field names, types, options and which pages it may sit under.",
+        annotations: READ_ONLY,
+        minimal: false,
+        dm_only: false,
+        schema: || {
+            json!({
+                "type": "object",
+                "properties": {
+                    "kind": {
+                        "type": "string",
+                        "enum": ["generic", "character", "region", "site", "sessionLog"],
+                        "description": "The page kind."
+                    },
+                    "format": format_schema()
+                },
+                "required": ["kind"],
+                "additionalProperties": false
+            })
+        },
+    },
+    ToolDef {
+        name: "explore_links",
+        title: "Explore links",
+        description: "Shows the pages and maps connected to a page: relations, mentions, parents and children, and maps. Use it to see who and what is near a page. Follow a node with get_page or get_map.",
+        annotations: READ_ONLY,
+        minimal: true,
+        dm_only: false,
+        schema: || {
+            json!({
+                "type": "object",
+                "properties": {
+                    "pageId": {"type": "string", "description": "The page to start from (a UUID)."},
+                    "depth": {
+                        "type": "integer",
+                        "minimum": 1,
+                        "maximum": EXPLORE_MAX_DEPTH,
+                        "description": "How many links away to look (default 2)."
+                    },
+                    "edgeTypes": {
+                        "type": "array",
+                        "items": {"type": "string", "enum": ["relation", "mention", "parent", "map"]},
+                        "description": "Only follow these kinds of link (default: all)."
+                    },
+                    "limit": {
+                        "type": "integer",
+                        "minimum": 1,
+                        "maximum": EXPLORE_MAX_LIMIT,
+                        "description": "How many nodes at most, nearest first (default 60)."
+                    },
+                    "format": format_schema()
+                },
+                "required": ["pageId"],
+                "additionalProperties": false
+            })
+        },
+    },
+    ToolDef {
+        name: "find_connection",
+        title: "Find a connection",
+        description: "Finds how two pages are connected: the shortest chains of links between them, for example a character, a friend, a city. Says so when there is none.",
+        annotations: READ_ONLY,
+        minimal: false,
+        dm_only: false,
+        schema: || {
+            json!({
+                "type": "object",
+                "properties": {
+                    "fromPageId": {"type": "string", "description": "The first page (a UUID)."},
+                    "toPageId": {"type": "string", "description": "The second page (a UUID)."},
+                    "maxDepth": {
+                        "type": "integer",
+                        "minimum": 1,
+                        "maximum": CONNECTION_MAX_DEPTH,
+                        "description": "The longest chain of links to look for (default 3)."
+                    },
+                    "edgeTypes": {
+                        "type": "array",
+                        "items": {"type": "string", "enum": ["relation", "mention", "parent", "map"]},
+                        "description": "Only follow these kinds of link (default: all)."
+                    },
+                    "format": format_schema()
+                },
+                "required": ["fromPageId", "toPageId"],
+                "additionalProperties": false
+            })
+        },
+    },
 ];
 
 /// Every tool that exists.
@@ -192,6 +405,14 @@ pub async fn call_tool(
         "list_universes" => list_universes(state, actor, parse(arguments)?).await,
         "get_page" => get_page(state, actor, parse(arguments)?).await,
         "search" => search(state, actor, parse(arguments)?).await,
+        "get_page_tree" => get_page_tree(state, actor, parse(arguments)?).await,
+        "list_pages" => list_pages(state, actor, parse(arguments)?).await,
+        "list_maps" => list_maps(state, actor, parse(arguments)?).await,
+        "get_map" => get_map(state, actor, parse(arguments)?).await,
+        "whats_new" => whats_new(state, actor, parse(arguments)?).await,
+        "describe_kind" => describe(parse(arguments)?),
+        "explore_links" => explore_links(state, actor, parse(arguments)?).await,
+        "find_connection" => find_connection(state, actor, parse(arguments)?).await,
         _ => Err(ToolError::UnknownTool),
     }
 }
@@ -343,6 +564,293 @@ async fn search(state: &AppState, actor: &AgentActor, args: SearchArgs) -> Resul
     let mut tx = state.db.reader.begin().await?;
     let hits = catalog::search(&mut tx, &viewer, &params).await?;
     Ok(ToolOutput::from_rendered(&hits, search_markdown))
+}
+
+#[derive(Debug, Deserialize)]
+#[serde(rename_all = "camelCase", deny_unknown_fields)]
+struct UniverseArgs {
+    universe_id: Uuid,
+    #[serde(default)]
+    format: PageFormat,
+    view_as: Option<Uuid>,
+}
+
+async fn get_page_tree(
+    state: &AppState,
+    actor: &AgentActor,
+    args: UniverseArgs,
+) -> Result<ToolOutput, ToolError> {
+    let viewer = viewer_for(state, actor, args.view_as).await?;
+    let mut conn = state.db.reader.acquire().await?;
+    let tree = catalog::page_tree(&mut conn, &viewer, args.universe_id).await?;
+    match args.format {
+        PageFormat::Json => ToolOutput::from_projected(&tree),
+        PageFormat::Markdown => Ok(ToolOutput::from_rendered(&tree, tree_markdown)),
+    }
+}
+
+#[derive(Debug, Deserialize)]
+#[serde(rename_all = "camelCase", deny_unknown_fields)]
+struct ListPagesArgs {
+    universe_id: Uuid,
+    kind: Option<PageKind>,
+    #[serde(rename = "type")]
+    type_: Option<String>,
+    status: Option<String>,
+    tag: Option<String>,
+    #[serde(default)]
+    format: PageFormat,
+    view_as: Option<Uuid>,
+}
+
+async fn list_pages(
+    state: &AppState,
+    actor: &AgentActor,
+    args: ListPagesArgs,
+) -> Result<ToolOutput, ToolError> {
+    let viewer = viewer_for(state, actor, args.view_as).await?;
+    let params = PageListParams {
+        kind: args.kind,
+        type_: args.type_,
+        status: args.status,
+        tag: args.tag,
+    };
+    let mut conn = state.db.reader.acquire().await?;
+    let pages = catalog::page_list(&mut conn, &viewer, args.universe_id, params).await?;
+    match args.format {
+        PageFormat::Json => ToolOutput::from_projected(&pages),
+        PageFormat::Markdown => Ok(ToolOutput::from_rendered(&pages, page_list_markdown)),
+    }
+}
+
+async fn list_maps(
+    state: &AppState,
+    actor: &AgentActor,
+    args: UniverseArgs,
+) -> Result<ToolOutput, ToolError> {
+    let viewer = viewer_for(state, actor, args.view_as).await?;
+    let mut conn = state.db.reader.acquire().await?;
+    let list = maps::map_list(&mut conn, &viewer, args.universe_id).await?;
+    match args.format {
+        PageFormat::Json => ToolOutput::from_projected(&list),
+        PageFormat::Markdown => Ok(ToolOutput::from_rendered(&list, map_list_markdown)),
+    }
+}
+
+#[derive(Debug, Deserialize)]
+#[serde(rename_all = "camelCase", deny_unknown_fields)]
+struct GetMapArgs {
+    map_id: Uuid,
+    #[serde(default)]
+    format: PageFormat,
+    view_as: Option<Uuid>,
+}
+
+async fn get_map(state: &AppState, actor: &AgentActor, args: GetMapArgs) -> Result<ToolOutput, ToolError> {
+    let viewer = viewer_for(state, actor, args.view_as).await?;
+    let mut tx = state.db.reader.begin().await?;
+    let view = maps::map_view(&mut tx, &state.map_jobs, &viewer, args.map_id).await?;
+    match args.format {
+        PageFormat::Json => ToolOutput::from_projected(&view),
+        PageFormat::Markdown => {
+            let names = if viewer.is_dm() {
+                users::display_names(&mut *tx).await?
+            } else {
+                Default::default()
+            };
+            let lookup = |id: Uuid| names.get(&id).cloned();
+            Ok(ToolOutput::from_rendered(&view, |view| {
+                map_markdown(view, &lookup)
+            }))
+        }
+    }
+}
+
+#[derive(Debug, Deserialize)]
+#[serde(rename_all = "camelCase", deny_unknown_fields)]
+struct WhatsNewArgs {
+    #[serde(default)]
+    format: PageFormat,
+    view_as: Option<Uuid>,
+}
+
+async fn whats_new(
+    state: &AppState,
+    actor: &AgentActor,
+    args: WhatsNewArgs,
+) -> Result<ToolOutput, ToolError> {
+    let viewer = viewer_for(state, actor, args.view_as).await?;
+    let mut conn = state.db.reader.acquire().await?;
+    let home = home::home_view(&mut conn, &viewer).await?;
+    match args.format {
+        PageFormat::Json => ToolOutput::from_projected(&home),
+        PageFormat::Markdown => Ok(ToolOutput::from_rendered(&home, home_markdown)),
+    }
+}
+
+#[derive(Debug, Deserialize)]
+#[serde(rename_all = "camelCase", deny_unknown_fields)]
+struct DescribeKindArgs {
+    kind: PageKind,
+    #[serde(default)]
+    format: PageFormat,
+}
+
+fn describe(args: DescribeKindArgs) -> Result<ToolOutput, ToolError> {
+    let description = describe_kind(args.kind);
+    match args.format {
+        PageFormat::Json => ToolOutput::from_projected(&description),
+        PageFormat::Markdown => Ok(ToolOutput::from_rendered(&description, kind_markdown)),
+    }
+}
+
+/// The Markdown of a page (`loreforge://page/<id>`) or map (`loreforge://map/<id>`) for the token's
+/// own user, exactly what `get_page` or `get_map` give. A malformed, unknown, hidden or missing
+/// resource is the same [`ToolError::NotFound`] (INV-4).
+pub async fn read_resource(state: &AppState, actor: &AgentActor, uri: &str) -> Result<ToolOutput, ToolError> {
+    let (kind, id) = uri
+        .strip_prefix("loreforge://")
+        .and_then(|rest| rest.split_once('/'))
+        .ok_or(ToolError::NotFound)?;
+    let id = Uuid::parse_str(id).map_err(|_| ToolError::NotFound)?;
+    match kind {
+        "page" => {
+            get_page(
+                state,
+                actor,
+                GetPageArgs {
+                    page_id: id,
+                    format: PageFormat::Markdown,
+                    sections: None,
+                    view_as: None,
+                },
+            )
+            .await
+        }
+        "map" => {
+            get_map(
+                state,
+                actor,
+                GetMapArgs {
+                    map_id: id,
+                    format: PageFormat::Markdown,
+                    view_as: None,
+                },
+            )
+            .await
+        }
+        _ => Err(ToolError::NotFound),
+    }
+}
+
+#[derive(Debug, Clone, Copy, Deserialize)]
+#[serde(rename_all = "camelCase")]
+enum EdgeTypeArg {
+    Relation,
+    Mention,
+    Parent,
+    Map,
+}
+
+fn edge_filter(types: Option<Vec<EdgeTypeArg>>) -> EdgeFilter {
+    match types {
+        None => EdgeFilter::default(),
+        Some(types) => EdgeFilter::new(types.into_iter().map(|kind| match kind {
+            EdgeTypeArg::Relation => EdgeKind::Relation,
+            EdgeTypeArg::Mention => EdgeKind::Mention,
+            EdgeTypeArg::Parent => EdgeKind::Parent,
+            EdgeTypeArg::Map => EdgeKind::Map,
+        })),
+    }
+}
+
+fn bounded(name: &str, value: Option<u8>, default: u8, max: u8) -> Result<u8, ToolError> {
+    let value = value.unwrap_or(default);
+    if (1..=max).contains(&value) {
+        Ok(value)
+    } else {
+        Err(ToolError::InvalidArgs(format!(
+            "{name} must be between 1 and {max} (default {default})."
+        )))
+    }
+}
+
+#[derive(Debug, Deserialize)]
+#[serde(rename_all = "camelCase", deny_unknown_fields)]
+struct ExploreArgs {
+    page_id: Uuid,
+    depth: Option<u8>,
+    edge_types: Option<Vec<EdgeTypeArg>>,
+    limit: Option<u8>,
+    #[serde(default)]
+    format: PageFormat,
+    view_as: Option<Uuid>,
+}
+
+async fn explore_links(
+    state: &AppState,
+    actor: &AgentActor,
+    args: ExploreArgs,
+) -> Result<ToolOutput, ToolError> {
+    let depth = bounded("depth", args.depth, EXPLORE_DEFAULT_DEPTH, EXPLORE_MAX_DEPTH)?;
+    let limit = bounded("limit", args.limit, EXPLORE_DEFAULT_LIMIT, EXPLORE_MAX_LIMIT)?;
+    let viewer = viewer_for(state, actor, args.view_as).await?;
+    let mut tx = state.db.reader.begin().await?;
+    let view = graph::explore(
+        &mut tx,
+        &state.map_jobs,
+        &viewer,
+        args.page_id,
+        depth,
+        edge_filter(args.edge_types),
+        usize::from(limit),
+    )
+    .await?;
+    match args.format {
+        PageFormat::Json => ToolOutput::from_projected(&view),
+        PageFormat::Markdown => ToolOutput::from_rendered_with_data("graph", &view, graph_markdown),
+    }
+}
+
+#[derive(Debug, Deserialize)]
+#[serde(rename_all = "camelCase", deny_unknown_fields)]
+struct ConnectionArgs {
+    from_page_id: Uuid,
+    to_page_id: Uuid,
+    max_depth: Option<u8>,
+    edge_types: Option<Vec<EdgeTypeArg>>,
+    #[serde(default)]
+    format: PageFormat,
+    view_as: Option<Uuid>,
+}
+
+async fn find_connection(
+    state: &AppState,
+    actor: &AgentActor,
+    args: ConnectionArgs,
+) -> Result<ToolOutput, ToolError> {
+    let depth = bounded(
+        "maxDepth",
+        args.max_depth,
+        CONNECTION_DEFAULT_DEPTH,
+        CONNECTION_MAX_DEPTH,
+    )?;
+    let viewer = viewer_for(state, actor, args.view_as).await?;
+    let mut tx = state.db.reader.begin().await?;
+    let view = graph::connection(
+        &mut tx,
+        &state.map_jobs,
+        &viewer,
+        args.from_page_id,
+        args.to_page_id,
+        depth,
+        edge_filter(args.edge_types),
+    )
+    .await?;
+    match args.format {
+        PageFormat::Json => ToolOutput::from_projected(&view),
+        PageFormat::Markdown => ToolOutput::from_rendered_with_data("connection", &view, connection_markdown),
+    }
 }
 
 #[cfg(test)]
