@@ -369,6 +369,7 @@ async fn prompts_carry_no_content_and_hide_from_unoffered_callers() {
         for (label, (_, body)) in &answers {
             if let Some(rest) = label.strip_prefix("prompts/get ") {
                 let id = rest.rsplit(' ').next().unwrap();
+                let reference = &answers[&format!("prompts/get no_such_prompt {id}")].1;
                 assert_eq!(body["error"], reference["error"], "{who}: {label}");
             }
         }
