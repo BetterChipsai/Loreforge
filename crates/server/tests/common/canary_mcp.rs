@@ -688,3 +688,36 @@ impl Fixture {
         (calls, made)
     }
 }
+
+impl Fixture {
+    /// Every prompt request the prompt sweep makes: the list, and each prompt (and a name that
+    /// does not exist) with every argument it takes set to each id the fixture knows.
+    pub fn prompt_requests(&self) -> Vec<McpRequest> {
+        let mut all = vec![McpRequest::plain("prompts/list")];
+        let mut names: Vec<&str> = loreforge_server::agent::prompts::prompt_defs()
+            .iter()
+            .map(|def| def.name)
+            .collect();
+        names.push("no_such_prompt");
+        for name in names {
+            let defs = loreforge_server::agent::prompts::prompt_defs();
+            let args = defs
+                .iter()
+                .find(|def| def.name == name)
+                .map_or(&[][..], |def| def.arguments);
+            for id in self.all_ids() {
+                let arguments: Map<String, Value> = args
+                    .iter()
+                    .map(|arg| (arg.name.to_owned(), Value::String(id.to_string())))
+                    .collect();
+                all.push(McpRequest {
+                    label: format!("prompts/get {name} {id}"),
+                    method: "prompts/get",
+                    params: json!({"name": name, "arguments": arguments}),
+                    tool: None,
+                });
+            }
+        }
+        all
+    }
+}

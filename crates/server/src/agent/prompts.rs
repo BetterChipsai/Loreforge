@@ -55,17 +55,14 @@ fn session_recap(arguments: &BTreeMap<String, String>) -> String {
 below.\n\
 1) Use search and get_page to resolve every named character, place and item to an existing page \
 and link them as [[Label|page:<id>]]; do not invent pages.\n\
-2) Create one page of kind session with create_page (if that kind does not exist for this \
-universe, use describe_kind to pick the closest). Write the body as Lore Markdown: a summary \
+2) Create one page of kind sessionLog with create_page (call describe_kind with sessionLog if \
+unsure). A session log has no parent page; it connects to others through relations. Write the body as Lore Markdown: a summary \
 paragraph, then headings (##) for the scenes, then a bullet list of consequences and open threads.\n\
 3) Put anything the players did not witness in a :::secret{{audience=\"dm\"}} block.\n\
-4) Do not edit existing pages unless the DM asks.\n",
+4) Do not edit existing pages unless the DM asks. For the pages the recap mentions, you may add \
+relations from the new page with create_relation when you can justify them.\n",
         universe = arg(arguments, "universeId"),
     );
-    let parent = arg(arguments, "parentId");
-    if !parent.is_empty() {
-        text.push_str(&format!("File the page under the parent page {parent}.\n"));
-    }
     let title = arg(arguments, "title");
     if !title.is_empty() {
         text.push_str(&format!("Title the page: {title}\n"));
@@ -121,13 +118,8 @@ The new page starts DM-only.",
             },
             ArgDef {
                 name: "universeId",
-                description: "The id of the universe to file the recap in.",
+                description: "The id of the universe to create the recap in.",
                 required: true,
-            },
-            ArgDef {
-                name: "parentId",
-                description: "The id of the page to file it under.",
-                required: false,
             },
             ArgDef {
                 name: "title",

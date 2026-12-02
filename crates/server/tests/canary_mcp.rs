@@ -316,3 +316,61 @@ async fn the_write_sweep_changes_nothing_a_player_may_see() {
         }
     }
 }
+
+/// Prompts (ADR-146) embed no wiki content, and a caller who is not offered a prompt gets the
+/// answer for a name that does not exist, byte for byte.
+#[tokio::test]
+async fn prompts_carry_no_content_and_hide_from_unoffered_callers() {
+    let fixture = Fixture::new().await;
+    let requests = fixture.prompt_requests();
+    let tokens = &fixture.agent_tokens;
+    let dm_minimal = common::mcp::mint(&fixture.world.app, &fixture.world.dm, "minimal").await;
+    let callers = [
+        ("dm write", &tokens.dm_write, true),
+        ("dm read-only", &tokens.dm, false),
+        ("dm minimal", &dm_minimal, false),
+        ("player a", &tokens.a, false),
+        ("player b", &tokens.b, false),
+    ];
+    for (who, token, offered_writes) in callers {
+        let answers = fixture.mcp_answers(token, &requests).await;
+        for (label, (_, body)) in &answers {
+            // The ids sent as arguments may come back (a DM's own input); no sentinel word may.
+            let text = body.to_string().to_lowercase();
+            for secret in fixture.secrets.iter().filter(|s| s.value.starts_with("zq")) {
+                assert!(
+                    !text.contains(&secret.value),
+                    "{who}: {label} carries {}",
+                    secret.value
+                );
+            }
+            let Some(rest) = label.strip_prefix("prompts/get ") else {
+                continue;
+            };
+            let (name, id) = rest.split_once(' ').unwrap();
+            let reference = &answers[&format!("prompts/get no_such_prompt {id}")].1;
+            let is_write_prompt = name == "draft_session_recap" || name == "flesh_out_npc";
+            if name == "no_such_prompt" || (is_write_prompt && !offered_writes) {
+                assert_eq!(body["error"], reference["error"], "{who}: {label}");
+            }
+        }
+        let (_, list) = &answers["prompts/list"];
+        let count = list["result"]["prompts"].as_array().map_or(0, Vec::len);
+        let expected = match who {
+            "dm write" => 3,
+            "dm read-only" => 1,
+            _ => 0,
+        };
+        assert_eq!(count, expected, "{who}: prompts/list");
+    }
+    // Players and minimal tokens are told nothing exists, for every prompt including the read one.
+    for (who, token, _) in &callers[2..] {
+        let answers = fixture.mcp_answers(token, &requests).await;
+        for (label, (_, body)) in &answers {
+            if let Some(rest) = label.strip_prefix("prompts/get ") {
+                let id = rest.rsplit(' ').next().unwrap();
+                assert_eq!(body["error"], reference["error"], "{who}: {label}");
+            }
+        }
+    }
+}

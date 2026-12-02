@@ -3365,6 +3365,8 @@ mod prompts {
         let body = text(&recap);
         assert!(body.contains("NOTES-ZQ") && body.contains("TITLE-ZQ") && body.contains(&page.to_string()));
         assert!(body.contains("via <token name>"));
+        assert!(body.contains("sessionLog") && !body.contains("kind session "));
+        assert!(!body.contains("File the page under"));
     }
 
     #[tokio::test]
