@@ -548,23 +548,27 @@ jobs:
             docker buildx imagetools inspect "$IMAGE:$tag"
           done
 
-      # `latest` is only ever the highest stable version: a tag that a newer one overtook while this
-      # run waited for approval is published, but stays out of the way. Tags only go up
-      # (release-check), so this is the newest tag unless another came in the meantime.
+      # `latest` is only ever the highest stable version that is published: a release that a newer
+      # one overtook while this run waited for approval is published, but stays out of the way. Only
+      # published releases count, never a tag alone: a newer tag whose run failed, was cancelled or
+      # never approved is no release, and would otherwise keep this one from ever becoming the
+      # latest. One publish runs at a time (`release-publish`), so none is published meanwhile.
       - name: Decide whether this is the latest release
         id: latest
         env:
           GH_TOKEN: ${{ github.token }}
         run: |
-          highest=$(gh api --paginate "repos/$GITHUB_REPOSITORY/git/matching-refs/tags/v" --jq '.[].ref' \
-            | sed 's|^refs/tags/||' \
-            | grep -E '^v(0|[1-9][0-9]*)\.(0|[1-9][0-9]*)\.(0|[1-9][0-9]*)$' \
-            | sort -V | tail -n 1)
+          # A failed request fails the step: never guess that nothing is published.
+          releases=$(gh api --paginate "repos/$GITHUB_REPOSITORY/releases?per_page=100" \
+            --jq '.[] | select((.draft | not) and (.prerelease | not)) | .tag_name')
+          published=$(printf '%s\n' "$releases" \
+            | grep -E '^v(0|[1-9][0-9]*)\.(0|[1-9][0-9]*)\.(0|[1-9][0-9]*)$' || true)
+          highest=$(printf '%s\n%s\n' "$published" "$TAG" | grep -v '^$' | sort -V | tail -n 1)
           if [ "$highest" = "$TAG" ]; then
-            echo "$TAG is the highest release tag: it becomes the latest release."
+            echo "$TAG is above every published release: it becomes the latest release."
             echo "latest=true" >> "$GITHUB_OUTPUT"
           else
-            echo "$TAG is not the highest release tag ($highest is): published without becoming the latest."
+            echo "$TAG is below the published release $highest: published without becoming the latest."
             echo "latest=false" >> "$GITHUB_OUTPUT"
           fi
 
