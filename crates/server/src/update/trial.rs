@@ -156,13 +156,18 @@ impl Trial {
         let stored = launch_state::read(&Layout::new(data_dir)).map_err(TrialError::Read)?;
         let pending = pending(&stored, &version)?;
         let deadline = clamped_deadline(pending.deadline_secs, shortest);
+        // The watchdog first: a log that blocks (a stdout nobody reads) must not hold the trial
+        // up before anything can end it.
+        let watchdog = {
+            let version = version.clone();
+            Watchdog::start(deadline, move || expire(&version, deadline))
+        };
         tracing::info!(
             version = %version,
             attempt = pending.attempts,
             deadline_secs = deadline.as_secs(),
             "starting the update on trial; it must confirm before the deadline"
         );
-        let watchdog = Watchdog::start(deadline, move || expire(&version, deadline));
         Ok(Some(Self {
             version: pending.version.clone(),
             from: pending.from.clone(),

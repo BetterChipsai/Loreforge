@@ -257,7 +257,25 @@ fn exec(
     let _ = std::io::stderr().flush();
     let err = command.exec();
     EXEC_FAILED.store(true, Ordering::SeqCst);
+    // Before anything is written: std has put SIGPIPE back to its default for the program it
+    // meant to start, so a stderr whose reader is gone would end this process at the next note.
+    catch_broken_pipes_now();
     err
+}
+
+/// [`catch_broken_pipes`] before `main` has a runtime: on a throwaway one, since the handler
+/// outlives it. When even that fails, nothing else can be done.
+#[cfg(unix)]
+fn catch_broken_pipes_now() {
+    let _ = tokio::runtime::Builder::new_current_thread()
+        .enable_io()
+        .build()
+        .and_then(|runtime| {
+            let entered = runtime.enter();
+            let caught = catch_broken_pipes();
+            drop(entered);
+            caught
+        });
 }
 
 /// The environment of a version the launcher starts (see the module documentation).

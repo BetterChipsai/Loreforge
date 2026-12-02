@@ -555,16 +555,13 @@ impl Drop for InUse {
     }
 }
 
-/// Opens [`IN_USE_FILE`], creating it when missing. Reading is enough to lock it, so a file
-/// another user made (a `loreforge backup` run as root) still works.
+/// Opens [`IN_USE_FILE`], creating it when missing, readable by its owner only like the other lock
+/// files, so no other local user can hold it ([`serve_lock::lock_file_options`]). Reading is
+/// enough to lock it, so a file another user made readable (a `loreforge backup` run as root
+/// before this was so) still works.
 fn open_in_use(data_dir: &Path) -> std::io::Result<File> {
     let path = data_dir.join(IN_USE_FILE);
-    let opened = File::options()
-        .read(true)
-        .write(true)
-        .create(true)
-        .truncate(false)
-        .open(&path);
+    let opened = serve_lock::lock_file_options().open(&path);
     match opened {
         Err(err) if err.kind() == std::io::ErrorKind::PermissionDenied => File::open(&path),
         opened => opened,
@@ -1167,5 +1164,19 @@ mod tests {
             .unwrap()
             .unwrap();
         assert!(held);
+    }
+
+    /// Like `.serve.lock` and `.cli.lock`: no other local user can open it to hold it.
+    #[cfg(unix)]
+    #[test]
+    fn the_backup_lock_is_readable_by_its_owner_only() {
+        use std::os::unix::fs::PermissionsExt;
+        let data_dir = tempfile::tempdir().unwrap();
+        drop(open_in_use(data_dir.path()).unwrap());
+        let mode = std::fs::metadata(data_dir.path().join(IN_USE_FILE))
+            .unwrap()
+            .permissions()
+            .mode();
+        assert_eq!(mode & 0o777, 0o600);
     }
 }

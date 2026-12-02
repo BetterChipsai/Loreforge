@@ -387,10 +387,7 @@ async fn prepare(
         .await
         .map_err(storage)?
         .map_err(|err| storage(format!("{} can't be replaced: {err}", target.display())))?;
-    let staging = tempfile::Builder::new()
-        .prefix(&layout::staging_prefix(&version))
-        .tempdir_in(layout.updates())
-        .map_err(storage)?;
+    let staging = private_tempdir(&layout::staging_prefix(&version), &layout.updates()).map_err(storage)?;
     let download = staging.path().join(DOWNLOAD_FILE);
     let mut file = tokio::fs::File::create(&download).await.map_err(storage)?;
     let total = asset.size;
@@ -548,10 +545,7 @@ async fn test(
             format!("this version couldn't read the database to compare: {err}"),
         )
     })?;
-    let scratch = tempfile::Builder::new()
-        .prefix(layout::PREFLIGHT_PREFIX)
-        .tempdir_in(layout.updates())
-        .map_err(storage)?;
+    let scratch = private_tempdir(layout::PREFLIGHT_PREFIX, &layout.updates()).map_err(storage)?;
     let copy = scratch.path().join(DATABASE_FILE);
     let target = copy
         .to_str()
@@ -564,6 +558,18 @@ async fn test(
     let report = run_preflight(binary, scratch.path(), &copy, version, limit, nice()).await;
     drop(scratch);
     judge(&report?, version, baseline.unreadable)
+}
+
+/// A new directory in `parent` named `prefix` and a random part, which on unix only the server's
+/// user can enter (0700): the staging directory, which becomes the release's and holds its
+/// rollback snapshot, and the preflight's scratch directory hold copies of the database, which
+/// SQLite creates readable by everyone the umask lets (0644).
+fn private_tempdir(prefix: &str, parent: &Path) -> io::Result<tempfile::TempDir> {
+    let mut builder = tempfile::Builder::new();
+    builder.prefix(prefix);
+    #[cfg(unix)]
+    builder.permissions(std::os::unix::fs::PermissionsExt::from_mode(0o700));
+    builder.tempdir_in(parent)
 }
 
 /// `nice`, where there is one: the preflight runs through it.

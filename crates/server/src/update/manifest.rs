@@ -313,7 +313,7 @@ pub enum Invalid {
     Version,
     #[error("`tag` is not \"v\" followed by the version")]
     Tag,
-    #[error("`publishedAt` is negative")]
+    #[error("`publishedAt` is not a time between 1970 and the year 275760")]
     PublishedAt,
     #[error("`notes` are longer than {MAX_NOTES_BYTES} bytes or not plain text")]
     Notes,
@@ -611,12 +611,16 @@ fn json_error(err: serde_json::Error) -> ManifestError {
     .into()
 }
 
+/// The latest time a manifest may name: the last one a JavaScript `Date` holds, which the Updates
+/// page shows it with.
+const MAX_PUBLISHED_AT_MS: i64 = 8_640_000_000_000_000;
+
 fn validate(wire: WireManifest) -> Result<Manifest, Invalid> {
     let version = parse_release_version(&wire.version).ok_or(Invalid::Version)?;
     if wire.tag != format!("v{version}") {
         return Err(Invalid::Tag);
     }
-    if wire.published_at < 0 {
+    if !(0..=MAX_PUBLISHED_AT_MS).contains(&wire.published_at) {
         return Err(Invalid::PublishedAt);
     }
     if wire.notes.len() > MAX_NOTES_BYTES || !is_plain_text(&wire.notes) {
@@ -1503,6 +1507,10 @@ mod tests {
             invalid(&owner, &release)
         };
         assert_eq!(with("publishedAt", json!(-1)), Invalid::PublishedAt);
+        assert_eq!(
+            with("publishedAt", json!(MAX_PUBLISHED_AT_MS + 1)),
+            Invalid::PublishedAt
+        );
         assert!(matches!(with("publishedAt", json!(1.5)), Invalid::Json { .. }));
         for runtime in [
             "",

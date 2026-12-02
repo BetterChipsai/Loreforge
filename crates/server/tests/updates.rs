@@ -1957,6 +1957,14 @@ mod checks {
         let staging = prepared.staging().to_owned();
         let staged = staging.file_name().unwrap().to_str().unwrap().to_owned();
         assert!(staged.starts_with(".staging-9.9.9-"), "{staged}");
+        // Only the server's user enters it: it gets a copy of the database (the snapshot), and
+        // becomes the release's directory.
+        #[cfg(unix)]
+        {
+            use std::os::unix::fs::PermissionsExt;
+            let mode = std::fs::metadata(&staging).unwrap().permissions().mode();
+            assert_eq!(mode & 0o777, 0o700, "{mode:o}");
+        }
         // Commands are kept away from the database from now on.
         assert!(matches!(
             command_lock::try_exclusive(&setup.app.state.config.data_dir),

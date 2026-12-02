@@ -1,6 +1,8 @@
 //! Implementations of the CLI subcommands.
 
 use std::net::{Ipv4Addr, Ipv6Addr, SocketAddr};
+use std::sync::Arc;
+use std::sync::atomic::{AtomicBool, Ordering};
 use std::time::Duration;
 
 use axum::Router;
@@ -412,6 +414,9 @@ fn spawn_housekeeping(state: AppState) {
     tokio::spawn(async move {
         let mut ticker = tokio::time::interval(Duration::from_secs(60));
         let mut ticks: u64 = 0;
+        // The daily check runs on a task of its own, one at a time: its requests to GitHub may
+        // take a minute, and the rest of the housekeeping doesn't wait for them.
+        let checking = Arc::new(AtomicBool::new(false));
         loop {
             tokio::select! {
                 () = state.shutdown.cancelled() => break,
@@ -435,9 +440,16 @@ fn spawn_housekeeping(state: AppState) {
                     Err(err) => tracing::warn!(code = err.code(), "could not purge the trash"),
                 }
             }
-            tokio::select! {
-                () = state.shutdown.cancelled() => break,
-                () = state.updates.daily_tick(now_ms()) => {}
+            if !checking.swap(true, Ordering::AcqRel) {
+                let (updates, shutdown, checking) =
+                    (state.updates.clone(), state.shutdown.clone(), checking.clone());
+                tokio::spawn(async move {
+                    tokio::select! {
+                        () = shutdown.cancelled() => {}
+                        () = updates.daily_tick(now_ms()) => {}
+                    }
+                    checking.store(false, Ordering::Release);
+                });
             }
         }
     });
