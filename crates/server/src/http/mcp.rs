@@ -176,12 +176,19 @@ async fn authenticate(
         tracing::warn!(error = %err, "could not record the use of an agent token");
     }
 
+    // A demoted owner keeps the row's scopes, so fold the role in: write scopes belong to DMs only.
+    let scopes = AgentScopes::from_stored(&token.scopes);
+    let scopes = if scopes.permits_role(role).is_ok() {
+        scopes
+    } else {
+        AgentScopes::read_only()
+    };
     request.extensions_mut().insert(AgentActor {
         token_id: token.id,
         user_id: token.user_id,
         role,
         tool_set,
-        scopes: AgentScopes::from_stored(&token.scopes),
+        scopes,
     });
     Ok(next.run(request).await)
 }

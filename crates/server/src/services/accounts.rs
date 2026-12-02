@@ -13,7 +13,7 @@ use crate::auth::tokens::Token;
 use crate::auth::{AuthSession, session};
 use crate::clock::{datetime, now_ms};
 use crate::http::{ApiError, Reply};
-use crate::repo::{api_tokens, sessions, users};
+use crate::repo::{api_tokens, modules, sessions, users};
 use crate::services::actor::TokenRef;
 
 /// A validated account to create. The password is already hashed, so the caller can hash it
@@ -118,6 +118,9 @@ pub async fn begin_agent_write(
     need: AgentScope,
 ) -> Result<Option<(sqlx::Transaction<'static, sqlx::Sqlite>, TokenRef)>, ApiError> {
     let mut tx = state.db.write().await?;
+    if !modules::agent_access_enabled(&mut *tx).await? {
+        return Ok(None);
+    }
     let Some(live) = api_tokens::find_live_by_id(&mut *tx, actor.token_id, now_ms()).await? else {
         return Ok(None);
     };

@@ -528,6 +528,7 @@ pub async fn record_revision(
             && same_channel
             && now - latest.created_at < COALESCE_MS
         {
+            // The merged revision keeps the name the token had when it was first saved.
             return revisions::replace_snapshot(conn, latest.id, now, &snapshot).await;
         }
     }

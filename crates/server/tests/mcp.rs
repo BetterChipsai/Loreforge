@@ -1873,3 +1873,20 @@ async fn exploring_a_few_hundred_pages_stays_fast() {
     }
     println!("{report}");
 }
+
+#[tokio::test]
+async fn a_demoted_owners_write_token_is_offered_the_player_tool_list() {
+    let w = McpWorld::new().await;
+    let token = mint_scoped(w.app(), &w.world.dm, "full", &["write"]).await;
+    let (_, before) = rpc(w.app(), Some(&token), "tools/list", json!({})).await;
+    // Demoted behind the token's back: the row keeps its scopes, the actor must not.
+    sqlx::query("UPDATE users SET role = 'player' WHERE id = ?")
+        .bind(w.world.dm.id)
+        .execute(&w.world.app.db.writer)
+        .await
+        .unwrap();
+    let (status, after) = rpc(w.app(), Some(&token), "tools/list", json!({})).await;
+    assert_eq!(status, StatusCode::OK);
+    assert!(names(&after).iter().all(|name| !name.contains("write")));
+    assert!(names(&after).len() <= names(&before).len());
+}

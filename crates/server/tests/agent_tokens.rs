@@ -791,3 +791,86 @@ async fn a_live_token_lookup_follows_the_owners_role_and_the_token() {
             .is_none()
     );
 }
+
+async fn scoped_actor(world: &World, id: Uuid) -> loreforge_server::agent::AgentActor {
+    use loreforge_domain::accounts::Role;
+    use loreforge_domain::agents::{AgentScopes, AgentToolSet};
+    loreforge_server::agent::AgentActor {
+        token_id: id,
+        user_id: world.dm.id,
+        role: Role::Dm,
+        tool_set: AgentToolSet::Full,
+        scopes: AgentScopes::read_only(),
+    }
+}
+
+async fn mint_with(world: &World, scopes: Value) -> Uuid {
+    let made = body_json(
+        world
+            .app
+            .post(
+                TOKENS,
+                Some(&world.dm.cookie),
+                json!({"name": "Scribe", "expiresInDays": 30, "toolSet": "full", "scopes": scopes}),
+            )
+            .await,
+    )
+    .await;
+    made["token"]["id"].as_str().unwrap().parse().unwrap()
+}
+
+async fn gate(world: &World, id: Uuid, need: loreforge_domain::agents::AgentScope) -> bool {
+    let actor = scoped_actor(world, id).await;
+    loreforge_server::services::accounts::begin_agent_write(&world.app.state, &actor, need)
+        .await
+        .unwrap()
+        .is_some()
+}
+
+async fn exec(world: &World, sql: &'static str, bind: Uuid) {
+    sqlx::query(sql)
+        .bind(bind)
+        .execute(&world.app.db.writer)
+        .await
+        .unwrap();
+}
+
+#[tokio::test]
+async fn the_agent_write_gate_rechecks_everything_under_the_lock() {
+    use loreforge_domain::agents::AgentScope::{Publish, Write};
+    let world = enabled_world().await;
+    let id = mint_with(&world, json!(["write"])).await;
+    assert!(gate(&world, id, Write).await);
+    // Publish asked of a write-only token, and Write of a read-only one.
+    assert!(!gate(&world, id, Publish).await);
+    let read_only = mint_with(&world, json!([])).await;
+    assert!(!gate(&world, read_only, Write).await);
+    let publisher = mint_with(&world, json!(["publish"])).await;
+    assert!(gate(&world, publisher, Publish).await);
+
+    // The Modules switch off stops a write that was already on its way.
+    assert_eq!(switch(&world, false).await, StatusCode::OK);
+    assert!(!gate(&world, id, Write).await);
+    assert_eq!(switch(&world, true).await, StatusCode::OK);
+    assert!(gate(&world, id, Write).await);
+
+    // Expired.
+    exec(&world, "UPDATE api_tokens SET expires_at = 1 WHERE id = ?", id).await;
+    assert!(!gate(&world, id, Write).await);
+    // Owner demoted (the row survives), then deactivated.
+    exec(
+        &world,
+        "UPDATE users SET role = 'player' WHERE id = ?",
+        world.dm.id,
+    )
+    .await;
+    assert!(!gate(&world, publisher, Write).await);
+    exec(&world, "UPDATE users SET role = 'dm' WHERE id = ?", world.dm.id).await;
+    assert!(gate(&world, publisher, Write).await);
+    exec(&world, "UPDATE users SET active = 0 WHERE id = ?", world.dm.id).await;
+    assert!(!gate(&world, publisher, Write).await);
+    exec(&world, "UPDATE users SET active = 1 WHERE id = ?", world.dm.id).await;
+    // Deleted token row.
+    exec(&world, "DELETE FROM api_tokens WHERE id = ?", publisher).await;
+    assert!(!gate(&world, publisher, Write).await);
+}

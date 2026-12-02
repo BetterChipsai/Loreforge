@@ -82,7 +82,8 @@ async fn one_token_coalesces_with_itself_but_not_with_another() {
     let (world, page) = world_with_page().await;
     let (first, second) = (Uuid::now_v7(), Uuid::now_v7());
     save_as(&world, page, "a1", &agent(&world, "Laptop", first)).await;
-    save_as(&world, page, "a2", &agent(&world, "Laptop", first)).await;
+    // A rename in between does not rewrite the merged revision: it keeps its first name on purpose.
+    save_as(&world, page, "a2", &agent(&world, "Renamed", first)).await;
     // The page's own creation revision, and one for the agent that wrote twice.
     assert_eq!(revisions(&world, page).await.len(), 2);
     save_as(&world, page, "b1", &agent(&world, "Desktop", second)).await;
