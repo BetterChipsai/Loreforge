@@ -3269,3 +3269,133 @@ async fn an_agents_edits_never_merge_into_the_dms_autosaves() {
     assert!(!third.is_error);
     assert_eq!(revision_list(&w, page).await.len(), count + 3);
 }
+
+// ---- prompts (ADR-146) -------------------------------------------------------------------------
+
+mod prompts {
+    use super::*;
+
+    fn prompt_names(list: &Value) -> Vec<String> {
+        list["result"]["prompts"]
+            .as_array()
+            .map(|a| a.iter().map(|p| p["name"].as_str().unwrap().to_owned()).collect())
+            .unwrap_or_default()
+    }
+
+    async fn get(w: &McpWorld, token: &str, name: &str, arguments: Value) -> (StatusCode, Value) {
+        rpc(
+            w.app(),
+            Some(token),
+            "prompts/get",
+            json!({"name": name, "arguments": arguments}),
+        )
+        .await
+    }
+
+    fn text(response: &Value) -> String {
+        response["result"]["messages"][0]["content"]["text"]
+            .as_str()
+            .unwrap_or_else(|| panic!("no prompt text in {response}"))
+            .to_owned()
+    }
+
+    #[tokio::test]
+    async fn the_prompt_list_follows_scope_and_role() {
+        let w = McpWorld::new().await;
+        let writer = w.dm_write().await;
+        let (_, list) = rpc(w.app(), Some(&writer), "prompts/list", json!({})).await;
+        assert_eq!(
+            prompt_names(&list),
+            ["draft_session_recap", "flesh_out_npc", "check_contradictions"]
+        );
+        assert!(list["result"]["prompts"][0]["title"].is_string());
+        // A read-only DM token gets the one read prompt; a player's token gets none.
+        let (_, list) = rpc(w.app(), Some(&w.dm), "prompts/list", json!({})).await;
+        assert_eq!(prompt_names(&list), ["check_contradictions"]);
+        let (_, list) = rpc(w.app(), Some(&w.a), "prompts/list", json!({})).await;
+        assert!(prompt_names(&list).is_empty());
+        let minimal = mint_scoped(w.app(), &w.world.dm, "minimal", &["write"]).await;
+        let (_, list) = rpc(w.app(), Some(&minimal), "prompts/list", json!({})).await;
+        assert!(prompt_names(&list).is_empty());
+        // Authentication is still required.
+        let (status, _) = rpc(w.app(), None, "prompts/list", json!({})).await;
+        assert_eq!(status, StatusCode::UNAUTHORIZED);
+    }
+
+    #[tokio::test]
+    async fn initialize_advertises_prompts() {
+        let w = McpWorld::new().await;
+        let (_, init) = rpc(
+            w.app(),
+            Some(&w.dm),
+            "initialize",
+            json!({"protocolVersion": "2025-06-18", "capabilities": {}, "clientInfo": {"name": "t", "version": "1"}}),
+        )
+        .await;
+        assert!(init["result"]["capabilities"]["prompts"].is_object());
+    }
+
+    #[tokio::test]
+    async fn every_prompt_says_new_content_starts_dm_only() {
+        let w = McpWorld::new().await;
+        let writer = w.dm_write().await;
+        let page = Uuid::now_v7();
+        let cases = [
+            (
+                "draft_session_recap",
+                json!({"notes": "Mira found the vault.", "universeId": page}),
+            ),
+            ("flesh_out_npc", json!({"pageId": page, "guidance": "grim"})),
+            ("check_contradictions", json!({"pageId": page})),
+        ];
+        for (name, arguments) in cases {
+            let (status, response) = get(&w, &writer, name, arguments).await;
+            assert_eq!(status, StatusCode::OK, "{name}");
+            let body = text(&response);
+            assert!(body.contains("DM-only"), "{name}: {body}");
+            assert!(body.contains("cannot") && body.contains("publish"), "{name}");
+        }
+        let (_, recap) = get(
+            &w,
+            &writer,
+            "draft_session_recap",
+            json!({"notes": "NOTES-ZQ", "universeId": page, "title": "TITLE-ZQ"}),
+        )
+        .await;
+        let body = text(&recap);
+        assert!(body.contains("NOTES-ZQ") && body.contains("TITLE-ZQ") && body.contains(&page.to_string()));
+        assert!(body.contains("via <token name>"));
+    }
+
+    #[tokio::test]
+    async fn bad_prompt_requests_are_plain_errors_and_hidden_ones_look_unknown() {
+        let w = McpWorld::new().await;
+        let writer = w.dm_write().await;
+        let (_, missing) = get(&w, &writer, "flesh_out_npc", json!({})).await;
+        assert!(missing["error"]["message"].as_str().unwrap().contains("pageId"));
+        let (_, extra) = get(&w, &writer, "flesh_out_npc", json!({"pageId": "x", "other": "y"})).await;
+        assert!(extra["error"].is_object());
+        // Not offered (read-only token, player token) and nonexistent: byte-identical answers.
+        let (_, none) = get(&w, &writer, "no_such_prompt", json!({})).await;
+        for (token, name) in [
+            (&w.dm, "draft_session_recap"),
+            (&w.a, "check_contradictions"),
+            (&w.a, "draft_session_recap"),
+        ] {
+            let (_, answer) = get(&w, token, name, json!({"pageId": "x"})).await;
+            assert_eq!(answer["error"], none["error"], "{name}");
+        }
+    }
+
+    #[tokio::test]
+    async fn prompts_never_read_the_wiki() {
+        let w = McpWorld::new().await;
+        let c = content(&w).await;
+        let writer = w.dm_write().await;
+        let (_, response) = get(&w, &writer, "check_contradictions", json!({"pageId": c.open})).await;
+        let body = text(&response);
+        for secret in [SECRET_FOR_A, DM_NOTE, HIDDEN_TITLE, OPEN_TEXT, "Open Keep"] {
+            assert!(!body.contains(secret));
+        }
+    }
+}

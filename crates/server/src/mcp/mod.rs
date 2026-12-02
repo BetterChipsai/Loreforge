@@ -10,14 +10,15 @@ use axum::http::request::Parts;
 use loreforge_domain::brand::brand;
 use rmcp::ServerHandler;
 use rmcp::model::{
-    CallToolRequestParams, CallToolResult, ContentBlock, ErrorData, Implementation,
-    ListResourceTemplatesResult, ListResourcesResult, ListToolsResult, PaginatedRequestParams,
+    CallToolRequestParams, CallToolResult, ContentBlock, ErrorData, GetPromptRequestParams,
+    GetPromptResponse, GetPromptResult, Implementation, ListPromptsResult, ListResourceTemplatesResult,
+    ListResourcesResult, ListToolsResult, PaginatedRequestParams, Prompt, PromptArgument, PromptMessage,
     ReadResourceRequestParams, ReadResourceResponse, ReadResourceResult, ResourceContents, ResourceTemplate,
-    ServerCapabilities, ServerConfig, Tool, ToolAnnotations,
+    Role, ServerCapabilities, ServerConfig, Tool, ToolAnnotations,
 };
 use rmcp::service::{RequestContext, RoleServer};
 
-use crate::agent::{self, AgentActor, ToolDef, ToolError};
+use crate::agent::{self, AgentActor, ToolDef, ToolError, prompts};
 use crate::app::AppState;
 
 /// What the model is told about the server.
@@ -92,6 +93,7 @@ impl ServerHandler for LoreforgeMcp {
             ServerCapabilities::builder()
                 .enable_tools()
                 .enable_resources()
+                .enable_prompts()
                 .build(),
         )
         .with_server_info(Implementation::new(product, env!("CARGO_PKG_VERSION")))
@@ -107,6 +109,67 @@ impl ServerHandler for LoreforgeMcp {
         Ok(ListToolsResult::with_all_items(
             agent::tools_for(&actor).map(|def| tool(def, &actor)).collect(),
         ))
+    }
+
+    async fn list_prompts(
+        &self,
+        _request: Option<PaginatedRequestParams>,
+        context: RequestContext<RoleServer>,
+    ) -> Result<ListPromptsResult, ErrorData> {
+        let actor = actor(&context)?;
+        Ok(ListPromptsResult::with_all_items(
+            prompts::prompts_for(&actor)
+                .map(|def| {
+                    let arguments = def
+                        .arguments
+                        .iter()
+                        .map(|a| {
+                            PromptArgument::new(a.name)
+                                .with_description(a.description)
+                                .with_required(a.required)
+                        })
+                        .collect();
+                    let mut prompt = Prompt::new(def.name, Some(def.description), Some(arguments));
+                    prompt.title = Some(def.title.to_owned());
+                    prompt
+                })
+                .collect(),
+        ))
+    }
+
+    async fn get_prompt(
+        &self,
+        request: GetPromptRequestParams,
+        context: RequestContext<RoleServer>,
+    ) -> Result<GetPromptResponse, ErrorData> {
+        let actor = actor(&context)?;
+        let mut arguments = std::collections::BTreeMap::new();
+        for (key, value) in request.arguments.unwrap_or_default() {
+            let serde_json::Value::String(text) = value else {
+                return Err(ErrorData::invalid_params(
+                    format!("The argument {key} must be text."),
+                    None,
+                ));
+            };
+            arguments.insert(key, text);
+        }
+        match prompts::get_prompt(&actor, &request.name, arguments) {
+            Ok(messages) => Ok(GetPromptResult::new(
+                messages
+                    .into_iter()
+                    .map(|(prompt_role, text)| {
+                        let role = match prompt_role {
+                            prompts::PromptRole::User => Role::User,
+                        };
+                        PromptMessage::new_text(role, text)
+                    })
+                    .collect(),
+            )
+            .into()),
+            Err(ToolError::InvalidArgs(message)) => Err(ErrorData::invalid_params(message, None)),
+            // Unknown and not offered look the same.
+            Err(_) => Err(ErrorData::invalid_params("Unknown prompt.", None)),
+        }
     }
 
     async fn list_resources(
