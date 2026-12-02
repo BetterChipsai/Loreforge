@@ -95,6 +95,74 @@ export interface paths {
         patch?: never;
         trace?: never;
     };
+    "/api/v1/admin/updates": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        /**
+         * The running version, whether this server can install updates, the last check of GitHub and the
+         *     newer release it found, and how the last update ended (DM only). Never contacts GitHub.
+         */
+        get: operations["getUpdateStatus"];
+        put?: never;
+        post?: never;
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/api/v1/admin/updates/check": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get?: never;
+        put?: never;
+        /**
+         * Asks GitHub for the latest release and, when it is newer, reads and verifies its signed
+         *     manifest; then answers what is known about updates, as `getUpdateStatus` does (DM only). GitHub
+         *     is asked at most once a minute: a check sooner answers what the last one found. GitHub sees the
+         *     server's address and a `User-Agent` of `Loreforge-updater`, nothing else (ADR-139).
+         */
+        post: operations["checkForUpdates"];
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/api/v1/admin/updates/install": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get?: never;
+        put?: never;
+        /**
+         * Starts installing a newer release (DM only). Before it answers, GitHub is asked as a check asks
+         *     (or a check less than a minute old answers) and the release's signed manifest is verified in
+         *     the server, never taken from what it remembers: it must still be the latest release,
+         *     installable here, with enough free disk space. Then the install runs in the background (`job`
+         *     in the answer, `getUpdateStatus` while it runs): download, check against the signature, a test
+         *     of the new version on a copy of the database, a backup, and a restart into the new version,
+         *     which the server rolls back by itself if it doesn't start (ADR-141). The wiki is offline for
+         *     about a minute during the restart.
+         */
+        post: operations["installUpdate"];
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
     "/api/v1/areas/{id}": {
         parameters: {
             query?: never;
@@ -1648,7 +1716,7 @@ export interface components {
              * @description Stable machine-readable code, e.g. `not_found`. Clients localize by code.
              * @enum {string}
              */
-            code: "not_found" | "method_not_allowed" | "unauthenticated" | "forbidden" | "csrf_rejected" | "invalid_credentials" | "rate_limited" | "busy" | "internal" | "unavailable" | "unsupported_media_type" | "invalid_json" | "invalid_body" | "payload_too_large" | "invalid_username" | "invalid_display_name" | "invalid_password" | "invalid_setup_token" | "already_set_up" | "username_taken" | "wrong_password" | "last_dm" | "user_inactive" | "reset_invalid" | "invite_invalid" | "invalid_title" | "invalid_summary" | "invalid_tag" | "invalid_universe_name" | "rich_text_invalid" | "rich_text_unsafe_link" | "rich_text_too_large" | "version_conflict" | "invalid_parent" | "invalid_universe" | "invalid_home_page" | "unknown_player" | "universe_not_empty" | "restore_widens" | "tag_exists" | "invalid_query" | "invalid_sheet" | "invalid_text" | "invalid_number" | "unknown_option" | "invalid_list" | "invalid_date" | "invalid_relation_page" | "relation_to_self" | "relation_source_kind" | "relation_target_kind" | "relation_target_rule" | "relation_cardinality" | "relation_exists" | "invalid_relation_label" | "invalid_descriptor" | "invalid_attitude" | "invalid_note" | "invalid_image" | "unknown_asset" | "invalid_upload" | "upload_too_large" | "unsupported_image" | "image_too_large" | "image_needs_too_much_memory" | "invalid_map_name" | "invalid_pin_label" | "invalid_base_label" | "invalid_position" | "invalid_opacity" | "invalid_scale" | "invalid_view" | "invalid_shape" | "invalid_depicts" | "invalid_floor" | "invalid_group" | "invalid_link" | "invalid_order" | "invalid_pin_selection" | "invalid_area_selection" | "map_has_no_image" | "unknown_map" | "map_image_too_large" | "map_image_interrupted" | "download_in_progress" | "view_as_not_allowed" | "view_as_invalid" | "view_as_read_only";
+            code: "not_found" | "method_not_allowed" | "unauthenticated" | "forbidden" | "csrf_rejected" | "invalid_credentials" | "rate_limited" | "busy" | "internal" | "unavailable" | "unsupported_media_type" | "invalid_json" | "invalid_body" | "payload_too_large" | "invalid_username" | "invalid_display_name" | "invalid_password" | "invalid_setup_token" | "already_set_up" | "username_taken" | "wrong_password" | "last_dm" | "user_inactive" | "reset_invalid" | "invite_invalid" | "invalid_title" | "invalid_summary" | "invalid_tag" | "invalid_universe_name" | "rich_text_invalid" | "rich_text_unsafe_link" | "rich_text_too_large" | "version_conflict" | "invalid_parent" | "invalid_universe" | "invalid_home_page" | "unknown_player" | "universe_not_empty" | "restore_widens" | "tag_exists" | "invalid_query" | "invalid_sheet" | "invalid_text" | "invalid_number" | "unknown_option" | "invalid_list" | "invalid_date" | "invalid_relation_page" | "relation_to_self" | "relation_source_kind" | "relation_target_kind" | "relation_target_rule" | "relation_cardinality" | "relation_exists" | "invalid_relation_label" | "invalid_descriptor" | "invalid_attitude" | "invalid_note" | "invalid_image" | "unknown_asset" | "invalid_upload" | "upload_too_large" | "unsupported_image" | "image_too_large" | "image_needs_too_much_memory" | "invalid_map_name" | "invalid_pin_label" | "invalid_base_label" | "invalid_position" | "invalid_opacity" | "invalid_scale" | "invalid_view" | "invalid_shape" | "invalid_depicts" | "invalid_floor" | "invalid_group" | "invalid_link" | "invalid_order" | "invalid_pin_selection" | "invalid_area_selection" | "map_has_no_image" | "unknown_map" | "map_image_too_large" | "map_image_interrupted" | "download_in_progress" | "update_checks_off" | "update_unverified" | "update_not_supported" | "update_in_progress" | "update_stale" | "update_restart_needed" | "update_needs_image" | "update_no_space" | "view_as_not_allowed" | "view_as_invalid" | "view_as_read_only";
             /** @description Short English description. Never contains internals. */
             message: string;
             /** @description For validation errors: the request field at fault (camelCase). */
@@ -1845,6 +1913,11 @@ export interface components {
             display: string;
             parts?: null | components["schemas"]["DateParts"];
         };
+        /** @description The release to install. */
+        InstallUpdateRequest: {
+            /** @description The newer release a check found (`available.version`), like `1.2.3`. */
+            version: string;
+        };
         InstanceCounts: {
             /** Format: int64 */
             dms: number;
@@ -1897,6 +1970,8 @@ export interface components {
             sessionTtlDays: number;
             /** @description How many proxies `TRUSTED_PROXIES` names. */
             trustedProxies: number;
+            /** @description `UPDATE_CHECK`: whether and when the server asks GitHub for a newer release (ADR-139). */
+            updateCheck: components["schemas"]["UpdateCheckMode"];
             storage: components["schemas"]["StorageView"];
             counts: components["schemas"]["InstanceCounts"];
         };
@@ -2882,6 +2957,93 @@ export interface components {
             groupId?: string | null;
             audience?: null | components["schemas"]["Audience"];
         };
+        /** @description A newer release, as its signed manifest describes it. */
+        UpdateAvailableView: {
+            version: string;
+            /**
+             * Format: int64
+             * @description Unix ms. Absent when the release's manifest is of a format only a newer image reads.
+             */
+            publishedAt?: number | null;
+            /**
+             * @description Plain text from the signed manifest (line breaks and tabs only), never from GitHub's
+             *     release page.
+             */
+            notes: string;
+            /** @description The release's page on GitHub. */
+            releaseUrl: string;
+            /**
+             * Format: int64
+             * @description The free space in `DATA_DIR` an install needs, in bytes: the download, the binary, copies
+             *     of the database for the test and the rollback, and the backup made first.
+             */
+            requiredFreeBytes: number;
+            /**
+             * Format: int64
+             * @description The free space in `DATA_DIR` now, when it can be told.
+             */
+            freeBytes?: number | null;
+            blockedBy?: null | components["schemas"]["UpdateBlocker"];
+            /** @description With `blockedBy: image`, the release's own explanation of what changed, when it gives one. */
+            imageReason?: string | null;
+        };
+        /**
+         * @description Why a newer release can't be installed in the app.
+         * @enum {string}
+         */
+        UpdateBlocker: "image" | "runtime" | "launcher" | "sourcebooks" | "platform";
+        /**
+         * @description `UPDATE_CHECK`: whether and when the server asks GitHub for a newer release (ADR-139).
+         * @enum {string}
+         */
+        UpdateCheckMode: "off" | "manual" | "daily";
+        /** @enum {string} */
+        UpdateCheckOutcome: "upToDate" | "available" | "unavailable" | "rateLimited" | "unverified";
+        /**
+         * @description Why this server can't install updates in the app.
+         * @enum {string}
+         */
+        UpdateInstallReason: "platform" | "checksOff" | "noKey" | "noexec";
+        /** @description Whether this server can install an update at all, and if not, why. */
+        UpdateInstallView: {
+            supported: boolean;
+            reason?: null | components["schemas"]["UpdateInstallReason"];
+        };
+        /**
+         * @description What an install is doing, in the order it does it.
+         * @enum {string}
+         */
+        UpdateJobStep: "check" | "download" | "verify" | "test" | "backup" | "settle" | "restart";
+        /** @description An install in progress (ADR-141). */
+        UpdateJobView: {
+            /** @description The version being installed. */
+            version: string;
+            step: components["schemas"]["UpdateJobStep"];
+            /**
+             * Format: int64
+             * @description While downloading: the bytes received so far.
+             */
+            doneBytes?: number | null;
+            /**
+             * Format: int64
+             * @description While downloading: the size of the download.
+             */
+            totalBytes?: number | null;
+            /**
+             * Format: int64
+             * @description Unix ms.
+             */
+            startedAt: number;
+        };
+        /** @description When GitHub was last asked, and what came of it. */
+        UpdateLastCheckView: {
+            /**
+             * Format: int64
+             * @description Unix ms.
+             */
+            at: number;
+            outcome: components["schemas"]["UpdateCheckOutcome"];
+        };
         UpdateLayerRequest: {
             name?: string | null;
             audience?: null | components["schemas"]["Audience"];
@@ -2978,6 +3140,39 @@ export interface components {
             notes?: null | components["schemas"]["RelationNotes"];
             audience?: null | components["schemas"]["Audience"];
         };
+        /** @enum {string} */
+        UpdateResultKind: "updated" | "rolledBack" | "failed";
+        /** @description How the last update ended. */
+        UpdateResultView: {
+            kind: components["schemas"]["UpdateResultKind"];
+            /** @description The version the update started from; absent when that isn't known. */
+            from?: string | null;
+            /** @description The version it installed, or tried to. */
+            to: string;
+            /**
+             * Format: int64
+             * @description Unix ms.
+             */
+            at: number;
+            /** @description Why it was rolled back or failed. */
+            reason?: string | null;
+        };
+        /**
+         * @description Updates for the DM (ADR-139): the version that runs, whether an update could be installed here,
+         *     the last check of GitHub and what it found, and how the last update ended.
+         */
+        UpdateStatusView: {
+            /** @description The version that runs. */
+            currentVersion: string;
+            variant: components["schemas"]["UpdateVariant"];
+            /** @description `UPDATE_CHECK`. */
+            checks: components["schemas"]["UpdateCheckMode"];
+            install: components["schemas"]["UpdateInstallView"];
+            lastCheck?: null | components["schemas"]["UpdateLastCheckView"];
+            available?: null | components["schemas"]["UpdateAvailableView"];
+            job?: null | components["schemas"]["UpdateJobView"];
+            lastResult?: null | components["schemas"]["UpdateResultView"];
+        };
         UpdateTagRequest: {
             name?: string | null;
             /** @description Whether players see this tag on the pages they can see. */
@@ -2998,6 +3193,11 @@ export interface components {
             username?: string | null;
             displayName?: string | null;
         };
+        /**
+         * @description The build of Loreforge that runs: without or with the Sourcebooks module.
+         * @enum {string}
+         */
+        UpdateVariant: "base" | "rag";
         /** @description The upload form. */
         UploadAssetForm: {
             /**
@@ -3254,7 +3454,7 @@ export interface operations {
                     "application/json": components["schemas"]["ErrorEnvelope"];
                 };
             };
-            /** @description Another backup or export is being prepared. */
+            /** @description Another backup or export is being prepared (`download_in_progress`), or an update is being installed (`update_in_progress`). */
             409: {
                 headers: {
                     [name: string]: unknown;
@@ -3313,7 +3513,7 @@ export interface operations {
                     "application/json": components["schemas"]["ErrorEnvelope"];
                 };
             };
-            /** @description Another backup or export is being prepared. */
+            /** @description Another backup or export is being prepared (`download_in_progress`), or an update is being installed (`update_in_progress`). */
             409: {
                 headers: {
                     [name: string]: unknown;
@@ -3365,6 +3565,268 @@ export interface operations {
             };
             /** @description Only DMs administer the instance. */
             403: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorEnvelope"];
+                };
+            };
+        };
+    };
+    getUpdateStatus: {
+        parameters: {
+            query?: never;
+            header?: {
+                /** @description DMs only: the id of an active player to view the wiki as. Requests become read-only. */
+                "X-View-As"?: string;
+            };
+            path?: never;
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description What is known about updates. */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["UpdateStatusView"];
+                };
+            };
+            /** @description `X-View-As` was sent by someone who isn't a DM, or doesn't name an active player. */
+            400: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorEnvelope"];
+                };
+            };
+            /** @description Not signed in. */
+            401: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorEnvelope"];
+                };
+            };
+            /** @description Only DMs administer the instance. */
+            403: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorEnvelope"];
+                };
+            };
+        };
+    };
+    checkForUpdates: {
+        parameters: {
+            query?: never;
+            header?: {
+                /** @description DMs only: the id of an active player to view the wiki as. Requests become read-only. */
+                "X-View-As"?: string;
+            };
+            path?: never;
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description Checked; what is known about updates now. */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["UpdateStatusView"];
+                };
+            };
+            /** @description `X-View-As` was sent by someone who isn't a DM, or doesn't name an active player. */
+            400: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorEnvelope"];
+                };
+            };
+            /** @description Not signed in. */
+            401: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorEnvelope"];
+                };
+            };
+            /** @description Only DMs administer the instance. Also: The request did not come from this site (its Origin doesn't match PUBLIC_URL), or a DM viewing as a player tried to change something (view-as is read-only). */
+            403: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorEnvelope"];
+                };
+            };
+            /** @description Update checks are turned off (`UPDATE_CHECK=off`). */
+            409: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorEnvelope"];
+                };
+            };
+            /** @description GitHub refused: too many requests from this server's address. `Retry-After` says when to try again. */
+            429: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorEnvelope"];
+                };
+            };
+            /** @description A newer release was found, but its signed manifest is missing or doesn't verify, so it is not offered. */
+            502: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorEnvelope"];
+                };
+            };
+            /** @description GitHub couldn't be reached, or answered with an error. */
+            503: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorEnvelope"];
+                };
+            };
+        };
+    };
+    installUpdate: {
+        parameters: {
+            query?: never;
+            header?: {
+                /** @description DMs only: the id of an active player to view the wiki as. Requests become read-only. */
+                "X-View-As"?: string;
+            };
+            path?: never;
+            cookie?: never;
+        };
+        requestBody: {
+            content: {
+                "application/json": components["schemas"]["InstallUpdateRequest"];
+            };
+        };
+        responses: {
+            /** @description The install runs; what is known about updates now. */
+            202: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["UpdateStatusView"];
+                };
+            };
+            /** @description The request body is not valid JSON. Also: `X-View-As` was sent by someone who isn't a DM, or doesn't name an active player. */
+            400: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorEnvelope"];
+                };
+            };
+            /** @description Not signed in. */
+            401: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorEnvelope"];
+                };
+            };
+            /** @description Only DMs administer the instance. Also: The request did not come from this site (its Origin doesn't match PUBLIC_URL), or a DM viewing as a player tried to change something (view-as is read-only). */
+            403: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorEnvelope"];
+                };
+            };
+            /** @description Update checks are off (`update_checks_off`), this server can't install updates in the app (`update_not_supported`), an install, backup or export runs (`update_in_progress`, `download_in_progress`), the server isn't running the update it installed last and needs a restart first (`update_restart_needed`), the version is no longer the latest release (`update_stale`), or the release needs a new image (`update_needs_image`). */
+            409: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorEnvelope"];
+                };
+            };
+            /** @description The request body is too large. */
+            413: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorEnvelope"];
+                };
+            };
+            /** @description The request body is not JSON. */
+            415: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorEnvelope"];
+                };
+            };
+            /** @description The body has no valid release version like 1.2.3 (`invalid_body`, with `field` `version` when the version is there but isn't one). */
+            422: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorEnvelope"];
+                };
+            };
+            /** @description GitHub refused: too many requests from this server's address. `Retry-After` says when to try again. */
+            429: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorEnvelope"];
+                };
+            };
+            /** @description The release's signed manifest is missing or doesn't verify. */
+            502: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorEnvelope"];
+                };
+            };
+            /** @description GitHub couldn't be reached, or answered with an error. */
+            503: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorEnvelope"];
+                };
+            };
+            /** @description There isn't enough free disk space in the data directory for the install. */
+            507: {
                 headers: {
                     [name: string]: unknown;
                 };

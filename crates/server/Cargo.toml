@@ -60,6 +60,7 @@ rustls.workspace = true
 webpki-roots.workspace = true
 minisign-verify.workspace = true
 semver.workspace = true
+flate2.workspace = true
 
 [target.'cfg(unix)'.dependencies]
 rustix.workspace = true
@@ -71,6 +72,8 @@ rcgen.workspace = true
 ring.workspace = true
 tempfile.workspace = true
 tower.workspace = true
+# The release tooling: tests/release_tooling.rs checks that a release it makes verifies here.
+xtask = { path = "../../xtask" }
 
 [lints]
 workspace = true

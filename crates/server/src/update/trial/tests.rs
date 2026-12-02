@@ -5,7 +5,8 @@ use std::sync::mpsc;
 
 use super::*;
 use crate::update::launch_state::{RollbackReason, Trial as Pending};
-use crate::update::test_support::{Signer, host, install};
+use crate::update::manifest::{ManifestError, Variant};
+use crate::update::test_support::{Signer, host, install, install_manifest, release, sha256_hex};
 
 fn v(text: &str) -> ReleaseVersion {
     ReleaseVersion::parse(text).unwrap()
@@ -166,9 +167,15 @@ fn confirming_commits_first_then_removes_everything_but_the_new_version() {
     let backups = dir.path().join(backup::BACKUPS_DIR);
     fs::create_dir(&backups).unwrap();
     let product = loreforge_domain::brand::brand().product_name.to_lowercase();
-    for stamp in ["20260101-000000", "20260201-000000", "20260301-000000"] {
+    // Two tries of updates from 1.0.0 (the first failed after its backup), and older ones.
+    for (from, stamp) in [
+        ("0.4.0", "20260101-000000"),
+        ("0.5.0", "20260201-000000"),
+        ("1.0.0", "20260301-000000"),
+        ("1.0.0", "20260302-000000"),
+    ] {
         fs::write(
-            backups.join(format!("{product}-pre-update-0.5.0-{stamp}.tar")),
+            backups.join(format!("{product}-pre-update-{from}-{stamp}.tar")),
             b"",
         )
         .unwrap();
@@ -210,7 +217,7 @@ fn confirming_commits_first_then_removes_everything_but_the_new_version() {
         kept,
         [
             format!("{product}-pre-update-0.5.0-20260201-000000.tar"),
-            format!("{product}-pre-update-0.5.0-20260301-000000.tar"),
+            format!("{product}-pre-update-1.0.0-20260302-000000.tar"),
             "mine.tar".to_owned(),
         ]
     );
@@ -292,6 +299,93 @@ fn a_rollback_is_shown_once_and_the_leftovers_go() {
 }
 
 #[test]
+fn a_status_that_cannot_be_written_stops_none_of_the_tidying() {
+    let signer = Signer::new();
+    let (_dir, layout) = data();
+    leftovers(&layout);
+    let record = RolledBack {
+        version: v("9.9.9"),
+        to: None,
+        at: 77,
+        reason: RollbackReason::DidNotStart,
+    };
+    launch_state::write(
+        &layout,
+        &LaunchState {
+            active: Some(v("0.0.5")),
+            rolled_back: Some(record.clone()),
+            ..LaunchState::default()
+        },
+    )
+    .unwrap();
+    // No file can be renamed over a directory that isn't empty.
+    fs::create_dir_all(layout.status_file().join("in-the-way")).unwrap();
+
+    let done = reconcile(&layout, &image(&signer)).unwrap();
+    assert_eq!(done.rolled_back, None);
+    assert!(
+        done.problems
+            .iter()
+            .any(|problem| problem.contains("rollback of 9.9.9")),
+        "{:?}",
+        done.problems
+    );
+    // The rest went on: the release this image replaces is dropped, the leftovers removed.
+    assert_eq!(done.dropped.map(|dropped| dropped.version), Some(v("0.0.5")));
+    assert_eq!(done.removed.len(), 4, "{:?}", done.removed);
+    // The rollback stays for the next start to record.
+    assert_eq!(
+        state(&layout),
+        LaunchState {
+            rolled_back: Some(record.clone()),
+            ..LaunchState::default()
+        }
+    );
+    fs::remove_dir_all(layout.status_file()).unwrap();
+    assert_eq!(
+        reconcile(&layout, &image(&signer)).unwrap().rolled_back,
+        Some(record)
+    );
+    assert_eq!(state(&layout), LaunchState::default());
+}
+
+#[test]
+fn a_rollback_settles_the_install_that_led_to_it() {
+    let signer = Signer::new();
+    let (_dir, layout) = data();
+    launch_state::write(
+        &layout,
+        &LaunchState {
+            active: None,
+            trial: None,
+            rolled_back: Some(RolledBack {
+                version: v("9.9.9"),
+                to: None,
+                at: 1,
+                reason: RollbackReason::DidNotStart,
+            }),
+        },
+    )
+    .unwrap();
+    let pending = status::Status {
+        pending: Some(status::Pending {
+            version: "9.9.9".to_owned(),
+            from: None,
+            step: loreforge_domain::admin::UpdateJobStep::Restart,
+            started_at: 0,
+        }),
+        ..status::Status::default()
+    };
+    status::write(&layout, &pending).unwrap();
+    let done = reconcile(&layout, &image(&signer)).unwrap();
+    // Shown as the rollback it was, not as an install that was interrupted.
+    assert_eq!(done.job, None);
+    let shown = status::read(&layout);
+    assert_eq!(shown.pending, None);
+    assert_eq!(shown.last_result.unwrap().kind, ResultKind::RolledBack);
+}
+
+#[test]
 fn a_rollback_to_an_installed_version_names_it() {
     let signer = Signer::new();
     let (_dir, layout) = data();
@@ -331,10 +425,108 @@ fn the_image_drops_an_active_release_it_replaces_or_cannot_verify() {
         launch_state::write(&layout, &active(Some(installed))).unwrap();
 
         let done = reconcile(&layout, &image(&signer)).unwrap();
-        assert_eq!(done.dropped, Some(v(installed)), "{installed}");
+        let dropped = done.dropped.clone().unwrap();
+        assert_eq!(dropped.version, v(installed), "{installed}");
+        if tampered {
+            assert_eq!(
+                dropped.why,
+                DropReason::Unverified(DirProblem::BinaryHash),
+                "{installed}"
+            );
+        } else {
+            assert_eq!(dropped.why, DropReason::Replaced, "{installed}");
+        }
         assert_eq!(done.removed, [installed], "{installed}");
         assert_eq!(state(&layout), active(None), "{installed}");
         assert_eq!(names(&layout), ["launch.json"], "{installed}");
+    }
+}
+
+/// A release only another image can start stays active and installed: switching back to that
+/// image (the other variant's, a newer one) starts it again, as the launcher's note says.
+#[test]
+fn the_image_keeps_an_active_release_only_another_image_can_start() {
+    let signer = Signer::new();
+    let stranger = Signer::new();
+    let rag = |ctx: Context| Context {
+        host: Host {
+            variant: Variant::Rag,
+            ..ctx.host
+        },
+        ..ctx
+    };
+    let cases: Vec<(&str, Context, DirProblem)> = vec![
+        (
+            "the other variant's binary",
+            rag(image(&signer)),
+            DirProblem::OtherVariant {
+                installed: Variant::Base,
+                image: Variant::Rag,
+            },
+        ),
+        (
+            "no binary for this variant",
+            rag(image(&signer)),
+            DirProblem::NoAsset,
+        ),
+        (
+            "another runtime",
+            Context {
+                host: Host {
+                    runtime: "debian-forky".to_owned(),
+                    ..host("0.1.0")
+                },
+                ..image(&signer)
+            },
+            DirProblem::Runtime,
+        ),
+        (
+            "an older launcher",
+            Context {
+                host: Host {
+                    launcher_format: 0,
+                    ..host("0.1.0")
+                },
+                ..image(&signer)
+            },
+            DirProblem::LauncherTooOld {
+                required: 1,
+                launcher: 0,
+            },
+        ),
+        (
+            "keys that don't reach it",
+            image(&stranger),
+            DirProblem::Manifest(ManifestError::UntrustedKey),
+        ),
+    ];
+    for (case, ctx, problem) in cases {
+        let (_dir, layout) = data();
+        let mut manifest = release("2.0.0", b"binary");
+        if case == "the other variant's binary" {
+            let rag_binary = b"the rag binary";
+            manifest["assets"]
+                .as_array_mut()
+                .unwrap()
+                .push(serde_json::json!({
+                    "target": "x86_64-linux-gnu",
+                    "variant": "rag",
+                    "file": "loreforge-2.0.0-x86_64-linux-gnu-rag.gz",
+                    "size": 1,
+                    "sha256": "33".repeat(32),
+                    "binarySize": rag_binary.len(),
+                    "binarySha256": sha256_hex(rag_binary),
+                }));
+        }
+        install_manifest(&layout, &signer, "2.0.0", &manifest, b"binary");
+        launch_state::write(&layout, &active(Some("2.0.0"))).unwrap();
+
+        let done = reconcile(&layout, &ctx).unwrap();
+        assert_eq!(done.dropped, None, "{case}");
+        assert_eq!(done.kept, Some((v("2.0.0"), problem)), "{case}");
+        assert!(done.removed.is_empty(), "{case}: {:?}", done.removed);
+        assert_eq!(state(&layout), active(Some("2.0.0")), "{case}");
+        assert!(layout.binary(&v("2.0.0")).is_file(), "{case}");
     }
 }
 
@@ -809,6 +1001,19 @@ fn only_a_release_known_not_to_verify_is_dropped() {
         DirProblem::OtherVersion,
     ] {
         assert!(problem.is_lasting(), "{problem}");
+    }
+    // What is wrong with the release's own files: no image starts it.
+    for problem in [
+        DirProblem::Missing,
+        DirProblem::NotADirectory,
+        DirProblem::FileMissing("loreforge"),
+        DirProblem::NotAFile("loreforge"),
+        DirProblem::BinaryHash,
+        DirProblem::BinarySize,
+        DirProblem::OtherVersion,
+        DirProblem::Manifest(ManifestError::BadSignature),
+    ] {
+        assert!(!problem.depends_on_image(), "{problem}");
     }
     assert!(
         !DirProblem::Read {

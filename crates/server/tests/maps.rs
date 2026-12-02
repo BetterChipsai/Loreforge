@@ -1685,6 +1685,64 @@ async fn superseded_and_deleted_uploads_stop_processing() {
     }
 }
 
+/// A server stopping while it processes an upload (an install's restart, which holds the single
+/// writer for its snapshot and then closes the database, or a plain stop) keeps the upload for
+/// the next start, also when the database no longer answers: it never deletes what the DM sent,
+/// and never swaps in a build that finished after the stop.
+#[tokio::test]
+async fn an_upload_a_stopping_server_cuts_short_is_kept_for_the_next_start() {
+    for writer_held in [true, false] {
+        let world = World::new().await;
+        let universe = world.universe("Aldermoor", everyone()).await;
+        let map = world.map(universe, "Keep", everyone()).await;
+        let state = &world.app.state;
+        // While the test holds the image semaphore, the worker waits on the upload.
+        let permit = state.images.clone().acquire_owned().await.unwrap();
+        let response = world
+            .app
+            .send(upload_to(
+                Method::PUT,
+                &format!("/api/v1/maps/{map}/image"),
+                &world.dm.cookie,
+                "map.png",
+                // Small enough not to be tiled: such a build never looks at the shutdown.
+                &test_map_png(300, 200, 34),
+            ))
+            .await;
+        assert_eq!(response.status(), StatusCode::ACCEPTED);
+        let id: Uuid = body_json(response).await["id"].as_str().unwrap().parse().unwrap();
+        // Time for the worker to take the upload and wait for the semaphore. Were it slower, the
+        // stop would only keep it queued, which the assertions below accept too.
+        tokio::time::sleep(std::time::Duration::from_millis(300)).await;
+
+        // The server stops: with the writer held, as an install's restart holds it for its
+        // snapshot (the attempt can't be counted), or with it free (the build runs, and finishes
+        // after the stop).
+        state.shutdown.cancel();
+        let writer = if writer_held {
+            Some(state.db.writer.acquire().await.unwrap())
+        } else {
+            None
+        };
+        drop(permit);
+        state.map_jobs.wait_idle().await;
+        drop(writer);
+
+        let case = if writer_held { "writer held" } else { "writer free" };
+        assert!(state.map_store.source(id).exists(), "{case}: the upload is kept");
+        let maps_dir = state.config.data_dir.join("maps");
+        assert!(!maps_dir.join(format!("{id}.partial")).exists(), "{case}");
+        assert!(!maps_dir.join(id.to_string()).exists(), "{case}");
+        let (status, attempts): (String, i64) =
+            sqlx::query_as("SELECT status, attempts FROM map_images WHERE id = ?")
+                .bind(id)
+                .fetch_one(&world.app.db.reader)
+                .await
+                .unwrap();
+        assert_eq!((status.as_str(), attempts), ("processing", 0), "{case}");
+    }
+}
+
 fn entries(dir: &std::path::Path) -> Vec<String> {
     let mut names: Vec<String> = std::fs::read_dir(dir)
         .unwrap()

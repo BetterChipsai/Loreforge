@@ -449,6 +449,26 @@ impl DirProblem {
     pub fn is_lasting(&self) -> bool {
         !matches!(self, Self::Read { .. })
     }
+
+    /// Whether the problem lies with the image that checked the release rather than with the
+    /// release's own files: its binary is the other variant's, the image's launcher or runtime is
+    /// another, it lists no binary for the image's platform and variant, or the image's keys or
+    /// manifest format don't reach it. Another image starts it as it is, so nothing that runs
+    /// under this one removes it.
+    pub fn depends_on_image(&self) -> bool {
+        matches!(
+            self,
+            Self::OtherVariant { .. }
+                | Self::LauncherTooOld { .. }
+                | Self::Runtime
+                | Self::NoAsset
+                | Self::Manifest(
+                    ManifestError::NoReleaseKey
+                        | ManifestError::UntrustedKey
+                        | ManifestError::UnsupportedFormat { .. }
+                )
+        )
+    }
 }
 
 /// Checks the release installed for `version`, as the launcher must before it starts it:
@@ -478,8 +498,28 @@ pub fn verify_release(
     roots: &TrustRoots,
     host: &Host,
 ) -> Result<(VerifiedManifest, VerifiedBinary), DirProblem> {
-    let dir = layout.version_dir(version);
-    match fs::symlink_metadata(&dir) {
+    verify_dir(&layout.version_dir(version), version, roots, host)
+}
+
+/// [`verify_installed`] for a release not installed yet, in `dir`: the install checks its
+/// download this way before it renames it into place, so it commits only what the launcher will
+/// start.
+pub fn verify_staged(
+    dir: &Path,
+    version: &ReleaseVersion,
+    roots: &TrustRoots,
+    host: &Host,
+) -> Result<VerifiedManifest, DirProblem> {
+    verify_dir(dir, version, roots, host).map(|(verified, _)| verified)
+}
+
+fn verify_dir(
+    dir: &Path,
+    version: &ReleaseVersion,
+    roots: &TrustRoots,
+    host: &Host,
+) -> Result<(VerifiedManifest, VerifiedBinary), DirProblem> {
+    match fs::symlink_metadata(dir) {
         Err(err) if err.kind() == io::ErrorKind::NotFound => return Err(DirProblem::Missing),
         Err(err) => {
             return Err(DirProblem::Read {
@@ -520,7 +560,7 @@ pub fn verify_release(
         .ok_or(DirProblem::NoAsset)?;
     let binary = match check_binary(&dir.join(BINARY_FILE), asset) {
         Err(problem @ (DirProblem::BinarySize | DirProblem::BinaryHash)) => {
-            return Err(other_variant(&dir, release, host).unwrap_or(problem));
+            return Err(other_variant(dir, release, host).unwrap_or(problem));
         }
         checked => checked?,
     };

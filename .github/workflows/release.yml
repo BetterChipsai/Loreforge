@@ -1,0 +1,594 @@
+name: Release
+
+# A version tag `vX.Y.Z` on main becomes a signed release with its images (ADR-140, ADR-142):
+#
+#   check    may this tag be released? (`cargo xtask release-check`, against GitHub's latest
+#            published release); it also builds the release tooling `publish` runs
+#   ci       the whole definition of done on the tagged commit (ci.yml)
+#   build    per platform and build: the binary from the Dockerfile's `artifact` stage, and the
+#            runtime image pushed by digest, whose binary must be the very same bytes
+#   publish  after the owner's approval: each binary taken from its image again, manifest,
+#            signature and verification, a draft release, the image tags, then the release goes
+#            public
+#
+# Nothing is tagged or published before `publish`, which waits for everything else and for the
+# owner, and the release stays a draft until its files and images are all in place. `build`
+# pushes its images by digest only, before that: once the package is public, anyone can pull such
+# an untagged image by its digest, also from a run that failed or was never approved, but nothing
+# names it, and no release lists or signs it.
+#
+# No job that builds what is released uses a cache, and `publish` trusts nothing another job of
+# the run hands it by name alone. Artifacts belong to the whole run, and ci.yml's jobs run far more
+# code (dev-dependencies, browsers, tools, and target/ restored from main's cache), which could
+# replace one. So `publish` runs the release tooling only when its SHA-256 is the one `check` put
+# out (a job's outputs are its own), and takes each binary it signs out of the image `build`
+# pushed: an image whose labels name this commit, this version, its target and build, of the
+# right architecture, and whose binary must also be the artifact `build` uploaded, byte for byte.
+# In this run only `build` can push (packages: write), but GHCR can't limit pushes to a workflow,
+# ref or environment: any workflow of this repository that asks for packages: write, on any
+# branch, and anyone with write access and a token can push to the package too (ADR-143). So the
+# manifest the release key signs lists each image's digest beside its binary (`image`), and
+# operators who pin or check an image go by that digest, never by a tag.
+#
+# Every action is pinned to a full commit SHA, with the release it is in the comment (see ci.yml).
+# No step writes a `${{ }}` expression into a script: values reach scripts as environment
+# variables, so a tag name can't become shell code.
+
+on:
+  push:
+    tags: ['v*.*.*']
+
+# No permission by default: each job names what it needs, and nothing more.
+permissions: {}
+
+# One run per tag, never cancelled half way: a half-published release is worse than a late one.
+concurrency:
+  group: release-${{ github.ref }}
+  cancel-in-progress: false
+
+defaults:
+  run:
+    # `bash -eo pipefail`: a failing command fails the step, also inside a pipe.
+    shell: bash
+
+env:
+  CARGO_TERM_COLOR: always
+  CARGO_INCREMENTAL: 0
+  # The pushed tag, e.g. v0.2.0. Every job checks its form before using it.
+  TAG: ${{ github.ref_name }}
+  # OCI repository names are lower case.
+  IMAGE: ghcr.io/betterchipsai/loreforge
+
+jobs:
+  check:
+    name: Release check
+    # Releases come from the project's repository only: a fork has neither the release key nor the
+    # image repository, and its tags must not start builds that can only fail.
+    if: github.repository == 'BetterChipsai/Loreforge'
+    runs-on: ubuntu-24.04
+    timeout-minutes: 20
+    permissions:
+      contents: read # the repository: its history, tags, main and its published releases
+    outputs:
+      # The release installs run (GitHub's latest published one), empty before the first.
+      since: ${{ steps.check.outputs.since }}
+      # The SHA-256 of the release tooling `publish` runs: only this job can set it. The tooling
+      # reads the repository at the path it was built in, which `publish` checks out to as well.
+      tooling-sha256: ${{ steps.tooling.outputs.sha256 }}
+      tooling-workspace: ${{ steps.tooling.outputs.workspace }}
+    steps:
+      # The checkout fails when the tag no longer names the commit that was pushed (moved after the
+      # push), in this job and in every later one.
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          # Every tag, origin/main and the whole history: release-check compares with the previous
+          # tag, wants the commit on main, and checks every commit's emails.
+          fetch-depth: 0
+          # Nothing here pushes: keep the token out of the checkout.
+          persist-credentials: false
+
+      - name: Install Rust toolchain
+        uses: dtolnay/rust-toolchain@df2a88e9fe4098bad09cb42c3dec7187f15861fc # master, 2026-11-14
+        with:
+          toolchain: 1.98.1
+          components: rustfmt, clippy
+
+      # Built here, where no secret is: `publish` runs this very binary, and no build script,
+      # proc-macro or Rust toolchain runs in the job that holds the release key.
+      - name: Build the release tooling
+        id: tooling
+        run: |
+          cargo build --locked --package xtask
+          sha256=$(sha256sum target/debug/xtask | cut -d ' ' -f 1)
+          echo "sha256=$sha256" >> "$GITHUB_OUTPUT"
+          echo "workspace=$GITHUB_WORKSPACE" >> "$GITHUB_OUTPUT"
+          echo "Release tooling: $sha256"
+
+      # Versions, tag order, main, the release keys, the CHANGELOG entry and its `Update:` marker
+      # against the release installs run (GitHub's latest published release, which a tag that
+      # failed or was never approved isn't), and commit and tag emails. It reports every problem
+      # before failing.
+      - name: Release check
+        id: check
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: |
+          status=0
+          latest=$(gh api "repos/$GITHUB_REPOSITORY/releases/latest" --jq .tag_name 2>&1) || status=$?
+          since=()
+          if [ "$status" -eq 0 ]; then
+            if [[ ! "$latest" =~ ^v(0|[1-9][0-9]*)\.(0|[1-9][0-9]*)\.(0|[1-9][0-9]*)$ ]]; then
+              echo "::error::GitHub's latest release is not a release tag like v1.2.3"
+              exit 1
+            fi
+            if [ "$latest" = "$TAG" ]; then
+              echo "::error::$TAG is already published. Release a new version instead."
+              exit 1
+            fi
+            echo "Installs run $latest, GitHub's latest published release."
+            since=(--since "$latest")
+            echo "since=$latest" >> "$GITHUB_OUTPUT"
+          elif [[ "$latest" == *"HTTP 404"* ]]; then
+            echo "No release is published yet."
+          else
+            echo "$latest" >&2
+            echo "::error::could not ask GitHub for its latest release"
+            exit 1
+          fi
+          ./target/debug/xtask release-check "$TAG" "${since[@]}"
+
+      - name: Keep the release tooling for publish
+        uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
+        with:
+          name: release-tooling
+          path: target/debug/xtask
+          if-no-files-found: error
+          retention-days: 30
+
+  ci:
+    name: CI
+    needs: check
+    permissions:
+      contents: read # all ci.yml asks for
+    uses: ./.github/workflows/ci.yml
+
+  build:
+    name: Build (${{ matrix.platform.target }}, ${{ matrix.variant.name }})
+    # Runs beside `ci`, not after it: nothing it makes is public or tagged until `publish`, which
+    # waits for both.
+    needs: check
+    strategy:
+      fail-fast: true
+      matrix:
+        # Native runners: each binary is built on its own architecture, in the image's Debian, as
+        # the image is.
+        platform:
+          - runner: ubuntu-24.04
+            target: x86_64-linux-gnu
+            docker: linux/amd64
+            machine: x86_64
+          - runner: ubuntu-24.04-arm
+            target: aarch64-linux-gnu
+            docker: linux/arm64
+            machine: aarch64
+        # LOREFORGE_FEATURES is the only switch between the builds (Dockerfile).
+        variant:
+          - name: base
+            features: ''
+          - name: rag
+            features: rag
+    runs-on: ${{ matrix.platform.runner }}
+    timeout-minutes: 120
+    permissions:
+      contents: read # check out the repository
+      packages: write # push the runtime image to ghcr.io, by digest only: `publish` tags it
+    env:
+      TARGET: ${{ matrix.platform.target }}
+      PLATFORM: ${{ matrix.platform.docker }}
+      MACHINE: ${{ matrix.platform.machine }}
+      VARIANT: ${{ matrix.variant.name }}
+      FEATURES: ${{ matrix.variant.features }}
+    steps:
+      # A hosted runner starts with about 14 GB free; the Rust release build needs a good part.
+      - name: Free disk space
+        run: |
+          sudo rm -rf /usr/share/dotnet /usr/local/lib/android /opt/ghc /opt/hostedtoolcache/CodeQL /usr/local/share/boost
+          docker image prune --all --force > /dev/null
+          df -h /
+
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+
+      - name: Check the tag and the machine
+        run: |
+          if [[ ! "$TAG" =~ ^v(0|[1-9][0-9]*)\.(0|[1-9][0-9]*)\.(0|[1-9][0-9]*)$ ]]; then
+            echo "::error::$TAG is not a release tag like v1.2.3"
+            exit 1
+          fi
+          echo "VERSION=${TAG#v}" >> "$GITHUB_ENV"
+          # No emulation: a binary built for another architecture would not be the image's.
+          if [ "$(uname -m)" != "$MACHINE" ]; then
+            echo "::error::this runner is $(uname -m), not $MACHINE"
+            exit 1
+          fi
+          # Everything this job writes goes to RUNNER_TEMP: a file in the checkout would change the
+          # Docker build context, and the image would no longer be built from the same inputs.
+          mkdir -p "$RUNNER_TEMP/release/leg"
+
+      # BuildKit in a container: it can push by digest, and keeps one cache for both builds below,
+      # so the image's build stage is the one the artifact came from. Its image is pinned by digest
+      # like the actions, and the Dockerfile pins its syntax and build images the same way.
+      - name: Set up Docker Buildx
+        run: |
+          docker buildx create --name loreforge-release --driver docker-container \
+            --driver-opt "image=moby/buildkit:v0.35.1@sha256:baf6138eb8c37644800c7c913fba051e840ebb9ba13eaf92d92ef9a1712d0b4c" \
+            --bootstrap --use
+
+      - name: Build the binary
+        run: |
+          docker buildx build \
+            --platform "$PLATFORM" \
+            --build-arg "LOREFORGE_FEATURES=$FEATURES" \
+            --target artifact \
+            --output "type=local,dest=$RUNNER_TEMP/artifact" \
+            .
+          # The name `cargo xtask release-manifest` reads.
+          install -m 0755 "$RUNNER_TEMP/artifact/loreforge" "$RUNNER_TEMP/release/leg/loreforge-$TARGET-$VARIANT"
+          sha256sum "$RUNNER_TEMP/release/leg/loreforge-$TARGET-$VARIANT"
+
+      - name: Log in to ghcr.io
+        env:
+          REGISTRY_TOKEN: ${{ github.token }}
+        run: printf '%s' "$REGISTRY_TOKEN" | docker login ghcr.io --username "$GITHUB_ACTOR" --password-stdin
+
+      # Pushed by digest, without a tag: until `publish` names it, nobody pulls it by accident.
+      # No provenance or SBOM attestations: each digest is then one image for one platform, which
+      # `publish` joins into the multi-platform images; what installs trust is the signed manifest.
+      # The labels bind the image to this run's commit, version, target and build: `publish`
+      # checks them before it signs the binary inside. Labels change the image's configuration
+      # only, never the runtime stage.
+      - name: Build and push the image
+        run: |
+          docker buildx build \
+            --platform "$PLATFORM" \
+            --build-arg "LOREFORGE_FEATURES=$FEATURES" \
+            --target runtime \
+            --label "org.opencontainers.image.source=$GITHUB_SERVER_URL/$GITHUB_REPOSITORY" \
+            --label "org.opencontainers.image.version=$VERSION" \
+            --label "org.opencontainers.image.revision=$GITHUB_SHA" \
+            --label "io.github.betterchipsai.loreforge.build=$TARGET-$VARIANT" \
+            --provenance=false \
+            --sbom=false \
+            --metadata-file "$RUNNER_TEMP/image.json" \
+            --output "type=image,name=$IMAGE,push-by-digest=true,name-canonical=true,push=true" \
+            .
+          digest=$(jq -r '."containerimage.digest"' "$RUNNER_TEMP/image.json")
+          if [[ ! "$digest" =~ ^sha256:[0-9a-f]{64}$ ]]; then
+            echo "::error::the build reported no image digest"
+            exit 1
+          fi
+          echo "DIGEST=$digest" >> "$GITHUB_ENV"
+          echo "Pushed $IMAGE@$digest"
+
+      # The release's binary must be the one the image runs: installs from the release and from the
+      # image then run the same bytes. Taken from the registry, so it is what users pull. The image
+      # is pushed before this check: one that fails it stays untagged, and the job fails.
+      - name: Compare the image's binary with the artifact
+        run: |
+          docker pull --quiet --platform "$PLATFORM" "$IMAGE@$DIGEST"
+          container=$(docker create --platform "$PLATFORM" "$IMAGE@$DIGEST")
+          docker cp "$container:/usr/local/bin/loreforge" "$RUNNER_TEMP/from-image"
+          docker rm "$container" > /dev/null
+          sha256sum "$RUNNER_TEMP/from-image"
+          cmp "$RUNNER_TEMP/release/leg/loreforge-$TARGET-$VARIANT" "$RUNNER_TEMP/from-image"
+          printf '%s\n' "$DIGEST" > "$RUNNER_TEMP/release/leg/digest"
+
+      # The binary and the image digest, kept 30 days: the approval `publish` waits for may take
+      # that long. A re-run of this job replaces both together.
+      - name: Keep the binary and the image digest for publish
+        uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
+        with:
+          name: release-${{ matrix.platform.target }}-${{ matrix.variant.name }}
+          path: ${{ runner.temp }}/release/leg/
+          if-no-files-found: error
+          retention-days: 30
+          overwrite: true
+
+      - name: Log out of ghcr.io
+        if: always()
+        run: docker logout ghcr.io
+
+  publish:
+    name: Publish
+    needs: [check, ci, build]
+    runs-on: ubuntu-24.04
+    timeout-minutes: 30
+    # The protected environment: the owner approves each run (required reviewer, `v*` tags only),
+    # and only jobs in it can read its secrets RELEASE_KEY and RELEASE_KEY_PASSWORD (ADR-142).
+    environment:
+      name: release
+      url: ${{ github.server_url }}/${{ github.repository }}/releases/tag/${{ github.ref_name }}
+    # One publish at a time across tags, so two never decide `latest` at once. GitHub cancels a
+    # waiting publish when a newer one queues behind it; that run can be re-run.
+    concurrency:
+      group: release-publish
+      cancel-in-progress: false
+    permissions:
+      contents: write # create the draft release, upload its files and publish it
+      packages: write # tag the images `build` pushed by digest
+    env:
+      # Set by `check`, which nothing else in the run can change.
+      SINCE: ${{ needs.check.outputs.since }}
+      TOOLING_SHA256: ${{ needs.check.outputs.tooling-sha256 }}
+      TOOLING_WORKSPACE: ${{ needs.check.outputs.tooling-workspace }}
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          # The tags: release-verify also checks the release with the keys of the one installs run.
+          fetch-depth: 0
+          persist-credentials: false
+
+      - name: Check the tag
+        run: |
+          if [[ ! "$TAG" =~ ^v(0|[1-9][0-9]*)\.(0|[1-9][0-9]*)\.(0|[1-9][0-9]*)$ ]]; then
+            echo "::error::$TAG is not a release tag like v1.2.3"
+            exit 1
+          fi
+          echo "VERSION=${TAG#v}" >> "$GITHUB_ENV"
+
+      # Built by `check`, which holds no secret: no build script, proc-macro or Rust toolchain runs
+      # in this job. The environment's secrets reach the runner when the job starts, so that is
+      # what keeps third-party build code away from them; the tooling's own code still runs with
+      # the key, since it signs. It reads the repository from the checkout, at the same path as in
+      # `check`.
+      - name: Fetch the release tooling
+        uses: actions/download-artifact@9000827ccba6bdab643e8b6fd33ac0654aef8333 # v8.0.2
+        with:
+          name: release-tooling
+          path: ${{ runner.temp }}/tooling
+
+      - name: Check the release tooling
+        run: |
+          if [[ ! "$TOOLING_SHA256" =~ ^[0-9a-f]{64}$ ]]; then
+            echo "::error::check put out no SHA-256 for the release tooling"
+            exit 1
+          fi
+          echo "$TOOLING_SHA256  $RUNNER_TEMP/tooling/xtask" | sha256sum --check --strict
+          if [ "$TOOLING_WORKSPACE" != "$GITHUB_WORKSPACE" ]; then
+            echo "::error::the release tooling was built in $TOOLING_WORKSPACE, and reads the repository there, but this checkout is $GITHUB_WORKSPACE"
+            exit 1
+          fi
+          chmod 0755 "$RUNNER_TEMP/tooling/xtask"
+          echo "XTASK=$RUNNER_TEMP/tooling/xtask" >> "$GITHUB_ENV"
+
+      # A published release is final (immutable, once immutable releases are on): it is never made
+      # again, since its files and images would no longer match. A draft is only left by an earlier
+      # attempt of this job, which is made again from this run's files.
+      - name: Refuse a published release, drop an earlier draft
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: |
+          status=0
+          answer=$(gh api "repos/$GITHUB_REPOSITORY/releases/tags/$TAG" --jq .html_url 2>&1) || status=$?
+          if [ "$status" -eq 0 ]; then
+            echo "::error::$TAG is already published ($answer). Release a new version instead. If only the :latest image tags failed to move, move them by hand (docker buildx imagetools create --tag ...:latest ...:$VERSION)."
+            exit 1
+          fi
+          if [[ "$answer" != *"HTTP 404"* ]]; then
+            echo "$answer" >&2
+            echo "::error::could not ask GitHub whether $TAG is published"
+            exit 1
+          fi
+          drafts=$(gh api --paginate "repos/$GITHUB_REPOSITORY/releases?per_page=100" \
+            --jq '.[] | select(.draft) | "\(.id) \(.tag_name)"' | awk -v tag="$TAG" '$2 == tag { print $1 }')
+          for id in $drafts; do
+            echo "Deleting draft release $id of $TAG, left by an earlier attempt."
+            gh api --method DELETE "repos/$GITHUB_REPOSITORY/releases/$id"
+          done
+
+      # Each build's artifact by its exact name, into a folder of its own.
+      - name: Fetch x86_64-linux-gnu base
+        uses: actions/download-artifact@9000827ccba6bdab643e8b6fd33ac0654aef8333 # v8.0.2
+        with:
+          name: release-x86_64-linux-gnu-base
+          path: ${{ runner.temp }}/release/legs/x86_64-linux-gnu-base
+
+      - name: Fetch x86_64-linux-gnu rag
+        uses: actions/download-artifact@9000827ccba6bdab643e8b6fd33ac0654aef8333 # v8.0.2
+        with:
+          name: release-x86_64-linux-gnu-rag
+          path: ${{ runner.temp }}/release/legs/x86_64-linux-gnu-rag
+
+      - name: Fetch aarch64-linux-gnu base
+        uses: actions/download-artifact@9000827ccba6bdab643e8b6fd33ac0654aef8333 # v8.0.2
+        with:
+          name: release-aarch64-linux-gnu-base
+          path: ${{ runner.temp }}/release/legs/aarch64-linux-gnu-base
+
+      - name: Fetch aarch64-linux-gnu rag
+        uses: actions/download-artifact@9000827ccba6bdab643e8b6fd33ac0654aef8333 # v8.0.2
+        with:
+          name: release-aarch64-linux-gnu-rag
+          path: ${{ runner.temp }}/release/legs/aarch64-linux-gnu-rag
+
+      - name: Log in to ghcr.io
+        env:
+          REGISTRY_TOKEN: ${{ github.token }}
+        run: printf '%s' "$REGISTRY_TOKEN" | docker login ghcr.io --username "$GITHUB_ACTOR" --password-stdin
+
+      # What is signed comes out of the registry: for each build, the image `build` pushed (its
+      # labels name this commit, this version, the target and build; its architecture is the
+      # target's), and its binary, which must also be the artifact `build` uploaded.
+      - name: Take each binary from its image
+        run: |
+          mkdir -p "$RUNNER_TEMP/release/binaries" "$RUNNER_TEMP/release/digests"
+          for target in x86_64-linux-gnu aarch64-linux-gnu; do
+            case "$target" in
+              x86_64-linux-gnu) arch=amd64 ;;
+              aarch64-linux-gnu) arch=arm64 ;;
+            esac
+            for variant in base rag; do
+              build="$target-$variant"
+              leg="$RUNNER_TEMP/release/legs/$build"
+              digest=$(cat "$leg/digest")
+              if [[ ! "$digest" =~ ^sha256:[0-9a-f]{64}$ ]]; then
+                echo "::error::no image digest for $build"
+                exit 1
+              fi
+              docker pull --quiet --platform "linux/$arch" "$IMAGE@$digest"
+              docker image inspect "$IMAGE@$digest" > "$RUNNER_TEMP/image.json"
+              found=$(jq -r '.[0] | [.Os, .Architecture,
+                (.Config.Labels["org.opencontainers.image.revision"] // ""),
+                (.Config.Labels["org.opencontainers.image.version"] // ""),
+                (.Config.Labels["io.github.betterchipsai.loreforge.build"] // "")] | join(" ")' \
+                "$RUNNER_TEMP/image.json")
+              expected="linux $arch $GITHUB_SHA $VERSION $build"
+              if [ "$found" != "$expected" ]; then
+                echo "::error::$IMAGE@$digest is not the $build image of $GITHUB_SHA: $found"
+                exit 1
+              fi
+              binary="$RUNNER_TEMP/release/binaries/loreforge-$build"
+              container=$(docker create --platform "linux/$arch" "$IMAGE@$digest")
+              docker cp "$container:/usr/local/bin/loreforge" "$binary"
+              docker rm "$container" > /dev/null
+              cmp "$leg/loreforge-$build" "$binary"
+              sha256sum "$binary"
+              printf '%s\n' "$digest" > "$RUNNER_TEMP/release/digests/$build"
+            done
+          done
+
+      # The four binaries gzipped, loreforge-release.json (the version, notes and marker from
+      # CHANGELOG.md; runtime, launcher format and Sourcebooks contract from the sources; and each
+      # binary's image digest, checked above, so the signature covers the images too), notes.txt
+      # and SHA256SUMS. It refuses a version that isn't the repository's.
+      - name: Write the release's files
+        run: |
+          "$XTASK" release-manifest \
+            --version "$VERSION" \
+            --artifacts "$RUNNER_TEMP/release/binaries" \
+            --images "$RUNNER_TEMP/release/digests" \
+            --notes-from CHANGELOG.md \
+            --out "$RUNNER_TEMP/release/files"
+
+      # The key exists only for this step, in a file only this user can read; the next step removes
+      # it whatever happens. Both secrets are masked in the log.
+      - name: Sign
+        env:
+          RELEASE_KEY: ${{ secrets.RELEASE_KEY }}
+          RELEASE_KEY_PASSWORD: ${{ secrets.RELEASE_KEY_PASSWORD }}
+        run: |
+          if [ -z "$RELEASE_KEY" ] || [ -z "$RELEASE_KEY_PASSWORD" ]; then
+            echo "::error::The release environment lacks the secret RELEASE_KEY or RELEASE_KEY_PASSWORD. The owner creates the key with 'cargo xtask release-keygen', which prints both (ADR-142)."
+            exit 1
+          fi
+          umask 077
+          printf '%s\n' "$RELEASE_KEY" > "$RUNNER_TEMP/release.key"
+          # The password comes from RELEASE_KEY_PASSWORD; stdin is closed so nothing waits for one.
+          "$XTASK" release-sign --dir "$RUNNER_TEMP/release/files" --key "$RUNNER_TEMP/release.key" < /dev/null
+
+      - name: Remove the key
+        if: always()
+        run: rm -f "$RUNNER_TEMP/release.key"
+
+      # As installs will check it: both signatures against the committed TRUSTED_KEYS (and the keys
+      # they endorse), and against those of the release installs run now; every file in
+      # SHA256SUMS, each binary against the manifest.
+      - name: Verify
+        run: |
+          since=()
+          if [ -n "$SINCE" ]; then since=(--since "$SINCE"); fi
+          "$XTASK" release-verify --dir "$RUNNER_TEMP/release/files" "${since[@]}"
+          ls -l "$RUNNER_TEMP/release/files"
+          cat "$RUNNER_TEMP/release/files/SHA256SUMS"
+
+      # A draft: invisible to installs (they ask for the latest published release) until every
+      # file and image is in place. --verify-tag: never create the tag, it must exist.
+      - name: Create the draft release
+        env:
+          GH_TOKEN: ${{ github.token }}
+          GH_REPO: ${{ github.repository }}
+        run: |
+          product=$(jq -r '.productName' brand.json)
+          if [ -z "$product" ] || [ "$product" = null ]; then
+            echo "::error::brand.json has no productName"
+            exit 1
+          fi
+          gh release create "$TAG" \
+            --draft \
+            --verify-tag \
+            --title "$product $VERSION" \
+            --notes-file "$RUNNER_TEMP/release/files/notes.txt" \
+            "$RUNNER_TEMP"/release/files/*
+
+      # X.Y.Z and X.Y.Z-rag, each for amd64 and arm64, from the digests checked above.
+      - name: Tag the images
+        run: |
+          declare -A digests
+          for target in x86_64-linux-gnu aarch64-linux-gnu; do
+            for variant in base rag; do
+              value=$(cat "$RUNNER_TEMP/release/digests/$target-$variant")
+              if [[ ! "$value" =~ ^sha256:[0-9a-f]{64}$ ]]; then
+                echo "::error::no image digest for $target $variant"
+                exit 1
+              fi
+              digests[$target-$variant]=$value
+            done
+          done
+          for variant in base rag; do
+            tag=$VERSION
+            if [ "$variant" = rag ]; then tag=$VERSION-rag; fi
+            docker buildx imagetools create \
+              --tag "$IMAGE:$tag" \
+              --annotation "index:org.opencontainers.image.source=$GITHUB_SERVER_URL/$GITHUB_REPOSITORY" \
+              --annotation "index:org.opencontainers.image.version=$VERSION" \
+              --annotation "index:org.opencontainers.image.revision=$GITHUB_SHA" \
+              "$IMAGE@${digests[x86_64-linux-gnu-$variant]}" \
+              "$IMAGE@${digests[aarch64-linux-gnu-$variant]}"
+            docker buildx imagetools inspect "$IMAGE:$tag"
+          done
+
+      # `latest` is only ever the highest stable version that is published: a release that a newer
+      # one overtook while this run waited for approval is published, but stays out of the way. Only
+      # published releases count, never a tag alone: a newer tag whose run failed, was cancelled or
+      # never approved is no release, and would otherwise keep this one from ever becoming the
+      # latest. One publish runs at a time (`release-publish`), so none is published meanwhile.
+      - name: Decide whether this is the latest release
+        id: latest
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: |
+          # A failed request fails the step: never guess that nothing is published.
+          releases=$(gh api --paginate "repos/$GITHUB_REPOSITORY/releases?per_page=100" \
+            --jq '.[] | select((.draft | not) and (.prerelease | not)) | .tag_name')
+          published=$(printf '%s\n' "$releases" \
+            | grep -E '^v(0|[1-9][0-9]*)\.(0|[1-9][0-9]*)\.(0|[1-9][0-9]*)$' || true)
+          highest=$(printf '%s\n%s\n' "$published" "$TAG" | grep -v '^$' | sort -V | tail -n 1)
+          if [ "$highest" = "$TAG" ]; then
+            echo "$TAG is above every published release: it becomes the latest release."
+            echo "latest=true" >> "$GITHUB_OUTPUT"
+          else
+            echo "$TAG is below the published release $highest: published without becoming the latest."
+            echo "latest=false" >> "$GITHUB_OUTPUT"
+          fi
+
+      # Installs see the release from here on. --latest is always given: publishing a draft would
+      # otherwise make it the latest by default.
+      - name: Publish the release
+        env:
+          GH_TOKEN: ${{ github.token }}
+          GH_REPO: ${{ github.repository }}
+          LATEST: ${{ steps.latest.outputs.latest }}
+        run: gh release edit "$TAG" --draft=false --latest="$LATEST"
+
+      - name: Move the latest image tags
+        if: steps.latest.outputs.latest == 'true'
+        run: |
+          docker buildx imagetools create --tag "$IMAGE:latest" "$IMAGE:$VERSION"
+          docker buildx imagetools create --tag "$IMAGE:latest-rag" "$IMAGE:$VERSION-rag"
+          docker buildx imagetools inspect "$IMAGE:latest"
+          docker buildx imagetools inspect "$IMAGE:latest-rag"
+
+      - name: Log out of ghcr.io
+        if: always()
+        run: docker logout ghcr.io

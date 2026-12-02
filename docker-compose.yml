@@ -1,7 +1,15 @@
-# Loreforge with Docker Compose.
+# Loreforge with Docker Compose: the published image (ADR-142).
 #
-#   docker compose up --build              # http://localhost:8080
+#   docker compose up -d                   # http://localhost:8080
 #   docker compose --profile tls up -d     # adds Caddy with automatic HTTPS for LOREFORGE_DOMAIN
+#   docker compose pull && docker compose up -d   # a new image (Admin -> Updates installs most
+#                                                 # releases in the app instead)
+#
+# LOREFORGE_TAG picks the release: `latest` (the default) or a version such as 0.2.0. To build
+# Loreforge from this checkout instead, add docker-compose.build.yml:
+#   docker compose -f docker-compose.yml -f docker-compose.build.yml up -d --build
+# That is also the way while no release is published yet: the pull then fails with "denied" or
+# "manifest unknown".
 #
 # For the TLS profile, set in a .env file next to this one:
 #   LOREFORGE_DOMAIN=wiki.example.com
@@ -10,20 +18,24 @@
 #   LOREFORGE_PORT=127.0.0.1:8080          # keep the plain-http port off the network
 #
 # Optional Sourcebooks module (DM-only D&D library assistant, ADR-133; see the README). In .env:
-#   LOREFORGE_FEATURES=rag                 # compile the module into the Loreforge image
+#   LOREFORGE_FEATURES=rag                 # the Loreforge image with the module (the -rag tags)
 #   RAG_URL=http://rag:8000
 #   RAG_TOKEN=<64 random hex characters>   # the same secret for Loreforge and the service
-# then `docker compose --profile rag up -d --build`. Add
-# `-f docker-compose.yml -f modules/dnd-rag/compose.gpu.yml` for an NVIDIA GPU.
-# Without these settings nothing below the rag profile is built or started.
+#   LOREFORGE_TAG=X.Y.Z                    # the release you check out below, not `latest`
+# then `docker compose --profile rag up -d --build`. No image of the service is published: it is
+# built from modules/dnd-rag in this checkout, so check out the release you run (`git checkout
+# vX.Y.Z`) before you build it, and pin Loreforge to that release: the two must speak one
+# contract, and `latest-rag` would move on without the service. Add
+# `-f docker-compose.yml -f modules/dnd-rag/compose.gpu.yml` for an NVIDIA GPU. Without these
+# settings nothing below the rag profile is built or started.
 
 services:
   loreforge:
-    build:
-      context: .
-      args:
-        LOREFORGE_FEATURES: ${LOREFORGE_FEATURES:-}
-    image: loreforge:latest
+    # `latest`, `0.2.0`, `latest-rag`, `0.2.0-rag`: LOREFORGE_FEATURES is empty or `rag`, and any
+    # other value names a tag that doesn't exist, so nothing starts.
+    image: ghcr.io/betterchipsai/loreforge:${LOREFORGE_TAG:-latest}${LOREFORGE_FEATURES:+-${LOREFORGE_FEATURES}}
+    # Updates installed in the app need it too: a new version that fails exits, Docker starts the
+    # container again, and the launcher tries it again or, out of attempts, rolls it back (ADR-141).
     restart: unless-stopped
     # On SIGTERM requests in flight get up to 10 s, then closing up to 10 s more. Docker's default
     # of 10 s would kill the server in the middle of that.
@@ -37,7 +49,9 @@ services:
       MAX_MAP_UPLOAD_MB: ${MAX_MAP_UPLOAD_MB:-200}
       SESSION_TTL_DAYS: ${SESSION_TTL_DAYS:-30}
       RUST_LOG: ${RUST_LOG:-info}
-      # Read only by an image built with LOREFORGE_FEATURES=rag.
+      # manual | daily | off: whether the server may ask GitHub for a newer release.
+      UPDATE_CHECK: ${UPDATE_CHECK:-manual}
+      # Read only by an image with Sourcebooks (LOREFORGE_FEATURES=rag).
       RAG_URL: ${RAG_URL:-}
       RAG_TOKEN: ${RAG_TOKEN:-}
       RAG_MAX_UPLOAD_MB: ${RAG_MAX_UPLOAD_MB:-1536}
@@ -71,6 +85,7 @@ services:
 
   # The Sourcebooks service (modules/dnd-rag). It publishes no port and has no route out: only
   # Loreforge reaches it, over rag-gateway, with RAG_TOKEN. It refuses to start without the token.
+  # Built from this checkout under a local name, since no image of it is published.
   rag:
     profiles: ["rag"]
     build:

@@ -106,16 +106,19 @@ export default defineConfig([
       'e2e/**/*.ts',
       'e2e-perf/**/*.ts',
       'e2e-rag/**/*.ts',
+      'e2e-updates/**/*.ts',
       'playwright.config.ts',
       'playwright.perf.config.ts',
       'playwright.rag.config.ts',
+      'playwright.updates.config.ts',
       'vite.config.ts',
     ],
     languageOptions: { globals: globals.node },
   },
   {
-    // The fake RAG service of the Sourcebooks end-to-end tests: plain Node, no TypeScript.
-    files: ['e2e-rag/**/*.mjs'],
+    // The fakes of the end-to-end tests (the RAG service, GitHub's releases): plain Node, no
+    // TypeScript.
+    files: ['e2e-rag/**/*.mjs', 'e2e-updates/**/*.mjs'],
     extends: [js.configs.recommended],
     languageOptions: { globals: globals.node },
   },

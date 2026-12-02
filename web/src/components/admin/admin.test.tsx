@@ -29,6 +29,7 @@ const instance: Instance = {
   maxMapUploadMb: 200,
   sessionTtlDays: 30,
   trustedProxies: 1,
+  updateCheck: 'manual',
   storage: { databaseBytes: 5 * 1024 * 1024, assetsBytes: 1536, mapsBytes: 3 * 1024 ** 3 },
   counts: { dms: 1, players: 4, deactivated: 1, universes: 2, pages: 120, maps: 3, assets: 40 },
 }
@@ -59,6 +60,9 @@ describe('the settings page', () => {
     expect(fact('Largest map upload (MAX_MAP_UPLOAD_MB)')).toBe('200 MB')
     expect(fact('Stay signed in without visiting (SESSION_TTL_DAYS)')).toBe('30 days')
     expect(fact('Trusted proxies (TRUSTED_PROXIES)')).toBe('1 address or network')
+    expect(fact('Update checks (UPDATE_CHECK)')).toBe(
+      'Manual. Loreforge asks GitHub only when a DM chooses Check for updates.',
+    )
     expect(fact('Maps and tiles')).toBe('3 GB')
     expect(fact('Total')).toBe('3 GB')
     expect(fact('Active players')).toBe('4')
@@ -77,6 +81,22 @@ describe('the settings page', () => {
       await screen.findByText('Off. Serve the wiki over HTTPS before players use it over the internet.'),
     ).toBeInTheDocument()
     expect(fact('Trusted proxies (TRUSTED_PROXIES)')).toBe('None')
+  })
+
+  it.each([
+    ['off', 'Off. Loreforge never contacts GitHub.'],
+    [
+      'daily',
+      'Daily. Loreforge also asks GitHub once a day by itself and shows DMs when a new release is out.',
+    ],
+  ] as const)('explains UPDATE_CHECK=%s', async (updateCheck, text) => {
+    GET.mockResolvedValue({
+      data: { ...instance, updateCheck },
+      response: { ok: true, status: 200 } as Response,
+    })
+    render(wrap(<SettingsPage />))
+    await screen.findByText('https://wiki.example.com')
+    expect(fact('Update checks (UPDATE_CHECK)')).toBe(text)
   })
 
   it('says what went wrong when the facts cannot be loaded', async () => {

@@ -29,7 +29,7 @@ use std::fmt;
 
 use base64::prelude::*;
 use semver::Version;
-use serde::{Deserialize, Deserializer};
+use serde::{Deserialize, Deserializer, Serialize};
 
 use super::keys::{KeyId, ReleaseKey, TrustRoots};
 use super::launcher::{ENV_LAUNCHED, ENV_LAUNCHER_FORMAT, is_launched};
@@ -228,6 +228,24 @@ impl Manifest {
             .iter()
             .find(|asset| asset.target == target && asset.variant == variant)
     }
+
+    /// The manifest's fields as the manifest writes them, without what only authenticates it
+    /// (`format`, `formatVersion`, `keyEndorsements`): how the server remembers a release it has
+    /// verified (`updates/status.json`), to show it again later.
+    pub fn to_stored(&self) -> serde_json::Value {
+        serde_json::to_value(WireManifest::from(self)).expect("a manifest serializes")
+    }
+
+    /// Reads back what [`Manifest::to_stored`] wrote, validated as a manifest is. It is not
+    /// authenticated again: only for showing a release verified before. Installing one takes a
+    /// [`VerifiedManifest`].
+    pub fn from_stored(value: serde_json::Value) -> Result<Self, Invalid> {
+        let wire: WireManifest = serde_json::from_value(value).map_err(|err| Invalid::Json {
+            line: err.line(),
+            column: err.column(),
+        })?;
+        validate(wire)
+    }
 }
 
 /// A manifest whose signature verified with a trusted key, and whose fields are valid.
@@ -267,12 +285,17 @@ pub enum ManifestError {
     BadSignature,
     #[error("the release signature's trusted comment does not name this release")]
     TrustedComment,
-    /// A manifest format this version can't read: the release needs a newer image.
+    /// A manifest format this version can't read: the release needs a newer image. Authentic,
+    /// and signed for `signed_version` (the trusted comment's, not yet read as a version), which
+    /// whoever acts on it must match against the release it was fetched for.
     #[error(
         "the release manifest has format version {format_version}, but this version reads only \
          format {FORMAT_VERSION}: the release needs a newer image"
     )]
-    UnsupportedFormat { format_version: u64 },
+    UnsupportedFormat {
+        format_version: u64,
+        signed_version: String,
+    },
     #[error("the release manifest is invalid: {0}")]
     Invalid(#[from] Invalid),
 }
@@ -290,7 +313,7 @@ pub enum Invalid {
     Version,
     #[error("`tag` is not \"v\" followed by the version")]
     Tag,
-    #[error("`publishedAt` is negative")]
+    #[error("`publishedAt` is not a time between 1970 and the year 275760")]
     PublishedAt,
     #[error("`notes` are longer than {MAX_NOTES_BYTES} bytes or not plain text")]
     Notes,
@@ -368,6 +391,7 @@ pub fn verify(
     if envelope.format_version != FORMAT_VERSION {
         return Err(ManifestError::UnsupportedFormat {
             format_version: envelope.format_version,
+            signed_version: signed_version.to_owned(),
         });
     }
     let wire: WireManifest = serde_json::from_slice(manifest).map_err(json_error)?;
@@ -462,7 +486,12 @@ pub enum Blocked {
 /// newer, an image required for this variant, another runtime, a newer launcher needed, another
 /// Sourcebooks contract (`rag` only), no binary for this target and variant.
 pub fn installability<'a>(release: &'a VerifiedManifest, host: &Host) -> Result<&'a Asset, Blocked> {
-    let manifest = &release.manifest;
+    shown_installability(&release.manifest, host)
+}
+
+/// [`installability`] for a release verified before and remembered ([`Manifest::from_stored`]), to
+/// show whether it could be installed. Installing takes a [`VerifiedManifest`].
+pub fn shown_installability<'a>(manifest: &'a Manifest, host: &Host) -> Result<&'a Asset, Blocked> {
     if manifest.version.cmp_precedence(&host.current) != Ordering::Greater {
         return Err(Blocked::NotNewer);
     }
@@ -503,7 +532,7 @@ struct Endorsement {
 }
 
 /// Format 1, as signed. Unknown fields are ignored.
-#[derive(Deserialize)]
+#[derive(Serialize, Deserialize)]
 #[serde(rename_all = "camelCase")]
 struct WireManifest {
     version: String,
@@ -518,7 +547,7 @@ struct WireManifest {
 }
 
 /// Both variants must be present; `null` means "installable in the app".
-#[derive(Deserialize)]
+#[derive(Serialize, Deserialize)]
 struct WireImageRequired {
     #[serde(deserialize_with = "nullable")]
     base: Option<String>,
@@ -526,7 +555,7 @@ struct WireImageRequired {
     rag: Option<String>,
 }
 
-#[derive(Deserialize)]
+#[derive(Serialize, Deserialize)]
 #[serde(rename_all = "camelCase")]
 struct WireAsset {
     target: String,
@@ -536,6 +565,37 @@ struct WireAsset {
     sha256: String,
     binary_size: u64,
     binary_sha256: String,
+}
+
+impl From<&Manifest> for WireManifest {
+    fn from(manifest: &Manifest) -> Self {
+        Self {
+            version: manifest.version.to_string(),
+            tag: manifest.tag.clone(),
+            published_at: manifest.published_at,
+            notes: manifest.notes.clone(),
+            runtime: manifest.runtime.clone(),
+            requires_launcher: manifest.requires_launcher,
+            sourcebooks_contract: manifest.sourcebooks_contract,
+            image_required: WireImageRequired {
+                base: manifest.image_required.base.clone(),
+                rag: manifest.image_required.rag.clone(),
+            },
+            assets: manifest
+                .assets
+                .iter()
+                .map(|asset| WireAsset {
+                    target: asset.target.name().to_owned(),
+                    variant: asset.variant.name().to_owned(),
+                    file: asset.file.clone(),
+                    size: asset.size,
+                    sha256: asset.sha256.to_string(),
+                    binary_size: asset.binary_size,
+                    binary_sha256: asset.binary_sha256.to_string(),
+                })
+                .collect(),
+        }
+    }
 }
 
 /// A required field that may be `null` (a plain `Option` field may also be left out).
@@ -551,12 +611,16 @@ fn json_error(err: serde_json::Error) -> ManifestError {
     .into()
 }
 
+/// The latest time a manifest may name: the last one a JavaScript `Date` holds, which the Updates
+/// page shows it with.
+const MAX_PUBLISHED_AT_MS: i64 = 8_640_000_000_000_000;
+
 fn validate(wire: WireManifest) -> Result<Manifest, Invalid> {
     let version = parse_release_version(&wire.version).ok_or(Invalid::Version)?;
     if wire.tag != format!("v{version}") {
         return Err(Invalid::Tag);
     }
-    if wire.published_at < 0 {
+    if !(0..=MAX_PUBLISHED_AT_MS).contains(&wire.published_at) {
         return Err(Invalid::PublishedAt);
     }
     if wire.notes.len() > MAX_NOTES_BYTES || !is_plain_text(&wire.notes) {
@@ -934,6 +998,44 @@ mod tests {
     }
 
     #[test]
+    fn a_verified_manifest_is_remembered_as_it_reads() {
+        let owner = Signer::new();
+        let mut release = manifest("1.2.3");
+        release["imageRequired"]["rag"] = json!("The Sourcebooks service changed.");
+        let verified = check(&owner, &release, &[&owner]).unwrap();
+        let stored = verified.manifest().to_stored();
+        for envelope in ["format", "formatVersion", "keyEndorsements", "product", "future"] {
+            assert!(stored.get(envelope).is_none(), "{envelope}");
+        }
+        assert_eq!(
+            stored["imageRequired"],
+            json!({"base": null, "rag": "The Sourcebooks service changed."})
+        );
+        assert_eq!(stored["assets"][0]["sha256"], json!(hex(0)));
+        let read = Manifest::from_stored(stored.clone()).unwrap();
+        assert_eq!(&read, verified.manifest());
+        let x86 = Some(Target::X86_64LinuxGnu);
+        assert_eq!(
+            shown_installability(&read, &host("1.2.2", x86, Variant::Base)).map(|asset| asset.size),
+            installability(&verified, &host("1.2.2", x86, Variant::Base)).map(|asset| asset.size),
+        );
+        assert_eq!(
+            shown_installability(&read, &host("1.2.2", x86, Variant::Rag)),
+            Err(Blocked::ImageRequired(
+                "The Sourcebooks service changed.".to_owned()
+            ))
+        );
+        // What was stored is validated again as it is read back.
+        let mut tampered = stored;
+        tampered["notes"] = json!("bell\u{7}");
+        assert_eq!(Manifest::from_stored(tampered), Err(Invalid::Notes));
+        assert!(matches!(
+            Manifest::from_stored(json!({"version": "1.2.3"})),
+            Err(Invalid::Json { .. })
+        ));
+    }
+
+    #[test]
     fn the_last_line_break_of_a_signature_is_optional() {
         let owner = Signer::new();
         let (bytes, signature) = signed(&owner, &manifest("1.2.3"));
@@ -1275,15 +1377,15 @@ mod tests {
             "keyEndorsements": [],
         });
         let (bytes, signature) = signed_as(&owner, &future, "loreforge-release 2.0.0");
+        let unsupported = ManifestError::UnsupportedFormat {
+            format_version: 2,
+            signed_version: "2.0.0".to_owned(),
+        };
         assert_eq!(
             verify(&bytes, &signature, &roots(&[&owner])),
-            Err(ManifestError::UnsupportedFormat { format_version: 2 })
+            Err(unsupported.clone())
         );
-        assert!(
-            ManifestError::UnsupportedFormat { format_version: 2 }
-                .to_string()
-                .contains("newer image")
-        );
+        assert!(unsupported.to_string().contains("newer image"));
         // Unsigned, it is only an unverified file.
         let stranger = Signer::new();
         let (bytes, signature) = signed_as(&stranger, &future, "loreforge-release 2.0.0");
@@ -1295,7 +1397,10 @@ mod tests {
         zero["formatVersion"] = json!(0);
         assert_eq!(
             check(&owner, &zero, &[&owner]),
-            Err(ManifestError::UnsupportedFormat { format_version: 0 })
+            Err(ManifestError::UnsupportedFormat {
+                format_version: 0,
+                signed_version: "1.2.3".to_owned()
+            })
         );
     }
 
@@ -1402,6 +1507,10 @@ mod tests {
             invalid(&owner, &release)
         };
         assert_eq!(with("publishedAt", json!(-1)), Invalid::PublishedAt);
+        assert_eq!(
+            with("publishedAt", json!(MAX_PUBLISHED_AT_MS + 1)),
+            Invalid::PublishedAt
+        );
         assert!(matches!(with("publishedAt", json!(1.5)), Invalid::Json { .. }));
         for runtime in [
             "",

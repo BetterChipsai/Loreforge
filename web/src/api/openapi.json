@@ -6,7 +6,7 @@
     "license": {
       "name": "AGPL-3.0-or-later"
     },
-    "version": "0.1.0"
+    "version": "0.2.0"
   },
   "paths": {
     "/api/v1/account": {
@@ -294,7 +294,7 @@
             }
           },
           "409": {
-            "description": "Another backup or export is being prepared.",
+            "description": "Another backup or export is being prepared (`download_in_progress`), or an update is being installed (`update_in_progress`).",
             "content": {
               "application/json": {
                 "schema": {
@@ -372,7 +372,7 @@
             }
           },
           "409": {
-            "description": "Another backup or export is being prepared.",
+            "description": "Another backup or export is being prepared (`download_in_progress`), or an update is being installed (`update_in_progress`).",
             "content": {
               "application/json": {
                 "schema": {
@@ -441,6 +441,340 @@
           },
           "403": {
             "description": "Only DMs administer the instance.",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorEnvelope"
+                }
+              }
+            }
+          }
+        },
+        "security": [
+          {
+            "session": []
+          }
+        ]
+      }
+    },
+    "/api/v1/admin/updates": {
+      "get": {
+        "tags": [
+          "admin"
+        ],
+        "summary": "The running version, whether this server can install updates, the last check of GitHub and the\nnewer release it found, and how the last update ended (DM only). Never contacts GitHub.",
+        "operationId": "getUpdateStatus",
+        "parameters": [
+          {
+            "name": "X-View-As",
+            "in": "header",
+            "description": "DMs only: the id of an active player to view the wiki as. Requests become read-only.",
+            "required": false,
+            "schema": {
+              "type": "string",
+              "format": "uuid"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "description": "What is known about updates.",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/UpdateStatusView"
+                }
+              }
+            }
+          },
+          "400": {
+            "description": "`X-View-As` was sent by someone who isn't a DM, or doesn't name an active player.",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorEnvelope"
+                }
+              }
+            }
+          },
+          "401": {
+            "description": "Not signed in.",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorEnvelope"
+                }
+              }
+            }
+          },
+          "403": {
+            "description": "Only DMs administer the instance.",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorEnvelope"
+                }
+              }
+            }
+          }
+        },
+        "security": [
+          {
+            "session": []
+          }
+        ]
+      }
+    },
+    "/api/v1/admin/updates/check": {
+      "post": {
+        "tags": [
+          "admin"
+        ],
+        "summary": "Asks GitHub for the latest release and, when it is newer, reads and verifies its signed\nmanifest; then answers what is known about updates, as `getUpdateStatus` does (DM only). GitHub\nis asked at most once a minute: a check sooner answers what the last one found. GitHub sees the\nserver's address and a `User-Agent` of `Loreforge-updater`, nothing else (ADR-139).",
+        "operationId": "checkForUpdates",
+        "parameters": [
+          {
+            "name": "X-View-As",
+            "in": "header",
+            "description": "DMs only: the id of an active player to view the wiki as. Requests become read-only.",
+            "required": false,
+            "schema": {
+              "type": "string",
+              "format": "uuid"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "description": "Checked; what is known about updates now.",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/UpdateStatusView"
+                }
+              }
+            }
+          },
+          "400": {
+            "description": "`X-View-As` was sent by someone who isn't a DM, or doesn't name an active player.",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorEnvelope"
+                }
+              }
+            }
+          },
+          "401": {
+            "description": "Not signed in.",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorEnvelope"
+                }
+              }
+            }
+          },
+          "403": {
+            "description": "Only DMs administer the instance. Also: The request did not come from this site (its Origin doesn't match PUBLIC_URL), or a DM viewing as a player tried to change something (view-as is read-only).",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorEnvelope"
+                }
+              }
+            }
+          },
+          "409": {
+            "description": "Update checks are turned off (`UPDATE_CHECK=off`).",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorEnvelope"
+                }
+              }
+            }
+          },
+          "429": {
+            "description": "GitHub refused: too many requests from this server's address. `Retry-After` says when to try again.",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorEnvelope"
+                }
+              }
+            }
+          },
+          "502": {
+            "description": "A newer release was found, but its signed manifest is missing or doesn't verify, so it is not offered.",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorEnvelope"
+                }
+              }
+            }
+          },
+          "503": {
+            "description": "GitHub couldn't be reached, or answered with an error.",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorEnvelope"
+                }
+              }
+            }
+          }
+        },
+        "security": [
+          {
+            "session": []
+          }
+        ]
+      }
+    },
+    "/api/v1/admin/updates/install": {
+      "post": {
+        "tags": [
+          "admin"
+        ],
+        "summary": "Starts installing a newer release (DM only). Before it answers, GitHub is asked as a check asks\n(or a check less than a minute old answers) and the release's signed manifest is verified in\nthe server, never taken from what it remembers: it must still be the latest release,\ninstallable here, with enough free disk space. Then the install runs in the background (`job`\nin the answer, `getUpdateStatus` while it runs): download, check against the signature, a test\nof the new version on a copy of the database, a backup, and a restart into the new version,\nwhich the server rolls back by itself if it doesn't start (ADR-141). The wiki is offline for\nabout a minute during the restart.",
+        "operationId": "installUpdate",
+        "parameters": [
+          {
+            "name": "X-View-As",
+            "in": "header",
+            "description": "DMs only: the id of an active player to view the wiki as. Requests become read-only.",
+            "required": false,
+            "schema": {
+              "type": "string",
+              "format": "uuid"
+            }
+          }
+        ],
+        "requestBody": {
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/InstallUpdateRequest"
+              }
+            }
+          },
+          "required": true
+        },
+        "responses": {
+          "202": {
+            "description": "The install runs; what is known about updates now.",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/UpdateStatusView"
+                }
+              }
+            }
+          },
+          "400": {
+            "description": "The request body is not valid JSON. Also: `X-View-As` was sent by someone who isn't a DM, or doesn't name an active player.",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorEnvelope"
+                }
+              }
+            }
+          },
+          "401": {
+            "description": "Not signed in.",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorEnvelope"
+                }
+              }
+            }
+          },
+          "403": {
+            "description": "Only DMs administer the instance. Also: The request did not come from this site (its Origin doesn't match PUBLIC_URL), or a DM viewing as a player tried to change something (view-as is read-only).",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorEnvelope"
+                }
+              }
+            }
+          },
+          "409": {
+            "description": "Update checks are off (`update_checks_off`), this server can't install updates in the app (`update_not_supported`), an install, backup or export runs (`update_in_progress`, `download_in_progress`), the server isn't running the update it installed last and needs a restart first (`update_restart_needed`), the version is no longer the latest release (`update_stale`), or the release needs a new image (`update_needs_image`).",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorEnvelope"
+                }
+              }
+            }
+          },
+          "413": {
+            "description": "The request body is too large.",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorEnvelope"
+                }
+              }
+            }
+          },
+          "415": {
+            "description": "The request body is not JSON.",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorEnvelope"
+                }
+              }
+            }
+          },
+          "422": {
+            "description": "The body has no valid release version like 1.2.3 (`invalid_body`, with `field` `version` when the version is there but isn't one).",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorEnvelope"
+                }
+              }
+            }
+          },
+          "429": {
+            "description": "GitHub refused: too many requests from this server's address. `Retry-After` says when to try again.",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorEnvelope"
+                }
+              }
+            }
+          },
+          "502": {
+            "description": "The release's signed manifest is missing or doesn't verify.",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorEnvelope"
+                }
+              }
+            }
+          },
+          "503": {
+            "description": "GitHub couldn't be reached, or answered with an error.",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorEnvelope"
+                }
+              }
+            }
+          },
+          "507": {
+            "description": "There isn't enough free disk space in the data directory for the install.",
             "content": {
               "application/json": {
                 "schema": {
@@ -9546,6 +9880,14 @@
               "map_image_too_large",
               "map_image_interrupted",
               "download_in_progress",
+              "update_checks_off",
+              "update_unverified",
+              "update_not_supported",
+              "update_in_progress",
+              "update_stale",
+              "update_restart_needed",
+              "update_needs_image",
+              "update_no_space",
               "view_as_not_allowed",
               "view_as_invalid",
               "view_as_read_only"
@@ -10034,6 +10376,20 @@
         },
         "additionalProperties": false
       },
+      "InstallUpdateRequest": {
+        "type": "object",
+        "description": "The release to install.",
+        "required": [
+          "version"
+        ],
+        "properties": {
+          "version": {
+            "type": "string",
+            "description": "The newer release a check found (`available.version`), like `1.2.3`."
+          }
+        },
+        "additionalProperties": false
+      },
       "InstanceCounts": {
         "type": "object",
         "required": [
@@ -10097,6 +10453,7 @@
           "maxMapUploadMb",
           "sessionTtlDays",
           "trustedProxies",
+          "updateCheck",
           "storage",
           "counts"
         ],
@@ -10139,6 +10496,10 @@
             "type": "integer",
             "description": "How many proxies `TRUSTED_PROXIES` names.",
             "minimum": 0
+          },
+          "updateCheck": {
+            "$ref": "#/components/schemas/UpdateCheckMode",
+            "description": "`UPDATE_CHECK`: whether and when the server asks GitHub for a newer release (ADR-139)."
           },
           "storage": {
             "$ref": "#/components/schemas/StorageView"
@@ -13200,6 +13561,204 @@
         },
         "additionalProperties": false
       },
+      "UpdateAvailableView": {
+        "type": "object",
+        "description": "A newer release, as its signed manifest describes it.",
+        "required": [
+          "version",
+          "notes",
+          "releaseUrl",
+          "requiredFreeBytes"
+        ],
+        "properties": {
+          "version": {
+            "type": "string"
+          },
+          "publishedAt": {
+            "type": [
+              "integer",
+              "null"
+            ],
+            "format": "int64",
+            "description": "Unix ms. Absent when the release's manifest is of a format only a newer image reads."
+          },
+          "notes": {
+            "type": "string",
+            "description": "Plain text from the signed manifest (line breaks and tabs only), never from GitHub's\nrelease page."
+          },
+          "releaseUrl": {
+            "type": "string",
+            "description": "The release's page on GitHub."
+          },
+          "requiredFreeBytes": {
+            "type": "integer",
+            "format": "int64",
+            "description": "The free space in `DATA_DIR` an install needs, in bytes: the download, the binary, copies\nof the database for the test and the rollback, and the backup made first.",
+            "minimum": 0
+          },
+          "freeBytes": {
+            "type": [
+              "integer",
+              "null"
+            ],
+            "format": "int64",
+            "description": "The free space in `DATA_DIR` now, when it can be told.",
+            "minimum": 0
+          },
+          "blockedBy": {
+            "oneOf": [
+              {
+                "type": "null"
+              },
+              {
+                "$ref": "#/components/schemas/UpdateBlocker",
+                "description": "Why this release can't be installed in the app, if it can't."
+              }
+            ]
+          },
+          "imageReason": {
+            "type": [
+              "string",
+              "null"
+            ],
+            "description": "With `blockedBy: image`, the release's own explanation of what changed, when it gives one."
+          }
+        }
+      },
+      "UpdateBlocker": {
+        "type": "string",
+        "description": "Why a newer release can't be installed in the app.",
+        "enum": [
+          "image",
+          "runtime",
+          "launcher",
+          "sourcebooks",
+          "platform"
+        ]
+      },
+      "UpdateCheckMode": {
+        "type": "string",
+        "description": "`UPDATE_CHECK`: whether and when the server asks GitHub for a newer release (ADR-139).",
+        "enum": [
+          "off",
+          "manual",
+          "daily"
+        ]
+      },
+      "UpdateCheckOutcome": {
+        "type": "string",
+        "enum": [
+          "upToDate",
+          "available",
+          "unavailable",
+          "rateLimited",
+          "unverified"
+        ]
+      },
+      "UpdateInstallReason": {
+        "type": "string",
+        "description": "Why this server can't install updates in the app.",
+        "enum": [
+          "platform",
+          "checksOff",
+          "noKey",
+          "noexec"
+        ]
+      },
+      "UpdateInstallView": {
+        "type": "object",
+        "description": "Whether this server can install an update at all, and if not, why.",
+        "required": [
+          "supported"
+        ],
+        "properties": {
+          "supported": {
+            "type": "boolean"
+          },
+          "reason": {
+            "oneOf": [
+              {
+                "type": "null"
+              },
+              {
+                "$ref": "#/components/schemas/UpdateInstallReason"
+              }
+            ]
+          }
+        }
+      },
+      "UpdateJobStep": {
+        "type": "string",
+        "description": "What an install is doing, in the order it does it.",
+        "enum": [
+          "check",
+          "download",
+          "verify",
+          "test",
+          "backup",
+          "settle",
+          "restart"
+        ]
+      },
+      "UpdateJobView": {
+        "type": "object",
+        "description": "An install in progress (ADR-141).",
+        "required": [
+          "version",
+          "step",
+          "startedAt"
+        ],
+        "properties": {
+          "version": {
+            "type": "string",
+            "description": "The version being installed."
+          },
+          "step": {
+            "$ref": "#/components/schemas/UpdateJobStep"
+          },
+          "doneBytes": {
+            "type": [
+              "integer",
+              "null"
+            ],
+            "format": "int64",
+            "description": "While downloading: the bytes received so far.",
+            "minimum": 0
+          },
+          "totalBytes": {
+            "type": [
+              "integer",
+              "null"
+            ],
+            "format": "int64",
+            "description": "While downloading: the size of the download.",
+            "minimum": 0
+          },
+          "startedAt": {
+            "type": "integer",
+            "format": "int64",
+            "description": "Unix ms."
+          }
+        }
+      },
+      "UpdateLastCheckView": {
+        "type": "object",
+        "description": "When GitHub was last asked, and what came of it.",
+        "required": [
+          "at",
+          "outcome"
+        ],
+        "properties": {
+          "at": {
+            "type": "integer",
+            "format": "int64",
+            "description": "Unix ms."
+          },
+          "outcome": {
+            "$ref": "#/components/schemas/UpdateCheckOutcome"
+          }
+        }
+      },
       "UpdateLayerRequest": {
         "type": "object",
         "properties": {
@@ -13674,6 +14233,121 @@
         },
         "additionalProperties": false
       },
+      "UpdateResultKind": {
+        "type": "string",
+        "enum": [
+          "updated",
+          "rolledBack",
+          "failed"
+        ]
+      },
+      "UpdateResultView": {
+        "type": "object",
+        "description": "How the last update ended.",
+        "required": [
+          "kind",
+          "to",
+          "at"
+        ],
+        "properties": {
+          "kind": {
+            "$ref": "#/components/schemas/UpdateResultKind"
+          },
+          "from": {
+            "type": [
+              "string",
+              "null"
+            ],
+            "description": "The version the update started from; absent when that isn't known."
+          },
+          "to": {
+            "type": "string",
+            "description": "The version it installed, or tried to."
+          },
+          "at": {
+            "type": "integer",
+            "format": "int64",
+            "description": "Unix ms."
+          },
+          "reason": {
+            "type": [
+              "string",
+              "null"
+            ],
+            "description": "Why it was rolled back or failed."
+          }
+        }
+      },
+      "UpdateStatusView": {
+        "type": "object",
+        "description": "Updates for the DM (ADR-139): the version that runs, whether an update could be installed here,\nthe last check of GitHub and what it found, and how the last update ended.",
+        "required": [
+          "currentVersion",
+          "variant",
+          "checks",
+          "install"
+        ],
+        "properties": {
+          "currentVersion": {
+            "type": "string",
+            "description": "The version that runs."
+          },
+          "variant": {
+            "$ref": "#/components/schemas/UpdateVariant"
+          },
+          "checks": {
+            "$ref": "#/components/schemas/UpdateCheckMode",
+            "description": "`UPDATE_CHECK`."
+          },
+          "install": {
+            "$ref": "#/components/schemas/UpdateInstallView"
+          },
+          "lastCheck": {
+            "oneOf": [
+              {
+                "type": "null"
+              },
+              {
+                "$ref": "#/components/schemas/UpdateLastCheckView",
+                "description": "The last check of GitHub, by a DM or the daily check."
+              }
+            ]
+          },
+          "available": {
+            "oneOf": [
+              {
+                "type": "null"
+              },
+              {
+                "$ref": "#/components/schemas/UpdateAvailableView",
+                "description": "A newer release that the last successful check found and verified."
+              }
+            ]
+          },
+          "job": {
+            "oneOf": [
+              {
+                "type": "null"
+              },
+              {
+                "$ref": "#/components/schemas/UpdateJobView",
+                "description": "The install running now, until the server restarts into the new version or the install\nstops."
+              }
+            ]
+          },
+          "lastResult": {
+            "oneOf": [
+              {
+                "type": "null"
+              },
+              {
+                "$ref": "#/components/schemas/UpdateResultView",
+                "description": "How the last update ended, until the next one."
+              }
+            ]
+          }
+        }
+      },
       "UpdateTagRequest": {
         "type": "object",
         "properties": {
@@ -13747,6 +14421,14 @@
           }
         },
         "additionalProperties": false
+      },
+      "UpdateVariant": {
+        "type": "string",
+        "description": "The build of Loreforge that runs: without or with the Sourcebooks module.",
+        "enum": [
+          "base",
+          "rag"
+        ]
       },
       "UploadAssetForm": {
         "type": "object",
@@ -13878,7 +14560,7 @@
     },
     {
       "name": "admin",
-      "description": "Instance settings, backups and the full export, for DMs."
+      "description": "Instance settings, backups, the full export and updates, for DMs."
     }
   ]
 }

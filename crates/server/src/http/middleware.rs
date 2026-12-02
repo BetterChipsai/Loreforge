@@ -17,10 +17,16 @@ use tower_http::trace::TraceLayer;
 
 use super::error::ApiError;
 use crate::config::Config;
+use crate::version;
 
 /// Content-Security-Policy for every non-HTML response. The SPA handler sets its own, stricter
 /// per-request policy on HTML documents (ADR-032).
 const API_CSP: &str = "default-src 'none'; frame-ancestors 'none'; base-uri 'none'; form-action 'none'";
+
+/// The version that answered, on every response (as `/api/v1/health` tells anyone): the SPA
+/// compares it with the version its page was loaded from, and offers a reload once the server was
+/// updated (ADR-141).
+pub const VERSION_HEADER: HeaderName = HeaderName::from_static("x-loreforge-version");
 
 pub fn apply<S: Clone + Send + Sync + 'static>(router: Router<S>, config: &Config) -> Router<S> {
     let hsts = config
@@ -84,6 +90,10 @@ pub fn apply<S: Clone + Send + Sync + 'static>(router: Router<S>, config: &Confi
             .layer(SetResponseHeaderLayer::if_not_present(
                 header::STRICT_TRANSPORT_SECURITY,
                 move |_: &_| hsts.clone(),
+            ))
+            .layer(SetResponseHeaderLayer::overriding(
+                VERSION_HEADER,
+                HeaderValue::from_str(version::current()).ok(),
             ))
             // Innermost, so a panic response still passes through every header layer above.
             .layer(CatchPanicLayer::custom(|_panic| {
@@ -172,6 +182,7 @@ mod tests {
         assert_eq!(response.status(), StatusCode::INTERNAL_SERVER_ERROR);
         let headers = response.headers();
         assert_eq!(headers[header::X_CONTENT_TYPE_OPTIONS], "nosniff");
+        assert_eq!(headers[VERSION_HEADER], version::current());
         assert!(headers.contains_key(header::CONTENT_SECURITY_POLICY));
         assert!(headers.contains_key("x-request-id"));
         let body = response.into_body().collect().await.expect("body").to_bytes();

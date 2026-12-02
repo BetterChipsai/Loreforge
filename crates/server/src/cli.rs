@@ -3,7 +3,8 @@ use clap::{Args, Parser, Subcommand, ValueEnum};
 /// Self-hosted campaign wiki server.
 ///
 /// Configuration comes from environment variables: DATA_DIR, BIND_ADDR, PUBLIC_URL, MAX_UPLOAD_MB,
-/// MAX_MAP_UPLOAD_MB, SESSION_TTL_DAYS, TRUSTED_PROXIES, LOG_FORMAT and RUST_LOG.
+/// MAX_MAP_UPLOAD_MB, SESSION_TTL_DAYS, TRUSTED_PROXIES, LOG_FORMAT, RUST_LOG and UPDATE_CHECK
+/// (off, manual or daily: whether the server may ask GitHub for a newer release).
 #[derive(Debug, Parser)]
 #[command(version, about, long_about = None)]
 pub struct Cli {

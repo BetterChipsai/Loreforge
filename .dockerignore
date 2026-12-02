@@ -15,8 +15,10 @@ web/.vitest
 # The Sourcebooks service is built from its own context (modules/dnd-rag); its virtualenv alone is
 # gigabytes.
 modules
-# Secrets and backups people keep next to docker-compose.yml never belong in the build context.
+# Secrets (the release key among them) and backups people keep next to docker-compose.yml never
+# belong in the build context.
 .env
 .env.*
+**/*.key
 *.tar
 backups

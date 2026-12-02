@@ -13,18 +13,20 @@ This Windows machine's shells don't inherit PATH. Start every PowerShell command
 `$env:Path = [Environment]::GetEnvironmentVariable("Path","Machine") + ";" + [Environment]::GetEnvironmentVariable("Path","User")`
 
 **Checks**
-- Full definition of done: `cargo xtask ci`. `--quick` skips e2e, the Docker build and actionlint.
+- Full definition of done: `cargo xtask ci`. `--quick` skips e2e, the compose files (`docker compose config`), the Docker build, the update smoke test and actionlint. Both start with `check-authors` and `release-check --consistency`.
+- Commit emails: `cargo xtask check-authors [<rev>]`. Every author, committer and trailer address (`Co-Authored-By:` …) reachable from HEAD, and every annotated tag's tagger, must be `*@users.noreply.github.com`, `noreply@github.com` or `noreply@anthropic.com` (other addresses in a message's prose only at `example.com`, `.net`, `.org`); it needs the whole history (not a shallow clone) and prints addresses masked. `.github/author-exemptions.txt` lists commits the owner accepted (ADR-142).
+- Update in the image: `cargo xtask update-smoke --docker` (Linux, Docker, Node; full ci runs it on Linux and skips it elsewhere) runs the runtime image as in production with a `dev-tools` binary against the fake GitHub: an install, and a rollback.
 - Build cache: `cargo xtask prune` (ci runs it first) keeps `target/` bounded (ADR-114); keep it under 20 GB.
 - Format and lint: `cargo fmt --all --check`, then `cargo clippy --workspace --all-targets --all-features -- -D warnings`.
 - Builds use the committed `.sqlx/` offline data whenever `DATABASE_URL` is unset.
 
 **Running**
 - Dev: `cargo run -p loreforge-server` (API on :8080) plus `npm run dev --prefix web` (:5173, proxies `/api`). Set `PUBLIC_URL=http://localhost:5173` so the CSRF Origin check passes.
-- Container: `docker compose up --build`; the one-time setup URL for the first DM is printed in the logs.
+- Container: `docker compose up -d` runs the published image (`ghcr.io/betterchipsai/loreforge`, `LOREFORGE_TAG`, `-rag` with `LOREFORGE_FEATURES=rag`); `docker compose -f docker-compose.yml -f docker-compose.build.yml up -d --build` builds this checkout instead (ADR-142). The one-time setup URL for the first DM is printed in the logs.
 - Accounts from the shell: `loreforge create-user --username <name> --role dm|player` and `loreforge reset-password --username <name>` (prints a one-time link; `--password-stdin` sets it directly). In Docker, prefix `docker compose exec loreforge`.
 - Demo data on an empty `DATA_DIR`: `cargo run -p loreforge-server --features dev-tools -- seed-demo` (prints one-time sign-in links for `gamemaster`, `mira`, `tobin`, `sela`; `--password-stdin` gives them all one password). `seed-demo --perf` builds the 5,000-page performance world instead (`gamemaster`, `player01`…`player10`).
 - Backups: `loreforge backup [--output <file>|-]` (default `DATA_DIR/backups/`) and `loreforge restore <archive>` into an empty `DATA_DIR`; DMs also download them under Admin → Backup & export (ADR-128).
-- Search and feeds: `loreforge reindex` rebuilds every viewer's full-text index and page state (safe while the server runs). Tests call `app.drain()` to run the derive queue, and `state.derive.pause()` to prove narrowing needs no job. `state.passwords.hold()` blocks the hasher to test races around sign-in. With `rag`, `state.rag.set_upload_timeouts(..)` shortens the gateway's upload limits.
+- Search and feeds: `loreforge reindex` rebuilds every viewer's full-text index and page state (safe while the server runs). Tests call `app.drain()` to run the derive queue, and `state.derive.pause()` to prove narrowing needs no job. `state.passwords.hold()` blocks the hasher to test races around sign-in. With `rag`, `state.rag.set_upload_timeouts(..)` shortens the gateway's upload limits. Update checks never reach GitHub in tests: `TestApp` points them at nothing, and `state.updates.use_source(ReleaseSource::serving(..))` at a fake (ADR-139). An install's job hands its result to `serve`: tests take it with `state.updates.take_prepared()` and commit it with `snapshot(..)` and `commit(..)`; `set_job_limits(..)` shortens its waits and `set_disk(..)` fakes the free space (ADR-141).
 
 **Rust tests**
 - All: `cargo test --workspace`.
@@ -34,9 +36,14 @@ This Windows machine's shells don't inherit PATH. Start every PowerShell command
 **Web**
 - `npm run lint|typecheck|test|build --prefix web`.
 - One Vitest: `npm test --prefix web -- <pattern>`.
-- e2e: `cargo xtask e2e`, or `npx playwright test <file>` inside `web/`.
+- e2e: `cargo xtask e2e`, or `npx playwright test <file>` inside `web/`. After the main suite, `cargo xtask e2e` runs `playwright.updates.config.ts` with the same binary: a DM checks for and installs an update from a fake GitHub (`web/e2e-updates/fake-github.mjs`) that publishes that binary as a signed 9.9.9 (it installs only on Linux x86-64/ARM64; elsewhere the spec checks that install isn't offered).
 - Performance check (not in ci): `cargo xtask perf [--reuse]` seeds `target/perf/data` and runs `web/e2e-perf` (page view p95 < 100 ms, map frame p95 < 50 ms).
 - Optional Sourcebooks module (ADR-133): Rust behind `#[cfg(feature = "rag")]`, web behind the `@rag-module` alias (`LOREFORGE_FEATURES=rag`), service in `modules/dnd-rag` (its own CLAUDE.md; `contract/` is the interface). Check it with `cargo xtask rag-ci` (Python tests, `cargo xtask e2e-rag`, the rag Docker build).
+
+**Releases** (ADR-142; `CHANGELOG.md` entries carry an `Update: in-app` or `Update: image: <why>` line; the steps and the owner's setup are in CONTRIBUTING.md, "Making a release": a version bump also runs `cargo xtask openapi`, and release tags are lightweight; operators read the README's "Upgrades")
+- `cargo xtask release-check <tag> [--since <tag>]`: versions agree and equal the tag, the tag is newer than every `v*` tag and its commit is on origin/main, `TRUSTED_KEYS` isn't empty and new keys are endorsed, the CHANGELOG entry and its marker (`in-app` is refused after a change to the Dockerfile's runtime stage, `LAUNCHER_FORMAT` or `rag::CONTRACT_VERSION` since the previous release; a changed runtime stage needs a higher `RUNTIME`), commit and tag emails. `--consistency`: only what holds at any commit.
+- `cargo xtask release-manifest --version <x.y.z> --artifacts <dir> --images <dir> --notes-from CHANGELOG.md --out <dir>` gzips `loreforge-<target>-<variant>` (targets `x86_64-linux-gnu`, `aarch64-linux-gnu`; variants `base`, `rag`; the Dockerfile's `artifact` stage) and writes `loreforge-release.json` (each asset carries its image's digest, read from the file `<target>-<variant>` in `--images`; ADR-143), `notes.txt` and `SHA256SUMS`. `release-sign --dir <dir> --key <file>` (password in `RELEASE_KEY_PASSWORD`, else stdin) signs the manifest and `SHA256SUMS`; `release-verify --dir <dir> [--since <tag>]` checks both with the committed `TRUSTED_KEYS`, and with the previous release's, and every hash.
+- `cargo xtask release-keygen [--out <dir>]` creates the owner's key pair, outside the repository. Only the owner runs it; never commit a secret key (`*.key` is ignored), and tests make throwaway keys.
 
 **Generated code**
 - After any endpoint or DTO change, run `cargo xtask openapi`. It regenerates `web/src/api/openapi.json` and `schema.gen.ts` (and, from M4, `web/src/kinds/meta.gen.ts`). Never hand-edit generated files.
@@ -54,7 +61,7 @@ crates/domain   pure logic (never axum/sqlx/tokio: enforced by crates/domain/den
 crates/server   Axum: http/ (Reply, route builder, extractors, view-as, CSRF), auth/ (sessions, passwords, tokens,
                 rate limits), routes/, repo/ (SQLx),
                 services/ (incl. the derive service), jobs/, assets/, cli, config, migrations/, tests/ (actor matrix, canary)
-xtask           cross-platform runner: openapi, ci, e2e
+xtask           cross-platform runner: openapi, ci, e2e; the release tooling is its library (src/lib.rs)
 web             React SPA: routes/ (TanStack file routes), api/ (generated), kinds/ (registry), editor/ (TipTap), maps/, i18n/locales/{en,de}/, e2e/
 modules/dnd-rag optional Sourcebooks service (Python, FastAPI) behind the DM-only gateway crates/server/src/rag
 ```

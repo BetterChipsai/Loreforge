@@ -1,0 +1,19 @@
+# Build Loreforge from this checkout instead of running the published image (docker-compose.yml):
+#
+#   docker compose -f docker-compose.yml -f docker-compose.build.yml up -d --build
+#
+# or set COMPOSE_FILE=docker-compose.yml;docker-compose.build.yml in .env (use ':' instead of ';'
+# on Linux and macOS), adding modules/dnd-rag/compose.gpu.yml the same way for the GPU. Profiles
+# work as without this file. LOREFORGE_FEATURES=rag compiles Sourcebooks in (the Dockerfile
+# accepts nothing else); LOREFORGE_TAG plays no part.
+services:
+  loreforge:
+    build:
+      context: .
+      args:
+        LOREFORGE_FEATURES: ${LOREFORGE_FEATURES:-}
+    # A local name, never the published one: a build of this checkout is never taken for a
+    # release, and `docker compose pull` never replaces it.
+    image: loreforge:local
+    # Built, never pulled: every `up` builds the checkout as it is (unchanged layers are cached).
+    pull_policy: build

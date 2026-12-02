@@ -18,6 +18,9 @@ const RUNTIME_SHUTDOWN_TIMEOUT: Duration = Duration::from_secs(5);
 /// What `main` does once a command has finished and the runtime has shut down.
 enum Outcome {
     Exit(ExitCode),
+    /// `serve` stopped to restart, after an install committed its trial or failed after the server
+    /// stopped serving: exec the image's binary, whose launcher decides again (ADR-141).
+    Restart(update::apply::Restart),
 }
 
 /// A plain `main` that builds the runtime itself: the command runs on it, and the runtime has shut
@@ -27,6 +30,7 @@ enum Outcome {
 /// is read or logging starts: it may start an installed newer version instead, which may know
 /// commands and settings this binary doesn't (ADR-141).
 fn main() -> ExitCode {
+    let arg0 = std::env::args_os().next();
     let args: Vec<OsString> = std::env::args_os().skip(1).collect();
     let mode = Mode::from_args(&args);
     // `serve`'s hold on DATA_DIR/.serve.lock. It is taken before the launcher looks at
@@ -70,10 +74,43 @@ fn main() -> ExitCode {
     // unwinding would wait for blocking work without a bound.
     let outcome = panic::catch_unwind(AssertUnwindSafe(|| runtime.block_on(run(command, &mut held))));
     runtime.shutdown_timeout(RUNTIME_SHUTDOWN_TIMEOUT);
-    drop(held);
     match outcome {
         Ok(Outcome::Exit(code)) => code,
-        Err(panic) => panic::resume_unwind(panic),
+        // A stop asked for since `serve` last looked: the process ends rather than restarting, and
+        // the next start's launcher starts a committed trial.
+        Ok(Outcome::Restart(restart)) if restart.stop_asked() => {
+            match restart.committed() {
+                Some(version) => tracing::warn!(
+                    %version,
+                    "stopping as asked instead of restarting: the update is committed, and its trial starts with the next start"
+                ),
+                None => tracing::info!("stopping as asked instead of restarting"),
+            }
+            drop(restart);
+            drop(held);
+            ExitCode::SUCCESS
+        }
+        // The serve lock in `held`, and `.cli.lock` in `restart`, are let go by the exec itself:
+        // nothing may start on the data directory in between.
+        Ok(Outcome::Restart(restart)) => {
+            let err = start::restart(arg0.as_deref(), &args);
+            let message = match restart.committed() {
+                Some(version) => format!(
+                    "COULD NOT RESTART into the update {version}: {err}. It is committed: the \
+                     launcher starts it when the server is started again"
+                ),
+                None => format!("COULD NOT RESTART: {err}"),
+            };
+            tracing::error!("{message}");
+            eprintln!("{message}");
+            drop(restart);
+            drop(held);
+            ExitCode::FAILURE
+        }
+        Err(panic) => {
+            drop(held);
+            panic::resume_unwind(panic)
+        }
     }
 }
 
@@ -177,7 +214,11 @@ async fn run(command: Command, held: &mut Option<Acquired>) -> Outcome {
                     Err(err) => return fatal(err.into(), false),
                 },
             };
-            commands::serve(config, held.insert(lock)).await
+            return match commands::serve(config, held.insert(lock)).await {
+                Ok(commands::Served::Stopped) => Outcome::Exit(ExitCode::SUCCESS),
+                Ok(commands::Served::Restart(restart)) => Outcome::Restart(restart),
+                Err(err) => fatal(err, interactive),
+            };
         }
         Command::Migrate => commands::migrate(config).await,
         Command::CreateUser(args) => commands::create_user(config, args).await,

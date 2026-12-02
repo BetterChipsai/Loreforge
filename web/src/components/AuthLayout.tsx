@@ -6,6 +6,7 @@ import { brand } from '@/lib/brand'
 
 import { LanguageSwitcher } from './LanguageSwitcher'
 import { ThemeSwitcher } from './ThemeSwitcher'
+import { UpdatedBanner } from './UpdatedBanner'
 
 /** Layout for pages used before signing in: setup, login, invites and password resets. */
 export function AuthLayout({ children }: { children: ReactNode }) {
@@ -27,6 +28,7 @@ export function AuthLayout({ children }: { children: ReactNode }) {
           <ThemeSwitcher />
         </div>
       </header>
+      <UpdatedBanner />
       <main
         id="main"
         tabIndex={-1}

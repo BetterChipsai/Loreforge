@@ -8,6 +8,7 @@ A self-hosted, open-source campaign wiki for one tabletop group. The DM document
 - **Search and a "New for you" feed** for each player, built only from what that player can see.
 - **View as player**, so you can check what someone sees before the session.
 - **English and German**, dark and light themes, and phone-friendly.
+- **Updates from the app.** A DM installs a new release with one click. It is verified against its signature, tested on a copy of the database, and rolled back by itself if it doesn't start.
 - **Optional: Sourcebooks**, a DM-only assistant for your own D&D PDF library (see below).
 
 The server checks every visibility rule before anything leaves it. A player's browser never receives text that player isn't allowed to read.
@@ -23,13 +24,13 @@ Loreforge is built for one group: a few DMs and up to about 12 players per insta
 ## Try it on your computer
 
 ```sh
-git clone <this repository> loreforge
+git clone https://github.com/BetterChipsai/Loreforge.git loreforge
 cd loreforge
-docker compose up -d --build
+docker compose up -d
 docker compose logs loreforge
 ```
 
-The logs show a one-time setup link like `http://localhost:8080/setup#token=…`. Open it, then create the first DM account. Only that link can create the first account, and a restart prints a new one until an account exists.
+Docker pulls the published image for your machine, x86-64 or ARM64 (see [Images and versions](#images-and-versions)). If it answers "denied" or "manifest unknown", no release is published yet: build from your checkout instead, with `docker compose -f docker-compose.yml -f docker-compose.build.yml up -d --build`. The logs show a one-time setup link like `http://localhost:8080/setup#token=…`. Open it, then create the first DM account. Only that link can create the first account, and a restart prints a new one until an account exists.
 
 Then go to **Admin → Players & invites**, create an invite and send the link to a player. They open it, choose a username and password, and they're in. New pages start out visible only to DMs; publish them with the audience control or **Reveal to all players**.
 
@@ -52,7 +53,7 @@ The compose file includes a `tls` profile that puts [Caddy](https://caddyserver.
 3. Start both containers:
 
    ```sh
-   docker compose --profile tls up -d --build
+   docker compose --profile tls up -d
    docker compose logs loreforge      # the setup link, now with your domain
    ```
 
@@ -64,6 +65,29 @@ With an `https` `PUBLIC_URL`, session cookies are marked `Secure` and the server
 - Set `TRUSTED_PROXIES` to the proxy's address, so rate limits see real client addresses. List the proxy's exact address, not a whole network such as `10.0.0.0/8`: the server believes the `X-Forwarded-For` header from every address you list, so a client inside a trusted network could choose its own address and get around the sign-in limits.
 - Allow request bodies as large as `MAX_MAP_UPLOAD_MB`. For example, nginx needs `client_max_body_size 200m;`.
 - The server rejects changes whose `Origin` doesn't match `PUBLIC_URL`. If saving fails with "The request was blocked because it didn't come from this site", check this setting first.
+
+## Images and versions
+
+`docker-compose.yml` runs the image published with each [release](https://github.com/BetterChipsai/Loreforge/releases) on GitHub's container registry. Each one is built for x86-64 and ARM64, and Docker picks the one for your machine.
+
+| Image | What it is |
+|---|---|
+| `ghcr.io/betterchipsai/loreforge:latest` | The newest release. This is the default. |
+| `ghcr.io/betterchipsai/loreforge:0.2.0` | One release. |
+| `…:latest-rag`, `…:0.2.0-rag` | The same with Sourcebooks (see below). |
+
+To stay on one release, set `LOREFORGE_TAG=0.2.0` in `.env`. `LOREFORGE_FEATURES=rag` adds the `-rag`. The tag only picks the image: a DM can still install a newer release from the app (see [Upgrades](#upgrades)).
+
+A tag is only the registry's name for an image, and whoever can push to the registry can move it. Each release's signed files name its images by digest, which nobody can move: to run only an image the release key signed, pin it by that digest (see [Verifying a release by hand](#verifying-a-release-by-hand)).
+
+**Build from source instead.** `docker-compose.build.yml` builds Loreforge from your checkout. It compiles the server and the web app inside Docker, which takes a while the first time:
+
+```sh
+git checkout v0.2.0          # a release; stay on main for the newest code
+docker compose -f docker-compose.yml -f docker-compose.build.yml up -d --build
+```
+
+To leave out the `-f` options, add `COMPOSE_FILE=docker-compose.yml;docker-compose.build.yml` to `.env` (on Linux and macOS, use `:` instead of `;`). The profiles work the same way. Your build is called `loreforge:local`, so `docker compose pull` never replaces it, and `LOREFORGE_TAG` plays no part.
 
 ## Configuration
 
@@ -80,6 +104,7 @@ All settings are environment variables. In Docker, set them in `.env` or in `doc
 | `TRUSTED_PROXIES` | (none) | Comma-separated addresses of reverse proxies whose `X-Forwarded-For` is trusted. Prefer exact addresses to networks. |
 | `LOG_FORMAT` | `pretty` | `json` for machine-readable logs. |
 | `RUST_LOG` | `info` | Log level, e.g. `warn` or `info,loreforge_server=debug`. |
+| `UPDATE_CHECK` | `manual` | Whether the server may ask GitHub for a newer release: `manual` only when a DM chooses **Check for updates**, `daily` also once a day by itself, `off` never. GitHub then sees the server's address and nothing else (see [Upgrades](#upgrades)). |
 
 When the server is asked to stop (`SIGTERM` or Ctrl+C), requests in flight get up to 10 seconds to finish, and closing takes up to 10 seconds more. `docker-compose.yml` therefore gives the container 30 seconds (`stop_grace_period`) before Docker kills it. With plain `docker run`, add `--stop-timeout 30`.
 
@@ -107,12 +132,14 @@ A backup is one `.tar` file holding a consistent snapshot of the database and ev
 
 Keep backups somewhere other than the server. Treat them like the server itself: they contain the whole campaign, every secret included, and the accounts' password hashes.
 
+Before an update from the app, Loreforge makes a backup of its own in the same folder (see [Upgrades](#upgrades)).
+
 ### Restore
 
-A restore needs an empty data directory. On a new machine:
+A restore needs an empty data directory: no database, no `assets/` or `maps/`, and no `updates/`, where updates from the app live, since the launcher would start such an update on the restored data. A backup is restored by the version that made it or a newer one: an older version refuses it. On a new machine:
 
 ```sh
-docker compose build
+docker compose pull
 docker compose run --rm -v "$PWD/loreforge-backup.tar:/backup.tar:ro" loreforge restore /backup.tar
 docker compose up -d
 ```
@@ -132,15 +159,175 @@ The restore checks the archive and brings the database up to the current version
 
 ## Upgrades
 
-1. Make a backup (see above).
-2. Get the new version, then rebuild and restart:
+Most releases install from the app: a DM chooses **Install update**, and Loreforge does the rest. A release that changes what's around Loreforge in the image (its operating system, the launcher that starts updates, or what the Sourcebooks service expects) needs the new image instead, and the app says so.
+
+Installs on 0.1.0 have no Updates page. Move them to the published image once: run `git pull`, then follow [With a new image](#with-a-new-image).
+
+### From the app
+
+1. A DM opens **Admin → Updates** and chooses **Check for updates**. If a newer release is out, the page shows its version, what's new, a link to its release page, and how much free disk space the install needs.
+2. **Install update** asks for confirmation. From then on Loreforge works by itself, and the page shows each step:
+   1. It downloads the new version into the data volume and checks it against the release's signature.
+   2. It tests the new version on a copy of the database: the migration must succeed, and every page and map must still read.
+   3. It makes a backup in the data volume, `backups/loreforge-pre-update-<version>-<date>-<time>.tar`, named after the version it updates from.
+   4. It waits up to 5 minutes for map images that are still being processed.
+   5. It restarts into the new version. The wiki is offline for about a minute.
+3. The page reloads and says "Updated from 0.2.0 to 0.2.1." Other open tabs show "Loreforge was updated. Reload to continue." They never reload by themselves, so nobody loses text they were typing.
+
+If something fails before the restart, nothing changes: the current version keeps running, and the page says what went wrong. While an update installs, backups and exports have to wait.
+
+The new version lives in the data volume (`/data/updates`), so it survives restarts and new containers of the same image. Of its pre-update backups, Loreforge keeps the newest for each of the last two versions it updated from, and deletes the others. Backups you made yourself are never touched.
+
+**If the new version fails, the old one comes back by itself.** The new version starts on trial. Before it accepts a single request, it migrates the database and checks itself. If it crashes, fails that check, or hasn't got that far within its time limit (5 minutes, longer when the migration takes long), it exits, and Docker starts the container again. After two failed starts, Loreforge puts the database back exactly as it was at the restart, and the version before runs again. No edit is lost, since nobody could make one in between. The Updates page then tells DMs that the update was rolled back, and why.
+
+**This relies on the restart policy.** `docker-compose.yml` sets `restart: unless-stopped`, so Docker starts the container again whenever the new version exits. With plain `docker run`, add `--restart unless-stopped`. Without a restart policy, a failed start leaves the container stopped. `docker compose up -d` (or `docker start`) then carries on where it stopped.
+
+**Where it works.** Installing from the app works in the Docker image on Linux, on x86-64 or ARM64. Docker Desktop, on Windows too, runs that image in a Linux VM, so it works there as well. It also needs `UPDATE_CHECK` set to `manual` or `daily`, and a data volume that isn't mounted `noexec`. Otherwise the Updates page says why it can't install; update with a new image then.
+
+### Update checks (`UPDATE_CHECK`)
+
+| Value | What happens |
+|---|---|
+| `manual` (default) | Loreforge asks GitHub only when a DM chooses **Check for updates** or **Install update**. |
+| `daily` | Also once a day by itself, but never right after a start (at the soonest 10 to 70 minutes later). When a new release is out, DMs see a mark next to **Updates** in the sidebar. Nothing is installed without a DM. |
+| `off` | Loreforge never connects. The Updates page says that checks are off, and new versions come with the image. |
+
+Set it in `.env`, then run `docker compose up -d`. (`docker compose restart` keeps the old value.)
+
+**What GitHub sees** is the server's IP address, the user agent `Loreforge-updater` and, from the second check on, the `ETag` of GitHub's last answer, which Loreforge sends back so an unchanged answer comes without its body: no campaign data, no cookies, no token. Loreforge asks `api.github.com` for the latest release. Only when that release is newer does it fetch the release's signed files from `github.com`, so GitHub can tell that the server runs an older version. An install also downloads the program for the server's platform and build, which tells GitHub the processor type and whether Sourcebooks runs. GitHub serves the files from `objects.githubusercontent.com` or `release-assets.githubusercontent.com`. A firewall that allows only some hosts must let those four through on port 443. Loreforge asks at most once a minute, well within GitHub's limit of 60 requests an hour per address.
+
+The version, the notes and the sizes DMs see come from the signed release. GitHub's release text, which anyone with write access can edit, is never shown.
+
+### With a new image
+
+1. Make a backup (see [Backups](#backups)). Unlike an update from the app, a new image makes none by itself.
+2. Pull the image and restart:
 
    ```sh
-   git pull
-   docker compose up -d --build        # add --profile tls if you use it
+   docker compose pull
+   docker compose up -d        # add --profile tls if you use it
    ```
 
-The database is migrated automatically on start. There are no downgrades: to go back, restore the backup with the older version.
+The database is migrated automatically on start. `docker compose pull` trusts the registry's tag; to run only the image the release key signed, pin it by its digest instead (see [Verifying a release by hand](#verifying-a-release-by-hand)). Pull a new image when:
+- the Updates page says the release needs a new image. Its notes say why.
+- `UPDATE_CHECK` is `off`, or the Updates page says this server can't install from the app.
+- the install runs 0.1.0, which has no Updates page (`git pull` first, since the old compose file builds from source).
+- you pinned a release with `LOREFORGE_TAG`. Set it to the new version first.
+
+You can pull a new image at any time, also after updates from the app. An image at least as new as the version the app installed takes over, and the app's copy is removed as it starts. An older image doesn't undo an update from the app: while that version is newer than the image, it keeps running.
+
+**With Sourcebooks**, the service is built from your checkout, since no image of it is published, and `LOREFORGE_TAG` pins Loreforge to the same release (see below). When a release says that Sourcebooks needs the new image, move both to that release, then pull and rebuild:
+
+```sh
+git fetch --tags
+git checkout v0.2.1
+# in .env: LOREFORGE_TAG=0.2.1
+docker compose pull loreforge
+docker compose --profile rag up -d --build
+```
+
+**A source build** is updated the same way it was built: `git pull` (or `git checkout` the new release's tag), then `docker compose -f docker-compose.yml -f docker-compose.build.yml up -d --build`. Updates from the app work for it too.
+
+### Going back to an older version
+
+There are no downgrades. A newer version may have changed the database, and an older one refuses to start on it. To go back, restore a backup made before the update, with the older image:
+
+1. Copy the backup out of the data volume. Pre-update backups are named after the version they were made with:
+
+   ```sh
+   docker compose exec loreforge ls /data/backups
+   docker compose cp loreforge:/data/backups/loreforge-pre-update-0.2.0-20270105-201500.tar .
+   ```
+
+   Copy anything else you want to keep from `/data/backups` too: the next step deletes the data volume.
+2. Remove the instance: run `docker compose down`, then `docker volume rm loreforge_loreforge-data` (`docker volume ls` shows the exact name).
+3. In `.env`, set `LOREFORGE_TAG` to the version in the backup's name, here `LOREFORGE_TAG=0.2.0`.
+4. Restore and start, as under [Restore](#restore):
+
+   ```sh
+   docker compose pull
+   docker compose run --rm -v "$PWD/loreforge-pre-update-0.2.0-20270105-201500.tar:/backup.tar:ro" loreforge restore /backup.tar
+   docker compose up -d
+   ```
+
+Everything changed after the backup is lost, and everyone signs in again. The Updates page still offers the newer release: don't install it, or set `UPDATE_CHECK=off`. A rollback the app makes by itself needs none of this.
+
+### Verifying a release by hand
+
+Loreforge checks every release itself before it installs it. To check one yourself, download its files from the [releases page](https://github.com/BetterChipsai/Loreforge/releases):
+- `loreforge-<version>-<platform>-<build>.gz`: the program, for `x86_64-linux-gnu` or `aarch64-linux-gnu`, and `base` or `rag` (with Sourcebooks).
+- `loreforge-release.json`: what Loreforge reads, with the notes and each file's size and SHA-256. `notes.txt` has the same notes.
+- `SHA256SUMS`: the SHA-256 of each file above.
+- `loreforge-release.json.minisig` and `SHA256SUMS.minisig`: their signatures.
+
+You need [minisign](https://jedisct1.github.io/minisign/) and the release key's public key. It is in [`docs/release-key.pub`](docs/release-key.pub), on the line `key <key ID> <public key>`. Take it from a copy of the repository you trust, not from the release you're checking.
+
+```sh
+minisign -Vm loreforge-release.json -P <public key>
+minisign -Vm SHA256SUMS -P <public key>
+sha256sum --check --ignore-missing SHA256SUMS
+```
+
+Both signatures must verify, and their trusted comments must name the version you expect: `loreforge-release 0.2.1` and `loreforge-sha256sums 0.2.1`. `--ignore-missing` checks only the files you downloaded.
+
+**Images.** Each release's signed manifest names the image of every platform and build by its digest: `image`, beside the program's `binarySha256`. The signature covers that digest, not a tag such as `0.2.1` or `latest`, which whoever can push to the registry can move. Comparing only the program inside an image with `binarySha256` isn't enough: the image holds more than the program, such as the system libraries it runs with and its settings. Compare the image's digest instead:
+
+```sh
+docker buildx imagetools inspect ghcr.io/betterchipsai/loreforge:0.2.1
+jq -r '.assets[] | select(.target == "x86_64-linux-gnu" and .variant == "base") | .image' loreforge-release.json
+```
+
+The first command lists one `Name: …@sha256:…` for each `Platform:`. The one for `linux/amd64` must end in the digest the second prints. On ARM64, use `aarch64-linux-gnu` and `linux/arm64`; for a `-rag` image, use `rag`.
+
+**To run only the signed image**, pin it by that digest in a file named `docker-compose.override.yml` next to `docker-compose.yml`:
+
+```yaml
+services:
+  loreforge:
+    image: ghcr.io/betterchipsai/loreforge@sha256:<the digest from the manifest>
+```
+
+Docker then pulls exactly that image and checks it against the digest. `LOREFORGE_TAG` and `LOREFORGE_FEATURES` no longer choose the image: for each new image, put its digest into that file. Updates from the app don't change: Loreforge verifies them itself.
+
+### Behind a proxy
+
+Loreforge reaches GitHub through the proxy named in the container's environment: `HTTPS_PROXY` (or `https_proxy` or `ALL_PROXY`), with `NO_PROXY` for exceptions, as curl reads them. Compose doesn't pass these on from `.env`, so add them to the service in a file named `docker-compose.override.yml` next to `docker-compose.yml`:
+
+```yaml
+services:
+  loreforge:
+    environment:
+      HTTPS_PROXY: http://proxy.example.com:3128
+```
+
+Then run `docker compose up -d`. Compose reads that file by itself. If you name the files with `-f` or `COMPOSE_FILE`, add it to the list. To pull images, Docker needs proxy settings of its own.
+
+The proxy must pass HTTPS through unchanged (`CONNECT`). **A proxy that inspects TLS isn't supported.** Loreforge trusts only the public root certificates built into it, and you can't add another, so a proxy that re-signs connections with its own certificate makes every check fail with "GitHub couldn't be reached". Let the four GitHub hosts above through without inspection, or set `UPDATE_CHECK=off` and update with new images.
+
+### Without internet access
+
+Set `UPDATE_CHECK=off`: Loreforge then never connects. Bring new images over by hand. On a machine with internet access, verify the release's files and take the digest it signed for the server's platform (see [Verifying a release by hand](#verifying-a-release-by-hand)). Pull the image by that digest, which Docker checks, name it, and save it to a file:
+
+```sh
+docker pull --platform linux/amd64 ghcr.io/betterchipsai/loreforge@sha256:<the digest from the manifest>
+docker tag ghcr.io/betterchipsai/loreforge@sha256:<the digest from the manifest> ghcr.io/betterchipsai/loreforge:0.2.1
+docker save -o loreforge-0.2.1.tar ghcr.io/betterchipsai/loreforge:0.2.1
+```
+
+For an ARM64 server, use the `aarch64-linux-gnu` digest and `linux/arm64`. With Sourcebooks, use the `rag` digest and the name `0.2.1-rag`. On the server, make a backup, then load the image and start it:
+
+```sh
+docker load -i loreforge-0.2.1.tar
+```
+
+Set `LOREFORGE_TAG=0.2.1` in `.env`, then run `docker compose up -d`. Don't run `docker compose pull` there.
+
+### Docker Desktop on Windows
+
+- Updates from the app work: Docker Desktop runs the Linux image, on x86-64, or on ARM64 on Windows on Arm.
+- Keep the data in the named volume that `docker-compose.yml` uses. A Windows folder mounted as `/data` isn't a local disk for the container (see `DATA_DIR` under [Configuration](#configuration)).
+- The free space on the Updates page is the space in Docker Desktop's virtual disk. Docker Desktop's settings, under Resources, set its limit.
+- Windows PowerShell 5 doesn't know `&&`. Run commands like `docker compose pull` and `docker compose up -d` one after the other.
 
 ## Accounts from the command line
 
@@ -173,14 +360,16 @@ Players never see any of it. Sourcebooks is an optional module: the standard bui
 1. Add to `.env` next to `docker-compose.yml`:
 
    ```sh
-   LOREFORGE_FEATURES=rag          # build Loreforge with the module
+   LOREFORGE_FEATURES=rag          # run the Loreforge image with the module
+   LOREFORGE_TAG=0.2.1             # the release you check out in step 2
    RAG_URL=http://rag:8000
    RAG_TOKEN=<64 random hex characters, e.g. from: openssl rand -hex 32>
    ```
 
-2. Build and start both:
+2. Build and start both. No image of the service is published, so it is built from your checkout: check out the release you run first (for example `git checkout v0.2.1`), the same one `LOREFORGE_TAG` names. The service and Loreforge must speak the same version of their contract, and `latest-rag` would move on without the service. The pull gets the Loreforge image with Sourcebooks, which must be at least as new as any update installed from the app:
 
    ```sh
+   docker compose pull loreforge
    docker compose --profile rag up -d --build
    # with an NVIDIA GPU:
    docker compose -f docker-compose.yml -f modules/dnd-rag/compose.gpu.yml --profile rag up -d --build
@@ -215,7 +404,7 @@ The service and its model server have no internet access on purpose, so the two 
 
 | Variable | Default | Meaning |
 |---|---|---|
-| `LOREFORGE_FEATURES` | (empty) | `rag` builds Loreforge with Sourcebooks. Changing it needs `--build`. |
+| `LOREFORGE_FEATURES` | (empty) | `rag` runs Loreforge with Sourcebooks: the image tagged `-rag`. |
 | `RAG_URL` | (none) | Where Loreforge reaches the service: `http://rag:8000` in this compose file. |
 | `RAG_TOKEN` | (none) | The shared secret, at least 32 characters. Loreforge sends it, and the service refuses to start without it. |
 | `RAG_MAX_UPLOAD_MB` | `1536` | Largest PDF upload. A reverse proxy in front needs a body limit at least this big. |
@@ -236,7 +425,7 @@ docker run --rm -v loreforge_rag-pdfs:/v:ro -v "$PWD":/backup debian:trixie-slim
 **Turn it off.**
 1. Run `docker compose --profile rag stop rag rag-ollama`.
 2. Remove the three lines from `.env`, and `COMPOSE_PROFILES` and `COMPOSE_FILE` if you added them. Otherwise the next `up` starts the service again, and without its token it restarts in a loop.
-3. Run `docker compose up -d --build`. The campaign is untouched, because the module stores nothing in Loreforge's database. The Sourcebooks volumes stay until you delete them.
+3. Run `docker compose pull loreforge`, then `docker compose up -d`. The pull gets the image without Sourcebooks, which must also be at least as new as any update installed from the app. The campaign is untouched, because the module stores nothing in Loreforge's database. The Sourcebooks volumes stay until you delete them.
 
 **Good to know.**
 - Only one language model fits on an 8 GB GPU. Don't run another copy of the DnD RAG on the same GPU at the same time.
@@ -244,12 +433,23 @@ docker run --rm -v loreforge_rag-pdfs:/v:ro -v "$PWD":/backup debian:trixie-slim
 
 ## Troubleshooting
 
+- **`docker compose pull` or `up` says the image isn't found, or access is denied.** Either no release has been published yet, or its image isn't public yet. Until then, build from source (see [Images and versions](#images-and-versions)).
 - **The setup link is gone from the logs.** Restart the container (`docker compose restart loreforge`). The server prints a new link as long as no account exists.
 - **Saving fails with "The request was blocked because it didn't come from this site".** `PUBLIC_URL` doesn't match the address in the browser. Use exactly the scheme, host and port people type.
 - **The log warns about plain http.** Without HTTPS on an address other than `localhost`, session cookies can't be marked `Secure`, and anyone on the network path can read them. Serve over HTTPS (see above).
 - **On Windows, `docker compose exec loreforge rm /data/…` or the restore can't find the file.** Git Bash turns arguments that look like paths into Windows paths. Run the commands in PowerShell, or put `MSYS_NO_PATHCONV=1` in front of them.
 - **A big map upload fails.** Raise `MAX_MAP_UPLOAD_MB`, and also your proxy's body limit. Make sure the server has about 1 GB of free memory.
 - **The server stops with "another … server is already using the data directory".** Two servers, such as two containers on one volume, use the same `DATA_DIR`, and only one may at a time. Stop the other one, or give each its own data directory. Commands such as `loreforge backup` run beside the server and aren't affected, but `loreforge restore` refuses while a server uses the data directory.
+- **The wiki doesn't come back after an update.** Read the log with `docker compose logs loreforge` (add `--tail 100` for the latest lines). Lines that start with `Loreforge updates:` come from the launcher that starts a new version or rolls it back, such as `starting the update 0.2.1 on trial (attempt 1 of 2)` or `rolling the update 0.2.1 back to the image's version: …`. A new version that doesn't get through its start in time ends with `the update 0.2.1 on trial did not confirm within 300 seconds; stopping`, and Docker starts the container again. If the container stays stopped, it has no restart policy: start it with `docker compose up -d`.
+- **A command says "An update is being installed. Try again in a minute."** A new version is on trial. Wait until the Updates page shows how the update ended, then run the command again.
+- **The log says "a command still has the database open, so the update can't be rolled back yet".** A command such as `loreforge reindex` still runs. The next start, once it has finished, rolls the update back.
+- **The server stops with "the database was migrated by a newer version of Loreforge" or "the database was opened by version … of Loreforge, which is newer than this version".** The image is older than the version that last ran on this data: for example, `LOREFORGE_TAG` was set back below a version that ran as an image, Sourcebooks was switched on or off with an image older than an update from the app, or an update from the app can no longer be started (its files were damaged; the lines starting with `Loreforge updates:` say why). Older code never runs on data a newer version used, even when that version changed no table. Run an image of that version or newer (`docker compose pull`), or go back with a backup (see [Going back to an older version](#going-back-to-an-older-version)).
+- **A command or the server stops with "… was written by a newer launcher …: pull the current image".** A newer image ran on this data. Run `docker compose pull`, then `docker compose up -d`.
+- **The Updates page can't install.**
+  - "There isn't enough free space": free some disk space where the data volume lives. On Docker Desktop, raise its disk limit (see [Docker Desktop on Windows](#docker-desktop-on-windows)).
+  - "Not while the data directory is mounted noexec": mount the data volume without `noexec`, or update with new images.
+  - "The server isn't running the update it installed last": restart it (`docker compose restart loreforge`), then try again.
+  - "GitHub couldn't be reached": check the server's internet connection and proxy (see [Behind a proxy](#behind-a-proxy)). "GitHub asked us to wait": GitHub limits requests per address, and other machines behind the same address count too; try again later.
 
 ## Development
 

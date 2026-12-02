@@ -21,6 +21,7 @@ use std::io::{Seek, SeekFrom};
 use std::path::{Component, Path, PathBuf};
 use std::time::{Duration, Instant};
 
+use loreforge_domain::admin::StorageView;
 use loreforge_domain::brand::brand;
 use serde::{Deserialize, Serialize};
 use sqlx::sqlite::SqliteConnectOptions;
@@ -101,6 +102,40 @@ struct Inventory {
     assets: Vec<Uuid>,
     ready_images: Vec<Uuid>,
     waiting_images: Vec<Uuid>,
+}
+
+/// The disk space of what a backup holds: the database with its write-ahead log, `assets/` and
+/// `maps/` (Admin → Settings, and the space an update needs). Saved backups, `updates/` and the
+/// lock files aren't counted.
+pub fn storage(data_dir: &Path) -> StorageView {
+    let database = [
+        DATABASE_FILE.to_owned(),
+        format!("{DATABASE_FILE}-wal"),
+        format!("{DATABASE_FILE}-shm"),
+    ]
+    .iter()
+    .filter_map(|name| std::fs::metadata(data_dir.join(name)).ok())
+    .map(|meta| meta.len())
+    .sum();
+    StorageView {
+        database_bytes: database,
+        assets_bytes: dir_size(&data_dir.join("assets")),
+        maps_bytes: dir_size(&data_dir.join("maps")),
+    }
+}
+
+fn dir_size(dir: &Path) -> u64 {
+    let Ok(entries) = std::fs::read_dir(dir) else {
+        return 0;
+    };
+    entries
+        .flatten()
+        .map(|entry| match entry.file_type() {
+            Ok(kind) if kind.is_dir() => dir_size(&entry.path()),
+            Ok(kind) if kind.is_file() => entry.metadata().map_or(0, |meta| meta.len()),
+            _ => 0,
+        })
+        .sum()
 }
 
 /// Writes a backup of the instance in `data_dir` into `out`, which it truncates first, and leaves
@@ -364,7 +399,8 @@ pub fn file_name(manifest: &Manifest) -> String {
 
 /// The file name of the backup made before an update from version `from` (`x.y.z`, the running
 /// version): `<product>-pre-update-<from>-<UTC date>-<time>.tar`. Saved beside the other backups
-/// in `DATA_DIR/backups`, where [`prune_pre_update`] keeps only the newest of them.
+/// in `DATA_DIR/backups`, where [`prune_pre_update`] keeps only the newest of them, one for each of
+/// the last versions they were made from.
 pub fn pre_update_file_name(manifest: &Manifest, from: &str) -> String {
     format!(
         "{}{PRE_UPDATE}{from}-{}.tar",
@@ -387,8 +423,9 @@ fn utc_stamp(at_ms: i64) -> String {
     )
 }
 
-/// The `YYYYMMDD-HHMMSS` of a name [`pre_update_file_name`] made, or `None` for any other name.
-fn pre_update_stamp(name: &str) -> Option<&str> {
+/// The version and the `YYYYMMDD-HHMMSS` of a name [`pre_update_file_name`] made, or `None` for any
+/// other name.
+fn pre_update_parts(name: &str) -> Option<(&str, &str)> {
     let prefix = format!("{}{PRE_UPDATE}", brand().product_name.to_lowercase());
     let rest = name.strip_prefix(prefix.as_str())?.strip_suffix(".tar")?;
     let split = rest.len().checked_sub(STAMP_LEN + 1)?;
@@ -404,7 +441,7 @@ fn pre_update_stamp(name: &str) -> Option<&str> {
             byte.is_ascii_digit()
         }
     });
-    (shaped && is_plain_version(from)).then_some(stamp)
+    (shaped && is_plain_version(from)).then_some((from, stamp))
 }
 
 /// `x.y.z`, three runs of digits.
@@ -416,13 +453,17 @@ fn is_plain_version(text: &str) -> bool {
             .all(|part| !part.is_empty() && part.bytes().all(|byte| byte.is_ascii_digit()))
 }
 
-/// Deletes all but the newest `keep` pre-update backups in `dir`, newest by the time in their
-/// names, and returns the paths it deleted. Only regular files whose whole name has the shape
-/// [`pre_update_file_name`] gives count: backups a DM made, partial files, links, directories and
-/// anything else in `dir` are never touched. A missing `dir` holds none.
+/// Deletes the pre-update backups in `dir` but the newest of each of the `keep` versions they were
+/// last made from, newest by the time in their names, and returns the paths it deleted. Each
+/// version counts once: an update tried again from the version that runs replaces the backup its
+/// last try made, rather than costing the backup from before the update that brought that version
+/// (a try that failed changed nothing in the database). Only regular files whose whole name has
+/// the shape [`pre_update_file_name`] gives count: backups a DM made, partial files, links,
+/// directories and anything else in `dir` are never touched. A missing `dir` holds none.
 ///
-/// `written`, the backup just made in `dir`, is never deleted and counts as one of the `keep`,
-/// whatever the time in its name: with a clock that is behind, it would otherwise look oldest.
+/// `written`, the backup just made in `dir`, is never deleted and counts as the newest of its
+/// version, and that version as one of the `keep`, whatever the time in its name: with a clock
+/// that is behind, it would otherwise look oldest.
 pub fn prune_pre_update(dir: &Path, keep: usize, written: Option<&Path>) -> std::io::Result<Vec<PathBuf>> {
     let written = written.and_then(Path::file_name);
     let entries = match std::fs::read_dir(dir) {
@@ -430,7 +471,8 @@ pub fn prune_pre_update(dir: &Path, keep: usize, written: Option<&Path>) -> std:
         Err(err) if err.kind() == std::io::ErrorKind::NotFound => return Ok(Vec::new()),
         Err(err) => return Err(err),
     };
-    let mut found: Vec<(String, String)> = Vec::new();
+    // Whether it is the one just written, its time, its whole name, and its version.
+    let mut found: Vec<(bool, String, String, String)> = Vec::new();
     for entry in entries {
         let entry = entry?;
         // The entry's own type: a link is never followed.
@@ -440,18 +482,24 @@ pub fn prune_pre_update(dir: &Path, keep: usize, written: Option<&Path>) -> std:
         let Ok(name) = entry.file_name().into_string() else {
             continue;
         };
-        if let Some(stamp) = pre_update_stamp(&name) {
-            found.push((stamp.to_owned(), name));
+        if let Some((from, stamp)) = pre_update_parts(&name) {
+            let just_written = Some(OsStr::new(&name)) == written;
+            found.push((just_written, stamp.to_owned(), from.to_owned(), name));
         }
     }
-    let before = found.len();
-    found.retain(|(_, name)| Some(OsStr::new(name)) != written);
-    let keep = keep.saturating_sub(before - found.len());
-    // Newest first: by the time, then by the whole name, so the order never depends on the
-    // directory listing.
-    found.sort_unstable_by(|a, b| b.cmp(a));
+    // Newest first, the one just written before all: then by the time, then by the whole name, so
+    // the order never depends on the directory listing.
+    found.sort_unstable_by(|a, b| (b.0, &b.1, &b.3).cmp(&(a.0, &a.1, &a.3)));
+    let mut versions: Vec<String> = Vec::new();
     let mut removed = Vec::new();
-    for (_, name) in found.into_iter().skip(keep) {
+    for (just_written, _, from, name) in found {
+        let newest_of_its_version = !versions.contains(&from);
+        if newest_of_its_version {
+            versions.push(from);
+        }
+        if just_written || (newest_of_its_version && versions.len() <= keep) {
+            continue;
+        }
         let path = dir.join(name);
         match std::fs::remove_file(&path) {
             Ok(()) => removed.push(path),
@@ -507,16 +555,13 @@ impl Drop for InUse {
     }
 }
 
-/// Opens [`IN_USE_FILE`], creating it when missing. Reading is enough to lock it, so a file
-/// another user made (a `loreforge backup` run as root) still works.
+/// Opens [`IN_USE_FILE`], creating it when missing, readable by its owner only like the other lock
+/// files, so no other local user can hold it ([`serve_lock::lock_file_options`]). Reading is
+/// enough to lock it, so a file another user made readable (a `loreforge backup` run as root
+/// before this was so) still works.
 fn open_in_use(data_dir: &Path) -> std::io::Result<File> {
     let path = data_dir.join(IN_USE_FILE);
-    let opened = File::options()
-        .read(true)
-        .write(true)
-        .create(true)
-        .truncate(false)
-        .open(&path);
+    let opened = serve_lock::lock_file_options().open(&path);
     match opened {
         Err(err) if err.kind() == std::io::ErrorKind::PermissionDenied => File::open(&path),
         opened => opened,
@@ -614,6 +659,7 @@ pub async fn restore(archive: &Path, data_dir: &Path) -> Result<Manifest, Backup
     let manifest = tokio::task::spawn_blocking(move || unpack(&archive, &staging))
         .await
         .map_err(|err| BackupError::Io(std::io::Error::other(err)))??;
+    ensure_not_newer(&manifest)?;
 
     let database = scratch.path().join(DATABASE_FILE);
     let db = Db::open(&database).await?;
@@ -641,7 +687,26 @@ pub async fn restore(archive: &Path, data_dir: &Path) -> Result<Manifest, Backup
     Ok(manifest)
 }
 
-/// Refuses to restore over an existing instance.
+/// Refuses a backup a newer version made: its data may be in a form this version doesn't know,
+/// also when no migration says so (the database itself records the newest version that opened
+/// it, which refuses it too: [`crate::db::DbError::OpenedByNewer`]).
+fn ensure_not_newer(manifest: &Manifest) -> Result<(), BackupError> {
+    let made_by = semver::Version::parse(&manifest.version);
+    let current = semver::Version::parse(crate::version::current());
+    if let (Ok(made_by), Ok(current)) = (made_by, current)
+        && made_by.cmp_precedence(&current).is_gt()
+    {
+        return Err(BackupError::Invalid(format!(
+            "the backup was made by version {made_by}, which is newer than this version \
+             ({current}): restore it with version {made_by} or newer"
+        )));
+    }
+    Ok(())
+}
+
+/// Refuses to restore over an existing instance: its database, `assets/` or `maps/`, or an
+/// `updates/` that may name an installed update, which the launcher would start on the restored
+/// data instead of the version the operator chose.
 fn ensure_empty(data_dir: &Path) -> Result<(), BackupError> {
     let occupied = |path: PathBuf| -> bool {
         if path.is_dir() {
@@ -653,10 +718,11 @@ fn ensure_empty(data_dir: &Path) -> Result<(), BackupError> {
     if occupied(data_dir.join(DATABASE_FILE))
         || occupied(data_dir.join("assets"))
         || occupied(data_dir.join("maps"))
+        || occupied(data_dir.join(crate::update::layout::UPDATES_DIR))
     {
         return Err(BackupError::Invalid(format!(
-            "{} already holds an instance. Restore into an empty data directory (DATA_DIR), \
-             or move the current one away first.",
+            "{} already holds an instance (its database, assets/, maps/ or updates/). Restore \
+             into an empty data directory (DATA_DIR), or move the current one away first.",
             data_dir.display()
         )));
     }
@@ -768,20 +834,25 @@ mod tests {
         format!("{}{rest}", brand().product_name.to_lowercase())
     }
 
+    /// The time in a pre-update backup's name.
+    fn stamp_of(name: &str) -> Option<&str> {
+        pre_update_parts(name).map(|(_, stamp)| stamp)
+    }
+
     #[test]
     fn pre_update_backups_are_named_like_the_others_and_recognised_by_their_name() {
         let made = manifest(AT);
         assert_eq!(file_name(&made), product("-backup-20261129-123456.tar"));
         let name = pre_update_file_name(&made, "0.2.0");
         assert_eq!(name, product("-pre-update-0.2.0-20261129-123456.tar"));
-        assert_eq!(pre_update_stamp(&name), Some("20261129-123456"));
+        assert_eq!(stamp_of(&name), Some("20261129-123456"));
         assert_eq!(
-            pre_update_stamp(&pre_update_file_name(&made, "10.20.30")),
+            stamp_of(&pre_update_file_name(&made, "10.20.30")),
             Some("20261129-123456")
         );
         // The running version always makes a name that pruning recognises.
-        assert!(pre_update_stamp(&pre_update_file_name(&made, crate::version::current())).is_some());
-        assert_eq!(pre_update_stamp(&file_name(&made)), None, "a DM's backup");
+        assert!(stamp_of(&pre_update_file_name(&made, crate::version::current())).is_some());
+        assert_eq!(stamp_of(&file_name(&made)), None, "a DM's backup");
         for other in [
             product("-pre-update-0.2.0-20261129-123456.tar.partial"),
             product("-pre-update-0.2.0-20261129-123456.TAR"),
@@ -808,7 +879,7 @@ mod tests {
             ".backup-abc123.partial".to_owned(),
             String::new(),
         ] {
-            assert_eq!(pre_update_stamp(&other), None, "{other:?}");
+            assert_eq!(stamp_of(&other), None, "{other:?}");
         }
     }
 
@@ -914,6 +985,59 @@ mod tests {
         assert_eq!(
             prune_pre_update(dir.path(), 0, Some(&elsewhere)).unwrap(),
             vec![written.clone()]
+        );
+    }
+
+    /// Installs tried again from the version that runs, after failing past their backup: each
+    /// replaces the backup of the last try, and the backup from before the update that brought
+    /// that version stays, so going back a version by backup is still possible.
+    #[test]
+    fn pruning_counts_each_version_backed_up_once() {
+        let dir = tempfile::tempdir().unwrap();
+        let path = |name: &str| dir.path().join(product(name));
+        let older = [
+            "-pre-update-0.2.0-20260101-000000.tar",
+            "-pre-update-0.3.0-20260201-000000.tar",
+        ];
+        for name in older {
+            std::fs::write(path(name), b"whole").unwrap();
+        }
+        // The first try from 0.4.0, as an update that gets through would, keeps 0.3.0's.
+        let first = path("-pre-update-0.4.0-20260301-000000.tar");
+        std::fs::write(&first, b"whole").unwrap();
+        assert_eq!(
+            prune_pre_update(dir.path(), 2, Some(&first)).unwrap(),
+            vec![path(older[0])]
+        );
+        // The tries after it replace each other.
+        let mut last = first;
+        for stamp in ["20260302-000000", "20260303-000000"] {
+            let next = path(&format!("-pre-update-0.4.0-{stamp}.tar"));
+            std::fs::write(&next, b"whole").unwrap();
+            assert_eq!(
+                prune_pre_update(dir.path(), 2, Some(&next)).unwrap(),
+                vec![last.clone()]
+            );
+            last = next;
+        }
+        let mut left: Vec<PathBuf> = std::fs::read_dir(dir.path())
+            .unwrap()
+            .map(|entry| entry.unwrap().path())
+            .collect();
+        left.sort();
+        assert_eq!(left, [path(older[1]), last.clone()]);
+        // Also when the clock went back meanwhile: the one just written is the version's newest.
+        let behind = path("-pre-update-0.4.0-20250101-000000.tar");
+        std::fs::write(&behind, b"whole").unwrap();
+        assert_eq!(
+            prune_pre_update(dir.path(), 2, Some(&behind)).unwrap(),
+            vec![last]
+        );
+        // Without one just written, the newest of each version counts.
+        std::fs::write(path("-pre-update-0.3.0-20260215-000000.tar"), b"whole").unwrap();
+        assert_eq!(
+            prune_pre_update(dir.path(), 2, None).unwrap(),
+            vec![path(older[1])]
         );
     }
 
@@ -1040,5 +1164,19 @@ mod tests {
             .unwrap()
             .unwrap();
         assert!(held);
+    }
+
+    /// Like `.serve.lock` and `.cli.lock`: no other local user can open it to hold it.
+    #[cfg(unix)]
+    #[test]
+    fn the_backup_lock_is_readable_by_its_owner_only() {
+        use std::os::unix::fs::PermissionsExt;
+        let data_dir = tempfile::tempdir().unwrap();
+        drop(open_in_use(data_dir.path()).unwrap());
+        let mode = std::fs::metadata(data_dir.path().join(IN_USE_FILE))
+            .unwrap()
+            .permissions()
+            .mode();
+        assert_eq!(mode & 0o777, 0o600);
     }
 }

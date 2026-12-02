@@ -10,6 +10,7 @@ test('the DM reads the settings and downloads a backup and the export', async ({
   await expect(page.getByRole('heading', { level: 1, name: 'Settings' })).toBeVisible()
   await expect(page.getByText('Address (PUBLIC_URL)')).toBeVisible()
   await expect(page.getByRole('heading', { level: 2, name: 'Disk use' })).toBeVisible()
+  await expect(page.getByText('Update checks (UPDATE_CHECK)')).toBeVisible()
   await expectAccessible(page)
 
   await page.goto('/admin/backup')
@@ -37,4 +38,17 @@ test('the DM reads the settings and downloads a backup and the export', async ({
   }
   expect(document.format).toBe('export')
   expect(document.tables.users!.length).toBeGreaterThan(0)
+})
+
+// ADR-139: the Updates page shows what the server knows; opening it never makes the server ask
+// GitHub, so the test doesn't check (that would reach GitHub).
+test('the DM opens the Updates page from the sidebar', async ({ page, isMobile }) => {
+  await page.goto('/')
+  if (isMobile) await page.getByRole('button', { name: 'Open navigation' }).click()
+  await page.getByRole('link', { name: 'Updates', exact: true }).click()
+  await expect(page.getByRole('heading', { level: 1, name: 'Updates' })).toBeVisible()
+  await expect(page.getByRole('heading', { level: 2, name: 'Check for updates' })).toBeVisible()
+  await expect(page.getByText('Not checked yet.')).toBeVisible()
+  await expect(page.getByRole('button', { name: 'Check for updates' })).toBeEnabled()
+  await expectAccessible(page)
 })

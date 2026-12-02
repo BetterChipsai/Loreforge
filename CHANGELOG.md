@@ -1,0 +1,68 @@
+# Changelog
+
+All notable changes to Loreforge are recorded here. The format follows
+[Keep a Changelog](https://keepachangelog.com/en/1.1.0/), and versions follow
+[Semantic Versioning](https://semver.org/spec/v2.0.0.html).
+
+A release's entry is what DMs read in Admin → Updates: `cargo xtask release-manifest` puts it,
+as plain text, into the signed release manifest. Each release's entry also says, on a line of
+its own, how the release reaches existing installs (ADR-142):
+
+- `Update: in-app`: DMs can install it from Admin → Updates.
+- `Update: image: <why>`: both builds need the new image (`docker compose pull`), and DMs read
+  `<why>`. Required when the Dockerfile's runtime stage or the launcher format changed since the
+  previous release; `cargo xtask release-check` refuses `in-app` then.
+- `Update: image (base): <why>` or `Update: image (rag): <why>`: only that build needs the new
+  image (the base one, or the one with Sourcebooks); the other installs in the app. A change to
+  the Sourcebooks service contract alone needs `Update: image (rag): <why>` (or `image`).
+
+A list item or paragraph may be wrapped over several lines: the notes join it back into one
+line, which the Updates page wraps to its width.
+
+## [Unreleased]
+
+## [0.2.0] - 2026-11-30
+
+Update: image: 0.1.0 can't install updates from the app. Move to 0.2.0 once: git pull, then docker compose pull and docker compose up -d (the README's Upgrades section). From 0.2.0 on, DMs install updates in Admin → Updates.
+
+### Added
+- In-app updates. A DM checks for a newer release in Admin → Updates ("Check for updates", or
+  once a day with `UPDATE_CHECK=daily`; `UPDATE_CHECK=off` never connects) and installs it with
+  one confirmation. Loreforge downloads the signed release into its data volume, verifies it,
+  tests the database migration on a copy, makes a backup, and restarts into the new version,
+  which rolls back by itself if it doesn't start. Tabs left open say that Loreforge was updated
+  and offer to reload. Admin → Settings shows `UPDATE_CHECK` too.
+- Releases are signed: the manifest every install verifies lists each binary's size and SHA-256
+  and the digest of each image, and only a key compiled into Loreforge (or one it endorses) can
+  sign it. The README shows how to check an image, or pin it, by that digest.
+- Areas on maps: DMs draw polygons, rectangles and circles, with the mouse or from the keyboard,
+  and reveal and link each one like a pin. Players see only the areas revealed to them. A page
+  lists its areas with its pins under "On maps", and `?area=` links open a map on one area.
+- Region and site pages list up to 10 maps, in the DM's order and the first as the main map;
+  each opens on the page's own area or pin.
+- "Show on map" in a page's header opens the map at the page's area or pin. DMs see "Not marked
+  on a map yet" among the page tools when a page has no place on a map.
+- Sourcebooks, an optional DM-only assistant for your own D&D PDF library: answers to rules
+  questions with page citations, statblocks with a picture of the source page, suggestions and
+  rolls on the books' tables, and a Foundry VTT export. Players never see any of it. It comes
+  with the `-rag` images and its own service (the README's "Optional: Sourcebooks").
+
+### Changed
+- `docker-compose.yml` runs the published image, `ghcr.io/betterchipsai/loreforge`, instead of
+  building Loreforge from the checkout: `LOREFORGE_TAG` picks a release (`latest` by default), and
+  `LOREFORGE_FEATURES=rag` the build with Sourcebooks. `docker-compose.build.yml` still builds the
+  checkout. Installs on 0.1.0 move over once: `git pull`, `docker compose pull`, then
+  `docker compose up -d` (the README's "Upgrades" has the details).
+- Only one server runs on a data directory: a second one, such as a second container on the same
+  volume, refuses to start and names `DATA_DIR`.
+- A stopping server lets the requests under way finish (for at most 10 seconds) before it closes
+  the database.
+- An older version refuses to start on a database a newer version has used, also when that
+  version changed no table, and says that the newer version has to run again or a backup made
+  with the older one has to be restored. A restore likewise refuses a backup a newer version
+  made, and a data directory that still holds updates installed from the app.
+- Dependencies are updated, among them the bundled SQLite (libsqlite3-sys 0.37 to 0.39),
+  sqlx 0.9.1, tokio 1.54.1 and the tools that build the web app.
+
+[Unreleased]: https://github.com/BetterChipsai/Loreforge/compare/v0.2.0...HEAD
+[0.2.0]: https://github.com/BetterChipsai/Loreforge/releases/tag/v0.2.0

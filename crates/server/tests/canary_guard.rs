@@ -36,10 +36,11 @@ const CANARY_COVERED_OPERATIONS: &[&str] = &[
     "getMapThumb",
     "getMapImage",
     "getMapTile",
-    // DM only: a player gets 403 and no data (ADR-128..130).
+    // DM only: a player gets 403 and no data (ADR-128..130, ADR-139).
     "getInstance",
     "downloadBackup",
     "downloadExport",
+    "getUpdateStatus",
 ];
 
 /// The Sourcebooks module's GET operations (feature `rag`): DM only, so a player gets 403 and no
@@ -387,6 +388,19 @@ fn by_rule(property: &str, sections: &BTreeSet<String>) -> Option<&'static str> 
     let (owner, rest) = property.split_once('.')?;
     // The settings screen's facts (ADR-130): only `getInstance`, a DM-only operation, returns them.
     if matches!(owner, "InstanceView" | "StorageView" | "InstanceCounts") {
+        return Some(DM_ONLY_OPERATION);
+    }
+    // The update status (ADR-139, ADR-141): only `getUpdateStatus`, `checkForUpdates` and
+    // `installUpdate`, all DM-only, return it. It holds no world content.
+    if matches!(
+        owner,
+        "UpdateStatusView"
+            | "UpdateInstallView"
+            | "UpdateLastCheckView"
+            | "UpdateAvailableView"
+            | "UpdateJobView"
+            | "UpdateResultView"
+    ) {
         return Some(DM_ONLY_OPERATION);
     }
     // The Sourcebooks module's views (feature `rag`): only its DM-only operations return them.

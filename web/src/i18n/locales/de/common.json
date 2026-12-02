@@ -1,6 +1,11 @@
 {
   "app": {
-    "skipToContent": "Zum Inhalt springen"
+    "skipToContent": "Zum Inhalt springen",
+    "updated": {
+      "label": "Server aktualisiert",
+      "message": "{{product}} wurde aktualisiert. Lade die Seite neu, um weiterzumachen.",
+      "reload": "Neu laden"
+    }
   },
   "common": {
     "close": "Schließen",
@@ -49,7 +54,9 @@
     "newSession": "Neues Sitzungsprotokoll",
     "newArticle": "Neuer Artikel",
     "settings": "Einstellungen",
-    "backup": "Sicherung & Export"
+    "backup": "Sicherung & Export",
+    "updates": "Updates",
+    "updateAvailable": "(Update verfügbar)"
   },
   "theme": {
     "label": "Farbschema",
@@ -83,7 +90,12 @@
   "error": {
     "title": "Etwas ist schiefgelaufen",
     "body": "Diese Seite konnte nicht angezeigt werden. Versuche es erneut; wenn das Problem bleibt, lade die App neu.",
-    "retry": "Erneut versuchen"
+    "retry": "Erneut versuchen",
+    "outdated": {
+      "title": "Diese Seite muss neu geladen werden",
+      "body": "Ein Teil von {{product}} konnte nicht geladen werden, wahrscheinlich weil es aktualisiert wurde, seit du diese Seite geöffnet hast. Lade die Seite neu, um weiterzumachen.",
+      "reload": "Neu laden"
+    }
   },
   "auth": {
     "username": "Benutzername",
@@ -288,6 +300,132 @@
       "restoreTitle": "Wiederherstellen",
       "restoreBody": "Eine Wiederherstellung ersetzt ein ganzes Wiki, deshalb läuft sie auf dem Server. Halte den Server an und stelle die Sicherung in ein leeres Datenverzeichnis wieder her. Für Docker stehen alle Schritte im Abschnitt Backups der README:",
       "restoreCommand": "loreforge restore <Sicherungsdatei>"
+    },
+    "updates": {
+      "title": "Updates",
+      "intro": "{{product}} kann auf GitHub nach einer neueren Version suchen und sie für dich installieren. GitHub sieht dabei nur die Adresse dieses Servers.",
+      "server": "Dieser Server",
+      "version": "Version",
+      "variant": "Ausführung",
+      "variants": {
+        "base": "Standard",
+        "rag": "Mit Quellenbüchern"
+      },
+      "checks": "Suche nach Updates (UPDATE_CHECK)",
+      "mode": {
+        "off": "Aus. {{product}} nimmt nie Kontakt zu GitHub auf.",
+        "manual": "Manuell. {{product}} fragt GitHub nur, wenn eine Spielleitung „Nach Updates suchen“ wählt.",
+        "daily": "Täglich. {{product}} fragt GitHub außerdem einmal am Tag von selbst und zeigt Spielleitungen, wenn eine neue Version erschienen ist."
+      },
+      "installHere": "Installation in der App",
+      "installState": {
+        "supported": "Auf diesem Server möglich",
+        "platform": "Nicht auf dieser Plattform",
+        "checksOff": "Nicht, solange die Suche nach Updates aus ist",
+        "noKey": "Nicht mit diesem Build: Er vertraut keinem Release-Schlüssel",
+        "noexec": "Nicht, solange das Datenverzeichnis mit noexec eingehängt ist"
+      },
+      "check": {
+        "title": "Nach Updates suchen",
+        "action": "Nach Updates suchen",
+        "never": "Noch nicht gesucht.",
+        "checking": "Suche auf GitHub …",
+        "last": "Zuletzt gesucht: {{date}}.",
+        "outcome": {
+          "upToDate": "Das ist die neueste Version.",
+          "available": "Eine neuere Version ist verfügbar.",
+          "unavailable": "GitHub war nicht erreichbar.",
+          "rateLimited": "GitHub hat uns gebeten zu warten.",
+          "unverified": "Eine neuere Version wurde gefunden, aber ihre Signatur ließ sich nicht prüfen, deshalb wird sie nicht angeboten.",
+          "noKey": "Eine neuere Version wurde gefunden, aber dieser Build vertraut keinem Release-Schlüssel und kann sie deshalb nicht prüfen."
+        },
+        "offHint": "Um nach Updates zu suchen, setze UPDATE_CHECK in der Umgebung des Servers auf manual oder daily und starte ihn neu. Mit Docker Compose setzt du es in der Datei .env neben docker-compose.yml und führst docker compose up -d aus (docker compose restart behält die alte Einstellung).",
+        "busyHint": "Gerade wird ein Update installiert. Suche wieder, wenn es fertig ist."
+      },
+      "available": {
+        "title": "Version {{version}} ist verfügbar",
+        "published": "Veröffentlicht",
+        "needed": "Benötigter freier Speicher",
+        "free": "Derzeit freier Speicher",
+        "freeUnknown": "Unbekannt",
+        "tooLittle": "Für dieses Update ist nicht genug Speicher frei. Schaffe zuerst Platz im Datenverzeichnis.",
+        "notes": "Was ist neu",
+        "releasePage": "Release-Seite",
+        "install": "Update installieren"
+      },
+      "blocked": {
+        "image": "Diese Version braucht ein neues Image: Sie ändert mehr als nur das Programm darin.",
+        "runtime": "Diese Version ist für ein neueres Image gebaut.",
+        "launcher": "Diese Version braucht ein neueres Startprogramm, und das kommt mit dem neuen Image.",
+        "sourcebooks": "Diese Version arbeitet mit einer anderen Version des Quellenbücher-Dienstes zusammen. Der Dienst wird aus deiner Kopie des Repositorys gebaut: Wechsle dort zur neuen Version (git checkout) und baue auch den Dienst neu (docker compose --profile rag up -d --build).",
+        "platform": "Diese Version enthält kein Programm für die Plattform und die Ausführung dieses Servers.",
+        "fromRelease": "Hinweis der Version:",
+        "pull": "Um zu aktualisieren, lade das neue Image herunter und starte den Server neu. Mit Docker Compose:",
+        "pullCommand": "docker compose pull\ndocker compose up -d",
+        "readme": "Wenn LOREFORGE_TAG eine Version nennt, setze es zuerst auf die neue. Mit Quellenbüchern wechsle außerdem zur neuen Version und baue den Dienst neu. Alle Schritte stehen im Abschnitt Upgrades der README."
+      },
+      "notSupported": {
+        "platform": "Updates lassen sich in der App nur im Docker-Image unter Linux auf x86-64 oder ARM64 installieren. Aktualisiere diesen Server so, wie du ihn installiert hast.",
+        "checksOff": "Eine Installation fragt GitHub nach der Version, und die Suche nach Updates ist aus. Um in der App zu installieren, setze UPDATE_CHECK auf manual oder daily und starte den Server neu (mit Docker Compose: docker compose up -d).",
+        "noKey": "Dieser Build vertraut keinem Release-Schlüssel und kann deshalb keine Version prüfen. Aktualisiere stattdessen das Image, wie es die README beschreibt.",
+        "noexec": "Das Datenverzeichnis ist mit noexec eingehängt, deshalb kann die neue Version nicht von dort laufen. Hänge es ohne noexec ein oder aktualisiere stattdessen das Image."
+      },
+      "confirm": {
+        "title": "Version {{version}} installieren?",
+        "body": "{{product}} legt zuerst eine Sicherung an. Danach ist das Wiki etwa eine Minute offline, während der Server neu startet, und in anderen offenen Tabs erscheint ein Hinweis zum Neuladen. Startet die neue Version nicht, kommt die jetzige von selbst zurück.",
+        "action": "Update installieren"
+      },
+      "progress": {
+        "title": "Version {{version}} wird installiert",
+        "steps": {
+          "check": "Version noch einmal prüfen",
+          "download": "Neue Version herunterladen",
+          "verify": "Mit der signierten Version abgleichen",
+          "test": "An einer Kopie der Datenbank testen",
+          "backup": "Wiki sichern",
+          "settle": "Auf Kartenbilder warten",
+          "restart": "Mit der neuen Version neu starten"
+        },
+        "done": "(erledigt)",
+        "now": "Schritt {{step}} von {{total}}: {{name}}",
+        "download": "Download",
+        "downloaded": "{{done}} von {{total}}",
+        "restarting": "Neustart … Diese Seite wird neu geladen, sobald der Server wieder antwortet.",
+        "slow": "Der Server antwortet seit 2 Minuten nicht. Warum er nicht zurück ist, steht in seinem Log. Mit Docker Compose:",
+        "logsCommand": "docker compose logs loreforge"
+      },
+      "result": {
+        "updated": "Von {{from}} auf {{to}} aktualisiert.",
+        "updatedTo": "Auf {{to}} aktualisiert.",
+        "rolledBack": "Zurückgesetzt auf {{back}}. Version {{to}} hat nicht funktioniert, deshalb ist die Version davor von selbst zurückgekommen, ohne dass eine Änderung verloren ging.",
+        "failed": "Das Update auf {{to}} ist fehlgeschlagen. Es hat sich nichts geändert.",
+        "at": "Am {{date}}.",
+        "rollback": {
+          "did_not_start": "Die neue Version ist zweimal nicht gestartet oder hat ihre eigene Prüfung nicht bestanden.",
+          "unverified": "Die Dateien der neuen Version passten nicht mehr zur signierten Version.",
+          "exec_failed": "Der Server konnte das Programm der neuen Version nicht ausführen."
+        },
+        "failure": {
+          "interrupted": "Der Server wurde angehalten, bevor das Update fertig war.",
+          "unavailable": "Der Download von GitHub ist fehlgeschlagen. Versuche es später noch einmal.",
+          "unverified": "Der Download passte nicht zur signierten Version.",
+          "storage": "Eine Datei ließ sich nicht schreiben, zum Beispiel weil der Speicher voll ist.",
+          "noexec": "Das Datenverzeichnis ist mit noexec eingehängt, deshalb kann die neue Version nicht von dort laufen.",
+          "baseline": "Die jetzige Version konnte die Datenbank nicht lesen, um den Test damit zu vergleichen, zum Beispiel weil sie ausgelastet war. Versuche es noch einmal.",
+          "preflight": "Die neue Version hat ihren Test an einer Kopie der Datenbank nicht bestanden.",
+          "preflight_timeout": "Der Test der neuen Version an einer Kopie der Datenbank hat zu lange gedauert.",
+          "migration_too_long": "Die Datenbank umzustellen würde für eine Installation in der App zu lange dauern. Aktualisiere stattdessen das Image.",
+          "backup": "Die Sicherung vor dem Update ist fehlgeschlagen.",
+          "busy": "Ein Befehl hielt die Datenbank offen. Versuche es noch einmal, wenn er fertig ist.",
+          "snapshot_failed": "Die Kopie der Datenbank fürs Zurücksetzen ließ sich nicht anlegen, deshalb ist der Server mit der jetzigen Version neu gestartet."
+        }
+      },
+      "errors": {
+        "unavailable": "GitHub ist gerade nicht erreichbar. Prüfe die Internetverbindung des Servers oder versuche es später noch einmal.",
+        "rateLimited_one": "GitHub hat uns gebeten zu warten. Versuche es in {{count}} Minute noch einmal.",
+        "rateLimited_other": "GitHub hat uns gebeten zu warten. Versuche es in {{count}} Minuten noch einmal.",
+        "rateLimitedLater": "GitHub hat uns gebeten zu warten. Versuche es später noch einmal."
+      }
     }
   },
   "errors": {
@@ -380,7 +518,15 @@
     "unknown_map": "Diese Karte gibt es nicht mehr. Wähle eine andere.",
     "map_image_too_large": "Das Kartenbild ist zu groß. Nimm eines mit höchstens 32768 Pixeln pro Seite und 110 Megapixeln.",
     "map_image_interrupted": "Die Verarbeitung dieses Bildes wurde zweimal abgebrochen, etwa weil dem Server der Speicher ausging. Versuche es mit einem kleineren Bild.",
-    "download_in_progress": "Es wird schon eine Sicherung oder ein Export vorbereitet. Versuche es noch einmal, wenn sie fertig ist."
+    "download_in_progress": "Es wird schon eine Sicherung oder ein Export vorbereitet. Versuche es noch einmal, wenn sie fertig ist.",
+    "update_checks_off": "Die Suche nach Updates ist auf diesem Server ausgeschaltet. Um sie zu erlauben, setze UPDATE_CHECK auf manual oder daily und starte neu.",
+    "update_unverified": "Eine neuere Version wurde gefunden, aber ihre Signatur ließ sich nicht prüfen, deshalb wird sie nicht angeboten. Versuche es später noch einmal oder aktualisiere das Image von Hand.",
+    "update_not_supported": "Dieser Server kann Updates nicht in der App installieren. Aktualisiere stattdessen das Image, wie es die README beschreibt.",
+    "update_in_progress": "Gerade wird ein Update installiert. Versuche es noch einmal, wenn es fertig ist.",
+    "update_stale": "Diese Version ist nicht mehr die neueste. Suche noch einmal nach Updates.",
+    "update_restart_needed": "Der Server läuft nicht mit dem Update, das er zuletzt installiert hat. Starte ihn neu und versuche es dann noch einmal.",
+    "update_needs_image": "Diese Version lässt sich nicht in der App installieren: Sie braucht ein neues Image. Aktualisiere stattdessen das Image.",
+    "update_no_space": "Für das Update ist nicht genug Speicherplatz frei. Schaffe Platz im Datenverzeichnis und versuche es noch einmal."
   },
   "universe": {
     "openHome": "Startseite öffnen: {{title}}",

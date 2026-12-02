@@ -109,6 +109,15 @@ pub const ERROR_CODES: &[&str] = &[
     "map_image_interrupted",
     // Admin (M8).
     "download_in_progress",
+    // Updates (ADR-139, ADR-141).
+    "update_checks_off",
+    "update_unverified",
+    "update_not_supported",
+    "update_in_progress",
+    "update_stale",
+    "update_restart_needed",
+    "update_needs_image",
+    "update_no_space",
     // View as player.
     "view_as_not_allowed",
     "view_as_invalid",

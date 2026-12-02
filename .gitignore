@@ -13,6 +13,9 @@
 /web/playwright/.cache/
 /web/e2e/.auth/
 
+# Secret keys, such as the release key (ADR-142): never in the repository
+*.key
+
 # Local data / env
 /data/
 /tmp/

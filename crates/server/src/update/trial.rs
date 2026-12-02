@@ -10,7 +10,7 @@
 //! 3. [`Trial::confirm`] writes `{active: T, trial: null}` first, which is the moment the update
 //!    counts as done, and records that result in `status.json` right away; only then does it
 //!    remove the database snapshot and every other installed version, and prune pre-update
-//!    backups to the newest two.
+//!    backups to the newest of each of the last two versions they were made from.
 //!
 //! Anything failing before the confirmation ends the process with an error, and the launcher
 //! starts the trial again or rolls it back. A trial whose rollback the launcher has begun (its
@@ -23,7 +23,8 @@
 //!
 //! **[`reconcile`]** runs at every server start, after the database opened: it shows a rollback to
 //! DMs (in `status.json`) and clears it from `launch.json`; an image binary drops an active release
-//! it doesn't need or that is known not to verify (one that couldn't be read just now stays); and
+//! it doesn't need or whose own files are known not to verify (one that couldn't be read just now
+//! stays, and so does one only this image can't start: the other variant's, say); and
 //! it removes installed versions nothing refers to, stale snapshots and the updater's dot-leftovers.
 //! It never removes the running version, the active one, or a pending trial and the version it
 //! started from.
@@ -49,14 +50,15 @@ use super::launcher::{ENV_LAUNCHED, ENV_TRIAL, is_launched};
 use super::layout::{self, DirProblem, Entry, Layout, ReleaseVersion};
 use super::manifest::Host;
 use super::status::{self, LastResult, ResultKind};
-use crate::backup;
+use crate::{backup, spa};
 
 /// The exit code of a trial whose watchdog ran out (`EX_TEMPFAIL`).
 pub const EXIT_UNCONFIRMED: i32 = 75;
 /// The shortest and longest time a trial gets to confirm, whatever `deadlineSecs` says.
 pub const MIN_DEADLINE: Duration = Duration::from_secs(300);
 pub const MAX_DEADLINE: Duration = Duration::from_secs(7200);
-/// The pre-update backups kept once an update is confirmed.
+/// How many versions keep their newest pre-update backup ([`backup::prune_pre_update`]): after the
+/// install's backup, and once an update is confirmed.
 pub const KEEP_PRE_UPDATE_BACKUPS: usize = 2;
 /// How long one request of the self-check may take.
 const SELF_CHECK_TIMEOUT: Duration = Duration::from_secs(30);
@@ -154,13 +156,18 @@ impl Trial {
         let stored = launch_state::read(&Layout::new(data_dir)).map_err(TrialError::Read)?;
         let pending = pending(&stored, &version)?;
         let deadline = clamped_deadline(pending.deadline_secs, shortest);
+        // The watchdog first: a log that blocks (a stdout nobody reads) must not hold the trial
+        // up before anything can end it.
+        let watchdog = {
+            let version = version.clone();
+            Watchdog::start(deadline, move || expire(&version, deadline))
+        };
         tracing::info!(
             version = %version,
             attempt = pending.attempts,
             deadline_secs = deadline.as_secs(),
             "starting the update on trial; it must confirm before the deadline"
         );
-        let watchdog = Watchdog::start(deadline, move || expire(&version, deadline));
         Ok(Some(Self {
             version: pending.version.clone(),
             from: pending.from.clone(),
@@ -357,7 +364,9 @@ impl Watchdog {
 }
 
 /// Checks a server that accepts nothing yet through its router: `GET /api/v1/health` answers 200
-/// with `version`, and `GET /` serves an HTML page. Returns what failed.
+/// with `version`, and `GET /` serves an HTML page whose `<meta name="loreforge-version">` names
+/// `version` too (the open pages of the version before compare it with what answers them, and ask
+/// to reload). Returns what failed.
 pub async fn self_check(app: Router, version: &str) -> Result<(), String> {
     let (status, content_type, body) = request(&app, "/api/v1/health").await?;
     if status != StatusCode::OK {
@@ -374,11 +383,19 @@ pub async fn self_check(app: Router, version: &str) -> Result<(), String> {
     if !content_type.starts_with("application/json") {
         return Err(format!("/api/v1/health answered {content_type}"));
     }
-    let (status, content_type, _) = request(&app, "/").await?;
+    let (status, content_type, body) = request(&app, "/").await?;
     if status != StatusCode::OK || !content_type.starts_with("text/html") {
         return Err(format!("/ answered {status} {content_type}"));
     }
-    Ok(())
+    let page = String::from_utf8_lossy(&body);
+    match spa::version_in_page(&page) {
+        Some(named) if named == spa::escape_attribute(version) => Ok(()),
+        Some(named) => Err(format!("/ names version {named}, not {version}")),
+        None => Err(format!(
+            "/ names no version (<meta name=\"{}\">)",
+            spa::VERSION_META
+        )),
+    }
 }
 
 async fn request(app: &Router, path: &str) -> Result<(StatusCode, String, Vec<u8>), String> {
@@ -518,15 +535,37 @@ pub fn running_from(layout: &Layout, exe: Option<&Path>) -> Option<ReleaseVersio
 pub struct Reconciled {
     /// The rollback it showed to DMs.
     pub rolled_back: Option<RolledBack>,
-    /// The active release it dropped.
-    pub dropped: Option<ReleaseVersion>,
+    /// The active release it dropped, and why.
+    pub dropped: Option<Dropped>,
+    /// The install a server left pending when it stopped, and how it was recorded: `updated` when
+    /// its version is the active release, else `failed` (`interrupted`).
+    pub job: Option<LastResult>,
     /// The active release it kept although it couldn't be read just now, and why: the next start's
     /// launcher tries it again.
     pub unread: Option<(ReleaseVersion, DirProblem)>,
+    /// The active release it kept although this image can't start it, and why: the problem lies
+    /// with the image ([`DirProblem::depends_on_image`]), and another image starts it.
+    pub kept: Option<(ReleaseVersion, DirProblem)>,
     /// The names it removed from `updates/`.
     pub removed: Vec<OsString>,
     /// What it couldn't remove, and why: the rest was still tidied.
     pub problems: Vec<String>,
+}
+
+/// An active release the image's binary stopped starting.
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub struct Dropped {
+    pub version: ReleaseVersion,
+    pub why: DropReason,
+}
+
+/// Why the image's binary stopped starting an active release.
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub enum DropReason {
+    /// The image is of its version or newer: it replaces the release.
+    Replaced,
+    /// The release is known not to verify.
+    Unverified(DirProblem),
 }
 
 /// Tidies `DATA_DIR/updates` at a server start (see the module documentation). Does nothing
@@ -546,13 +585,16 @@ pub fn reconcile(layout: &Layout, ctx: &Context) -> io::Result<Reconciled> {
         }
     };
     let mut changed = false;
-    if let Some(record) = state.rolled_back.take() {
+    // What `status.json` can't take is only a problem: the rest is still tidied, and a rollback
+    // stays in `launch.json` for the next start to record.
+    let mut recorded = true;
+    if let Some(record) = state.rolled_back.clone() {
         let from = record
             .to
             .as_ref()
             .map(ToString::to_string)
             .or_else(|| (!ctx.launched).then(|| ctx.host.current.to_string()));
-        status::record(
+        let shown = status::record(
             layout,
             LastResult {
                 kind: ResultKind::RolledBack,
@@ -563,9 +605,30 @@ pub fn reconcile(layout: &Layout, ctx: &Context) -> io::Result<Reconciled> {
                     .ok()
                     .and_then(|reason| reason.as_str().map(ToOwned::to_owned)),
             },
-        )?;
-        done.rolled_back = Some(record);
-        changed = true;
+        );
+        match shown {
+            Ok(()) => {
+                state.rolled_back = None;
+                done.rolled_back = Some(record);
+                changed = true;
+            }
+            Err(err) => {
+                recorded = false;
+                done.problems.push(format!(
+                    "the rollback of {} couldn't be recorded, and is kept for the next start: {err}",
+                    record.version
+                ));
+            }
+        }
+    }
+    // Not before the rollback is recorded: that settles the install that led to it.
+    if recorded {
+        match settle_job(layout, &state, ctx.now_ms) {
+            Ok(job) => done.job = job,
+            Err(err) => done.problems.push(format!(
+                "the install a stopped server left pending couldn't be recorded: {err}"
+            )),
+        }
     }
     if !ctx.launched
         && state.trial.is_none()
@@ -574,17 +637,26 @@ pub fn reconcile(layout: &Layout, ctx: &Context) -> io::Result<Reconciled> {
         let image = ReleaseVersion::from_version(&ctx.host.current);
         let needed = image.as_ref().is_none_or(|image| active > *image);
         let verdict = if needed {
-            layout::verify_installed(layout, &active, &ctx.roots, &ctx.host).map(drop)
+            layout::verify_installed(layout, &active, &ctx.roots, &ctx.host)
+                .map(drop)
+                .map_err(DropReason::Unverified)
         } else {
-            Err(DirProblem::NotChecked)
+            Err(DropReason::Replaced)
         };
         match verdict {
             Ok(()) => {}
             // Unreadable just now: dropping it would delete a release that may well be fine.
-            Err(problem) if !problem.is_lasting() => done.unread = Some((active, problem)),
-            Err(_) => {
+            Err(DropReason::Unverified(problem)) if !problem.is_lasting() => {
+                done.unread = Some((active, problem));
+            }
+            // Fine for another image (the other variant's, a newer one): switching back starts it
+            // again, as the launcher's note says, so it stays.
+            Err(DropReason::Unverified(problem)) if problem.depends_on_image() => {
+                done.kept = Some((active, problem));
+            }
+            Err(why) => {
                 state.active = None;
-                done.dropped = Some(active);
+                done.dropped = Some(Dropped { version: active, why });
                 changed = true;
             }
         }
@@ -601,9 +673,41 @@ pub fn reconcile(layout: &Layout, ctx: &Context) -> io::Result<Reconciled> {
     let pending = state.trial.as_ref().map(|trial| &trial.version);
     let tidied = tidy(layout, &keep, pending);
     done.removed = tidied.removed;
-    done.problems = tidied.problems;
+    done.problems.extend(tidied.problems);
     Ok(done)
 }
+
+/// Settles the install `status.json` says is pending, unless its version is the trial `state`
+/// has pending (that trial settles it when it confirms, or the launcher when it rolls it back,
+/// which the rollback's record then settles): a server stopped during its install. Its version
+/// being the active release means the install got through and the trial confirmed, and only the
+/// record of that was lost: `updated`. Anything else is `failed` (`interrupted`).
+fn settle_job(layout: &Layout, state: &LaunchState, now_ms: i64) -> io::Result<Option<LastResult>> {
+    let Some(pending) = status::read(layout).pending else {
+        return Ok(None);
+    };
+    let version = ReleaseVersion::parse(&pending.version);
+    if version.is_some() && state.trial.as_ref().map(|trial| &trial.version) == version.as_ref() {
+        return Ok(None);
+    }
+    let updated = version.is_some() && state.active == version;
+    let result = LastResult {
+        kind: if updated {
+            ResultKind::Updated
+        } else {
+            ResultKind::Failed
+        },
+        from: pending.from,
+        to: pending.version,
+        at: now_ms,
+        reason: (!updated).then(|| INTERRUPTED.to_owned()),
+    };
+    status::record(layout, result.clone())?;
+    Ok(Some(result))
+}
+
+/// The reason of an install that a server's stop cut short.
+pub const INTERRUPTED: &str = "interrupted";
 
 /// What [`tidy`] removed, and what it couldn't.
 #[derive(Debug, Default)]
@@ -706,7 +810,7 @@ fn tidy_leftovers(layout: &Layout) -> io::Result<Vec<OsString>> {
 
 /// Removes whatever `path` is, never following a link: a directory with its contents, or a link or
 /// file. False when there was nothing.
-fn remove_any(path: &Path) -> io::Result<bool> {
+pub(crate) fn remove_any(path: &Path) -> io::Result<bool> {
     let meta = match std::fs::symlink_metadata(path) {
         Ok(meta) => meta,
         Err(err) if err.kind() == io::ErrorKind::NotFound => return Ok(false),

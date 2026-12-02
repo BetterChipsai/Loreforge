@@ -99,6 +99,7 @@ async fn the_settings_view_shows_the_configuration_and_the_size_of_the_campaign(
     assert_eq!(view["maxUploadMb"], 20);
     assert_eq!(view["maxMapUploadMb"], 200);
     assert_eq!(view["sessionTtlDays"], 30);
+    assert_eq!(view["updateCheck"], "manual");
     assert_eq!(view["version"], env!("CARGO_PKG_VERSION"));
     assert_eq!(
         view["counts"],
@@ -561,6 +562,81 @@ async fn a_restore_never_overwrites_an_instance() {
         .await
         .unwrap_err();
     assert!(err.to_string().contains("already holds an instance"), "{err}");
+}
+
+/// An `updates/` left behind (by deleting the database, `assets/` and `maps/` by hand) may name an
+/// installed update, which the launcher would then start on the restored data instead of the
+/// version that restores it: such a directory isn't empty.
+#[tokio::test]
+async fn a_restore_needs_the_installed_updates_gone_too() {
+    let world = World::new().await;
+    let response = world.app.get_as("/api/v1/admin/backup", &world.dm.cookie).await;
+    let archive = tempfile::NamedTempFile::new().unwrap();
+    std::fs::write(archive.path(), body_bytes(response).await).unwrap();
+    let parent = tempfile::tempdir().unwrap();
+    let data_dir = parent.path().join("data");
+    std::fs::create_dir_all(data_dir.join("updates/0.9.0")).unwrap();
+    std::fs::write(
+        data_dir.join("updates/launch.json"),
+        br#"{"format": 1, "active": "0.9.0"}"#,
+    )
+    .unwrap();
+
+    let err = backup::restore(archive.path(), &data_dir).await.unwrap_err();
+    assert!(err.to_string().contains("already holds an instance"), "{err}");
+    assert!(err.to_string().contains("updates/"), "{err}");
+    assert!(!data_dir.join(DATABASE_FILE).exists());
+
+    // With `updates/` gone it goes ahead.
+    std::fs::remove_dir_all(data_dir.join("updates")).unwrap();
+    backup::restore(archive.path(), &data_dir).await.unwrap();
+    assert!(data_dir.join(DATABASE_FILE).is_file());
+}
+
+/// A backup a newer version made may hold data in a form this version doesn't know, also when no
+/// migration says so.
+#[tokio::test]
+async fn a_backup_made_by_a_newer_version_is_refused() {
+    let world = World::new().await;
+    let response = world.app.get_as("/api/v1/admin/backup", &world.dm.cookie).await;
+    let original = body_bytes(response).await;
+    // The same backup, as version 99.0.0 would have written it.
+    let mut entries: Vec<(String, Vec<u8>)> = Vec::new();
+    let mut tar = tar::Archive::new(Cursor::new(&original[..]));
+    for entry in tar.entries().unwrap() {
+        let mut entry = entry.unwrap();
+        let path = entry.path().unwrap().to_string_lossy().into_owned();
+        let mut bytes = Vec::new();
+        entry.read_to_end(&mut bytes).unwrap();
+        if path == backup::MANIFEST_FILE {
+            let mut manifest: Value = serde_json::from_slice(&bytes).unwrap();
+            manifest["version"] = json!("99.0.0");
+            bytes = serde_json::to_vec(&manifest).unwrap();
+        }
+        if entry.header().entry_type() == tar::EntryType::Regular {
+            entries.push((path, bytes));
+        }
+    }
+    let archive = tempfile::NamedTempFile::new().unwrap();
+    let mut builder = tar::Builder::new(archive.reopen().unwrap());
+    for (path, bytes) in &entries {
+        let mut header = tar::Header::new_gnu();
+        header.set_size(bytes.len() as u64);
+        header.set_mode(0o644);
+        builder.append_data(&mut header, path, &bytes[..]).unwrap();
+    }
+    builder.finish().unwrap();
+
+    let parent = tempfile::tempdir().unwrap();
+    let data_dir = parent.path().join("data");
+    let err = backup::restore(archive.path(), &data_dir).await.unwrap_err();
+    assert!(
+        err.to_string().contains("made by version 99.0.0, which is newer"),
+        "{err}"
+    );
+    assert!(!data_dir.join(DATABASE_FILE).exists());
+    let left: Vec<_> = std::fs::read_dir(&data_dir).unwrap().collect();
+    assert!(left.is_empty(), "the scratch directory is gone: {left:?}");
 }
 
 #[tokio::test]

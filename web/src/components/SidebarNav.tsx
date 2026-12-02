@@ -13,6 +13,7 @@ import { setCurrentUniverse, useCurrentUniverse } from '@/lib/currentUniverse'
 import { CharacterList, SessionList } from './nav/PageLists'
 import { PageTree } from './nav/PageTree'
 import { navLinkClass as linkClass } from './nav/styles'
+import { UpdatesNavLink } from './nav/UpdatesNavLink'
 import { NewPageButton } from './NewPageButton'
 
 const PLACES: readonly PageKind[] = ['region', 'site']
@@ -168,6 +169,7 @@ export function SidebarNav({ onNavigate }: { onNavigate?: () => void }) {
             <Settings aria-hidden />
             {t('nav.settings')}
           </Link>
+          <UpdatesNavLink onNavigate={onNavigate} />
         </section>
       ) : null}
     </nav>

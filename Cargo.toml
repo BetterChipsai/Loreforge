@@ -4,7 +4,7 @@ members = ["crates/domain", "crates/server", "xtask"]
 default-members = ["crates/domain", "crates/server"]
 
 [workspace.package]
-version = "0.1.0"
+version = "0.2.0"
 edition = "2024"
 rust-version = "1.94"
 license = "AGPL-3.0-or-later"
@@ -25,7 +25,7 @@ tower-http = { version = "0.7.1", features = [
     "catch-panic",
     "sensitive-headers",
 ] }
-tokio = { version = "1.53.1", features = ["rt-multi-thread", "macros", "net", "signal", "fs", "sync", "time", "io-util"] }
+tokio = { version = "1.53.1", features = ["rt-multi-thread", "macros", "net", "signal", "fs", "sync", "time", "io-util", "process"] }
 tokio-util = "0.7"
 futures-util = "0.3"
 utoipa = { version = "5.5.0", features = ["axum_extras", "uuid", "time", "preserve_order"] }
@@ -65,9 +65,10 @@ proptest = "1.11.0"
 tar = { version = "0.4", default-features = false }
 tempfile = "3"
 http-body-util = "0.1"
-# Unix error codes (`ENOLCK`, `EOPNOTSUPP`) for the serve lock; already in the tree through tempfile.
-# At least 1.1.6, which fixes RUSTSEC-2026-0486 (its xattr functions, unused here).
-rustix = { version = "1.1.6", default-features = false, features = ["std"] }
+# Unix error codes (`ENOLCK`, `EOPNOTSUPP`) for the serve lock, and `statvfs` for the free space an
+# update needs; already in the tree through tempfile (with `fs`). At least 1.1.6, which fixes
+# RUSTSEC-2026-0486 (its xattr functions, unused here).
+rustix = { version = "1.1.6", default-features = false, features = ["std", "fs"] }
 # The one HTTP client (crates/server/src/net.rs): update checks over HTTPS, and the Sourcebooks
 # gateway's plain HTTP/1 to the RAG service. HTTP/1 only, streamed bodies, no cookies, no OS proxy
 # settings. TLS is rustls with ring and the webpki roots, handed in through
@@ -82,7 +83,10 @@ rcgen = { version = "0.14.10", default-features = false, features = ["crypto", "
 # (legacy signatures refused), and release versions compared as SemVer.
 minisign-verify = "0.3.0"
 semver = "1.0.28"
-# Signing release manifests: tests with throwaway keys, and later the release tooling.
+# Unpacking an update's binary (ADR-141): gzip in pure Rust, already in the tree through the PNG
+# encoder and tower-http's compression.
+flate2 = { version = "1.1.10", default-features = false, features = ["rust_backend"] }
+# Signing release manifests: the release tooling (xtask), and tests with throwaway keys.
 minisign = "0.10.0"
 # Tests only: a legacy (not prehashed) minisign signature, which the minisign crate no longer makes.
 ring = "0.17.14"
@@ -111,6 +115,14 @@ opt-level = 3
 opt-level = 3
 
 [profile.dev.package.blake2]
+opt-level = 3
+
+# The release key's password derivation (scrypt, in the minisign crate): the release tooling's
+# tests decrypt keys with it.
+[profile.dev.package.scrypt]
+opt-level = 3
+
+[profile.dev.package.salsa20]
 opt-level = 3
 
 # Image decoding, resizing and encoding are also far slower unoptimized.

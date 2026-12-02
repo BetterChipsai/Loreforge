@@ -22,7 +22,9 @@ The first start prints a one-time setup link for the first DM account. For a pop
 
 ## Check your change
 
-`cargo xtask ci` runs everything CI runs: formatting, clippy with warnings as errors, Rust tests, the generated-code staleness checks, cargo-deny, the web lint, typecheck, unit tests and build, npm audit, the Playwright suite, the Docker build and actionlint. `cargo xtask ci --quick` skips the slow last three while you iterate. A change is done when the full run passes.
+`cargo xtask ci` runs everything CI runs: the commit-email check, formatting, clippy with warnings as errors, Rust tests, the generated-code staleness checks, cargo-deny, the web lint, typecheck, unit tests and build, npm audit, the Playwright suite, the compose files (`docker compose config`, with and without `docker-compose.build.yml`), the Docker build (and that its `artifact` stage holds the image's very binary), an in-app update inside that image (`cargo xtask update-smoke --docker`, on Linux only: elsewhere the full run skips it and says so, and GitHub CI runs it) and actionlint. `cargo xtask ci --quick` skips those last five, which need a browser or Docker, while you iterate. A change is done when the full run passes.
+
+The repository is public, and so is every address in its history. Commit with your GitHub noreply address (`git config --global user.email <id>+<name>@users.noreply.github.com`, shown under GitHub → Settings → Emails): `cargo xtask check-authors` refuses any other author, committer, trailer or tagger address, and CI runs it. Before you merge, squash, edit or revert anything on github.com, also turn on "Keep my email addresses private" there: GitHub otherwise writes your primary address into the commit it makes. The check only sees an address once it is in a commit, and by then a merge made on github.com is public.
 
 Single tests:
 - `cargo test -p loreforge-server --test <file> -- <name>`
@@ -55,6 +57,73 @@ Every hideable field needs a sentinel in the leak-canary fixtures (`crates/serve
 - Record every non-obvious decision as an ADR in [docs/DECISIONS.md](docs/DECISIONS.md).
 - Commits follow [Conventional Commits](https://www.conventionalcommits.org/): `feat(web): …`, `fix(server): …`, `test: …`, `docs: …`.
 - [CLAUDE.md](CLAUDE.md) has the remaining conventions: storage, transactions, library versions, and how to add a page kind step by step.
+
+## Making a release
+
+Releases are what installs update to (README, "Upgrades"). Anyone can prepare one in a pull request, but only the owner can publish it: the release key and the GitHub environment that signs with it are theirs (ADR-140, ADR-142). The images on GHCR are the exception: anyone with write access can push them (step 8 of the one-time setup), so the signed manifest names each one by its digest (ADR-143). Versions are SemVer `x.y.z`, tagged `vx.y.z`, and only go up.
+
+1. **Update the TLS roots.** Every install reaches GitHub with the root certificates compiled into it, so each release takes the newest. Then look for advisories:
+   ```sh
+   cargo update -p webpki-roots -p rustls
+   cargo deny check advisories
+   ```
+2. **Write the CHANGELOG entry.** Move the notes under `## [Unreleased]` in `CHANGELOG.md` into a new `## [x.y.z] - YYYY-MM-DD`. DMs read this entry on the Updates page as plain text (at most 16 KiB), so write it for them. On a line of its own, say how the release reaches installs:
+   - `Update: in-app`: both builds install it from the app.
+   - `Update: image: <why>`: both builds need the new image. Required when the Dockerfile's runtime stage or `version::LAUNCHER_FORMAT` changed since the last release. `<why>` is one line, which DMs read on the Updates page.
+   - `Update: image (rag): <why>`: only the build with Sourcebooks needs the new image, because `rag::CONTRACT_VERSION` changed; the base build installs from the app. `Update: image (base): <why>` is the other way round.
+
+   `release-check` refuses `in-app` when one of those changed, and a changed runtime stage whose `version::RUNTIME` didn't count up: every later release names that runtime, which keeps it off older images. Independently of the marker, a release never rewrites, moves or deletes a file under `assets/` or `maps/` that the version before reads, since a rollback restores only the database (expand, then contract: ADR-142).
+3. **Set the version everywhere**: in `Cargo.toml` (`[workspace.package]`), then the rest follows:
+   ```sh
+   cargo update --workspace                                  # Cargo.lock
+   npm version x.y.z --no-git-tag-version --prefix web       # web/package.json and package-lock.json
+   cargo xtask openapi                                       # the version in both openapi.json files
+   cargo xtask release-check --consistency                   # they all agree
+   ```
+4. **Check and merge.** Run the full `cargo xtask ci`, open a pull request, and merge it into `main` when CI is green. Merge on github.com only with "Keep my email addresses private" on (the one-time setup, step 1): GitHub writes the merge commit with the address that setting chooses, and that commit is public the moment it exists.
+5. **Check the tag.** On an up-to-date `main` (`git switch main`, then `git pull`), run `cargo xtask release-check vx.y.z`. It checks the versions, that the tag is newer than every other `v*` tag, that the commit is on `origin/main`, the release keys, the CHANGELOG entry and its marker against the previous release, the runtime generation, every commit's emails, and the address a tag made with `git tag -a` would record. It lists every problem before it fails. The previous release is the newest `vX.Y.Z` tag below; if that one was never published, name the release installs run: `--since vX.Y.Z` (the workflow passes GitHub's latest release that way).
+6. **Tag and push** a lightweight tag, which records no name or address:
+   ```sh
+   git tag vx.y.z
+   git push origin vx.y.z
+   ```
+7. **Approve the release.** The tag starts the Release workflow. Once its `check`, `ci` and `build` jobs are green, `publish` waits for the owner: open the run, choose **Review deployments**, tick `release`, and approve. The approval has to come within 30 days.
+
+**What the workflow does** (`.github/workflows/release.yml`, ADR-142):
+- `check` runs `release-check` on the tag, against GitHub's latest published release, and builds the release tooling `publish` runs.
+- `ci` runs `ci.yml`, the whole definition of done, on the tagged commit.
+- `build` runs beside it, on native x86-64 and ARM64 runners, for both builds. The Dockerfile's `artifact` stage gives the program. The runtime image is pushed to `ghcr.io/betterchipsai/loreforge` by digest only, without a tag, labelled with the commit, the version and the build; then it is pulled back, and its program must equal the artifact byte for byte.
+- `publish` runs in the protected `release` environment, after the owner's approval. It runs the tooling `check` built (only with the SHA-256 `check` reported), and takes each program out of its image again, checking the image's labels and architecture and that the program is the artifact `build` uploaded. It writes the release's files (`release-manifest`: the four programs gzipped, `loreforge-release.json` with each program's image digest beside it, `notes.txt` from the CHANGELOG entry and `SHA256SUMS`), signs them with the release key (`release-sign`; the key is on disk for that one step only), verifies them as installs will (`release-verify`, also with the keys of the latest published release) and uploads them to a draft release. Then it tags the images `x.y.z` and `x.y.z-rag` and publishes the release. Only when the version is above every published release does the release become GitHub's latest, with `:latest` and `:latest-rag` moved to it: a newer tag whose run failed or was never approved doesn't count. From then on, installs see it.
+
+**If a run fails**, fix what failed outside the code (a secret, the environment, a runner) and re-run the failed jobs: a draft left by an earlier attempt is replaced. Never move or reuse a tag. A fix in the code needs a new version, and so does a release that was already published, which is never made again: its files and images would differ. So once `publish` got past "Publish the release", don't re-run it: it stops at once, as the release is out. If only "Move the latest image tags" failed, move them by hand:
+```sh
+docker buildx imagetools create --tag ghcr.io/betterchipsai/loreforge:latest ghcr.io/betterchipsai/loreforge:x.y.z
+docker buildx imagetools create --tag ghcr.io/betterchipsai/loreforge:latest-rag ghcr.io/betterchipsai/loreforge:x.y.z-rag
+```
+
+### The owner's one-time setup
+
+Before the first release, and step 1 before you merge anything on github.com:
+
+1. **Keep your address private.** Under your account's Settings → Emails, turn on "Keep my email addresses private" and "Block command line pushes that expose my email". Without the first, GitHub writes your primary address into every merge, squash or edit you make on github.com. Also set `git config --global user.email` to the noreply address shown there.
+2. **Create the release key** on a machine you trust, into a directory outside the repository:
+   ```sh
+   cargo xtask release-keygen --out <directory>
+   ```
+   It asks for a password of at least 12 characters, writes `loreforge-release.key` (the secret key, encrypted with it) and `loreforge-release.pub`, and prints what comes next:
+   - Commit the public key, and nothing else: in `TRUSTED_KEYS` in `crates/server/src/update/keys.rs`, and as a `key <key ID> <public key>` line in `docs/release-key.pub`, where it replaces the paragraph that says there is no release key yet. A test checks that the two agree.
+   - Keep the secret key and its password offline too, for example in a password manager and on a medium kept apart. A new key reaches installs only through a release signed with the old one (ADR-140), so a lost key can't simply be replaced.
+
+   Until the public key is committed, `release-check` refuses every tag, and every install refuses updates from the app: the Updates page says the build trusts no release key, and the server's log says "no release key configured".
+3. **Create the `release` environment** (repository Settings → Environments → New environment, named `release`):
+   - Required reviewers: yourself. Leave "Prevent self-review" off, or you can't approve the runs your own tags start.
+   - Deployment branches and tags: "Selected branches and tags", with one tag rule, `v*`.
+   - Environment secrets: `RELEASE_KEY`, the whole content of `loreforge-release.key` (both lines), and `RELEASE_KEY_PASSWORD`. Only jobs in this environment can read them, and only `publish` runs there.
+4. **Add a tag ruleset** (Settings → Rules → Rulesets → New tag ruleset) for the tags `v*`: restrict creations, updates and deletions, and block force pushes, with only yourself (the Repository admin role) in the bypass list. Nobody else can then make a release tag, and no tag moves after its release.
+5. **Turn on immutable releases** (Settings → General → Releases). A published release's files and tag can then never change. The workflow fills a draft first, so it works with them.
+6. **Close the other doors**: require approval for workflows from outside contributors (Settings → Actions → General), and turn on secret scanning and Dependabot alerts.
+7. **After the first release, make the image public.** Open the `loreforge` package (under Packages on your profile or the repository), then Package settings → Change package visibility → Public. Until then, nobody else can pull it. From then on, the untagged images `build` pushed can be pulled by digest too, also those of runs that failed or that you didn't approve: no release names or signs them, and you may delete them under the package's versions.
+8. **Treat write access as the power to publish images.** GHCR can't limit pushes to a workflow, branch or environment: any workflow of this repository that asks for `packages: write`, on any branch and without an approval, and anyone with write access and a token with `write:packages`, can push to the `loreforge` package and move its tags, `latest` included. The tag ruleset and the `release` environment don't cover that. Installs that pull by tag (`docker compose pull`) then run whatever was pushed, and that image's launcher judges every later update. The release key does sign each image's digest (the manifest's `image`), so an operator who pins or checks by digest isn't fooled (README, "Verifying a release by hand"). So give write access only to people you would let publish a release. In the package's settings, under "Manage Actions access", keep only this repository.
 
 ## Security problems
 
