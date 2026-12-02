@@ -6,6 +6,7 @@ import { useTranslation } from 'react-i18next'
 import { fetchClient, unwrap } from '@/api/client'
 import { endSession, meQueryOptions } from '@/api/session'
 import { passwordsMatch } from '@/lib/accountDraft'
+import { AgentTokensSection } from '@/components/account/AgentTokensSection'
 import { Alert } from '@/components/ui/alert'
 import { Button } from '@/components/ui/button'
 import { ConfirmDialog } from '@/components/ui/dialog'
@@ -45,6 +46,7 @@ function AccountPage() {
       <ProfileForm initialName={me.displayName} />
       <PasswordForm />
       <SessionsSection />
+      <AgentTokensSection id="agents" title={t('account.agents.title')} />
     </div>
   )
 }
