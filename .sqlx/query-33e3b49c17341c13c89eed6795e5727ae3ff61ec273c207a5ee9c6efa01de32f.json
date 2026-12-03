@@ -1,0 +1,12 @@
+{
+  "db_name": "SQLite",
+  "query": "UPDATE messages SET state = 'failed', outcome = 'unknown' WHERE state = 'running'",
+  "describe": {
+    "columns": [],
+    "parameters": {
+      "Right": 0
+    },
+    "nullable": []
+  },
+  "hash": "33e3b49c17341c13c89eed6795e5727ae3ff61ec273c207a5ee9c6efa01de32f"
+}

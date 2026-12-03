@@ -1483,9 +1483,128 @@ async fn a_card_cut_off_by_a_restart_fails_and_no_card_is_left_running() {
     );
     let card = the_card(&w, conversation, 0).await;
     assert_eq!(card["confirm"]["state"], "failed");
-    assert_eq!(card["confirm"]["outcome"], "internal");
+    // The change may or may not have been applied: the outcome says so, not "the server failed".
+    assert_eq!(card["confirm"]["outcome"], "unknown");
     let response = w.app().chat_confirm(w.dm(), None, conversation, id).await;
     assert_error(response, StatusCode::CONFLICT, "chat_action_not_pending").await;
+    // The model is told the same: check the page, do not assume.
+    w.ask(conversation, vec![]).await;
+    let requests = w.cw.model.requests();
+    let notes: Vec<String> = requests
+        .last()
+        .unwrap()
+        .messages
+        .iter()
+        .filter_map(|m| match m {
+            ModelMessage::User(text) if text.starts_with("[Wiki notice]") => Some(text.clone()),
+            _ => None,
+        })
+        .collect();
+    assert_eq!(notes.len(), 1, "{notes:?}");
+    assert!(
+        notes[0].contains("may or may not have been applied: check the page"),
+        "{}",
+        notes[0]
+    );
+    assert!(!notes[0].contains("could not be applied"), "{}", notes[0]);
+}
+
+#[tokio::test]
+async fn the_card_is_confirmed_even_when_the_step_line_cannot_be_stored() {
+    let w = wiki().await;
+    let (conversation, id) = waiting_card(&w).await;
+    sqlx::query(
+        "CREATE TRIGGER no_steps BEFORE INSERT ON messages WHEN NEW.role = 'step' BEGIN SELECT RAISE(ABORT, 'no steps'); END",
+    )
+    .execute(&w.app().db.writer)
+    .await
+    .unwrap();
+    let response = w.app().chat_confirm(w.dm(), None, conversation, id).await;
+    assert_eq!(response.status(), StatusCode::OK);
+    assert_eq!(body_json(response).await["confirm"]["state"], "confirmed");
+    assert_eq!(w.title_of(w.goose).await, "Pending title", "the change is live");
+    let state: String = sqlx::query_scalar("SELECT state FROM messages WHERE id = ?")
+        .bind(id)
+        .fetch_one(&w.app().db.reader)
+        .await
+        .unwrap();
+    assert_eq!(state, "confirmed", "never left running");
+}
+
+#[tokio::test]
+async fn a_conversation_deleted_while_its_change_runs_answers_not_found() {
+    let w = wiki().await;
+    let (conversation, id) = waiting_card(&w).await;
+    sqlx::query("CREATE TRIGGER drop_chat AFTER UPDATE ON pages BEGIN DELETE FROM conversations; END")
+        .execute(&w.app().db.writer)
+        .await
+        .unwrap();
+    let response = w.app().chat_confirm(w.dm(), None, conversation, id).await;
+    assert_eq!(response.status(), StatusCode::NOT_FOUND);
+    assert_eq!(
+        w.title_of(w.goose).await,
+        "Pending title",
+        "the change itself ran"
+    );
+}
+
+#[tokio::test]
+async fn the_outcome_write_is_tried_once_more() {
+    let w = wiki().await;
+    let (conversation, id) = waiting_card(&w).await;
+    // The first write of the outcome fails; the marker goes away before the second.
+    sqlx::query("CREATE TABLE flaky (n INTEGER)")
+        .execute(&w.app().db.writer)
+        .await
+        .unwrap();
+    sqlx::query("INSERT INTO flaky VALUES (1)")
+        .execute(&w.app().db.writer)
+        .await
+        .unwrap();
+    sqlx::query(
+        "CREATE TRIGGER flaky_outcome BEFORE UPDATE ON messages WHEN NEW.state = 'confirmed' AND (SELECT count(*) FROM flaky) > 0 BEGIN SELECT RAISE(ABORT, 'busy'); END",
+    )
+    .execute(&w.app().db.writer)
+    .await
+    .unwrap();
+    let writer = w.app().db.writer.clone();
+    let heal = tokio::spawn(async move {
+        tokio::time::sleep(Duration::from_millis(100)).await;
+        sqlx::query("DELETE FROM flaky").execute(&writer).await.unwrap();
+    });
+    let response = w.app().chat_confirm(w.dm(), None, conversation, id).await;
+    heal.await.unwrap();
+    assert_eq!(response.status(), StatusCode::OK);
+    assert_eq!(body_json(response).await["confirm"]["state"], "confirmed");
+}
+
+#[tokio::test]
+async fn a_shutdown_waits_for_a_confirmed_change_that_is_running() {
+    let w = wiki().await;
+    let (conversation, id) = waiting_card(&w).await;
+    let gate = w.app().state.chat.hold_confirmations().await;
+    let (response, ()) = tokio::join!(w.app().chat_confirm(w.dm(), None, conversation, id), async {
+        tokio::time::sleep(Duration::from_millis(200)).await;
+        let started = std::time::Instant::now();
+        w.app().state.chat.finish_turns(Duration::from_millis(300)).await;
+        assert!(
+            started.elapsed() >= Duration::from_millis(250),
+            "finish_turns went on while a confirmed change was running: {:?}",
+            started.elapsed()
+        );
+        assert_eq!(
+            w.title_of(w.goose).await,
+            "The Gilded Goose",
+            "it was still waiting at the gate"
+        );
+        drop(gate);
+    });
+    assert_eq!(response.status(), StatusCode::OK);
+    assert_eq!(w.title_of(w.goose).await, "Pending title");
+    // Nothing is left to wait for.
+    let started = std::time::Instant::now();
+    w.app().state.chat.finish_turns(Duration::from_secs(5)).await;
+    assert!(started.elapsed() < Duration::from_secs(2));
 }
 
 // ---- migration, attribution and the session actor -----------------------------------------------

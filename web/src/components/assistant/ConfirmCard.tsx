@@ -67,6 +67,8 @@ export function ConfirmCard({
     let word: string = t(`confirm.state.${state}`)
     if (state === 'failed') {
       const reason = shown.outcome ?? 'internal'
+      // A change cut off by a restart may or may not have been applied: do not say it was not.
+      if (reason === 'unknown') word = t('confirm.state.unknown')
       word = word + ' ' + t(`confirm.failed.${reason}`)
     }
     return (

@@ -41,13 +41,15 @@
       "confirmed": "Confirmed.",
       "declined": "Declined.",
       "expired": "Not confirmed in time.",
-      "failed": "Confirmed, but not applied."
+      "failed": "Confirmed, but not applied.",
+      "unknown": "Confirmed, result unknown."
     },
     "failed": {
       "conflict": "The page changed since.",
       "notAllowed": "This is not allowed any more.",
       "invalid": "The change no longer fits the wiki.",
-      "internal": "Something went wrong."
+      "internal": "Something went wrong.",
+      "unknown": "The server stopped before it said whether this was applied. Check the page."
     }
   },
   "step": {

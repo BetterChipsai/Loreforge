@@ -627,15 +627,17 @@ pub async fn claim_pending(
 }
 
 /// Records how a claimed card ended: `confirmed`, or `failed` with the reason.
+/// Stores a running card's outcome. `false` when no running card has this id any more (its
+/// conversation was deleted meanwhile).
 pub async fn finish_action(
     conn: &mut SqliteConnection,
     action: Uuid,
     state: ConfirmState,
     outcome: Option<ConfirmOutcome>,
-) -> Result<(), sqlx::Error> {
+) -> Result<bool, sqlx::Error> {
     let state = state.as_str();
     let outcome = outcome.map(ConfirmOutcome::as_str);
-    sqlx::query!(
+    let done = sqlx::query!(
         "UPDATE messages SET state = ?, outcome = ? WHERE id = ? AND state = 'running'",
         state,
         outcome,
@@ -643,13 +645,14 @@ pub async fn finish_action(
     )
     .execute(conn)
     .await?;
-    Ok(())
+    Ok(done.rows_affected() > 0)
 }
 
-/// A server that stopped between a click and its outcome leaves cards `running`: they fail.
+/// A server that stopped between a click and its outcome leaves cards `running`: they fail, with
+/// the outcome `unknown`, because the change may or may not have been applied.
 pub async fn sweep_running(exec: impl SqliteExecutor<'_>) -> Result<u64, sqlx::Error> {
     let done =
-        sqlx::query!("UPDATE messages SET state = 'failed', outcome = 'internal' WHERE state = 'running'")
+        sqlx::query!("UPDATE messages SET state = 'failed', outcome = 'unknown' WHERE state = 'running'")
             .execute(exec)
             .await?;
     Ok(done.rows_affected())

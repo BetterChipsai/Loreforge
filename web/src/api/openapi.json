@@ -10702,7 +10702,8 @@
           "conflict",
           "notAllowed",
           "invalid",
-          "internal"
+          "internal",
+          "unknown"
         ]
       },
       "ConfirmState": {

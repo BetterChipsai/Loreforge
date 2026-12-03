@@ -25,7 +25,7 @@ CREATE TABLE messages_new (
     created_at INTEGER NOT NULL,
     state TEXT CHECK (state IS NULL OR state IN ('pending', 'running', 'confirmed', 'declined', 'expired', 'failed')),
     expires_at INTEGER,
-    outcome TEXT CHECK (outcome IS NULL OR outcome IN ('conflict', 'notAllowed', 'invalid', 'internal')),
+    outcome TEXT CHECK (outcome IS NULL OR outcome IN ('conflict', 'notAllowed', 'invalid', 'internal', 'unknown')),
     UNIQUE (conversation_id, seq),
     CHECK ((role IN ('step', 'action')) = (tool IS NOT NULL)),
     CHECK ((role = 'action') = (kind = 'confirm')),

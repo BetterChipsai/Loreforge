@@ -41,13 +41,15 @@
       "confirmed": "Bestätigt.",
       "declined": "Abgelehnt.",
       "expired": "Nicht rechtzeitig bestätigt.",
-      "failed": "Bestätigt, aber nicht umgesetzt."
+      "failed": "Bestätigt, aber nicht umgesetzt.",
+      "unknown": "Bestätigt, Ergebnis unbekannt."
     },
     "failed": {
       "conflict": "Die Seite wurde inzwischen geändert.",
       "notAllowed": "Das ist nicht mehr erlaubt.",
       "invalid": "Die Änderung passt nicht mehr zum Wiki.",
-      "internal": "Etwas ist schiefgegangen."
+      "internal": "Etwas ist schiefgegangen.",
+      "unknown": "Der Server wurde angehalten, bevor er meldete, ob das umgesetzt wurde. Prüfe die Seite."
     }
   },
   "step": {

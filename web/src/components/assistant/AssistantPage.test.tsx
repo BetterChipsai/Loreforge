@@ -586,6 +586,18 @@ describe('confirm cards (ADR-150)', () => {
     ).toBeInTheDocument()
   })
 
+  it('does not claim a change was not applied when a restart cut it off', async () => {
+    viewer.scope = DM
+    open([message('1', 'user', 'x'), card('failed', { outcome: 'unknown' })])
+    renderPage({ c: 'c1' })
+    expect(
+      await screen.findByText(
+        /Confirmed, result unknown\. The server stopped before it said whether this was applied\. Check the page\./,
+      ),
+    ).toBeInTheDocument()
+    expect(screen.queryByText(/not applied\. /)).toBeNull()
+  })
+
   it('shows the stored state after a 409 (expired)', async () => {
     viewer.scope = DM
     open([message('1', 'user', 'x'), card()])

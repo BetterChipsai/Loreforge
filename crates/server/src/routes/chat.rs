@@ -474,24 +474,82 @@ pub async fn confirm_chat_action(
     // write transaction).
     let worker = {
         let (state, current) = (state.clone(), current.clone());
-        tokio::spawn(async move {
+        // Tracked, so a graceful shutdown waits for the change and its outcome.
+        state.chat.clone().spawn_tracked(async move {
+            state.chat.confirmation_gate().await;
             let (outcome, step) = run_confirmed(&state, &current, &call).await;
-            let mut tx = state.db.write().await?;
-            match &outcome {
-                Ok(()) => repo::finish_action(&mut tx, call.id, ConfirmState::Confirmed, None).await?,
-                Err(why) => repo::finish_action(&mut tx, call.id, ConfirmState::Failed, Some(*why)).await?,
-            }
-            if let Some(step) = step {
-                repo::insert_step(&mut tx, conversation, &step, now_ms()).await?;
-            }
-            tx.commit().await?;
-            Ok::<(), ApiError>(())
+            settle(&state, conversation, call.id, outcome, step).await
         })
     };
     worker
         .await
         .map_err(|_| ApiError::internal("confirming a chat action"))??;
     card_reply(&state, &current, conversation, action).await
+}
+
+/// How long the outcome write waits before its one retry.
+const OUTCOME_RETRY_AFTER: std::time::Duration = std::time::Duration::from_millis(300);
+
+/// Stores what a confirmed call came to. The card's state is what matters, so it is written first
+/// and alone, and once more if that failed; the step line that links the changed page follows in
+/// a transaction of its own and is best effort. A card that is gone (its conversation was deleted
+/// while the change ran) answers 404, not a server error.
+async fn settle(
+    state: &AppState,
+    conversation: Uuid,
+    action: Uuid,
+    outcome: Result<(), ConfirmOutcome>,
+    step: Option<repo::NewStep>,
+) -> Result<(), ApiError> {
+    let (card_state, why) = match outcome {
+        Ok(()) => (ConfirmState::Confirmed, None),
+        Err(why) => (ConfirmState::Failed, Some(why)),
+    };
+    let mut attempt = 0;
+    let stored = loop {
+        attempt += 1;
+        let result = async {
+            let mut tx = state.db.write().await?;
+            let found = repo::finish_action(&mut tx, action, card_state, why).await?;
+            tx.commit().await?;
+            Ok::<bool, ApiError>(found)
+        }
+        .await;
+        match result {
+            Ok(found) => break found,
+            Err(err) if attempt == 1 => {
+                tracing::warn!(error = ?err, "storing a chat change's outcome failed, trying once more");
+                tokio::time::sleep(OUTCOME_RETRY_AFTER).await;
+            }
+            Err(err) => {
+                tracing::error!(error = ?err, "storing a chat change's outcome failed");
+                return Err(err);
+            }
+        }
+    };
+    if !stored {
+        return Err(ApiError::not_found());
+    }
+    if let Some(step) = step {
+        for attempt in 1..=2 {
+            let result = async {
+                let mut tx = state.db.write().await?;
+                repo::insert_step(&mut tx, conversation, &step, now_ms()).await?;
+                tx.commit().await?;
+                Ok::<(), ApiError>(())
+            }
+            .await;
+            match result {
+                Ok(()) => break,
+                Err(err) if attempt == 1 => {
+                    tracing::warn!(error = ?err, "storing a chat change's step failed, trying once more");
+                    tokio::time::sleep(OUTCOME_RETRY_AFTER).await;
+                }
+                Err(err) => tracing::warn!(error = ?err, "a chat change's step line was not stored"),
+            }
+        }
+    }
+    Ok(())
 }
 
 /// Runs the stored call with a publish actor in the DM's session. The tool's own write

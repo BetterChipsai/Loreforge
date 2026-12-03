@@ -232,6 +232,9 @@ pub enum ConfirmOutcome {
     /// The stored call is no longer valid (something it names is gone).
     Invalid,
     Internal,
+    /// The server stopped between the click and the report: the change may or may not have been
+    /// applied (found `running` after a restart).
+    Unknown,
 }
 
 impl ConfirmOutcome {
@@ -241,6 +244,7 @@ impl ConfirmOutcome {
             Self::NotAllowed => "notAllowed",
             Self::Invalid => "invalid",
             Self::Internal => "internal",
+            Self::Unknown => "unknown",
         }
     }
 
@@ -250,6 +254,7 @@ impl ConfirmOutcome {
             "notAllowed" => Self::NotAllowed,
             "invalid" => Self::Invalid,
             "internal" => Self::Internal,
+            "unknown" => Self::Unknown,
             _ => return None,
         })
     }
@@ -260,6 +265,7 @@ impl ConfirmOutcome {
             Self::NotAllowed => "it was not allowed any more",
             Self::Invalid => "the request was no longer valid",
             Self::Internal => "the server failed",
+            Self::Unknown => "the server stopped before it said whether it was applied",
         }
     }
 }
@@ -869,6 +875,9 @@ pub fn confirm_note(record: &ConfirmRecord) -> String {
         ConfirmState::Expired | ConfirmState::Pending => {
             format!("[Wiki notice] The change \"{what}\" was not confirmed in time and was not applied.")
         }
+        ConfirmState::Failed if record.outcome == Some(ConfirmOutcome::Unknown) => format!(
+            "[Wiki notice] The DM confirmed the change \"{what}\", but the server stopped before it said whether it was applied. It may or may not have been applied: check the page before proposing it again."
+        ),
         ConfirmState::Failed => format!(
             "[Wiki notice] The DM confirmed the change \"{what}\" but it could not be applied ({}).",
             record.outcome.unwrap_or(ConfirmOutcome::Internal).reason()

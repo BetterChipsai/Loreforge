@@ -108,8 +108,11 @@ struct Inner {
     in_flight: Arc<InFlight>,
     /// The turns waiting for a model slot.
     line: Arc<Line>,
-    /// The running turn tasks, so a shutdown can wait for them to store what they have.
+    /// The running turn tasks and confirmed changes, so a shutdown can wait for them to store what
+    /// they have.
     tasks: TaskTracker,
+    /// Held by a test to keep confirmed changes from starting (see [`Chat::hold_confirmations`]).
+    confirm_gate: Arc<tokio::sync::Mutex<()>>,
 }
 
 impl fmt::Debug for Chat {
@@ -143,6 +146,7 @@ impl Chat {
                 in_flight: Arc::default(),
                 line: Arc::default(),
                 tasks: TaskTracker::new(),
+                confirm_gate: Arc::default(),
             }),
         }
     }
@@ -181,6 +185,27 @@ impl Chat {
     /// Runs a turn as a task the shutdown waits for ([`Chat::finish_turns`]).
     pub fn spawn_turn(&self, turn: impl Future<Output = ()> + Send + 'static) {
         self.inner.tasks.spawn(turn);
+    }
+
+    /// Runs the work of a confirmed change as a task the shutdown waits for, and gives back what
+    /// it returns. A client that leaves does not cancel it (the tool call and its outcome are
+    /// stored whatever happens to the request), and a graceful shutdown waits for it like a turn.
+    pub fn spawn_tracked<T: Send + 'static>(
+        &self,
+        work: impl Future<Output = T> + Send + 'static,
+    ) -> tokio::task::JoinHandle<T> {
+        self.inner.tasks.spawn(work)
+    }
+
+    /// Waits until no test holds the confirmation gate: every confirmed change passes it before it
+    /// runs its tool (tests, to keep one in flight).
+    pub async fn confirmation_gate(&self) {
+        drop(self.inner.confirm_gate.lock().await);
+    }
+
+    /// Keeps confirmed changes from running their tool until the guard drops (tests).
+    pub async fn hold_confirmations(&self) -> tokio::sync::OwnedMutexGuard<()> {
+        Arc::clone(&self.inner.confirm_gate).lock_owned().await
     }
 
     /// Waits up to `patience` for the turns still running to end. Called once the shutdown token

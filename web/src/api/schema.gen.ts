@@ -1823,7 +1823,7 @@ export interface components {
          * @description Why a confirmed change did not apply. A fixed set: the client has its own sentence for each.
          * @enum {string}
          */
-        ConfirmOutcome: "conflict" | "notAllowed" | "invalid" | "internal";
+        ConfirmOutcome: "conflict" | "notAllowed" | "invalid" | "internal" | "unknown";
         /**
          * @description Where a confirmation stands.
          * @enum {string}
