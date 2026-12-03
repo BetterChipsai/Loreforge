@@ -942,6 +942,7 @@
     "scopes": "What the app may do",
     "scopesHint": "The app can do this as you. Every change it makes is listed in the page's revisions under the app's name, and you can restore the previous version.",
     "requested": "Requested by the app",
+    "playerReadOnly": "This app asked for more than reading. Players can only grant reading, so that is all it will get.",
     "expiry": "Access ends after {{days}} days without use. You can revoke it any time under Account, AI agents.",
     "approve": "Approve",
     "deny": "Deny",

@@ -942,6 +942,7 @@
     "scopes": "Was die App darf",
     "scopesHint": "Die App kann dies als du tun. Jede Änderung steht unter dem Namen der App im Versionsverlauf der Seite, und du kannst die vorherige Version wiederherstellen.",
     "requested": "Von der App angefragt",
+    "playerReadOnly": "Diese App wollte mehr als nur lesen. Spieler können nur Lesen erlauben, mehr bekommt sie daher nicht.",
     "expiry": "Der Zugriff endet nach {{days}} Tagen ohne Nutzung. Du kannst ihn jederzeit unter Konto, KI-Agenten widerrufen.",
     "approve": "Zulassen",
     "deny": "Ablehnen",

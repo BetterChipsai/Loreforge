@@ -18,6 +18,7 @@ import { ConfirmDialog } from '@/components/ui/dialog'
 import { Field } from '@/components/ui/field'
 import { Input } from '@/components/ui/input'
 import { brand } from '@/lib/brand'
+import { connectionsOffered } from '@/lib/connectionsOffered'
 import { useErrorMessage } from '@/lib/errors'
 import { useDateTime } from '@/lib/format'
 import { useFocusOnError } from '@/lib/useFocusOnError'
@@ -241,7 +242,9 @@ export function AgentTokensSection({
         )}
 
         <h3 className="text-sm font-medium text-muted">{t('account.agents.connectedTitle')}</h3>
-        <p className="max-w-[68ch] text-sm text-muted">{t('account.agents.connectedIntro', { address })}</p>
+        {apps.length > 0 || connectionsOffered() ? (
+          <p className="max-w-[68ch] text-sm text-muted">{t('account.agents.connectedIntro', { address })}</p>
+        ) : null}
         {apps.length === 0 ? (
           <p className="text-sm text-muted">{t('account.agents.connectedEmpty')}</p>
         ) : (
@@ -253,8 +256,12 @@ export function AgentTokensSection({
                     <bdi>{app.name}</bdi>
                   </p>
                   <p className="text-sm text-muted">
-                    <bdi className="font-mono">{app.redirectHost}</bdi>
-                    {' · '}
+                    {app.redirectHost ? (
+                      <>
+                        <bdi className="font-mono">{app.redirectHost}</bdi>
+                        {' · '}
+                      </>
+                    ) : null}
                     {scopeShort(app)}
                     {' · '}
                     {app.expired

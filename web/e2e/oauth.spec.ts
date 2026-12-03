@@ -217,27 +217,44 @@ test.describe('OAuth for /mcp', () => {
       expect(reused.status()).toBe(400)
       expect(((await reused.json()) as { error: string }).error).toBe('invalid_grant')
       expect((await mcp(client, next.access_token)).status()).toBe(401)
-      // A code works once; replaying it is refused (and ends any grant it made).
+      // A code works once; replaying it is refused.
       expect((await exchange()).status()).toBe(400)
 
-      // Connect again, then revoke in the interface.
-      const second = pkce()
-      await page.goto(`/oauth/authorize?${authorizeQuery(clientId, second.challenge, origin)}`)
-      await page.getByRole('button', { name: 'Approve' }).click()
-      await page.waitForURL(/\/callback\?/)
-      const code2 = callbacks[1]?.searchParams.get('code') ?? ''
-      const again = await tokenRequest(client, {
-        grant_type: 'authorization_code',
-        code: code2,
-        redirect_uri: redirectUri,
-        client_id: clientId,
-        code_verifier: second.verifier,
-      })
-      expect(again.status(), await again.text()).toBe(200)
-      const live = ((await again.json()) as { access_token: string }).access_token
+      // Connecting is one visit to the consent screen, one approval and one code exchange.
+      const connect = async () => {
+        const flow = pkce()
+        callbacks = []
+        await page.goto(`/oauth/authorize?${authorizeQuery(clientId, flow.challenge, origin)}`)
+        await page.getByRole('button', { name: 'Approve' }).click()
+        await page.waitForURL(/\/callback\?/)
+        const next = {
+          grant_type: 'authorization_code',
+          code: callbacks[0]?.searchParams.get('code') ?? '',
+          redirect_uri: redirectUri,
+          client_id: clientId,
+          code_verifier: flow.verifier,
+        }
+        const response = await tokenRequest(client, next)
+        expect(response.status(), await response.text()).toBe(200)
+        return { next, access: ((await response.json()) as { access_token: string }).access_token }
+      }
+
+      // Replaying a code ends the grant that code made.
+      const made = await connect()
+      expect((await mcp(client, made.access)).status()).toBe(200)
+      expect((await tokenRequest(client, made.next)).status()).toBe(400)
+      expect((await mcp(client, made.access)).status()).toBe(401)
+
+      // Connecting again replaces the earlier grant of the same app: one row, and only the
+      // newest token works.
+      const earlier = await connect()
+      expect((await mcp(client, earlier.access)).status()).toBe(200)
+      const live = (await connect()).access
+      expect((await mcp(client, earlier.access)).status()).toBe(401)
       expect((await mcp(client, live)).status()).toBe(200)
 
       await page.goto('/account')
+      await expect(page.getByRole('listitem').filter({ hasText: name })).toHaveCount(1)
       await page.getByRole('button', { name: `Revoke access for ${name}` }).click()
       await page.getByRole('dialog').getByRole('button', { name: 'Revoke' }).click()
       await expect(page.getByRole('listitem').filter({ hasText: name })).toHaveCount(0)
@@ -358,6 +375,65 @@ test.describe('OAuth for /mcp', () => {
     } finally {
       await context.close()
       await client.dispose()
+    }
+  })
+
+  test('a state that looks like a number comes back exactly, through sign-in and consent', async ({
+    browser,
+    playwright,
+    baseURL,
+  }, testInfo) => {
+    const origin = baseURL ?? ''
+    const client = await playwright.request.newContext({ baseURL: origin })
+    try {
+      const clientId = await register(client, 'Numeric state')
+      for (const state of ['1e3', '1.50', '12345678901234567890']) {
+        const context = await browser.newContext({
+          ...testInfo.project.use,
+          storageState: { cookies: [], origins: [] },
+        })
+        try {
+          callbacks = []
+          const page = await context.newPage()
+          const query = authorizeQuery(clientId, pkce().challenge, origin, { state })
+          await page.goto(`/oauth/authorize?${query}`)
+          await expect(page).toHaveURL(/\/login\?redirect=/)
+          await page.getByLabel('Username').fill('gamemaster')
+          await page.getByLabel('Password').fill(PASSWORD)
+          await page.getByRole('button', { name: 'Sign in' }).click()
+          await expect(page.getByRole('button', { name: 'Approve' })).toBeVisible()
+          await page.getByRole('button', { name: 'Approve' }).click()
+          await page.waitForURL(/\/callback\?/)
+          expect(callbacks.at(-1)?.searchParams.get('state'), state).toBe(state)
+        } finally {
+          await context.close()
+        }
+      }
+    } finally {
+      await client.dispose()
+    }
+  })
+
+  test('the sign-in page on the way back keeps the opener and sends no referrer, like the consent page', async ({
+    browser,
+    baseURL,
+  }, testInfo) => {
+    const context = await browser.newContext({
+      ...testInfo.project.use,
+      storageState: { cookies: [], origins: [] },
+    })
+    try {
+      const page = await context.newPage()
+      const login = await page.goto(`/login?redirect=${encodeURIComponent('/oauth/authorize?client_id=x')}`)
+      const headers = login?.headers() ?? {}
+      expect(headers['cross-origin-opener-policy']).toBe('unsafe-none')
+      expect(headers['referrer-policy']).toBe('no-referrer')
+      // Any other sign-in link stays isolated.
+      const plain = await page.goto('/login?redirect=%2Fpages%2Foauth-notes')
+      expect(plain?.headers()['cross-origin-opener-policy']).toBe('same-origin')
+      expect(new URL(page.url()).origin).toBe(baseURL ?? '')
+    } finally {
+      await context.close()
     }
   })
 

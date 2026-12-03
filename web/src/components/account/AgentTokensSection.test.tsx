@@ -7,6 +7,8 @@ import { beforeEach, describe, expect, it, vi } from 'vitest'
 
 import type { AgentToken } from '@/api/agents'
 
+import { connectionsOffered } from '@/lib/connectionsOffered'
+
 import { AgentTokensSection } from './AgentTokensSection'
 
 const { GET, POST, DELETE } = vi.hoisted(() => ({ GET: vi.fn(), POST: vi.fn(), DELETE: vi.fn() }))
@@ -223,5 +225,44 @@ describe('AgentTokensSection', () => {
         params: { path: { id: '0190c0de-0000-7000-8000-000000000002' } },
       }),
     )
+  })
+
+  it('says nothing about connecting apps where the server offers none, until one exists', async () => {
+    const where = { protocol: 'http:', hostname: 'wiki.example' }
+    vi.stubGlobal('location', { ...window.location, ...where, origin: 'http://wiki.example' })
+    try {
+      GET.mockResolvedValue(ok({ enabled: true, tokens: [] }))
+      renderSection(true)
+      expect(await screen.findByText('Connected apps')).toBeInTheDocument()
+      expect(screen.queryByText(/Apps such as Claude\.ai connect/)).not.toBeInTheDocument()
+    } finally {
+      vi.unstubAllGlobals()
+    }
+  })
+
+  it('shows the connect hint on https, and a client without a host without a stray separator', async () => {
+    expect(connectionsOffered({ protocol: 'https:', hostname: 'wiki.example' })).toBe(true)
+    expect(connectionsOffered({ protocol: 'http:', hostname: '127.0.0.1' })).toBe(true)
+    expect(connectionsOffered({ protocol: 'http:', hostname: 'wiki.example' })).toBe(false)
+    GET.mockResolvedValue(
+      ok({
+        enabled: true,
+        tokens: [
+          token({
+            id: '0190c0de-0000-7000-8000-000000000003',
+            name: 'Hostless',
+            kind: 'oauth',
+            redirectHost: '',
+            scopes: ['read'],
+          }),
+        ],
+      }),
+    )
+    renderSection(true)
+    expect(await screen.findByText('Hostless')).toBeInTheDocument()
+    expect(screen.getByText(/Apps such as Claude\.ai connect/)).toBeInTheDocument()
+    const line = screen.getByText(/Access ends/)
+    expect(line.textContent?.startsWith(' · ')).toBe(false)
+    expect(line.textContent?.startsWith('·')).toBe(false)
   })
 })

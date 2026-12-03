@@ -98,6 +98,28 @@ describe('ConsentView', () => {
     expect(screen.queryByText(/keep it secret/)).not.toBeInTheDocument()
   })
 
+  it('tells a player the extra scopes the app asked for are not available', async () => {
+    const player = { username: 'p', displayName: 'Mira', role: 'player' as const }
+    POST.mockResolvedValueOnce(ok(ready({ allowedScopes: ['read'], signedInAs: player })))
+    const { unmount } = renderView()
+    expect(await screen.findByText(/Players can only grant reading/)).toBeInTheDocument()
+    unmount()
+    // An app that only asked to read has nothing to be told about, and a DM sees the boxes instead.
+    POST.mockResolvedValueOnce(
+      ok(ready({ allowedScopes: ['read'], requestedScopes: ['read'], signedInAs: player })),
+    )
+    renderView()
+    await screen.findAllByRole('checkbox')
+    expect(screen.queryByText(/Players can only grant reading/)).not.toBeInTheDocument()
+  })
+
+  it('shows a DM no player notice', async () => {
+    POST.mockResolvedValueOnce(ok(ready()))
+    renderView()
+    await screen.findAllByRole('checkbox')
+    expect(screen.queryByText(/Players can only grant reading/)).not.toBeInTheDocument()
+  })
+
   it('shows a player only read', async () => {
     POST.mockResolvedValueOnce(
       ok(

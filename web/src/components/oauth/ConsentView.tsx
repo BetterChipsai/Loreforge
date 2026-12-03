@@ -173,6 +173,9 @@ function Ready({ query, ready }: { query: string; ready: ConsentReady }) {
           requested={ready.requestedScopes}
           hint={t('oauth.scopesHint')}
         />
+        {!isDm && ready.requestedScopes.some((scope) => scope !== 'read') ? (
+          <p className="mt-2 text-sm text-muted">{t('oauth.playerReadOnly')}</p>
+        ) : null}
       </div>
 
       <p className="mt-4 text-sm text-muted">{t('oauth.expiry', { days: ready.grantDays })}</p>
