@@ -20,6 +20,7 @@ import { useViewerScope } from '@/api/viewer'
 import type { PageKind } from '@/kinds/meta'
 import { setCurrentUniverse, useCurrentUniverse } from '@/lib/currentUniverse'
 
+import { AssistantNavLink } from './nav/AssistantNavLink'
 import { CharacterList, SessionList } from './nav/PageLists'
 import { PageTree } from './nav/PageTree'
 import { navLinkClass as linkClass } from './nav/styles'
@@ -148,6 +149,7 @@ export function SidebarNav({ onNavigate }: { onNavigate?: () => void }) {
           </Link>
         </>
       ) : null}
+      <AssistantNavLink onNavigate={onNavigate} />
       {scope.isDm ? <RagNavLink onNavigate={onNavigate} /> : null}
 
       {scope.isDm ? (

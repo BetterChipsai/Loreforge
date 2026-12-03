@@ -1,0 +1,111 @@
+import { queryOptions, useMutation, useQueryClient } from '@tanstack/react-query'
+
+import { fetchClient, unwrap } from './client'
+import type { components } from './schema.gen'
+import { useViewerScope, type ViewerScope } from './viewer'
+
+/** The built-in assistant (ADR-149): the server's own chat, in the viewer's own view. */
+export type ChatStatus = components['schemas']['ChatStatusView']
+export type Conversation = components['schemas']['ConversationView']
+export type ConversationDetail = components['schemas']['ConversationDetailView']
+export type ChatMessage = components['schemas']['MessageView']
+export type ChatStep = components['schemas']['StepView']
+export type ChatEvent = components['schemas']['ChatEventView']
+
+type Scoped = Pick<ViewerScope, 'key' | 'headers'>
+
+/**
+ * Every assistant query is keyed by the viewer it was fetched for, so one view's chats are never
+ * shown in another (the server binds a conversation to the view it started under).
+ */
+export const assistantKeys = {
+  all: (scope: Pick<ViewerScope, 'key'>) => ['v', scope.key, 'assistant'] as const,
+  status: (scope: Pick<ViewerScope, 'key'>) => [...assistantKeys.all(scope), 'status'] as const,
+  conversations: (scope: Pick<ViewerScope, 'key'>) => [...assistantKeys.all(scope), 'conversations'] as const,
+  conversation: (scope: Pick<ViewerScope, 'key'>, id: string) =>
+    [...assistantKeys.all(scope), 'conversation', id] as const,
+}
+
+/** How often a conversation is read again while a turn runs that this tab isn't streaming. */
+export const POLL_MS = 2000
+
+/** Whether the assistant is set up. The sidebar's entry exists only when it is. */
+export function chatStatusQuery(scope: Scoped) {
+  return queryOptions({
+    queryKey: assistantKeys.status(scope),
+    queryFn: () => unwrap(fetchClient.GET('/api/v1/chat/status', { headers: scope.headers })),
+    staleTime: 60_000,
+    retry: false,
+  })
+}
+
+export function conversationsQuery(scope: Scoped) {
+  return queryOptions({
+    queryKey: assistantKeys.conversations(scope),
+    queryFn: () => unwrap(fetchClient.GET('/api/v1/chat/conversations', { headers: scope.headers })),
+  })
+}
+
+/**
+ * One conversation with its stored messages. While the server answers (`answering`) and this tab
+ * isn't reading the live stream (`live`: a reload, a phone that woke up), it is read again every
+ * couple of seconds, so the finished answer turns up.
+ */
+export function conversationQuery(scope: Scoped, id: string, live: boolean) {
+  return queryOptions({
+    queryKey: assistantKeys.conversation(scope, id),
+    queryFn: () =>
+      unwrap(
+        fetchClient.GET('/api/v1/chat/conversations/{id}', {
+          params: { path: { id } },
+          headers: scope.headers,
+        }),
+      ),
+    retry: false,
+    refetchInterval: (query) => (query.state.data?.answering && !live ? POLL_MS : false),
+  })
+}
+
+/** Asks the server to stop the running answer of a conversation; the partial answer is kept. */
+export function stopTurn(scope: Scoped, id: string): Promise<void> {
+  return unwrap(
+    fetchClient.POST('/api/v1/chat/conversations/{id}/stop', {
+      params: { path: { id } },
+      headers: scope.headers,
+    }),
+  ).then(() => undefined)
+}
+
+/** A new, empty conversation, cached under the view that sent the request. */
+export function useCreateConversation() {
+  const queryClient = useQueryClient()
+  const scope = useViewerScope()
+  return useMutation({
+    mutationFn: () => unwrap(fetchClient.POST('/api/v1/chat/conversations', { headers: scope.headers })),
+    onMutate: () => ({ sentAs: scope }),
+    onSuccess: (_created, _variables, context) => {
+      if (context)
+        void queryClient.invalidateQueries({ queryKey: assistantKeys.conversations(context.sentAs) })
+    },
+  })
+}
+
+export function useDeleteConversation() {
+  const queryClient = useQueryClient()
+  const scope = useViewerScope()
+  return useMutation({
+    mutationFn: (id: string) =>
+      unwrap(
+        fetchClient.DELETE('/api/v1/chat/conversations/{id}', {
+          params: { path: { id } },
+          headers: scope.headers,
+        }),
+      ),
+    onMutate: () => ({ sentAs: scope }),
+    onSuccess: (_result, id, context) => {
+      if (!context) return
+      queryClient.removeQueries({ queryKey: assistantKeys.conversation(context.sentAs, id) })
+      void queryClient.invalidateQueries({ queryKey: assistantKeys.conversations(context.sentAs) })
+    },
+  })
+}

@@ -20,12 +20,14 @@
   },
   "include": [
     "vite.config.ts",
+    "playwright.assistant.config.ts",
     "playwright.config.ts",
     "playwright.perf.config.ts",
     "playwright.rag.config.ts",
     "playwright.updates.config.ts",
     "eslint.config.js",
     "e2e",
+    "e2e-assistant",
     "e2e-perf",
     "e2e-rag",
     "e2e-updates"

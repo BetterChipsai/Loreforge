@@ -1,0 +1,123 @@
+import { useQueryClient } from '@tanstack/react-query'
+import { useCallback, useEffect, useRef, useState } from 'react'
+
+import { assistantKeys, type ChatStep, stopTurn } from '@/api/assistant'
+import { sendMessage } from '@/api/assistantStream'
+import { ApiRequestError } from '@/api/client'
+import { useViewerScope } from '@/api/viewer'
+
+/** The answer being written right now, as this tab reads it from the stream. */
+export interface LiveTurn {
+  conversationId: string
+  userText: string
+  /** Place in the queue (1 = next) until the model starts; null afterwards. */
+  position: number | null
+  steps: ChatStep[]
+  text: string
+}
+
+/**
+ * One streamed turn at a time. The live turn is only an overlay: when the stream ends, the
+ * conversation is read again and the stored messages replace it. Closing the stream (leaving the
+ * page, switching the view) doesn't stop the answer on the server; Stop does.
+ */
+export function useTurn() {
+  const queryClient = useQueryClient()
+  const scope = useViewerScope()
+  const [live, setLive] = useState<LiveTurn | null>(null)
+  const [error, setError] = useState<unknown>(null)
+  const controller = useRef<AbortController | null>(null)
+
+  // A different view, or leaving the page, closes the stream.
+  useEffect(() => {
+    return () => controller.current?.abort()
+  }, [scope.key])
+
+  const refresh = useCallback(
+    async (sentAs: { key: string }, id: string) => {
+      await Promise.all([
+        queryClient.invalidateQueries({ queryKey: assistantKeys.conversation(sentAs, id) }),
+        queryClient.invalidateQueries({ queryKey: assistantKeys.conversations(sentAs) }),
+      ])
+    },
+    [queryClient],
+  )
+
+  /** Sends `message`; false when the server refused it before any answer (the draft comes back). */
+  const send = useCallback(
+    async (conversationId: string, message: string): Promise<boolean> => {
+      const sentAs = scope
+      const mine = new AbortController()
+      controller.current = mine
+      setError(null)
+      setLive({ conversationId, userText: message, position: null, steps: [], text: '' })
+      let started = false
+      let refused = false
+      try {
+        for await (const event of sendMessage({
+          conversationId,
+          message,
+          headers: sentAs.headers,
+          signal: mine.signal,
+        })) {
+          started = true
+          switch (event.type) {
+            case 'waiting':
+              setLive((turn) => turn && { ...turn, position: event.position })
+              break
+            case 'step':
+              setLive((turn) => turn && { ...turn, position: null, steps: [...turn.steps, event.step] })
+              break
+            case 'delta':
+              setLive((turn) => turn && { ...turn, position: null, text: turn.text + event.text })
+              break
+            case 'error':
+              setError(new ApiRequestError(0, event.error.code, event.error.message))
+              break
+            case 'done':
+              break
+          }
+        }
+      } catch (caught) {
+        if (!mine.signal.aborted) {
+          setError(caught)
+          refused = !started
+        }
+      } finally {
+        if (controller.current === mine) controller.current = null
+        // The stored rows replace the overlay once they are read, so nothing shows twice or not at all.
+        try {
+          await refresh(sentAs, conversationId)
+        } finally {
+          setLive((turn) => (turn?.conversationId === conversationId ? null : turn))
+        }
+      }
+      return !refused
+    },
+    [scope, refresh],
+  )
+
+  /** Stops the answer of a conversation (live here, or started before a reload); the partial answer stays. */
+  const stop = useCallback(
+    async (conversationId: string) => {
+      try {
+        await stopTurn(scope, conversationId)
+      } catch {
+        // Already finished, or gone: the next read says which.
+      }
+      controller.current?.abort()
+      await refresh(scope, conversationId)
+    },
+    [scope, refresh],
+  )
+
+  /** Closes the stream of a conversation that is being deleted. */
+  const drop = useCallback((conversationId: string) => {
+    setLive((turn) => {
+      if (turn?.conversationId === conversationId) controller.current?.abort()
+      return turn?.conversationId === conversationId ? null : turn
+    })
+  }, [])
+
+  return { live, error, fail: setError, send, stop, drop }
+}

@@ -1,0 +1,411 @@
+import '@/i18n'
+
+import { QueryClient, QueryClientProvider } from '@tanstack/react-query'
+import { createMemoryHistory, createRootRoute, createRouter, RouterProvider } from '@tanstack/react-router'
+import { act, render, screen, waitFor, within } from '@testing-library/react'
+import userEvent from '@testing-library/user-event'
+import { useEffect, useState } from 'react'
+import { beforeEach, describe, expect, it, vi } from 'vitest'
+
+import type { ChatEvent, ChatMessage, ConversationDetail } from '@/api/assistant'
+import { ApiRequestError } from '@/api/client'
+import { scopeFor, type ViewerScope } from '@/api/viewer'
+
+import { AssistantPage, type AssistantLocation } from './AssistantPage'
+
+const { GET, POST, DELETE, send, viewer } = vi.hoisted(() => ({
+  GET: vi.fn(),
+  POST: vi.fn(),
+  DELETE: vi.fn(),
+  send: vi.fn(),
+  viewer: { scope: null as ViewerScope | null },
+}))
+vi.mock('@/api/client', async (original) => ({
+  ...(await original<typeof import('@/api/client')>()),
+  fetchClient: { GET, POST, DELETE },
+}))
+vi.mock('@/api/assistantStream', () => ({ sendMessage: send }))
+vi.mock('@/api/viewer', async (original) => ({
+  ...(await original<typeof import('@/api/viewer')>()),
+  useViewerScope: () => viewer.scope,
+}))
+
+const PLAYER: ViewerScope = scopeFor({ id: 'p1', role: 'player' }, null)
+const DM: ViewerScope = scopeFor({ id: 'dm1', role: 'dm' }, null)
+const AS_PLAYER: ViewerScope = scopeFor({ id: 'dm1', role: 'dm' }, 'p1')
+const PAGE_ID = '0190a3b4-0000-7000-8000-000000000001'
+
+const ok = (data: unknown, status = 200) => ({ data, response: { ok: true, status } })
+const fail = (status: number, code: string) => ({
+  error: { error: { code, message: code } },
+  response: { ok: false, status, headers: new Headers() },
+})
+
+interface Backend {
+  available: boolean
+  conversations: Array<{ id: string; title: string; updatedAt: number }>
+  details: Record<string, ConversationDetail>
+}
+
+let backend: Backend
+
+function serve() {
+  GET.mockImplementation((path: string, options?: { params?: { path: { id: string } } }) => {
+    if (path === '/api/v1/chat/status')
+      return Promise.resolve(ok({ available: backend.available, maxMessageChars: 100 }))
+    if (path === '/api/v1/chat/conversations') return Promise.resolve(ok({ items: backend.conversations }))
+    const detail = backend.details[options?.params?.path.id ?? '']
+    return Promise.resolve(detail ? ok(detail) : fail(404, 'not_found'))
+  })
+}
+
+function detail(id: string, messages: ChatMessage[], answering = false): ConversationDetail {
+  return { conversation: { id, title: 'Chat', updatedAt: 1 }, messages, answering }
+}
+
+const message = (
+  id: string,
+  role: ChatMessage['role'],
+  text: string,
+  extra: Partial<ChatMessage> = {},
+): ChatMessage => ({
+  id,
+  role,
+  text,
+  status: 'complete',
+  createdAt: 1,
+  ...extra,
+})
+
+/** A stream the test feeds by hand. */
+function controlled() {
+  const queue: ChatEvent[] = []
+  let wake: () => void = () => undefined
+  let ended = false
+  let failure: unknown = null
+  async function* run() {
+    for (;;) {
+      if (failure) throw failure as Error
+      const next = queue.shift()
+      if (next) {
+        yield next
+        continue
+      }
+      if (ended) return
+      await new Promise<void>((resolve) => (wake = resolve))
+    }
+  }
+  return {
+    run,
+    push(event: ChatEvent) {
+      queue.push(event)
+      wake()
+    },
+    end() {
+      ended = true
+      wake()
+    },
+    fail(error: unknown) {
+      failure = error
+      wake()
+    },
+  }
+}
+
+/** Renders the page again, as when the viewer's scope changed under it. */
+const host = { rerender: () => undefined as void }
+
+function Host({ start }: { start: AssistantLocation }) {
+  const [at, setAt] = useState(start)
+  const [, setTick] = useState(0)
+  useEffect(() => {
+    host.rerender = () => setTick((tick) => tick + 1)
+  }, [])
+  return <AssistantPage conversationId={at.c} composing={at.composing} onNavigate={setAt} />
+}
+
+function renderPage(start: AssistantLocation = {}) {
+  const queryClient = new QueryClient({ defaultOptions: { queries: { retry: false } } })
+  const root = createRootRoute({ component: () => <Host start={start} /> })
+  const router = createRouter({ routeTree: root, history: createMemoryHistory() })
+  const view = render(
+    <QueryClientProvider client={queryClient}>
+      <RouterProvider router={router} />
+    </QueryClientProvider>,
+  )
+  return { user: userEvent.setup(), queryClient, ...view }
+}
+
+const box = () => screen.findByRole('textbox', { name: 'Your message' })
+
+beforeEach(() => {
+  for (const mock of [GET, POST, DELETE, send]) mock.mockReset()
+  viewer.scope = PLAYER
+  backend = { available: true, conversations: [], details: {} }
+  serve()
+})
+
+describe('the assistant page', () => {
+  it('says so when the assistant is not available, and lists nothing', async () => {
+    backend.available = false
+    renderPage()
+    expect(await screen.findByText('The assistant is not available.')).toBeInTheDocument()
+    expect(screen.queryByRole('textbox')).toBeNull()
+    expect(GET).not.toHaveBeenCalledWith('/api/v1/chat/conversations', expect.anything())
+  })
+
+  it('shows an empty list and a way to start', async () => {
+    renderPage()
+    expect(await screen.findByText('No chats yet.')).toBeInTheDocument()
+    expect(screen.getByText(/Your chats are private to you/)).toBeInTheDocument()
+    expect(await box()).toBeEnabled()
+  })
+
+  it('opens a stored chat: a step links to its page, a step the viewer cannot open is plain text', async () => {
+    backend.conversations = [{ id: 'c1', title: 'The Goose', updatedAt: 1 }]
+    backend.details.c1 = detail('c1', [
+      message('1', 'user', 'Who runs it?'),
+      message('2', 'step', '', {
+        step: { tool: 'get_page', label: 'The Gilded Goose', link: { kind: 'page', id: PAGE_ID } },
+      }),
+      message('3', 'step', '', { step: { tool: 'get_page', label: 'Gone Page' } }),
+      message('4', 'step', '', { step: { tool: 'search' } }),
+      message('5', 'assistant', 'Ask [[Mira|page:abc]].', { status: 'interrupted' }),
+    ])
+    renderPage({ c: 'c1' })
+
+    const link = await screen.findByRole('link', { name: 'Looked up: The Gilded Goose' })
+    expect(link).toHaveAttribute('href', expect.stringContaining(PAGE_ID))
+    expect(screen.getByText('Looked up: Gone Page')).toBeInTheDocument()
+    expect(screen.queryByRole('link', { name: 'Looked up: Gone Page' })).toBeNull()
+    expect(screen.getByText('Searched the wiki')).toBeInTheDocument()
+    expect(screen.getByText('Ask Mira.')).toBeInTheDocument()
+    expect(screen.getByText('Answer stopped')).toBeInTheDocument()
+    expect(screen.getByRole('log', { name: 'Conversation' })).toBeInTheDocument()
+  })
+
+  it('sends: waiting, steps, deltas, then the stored answer replaces the live one', async () => {
+    const stream = controlled()
+    send.mockReturnValue(stream.run())
+    backend.details.c9 = detail('c9', [])
+    POST.mockResolvedValue(ok({ id: 'c9', title: '', updatedAt: 1 }, 201))
+    const { user } = renderPage()
+
+    await user.type(await box(), 'Who runs it?{Enter}')
+    expect(POST).toHaveBeenCalledWith('/api/v1/chat/conversations', expect.anything())
+    await waitFor(() =>
+      expect(send).toHaveBeenCalledWith(
+        expect.objectContaining({ conversationId: 'c9', message: 'Who runs it?', headers: {} }),
+      ),
+    )
+    expect(await screen.findByText('Who runs it?')).toBeInTheDocument()
+    expect(screen.getByRole('button', { name: 'Stop' })).toBeInTheDocument()
+    expect(screen.getByRole('textbox', { name: 'Your message' })).toBeDisabled()
+
+    act(() => {
+      stream.push({ type: 'waiting', position: 3 })
+    })
+    expect(await screen.findByRole('status')).toHaveTextContent('Waiting for the assistant. 2 ahead of you.')
+    act(() => {
+      stream.push({ type: 'waiting', position: 1 })
+    })
+    expect(await screen.findByRole('status')).toHaveTextContent('You are next.')
+
+    act(() =>
+      stream.push({
+        type: 'step',
+        step: { tool: 'get_page', label: 'The Gilded Goose', link: { kind: 'page', id: PAGE_ID } },
+      }),
+    )
+    expect(await screen.findByRole('link', { name: 'Looked up: The Gilded Goose' })).toBeInTheDocument()
+    expect(screen.getByRole('status')).toHaveTextContent('Thinking')
+
+    act(() => {
+      stream.push({ type: 'delta', text: 'Mira ' })
+    })
+    act(() => {
+      stream.push({ type: 'delta', text: 'runs it.' })
+    })
+    expect(await screen.findByText('Mira runs it.')).toBeInTheDocument()
+    expect(screen.queryByRole('status')).toBeNull()
+
+    // The stored rows are what the page shows once the turn ends.
+    backend.conversations = [{ id: 'c9', title: 'Who runs it?', updatedAt: 2 }]
+    backend.details.c9 = detail('c9', [
+      message('1', 'user', 'Who runs it?'),
+      message('2', 'step', '', {
+        step: { tool: 'get_page', label: 'The Gilded Goose', link: { kind: 'page', id: PAGE_ID } },
+      }),
+      message('3', 'assistant', 'Mira runs it.'),
+    ])
+    act(() => {
+      stream.push({ type: 'done', message: message('3', 'assistant', 'Mira runs it.') })
+      stream.end()
+    })
+    expect(await screen.findByRole('button', { name: 'Send' })).toBeInTheDocument()
+    expect(screen.getAllByText('Who runs it?').length).toBeGreaterThan(0)
+    expect(screen.getAllByText('Mira runs it.')).toHaveLength(1)
+    expect(screen.getAllByRole('link', { name: 'Looked up: The Gilded Goose' })).toHaveLength(1)
+  })
+
+  it('shows an error event and keeps the partial answer the server stored', async () => {
+    backend.conversations = [{ id: 'c1', title: 'T', updatedAt: 1 }]
+    backend.details.c1 = detail('c1', [])
+    const stream = controlled()
+    send.mockReturnValue(stream.run())
+    const { user } = renderPage({ c: 'c1' })
+    await user.type(await box(), 'Hello{Enter}')
+
+    backend.details.c1 = detail('c1', [
+      message('1', 'user', 'Hello'),
+      message('2', 'assistant', 'Half an', { status: 'interrupted' }),
+    ])
+    act(() => {
+      stream.push({ type: 'error', error: { code: 'chat_timeout', message: 'x' } })
+      stream.end()
+    })
+    expect(await screen.findByRole('alert')).toHaveTextContent('The answer took too long and was stopped.')
+    expect(await screen.findByText('Half an')).toBeInTheDocument()
+    expect(screen.getByText('Answer stopped')).toBeInTheDocument()
+  })
+
+  it('shows a refusal and brings the draft back', async () => {
+    backend.conversations = [{ id: 'c1', title: 'T', updatedAt: 1 }]
+    backend.details.c1 = detail('c1', [])
+    send.mockImplementation(async function* () {
+      await Promise.resolve()
+      yield* []
+      throw new ApiRequestError(409, 'chat_turn_in_progress', 'busy')
+    })
+    const { user } = renderPage({ c: 'c1' })
+    const input = await box()
+    await user.type(input, 'Hello again{Enter}')
+
+    expect(await screen.findByRole('alert')).toHaveTextContent('Wait for the current answer to finish.')
+    await waitFor(() => expect(input).toHaveValue('Hello again'))
+  })
+
+  it('Stop asks the server to stop and ends the stream', async () => {
+    backend.conversations = [{ id: 'c1', title: 'T', updatedAt: 1 }]
+    backend.details.c1 = detail('c1', [])
+    POST.mockResolvedValue(ok(undefined, 204))
+    const signals: AbortSignal[] = []
+    send.mockImplementation(({ signal }: { signal: AbortSignal }) => {
+      signals.push(signal)
+      return (async function* () {
+        await new Promise((_resolve, reject) =>
+          signal.addEventListener('abort', () => reject(new DOMException('Aborted', 'AbortError'))),
+        )
+        yield* []
+      })()
+    })
+    const { user } = renderPage({ c: 'c1' })
+    await user.type(await box(), 'Long one{Enter}')
+    await user.click(await screen.findByRole('button', { name: 'Stop' }))
+
+    expect(POST).toHaveBeenCalledWith(
+      '/api/v1/chat/conversations/{id}/stop',
+      expect.objectContaining({ params: { path: { id: 'c1' } } }),
+    )
+    await waitFor(() => expect(signals[0]?.aborted).toBe(true))
+    expect(await screen.findByRole('button', { name: 'Send' })).toBeInTheDocument()
+  })
+
+  it('polls a chat that is still answering and shows that', async () => {
+    backend.conversations = [{ id: 'c1', title: 'T', updatedAt: 1 }]
+    backend.details.c1 = detail('c1', [message('1', 'user', 'Hello')], true)
+    vi.useFakeTimers({ shouldAdvanceTime: true })
+    try {
+      renderPage({ c: 'c1' })
+      expect(await screen.findByText('Still answering…')).toBeInTheDocument()
+      expect(screen.getByRole('button', { name: 'Stop' })).toBeInTheDocument()
+      const reads = () => GET.mock.calls.filter(([path]) => path === '/api/v1/chat/conversations/{id}').length
+      const before = reads()
+      backend.details.c1 = detail('c1', [
+        message('1', 'user', 'Hello'),
+        message('2', 'assistant', 'All done.'),
+      ])
+      await act(async () => {
+        await vi.advanceTimersByTimeAsync(2100)
+      })
+      expect(reads()).toBeGreaterThan(before)
+      expect(await screen.findByText('All done.')).toBeInTheDocument()
+      expect(screen.queryByText('Still answering…')).toBeNull()
+    } finally {
+      vi.useRealTimers()
+    }
+  })
+
+  it('says a chat is not available when the server does not know it', async () => {
+    renderPage({ c: 'someone-elses' })
+    expect(await screen.findByText('That chat is not available.')).toBeInTheDocument()
+    expect(screen.getAllByRole('button', { name: 'New chat' }).length).toBeGreaterThan(0)
+  })
+
+  it('deletes a chat after confirming, and leaves it when it is open', async () => {
+    backend.conversations = [{ id: 'c1', title: 'The Goose', updatedAt: 1 }]
+    backend.details.c1 = detail('c1', [])
+    DELETE.mockResolvedValue(ok(undefined, 204))
+    const { user } = renderPage({ c: 'c1' })
+
+    await user.click(await screen.findByRole('button', { name: 'Delete chat: The Goose' }))
+    const dialog = await screen.findByRole('dialog', { name: 'Delete this chat?' })
+    expect(DELETE).not.toHaveBeenCalled()
+    backend.conversations = []
+    await user.click(within(dialog).getByRole('button', { name: 'Delete chat' }))
+
+    expect(DELETE).toHaveBeenCalledWith(
+      '/api/v1/chat/conversations/{id}',
+      expect.objectContaining({ params: { path: { id: 'c1' } } }),
+    )
+    await waitFor(() => expect(screen.queryByRole('dialog')).toBeNull())
+    expect(await screen.findByText('No chats yet.')).toBeInTheDocument()
+  })
+
+  it('sends the view header when a DM chats as a player, and caches under that view', async () => {
+    viewer.scope = AS_PLAYER
+    const stream = controlled()
+    send.mockReturnValue(stream.run())
+    backend.details.c5 = detail('c5', [])
+    POST.mockResolvedValue(ok({ id: 'c5', title: '', updatedAt: 1 }, 201))
+    const { user, queryClient } = renderPage()
+
+    await user.type(await box(), 'Hi{Enter}')
+    await waitFor(() => expect(send).toHaveBeenCalled())
+    expect(send).toHaveBeenCalledWith(expect.objectContaining({ headers: { 'X-View-As': 'p1' } }))
+    expect(POST).toHaveBeenCalledWith(
+      '/api/v1/chat/conversations',
+      expect.objectContaining({ headers: { 'X-View-As': 'p1' } }),
+    )
+    expect(screen.getByText(/Chats are separate for each view/)).toBeInTheDocument()
+    expect(
+      queryClient.getQueryCache().findAll({ queryKey: ['v', 'as:p1', 'assistant'] }).length,
+    ).toBeGreaterThan(0)
+    expect(queryClient.getQueryCache().findAll({ queryKey: ['v', 'dm', 'assistant'] })).toHaveLength(0)
+    act(() => {
+      stream.end()
+    })
+  })
+
+  it('refreshes the list of the view that sent a create, not the one shown when it answers', async () => {
+    viewer.scope = DM
+    let answer: (value: unknown) => void = () => undefined
+    POST.mockReturnValue(new Promise((resolve) => (answer = resolve)))
+    send.mockReturnValue(controlled().run())
+    const { user, queryClient } = renderPage()
+    await user.type(await box(), 'Hi{Enter}')
+    await waitFor(() => expect(POST).toHaveBeenCalled())
+    const spy = vi.spyOn(queryClient, 'invalidateQueries')
+
+    viewer.scope = AS_PLAYER
+    act(() => host.rerender())
+    act(() => {
+      answer(ok({ id: 'c7', title: '', updatedAt: 1 }, 201))
+    })
+
+    await waitFor(() => expect(spy).toHaveBeenCalled())
+    const keys = spy.mock.calls.map(([filters]) => JSON.stringify(filters?.queryKey))
+    expect(keys).toContain(JSON.stringify(['v', 'dm', 'assistant', 'conversations']))
+    expect(keys.every((key) => !key.includes('as:p1'))).toBe(true)
+  })
+})

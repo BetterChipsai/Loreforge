@@ -18,6 +18,7 @@
     "moveDown": "Move {{name}} down"
   },
   "nav": {
+    "assistant": "Assistant",
     "label": "Main navigation",
     "open": "Open navigation",
     "close": "Close navigation",

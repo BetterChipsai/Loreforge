@@ -18,6 +18,7 @@
     "moveDown": "{{name}} nach unten schieben"
   },
   "nav": {
+    "assistant": "Assistent",
     "label": "Hauptnavigation",
     "open": "Navigation öffnen",
     "close": "Navigation schließen",
