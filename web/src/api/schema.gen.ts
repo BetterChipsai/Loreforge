@@ -3578,7 +3578,7 @@ export interface operations {
         parameters: {
             query?: never;
             header?: {
-                /** @description DMs only: the id of an active player to view the wiki as. Requests become read-only. */
+                /** @description DMs only: the id of an active player to view the wiki as. Requests become read-only, except for the DM's own assistant chat (conversations, messages, stop and delete). */
                 "X-View-As"?: string;
             };
             path?: never;
@@ -3659,7 +3659,7 @@ export interface operations {
         parameters: {
             query?: never;
             header?: {
-                /** @description DMs only: the id of an active player to view the wiki as. Requests become read-only. */
+                /** @description DMs only: the id of an active player to view the wiki as. Requests become read-only, except for the DM's own assistant chat (conversations, messages, stop and delete). */
                 "X-View-As"?: string;
             };
             path?: never;
@@ -3700,7 +3700,7 @@ export interface operations {
         parameters: {
             query?: never;
             header?: {
-                /** @description DMs only: the id of an active player to view the wiki as. Requests become read-only. */
+                /** @description DMs only: the id of an active player to view the wiki as. Requests become read-only, except for the DM's own assistant chat (conversations, messages, stop and delete). */
                 "X-View-As"?: string;
             };
             path?: never;
@@ -3790,7 +3790,7 @@ export interface operations {
         parameters: {
             query?: never;
             header?: {
-                /** @description DMs only: the id of an active player to view the wiki as. Requests become read-only. */
+                /** @description DMs only: the id of an active player to view the wiki as. Requests become read-only, except for the DM's own assistant chat (conversations, messages, stop and delete). */
                 "X-View-As"?: string;
             };
             path: {
@@ -3850,7 +3850,7 @@ export interface operations {
         parameters: {
             query?: never;
             header?: {
-                /** @description DMs only: the id of an active player to view the wiki as. Requests become read-only. */
+                /** @description DMs only: the id of an active player to view the wiki as. Requests become read-only, except for the DM's own assistant chat (conversations, messages, stop and delete). */
                 "X-View-As"?: string;
             };
             path?: never;
@@ -3938,7 +3938,7 @@ export interface operations {
         parameters: {
             query?: never;
             header?: {
-                /** @description DMs only: the id of an active player to view the wiki as. Requests become read-only. */
+                /** @description DMs only: the id of an active player to view the wiki as. Requests become read-only, except for the DM's own assistant chat (conversations, messages, stop and delete). */
                 "X-View-As"?: string;
             };
             path?: never;
@@ -3988,7 +3988,7 @@ export interface operations {
         parameters: {
             query?: never;
             header?: {
-                /** @description DMs only: the id of an active player to view the wiki as. Requests become read-only. */
+                /** @description DMs only: the id of an active player to view the wiki as. Requests become read-only, except for the DM's own assistant chat (conversations, messages, stop and delete). */
                 "X-View-As"?: string;
             };
             path?: never;
@@ -4069,7 +4069,7 @@ export interface operations {
         parameters: {
             query?: never;
             header?: {
-                /** @description DMs only: the id of an active player to view the wiki as. Requests become read-only. */
+                /** @description DMs only: the id of an active player to view the wiki as. Requests become read-only, except for the DM's own assistant chat (conversations, messages, stop and delete). */
                 "X-View-As"?: string;
             };
             path: {
@@ -4129,7 +4129,7 @@ export interface operations {
         parameters: {
             query?: never;
             header?: {
-                /** @description DMs only: the id of an active player to view the wiki as. Requests become read-only. */
+                /** @description DMs only: the id of an active player to view the wiki as. Requests become read-only, except for the DM's own assistant chat (conversations, messages, stop and delete). */
                 "X-View-As"?: string;
             };
             path?: never;
@@ -4188,7 +4188,7 @@ export interface operations {
         parameters: {
             query?: never;
             header?: {
-                /** @description DMs only: the id of an active player to view the wiki as. Requests become read-only. */
+                /** @description DMs only: the id of an active player to view the wiki as. Requests become read-only, except for the DM's own assistant chat (conversations, messages, stop and delete). */
                 "X-View-As"?: string;
             };
             path?: never;
@@ -4247,7 +4247,7 @@ export interface operations {
         parameters: {
             query?: never;
             header?: {
-                /** @description DMs only: the id of an active player to view the wiki as. Requests become read-only. */
+                /** @description DMs only: the id of an active player to view the wiki as. Requests become read-only, except for the DM's own assistant chat (conversations, messages, stop and delete). */
                 "X-View-As"?: string;
             };
             path?: never;
@@ -4297,7 +4297,7 @@ export interface operations {
         parameters: {
             query?: never;
             header?: {
-                /** @description DMs only: the id of an active player to view the wiki as. Requests become read-only. */
+                /** @description DMs only: the id of an active player to view the wiki as. Requests become read-only, except for the DM's own assistant chat (conversations, messages, stop and delete). */
                 "X-View-As"?: string;
             };
             path?: never;
@@ -4347,7 +4347,7 @@ export interface operations {
         parameters: {
             query?: never;
             header?: {
-                /** @description DMs only: the id of an active player to view the wiki as. Requests become read-only. */
+                /** @description DMs only: the id of an active player to view the wiki as. Requests become read-only, except for the DM's own assistant chat (conversations, messages, stop and delete). */
                 "X-View-As"?: string;
             };
             path?: never;
@@ -4433,7 +4433,7 @@ export interface operations {
         parameters: {
             query?: never;
             header?: {
-                /** @description DMs only: the id of an active player to view the wiki as. Requests become read-only. */
+                /** @description DMs only: the id of an active player to view the wiki as. Requests become read-only, except for the DM's own assistant chat (conversations, messages, stop and delete). */
                 "X-View-As"?: string;
             };
             path?: never;
@@ -4559,7 +4559,7 @@ export interface operations {
         parameters: {
             query?: never;
             header?: {
-                /** @description DMs only: the id of an active player to view the wiki as. Requests become read-only. */
+                /** @description DMs only: the id of an active player to view the wiki as. Requests become read-only, except for the DM's own assistant chat (conversations, messages, stop and delete). */
                 "X-View-As"?: string;
             };
             path: {
@@ -4621,7 +4621,7 @@ export interface operations {
         parameters: {
             query?: never;
             header?: {
-                /** @description DMs only: the id of an active player to view the wiki as. Requests become read-only. */
+                /** @description DMs only: the id of an active player to view the wiki as. Requests become read-only, except for the DM's own assistant chat (conversations, messages, stop and delete). */
                 "X-View-As"?: string;
             };
             path: {
@@ -4714,7 +4714,7 @@ export interface operations {
         parameters: {
             query?: never;
             header?: {
-                /** @description DMs only: the id of an active player to view the wiki as. Requests become read-only. */
+                /** @description DMs only: the id of an active player to view the wiki as. Requests become read-only, except for the DM's own assistant chat (conversations, messages, stop and delete). */
                 "X-View-As"?: string;
             };
             path?: never;
@@ -4764,7 +4764,7 @@ export interface operations {
         parameters: {
             query?: never;
             header?: {
-                /** @description DMs only: the id of an active player to view the wiki as. Requests become read-only. */
+                /** @description DMs only: the id of an active player to view the wiki as. Requests become read-only, except for the DM's own assistant chat (conversations, messages, stop and delete). */
                 "X-View-As"?: string;
             };
             path?: never;
@@ -4836,7 +4836,7 @@ export interface operations {
         parameters: {
             query?: never;
             header?: {
-                /** @description DMs only: the id of an active player to view the wiki as. Requests become read-only. */
+                /** @description DMs only: the id of an active player to view the wiki as. Requests become read-only, except for the DM's own assistant chat (conversations, messages, stop and delete). */
                 "X-View-As"?: string;
             };
             path: {
@@ -4892,7 +4892,7 @@ export interface operations {
         parameters: {
             query?: never;
             header?: {
-                /** @description DMs only: the id of an active player to view the wiki as. Requests become read-only. */
+                /** @description DMs only: the id of an active player to view the wiki as. Requests become read-only, except for the DM's own assistant chat (conversations, messages, stop and delete). */
                 "X-View-As"?: string;
             };
             path?: never;
@@ -4982,7 +4982,7 @@ export interface operations {
         parameters: {
             query?: never;
             header?: {
-                /** @description DMs only: the id of an active player to view the wiki as. Requests become read-only. */
+                /** @description DMs only: the id of an active player to view the wiki as. Requests become read-only, except for the DM's own assistant chat (conversations, messages, stop and delete). */
                 "X-View-As"?: string;
             };
             path?: never;
@@ -5021,7 +5021,7 @@ export interface operations {
         parameters: {
             query?: never;
             header?: {
-                /** @description DMs only: the id of an active player to view the wiki as. Requests become read-only. */
+                /** @description DMs only: the id of an active player to view the wiki as. Requests become read-only, except for the DM's own assistant chat (conversations, messages, stop and delete). */
                 "X-View-As"?: string;
             };
             path?: never;
@@ -5069,7 +5069,7 @@ export interface operations {
         parameters: {
             query?: never;
             header?: {
-                /** @description DMs only: the id of an active player to view the wiki as. Requests become read-only. */
+                /** @description DMs only: the id of an active player to view the wiki as. Requests become read-only, except for the DM's own assistant chat (conversations, messages, stop and delete). */
                 "X-View-As"?: string;
             };
             path?: never;
@@ -5110,7 +5110,7 @@ export interface operations {
         parameters: {
             query?: never;
             header?: {
-                /** @description DMs only: the id of an active player to view the wiki as. Requests become read-only. */
+                /** @description DMs only: the id of an active player to view the wiki as. Requests become read-only, except for the DM's own assistant chat (conversations, messages, stop and delete). */
                 "X-View-As"?: string;
             };
             path?: never;
@@ -5191,7 +5191,7 @@ export interface operations {
         parameters: {
             query?: never;
             header?: {
-                /** @description DMs only: the id of an active player to view the wiki as. Requests become read-only. */
+                /** @description DMs only: the id of an active player to view the wiki as. Requests become read-only, except for the DM's own assistant chat (conversations, messages, stop and delete). */
                 "X-View-As"?: string;
             };
             path?: never;
@@ -5272,7 +5272,7 @@ export interface operations {
         parameters: {
             query?: never;
             header?: {
-                /** @description DMs only: the id of an active player to view the wiki as. Requests become read-only. */
+                /** @description DMs only: the id of an active player to view the wiki as. Requests become read-only, except for the DM's own assistant chat (conversations, messages, stop and delete). */
                 "X-View-As"?: string;
             };
             path?: never;
@@ -5362,7 +5362,7 @@ export interface operations {
         parameters: {
             query?: never;
             header?: {
-                /** @description DMs only: the id of an active player to view the wiki as. Requests become read-only. */
+                /** @description DMs only: the id of an active player to view the wiki as. Requests become read-only, except for the DM's own assistant chat (conversations, messages, stop and delete). */
                 "X-View-As"?: string;
             };
             path?: never;
@@ -5394,7 +5394,7 @@ export interface operations {
         parameters: {
             query?: never;
             header?: {
-                /** @description DMs only: the id of an active player to view the wiki as. Requests become read-only. */
+                /** @description DMs only: the id of an active player to view the wiki as. Requests become read-only, except for the DM's own assistant chat (conversations, messages, stop and delete). */
                 "X-View-As"?: string;
             };
             path?: never;
@@ -5435,7 +5435,7 @@ export interface operations {
         parameters: {
             query?: never;
             header?: {
-                /** @description DMs only: the id of an active player to view the wiki as. Requests become read-only. */
+                /** @description DMs only: the id of an active player to view the wiki as. Requests become read-only, except for the DM's own assistant chat (conversations, messages, stop and delete). */
                 "X-View-As"?: string;
             };
             path?: never;
@@ -5503,7 +5503,7 @@ export interface operations {
         parameters: {
             query?: never;
             header?: {
-                /** @description DMs only: the id of an active player to view the wiki as. Requests become read-only. */
+                /** @description DMs only: the id of an active player to view the wiki as. Requests become read-only, except for the DM's own assistant chat (conversations, messages, stop and delete). */
                 "X-View-As"?: string;
             };
             path: {
@@ -5556,7 +5556,7 @@ export interface operations {
         parameters: {
             query?: never;
             header?: {
-                /** @description DMs only: the id of an active player to view the wiki as. Requests become read-only. */
+                /** @description DMs only: the id of an active player to view the wiki as. Requests become read-only, except for the DM's own assistant chat (conversations, messages, stop and delete). */
                 "X-View-As"?: string;
             };
             path: {
@@ -5616,7 +5616,7 @@ export interface operations {
         parameters: {
             query?: never;
             header?: {
-                /** @description DMs only: the id of an active player to view the wiki as. Requests become read-only. */
+                /** @description DMs only: the id of an active player to view the wiki as. Requests become read-only, except for the DM's own assistant chat (conversations, messages, stop and delete). */
                 "X-View-As"?: string;
             };
             path: {
@@ -5736,7 +5736,7 @@ export interface operations {
         parameters: {
             query?: never;
             header?: {
-                /** @description DMs only: the id of an active player to view the wiki as. Requests become read-only. */
+                /** @description DMs only: the id of an active player to view the wiki as. Requests become read-only, except for the DM's own assistant chat (conversations, messages, stop and delete). */
                 "X-View-As"?: string;
             };
             path: {
@@ -5796,7 +5796,7 @@ export interface operations {
         parameters: {
             query?: never;
             header?: {
-                /** @description DMs only: the id of an active player to view the wiki as. Requests become read-only. */
+                /** @description DMs only: the id of an active player to view the wiki as. Requests become read-only, except for the DM's own assistant chat (conversations, messages, stop and delete). */
                 "X-View-As"?: string;
             };
             path?: never;
@@ -5837,7 +5837,7 @@ export interface operations {
         parameters: {
             query?: never;
             header?: {
-                /** @description DMs only: the id of an active player to view the wiki as. Requests become read-only. */
+                /** @description DMs only: the id of an active player to view the wiki as. Requests become read-only, except for the DM's own assistant chat (conversations, messages, stop and delete). */
                 "X-View-As"?: string;
             };
             path?: never;
@@ -5878,7 +5878,7 @@ export interface operations {
         parameters: {
             query?: never;
             header?: {
-                /** @description DMs only: the id of an active player to view the wiki as. Requests become read-only. */
+                /** @description DMs only: the id of an active player to view the wiki as. Requests become read-only, except for the DM's own assistant chat (conversations, messages, stop and delete). */
                 "X-View-As"?: string;
             };
             path?: never;
@@ -5919,7 +5919,7 @@ export interface operations {
         parameters: {
             query?: never;
             header?: {
-                /** @description DMs only: the id of an active player to view the wiki as. Requests become read-only. */
+                /** @description DMs only: the id of an active player to view the wiki as. Requests become read-only, except for the DM's own assistant chat (conversations, messages, stop and delete). */
                 "X-View-As"?: string;
             };
             path?: never;
@@ -5967,7 +5967,7 @@ export interface operations {
         parameters: {
             query?: never;
             header?: {
-                /** @description DMs only: the id of an active player to view the wiki as. Requests become read-only. */
+                /** @description DMs only: the id of an active player to view the wiki as. Requests become read-only, except for the DM's own assistant chat (conversations, messages, stop and delete). */
                 "X-View-As"?: string;
             };
             path?: never;
@@ -6017,7 +6017,7 @@ export interface operations {
         parameters: {
             query?: never;
             header?: {
-                /** @description DMs only: the id of an active player to view the wiki as. Requests become read-only. */
+                /** @description DMs only: the id of an active player to view the wiki as. Requests become read-only, except for the DM's own assistant chat (conversations, messages, stop and delete). */
                 "X-View-As"?: string;
             };
             path?: never;
@@ -6098,7 +6098,7 @@ export interface operations {
         parameters: {
             query?: never;
             header?: {
-                /** @description DMs only: the id of an active player to view the wiki as. Requests become read-only. */
+                /** @description DMs only: the id of an active player to view the wiki as. Requests become read-only, except for the DM's own assistant chat (conversations, messages, stop and delete). */
                 "X-View-As"?: string;
             };
             path?: never;
@@ -6188,7 +6188,7 @@ export interface operations {
         parameters: {
             query?: never;
             header?: {
-                /** @description DMs only: the id of an active player to view the wiki as. Requests become read-only. */
+                /** @description DMs only: the id of an active player to view the wiki as. Requests become read-only, except for the DM's own assistant chat (conversations, messages, stop and delete). */
                 "X-View-As"?: string;
             };
             path?: never;
@@ -6269,7 +6269,7 @@ export interface operations {
         parameters: {
             query?: never;
             header?: {
-                /** @description DMs only: the id of an active player to view the wiki as. Requests become read-only. */
+                /** @description DMs only: the id of an active player to view the wiki as. Requests become read-only, except for the DM's own assistant chat (conversations, messages, stop and delete). */
                 "X-View-As"?: string;
             };
             path: {
@@ -6329,7 +6329,7 @@ export interface operations {
         parameters: {
             query?: never;
             header?: {
-                /** @description DMs only: the id of an active player to view the wiki as. Requests become read-only. */
+                /** @description DMs only: the id of an active player to view the wiki as. Requests become read-only, except for the DM's own assistant chat (conversations, messages, stop and delete). */
                 "X-View-As"?: string;
             };
             path: {
@@ -6383,7 +6383,7 @@ export interface operations {
         parameters: {
             query?: never;
             header?: {
-                /** @description DMs only: the id of an active player to view the wiki as. Requests become read-only. */
+                /** @description DMs only: the id of an active player to view the wiki as. Requests become read-only, except for the DM's own assistant chat (conversations, messages, stop and delete). */
                 "X-View-As"?: string;
             };
             path: {
@@ -6437,7 +6437,7 @@ export interface operations {
         parameters: {
             query?: never;
             header?: {
-                /** @description DMs only: the id of an active player to view the wiki as. Requests become read-only. */
+                /** @description DMs only: the id of an active player to view the wiki as. Requests become read-only, except for the DM's own assistant chat (conversations, messages, stop and delete). */
                 "X-View-As"?: string;
             };
             path: {
@@ -6497,7 +6497,7 @@ export interface operations {
         parameters: {
             query?: never;
             header?: {
-                /** @description DMs only: the id of an active player to view the wiki as. Requests become read-only. */
+                /** @description DMs only: the id of an active player to view the wiki as. Requests become read-only, except for the DM's own assistant chat (conversations, messages, stop and delete). */
                 "X-View-As"?: string;
             };
             path: {
@@ -6559,7 +6559,7 @@ export interface operations {
         parameters: {
             query?: never;
             header?: {
-                /** @description DMs only: the id of an active player to view the wiki as. Requests become read-only. */
+                /** @description DMs only: the id of an active player to view the wiki as. Requests become read-only, except for the DM's own assistant chat (conversations, messages, stop and delete). */
                 "X-View-As"?: string;
             };
             path: {
@@ -6652,7 +6652,7 @@ export interface operations {
         parameters: {
             query?: never;
             header?: {
-                /** @description DMs only: the id of an active player to view the wiki as. Requests become read-only. */
+                /** @description DMs only: the id of an active player to view the wiki as. Requests become read-only, except for the DM's own assistant chat (conversations, messages, stop and delete). */
                 "X-View-As"?: string;
             };
             path: {
@@ -6736,7 +6736,7 @@ export interface operations {
         parameters: {
             query?: never;
             header?: {
-                /** @description DMs only: the id of an active player to view the wiki as. Requests become read-only. */
+                /** @description DMs only: the id of an active player to view the wiki as. Requests become read-only, except for the DM's own assistant chat (conversations, messages, stop and delete). */
                 "X-View-As"?: string;
             };
             path?: never;
@@ -6817,7 +6817,7 @@ export interface operations {
         parameters: {
             query?: never;
             header?: {
-                /** @description DMs only: the id of an active player to view the wiki as. Requests become read-only. */
+                /** @description DMs only: the id of an active player to view the wiki as. Requests become read-only, except for the DM's own assistant chat (conversations, messages, stop and delete). */
                 "X-View-As"?: string;
             };
             path: {
@@ -6870,7 +6870,7 @@ export interface operations {
         parameters: {
             query?: never;
             header?: {
-                /** @description DMs only: the id of an active player to view the wiki as. Requests become read-only. */
+                /** @description DMs only: the id of an active player to view the wiki as. Requests become read-only, except for the DM's own assistant chat (conversations, messages, stop and delete). */
                 "X-View-As"?: string;
             };
             path: {
@@ -6930,7 +6930,7 @@ export interface operations {
         parameters: {
             query?: never;
             header?: {
-                /** @description DMs only: the id of an active player to view the wiki as. Requests become read-only. */
+                /** @description DMs only: the id of an active player to view the wiki as. Requests become read-only, except for the DM's own assistant chat (conversations, messages, stop and delete). */
                 "X-View-As"?: string;
             };
             path: {
@@ -7023,7 +7023,7 @@ export interface operations {
         parameters: {
             query?: never;
             header?: {
-                /** @description DMs only: the id of an active player to view the wiki as. Requests become read-only. */
+                /** @description DMs only: the id of an active player to view the wiki as. Requests become read-only, except for the DM's own assistant chat (conversations, messages, stop and delete). */
                 "X-View-As"?: string;
             };
             path: {
@@ -7116,7 +7116,7 @@ export interface operations {
         parameters: {
             query?: never;
             header?: {
-                /** @description DMs only: the id of an active player to view the wiki as. Requests become read-only. */
+                /** @description DMs only: the id of an active player to view the wiki as. Requests become read-only, except for the DM's own assistant chat (conversations, messages, stop and delete). */
                 "X-View-As"?: string;
             };
             path: {
@@ -7209,7 +7209,7 @@ export interface operations {
         parameters: {
             query?: never;
             header?: {
-                /** @description DMs only: the id of an active player to view the wiki as. Requests become read-only. */
+                /** @description DMs only: the id of an active player to view the wiki as. Requests become read-only, except for the DM's own assistant chat (conversations, messages, stop and delete). */
                 "X-View-As"?: string;
             };
             path: {
@@ -7302,7 +7302,7 @@ export interface operations {
         parameters: {
             query?: never;
             header?: {
-                /** @description DMs only: the id of an active player to view the wiki as. Requests become read-only. */
+                /** @description DMs only: the id of an active player to view the wiki as. Requests become read-only, except for the DM's own assistant chat (conversations, messages, stop and delete). */
                 "X-View-As"?: string;
             };
             path: {
@@ -7395,7 +7395,7 @@ export interface operations {
         parameters: {
             query?: never;
             header?: {
-                /** @description DMs only: the id of an active player to view the wiki as. Requests become read-only. */
+                /** @description DMs only: the id of an active player to view the wiki as. Requests become read-only, except for the DM's own assistant chat (conversations, messages, stop and delete). */
                 "X-View-As"?: string;
             };
             path: {
@@ -7479,7 +7479,7 @@ export interface operations {
         parameters: {
             query?: never;
             header?: {
-                /** @description DMs only: the id of an active player to view the wiki as. Requests become read-only. */
+                /** @description DMs only: the id of an active player to view the wiki as. Requests become read-only, except for the DM's own assistant chat (conversations, messages, stop and delete). */
                 "X-View-As"?: string;
             };
             path: {
@@ -7572,7 +7572,7 @@ export interface operations {
         parameters: {
             query?: never;
             header?: {
-                /** @description DMs only: the id of an active player to view the wiki as. Requests become read-only. */
+                /** @description DMs only: the id of an active player to view the wiki as. Requests become read-only, except for the DM's own assistant chat (conversations, messages, stop and delete). */
                 "X-View-As"?: string;
             };
             path: {
@@ -7665,7 +7665,7 @@ export interface operations {
         parameters: {
             query?: never;
             header?: {
-                /** @description DMs only: the id of an active player to view the wiki as. Requests become read-only. */
+                /** @description DMs only: the id of an active player to view the wiki as. Requests become read-only, except for the DM's own assistant chat (conversations, messages, stop and delete). */
                 "X-View-As"?: string;
             };
             path: {
@@ -7758,7 +7758,7 @@ export interface operations {
         parameters: {
             query?: never;
             header?: {
-                /** @description DMs only: the id of an active player to view the wiki as. Requests become read-only. */
+                /** @description DMs only: the id of an active player to view the wiki as. Requests become read-only, except for the DM's own assistant chat (conversations, messages, stop and delete). */
                 "X-View-As"?: string;
             };
             path: {
@@ -7851,7 +7851,7 @@ export interface operations {
         parameters: {
             query?: never;
             header?: {
-                /** @description DMs only: the id of an active player to view the wiki as. Requests become read-only. */
+                /** @description DMs only: the id of an active player to view the wiki as. Requests become read-only, except for the DM's own assistant chat (conversations, messages, stop and delete). */
                 "X-View-As"?: string;
             };
             path?: never;
@@ -7932,7 +7932,7 @@ export interface operations {
         parameters: {
             query?: never;
             header?: {
-                /** @description DMs only: the id of an active player to view the wiki as. Requests become read-only. */
+                /** @description DMs only: the id of an active player to view the wiki as. Requests become read-only, except for the DM's own assistant chat (conversations, messages, stop and delete). */
                 "X-View-As"?: string;
             };
             path: {
@@ -7985,7 +7985,7 @@ export interface operations {
         parameters: {
             query?: never;
             header?: {
-                /** @description DMs only: the id of an active player to view the wiki as. Requests become read-only. */
+                /** @description DMs only: the id of an active player to view the wiki as. Requests become read-only, except for the DM's own assistant chat (conversations, messages, stop and delete). */
                 "X-View-As"?: string;
             };
             path: {
@@ -8045,7 +8045,7 @@ export interface operations {
         parameters: {
             query?: never;
             header?: {
-                /** @description DMs only: the id of an active player to view the wiki as. Requests become read-only. */
+                /** @description DMs only: the id of an active player to view the wiki as. Requests become read-only, except for the DM's own assistant chat (conversations, messages, stop and delete). */
                 "X-View-As"?: string;
             };
             path: {
@@ -8147,7 +8147,7 @@ export interface operations {
         parameters: {
             query?: never;
             header?: {
-                /** @description DMs only: the id of an active player to view the wiki as. Requests become read-only. */
+                /** @description DMs only: the id of an active player to view the wiki as. Requests become read-only, except for the DM's own assistant chat (conversations, messages, stop and delete). */
                 "X-View-As"?: string;
             };
             path: {
@@ -8209,7 +8209,7 @@ export interface operations {
         parameters: {
             query?: never;
             header?: {
-                /** @description DMs only: the id of an active player to view the wiki as. Requests become read-only. */
+                /** @description DMs only: the id of an active player to view the wiki as. Requests become read-only, except for the DM's own assistant chat (conversations, messages, stop and delete). */
                 "X-View-As"?: string;
             };
             path: {
@@ -8273,7 +8273,7 @@ export interface operations {
         parameters: {
             query?: never;
             header?: {
-                /** @description DMs only: the id of an active player to view the wiki as. Requests become read-only. */
+                /** @description DMs only: the id of an active player to view the wiki as. Requests become read-only, except for the DM's own assistant chat (conversations, messages, stop and delete). */
                 "X-View-As"?: string;
             };
             path: {
@@ -8377,7 +8377,7 @@ export interface operations {
         parameters: {
             query?: never;
             header?: {
-                /** @description DMs only: the id of an active player to view the wiki as. Requests become read-only. */
+                /** @description DMs only: the id of an active player to view the wiki as. Requests become read-only, except for the DM's own assistant chat (conversations, messages, stop and delete). */
                 "X-View-As"?: string;
             };
             path: {
@@ -8439,7 +8439,7 @@ export interface operations {
         parameters: {
             query?: never;
             header?: {
-                /** @description DMs only: the id of an active player to view the wiki as. Requests become read-only. */
+                /** @description DMs only: the id of an active player to view the wiki as. Requests become read-only, except for the DM's own assistant chat (conversations, messages, stop and delete). */
                 "X-View-As"?: string;
             };
             path: {
@@ -8532,7 +8532,7 @@ export interface operations {
         parameters: {
             query?: never;
             header?: {
-                /** @description DMs only: the id of an active player to view the wiki as. Requests become read-only. */
+                /** @description DMs only: the id of an active player to view the wiki as. Requests become read-only, except for the DM's own assistant chat (conversations, messages, stop and delete). */
                 "X-View-As"?: string;
             };
             path: {
@@ -8594,7 +8594,7 @@ export interface operations {
         parameters: {
             query?: never;
             header?: {
-                /** @description DMs only: the id of an active player to view the wiki as. Requests become read-only. */
+                /** @description DMs only: the id of an active player to view the wiki as. Requests become read-only, except for the DM's own assistant chat (conversations, messages, stop and delete). */
                 "X-View-As"?: string;
             };
             path: {
@@ -8687,7 +8687,7 @@ export interface operations {
         parameters: {
             query?: never;
             header?: {
-                /** @description DMs only: the id of an active player to view the wiki as. Requests become read-only. */
+                /** @description DMs only: the id of an active player to view the wiki as. Requests become read-only, except for the DM's own assistant chat (conversations, messages, stop and delete). */
                 "X-View-As"?: string;
             };
             path?: never;
@@ -8768,7 +8768,7 @@ export interface operations {
         parameters: {
             query?: never;
             header?: {
-                /** @description DMs only: the id of an active player to view the wiki as. Requests become read-only. */
+                /** @description DMs only: the id of an active player to view the wiki as. Requests become read-only, except for the DM's own assistant chat (conversations, messages, stop and delete). */
                 "X-View-As"?: string;
             };
             path: {
@@ -8828,7 +8828,7 @@ export interface operations {
         parameters: {
             query?: never;
             header?: {
-                /** @description DMs only: the id of an active player to view the wiki as. Requests become read-only. */
+                /** @description DMs only: the id of an active player to view the wiki as. Requests become read-only, except for the DM's own assistant chat (conversations, messages, stop and delete). */
                 "X-View-As"?: string;
             };
             path: {
@@ -8943,7 +8943,7 @@ export interface operations {
                 limit?: number;
             };
             header?: {
-                /** @description DMs only: the id of an active player to view the wiki as. Requests become read-only. */
+                /** @description DMs only: the id of an active player to view the wiki as. Requests become read-only, except for the DM's own assistant chat (conversations, messages, stop and delete). */
                 "X-View-As"?: string;
             };
             path?: never;
@@ -8993,7 +8993,7 @@ export interface operations {
         parameters: {
             query?: never;
             header?: {
-                /** @description DMs only: the id of an active player to view the wiki as. Requests become read-only. */
+                /** @description DMs only: the id of an active player to view the wiki as. Requests become read-only, except for the DM's own assistant chat (conversations, messages, stop and delete). */
                 "X-View-As"?: string;
             };
             path?: never;
@@ -9043,7 +9043,7 @@ export interface operations {
         parameters: {
             query?: never;
             header?: {
-                /** @description DMs only: the id of an active player to view the wiki as. Requests become read-only. */
+                /** @description DMs only: the id of an active player to view the wiki as. Requests become read-only, except for the DM's own assistant chat (conversations, messages, stop and delete). */
                 "X-View-As"?: string;
             };
             path: {
@@ -9145,7 +9145,7 @@ export interface operations {
         parameters: {
             query?: never;
             header?: {
-                /** @description DMs only: the id of an active player to view the wiki as. Requests become read-only. */
+                /** @description DMs only: the id of an active player to view the wiki as. Requests become read-only, except for the DM's own assistant chat (conversations, messages, stop and delete). */
                 "X-View-As"?: string;
             };
             path?: never;
@@ -9195,7 +9195,7 @@ export interface operations {
         parameters: {
             query?: never;
             header?: {
-                /** @description DMs only: the id of an active player to view the wiki as. Requests become read-only. */
+                /** @description DMs only: the id of an active player to view the wiki as. Requests become read-only, except for the DM's own assistant chat (conversations, messages, stop and delete). */
                 "X-View-As"?: string;
             };
             path: {
@@ -9255,7 +9255,7 @@ export interface operations {
         parameters: {
             query?: never;
             header?: {
-                /** @description DMs only: the id of an active player to view the wiki as. Requests become read-only. */
+                /** @description DMs only: the id of an active player to view the wiki as. Requests become read-only, except for the DM's own assistant chat (conversations, messages, stop and delete). */
                 "X-View-As"?: string;
             };
             path: {
@@ -9317,7 +9317,7 @@ export interface operations {
         parameters: {
             query?: never;
             header?: {
-                /** @description DMs only: the id of an active player to view the wiki as. Requests become read-only. */
+                /** @description DMs only: the id of an active player to view the wiki as. Requests become read-only, except for the DM's own assistant chat (conversations, messages, stop and delete). */
                 "X-View-As"?: string;
             };
             path?: never;
@@ -9358,7 +9358,7 @@ export interface operations {
         parameters: {
             query?: never;
             header?: {
-                /** @description DMs only: the id of an active player to view the wiki as. Requests become read-only. */
+                /** @description DMs only: the id of an active player to view the wiki as. Requests become read-only, except for the DM's own assistant chat (conversations, messages, stop and delete). */
                 "X-View-As"?: string;
             };
             path?: never;
@@ -9439,7 +9439,7 @@ export interface operations {
         parameters: {
             query?: never;
             header?: {
-                /** @description DMs only: the id of an active player to view the wiki as. Requests become read-only. */
+                /** @description DMs only: the id of an active player to view the wiki as. Requests become read-only, except for the DM's own assistant chat (conversations, messages, stop and delete). */
                 "X-View-As"?: string;
             };
             path: {
@@ -9492,7 +9492,7 @@ export interface operations {
         parameters: {
             query?: never;
             header?: {
-                /** @description DMs only: the id of an active player to view the wiki as. Requests become read-only. */
+                /** @description DMs only: the id of an active player to view the wiki as. Requests become read-only, except for the DM's own assistant chat (conversations, messages, stop and delete). */
                 "X-View-As"?: string;
             };
             path: {
@@ -9561,7 +9561,7 @@ export interface operations {
         parameters: {
             query?: never;
             header?: {
-                /** @description DMs only: the id of an active player to view the wiki as. Requests become read-only. */
+                /** @description DMs only: the id of an active player to view the wiki as. Requests become read-only, except for the DM's own assistant chat (conversations, messages, stop and delete). */
                 "X-View-As"?: string;
             };
             path: {
@@ -9654,7 +9654,7 @@ export interface operations {
         parameters: {
             query?: never;
             header?: {
-                /** @description DMs only: the id of an active player to view the wiki as. Requests become read-only. */
+                /** @description DMs only: the id of an active player to view the wiki as. Requests become read-only, except for the DM's own assistant chat (conversations, messages, stop and delete). */
                 "X-View-As"?: string;
             };
             path: {
@@ -9722,7 +9722,7 @@ export interface operations {
                 tag?: string;
             };
             header?: {
-                /** @description DMs only: the id of an active player to view the wiki as. Requests become read-only. */
+                /** @description DMs only: the id of an active player to view the wiki as. Requests become read-only, except for the DM's own assistant chat (conversations, messages, stop and delete). */
                 "X-View-As"?: string;
             };
             path: {
@@ -9784,7 +9784,7 @@ export interface operations {
         parameters: {
             query?: never;
             header?: {
-                /** @description DMs only: the id of an active player to view the wiki as. Requests become read-only. */
+                /** @description DMs only: the id of an active player to view the wiki as. Requests become read-only, except for the DM's own assistant chat (conversations, messages, stop and delete). */
                 "X-View-As"?: string;
             };
             path: {
@@ -9837,7 +9837,7 @@ export interface operations {
         parameters: {
             query?: never;
             header?: {
-                /** @description DMs only: the id of an active player to view the wiki as. Requests become read-only. */
+                /** @description DMs only: the id of an active player to view the wiki as. Requests become read-only, except for the DM's own assistant chat (conversations, messages, stop and delete). */
                 "X-View-As"?: string;
             };
             path?: never;
@@ -9887,7 +9887,7 @@ export interface operations {
         parameters: {
             query?: never;
             header?: {
-                /** @description DMs only: the id of an active player to view the wiki as. Requests become read-only. */
+                /** @description DMs only: the id of an active player to view the wiki as. Requests become read-only, except for the DM's own assistant chat (conversations, messages, stop and delete). */
                 "X-View-As"?: string;
             };
             path: {
@@ -9989,7 +9989,7 @@ export interface operations {
         parameters: {
             query?: never;
             header?: {
-                /** @description DMs only: the id of an active player to view the wiki as. Requests become read-only. */
+                /** @description DMs only: the id of an active player to view the wiki as. Requests become read-only, except for the DM's own assistant chat (conversations, messages, stop and delete). */
                 "X-View-As"?: string;
             };
             path: {
@@ -10060,7 +10060,7 @@ export interface operations {
         parameters: {
             query?: never;
             header?: {
-                /** @description DMs only: the id of an active player to view the wiki as. Requests become read-only. */
+                /** @description DMs only: the id of an active player to view the wiki as. Requests become read-only, except for the DM's own assistant chat (conversations, messages, stop and delete). */
                 "X-View-As"?: string;
             };
             path: {
@@ -10131,7 +10131,7 @@ export interface operations {
         parameters: {
             query?: never;
             header?: {
-                /** @description DMs only: the id of an active player to view the wiki as. Requests become read-only. */
+                /** @description DMs only: the id of an active player to view the wiki as. Requests become read-only, except for the DM's own assistant chat (conversations, messages, stop and delete). */
                 "X-View-As"?: string;
             };
             path: {
@@ -10202,7 +10202,7 @@ export interface operations {
         parameters: {
             query?: never;
             header?: {
-                /** @description DMs only: the id of an active player to view the wiki as. Requests become read-only. */
+                /** @description DMs only: the id of an active player to view the wiki as. Requests become read-only, except for the DM's own assistant chat (conversations, messages, stop and delete). */
                 "X-View-As"?: string;
             };
             path: {
@@ -10264,7 +10264,7 @@ export interface operations {
         parameters: {
             query?: never;
             header?: {
-                /** @description DMs only: the id of an active player to view the wiki as. Requests become read-only. */
+                /** @description DMs only: the id of an active player to view the wiki as. Requests become read-only, except for the DM's own assistant chat (conversations, messages, stop and delete). */
                 "X-View-As"?: string;
             };
             path: {
