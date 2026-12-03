@@ -68,6 +68,11 @@ async fn guard_live(
         .ok_or_else(ApiError::not_found)?;
     let reach = effective_audience(&universe.audience, &page.audience);
     if reach == Audience::Dm {
+        // Players place a page they can read under its nearest *visible* ancestor, so moving a
+        // page they can't see still moves every readable page below it in their tree.
+        if parent_changed && universe.audience != Audience::Dm && has_live_descendant(&mut *tx, page).await? {
+            return Err(live_page_scope());
+        }
         return Ok(());
     }
     let visible_tags: BTreeSet<String> = tags::list_with_usage(&mut *tx)
@@ -80,6 +85,25 @@ async fn guard_live(
         WidenCheck::Ok => Ok(()),
         WidenCheck::Widens(_) => Err(live_page_scope()),
     }
+}
+
+/// Whether any live (not trashed) page below `page` has an audience beyond the DM.
+async fn has_live_descendant(tx: &mut SqliteConnection, page: &PageRecord) -> Result<bool, ApiError> {
+    let nodes = pages::skeleton(&mut *tx, page.universe_id).await?;
+    let mut frontier = vec![page.id];
+    let mut seen = BTreeSet::from([page.id]);
+    while let Some(parent) = frontier.pop() {
+        for row in nodes.iter().filter(|row| row.parent_id == Some(parent)) {
+            if row.deleted_at.is_some() || !seen.insert(row.id) {
+                continue;
+            }
+            if row.audience_kind != "dm" {
+                return Ok(true);
+            }
+            frontier.push(row.id);
+        }
+    }
+    Ok(false)
 }
 
 /// Whether some player can read this page now (its universe and the page both reach beyond the DM).

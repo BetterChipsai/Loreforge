@@ -3800,6 +3800,87 @@ async fn restoring_a_revision_that_brings_back_a_visible_tag_needs_the_publish_s
 
 /// ADR-146, the live-page rule: a token without publish leaves alone what players can see.
 #[tokio::test]
+async fn a_write_only_token_cannot_move_a_hidden_page_that_has_pages_players_read_below_it() {
+    let w = McpWorld::new().await;
+    let universe = w.world.universe("Faerun", everyone()).await;
+    let write = w.dm_write().await;
+    let publish = w.dm_publish().await;
+    let top = w
+        .world
+        .page(universe, "Top", everyone(), doc(vec![paragraph("t")]), None)
+        .await;
+    let mid = w
+        .world
+        .page(universe, "Mid", dm_only(), doc(vec![paragraph("m")]), Some(top))
+        .await;
+    let child = w
+        .world
+        .page(
+            universe,
+            "Child",
+            everyone(),
+            doc(vec![paragraph("c")]),
+            Some(mid),
+        )
+        .await;
+    let lone = w
+        .world
+        .page(universe, "Lone", dm_only(), doc(vec![paragraph("l")]), None)
+        .await;
+    let other = w
+        .world
+        .page(universe, "Other", everyone(), doc(vec![paragraph("o")]), None)
+        .await;
+    let parent_of = |page: Uuid| {
+        let db = w.world.app.db.reader.clone();
+        async move {
+            sqlx::query_scalar::<_, Option<Uuid>>("SELECT parent_id FROM pages WHERE id = ?")
+                .bind(page)
+                .fetch_one(&db)
+                .await
+                .unwrap()
+        }
+    };
+
+    // Players see Child under Top while Mid is hidden: moving Mid moves Child for them.
+    let version = w.world.version(mid).await;
+    let moved = w
+        .tool(
+            &write,
+            "update_page",
+            json!({"pageId": mid, "version": version, "parentId": other}),
+        )
+        .await;
+    assert!(
+        moved.is_error && moved.text.contains("Players can already see"),
+        "{}",
+        moved.text
+    );
+    assert_eq!(parent_of(mid).await, Some(top));
+
+    // A hidden page with nothing readable below it moves freely, and a publish token may move Mid.
+    let lone_version = w.world.version(lone).await;
+    let free = w
+        .tool(
+            &write,
+            "update_page",
+            json!({"pageId": lone, "version": lone_version, "parentId": other}),
+        )
+        .await;
+    assert!(!free.is_error, "{}", free.text);
+    let published = w
+        .tool(
+            &publish,
+            "update_page",
+            json!({"pageId": mid, "version": version, "parentId": other}),
+        )
+        .await;
+    assert!(!published.is_error, "{}", published.text);
+    assert_eq!(parent_of(mid).await, Some(other));
+    assert_eq!(parent_of(child).await, Some(mid));
+}
+
+#[tokio::test]
 async fn a_write_only_token_leaves_what_players_read_untouched() {
     let w = McpWorld::new().await;
     let universe = w.world.universe("Faerun", everyone()).await;
