@@ -223,4 +223,5 @@ C1 of four steps (ADR-149). The server runs the chat and carries out the model's
   - [x] Web: the confirm card in the thread (en and de), Vitest
   - [x] Tests: chat write flows with the scripted model, the MCP write sweep driven through the chat, confirm, decline, expiry, owner and view-bound 404s, a demoted DM, attribution, the migration, the context budget, actor matrix rows, the chat canary, and a Playwright test that reveals a section only after Confirm
   - [x] Docs: ADR-150, README "AI assistant", CLAUDE.md and the changelog
+  - [x] Review follow-ups: confirm outcome survives shutdown and restart (`unknown`), notice order, `MIN_ASSISTANT_NUM_CTX` 12288, card labels, schema guidance, wider write and leak sweeps; cards say `superseded` vs `timeout` (en, de), valid-until in the interface language, expiry on screen, focus kept after a failed answer and when the stored card replaces the streamed one
   - [ ] CI green: only targeted tests ran on this machine
