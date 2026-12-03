@@ -112,12 +112,15 @@ pub const AGENT_SENTINELS: &[&str] = &[
     "zqagentfieldzq",
     "zqagentrefusedzq",
     "zqagentlabelzq",
+    "zqagentpinzq",
+    "zqagentareazq",
+    "zqagentpindesczq",
 ];
 
 const FORMATS: [&str; 2] = ["markdown", "json"];
 
 /// Agent writes need DM tokens that may write; every other token is told the tools do not exist.
-const WRITE_TOOL_NAMES: [&str; 12] = [
+const WRITE_TOOL_NAMES: [&str; 16] = [
     "create_page",
     "update_page",
     "set_sheet_fields",
@@ -128,6 +131,10 @@ const WRITE_TOOL_NAMES: [&str; 12] = [
     "delete_relation",
     "list_revisions",
     "restore_revision",
+    "create_pin",
+    "update_pin",
+    "create_area",
+    "update_area",
     "list_still_hidden",
     "set_audience",
 ];
@@ -548,6 +555,159 @@ pub fn write_requests(sweep: &Sweep) -> Vec<McpRequest> {
         json!({"relationId": "$relation"}),
     ));
 
+    // Map tools (ADR-148). Everything they add is DM-only; parts players can see are refused.
+    let pin_description = "zqagentpindesczq with **bold**, *italic*, [a link](https://example.com) and [[zqagentlabelzq|page:$PAGE]].".replace("$PAGE", &dm_page);
+    for (index, icon) in loreforge_domain::maps::PinIcon::ALL.iter().enumerate() {
+        let mut args = json!({"mapId": "$dmmap", "x": 10 + index, "y": 20, "label": format!("zqagentpinzq {}", icon.key()), "icon": icon.key()});
+        if index == 0 {
+            args["showLabel"] = json!(false);
+            args["description"] = json!(pin_description);
+            args["link"] = json!({"page": dm_page});
+            args["floorId"] = json!("$floor");
+            args["groupId"] = json!("$dmgroup");
+        }
+        all.push(McpRequest::tool("create_pin", args));
+    }
+    for color in loreforge_domain::maps::PinColor::ALL {
+        all.push(McpRequest::tool(
+            "create_pin",
+            json!({"mapId": "$dmmap", "x": 5, "y": 5, "label": format!("zqagentpinzq {}", color.key()), "color": color.key(),
+                   "showLabel": true, "description": {"json": doc("zqagentpindesczq json")}, "link": {"map": "$openmap"}}),
+        ));
+    }
+    // Refused: bad descriptions, positions, references and a map without an image.
+    for (extra, label) in [
+        (json!({"description": "## zqagentpindesczq heading"}), "heading"),
+        (
+            json!({"description": ":::secret{audience=\"all players\"}\nzqagentpindesczq\n:::"}),
+            "secret",
+        ),
+        (json!({"x": 100000}), "off the map"),
+        (json!({"floorId": "$overlay"}), "overlay"),
+        (json!({"groupId": NO_ID}), "no group"),
+        (json!({"link": {"page": NO_ID}}), "no page"),
+        (json!({"mapId": "$barrenmap"}), "no image"),
+        (json!({"mapId": NO_ID}), "no map"),
+    ] {
+        let mut args =
+            json!({"mapId": "$dmmap", "x": 5, "y": 5, "label": format!("zqagentpinzq refused {label}")});
+        for (key, value) in extra.as_object().unwrap() {
+            args[key] = value.clone();
+        }
+        all.push(McpRequest::tool("create_pin", args));
+    }
+    all.push(McpRequest::tool(
+        "create_pin",
+        json!({"mapId": "$openmap", "x": 40, "y": 40, "label": "zqagentpinzq in an open group", "groupId": "$opengroup"}),
+    ));
+    all.push(McpRequest::tool(
+        "create_pin",
+        json!({"mapId": "$dmmap", "x": 30, "y": 30, "label": "zqagentpinzq last"}),
+    ));
+    for shape in [
+        json!({"kind": "polygon", "points": [{"x": 1, "y": 1}, {"x": 60, "y": 1}, {"x": 30, "y": 50}]}),
+        json!({"kind": "rectangle", "x": 5, "y": 5, "width": 30, "height": 20}),
+        json!({"kind": "circle", "x": 100, "y": 100, "radius": 15}),
+    ] {
+        all.push(McpRequest::tool(
+            "create_area",
+            json!({"mapId": "$dmmap", "shape": shape, "label": "zqagentareazq shape", "showLabel": false,
+                   "description": pin_description, "link": {"page": dm_page}, "floorId": "$floor", "groupId": "$dmgroup"}),
+        ));
+    }
+    for color in loreforge_domain::maps::PinColor::ALL {
+        all.push(McpRequest::tool(
+            "create_area",
+            json!({"mapId": "$openmap", "shape": {"kind": "circle", "x": 200, "y": 100, "radius": 9},
+                   "label": format!("zqagentareazq {}", color.key()), "color": color.key(), "groupId": "$opengroup"}),
+        ));
+    }
+    all.push(McpRequest::tool(
+        "create_area",
+        json!({"mapId": "$dmmap", "label": "zqagentareazq refused",
+               "shape": {"kind": "polygon", "points": [{"x": 1, "y": 1}, {"x": 2, "y": 2}]}}),
+    ));
+    all.push(McpRequest::tool(
+        "create_area",
+        json!({"mapId": "$barrenmap", "label": "zqagentareazq no image",
+               "shape": {"kind": "circle", "x": 5, "y": 5, "radius": 2}}),
+    ));
+    all.push(McpRequest::tool(
+        "create_area",
+        json!({"mapId": "$dmmap", "label": "zqagentareazq last",
+               "shape": {"kind": "circle", "x": 150, "y": 150, "radius": 10}}),
+    ));
+    // Updates: the agent's own DM-only parts.
+    for icon in loreforge_domain::maps::PinIcon::ALL {
+        all.push(McpRequest::tool(
+            "update_pin",
+            json!({"pinId": "$pin", "icon": icon.key()}),
+        ));
+    }
+    for color in loreforge_domain::maps::PinColor::ALL {
+        all.push(McpRequest::tool(
+            "update_pin",
+            json!({"pinId": "$pin", "color": color.key()}),
+        ));
+        all.push(McpRequest::tool(
+            "update_area",
+            json!({"areaId": "$area", "color": color.key()}),
+        ));
+    }
+    all.push(McpRequest::tool(
+        "update_pin",
+        json!({"pinId": "$pin", "x": 12, "y": 14, "label": "zqagentpinzq moved", "showLabel": false,
+               "description": pin_description, "link": {"page": dm_page}, "floorId": "$floor", "groupId": "$dmgroup"}),
+    ));
+    all.push(McpRequest::tool(
+        "update_pin",
+        json!({"pinId": "$pin", "icon": null, "color": null, "description": null, "link": null, "floorId": null, "groupId": null}),
+    ));
+    all.push(McpRequest::tool("update_pin", json!({"pinId": "$pin"})));
+    all.push(McpRequest::tool(
+        "update_pin",
+        json!({"pinId": "$pin", "x": -3, "label": "zqagentpinzq off"}),
+    ));
+    all.push(McpRequest::tool(
+        "update_area",
+        json!({"areaId": "$area", "shape": {"kind": "rectangle", "x": 2, "y": 2, "width": 10, "height": 10},
+               "label": "zqagentareazq moved", "showLabel": true, "description": pin_description,
+               "link": {"map": "$openmap"}, "floorId": "$floor", "groupId": "$dmgroup"}),
+    ));
+    all.push(McpRequest::tool(
+        "update_area",
+        json!({"areaId": "$area", "color": null, "description": null, "link": null, "floorId": null, "groupId": null}),
+    ));
+    all.push(McpRequest::tool(
+        "update_area",
+        json!({"areaId": "$area", "shape": {"kind": "polygon", "points": [{"x": 1, "y": 1}]}}),
+    ));
+    // Parts players see can't be changed, or moved to where they would be shown.
+    for args in [
+        json!({"pinId": "$openpin", "label": "zqagentrefusedzq"}),
+        json!({"pinId": "$openpin", "x": 77}),
+        json!({"pinId": "$openpin", "description": "zqagentrefusedzq"}),
+        json!({"pinId": "$openpin", "icon": null, "groupId": "$openheldgroup"}),
+        json!({"pinId": "$heldpin", "label": "zqagentrefusedzq", "groupId": "$opengroup"}),
+    ] {
+        all.push(McpRequest::tool("update_pin", args));
+    }
+    for args in [
+        json!({"areaId": "$openarea", "label": "zqagentrefusedzq"}),
+        json!({"areaId": "$openarea", "shape": {"kind": "circle", "x": 60, "y": 60, "radius": 5}}),
+        json!({"areaId": "$openarea", "color": null, "groupId": "$openheldgroup"}),
+    ] {
+        all.push(McpRequest::tool("update_area", args));
+    }
+    all.push(McpRequest::tool(
+        "update_pin",
+        json!({"pinId": NO_ID, "label": "zqagentpinzq"}),
+    ));
+    all.push(McpRequest::tool(
+        "update_area",
+        json!({"areaId": NO_ID, "label": "zqagentareazq"}),
+    ));
+
     // The still-hidden lists: a page, a map that is not there, both formats.
     for format in FORMATS {
         all.push(McpRequest::tool(
@@ -592,6 +752,76 @@ pub fn write_requests(sweep: &Sweep) -> Vec<McpRequest> {
     all
 }
 
+/// The maps the map tools of the write sweep work on, with the ids behind the sweep's placeholders:
+/// `$dmmap` (DM-only, with a DM-only group `$dmgroup`, a floor and an overlay), `$openmap` (players
+/// see it, `$openpin` and `$openarea`; `$heldpin` is shown but sits in the DM-only `$openheldgroup`;
+/// `$opengroup` is shown) and `$barrenmap` (no image).
+async fn map_fixture_ids(world: &super::World, universe: Uuid) -> Vec<(&'static str, Uuid)> {
+    use super::{dm_only, everyone};
+    let dm_map = world.map(universe, "zqdmmapzq", dm_only()).await;
+    world.map_image(dm_map, 300, 200, 11).await;
+    let dm_group = world
+        .map_part(dm_map, "groups", json!({"name": "zqdmgroupzq"}))
+        .await;
+    let floor = world
+        .map_part(dm_map, "layers", json!({"kind": "floor", "name": "zqfloorzq"}))
+        .await;
+    let overlay = world
+        .map_part(
+            dm_map,
+            "layers",
+            json!({"kind": "overlay", "name": "zqoverlayzq"}),
+        )
+        .await;
+    let open_map = world.map(universe, "zqopenmapzq", everyone()).await;
+    world.map_image(open_map, 300, 200, 12).await;
+    let open_group = world
+        .map_part(
+            open_map,
+            "groups",
+            json!({"name": "zqopengroupzq", "audience": everyone()}),
+        )
+        .await;
+    let held_group = world
+        .map_part(open_map, "groups", json!({"name": "zqheldgroupzq"}))
+        .await;
+    let open_pin = world
+        .map_part(
+            open_map,
+            "pins",
+            json!({"x": 20, "y": 20, "label": "zqopenpinzq", "audience": everyone()}),
+        )
+        .await;
+    let held_pin = world
+        .map_part(
+            open_map,
+            "pins",
+            json!({"x": 25, "y": 25, "label": "zqheldpinzq", "audience": everyone(), "groupId": held_group}),
+        )
+        .await;
+    let open_area = world
+        .map_part(
+            open_map,
+            "areas",
+            json!({"shape": {"kind": "circle", "x": 80, "y": 80, "radius": 9}, "label": "zqopenareazq", "audience": everyone()}),
+        )
+        .await;
+    let barren = world.map(universe, "zqbarrenmapzq", dm_only()).await;
+    vec![
+        ("$dmmap", dm_map),
+        ("$dmgroup", dm_group),
+        ("$floor", floor),
+        ("$overlay", overlay),
+        ("$openmap", open_map),
+        ("$opengroup", open_group),
+        ("$openheldgroup", held_group),
+        ("$openpin", open_pin),
+        ("$heldpin", held_pin),
+        ("$openarea", open_area),
+        ("$barrenmap", barren),
+    ]
+}
+
 /// One call of the write sweep and what came back.
 #[derive(Debug)]
 pub struct WriteCall {
@@ -625,10 +855,32 @@ impl Fixture {
     /// Runs the write sweep as the holder of `token`, one call at a time, and returns every call
     /// with its answer and the ids of the pages and relations it created.
     pub async fn mcp_write_sweep(&self, token: &str) -> (Vec<WriteCall>, Vec<Uuid>) {
+        let maps = self.mcp_write_maps().await;
+        self.mcp_write_sweep_on(token, &maps).await
+    }
+
+    /// Creates the maps the map tools of the write sweep work on (see `map_fixture_ids`). Call it
+    /// before a "before" snapshot of what players see, and pass it to `mcp_write_sweep_on`.
+    pub async fn mcp_write_maps(&self) -> Vec<(&'static str, Uuid)> {
+        map_fixture_ids(&self.world, self.ids.universe_open).await
+    }
+
+    /// The write sweep on maps made by `mcp_write_maps`.
+    pub async fn mcp_write_sweep_on(
+        &self,
+        token: &str,
+        maps: &[(&'static str, Uuid)],
+    ) -> (Vec<WriteCall>, Vec<Uuid>) {
         let pool = &self.world.app.db.reader;
         let mut created: BTreeMap<String, String> = BTreeMap::new();
         let mut made = Vec::new();
         let mut calls = Vec::new();
+        // The maps the map tools work on: a DM-only one the agent may fill, an open one with parts
+        // players see (and one held back by a DM-only group), and one with no image.
+        for (key, id) in maps {
+            created.insert((*key).to_owned(), id.to_string());
+            made.push(*id);
+        }
         for request in write_requests(&self.mcp_sweep()) {
             let mut request = request;
             let tool = request.tool.clone().unwrap();
@@ -694,6 +946,12 @@ impl Fixture {
                     }
                     "create_relation" => {
                         created.insert("$relation".to_owned(), id);
+                    }
+                    "create_pin" if arguments["mapId"] == created["$dmmap"] => {
+                        created.insert("$pin".to_owned(), id);
+                    }
+                    "create_area" if arguments["mapId"] == created["$dmmap"] => {
+                        created.insert("$area".to_owned(), id);
                     }
                     _ => {}
                 }

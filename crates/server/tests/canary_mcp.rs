@@ -232,6 +232,10 @@ async fn the_write_sweep_changes_nothing_a_player_may_see() {
         "list_revisions",
         "restore_revision",
         "trash_page",
+        "create_pin",
+        "update_pin",
+        "create_area",
+        "update_area",
     ] {
         if succeeded(tool) == 0 {
             let tried: Vec<String> = calls
@@ -302,6 +306,7 @@ async fn the_write_sweep_changes_nothing_a_player_may_see() {
             for path in [
                 format!("/api/v1/pages/{id}"),
                 format!("/api/v1/pages/{id}/revisions"),
+                format!("/api/v1/maps/{id}"),
             ] {
                 let response = fixture.request(&path, Some(&actor.cookie), None, None).await;
                 transcripts.insert(format!("REST {path}"), common::canary::transcript(response).await);
@@ -314,6 +319,52 @@ async fn the_write_sweep_changes_nothing_a_player_may_see() {
                 assert!(!text.contains(sentinel), "{who:?}: {uri} carries {sentinel}");
             }
         }
+    }
+}
+
+/// The map tools of the write sweep add only DM-only parts: the open map shows players what it
+/// showed before, and a token without the publish scope could not touch it.
+#[tokio::test]
+async fn the_map_sweep_leaves_the_open_map_as_players_saw_it() {
+    let fixture = Fixture::new().await;
+    let tokens = &fixture.agent_tokens;
+    let (calls, made) = fixture.mcp_write_sweep(&tokens.dm_write).await;
+    let open_map: uuid::Uuid = sqlx::query_scalar("SELECT id FROM maps WHERE title = 'zqopenmapzq'")
+        .fetch_one(&fixture.world.app.db.reader)
+        .await
+        .unwrap();
+    assert!(made.contains(&open_map));
+    for who in [Who::PlayerA, Who::PlayerB] {
+        let cookie = &fixture.actor(who).unwrap().cookie;
+        let view = fixture
+            .world
+            .map_view(open_map, cookie)
+            .await
+            .unwrap()
+            .to_string();
+        assert!(
+            view.contains("zqopenpinzq") && view.contains("zqopenareazq"),
+            "{view}"
+        );
+        assert!(!view.contains("zqheldpinzq"), "{view}");
+        for sentinel in AGENT_SENTINELS {
+            assert!(!view.contains(sentinel), "{who:?}: {sentinel} in {view}");
+        }
+    }
+    // The refused edits all said why.
+    let refused: Vec<_> = calls
+        .iter()
+        .filter(|call| call.request.params.to_string().contains("zqagentrefusedzq"))
+        .filter(|call| matches!(call.request.tool.as_deref(), Some("update_pin" | "update_area")))
+        .collect();
+    assert!(refused.len() >= 4, "{}", refused.len());
+    for call in refused {
+        assert!(call.is_error(), "{}", call.request.label);
+        assert!(
+            call.answer.to_string().contains("publish scope"),
+            "{}",
+            call.answer
+        );
     }
 }
 

@@ -20,7 +20,9 @@ pub use input::{
     MAX_AREA_POINTS, MapInputError, check_position, parse_area_shape, parse_base_label, parse_name,
     parse_opacity, parse_pin_label, parse_scale, parse_view,
 };
-pub use markdown::{map_list_markdown, map_markdown};
+pub use markdown::{
+    PartRef, map_list_markdown, map_markdown, map_part_markdown, project_area_part, project_pin_part,
+};
 pub use model::{
     AreaRecord, AreaShape, ImageStatus, LayerKind, LayerRecord, MapCandidate, MapImageRecord, MapPoint,
     MapRecord, MapScale, MapViewport, PinColor, PinGroupRecord, PinIcon, PinLink, PinRecord,

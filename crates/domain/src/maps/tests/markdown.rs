@@ -135,3 +135,49 @@ fn a_dms_map_has_everything_and_dm_info() {
     assert!(text.contains("## DM info"), "{text}");
     assert!(text.contains(&Uuid::from_u128(41).to_string()), "{text}");
 }
+
+#[test]
+fn a_dms_map_names_the_ids_the_map_tools_take_and_a_players_does_not() {
+    let dm_text = markdown_for(&dm());
+    let player_text = markdown_for(&player(A));
+    for id in [60u128, 70, 1, 5] {
+        let id = Uuid::from_u128(id);
+        assert!(dm_text.contains(&format!("· id `{id}`")), "{id}: {dm_text}");
+        assert!(!player_text.contains(&id.to_string()), "{id}: {player_text}");
+    }
+}
+
+#[test]
+fn a_single_part_reads_with_its_audience_and_what_narrows_it() {
+    let mut world = World::default();
+    world.groups = vec![group(70, Audience::Dm)];
+    let mut open = pin(1, Audience::AllPlayers);
+    open.group = Some(Uuid::from_u128(70));
+    world.pins = vec![open, pin(2, Audience::Dm)];
+    world.areas = vec![area(5, Audience::Dm)];
+    let progress = HashMap::new();
+    let open_universe = universe(Audience::AllPlayers);
+    let ctx = MapContext {
+        universe: &open_universe,
+        images: &world.images,
+        layers: &world.layers,
+        groups: &world.groups,
+        pins: &world.pins,
+        areas: &world.areas,
+        pages: &world.pages,
+        maps: &world.maps,
+        progress: &progress,
+    };
+    let view = project_map(&dm(), &map(Audience::AllPlayers), &ctx).unwrap();
+    let narrowed = map_part_markdown(&view, PartRef::Pin(Uuid::from_u128(1)), &|_| None).unwrap();
+    assert!(narrowed.contains("Audience set: all players."), "{narrowed}");
+    assert!(
+        narrowed.contains("Effective audience: dm (a container"),
+        "{narrowed}"
+    );
+    let plain = map_part_markdown(&view, PartRef::Area(Uuid::from_u128(5)), &|_| None).unwrap();
+    assert!(!plain.contains("Effective audience"), "{plain}");
+    assert!(map_part_markdown(&view, PartRef::Pin(Uuid::from_u128(77)), &|_| None).is_none());
+    assert!(project_pin_part(&view, Uuid::from_u128(2)).is_some());
+    assert!(project_area_part(&view, Uuid::from_u128(2)).is_none());
+}

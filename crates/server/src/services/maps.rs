@@ -4,15 +4,21 @@ use std::collections::{BTreeSet, HashMap};
 
 use loreforge_domain::audience::Audience;
 use loreforge_domain::maps::{
-    MapContext, MapRecord, MapSummaryView, MapView, PinLink, project_map, project_maps,
+    AreaRecord, AreaShape, ImageStatus, LayerKind, MapContext, MapImageRecord, MapRecord, MapSummaryView,
+    MapView, PinColor, PinIcon, PinLink, PinRecord, check_position, map_audience, parse_area_shape,
+    pin_audience, project_map, project_maps,
 };
-use loreforge_domain::richtext::mentioned_pages;
+use loreforge_domain::pages::{LivePart, live_part_changes};
+use loreforge_domain::richtext::{Doc, Profile, mentioned_pages, validate};
 use loreforge_domain::viewer::Viewer;
 use loreforge_domain::visibility::Projected;
+use serde_json::Value;
 use sqlx::SqliteConnection;
 use uuid::Uuid;
 
-use super::content::{check_players, load_universe, mention_candidates, validate_audience};
+use super::content::{
+    check_players, load_page, load_universe, mention_candidates, rich_text_error, validate_audience,
+};
 use super::derive;
 use crate::http::ApiError;
 use crate::maps::MapJobs;
@@ -421,4 +427,470 @@ pub async fn map_of_part(
         .ok_or_else(ApiError::not_found)?
         .into_record()?
         .map)
+}
+
+// ---- pin and area writes (ADR-148) -----------------------------------------------------------
+//
+// Creating and editing pins and areas, shared by the REST handlers and the agent tools. A request
+// from an actor that may not publish (`!can_widen`) can't change a part some player sees, and
+// can't make one visible; the REST session always may.
+
+/// A description as it arrives: JSON the service validates (REST), or a document already parsed
+/// under the pin-description profile (agents, from Lore Markdown).
+#[derive(Debug, Clone)]
+pub enum DescriptionInput {
+    Json(Value),
+    Doc(Doc),
+}
+
+/// The ready base image of a map, whose pixels pins, areas and the default view are given in.
+pub async fn base_image(conn: &mut SqliteConnection, map: Uuid) -> Result<Option<MapImageRecord>, ApiError> {
+    let dm = ViewerKey {
+        is_dm: true,
+        player: String::new(),
+    };
+    Ok(repo::images(&mut *conn, &dm, map)
+        .await?
+        .into_iter()
+        .map(repo::ImageRow::into_record)
+        .collect::<Result<Vec<_>, _>>()?
+        .into_iter()
+        .find(|image| image.layer.is_none() && image.status == ImageStatus::Ready))
+}
+
+/// The map has no ready base image yet; `field` is the request field that needs one.
+pub fn no_image(field: &'static str) -> ApiError {
+    ApiError::invalid_field(
+        "map_has_no_image",
+        "Upload the map’s image and wait until it is ready before placing pins or drawing areas.",
+        field,
+    )
+}
+
+fn position(image: Option<&MapImageRecord>, x: f64, y: f64) -> Result<(), ApiError> {
+    let image = image.ok_or_else(|| no_image("x"))?;
+    Ok(check_position(x, y, image.width, image.height)?)
+}
+
+fn shape_on(image: Option<&MapImageRecord>, shape: AreaShape) -> Result<AreaShape, ApiError> {
+    let image = image.ok_or_else(|| no_image("shape"))?;
+    Ok(parse_area_shape(shape, image.width, image.height)?)
+}
+
+/// A pin or area description: validated under the pin-description profile, its secret blocks naming
+/// only players, blank read as none.
+async fn description(conn: &mut SqliteConnection, input: DescriptionInput) -> Result<Option<Doc>, ApiError> {
+    let doc = match input {
+        DescriptionInput::Json(value) => {
+            validate(&value, Profile::PinDescription).map_err(|err| rich_text_error(&err, "description"))?
+        }
+        DescriptionInput::Doc(doc) => doc,
+    };
+    for secret in doc.secret_blocks() {
+        check_players(&mut *conn, &secret.audience, "description").await?;
+    }
+    Ok((!doc.is_blank()).then_some(doc))
+}
+
+/// Checks a map part's references against its map: a floor of the map, a group of the map, and a
+/// link to an existing page outside the trash or another existing map. `link` is passed only where
+/// a request sets or changes it, so an unchanged link to a page in the trash stays (ADR-112). The
+/// part's audience is checked only where a request sets it (ADR-074).
+pub async fn check_refs(
+    conn: &mut SqliteConnection,
+    viewer: &Viewer,
+    map: Uuid,
+    floor: Option<Uuid>,
+    group: Option<Uuid>,
+    link: Option<PinLink>,
+) -> Result<(), ApiError> {
+    if let Some(floor) = floor {
+        let layer = repo::find_layer(&mut *conn, floor).await?;
+        if !layer.is_some_and(|layer| layer.map_id == map && layer.kind == LayerKind::Floor.key()) {
+            return Err(ApiError::invalid_field(
+                "invalid_floor",
+                "Choose a floor of this map.",
+                "floorId",
+            ));
+        }
+    }
+    if let Some(group) = group {
+        let found = repo::find_group(&mut *conn, group).await?;
+        if !found.is_some_and(|group| group.map_id == map) {
+            return Err(ApiError::invalid_field(
+                "invalid_group",
+                "Choose a group of this map.",
+                "groupId",
+            ));
+        }
+    }
+    let link_ok = match link {
+        None => true,
+        Some(PinLink::Page(page)) => load_page(&mut *conn, viewer, page).await?.is_some(),
+        Some(PinLink::Map(other)) => other != map && repo::find(&mut *conn, other).await?.is_some(),
+    };
+    if !link_ok {
+        return Err(ApiError::invalid_field(
+            "invalid_link",
+            "Link it to an existing page, or to another map.",
+            "link",
+        ));
+    }
+    Ok(())
+}
+
+/// The answer for a change to a pin or area some player sees, from an actor that may not publish.
+fn live_part_scope(part: LivePart) -> ApiError {
+    ApiError::invalid_field(
+        "needs_publish_scope",
+        match part {
+            LivePart::Area => {
+                "Players can already see this area, or this change would show it to them. A token without the publish scope can't change what players see on a map; it can edit areas that are DM-only."
+            }
+            _ => {
+                "Players can already see this pin, or this change would show it to them. A token without the publish scope can't change what players see on a map; it can edit pins that are DM-only."
+            }
+        },
+        "body",
+    )
+}
+
+/// A part's effective audience (part ∩ group ∩ floor ∩ map ∩ universe), by the projector's own
+/// function. A group or floor that is missing counts as DM-only.
+async fn effective_of(
+    conn: &mut SqliteConnection,
+    map: &MapRecord,
+    universe: &Audience,
+    group: Option<Uuid>,
+    floor: Option<Uuid>,
+    own: &Audience,
+) -> Result<Audience, ApiError> {
+    let group_audience = match group {
+        Some(id) => Some(match repo::find_group(&mut *conn, id).await? {
+            Some(row) => row.into_record()?.audience,
+            None => Audience::Dm,
+        }),
+        None => None,
+    };
+    let floor_audience = match floor {
+        Some(id) => Some(match repo::find_layer(&mut *conn, id).await? {
+            Some(row) => row.into_record()?.audience,
+            None => Audience::Dm,
+        }),
+        None => None,
+    };
+    Ok(pin_audience(
+        &map_audience(universe, &map.audience),
+        group_audience.as_ref(),
+        floor_audience.as_ref(),
+        own,
+    ))
+}
+
+async fn universe_audience(
+    conn: &mut SqliteConnection,
+    viewer: &Viewer,
+    map: &MapRecord,
+) -> Result<Audience, ApiError> {
+    let (universe, _) = load_universe(&mut *conn, viewer, map.universe_id)
+        .await?
+        .ok_or_else(ApiError::not_found)?;
+    Ok(universe.audience)
+}
+
+/// What a request puts on a new pin.
+#[derive(Debug, Clone)]
+pub struct NewPin {
+    pub x: f64,
+    pub y: f64,
+    /// Already parsed (`parse_pin_label`).
+    pub label: String,
+    pub show_label: Option<bool>,
+    pub icon: Option<PinIcon>,
+    pub color: Option<PinColor>,
+    pub description: Option<DescriptionInput>,
+    pub link: Option<PinLink>,
+    pub floor: Option<Uuid>,
+    pub group: Option<Uuid>,
+    pub audience: Audience,
+}
+
+/// A pin change: what is `None` stays; the nested options clear with `Some(None)`.
+#[derive(Debug, Clone, Default)]
+pub struct PinPatch {
+    pub x: Option<f64>,
+    pub y: Option<f64>,
+    pub label: Option<String>,
+    pub show_label: Option<bool>,
+    pub icon: Option<Option<PinIcon>>,
+    pub color: Option<Option<PinColor>>,
+    pub description: Option<Option<DescriptionInput>>,
+    pub link: Option<Option<PinLink>>,
+    pub floor: Option<Option<Uuid>>,
+    pub group: Option<Option<Uuid>>,
+    pub audience: Option<Audience>,
+}
+
+/// Adds a pin to a map; its id.
+pub async fn create_pin(
+    conn: &mut SqliteConnection,
+    actor: &WriteActor,
+    now: i64,
+    map: Uuid,
+    new: NewPin,
+) -> Result<Uuid, ApiError> {
+    let viewer = actor.viewer();
+    stored_map(&mut *conn, map).await?;
+    let image = base_image(&mut *conn, map).await?;
+    position(image.as_ref(), new.x, new.y)?;
+    let description = match new.description {
+        Some(input) => description(&mut *conn, input).await?,
+        None => None,
+    };
+    let pin = PinRecord {
+        id: Uuid::now_v7(),
+        map,
+        x: new.x,
+        y: new.y,
+        label: new.label,
+        show_label: new.show_label.unwrap_or(true),
+        icon: new.icon,
+        color: new.color,
+        description,
+        link: new.link,
+        floor: new.floor,
+        group: new.group,
+        audience: new.audience,
+    };
+    check_refs(&mut *conn, &viewer, map, pin.floor, pin.group, pin.link).await?;
+    validate_audience(&mut *conn, &pin.audience).await?;
+    if !actor.can_widen && pin.audience != Audience::Dm {
+        return Err(live_part_scope(LivePart::Pin));
+    }
+    repo::insert_pin(&mut *conn, &pin, now).await?;
+    repo::touch_map(&mut *conn, map, actor.user_id, now).await?;
+    Ok(pin.id)
+}
+
+/// Changes a pin; the map it is on.
+pub async fn update_pin(
+    conn: &mut SqliteConnection,
+    actor: &WriteActor,
+    now: i64,
+    id: Uuid,
+    patch: PinPatch,
+) -> Result<Uuid, ApiError> {
+    let viewer = actor.viewer();
+    let stored = repo::find_pin(&mut *conn, id)
+        .await?
+        .ok_or_else(ApiError::not_found)?
+        .into_record()?;
+    let mut pin = stored.clone();
+    if patch.x.is_some() || patch.y.is_some() {
+        pin.x = patch.x.unwrap_or(pin.x);
+        pin.y = patch.y.unwrap_or(pin.y);
+        let image = base_image(&mut *conn, pin.map).await?;
+        position(image.as_ref(), pin.x, pin.y)?;
+    }
+    if let Some(label) = patch.label {
+        pin.label = label;
+    }
+    if let Some(show_label) = patch.show_label {
+        pin.show_label = show_label;
+    }
+    if let Some(icon) = patch.icon {
+        pin.icon = icon;
+    }
+    if let Some(color) = patch.color {
+        pin.color = color;
+    }
+    if let Some(value) = patch.description {
+        pin.description = match value {
+            Some(input) => description(&mut *conn, input).await?,
+            None => None,
+        };
+    }
+    // An unchanged link stays even if its target is in the trash now: a restore brings it back.
+    let link_changed = patch.link.is_some_and(|link| link != pin.link);
+    if let Some(link) = patch.link {
+        pin.link = link;
+    }
+    if let Some(floor) = patch.floor {
+        pin.floor = floor;
+    }
+    if let Some(group) = patch.group {
+        pin.group = group;
+    }
+    if let Some(audience) = patch.audience {
+        validate_audience(&mut *conn, &audience).await?;
+        pin.audience = audience;
+    }
+    let link = if link_changed { pin.link } else { None };
+    check_refs(&mut *conn, &viewer, pin.map, pin.floor, pin.group, link).await?;
+    if !actor.can_widen && pin != stored {
+        let map = stored_map(&mut *conn, pin.map).await?;
+        let universe = universe_audience(&mut *conn, &viewer, &map).await?;
+        let before = effective_of(
+            &mut *conn,
+            &map,
+            &universe,
+            stored.group,
+            stored.floor,
+            &stored.audience,
+        )
+        .await?;
+        let after = effective_of(&mut *conn, &map, &universe, pin.group, pin.floor, &pin.audience).await?;
+        if !live_part_changes(LivePart::Pin, &before, &after).is_ok() {
+            return Err(live_part_scope(LivePart::Pin));
+        }
+    }
+    repo::update_pin(&mut *conn, &pin, now).await?;
+    repo::touch_map(&mut *conn, pin.map, actor.user_id, now).await?;
+    Ok(pin.map)
+}
+
+/// What a request puts on a new area.
+#[derive(Debug, Clone)]
+pub struct NewArea {
+    pub shape: AreaShape,
+    pub label: String,
+    pub show_label: Option<bool>,
+    pub color: Option<PinColor>,
+    pub description: Option<DescriptionInput>,
+    pub link: Option<PinLink>,
+    pub floor: Option<Uuid>,
+    pub group: Option<Uuid>,
+    pub audience: Audience,
+}
+
+/// An area change, as for pins.
+#[derive(Debug, Clone, Default)]
+pub struct AreaPatch {
+    pub shape: Option<AreaShape>,
+    pub label: Option<String>,
+    pub show_label: Option<bool>,
+    pub color: Option<Option<PinColor>>,
+    pub description: Option<Option<DescriptionInput>>,
+    pub link: Option<Option<PinLink>>,
+    pub floor: Option<Option<Uuid>>,
+    pub group: Option<Option<Uuid>>,
+    pub audience: Option<Audience>,
+}
+
+/// Adds an area to a map; its id.
+pub async fn create_area(
+    conn: &mut SqliteConnection,
+    actor: &WriteActor,
+    now: i64,
+    map: Uuid,
+    new: NewArea,
+) -> Result<Uuid, ApiError> {
+    let viewer = actor.viewer();
+    stored_map(&mut *conn, map).await?;
+    let image = base_image(&mut *conn, map).await?;
+    let shape = shape_on(image.as_ref(), new.shape)?;
+    let description = match new.description {
+        Some(input) => description(&mut *conn, input).await?,
+        None => None,
+    };
+    let area = AreaRecord {
+        id: Uuid::now_v7(),
+        map,
+        shape,
+        label: new.label,
+        show_label: new.show_label.unwrap_or(true),
+        color: new.color,
+        description,
+        link: new.link,
+        floor: new.floor,
+        group: new.group,
+        audience: new.audience,
+    };
+    check_refs(&mut *conn, &viewer, map, area.floor, area.group, area.link).await?;
+    validate_audience(&mut *conn, &area.audience).await?;
+    if !actor.can_widen && area.audience != Audience::Dm {
+        return Err(live_part_scope(LivePart::Area));
+    }
+    repo::insert_area(&mut *conn, &area, now).await?;
+    repo::touch_map(&mut *conn, map, actor.user_id, now).await?;
+    Ok(area.id)
+}
+
+/// Changes an area; the map it is on.
+pub async fn update_area(
+    conn: &mut SqliteConnection,
+    actor: &WriteActor,
+    now: i64,
+    id: Uuid,
+    patch: AreaPatch,
+) -> Result<Uuid, ApiError> {
+    let viewer = actor.viewer();
+    let stored = repo::find_area(&mut *conn, id)
+        .await?
+        .ok_or_else(ApiError::not_found)?
+        .into_record()?;
+    let mut area = stored.clone();
+    if let Some(shape) = patch.shape {
+        let image = base_image(&mut *conn, area.map).await?;
+        area.shape = shape_on(image.as_ref(), shape)?;
+    }
+    if let Some(label) = patch.label {
+        area.label = label;
+    }
+    if let Some(show_label) = patch.show_label {
+        area.show_label = show_label;
+    }
+    if let Some(color) = patch.color {
+        area.color = color;
+    }
+    if let Some(value) = patch.description {
+        area.description = match value {
+            Some(input) => description(&mut *conn, input).await?,
+            None => None,
+        };
+    }
+    let link_changed = patch.link.is_some_and(|link| link != area.link);
+    if let Some(link) = patch.link {
+        area.link = link;
+    }
+    if let Some(floor) = patch.floor {
+        area.floor = floor;
+    }
+    if let Some(group) = patch.group {
+        area.group = group;
+    }
+    if let Some(audience) = patch.audience {
+        validate_audience(&mut *conn, &audience).await?;
+        area.audience = audience;
+    }
+    let link = if link_changed { area.link } else { None };
+    check_refs(&mut *conn, &viewer, area.map, area.floor, area.group, link).await?;
+    if !actor.can_widen && area != stored {
+        let map = stored_map(&mut *conn, area.map).await?;
+        let universe = universe_audience(&mut *conn, &viewer, &map).await?;
+        let before = effective_of(
+            &mut *conn,
+            &map,
+            &universe,
+            stored.group,
+            stored.floor,
+            &stored.audience,
+        )
+        .await?;
+        let after = effective_of(
+            &mut *conn,
+            &map,
+            &universe,
+            area.group,
+            area.floor,
+            &area.audience,
+        )
+        .await?;
+        if !live_part_changes(LivePart::Area, &before, &after).is_ok() {
+            return Err(live_part_scope(LivePart::Area));
+        }
+    }
+    repo::update_area(&mut *conn, &area, now).await?;
+    repo::touch_map(&mut *conn, area.map, actor.user_id, now).await?;
+    Ok(area.map)
 }

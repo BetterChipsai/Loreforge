@@ -1899,7 +1899,7 @@ async fn a_demoted_owners_write_token_is_offered_the_player_tool_list() {
 
 // ---- the write tools (ADR-146) ---------------------------------------------------------------
 
-const WRITE_TOOLS: [&str; 11] = [
+const WRITE_TOOLS: [&str; 15] = [
     "create_page",
     "update_page",
     "set_sheet_fields",
@@ -1910,6 +1910,10 @@ const WRITE_TOOLS: [&str; 11] = [
     "delete_relation",
     "list_revisions",
     "restore_revision",
+    "create_pin",
+    "update_pin",
+    "create_area",
+    "update_area",
     "list_still_hidden",
 ];
 
@@ -1973,7 +1977,7 @@ async fn write_tools_exist_only_for_dm_tokens_with_the_write_scope() {
 
     let (_, list) = rpc(w.app(), Some(&write), "tools/list", json!({})).await;
     let listed = names(&list);
-    assert_eq!(listed.len(), 12 + 11, "{listed:?}");
+    assert_eq!(listed.len(), 12 + 15, "{listed:?}");
     // The read tools first, then the write tools in registration order (list_revisions needs only
     // the read scope, so it sits where it is offered to DM read tokens too).
     assert_eq!(
@@ -4575,4 +4579,514 @@ async fn set_audience_arguments_must_fit_the_target() {
         .await;
     assert!(random.is_error && random.text.starts_with("Not found"));
     assert_eq!(random.text, wrong_kind.text);
+}
+
+// ---- the map tools (ADR-148) -----------------------------------------------------------------
+
+/// A visible map with an image, a visible group, a DM-only group, a floor and an overlay.
+struct MapFixture {
+    universe: Uuid,
+    map: Uuid,
+    open_group: Uuid,
+    dm_group: Uuid,
+    floor: Uuid,
+    overlay: Uuid,
+    page: Uuid,
+}
+
+async fn map_fixture(w: &McpWorld) -> MapFixture {
+    let universe = w.world.universe("Faerun", everyone()).await;
+    let map = w.world.map(universe, "Vale", everyone()).await;
+    w.world.map_image(map, 300, 200, 3).await;
+    let open_group = w
+        .world
+        .map_part(
+            map,
+            "groups",
+            json!({"name": "Open places", "audience": everyone()}),
+        )
+        .await;
+    let dm_group = w
+        .world
+        .map_part(map, "groups", json!({"name": "Secret places"}))
+        .await;
+    let floor = w
+        .world
+        .map_part(map, "layers", json!({"kind": "floor", "name": "Cellar"}))
+        .await;
+    let overlay = w
+        .world
+        .map_part(map, "layers", json!({"kind": "overlay", "name": "Roads"}))
+        .await;
+    let page = w
+        .world
+        .page(universe, "Tower", everyone(), doc(vec![paragraph("x")]), None)
+        .await;
+    MapFixture {
+        universe,
+        map,
+        open_group,
+        dm_group,
+        floor,
+        overlay,
+        page,
+    }
+}
+
+async fn map_part_json(w: &McpWorld, map: Uuid, key: &str, id: Uuid, cookie: &str) -> Value {
+    let view = w.world.map_view(map, cookie).await.expect("the map is visible");
+    view[key]
+        .as_array()
+        .unwrap()
+        .iter()
+        .find(|part| part["id"] == json!(id))
+        .cloned()
+        .unwrap_or(Value::Null)
+}
+
+#[tokio::test]
+async fn map_tools_add_dm_only_pins_and_areas_with_lore_markdown() {
+    let w = McpWorld::new().await;
+    let write = w.dm_write().await;
+    let f = map_fixture(&w).await;
+    let before_a = w.world.map_view(f.map, &w.world.a.cookie).await.unwrap();
+    let pin = w
+        .tool(
+            &write,
+            "create_pin",
+            json!({
+                "mapId": f.map, "x": 10, "y": 20, "label": "  zqagentpinzq ", "icon": "castle", "color": "wax",
+                "description": format!("Watch the **gate** and [[Tower|page:{}]] and [docs](https://example.com).", f.page),
+                "link": {"page": f.page}, "groupId": f.open_group, "floorId": f.floor
+            }),
+        )
+        .await;
+    assert!(!pin.is_error, "{}", pin.text);
+    let pin_id = id_of(&pin);
+    assert!(
+        pin.text.contains("zqagentpinzq") && pin.text.contains("Audience set: dm"),
+        "{}",
+        pin.text
+    );
+    assert_eq!(pin.structured.as_ref().unwrap()["label"], "zqagentpinzq");
+    let area = w
+        .tool(
+            &write,
+            "create_area",
+            json!({
+                "mapId": f.map, "label": "zqagentareazq", "color": "moss",
+                "shape": {"kind": "polygon", "points": [{"x": 1, "y": 1}, {"x": 50, "y": 1}, {"x": 20, "y": 40}]},
+                "description": "A *marsh*.", "groupId": f.dm_group
+            }),
+        )
+        .await;
+    assert!(!area.is_error, "{}", area.text);
+    let area_id = id_of(&area);
+    for shape in [
+        json!({"kind": "rectangle", "x": 5, "y": 5, "width": 20, "height": 10}),
+        json!({"kind": "circle", "x": 100, "y": 100, "radius": 15}),
+    ] {
+        let more = w
+            .tool(
+                &write,
+                "create_area",
+                json!({"mapId": f.map, "label": "shape", "shape": shape}),
+            )
+            .await;
+        assert!(!more.is_error, "{}", more.text);
+    }
+    // Players see exactly what they saw before; the DM sees DM-only parts.
+    for cookie in [&w.world.a.cookie, &w.world.b.cookie] {
+        let view = w.world.map_view(f.map, cookie).await.unwrap();
+        let text = view.to_string();
+        assert!(!text.contains("zqagent") && !text.contains("shape"), "{text}");
+    }
+    assert_eq!(
+        w.world.map_view(f.map, &w.world.a.cookie).await.unwrap(),
+        before_a
+    );
+    let dm_pin = map_part_json(&w, f.map, "pins", pin_id, &w.world.dm.cookie).await;
+    assert_eq!(dm_pin["dm"]["audience"]["kind"], "dm");
+    assert_eq!(dm_pin["icon"], "castle");
+    assert_eq!(dm_pin["linkPage"]["id"], json!(f.page));
+    assert_eq!(dm_pin["floorId"], json!(f.floor));
+    let dm_area = map_part_json(&w, f.map, "areas", area_id, &w.world.dm.cookie).await;
+    assert_eq!(dm_area["dm"]["audience"]["kind"], "dm");
+    // The description is stored as a document with the mention and the link.
+    let stored = dm_pin["description"].to_string();
+    assert!(stored.contains("zq") || stored.contains("Tower"), "{stored}");
+    assert!(
+        stored.contains("https://example.com") && stored.contains("bold"),
+        "{stored}"
+    );
+    // get_map now prints the ids the tools take, for the DM only.
+    let read = w.tool(&w.dm, "get_map", json!({"mapId": f.map})).await;
+    for id in [pin_id, area_id, f.open_group, f.dm_group, f.floor, f.overlay] {
+        assert!(read.text.contains(&id.to_string()), "{id}: {}", read.text);
+    }
+    let player_read = w.tool(&w.a, "get_map", json!({"mapId": f.map})).await;
+    assert!(
+        !player_read.text.contains(&f.open_group.to_string()),
+        "{}",
+        player_read.text
+    );
+    // Every icon and colour is accepted.
+    for icon in loreforge_domain::maps::PinIcon::ALL {
+        let made = w
+            .tool(
+                &write,
+                "create_pin",
+                json!({"mapId": f.map, "x": 1, "y": 1, "label": "i", "icon": icon.key()}),
+            )
+            .await;
+        assert!(!made.is_error, "{}: {}", icon.key(), made.text);
+    }
+    for color in loreforge_domain::maps::PinColor::ALL {
+        let made = w
+            .tool(
+                &write,
+                "create_pin",
+                json!({"mapId": f.map, "x": 1, "y": 1, "label": "c", "color": color.key()}),
+            )
+            .await;
+        assert!(!made.is_error, "{}: {}", color.key(), made.text);
+    }
+}
+
+#[tokio::test]
+async fn map_tool_arguments_are_checked_like_the_rest_api_checks_them() {
+    let w = McpWorld::new().await;
+    let write = w.dm_write().await;
+    let f = map_fixture(&w).await;
+    let bare = w.world.map(f.universe, "Bare", everyone()).await;
+    let other = w.world.map(f.universe, "Other", everyone()).await;
+    w.world.map_image(other, 50, 50, 5).await;
+    let foreign_group = w
+        .world
+        .map_part(other, "groups", json!({"name": "Elsewhere"}))
+        .await;
+    let base = json!({"mapId": f.map, "x": 10, "y": 10, "label": "p"});
+    let with = |extra: Value| {
+        let mut args = base.clone();
+        for (key, value) in extra.as_object().unwrap() {
+            args[key] = value.clone();
+        }
+        args
+    };
+    let cases = [
+        (with(json!({"description": "## Heading"})), "description"),
+        (
+            with(json!({"description": ":::secret{audience=\"dm\"}\nx\n:::"})),
+            "description",
+        ),
+        (with(json!({"description": "- a list"})), "description"),
+        (with(json!({"x": 9999})), "invalid_position"),
+        (with(json!({"label": "  "})), "invalid_pin_label"),
+        (with(json!({"floorId": f.overlay})), "invalid_floor"),
+        (with(json!({"groupId": foreign_group})), "invalid_group"),
+        (with(json!({"link": {"page": Uuid::now_v7()}})), "invalid_link"),
+        (with(json!({"link": {"map": f.map}})), "invalid_link"),
+        (with(json!({"icon": "nope"})), "Invalid arguments"),
+        (
+            with(json!({"audience": {"kind": "allPlayers"}})),
+            "Invalid arguments",
+        ),
+        (with(json!({"viewAs": Uuid::now_v7()})), "Invalid arguments"),
+        (with(json!({"mapId": bare})), "map_has_no_image"),
+    ];
+    for (args, expect) in cases {
+        let result = w.tool(&write, "create_pin", args.clone()).await;
+        assert!(
+            result.is_error && result.text.contains(expect),
+            "{args}: {}",
+            result.text
+        );
+    }
+    let bad_shape = w
+        .tool(
+            &write,
+            "create_area",
+            json!({"mapId": f.map, "label": "a", "shape": {"kind": "polygon", "points": [{"x": 1, "y": 1}, {"x": 2, "y": 2}]}}),
+        )
+        .await;
+    assert!(
+        bad_shape.is_error && bad_shape.text.contains("invalid_shape"),
+        "{}",
+        bad_shape.text
+    );
+    let off_image = w
+        .tool(
+            &write,
+            "create_area",
+            json!({"mapId": f.map, "label": "a", "shape": {"kind": "circle", "x": 290, "y": 190, "radius": 50}}),
+        )
+        .await;
+    assert!(off_image.is_error, "{}", off_image.text);
+    // Hidden and missing ids answer alike; nothing to change is an error.
+    let random = w
+        .tool(&write, "create_pin", with(json!({"mapId": Uuid::now_v7()})))
+        .await;
+    let missing_pin = w
+        .tool(&write, "update_pin", json!({"pinId": Uuid::now_v7(), "x": 1}))
+        .await;
+    let missing_area = w
+        .tool(
+            &write,
+            "update_area",
+            json!({"areaId": Uuid::now_v7(), "label": "z"}),
+        )
+        .await;
+    assert!(
+        random.is_error && random.text.starts_with("Not found"),
+        "{}",
+        random.text
+    );
+    assert_eq!(random.text, missing_pin.text);
+    assert_eq!(random.text, missing_area.text);
+    let pin = id_of(&w.tool(&write, "create_pin", base.clone()).await);
+    let empty = w.tool(&write, "update_pin", json!({"pinId": pin})).await;
+    assert!(
+        empty.is_error && empty.text.contains("at least one"),
+        "{}",
+        empty.text
+    );
+    // No map tool for read tokens, players or without the write scope.
+    for token in [&w.a, &w.dm] {
+        let result = call_tool(w.app(), Some(token), "create_pin", base.clone()).await;
+        assert!(is_unknown_tool(&result), "{result:?}");
+    }
+    // Nothing the failed calls did reached the map.
+    let dm = w.world.map_view(f.map, &w.world.dm.cookie).await.unwrap();
+    assert_eq!(dm["pins"].as_array().unwrap().len(), 1, "{dm}");
+    assert!(dm["areas"].as_array().is_none_or(Vec::is_empty), "{dm}");
+}
+
+#[tokio::test]
+async fn map_updates_keep_the_rest_clear_with_null_and_match_the_rest_api() {
+    let w = McpWorld::new().await;
+    let write = w.dm_write().await;
+    let f = map_fixture(&w).await;
+    let args = json!({
+        "mapId": f.map, "x": 10, "y": 20, "label": "Gate", "icon": "castle", "color": "wax",
+        "description": "Old *text*.", "link": {"page": f.page}, "groupId": f.dm_group
+    });
+    let pin = id_of(&w.tool(&write, "create_pin", args).await);
+    let moved = w
+        .tool(
+            &write,
+            "update_pin",
+            json!({"pinId": pin, "x": 30, "label": "New gate"}),
+        )
+        .await;
+    assert!(!moved.is_error, "{}", moved.text);
+    let now = map_part_json(&w, f.map, "pins", pin, &w.world.dm.cookie).await;
+    assert_eq!(
+        (now["x"].clone(), now["y"].clone(), now["label"].clone()),
+        (json!(30.0), json!(20.0), json!("New gate"))
+    );
+    assert_eq!(now["icon"], "castle");
+    assert_eq!(now["groupId"], json!(f.dm_group));
+    assert!(now["description"].is_object() && now["linkPage"].is_object());
+    let cleared = w
+        .tool(
+            &write,
+            "update_pin",
+            json!({"pinId": pin, "icon": null, "color": null, "description": null, "link": null, "groupId": null, "floorId": null}),
+        )
+        .await;
+    assert!(!cleared.is_error, "{}", cleared.text);
+    let now = map_part_json(&w, f.map, "pins", pin, &w.world.dm.cookie).await;
+    for key in ["icon", "color", "description", "linkPage", "groupId", "floorId"] {
+        assert!(now.get(key).is_none(), "{key}: {now}");
+    }
+    let bad = w.tool(&write, "update_pin", json!({"pinId": pin, "x": -4})).await;
+    assert!(bad.is_error && bad.text.contains("invalid_position"));
+    // The same input through REST makes the same part.
+    let rest = w
+        .world
+        .map_part(
+            f.map,
+            "pins",
+            json!({"x": 10, "y": 20, "label": "Gate", "icon": "castle", "color": "wax",
+                   "link": {"page": f.page}, "groupId": f.dm_group,
+                   "description": {"type": "doc", "content": [{"type": "paragraph", "content": [{"type": "text", "text": "Plain."}]}]}}),
+        )
+        .await;
+    let tool = id_of(
+        &w.tool(
+            &write,
+            "create_pin",
+            json!({"mapId": f.map, "x": 10, "y": 20, "label": "Gate", "icon": "castle", "color": "wax",
+                   "link": {"page": f.page}, "groupId": f.dm_group, "description": "Plain."}),
+        )
+        .await,
+    );
+    let mut rest_json = map_part_json(&w, f.map, "pins", rest, &w.world.dm.cookie).await;
+    let mut tool_json = map_part_json(&w, f.map, "pins", tool, &w.world.dm.cookie).await;
+    rest_json["id"] = Value::Null;
+    tool_json["id"] = Value::Null;
+    assert_eq!(rest_json, tool_json);
+    // Areas: replace the shape and clear the description.
+    let area = id_of(
+        &w.tool(
+            &write,
+            "create_area",
+            json!({"mapId": f.map, "label": "Marsh", "shape": {"kind": "circle", "x": 50, "y": 50, "radius": 10}, "description": "Wet."}),
+        )
+        .await,
+    );
+    let changed = w
+        .tool(
+            &write,
+            "update_area",
+            json!({"areaId": area, "shape": {"kind": "rectangle", "x": 1, "y": 1, "width": 9, "height": 9}, "description": null, "color": "moss"}),
+        )
+        .await;
+    assert!(!changed.is_error, "{}", changed.text);
+    let now = map_part_json(&w, f.map, "areas", area, &w.world.dm.cookie).await;
+    assert_eq!(now["shape"]["kind"], "rectangle");
+    assert!(now.get("description").is_none());
+    assert_eq!(now["color"], "moss");
+}
+
+#[tokio::test]
+async fn a_write_only_token_leaves_what_players_see_on_a_map_alone() {
+    let w = McpWorld::new().await;
+    let write = w.dm_write().await;
+    let publish = w.dm_publish().await;
+    let f = map_fixture(&w).await;
+    let dm = &w.world.dm.cookie;
+    // A pin and an area players can see, one revealed but held back by the DM-only group, and one
+    // DM-only pin in the open group.
+    let patch = |uri: String, body: Value| {
+        let w = &w;
+        async move {
+            let response = w
+                .app()
+                .call(Method::PATCH, &uri, Some(&w.world.dm.cookie), Some(body))
+                .await;
+            assert!(response.status().is_success(), "{uri}");
+        }
+    };
+    let visible = w
+        .world
+        .map_part(
+            f.map,
+            "pins",
+            json!({"x": 5, "y": 5, "label": "zqseenpinzq", "audience": everyone()}),
+        )
+        .await;
+    let held = w
+        .world
+        .map_part(
+            f.map,
+            "pins",
+            json!({"x": 6, "y": 6, "label": "zqheldpinzq", "audience": everyone(), "groupId": f.dm_group}),
+        )
+        .await;
+    let hidden = w
+        .world
+        .map_part(
+            f.map,
+            "pins",
+            json!({"x": 7, "y": 7, "label": "zqdmpinzq", "groupId": f.open_group}),
+        )
+        .await;
+    let seen_area = w
+        .world
+        .map_part(
+            f.map,
+            "areas",
+            json!({"shape": {"kind": "circle", "x": 50, "y": 50, "radius": 10}, "label": "zqseenareazq", "audience": everyone()}),
+        )
+        .await;
+    let _ = (&patch, dm);
+    let seen_before = w.world.map_view(f.map, &w.world.a.cookie).await.unwrap();
+
+    // Changing a part players see, in any way, is refused; so is showing one by moving it.
+    for (tool, args) in [
+        ("update_pin", json!({"pinId": visible, "label": "renamed"})),
+        ("update_pin", json!({"pinId": visible, "x": 40})),
+        ("update_pin", json!({"pinId": visible, "description": "text"})),
+        ("update_pin", json!({"pinId": visible, "groupId": f.dm_group})),
+        ("update_pin", json!({"pinId": held, "groupId": f.open_group})),
+        ("update_pin", json!({"pinId": held, "groupId": null})),
+        ("update_area", json!({"areaId": seen_area, "label": "renamed"})),
+        (
+            "update_area",
+            json!({"areaId": seen_area, "shape": {"kind": "circle", "x": 60, "y": 60, "radius": 5}}),
+        ),
+    ] {
+        let refused = w.tool(&write, tool, args.clone()).await;
+        assert!(
+            refused.is_error && refused.text.contains("publish scope"),
+            "{tool} {args}: {}",
+            refused.text
+        );
+    }
+    assert_eq!(
+        w.world.map_view(f.map, &w.world.a.cookie).await.unwrap(),
+        seen_before
+    );
+    // A DM-only pin is the agent's to edit, also into another DM-only place; a held-back one can
+    // still be edited while it stays held back.
+    for (tool, args) in [
+        ("update_pin", json!({"pinId": hidden, "label": "renamed", "x": 8})),
+        ("update_pin", json!({"pinId": hidden, "groupId": f.dm_group})),
+        ("update_pin", json!({"pinId": held, "label": "held, renamed"})),
+        (
+            "update_pin",
+            json!({"pinId": held, "groupId": f.dm_group, "floorId": f.floor}),
+        ),
+    ] {
+        let done = w.tool(&write, tool, args.clone()).await;
+        assert!(!done.is_error, "{tool} {args}: {}", done.text);
+    }
+    // A DM-only pin stays hidden in a visible group, so that is fine too.
+    let moved = w
+        .tool(
+            &write,
+            "update_pin",
+            json!({"pinId": hidden, "groupId": f.open_group}),
+        )
+        .await;
+    assert!(!moved.is_error, "{}", moved.text);
+    // New parts are DM-only wherever they are put.
+    let created = w
+        .tool(
+            &write,
+            "create_pin",
+            json!({"mapId": f.map, "x": 3, "y": 3, "label": "zqnewpinzq", "groupId": f.open_group}),
+        )
+        .await;
+    assert!(!created.is_error, "{}", created.text);
+    let a_text = w
+        .world
+        .map_view(f.map, &w.world.a.cookie)
+        .await
+        .unwrap()
+        .to_string();
+    assert!(
+        !a_text.contains("zqnewpinzq") && !a_text.contains("zqdmpinzq") && !a_text.contains("renamed"),
+        "{a_text}"
+    );
+    // With the publish scope the same edit goes through.
+    let allowed = w
+        .tool(
+            &publish,
+            "update_pin",
+            json!({"pinId": visible, "label": "renamed"}),
+        )
+        .await;
+    assert!(!allowed.is_error, "{}", allowed.text);
+    let a_text = w
+        .world
+        .map_view(f.map, &w.world.a.cookie)
+        .await
+        .unwrap()
+        .to_string();
+    assert!(
+        a_text.contains("renamed") && !a_text.contains("zqseenpinzq"),
+        "{a_text}"
+    );
 }

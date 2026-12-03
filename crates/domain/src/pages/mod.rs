@@ -24,8 +24,8 @@ pub use markdown::{
     universes_markdown,
 };
 pub use no_widen::{
-    LivePart, WidenCheck, WidenKind, audience_widens, doc_widening, live_page_changes, live_relation_changes,
-    merge_preserving,
+    LivePart, WidenCheck, WidenKind, audience_widens, doc_widening, live_page_changes, live_part_changes,
+    live_relation_changes, merge_preserving,
 };
 pub use revisions::{
     DiffKind, DiffLineView, RevisionDetailView, RevisionRecord, RevisionSnapshot, RevisionSummaryView,

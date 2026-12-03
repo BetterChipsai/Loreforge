@@ -57,6 +57,10 @@ pub enum LivePart {
     Tags,
     /// A relation players can see.
     Relation,
+    /// A pin players can see.
+    Pin,
+    /// An area players can see.
+    Area,
 }
 
 impl LivePart {
@@ -70,6 +74,8 @@ impl LivePart {
             Self::Sheet => "sheet fields players can read",
             Self::Tags => "tags players can see",
             Self::Relation => "a relation players can see",
+            Self::Pin => "a pin players can see",
+            Self::Area => "an area players can see",
         }
     }
 }
@@ -244,6 +250,18 @@ pub fn live_relation_changes(
         }])
     } else {
         WidenCheck::Ok
+    }
+}
+
+/// The live-part rule for map pins and areas (ADR-148): a token without `publish` may not change
+/// a part some player sees, nor make one visible. `before` and `after` are the part's effective
+/// audiences (its own within its group, floor, map and universe), so a part that is DM-only only
+/// because of a DM-only group or floor stays hidden when it moves into a visible one.
+pub fn live_part_changes(part: LivePart, before: &Audience, after: &Audience) -> WidenCheck {
+    if *before == Audience::Dm && *after == Audience::Dm {
+        WidenCheck::Ok
+    } else {
+        WidenCheck::Widens(vec![WidenKind::Live { part }])
     }
 }
 
@@ -1010,6 +1028,41 @@ mod tests {
             let before = snap("t", vec![para("fixed"), secret(1, Audience::Dm, &text)]);
             let after = snap("t", vec![para("fixed"), secret(1, Audience::Dm, &other), secret(2, Audience::Dm, &text)]);
             proptest::prop_assert!(live_page_changes(&Audience::AllPlayers, &before, &after, false, &none).is_ok());
+        }
+    }
+
+    #[test]
+    fn a_part_players_see_or_would_see_is_live() {
+        let ps = players(&[A]);
+        for (before, after, ok) in [
+            (Audience::Dm, Audience::Dm, true),
+            (Audience::Dm, Audience::AllPlayers, false),
+            (Audience::Dm, ps.clone(), false),
+            (Audience::AllPlayers, Audience::Dm, false),
+            (ps.clone(), ps.clone(), false),
+            (Audience::AllPlayers, Audience::AllPlayers, false),
+        ] {
+            let check = live_part_changes(LivePart::Pin, &before, &after);
+            assert_eq!(check.is_ok(), ok, "{before:?} -> {after:?}");
+            if !ok {
+                assert_eq!(check.kinds(), [WidenKind::Live { part: LivePart::Pin }]);
+            }
+        }
+        assert_eq!(LivePart::Area.describe(), "an area players can see");
+    }
+
+    proptest::proptest! {
+        #[test]
+        fn a_part_edit_is_allowed_only_when_nobody_sees_it_before_or_after(
+            before in 0usize..3, after in 0usize..3
+        ) {
+            let pick = |n: usize| match n { 0 => Audience::Dm, 1 => Audience::AllPlayers, _ => players(&[A]) };
+            let (b, a) = (pick(before), pick(after));
+            let hidden = |x: &Audience| *x == Audience::Dm;
+            proptest::prop_assert_eq!(
+                live_part_changes(LivePart::Area, &b, &a).is_ok(),
+                hidden(&b) && hidden(&a)
+            );
         }
     }
 }

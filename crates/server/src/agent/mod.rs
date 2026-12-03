@@ -6,6 +6,7 @@
 //! domain renderer made out of one. A hidden object and a missing one give the same
 //! [`ToolError::NotFound`] (INV-4).
 
+mod map_tools;
 pub mod prompts;
 mod publish;
 mod tools;

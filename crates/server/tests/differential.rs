@@ -1162,10 +1162,14 @@ async fn an_agents_writes_leave_a_players_responses_untouched() {
     let requests = fixture.mcp_requests();
     let (who, token) = (Who::PlayerB, &fixture.agent_tokens.b);
     let cookie = &fixture.actor(who).unwrap().cookie;
+    // The maps the map tools work on exist (the open one is visible) before anything is measured.
+    let maps = fixture.mcp_write_maps().await;
     world.app.state.derive.pause();
     let rest_before = fixture.transcripts(Some(cookie), None).await;
     let mcp_before = fixture.mcp_transcripts(Some(token), &requests).await;
-    let (calls, _) = fixture.mcp_write_sweep(&fixture.agent_tokens.dm_write).await;
+    let (calls, _) = fixture
+        .mcp_write_sweep_on(&fixture.agent_tokens.dm_write, &maps)
+        .await;
     assert!(calls.iter().any(|call| !call.is_error()));
     world.app.drain().await;
     let rest_after = fixture.transcripts(Some(cookie), None).await;
