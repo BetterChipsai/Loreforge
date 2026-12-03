@@ -15,6 +15,26 @@ const FIXED = [
   'explore_links',
   'find_connection',
   'whoami',
+  'create_relation',
+  'update_relation',
+  'delete_relation',
+  'list_revisions',
+  'create_pin',
+  'update_pin',
+  'create_area',
+  'update_area',
+  'list_still_hidden',
+] as const
+
+/** Tools whose line names the page, map or item they changed. */
+const TITLED = [
+  'create_page',
+  'update_page',
+  'set_sheet_fields',
+  'set_tags',
+  'trash_page',
+  'restore_revision',
+  'set_audience',
 ] as const
 
 /**
@@ -29,6 +49,9 @@ export function StepLine({ step }: { step: ChatStep }) {
     text = label ? t('step.get_page', { title: label }) : t('step.get_page_untitled')
   } else if (step.tool === 'get_map') {
     text = label ? t('step.get_map', { title: label }) : t('step.get_map_untitled')
+  } else if (TITLED.find((known) => known === step.tool)) {
+    const titled = TITLED.find((known) => known === step.tool)!
+    text = label ? t(`step.${titled}`, { title: label }) : t(`step.${titled}_untitled`)
   } else {
     const tool = FIXED.find((known) => known === step.tool)
     text = tool ? t(`step.${tool}`) : t('step.unknown')

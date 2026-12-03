@@ -1,6 +1,6 @@
 import { useQuery } from '@tanstack/react-query'
 import { ArrowLeft } from 'lucide-react'
-import { useState } from 'react'
+import { useRef, useState } from 'react'
 import { useTranslation } from 'react-i18next'
 
 import {
@@ -49,6 +49,7 @@ export function AssistantPage({
   const create = useCreateConversation()
   const remove = useDeleteConversation()
   const [draft, setDraft] = useState('')
+  const composer = useRef<HTMLTextAreaElement>(null)
   const [deleting, setDeleting] = useState<Conversation | null>(null)
   // An error belongs to the chat and the view it happened in.
   const place = `${scope.key}|${conversationId ?? (composing ? 'new' : '')}`
@@ -128,6 +129,7 @@ export function AssistantPage({
         <p className="max-w-[68ch] text-sm text-muted">
           {t('privacy')}
           {scope.viewingAs ? ` ${t('privacyViewAs')}` : ''}
+          {scope.isDm ? ` ${t('privacyDm')}` : ''}
         </p>
       </div>
 
@@ -165,6 +167,8 @@ export function AssistantPage({
                 messages={detail.data?.messages ?? []}
                 live={liveHere ? turn.live : null}
                 stillAnswering={stillAnswering}
+                conversationId={conversationId ?? ''}
+                onAnswered={() => composer.current?.focus()}
               />
               {errorMessage ? <Alert tone="error">{errorMessage}</Alert> : null}
               <div className="sticky bottom-0 -mx-4 bg-bg px-4 pt-2 pb-[max(1rem,env(safe-area-inset-bottom))] md:static md:mx-0 md:px-0">
@@ -178,6 +182,7 @@ export function AssistantPage({
                   }}
                   answering={answering}
                   maxChars={maxChars}
+                  inputRef={composer}
                 />
               </div>
             </>

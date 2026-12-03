@@ -4,6 +4,7 @@ import { useTranslation } from 'react-i18next'
 
 import type { ChatMessage } from '@/api/assistant'
 
+import { ConfirmCard } from './ConfirmCard'
 import { plainText } from './plainText'
 import { StepLine } from './StepLine'
 import type { LiveTurn } from './useTurn'
@@ -13,7 +14,12 @@ export function Thread({
   messages,
   live,
   stillAnswering,
+  conversationId,
+  onAnswered,
 }: {
+  conversationId: string
+  /** Focus goes back to the message box after a card was answered. */
+  onAnswered?: () => void
   messages: ChatMessage[]
   live: LiveTurn | null
   /** An answer runs on the server that this tab isn't streaming. */
@@ -21,7 +27,8 @@ export function Thread({
 }) {
   const { t } = useTranslation('assistant')
   const end = useRef<HTMLDivElement>(null)
-  const count = messages.length + (live ? 1 + live.steps.length + (live.text ? 1 : 0) : 0)
+  const count =
+    messages.length + (live ? 1 + live.steps.length + live.confirms.length + (live.text ? 1 : 0) : 0)
   const first = useRef(true)
 
   // Keep the newest line in view, but don't move the page when it first opens.
@@ -61,13 +68,33 @@ export function Thread({
       aria-busy={Boolean(overlay) || stillAnswering}
       className="flex flex-col gap-3"
     >
-      {messages.map((message) => (
-        <Line key={message.id} message={message} />
+      {messages.map((message, index) => (
+        <Line
+          key={message.id}
+          message={message}
+          conversationId={conversationId}
+          superseded={
+            messages.slice(index + 1).some((later) => later.role === 'user') ||
+            (overlay !== null && questionAt < 0)
+          }
+          onAnswered={onAnswered}
+        />
       ))}
       {showQuestion ? <Question text={overlay.userText} /> : null}
       {overlay?.steps.map((step, index) => (
         <StepLine key={index} step={step} />
       ))}
+      {overlay?.confirms
+        .filter((card) => !messages.some((message) => message.id === card.id))
+        .map((card) => (
+          <ConfirmCard
+            key={card.id}
+            conversationId={conversationId}
+            actionId={card.id}
+            confirm={card.confirm}
+            onAnswered={onAnswered}
+          />
+        ))}
       {overlay?.text ? <Answer text={overlay.text} streaming /> : null}
       {status ? (
         <p role="status" className="flex items-center gap-2 text-sm text-muted">
@@ -90,8 +117,28 @@ function storedQuestion(messages: ChatMessage[], live: LiveTurn): number {
   return -1
 }
 
-function Line({ message }: { message: ChatMessage }) {
+function Line({
+  message,
+  conversationId,
+  superseded,
+  onAnswered,
+}: {
+  message: ChatMessage
+  conversationId: string
+  superseded: boolean
+  onAnswered: (() => void) | undefined
+}) {
   const { t } = useTranslation('assistant')
+  if (message.role === 'action')
+    return message.confirm ? (
+      <ConfirmCard
+        conversationId={conversationId}
+        actionId={message.id}
+        confirm={message.confirm}
+        superseded={superseded}
+        onAnswered={onAnswered}
+      />
+    ) : null
   if (message.role === 'step') return message.step ? <StepLine step={message.step} /> : null
   if (message.role === 'user') return <Question text={message.text} />
   return (

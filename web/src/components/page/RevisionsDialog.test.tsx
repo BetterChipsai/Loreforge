@@ -58,6 +58,16 @@ describe('RevisionsDialog attribution', () => {
     expect(screen.getAllByText(/via /)).toHaveLength(1)
   })
 
+  it('shows a change the DM made through the built-in assistant as via Assistant', async () => {
+    await i18n.changeLanguage('en')
+    GET.mockResolvedValue({
+      data: [{ ...revisions[0], viaTokenName: 'Assistant' }, revisions[1]],
+      response: { ok: true, status: 200 } as Response,
+    })
+    renderDialog()
+    expect(await screen.findByText(/via Assistant/)).toBeInTheDocument()
+  })
+
   it('says it in German too', async () => {
     await i18n.changeLanguage('de')
     renderDialog()

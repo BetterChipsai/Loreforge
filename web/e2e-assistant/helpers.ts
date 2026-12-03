@@ -7,6 +7,8 @@ const fake = process.env.LOREFORGE_E2E_ASSISTANT_FAKE ?? 'http://127.0.0.1:18481
 
 interface ModelRequest {
   messages: Array<{ role: string; content: string }>
+  /** The tools the server offered the model (Ollama's function format). */
+  tools?: Array<{ function?: { name?: string } }>
 }
 
 /** Everything the server sent the model since the last `forgetModelRequests`. */
@@ -117,4 +119,16 @@ export async function expectNoHorizontalScroll(page: Page): Promise<void> {
     () => document.documentElement.scrollWidth - document.documentElement.clientWidth,
   )
   expect(overflow).toBeLessThanOrEqual(0)
+}
+
+/** The confirm card in the chat (it is an article named for what it waits for). */
+export function confirmCard(page: Page) {
+  return page.getByRole('article', { name: 'Waiting for your confirmation' })
+}
+
+/** The audience kind the DM sees on a page, read from the API. */
+export async function pageAudience(api: APIRequestContext, id: string): Promise<string> {
+  const response = await api.get(`/api/v1/pages/${id}`)
+  expect(response.ok()).toBe(true)
+  return ((await response.json()) as { dm: { audience: { kind: string } } }).dm.audience.kind
 }

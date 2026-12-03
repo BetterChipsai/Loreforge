@@ -1,7 +1,7 @@
 import { useQueryClient } from '@tanstack/react-query'
 import { useCallback, useEffect, useRef, useState } from 'react'
 
-import { assistantKeys, type ChatStep, stopTurn } from '@/api/assistant'
+import { assistantKeys, type ChatStep, type ConfirmView, stopTurn } from '@/api/assistant'
 import { sendMessage } from '@/api/assistantStream'
 import { ApiRequestError } from '@/api/client'
 import { useViewerScope } from '@/api/viewer'
@@ -15,6 +15,8 @@ export interface LiveTurn {
   /** Place in the queue (1 = next) until the model starts; null afterwards. */
   position: number | null
   steps: ChatStep[]
+  /** Changes waiting for the DM's click, as the stream announced them. */
+  confirms: Array<{ id: string; confirm: ConfirmView }>
   text: string
 }
 
@@ -59,7 +61,15 @@ export function useTurn() {
       controller.current = mine
       setError(null)
       stopping.current.delete(conversationId)
-      setLive({ conversationId, userText: message, afterId, position: null, steps: [], text: '' })
+      setLive({
+        conversationId,
+        userText: message,
+        afterId,
+        position: null,
+        steps: [],
+        confirms: [],
+        text: '',
+      })
       let started = false
       let refused = false
       try {
@@ -76,6 +86,16 @@ export function useTurn() {
               break
             case 'step':
               setLive((turn) => turn && { ...turn, position: null, steps: [...turn.steps, event.step] })
+              break
+            case 'confirm':
+              setLive(
+                (turn) =>
+                  turn && {
+                    ...turn,
+                    position: null,
+                    confirms: [...turn.confirms, { id: event.id, confirm: event.confirm }],
+                  },
+              )
               break
             case 'delta':
               setLive((turn) => turn && { ...turn, position: null, text: turn.text + event.text })
