@@ -1,0 +1,12 @@
+{
+  "db_name": "SQLite",
+  "query": "DELETE FROM oauth_clients\n           WHERE last_used_at < ?\n             AND NOT EXISTS (SELECT 1 FROM api_tokens t WHERE t.client_id = oauth_clients.id)",
+  "describe": {
+    "columns": [],
+    "parameters": {
+      "Right": 1
+    },
+    "nullable": []
+  },
+  "hash": "72c64f60daa3b3fc060ea06ba5f21d68d5ddfcce6593fa053e09e667ba9fa759"
+}

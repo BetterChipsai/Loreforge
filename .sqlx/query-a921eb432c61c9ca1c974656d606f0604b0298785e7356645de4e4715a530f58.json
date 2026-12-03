@@ -1,0 +1,12 @@
+{
+  "db_name": "SQLite",
+  "query": "DELETE FROM api_tokens WHERE id = (\n               SELECT id FROM api_tokens WHERE user_id = ? AND client_id IS NOT NULL\n               ORDER BY COALESCE(last_used_at, created_at), created_at, id LIMIT 1)",
+  "describe": {
+    "columns": [],
+    "parameters": {
+      "Right": 1
+    },
+    "nullable": []
+  },
+  "hash": "a921eb432c61c9ca1c974656d606f0604b0298785e7356645de4e4715a530f58"
+}

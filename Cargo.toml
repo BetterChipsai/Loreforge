@@ -58,6 +58,7 @@ fast_image_resize = { version = "6.1.0", features = ["image"] }
 
 similar = "3.2.0"
 deunicode = "1.6.2"
+unicode-normalization = "0.1.25"
 serde_path_to_error = "0.1.20"
 
 proptest = "1.11.0"

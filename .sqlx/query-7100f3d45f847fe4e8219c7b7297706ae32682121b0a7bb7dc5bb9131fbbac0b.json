@@ -1,0 +1,12 @@
+{
+  "db_name": "SQLite",
+  "query": "DELETE FROM api_tokens WHERE expires_at <= ? AND client_id IS NULL",
+  "describe": {
+    "columns": [],
+    "parameters": {
+      "Right": 1
+    },
+    "nullable": []
+  },
+  "hash": "7100f3d45f847fe4e8219c7b7297706ae32682121b0a7bb7dc5bb9131fbbac0b"
+}

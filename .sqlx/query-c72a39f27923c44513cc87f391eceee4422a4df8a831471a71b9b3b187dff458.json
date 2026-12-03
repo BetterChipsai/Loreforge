@@ -1,6 +1,6 @@
 {
   "db_name": "SQLite",
-  "query": "SELECT id AS \"id: Uuid\", user_id AS \"user_id: Uuid\", name, scopes, tool_set,\n                  created_at, expires_at, last_used_at\n           FROM api_tokens WHERE user_id = ?\n           ORDER BY created_at DESC, id DESC",
+  "query": "SELECT t.id AS \"id: Uuid\", t.user_id AS \"user_id: Uuid\", t.name, t.scopes, t.tool_set,\n                  t.created_at, t.expires_at, t.last_used_at, t.client_id AS \"client_id: Uuid\",\n                  t.grant_expires_at, c.redirect_uris AS \"redirect_uris?\"\n           FROM api_tokens t LEFT JOIN oauth_clients c ON c.id = t.client_id\n           WHERE t.user_id = ?\n           ORDER BY t.created_at DESC, t.id DESC",
   "describe": {
     "columns": [
       {
@@ -90,6 +90,39 @@
             "name": "last_used_at"
           }
         }
+      },
+      {
+        "name": "client_id: Uuid",
+        "ordinal": 8,
+        "type_info": "Blob",
+        "origin": {
+          "Table": {
+            "table": "api_tokens",
+            "name": "client_id"
+          }
+        }
+      },
+      {
+        "name": "grant_expires_at",
+        "ordinal": 9,
+        "type_info": "Integer",
+        "origin": {
+          "Table": {
+            "table": "api_tokens",
+            "name": "grant_expires_at"
+          }
+        }
+      },
+      {
+        "name": "redirect_uris?",
+        "ordinal": 10,
+        "type_info": "Text",
+        "origin": {
+          "Table": {
+            "table": "oauth_clients",
+            "name": "redirect_uris"
+          }
+        }
       }
     ],
     "parameters": {
@@ -103,8 +136,11 @@
       false,
       false,
       false,
+      true,
+      true,
+      true,
       true
     ]
   },
-  "hash": "f9e518946fa4de42971bc442add1217154fe3702f28a8a03245f1ebb61642999"
+  "hash": "c72a39f27923c44513cc87f391eceee4422a4df8a831471a71b9b3b187dff458"
 }

@@ -25,6 +25,7 @@ const fail = (code: string) => ({
 const token = (over: Partial<AgentToken>): AgentToken => ({
   id: '0190c0de-0000-7000-8000-000000000001',
   name: 'Laptop',
+  kind: 'token',
   scopes: ['read'],
   toolSet: 'full',
   createdAt: '2026-11-01T10:00:00Z',

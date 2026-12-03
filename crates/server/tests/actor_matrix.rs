@@ -42,6 +42,8 @@ const OPERATIONS: &[(&str, Access)] = &[
     ("listAgentTokens", Access::Authenticated),
     ("createAgentToken", Access::Authenticated),
     ("revokeAgentToken", Access::Authenticated),
+    ("previewOAuthConsent", Access::Authenticated),
+    ("decideOAuthConsent", Access::Authenticated),
     ("getChatStatus", Access::Authenticated),
     ("listConversations", Access::Authenticated),
     ("createConversation", Access::Authenticated),

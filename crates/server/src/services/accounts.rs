@@ -121,7 +121,8 @@ pub async fn begin_agent_write(
     if !modules::agent_access_enabled(&mut *tx).await? {
         return Ok(None);
     }
-    let Some(live) = api_tokens::find_live_by_id(&mut *tx, actor.token_id, now_ms()).await? else {
+    let Some(live) = api_tokens::find_live_by_id(&mut *tx, actor.token_id, state.clock.now_ms()).await?
+    else {
         return Ok(None);
     };
     let scopes = AgentScopes::from_stored(&live.scopes);

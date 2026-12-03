@@ -11,6 +11,7 @@ pub mod canary_mcp;
 pub mod canary_sheets;
 pub mod chat;
 pub mod mcp;
+pub mod oauth;
 pub mod process;
 
 use std::collections::HashMap;
@@ -62,6 +63,11 @@ impl Default for Options<'_> {
 impl TestApp {
     pub async fn new() -> Self {
         Self::with_options(Options::default()).await
+    }
+
+    /// An app whose `PUBLIC_URL` is `url` (for the https and non-loopback variants).
+    pub async fn with_public_url(url: &str) -> Self {
+        Self::with_env(&[("PUBLIC_URL", url)]).await
     }
 
     pub async fn with_env(env: &[(&str, &str)]) -> Self {
@@ -123,7 +129,7 @@ impl TestApp {
         let mut builder = Request::builder()
             .method(method.clone())
             .uri(uri)
-            .header("origin", ORIGIN);
+            .header("origin", self.state.config.public_origin.as_str());
         if let Some(cookie) = cookie {
             builder = builder.header("cookie", cookie);
         }
@@ -368,7 +374,15 @@ pub struct World {
 
 impl World {
     pub async fn new() -> Self {
-        let app = TestApp::new().await;
+        Self::on(TestApp::new().await).await
+    }
+
+    /// A world on an app with the given `PUBLIC_URL`.
+    pub async fn with_public_url(url: &str) -> Self {
+        Self::on(TestApp::with_public_url(url).await).await
+    }
+
+    async fn on(app: TestApp) -> Self {
         let dm = app.setup_dm("gamemaster").await;
         let a = app.invite_player(&dm, "player-a", "Player A").await;
         let b = app.invite_player(&dm, "player-b", "Player B").await;

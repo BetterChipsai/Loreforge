@@ -6037,6 +6037,242 @@
         ]
       }
     },
+    "/api/v1/oauth/consent/decision": {
+      "post": {
+        "tags": [
+          "oauth"
+        ],
+        "summary": "Approves or denies an authorization request and returns where to send the person.",
+        "operationId": "decideOAuthConsent",
+        "parameters": [
+          {
+            "name": "X-View-As",
+            "in": "header",
+            "description": "DMs only: the id of an active player to view the wiki as. Requests become read-only, except for the DM's own assistant chat (conversations, messages, stop and delete).",
+            "required": false,
+            "schema": {
+              "type": "string",
+              "format": "uuid"
+            }
+          }
+        ],
+        "requestBody": {
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/OAuthConsentDecisionRequest"
+              }
+            }
+          },
+          "required": true
+        },
+        "responses": {
+          "200": {
+            "description": "The app's redirect URI carrying the code (approved) or access_denied.",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/OAuthConsentDecisionView"
+                }
+              }
+            }
+          },
+          "400": {
+            "description": "The request is not valid. Also: `X-View-As` was sent by someone who isn't a DM, or doesn't name an active player.",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorEnvelope"
+                }
+              }
+            }
+          },
+          "401": {
+            "description": "Not signed in.",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorEnvelope"
+                }
+              }
+            }
+          },
+          "403": {
+            "description": "The request did not come from this site (its Origin doesn't match PUBLIC_URL), or a DM viewing as a player tried to change something (view-as is read-only).",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorEnvelope"
+                }
+              }
+            }
+          },
+          "409": {
+            "description": "OAuth is off, or the person already holds 20 connected apps.",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorEnvelope"
+                }
+              }
+            }
+          },
+          "413": {
+            "description": "The request body is too large.",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorEnvelope"
+                }
+              }
+            }
+          },
+          "415": {
+            "description": "The request body is not JSON.",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorEnvelope"
+                }
+              }
+            }
+          },
+          "422": {
+            "description": "A player asked to grant write or publish.",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorEnvelope"
+                }
+              }
+            }
+          }
+        },
+        "security": [
+          {
+            "session": []
+          }
+        ]
+      }
+    },
+    "/api/v1/oauth/consent/preview": {
+      "post": {
+        "tags": [
+          "oauth"
+        ],
+        "summary": "Checks an authorization request and describes what the consent screen shows.",
+        "operationId": "previewOAuthConsent",
+        "parameters": [
+          {
+            "name": "X-View-As",
+            "in": "header",
+            "description": "DMs only: the id of an active player to view the wiki as. Requests become read-only, except for the DM's own assistant chat (conversations, messages, stop and delete).",
+            "required": false,
+            "schema": {
+              "type": "string",
+              "format": "uuid"
+            }
+          }
+        ],
+        "requestBody": {
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/OAuthConsentPreviewRequest"
+              }
+            }
+          },
+          "required": true
+        },
+        "responses": {
+          "200": {
+            "description": "Ready to decide, or rejected with the error to hand back to the app.",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/OAuthConsentPreview"
+                }
+              }
+            }
+          },
+          "400": {
+            "description": "The client or redirect URI is not valid. Nothing is redirected. Also: `X-View-As` was sent by someone who isn't a DM, or doesn't name an active player.",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorEnvelope"
+                }
+              }
+            }
+          },
+          "401": {
+            "description": "Not signed in.",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorEnvelope"
+                }
+              }
+            }
+          },
+          "403": {
+            "description": "The request did not come from this site (its Origin doesn't match PUBLIC_URL), or a DM viewing as a player tried to change something (view-as is read-only).",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorEnvelope"
+                }
+              }
+            }
+          },
+          "409": {
+            "description": "OAuth is off (agent access switched off, or the site is not on HTTPS), or the person already holds 20 connected apps.",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorEnvelope"
+                }
+              }
+            }
+          },
+          "413": {
+            "description": "The request body is too large.",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorEnvelope"
+                }
+              }
+            }
+          },
+          "415": {
+            "description": "The request body is not JSON.",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorEnvelope"
+                }
+              }
+            }
+          },
+          "422": {
+            "description": "A field is missing, has the wrong type, or is invalid.",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorEnvelope"
+                }
+              }
+            }
+          }
+        },
+        "security": [
+          {
+            "session": []
+          }
+        ]
+      }
+    },
     "/api/v1/pages": {
       "post": {
         "tags": [
@@ -11118,6 +11354,14 @@
           "publish"
         ]
       },
+      "AgentTokenKind": {
+        "type": "string",
+        "description": "What a listed credential is: a token the person pasted into an agent, or an app they connected\nthrough OAuth (ADR-151).",
+        "enum": [
+          "token",
+          "oauth"
+        ]
+      },
       "AgentTokenListView": {
         "type": "object",
         "description": "The viewer's own tokens and whether agent access is switched on.",
@@ -11164,6 +11408,7 @@
         "required": [
           "id",
           "name",
+          "kind",
           "scopes",
           "toolSet",
           "createdAt",
@@ -11176,7 +11421,18 @@
             "format": "uuid"
           },
           "name": {
-            "type": "string"
+            "type": "string",
+            "description": "A token's label, or a connected app's name."
+          },
+          "kind": {
+            "$ref": "#/components/schemas/AgentTokenKind"
+          },
+          "redirectHost": {
+            "type": [
+              "string",
+              "null"
+            ],
+            "description": "The host an OAuth app returns to (connected apps only)."
           },
           "scopes": {
             "type": "array",
@@ -13145,6 +13401,9 @@
               "ambiguous_audience_name",
               "agent_access_disabled",
               "agent_token_limit",
+              "oauth_request_invalid",
+              "oauth_unavailable",
+              "oauth_grant_limit",
               "invalid_title",
               "invalid_summary",
               "invalid_tag",
@@ -14575,6 +14834,219 @@
                 "description": "Present exactly for the role `action`."
               }
             ]
+          }
+        }
+      },
+      "OAuthConsentDecisionRequest": {
+        "type": "object",
+        "required": [
+          "query",
+          "decision"
+        ],
+        "properties": {
+          "query": {
+            "type": "string",
+            "description": "The raw query string of the `/oauth/authorize` page, as in the preview."
+          },
+          "decision": {
+            "$ref": "#/components/schemas/OAuthDecision"
+          },
+          "scopes": {
+            "type": "array",
+            "items": {
+              "$ref": "#/components/schemas/AgentScope"
+            },
+            "description": "What the person grants when approving. `read` is always included and `publish` includes\n`write`; players can grant only `read`."
+          }
+        },
+        "additionalProperties": false
+      },
+      "OAuthConsentDecisionView": {
+        "type": "object",
+        "description": "Where to send the person after they decided.",
+        "required": [
+          "redirectUrl"
+        ],
+        "properties": {
+          "redirectUrl": {
+            "type": "string"
+          }
+        }
+      },
+      "OAuthConsentPreview": {
+        "oneOf": [
+          {
+            "allOf": [
+              {
+                "$ref": "#/components/schemas/OAuthConsentReady"
+              },
+              {
+                "type": "object",
+                "required": [
+                  "status"
+                ],
+                "properties": {
+                  "status": {
+                    "type": "string",
+                    "enum": [
+                      "ready"
+                    ]
+                  }
+                }
+              }
+            ]
+          },
+          {
+            "allOf": [
+              {
+                "$ref": "#/components/schemas/OAuthConsentRejected"
+              },
+              {
+                "type": "object",
+                "required": [
+                  "status"
+                ],
+                "properties": {
+                  "status": {
+                    "type": "string",
+                    "enum": [
+                      "rejected"
+                    ]
+                  }
+                }
+              }
+            ]
+          }
+        ],
+        "description": "The outcome of checking an authorization request."
+      },
+      "OAuthConsentPreviewRequest": {
+        "type": "object",
+        "required": [
+          "query"
+        ],
+        "properties": {
+          "query": {
+            "type": "string",
+            "description": "The raw query string of the `/oauth/authorize` page, without the leading `?`."
+          }
+        },
+        "additionalProperties": false
+      },
+      "OAuthConsentReady": {
+        "type": "object",
+        "description": "A valid authorization request, ready for the person to decide.",
+        "required": [
+          "clientName",
+          "redirectUri",
+          "redirectHost",
+          "redirectIsLoopback",
+          "resource",
+          "signedInAs",
+          "requestedScopes",
+          "allowedScopes",
+          "defaultScopes",
+          "grantDays"
+        ],
+        "properties": {
+          "clientName": {
+            "type": "string",
+            "description": "The name the app gave itself. Untrusted text."
+          },
+          "redirectUri": {
+            "type": "string",
+            "description": "Where the person is sent afterwards (display only)."
+          },
+          "redirectHost": {
+            "type": "string"
+          },
+          "redirectIsLoopback": {
+            "type": "boolean"
+          },
+          "resource": {
+            "type": "string"
+          },
+          "signedInAs": {
+            "$ref": "#/components/schemas/OAuthSignedInAs"
+          },
+          "requestedScopes": {
+            "type": "array",
+            "items": {
+              "$ref": "#/components/schemas/AgentScope"
+            },
+            "description": "What the app asked for, limited to known scopes. Only a hint."
+          },
+          "allowedScopes": {
+            "type": "array",
+            "items": {
+              "$ref": "#/components/schemas/AgentScope"
+            },
+            "description": "What this person may grant."
+          },
+          "defaultScopes": {
+            "type": "array",
+            "items": {
+              "$ref": "#/components/schemas/AgentScope"
+            },
+            "description": "What is ticked to begin with."
+          },
+          "grantDays": {
+            "type": "integer",
+            "format": "int32",
+            "minimum": 0
+          }
+        }
+      },
+      "OAuthConsentRejected": {
+        "type": "object",
+        "description": "A request whose client and redirect URI are valid but whose other parameters are not. The\nperson is told and may go back to the app, which is sent the error.",
+        "required": [
+          "error",
+          "clientName",
+          "redirectHost",
+          "redirectUrl"
+        ],
+        "properties": {
+          "error": {
+            "type": "string",
+            "description": "`invalid_request`, `unsupported_response_type`, `invalid_scope` or `invalid_target`."
+          },
+          "clientName": {
+            "type": "string"
+          },
+          "redirectHost": {
+            "type": "string"
+          },
+          "redirectUrl": {
+            "type": "string",
+            "description": "The registered redirect carrying the error, `state` and `iss`."
+          }
+        }
+      },
+      "OAuthDecision": {
+        "type": "string",
+        "enum": [
+          "approve",
+          "deny"
+        ]
+      },
+      "OAuthSignedInAs": {
+        "type": "object",
+        "description": "Who is connecting an app.",
+        "required": [
+          "username",
+          "displayName",
+          "role"
+        ],
+        "properties": {
+          "username": {
+            "type": "string"
+          },
+          "displayName": {
+            "type": "string"
+          },
+          "role": {
+            "$ref": "#/components/schemas/Role"
           }
         }
       },
@@ -19013,6 +19485,10 @@
     {
       "name": "agents",
       "description": "AI agent tokens and the agent-access switch."
+    },
+    {
+      "name": "oauth",
+      "description": "The consent screen of OAuth connections for /mcp (ADR-151)."
     },
     {
       "name": "admin",

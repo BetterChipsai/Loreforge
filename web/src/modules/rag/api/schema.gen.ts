@@ -939,6 +939,40 @@ export interface paths {
         patch: operations["updatePins"];
         trace?: never;
     };
+    "/api/v1/oauth/consent/decision": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get?: never;
+        put?: never;
+        /** Approves or denies an authorization request and returns where to send the person. */
+        post: operations["decideOAuthConsent"];
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/api/v1/oauth/consent/preview": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get?: never;
+        put?: never;
+        /** Checks an authorization request and describes what the consent screen shows. */
+        post: operations["previewOAuthConsent"];
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
     "/api/v1/pages": {
         parameters: {
             query?: never;
@@ -1697,6 +1731,12 @@ export interface components {
          * @enum {string}
          */
         AgentScope: "read" | "write" | "publish";
+        /**
+         * @description What a listed credential is: a token the person pasted into an agent, or an app they connected
+         *     through OAuth (ADR-151).
+         * @enum {string}
+         */
+        AgentTokenKind: "token" | "oauth";
         /** @description The viewer's own tokens and whether agent access is switched on. */
         AgentTokenListView: {
             enabled: boolean;
@@ -1713,7 +1753,11 @@ export interface components {
         AgentTokenView: {
             /** Format: uuid */
             id: string;
+            /** @description A token's label, or a connected app's name. */
             name: string;
+            kind: components["schemas"]["AgentTokenKind"];
+            /** @description The host an OAuth app returns to (connected apps only). */
+            redirectHost?: string | null;
             scopes: string[];
             toolSet: components["schemas"]["AgentToolSet"];
             /** Format: date-time */
@@ -2314,7 +2358,7 @@ export interface components {
              * @description Stable machine-readable code, e.g. `not_found`. Clients localize by code.
              * @enum {string}
              */
-            code: "not_found" | "method_not_allowed" | "unauthenticated" | "forbidden" | "csrf_rejected" | "invalid_credentials" | "rate_limited" | "busy" | "internal" | "unavailable" | "unsupported_media_type" | "invalid_json" | "invalid_body" | "payload_too_large" | "invalid_username" | "invalid_display_name" | "invalid_password" | "invalid_setup_token" | "already_set_up" | "username_taken" | "wrong_password" | "last_dm" | "user_inactive" | "reset_invalid" | "invite_invalid" | "invalid_token_name" | "invalid_token_expiry" | "invalid_token_scope" | "needs_publish_scope" | "unknown_audience_name" | "ambiguous_audience_name" | "agent_access_disabled" | "agent_token_limit" | "invalid_title" | "invalid_summary" | "invalid_tag" | "invalid_universe_name" | "rich_text_invalid" | "rich_text_unsafe_link" | "rich_text_too_large" | "version_conflict" | "invalid_parent" | "invalid_universe" | "invalid_home_page" | "unknown_player" | "universe_not_empty" | "restore_widens" | "tag_exists" | "invalid_query" | "invalid_sheet" | "invalid_text" | "invalid_number" | "unknown_option" | "invalid_list" | "invalid_date" | "invalid_relation_page" | "relation_to_self" | "relation_source_kind" | "relation_target_kind" | "relation_target_rule" | "relation_cardinality" | "relation_exists" | "invalid_relation_label" | "invalid_descriptor" | "invalid_attitude" | "invalid_note" | "invalid_image" | "unknown_asset" | "invalid_upload" | "upload_too_large" | "unsupported_image" | "image_too_large" | "image_needs_too_much_memory" | "invalid_map_name" | "invalid_pin_label" | "invalid_base_label" | "invalid_position" | "invalid_opacity" | "invalid_scale" | "invalid_view" | "invalid_shape" | "invalid_depicts" | "invalid_floor" | "invalid_group" | "invalid_link" | "invalid_order" | "invalid_pin_selection" | "invalid_area_selection" | "map_has_no_image" | "unknown_map" | "map_image_too_large" | "map_image_interrupted" | "download_in_progress" | "update_checks_off" | "update_unverified" | "update_not_supported" | "update_in_progress" | "update_stale" | "update_restart_needed" | "update_needs_image" | "update_no_space" | "view_as_not_allowed" | "view_as_invalid" | "view_as_read_only" | "chat_unavailable" | "chat_turn_in_progress" | "chat_message_too_long" | "chat_timeout" | "chat_model_failed" | "chat_action_not_pending" | "chat_action_expired";
+            code: "not_found" | "method_not_allowed" | "unauthenticated" | "forbidden" | "csrf_rejected" | "invalid_credentials" | "rate_limited" | "busy" | "internal" | "unavailable" | "unsupported_media_type" | "invalid_json" | "invalid_body" | "payload_too_large" | "invalid_username" | "invalid_display_name" | "invalid_password" | "invalid_setup_token" | "already_set_up" | "username_taken" | "wrong_password" | "last_dm" | "user_inactive" | "reset_invalid" | "invite_invalid" | "invalid_token_name" | "invalid_token_expiry" | "invalid_token_scope" | "needs_publish_scope" | "unknown_audience_name" | "ambiguous_audience_name" | "agent_access_disabled" | "agent_token_limit" | "oauth_request_invalid" | "oauth_unavailable" | "oauth_grant_limit" | "invalid_title" | "invalid_summary" | "invalid_tag" | "invalid_universe_name" | "rich_text_invalid" | "rich_text_unsafe_link" | "rich_text_too_large" | "version_conflict" | "invalid_parent" | "invalid_universe" | "invalid_home_page" | "unknown_player" | "universe_not_empty" | "restore_widens" | "tag_exists" | "invalid_query" | "invalid_sheet" | "invalid_text" | "invalid_number" | "unknown_option" | "invalid_list" | "invalid_date" | "invalid_relation_page" | "relation_to_self" | "relation_source_kind" | "relation_target_kind" | "relation_target_rule" | "relation_cardinality" | "relation_exists" | "invalid_relation_label" | "invalid_descriptor" | "invalid_attitude" | "invalid_note" | "invalid_image" | "unknown_asset" | "invalid_upload" | "upload_too_large" | "unsupported_image" | "image_too_large" | "image_needs_too_much_memory" | "invalid_map_name" | "invalid_pin_label" | "invalid_base_label" | "invalid_position" | "invalid_opacity" | "invalid_scale" | "invalid_view" | "invalid_shape" | "invalid_depicts" | "invalid_floor" | "invalid_group" | "invalid_link" | "invalid_order" | "invalid_pin_selection" | "invalid_area_selection" | "map_has_no_image" | "unknown_map" | "map_image_too_large" | "map_image_interrupted" | "download_in_progress" | "update_checks_off" | "update_unverified" | "update_not_supported" | "update_in_progress" | "update_stale" | "update_restart_needed" | "update_needs_image" | "update_no_space" | "view_as_not_allowed" | "view_as_invalid" | "view_as_read_only" | "chat_unavailable" | "chat_turn_in_progress" | "chat_message_too_long" | "chat_timeout" | "chat_model_failed" | "chat_action_not_pending" | "chat_action_expired";
             /** @description Short English description. Never contains internals. */
             message: string;
             /** @description For validation errors: the request field at fault (camelCase). */
@@ -2810,6 +2854,71 @@ export interface components {
             createdAt: number;
             step?: null | components["schemas"]["StepView"];
             confirm?: null | components["schemas"]["ConfirmView"];
+        };
+        OAuthConsentDecisionRequest: {
+            /** @description The raw query string of the `/oauth/authorize` page, as in the preview. */
+            query: string;
+            decision: components["schemas"]["OAuthDecision"];
+            /**
+             * @description What the person grants when approving. `read` is always included and `publish` includes
+             *     `write`; players can grant only `read`.
+             */
+            scopes?: components["schemas"]["AgentScope"][];
+        };
+        /** @description Where to send the person after they decided. */
+        OAuthConsentDecisionView: {
+            redirectUrl: string;
+        };
+        /** @description The outcome of checking an authorization request. */
+        OAuthConsentPreview: (components["schemas"]["OAuthConsentReady"] & {
+            /** @enum {string} */
+            status: "ready";
+        }) | (components["schemas"]["OAuthConsentRejected"] & {
+            /** @enum {string} */
+            status: "rejected";
+        });
+        OAuthConsentPreviewRequest: {
+            /** @description The raw query string of the `/oauth/authorize` page, without the leading `?`. */
+            query: string;
+        };
+        /** @description A valid authorization request, ready for the person to decide. */
+        OAuthConsentReady: {
+            /** @description The name the app gave itself. Untrusted text. */
+            clientName: string;
+            /** @description Where the person is sent afterwards (display only). */
+            redirectUri: string;
+            redirectHost: string;
+            redirectIsLoopback: boolean;
+            resource: string;
+            signedInAs: components["schemas"]["OAuthSignedInAs"];
+            /** @description What the app asked for, limited to known scopes. Only a hint. */
+            requestedScopes: components["schemas"]["AgentScope"][];
+            /** @description What this person may grant. */
+            allowedScopes: components["schemas"]["AgentScope"][];
+            /** @description What is ticked to begin with. */
+            defaultScopes: components["schemas"]["AgentScope"][];
+            /** Format: int32 */
+            grantDays: number;
+        };
+        /**
+         * @description A request whose client and redirect URI are valid but whose other parameters are not. The
+         *     person is told and may go back to the app, which is sent the error.
+         */
+        OAuthConsentRejected: {
+            /** @description `invalid_request`, `unsupported_response_type`, `invalid_scope` or `invalid_target`. */
+            error: string;
+            clientName: string;
+            redirectHost: string;
+            /** @description The registered redirect carrying the error, `state` and `iss`. */
+            redirectUrl: string;
+        };
+        /** @enum {string} */
+        OAuthDecision: "approve" | "deny";
+        /** @description Who is connecting an app. */
+        OAuthSignedInAs: {
+            username: string;
+            displayName: string;
+            role: components["schemas"]["Role"];
         };
         OrderRequest: {
             /** @description Every layer (or group) of the map, in the new order. */
@@ -8584,6 +8693,186 @@ export interface operations {
             };
             /** @description No such map, or a pin that isn't on it. */
             404: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorEnvelope"];
+                };
+            };
+            /** @description The request body is too large. */
+            413: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorEnvelope"];
+                };
+            };
+            /** @description The request body is not JSON. */
+            415: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorEnvelope"];
+                };
+            };
+            /** @description A field is missing, has the wrong type, or is invalid. */
+            422: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorEnvelope"];
+                };
+            };
+        };
+    };
+    decideOAuthConsent: {
+        parameters: {
+            query?: never;
+            header?: {
+                /** @description DMs only: the id of an active player to view the wiki as. Requests become read-only, except for the DM's own assistant chat (conversations, messages, stop and delete). */
+                "X-View-As"?: string;
+            };
+            path?: never;
+            cookie?: never;
+        };
+        requestBody: {
+            content: {
+                "application/json": components["schemas"]["OAuthConsentDecisionRequest"];
+            };
+        };
+        responses: {
+            /** @description The app's redirect URI carrying the code (approved) or access_denied. */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["OAuthConsentDecisionView"];
+                };
+            };
+            /** @description The request is not valid. Also: `X-View-As` was sent by someone who isn't a DM, or doesn't name an active player. */
+            400: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorEnvelope"];
+                };
+            };
+            /** @description Not signed in. */
+            401: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorEnvelope"];
+                };
+            };
+            /** @description The request did not come from this site (its Origin doesn't match PUBLIC_URL), or a DM viewing as a player tried to change something (view-as is read-only). */
+            403: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorEnvelope"];
+                };
+            };
+            /** @description OAuth is off, or the person already holds 20 connected apps. */
+            409: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorEnvelope"];
+                };
+            };
+            /** @description The request body is too large. */
+            413: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorEnvelope"];
+                };
+            };
+            /** @description The request body is not JSON. */
+            415: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorEnvelope"];
+                };
+            };
+            /** @description A player asked to grant write or publish. */
+            422: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorEnvelope"];
+                };
+            };
+        };
+    };
+    previewOAuthConsent: {
+        parameters: {
+            query?: never;
+            header?: {
+                /** @description DMs only: the id of an active player to view the wiki as. Requests become read-only, except for the DM's own assistant chat (conversations, messages, stop and delete). */
+                "X-View-As"?: string;
+            };
+            path?: never;
+            cookie?: never;
+        };
+        requestBody: {
+            content: {
+                "application/json": components["schemas"]["OAuthConsentPreviewRequest"];
+            };
+        };
+        responses: {
+            /** @description Ready to decide, or rejected with the error to hand back to the app. */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["OAuthConsentPreview"];
+                };
+            };
+            /** @description The client or redirect URI is not valid. Nothing is redirected. Also: `X-View-As` was sent by someone who isn't a DM, or doesn't name an active player. */
+            400: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorEnvelope"];
+                };
+            };
+            /** @description Not signed in. */
+            401: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorEnvelope"];
+                };
+            };
+            /** @description The request did not come from this site (its Origin doesn't match PUBLIC_URL), or a DM viewing as a player tried to change something (view-as is read-only). */
+            403: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorEnvelope"];
+                };
+            };
+            /** @description OAuth is off (agent access switched off, or the site is not on HTTPS), or the person already holds 20 connected apps. */
+            409: {
                 headers: {
                     [name: string]: unknown;
                 };

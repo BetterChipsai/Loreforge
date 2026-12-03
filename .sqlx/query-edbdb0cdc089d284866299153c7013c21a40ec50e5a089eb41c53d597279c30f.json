@@ -1,0 +1,12 @@
+{
+  "db_name": "SQLite",
+  "query": "UPDATE oauth_codes SET used_at = ? WHERE code_hash = ?",
+  "describe": {
+    "columns": [],
+    "parameters": {
+      "Right": 2
+    },
+    "nullable": []
+  },
+  "hash": "edbdb0cdc089d284866299153c7013c21a40ec50e5a089eb41c53d597279c30f"
+}

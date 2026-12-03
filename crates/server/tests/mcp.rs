@@ -164,16 +164,37 @@ async fn every_failed_sign_in_gets_the_same_401() {
     for (name, request) in cases {
         let response = w.app().send(request).await;
         assert_eq!(response.status(), StatusCode::UNAUTHORIZED, "{name}");
+        // OAuth is on here (loopback PUBLIC_URL, ADR-151): the challenge points at the metadata,
+        // and says `invalid_token` only when a bearer credential was presented and failed.
+        let base = "Bearer realm=\"Loreforge\", resource_metadata=\"http://localhost:8080/.well-known/oauth-protected-resource/mcp\"";
+        let expected = if matches!(name, "none" | "session cookie only" | "wrong scheme") {
+            base.to_owned()
+        } else {
+            format!("{base}, error=\"invalid_token\"")
+        };
         assert_eq!(
             header(&response, "www-authenticate"),
-            Some("Bearer realm=\"Loreforge\""),
+            Some(expected.as_str()),
             "{name}"
         );
         assert_eq!(header(&response, "cache-control"), Some("no-store"), "{name}");
         seen.push((name, response_bytes(response).await));
     }
+    // Everything but the challenge's `error` attribute is the same for every failure.
+    let strip = |(status, headers, body): &(StatusCode, Vec<(String, String)>, Vec<u8>)| {
+        let headers: Vec<(String, String)> = headers
+            .iter()
+            .filter(|(name, _)| name != "www-authenticate")
+            .cloned()
+            .collect();
+        (*status, headers, body.clone())
+    };
     for (name, one) in &seen[1..] {
-        assert_eq!(*one, seen[0].1, "{name} differs from a missing token");
+        assert_eq!(
+            strip(one),
+            strip(&seen[0].1),
+            "{name} differs from a missing token"
+        );
     }
     let json: Value = serde_json::from_slice(&seen[0].1.2).unwrap();
     assert_eq!(json["error"]["code"], "unauthenticated");
@@ -874,7 +895,16 @@ async fn a_revoked_token_stops_working() {
     let after = response_bytes(w.app().send(request(Some(&w.a), &body)).await).await;
     let missing = response_bytes(w.app().send(request(None, &body)).await).await;
     assert_eq!(after.0, StatusCode::UNAUTHORIZED);
-    assert_eq!(after, missing);
+    // The same, but for the challenge's `error` attribute (OAuth is on here, ADR-151).
+    let without_challenge = |(status, headers, body): &(StatusCode, Vec<(String, String)>, Vec<u8>)| {
+        let headers: Vec<_> = headers
+            .iter()
+            .filter(|(name, _)| name != "www-authenticate")
+            .cloned()
+            .collect();
+        (*status, headers, body.clone())
+    };
+    assert_eq!(without_challenge(&after), without_challenge(&missing));
 }
 
 // ---- a real client ---------------------------------------------------------------------------

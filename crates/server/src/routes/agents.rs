@@ -66,6 +66,22 @@ fn scope_refused() -> ApiError {
     )
 }
 
+/// What a row says about OAuth: the end of the grant and the host its client returns to.
+struct GrantInfo {
+    client_id: Option<Uuid>,
+    grant_expires_at: Option<i64>,
+    redirect_uris: Option<String>,
+}
+
+/// The host of the first registered redirect URI.
+fn first_redirect_host(redirect_uris: Option<&str>) -> String {
+    redirect_uris
+        .and_then(|json| serde_json::from_str::<Vec<String>>(json).ok())
+        .and_then(|uris| uris.first().and_then(|uri| url::Url::parse(uri).ok()))
+        .map(|url| loreforge_domain::oauth::redirect_host(&url))
+        .unwrap_or_default()
+}
+
 #[allow(clippy::too_many_arguments)]
 fn record(
     id: Uuid,
@@ -76,7 +92,13 @@ fn record(
     created_at: i64,
     expires_at: i64,
     last_used_at: Option<i64>,
+    grant: GrantInfo,
 ) -> Result<AgentTokenRecord, ApiError> {
+    // A grant lasts until its refresh horizon; its access token only lives an hour.
+    let (expires_at, oauth_redirect_host) = match (grant.client_id, grant.grant_expires_at) {
+        (Some(_), Some(until)) => (until, Some(first_redirect_host(grant.redirect_uris.as_deref()))),
+        _ => (expires_at, None),
+    };
     Ok(AgentTokenRecord {
         id,
         user_id,
@@ -87,6 +109,7 @@ fn record(
         created_at: datetime(created_at),
         expires_at: datetime(expires_at),
         last_used_at: last_used_at.map(datetime),
+        oauth_redirect_host,
     })
 }
 
@@ -100,6 +123,11 @@ fn own_record(row: TokenRow) -> Result<AgentTokenRecord, ApiError> {
         row.created_at,
         row.expires_at,
         row.last_used_at,
+        GrantInfo {
+            client_id: row.client_id,
+            grant_expires_at: row.grant_expires_at,
+            redirect_uris: row.redirect_uris,
+        },
     )
 }
 
@@ -114,6 +142,11 @@ fn admin_record(row: AdminTokenRow) -> Result<AdminAgentTokenRecord, ApiError> {
             row.created_at,
             row.expires_at,
             row.last_used_at,
+            GrantInfo {
+                client_id: row.client_id,
+                grant_expires_at: row.grant_expires_at,
+                redirect_uris: row.redirect_uris,
+            },
         )?,
         owner_username: row.owner_username,
         owner_display_name: row.owner_display_name,

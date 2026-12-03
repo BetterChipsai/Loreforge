@@ -1,0 +1,38 @@
+{
+  "db_name": "SQLite",
+  "query": "SELECT id AS \"grant_id: Uuid\", client_id AS \"client_id!: Uuid\"\n           FROM api_tokens WHERE token_hash = ? AND client_id IS NOT NULL",
+  "describe": {
+    "columns": [
+      {
+        "name": "grant_id: Uuid",
+        "ordinal": 0,
+        "type_info": "Blob",
+        "origin": {
+          "Table": {
+            "table": "api_tokens",
+            "name": "id"
+          }
+        }
+      },
+      {
+        "name": "client_id!: Uuid",
+        "ordinal": 1,
+        "type_info": "Blob",
+        "origin": {
+          "Table": {
+            "table": "api_tokens",
+            "name": "client_id"
+          }
+        }
+      }
+    ],
+    "parameters": {
+      "Right": 1
+    },
+    "nullable": [
+      false,
+      true
+    ]
+  },
+  "hash": "80a1976d999a456ce2b54ba788a6977a907178138f2f67b0531b8347c0a298bf"
+}

@@ -5,9 +5,10 @@
 //! The transport runs stateless: every POST is one JSON-RPC exchange answered as plain JSON, so
 //! there are no sessions to hold, GET and DELETE are 405 and nothing streams.
 //!
-//! Authentication is the `Authorization: Bearer lf_…` header and nothing else: the cookie is never
-//! read here and a token is never read anywhere else, so neither can stand in for the other (and
-//! CSRF cannot apply, as no credential is sent by the browser on its own).
+//! Authentication is the `Authorization: Bearer …` header and nothing else (a pasted `lf_` token or
+//! an OAuth `lfo_` access token, ADR-151): the cookie is never read here and a token is never read
+//! anywhere else, so neither can stand in for the other (and CSRF cannot apply, as no credential is
+//! sent by the browser on its own).
 
 use std::sync::Arc;
 use std::time::Duration;
@@ -29,8 +30,7 @@ use super::ApiError;
 use crate::agent::AgentActor;
 use crate::app::AppState;
 use crate::auth::limits::ClientIp;
-use crate::auth::tokens::parse_agent_token;
-use crate::clock::now_ms;
+use crate::auth::tokens::{BearerKind, parse_bearer};
 use crate::mcp::LoreforgeMcp;
 use crate::repo::{api_tokens, modules};
 
@@ -109,22 +109,30 @@ async fn no_store(mut response: Response) -> Response {
     response
 }
 
-/// The `WWW-Authenticate` challenge, naming the product. Identical for every kind of failure.
-fn challenge() -> HeaderValue {
+/// The `WWW-Authenticate` challenge, naming the product. Where OAuth is on (ADR-151) it also
+/// points at the protected-resource metadata, and says `invalid_token` when a bearer credential
+/// was presented and failed. Where it is off the challenge is the plain one, for every failure.
+fn challenge(state: &AppState, failed_credential: bool) -> HeaderValue {
     let realm: String = brand()
         .product_name
         .chars()
         .filter(|c| c.is_ascii_alphanumeric() || *c == ' ' || *c == '-')
         .collect();
-    HeaderValue::from_str(&format!("Bearer realm=\"{realm}\""))
-        .unwrap_or_else(|_| HeaderValue::from_static("Bearer"))
+    let mut value = format!("Bearer realm=\"{realm}\"");
+    if state.config.oauth_transport_ok() {
+        value.push_str(&format!(", resource_metadata=\"{}\"", state.config.prm_url()));
+        if failed_credential {
+            value.push_str(", error=\"invalid_token\"");
+        }
+    }
+    HeaderValue::from_str(&value).unwrap_or_else(|_| HeaderValue::from_static("Bearer"))
 }
 
-fn unauthorized() -> Response {
+fn unauthorized(state: &AppState, failed_credential: bool) -> Response {
     let mut response = ApiError::unauthenticated().into_response();
     response
         .headers_mut()
-        .insert(header::WWW_AUTHENTICATE, challenge());
+        .insert(header::WWW_AUTHENTICATE, challenge(state, failed_credential));
     response
 }
 
@@ -151,14 +159,25 @@ async fn authenticate(
     if !modules::agent_access_enabled(&state.db.reader).await? {
         return Err(ApiError::not_found());
     }
-    let now = now_ms();
-    let token = match bearer(&request).and_then(parse_agent_token) {
-        Some(hash) => api_tokens::find_active(&state.db.reader, &hash, now).await?,
+    let now = state.clock.now_ms();
+    let presented = bearer(&request);
+    let token = match presented.and_then(parse_bearer) {
+        Some((kind, hash)) => api_tokens::find_active(&state.db.reader, &hash, now)
+            .await?
+            // The prefix and the row must agree, and an OAuth token is good only for this
+            // instance's /mcp: otherwise one kind's body would work under the other's prefix.
+            .filter(|token| match kind {
+                BearerKind::Manual => token.client_id.is_none(),
+                BearerKind::OAuth => {
+                    token.client_id.is_some()
+                        && token.resource.as_deref() == Some(state.config.mcp_resource().as_str())
+                }
+            }),
         None => None,
     };
     let Some(token) = token else {
         state.limits.check_agent_failure(ip)?;
-        return Ok(unauthorized());
+        return Ok(unauthorized(&state, presented.is_some()));
     };
     let role =
         Role::parse(&token.role).ok_or_else(|| ApiError::internal("token owner with an unknown role"))?;

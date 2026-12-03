@@ -1,0 +1,38 @@
+{
+  "db_name": "SQLite",
+  "query": "SELECT t.id AS \"grant_id: Uuid\", t.client_id AS \"client_id!: Uuid\"\n           FROM oauth_refresh_tokens r JOIN api_tokens t ON t.id = r.grant_id\n           WHERE r.token_hash = ? AND t.client_id IS NOT NULL",
+  "describe": {
+    "columns": [
+      {
+        "name": "grant_id: Uuid",
+        "ordinal": 0,
+        "type_info": "Blob",
+        "origin": {
+          "Table": {
+            "table": "api_tokens",
+            "name": "id"
+          }
+        }
+      },
+      {
+        "name": "client_id!: Uuid",
+        "ordinal": 1,
+        "type_info": "Blob",
+        "origin": {
+          "Table": {
+            "table": "api_tokens",
+            "name": "client_id"
+          }
+        }
+      }
+    ],
+    "parameters": {
+      "Right": 1
+    },
+    "nullable": [
+      false,
+      true
+    ]
+  },
+  "hash": "af65b67f6e34403c5e0b5b8b67d813715eac551bf00ffb8c1d890b2732df94aa"
+}

@@ -179,6 +179,9 @@ pub struct AgentTokenRecord {
     pub created_at: OffsetDateTime,
     pub expires_at: OffsetDateTime,
     pub last_used_at: Option<OffsetDateTime>,
+    /// `Some(host)` for an OAuth grant (ADR-151): the first redirect host of its client.
+    /// `expires_at` is then the grant's end (its refresh horizon), not the access token's.
+    pub oauth_redirect_host: Option<String>,
 }
 
 /// A token together with its owner, for the DM's admin view.
@@ -189,13 +192,28 @@ pub struct AdminAgentTokenRecord {
     pub owner_display_name: String,
 }
 
+/// What a listed credential is: a token the person pasted into an agent, or an app they connected
+/// through OAuth (ADR-151).
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize)]
+#[cfg_attr(feature = "openapi", derive(utoipa::ToSchema))]
+#[serde(rename_all = "camelCase")]
+pub enum AgentTokenKind {
+    Token,
+    Oauth,
+}
+
 /// One of the viewer's own tokens.
 #[derive(Debug, Clone, Serialize)]
 #[cfg_attr(feature = "openapi", derive(utoipa::ToSchema))]
 #[serde(rename_all = "camelCase")]
 pub struct AgentTokenView {
     pub id: Uuid,
+    /// A token's label, or a connected app's name.
     pub name: String,
+    pub kind: AgentTokenKind,
+    /// The host an OAuth app returns to (connected apps only).
+    #[serde(skip_serializing_if = "Option::is_none")]
+    pub redirect_host: Option<String>,
     pub scopes: Vec<String>,
     pub tool_set: AgentToolSet,
     #[serde(with = "time::serde::rfc3339")]
@@ -259,6 +277,12 @@ fn token_view(record: &AgentTokenRecord, now: OffsetDateTime) -> AgentTokenView 
     AgentTokenView {
         id: record.id,
         name: record.name.clone(),
+        kind: if record.oauth_redirect_host.is_some() {
+            AgentTokenKind::Oauth
+        } else {
+            AgentTokenKind::Token
+        },
+        redirect_host: record.oauth_redirect_host.clone(),
         scopes: record.scopes.clone(),
         tool_set: record.tool_set,
         created_at: record.created_at,
@@ -340,6 +364,7 @@ mod tests {
             created_at: OffsetDateTime::UNIX_EPOCH,
             expires_at,
             last_used_at: None,
+            oauth_redirect_host: None,
         }
     }
 
