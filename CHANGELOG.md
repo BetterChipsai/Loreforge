@@ -24,6 +24,14 @@ line, which the Updates page wraps to its width.
 Update: in-app
 
 ### Added
+- claude.ai and the Claude mobile apps can connect to Loreforge as a custom connector. Loreforge now
+  signs people in for `/mcp` itself (OAuth 2.1): add `https://<your host>/mcp` as a connector, sign in,
+  and approve on a Loreforge screen that names the app and where it returns to. Players grant read
+  only; DMs can also grant write and publish, each ticked on purpose. Connected apps are listed in
+  Account → AI agents, where Revoke ends one. It needs `PUBLIC_URL` on https and AI agent access
+  switched on, and a proxy that forwards `/.well-known/` and `/oauth/` too (the bundled Caddy setup
+  does). Adds migration 0016. The README's "Connect claude.ai" has the steps; it has not yet been
+  tried against a live claude.ai.
 - The assistant can change the wiki for a DM. In their own view, a DM's assistant creates and edits
   pages, tags and relations, places map pins and areas and moves pages to the trash; the history shows
   these as "via Assistant". Nothing it does changes what players see without the DM's click: anything

@@ -107,9 +107,30 @@ claude mcp add --transport http loreforge <PUBLIC_URL>/mcp --header "Authorizati
 
 **Be careful with the content.** What an agent reads goes to the model behind it, so a cloud model receives your campaign text. Use a local model if that matters to you.
 
-**Revoking.** Delete a token in Account → AI agents, and it stops working at once. DMs can revoke anyone's token in Admin → Modules. A token also stops when it expires, when its person is deactivated or demoted, and whenever its person's password is reset or changed. Turning AI agent access off in Admin → Modules stops every token until it is turned on again.
+**Revoking.** Delete a token in Account → AI agents, and it stops working at once (apps connected with OAuth are listed there too, see [Connect claude.ai](#connect-claudeai-and-other-oauth-clients)). DMs can revoke anyone's token in Admin → Modules. A token also stops when it expires, when its person is deactivated or demoted, and whenever its person's password is reset or changed. Turning AI agent access off in Admin → Modules stops every token until it is turned on again.
 
-**Behind a proxy.** Requests to `/mcp` must reach Loreforge. The bundled Caddy setup (`deploy/Caddyfile`) forwards every path to Loreforge, so it needs nothing more. Another proxy needs the same: forward `/mcp` like everything else, don't strip the `Authorization` header, and keep `PUBLIC_URL` equal to the address people use (Loreforge answers only to that host). A token is a bearer secret: anyone who has it reads what its person reads, so serve Loreforge over HTTPS when it is reachable from the internet, and don't paste tokens into chats or commit them to files.
+**Behind a proxy.** Requests to `/mcp` must reach Loreforge. The bundled Caddy setup (`deploy/Caddyfile`) forwards every path to Loreforge, so it needs nothing more. Another proxy needs the same: forward `/mcp` like everything else (and `/.well-known/` and `/oauth/` for claude.ai), don't strip the `Authorization` header, and keep `PUBLIC_URL` equal to the address people use (Loreforge answers only to that host). A token is a bearer secret: anyone who has it reads what its person reads, so serve Loreforge over HTTPS when it is reachable from the internet, and don't paste tokens into chats or commit them to files.
+
+### Connect claude.ai (and other OAuth clients)
+
+claude.ai and the Claude mobile apps connect to custom connectors through OAuth, not a pasted token. Loreforge handles that itself (ADR-151); there is nothing to install.
+
+**What you need.**
+- Loreforge on HTTPS at the address in `PUBLIC_URL` (the [Caddy setup](#run-it-on-a-server-with-https) gives you that). claude.ai calls your server from Anthropic's servers, so an instance reachable only on your home network can't connect. With an `http://` `PUBLIC_URL` (other than localhost) the OAuth endpoints are off; use a token as above.
+- A DM has turned on Admin → Modules → AI agent access.
+
+**Connect.**
+1. In Claude, open Settings → Connectors → Add custom connector, and enter `https://<your host>/mcp`.
+2. Claude opens Loreforge. Sign in if you aren't. The screen shows the app's name, the address it will return to (check that host) and what it asks for. Anyone can register an app with any name, so Loreforge marks every app as unverified: approve only apps you just started connecting yourself.
+3. Tick what the app may do and press Allow. Players can grant read only. DMs can also grant write and publish; only read is ticked, and publish is for apps you trust to show or hide content. Deny ends it.
+
+The connector sees exactly what you see, like a token does, and its changes appear in page history as "via <app name>".
+
+**Revoke.** Account → AI agents → Connected apps lists your apps; Revoke stops one at once. DMs can also revoke any grant in Admin → Modules. An access token lasts an hour and is renewed in the background; a connection that goes 90 days unused ends. A grant also ends when you are deactivated or demoted, or your password changes or is reset, and turning AI agent access off stops all of them until it is back on. If a client keeps a refresh token that was already used, Loreforge ends that connection as a precaution, and you connect again (this can also happen after a network failure at the wrong moment).
+
+**Behind a proxy.** Forward `/.well-known/` and `/oauth/` to Loreforge as well as `/mcp`, and don't strip `Authorization`. The bundled Caddyfile forwards every path already.
+
+**Verify with a live connector.** The redirect addresses claude.ai registers, and whether its connection window needs the sign-in page to keep a reference to it, were not checked against a live claude.ai when this was written. If a connection fails, report what the consent screen or Claude shows.
 
 ## Images and versions
 
