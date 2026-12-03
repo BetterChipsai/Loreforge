@@ -20,6 +20,7 @@
   "waiting_one": "Waiting for the assistant. {{count}} ahead of you.",
   "waiting_other": "Waiting for the assistant. {{count}} ahead of you.",
   "waitingNext": "Waiting for the assistant. You are next.",
+  "waitingPlain": "Waiting for the assistant.",
   "interrupted": "Answer stopped",
   "unavailable": "The assistant is not available.",
   "notFound": "That chat is not available.",

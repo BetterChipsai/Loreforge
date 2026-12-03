@@ -508,7 +508,8 @@ pub struct ChatErrorView {
 #[cfg_attr(feature = "openapi", derive(utoipa::ToSchema))]
 #[serde(tag = "type", rename_all = "camelCase")]
 pub enum ChatEventView {
-    /// Queued behind other people's answers; 1 is next.
+    /// Queued behind other people's answers. For a DM, 1 is next; a player always gets 0, which
+    /// says only that they wait, since a number would show how busy the others are.
     Waiting {
         position: u32,
     },

@@ -68,7 +68,10 @@ export function Thread({
 
   let status: ReactNode = null
   if (overlay) {
-    if (overlay.position !== null) {
+    if (overlay.position === 0) {
+      // A player hears only that they wait: the server never tells them their place in line.
+      status = t('waitingPlain')
+    } else if (overlay.position !== null) {
       const ahead = Math.max(0, overlay.position - 1)
       status = ahead === 0 ? t('waitingNext') : t('waiting', { count: ahead })
     } else if (!overlay.text) {

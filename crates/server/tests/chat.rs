@@ -943,9 +943,10 @@ async fn people_queue_first_in_first_out_and_hear_where_they_stand() {
     );
     let mut reader_b = EventReader::new(w.app().send_chat(w.b(), None, cb, "from b").await);
     let waiting = reader_b.next().await.unwrap();
+    // B is a player, told only that they wait (S15); the DM hears where they stand.
     assert_eq!(
         (waiting.name.as_str(), waiting.data["position"].clone()),
-        ("waiting", json!(1))
+        ("waiting", json!(0))
     );
     let mut reader_c = EventReader::new(w.app().send_chat(w.dm(), None, cc, "from c").await);
     let waiting = reader_c.next().await.unwrap();
@@ -1006,9 +1007,10 @@ async fn a_players_waiting_event_does_not_show_other_peoples_turns() {
     let mut rb = EventReader::new(w.app().send_chat(w.b(), None, cb, "from b").await);
     let second = rb.next().await.unwrap();
     assert_eq!(second.name, "waiting");
-    // One turn runs and another waits ahead of B, yet both players are told the same thing.
+    // One turn runs and another waits ahead of B, yet both players are told the same thing:
+    // that they wait, with no place in line.
     assert_eq!(first.data, second.data);
-    assert_eq!(second.data["position"], json!(1));
+    assert_eq!(second.data["position"], json!(0));
     n_dm.notify_one();
     n_a.notify_one();
     n_b.notify_one();

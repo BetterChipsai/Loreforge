@@ -20,6 +20,7 @@
   "waiting_one": "Warte auf den Assistenten. {{count}} vor dir.",
   "waiting_other": "Warte auf den Assistenten. {{count}} vor dir.",
   "waitingNext": "Warte auf den Assistenten. Du bist als Nächstes dran.",
+  "waitingPlain": "Warte auf den Assistenten.",
   "interrupted": "Antwort abgebrochen",
   "unavailable": "Der Assistent ist nicht verfügbar.",
   "notFound": "Dieser Chat ist nicht verfügbar.",

@@ -456,7 +456,7 @@ impl Turn {
         let give_up = tokio::time::sleep(queue_wait);
         tokio::pin!(give_up);
         let mut check = tokio::time::interval(LINE_CHECK);
-        let mut told = 0u32;
+        let mut told: Option<u32> = None;
         loop {
             tokio::select! {
                 biased;
@@ -464,11 +464,11 @@ impl Turn {
                 permit = &mut acquire => return permit,
                 () = &mut give_up => return Err(Stop::QueueFull),
                 _ = check.tick() => {
-                    // A player is told only that they wait: a number would show how busy the
-                    // others, the DM among them, are (INV-4). Their own turns are one at a time.
-                    let position = if is_dm { ticket.position() } else { 1 };
-                    if position != told {
-                        told = position;
+                    // A player is told only that they wait (position 0): a number would show how
+                    // busy the others, the DM among them, are (INV-4).
+                    let position = if is_dm { ticket.position() } else { 0 };
+                    if told != Some(position) {
+                        told = Some(position);
                         let event = ChatEvent::waiting(&self.grant, position);
                         self.emitter.send(Some(event)).await;
                     }

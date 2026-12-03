@@ -9,6 +9,10 @@
  * otherwise. A key that repeats becomes an array of its raw strings.
  * Writing: strings are always written raw (so the string '123' is never quoted); an array of
  * strings becomes a repeated key; numbers, booleans, null and other objects are JSON.
+ *
+ * So parsing then writing gives back the keys and values it read. The cost: a string the app
+ * writes that reads as JSON ('123', 'true', 'null') comes back as that JSON value. Route search
+ * schemas therefore hold ids, paths and literals; a free-text parameter needs z.coerce.string().
  */
 function losslessJson(text: string): unknown {
   const value: unknown = JSON.parse(text)
