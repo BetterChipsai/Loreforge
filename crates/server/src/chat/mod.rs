@@ -104,6 +104,9 @@ struct Inner {
     /// One permit per concurrent model turn. Tokio's semaphore queues waiters first in, first
     /// out, which is the fair queue.
     model_slots: Mutex<Arc<Semaphore>>,
+    /// Lets one player's turn at a time stand in the model queue, so the DM's turn never waits
+    /// behind more than one player (ADR-149).
+    player_gate: Arc<Semaphore>,
     /// The turns running now, one per person.
     in_flight: Arc<InFlight>,
     /// The turns waiting for a model slot.
@@ -143,6 +146,7 @@ impl Chat {
                 generation: AtomicU64::new(0),
                 model_slots: Mutex::new(Arc::new(Semaphore::new(limits.concurrent_turns))),
                 limits: Mutex::new(limits),
+                player_gate: Arc::new(Semaphore::new(1)),
                 in_flight: Arc::default(),
                 line: Arc::default(),
                 tasks: TaskTracker::new(),
@@ -175,6 +179,11 @@ impl Chat {
                 .lock()
                 .unwrap_or_else(PoisonError::into_inner),
         )
+    }
+
+    /// The gate a player's turn passes before it joins the model queue.
+    pub fn player_gate(&self) -> Arc<Semaphore> {
+        Arc::clone(&self.inner.player_gate)
     }
 
     /// The turns running now.
