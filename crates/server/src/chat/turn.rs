@@ -35,7 +35,7 @@ use tokio::time::Instant;
 use tokio_util::sync::CancellationToken;
 use uuid::Uuid;
 
-use super::card::target_of;
+use super::card::{restore_facts, target_of};
 use super::provider::{ModelEvent, ModelMessage, ModelRequest, ModelTool, ModelToolCall};
 use super::queue::InFlightGuard;
 use super::tools::{SET_AUDIENCE, chat_description, chat_schema, model_actor, offered, publish_actor};
@@ -659,12 +659,25 @@ impl Turn {
             Some((kind, id, title)) => (clean_label(title), Some((*kind, *id))),
             None => (None, None),
         };
+        // A relation has no title of its own: its card carries the two ends, "A – B".
+        let change = change.map(|mut change| {
+            if matches!(change.target.as_str(), "relation" | "relationNote") && change.label.is_none() {
+                change.label = label.clone();
+            }
+            change
+        });
+        let restore = if tool == "restore_revision" {
+            restore_facts(&self.state, self.session.user_id, &arguments).await
+        } else {
+            None
+        };
         let description = match &change {
             Some(change) => card_text(&audience_card_text(change)),
             None => refusal_description(
                 tool,
                 label.as_deref(),
                 &touched_words(arguments.keys().map(String::as_str)),
+                restore.as_ref(),
             ),
         };
         let label = change

@@ -587,7 +587,11 @@ async fn the_notice_of_a_card_comes_after_the_reply_of_the_turn_that_made_it() {
     let notice = sent.iter().position(|m| m.contains("[Wiki notice]")).unwrap();
     let reply = sent.iter().position(|m| m.starts_with("assistant:")).unwrap();
     assert!(reply < notice, "the reply comes before the notice: {sent:?}");
-    assert_eq!(notice, sent.len() - 2, "the notice sits right before the new message: {sent:?}");
+    assert_eq!(
+        notice,
+        sent.len() - 2,
+        "the notice sits right before the new message: {sent:?}"
+    );
 }
 
 #[tokio::test]
@@ -1108,11 +1112,133 @@ async fn restoring_an_earlier_revision_of_a_live_page_waits_for_the_click() {
     );
     let events = w.ask(conversation, vec![call]).await;
     assert_eq!(card_ids(&events).len(), 1, "{:?}", names(&events));
+    let description = events[0].data["confirm"]["description"].as_str().unwrap();
+    assert!(description.contains("(revision 1, saved 20"), "{description}");
+    assert!(
+        description.contains("would change what players already read on this page"),
+        "{description}"
+    );
     assert_eq!(w.title_of(vault).await, "Vault II");
     let id = card_ids(&events)[0];
     let card = body_json(w.app().chat_confirm(w.dm(), None, conversation, id).await).await;
     assert_eq!(card["confirm"]["state"], "confirmed", "{card}");
     assert_eq!(w.title_of(vault).await, "Vault of Whispers");
+}
+
+/// The card text and link of a relation the DM sees: its two ends, "A – B", and page A.
+#[tokio::test]
+async fn a_relation_card_names_its_two_pages_and_links_the_first() {
+    let w = wiki().await;
+    let conversation = w.conversation().await;
+    let mill =
+        w.cw.world
+            .page(
+                w.universe,
+                "The Mill",
+                everyone(),
+                doc(vec![paragraph("A mill.")]),
+                None,
+            )
+            .await;
+    let relation = w
+        .cw
+        .world
+        .relation(
+            json!({"sourcePageId": w.goose, "targetPageId": mill, "kind": "friendOf", "audience": everyone()}),
+        )
+        .await;
+    let calls = [
+        (
+            "update_relation",
+            json!({"relationId": relation, "version": 1, "descriptor": "old friends"}),
+        ),
+        ("delete_relation", json!({"relationId": relation})),
+        (
+            "set_audience",
+            json!({"target": "relation", "relationId": relation, "version": 1, "audience": {"kind": "dm"}}),
+        ),
+    ];
+    for (index, call) in calls.into_iter().enumerate() {
+        let events = w.ask(conversation, vec![call.clone()]).await;
+        assert_eq!(card_ids(&events).len(), 1, "{}: {:?}", call.0, names(&events));
+        let confirm = &events[0].data["confirm"];
+        assert_eq!(confirm["label"], "The Gilded Goose – The Mill", "{}", call.0);
+        assert_eq!(confirm["link"]["kind"], "page", "{}", call.0);
+        assert_eq!(confirm["link"]["id"], json!(w.goose), "{}", call.0);
+        let description = confirm["description"].as_str().unwrap();
+        if call.0 == "set_audience" {
+            assert!(
+                description.starts_with("Change who can see relation \"The Gilded Goose – The Mill\"."),
+                "{description}"
+            );
+        } else {
+            assert!(
+                description.contains("\"The Gilded Goose – The Mill\""),
+                "{call:?}: {description}"
+            );
+        }
+        // The stored card says the same after a reload.
+        let stored = the_card(&w, conversation, index).await;
+        assert_eq!(stored["confirm"]["label"], "The Gilded Goose – The Mill");
+    }
+}
+
+/// A restore card names the revision, and says plainly when restoring shows hidden content.
+#[tokio::test]
+async fn a_restore_card_names_the_revision_and_says_when_it_would_reveal_content() {
+    let w = wiki().await;
+    let conversation = w.conversation().await;
+    let vault = w.vault;
+    // Revision 1 reads ZQCARDWORD in the open; later the same text sits in a DM-only block.
+    let response =
+        w.cw.world
+            .update_page(vault, json!({"body": doc(vec![paragraph("ZQCARDWORD")])}))
+            .await;
+    assert_eq!(response.status(), StatusCode::OK);
+    let rename = (
+        "update_page",
+        json!({"pageId": vault, "version": w.version(vault).await, "title": "Vault II"}),
+    );
+    w.ask(conversation, vec![rename]).await;
+    let response =
+        w.cw.world
+            .update_page(
+                vault,
+                json!({"body": doc(vec![common::secret(dm_only(), "ZQCARDWORD")])}),
+            )
+            .await;
+    assert_eq!(response.status(), StatusCode::OK);
+    let response =
+        w.cw.world
+            .update_page(vault, json!({"audience": everyone()}))
+            .await;
+    assert_eq!(response.status(), StatusCode::OK);
+    let revs = body_json(
+        w.app()
+            .get_as(&format!("/api/v1/pages/{vault}/revisions"), &w.dm().cookie)
+            .await,
+    )
+    .await;
+    let oldest = revs.as_array().unwrap().last().unwrap()["id"]
+        .as_str()
+        .unwrap()
+        .to_owned();
+    let call = (
+        "restore_revision",
+        json!({"pageId": vault, "revisionId": oldest, "version": w.version(vault).await}),
+    );
+    let events = w.ask(conversation, vec![call]).await;
+    assert_eq!(card_ids(&events).len(), 1, "{:?}", names(&events));
+    let description = events[0].data["confirm"]["description"].as_str().unwrap();
+    assert!(
+        description.contains("(revision 1, saved 20"),
+        "the revision's number and day: {description}"
+    );
+    assert!(
+        description.contains("would show content to players that is hidden from them now"),
+        "{description}"
+    );
+    assert!(!description.contains("ZQCARDWORD"));
 }
 
 #[tokio::test]

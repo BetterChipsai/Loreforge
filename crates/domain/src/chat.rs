@@ -23,6 +23,9 @@ pub const MAX_MESSAGE_CHARS: usize = 2000;
 pub const TITLE_MAX_CHARS: usize = 60;
 /// The longest step label, in characters.
 pub const LABEL_MAX_CHARS: usize = 120;
+/// The longest name a card's text quotes, so the audience and reach facts that follow are never
+/// cut by [`DESCRIPTION_MAX_CHARS`].
+pub const CARD_LABEL_MAX_CHARS: usize = 80;
 
 /// Proof that the viewer may chat. The server asks for it with the effective viewer, so a DM
 /// viewing as a player holds the grant of that player.
@@ -660,6 +663,14 @@ pub fn clean_label(raw: &str) -> Option<String> {
     (!collapsed.is_empty()).then(|| shorten(&collapsed, LABEL_MAX_CHARS))
 }
 
+/// A name quoted in a card's text (a page title, a relation's ends, a player's name): cleaned and at
+/// most [`CARD_LABEL_MAX_CHARS`] characters, with an ellipsis when cut, and without double quotes
+/// (the text quotes it).
+pub fn card_label(raw: &str) -> Option<String> {
+    let cleaned = collapse_whitespace(&raw.replace('"', "'"));
+    (!cleaned.is_empty()).then(|| shorten(&cleaned, CARD_LABEL_MAX_CHARS))
+}
+
 fn collapse_whitespace(text: &str) -> String {
     text.split_whitespace().collect::<Vec<_>>().join(" ")
 }
@@ -782,16 +793,36 @@ pub fn touched_words<'a>(keys: impl IntoIterator<Item = &'a str>) -> Vec<&'stati
     words
 }
 
+/// What a refused `restore_revision` call would restore, read from the database as the DM.
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub struct RestoreFacts {
+    /// The revision's place in the page's history, the oldest being 1.
+    pub number: usize,
+    /// The day it was saved, as `YYYY-MM-DD`.
+    pub date: String,
+    /// Whether restoring would show players content that is hidden from them now.
+    pub reveals: bool,
+}
+
 /// The description of a card for a call the tool layer refused because it would change what
-/// players read. Built from the tool name, the target's label as the database has it and the
-/// names of the argument keys, never from argument values.
-pub fn refusal_description(tool: &str, label: Option<&str>, touched: &[&'static str]) -> String {
+/// players read. Built from the tool name, the target's label as the database has it, the names of
+/// the argument keys and, for a restore, the revision's number and date read from the database;
+/// never from argument values.
+pub fn refusal_description(
+    tool: &str,
+    label: Option<&str>,
+    touched: &[&'static str],
+    restore: Option<&RestoreFacts>,
+) -> String {
     let mut out = if tool == "create_page" {
         "Create a page with content players could see.".to_owned()
     } else {
         let mut head = tool_phrase(tool).to_owned();
-        if let Some(label) = label.and_then(clean_label) {
-            head.push_str(&format!(" \"{}\"", label.replace('"', "'")));
+        if let Some(label) = label.and_then(card_label) {
+            head.push_str(&format!(" \"{label}\""));
+        }
+        if let Some(restore) = restore {
+            head.push_str(&format!(" (revision {}, saved {})", restore.number, restore.date));
         }
         head.push('.');
         if !touched.is_empty() {
@@ -799,6 +830,13 @@ pub fn refusal_description(tool: &str, label: Option<&str>, touched: &[&'static 
         }
         head
     };
+    if let Some(restore) = restore {
+        out.push_str(if restore.reveals {
+            " Restoring it would show content to players that is hidden from them now."
+        } else {
+            " Restoring it would change what players already read on this page."
+        });
+    }
     out.push_str(" This would change what players can see.");
     shorten(&out, DESCRIPTION_MAX_CHARS)
 }
@@ -812,14 +850,14 @@ pub fn card_text(text: &str) -> String {
 /// format: the tool phrase, the label the DM saw, a verdict. No arguments, no tool output.
 pub fn confirm_note(record: &ConfirmRecord) -> String {
     let mut what = tool_phrase(&record.tool).to_owned();
-    if let Some(label) = record.label.as_deref().and_then(clean_label) {
+    if let Some(label) = record.label.as_deref().and_then(card_label) {
         // A new page's label is its parent's: the note says so rather than name the parent as the page.
         let joint = if record.tool == "create_page" {
             " under "
         } else {
             ": "
         };
-        what.push_str(&format!("{joint}{}", label.replace('"', "'")));
+        what.push_str(&format!("{joint}{label}"));
     }
     match record.state {
         ConfirmState::Confirmed => {
@@ -1061,6 +1099,53 @@ mod tests {
     }
 
     #[test]
+    fn card_labels_are_capped_and_a_restore_card_names_its_revision() {
+        let long = "w".repeat(300);
+        let label = card_label(&long).unwrap();
+        assert_eq!(label.chars().count(), CARD_LABEL_MAX_CHARS);
+        assert!(label.ends_with('…'));
+        assert_eq!(
+            card_label("  A \"quoted\"\n name ").as_deref(),
+            Some("A 'quoted' name")
+        );
+        assert_eq!(card_label(" \n"), None);
+        let text = refusal_description("update_page", Some(&long), &["text"], None);
+        assert!(
+            text.contains(&label) && text.ends_with("This would change what players can see."),
+            "{text}"
+        );
+        let note = confirm_note(&ConfirmRecord {
+            label: Some(long.clone()),
+            ..card(ConfirmState::Declined, None)
+        });
+        assert!(note.contains(&label), "{note}");
+        let restore = RestoreFacts {
+            number: 3,
+            date: "2026-11-02".to_owned(),
+            reveals: true,
+        };
+        let text = refusal_description("restore_revision", Some("Vault"), &["revision"], Some(&restore));
+        assert!(
+            text.contains("\"Vault\" (revision 3, saved 2026-11-02)."),
+            "{text}"
+        );
+        assert!(
+            text.contains("would show content to players that is hidden from them now"),
+            "{text}"
+        );
+        let quiet = RestoreFacts {
+            reveals: false,
+            ..restore
+        };
+        let text = refusal_description("restore_revision", Some("Vault"), &[], Some(&quiet));
+        assert!(
+            text.contains("would change what players already read on this page"),
+            "{text}"
+        );
+        assert!(!text.contains("hidden from them now"), "{text}");
+    }
+
+    #[test]
     fn notes_count_in_the_history_window() {
         let all = [
             msg(HistoryRole::User, "aaaa"),
@@ -1127,15 +1212,15 @@ mod tests {
         let words = touched_words(["title", "body", "bogus-key", "title", "fields"]);
         assert_eq!(words, vec!["fields", "text", "title"]);
         assert_eq!(
-            refusal_description("update_page", Some("The  Gilded Goose"), &words),
+            refusal_description("update_page", Some("The  Gilded Goose"), &words, None),
             "Change the page \"The Gilded Goose\". It touches: fields, text, title. This would change what players can see."
         );
         assert_eq!(
-            refusal_description("create_page", None, &[]),
+            refusal_description("create_page", None, &[], None),
             "Create a page with content players could see. This would change what players can see."
         );
         assert_eq!(
-            refusal_description("nope", None, &[]),
+            refusal_description("nope", None, &[], None),
             "Make a change. This would change what players can see."
         );
     }
@@ -1146,7 +1231,7 @@ mod tests {
             // The keys come from the model too: only the fixed words may appear.
             let words = touched_words([model.as_str(), "title"]);
             for tool in ["create_page", "update_page", "set_tags", "update_pin", "whatever"] {
-                let text = refusal_description(tool, None, &words);
+                let text = refusal_description(tool, None, &words, None);
                 prop_assert!(!text.contains(&model));
             }
         }

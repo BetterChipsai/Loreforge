@@ -473,6 +473,38 @@ pub async fn restore_page(
     derive::page_written(&mut *tx, id, now, true).await
 }
 
+/// Whether restoring `revision_id` on page `id` would show players content that is hidden from
+/// them now: tags players can see that the page lacks, content or relations that widen. A read
+/// with no side effect, for the built-in chat's cards (ADR-150); it applies the same tests
+/// `restore_revision` refuses on. `NotFound` for a page or revision that does not exist.
+pub async fn restore_reveals(
+    tx: &mut SqliteConnection,
+    viewer: &loreforge_domain::viewer::Viewer,
+    id: Uuid,
+    revision_id: Uuid,
+) -> Result<bool, ApiError> {
+    let page = load_page(&mut *tx, viewer, id)
+        .await?
+        .ok_or_else(ApiError::not_found)?;
+    let snapshot = revisions::find(&mut *tx, id, revision_id)
+        .await?
+        .ok_or_else(ApiError::not_found)?
+        .into_record()?
+        .snapshot;
+    if page.audience != Audience::Dm {
+        let have: Vec<String> = page.tags.iter().map(|tag| tag.name.clone()).collect();
+        if !added_visible_tags(&mut *tx, &have, &snapshot.tags)
+            .await?
+            .is_empty()
+        {
+            return Ok(true);
+        }
+    }
+    let current = snapshot_of(&page);
+    Ok(restore_widens(&current, &snapshot)
+        || restore_widens_relations(id, &current, &snapshot, &relations_at(&mut *tx, id).await?))
+}
+
 /// Restores a revision's title, summary, body, sheet and tags (ADR-025). If that would show hidden
 /// content to any player, `confirm_widening` must be set, or the answer is 409 `restore_widens`.
 /// A token without the `publish` scope can never confirm (`needs_publish_scope`).
