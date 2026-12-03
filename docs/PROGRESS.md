@@ -207,3 +207,15 @@ An MCP server built into the Rust server, so DMs and players can connect AI agen
 - [ ] Sourcebooks tools (phase 8), for DM tokens, with the one-click Sourcebooks install reusing the `modules` table (key `sourcebooks`)
 - [ ] The built-in AI chat (C1 to C4), calling `crate::agent` in-process: local Ollama by default, an optional cloud key
 - [ ] A test with a local Ollama model through an MCP client, on the `minimal` tool set
+
+## After M8: built-in AI assistant chat (product owner request)
+C1 of four steps (ADR-149). The server runs the chat and carries out the model's tool calls as the signed-in user through the shared agent tool layer.
+- [x] Domain (`domain::chat`): the chat grant, view types, stream events, the fixed system prompt and prompt helpers
+- [x] Server: `OLLAMA_URL` and `ASSISTANT_*` settings, migration 0014 (conversations and messages, owner-only, deleted with the account and when a DM is demoted), the provider trait with Ollama and a scripted test model, the turn loop with a fair queue, one answer at a time per person, a time budget, a tool-call cap and a rate limit, server-sent events (`ChatStream`), the five chat error codes, and the narrow view-as exception for the DM's own chat rows
+- [x] Web: the Assistant page (conversation list, streaming thread, step links, waiting and "still answering" states, stop, delete), en and de
+- [x] Tests: provider tests against a fake Ollama, endpoint, actor matrix and view-as tests, the chat leak canary with its tool guard, Vitest, and a Playwright test against a fake Ollama
+- [x] Docs: ADR-149, the README's "AI assistant", `docker-compose.yml` variables, CLAUDE.md and the changelog
+- [ ] CI green: only targeted tests ran on this machine
+- [ ] C2: a cloud provider, the Assistant card on Admin → Modules, and the shared module manager that sets `OLLAMA_URL`
+- [ ] C3: Sourcebooks Ask folded into this chat as a DM-only tool
+- [ ] C4: DM write tools in the chat, with a confirm click before `set_audience`

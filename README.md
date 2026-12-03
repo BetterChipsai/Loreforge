@@ -150,6 +150,12 @@ All settings are environment variables. In Docker, set them in `.env` or in `doc
 | `LOG_FORMAT` | `pretty` | `json` for machine-readable logs. |
 | `RUST_LOG` | `info` | Log level, e.g. `warn` or `info,loreforge_server=debug`. |
 | `UPDATE_CHECK` | `manual` | Whether the server may ask GitHub for a newer release: `manual` only when a DM chooses **Check for updates**, `daily` also once a day by itself, `off` never. GitHub then sees the server's address and nothing else (see [Upgrades](#upgrades)). |
+| `OLLAMA_URL` | (none) | The Ollama server the AI assistant uses, for example `http://host.docker.internal:11434`. Without it the assistant is off and its menu entry is hidden (see [AI assistant](#ai-assistant)). |
+| `ASSISTANT_MODEL` | `qwen2.5:14b-instruct-q4_K_M` | The model the assistant asks for. It must support tool calling. |
+| `ASSISTANT_CONCURRENCY` | `1` | How many answers the model writes at once (1 to 8). Others wait in line. |
+| `ASSISTANT_TURN_TIMEOUT_SECS` | `300` | The most time one answer may take (10 to 1800). |
+| `ASSISTANT_MAX_TOOL_CALLS` | `8` | How many wiki lookups one answer may make (1 to 20). |
+| `ASSISTANT_NUM_CTX` | `8192` | The context window requested from Ollama (2048 to 131072). |
 
 When the server is asked to stop (`SIGTERM` or Ctrl+C), requests in flight get up to 10 seconds to finish, and closing takes up to 10 seconds more. `docker-compose.yml` therefore gives the container 30 seconds (`stop_grace_period`) before Docker kills it. With plain `docker run`, add `--stop-timeout 30`.
 
@@ -385,6 +391,25 @@ docker compose exec loreforge loreforge create-user --username <name> --role dm
 ```
 
 A reset ends all of that account's sessions. The first account created this way must be a DM. `loreforge --help` lists every command, including `reindex`, which rebuilds search and the "New for you" feed.
+
+## AI assistant
+
+Loreforge can answer questions about your wiki in a chat, for players and DMs. The **Assistant** entry appears in the menu once an Ollama server is configured; until then it is hidden. It only reads: it can't change, create or reveal anything (ADR-149).
+
+**Turn it on**
+1. Run Ollama 0.8.0 or later on a machine your Loreforge container can reach, ideally one with a GPU. On the Docker host itself, install Ollama and give the container a route to it: add `extra_hosts: ["host.docker.internal:host-gateway"]` to the `loreforge` service (Docker Desktop has the name already), then set `OLLAMA_URL=http://host.docker.internal:11434` in `.env`. Another way is to put an Ollama container on a network Loreforge shares and use its service name. The Sourcebooks `rag-ollama` service is on the internal `rag-internal` network that Loreforge isn't on, and it is an older version, so using it needs changes to the compose file.
+2. Pull the model there: `ollama pull qwen2.5:14b-instruct-q4_K_M`, or pick another model that supports tools and set `ASSISTANT_MODEL`.
+3. Restart Loreforge (`docker compose up -d`). The variables are in [Configuration](#configuration).
+
+**What is sent to the model.** Only four things: a fixed instruction text with no wiki content, the person's own messages in that conversation, the assistant's earlier replies in that conversation, and what the wiki lookups returned in this answer. Those lookups run as the person asking, so they return only what that person may see. The model is never sent other people's chats, hidden pages, DM secrets, or lookup results from earlier answers. Every answer looks things up again, so hiding a page stops the assistant from using it at once. An earlier reply the person already read stays in their chat and goes back to the model as history; deleting the conversation removes it.
+
+**It stays on your network.** The text goes to the Ollama server you named and nowhere else. Loreforge adds no cloud service.
+
+**Privacy of chats.** A chat belongs to the person who started it. Nobody else, DMs included, can open it in Loreforge. Chats are in backups (a backup is the whole database, so a DM who downloads one can read them) and are not in the JSON export. A chat is deleted when its owner deletes it, and all of a DM's chats are deleted when that DM is demoted.
+
+**View as a player.** A DM who is viewing as a player chats with that player's view, and the chat is kept apart: it shows up only while the DM views as that player. It changes nothing in the wiki.
+
+**One GPU, many people.** Answers line up in order and the chat says when it is waiting. By default one answer is written at a time (`ASSISTANT_CONCURRENCY`), each person can have one answer running, an answer may take five minutes and eight lookups, a message may have 2,000 characters, and each person can send about 20 messages a minute. A closed tab or sleeping phone doesn't cancel an answer; **Stop** does.
 
 ## Optional: Sourcebooks, the D&D library assistant
 
