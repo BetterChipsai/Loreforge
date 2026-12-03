@@ -7,6 +7,7 @@
 //! [`ToolError::NotFound`] (INV-4).
 
 pub mod prompts;
+mod publish;
 mod tools;
 mod writes;
 

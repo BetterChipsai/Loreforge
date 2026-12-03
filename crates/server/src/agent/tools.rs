@@ -403,6 +403,7 @@ static TOOLS: LazyLock<Vec<ToolDef>> = LazyLock::new(|| {
     READ_TOOLS
         .iter()
         .chain(super::writes::WRITE_TOOLS)
+        .chain(super::publish::PUBLISH_TOOLS)
         .copied()
         .collect()
 });
@@ -458,6 +459,7 @@ pub async fn call_tool(
         "describe_kind" => describe(parse(arguments)?),
         "explore_links" => explore_links(state, actor, parse(arguments)?).await,
         "find_connection" => find_connection(state, actor, parse(arguments)?).await,
+        "set_audience" | "list_still_hidden" => super::publish::call(state, actor, name, arguments).await,
         name => super::writes::call(state, actor, name, arguments).await,
     }
 }

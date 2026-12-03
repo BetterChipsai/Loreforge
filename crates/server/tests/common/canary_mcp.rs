@@ -117,7 +117,7 @@ pub const AGENT_SENTINELS: &[&str] = &[
 const FORMATS: [&str; 2] = ["markdown", "json"];
 
 /// Agent writes need DM tokens that may write; every other token is told the tools do not exist.
-const WRITE_TOOL_NAMES: [&str; 10] = [
+const WRITE_TOOL_NAMES: [&str; 12] = [
     "create_page",
     "update_page",
     "set_sheet_fields",
@@ -128,6 +128,8 @@ const WRITE_TOOL_NAMES: [&str; 10] = [
     "delete_relation",
     "list_revisions",
     "restore_revision",
+    "list_still_hidden",
+    "set_audience",
 ];
 const EDGE_TYPES: [&str; 4] = ["relation", "mention", "parent", "map"];
 
@@ -546,6 +548,23 @@ pub fn write_requests(sweep: &Sweep) -> Vec<McpRequest> {
         json!({"relationId": "$relation"}),
     ));
 
+    // The still-hidden lists: a page, a map that is not there, both formats.
+    for format in FORMATS {
+        all.push(McpRequest::tool(
+            "list_still_hidden",
+            json!({"pageId": "$generic", "format": format}),
+        ));
+        all.push(McpRequest::tool(
+            "list_still_hidden",
+            json!({"mapId": "$map", "format": format}),
+        ));
+    }
+    all.push(McpRequest::tool("list_still_hidden", json!({"pageId": dm_page})));
+    all.push(McpRequest::tool(
+        "list_still_hidden",
+        json!({"pageId": open_page}),
+    ));
+
     // History and restores.
     all.push(McpRequest::tool(
         "list_revisions",
@@ -720,4 +739,277 @@ impl Fixture {
         }
         all
     }
+}
+
+// ---- the publish sweep (ADR-148) -------------------------------------------------------------
+
+/// Text the publish sweep plants in its own objects and reveals (or not). `REVEALED_TO_A` ends up
+/// visible to player A only, `OPEN` to both players, and `STILL_HIDDEN` to nobody: it sits behind a
+/// DM-only container, is narrowed back or is never shown.
+pub const REVEALED_TO_A: &str = "zqagentrevealzq";
+pub const OPEN: &str = "zqagentopenzq";
+pub const STILL_HIDDEN: &str = "zqagentstillzq";
+
+/// Every `set_audience` target, every audience kind and `inherit`, in an order where each call
+/// builds on the last (`Fixture::mcp_publish_sweep` creates the objects behind the placeholders).
+/// Ends with what each person may see: see `REVEALED_TO_A`, `OPEN` and `STILL_HIDDEN`.
+pub fn publish_requests() -> Vec<McpRequest> {
+    let a = json!({"kind": "players", "players": ["Player A"]});
+    let by_username = json!({"kind": "players", "players": ["PLAYER-A"]});
+    let all = json!({"kind": "allPlayers"});
+    let dm = json!({"kind": "dm"});
+    let set = |args: Value| McpRequest::tool("set_audience", args);
+    let mut calls = vec![
+        // Refused before anything is written: unknown names, a foreign id, the DM group.
+        set(json!({"target": "page", "pageId": "$gate", "version": -1,
+                   "audience": {"kind": "players", "players": ["Nobody Known zqagentstillzq"]}})),
+        set(json!({"target": "pin", "pinIds": ["$pin"], "pageId": "$gate", "audience": all})),
+        set(json!({"target": "section", "pageId": "$char", "version": -1, "group": "dm", "audience": all})),
+        set(
+            json!({"target": "field", "pageId": "$char", "version": -1, "group": "dm", "field": "secrets", "audience": all}),
+        ),
+        // A page: shown to A, to everyone, back to nobody, then to A for good.
+        set(json!({"target": "page", "pageId": "$gate", "version": -1, "audience": a})),
+        set(json!({"target": "page", "pageId": "$gate", "version": -1, "audience": all})),
+        set(json!({"target": "page", "pageId": "$gate", "version": -1, "audience": dm})),
+        set(json!({"target": "page", "pageId": "$gate", "version": -1, "audience": by_username})),
+        // Its secret blocks: one shown and hidden again, one left shown to A.
+        set(
+            json!({"target": "secretBlock", "pageId": "$gate", "version": -1, "secretBlockId": "$block1", "audience": a}),
+        ),
+        set(
+            json!({"target": "secretBlock", "pageId": "$gate", "version": -1, "secretBlockId": "$block1", "audience": dm}),
+        ),
+        set(
+            json!({"target": "secretBlock", "pageId": "$gate", "version": -1, "secretBlockId": "$block2", "audience": a}),
+        ),
+        // A sheet: a field shown inside a DM-only section stays hidden; the section is shown; a
+        // field is hidden and made to follow its section again.
+        set(
+            json!({"target": "field", "pageId": "$char", "version": -1, "group": "personality",
+                   "field": "motivation", "audience": all}),
+        ),
+        set(
+            json!({"target": "section", "pageId": "$char", "version": -1, "group": "appearance", "audience": all}),
+        ),
+        set(
+            json!({"target": "field", "pageId": "$char", "version": -1, "group": "appearance",
+                   "field": "physicalCondition", "audience": dm}),
+        ),
+        set(
+            json!({"target": "field", "pageId": "$char", "version": -1, "group": "appearance",
+                   "field": "physicalCondition", "inherit": true}),
+        ),
+        set(
+            json!({"target": "section", "pageId": "$char", "version": -1, "group": "appearance", "inherit": true}),
+        ),
+        set(
+            json!({"target": "secretBlock", "pageId": "$char", "version": -1, "secretBlockId": "$fieldblock", "audience": all}),
+        ),
+        set(
+            json!({"target": "secretBlock", "pageId": "$char", "version": -1, "secretBlockId": "$fieldblock", "audience": dm}),
+        ),
+        // A relation and its notes.
+        set(json!({"target": "relation", "relationId": "$rel", "version": -1, "audience": all})),
+        set(
+            json!({"target": "relationNote", "relationId": "$rel", "version": -1, "note": "reason", "audience": a}),
+        ),
+        set(
+            json!({"target": "relationNote", "relationId": "$rel", "version": -1, "note": "sharedSecrets", "audience": dm}),
+        ),
+        // A map: what sits behind a DM-only container stays hidden until the container is shown.
+        set(json!({"target": "pin", "pinIds": ["$pin2"], "audience": all})),
+        set(json!({"target": "pin", "pinIds": ["$pin", "$pin3"], "audience": all})),
+        set(json!({"target": "pin", "pinIds": ["$pin3"], "audience": dm})),
+        set(json!({"target": "pin", "pinIds": ["$pin", "$nopin"], "audience": dm})),
+        set(json!({"target": "area", "areaIds": ["$area"], "audience": a})),
+        set(json!({"target": "pinGroup", "pinGroupId": "$group", "audience": all})),
+        set(json!({"target": "layer", "layerId": "$layer", "audience": all})),
+        set(json!({"target": "secretBlock", "mapId": "$map", "secretBlockId": "$mapblock", "audience": a})),
+        set(json!({"target": "map", "mapId": "$map", "audience": all})),
+    ];
+    for page in ["$gate", "$char"] {
+        for format in FORMATS {
+            calls.push(McpRequest::tool(
+                "list_still_hidden",
+                json!({"pageId": page, "format": format}),
+            ));
+        }
+    }
+    for format in FORMATS {
+        calls.push(McpRequest::tool(
+            "list_still_hidden",
+            json!({"mapId": "$map", "format": format}),
+        ));
+    }
+    calls
+}
+
+/// The objects the publish sweep changes, created by the DM through the API and DM-only, with the
+/// ids behind the sweep's placeholders.
+pub struct PublishRun {
+    pub calls: Vec<WriteCall>,
+    pub pages: Vec<Uuid>,
+    pub map: Uuid,
+}
+
+impl Fixture {
+    /// Runs the publish sweep as the holder of `token` (a DM token with the publish scope).
+    pub async fn mcp_publish_sweep(&self, token: &str) -> PublishRun {
+        use super::{dm_only, doc, everyone, paragraph, secret};
+        let world = &self.world;
+        let pool = &world.app.db.reader;
+        let universe = world.universe("zqagentpublishzq", everyone()).await;
+        let gate = world
+            .page(
+                universe,
+                "Gate",
+                dm_only(),
+                doc(vec![
+                    paragraph(REVEALED_TO_A),
+                    secret(dm_only(), STILL_HIDDEN),
+                    secret(dm_only(), &format!("{REVEALED_TO_A} block")),
+                ]),
+                None,
+            )
+            .await;
+        let sheet = json!({
+            "appearance": {"audience": dm_only(), "physicalCondition": {"value": doc(vec![
+                paragraph(OPEN), secret(dm_only(), STILL_HIDDEN)])}},
+            "personality": {"audience": dm_only(), "motivation": {"value": doc(vec![paragraph(STILL_HIDDEN)]), "audience": dm_only()}},
+        });
+        let character = world
+            .typed_page(universe, "character", "Mira", everyone(), sheet, None)
+            .await;
+        let friend = world
+            .typed_page(universe, "character", "Tobin", everyone(), json!({}), None)
+            .await;
+        let relation = world
+            .relation(
+                json!({"sourcePageId": character, "targetPageId": friend, "kind": "friendOf",
+                "descriptor": OPEN, "audience": dm_only(),
+                "notes": {"reason": {"value": REVEALED_TO_A, "audience": dm_only()},
+                          "sharedSecrets": {"value": STILL_HIDDEN, "audience": dm_only()}}}),
+            )
+            .await;
+        let map = world
+            .map_with(
+                json!({"universeId": universe, "title": "Vale", "audience": dm_only(),
+                "description": doc(vec![paragraph(OPEN), secret(dm_only(), REVEALED_TO_A)])}),
+            )
+            .await;
+        world.map_image(map, 300, 200, 7).await;
+        let group = world.map_part(map, "groups", json!({"name": OPEN})).await;
+        let hidden_group = world
+            .map_part(map, "groups", json!({"name": "zqhiddengroupzq"}))
+            .await;
+        let layer = world
+            .map_part(map, "layers", json!({"kind": "overlay", "name": OPEN}))
+            .await;
+        let pin = world
+            .map_part(map, "pins", json!({"x": 5, "y": 5, "label": OPEN}))
+            .await;
+        let pin2 = world
+            .map_part(
+                map,
+                "pins",
+                json!({"x": 6, "y": 6, "label": STILL_HIDDEN, "groupId": hidden_group}),
+            )
+            .await;
+        let pin3 = world
+            .map_part(map, "pins", json!({"x": 7, "y": 7, "label": STILL_HIDDEN}))
+            .await;
+        let area = world
+            .map_part(
+                map,
+                "areas",
+                json!({"shape": {"kind": "circle", "x": 50, "y": 50, "radius": 9}, "label": REVEALED_TO_A}),
+            )
+            .await;
+        let block_of = |view: Value, index: usize| -> String {
+            view["dm"]["secretBlocks"][index]["id"]
+                .as_str()
+                .unwrap()
+                .to_owned()
+        };
+        let gate_view = world.view(gate, &world.dm.cookie).await.unwrap();
+        let character_view = world.view(character, &world.dm.cookie).await.unwrap();
+        let map_view = world.map_view(map, &world.dm.cookie).await.unwrap();
+        let created: BTreeMap<String, String> = [
+            ("$gate", gate.to_string()),
+            ("$char", character.to_string()),
+            ("$rel", relation.to_string()),
+            ("$map", map.to_string()),
+            ("$group", group.to_string()),
+            ("$layer", layer.to_string()),
+            ("$pin", pin.to_string()),
+            ("$pin2", pin2.to_string()),
+            ("$pin3", pin3.to_string()),
+            ("$area", area.to_string()),
+            ("$block1", block_of(gate_view.clone(), 0)),
+            ("$block2", block_of(gate_view, 1)),
+            ("$fieldblock", block_of(character_view, 0)),
+            ("$mapblock", block_of(map_view, 0)),
+        ]
+        .into_iter()
+        .map(|(key, value)| (key.to_owned(), value))
+        .collect();
+        let mut calls = Vec::new();
+        for mut request in publish_requests() {
+            fill(&mut request.params["arguments"], &created);
+            if request.params["arguments"]["version"] == json!(-1) {
+                let arguments = &request.params["arguments"];
+                let current: Option<i64> = if let Some(id) = arguments["pageId"].as_str() {
+                    sqlx::query_scalar("SELECT version FROM pages WHERE id = ?")
+                        .bind(id.parse::<Uuid>().unwrap())
+                        .fetch_optional(pool)
+                        .await
+                        .unwrap()
+                } else if let Some(id) = arguments["relationId"].as_str() {
+                    sqlx::query_scalar("SELECT version FROM relations WHERE id = ?")
+                        .bind(id.parse::<Uuid>().unwrap())
+                        .fetch_optional(pool)
+                        .await
+                        .unwrap()
+                } else {
+                    None
+                };
+                request.params["arguments"]["version"] = json!(current.unwrap_or(1));
+            }
+            let (status, answer) = rpc(&world.app, Some(token), request.method, request.params.clone()).await;
+            calls.push(WriteCall {
+                request,
+                status,
+                answer,
+            });
+        }
+        PublishRun {
+            calls,
+            pages: vec![gate, character, friend],
+            map,
+        }
+    }
+}
+
+/// What a player's agent reads of the publish sweep's objects.
+pub fn publish_reads(run: &PublishRun) -> Vec<McpRequest> {
+    let mut reads = vec![
+        McpRequest::tool("search", json!({"query": "zqagent", "mode": "full"})),
+        McpRequest::tool("get_map", json!({"mapId": run.map.to_string(), "format": "json"})),
+        McpRequest::tool("get_map", json!({"mapId": run.map.to_string()})),
+        McpRequest::tool("whats_new", json!({})),
+    ];
+    for page in &run.pages {
+        for format in FORMATS {
+            reads.push(McpRequest::tool(
+                "get_page",
+                json!({"pageId": page.to_string(), "format": format}),
+            ));
+        }
+        reads.push(McpRequest::tool(
+            "explore_links",
+            json!({"pageId": page.to_string(), "depth": 3}),
+        ));
+    }
+    reads
 }

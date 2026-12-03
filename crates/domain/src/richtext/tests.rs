@@ -1913,3 +1913,26 @@ fn markdown_fixtures_read_as_written() {
     }
     assert!(seen >= 9, "the fixtures are missing");
 }
+
+#[test]
+fn set_secret_audience_changes_one_top_level_block_and_nothing_else() {
+    let id = uuid::Uuid::now_v7();
+    let other = uuid::Uuid::now_v7();
+    let block = |id: uuid::Uuid, text: &str| {
+        serde_json::json!({"type": "secretBlock", "attrs": {"id": id.to_string(), "audience": {"kind": "dm"}, "label": null},
+            "content": [{"type": "paragraph", "content": [{"type": "text", "text": text}]}]})
+    };
+    let value = serde_json::json!({"type": "doc", "content": [block(id, "one"), block(other, "two")]});
+    let doc = validate(&value, Profile::Full).unwrap();
+    let changed = doc.set_secret_audience(id, Audience::AllPlayers).unwrap();
+    let blocks: Vec<_> = changed.secret_blocks().collect();
+    assert_eq!(blocks[0].audience, Audience::AllPlayers);
+    assert_eq!(blocks[1].audience, Audience::Dm);
+    // Setting it back restores the original, so nothing else moved; unknown ids give nothing.
+    assert_eq!(changed.set_secret_audience(id, Audience::Dm).unwrap(), doc);
+    assert_eq!(doc.set_secret_audience(id, Audience::Dm).unwrap(), doc);
+    assert!(
+        doc.set_secret_audience(uuid::Uuid::now_v7(), Audience::Dm)
+            .is_none()
+    );
+}

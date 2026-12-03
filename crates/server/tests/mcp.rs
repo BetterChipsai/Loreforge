@@ -1899,7 +1899,7 @@ async fn a_demoted_owners_write_token_is_offered_the_player_tool_list() {
 
 // ---- the write tools (ADR-146) ---------------------------------------------------------------
 
-const WRITE_TOOLS: [&str; 10] = [
+const WRITE_TOOLS: [&str; 11] = [
     "create_page",
     "update_page",
     "set_sheet_fields",
@@ -1910,6 +1910,7 @@ const WRITE_TOOLS: [&str; 10] = [
     "delete_relation",
     "list_revisions",
     "restore_revision",
+    "list_still_hidden",
 ];
 
 /// The id of the page or relation a write tool returned.
@@ -1972,7 +1973,7 @@ async fn write_tools_exist_only_for_dm_tokens_with_the_write_scope() {
 
     let (_, list) = rpc(w.app(), Some(&write), "tools/list", json!({})).await;
     let listed = names(&list);
-    assert_eq!(listed.len(), 12 + 10, "{listed:?}");
+    assert_eq!(listed.len(), 12 + 11, "{listed:?}");
     // The read tools first, then the write tools in registration order (list_revisions needs only
     // the read scope, so it sits where it is offered to DM read tokens too).
     assert_eq!(
@@ -1986,18 +1987,29 @@ async fn write_tools_exist_only_for_dm_tokens_with_the_write_scope() {
     with_history.insert(8, "list_revisions");
     assert_eq!(write_names, with_history);
     let (_, publish_list) = rpc(w.app(), Some(&publish), "tools/list", json!({})).await;
-    assert_eq!(names(&publish_list), listed);
+    // The publish scope adds exactly set_audience, registered last.
+    let mut with_publish = listed.clone();
+    with_publish.push("set_audience".to_owned());
+    assert_eq!(names(&publish_list), with_publish);
 
     // Annotations follow what each tool does; no write tool takes viewAs, an audience or an image.
     for tool in list["result"]["tools"].as_array().unwrap() {
         let name = tool["name"].as_str().unwrap();
         let hints = &tool["annotations"];
-        let writes = WRITE_TOOLS.contains(&name) && name != "list_revisions";
+        let writes = (WRITE_TOOLS.contains(&name) && !matches!(name, "list_revisions" | "list_still_hidden"))
+            || name == "set_audience";
         assert_eq!(hints["readOnlyHint"], !writes, "{name}");
         assert_eq!(hints["openWorldHint"], false, "{name}");
-        let destructive = matches!(name, "trash_page" | "delete_relation" | "restore_revision");
+        let destructive = matches!(
+            name,
+            "trash_page" | "delete_relation" | "restore_revision" | "set_audience"
+        );
         assert_eq!(hints["destructiveHint"], destructive, "{name}");
-        if WRITE_TOOLS.contains(&name) {
+        if name == "set_audience" {
+            let properties = tool["inputSchema"]["properties"].as_object().unwrap();
+            assert!(!properties.contains_key("viewAs"));
+            assert_eq!(hints["idempotentHint"], true);
+        } else if WRITE_TOOLS.contains(&name) {
             let properties = tool["inputSchema"]["properties"].as_object().unwrap();
             for forbidden in ["viewAs", "audience", "image", "assetId"] {
                 assert!(!properties.contains_key(forbidden), "{name} takes {forbidden}");
@@ -2044,7 +2056,7 @@ async fn write_tools_exist_only_for_dm_tokens_with_the_write_scope() {
     let args = json!({"pageId": page, "version": 1});
     for name in WRITE_TOOLS {
         for token in [&w.dm, &w.a, &demoted] {
-            if name == "list_revisions" && token == &w.dm {
+            if matches!(name, "list_revisions") && token == &w.dm {
                 continue;
             }
             let result = call_tool(w.app(), Some(token), name, args.clone()).await;
@@ -2053,6 +2065,10 @@ async fn write_tools_exist_only_for_dm_tokens_with_the_write_scope() {
             absent.text = result.text.clone();
             assert_eq!(result, absent, "{name}");
         }
+    }
+    for token in [&w.dm, &w.a, &demoted, &write] {
+        let result = call_tool(w.app(), Some(token), "set_audience", args.clone()).await;
+        assert!(is_unknown_tool(&result), "set_audience: {result:?}");
     }
     let gone = call_tool(w.app(), Some(&revoked), "create_page", args).await;
     assert_eq!(gone.status, StatusCode::UNAUTHORIZED);
@@ -3864,4 +3880,699 @@ async fn a_write_only_token_leaves_what_players_read_untouched() {
 
 async fn player_text(w: &McpWorld, page: Uuid) -> String {
     w.world.view(page, &w.world.a.cookie).await.unwrap().to_string()
+}
+
+// ---- the publish tools (ADR-148) -------------------------------------------------------------
+
+fn players(names: &[&str]) -> Value {
+    json!({"kind": "players", "players": names})
+}
+
+fn audience_kind(result: &ToolResult, key: &str) -> Value {
+    result.structured.as_ref().unwrap()[key].clone()
+}
+
+#[tokio::test]
+async fn set_audience_shows_and_hides_a_page_and_its_secret_blocks() {
+    let w = McpWorld::new().await;
+    let publish = w.dm_publish().await;
+    let universe = w.world.universe("Faerun", everyone()).await;
+    let page = w
+        .world
+        .page(
+            universe,
+            "Gate",
+            dm_only(),
+            doc(vec![paragraph(OPEN_TEXT), secret(dm_only(), "zqblockzq")]),
+            None,
+        )
+        .await;
+    let revisions_before = revision_list(&w, page).await.len();
+    let shown = w
+        .tool(
+            &publish,
+            "set_audience",
+            json!({"target": "page", "pageId": page, "version": 1, "audience": players(&["Player A"])}),
+        )
+        .await;
+    assert!(!shown.is_error, "{}", shown.text);
+    assert_eq!(audience_kind(&shown, "changed"), true);
+    assert_eq!(audience_kind(&shown, "audience")["players"], json!(["Player A"]));
+    assert_eq!(audience_kind(&shown, "reaches"), "Player A");
+    assert_eq!(audience_kind(&shown, "version"), 2);
+    // Names, never ids.
+    assert!(!shown.text.contains(&w.world.a.id.to_string()));
+    assert!(
+        !shown
+            .structured
+            .as_ref()
+            .unwrap()
+            .to_string()
+            .contains(&w.world.a.id.to_string())
+    );
+    assert!(w.world.view(page, &w.world.a.cookie).await.is_some());
+    assert!(w.world.view(page, &w.world.b.cookie).await.is_none());
+    // A pure audience change leaves no revision.
+    assert_eq!(revision_list(&w, page).await.len(), revisions_before);
+
+    // A stale version is a conflict that names the current one.
+    let stale = w
+        .tool(
+            &publish,
+            "set_audience",
+            json!({"target": "page", "pageId": page, "version": 1, "audience": {"kind": "allPlayers"}}),
+        )
+        .await;
+    assert!(
+        stale.is_error && stale.text.contains("current version 2"),
+        "{}",
+        stale.text
+    );
+
+    // Everyone, then the same again: nothing is written.
+    let all = w
+        .tool(
+            &publish,
+            "set_audience",
+            json!({"target": "page", "pageId": page, "version": 2, "audience": {"kind": "allPlayers"}}),
+        )
+        .await;
+    assert_eq!(audience_kind(&all, "version"), 3);
+    assert!(w.world.view(page, &w.world.b.cookie).await.is_some());
+    let again = w
+        .tool(
+            &publish,
+            "set_audience",
+            json!({"target": "page", "pageId": page, "version": 3, "audience": {"kind": "allPlayers"}}),
+        )
+        .await;
+    assert_eq!(audience_kind(&again, "changed"), false);
+    assert_eq!(audience_kind(&again, "version"), 3);
+
+    // The secret block: still hidden, then shown to A only.
+    assert!(!player_text(&w, page).await.contains("zqblockzq"));
+    let block = dm_page(&w, page).await["dm"]["secretBlocks"][0]["id"]
+        .as_str()
+        .unwrap()
+        .to_owned();
+    let opened = w
+        .tool(
+            &publish,
+            "set_audience",
+            json!({"target": "secretBlock", "pageId": page, "version": 3, "secretBlockId": block,
+                   "audience": players(&["player-a"])}),
+        )
+        .await;
+    assert!(!opened.is_error, "{}", opened.text);
+    assert!(player_text(&w, page).await.contains("zqblockzq"));
+    let b_view = w.world.view(page, &w.world.b.cookie).await.unwrap().to_string();
+    assert!(!b_view.contains("zqblockzq"));
+    // A block of another page is a missing one.
+    let other = w
+        .world
+        .page(universe, "Other", everyone(), doc(vec![paragraph("x")]), None)
+        .await;
+    let foreign = w
+        .tool(
+            &publish,
+            "set_audience",
+            json!({"target": "secretBlock", "pageId": other, "version": 1, "secretBlockId": block,
+                   "audience": {"kind": "allPlayers"}}),
+        )
+        .await;
+    let random = w
+        .tool(
+            &publish,
+            "set_audience",
+            json!({"target": "secretBlock", "pageId": other, "version": 1, "secretBlockId": Uuid::now_v7(),
+                   "audience": {"kind": "allPlayers"}}),
+        )
+        .await;
+    assert!(
+        foreign.is_error && foreign.text == random.text,
+        "{}",
+        foreign.text
+    );
+
+    // Hiding again.
+    let hidden = w
+        .tool(
+            &publish,
+            "set_audience",
+            json!({"target": "page", "pageId": page, "version": 4, "audience": {"kind": "dm"}}),
+        )
+        .await;
+    assert!(!hidden.is_error, "{}", hidden.text);
+    assert!(w.world.view(page, &w.world.a.cookie).await.is_none());
+}
+
+#[tokio::test]
+async fn set_audience_only_names_players_it_can_tell_apart() {
+    let w = McpWorld::new().await;
+    let publish = w.dm_publish().await;
+    // "player-a" is A's username and this player's display name.
+    w.app().invite_player(&w.world.dm, "zqcee", "player-a").await;
+    let universe = w.world.universe("Faerun", everyone()).await;
+    let page = w
+        .world
+        .page(universe, "Gate", dm_only(), doc(vec![paragraph("x")]), None)
+        .await;
+    let call = |audience: Value, version: i64| {
+        let publish = publish.clone();
+        let w = &w;
+        async move {
+            w.tool(
+                &publish,
+                "set_audience",
+                json!({"target": "page", "pageId": page, "version": version, "audience": audience}),
+            )
+            .await
+        }
+    };
+    let unknown = call(players(&["Nobody"]), 1).await;
+    assert!(
+        unknown.is_error && unknown.text.contains("unknown_audience_name"),
+        "{}",
+        unknown.text
+    );
+    let dm_name = call(players(&["DM gamemaster"]), 1).await;
+    assert!(
+        dm_name.is_error && dm_name.text.contains("unknown_audience_name"),
+        "{}",
+        dm_name.text
+    );
+    let ambiguous = call(players(&["player-a"]), 1).await;
+    assert!(
+        ambiguous.is_error && ambiguous.text.contains("ambiguous_audience_name"),
+        "{}",
+        ambiguous.text
+    );
+    let empty = call(players(&[]), 1).await;
+    assert!(empty.is_error, "{}", empty.text);
+    let mixed = call(json!({"kind": "dm", "players": ["Player A"]}), 1).await;
+    assert!(mixed.is_error, "{}", mixed.text);
+    let none = call(json!({"kind": "players"}), 1).await;
+    assert!(none.is_error, "{}", none.text);
+    assert_eq!(w.world.version(page).await, 1);
+    // Case, display names, ids and mixes.
+    let id = w.world.a.id.to_string();
+    let b_name = "PLAYER B";
+    let ok = call(players(&[&id, b_name]), 1).await;
+    assert!(!ok.is_error, "{}", ok.text);
+    assert!(w.world.view(page, &w.world.a.cookie).await.is_some());
+    assert!(w.world.view(page, &w.world.b.cookie).await.is_some());
+    assert_eq!(
+        audience_kind(&ok, "audience")["players"],
+        json!(["Player A", "Player B"])
+    );
+    // A deactivated player is no one to show things to.
+    sqlx::query("UPDATE users SET active = 0 WHERE id = ?")
+        .bind(w.world.b.id)
+        .execute(&w.app().db.writer)
+        .await
+        .unwrap();
+    let inactive = call(players(&["Player B"]), 2).await;
+    assert!(inactive.is_error, "{}", inactive.text);
+}
+
+#[tokio::test]
+async fn set_audience_changes_sections_and_fields_and_says_when_a_container_narrows() {
+    let w = McpWorld::new().await;
+    let publish = w.dm_publish().await;
+    let universe = w.world.universe("Faerun", everyone()).await;
+    let page = w
+        .world
+        .typed_page(
+            universe,
+            "character",
+            "Mira",
+            everyone(),
+            json!({"appearance": {"audience": dm_only(),
+                "physicalCondition": {"value": doc(vec![paragraph("zqfieldzq")])}}}),
+            None,
+        )
+        .await;
+    assert!(!player_text(&w, page).await.contains("zqfieldzq"));
+    // A field shown inside a DM-only section is still hidden, and the reply says why.
+    let field = w
+        .tool(
+            &publish,
+            "set_audience",
+            json!({"target": "field", "pageId": page, "version": w.world.version(page).await,
+                   "group": "appearance", "field": "physicalCondition", "audience": {"kind": "allPlayers"}}),
+        )
+        .await;
+    assert!(!field.is_error, "{}", field.text);
+    assert_eq!(audience_kind(&field, "effectiveAudience")["kind"], "dm");
+    assert_eq!(audience_kind(&field, "narrowedBy"), json!(["section"]));
+    assert!(!player_text(&w, page).await.contains("zqfieldzq"));
+    // Showing the section reveals it.
+    let section = w
+        .tool(
+            &publish,
+            "set_audience",
+            json!({"target": "section", "pageId": page, "version": w.world.version(page).await,
+                   "group": "appearance", "audience": {"kind": "allPlayers"}}),
+        )
+        .await;
+    assert!(!section.is_error, "{}", section.text);
+    assert_eq!(audience_kind(&section, "effectiveAudience")["kind"], "allPlayers");
+    assert!(player_text(&w, page).await.contains("zqfieldzq"));
+    // Hide the field again, then let it follow its section.
+    let hidden = w
+        .tool(
+            &publish,
+            "set_audience",
+            json!({"target": "field", "pageId": page, "version": w.world.version(page).await,
+                   "group": "appearance", "field": "physicalCondition", "audience": {"kind": "dm"}}),
+        )
+        .await;
+    assert!(!hidden.is_error, "{}", hidden.text);
+    assert!(!player_text(&w, page).await.contains("zqfieldzq"));
+    let inherit = w
+        .tool(
+            &publish,
+            "set_audience",
+            json!({"target": "field", "pageId": page, "version": w.world.version(page).await,
+                   "group": "appearance", "field": "physicalCondition", "inherit": true}),
+        )
+        .await;
+    assert!(!inherit.is_error, "{}", inherit.text);
+    assert_eq!(audience_kind(&inherit, "inherits"), true);
+    assert!(player_text(&w, page).await.contains("zqfieldzq"));
+    // The DM group is never shown; unknown keys are named.
+    let version = w.world.version(page).await;
+    for (group, field, expect) in [
+        ("dm", None, "always DM-only"),
+        ("nonsense", None, "unknown_group"),
+        ("appearance", Some("nonsense"), "unknown_field"),
+    ] {
+        let mut args = json!({"target": if field.is_some() { "field" } else { "section" },
+            "pageId": page, "version": version, "group": group, "audience": {"kind": "allPlayers"}});
+        if let Some(field) = field {
+            args["field"] = json!(field);
+        }
+        let refused = w.tool(&publish, "set_audience", args).await;
+        assert!(
+            refused.is_error && refused.text.contains(expect),
+            "{}",
+            refused.text
+        );
+    }
+    assert_eq!(w.world.version(page).await, version);
+    // A secret block inside a field.
+    let with_block = w
+        .world
+        .typed_page(
+            universe,
+            "character",
+            "Tobin",
+            everyone(),
+            json!({"appearance": {"physicalCondition": {"value": doc(vec![paragraph("zqopenfieldzq"), secret(dm_only(), "zqfieldblockzq")])}}}),
+            None,
+        )
+        .await;
+    let block = dm_page(&w, with_block).await["dm"]["secretBlocks"][0]["id"]
+        .as_str()
+        .unwrap()
+        .to_owned();
+    let opened = w
+        .tool(
+            &publish,
+            "set_audience",
+            json!({"target": "secretBlock", "pageId": with_block, "version": w.world.version(with_block).await,
+                   "secretBlockId": block, "audience": players(&["Player A"])}),
+        )
+        .await;
+    assert!(!opened.is_error, "{}", opened.text);
+    assert!(player_text(&w, with_block).await.contains("zqfieldblockzq"));
+    let b = w
+        .world
+        .view(with_block, &w.world.b.cookie)
+        .await
+        .unwrap()
+        .to_string();
+    assert!(!b.contains("zqfieldblockzq"));
+}
+
+#[tokio::test]
+async fn set_audience_changes_relations_and_their_notes_and_never_beyond_the_pages() {
+    let w = McpWorld::new().await;
+    let publish = w.dm_publish().await;
+    let universe = w.world.universe("Faerun", everyone()).await;
+    let mira = w
+        .world
+        .typed_page(universe, "character", "Mira", everyone(), json!({}), None)
+        .await;
+    let tobin = w
+        .world
+        .typed_page(universe, "character", "Tobin", dm_only(), json!({}), None)
+        .await;
+    let made = w
+        .tool(
+            &publish,
+            "create_relation",
+            json!({"sourcePageId": mira, "targetPageId": tobin, "kind": "friendOf",
+                   "descriptor": "zqrelationzq", "notes": {"reason": "zqnotezq", "sharedSecrets": "zqsharedzq"}}),
+        )
+        .await;
+    let relation = id_of(&made);
+    let shown = w
+        .tool(
+            &publish,
+            "set_audience",
+            json!({"target": "relation", "relationId": relation, "version": 1, "audience": {"kind": "allPlayers"}}),
+        )
+        .await;
+    assert!(!shown.is_error, "{}", shown.text);
+    // Tobin's page is DM-only, so nobody sees the relation yet.
+    assert_eq!(audience_kind(&shown, "effectiveAudience")["kind"], "dm");
+    assert_eq!(audience_kind(&shown, "narrowedBy"), json!(["relationEnd"]));
+    assert!(!player_text(&w, mira).await.contains("zqrelationzq"));
+    let page = tobin;
+    let opened = w
+        .tool(
+            &publish,
+            "set_audience",
+            json!({"target": "page", "pageId": page, "version": 1, "audience": {"kind": "allPlayers"}}),
+        )
+        .await;
+    assert!(!opened.is_error, "{}", opened.text);
+    let seen = player_text(&w, mira).await;
+    assert!(seen.contains("zqrelationzq"), "{seen}");
+    // The notes stayed hidden; showing one shows only that one.
+    assert!(!seen.contains("zqnotezq") && !seen.contains("zqsharedzq"));
+    let note = w
+        .tool(
+            &publish,
+            "set_audience",
+            json!({"target": "relationNote", "relationId": relation, "version": 2, "note": "reason",
+                   "audience": {"kind": "allPlayers"}}),
+        )
+        .await;
+    assert!(!note.is_error, "{}", note.text);
+    let seen = player_text(&w, mira).await;
+    assert!(
+        seen.contains("zqnotezq") && !seen.contains("zqsharedzq"),
+        "{seen}"
+    );
+    let unknown = w
+        .tool(
+            &publish,
+            "set_audience",
+            json!({"target": "relationNote", "relationId": relation, "version": 3, "note": "nonsense",
+                   "audience": {"kind": "allPlayers"}}),
+        )
+        .await;
+    assert!(unknown.is_error, "{}", unknown.text);
+    // A trashed page's relation is a missing one.
+    let trash = w.tool(&publish, "trash_page", json!({"pageId": tobin})).await;
+    assert!(!trash.is_error);
+    let gone = w
+        .tool(
+            &publish,
+            "set_audience",
+            json!({"target": "relation", "relationId": relation, "version": 3, "audience": {"kind": "dm"}}),
+        )
+        .await;
+    assert!(
+        gone.is_error && gone.text.starts_with("Not found"),
+        "{}",
+        gone.text
+    );
+}
+
+#[tokio::test]
+async fn set_audience_reveals_map_parts_within_their_containers() {
+    let w = McpWorld::new().await;
+    let publish = w.dm_publish().await;
+    let universe = w.world.universe("Faerun", everyone()).await;
+    let description = doc(vec![paragraph("A valley."), secret(dm_only(), "zqmapblockzq")]);
+    let map = w
+        .world
+        .map_with(json!({"universeId": universe, "title": "Vale", "audience": dm_only(), "description": description}))
+        .await;
+    w.world.map_image(map, 300, 200, 3).await;
+    let group = w
+        .world
+        .map_part(map, "groups", json!({"name": "Secret places"}))
+        .await;
+    let pin = w
+        .world
+        .map_part(
+            map,
+            "pins",
+            json!({"x": 5, "y": 5, "label": "zqpinzq", "groupId": group}),
+        )
+        .await;
+    let pin2 = w
+        .world
+        .map_part(map, "pins", json!({"x": 9, "y": 9, "label": "zqpintwozq"}))
+        .await;
+    let area = w
+        .world
+        .map_part(
+            map,
+            "areas",
+            json!({"shape": {"kind": "circle", "x": 50, "y": 50, "radius": 10}, "label": "zqareazq"}),
+        )
+        .await;
+    let layer = w
+        .world
+        .map_part(map, "layers", json!({"kind": "overlay", "name": "zqlayerzq"}))
+        .await;
+    let seen = |cookie: &str| {
+        let world = &w.world;
+        let cookie = cookie.to_owned();
+        async move {
+            world
+                .map_view(map, &cookie)
+                .await
+                .map_or(String::new(), |view| view.to_string())
+        }
+    };
+    // The map first: nothing else shows until it does.
+    let reveal = |args: Value| {
+        let publish = publish.clone();
+        let w = &w;
+        async move { w.tool(&publish, "set_audience", args).await }
+    };
+    let pins =
+        reveal(json!({"target": "pin", "pinIds": [pin, pin2], "audience": {"kind": "allPlayers"}})).await;
+    assert!(!pins.is_error, "{}", pins.text);
+    assert_eq!(audience_kind(&pins, "effectiveAudience")["kind"], "dm");
+    assert_eq!(audience_kind(&pins, "narrowedBy"), json!(["map", "group"]));
+    assert_eq!(seen(&w.world.a.cookie).await, "");
+    let opened = reveal(json!({"target": "map", "mapId": map, "audience": {"kind": "allPlayers"}})).await;
+    assert!(!opened.is_error, "{}", opened.text);
+    // Parts are counted by what changed: both pins' audiences were already set.
+    assert_eq!(opened.structured.as_ref().unwrap()["effects"]["nowVisible"], 1);
+    let a = seen(&w.world.a.cookie).await;
+    assert!(
+        a.contains("zqpintwozq") && !a.contains("zqpinzq") && !a.contains("zqmapblockzq"),
+        "{a}"
+    );
+    // Showing the group shows the pin inside it.
+    let group_shown =
+        reveal(json!({"target": "pinGroup", "pinGroupId": group, "audience": players(&["Player A"])})).await;
+    assert!(!group_shown.is_error, "{}", group_shown.text);
+    assert!(seen(&w.world.a.cookie).await.contains("zqpinzq"));
+    assert!(!seen(&w.world.b.cookie).await.contains("zqpinzq"));
+    // Areas, layers and the map description's secret block.
+    let area_shown =
+        reveal(json!({"target": "area", "areaIds": [area], "audience": {"kind": "allPlayers"}})).await;
+    assert!(!area_shown.is_error, "{}", area_shown.text);
+    assert!(seen(&w.world.b.cookie).await.contains("zqareazq"));
+    let layer_shown =
+        reveal(json!({"target": "layer", "layerId": layer, "audience": {"kind": "allPlayers"}})).await;
+    assert!(!layer_shown.is_error, "{}", layer_shown.text);
+    assert!(seen(&w.world.b.cookie).await.contains("zqlayerzq"));
+    let block = w.world.map_view(map, &w.world.dm.cookie).await.unwrap()["dm"]["secretBlocks"][0]["id"]
+        .as_str()
+        .unwrap()
+        .to_owned();
+    let block_shown = reveal(
+        json!({"target": "secretBlock", "mapId": map, "secretBlockId": block,
+        "audience": players(&["Player A"])}),
+    )
+    .await;
+    assert!(!block_shown.is_error, "{}", block_shown.text);
+    assert!(seen(&w.world.a.cookie).await.contains("zqmapblockzq"));
+    assert!(!seen(&w.world.b.cookie).await.contains("zqmapblockzq"));
+    // All or none: pins of two maps, and an id that is not a pin, change nothing.
+    let other = w.world.map(universe, "Other", everyone()).await;
+    w.world.map_image(other, 100, 100, 4).await;
+    let foreign = w
+        .world
+        .map_part(other, "pins", json!({"x": 1, "y": 1, "label": "elsewhere"}))
+        .await;
+    let mixed = reveal(json!({"target": "pin", "pinIds": [pin2, foreign], "audience": {"kind": "dm"}})).await;
+    let missing =
+        reveal(json!({"target": "pin", "pinIds": [pin2, Uuid::now_v7()], "audience": {"kind": "dm"}})).await;
+    assert!(
+        mixed.is_error && mixed.text.starts_with("Not found"),
+        "{}",
+        mixed.text
+    );
+    assert_eq!(mixed.text, missing.text);
+    assert!(seen(&w.world.b.cookie).await.contains("zqpintwozq"));
+    // Hiding the map hides everything on it at once.
+    let hidden = reveal(json!({"target": "map", "mapId": map, "audience": {"kind": "dm"}})).await;
+    assert!(!hidden.is_error, "{}", hidden.text);
+    assert_eq!(seen(&w.world.a.cookie).await, "");
+    assert!(
+        hidden.structured.as_ref().unwrap()["effects"]["nowHidden"]
+            .as_i64()
+            .unwrap()
+            >= 3
+    );
+}
+
+#[tokio::test]
+async fn list_still_hidden_lists_what_to_show_with_the_arguments_that_show_it() {
+    let w = McpWorld::new().await;
+    let write = w.dm_write().await;
+    let publish = w.dm_publish().await;
+    let universe = w.world.universe("Faerun", everyone()).await;
+    let page = w
+        .world
+        .typed_page(
+            universe,
+            "character",
+            "Mira",
+            everyone(),
+            json!({"appearance": {"physicalCondition": {"value": doc(vec![paragraph("zqhiddenfieldzq")]), "audience": dm_only()}},
+                   "dm": {"secrets": {"value": doc(vec![paragraph("zqdmgroupzq")])}}}),
+            None,
+        )
+        .await;
+    let listed = w
+        .tool(
+            &write,
+            "list_still_hidden",
+            json!({"pageId": page, "format": "json"}),
+        )
+        .await;
+    assert!(!listed.is_error, "{}", listed.text);
+    let entries = listed.structured.as_ref().unwrap()["entries"]
+        .as_array()
+        .unwrap()
+        .clone();
+    assert_eq!(entries.len(), 1, "{entries:?}");
+    assert_eq!(entries[0]["kind"], "field");
+    // Not the DM group, which can never be shown.
+    assert!(!listed.text.contains("zqdmgroupzq"));
+    // Following the hint shows it.
+    let mut args = entries[0]["setAudience"].clone();
+    args["audience"] = json!({"kind": "allPlayers"});
+    let shown = w.tool(&publish, "set_audience", args).await;
+    assert!(!shown.is_error, "{}", shown.text);
+    assert!(player_text(&w, page).await.contains("zqhiddenfieldzq"));
+    let empty = w.tool(&write, "list_still_hidden", json!({"pageId": page})).await;
+    assert!(empty.text.contains("Nothing is hidden"), "{}", empty.text);
+    // A map's list, the same way.
+    let map = w.world.map(universe, "Vale", dm_only()).await;
+    let on_map = w
+        .tool(
+            &write,
+            "list_still_hidden",
+            json!({"mapId": map, "format": "json"}),
+        )
+        .await;
+    let entries = on_map.structured.as_ref().unwrap()["entries"]
+        .as_array()
+        .unwrap()
+        .clone();
+    assert_eq!(entries[0]["kind"], "map");
+    assert_eq!(entries[0]["setAudience"]["target"], "map");
+    // Exactly one of pageId and mapId; missing and trashed ids look the same.
+    assert!(w.tool(&write, "list_still_hidden", json!({})).await.is_error);
+    assert!(
+        w.tool(&write, "list_still_hidden", json!({"pageId": page, "mapId": map}))
+            .await
+            .is_error
+    );
+    let random = w
+        .tool(&write, "list_still_hidden", json!({"pageId": Uuid::now_v7()}))
+        .await;
+    w.tool(&write, "trash_page", json!({"pageId": page})).await;
+    let trashed = w.tool(&write, "list_still_hidden", json!({"pageId": page})).await;
+    assert!(random.is_error && random.text == trashed.text);
+    // Players' tokens and read tokens never get it.
+    let read = mint_scoped(w.app(), &w.world.dm, "full", &["read"]).await;
+    for token in [&read, &w.a] {
+        let result = call_tool(w.app(), Some(token), "list_still_hidden", json!({"pageId": page})).await;
+        assert!(is_unknown_tool(&result));
+    }
+}
+
+#[tokio::test]
+async fn set_audience_arguments_must_fit_the_target() {
+    let w = McpWorld::new().await;
+    let publish = w.dm_publish().await;
+    let universe = w.world.universe("Faerun", everyone()).await;
+    let page = w
+        .world
+        .page(universe, "Gate", dm_only(), doc(vec![paragraph("x")]), None)
+        .await;
+    let all = json!({"kind": "allPlayers"});
+    for args in [
+        json!({"target": "page", "pageId": page, "audience": all}),
+        json!({"target": "page", "pageId": page, "version": 1}),
+        json!({"target": "page", "pageId": page, "version": 1, "audience": all, "inherit": true}),
+        json!({"target": "page", "pageId": page, "version": 1, "inherit": true}),
+        json!({"target": "pin", "pinIds": [Uuid::now_v7()], "pageId": page, "audience": all}),
+        json!({"target": "pin", "pinIds": [], "audience": all}),
+        json!({"target": "map", "mapId": Uuid::now_v7(), "audience": all, "viewAs": w.world.a.id}),
+        json!({"target": "nonsense", "audience": all}),
+        json!({"target": "secretBlock", "secretBlockId": Uuid::now_v7(), "audience": all}),
+    ] {
+        let result = w.tool(&publish, "set_audience", args.clone()).await;
+        assert!(
+            result.is_error && !result.text.starts_with("Not found"),
+            "{args}: {}",
+            result.text
+        );
+    }
+    let foreign = w
+        .tool(
+            &publish,
+            "set_audience",
+            json!({"target": "pin", "pinIds": [Uuid::now_v7()], "pageId": page, "audience": all}),
+        )
+        .await;
+    assert!(
+        foreign.text.contains("pageId: not used by target pin"),
+        "{}",
+        foreign.text
+    );
+    // Hidden and missing ids answer alike.
+    let random = w
+        .tool(
+            &publish,
+            "set_audience",
+            json!({"target": "page", "pageId": Uuid::now_v7(), "version": 1, "audience": all}),
+        )
+        .await;
+    let other = w
+        .world
+        .typed_page(universe, "character", "Other", dm_only(), json!({}), None)
+        .await;
+    let first = w
+        .world
+        .typed_page(universe, "character", "First", dm_only(), json!({}), None)
+        .await;
+    let relation_id = w
+        .world
+        .relation(json!({"sourcePageId": first, "targetPageId": other, "kind": "friendOf"}))
+        .await;
+    let wrong_kind = w
+        .tool(
+            &publish,
+            "set_audience",
+            json!({"target": "page", "pageId": relation_id, "version": 1, "audience": all}),
+        )
+        .await;
+    assert!(random.is_error && random.text.starts_with("Not found"));
+    assert_eq!(random.text, wrong_kind.text);
 }

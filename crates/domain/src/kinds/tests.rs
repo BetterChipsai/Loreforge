@@ -1349,3 +1349,89 @@ fn set_fields_is_a_value_only_edit_for_every_field_of_every_kind() {
         }
     }
 }
+
+fn character_with(sheet: Value) -> Sheet {
+    Sheet::parse(PageKind::Character, sheet).unwrap()
+}
+
+#[test]
+fn setting_a_slot_audience_changes_only_that_audience_and_round_trips() {
+    let sheet = character_with(json!({
+        "appearance": {"physicalCondition": {"value": {"type": "doc", "content": [
+            {"type": "paragraph", "content": [{"type": "text", "text": "tired"}]}]}}},
+    }));
+    let section = sheet
+        .set_slot_audience("appearance", None, Some(Audience::AllPlayers))
+        .unwrap();
+    let audiences = section
+        .slot_audiences("appearance", Some("physicalCondition"))
+        .unwrap();
+    assert_eq!(audiences.section, Some(Audience::AllPlayers));
+    assert_eq!(audiences.field, None);
+    // Idempotent, and clearing returns the original sheet bit for bit.
+    assert_eq!(
+        section
+            .set_slot_audience("appearance", None, Some(Audience::AllPlayers))
+            .unwrap(),
+        section
+    );
+    assert_eq!(
+        section.set_slot_audience("appearance", None, None).unwrap(),
+        sheet
+    );
+    let field = sheet
+        .set_slot_audience("appearance", Some("physicalCondition"), Some(Audience::Dm))
+        .unwrap();
+    assert_eq!(
+        field
+            .slot_audiences("appearance", Some("physicalCondition"))
+            .unwrap()
+            .field,
+        Some(Audience::Dm)
+    );
+    assert_eq!(
+        field
+            .set_slot_audience("appearance", Some("physicalCondition"), None)
+            .unwrap(),
+        sheet
+    );
+}
+
+#[test]
+fn the_dm_group_and_unknown_keys_refuse_an_audience() {
+    let sheet = character_with(json!({}));
+    assert_eq!(
+        sheet.set_slot_audience("dm", None, Some(Audience::AllPlayers)),
+        Err(SlotAudienceError::DmGroup)
+    );
+    assert_eq!(
+        sheet.set_slot_audience("dm", Some("secrets"), Some(Audience::AllPlayers)),
+        Err(SlotAudienceError::DmGroup)
+    );
+    assert_eq!(
+        sheet.set_slot_audience("nonsense", None, None),
+        Err(SlotAudienceError::UnknownGroup)
+    );
+    assert_eq!(
+        sheet.set_slot_audience("appearance", Some("nonsense"), None),
+        Err(SlotAudienceError::UnknownField)
+    );
+}
+
+#[test]
+fn a_secret_block_in_a_field_changes_audience_and_nothing_else() {
+    let id = Uuid::now_v7();
+    let sheet = character_with(json!({
+        "appearance": {"physicalCondition": {"value": {"type": "doc", "content": [
+            {"type": "secretBlock", "attrs": {"id": id.to_string(), "audience": {"kind": "dm"}, "label": null},
+             "content": [{"type": "paragraph", "content": [{"type": "text", "text": "hidden"}]}]}]}}},
+    }));
+    let shown = sheet.set_secret_audience(id, &Audience::AllPlayers).unwrap();
+    assert_ne!(shown, sheet);
+    assert_eq!(
+        shown.secret_blocks(&Audience::AllPlayers)[0].effective,
+        Audience::AllPlayers
+    );
+    assert_eq!(shown.set_secret_audience(id, &Audience::Dm).unwrap(), sheet);
+    assert!(sheet.set_secret_audience(Uuid::now_v7(), &Audience::Dm).is_none());
+}

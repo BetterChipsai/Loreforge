@@ -2,6 +2,7 @@
 
 use std::collections::{BTreeSet, HashMap};
 
+use loreforge_domain::audience::Audience;
 use loreforge_domain::maps::{
     MapContext, MapRecord, MapSummaryView, MapView, PinLink, project_map, project_maps,
 };
@@ -11,11 +12,13 @@ use loreforge_domain::visibility::Projected;
 use sqlx::SqliteConnection;
 use uuid::Uuid;
 
-use super::content::{load_universe, mention_candidates};
+use super::content::{check_players, load_universe, mention_candidates, validate_audience};
+use super::derive;
 use crate::http::ApiError;
 use crate::maps::MapJobs;
 use crate::repo::audience::ViewerKey;
 use crate::repo::maps as repo;
+use crate::services::actor::WriteActor;
 
 /// A map, if the viewer may see it.
 pub async fn load_map(
@@ -161,4 +164,261 @@ pub async fn map_list(
         })
         .collect();
     project_maps(viewer, &universe, &maps, &pages).ok_or_else(ApiError::not_found)
+}
+
+// ---- audience writes (ADR-148) ---------------------------------------------------------------
+//
+// The audience-only parts of the map writes, shared by the agent tools. All of them are DM
+// writes: the caller opened the transaction with `begin_dm_write` or `begin_agent_write`, a hidden
+// object is a missing one, and a request that changes nothing writes nothing.
+
+/// What an audience write on a map found: the map it belongs to and whether anything changed.
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub struct AudienceWrite {
+    pub map: Uuid,
+    pub changed: bool,
+}
+
+async fn stored_map(conn: &mut SqliteConnection, id: Uuid) -> Result<MapRecord, ApiError> {
+    repo::find(&mut *conn, id)
+        .await?
+        .ok_or_else(ApiError::not_found)?
+        .into_record()
+}
+
+/// Sets a map's own audience.
+pub async fn set_map_audience(
+    conn: &mut SqliteConnection,
+    actor: &WriteActor,
+    now: i64,
+    id: Uuid,
+    audience: Audience,
+) -> Result<AudienceWrite, ApiError> {
+    let mut map = stored_map(&mut *conn, id).await?;
+    let audience = audience.normalized();
+    if map.audience == audience {
+        return Ok(AudienceWrite {
+            map: id,
+            changed: false,
+        });
+    }
+    validate_audience(&mut *conn, &audience).await?;
+    map.audience = audience;
+    repo::update_map(
+        &mut *conn,
+        &repo::MapWrite {
+            record: &map,
+            by: actor.user_id,
+            now,
+        },
+    )
+    .await?;
+    // Who sees the map fields naming it changed with it (ADR-122).
+    derive::map_changed(&mut *conn, id, now).await?;
+    Ok(AudienceWrite {
+        map: id,
+        changed: true,
+    })
+}
+
+/// Sets the audience of a top-level secret block in a map's description.
+pub async fn set_description_secret_audience(
+    conn: &mut SqliteConnection,
+    actor: &WriteActor,
+    now: i64,
+    id: Uuid,
+    block: Uuid,
+    audience: Audience,
+) -> Result<AudienceWrite, ApiError> {
+    let mut map = stored_map(&mut *conn, id).await?;
+    let audience = audience.normalized();
+    let doc = map.description.as_ref().ok_or_else(ApiError::not_found)?;
+    let changed_doc = doc
+        .set_secret_audience(block, audience)
+        .ok_or_else(ApiError::not_found)?;
+    if &changed_doc == doc {
+        return Ok(AudienceWrite {
+            map: id,
+            changed: false,
+        });
+    }
+    for secret in changed_doc.secret_blocks() {
+        check_players(&mut *conn, &secret.audience, "audience").await?;
+    }
+    map.description = Some(changed_doc);
+    repo::update_map(
+        &mut *conn,
+        &repo::MapWrite {
+            record: &map,
+            by: actor.user_id,
+            now,
+        },
+    )
+    .await?;
+    Ok(AudienceWrite {
+        map: id,
+        changed: true,
+    })
+}
+
+/// Sets the audience of a floor or overlay.
+pub async fn set_layer_audience(
+    conn: &mut SqliteConnection,
+    actor: &WriteActor,
+    now: i64,
+    id: Uuid,
+    audience: Audience,
+) -> Result<AudienceWrite, ApiError> {
+    let mut layer = repo::find_layer(&mut *conn, id)
+        .await?
+        .ok_or_else(ApiError::not_found)?
+        .into_record()?;
+    let audience = audience.normalized();
+    if layer.audience == audience {
+        return Ok(AudienceWrite {
+            map: layer.map,
+            changed: false,
+        });
+    }
+    validate_audience(&mut *conn, &audience).await?;
+    layer.audience = audience;
+    repo::update_layer(&mut *conn, &layer).await?;
+    repo::touch_map(&mut *conn, layer.map, actor.user_id, now).await?;
+    Ok(AudienceWrite {
+        map: layer.map,
+        changed: true,
+    })
+}
+
+/// Sets the audience of a pin group.
+pub async fn set_group_audience(
+    conn: &mut SqliteConnection,
+    actor: &WriteActor,
+    now: i64,
+    id: Uuid,
+    audience: Audience,
+) -> Result<AudienceWrite, ApiError> {
+    let mut group = repo::find_group(&mut *conn, id)
+        .await?
+        .ok_or_else(ApiError::not_found)?
+        .into_record()?;
+    let audience = audience.normalized();
+    if group.audience == audience {
+        return Ok(AudienceWrite {
+            map: group.map,
+            changed: false,
+        });
+    }
+    validate_audience(&mut *conn, &audience).await?;
+    group.audience = audience;
+    repo::update_group(&mut *conn, &group).await?;
+    repo::touch_map(&mut *conn, group.map, actor.user_id, now).await?;
+    Ok(AudienceWrite {
+        map: group.map,
+        changed: true,
+    })
+}
+
+/// Sets the audience of several pins of one map, all or none: an id that is not on the map is a
+/// missing one.
+pub async fn set_pins_audience(
+    conn: &mut SqliteConnection,
+    actor: &WriteActor,
+    now: i64,
+    map: Uuid,
+    ids: &[Uuid],
+    audience: Audience,
+) -> Result<AudienceWrite, ApiError> {
+    stored_map(&mut *conn, map).await?;
+    let audience = audience.normalized();
+    let wanted: BTreeSet<Uuid> = ids.iter().copied().collect();
+    let mut found = 0;
+    let mut changed = false;
+    let mut checked = false;
+    for row in repo::all_pins(&mut *conn, map).await? {
+        if !wanted.contains(&row.id) {
+            continue;
+        }
+        found += 1;
+        let mut pin = row.into_record()?;
+        if pin.audience == audience {
+            continue;
+        }
+        if !checked {
+            validate_audience(&mut *conn, &audience).await?;
+            checked = true;
+        }
+        pin.audience = audience.clone();
+        repo::update_pin(&mut *conn, &pin, now).await?;
+        changed = true;
+    }
+    if found != wanted.len() {
+        return Err(ApiError::not_found());
+    }
+    if changed {
+        repo::touch_map(&mut *conn, map, actor.user_id, now).await?;
+    }
+    Ok(AudienceWrite { map, changed })
+}
+
+/// Sets the audience of several areas of one map, all or none.
+pub async fn set_areas_audience(
+    conn: &mut SqliteConnection,
+    actor: &WriteActor,
+    now: i64,
+    map: Uuid,
+    ids: &[Uuid],
+    audience: Audience,
+) -> Result<AudienceWrite, ApiError> {
+    stored_map(&mut *conn, map).await?;
+    let audience = audience.normalized();
+    let wanted: BTreeSet<Uuid> = ids.iter().copied().collect();
+    let mut found = 0;
+    let mut changed = false;
+    let mut checked = false;
+    for row in repo::all_areas(&mut *conn, map).await? {
+        if !wanted.contains(&row.id) {
+            continue;
+        }
+        found += 1;
+        let mut area = row.into_record()?;
+        if area.audience == audience {
+            continue;
+        }
+        if !checked {
+            validate_audience(&mut *conn, &audience).await?;
+            checked = true;
+        }
+        area.audience = audience.clone();
+        repo::update_area(&mut *conn, &area, now).await?;
+        changed = true;
+    }
+    if found != wanted.len() {
+        return Err(ApiError::not_found());
+    }
+    if changed {
+        repo::touch_map(&mut *conn, map, actor.user_id, now).await?;
+    }
+    Ok(AudienceWrite { map, changed })
+}
+
+/// The map a pin or an area is on, to address bulk writes by part id.
+pub async fn map_of_part(
+    conn: &mut SqliteConnection,
+    pin: Option<Uuid>,
+    area: Option<Uuid>,
+) -> Result<Uuid, ApiError> {
+    if let Some(id) = pin {
+        return Ok(repo::find_pin(&mut *conn, id)
+            .await?
+            .ok_or_else(ApiError::not_found)?
+            .into_record()?
+            .map);
+    }
+    let id = area.ok_or_else(ApiError::not_found)?;
+    Ok(repo::find_area(&mut *conn, id)
+        .await?
+        .ok_or_else(ApiError::not_found)?
+        .into_record()?
+        .map)
 }

@@ -11,7 +11,7 @@ mod common;
 
 use std::collections::BTreeMap;
 
-use common::canary_mcp::{Sweep, WriteTargets, requests, write_requests};
+use common::canary_mcp::{Sweep, WriteTargets, publish_requests, requests, write_requests};
 use loreforge_domain::accounts::Role;
 use loreforge_domain::visibility::NON_CONTENT_TYPES;
 use loreforge_server::{agent, openapi};
@@ -591,10 +591,16 @@ fn every_mcp_tool_argument_and_option_is_swept() {
     // sweep, which runs as a DM token that may write (ADR-146).
     let mut read_arguments: BTreeMap<String, Vec<Value>> = BTreeMap::new();
     let mut write_arguments: BTreeMap<String, Vec<Value>> = BTreeMap::new();
-    for (calls, into) in [
-        (requests(&sweep), &mut read_arguments),
-        (write_requests(&sweep), &mut write_arguments),
+    for (calls, writes) in [
+        (requests(&sweep), false),
+        (write_requests(&sweep), true),
+        (publish_requests(), true),
     ] {
+        let into = if writes {
+            &mut write_arguments
+        } else {
+            &mut read_arguments
+        };
         for call in calls {
             if let (Some(tool), Some(args)) = (&call.tool, call.arguments()) {
                 into.entry(tool.clone())
@@ -629,6 +635,20 @@ fn every_mcp_tool_argument_and_option_is_swept() {
                 .get("enum")
                 .or_else(|| property["items"].get("enum"))
                 .and_then(Value::as_array);
+            // An object argument's own enumerations (audience.kind).
+            if let Some(inner) = property["properties"].as_object() {
+                for (inner_name, inner_property) in inner {
+                    for option in inner_property["enum"].as_array().into_iter().flatten() {
+                        let seen = used.iter().any(|value| value[inner_name] == *option);
+                        if !seen {
+                            problems.push(format!(
+                                "{}: the sweep never passes {name}.{inner_name} = {option}",
+                                def.name
+                            ));
+                        }
+                    }
+                }
+            }
             for option in options.into_iter().flatten() {
                 let seen = used.iter().any(|value| {
                     *value == option || value.as_array().is_some_and(|items| items.contains(option))

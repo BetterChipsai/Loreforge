@@ -8,11 +8,11 @@
 
 mod common;
 
-use std::collections::BTreeSet;
+use std::collections::{BTreeMap, BTreeSet};
 
 use axum::http::StatusCode;
 use common::canary::{Fixture, Who};
-use common::canary_mcp::{AGENT_SENTINELS, requests};
+use common::canary_mcp::{AGENT_SENTINELS, OPEN, REVEALED_TO_A, STILL_HIDDEN, publish_reads, requests};
 use common::mcp::rpc;
 use serde_json::{Value, json};
 
@@ -372,6 +372,114 @@ async fn prompts_carry_no_content_and_hide_from_unoffered_callers() {
                 let reference = &answers[&format!("prompts/get no_such_prompt {id}")].1;
                 assert_eq!(body["error"], reference["error"], "{who}: {label}");
             }
+        }
+    }
+}
+
+/// The publish sweep: every `set_audience` target and audience kind, on objects the sweep creates.
+/// The oracle is hand-written. At the end player A sees `REVEALED_TO_A` and `OPEN`, player B sees
+/// only `OPEN`, and nobody sees `STILL_HIDDEN` (behind a DM-only container, narrowed back, never
+/// shown): in the REST views, in every read tool, in search and the feed, and in every answer the
+/// sweep itself got. Every other token is told the publish tool does not exist.
+#[tokio::test]
+async fn the_publish_sweep_shows_exactly_what_it_reveals() {
+    let fixture = Fixture::new().await;
+    let tokens = &fixture.agent_tokens;
+    let run = fixture.mcp_publish_sweep(&tokens.dm_publish).await;
+    fixture.world.app.drain().await;
+
+    // Not vacuous: every call but the refusals worked, and every target was reached.
+    let refused = |call: &common::canary_mcp::WriteCall| {
+        let text = call.request.params.to_string();
+        text.contains("Nobody Known")
+            || text.contains("\"group\":\"dm\"")
+            || text.contains("\"pageId\"") && text.contains("\"pinIds\"")
+            || text.contains("00000000-0000-0000-0000-000000000000")
+    };
+    for call in &run.calls {
+        assert_eq!(
+            call.is_error(),
+            refused(call),
+            "{} -> {}",
+            call.request.params,
+            call.answer
+        );
+    }
+    let targets: BTreeSet<String> = run
+        .calls
+        .iter()
+        .filter(|call| !call.is_error() && call.request.tool.as_deref() == Some("set_audience"))
+        .filter_map(|call| {
+            call.request.params["arguments"]["target"]
+                .as_str()
+                .map(str::to_owned)
+        })
+        .collect();
+    assert_eq!(targets.len(), 11, "{targets:?}");
+
+    let reads = publish_reads(&run);
+    let mut texts: BTreeMap<&str, String> = BTreeMap::new();
+    for (name, who, cookie, token) in [
+        ("dm", None, &fixture.world.dm.cookie, &tokens.dm),
+        ("a", Some(Who::PlayerA), &fixture.world.a.cookie, &tokens.a),
+        ("b", Some(Who::PlayerB), &fixture.world.b.cookie, &tokens.b),
+    ] {
+        let mut text: String = fixture
+            .mcp_transcripts(Some(token), &reads)
+            .await
+            .into_values()
+            .collect();
+        let mut paths: Vec<String> = run
+            .pages
+            .iter()
+            .map(|page| format!("/api/v1/pages/{page}"))
+            .collect();
+        paths.push(format!("/api/v1/maps/{}", run.map));
+        paths.push("/api/v1/search?q=zqagent&mode=full&limit=50".to_owned());
+        for path in paths {
+            let response = fixture.request(&path, Some(cookie), None, None).await;
+            text.push_str(&common::canary::transcript(response).await);
+        }
+        if who.is_none() {
+            // The DM sees everything planted, so the scan below can't pass by finding nothing.
+            for planted in [OPEN, REVEALED_TO_A, STILL_HIDDEN, "zqhiddengroupzq"] {
+                assert!(text.contains(planted), "the DM never sees {planted}");
+            }
+        }
+        texts.insert(name, text.to_lowercase());
+    }
+    let (a, b) = (&texts["a"], &texts["b"]);
+    for (name, text) in [("a", a), ("b", b)] {
+        assert!(text.contains(OPEN), "{name} never sees {OPEN}");
+        for hidden in [STILL_HIDDEN, "zqhiddengroupzq"] {
+            assert!(!text.contains(hidden), "{name} sees {hidden}");
+        }
+    }
+    assert!(a.contains(REVEALED_TO_A), "A never sees what was shown to A");
+    assert!(!b.contains(REVEALED_TO_A), "B sees what was shown to A");
+    // What the sweep itself was told is DM data, but still names no one by id.
+    let told: String = run.calls.iter().map(|call| call.answer.to_string()).collect();
+    assert!(!told.contains(&fixture.world.a.id.to_string()));
+
+    // The other tokens are told the tool does not exist (the write token may list the lists).
+    let publish_only = run
+        .calls
+        .iter()
+        .filter(|call| call.request.tool.as_deref() == Some("set_audience"));
+    for call in publish_only {
+        for token in [&tokens.dm, &tokens.dm_write, &tokens.a, &tokens.b] {
+            let answer = rpc(
+                &fixture.world.app,
+                Some(token),
+                call.request.method,
+                call.request.params.clone(),
+            )
+            .await;
+            assert_eq!(
+                answer.1["error"]["message"], "Unknown tool.",
+                "{}",
+                call.request.label
+            );
         }
     }
 }

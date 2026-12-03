@@ -23,6 +23,34 @@ section! {
     }
 }
 
+impl RelationNotes {
+    /// A copy where the note `slot` (a key such as `sharedSecrets`) has `audience` and nothing
+    /// else changed; `None` clears the slot's own audience. `None` when there is no such slot.
+    pub fn with_slot_audience(&self, slot: &str, audience: Option<Audience>) -> Option<Self> {
+        if !Self::FIELDS.iter().any(|meta| meta.key == slot) {
+            return None;
+        }
+        let mut data = serde_json::to_value(self).ok()?;
+        let entry = data
+            .as_object_mut()?
+            .entry(slot.to_owned())
+            .or_insert_with(|| serde_json::Value::Object(serde_json::Map::new()))
+            .as_object_mut()?;
+        match audience {
+            Some(audience) => {
+                entry.insert(
+                    "audience".to_owned(),
+                    serde_json::to_value(audience.normalized()).ok()?,
+                );
+            }
+            None => {
+                entry.remove("audience");
+            }
+        }
+        serde_json::from_value(data).ok()
+    }
+}
+
 /// A relation as loaded by the server.
 #[derive(Debug, Clone, PartialEq, Eq)]
 pub struct RelationRecord {
@@ -356,5 +384,31 @@ mod tests {
             .validate(RelationKind::Custom)
             .unwrap();
         assert_eq!(folded.custom_label.as_deref(), Some("sworn shield of"));
+    }
+}
+
+#[cfg(test)]
+#[allow(clippy::unwrap_used)]
+mod audience_tests {
+    use super::*;
+
+    #[test]
+    fn a_note_audience_changes_alone() {
+        let notes: RelationNotes = serde_json::from_value(serde_json::json!({
+            "reason": {"value": "why", "audience": {"kind": "dm"}},
+            "nicknames": {"value": "nick"},
+        }))
+        .unwrap();
+        let shown = notes
+            .with_slot_audience("reason", Some(Audience::AllPlayers))
+            .unwrap();
+        assert_eq!(shown.reason.audience, Some(Audience::AllPlayers));
+        assert_eq!(shown.reason.value, notes.reason.value);
+        assert_eq!(shown.nicknames, notes.nicknames);
+        assert_eq!(
+            shown.with_slot_audience("reason", Some(Audience::Dm)).unwrap(),
+            notes
+        );
+        assert!(notes.with_slot_audience("nonsense", None).is_none());
     }
 }

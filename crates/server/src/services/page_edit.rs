@@ -4,6 +4,7 @@
 
 use std::collections::BTreeSet;
 
+use loreforge_domain::audience::Audience;
 use loreforge_domain::fields::FieldType;
 use loreforge_domain::kinds::{FieldPatch, Sheet, meta};
 use loreforge_domain::pages::{
@@ -53,6 +54,11 @@ pub async fn player_names(conn: &mut SqliteConnection) -> Result<PlayerNames, To
 }
 
 impl PlayerNames {
+    /// Whether the player is an active account.
+    fn is_active(&self, id: Uuid) -> bool {
+        self.0.iter().any(|player| player.id == id && player.active)
+    }
+
     /// A display name, a username (both case-insensitive) or an id; two players with one name are
     /// never guessed between.
     pub fn lookup(&self, name: &str) -> NameLookup {
@@ -131,6 +137,55 @@ pub fn markdown_error(err: MarkdownError, what: &str) -> ToolError {
             format!("{what}: {err}"),
         ),
         other => ToolError::InvalidArgs(format!("{what}: {other}")),
+    }
+}
+
+/// An audience as an agent names it: players by display name or username (or id).
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub enum AudienceChoice {
+    Dm,
+    AllPlayers,
+    Players(Vec<String>),
+}
+
+/// The audience a choice names. Unknown and ambiguous names carry the same codes as in a secret
+/// fence (`unknown_audience_name`, `ambiguous_audience_name`); an empty list is not an audience
+/// (use `Dm`).
+pub fn resolve_audience(names: &PlayerNames, choice: AudienceChoice) -> Result<Audience, ToolError> {
+    match choice {
+        AudienceChoice::Dm => Ok(Audience::Dm),
+        AudienceChoice::AllPlayers => Ok(Audience::AllPlayers),
+        AudienceChoice::Players(list) => {
+            if list.is_empty() {
+                return Err(ToolError::InvalidArgs(
+                    "audience.players: name at least one player, or use kind dm".to_owned(),
+                ));
+            }
+            let mut ids = BTreeSet::new();
+            for name in list {
+                match names.lookup(&name) {
+                    NameLookup::One(id) if !names.is_active(id) => {
+                        return Err(ToolError::InvalidArgs(format!(
+                            "audience.players: \"{name}\" is not an active player (unknown_player)"
+                        )));
+                    }
+                    NameLookup::One(id) => {
+                        ids.insert(id);
+                    }
+                    NameLookup::Unknown => {
+                        return Err(ToolError::InvalidArgs(format!(
+                            "audience.players: no player is called \"{name}\" (unknown_audience_name)"
+                        )));
+                    }
+                    NameLookup::Ambiguous => {
+                        return Err(ToolError::InvalidArgs(format!(
+                            "audience.players: more than one player is called \"{name}\"; use the player's user id (ambiguous_audience_name)"
+                        )));
+                    }
+                }
+            }
+            Ok(Audience::players(ids))
+        }
     }
 }
 
