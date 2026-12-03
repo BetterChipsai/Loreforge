@@ -57,13 +57,20 @@ pub async fn find_client(exec: impl SqliteExecutor<'_>, id: Uuid) -> Result<Opti
     .await
 }
 
-/// Makes room for one more client: removes a client that never had a token issued (oldest
-/// first), else one without any grant (least recently used first). Never a client with a grant.
-/// False when nothing can go.
-pub async fn evict_one_client(conn: &mut SqliteConnection) -> Result<bool, sqlx::Error> {
+/// A client registered less than this long ago is never evicted: its person may still be reading
+/// the consent screen, and a flood of registrations must not be able to take it away.
+pub const EVICTION_GRACE_MS: i64 = 60 * 60_000;
+
+/// Makes room for one more client: removes a client that never had a token issued and was
+/// registered before `now - EVICTION_GRACE_MS` (oldest first), else one that was used but has no grant (least
+/// recently used first). Never a client with a grant, never a young one. False when nothing can go.
+pub async fn evict_one_client(conn: &mut SqliteConnection, now: i64) -> Result<bool, sqlx::Error> {
+    let young = now - EVICTION_GRACE_MS;
     let unused = sqlx::query!(
         r#"DELETE FROM oauth_clients WHERE id = (
-               SELECT id FROM oauth_clients WHERE last_used_at IS NULL ORDER BY created_at, id LIMIT 1)"#
+               SELECT id FROM oauth_clients WHERE last_used_at IS NULL AND created_at < ?
+               ORDER BY created_at, id LIMIT 1)"#,
+        young
     )
     .execute(&mut *conn)
     .await?;
@@ -73,7 +80,8 @@ pub async fn evict_one_client(conn: &mut SqliteConnection) -> Result<bool, sqlx:
     let grantless = sqlx::query!(
         r#"DELETE FROM oauth_clients WHERE id = (
                SELECT c.id FROM oauth_clients c
-               WHERE NOT EXISTS (SELECT 1 FROM api_tokens t WHERE t.client_id = c.id)
+               WHERE c.last_used_at IS NOT NULL
+                 AND NOT EXISTS (SELECT 1 FROM api_tokens t WHERE t.client_id = c.id)
                ORDER BY c.last_used_at, c.id LIMIT 1)"#
     )
     .execute(conn)
@@ -295,6 +303,22 @@ pub async fn count_grants_for_user(conn: &mut SqliteConnection, user_id: Uuid) -
     .await
 }
 
+/// A person's grants of other clients than `client_id`: what stays when this client connects again.
+pub async fn count_grants_of_other_clients(
+    conn: &mut SqliteConnection,
+    user_id: Uuid,
+    client_id: Uuid,
+) -> Result<i64, sqlx::Error> {
+    sqlx::query_scalar!(
+        r#"SELECT COUNT(*) AS "count!: i64" FROM api_tokens
+           WHERE user_id = ? AND client_id IS NOT NULL AND client_id <> ?"#,
+        user_id,
+        client_id
+    )
+    .fetch_one(conn)
+    .await
+}
+
 /// Removes a person's grants of one client (connecting again replaces the old grant).
 pub async fn delete_grants_of_client_for_user(
     conn: &mut SqliteConnection,
@@ -410,21 +434,29 @@ pub async fn prune_retired_refresh(conn: &mut SqliteConnection, grant_id: Uuid) 
     Ok(())
 }
 
+/// How long the access token a refresh replaced stays good (never past its own expiry).
+pub const PREVIOUS_ACCESS_OVERLAP_MS: i64 = 5 * 60_000;
+
 /// Puts a new access token into a grant, extends it and sets that token's scopes (a refresh); the
-/// grant's own `scopes` stay as granted.
+/// grant's own `scopes` stay as granted. The replaced access token keeps working for
+/// [`PREVIOUS_ACCESS_OVERLAP_MS`] (or until it expires, if sooner).
 pub async fn rotate_grant(
     conn: &mut SqliteConnection,
     grant_id: Uuid,
     access_hash: &[u8; 32],
     scopes: &str,
+    now: i64,
     access_expires_at: i64,
     grant_expires_at: i64,
 ) -> Result<(), sqlx::Error> {
     let access_hash = access_hash.as_slice();
+    let overlap_ends = now + PREVIOUS_ACCESS_OVERLAP_MS;
     sqlx::query!(
         r#"UPDATE api_tokens
-           SET token_hash = ?, access_scopes = ?, expires_at = ?, grant_expires_at = ?
+           SET prev_token_hash = token_hash, prev_expires_at = MIN(expires_at, ?),
+               token_hash = ?, access_scopes = ?, expires_at = ?, grant_expires_at = ?
            WHERE id = ? AND client_id IS NOT NULL"#,
+        overlap_ends,
         access_hash,
         scopes,
         access_expires_at,
@@ -451,11 +483,30 @@ pub async fn find_grant_by_access(
     sqlx::query_as!(
         GrantRef,
         r#"SELECT id AS "grant_id: Uuid", client_id AS "client_id!: Uuid"
-           FROM api_tokens WHERE token_hash = ? AND client_id IS NOT NULL"#,
+           FROM api_tokens WHERE (token_hash = ? OR prev_token_hash = ?) AND client_id IS NOT NULL"#,
+        token_hash,
         token_hash
     )
     .fetch_optional(conn)
     .await
+}
+
+/// Whether `token_hash` is, or was until recently, the access token of a grant, whatever its
+/// expiry. An expired but known token is a client that has to refresh, not a guess.
+pub async fn access_token_known(
+    exec: impl SqliteExecutor<'_>,
+    token_hash: &[u8; 32],
+) -> Result<bool, sqlx::Error> {
+    let token_hash = token_hash.as_slice();
+    let found = sqlx::query_scalar!(
+        r#"SELECT 1 AS "one!: i64" FROM api_tokens
+           WHERE (token_hash = ? OR prev_token_hash = ?) AND client_id IS NOT NULL LIMIT 1"#,
+        token_hash,
+        token_hash
+    )
+    .fetch_optional(exec)
+    .await?;
+    Ok(found.is_some())
 }
 
 pub async fn find_grant_by_refresh(

@@ -97,7 +97,18 @@ pub async fn serve(method: Method, uri: Uri) -> Response {
 /// Whether a page is part of connecting an app: the consent screen, and the sign-in page it sends
 /// people through when they are signed out.
 fn keeps_opener(path: &str, query: Option<&str>) -> bool {
-    path == "oauth/authorize" || (path == "login" && query.is_some_and(|query| query.contains("oauth")))
+    path == "oauth/authorize" || (path == "login" && query.is_some_and(returns_to_consent))
+}
+
+/// Whether a login query sends the person back to the consent screen: its `redirect` is exactly
+/// `/oauth/authorize`, with or without a query of its own.
+fn returns_to_consent(query: &str) -> bool {
+    url::form_urlencoded::parse(query.as_bytes()).any(|(key, value)| {
+        key == "redirect"
+            && value
+                .strip_prefix("/oauth/authorize")
+                .is_some_and(|rest| rest.is_empty() || rest.starts_with('?'))
+    })
 }
 
 /// Rejects anything that is not a plain relative path: backslashes and colons (Windows drive and

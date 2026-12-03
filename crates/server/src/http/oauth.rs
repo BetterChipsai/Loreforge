@@ -45,7 +45,6 @@ pub fn router() -> Router<AppState> {
             "/.well-known/oauth-authorization-server/mcp",
             any(authorization_server),
         )
-        .route("/.well-known/openid-configuration", any(authorization_server))
         .route("/.well-known", any(super::error::api_not_found))
         .route("/.well-known/{*rest}", any(super::error::api_not_found))
         .route("/oauth/register", any(register))
@@ -462,6 +461,10 @@ async fn token(State(state): State<AppState>, ClientIp(ip): ClientIp, request: R
             "The client is unknown or has expired.",
         ),
         Err(TokenError::InvalidGrant) => fail(StatusCode::BAD_REQUEST, "invalid_grant", GENERIC_GRANT_ERROR),
+        // A retired token is a client that must connect again, not a guess: not counted.
+        Err(TokenError::Retired) => {
+            oauth_error(StatusCode::BAD_REQUEST, "invalid_grant", GENERIC_GRANT_ERROR)
+        }
         Err(TokenError::InvalidScope) => fail(
             StatusCode::BAD_REQUEST,
             "invalid_scope",

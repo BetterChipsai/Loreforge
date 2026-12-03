@@ -154,7 +154,8 @@ pub async fn list_all(exec: impl SqliteExecutor<'_>) -> Result<Vec<AdminTokenRow
     .await
 }
 
-/// The token for `token_hash` if it has not expired and its owner is active. The role is read
+/// The token for `token_hash` if it has not expired (a grant's previous access token counts until
+/// its short overlap ends) and its owner is active. The role is read
 /// live, so a demotion applies to the next request.
 pub async fn find_active(
     exec: impl SqliteExecutor<'_>,
@@ -169,7 +170,10 @@ pub async fn find_active(
                   COALESCE(t.access_scopes, t.scopes) AS "scopes!: String", t.tool_set,
                   t.last_used_at, t.client_id AS "client_id: Uuid", t.resource
            FROM api_tokens t JOIN users u ON u.id = t.user_id
-           WHERE t.token_hash = ? AND t.expires_at > ? AND u.active = 1"#,
+           WHERE ((t.token_hash = ? AND t.expires_at > ?)
+                  OR (t.prev_token_hash = ? AND t.prev_expires_at > ?)) AND u.active = 1"#,
+        token_hash,
+        now,
         token_hash,
         now
     )

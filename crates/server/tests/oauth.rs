@@ -90,7 +90,6 @@ async fn the_metadata_documents_say_what_the_spec_says() {
     for path in [
         "/.well-known/oauth-authorization-server",
         "/.well-known/oauth-authorization-server/mcp",
-        "/.well-known/openid-configuration",
     ] {
         let response = app.get(path).await;
         assert_eq!(response.status(), StatusCode::OK, "{path}");
@@ -133,6 +132,8 @@ async fn the_metadata_documents_say_what_the_spec_says() {
     assert_eq!(head.status(), StatusCode::OK);
     for path in [
         "/.well-known/x",
+        // OIDC discovery is not offered: the server issues no ID tokens.
+        "/.well-known/openid-configuration",
         "/.well-known/oauth-protected-resource/other",
         "/.well-known",
     ] {
@@ -491,6 +492,11 @@ async fn registration_is_limited_per_address() {
 }
 
 async fn fill_clients(app: &TestApp, used: i64, unused: i64) {
+    fill_clients_at(app, used, unused, app.state.clock.now_ms() - 2 * HOUR_MS).await;
+}
+
+/// Bulk clients registered from `created` on (a millisecond apart).
+async fn fill_clients_at(app: &TestApp, used: i64, unused: i64, created: i64) {
     let now = app.state.clock.now_ms();
     let mut sql = String::new();
     for n in 0..(used + unused) {
@@ -504,7 +510,7 @@ async fn fill_clients(app: &TestApp, used: i64, unused: i64) {
         sql.push_str(&format!(
             "INSERT INTO oauth_clients (id, name, redirect_uris, created_at, last_used_at) \
              VALUES (X'{hex}', 'bulk {n}', '[\"https://bulk.example/cb\"]', {}, {last_used});\n",
-            now + n
+            created + n
         ));
     }
     sqlx::raw_sql(sqlx::AssertSqlSafe(sql))
@@ -593,6 +599,37 @@ async fn the_client_table_has_a_cap_with_an_eviction_order() {
         body_json(response).await,
         json!({"error": "temporarily_unavailable"})
     );
+}
+
+#[tokio::test]
+async fn a_client_registered_a_minute_ago_survives_cap_pressure() {
+    let w = world().await;
+    let app = &w.app;
+    // The app that is mid-consent, then a full table of other young, never-used clients.
+    let (status, body) = oa::register(
+        app,
+        &json!({"redirect_uris": [REDIRECT], "client_name": "Mid consent"}),
+    )
+    .await;
+    assert_eq!(status, StatusCode::CREATED);
+    let mid = body["client_id"].as_str().unwrap().to_owned();
+    let missing = 1000 - oa::count(app, "SELECT COUNT(*) FROM oauth_clients").await;
+    fill_clients_at(app, 0, missing, app.state.clock.now_ms() - 60_000).await;
+    for _ in 0..3 {
+        let response = oa::json_post(app, "/oauth/register", &json!({"redirect_uris": [REDIRECT]})).await;
+        assert_eq!(response.status(), StatusCode::SERVICE_UNAVAILABLE);
+        assert_eq!(
+            body_json(response).await,
+            json!({"error": "temporarily_unavailable"})
+        );
+    }
+    assert_eq!(oa::count(app, "SELECT COUNT(*) FROM oauth_clients").await, 1000);
+    let still = format!("SELECT COUNT(*) FROM oauth_clients WHERE id = X'{}'", hex(&mid));
+    assert_eq!(oa::count(app, &still).await, 1);
+    // Once the youngest are over an hour old, the oldest of them make room again.
+    oa::exec(app, "UPDATE oauth_clients SET created_at = created_at - 7200000").await;
+    let (status, _) = oa::register(app, &json!({"redirect_uris": [REDIRECT]})).await;
+    assert_eq!(status, StatusCode::CREATED);
 }
 
 fn hex(uuid: &str) -> String {
@@ -1623,11 +1660,9 @@ async fn a_refresh_rotates_both_tokens_and_a_replay_revokes_the_grant() {
     assert_ne!(refresh1, refresh2);
     assert_eq!(second["scope"], "read write");
     assert_eq!(second["expires_in"], 3600);
-    // The old access token stops at once, the new one works, and the grant keeps its id.
-    assert_eq!(
-        oa::mcp_status(&w.app, Some(access1)).await,
-        StatusCode::UNAUTHORIZED
-    );
+    // The new access token works, the old one only for a short overlap (see
+    // the_access_token_a_refresh_replaced_works_for_a_few_minutes_only), and the grant keeps its id.
+    assert_eq!(oa::mcp_status(&w.app, Some(access1)).await, StatusCode::OK);
     assert_eq!(oa::mcp_status(&w.app, Some(access2)).await, StatusCode::OK);
     assert_eq!(
         oa::count(
@@ -1803,6 +1838,13 @@ async fn a_narrowed_access_token_is_narrow_but_the_grant_keeps_its_scopes() {
         .await,
         1
     );
+    // The narrow token is narrow where it counts: on /mcp it has no write or publish tool, while
+    // the grant (the refresh token) can still mint one that has them.
+    let narrow = oa::tool_names(&w.app, narrowed["access_token"].as_str().unwrap()).await;
+    assert!(!narrow.iter().any(|n| n == "create_page" || n == "set_audience"));
+    let (_, wide) = oa::refresh(&w.app, &client, narrowed["refresh_token"].as_str().unwrap(), None).await;
+    let wide = oa::tool_names(&w.app, wide["access_token"].as_str().unwrap()).await;
+    assert!(wide.iter().any(|n| n == "create_page") && wide.iter().any(|n| n == "set_audience"));
 }
 
 #[tokio::test]
@@ -1871,7 +1913,7 @@ async fn a_refresh_needs_the_right_client_the_right_resource_and_the_switch() {
     let (status, body) = oa::refresh(&w.app, &client, first["access_token"].as_str().unwrap(), None).await;
     assert_eq!(
         (status, body["error"].as_str()),
-        (StatusCode::BAD_REQUEST, Some("invalid_request"))
+        (StatusCode::BAD_REQUEST, Some("invalid_grant"))
     );
     // Switched off: 404 everywhere; on again, the same refresh token still works.
     disable(&w).await;
@@ -2117,15 +2159,7 @@ async fn an_access_token_is_bound_to_this_instances_resource() {
         oa::mcp_status(&w.app, Some(access)).await,
         StatusCode::UNAUTHORIZED
     );
-    oa::exec(
-        &w.app,
-        "UPDATE api_tokens SET resource = NULL WHERE client_id IS NOT NULL",
-    )
-    .await;
-    assert_eq!(
-        oa::mcp_status(&w.app, Some(access)).await,
-        StatusCode::UNAUTHORIZED
-    );
+    // (A grant with no resource at all cannot exist: the table's check refuses it.)
 }
 
 #[tokio::test]
@@ -2609,4 +2643,424 @@ async fn revoking_from_the_account_page_kills_the_app() {
         oa::count(&w.app, "SELECT COUNT(*) FROM oauth_refresh_tokens").await,
         0
     );
+}
+
+// ---------------------------------------------------------------------------------------------
+// Second review
+
+/// `n` grants of other clients for `owner`, written straight into the tables.
+async fn insert_other_grants(app: &TestApp, owner: uuid::Uuid, n: i64) {
+    let now = app.state.clock.now_ms();
+    let mut sql = String::new();
+    for i in 0..n {
+        let client = uuid::Uuid::now_v7();
+        let grant = uuid::Uuid::now_v7();
+        let (chex, ghex, uhex) = (
+            hex(&client.to_string()),
+            hex(&grant.to_string()),
+            hex(&owner.to_string()),
+        );
+        sql.push_str(&format!(
+            "INSERT INTO oauth_clients (id, name, redirect_uris, created_at, last_used_at) VALUES (X'{chex}', 'other {i}', '[]', {now}, {now});\n\
+             INSERT INTO api_tokens (id, user_id, name, token_hash, scopes, tool_set, created_at, expires_at, client_id, resource, grant_expires_at) \
+             VALUES (X'{ghex}', X'{uhex}', 'other {i}', randomblob(32), '[\"read\"]', 'full', {now}, {}, X'{chex}', '{}', {});\n",
+            now + HOUR_MS,
+            oa::resource(app),
+            now + DAY_MS
+        ));
+    }
+    sqlx::raw_sql(sqlx::AssertSqlSafe(sql))
+        .execute(&app.db.writer)
+        .await
+        .unwrap();
+}
+
+#[tokio::test]
+async fn the_access_token_a_refresh_replaced_works_for_a_few_minutes_only() {
+    let w = world().await;
+    w.app.state.clock.set(w.app.state.clock.now_ms());
+    let (first, client) = oa::connect(&w.app, &w.dm, &["write"]).await;
+    let old = first["access_token"].as_str().unwrap();
+    let (status, second) = oa::refresh(&w.app, &client, first["refresh_token"].as_str().unwrap(), None).await;
+    assert_eq!(status, StatusCode::OK);
+    let new = second["access_token"].as_str().unwrap();
+    // A parallel worker that still holds the old token is not refused (so it has no reason to
+    // replay the retired refresh token, which would revoke the grant) ...
+    assert_eq!(oa::mcp_status(&w.app, Some(old)).await, StatusCode::OK);
+    assert_eq!(oa::mcp_status(&w.app, Some(new)).await, StatusCode::OK);
+    // ... for the overlap only.
+    w.app.state.clock.advance(5 * 60_000 - 1);
+    assert_eq!(oa::mcp_status(&w.app, Some(old)).await, StatusCode::OK);
+    w.app.state.clock.advance(2);
+    assert_eq!(oa::mcp_status(&w.app, Some(old)).await, StatusCode::UNAUTHORIZED);
+    assert_eq!(oa::mcp_status(&w.app, Some(new)).await, StatusCode::OK);
+
+    // Only the latest replaced token is kept, and revoking by it ends the grant.
+    let (_, third) = oa::refresh(&w.app, &client, second["refresh_token"].as_str().unwrap(), None).await;
+    let second_access = second["access_token"].as_str().unwrap();
+    assert_eq!(oa::mcp_status(&w.app, Some(second_access)).await, StatusCode::OK);
+    assert_eq!(oa::mcp_status(&w.app, Some(old)).await, StatusCode::UNAUTHORIZED);
+    assert_eq!(oa::revoke(&w.app, &client, second_access).await, StatusCode::OK);
+    assert_eq!(
+        oa::mcp_status(&w.app, third["access_token"].as_str()).await,
+        StatusCode::UNAUTHORIZED
+    );
+}
+
+#[tokio::test]
+async fn a_replaced_access_token_takes_the_narrowing_of_the_refresh() {
+    let w = world().await;
+    let (first, client) = oa::connect(&w.app, &w.dm, &["publish"]).await;
+    let old = first["access_token"].as_str().unwrap();
+    assert!(
+        oa::tool_names(&w.app, old)
+            .await
+            .iter()
+            .any(|n| n == "create_page")
+    );
+    let (_, narrowed) = oa::refresh(
+        &w.app,
+        &client,
+        first["refresh_token"].as_str().unwrap(),
+        Some("read"),
+    )
+    .await;
+    // The overlap never gives the old token more than the refresh just allowed.
+    for token in [old, narrowed["access_token"].as_str().unwrap()] {
+        assert!(
+            !oa::tool_names(&w.app, token)
+                .await
+                .iter()
+                .any(|n| n == "create_page")
+        );
+    }
+}
+
+#[tokio::test]
+async fn a_narrowed_access_token_is_narrow_on_mcp_and_a_plain_refresh_widens_it_again() {
+    let w = world().await;
+    let (first, client) = oa::connect(&w.app, &w.dm, &["publish"]).await;
+    let full = oa::tool_names(&w.app, first["access_token"].as_str().unwrap()).await;
+    assert!(full.iter().any(|n| n == "create_page") && full.iter().any(|n| n == "set_audience"));
+
+    let (_, narrowed) = oa::refresh(
+        &w.app,
+        &client,
+        first["refresh_token"].as_str().unwrap(),
+        Some("read"),
+    )
+    .await;
+    let narrow = narrowed["access_token"].as_str().unwrap();
+    let names = oa::tool_names(&w.app, narrow).await;
+    for write_tool in ["create_page", "set_audience"] {
+        assert!(!names.iter().any(|n| n == write_tool), "{write_tool} is listed");
+    }
+    // A write call on the narrowed token is refused like an unknown tool.
+    let universe = w.universe("Narrow", common::everyone()).await;
+    let response = oa::mcp(
+        &w.app,
+        Some(narrow),
+        "tools/call",
+        json!({"name": "create_page", "arguments": {"universeId": universe, "kind": "site", "title": "No"}}),
+    )
+    .await;
+    let body = body_json(response).await;
+    assert!(
+        body.get("error").is_some() || body["result"]["isError"] == true,
+        "{body}"
+    );
+    assert_eq!(
+        oa::count(&w.app, "SELECT COUNT(*) FROM pages WHERE title = 'No'").await,
+        0
+    );
+
+    // A refresh without a scope gives the grant's scopes again.
+    let (_, again) = oa::refresh(&w.app, &client, narrowed["refresh_token"].as_str().unwrap(), None).await;
+    let names = oa::tool_names(&w.app, again["access_token"].as_str().unwrap()).await;
+    assert!(names.iter().any(|n| n == "create_page") && names.iter().any(|n| n == "set_audience"));
+}
+
+#[tokio::test]
+async fn a_malformed_code_or_refresh_token_is_an_invalid_grant() {
+    let w = world().await;
+    let client = oa::register_client(&w.app, REDIRECT).await;
+    let pkce = Pkce::new();
+    for code in ["", "garbage", "lfc_short", &format!("lfr_{}", "a".repeat(43))] {
+        if code.is_empty() {
+            continue;
+        }
+        let (status, _, body) = oa::form_post(
+            &w.app,
+            "/oauth/token",
+            &[
+                ("grant_type", "authorization_code"),
+                ("client_id", &client),
+                ("code", code),
+                ("redirect_uri", REDIRECT),
+                ("code_verifier", &pkce.verifier),
+            ],
+        )
+        .await;
+        assert_eq!(
+            (status, body["error"].as_str()),
+            (StatusCode::BAD_REQUEST, Some("invalid_grant")),
+            "code {code}"
+        );
+    }
+    for token in ["garbage", "lfr_short", &format!("lfo_{}", "a".repeat(43))] {
+        let (status, body) = oa::refresh(&w.app, &client, token, None).await;
+        assert_eq!(
+            (status, body["error"].as_str()),
+            (StatusCode::BAD_REQUEST, Some("invalid_grant")),
+            "refresh token {token}"
+        );
+    }
+    // A missing parameter is still a bad request.
+    let (status, _, body) = oa::form_post(
+        &w.app,
+        "/oauth/token",
+        &[("grant_type", "refresh_token"), ("client_id", &client)],
+    )
+    .await;
+    assert_eq!(
+        (status, body["error"].as_str()),
+        (StatusCode::BAD_REQUEST, Some("invalid_request"))
+    );
+}
+
+#[tokio::test]
+async fn expired_access_tokens_never_turn_the_refresh_trigger_into_a_429() {
+    let quota = governor::Quota::per_hour(std::num::NonZeroU32::new(1).unwrap())
+        .allow_burst(std::num::NonZeroU32::new(3).unwrap());
+    let app = TestApp::with_options(common::Options {
+        rate_limits: loreforge_server::auth::limits::RateLimitConfig {
+            per_ip_agent: quota,
+            ..loreforge_server::auth::limits::RateLimitConfig::relaxed()
+        },
+        ..common::Options::default()
+    })
+    .await;
+    let dm = app.setup_dm("gamemaster").await;
+    let a = app.invite_player(&dm, "player-a", "Player A").await;
+    let b = app.invite_player(&dm, "player-b", "Player B").await;
+    let w = World { app, dm, a, b };
+    enable(&w).await;
+    w.app.state.clock.set(w.app.state.clock.now_ms());
+    let (first, client) = oa::connect(&w.app, &w.a, &["read"]).await;
+    let access = first["access_token"].as_str().unwrap().to_owned();
+    w.app.state.clock.advance(HOUR_MS + 1);
+    // Far more expired-token calls than the guessing bucket holds: each is the plain challenge.
+    for n in 0..12 {
+        let response = oa::mcp(&w.app, Some(&access), "tools/list", json!({})).await;
+        assert_eq!(response.status(), StatusCode::UNAUTHORIZED, "call {n}");
+        assert!(
+            header(&response, "www-authenticate")
+                .unwrap()
+                .ends_with("error=\"invalid_token\""),
+            "call {n}"
+        );
+    }
+    // And the client can refresh and go on.
+    let (status, next) = oa::refresh(&w.app, &client, first["refresh_token"].as_str().unwrap(), None).await;
+    assert_eq!(status, StatusCode::OK);
+    assert_eq!(
+        oa::mcp_status(&w.app, next["access_token"].as_str()).await,
+        StatusCode::OK
+    );
+    // Real guesses are still counted.
+    let guess = format!("lfo_{}", "b".repeat(43));
+    let mut limited = false;
+    for _ in 0..10 {
+        if oa::mcp_status(&w.app, Some(&guess)).await == StatusCode::TOO_MANY_REQUESTS {
+            limited = true;
+            break;
+        }
+    }
+    assert!(limited, "unknown tokens still draw from the bucket");
+}
+
+#[tokio::test]
+async fn a_retired_refresh_token_is_not_a_guess_against_the_token_limit() {
+    let quota = governor::Quota::per_hour(std::num::NonZeroU32::new(1).unwrap())
+        .allow_burst(std::num::NonZeroU32::new(3).unwrap());
+    let app = TestApp::with_options(common::Options {
+        rate_limits: loreforge_server::auth::limits::RateLimitConfig {
+            per_ip_oauth_token: quota,
+            ..loreforge_server::auth::limits::RateLimitConfig::relaxed()
+        },
+        ..common::Options::default()
+    })
+    .await;
+    let dm = app.setup_dm("gamemaster").await;
+    let a = app.invite_player(&dm, "player-a", "Player A").await;
+    let b = app.invite_player(&dm, "player-b", "Player B").await;
+    let w = World { app, dm, a, b };
+    enable(&w).await;
+    let (first, client) = oa::connect(&w.app, &w.a, &["read"]).await;
+    let retired = first["refresh_token"].as_str().unwrap().to_owned();
+    let (status, _) = oa::refresh(&w.app, &client, &retired, None).await;
+    assert_eq!(status, StatusCode::OK);
+    // Drain the failure bucket with unknown tokens: the next one is a 429.
+    let mut limited = false;
+    for _ in 0..10 {
+        let (status, _) = oa::refresh(&w.app, &client, &format!("lfr_{}", "c".repeat(43)), None).await;
+        if status == StatusCode::TOO_MANY_REQUESTS {
+            limited = true;
+            break;
+        }
+    }
+    assert!(limited);
+    // The retired token of a real grant still gets its answer, and ends the grant.
+    let (status, body) = oa::refresh(&w.app, &client, &retired, None).await;
+    assert_eq!(
+        (status, body["error"].as_str()),
+        (StatusCode::BAD_REQUEST, Some("invalid_grant"))
+    );
+    assert_eq!(
+        oa::count(
+            &w.app,
+            "SELECT COUNT(*) FROM api_tokens WHERE client_id IS NOT NULL"
+        )
+        .await,
+        0
+    );
+}
+
+#[tokio::test]
+async fn a_full_person_keeps_the_grant_a_failed_reconnect_would_have_replaced() {
+    let w = world().await;
+    let (first, client) = oa::connect(&w.app, &w.a, &["read"]).await;
+    let old_access = first["access_token"].as_str().unwrap().to_owned();
+    // The app connects again; between approval and exchange the person's other grants fill up.
+    let (code, _, pkce) = consent_for(&w, &w.a, &client, &["read"]).await;
+    insert_other_grants(&w.app, w.a.id, 20).await;
+    let (status, body) = oa::exchange(&w.app, &client, &code, &pkce.verifier, REDIRECT, None).await;
+    assert_eq!(
+        (status, body["error"].as_str()),
+        (StatusCode::BAD_REQUEST, Some("invalid_grant"))
+    );
+    // The working grant is still there and still works, and the code is burned.
+    assert_eq!(oa::mcp_status(&w.app, Some(&old_access)).await, StatusCode::OK);
+    assert_eq!(
+        oa::count(
+            &w.app,
+            "SELECT COUNT(*) FROM api_tokens WHERE client_id IS NOT NULL"
+        )
+        .await,
+        21
+    );
+    let (status, _) = oa::refresh(&w.app, &client, first["refresh_token"].as_str().unwrap(), None).await;
+    assert_eq!(status, StatusCode::OK);
+
+    // With 19 other grants, the replacement fits (19 + 1 = 20) and does replace.
+    let w = world().await;
+    let (first, client) = oa::connect(&w.app, &w.a, &["read"]).await;
+    let (code, _, pkce) = consent_for(&w, &w.a, &client, &["read"]).await;
+    insert_other_grants(&w.app, w.a.id, 19).await;
+    let (status, second) = oa::exchange(&w.app, &client, &code, &pkce.verifier, REDIRECT, None).await;
+    assert_eq!(status, StatusCode::OK, "{second}");
+    assert_eq!(
+        oa::count(
+            &w.app,
+            "SELECT COUNT(*) FROM api_tokens WHERE client_id IS NOT NULL"
+        )
+        .await,
+        20
+    );
+    assert_eq!(
+        oa::mcp_status(&w.app, first["access_token"].as_str()).await,
+        StatusCode::UNAUTHORIZED
+    );
+}
+
+#[tokio::test]
+async fn a_retired_refresh_token_revokes_even_after_its_own_expiry() {
+    let w = world().await;
+    let (first, client) = oa::connect(&w.app, &w.a, &["read"]).await;
+    let retired = first["refresh_token"].as_str().unwrap();
+    let (_, second) = oa::refresh(&w.app, &client, retired, None).await;
+    // The retired token's own lifetime ran out (the grant itself slid on).
+    oa::exec(
+        &w.app,
+        "UPDATE oauth_refresh_tokens SET expires_at = 1 WHERE used_at IS NOT NULL",
+    )
+    .await;
+    let (status, body) = oa::refresh(&w.app, &client, retired, None).await;
+    assert_eq!(
+        (status, body["error"].as_str()),
+        (StatusCode::BAD_REQUEST, Some("invalid_grant"))
+    );
+    assert_eq!(
+        oa::count(
+            &w.app,
+            "SELECT COUNT(*) FROM api_tokens WHERE client_id IS NOT NULL"
+        )
+        .await,
+        0
+    );
+    let (status, _) = oa::refresh(&w.app, &client, second["refresh_token"].as_str().unwrap(), None).await;
+    assert_eq!(status, StatusCode::BAD_REQUEST);
+}
+
+#[tokio::test]
+async fn the_account_list_reads_the_clock_the_server_runs_on() {
+    let w = world().await;
+    w.app.state.clock.set(w.app.state.clock.now_ms());
+    oa::connect(&w.app, &w.a, &["read"]).await;
+    let listed = body_json(w.app.get_as("/api/v1/account/agent-tokens", &w.a.cookie).await).await;
+    assert_eq!(listed["tokens"][0]["expired"], false);
+    w.app.state.clock.advance(91 * DAY_MS);
+    let listed = body_json(w.app.get_as("/api/v1/account/agent-tokens", &w.a.cookie).await).await;
+    assert_eq!(listed["tokens"][0]["expired"], true);
+    let admin = body_json(w.app.get_as("/api/v1/admin/agent-access", &w.dm.cookie).await).await;
+    assert_eq!(admin["tokens"][0]["expired"], true, "{admin}");
+}
+
+#[tokio::test]
+async fn the_database_refuses_half_written_grants() {
+    let w = world().await;
+    let (_, _) = oa::connect(&w.app, &w.a, &["read"]).await;
+    let _manual = common::mcp::mint(&w.app, &w.a, "full").await;
+    for sql in [
+        "UPDATE api_tokens SET grant_expires_at = NULL WHERE client_id IS NOT NULL",
+        "UPDATE api_tokens SET resource = NULL WHERE client_id IS NOT NULL",
+        "UPDATE api_tokens SET client_id = NULL WHERE client_id IS NOT NULL",
+        "UPDATE api_tokens SET grant_expires_at = 5 WHERE client_id IS NULL",
+        "UPDATE api_tokens SET prev_token_hash = randomblob(32) WHERE client_id IS NOT NULL",
+    ] {
+        let result = sqlx::raw_sql(sqlx::AssertSqlSafe(sql.to_owned()))
+            .execute(&w.app.db.writer)
+            .await;
+        assert!(result.is_err(), "{sql}");
+    }
+}
+
+#[tokio::test]
+async fn a_restore_does_not_bring_back_oauth_grants_or_pending_codes() {
+    let w = world().await;
+    let (first, client) = oa::connect(&w.app, &w.a, &["read"]).await;
+    let _pending = consent_for(&w, &w.b, &client, &["read"]).await;
+    let manual = common::mcp::mint(&w.app, &w.a, "full").await;
+    let response = w.app.get_as("/api/v1/admin/backup", &w.dm.cookie).await;
+    assert_eq!(response.status(), StatusCode::OK);
+    let archive = common::body_bytes(response).await;
+    let file = tempfile::NamedTempFile::new().unwrap();
+    std::fs::write(file.path(), &archive).unwrap();
+    let target = tempfile::tempdir().unwrap();
+    loreforge_server::backup::restore(file.path(), target.path())
+        .await
+        .unwrap();
+
+    let restored = TestApp::with_env(&[("DATA_DIR", target.path().to_str().unwrap())]).await;
+    for (sql, expected) in [
+        ("SELECT COUNT(*) FROM api_tokens WHERE client_id IS NOT NULL", 0),
+        ("SELECT COUNT(*) FROM oauth_refresh_tokens", 0),
+        ("SELECT COUNT(*) FROM oauth_codes", 0),
+        // What holds no capability, and the tokens listed in Account for revoking, stay.
+        ("SELECT COUNT(*) FROM oauth_clients", 1),
+        ("SELECT COUNT(*) FROM api_tokens WHERE client_id IS NULL", 1),
+    ] {
+        assert_eq!(oa::count(&restored, sql).await, expected, "{sql}");
+    }
+    let _ = (first, manual);
 }

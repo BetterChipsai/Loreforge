@@ -24,22 +24,37 @@ pub const MAX_STATE_CHARS: usize = 512;
 /// How long a grant lasts without use, in days.
 pub const GRANT_DAYS: u32 = 90;
 
-/// Characters that reorder or hide text. They are removed from client names.
+/// Characters that reorder text, or that render as nothing (or as blank space that is not
+/// whitespace): bidirectional controls, zero-width and joiner characters, the default-ignorable
+/// code points (soft hyphen, combining grapheme joiner, Hangul fillers, variation selectors, tag
+/// characters), and the braille blank. They are removed from client names.
 fn is_invisible_format(c: char) -> bool {
     matches!(
         c,
-        '\u{061C}'
+        '\u{00AD}'
+            | '\u{034F}'
+            | '\u{061C}'
+            | '\u{115F}'..='\u{1160}'
+            | '\u{17B4}'..='\u{17B5}'
+            | '\u{180B}'..='\u{180F}'
             | '\u{200B}'..='\u{200F}'
             | '\u{202A}'..='\u{202E}'
-            | '\u{2060}'..='\u{2064}'
-            | '\u{2066}'..='\u{2069}'
+            | '\u{2060}'..='\u{206F}'
+            | '\u{2800}'
+            | '\u{3164}'
+            | '\u{FE00}'..='\u{FE0F}'
             | '\u{FEFF}'
+            | '\u{FFA0}'
+            | '\u{FFF0}'..='\u{FFF8}'
+            | '\u{1BCA0}'..='\u{1BCA3}'
+            | '\u{1D173}'..='\u{1D17A}'
+            | '\u{E0000}'..='\u{E0FFF}'
     )
 }
 
 /// A client's name made safe to display as text: NFC, whitespace collapsed to single spaces,
 /// control and bidirectional-control characters removed, at most 60 characters. A name that ends
-/// up empty becomes [`UNNAMED_APP`].
+/// up empty, or without a single letter or digit, becomes [`UNNAMED_APP`].
 pub fn sanitize_client_name(raw: &str) -> String {
     let spaced: String = raw
         .nfc()
@@ -49,7 +64,7 @@ pub fn sanitize_client_name(raw: &str) -> String {
     let collapsed = spaced.split_whitespace().collect::<Vec<_>>().join(" ");
     let clipped: String = collapsed.chars().take(MAX_CLIENT_NAME_CHARS).collect();
     let clipped = clipped.trim();
-    if clipped.is_empty() {
+    if !clipped.chars().any(char::is_alphanumeric) {
         UNNAMED_APP.to_owned()
     } else {
         clipped.to_owned()
@@ -479,6 +494,24 @@ mod tests {
         assert_eq!(sanitize_client_name("a\u{202E}b\u{0007}c"), "abc");
         assert_eq!(sanitize_client_name(&"x".repeat(200)).chars().count(), 60);
         assert_eq!(sanitize_client_name("<img onerror=x>"), "<img onerror=x>");
+    }
+
+    #[test]
+    fn names_made_of_blank_looking_characters_are_unnamed() {
+        for blank in [
+            "\u{3164}",
+            "\u{FFA0}",
+            "\u{115F}\u{1160}",
+            "\u{2800}",
+            "\u{00AD}\u{034F}",
+            "\u{FE0F}",
+        ] {
+            assert_eq!(sanitize_client_name(&blank.repeat(30)), UNNAMED_APP, "{blank:?}");
+        }
+        assert_eq!(sanitize_client_name("!!! ..."), UNNAMED_APP);
+        let tags: String = (0xE0020..0xE0050).filter_map(char::from_u32).collect();
+        assert_eq!(sanitize_client_name(&format!("Claude{tags}")), "Claude");
+        assert_eq!(sanitize_client_name("Cl\u{3164}aude\u{2800}"), "Claude");
     }
 
     proptest! {

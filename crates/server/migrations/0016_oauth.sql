@@ -12,7 +12,16 @@ CREATE INDEX oauth_clients_by_age ON oauth_clients (last_used_at, created_at);
 
 ALTER TABLE api_tokens ADD COLUMN client_id BLOB REFERENCES oauth_clients (id) ON DELETE CASCADE;
 ALTER TABLE api_tokens ADD COLUMN resource TEXT;
-ALTER TABLE api_tokens ADD COLUMN grant_expires_at INTEGER;
+-- The three move together: the check keeps a half-written grant (one that would never be purged,
+-- or a manual token with a resource) from existing.
+ALTER TABLE api_tokens ADD COLUMN grant_expires_at INTEGER
+    CHECK ((client_id IS NULL) = (grant_expires_at IS NULL) AND (client_id IS NULL) = (resource IS NULL));
+-- The access token a refresh replaced stays good for a few minutes, so parallel workers of one app
+-- that still hold it do not fail and then replay the retired refresh token (which would revoke
+-- the grant). It carries the scopes of the current access token. Both are NULL or both set.
+ALTER TABLE api_tokens ADD COLUMN prev_token_hash BLOB CHECK (prev_token_hash IS NULL OR length(prev_token_hash) = 32);
+ALTER TABLE api_tokens ADD COLUMN prev_expires_at INTEGER CHECK ((prev_token_hash IS NULL) = (prev_expires_at IS NULL));
+CREATE INDEX api_tokens_by_prev_hash ON api_tokens (prev_token_hash) WHERE prev_token_hash IS NOT NULL;
 -- What the current access token may do when a refresh narrowed it; scopes keeps what the person
 -- granted. NULL = same as scopes.
 ALTER TABLE api_tokens ADD COLUMN access_scopes TEXT CHECK (access_scopes IS NULL OR json_valid(access_scopes));
@@ -33,6 +42,9 @@ CREATE TABLE oauth_codes (
 ) STRICT;
 CREATE INDEX oauth_codes_by_user ON oauth_codes (user_id);
 CREATE INDEX oauth_codes_by_expiry ON oauth_codes (expires_at);
+-- Deleting a client (cascade) or a grant (set null) finds its codes by these.
+CREATE INDEX oauth_codes_by_client ON oauth_codes (client_id);
+CREATE INDEX oauth_codes_by_grant ON oauth_codes (grant_id) WHERE grant_id IS NOT NULL;
 
 CREATE TABLE oauth_refresh_tokens (
     token_hash BLOB PRIMARY KEY NOT NULL CHECK (length(token_hash) = 32),

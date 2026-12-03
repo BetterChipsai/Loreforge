@@ -167,8 +167,8 @@ pub fn parse_registration(body: &Value) -> Result<Registration, RegisterError> {
     })
 }
 
-/// Stores a client. At the cap it first evicts a client that never had a token issued, then one
-/// without a grant; never one with a grant.
+/// Stores a client. At the cap it first evicts a client that never had a token issued (and is
+/// over an hour old), then one without a grant; never one with a grant or a young one.
 pub async fn register(state: &AppState, registration: Registration) -> Result<Registered, RegisterError> {
     register_with_cap(state, registration, MAX_OAUTH_CLIENTS).await
 }
@@ -184,7 +184,7 @@ pub async fn register_with_cap(
         serde_json::to_string(&registration.redirect_uris).map_err(|_| RegisterError::Metadata)?;
     let mut tx = state.db.write().await?;
     while oauth::count_clients(&mut *tx).await? >= cap {
-        if !oauth::evict_one_client(&mut tx).await? {
+        if !oauth::evict_one_client(&mut tx, now).await? {
             return Err(RegisterError::Full);
         }
     }
@@ -534,6 +534,10 @@ pub enum TokenError {
     InvalidClient,
     #[error("invalid_grant")]
     InvalidGrant,
+    /// A retired refresh token or a used code was presented: `invalid_grant` like any bad grant,
+    /// but of a token that exists, so it is not counted as a guess against the caller's address.
+    #[error("invalid_grant")]
+    Retired,
     #[error("invalid_scope")]
     InvalidScope,
     #[error("invalid_target")]
@@ -604,7 +608,7 @@ fn issued(minted: &Minted, scopes: &AgentScopes) -> Issued {
 /// presented code allows one verifier guess. Presenting a used code revokes the grant it made.
 pub async fn exchange_code(state: &AppState, request: CodeRequest<'_>) -> Result<Issued, TokenError> {
     let client_id = parse_client_id(request.client_id).ok_or(TokenError::InvalidClient)?;
-    let code_hash = parse_prefixed(OAUTH_CODE_PREFIX, request.code).ok_or(TokenError::InvalidRequest)?;
+    let code_hash = parse_prefixed(OAUTH_CODE_PREFIX, request.code).ok_or(TokenError::InvalidGrant)?;
     if !rules::is_valid_code_verifier(request.code_verifier) {
         return Err(TokenError::InvalidRequest);
     }
@@ -672,10 +676,13 @@ async fn redeem(
     let scopes = fold_role(&AgentScopes::from_stored(&code.scopes), &owner.role);
 
     // Connecting again replaces this client's earlier grant; nothing else is ever evicted.
-    oauth::delete_grants_of_client_for_user(&mut *conn, owner.id, client.id).await?;
-    if oauth::count_grants_for_user(&mut *conn, owner.id).await? >= MAX_OAUTH_GRANTS_PER_USER {
+    // Count what stays first: a refusal must not have deleted the grant it would have replaced.
+    if oauth::count_grants_of_other_clients(&mut *conn, owner.id, client.id).await?
+        >= MAX_OAUTH_GRANTS_PER_USER
+    {
         return Err(TokenError::InvalidGrant);
     }
+    oauth::delete_grants_of_client_for_user(&mut *conn, owner.id, client.id).await?;
     let minted = Minted {
         access: Token::generate(),
         refresh: Token::generate(),
@@ -709,12 +716,13 @@ async fn redeem(
 }
 
 /// Exchanges a refresh token for a new pair. The presented token is retired and the grant's
-/// access token replaced in place (the grant keeps its id). Presenting a retired token revokes
+/// access token replaced in place (the grant keeps its id; the replaced access token works for a
+/// few more minutes, so parallel workers that still hold it do not fail). Presenting a retired token revokes
 /// the whole grant: strict rotation with no grace window (ADR-151).
 pub async fn refresh(state: &AppState, request: RefreshRequest<'_>) -> Result<Issued, TokenError> {
     let client_id = parse_client_id(request.client_id).ok_or(TokenError::InvalidClient)?;
-    let hash =
-        parse_prefixed(OAUTH_REFRESH_PREFIX, request.refresh_token).ok_or(TokenError::InvalidRequest)?;
+    // A value that is not a refresh token of ours is a bad grant (RFC 6749 5.2), not a bad request.
+    let hash = parse_prefixed(OAUTH_REFRESH_PREFIX, request.refresh_token).ok_or(TokenError::InvalidGrant)?;
     let narrowed = match request.scope.filter(|scope| !scope.trim().is_empty()) {
         None => None,
         Some(scope) => Some(rules::parse_scope_param(scope).map_err(|_| TokenError::InvalidScope)?),
@@ -727,12 +735,14 @@ pub async fn refresh(state: &AppState, request: RefreshRequest<'_>) -> Result<Is
     let Some(row) = oauth::find_refresh(&mut tx, &hash).await? else {
         return Err(TokenError::InvalidGrant);
     };
-    if row.grant_expires_at <= now || row.refresh_expires_at <= now {
-        return Err(TokenError::InvalidGrant);
-    }
+    // A retired token ends the grant even when its own expiry has passed (only the newest few
+    // retired tokens are kept, so this holds for those).
     if row.used_at.is_some() {
         oauth::delete_grant(&mut tx, row.grant_id).await?;
         tx.commit().await?;
+        return Err(TokenError::Retired);
+    }
+    if row.grant_expires_at <= now || row.refresh_expires_at <= now {
         return Err(TokenError::InvalidGrant);
     }
     if row.client_id != client_id {
@@ -778,6 +788,7 @@ pub async fn refresh(state: &AppState, request: RefreshRequest<'_>) -> Result<Is
         row.grant_id,
         &minted.access.hash(),
         &scopes.to_json(),
+        now,
         now + ACCESS_TOKEN_TTL_MS,
         now + REFRESH_TTL_MS,
     )

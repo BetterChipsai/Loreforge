@@ -37,11 +37,6 @@ const ROUTES: &[(&str, &[&str], bool)] = &[
         &["GET", "HEAD", "OPTIONS"],
         true,
     ),
-    (
-        "/.well-known/openid-configuration",
-        &["GET", "HEAD", "OPTIONS"],
-        true,
-    ),
     ("/oauth/register", &["POST", "OPTIONS"], true),
     ("/oauth/token", &["POST", "OPTIONS"], true),
     ("/oauth/revoke", &["POST", "OPTIONS"], true),
@@ -135,11 +130,41 @@ async fn the_authorize_page_is_the_spa_with_the_opener_kept_and_no_referrer() {
         .await;
     assert_eq!(header(&login, "cross-origin-opener-policy"), Some("unsafe-none"));
     assert_eq!(header(&login, "referrer-policy"), Some("no-referrer"));
-    let plain_login = w.app.get("/login").await;
-    assert_eq!(
-        header(&plain_login, "cross-origin-opener-policy"),
-        Some("same-origin")
-    );
+    // Both document loads on the way back to the consent page (the sign-in page, with and
+    // without the app's query) keep the opener and send no referrer.
+    for uri in [
+        "/login?redirect=%2Foauth%2Fauthorize",
+        "/login?x=1&redirect=%2Foauth%2Fauthorize%3Fstate%3Da%2526b",
+    ] {
+        let hop = w.app.get(uri).await;
+        assert_eq!(
+            header(&hop, "cross-origin-opener-policy"),
+            Some("unsafe-none"),
+            "{uri}"
+        );
+        assert_eq!(header(&hop, "referrer-policy"), Some("no-referrer"), "{uri}");
+    }
+    // Anything else, including a query that only mentions oauth, stays isolated.
+    for uri in [
+        "/login",
+        "/login?x=oauth",
+        "/login?redirect=%2Fpages%2Foauth-notes",
+        "/login?redirect=%2Foauth%2Fauthorized",
+        "/login?redirect=%2Fpages%3Fnext%3D%2Foauth%2Fauthorize",
+        "/login?next=%2Foauth%2Fauthorize",
+    ] {
+        let plain = w.app.get(uri).await;
+        assert_eq!(
+            header(&plain, "cross-origin-opener-policy"),
+            Some("same-origin"),
+            "{uri}"
+        );
+        assert_eq!(
+            header(&plain, "referrer-policy"),
+            Some("strict-origin-when-cross-origin"),
+            "{uri}"
+        );
+    }
     // The API stays isolated.
     let api = w.app.get("/api/v1/health").await;
     assert_eq!(header(&api, "cross-origin-opener-policy"), Some("same-origin"));

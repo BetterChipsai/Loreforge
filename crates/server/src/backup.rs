@@ -643,7 +643,7 @@ async fn clear_leftovers(data_dir: &Path) {
 /// entry by entry (only the expected paths, plain files and directories, nothing outside the data
 /// directory), unpacked beside the target, migrated to this version's schema, and only then moved
 /// into place. Every session in the backup is ended, so everyone signs in again, and its reset
-/// and invite links no longer work.
+/// and invite links and OAuth grants no longer work.
 ///
 /// The caller holds the serve lock of `data_dir` ([`serve_lock`]), so no server starts on it
 /// meanwhile: that start would remove the scratch directory ([`clear_scratch`]).
@@ -779,9 +779,12 @@ fn unpack(archive: &Path, staging: &Path) -> Result<Manifest, BackupError> {
     Ok(manifest)
 }
 
-/// Checks the restored database and voids every bearer link it carried: sessions end, and
-/// password-reset links and open invites stop working (an invite revoked after the backup was made
-/// must not come back to life).
+/// Checks the restored database and voids the bearer links it carried: sessions end, password-reset
+/// links and open invites stop working (an invite revoked after the backup was made must not come
+/// back to life), and OAuth grants (with their refresh tokens), pending authorization codes end:
+/// a grant revoked after the backup was made must not come back for 90 days. Registered clients
+/// stay (they hold no capability), and so do the `lf_` tokens people made in Account, which are
+/// listed there to revoke.
 async fn prepare_restored(db: &Db) -> Result<(), BackupError> {
     let check: Vec<String> = sqlx::query_scalar("PRAGMA quick_check")
         .fetch_all(&db.reader)
@@ -795,6 +798,11 @@ async fn prepare_restored(db: &Db) -> Result<(), BackupError> {
     let mut tx = db.write().await?;
     sqlx::query!("DELETE FROM sessions").execute(&mut *tx).await?;
     sqlx::query!("DELETE FROM password_resets")
+        .execute(&mut *tx)
+        .await?;
+    sqlx::query!("DELETE FROM oauth_codes").execute(&mut *tx).await?;
+    // The refresh tokens cascade from their grant.
+    sqlx::query!("DELETE FROM api_tokens WHERE client_id IS NOT NULL")
         .execute(&mut *tx)
         .await?;
     let now = now_ms();

@@ -20,7 +20,7 @@ use crate::api_routes;
 use crate::app::AppState;
 use crate::auth::tokens::{Token, agent_secret};
 use crate::auth::{AuthSession, RequireDm};
-use crate::clock::{DAY_MS, datetime, now_ms};
+use crate::clock::{DAY_MS, datetime};
 use crate::http::{ApiError, ApiJson, ApiPath, NoContent, Reply};
 use crate::repo::api_tokens::{AdminTokenRow, TokenRow};
 use crate::repo::{api_tokens, modules};
@@ -182,7 +182,7 @@ pub async fn list_agent_tokens(
     State(state): State<AppState>,
     auth: AuthSession,
 ) -> Result<Reply<AgentTokenListView>, ApiError> {
-    let now = now_ms();
+    let now = state.clock.now_ms();
     let enabled = modules::agent_access_enabled(&state.db.reader).await?;
     let rows = api_tokens::list_for_user(&state.db.reader, auth.user_id).await?;
     let records = rows.into_iter().map(own_record).collect::<Result<Vec<_>, _>>()?;
@@ -222,7 +222,7 @@ pub async fn create_agent_token(
     scopes.permits_role(auth.role).map_err(|_| scope_refused())?;
     let id = Uuid::now_v7();
     let token = Token::generate();
-    let now = now_ms();
+    let now = state.clock.now_ms();
     let expires_at = now + i64::from(request.expires_in_days) * DAY_MS;
     let (mut tx, live_role) = begin_account_write_with_role(&state, &auth).await?;
     // The role under the write lock: a DM demoted while this request queued gets no write scope.
@@ -301,7 +301,7 @@ pub async fn get_agent_access(
     RequireDm(auth): RequireDm,
 ) -> Result<Reply<AgentAccessView>, ApiError> {
     let mut conn = state.db.reader.acquire().await?;
-    access_view(&mut conn, &auth, now_ms()).await
+    access_view(&mut conn, &auth, state.clock.now_ms()).await
 }
 
 /// Switches agent access on or off (DM only). Tokens are kept while it is off but do not work.
@@ -320,7 +320,7 @@ pub async fn set_agent_access(
     RequireDm(auth): RequireDm,
     ApiJson(request): ApiJson<SetAgentAccessRequest>,
 ) -> Result<Reply<AgentAccessView>, ApiError> {
-    let now = now_ms();
+    let now = state.clock.now_ms();
     let mut tx = begin_dm_write(&state, &auth).await?;
     modules::set_agent_access(&mut tx, request.enabled, now).await?;
     let reply = access_view(&mut tx, &auth, now).await?;

@@ -32,6 +32,7 @@ use crate::app::AppState;
 use crate::auth::limits::ClientIp;
 use crate::auth::tokens::{BearerKind, parse_bearer};
 use crate::mcp::LoreforgeMcp;
+use crate::repo::oauth as oauth_repo;
 use crate::repo::{api_tokens, modules};
 
 /// JSON-RPC requests are small.
@@ -149,7 +150,8 @@ fn bearer(request: &Request) -> Option<&str> {
 
 /// Switch off: 404. No token, a malformed, unknown, expired or deactivated one: a 401 for each (with
 /// OAuth on the challenge differs only by `error="invalid_token"`, present when a bearer was
-/// presented), and each failure counts against the caller's address (in a bucket apart from sign-in's). Otherwise the token's owner, with
+/// presented), and each failure counts against the caller's address (in a bucket apart from sign-in's), except an
+/// expired OAuth access token of a grant that exists: that is a client about to refresh. Otherwise the token's owner, with
 /// their role as it is now, is handed to the tools as an [`AgentActor`].
 async fn authenticate(
     State(state): State<AppState>,
@@ -162,7 +164,8 @@ async fn authenticate(
     }
     let now = state.clock.now_ms();
     let presented = bearer(&request);
-    let token = match presented.and_then(parse_bearer) {
+    let parsed = presented.and_then(parse_bearer);
+    let token = match parsed {
         Some((kind, hash)) => api_tokens::find_active(&state.db.reader, &hash, now)
             .await?
             // The prefix and the row must agree, and an OAuth token is good only for this
@@ -177,6 +180,14 @@ async fn authenticate(
         None => None,
     };
     let Some(token) = token else {
+        // An OAuth access token of a grant that exists (it has only expired) is a client that is
+        // about to refresh, not a guess: it gets the plain challenge and costs nothing, so a
+        // shared address full of such clients cannot turn the refresh trigger into a 429.
+        if let Some((BearerKind::OAuth, hash)) = parsed
+            && oauth_repo::access_token_known(&state.db.reader, &hash).await?
+        {
+            return Ok(unauthorized(&state, true));
+        }
         state.limits.check_agent_failure(ip)?;
         return Ok(unauthorized(&state, presented.is_some()));
     };
