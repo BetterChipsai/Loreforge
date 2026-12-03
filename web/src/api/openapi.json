@@ -10603,7 +10603,12 @@
               "update_no_space",
               "view_as_not_allowed",
               "view_as_invalid",
-              "view_as_read_only"
+              "view_as_read_only",
+              "chat_unavailable",
+              "chat_turn_in_progress",
+              "chat_message_too_long",
+              "chat_timeout",
+              "chat_model_failed"
             ]
           },
           "message": {

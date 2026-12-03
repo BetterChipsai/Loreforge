@@ -1,0 +1,164 @@
+//! The built-in assistant chat (ADR-149): a language model that reads the wiki through the shared
+//! tool layer (`crate::agent`), in-process, as the person asking.
+//!
+//! This module holds the pieces a turn is built from: the provider trait and its implementations
+//! ([`provider`], [`ollama`], [`fake`]) and the chat's state on the application ([`Chat`]). The
+//! model only ever sees the fixed system prompt, the owner's own messages, the model's earlier
+//! answers in the conversation and tool results produced for the effective viewer in this turn.
+
+pub mod fake;
+pub mod ollama;
+pub mod provider;
+
+use std::fmt;
+use std::sync::atomic::{AtomicBool, AtomicU64, Ordering};
+use std::sync::{Arc, Mutex, PoisonError};
+use std::time::Duration;
+
+use tokio::sync::Semaphore;
+
+pub use provider::{ChatProvider, ModelError};
+
+use crate::config::{AssistantSettings, Config};
+
+/// The limits a turn runs under. Defaults match the configuration's defaults; tests shorten them
+/// with [`Chat::set_limits`].
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub struct ChatLimits {
+    /// Model turns running at once.
+    pub concurrent_turns: usize,
+    /// How long one turn may take from the moment it holds a model slot.
+    pub turn_budget: Duration,
+    /// Tool calls the model may make in one turn.
+    pub max_tool_calls: usize,
+    /// How long a turn waits for a model slot before giving up.
+    pub queue_wait: Duration,
+    /// The model's context size in tokens; the history sent is a fraction of it.
+    pub num_ctx: u32,
+}
+
+impl Default for ChatLimits {
+    fn default() -> Self {
+        Self {
+            concurrent_turns: 1,
+            turn_budget: Duration::from_secs(300),
+            max_tool_calls: 8,
+            queue_wait: Duration::from_secs(300),
+            num_ctx: 8192,
+        }
+    }
+}
+
+impl ChatLimits {
+    fn from_settings(settings: &AssistantSettings) -> Self {
+        Self {
+            concurrent_turns: settings.concurrency,
+            turn_budget: settings.turn_timeout,
+            max_tool_calls: settings.max_tool_calls,
+            num_ctx: settings.num_ctx,
+            ..Self::default()
+        }
+    }
+}
+
+/// The chat on the application state. Cheap to clone; every clone shares the same state.
+#[derive(Clone)]
+pub struct Chat {
+    inner: Arc<Inner>,
+}
+
+struct Inner {
+    /// Cloned out before every call: no lock is held across an await.
+    provider: Mutex<Arc<dyn ChatProvider>>,
+    /// Whether a model is set up: `OLLAMA_URL`, or a test provider installed.
+    available: AtomicBool,
+    /// Bumped whenever the provider or the limits are replaced (tests).
+    generation: AtomicU64,
+    limits: Mutex<ChatLimits>,
+    /// One permit per concurrent model turn. Tokio's semaphore queues waiters first in, first
+    /// out, which is the fair queue.
+    model_slots: Mutex<Arc<Semaphore>>,
+}
+
+impl fmt::Debug for Chat {
+    fn fmt(&self, f: &mut fmt::Formatter<'_>) -> fmt::Result {
+        f.debug_struct("Chat")
+            .field("available", &self.available())
+            .field("provider", &self.provider().kind())
+            .finish_non_exhaustive()
+    }
+}
+
+impl Chat {
+    /// The Ollama provider when `OLLAMA_URL` is set, otherwise a chat that is unavailable.
+    pub fn new(config: &Config) -> Self {
+        let (provider, available, limits): (Arc<dyn ChatProvider>, bool, ChatLimits) = match &config.assistant
+        {
+            Some(settings) => (
+                Arc::new(ollama::OllamaProvider::new(settings)),
+                true,
+                ChatLimits::from_settings(settings),
+            ),
+            None => (Arc::new(fake::Unscripted), false, ChatLimits::default()),
+        };
+        Self {
+            inner: Arc::new(Inner {
+                provider: Mutex::new(provider),
+                available: AtomicBool::new(available),
+                generation: AtomicU64::new(0),
+                model_slots: Mutex::new(Arc::new(Semaphore::new(limits.concurrent_turns))),
+                limits: Mutex::new(limits),
+            }),
+        }
+    }
+
+    /// Whether a model is set up. When not, the chat endpoints report unavailable and the UI hides
+    /// the chat.
+    pub fn available(&self) -> bool {
+        self.inner.available.load(Ordering::SeqCst)
+    }
+
+    /// The provider to call. A clone: callers hold no lock while they wait on the model.
+    pub fn provider(&self) -> Arc<dyn ChatProvider> {
+        Arc::clone(&self.inner.provider.lock().unwrap_or_else(PoisonError::into_inner))
+    }
+
+    pub fn limits(&self) -> ChatLimits {
+        *self.inner.limits.lock().unwrap_or_else(PoisonError::into_inner)
+    }
+
+    /// The semaphore of model slots; a turn holds one permit while it talks to the model.
+    pub fn model_slots(&self) -> Arc<Semaphore> {
+        Arc::clone(
+            &self
+                .inner
+                .model_slots
+                .lock()
+                .unwrap_or_else(PoisonError::into_inner),
+        )
+    }
+
+    /// Changes whenever the provider or limits are replaced (tests).
+    pub fn generation(&self) -> u64 {
+        self.inner.generation.load(Ordering::SeqCst)
+    }
+
+    /// Uses `provider` from now on and makes the chat available (tests).
+    pub fn use_provider(&self, provider: Arc<dyn ChatProvider>) {
+        *self.inner.provider.lock().unwrap_or_else(PoisonError::into_inner) = provider;
+        self.inner.available.store(true, Ordering::SeqCst);
+        self.inner.generation.fetch_add(1, Ordering::SeqCst);
+    }
+
+    /// Replaces the limits, and with them the model slots (tests). Turns already holding a permit
+    /// of the old semaphore finish under the old count.
+    pub fn set_limits(&self, limits: ChatLimits) {
+        *self
+            .inner
+            .model_slots
+            .lock()
+            .unwrap_or_else(PoisonError::into_inner) = Arc::new(Semaphore::new(limits.concurrent_turns));
+        *self.inner.limits.lock().unwrap_or_else(PoisonError::into_inner) = limits;
+        self.inner.generation.fetch_add(1, Ordering::SeqCst);
+    }
+}
