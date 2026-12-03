@@ -24,8 +24,9 @@ use loreforge_domain::audience_change::{AudienceChange, audience_card_text};
 use loreforge_domain::chat::{
     AUDIENCE_UNCHANGED_TEXT, ChatCapability, ChatEvent, ChatGrant, ConfirmRecord, ConfirmState,
     HistoryMessage, HistoryRole, MessageStatus, StepRecord, StepTarget, TOO_MANY_CARDS_TEXT, WAITING_TEXT,
-    WriteGrant, authorize_chat_writes, card_text, clean_label, confirm_note, history_window, project_confirm,
-    project_message, project_step, refusal_description, system_prompt, touched_words, truncate_tool_text,
+    WriteGrant, authorize_chat_writes, card_text, clean_label, confirm_note, history_window, order_history,
+    project_confirm, project_message, project_step, refusal_description, system_prompt, touched_words,
+    truncate_tool_text,
 };
 use loreforge_domain::viewer::Viewer;
 use serde_json::{Map, Value};
@@ -504,7 +505,7 @@ impl Turn {
                 _ => None,
             })
             .collect();
-        Ok(history_window(&history, budget)
+        Ok(history_window(&order_history(history), budget)
             .into_iter()
             .map(|message| match message.role {
                 HistoryRole::User | HistoryRole::Note => ModelMessage::User(message.text),

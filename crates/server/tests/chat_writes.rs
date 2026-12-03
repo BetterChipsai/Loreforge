@@ -564,6 +564,33 @@ async fn declining_leaves_the_wiki_alone_and_the_model_hears_it_next_turn() {
 }
 
 #[tokio::test]
+async fn the_notice_of_a_card_comes_after_the_reply_of_the_turn_that_made_it() {
+    let w = wiki().await;
+    let conversation = w.conversation().await;
+    let call = edit_goose(&w, "Nope").await;
+    let events = w.ask(conversation, vec![call]).await;
+    let id = card_ids(&events)[0];
+    w.app().chat_decline(w.dm(), None, conversation, id).await;
+    w.ask(conversation, vec![]).await;
+    let requests = w.cw.model.requests();
+    let sent: Vec<String> = requests
+        .last()
+        .unwrap()
+        .messages
+        .iter()
+        .map(|m| match m {
+            ModelMessage::User(text) => format!("user: {text}"),
+            ModelMessage::Assistant { text, .. } => format!("assistant: {text}"),
+            ModelMessage::Tool { .. } => "tool".to_owned(),
+        })
+        .collect();
+    let notice = sent.iter().position(|m| m.contains("[Wiki notice]")).unwrap();
+    let reply = sent.iter().position(|m| m.starts_with("assistant:")).unwrap();
+    assert!(reply < notice, "the reply comes before the notice: {sent:?}");
+    assert_eq!(notice, sent.len() - 2, "the notice sits right before the new message: {sent:?}");
+}
+
+#[tokio::test]
 async fn a_confirmed_card_is_noted_for_the_model_as_applied() {
     let w = wiki().await;
     let conversation = w.conversation().await;

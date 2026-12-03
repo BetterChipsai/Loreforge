@@ -673,6 +673,27 @@ fn shorten(text: &str, max: usize) -> String {
     format!("{}…", kept.trim_end())
 }
 
+/// Puts each wiki notice after the last assistant message of the turn whose card it answers, that
+/// is right before the next user message (or at the end). A card is stored in the middle of its
+/// turn and the assistant's "it waits for you" reply comes after it, so stored order would have
+/// the model read the DM's answer before the reply it answers. Everything else keeps its order.
+pub fn order_history(messages: Vec<HistoryMessage>) -> Vec<HistoryMessage> {
+    let mut out = Vec::with_capacity(messages.len());
+    let mut notes: Vec<HistoryMessage> = Vec::new();
+    for message in messages {
+        match message.role {
+            HistoryRole::Note => notes.push(message),
+            HistoryRole::User => {
+                out.append(&mut notes);
+                out.push(message);
+            }
+            HistoryRole::Assistant => out.push(message),
+        }
+    }
+    out.append(&mut notes);
+    out
+}
+
 /// The newest messages that fit `budget_chars` characters in total, oldest first. Whole messages
 /// only, newest kept first; the newest alone is cut to the budget when it is longer than it.
 pub fn history_window(messages: &[HistoryMessage], budget_chars: usize) -> Vec<HistoryMessage> {
@@ -1019,6 +1040,24 @@ mod tests {
             confirm_note(&record),
             "[Wiki notice] The DM confirmed the change \"Create a page under Parent\" and it was applied."
         );
+    }
+
+    #[test]
+    fn a_notice_follows_the_reply_of_the_turn_that_made_its_card() {
+        use HistoryRole::{Assistant, Note, User};
+        // Stored order: the card sits in the middle of its turn, the reply comes after it.
+        let stored = vec![
+            msg(User, "u1"),
+            msg(Note, "n1"),
+            msg(Assistant, "a1"),
+            msg(User, "u2"),
+            msg(Note, "n2"),
+            msg(Note, "n3"),
+            msg(Assistant, "a2"),
+        ];
+        let ordered = order_history(stored);
+        let ordered: Vec<&str> = ordered.iter().map(|m| m.text.as_str()).collect();
+        assert_eq!(ordered, ["u1", "a1", "n1", "u2", "a2", "n2", "n3"]);
     }
 
     #[test]
