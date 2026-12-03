@@ -200,7 +200,9 @@ describe('the assistant page', () => {
     )
     expect(await screen.findByText('Who runs it?')).toBeInTheDocument()
     expect(screen.getByRole('button', { name: 'Stop' })).toBeInTheDocument()
-    expect(screen.getByRole('textbox', { name: 'Your message' })).toBeDisabled()
+    // Read-only, not disabled: focus stays in the box while the answer is written.
+    expect(screen.getByRole('textbox', { name: 'Your message' })).toHaveAttribute('readonly')
+    expect(screen.getByRole('textbox', { name: 'Your message' })).toHaveAttribute('aria-disabled', 'true')
 
     act(() => {
       stream.push({ type: 'waiting', position: 3 })
@@ -309,6 +311,87 @@ describe('the assistant page', () => {
     )
     await waitFor(() => expect(signals[0]?.aborted).toBe(true))
     expect(await screen.findByRole('button', { name: 'Send' })).toBeInTheDocument()
+  })
+
+  it('gives focus back to the message box when the answer ends', async () => {
+    backend.conversations = [{ id: 'c1', title: 'T', updatedAt: 1 }]
+    backend.details.c1 = detail('c1', [])
+    const stream = controlled()
+    send.mockReturnValue(stream.run())
+    const { user } = renderPage({ c: 'c1' })
+    const input = await box()
+    await user.type(input, 'Hello{Enter}')
+    expect(await screen.findByRole('button', { name: 'Stop' })).toBeInTheDocument()
+    // Focus never left the box while the answer was written.
+    expect(input).toHaveFocus()
+    backend.details.c1 = detail('c1', [message('1', 'user', 'Hello'), message('2', 'assistant', 'Hi.')])
+    act(() => {
+      stream.push({ type: 'done', message: message('2', 'assistant', 'Hi.') })
+      stream.end()
+    })
+    expect(await screen.findByRole('button', { name: 'Send' })).toBeInTheDocument()
+    expect(input).toHaveFocus()
+  })
+
+  it('does not let a second chat take over the answer being streamed in the first', async () => {
+    backend.conversations = [
+      { id: 'c1', title: 'First', updatedAt: 2 },
+      { id: 'c2', title: 'Second', updatedAt: 1 },
+    ]
+    backend.details.c1 = detail('c1', [])
+    backend.details.c2 = detail('c2', [])
+    const stream = controlled()
+    send.mockReturnValue(stream.run())
+    const { user } = renderPage({ c: 'c1' })
+    await user.type(await box(), 'Hello{Enter}')
+    act(() => {
+      stream.push({ type: 'delta', text: 'Streaming in one' })
+    })
+    expect(await screen.findByText('Streaming in one')).toBeInTheDocument()
+
+    await user.click(screen.getByRole('button', { name: 'Second' }))
+    // One answer at a time: the other chat can't send, and the first one's words stay out of it.
+    expect(await screen.findByRole('button', { name: 'Stop' })).toBeInTheDocument()
+    expect(screen.getByRole('textbox', { name: 'Your message' })).toHaveAttribute('readonly')
+    expect(screen.queryByText('Streaming in one')).toBeNull()
+    expect(send).toHaveBeenCalledTimes(1)
+  })
+
+  it('drops a turn error when another chat opens', async () => {
+    backend.conversations = [
+      { id: 'c1', title: 'First', updatedAt: 2 },
+      { id: 'c2', title: 'Second', updatedAt: 1 },
+    ]
+    backend.details.c1 = detail('c1', [])
+    backend.details.c2 = detail('c2', [])
+    send.mockImplementation(async function* () {
+      await Promise.resolve()
+      yield* []
+      throw new ApiRequestError(409, 'chat_turn_in_progress', 'busy')
+    })
+    const { user } = renderPage({ c: 'c1' })
+    await user.type(await box(), 'Hello{Enter}')
+    expect(await screen.findByRole('alert')).toBeInTheDocument()
+    await user.click(screen.getByRole('button', { name: 'Second' }))
+    await waitFor(() => expect(screen.queryByRole('alert')).toBeNull())
+  })
+
+  it('shows the question and the answer once while the stored rows replace the live ones', async () => {
+    backend.conversations = [{ id: 'c1', title: 'T', updatedAt: 1 }]
+    backend.details.c1 = detail('c1', [])
+    const stream = controlled()
+    send.mockReturnValue(stream.run())
+    const { user, queryClient } = renderPage({ c: 'c1' })
+    await user.type(await box(), 'Hello{Enter}')
+    act(() => {
+      stream.push({ type: 'delta', text: 'Hi there.' })
+    })
+    expect(await screen.findByText('Hi there.')).toBeInTheDocument()
+    // The refetch lands while the stream's overlay is still set.
+    backend.details.c1 = detail('c1', [message('1', 'user', 'Hello'), message('2', 'assistant', 'Hi there.')])
+    await act(() => queryClient.invalidateQueries())
+    await waitFor(() => expect(screen.getAllByText('Hi there.')).toHaveLength(1))
+    expect(screen.getAllByText('Hello')).toHaveLength(1)
   })
 
   it('polls a chat that is still answering and shows that', async () => {

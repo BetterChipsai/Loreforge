@@ -34,18 +34,23 @@ export function Thread({
   }, [count])
 
   const last = messages[messages.length - 1]
+  // Once the stored rows hold this turn's question and something after it, they are the answer and
+  // the overlay steps aside in the same render (nothing shows twice).
+  const questionAt = live ? storedQuestion(messages, live) : -1
+  const settled = questionAt >= 0 && questionAt < messages.length - 1
+  const overlay = settled ? null : live
   // The server stores the question when the turn starts: don't show it twice if it was read already.
-  const showQuestion = live && !(last?.role === 'user' && last.text === live.userText)
+  const showQuestion = overlay && !(last?.role === 'user' && last.text === overlay.userText)
 
   let status: ReactNode = null
-  if (live) {
-    if (live.position !== null) {
-      const ahead = Math.max(0, live.position - 1)
+  if (overlay) {
+    if (overlay.position !== null) {
+      const ahead = Math.max(0, overlay.position - 1)
       status = ahead === 0 ? t('waitingNext') : t('waiting', { count: ahead })
-    } else if (!live.text) {
+    } else if (!overlay.text) {
       status = t('thinking')
     }
-  } else if (stillAnswering) {
+  } else if (stillAnswering && !live) {
     status = t('stillAnswering')
   }
 
@@ -53,17 +58,17 @@ export function Thread({
     <div
       role="log"
       aria-label={t('thread')}
-      aria-busy={Boolean(live) || stillAnswering}
+      aria-busy={Boolean(overlay) || stillAnswering}
       className="flex flex-col gap-3"
     >
       {messages.map((message) => (
         <Line key={message.id} message={message} />
       ))}
-      {showQuestion ? <Question text={live.userText} /> : null}
-      {live?.steps.map((step, index) => (
+      {showQuestion ? <Question text={overlay.userText} /> : null}
+      {overlay?.steps.map((step, index) => (
         <StepLine key={index} step={step} />
       ))}
-      {live?.text ? <Answer text={live.text} /> : null}
+      {overlay?.text ? <Answer text={overlay.text} streaming /> : null}
       {status ? (
         <p role="status" className="flex items-center gap-2 text-sm text-muted">
           <Loader className="size-4 animate-spin motion-reduce:animate-none" aria-hidden />
@@ -73,6 +78,16 @@ export function Thread({
       <div ref={end} />
     </div>
   )
+}
+
+/** Where the stored rows hold the question of `live`, looking only past what was stored before it was sent; -1 when they don't. */
+function storedQuestion(messages: ChatMessage[], live: LiveTurn): number {
+  const from = live.afterId ? messages.findIndex((message) => message.id === live.afterId) + 1 : 0
+  for (let index = messages.length - 1; index >= from; index--) {
+    const message = messages[index]
+    if (message?.role === 'user' && message.text === live.userText) return index
+  }
+  return -1
 }
 
 function Line({ message }: { message: ChatMessage }) {
@@ -98,12 +113,12 @@ function Question({ text }: { text: string }) {
 }
 
 /** The model's words, as plain text. */
-function Answer({ text }: { text: string }) {
+function Answer({ text, streaming = false }: { text: string; streaming?: boolean }) {
   const { t } = useTranslation('assistant')
   return (
     <div className="flex max-w-[85%] flex-col gap-1">
       <p className="text-xs font-medium text-muted">{t('assistant')}</p>
-      <p className="break-words whitespace-pre-wrap">{plainText(text)}</p>
+      <p className="break-words whitespace-pre-wrap">{plainText(text, streaming)}</p>
     </div>
   )
 }

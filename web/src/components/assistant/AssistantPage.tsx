@@ -50,6 +50,13 @@ export function AssistantPage({
   const remove = useDeleteConversation()
   const [draft, setDraft] = useState('')
   const [deleting, setDeleting] = useState<Conversation | null>(null)
+  // An error belongs to the chat and the view it happened in.
+  const place = `${scope.key}|${conversationId ?? (composing ? 'new' : '')}`
+  const [errorPlace, setErrorPlace] = useState(place)
+  if (errorPlace !== place) {
+    setErrorPlace(place)
+    turn.clearError()
+  }
 
   const liveHere = Boolean(turn.live && turn.live.conversationId === conversationId)
   const detail = useQuery({
@@ -75,7 +82,8 @@ export function AssistantPage({
     !liveHere &&
     detail.error instanceof ApiRequestError &&
     (detail.error.status === 404 || detail.error.code === 'not_found')
-  const answering = liveHere || detail.data?.answering === true
+  // One answer at a time per person: while one streams here, no other chat can send either.
+  const answering = Boolean(turn.live) || detail.data?.answering === true
   const stillAnswering = !liveHere && detail.data?.answering === true
 
   const submit = async () => {
@@ -93,7 +101,8 @@ export function AssistantPage({
       }
       onNavigate({ c: id })
     }
-    const accepted = await turn.send(id, message)
+    const stored = id === conversationId ? detail.data?.messages : undefined
+    const accepted = await turn.send(id, message, stored?.[stored.length - 1]?.id ?? null)
     if (!accepted) setDraft((current) => current || message)
   }
 
@@ -154,7 +163,7 @@ export function AssistantPage({
               {detail.isError ? <Alert tone="error">{t('loadFailed')}</Alert> : null}
               <Thread
                 messages={detail.data?.messages ?? []}
-                live={turn.live}
+                live={liveHere ? turn.live : null}
                 stillAnswering={stillAnswering}
               />
               {errorMessage ? <Alert tone="error">{errorMessage}</Alert> : null}
@@ -163,7 +172,10 @@ export function AssistantPage({
                   value={draft}
                   onChange={setDraft}
                   onSend={() => void submit()}
-                  onStop={() => conversationId && void turn.stop(conversationId)}
+                  onStop={() => {
+                    const running = turn.live?.conversationId ?? conversationId
+                    if (running) void turn.stop(running)
+                  }}
                   answering={answering}
                   maxChars={maxChars}
                 />

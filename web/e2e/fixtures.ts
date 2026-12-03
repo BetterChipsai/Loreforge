@@ -52,8 +52,12 @@ export const PASSWORD = 'correct horse battery staple'
 /** Fails on serious or critical WCAG 2.2 A/AA violations (SPEC §10 quality floor). */
 export async function expectAccessible(page: Page) {
   // Audit the settled page: mid-transition opacity blends colours and skews contrast results.
+  // Only finite animations are waited for: a spinner never finishes and never changes a colour.
   await page.evaluate(async () => {
-    await Promise.all(document.getAnimations().map((animation) => animation.finished))
+    const finite = document
+      .getAnimations()
+      .filter((animation) => animation.effect?.getComputedTiming().iterations !== Infinity)
+    await Promise.all(finite.map((animation) => animation.finished))
   })
   const results = await new AxeBuilder({ page })
     .withTags(['wcag2a', 'wcag2aa', 'wcag21a', 'wcag21aa', 'wcag22aa'])

@@ -10,6 +10,8 @@ import { useViewerScope } from '@/api/viewer'
 export interface LiveTurn {
   conversationId: string
   userText: string
+  /** The last stored message when the turn was sent (null for an empty chat). */
+  afterId: string | null
   /** Place in the queue (1 = next) until the model starts; null afterwards. */
   position: number | null
   steps: ChatStep[]
@@ -48,13 +50,16 @@ export function useTurn() {
 
   /** Sends `message`; false when the server refused it before any answer (the draft comes back). */
   const send = useCallback(
-    async (conversationId: string, message: string): Promise<boolean> => {
+    async (conversationId: string, message: string, afterId: string | null = null): Promise<boolean> => {
+      // One answer at a time per person: a second stream would take over the first one's overlay
+      // and its Stop handle.
+      if (controller.current) return false
       const sentAs = scope
       const mine = new AbortController()
       controller.current = mine
       setError(null)
       stopping.current.delete(conversationId)
-      setLive({ conversationId, userText: message, position: null, steps: [], text: '' })
+      setLive({ conversationId, userText: message, afterId, position: null, steps: [], text: '' })
       let started = false
       let refused = false
       try {
@@ -126,5 +131,7 @@ export function useTurn() {
     })
   }, [])
 
-  return { live, error, fail: setError, send, stop, drop }
+  const clearError = useCallback(() => setError(null), [])
+
+  return { live, error, fail: setError, clearError, send, stop, drop }
 }

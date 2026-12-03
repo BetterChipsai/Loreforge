@@ -134,8 +134,6 @@ test('a second asker waits in line and sees it', async ({ page, browser, isMobil
   await expect(page.getByRole('status').filter({ hasText: 'Thinking' })).toBeVisible()
 
   const playerPage = await player.context.newPage()
-  // The spinner would never finish for the audit's wait for animations; reduced motion stops it.
-  await playerPage.emulateMedia({ reducedMotion: 'reduce' })
   await openAssistantFromNav(playerPage, isMobile)
   await startChat(playerPage, isMobile)
   await ask(playerPage, `${world.visibleToken}: who runs it?`)
