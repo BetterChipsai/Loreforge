@@ -40,6 +40,7 @@ use crate::auth::AuthSession;
 use crate::clock::now_ms;
 use crate::http::ApiError;
 use crate::repo::chat as repo;
+use crate::repo::{sessions, users};
 use crate::services::accounts::begin_account_write;
 
 /// The result a call gets when the model has used up its tool calls.
@@ -77,6 +78,9 @@ pub struct TurnInput {
 enum Stop {
     /// Stopped by the person, by deleting the conversation or by shutdown.
     Cancelled,
+    /// The account lost what the turn runs with (demoted, signed out, deactivated, or the player
+    /// viewed as is gone): nothing more is read, stored or sent.
+    Revoked,
     /// The time budget ran out.
     Budget,
     /// No model slot came free in time.
@@ -87,20 +91,58 @@ enum Stop {
     Internal,
 }
 
+/// How long the last event of a cancelled turn may wait for a stalled client.
+const CANCELLED_PATIENCE: Duration = Duration::from_secs(2);
+
 /// Sends events to the client until it is gone; then the turn goes on silently.
 struct Emitter {
     tx: Option<mpsc::Sender<ChatEvent>>,
+    cancel: CancellationToken,
+    /// The end of the turn's time budget, once it runs.
+    deadline: Option<Instant>,
 }
 
 impl Emitter {
+    /// Sends an event of the running turn. A stalled client never holds up a Stop, a delete,
+    /// shutdown or the end of the time budget: the event is dropped then.
     async fn send(&mut self, event: Option<ChatEvent>) {
         let (Some(tx), Some(event)) = (&self.tx, event) else {
             return;
         };
-        let sent = tokio::time::timeout(SEND_PATIENCE, tx.send(event)).await;
+        let budget_end = async {
+            match self.deadline {
+                Some(deadline) => tokio::time::sleep_until(deadline).await,
+                None => std::future::pending().await,
+            }
+        };
+        let sent = tokio::select! {
+            biased;
+            () = self.cancel.cancelled() => return,
+            () = budget_end => return,
+            sent = tokio::time::timeout(SEND_PATIENCE, tx.send(event)) => sent,
+        };
         if !matches!(sent, Ok(Ok(()))) {
             self.tx = None;
         }
+    }
+
+    /// Sends the last event, which still goes out after a cancel (the person who pressed Stop reads
+    /// it), but only for a short while to a client that has stopped reading.
+    async fn send_last(&mut self, event: Option<ChatEvent>) {
+        let (Some(tx), Some(event)) = (&self.tx, event) else {
+            return;
+        };
+        let patience = if self.cancel.is_cancelled() || self.deadline.is_some_and(|d| d <= Instant::now()) {
+            CANCELLED_PATIENCE
+        } else {
+            SEND_PATIENCE
+        };
+        let _ = tokio::time::timeout(patience, tx.send(event)).await;
+        self.tx = None;
+    }
+
+    fn hang_up(&mut self) {
+        self.tx = None;
     }
 }
 
@@ -138,7 +180,11 @@ pub async fn run_turn(input: TurnInput) {
         viewer,
         conversation,
         grant,
-        emitter: Emitter { tx: Some(events) },
+        emitter: Emitter {
+            tx: Some(events),
+            cancel: cancel.clone(),
+            deadline: None,
+        },
         cancel,
         steps: Vec::new(),
         answer: String::new(),
@@ -166,6 +212,9 @@ impl Turn {
         let limits = self.state.chat.limits();
         let _permit = self.wait_for_a_slot(limits.queue_wait).await?;
         let deadline = Instant::now() + limits.turn_budget;
+        self.emitter.deadline = Some(deadline);
+        // The turn may have waited a long time in line: who it runs as is read again.
+        self.still_allowed().await?;
 
         let actor = AgentActor {
             token_id: Uuid::nil(),
@@ -194,6 +243,7 @@ impl Turn {
         let mut calls_used = 0usize;
 
         for _round in 0..limits.max_tool_calls + 2 {
+            self.still_allowed().await?;
             let request = ModelRequest {
                 system: SYSTEM_PROMPT.to_owned(),
                 messages: messages.clone(),
@@ -283,6 +333,35 @@ impl Turn {
         Err(Stop::Model)
     }
 
+    /// Whether the account still holds what the turn started with: a live session of the same role
+    /// and, under view-as, a player who is still active.
+    async fn still_allowed(&self) -> Result<(), Stop> {
+        let session = sessions::find_active(&self.state.db.reader, &self.session.token_hash, now_ms())
+            .await
+            .map_err(|err| {
+                tracing::error!(?err, "re-checking the chat's session failed");
+                Stop::Internal
+            })?;
+        let same_role = session
+            .as_ref()
+            .is_some_and(|row| Role::parse(&row.role) == Some(self.session.role));
+        if !same_role {
+            return Err(Stop::Revoked);
+        }
+        if self.viewer.user_id != self.session.user_id {
+            let active = users::is_active_player(&self.state.db.reader, self.viewer.user_id)
+                .await
+                .map_err(|err| {
+                    tracing::error!(?err, "re-checking the viewed player failed");
+                    Stop::Internal
+                })?;
+            if !active {
+                return Err(Stop::Revoked);
+            }
+        }
+        Ok(())
+    }
+
     /// Waits for a model slot, telling the client where it stands in line.
     async fn wait_for_a_slot(&mut self, queue_wait: Duration) -> Result<OwnedSemaphorePermit, Stop> {
         let slots = self.state.chat.model_slots();
@@ -362,6 +441,9 @@ impl Turn {
         per_call_cap: usize,
         tool_text_left: &mut usize,
     ) -> Result<String, Stop> {
+        // The role and the view the turn runs as are checked again before every call, so a demotion,
+        // a sign-out or a deactivation stops what the turn reads (INV-1).
+        self.still_allowed().await?;
         let known = offered.iter().find(|tool| tool.name == call.name);
         let mut label = None;
         let mut target = None;
@@ -402,6 +484,8 @@ impl Turn {
             }
             _ => INVALID_ARGUMENTS_TEXT.to_owned(),
         };
+        // Revoked while the tool ran: its result goes nowhere.
+        self.still_allowed().await?;
         let record = StepRecord {
             tool: known.map_or(UNKNOWN_TOOL, |tool| tool.name).to_owned(),
             label,
@@ -420,6 +504,11 @@ impl Turn {
 
     /// Stores what the turn produced and ends the stream.
     async fn finish(&mut self, outcome: Result<(), Stop>) {
+        // Whoever lost their access gets nothing more: no rows, no last event.
+        if outcome == Err(Stop::Revoked) || self.still_allowed().await == Err(Stop::Revoked) {
+            self.emitter.hang_up();
+            return;
+        }
         let status = if outcome.is_ok() {
             MessageStatus::Complete
         } else {
@@ -453,9 +542,11 @@ impl Turn {
             (Err(Stop::Budget), _) => Some(self.error_event(&ApiError::chat_timeout())),
             (Err(Stop::QueueFull), _) => Some(self.error_event(&ApiError::busy())),
             (Err(Stop::Model), _) => Some(self.error_event(&ApiError::chat_model_failed())),
-            (Err(Stop::Internal), _) => Some(self.error_event(&ApiError::internal("chat turn"))),
+            (Err(Stop::Internal | Stop::Revoked), _) => {
+                Some(self.error_event(&ApiError::internal("chat turn")))
+            }
         };
-        self.emitter.send(terminal).await;
+        self.emitter.send_last(terminal).await;
     }
 
     fn error_event(&self, err: &ApiError) -> ChatEvent {

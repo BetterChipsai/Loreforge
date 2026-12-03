@@ -41,6 +41,9 @@ struct Found {
     list: String,
     /// The conversations the sweep made.
     conversations: Vec<Uuid>,
+    /// The first conversations as the history endpoint showed them when they were made: a person
+    /// keeps only a list window of conversations, so the oldest are gone by the end of the sweep.
+    early_details: Vec<Value>,
 }
 
 impl Found {
@@ -163,6 +166,9 @@ async fn sweep_as(
             found.stream.push('\n');
         }
         let detail = body_bytes(app.chat_get(chatter.actor, chatter.view_as, conversation).await).await;
+        if turn < 40 {
+            found.early_details.push(serde_json::from_slice(&detail).unwrap());
+        }
         found
             .history
             .push_str(&String::from_utf8_lossy(&detail).to_lowercase());
@@ -313,14 +319,7 @@ async fn nothing_the_viewer_may_not_see_reaches_the_model_the_stream_or_the_tran
         // Step lines in history: a link only to something the actor can open, labelled with its
         // title, and a label only when there is a link (nothing was narrowed since).
         let mut checked = 0;
-        for conversation in found.conversations.iter().take(40) {
-            let detail = body_json(
-                world
-                    .app
-                    .chat_get(chatter.actor, chatter.view_as, *conversation)
-                    .await,
-            )
-            .await;
+        for detail in &found.early_details {
             for message in detail["messages"].as_array().unwrap() {
                 let step = &message["step"];
                 if !message["step"].is_object() {
@@ -376,7 +375,11 @@ async fn nothing_the_viewer_may_not_see_reaches_the_model_the_stream_or_the_tran
             }
         }
         assert!(checked > 0, "{}: no linked step was checked", chatter.label);
-        owned.push((chatter.label, chatter.actor.id, found.conversations[0]));
+        owned.push((
+            chatter.label,
+            chatter.actor.id,
+            found.conversations[found.conversations.len() - 1],
+        ));
     }
 
     // Nothing viewer- or content-dependent is sent besides tool results.

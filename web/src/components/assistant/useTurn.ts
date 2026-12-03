@@ -27,6 +27,9 @@ export function useTurn() {
   const [live, setLive] = useState<LiveTurn | null>(null)
   const [error, setError] = useState<unknown>(null)
   const controller = useRef<AbortController | null>(null)
+  // Conversations whose answer the person has just stopped: the server may close the stream before
+  // it says anything when nothing was written yet, and that is no network failure.
+  const stopping = useRef(new Set<string>())
 
   // A different view, or leaving the page, closes the stream.
   useEffect(() => {
@@ -50,6 +53,7 @@ export function useTurn() {
       const mine = new AbortController()
       controller.current = mine
       setError(null)
+      stopping.current.delete(conversationId)
       setLive({ conversationId, userText: message, position: null, steps: [], text: '' })
       let started = false
       let refused = false
@@ -72,6 +76,7 @@ export function useTurn() {
               setLive((turn) => turn && { ...turn, position: null, text: turn.text + event.text })
               break
             case 'error':
+              if (event.error.code === 'network' && stopping.current.has(conversationId)) break
               setError(new ApiRequestError(0, event.error.code, event.error.message))
               break
             case 'done':
@@ -85,6 +90,7 @@ export function useTurn() {
         }
       } finally {
         if (controller.current === mine) controller.current = null
+        stopping.current.delete(conversationId)
         // The stored rows replace the overlay once they are read, so nothing shows twice or not at all.
         try {
           await refresh(sentAs, conversationId)
@@ -100,6 +106,7 @@ export function useTurn() {
   /** Stops the answer of a conversation (live here, or started before a reload); the partial answer stays. */
   const stop = useCallback(
     async (conversationId: string) => {
+      stopping.current.add(conversationId)
       try {
         await stopTurn(scope, conversationId)
       } catch {

@@ -170,6 +170,7 @@ pub async fn deactivate_user(
     derive::forget_player(&mut tx, id).await?;
     let user = find_user(&mut tx, id).await?;
     tx.commit().await?;
+    state.chat.in_flight().cancel_owner(id);
     admin_reply(&auth, &user)
 }
 
@@ -269,6 +270,8 @@ pub async fn demote_user(
     }
     let user = find_user(&mut tx, id).await?;
     tx.commit().await?;
+    // A turn of theirs still running read as a DM: it ends without another word (ADR-149).
+    state.chat.in_flight().cancel_owner(id);
     state.derive.wake();
     admin_reply(&auth, &user)
 }

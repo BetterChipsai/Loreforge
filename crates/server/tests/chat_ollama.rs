@@ -411,7 +411,7 @@ async fn arguments_may_be_an_object_in_a_string_or_missing() {
 }
 
 #[tokio::test]
-async fn arguments_that_are_not_an_object_are_a_protocol_error() {
+async fn arguments_that_are_not_an_object_reach_the_turn_as_they_are() {
     for bad in [json!([1]), json!(7), json!("not json"), json!("[1]"), json!(true)] {
         let server = Server::start(Reply::Stream(vec![
             line(&call_chunk("search", bad.clone())),
@@ -419,8 +419,19 @@ async fn arguments_that_are_not_an_object_are_a_protocol_error() {
         ]))
         .await;
         let (events, error) = run(&server.provider(), request()).await;
-        assert_eq!(error, Some(ModelError::Protocol), "{bad}");
-        assert!(events.is_empty());
+        assert_eq!(error, None, "{bad}");
+        let arguments: Vec<&Value> = events
+            .iter()
+            .filter_map(|event| match event {
+                ModelEvent::ToolCall(call) => Some(&call.arguments),
+                _ => None,
+            })
+            .collect();
+        assert_eq!(
+            arguments,
+            [&bad],
+            "the turn, not the provider, answers a bad call"
+        );
     }
 }
 

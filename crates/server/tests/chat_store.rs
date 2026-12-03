@@ -712,3 +712,31 @@ async fn limits_can_be_replaced_for_tests() {
     assert_eq!(chat.limits().turn_budget, Duration::from_millis(200));
     assert!(chat.generation() > before);
 }
+
+#[tokio::test]
+async fn a_conversation_keeps_only_the_messages_that_can_be_read_back() {
+    let world = World::new().await;
+    let pool = &world.app.db;
+    let conversation = Uuid::now_v7();
+    let mut tx = pool.write().await.unwrap();
+    chat::insert_conversation(&mut tx, conversation, world.a.id, None, 1)
+        .await
+        .unwrap();
+    for i in 0..(chat::MAX_MESSAGES + 120) {
+        chat::insert_user_message(&mut tx, conversation, &format!("m{i}"), 10 + i)
+            .await
+            .unwrap();
+    }
+    tx.commit().await.unwrap();
+    let total: i64 = sqlx::query_scalar("SELECT count(*) FROM messages WHERE conversation_id = ?")
+        .bind(conversation)
+        .fetch_one(&pool.reader)
+        .await
+        .unwrap();
+    assert!(total <= chat::MAX_MESSAGES, "{total} rows kept");
+    let rows = chat::list_messages(&pool.reader, conversation).await.unwrap();
+    assert_eq!(
+        rows.last().unwrap().text,
+        format!("m{}", chat::MAX_MESSAGES + 119)
+    );
+}

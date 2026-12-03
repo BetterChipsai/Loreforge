@@ -123,6 +123,7 @@ pub async fn create_conversation(
     let bound = bound_view(&current);
     let mut tx = begin_account_write(&state, &current.session).await?;
     require_bound_player(&mut tx, bound).await?;
+    repo::make_room_for_conversation(&mut tx, current.session.user_id, bound).await?;
     let row =
         repo::insert_conversation(&mut tx, Uuid::now_v7(), current.session.user_id, bound, now_ms()).await?;
     tx.commit().await?;

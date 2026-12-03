@@ -54,6 +54,15 @@ impl InFlight {
         }
     }
 
+    /// Cancels the person's running turn, in whatever conversation. Whether one was running.
+    pub fn cancel_owner(&self, owner: Uuid) -> bool {
+        let running = self.running.lock().unwrap_or_else(PoisonError::into_inner);
+        running.get(&owner).is_some_and(|turn| {
+            turn.cancel.cancel();
+            true
+        })
+    }
+
     /// Whether a turn of this person is running in `conversation`.
     pub fn is_running(&self, owner: Uuid, conversation: Uuid) -> bool {
         self.running

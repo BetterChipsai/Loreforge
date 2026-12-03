@@ -113,7 +113,7 @@ impl OllamaProvider {
                     if !tool_calls.is_empty() {
                         value["tool_calls"] = tool_calls
                             .iter()
-                            .map(|call| json!({"function": {"name": call.name, "arguments": call.arguments}}))
+                            .map(|call| json!({"function": {"name": call.name, "arguments": if call.arguments.is_object() { call.arguments.clone() } else { json!({}) }}}))
                             .collect();
                     }
                     value
@@ -358,7 +358,7 @@ fn parse_line(line: &[u8], queue: &mut VecDeque<ModelEvent>) -> Result<bool, Mod
         for call in message.tool_calls.into_iter().flatten() {
             queue.push_back(ModelEvent::ToolCall(ModelToolCall {
                 id: call.id.filter(|id| !id.is_empty()),
-                arguments: arguments_object(call.function.arguments)?,
+                arguments: arguments_value(call.function.arguments),
                 name: call.function.name,
             }));
         }
@@ -376,16 +376,16 @@ fn parse_line(line: &[u8], queue: &mut VecDeque<ModelEvent>) -> Result<bool, Mod
     Ok(parsed.done)
 }
 
-/// A call's arguments as a JSON object: absent or null means no arguments, a string holding an
-/// object is parsed once, anything else is not what a tool call is.
-fn arguments_object(arguments: Option<Value>) -> Result<Value, ModelError> {
+/// A call's arguments: absent or null means no arguments, a string holding an object is parsed
+/// once, and anything else is passed on as it came. The turn answers such a call with a tool error
+/// the model can read, instead of failing the whole answer.
+fn arguments_value(arguments: Option<Value>) -> Value {
     match arguments {
-        None | Some(Value::Null) => Ok(Value::Object(Map::new())),
-        Some(value @ Value::Object(_)) => Ok(value),
+        None | Some(Value::Null) => Value::Object(Map::new()),
         Some(Value::String(text)) => match serde_json::from_str::<Value>(&text) {
-            Ok(value @ Value::Object(_)) => Ok(value),
-            _ => Err(ModelError::Protocol),
+            Ok(value @ Value::Object(_)) => value,
+            _ => Value::String(text),
         },
-        Some(_) => Err(ModelError::Protocol),
+        Some(value) => value,
     }
 }

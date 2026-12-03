@@ -1,0 +1,12 @@
+{
+  "db_name": "SQLite",
+  "query": "DELETE FROM conversations WHERE user_id = ? AND bound_viewer IS ? AND id NOT IN (\n               SELECT id FROM conversations WHERE user_id = ? AND bound_viewer IS ?\n               ORDER BY updated_at DESC, id DESC LIMIT ?)",
+  "describe": {
+    "columns": [],
+    "parameters": {
+      "Right": 5
+    },
+    "nullable": []
+  },
+  "hash": "301b7ed2db2d345c27fe825215bf06b131abbf8e4684e9c55ec4ffe794210996"
+}

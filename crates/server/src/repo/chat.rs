@@ -16,6 +16,8 @@ use crate::http::ApiError;
 
 /// Messages read back for one conversation (the newest ones).
 pub const MAX_MESSAGES: i64 = 500;
+/// Rows a turn may add (its steps and its answer) that are left room for under [`MAX_MESSAGES`].
+const MESSAGE_ROOM_PER_TURN: i64 = 50;
 /// Conversations in a list.
 pub const MAX_CONVERSATIONS: i64 = 100;
 
@@ -172,6 +174,30 @@ pub async fn list_messages(
     Ok(rows)
 }
 
+/// Makes room for one more conversation under this view: the owner's oldest ones beyond what
+/// [`list_conversations`] shows go, with their messages, so nothing stays that the list cannot
+/// reach and nobody can delete.
+pub async fn make_room_for_conversation(
+    conn: &mut SqliteConnection,
+    owner: Uuid,
+    bound: Option<Uuid>,
+) -> Result<u64, sqlx::Error> {
+    let keep = MAX_CONVERSATIONS - 1;
+    let done = sqlx::query!(
+        r#"DELETE FROM conversations WHERE user_id = ? AND bound_viewer IS ? AND id NOT IN (
+               SELECT id FROM conversations WHERE user_id = ? AND bound_viewer IS ?
+               ORDER BY updated_at DESC, id DESC LIMIT ?)"#,
+        owner,
+        bound,
+        owner,
+        bound,
+        keep
+    )
+    .execute(conn)
+    .await?;
+    Ok(done.rows_affected())
+}
+
 pub async fn insert_conversation(
     conn: &mut SqliteConnection,
     id: Uuid,
@@ -249,6 +275,16 @@ pub async fn insert_user_message(
     .execute(&mut *conn)
     .await?;
     touch(conn, conversation, now).await?;
+    // Only the newest rows are ever read back (and fit the model), so the oldest go: a conversation
+    // stays within what its reader shows, leaving room for the rows of this turn.
+    let oldest_kept = seq - (MAX_MESSAGES - MESSAGE_ROOM_PER_TURN);
+    sqlx::query!(
+        "DELETE FROM messages WHERE conversation_id = ? AND seq <= ?",
+        conversation,
+        oldest_kept
+    )
+    .execute(&mut *conn)
+    .await?;
     Ok(MessageRow {
         id,
         seq,

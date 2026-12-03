@@ -1186,6 +1186,8 @@ The queue is FIFO and fair (a semaphore), and the stream says `waiting` with the
 
 ## Decisions made while building M1
 
+**Review fixes.** A turn re-reads its account before every model round and every tool call, and once more before it stores or sends its last event: the session must be live with the role it started with, and under view-as the player must still be an active player. Otherwise the turn ends as revoked: nothing more is read, stored or sent. Demoting or deactivating an account also cancels its running turn (`InFlight::cancel_owner`). A tool call whose arguments are not an object reaches the turn as it is and is answered with a tool error the model can read, instead of failing the answer. A send to a stalled client never outlasts Stop, shutdown or the time budget. Creating a conversation drops the owner's oldest ones beyond the list window under that view, and a conversation keeps only its newest rows (about `MAX_MESSAGES`). A stream that ends because the person pressed Stop is not shown as a network error.
+
 ### ADR-041 Extra configuration: `LOG_FORMAT`, and `PUBLIC_URL` must be an origin (M1)
 **`LOG_FORMAT`.** The env vars from §2 get one addition: `LOG_FORMAT=pretty|json`, default `pretty`. JSON logs suit log shippers; pretty logs suit people.
 

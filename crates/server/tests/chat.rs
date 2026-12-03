@@ -1459,3 +1459,202 @@ async fn a_backup_restores_the_chats_to_their_owner() {
         StatusCode::NOT_FOUND
     );
 }
+
+// ---- a turn stops reading when its account loses what it runs with ------------------------------
+
+/// Says "start", waits, then reads the page and answers with what it read.
+fn reads_after_waiting(page: Uuid, release: Arc<Notify>) -> ScriptedModel {
+    ScriptedModel::new(move |request, round| match round {
+        0 => vec![
+            Beat::text("start"),
+            Beat::Wait(release.clone()),
+            Beat::call("get_page", json!({"pageId": page})),
+        ],
+        _ => vec![Beat::text(format!("read: {}", tool_results(request).join(" | ")))],
+    })
+}
+
+/// Starts a turn as `who` (viewing as `view`), waits for its first delta, runs `revoke`, lets the
+/// model go on and returns everything the stream carried afterwards.
+async fn revoke_during_a_turn<F, Fut>(
+    w: &Wiki,
+    who: &Actor,
+    view: Option<Uuid>,
+    page: Uuid,
+    revoke: F,
+) -> Vec<SseEvent>
+where
+    F: FnOnce() -> Fut,
+    Fut: std::future::Future<Output = ()>,
+{
+    let release = Arc::new(Notify::new());
+    w.app()
+        .state
+        .chat
+        .use_provider(Arc::new(reads_after_waiting(page, release.clone())));
+    let conversation = w.app().new_conversation(who, view).await;
+    let mut reader = EventReader::new(w.app().send_chat(who, view, conversation, "go").await);
+    assert_eq!(reader.next().await.unwrap().name, "delta");
+    revoke().await;
+    release.notify_one();
+    let rest = reader.rest().await;
+    eventually("the person's slot is free", || async {
+        !w.app().state.chat.in_flight().is_running(who.id, conversation)
+    })
+    .await;
+    rest
+}
+
+fn assert_nothing_read(events: &[SseEvent]) {
+    for event in events {
+        let text = event.data.to_string();
+        assert!(
+            !text.contains("VAULT-SECRET"),
+            "DM-only text reached the stream: {text}"
+        );
+        assert!(
+            !event.is("step") && !event.is("done") && !event.is("error"),
+            "an event after the revocation: {}",
+            event.name
+        );
+    }
+}
+
+#[tokio::test]
+async fn a_dm_demoted_during_a_turn_reads_nothing_more() {
+    let w = wiki(says("x")).await;
+    let promoted = w
+        .app()
+        .call(
+            Method::POST,
+            &format!("/api/v1/users/{}/promote", w.a().id),
+            Some(&w.dm().cookie),
+            None,
+        )
+        .await;
+    assert_eq!(promoted.status(), StatusCode::OK);
+    let rest = revoke_during_a_turn(&w, w.a(), None, w.vault, || async {
+        let demoted = w
+            .app()
+            .call(
+                Method::POST,
+                &format!("/api/v1/users/{}/demote", w.a().id),
+                Some(&w.dm().cookie),
+                None,
+            )
+            .await;
+        assert_eq!(demoted.status(), StatusCode::OK);
+    })
+    .await;
+    assert_nothing_read(&rest);
+}
+
+#[tokio::test]
+async fn a_dm_who_signs_out_during_a_turn_reads_nothing_more() {
+    let w = wiki(says("x")).await;
+    let rest = revoke_during_a_turn(&w, w.dm(), None, w.vault, || async {
+        let response = w
+            .app()
+            .call(
+                Method::POST,
+                "/api/v1/auth/logout-everywhere",
+                Some(&w.dm().cookie),
+                None,
+            )
+            .await;
+        assert_eq!(response.status(), StatusCode::NO_CONTENT);
+    })
+    .await;
+    assert_nothing_read(&rest);
+}
+
+#[tokio::test]
+async fn a_player_viewed_as_who_is_deactivated_during_a_turn_is_not_read_as() {
+    let w = wiki(says("x")).await;
+    let rest = revoke_during_a_turn(&w, w.dm(), Some(w.a().id), w.goose, || async {
+        let response = w
+            .app()
+            .call(
+                Method::POST,
+                &format!("/api/v1/users/{}/deactivate", w.a().id),
+                Some(&w.dm().cookie),
+                None,
+            )
+            .await;
+        assert_eq!(response.status(), StatusCode::OK);
+    })
+    .await;
+    assert!(
+        rest.iter()
+            .all(|e| !e.is("step") && !e.is("done") && !e.is("error")),
+        "the stream went on for a gone player: {:?}",
+        names(&rest)
+    );
+}
+
+// ---- a stalled client, and the cap on what a person keeps -----------------------------------------
+
+#[tokio::test]
+async fn a_client_that_stopped_reading_does_not_hold_up_stop() {
+    let w = wiki(says("x")).await;
+    // Far more events than the stream's buffer holds, then a wait.
+    let release = Arc::new(Notify::new());
+    let gate = release.clone();
+    w.app()
+        .state
+        .chat
+        .use_provider(Arc::new(ScriptedModel::new(move |_, _| {
+            let mut beats: Vec<Beat> = (0..200).map(|i| Beat::text(format!("w{i} "))).collect();
+            beats.push(Beat::Wait(gate.clone()));
+            beats
+        })));
+    let conversation = w.app().new_conversation(w.a(), None).await;
+    // Never read: the response body is held, not polled.
+    let response = w.app().send_chat(w.a(), None, conversation, "go").await;
+    eventually("the buffer is full and the turn waits on the client", || async {
+        w.app().state.chat.in_flight().is_running(w.a().id, conversation)
+    })
+    .await;
+    tokio::time::sleep(Duration::from_millis(300)).await;
+    assert_eq!(
+        w.app().chat_stop(w.a(), None, conversation).await.status(),
+        StatusCode::NO_CONTENT
+    );
+    // Well inside the 30 s a stalled send used to take.
+    eventually("Stop frees the slot", || async {
+        !w.app().state.chat.in_flight().is_running(w.a().id, conversation)
+    })
+    .await;
+    drop(response);
+}
+
+#[tokio::test]
+async fn creating_conversations_keeps_the_list_whole_and_drops_the_oldest() {
+    let w = wiki(says("x")).await;
+    let cap = loreforge_server::repo::chat::MAX_CONVERSATIONS;
+    let mut tx = w.app().db.write().await.unwrap();
+    let mut oldest = None;
+    for i in 0..cap {
+        let id = Uuid::now_v7();
+        oldest.get_or_insert(id);
+        loreforge_server::repo::chat::insert_conversation(&mut tx, id, w.a().id, None, 1_000 + i)
+            .await
+            .unwrap();
+    }
+    tx.commit().await.unwrap();
+    assert_eq!(conversation_count(w.app(), w.a().id).await, cap);
+    let created = w.app().new_conversation(w.a(), None).await;
+    assert_eq!(conversation_count(w.app(), w.a().id).await, cap);
+    let list = body_json(w.app().chat_list(w.a(), None).await).await;
+    let ids: Vec<&str> = list["items"]
+        .as_array()
+        .unwrap()
+        .iter()
+        .map(|c| c["id"].as_str().unwrap())
+        .collect();
+    assert!(ids.contains(&created.to_string().as_str()));
+    assert!(
+        !ids.contains(&oldest.unwrap().to_string().as_str()),
+        "the oldest stays"
+    );
+}
