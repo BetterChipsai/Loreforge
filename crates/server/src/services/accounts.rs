@@ -14,7 +14,7 @@ use crate::auth::{AuthSession, session};
 use crate::clock::{datetime, now_ms};
 use crate::http::{ApiError, Reply};
 use crate::repo::{api_tokens, modules, sessions, users};
-use crate::services::actor::TokenRef;
+use crate::services::actor::{ASSISTANT_NAME, ASSISTANT_TOKEN_ID, TokenRef};
 
 /// A validated account to create. The password is already hashed, so the caller can hash it
 /// before opening the write transaction (argon2 must not hold the single writer).
@@ -136,6 +136,38 @@ pub async fn begin_agent_write(
         TokenRef {
             id: actor.token_id,
             name: live.name,
+        },
+    )))
+}
+
+/// Opens the write transaction for the built-in assistant's write (ADR-150) and re-checks, under
+/// the write lock and in this order: the session is live and its account active; it is the
+/// actor's account and a DM right now (not the role the turn started with); the actor's scopes
+/// hold `need` (and `write`, for `publish`). Any failure is `None`: the caller answers as for an
+/// unknown tool and nothing is written. There is no token and no `agent_access` switch here; the
+/// switch governs `/mcp` tokens only.
+pub async fn begin_assistant_write(
+    state: &AppState,
+    actor: &AgentActor,
+    session: &[u8; 32],
+    need: AgentScope,
+) -> Result<Option<(sqlx::Transaction<'static, sqlx::Sqlite>, TokenRef)>, ApiError> {
+    let mut tx = state.db.write().await?;
+    let Some(live) = sessions::find_active(&mut *tx, session, now_ms()).await? else {
+        return Ok(None);
+    };
+    let allowed = live.user_id == actor.user_id
+        && Role::parse(&live.role) == Some(Role::Dm)
+        && actor.scopes.has(need)
+        && (need != AgentScope::Publish || actor.scopes.has(AgentScope::Write));
+    if !allowed {
+        return Ok(None);
+    }
+    Ok(Some((
+        tx,
+        TokenRef {
+            id: ASSISTANT_TOKEN_ID,
+            name: ASSISTANT_NAME.to_owned(),
         },
     )))
 }

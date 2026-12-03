@@ -261,6 +261,47 @@ impl TestApp {
         .await
     }
 
+    /// Clicks Confirm or Decline (`verb`) on a card.
+    pub async fn chat_action(
+        &self,
+        who: &Actor,
+        view_as: Option<Uuid>,
+        conversation: Uuid,
+        action: Uuid,
+        verb: &str,
+    ) -> Response<Body> {
+        self.chat_call(
+            Method::POST,
+            format!("/api/v1/chat/conversations/{conversation}/actions/{action}/{verb}"),
+            &who.cookie,
+            view_as,
+            None,
+        )
+        .await
+    }
+
+    pub async fn chat_confirm(
+        &self,
+        who: &Actor,
+        view_as: Option<Uuid>,
+        conversation: Uuid,
+        action: Uuid,
+    ) -> Response<Body> {
+        self.chat_action(who, view_as, conversation, action, "confirm")
+            .await
+    }
+
+    pub async fn chat_decline(
+        &self,
+        who: &Actor,
+        view_as: Option<Uuid>,
+        conversation: Uuid,
+        action: Uuid,
+    ) -> Response<Body> {
+        self.chat_action(who, view_as, conversation, action, "decline")
+            .await
+    }
+
     /// The messages of a conversation as the API shows them.
     pub async fn transcript(&self, who: &Actor, view_as: Option<Uuid>, conversation: Uuid) -> Value {
         let response = self.chat_get(who, view_as, conversation).await;
@@ -282,4 +323,48 @@ impl ChatWorld {
         world.app.state.chat.use_provider(model.clone());
         Self { world, model }
     }
+}
+
+/// The ids of the cards a stream announced, in order.
+pub fn card_ids(events: &[SseEvent]) -> Vec<Uuid> {
+    events
+        .iter()
+        .filter(|event| event.is("confirm"))
+        .map(|event| event.data["id"].as_str().unwrap().parse().unwrap())
+        .collect()
+}
+
+/// What players can read, and what a write would change, straight from the database (the chat's
+/// own rows left out): pages, universes, revisions, relations, maps and their parts.
+pub async fn wiki_state(app: &TestApp) -> Vec<String> {
+    let mut rows = Vec::new();
+    for query in [
+        "SELECT hex(id) || '|' || title || '|' || coalesce(summary, '') || '|' || body || '|' || version || '|' || audience_kind || coalesce(audience_players, '') || '|' || coalesce(deleted_at, '') FROM pages ORDER BY id",
+        "SELECT hex(id) || '|' || name || '|' || audience_kind || coalesce(audience_players, '') FROM universes ORDER BY id",
+        "SELECT hex(id) || '|' || coalesce(hex(via_token_id), '') FROM page_revisions ORDER BY id",
+        "SELECT hex(id) || '|' || version || '|' || audience_kind || coalesce(audience_players, '') FROM relations ORDER BY id",
+        "SELECT hex(id) || '|' || title || '|' || audience_kind || coalesce(audience_players, '') FROM maps ORDER BY id",
+        "SELECT hex(id) || '|' || x || '|' || y || '|' || label || '|' || audience_kind || coalesce(audience_players, '') FROM pins ORDER BY id",
+        "SELECT hex(id) || '|' || label || '|' || audience_kind || coalesce(audience_players, '') FROM map_areas ORDER BY id",
+        "SELECT hex(page_id) || '|' || hex(tag_id) FROM page_tags ORDER BY page_id, tag_id",
+    ] {
+        let found: Vec<String> = sqlx::query_scalar(sqlx::AssertSqlSafe(query))
+            .fetch_all(&app.db.reader)
+            .await
+            .unwrap();
+        rows.extend(found);
+    }
+    rows
+}
+
+/// A conversation's stored rows: `(role, state, tool, label)`, oldest first.
+pub async fn stored_rows(
+    app: &TestApp,
+    conversation: Uuid,
+) -> Vec<(String, Option<String>, Option<String>, Option<String>)> {
+    sqlx::query_as("SELECT role, state, tool, label FROM messages WHERE conversation_id = ? ORDER BY seq")
+        .bind(conversation)
+        .fetch_all(&app.db.reader)
+        .await
+        .unwrap()
 }

@@ -5,7 +5,8 @@
 use std::collections::HashSet;
 
 use loreforge_domain::chat::{
-    ConversationRecord, MessageRecord, MessageRole, MessageStatus, StepRecord, StepTarget, title_from,
+    ConfirmOutcome, ConfirmRecord, ConfirmState, ConversationRecord, MessageRecord, MessageRole,
+    MessageStatus, StepRecord, StepTarget, title_from,
 };
 use sqlx::{SqliteConnection, SqliteExecutor};
 use uuid::Uuid;
@@ -53,14 +54,20 @@ pub struct MessageRow {
     pub target_kind: Option<String>,
     pub target_id: Option<Uuid>,
     pub created_at: i64,
+    pub state: Option<String>,
+    pub expires_at: Option<i64>,
+    pub outcome: Option<String>,
 }
 
 impl MessageRow {
-    pub fn record(self) -> Result<MessageRecord, ApiError> {
+    /// The row as a record. A card still pending past its expiry reads as expired (no write
+    /// needed); `now` is the clock the caller reads it by.
+    pub fn record(self, now: i64) -> Result<MessageRecord, ApiError> {
         let role = match self.role.as_str() {
             "user" => MessageRole::User,
             "assistant" => MessageRole::Assistant,
             "step" => MessageRole::Step,
+            "action" => MessageRole::Action,
             _ => return Err(ApiError::internal("chat message with an unknown role")),
         };
         let status = match self.status.as_str() {
@@ -74,15 +81,49 @@ impl MessageRow {
             (None, None) => None,
             _ => return Err(ApiError::internal("chat step with an unknown target")),
         };
-        let step = match (role, self.tool) {
+        let step = match (role, self.tool.clone()) {
             (MessageRole::Step, Some(tool)) => Some(StepRecord {
                 tool,
-                label: self.label,
+                label: self.label.clone(),
                 target,
             }),
             (MessageRole::Step, None) => return Err(ApiError::internal("chat step without a tool")),
             _ => None,
         };
+        let confirm = match (role, self.tool.as_deref(), self.state.as_deref(), self.expires_at) {
+            (MessageRole::Action, Some(_), Some(state), Some(expires_at)) => {
+                // A claimed card (running) is already answered: it shows as confirmed until the
+                // outcome lands (a crash in between is swept to failed at start).
+                let mut state = if state == "running" {
+                    ConfirmState::Confirmed
+                } else {
+                    ConfirmState::parse(state)
+                        .ok_or_else(|| ApiError::internal("chat action with an unknown state"))?
+                };
+                if state == ConfirmState::Pending && expires_at <= now {
+                    state = ConfirmState::Expired;
+                }
+                let outcome = match self.outcome.as_deref() {
+                    Some(text) => Some(
+                        ConfirmOutcome::parse(text)
+                            .ok_or_else(|| ApiError::internal("chat action with an unknown outcome"))?,
+                    ),
+                    None => None,
+                };
+                Some(ConfirmRecord {
+                    state,
+                    tool: self.tool.clone().unwrap_or_default(),
+                    description: self.text.clone(),
+                    label: self.label.clone(),
+                    target,
+                    expires_at,
+                    outcome,
+                })
+            }
+            (MessageRole::Action, ..) => return Err(ApiError::internal("chat action without its parts")),
+            _ => None,
+        };
+        let step = if confirm.is_some() { None } else { step };
         Ok(MessageRecord {
             id: self.id,
             role,
@@ -90,6 +131,7 @@ impl MessageRow {
             status,
             created_at: self.created_at,
             step,
+            confirm,
         })
     }
 }
@@ -163,7 +205,7 @@ pub async fn list_messages(
     let mut rows = sqlx::query_as!(
         MessageRow,
         r#"SELECT id AS "id: Uuid", seq, role, text, status, tool, label, target_kind,
-                  target_id AS "target_id?: Uuid", created_at
+                  target_id AS "target_id?: Uuid", created_at, state, expires_at, outcome
            FROM messages WHERE conversation_id = ? ORDER BY seq DESC LIMIT ?"#,
         conversation,
         MAX_MESSAGES
@@ -297,6 +339,9 @@ pub async fn insert_user_message(
         target_kind: None,
         target_id: None,
         created_at: now,
+        state: None,
+        expires_at: None,
+        outcome: None,
     })
 }
 
@@ -370,10 +415,262 @@ pub async fn insert_turn_rows(
             target_kind: None,
             target_id: None,
             created_at: now,
+            state: None,
+            expires_at: None,
+            outcome: None,
         })
     };
     touch(conn, conversation, now).await?;
     Ok(Some(StoredTurn { assistant }))
+}
+
+/// A card to store: a call the DM is asked to confirm (ADR-150).
+#[derive(Debug, Clone)]
+pub struct NewCard {
+    pub tool: String,
+    /// The card text: fixed templates and database labels only.
+    pub description: String,
+    pub label: Option<String>,
+    pub target: Option<(StepTarget, Uuid)>,
+    /// `{"v":1,"tool":..,"arguments":..}`: the exact validated call. Never shown by any view.
+    pub content_json: String,
+    pub expires_at: i64,
+}
+
+/// Stores the steps a turn has collected so far and then the card, in one go, so the thread reads
+/// in the order things happened. `None` when the conversation was deleted meanwhile.
+pub async fn insert_card(
+    conn: &mut SqliteConnection,
+    conversation: Uuid,
+    steps: &[NewStep],
+    card: &NewCard,
+    now: i64,
+) -> Result<Option<MessageRow>, sqlx::Error> {
+    let exists = sqlx::query_scalar!(
+        r#"SELECT EXISTS (SELECT 1 FROM conversations WHERE id = ?) AS "yes!: bool""#,
+        conversation
+    )
+    .fetch_one(&mut *conn)
+    .await?;
+    if !exists {
+        return Ok(None);
+    }
+    for step in steps {
+        insert_step(conn, conversation, step, now).await?;
+    }
+    let seq = next_seq(conn, conversation).await?;
+    let id = Uuid::now_v7();
+    let (kind, target) = target_parts(card.target);
+    sqlx::query!(
+        r#"INSERT INTO messages (id, conversation_id, seq, role, kind, text, tool, label, target_kind,
+                                 target_id, content_json, created_at, state, expires_at)
+           VALUES (?, ?, ?, 'action', 'confirm', ?, ?, ?, ?, ?, ?, ?, 'pending', ?)"#,
+        id,
+        conversation,
+        seq,
+        card.description,
+        card.tool,
+        card.label,
+        kind,
+        target,
+        card.content_json,
+        now,
+        card.expires_at
+    )
+    .execute(&mut *conn)
+    .await?;
+    touch(conn, conversation, now).await?;
+    Ok(Some(MessageRow {
+        id,
+        seq,
+        role: "action".to_owned(),
+        text: card.description.clone(),
+        status: "complete".to_owned(),
+        tool: Some(card.tool.clone()),
+        label: card.label.clone(),
+        target_kind: kind.map(str::to_owned),
+        target_id: target,
+        created_at: now,
+        state: Some("pending".to_owned()),
+        expires_at: Some(card.expires_at),
+        outcome: None,
+    }))
+}
+
+/// Stores one step row at the end of the conversation.
+pub async fn insert_step(
+    conn: &mut SqliteConnection,
+    conversation: Uuid,
+    step: &NewStep,
+    now: i64,
+) -> Result<(), sqlx::Error> {
+    let seq = next_seq(conn, conversation).await?;
+    let id = Uuid::now_v7();
+    let (kind, target) = target_parts(step.target);
+    sqlx::query!(
+        r#"INSERT INTO messages (id, conversation_id, seq, role, tool, label, target_kind, target_id, created_at)
+           VALUES (?, ?, ?, 'step', ?, ?, ?, ?, ?)"#,
+        id,
+        conversation,
+        seq,
+        step.tool,
+        step.label,
+        kind,
+        target,
+        now
+    )
+    .execute(conn)
+    .await?;
+    Ok(())
+}
+
+/// Marks every pending card of the conversation expired: a new message from the DM ends them.
+pub async fn expire_pending(conn: &mut SqliteConnection, conversation: Uuid) -> Result<u64, sqlx::Error> {
+    let done = sqlx::query!(
+        "UPDATE messages SET state = 'expired' WHERE conversation_id = ? AND state = 'pending'",
+        conversation
+    )
+    .execute(conn)
+    .await?;
+    Ok(done.rows_affected())
+}
+
+/// A card's call, once claimed.
+#[derive(Debug)]
+pub struct PendingCall {
+    pub id: Uuid,
+    pub tool: String,
+    pub label: Option<String>,
+    pub content_json: String,
+}
+
+/// The result of a click on a card.
+#[derive(Debug)]
+pub enum Claim {
+    Claimed(PendingCall),
+    /// No such card of this owner's own-view conversation: the same answer for every other case.
+    NotFound,
+    /// The card was answered already.
+    NotPending,
+    /// The card ran out of time (or a new message ended it).
+    Expired,
+}
+
+/// What a click does to the card.
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub enum ClaimAs {
+    /// Confirm: the card is `running` until the change has been made.
+    Running,
+    Declined,
+}
+
+/// Claims a pending card for one click. One UPDATE decides: of two clicks, one claims. The lookup
+/// carries the owner, the conversation and the own-view binding, so a foreign card, one of
+/// another conversation or one held under a view is absent.
+pub async fn claim_pending(
+    conn: &mut SqliteConnection,
+    owner: Uuid,
+    conversation: Uuid,
+    action: Uuid,
+    now: i64,
+    claim_as: ClaimAs,
+) -> Result<Claim, sqlx::Error> {
+    let found = sqlx::query!(
+        r#"SELECT m.state AS "state!", m.expires_at AS "expires_at!", m.content_json, m.tool AS "tool!", m.label
+           FROM messages m JOIN conversations c ON c.id = m.conversation_id
+           WHERE m.id = ? AND m.conversation_id = ? AND m.role = 'action'
+             AND c.user_id = ? AND c.bound_viewer IS NULL"#,
+        action,
+        conversation,
+        owner
+    )
+    .fetch_optional(&mut *conn)
+    .await?;
+    let Some(found) = found else {
+        return Ok(Claim::NotFound);
+    };
+    match found.state.as_str() {
+        "pending" => {}
+        "expired" => return Ok(Claim::Expired),
+        _ => return Ok(Claim::NotPending),
+    }
+    if found.expires_at <= now {
+        sqlx::query!(
+            "UPDATE messages SET state = 'expired' WHERE id = ? AND state = 'pending'",
+            action
+        )
+        .execute(&mut *conn)
+        .await?;
+        return Ok(Claim::Expired);
+    }
+    let to = match claim_as {
+        ClaimAs::Running => "running",
+        ClaimAs::Declined => "declined",
+    };
+    let done = sqlx::query!(
+        "UPDATE messages SET state = ? WHERE id = ? AND state = 'pending' AND expires_at > ?",
+        to,
+        action,
+        now
+    )
+    .execute(&mut *conn)
+    .await?;
+    if done.rows_affected() == 0 {
+        return Ok(Claim::NotPending);
+    }
+    Ok(Claim::Claimed(PendingCall {
+        id: action,
+        tool: found.tool,
+        label: found.label,
+        content_json: found.content_json.unwrap_or_default(),
+    }))
+}
+
+/// Records how a claimed card ended: `confirmed`, or `failed` with the reason.
+pub async fn finish_action(
+    conn: &mut SqliteConnection,
+    action: Uuid,
+    state: ConfirmState,
+    outcome: Option<ConfirmOutcome>,
+) -> Result<(), sqlx::Error> {
+    let state = state.as_str();
+    let outcome = outcome.map(ConfirmOutcome::as_str);
+    sqlx::query!(
+        "UPDATE messages SET state = ?, outcome = ? WHERE id = ? AND state = 'running'",
+        state,
+        outcome,
+        action
+    )
+    .execute(conn)
+    .await?;
+    Ok(())
+}
+
+/// A server that stopped between a click and its outcome leaves cards `running`: they fail.
+pub async fn sweep_running(exec: impl SqliteExecutor<'_>) -> Result<u64, sqlx::Error> {
+    let done =
+        sqlx::query!("UPDATE messages SET state = 'failed', outcome = 'internal' WHERE state = 'running'")
+            .execute(exec)
+            .await?;
+    Ok(done.rows_affected())
+}
+
+/// One message of a conversation.
+pub async fn find_message(
+    exec: impl SqliteExecutor<'_>,
+    conversation: Uuid,
+    id: Uuid,
+) -> Result<Option<MessageRow>, sqlx::Error> {
+    sqlx::query_as!(
+        MessageRow,
+        r#"SELECT id AS "id: Uuid", seq, role, text, status, tool, label, target_kind,
+                  target_id AS "target_id?: Uuid", created_at, state, expires_at, outcome
+           FROM messages WHERE conversation_id = ? AND id = ?"#,
+        conversation,
+        id
+    )
+    .fetch_optional(exec)
+    .await
 }
 
 /// Deletes one of the owner's conversations (and its messages, by cascade).

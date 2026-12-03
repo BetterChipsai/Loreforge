@@ -218,6 +218,39 @@ pub fn audience_change_markdown(change: &Projected<AudienceChange>) -> String {
     out
 }
 
+/// The card text for an audience change the DM is asked to confirm: what it targets (the label as
+/// the database has it), who it will reach and what narrows it. Built from the facts the change
+/// itself reports, so it says what confirming does.
+pub fn audience_card_text(change: &AudienceChange) -> String {
+    let what = change.label.as_deref().map_or_else(
+        || change.target.clone(),
+        |label| format!("{} \"{}\"", change.target, label.replace('"', "'")),
+    );
+    let mut out = format!("Change who can see {what}.");
+    match &change.audience {
+        Some(set) => {
+            let _ = write!(out, " Audience: {}.", audience_words(set));
+        }
+        None => out.push_str(" It will follow its container's audience."),
+    }
+    let _ = write!(out, " Reaches: {}.", change.reaches);
+    if !change.narrowed_by.is_empty() {
+        let cutters: Vec<&str> = change.narrowed_by.iter().map(|c| container_name(*c)).collect();
+        let _ = write!(out, " Narrowed by {}.", cutters.join(" and "));
+    }
+    if let Some(effects) = change.effects {
+        let _ = write!(
+            out,
+            " Parts becoming visible to someone: {}; hidden again: {}.",
+            effects.now_visible, effects.now_hidden
+        );
+    }
+    if change.still_hidden > 0 {
+        let _ = write!(out, " Still hidden afterwards: {}.", change.still_hidden);
+    }
+    out
+}
+
 /// One entry of a still-hidden list, with the `set_audience` arguments that would reveal it.
 #[derive(Debug, Clone, PartialEq, Eq, Serialize)]
 #[serde(rename_all = "camelCase")]

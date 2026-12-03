@@ -7,8 +7,9 @@
 use std::collections::BTreeSet;
 
 use loreforge_domain::accounts::Role;
-use loreforge_domain::agents::{AgentScope, AgentScopes, AgentToolSet};
-use loreforge_server::agent::{self, AgentActor};
+use loreforge_domain::agents::AgentScope;
+use loreforge_domain::chat::ChatCapability;
+use loreforge_server::agent;
 use loreforge_server::chat::fake::{Beat, ScriptedModel};
 use loreforge_server::chat::provider::{ModelMessage, ModelRequest};
 use serde_json::{Value, json};
@@ -19,23 +20,19 @@ use super::canary_mcp::McpRequest;
 /// Tool calls per turn: the model makes this many in one round, then answers.
 pub const BATCH: usize = 10;
 
-/// The actor the chat runs tools as for a viewer of `role`.
-pub fn chat_actor(role: Role) -> AgentActor {
-    AgentActor {
-        token_id: Uuid::nil(),
-        user_id: Uuid::nil(),
-        role,
-        tool_set: AgentToolSet::Full,
-        scopes: AgentScopes::read_only(),
-    }
+/// The names of the read tools the chat offers a viewer of `role` (the sweep calls these only).
+/// Asked of the same function the turn loop uses, so they cannot drift.
+pub fn chat_tool_names(role: Role) -> BTreeSet<String> {
+    loreforge_server::chat::tools::offered(ChatCapability::ReadOnly, Uuid::nil(), role)
+        .into_iter()
+        .map(|tool| tool.name.to_owned())
+        .collect()
 }
 
-/// The names of the tools the chat offers a viewer of `role`.
-pub fn chat_tool_names(role: Role) -> BTreeSet<String> {
-    // As the turn loop offers them: read tools only, and none that is DM-only (a DM gets the same
-    // list as a player in the first version of the chat).
-    agent::tools_for(&chat_actor(role))
-        .filter(|tool| tool.scope == AgentScope::Read && !tool.dm_only)
+/// The names of the tools the DM's own-view chat offers: the read tools and the write tools.
+pub fn chat_dm_tool_names() -> BTreeSet<String> {
+    loreforge_server::chat::tools::offered(ChatCapability::Writes, Uuid::nil(), Role::Dm)
+        .into_iter()
         .map(|tool| tool.name.to_owned())
         .collect()
 }

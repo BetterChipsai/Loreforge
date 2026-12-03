@@ -1,6 +1,7 @@
-//! Who is writing: a signed-in person, or an AI agent acting through one of their tokens
-//! (ADR-146). Plain data, so the REST handlers, the MCP tools and a later in-process chat share
-//! the same services without any of them knowing about the others' types.
+//! Who is writing: a signed-in person, an AI agent acting through one of their tokens (ADR-146),
+//! or the built-in assistant acting in the DM's own session (ADR-150). Plain data, so the REST
+//! handlers, the MCP tools and the in-process chat share the same services without any of them
+//! knowing about the others' types.
 
 use loreforge_domain::accounts::Role;
 use loreforge_domain::agents::AgentScope;
@@ -17,6 +18,12 @@ pub struct TokenRef {
     pub id: Uuid,
     pub name: String,
 }
+
+/// The id a revision records for a change the built-in assistant made: no token, so the nil id.
+pub const ASSISTANT_TOKEN_ID: Uuid = Uuid::nil();
+/// The name a revision shows after "via" for a change the built-in assistant made. A token a DM
+/// names "Assistant" reads the same; its id differs (ADR-150).
+pub const ASSISTANT_NAME: &str = "Assistant";
 
 /// The author of a change.
 #[derive(Debug, Clone)]
@@ -45,6 +52,19 @@ impl WriteActor {
             via: Some(TokenRef {
                 id: actor.token_id,
                 name,
+            }),
+            can_widen: actor.scopes.has(AgentScope::Publish),
+        }
+    }
+
+    /// The built-in assistant writing in the DM's session. Like a token it publishes only with the
+    /// `publish` scope, which the chat grants to nothing but its confirm handler.
+    pub fn assistant(actor: &AgentActor) -> Self {
+        Self {
+            user_id: actor.user_id,
+            via: Some(TokenRef {
+                id: ASSISTANT_TOKEN_ID,
+                name: ASSISTANT_NAME.to_owned(),
             }),
             can_widen: actor.scopes.has(AgentScope::Publish),
         }

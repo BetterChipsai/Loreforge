@@ -31,6 +31,7 @@ fn actor(id: Uuid, role: Role) -> AgentActor {
         role,
         tool_set: AgentToolSet::Full,
         scopes: AgentScopes::read_only(),
+        channel: loreforge_server::agent::Channel::Token,
     }
 }
 
@@ -173,7 +174,7 @@ async fn messages_get_ordered_rows_a_title_and_a_turn_stores_steps_then_the_answ
     assert_eq!(row.updated_at, 50);
 
     let rows = chat::list_messages(&pool.reader, conversation).await.unwrap();
-    let records: Vec<_> = rows.into_iter().map(|row| row.record().unwrap()).collect();
+    let records: Vec<_> = rows.into_iter().map(|row| row.record(0).unwrap()).collect();
     let roles: Vec<_> = records.iter().map(|record| record.role).collect();
     assert_eq!(
         roles,

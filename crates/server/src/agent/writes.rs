@@ -19,12 +19,12 @@ use sqlx::SqliteConnection;
 use uuid::Uuid;
 
 use super::tools::{PageFormat, ToolAnnotations, ToolDef, parse};
-use super::{AgentActor, ToolError, ToolOutput};
+use super::{AgentActor, Channel, SubjectKind, ToolError, ToolOutput, ToolSubject};
 use crate::app::AppState;
 use crate::http::ApiError;
 use crate::http::json::double_option;
 use crate::repo::{revisions, users};
-use crate::services::accounts::begin_agent_write;
+use crate::services::accounts::{begin_agent_write, begin_assistant_write};
 use crate::services::actor::WriteActor;
 use crate::services::content::{load_page, page_view, snapshot_of};
 use crate::services::page_edit::{self, FieldInput, RichInput, TagOp, player_names, resolve_doc};
@@ -415,10 +415,20 @@ pub(super) async fn begin(
     actor: &AgentActor,
     need: AgentScope,
 ) -> Result<(Tx, WriteActor), ToolError> {
-    let Some((tx, token)) = begin_agent_write(state, actor, need).await? else {
-        return Err(ToolError::UnknownTool);
-    };
-    Ok((tx, WriteActor::token(actor, token.name)))
+    match actor.channel {
+        Channel::Token => {
+            let Some((tx, token)) = begin_agent_write(state, actor, need).await? else {
+                return Err(ToolError::UnknownTool);
+            };
+            Ok((tx, WriteActor::token(actor, token.name)))
+        }
+        Channel::Assistant { session } => {
+            let Some((tx, _)) = begin_assistant_write(state, actor, &session, need).await? else {
+                return Err(ToolError::UnknownTool);
+            };
+            Ok((tx, WriteActor::assistant(actor)))
+        }
+    }
 }
 
 /// An error from a page write; a stale version carries the current one.
@@ -483,6 +493,7 @@ async fn page_output(
     revision_changed: bool,
 ) -> Result<ToolOutput, ToolError> {
     let view = page_view(tx, &actor.viewer(), id).await?;
+    let subject = ToolSubject::new(SubjectKind::Page, view.get().id, &view.get().title);
     let (live, unresolved): (bool, Vec<String>) = view.get().dm.as_ref().map_or((false, Vec::new()), |dm| {
         (
             dm.effective_audience != Audience::Dm,
@@ -508,7 +519,8 @@ async fn page_output(
     }
     Ok(out
         .with_field("liveForPlayers", json!(live))
-        .with_field("unresolvedMentions", json!(unresolved)))
+        .with_field("unresolvedMentions", json!(unresolved))
+        .with_subject(subject))
 }
 
 #[derive(Debug, Deserialize)]
@@ -880,6 +892,7 @@ async fn create_relation(
     .await?;
     let view = rel::relation_view(&mut tx, &writer.viewer(), id).await?;
     let out = ToolOutput::from_projected(&view)?;
+    let out = with_source_subject(&mut tx, &writer, id, out).await?;
     tx.commit().await?;
     Ok(out)
 }
@@ -906,6 +919,25 @@ struct UpdateRelationArgs {
     #[serde(default, deserialize_with = "double_option")]
     until: Option<Option<InWorldDate>>,
     notes: Option<NotesArg>,
+}
+
+/// Marks a relation write's result as about the page the relation is read from, by the title the DM
+/// sees, so the chat's step line links it.
+async fn with_source_subject(
+    conn: &mut SqliteConnection,
+    writer: &WriteActor,
+    relation: Uuid,
+    out: ToolOutput,
+) -> Result<ToolOutput, ToolError> {
+    let source = rel::find_live(&mut *conn, relation)
+        .await
+        .map_err(ToolError::from)?
+        .record
+        .source;
+    let Some(page) = load_page(conn, &writer.viewer(), source).await? else {
+        return Ok(out);
+    };
+    Ok(out.with_subject(ToolSubject::new(SubjectKind::Page, page.id, &page.title)))
 }
 
 /// An error from a relation write; a stale version carries the current one.
@@ -961,6 +993,7 @@ async fn update_relation(
     }
     let view = rel::relation_view(&mut tx, &writer.viewer(), args.relation_id).await?;
     let out = ToolOutput::from_projected(&view)?;
+    let out = with_source_subject(&mut tx, &writer, args.relation_id, out).await?;
     tx.commit().await?;
     Ok(out)
 }

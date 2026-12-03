@@ -137,6 +137,8 @@ pub const ERROR_CODES: &[&str] = &[
     "chat_message_too_long",
     "chat_timeout",
     "chat_model_failed",
+    "chat_action_not_pending",
+    "chat_action_expired",
 ];
 
 #[derive(Debug)]
@@ -173,6 +175,19 @@ impl ApiError {
     /// The person already has an answer being written.
     pub const fn chat_turn_in_progress() -> Self {
         Self::conflict("chat_turn_in_progress", "Wait for the current answer to finish.")
+    }
+
+    /// A confirmation card that was answered already (ADR-150).
+    pub const fn chat_action_not_pending() -> Self {
+        Self::conflict("chat_action_not_pending", "This change was already answered.")
+    }
+
+    /// A confirmation card that ran out of time, or that a newer message ended (ADR-150).
+    pub const fn chat_action_expired() -> Self {
+        Self::conflict(
+            "chat_action_expired",
+            "This change was not confirmed in time. Ask for it again.",
+        )
     }
 
     pub fn chat_message_too_long() -> Self {

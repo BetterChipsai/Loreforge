@@ -1,6 +1,6 @@
 {
   "db_name": "SQLite",
-  "query": "SELECT id AS \"id: Uuid\", seq, role, text, status, tool, label, target_kind,\n                  target_id AS \"target_id?: Uuid\", created_at\n           FROM messages WHERE conversation_id = ? ORDER BY seq DESC LIMIT ?",
+  "query": "SELECT id AS \"id: Uuid\", seq, role, text, status, tool, label, target_kind,\n                  target_id AS \"target_id?: Uuid\", created_at, state, expires_at, outcome\n           FROM messages WHERE conversation_id = ? AND id = ?",
   "describe": {
     "columns": [
       {
@@ -112,6 +112,39 @@
             "name": "created_at"
           }
         }
+      },
+      {
+        "name": "state",
+        "ordinal": 10,
+        "type_info": "Text",
+        "origin": {
+          "Table": {
+            "table": "messages",
+            "name": "state"
+          }
+        }
+      },
+      {
+        "name": "expires_at",
+        "ordinal": 11,
+        "type_info": "Integer",
+        "origin": {
+          "Table": {
+            "table": "messages",
+            "name": "expires_at"
+          }
+        }
+      },
+      {
+        "name": "outcome",
+        "ordinal": 12,
+        "type_info": "Text",
+        "origin": {
+          "Table": {
+            "table": "messages",
+            "name": "outcome"
+          }
+        }
       }
     ],
     "parameters": {
@@ -127,8 +160,11 @@
       true,
       true,
       true,
-      false
+      false,
+      true,
+      true,
+      true
     ]
   },
-  "hash": "2ecc5f2f3b3463ebf95e03303c7692e130b41efcc9e02db8b6774f6483bef647"
+  "hash": "3877f21f9d099a77cd7bc4f3ca15d08610a99245d9375607b5982a2924a65a41"
 }

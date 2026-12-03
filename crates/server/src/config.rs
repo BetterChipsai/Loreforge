@@ -88,6 +88,9 @@ pub struct AssistantSettings {
 /// The model when `ASSISTANT_MODEL` is unset: the Sourcebooks default, which supports tools. The
 /// same model and context size on a shared Ollama avoid a reload.
 pub const DEFAULT_ASSISTANT_MODEL: &str = "qwen2.5:14b-instruct-q4_K_M";
+/// The default context window requested from Ollama, in tokens. The DM chat's tool schemas take
+/// up to 30% of it (ADR-150); see `chat::tools::tests`.
+pub const DEFAULT_ASSISTANT_NUM_CTX: u32 = 16_384;
 
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
 pub enum LogFormat {
@@ -290,7 +293,7 @@ fn assistant_from_lookup(
     let num_ctx = parse_int(
         "ASSISTANT_NUM_CTX",
         var("ASSISTANT_NUM_CTX"),
-        8192,
+        DEFAULT_ASSISTANT_NUM_CTX.into(),
         2048..=131_072,
     )?;
     Ok(Some(AssistantSettings {
@@ -655,7 +658,7 @@ mod tests {
         assert_eq!(settings.concurrency, 1);
         assert_eq!(settings.turn_timeout, Duration::from_secs(300));
         assert_eq!(settings.max_tool_calls, 8);
-        assert_eq!(settings.num_ctx, 8192);
+        assert_eq!(settings.num_ctx, DEFAULT_ASSISTANT_NUM_CTX);
         let custom = config(&[
             ("OLLAMA_URL", "http://10.0.0.5:11434/ollama"),
             ("ASSISTANT_MODEL", "qwen3:8b"),

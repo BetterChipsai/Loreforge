@@ -8,8 +8,9 @@ use std::collections::{BTreeMap, HashMap};
 use loreforge_domain::agents::AgentScope;
 use loreforge_domain::audience::Audience;
 use loreforge_domain::audience_change::{
-    ChangeFacts, Container, Effects, NamedAudience, StillHiddenEntry, audience_change_markdown,
-    narrowing_containers, project_audience_change, project_still_hidden, still_hidden_markdown,
+    AudienceChange, ChangeFacts, Container, Effects, NamedAudience, StillHiddenEntry,
+    audience_change_markdown, narrowing_containers, project_audience_change, project_still_hidden,
+    still_hidden_markdown,
 };
 use loreforge_domain::maps::{MapHiddenKind, MapView};
 use loreforge_domain::pages::{HiddenKind, PageView};
@@ -374,11 +375,41 @@ fn effects(before: &MapView, after: &MapView) -> Effects {
     effects
 }
 
+/// The reply of a change, and the facts it reports (for the chat's confirmation card).
+fn audience_output(
+    change: loreforge_domain::visibility::Projected<AudienceChange>,
+) -> Result<(ToolOutput, AudienceChange), ToolError> {
+    let out = ToolOutput::from_rendered_with_data("audience", &change, audience_change_markdown)?;
+    Ok((out, change.get().clone()))
+}
+
 async fn set_audience(
     state: &AppState,
     actor: &AgentActor,
     args: SetAudienceArgs,
 ) -> Result<ToolOutput, ToolError> {
+    Ok(set_audience_inner(state, actor, args, false).await?.0)
+}
+
+/// What `set_audience` would do, for the built-in chat's confirmation card (ADR-150): the same
+/// parsing, validation and writes, then the transaction is dropped without committing, so nothing
+/// changes and no job is woken. Needs the publish scope on `actor`, like the real call; the chat
+/// holds such an actor only for this. Errors are the ones the real call would give.
+pub async fn preview_audience(
+    state: &AppState,
+    actor: &AgentActor,
+    arguments: serde_json::Map<String, Value>,
+) -> Result<AudienceChange, ToolError> {
+    let args: SetAudienceArgs = parse(Value::Object(arguments))?;
+    Ok(set_audience_inner(state, actor, args, true).await?.1)
+}
+
+async fn set_audience_inner(
+    state: &AppState,
+    actor: &AgentActor,
+    args: SetAudienceArgs,
+    dry_run: bool,
+) -> Result<(ToolOutput, AudienceChange), ToolError> {
     args.check_shape()?;
     let choice = args.choice()?;
     let mut read = state.db.reader.begin().await?;
@@ -390,6 +421,11 @@ async fn set_audience(
     let (mut tx, writer) = begin(state, actor, AgentScope::Publish).await?;
     let now = state.clock.now_ms();
     let out = apply(state, &mut tx, &writer, now, &args, audience).await?;
+    if dry_run {
+        // Dropped, not committed: rolled back.
+        drop(tx);
+        return Ok(out);
+    }
     tx.commit().await?;
     state.derive.wake();
     Ok(out)
@@ -402,7 +438,7 @@ async fn apply(
     now: i64,
     args: &SetAudienceArgs,
     audience: Option<Audience>,
-) -> Result<ToolOutput, ToolError> {
+) -> Result<(ToolOutput, AudienceChange), ToolError> {
     let viewer = writer.viewer();
     let names = users::display_names(&mut *tx).await?;
     let name = name_lookup(&names);
@@ -432,7 +468,7 @@ async fn apply(
                 .ok_or(ToolError::NotFound)?;
             let facts = page_facts(args, &view, &page, audience.clone(), changed)?;
             let change = project_audience_change(&viewer, facts, &name).ok_or(ToolError::Internal)?;
-            ToolOutput::from_rendered_with_data("audience", &change, audience_change_markdown)
+            audience_output(change)
         }
         Target::Relation | Target::RelationNote => {
             let relation_id = args.relation_id.ok_or(ToolError::NotFound)?;
@@ -486,7 +522,7 @@ async fn apply(
                 still_hidden: hidden,
             };
             let change = project_audience_change(&viewer, facts, &name).ok_or(ToolError::Internal)?;
-            ToolOutput::from_rendered_with_data("audience", &change, audience_change_markdown)
+            audience_output(change)
         }
         _ => {
             let set = audience.clone().ok_or_else(|| invalid("audience: required"))?;
@@ -621,7 +657,7 @@ async fn map_target(
     args: &SetAudienceArgs,
     set: Audience,
     name: &(dyn Fn(Uuid) -> Option<String> + Sync),
-) -> Result<ToolOutput, ToolError> {
+) -> Result<(ToolOutput, AudienceChange), ToolError> {
     let viewer = writer.viewer();
     // The map every id here lives on, found before anything is written.
     let map = match args.target {
@@ -849,7 +885,7 @@ async fn map_target(
         still_hidden: dm.still_hidden.len(),
     };
     let change = project_audience_change(&viewer, facts, name).ok_or(ToolError::Internal)?;
-    ToolOutput::from_rendered_with_data("audience", &change, audience_change_markdown)
+    audience_output(change)
 }
 
 #[derive(Debug, Deserialize)]

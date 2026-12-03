@@ -801,6 +801,7 @@ async fn scoped_actor(world: &World, id: Uuid) -> loreforge_server::agent::Agent
         role: Role::Dm,
         tool_set: AgentToolSet::Full,
         scopes: AgentScopes::read_only(),
+        channel: loreforge_server::agent::Channel::Token,
     }
 }
 

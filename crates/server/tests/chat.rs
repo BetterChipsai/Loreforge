@@ -16,13 +16,45 @@ use common::{
     Actor, TestApp, World, assert_error, body_bytes, body_json, dm_only, doc, everyone, header, only,
     paragraph,
 };
-use loreforge_domain::chat::SYSTEM_PROMPT;
+use loreforge_domain::chat::{DM_SYSTEM_PROMPT, SYSTEM_PROMPT};
 use loreforge_server::chat::ChatLimits;
 use loreforge_server::chat::fake::{Beat, ScriptedModel};
 use loreforge_server::chat::provider::{ModelError, ModelMessage, ModelRequest};
 use serde_json::{Value, json};
 use tokio::sync::Notify;
 use uuid::Uuid;
+
+/// What the DM's own view is offered: the read tools and the write tools (ADR-150).
+const DM_TOOLS: [&str; 28] = [
+    "create_area",
+    "create_page",
+    "create_pin",
+    "create_relation",
+    "delete_relation",
+    "describe_kind",
+    "explore_links",
+    "find_connection",
+    "get_map",
+    "get_page",
+    "get_page_tree",
+    "list_maps",
+    "list_pages",
+    "list_revisions",
+    "list_still_hidden",
+    "list_universes",
+    "restore_revision",
+    "search",
+    "set_audience",
+    "set_sheet_fields",
+    "set_tags",
+    "trash_page",
+    "update_area",
+    "update_page",
+    "update_pin",
+    "update_relation",
+    "whats_new",
+    "whoami",
+];
 
 const READ_TOOLS: [&str; 12] = [
     "describe_kind",
@@ -424,11 +456,17 @@ async fn under_view_as_the_model_gets_that_players_tools_and_results_only() {
     let as_a_results = tool_results(&requests[3]);
     assert!(as_a_results[0].starts_with("Not found"), "{as_a_results:?}");
     assert!(!as_a_results.iter().any(|r| r.contains("B-SECRET")));
-    // The same tools in the same shape for the DM, the player and the DM viewing as one.
+    // The DM in their own view is offered the write tools too (ADR-150); viewing as a player, the
+    // read tools only. Neither ever advertises `viewAs`.
     for request in &requests {
         let mut tool_names: Vec<&str> = request.tools.iter().map(|t| t.name.as_str()).collect();
         tool_names.sort_unstable();
-        assert_eq!(tool_names, READ_TOOLS);
+        if request.system == DM_SYSTEM_PROMPT {
+            assert_eq!(tool_names, DM_TOOLS);
+        } else {
+            assert_eq!(request.system, SYSTEM_PROMPT);
+            assert_eq!(tool_names, READ_TOOLS);
+        }
         assert!(
             request
                 .tools
@@ -436,7 +474,9 @@ async fn under_view_as_the_model_gets_that_players_tools_and_results_only() {
                 .all(|t| !t.parameters.to_string().contains("viewAs"))
         );
     }
-    assert_eq!(requests[0].tools, requests[2].tools);
+    assert_eq!(requests[0].system, DM_SYSTEM_PROMPT);
+    assert_eq!(requests[2].system, SYSTEM_PROMPT);
+    assert_eq!(requests[2].tools, requests[3].tools);
 }
 
 #[tokio::test]
@@ -509,7 +549,7 @@ async fn the_chat_writes_work_under_view_as_and_wiki_writes_stay_refused() {
 // ---- tools --------------------------------------------------------------------------------------
 
 #[tokio::test]
-async fn the_model_is_offered_exactly_the_read_tools_and_write_calls_do_nothing() {
+async fn players_and_view_as_are_offered_exactly_the_read_tools_and_write_calls_do_nothing() {
     let w = wiki(says("x")).await;
     let goose = w.goose;
     let model = Arc::new(ScriptedModel::new(move |_, round| match round {
@@ -532,11 +572,7 @@ async fn the_model_is_offered_exactly_the_read_tools_and_write_calls_do_nothing(
     }));
     w.app().state.chat.use_provider(model.clone());
     let before = wiki_rows(w.app()).await;
-    for (who, view) in [
-        (w.a().clone(), None),
-        (w.dm().clone(), None),
-        (w.dm().clone(), Some(w.a().id)),
-    ] {
+    for (who, view) in [(w.a().clone(), None), (w.dm().clone(), Some(w.a().id))] {
         let conversation = w.app().new_conversation(&who, view).await;
         let events = w.app().say(&who, view, conversation, "change things").await;
         let steps: Vec<&SseEvent> = events.iter().filter(|e| e.is("step")).collect();
@@ -597,10 +633,10 @@ async fn a_tool_the_model_was_not_offered_never_runs_whoever_asks() {
         ..ChatLimits::default()
     });
     let before = wiki_rows(w.app()).await;
+    // (The DM in their own view is offered every tool there is; see chat_writes.rs.)
     for (who, view) in [
         (w.a().clone(), None),
         (w.b().clone(), None),
-        (w.dm().clone(), None),
         (w.dm().clone(), Some(w.a().id)),
     ] {
         let first = model.requests().len();
@@ -1854,7 +1890,7 @@ async fn a_prompt_that_filled_the_context_is_not_presented_as_a_complete_answer(
         .chat
         .use_provider(Arc::new(ScriptedModel::new(|request, _| {
             if last_user(request) == "full" {
-                vec![Beat::text("Guess."), Beat::Finish { prompt_tokens: 8190 }]
+                vec![Beat::text("Guess."), Beat::Finish { prompt_tokens: 16380 }]
             } else {
                 vec![Beat::text("Fine."), Beat::Finish { prompt_tokens: 2000 }]
             }

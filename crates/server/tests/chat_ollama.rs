@@ -207,6 +207,7 @@ async fn the_request_has_the_shape_ollama_expects() {
         role: Role::Player,
         tool_set: AgentToolSet::Full,
         scopes: AgentScopes::read_only(),
+        channel: loreforge_server::agent::Channel::Token,
     };
     let tools: Vec<ModelTool> = tools_for(&actor)
         .map(|tool| ModelTool {

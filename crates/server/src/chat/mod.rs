@@ -6,10 +6,12 @@
 //! model only ever sees the fixed system prompt, the owner's own messages, the model's earlier
 //! answers in the conversation and tool results produced for the effective viewer in this turn.
 
+pub mod card;
 pub mod fake;
 pub mod ollama;
 pub mod provider;
 pub mod queue;
+pub mod tools;
 pub mod turn;
 
 use std::fmt;
@@ -40,7 +42,12 @@ pub struct ChatLimits {
     pub queue_wait: Duration,
     /// The model's context size in tokens; the history sent is a fraction of it.
     pub num_ctx: u32,
+    /// How long a confirmation card waits for the DM's click (ADR-150).
+    pub confirm_ttl: Duration,
 }
+
+/// The most confirmation cards one turn may make (ADR-150).
+pub const MAX_PENDING_PER_TURN: usize = 3;
 
 impl Default for ChatLimits {
     fn default() -> Self {
@@ -49,7 +56,8 @@ impl Default for ChatLimits {
             turn_budget: Duration::from_secs(300),
             max_tool_calls: 8,
             queue_wait: Duration::from_secs(300),
-            num_ctx: 8192,
+            num_ctx: crate::config::DEFAULT_ASSISTANT_NUM_CTX,
+            confirm_ttl: Duration::from_secs(15 * 60),
         }
     }
 }

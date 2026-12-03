@@ -924,6 +924,7 @@ mod tests {
             role,
             tool_set: AgentToolSet::Full,
             scopes: loreforge_domain::agents::AgentScopes::read_only(),
+            channel: crate::agent::Channel::Token,
         }
     }
 

@@ -155,7 +155,7 @@ All settings are environment variables. In Docker, set them in `.env` or in `doc
 | `ASSISTANT_CONCURRENCY` | `1` | How many answers the model writes at once (1 to 8). Others wait in line. |
 | `ASSISTANT_TURN_TIMEOUT_SECS` | `300` | The most time one answer may take (10 to 1800). |
 | `ASSISTANT_MAX_TOOL_CALLS` | `8` | How many wiki lookups one answer may make (1 to 20). |
-| `ASSISTANT_NUM_CTX` | `8192` | The context window requested from Ollama (2048 to 131072). |
+| `ASSISTANT_NUM_CTX` | `16384` | The context window requested from Ollama (2048 to 131072). The DM's own-view chat offers the write tools too, whose schemas need the room (ADR-150); this is also more memory than the Sourcebooks module's 8192, so one model shared by both may reload between them. |
 
 When the server is asked to stop (`SIGTERM` or Ctrl+C), requests in flight get up to 10 seconds to finish, and closing takes up to 10 seconds more. `docker-compose.yml` therefore gives the container 30 seconds (`stop_grace_period`) before Docker kills it. With plain `docker run`, add `--stop-timeout 30`.
 

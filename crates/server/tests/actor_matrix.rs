@@ -49,6 +49,9 @@ const OPERATIONS: &[(&str, Access)] = &[
     ("deleteConversation", Access::Authenticated),
     ("sendMessage", Access::Authenticated),
     ("stopTurn", Access::Authenticated),
+    // A click on a card runs a change as the DM (ADR-150): DMs only, own view only.
+    ("confirmChatAction", Access::Dm),
+    ("declineChatAction", Access::Dm),
     ("getAgentAccess", Access::Dm),
     ("setAgentAccess", Access::Dm),
     ("revokeAnyAgentToken", Access::Dm),
@@ -173,6 +176,7 @@ impl Operation {
         self.path
             .replace("{id}", &id.to_string())
             .replace("{revisionId}", &id.to_string())
+            .replace("{actionId}", &id.to_string())
             .replace("{variant}", "display")
             .replace("{z}", "0")
             .replace("{x}", "0")

@@ -559,6 +559,8 @@
     "chat_message_too_long": "Diese Nachricht ist zu lang.",
     "chat_timeout": "Die Antwort hat zu lange gedauert und wurde abgebrochen.",
     "chat_model_failed": "Der Assistent konnte nicht antworten. Versuche es noch einmal.",
+    "chat_action_not_pending": "Auf diese Änderung wurde schon geantwortet.",
+    "chat_action_expired": "Diese Änderung wurde nicht rechtzeitig bestätigt. Fordere sie erneut an.",
     "invalid_sheet": "Ein Teil des Datenblatts passt nicht zu dieser Seitenart. Prüfe das markierte Feld oder lade die Seite neu und versuche es noch einmal.",
     "invalid_text": "Dieser Text ist zu lang oder hat mehrere Zeilen. Kürze ihn.",
     "invalid_number": "Diese Zahl liegt außerhalb des erlaubten Bereichs.",

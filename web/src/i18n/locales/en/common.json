@@ -559,6 +559,8 @@
     "chat_message_too_long": "That message is too long.",
     "chat_timeout": "The answer took too long and was stopped.",
     "chat_model_failed": "The assistant couldn’t answer. Try again.",
+    "chat_action_not_pending": "This change was already answered.",
+    "chat_action_expired": "This change was not confirmed in time. Ask for it again.",
     "invalid_sheet": "Part of the sheet doesn’t fit this kind of page. Check the marked field, or reload the page and try again.",
     "invalid_text": "This text is too long or spans several lines. Shorten it.",
     "invalid_number": "This number is out of range.",
