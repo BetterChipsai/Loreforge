@@ -22,9 +22,10 @@ import { useErrorMessage } from '@/lib/errors'
 import { useDateTime } from '@/lib/format'
 import { useFocusOnError } from '@/lib/useFocusOnError'
 
+import { ScopePicker } from './ScopePicker'
+
 const EXPIRIES: readonly AgentExpiryDays[] = [30, 90, 365]
 const TOOL_SETS: readonly AgentToolSet[] = ['full', 'minimal']
-const WRITE_SCOPES: readonly AgentWriteScope[] = ['write', 'publish']
 
 /** The address of the MCP endpoint on this server. */
 const mcpAddress = () => `${window.location.origin}/mcp`
@@ -80,13 +81,40 @@ export function AgentTokensSection({
   const formRef = useFocusOnError(create.error)
   const formatDate = useDateTime()
 
+  const scopeShort = (token: AgentToken) =>
+    token.scopes.includes('publish')
+      ? t('account.agents.scopeShort.publish')
+      : token.scopes.includes('write')
+        ? t('account.agents.scopeShort.write')
+        : t('account.agents.scopeShort.read')
+
+  const revokeButton = (token: AgentToken) => (
+    <Button
+      size="sm"
+      aria-label={
+        token.kind === 'oauth'
+          ? t('account.agents.revokeAppLabel', { name: token.name })
+          : t('account.agents.revokeLabel', { name: token.name })
+      }
+      onClick={(event) => {
+        opener.current = event.currentTarget
+        revoke.reset()
+        setRevoking(token)
+      }}
+    >
+      {t('account.agents.revoke')}
+    </Button>
+  )
+
   const submit = (event: FormEvent) => {
     event.preventDefault()
     create.mutate()
   }
 
   const enabled = list.data?.enabled
-  const tokens = list.data?.tokens ?? []
+  const all = list.data?.tokens ?? []
+  const manual = all.filter((token) => token.kind !== 'oauth')
+  const apps = all.filter((token) => token.kind === 'oauth')
   const address = mcpAddress()
   const created = create.data
 
@@ -163,38 +191,12 @@ export function AgentTokensSection({
                     </label>
                   ))}
                 </fieldset>
-                <fieldset className="flex flex-col gap-2">
-                  <legend className="text-sm font-medium">{t('account.agents.scopes')}</legend>
-                  <label className="flex items-start gap-2 text-sm">
-                    <input type="checkbox" className="mt-1" checked disabled readOnly />
-                    <span>{t('account.agents.scopeOption.read')}</span>
-                  </label>
-                  {isDm
-                    ? WRITE_SCOPES.map((scope) => {
-                        const forced = scope === 'write' && extraScopes.includes('publish')
-                        return (
-                          <label key={scope} className="flex items-start gap-2 text-sm">
-                            <input
-                              type="checkbox"
-                              name={`scope-${scope}`}
-                              className="mt-1"
-                              checked={extraScopes.includes(scope) || forced}
-                              disabled={forced}
-                              onChange={(event) =>
-                                setExtraScopes((current) =>
-                                  event.target.checked
-                                    ? [...current, scope]
-                                    : current.filter((held) => held !== scope),
-                                )
-                              }
-                            />
-                            <span>{t(`account.agents.scopeOption.${scope}`)}</span>
-                          </label>
-                        )
-                      })
-                    : null}
-                  {isDm ? <p className="text-sm text-muted">{t('account.agents.scopesHint')}</p> : null}
-                </fieldset>
+                <ScopePicker
+                  legend={t('account.agents.scopes')}
+                  isDm={isDm}
+                  value={extraScopes}
+                  onChange={setExtraScopes}
+                />
                 <div>
                   <Button type="submit" variant="primary" disabled={create.isPending}>
                     {t('account.agents.submit')}
@@ -208,22 +210,18 @@ export function AgentTokensSection({
         <h3 ref={listHeading} tabIndex={-1} className="text-sm font-medium text-muted focus:outline-none">
           {t('account.agents.listTitle')}
         </h3>
-        {tokens.length === 0 ? (
+        {manual.length === 0 ? (
           <p className="text-sm text-muted">{t('account.agents.empty')}</p>
         ) : (
           <ul className="divide-y divide-line border-y border-line">
-            {tokens.map((token) => (
+            {manual.map((token) => (
               <li key={token.id} className="flex flex-wrap items-center justify-between gap-3 py-3">
                 <div className="min-w-0">
                   <p className="font-medium break-words">{token.name}</p>
                   <p className="text-sm text-muted">
                     {t(`account.agents.toolSetShort.${token.toolSet}`)}
                     {' · '}
-                    {token.scopes.includes('publish')
-                      ? t('account.agents.scopeShort.publish')
-                      : token.scopes.includes('write')
-                        ? t('account.agents.scopeShort.write')
-                        : t('account.agents.scopeShort.read')}
+                    {scopeShort(token)}
                     {' · '}
                     {t('account.agents.createdOn', { date: formatDate(token.createdAt) })}
                     {' · '}
@@ -236,17 +234,39 @@ export function AgentTokensSection({
                       : t('account.agents.neverUsed')}
                   </p>
                 </div>
-                <Button
-                  size="sm"
-                  aria-label={t('account.agents.revokeLabel', { name: token.name })}
-                  onClick={(event) => {
-                    opener.current = event.currentTarget
-                    revoke.reset()
-                    setRevoking(token)
-                  }}
-                >
-                  {t('account.agents.revoke')}
-                </Button>
+                {revokeButton(token)}
+              </li>
+            ))}
+          </ul>
+        )}
+
+        <h3 className="text-sm font-medium text-muted">{t('account.agents.connectedTitle')}</h3>
+        <p className="max-w-[68ch] text-sm text-muted">{t('account.agents.connectedIntro', { address })}</p>
+        {apps.length === 0 ? (
+          <p className="text-sm text-muted">{t('account.agents.connectedEmpty')}</p>
+        ) : (
+          <ul className="divide-y divide-line border-y border-line">
+            {apps.map((app) => (
+              <li key={app.id} className="flex flex-wrap items-center justify-between gap-3 py-3">
+                <div className="min-w-0">
+                  <p className="font-medium break-words">
+                    <bdi>{app.name}</bdi>
+                  </p>
+                  <p className="text-sm text-muted">
+                    <bdi className="font-mono">{app.redirectHost}</bdi>
+                    {' · '}
+                    {scopeShort(app)}
+                    {' · '}
+                    {app.expired
+                      ? t('account.agents.expired')
+                      : t('account.agents.accessEnds', { date: formatDate(app.expiresAt) })}
+                    {' · '}
+                    {app.lastUsedAt
+                      ? t('account.agents.lastUsed', { date: formatDate(app.lastUsedAt) })
+                      : t('account.agents.neverUsed')}
+                  </p>
+                </div>
+                {revokeButton(app)}
               </li>
             ))}
           </ul>
@@ -258,7 +278,9 @@ export function AgentTokensSection({
           if (!open) setRevoking(null)
         }}
         title={t('account.agents.revokeTitle', { name: revoking?.name ?? '' })}
-        description={t('account.agents.revokeBody')}
+        description={
+          revoking?.kind === 'oauth' ? t('account.agents.revokeAppBody') : t('account.agents.revokeBody')
+        }
         confirmLabel={t('account.agents.revoke')}
         pending={revoke.isPending}
         error={revoke.error ? toMessage(revoke.error).message : undefined}

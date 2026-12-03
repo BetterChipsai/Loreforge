@@ -207,7 +207,13 @@
       "revoke": "Widerrufen",
       "revokeLabel": "Token {{name}} widerrufen",
       "revokeTitle": "{{name}} widerrufen?",
-      "revokeBody": "Jeder Agent, der dieses Token nutzt, funktioniert sofort nicht mehr. Das lässt sich nicht rückgängig machen."
+      "revokeBody": "Jeder Agent, der dieses Token nutzt, funktioniert sofort nicht mehr. Das lässt sich nicht rückgängig machen.",
+      "connectedTitle": "Verbundene Apps",
+      "connectedIntro": "Apps wie Claude.ai verbinden sich mit der Adresse {{address}}. Jede App, die du zulässt, steht hier.",
+      "connectedEmpty": "Keine Apps verbunden.",
+      "accessEnds": "Zugriff endet {{date}}",
+      "revokeAppLabel": "Zugriff für {{name}} widerrufen",
+      "revokeAppBody": "Die App funktioniert sofort nicht mehr und muss neu verbunden werden. Das lässt sich nicht rückgängig machen."
     }
   },
   "admin": {
@@ -495,7 +501,8 @@
         "owner": "{{name}} ({{username}})",
         "revokeLabel": "Token {{name}} von {{owner}} widerrufen",
         "revokeTitle": "{{name}} widerrufen?",
-        "revokeBody": "Jeder Agent, der dieses Token für {{owner}} nutzt, funktioniert sofort nicht mehr. Das lässt sich nicht rückgängig machen."
+        "revokeBody": "Jeder Agent, der dieses Token für {{owner}} nutzt, funktioniert sofort nicht mehr. Das lässt sich nicht rückgängig machen.",
+        "connectedApp": "Verbundene App"
       }
     }
   },
@@ -918,5 +925,39 @@
     "sessions": "Sitzungen",
     "sessionNumbered": "Sitzung {{number}}: {{title}}",
     "mentioned": "In dieser Sitzung erwähnt"
+  },
+  "oauth": {
+    "heading": "App verbinden",
+    "loading": "Die Verbindungsanfrage wird geprüft…",
+    "title": "<app/> mit <product/> verbinden?",
+    "titleText": "{{name}} mit {{product}} verbinden?",
+    "destination": "Nach deiner Entscheidung geht es weiter zu",
+    "loopback": "Diese App läuft auf deinem eigenen Computer.",
+    "unverified": "{{product}} kann diese App nicht überprüfen. Fahre nur fort, wenn du die Verbindung selbst gestartet hast.",
+    "signedInAs": "Angemeldet als {{name}} ({{role}}).",
+    "role": {
+      "dm": "SL",
+      "player": "Spieler"
+    },
+    "scopes": "Was die App darf",
+    "requested": "Von der App angefragt",
+    "expiry": "Der Zugriff endet nach {{days}} Tagen ohne Nutzung. Du kannst ihn jederzeit unter Konto, KI-Agenten widerrufen.",
+    "approve": "Zulassen",
+    "deny": "Ablehnen",
+    "returning": "Weiter zu {{host}}…",
+    "returnLink": "Weiter zur App",
+    "returnLinkDeny": "Zurück zur App",
+    "returnTo": "Zurück zu {{host}}",
+    "invalid": {
+      "title": "Dieser Verbindungslink ist nicht gültig",
+      "body": "Starte die Verbindung in der App erneut. Es wurde nichts verbunden."
+    },
+    "rejected": {
+      "title": "Die Anfrage der App kann nicht zugelassen werden",
+      "invalid_request": "Die Anfrage ist unvollständig oder fehlerhaft.",
+      "unsupported_response_type": "Die App hat eine Antwortart angefragt, die nicht unterstützt wird.",
+      "invalid_scope": "Die App hat Berechtigungen angefragt, die es nicht gibt.",
+      "invalid_target": "Die App wollte sich mit einem anderen Server verbinden."
+    }
   }
 }

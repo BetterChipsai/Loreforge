@@ -191,4 +191,37 @@ describe('AgentTokensSection', () => {
     await user.click(screen.getByRole('button', { name: 'Create token' }))
     expect(await screen.findByRole('alert')).toHaveTextContent('You already have 20 agent tokens')
   })
+
+  it('lists connected apps apart from tokens, with the host, and revokes one', async () => {
+    const user = userEvent.setup()
+    GET.mockResolvedValue(
+      ok({
+        enabled: true,
+        tokens: [
+          token({ name: 'Laptop' }),
+          token({
+            id: '0190c0de-0000-7000-8000-000000000002',
+            name: '<img src=x onerror=alert(1)>',
+            kind: 'oauth',
+            redirectHost: 'claude.ai',
+            scopes: ['read', 'write'],
+          }),
+        ],
+      }),
+    )
+    DELETE.mockResolvedValue(ok({}))
+    renderSection(true)
+    expect(await screen.findByText('claude.ai')).toBeInTheDocument()
+    expect(screen.getByText('Connected apps')).toBeInTheDocument()
+    expect(screen.getByText('<img src=x onerror=alert(1)>')).toBeInTheDocument()
+    expect(screen.getByText(/Access ends/)).toBeInTheDocument()
+    expect(screen.getByRole('button', { name: 'Revoke the token Laptop' })).toBeInTheDocument()
+    await user.click(screen.getByRole('button', { name: 'Revoke access for <img src=x onerror=alert(1)>' }))
+    await user.click(within(screen.getByRole('dialog')).getByRole('button', { name: 'Revoke' }))
+    await waitFor(() =>
+      expect(DELETE).toHaveBeenCalledWith('/api/v1/account/agent-tokens/{id}', {
+        params: { path: { id: '0190c0de-0000-7000-8000-000000000002' } },
+      }),
+    )
+  })
 })
