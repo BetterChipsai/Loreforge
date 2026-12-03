@@ -199,7 +199,7 @@ describe('ConfirmCard', () => {
     await waitFor(() => expect(POST).toHaveBeenCalled())
     viewer.scope = scopeFor({ id: 'dm1', role: 'dm' }, 'p1')
     rerender(tree)
-    await act(async () => {
+    act(() => {
       reply({ data: { confirm: view('confirmed') }, response: { ok: true } })
     })
     await waitFor(() => expect(invalidate).toHaveBeenCalled())

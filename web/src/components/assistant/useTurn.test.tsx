@@ -20,7 +20,7 @@ vi.mock('@/api/assistant', () => ({
   },
   stopTurn: hoisted.stopTurn,
 }))
-const viewer = vi.hoisted(() => ({ scope: { key: 'me', headers: {} as Record<string, string> } }))
+const viewer = vi.hoisted(() => ({ scope: { key: 'me', headers: {} } }))
 vi.mock('@/api/viewer', () => ({ useViewerScope: () => viewer.scope }))
 
 import { useTurn } from './useTurn'
