@@ -313,8 +313,7 @@ pub async fn update_map(
         map.base_label = base_label;
     }
     if let Some(audience) = request.audience {
-        validate_audience(&mut tx, &audience).await?;
-        map.audience = audience;
+        maps_service::assign_audience(&mut tx, &mut map.audience, audience).await?;
     }
     if let Some(depicts) = request.depicts_page_id {
         if let Some(page) = depicts {
@@ -710,8 +709,7 @@ pub async fn update_layer(
         layer.name = name;
     }
     if let Some(audience) = request.audience {
-        validate_audience(&mut tx, &audience).await?;
-        layer.audience = audience;
+        maps_service::assign_audience(&mut tx, &mut layer.audience, audience).await?;
     }
     if let Some(default_on) = request.default_on {
         layer.default_on = default_on;
@@ -904,8 +902,7 @@ pub async fn update_pin_group(
         group.icon = icon;
     }
     if let Some(audience) = request.audience {
-        validate_audience(&mut tx, &audience).await?;
-        group.audience = audience;
+        maps_service::assign_audience(&mut tx, &mut group.audience, audience).await?;
     }
     if let Some(default_on) = request.default_on {
         group.default_on = default_on;

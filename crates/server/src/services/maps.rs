@@ -192,6 +192,21 @@ async fn stored_map(conn: &mut SqliteConnection, id: Uuid) -> Result<MapRecord, 
         .into_record()
 }
 
+/// The one place a part's audience is checked and assigned (REST updates and the tool layer both
+/// come through here): normalizes it, checks every named account is a player, and stores it in
+/// `current`. Says whether it differs from what was there.
+pub async fn assign_audience(
+    conn: &mut SqliteConnection,
+    current: &mut Audience,
+    audience: Audience,
+) -> Result<bool, ApiError> {
+    let audience = audience.normalized();
+    validate_audience(&mut *conn, &audience).await?;
+    let changed = *current != audience;
+    *current = audience;
+    Ok(changed)
+}
+
 /// Sets a map's own audience.
 pub async fn set_map_audience(
     conn: &mut SqliteConnection,
@@ -208,8 +223,7 @@ pub async fn set_map_audience(
             changed: false,
         });
     }
-    validate_audience(&mut *conn, &audience).await?;
-    map.audience = audience;
+    assign_audience(&mut *conn, &mut map.audience, audience).await?;
     repo::update_map(
         &mut *conn,
         &repo::MapWrite {
@@ -286,8 +300,7 @@ pub async fn set_layer_audience(
             changed: false,
         });
     }
-    validate_audience(&mut *conn, &audience).await?;
-    layer.audience = audience;
+    assign_audience(&mut *conn, &mut layer.audience, audience).await?;
     repo::update_layer(&mut *conn, &layer).await?;
     repo::touch_map(&mut *conn, layer.map, actor.user_id, now).await?;
     Ok(AudienceWrite {
@@ -315,8 +328,7 @@ pub async fn set_group_audience(
             changed: false,
         });
     }
-    validate_audience(&mut *conn, &audience).await?;
-    group.audience = audience;
+    assign_audience(&mut *conn, &mut group.audience, audience).await?;
     repo::update_group(&mut *conn, &group).await?;
     repo::touch_map(&mut *conn, group.map, actor.user_id, now).await?;
     Ok(AudienceWrite {
