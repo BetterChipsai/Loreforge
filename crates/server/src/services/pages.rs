@@ -8,7 +8,8 @@ use std::collections::BTreeSet;
 use loreforge_domain::audience::Audience;
 use loreforge_domain::kinds::Sheet;
 use loreforge_domain::pages::{
-    PageImage, PageKind, PageRecord, TagName, Title, restore_widens, restore_widens_relations, slugify,
+    PageImage, PageKind, PageRecord, RevisionSnapshot, TagName, Title, WidenCheck, effective_audience,
+    live_page_changes, restore_widens, restore_widens_relations, slugify,
 };
 use loreforge_domain::richtext::Doc;
 use loreforge_domain::sheets::RelationGate;
@@ -41,6 +42,44 @@ pub fn needs_publish_scope() -> ApiError {
         "This change would show content to players. It needs a token with the publish scope.",
         "body",
     )
+}
+
+/// The answer for a change to what players can already read, from a token without `publish`.
+pub fn live_page_scope() -> ApiError {
+    ApiError::invalid_field(
+        "needs_publish_scope",
+        "Players can already see this. A token without the publish scope can't change what they read (the title, summary, parent, tags players see, text and fields players can read). It can add or edit DM-only secret blocks and fields.",
+        "body",
+    )
+}
+
+/// The live-page rule for a token without `publish` (ADR-146): nothing a player can see on this
+/// page may change. `page` is the page as stored, `after` the content it will have.
+async fn guard_live(
+    tx: &mut SqliteConnection,
+    actor: &WriteActor,
+    page: &PageRecord,
+    before: &RevisionSnapshot,
+    after: &RevisionSnapshot,
+    parent_changed: bool,
+) -> Result<(), ApiError> {
+    let (universe, _) = load_universe(&mut *tx, &actor.viewer(), page.universe_id)
+        .await?
+        .ok_or_else(ApiError::not_found)?;
+    let reach = effective_audience(&universe.audience, &page.audience);
+    if reach == Audience::Dm {
+        return Ok(());
+    }
+    let visible_tags: BTreeSet<String> = tags::list_with_usage(&mut *tx)
+        .await?
+        .into_iter()
+        .filter(|tag| tag.player_visible)
+        .filter_map(|tag| TagName::parse(&tag.name).ok().map(|name| name.key()))
+        .collect();
+    match live_page_changes(&reach, before, after, parent_changed, &visible_tags) {
+        WidenCheck::Ok => Ok(()),
+        WidenCheck::Widens(_) => Err(live_page_scope()),
+    }
 }
 
 /// Every image a body uses, hidden or not.
@@ -288,6 +327,7 @@ pub async fn update_page(
     }
     let before = reach(&page);
     let snapshot_before = snapshot_of(&page);
+    let page_before = page.clone();
     let assets_before = page_assets(&page);
     if let Some(title) = patch.title {
         page.slug = slugify(title.as_str());
@@ -354,6 +394,16 @@ pub async fn update_page(
         {
             return Err(needs_publish_scope());
         }
+        // What a player can read stays as it is.
+        guard_live(
+            &mut *tx,
+            actor,
+            &page_before,
+            &snapshot_before,
+            &after,
+            page.parent_id != page_before.parent_id,
+        )
+        .await?;
     }
     save(
         &mut *tx,
@@ -446,6 +496,14 @@ pub async fn restore_revision(
                 "Restoring this revision would show hidden content to players. Confirm to restore anyway.",
             ));
         }
+    }
+    if !actor.can_widen {
+        let mut after = snapshot.clone();
+        // A snapshot's sheet only applies when its kind fits (below).
+        if !snapshot.sheet().is_some_and(|sheet| sheet.kind() == page.kind) {
+            after.sheet = snapshot_of(&page).sheet;
+        }
+        guard_live(&mut *tx, actor, &page, &snapshot_of(&page), &after, false).await?;
     }
     page.slug = slugify(&snapshot.title);
     page.title = snapshot.title;

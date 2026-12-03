@@ -8,6 +8,7 @@ use std::collections::BTreeSet;
 use loreforge_domain::audience::Audience;
 use loreforge_domain::dates::InWorldDate;
 use loreforge_domain::fields::SectionFields;
+use loreforge_domain::pages::live_relation_changes;
 use loreforge_domain::relations::{
     RelationCandidate, RelationContent, RelationError, RelationInputError, RelationKind, RelationNotes,
     RelationView, check_endpoints, project_relation_reply, same_relation,
@@ -216,7 +217,8 @@ pub async fn update_relation(
     patch: RelationPatch,
 ) -> Result<(), ApiError> {
     let viewer = actor.viewer();
-    let stored = find_live(&mut *tx, id).await?.record;
+    let candidate = find_live(&mut *tx, id).await?;
+    let stored = candidate.record.clone();
     if stored.version != expected_version {
         return Err(version_conflict());
     }
@@ -288,6 +290,23 @@ pub async fn update_relation(
         content.notes = notes;
     }
     let content = content.validate(kind).map_err(content_error)?;
+    if !actor.can_widen
+        && let Some(effective) = candidate.effective()
+        && !live_relation_changes(
+            &effective,
+            &stored.content,
+            &content,
+            kind != stored.kind || source != stored.source,
+        )
+        .is_ok()
+    {
+        // Players can already see this relation (ADR-146).
+        return Err(ApiError::invalid_field(
+            "needs_publish_scope",
+            "Players can already see this relation. A token without the publish scope can only change its DM-only notes.",
+            "notes",
+        ));
+    }
     let audience = patch
         .audience
         .map_or(stored.audience.clone(), Audience::normalized);

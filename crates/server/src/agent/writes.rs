@@ -151,7 +151,7 @@ pub(super) const WRITE_TOOLS: &[ToolDef] = &[
     ToolDef {
         name: "update_page",
         title: "Update a page",
-        description: "Changes a page's title, summary, text or place in the tree. Send the version you read; if the page changed meanwhile you get the current version, so re-read it with get_page and retry. To edit the text, send the whole text under the page's '## Overview' heading (without the heading) as body; keep secret-block fences as you read them, id attribute included, so their audience stays. You cannot change who may see a page, and you cannot show a secret block to more players without a token that may publish. Audience, tags and sheet fields have their own tools.",
+        description: "Changes a page's title, summary, text or place in the tree. Without the publish scope you can't change what players can already read on a page they see (title, summary, parent, tags, text, fields); DM-only secret blocks and fields stay editable. Send the version you read; if the page changed meanwhile you get the current version, so re-read it with get_page and retry. To edit the text, send the whole text under the page's '## Overview' heading (without the heading) as body; keep secret-block fences as you read them, id attribute included, so their audience stays. You cannot change who may see a page, and you cannot show a secret block to more players without a token that may publish. Audience, tags and sheet fields have their own tools.",
         annotations: WRITE_EDIT,
         minimal: false,
         dm_only: true,
@@ -178,7 +178,7 @@ pub(super) const WRITE_TOOLS: &[ToolDef] = &[
     ToolDef {
         name: "set_sheet_fields",
         title: "Set sheet fields",
-        description: "Sets or clears facts on a page's sheet (a character's status, a site's type, ...). Use describe_kind for the section (group) and field keys. Only values change; who can see a field does not. Send the version you read. At most 100 fields per call, saved as one change.",
+        description: "Sets or clears facts on a page's sheet (a character's status, a site's type, ...). Use describe_kind for the section (group) and field keys. Only values change; who can see a field does not. Without the publish scope only fields no player can see (such as the DM group) can change on a page players see. Send the version you read. At most 100 fields per call, saved as one change.",
         annotations: WRITE_EDIT,
         minimal: false,
         dm_only: true,
@@ -288,7 +288,7 @@ pub(super) const WRITE_TOOLS: &[ToolDef] = &[
     ToolDef {
         name: "update_relation",
         title: "Update a relation",
-        description: "Changes a relation: its kind, direction (sourcePageId names the page it is read from), descriptor, attitudes, dates or notes. Send the relation's version; on a conflict you get the current one. null clears a value. Who can see the relation does not change. Not part of any page's revision history.",
+        description: "Changes a relation: its kind, direction (sourcePageId names the page it is read from), descriptor, attitudes, dates or notes. Send the relation's version; on a conflict you get the current one. null clears a value. Who can see the relation does not change. Without the publish scope, a relation players can already see only accepts changes to its DM-only notes. Not part of any page's revision history.",
         annotations: WRITE_EDIT,
         minimal: false,
         dm_only: true,
@@ -361,7 +361,7 @@ pub(super) const WRITE_TOOLS: &[ToolDef] = &[
     ToolDef {
         name: "restore_revision",
         title: "Restore a revision",
-        description: "Puts a page's title, summary, text, sheet and tags back to an earlier revision (a new revision is saved, so restoring again undoes it). Send the page version you read. A restore that would show content to players that is hidden now is refused unless the token may publish and confirmWidening is true.",
+        description: "Puts a page's title, summary, text, sheet and tags back to an earlier revision (a new revision is saved, so restoring again undoes it). Send the page version you read. A restore that would show content to players that is hidden now, or change what players can read on a page they see, is refused unless the token may publish and confirmWidening is true.",
         annotations: WRITE_OVERWRITE,
         minimal: false,
         dm_only: true,

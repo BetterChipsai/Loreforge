@@ -9,14 +9,17 @@
 //! Matching is fail-closed. A secret block that can't be matched with an old one counts as new, and
 //! a new block must be DM-only; so a failed match can only cause a refusal, never a widening.
 
-use std::collections::{HashMap, HashSet};
+use std::collections::{BTreeSet, HashMap, HashSet};
 use std::time::{Duration, Instant};
 
 use serde::Serialize;
 use similar::{Algorithm, DiffOp, capture_diff_slices_deadline};
 use uuid::Uuid;
 
+use super::{RevisionSnapshot, revisions::sight_change};
 use crate::audience::Audience;
+use crate::fields::SectionFields;
+use crate::relations::{RelationContent, RelationNotes};
 use crate::richtext::{
     Block, Doc, Inline, ListItem, MarkdownOptions, SecretBlock, TableCell, TableRow, to_markdown_with,
 };
@@ -35,6 +38,40 @@ pub enum WidenKind {
     RelationNote { slot: String },
     /// A restore that brings back content players couldn't see.
     Restore,
+    /// Something players can already see would change (the live-page rule).
+    Live { part: LivePart },
+}
+
+/// What a player can see that a change would touch.
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize)]
+#[serde(rename_all = "camelCase")]
+pub enum LivePart {
+    Title,
+    Summary,
+    Parent,
+    /// The text, images or secret-free parts of the body.
+    Body,
+    /// A sheet value, or a gate the sheet puts on relations.
+    Sheet,
+    /// A tag players can see.
+    Tags,
+    /// A relation players can see.
+    Relation,
+}
+
+impl LivePart {
+    /// A phrase for what a player can see ("the title").
+    pub const fn describe(self) -> &'static str {
+        match self {
+            Self::Title => "the title",
+            Self::Summary => "the summary",
+            Self::Parent => "the parent",
+            Self::Body => "text players can read",
+            Self::Sheet => "sheet fields players can read",
+            Self::Tags => "tags players can see",
+            Self::Relation => "a relation players can see",
+        }
+    }
 }
 
 /// The verdict of a no-widening check.
@@ -113,6 +150,100 @@ pub fn doc_widening(old: Option<&Doc>, new: &Doc, secret_ids: &[Option<Uuid>]) -
         WidenCheck::Ok
     } else {
         WidenCheck::Widens(kinds)
+    }
+}
+
+/// The live-page rule: a token without `publish` may not change what a player can read. `reach` is
+/// the page's effective audience (its own within its universe's); on a page no player can see,
+/// nothing is live. Otherwise the title, summary, parent, the player-visible tags (by key in
+/// `visible_tags`), and everything a player is shown of the body and sheet must stay as they were:
+/// adding, editing or removing DM-only secret blocks and DM-only fields is fine.
+pub fn live_page_changes(
+    reach: &Audience,
+    before: &RevisionSnapshot,
+    after: &RevisionSnapshot,
+    parent_changed: bool,
+    visible_tags: &BTreeSet<String>,
+) -> WidenCheck {
+    if *reach == Audience::Dm {
+        return WidenCheck::Ok;
+    }
+    let mut parts = Vec::new();
+    if before.title != after.title {
+        parts.push(LivePart::Title);
+    }
+    if before.summary != after.summary {
+        parts.push(LivePart::Summary);
+    }
+    if parent_changed {
+        parts.push(LivePart::Parent);
+    }
+    let shown = |snapshot: &RevisionSnapshot| -> BTreeSet<String> {
+        snapshot
+            .tags
+            .iter()
+            .map(|tag| tag.to_lowercase())
+            .filter(|key| visible_tags.contains(key))
+            .collect()
+    };
+    if shown(before) != shown(after) {
+        parts.push(LivePart::Tags);
+    }
+    let sight = sight_change(before, after);
+    if sight.body {
+        parts.push(LivePart::Body);
+    }
+    if sight.sheet {
+        parts.push(LivePart::Sheet);
+    }
+    if parts.is_empty() {
+        WidenCheck::Ok
+    } else {
+        WidenCheck::Widens(parts.into_iter().map(|part| WidenKind::Live { part }).collect())
+    }
+}
+
+/// Whether a note slot is DM-only whatever the relation's audience is.
+fn note_is_dm_only(notes: &RelationNotes, index: usize) -> bool {
+    let slot = SectionFields::slots(notes)[index];
+    SectionFields::audience(notes) == Some(&Audience::Dm)
+        || slot.own_audience() == Some(&Audience::Dm)
+        || RelationNotes::FIELDS[index].key == "sharedSecrets"
+}
+
+/// The live-page rule for relations: `effective` is the relation's effective audience. A relation
+/// some player can see may change only in note slots that are DM-only (before and after).
+pub fn live_relation_changes(
+    effective: &Audience,
+    before: &RelationContent,
+    after: &RelationContent,
+    kind_or_direction_changed: bool,
+) -> WidenCheck {
+    if *effective == Audience::Dm {
+        return WidenCheck::Ok;
+    }
+    let mut changed = kind_or_direction_changed;
+    let mut rest = after.clone();
+    rest.notes = before.notes.clone();
+    changed |= rest != *before;
+    let (old, new) = (
+        SectionFields::slots(&before.notes),
+        SectionFields::slots(&after.notes),
+    );
+    changed |= SectionFields::audience(&before.notes) != SectionFields::audience(&after.notes);
+    for index in 0..old.len().min(new.len()) {
+        let same = old[index].value_units() == new[index].value_units()
+            && old[index].own_audience() == new[index].own_audience();
+        if !same && !(note_is_dm_only(&before.notes, index) && note_is_dm_only(&after.notes, index)) {
+            changed = true;
+        }
+    }
+    if changed {
+        WidenCheck::Widens(vec![WidenKind::Live {
+            part: LivePart::Relation,
+        }])
+    } else {
+        WidenCheck::Ok
     }
 }
 
@@ -766,5 +897,119 @@ mod tests {
             usize::from(merged.secret_blocks().next().unwrap().id != Uuid::from_u128(1)),
             "a block that kept the old id is an edit, any other is new"
         );
+    }
+
+    fn snap(title: &str, blocks: Vec<Block>) -> RevisionSnapshot {
+        RevisionSnapshot::new(title.to_owned(), None, Doc { blocks }, Vec::new(), None, None)
+    }
+
+    #[test]
+    fn a_page_no_player_sees_is_not_live() {
+        let before = snap("a", vec![para("x")]);
+        let after = snap("b", vec![para("y")]);
+        let none = BTreeSet::new();
+        assert!(live_page_changes(&Audience::Dm, &before, &after, true, &none).is_ok());
+    }
+
+    #[test]
+    fn a_live_page_keeps_what_players_read() {
+        let none = BTreeSet::new();
+        let base = snap("t", vec![para("shown"), secret(1, Audience::Dm, "hidden")]);
+        let check = |after: &RevisionSnapshot, parent: bool| {
+            live_page_changes(&Audience::AllPlayers, &base, after, parent, &none)
+        };
+        assert!(check(&base, false).is_ok());
+        // DM-only secret blocks may be added, edited and removed.
+        for blocks in [
+            vec![para("shown"), secret(1, Audience::Dm, "other")],
+            vec![
+                para("shown"),
+                secret(1, Audience::Dm, "hidden"),
+                secret(2, Audience::Dm, "new"),
+            ],
+            vec![para("shown")],
+        ] {
+            assert!(check(&snap("t", blocks), false).is_ok());
+        }
+        // Text a player reads, the title and the parent may not change.
+        let text = check(
+            &snap("t", vec![para("edited"), secret(1, Audience::Dm, "hidden")]),
+            false,
+        );
+        assert_eq!(text.kinds(), [WidenKind::Live { part: LivePart::Body }]);
+        let title = check(&snap("u", base.body.blocks.clone()), false);
+        assert_eq!(
+            title.kinds(),
+            [WidenKind::Live {
+                part: LivePart::Title
+            }]
+        );
+        assert_eq!(
+            check(&base, true).kinds(),
+            [WidenKind::Live {
+                part: LivePart::Parent
+            }]
+        );
+        // Removing a block a player reads, or showing one to them, is a change.
+        assert!(!check(&snap("t", vec![secret(1, Audience::Dm, "hidden")]), false).is_ok());
+        assert!(
+            !check(
+                &snap(
+                    "t",
+                    vec![para("shown"), secret(1, Audience::AllPlayers, "hidden")]
+                ),
+                false
+            )
+            .is_ok()
+        );
+    }
+
+    #[test]
+    fn a_secret_block_one_player_reads_is_live_for_that_player_only() {
+        let none = BTreeSet::new();
+        let base = snap("t", vec![para("x"), secret(1, players(&[A]), "for a")]);
+        let edited = snap("t", vec![para("x"), secret(1, players(&[A]), "changed")]);
+        assert!(!live_page_changes(&Audience::AllPlayers, &base, &edited, false, &none).is_ok());
+    }
+
+    #[test]
+    fn only_visible_tags_count() {
+        let mut before = snap("t", vec![para("x")]);
+        let mut after = before.clone();
+        before.tags = vec!["Seen".to_owned()];
+        after.tags = vec!["Seen".to_owned(), "Quiet".to_owned()];
+        let visible = BTreeSet::from(["seen".to_owned()]);
+        assert!(live_page_changes(&Audience::AllPlayers, &before, &after, false, &visible).is_ok());
+        after.tags = vec!["Quiet".to_owned()];
+        assert_eq!(
+            live_page_changes(&Audience::AllPlayers, &before, &after, false, &visible).kinds(),
+            [WidenKind::Live { part: LivePart::Tags }]
+        );
+    }
+
+    #[test]
+    fn a_visible_relation_changes_only_in_dm_notes() {
+        let before = RelationContent::default();
+        let mut secrets = before.clone();
+        secrets.notes.shared_secrets.value = Some("plot".into());
+        assert!(live_relation_changes(&Audience::AllPlayers, &before, &secrets, false).is_ok());
+        let mut label = before.clone();
+        label.descriptor = Some("rival".into());
+        assert!(!live_relation_changes(&Audience::AllPlayers, &before, &label, false).is_ok());
+        assert!(live_relation_changes(&Audience::Dm, &before, &label, false).is_ok());
+        let mut nick = before.clone();
+        nick.notes.nicknames.value = Some("Ace".into());
+        assert!(!live_relation_changes(&Audience::AllPlayers, &before, &nick, false).is_ok());
+        assert!(!live_relation_changes(&Audience::AllPlayers, &before, &before, true).is_ok());
+    }
+
+    proptest::proptest! {
+        #[test]
+        fn dm_only_text_never_makes_a_page_live(text in "\\PC{0,40}", other in "\\PC{0,40}") {
+            let none = BTreeSet::new();
+            let before = snap("t", vec![para("fixed"), secret(1, Audience::Dm, &text)]);
+            let after = snap("t", vec![para("fixed"), secret(1, Audience::Dm, &other), secret(2, Audience::Dm, &text)]);
+            proptest::prop_assert!(live_page_changes(&Audience::AllPlayers, &before, &after, false, &none).is_ok());
+        }
     }
 }

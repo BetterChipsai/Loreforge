@@ -2384,7 +2384,7 @@ async fn update_page_keeps_what_markdown_cannot_say_and_never_widens_without_pub
             .to_string()
             .contains("zqnewshown")
     );
-    // Narrowing needs nothing: the published block back to DM-only.
+    // Taking text away from players changes what they read: only publish may do it.
     let public_fence = body
         .lines()
         .find(|line| line.starts_with(":::secret{audience=\"all players\"") || line.contains("all players"))
@@ -2394,9 +2394,21 @@ async fn update_page_keeps_what_markdown_cannot_say_and_never_widens_without_pub
         &public_fence,
         &public_fence.replace("audience=\"all players\"", "audience=\"dm\""),
     );
-    let result = w
+    let refused = w
         .tool(
             &write,
+            "update_page",
+            json!({"pageId": page, "version": version, "body": narrowed}),
+        )
+        .await;
+    assert!(
+        refused.is_error && refused.text.contains("publish scope"),
+        "{}",
+        refused.text
+    );
+    let result = w
+        .tool(
+            &publish,
             "update_page",
             json!({"pageId": page, "version": version, "body": narrowed}),
         )
@@ -2425,7 +2437,7 @@ async fn update_page_keeps_what_markdown_cannot_say_and_never_widens_without_pub
     let version = page_version(&result);
     let result = w
         .tool(
-            &write,
+            &publish,
             "update_page",
             json!({"pageId": page, "version": version, "title": "Renamed", "summary": "Short"}),
         )
@@ -2434,7 +2446,7 @@ async fn update_page_keeps_what_markdown_cannot_say_and_never_widens_without_pub
     assert_eq!(dm_page(&w, page).await["summary"], "Short");
     let result = w
         .tool(
-            &write,
+            &publish,
             "update_page",
             json!({"pageId": page, "version": version, "summary": null, "parentId": null}),
         )
@@ -3044,11 +3056,11 @@ async fn restoring_a_revision_that_shows_hidden_content_needs_the_publish_scope(
         .unwrap()
         .to_owned();
     // An agent (its own revision) hides the block again; restoring the first one would widen.
-    let markdown = read_markdown(&w, &write, page).await;
+    let markdown = read_markdown(&w, &publish, page).await;
     let body = overview(&markdown).replace("audience=\"all players\"", "audience=\"dm\"");
     let hid = w
         .tool(
-            &write,
+            &publish,
             "update_page",
             json!({"pageId": page, "version": w.world.version(page).await, "body": body}),
         )
@@ -3103,7 +3115,7 @@ async fn restoring_a_revision_that_shows_hidden_content_needs_the_publish_scope(
 async fn done_criterion_agent_drafts_a_site_with_a_secret() {
     let w = McpWorld::new().await;
     let universe = w.world.universe("Faerun", everyone()).await;
-    let agent = w.dm_write().await;
+    let agent = w.dm_publish().await;
     let secret_text = "zqsecretcellar";
     let prose = "zqpublicprose of the hollow";
     let made = w
@@ -3162,6 +3174,21 @@ async fn done_criterion_agent_drafts_a_site_with_a_secret() {
     let rest = w.world.view(page, &w.world.a.cookie).await.unwrap().to_string();
     assert!(rest.contains(prose) && !rest.contains(secret_text));
 
+    // A write-only token can't rewrite what players now read; a publish token can.
+    let write_only = w.dm_write().await;
+    let refused = w
+        .tool(
+            &write_only,
+            "update_page",
+            json!({"pageId": page, "version": w.world.version(page).await,
+                "body": overview(&read_markdown(&w, &write_only, page).await).replace(prose, "zqrefused")}),
+        )
+        .await;
+    assert!(
+        refused.is_error && refused.text.contains("publish scope"),
+        "{}",
+        refused.text
+    );
     // The agent then edits the page twice; both edits are one agent revision.
     let before_edits = revision_list(&w, page).await;
     let markdown = read_markdown(&w, &agent, page).await;
@@ -3667,4 +3694,160 @@ async fn restoring_a_revision_that_brings_back_a_visible_tag_needs_the_publish_s
     confirmed["confirmWidening"] = json!(true);
     let restored = w.tool(&publish, "restore_revision", confirmed).await;
     assert!(!restored.is_error, "{}", restored.text);
+}
+
+/// ADR-146, the live-page rule: a token without publish leaves alone what players can see.
+#[tokio::test]
+async fn a_write_only_token_leaves_what_players_read_untouched() {
+    let w = McpWorld::new().await;
+    let universe = w.world.universe("Faerun", everyone()).await;
+    let write = w.dm_write().await;
+    let publish = w.dm_publish().await;
+    let page = w
+        .world
+        .typed_page(
+            universe,
+            "character",
+            "Revealed",
+            everyone(),
+            json!({"quickFacts": {"occupation": {"value": "zqpop"}}}),
+            None,
+        )
+        .await;
+    let other = w
+        .world
+        .typed_page(universe, "character", "Other", everyone(), json!({}), None)
+        .await;
+    let relation = w
+        .world
+        .relation(
+            json!({"sourcePageId": page, "targetPageId": other, "kind": "friendOf",
+                         "audience": everyone(), "descriptor": "zqdesc"}),
+        )
+        .await;
+    let before = player_text(&w, page).await;
+
+    let body = String::new();
+    let version = w.world.version(page).await;
+    let refused = |result: &ToolResult| {
+        assert!(
+            result.is_error
+                && (result.text.contains("publish scope") || result.text.contains("Players can already see")),
+            "{}",
+            result.text
+        );
+    };
+    // Plain text, title, summary and a visible field are refused.
+    for args in [
+        json!({"pageId": page, "version": version, "body": format!("{body}\n\nzqaddedtext")}),
+        json!({"pageId": page, "version": version, "title": "Renamed"}),
+        json!({"pageId": page, "version": version, "summary": "zqsummary"}),
+    ] {
+        refused(&w.tool(&write, "update_page", args).await);
+    }
+    refused(
+        &w.tool(
+            &write,
+            "set_sheet_fields",
+            json!({"pageId": page, "version": version, "fields": [{"group": "quickFacts", "field": "occupation", "value": "zqchanged"}]}),
+        )
+        .await,
+    );
+    // A visible relation can't change; its DM-only note can.
+    refused(
+        &w.tool(
+            &write,
+            "update_relation",
+            json!({"relationId": relation, "version": 1, "descriptor": "zqother"}),
+        )
+        .await,
+    );
+    let note = w
+        .tool(
+            &write,
+            "update_relation",
+            json!({"relationId": relation, "version": 1, "notes": {"sharedSecrets": "zqrelsecret"}}),
+        )
+        .await;
+    assert!(!note.is_error, "{}", note.text);
+    assert_eq!(player_text(&w, page).await, before);
+
+    // DM-only secret blocks and DM-only fields stay editable on the same page.
+    let secret_body = format!("{body}\n\n:::secret{{audience=\"dm\"}}\nzqagentsecret\n:::");
+    let added = w
+        .tool(
+            &write,
+            "update_page",
+            json!({"pageId": page, "version": version, "body": secret_body}),
+        )
+        .await;
+    assert!(!added.is_error, "{}", added.text);
+    let dm_field = w
+        .tool(
+            &write,
+            "set_sheet_fields",
+            json!({"pageId": page, "version": page_version(&added), "fields": [{"group": "dm", "field": "dmNotes", "value": "zqnote 2"}]}),
+        )
+        .await;
+    assert!(!dm_field.is_error, "{}", dm_field.text);
+    assert_eq!(player_text(&w, page).await, before);
+
+    // A publish token may do all of it.
+    let version = w.world.version(page).await;
+    let edited = w
+        .tool(
+            &publish,
+            "update_page",
+            json!({"pageId": page, "version": version, "title": "Renamed", "summary": "zqsummary",
+                   "body": format!("{body}\n\nzqaddedtext")}),
+        )
+        .await;
+    assert!(!edited.is_error, "{}", edited.text);
+    let field = w
+        .tool(
+            &publish,
+            "set_sheet_fields",
+            json!({"pageId": page, "version": page_version(&edited), "fields": [{"group": "quickFacts", "field": "occupation", "value": "zqchanged"}]}),
+        )
+        .await;
+    assert!(!field.is_error, "{}", field.text);
+    let rel = w
+        .tool(
+            &publish,
+            "update_relation",
+            json!({"relationId": relation, "version": 2, "descriptor": "zqother"}),
+        )
+        .await;
+    assert!(!rel.is_error, "{}", rel.text);
+    // Restoring the first revision would change what players read: write refused, publish allowed.
+    let first = revision_list(&w, page).await.last().unwrap()["id"]
+        .as_str()
+        .unwrap()
+        .to_owned();
+    let version = w.world.version(page).await;
+    refused(
+        &w.tool(
+            &write,
+            "restore_revision",
+            json!({"pageId": page, "revisionId": first, "version": version}),
+        )
+        .await,
+    );
+    // Creating, trashing and deleting only narrow or start DM-only, and stay allowed.
+    let child = w
+        .tool(
+            &write,
+            "create_page",
+            json!({"universeId": universe, "kind": "generic", "title": "Child"}),
+        )
+        .await;
+    assert!(!child.is_error, "{}", child.text);
+    let trashed = w
+        .tool(&write, "trash_page", json!({"pageId": id_of(&child)}))
+        .await;
+    assert!(!trashed.is_error, "{}", trashed.text);
+}
+
+async fn player_text(w: &McpWorld, page: Uuid) -> String {
+    w.world.view(page, &w.world.a.cookie).await.unwrap().to_string()
 }
