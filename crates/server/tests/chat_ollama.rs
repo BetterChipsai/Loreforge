@@ -251,6 +251,7 @@ async fn the_request_has_the_shape_ollama_expects() {
     assert_eq!(sent["stream"], true);
     assert_eq!(sent["keep_alive"], "30m");
     assert_eq!(sent["options"]["num_ctx"], 4096);
+    assert_eq!(sent["options"]["num_predict"], 1024);
     let messages = sent["messages"].as_array().expect("messages");
     assert_eq!(messages[0], json!({"role": "system", "content": "System text."}));
     assert_eq!(
@@ -609,4 +610,24 @@ fn assert_clean(text: &str, server: &Server) {
     ] {
         assert!(!text.contains(forbidden), "{forbidden:?} in {text:?}");
     }
+}
+
+#[tokio::test]
+async fn an_answer_that_hit_the_length_limit_is_cut_off_not_done() {
+    let server = Server::start(Reply::Stream(vec![
+        line(&chunk("Half an")),
+        line(
+            &json!({"model": MODEL, "message": {"role": "assistant", "content": ""}, "done": true,
+            "done_reason": "length", "prompt_eval_count": 11, "eval_count": 1024}),
+        ),
+    ]))
+    .await;
+    let (events, error) = run(&server.provider(), request()).await;
+    assert_eq!(error, Some(ModelError::Truncated));
+    assert_eq!(text_of(&events), "Half an");
+    assert!(
+        !events
+            .iter()
+            .any(|event| matches!(event, ModelEvent::Done { .. }))
+    );
 }

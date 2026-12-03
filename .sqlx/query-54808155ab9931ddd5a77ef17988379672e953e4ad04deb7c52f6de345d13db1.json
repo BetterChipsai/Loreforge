@@ -1,0 +1,26 @@
+{
+  "db_name": "SQLite",
+  "query": "DELETE FROM conversations WHERE user_id = ? AND bound_viewer IS ? AND id NOT IN (\n               SELECT id FROM conversations WHERE user_id = ? AND bound_viewer IS ?\n               ORDER BY updated_at DESC, id DESC LIMIT ?)\n           RETURNING id AS \"id: Uuid\"",
+  "describe": {
+    "columns": [
+      {
+        "name": "id: Uuid",
+        "ordinal": 0,
+        "type_info": "Blob",
+        "origin": {
+          "Table": {
+            "table": "conversations",
+            "name": "id"
+          }
+        }
+      }
+    ],
+    "parameters": {
+      "Right": 5
+    },
+    "nullable": [
+      false
+    ]
+  },
+  "hash": "54808155ab9931ddd5a77ef17988379672e953e4ad04deb7c52f6de345d13db1"
+}

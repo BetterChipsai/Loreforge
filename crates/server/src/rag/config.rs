@@ -84,7 +84,7 @@ pub fn from_lookup(var: &impl Fn(&str) -> Option<String>) -> Result<Option<RagSe
 }
 
 fn parse_url(raw: &str) -> Result<Url, ConfigError> {
-    crate::config::parse_service_url("RAG_URL", raw, "http://rag:8000")
+    crate::config::parse_service_url("RAG_URL", raw, "http://rag:8000", "the token goes in RAG_TOKEN")
 }
 
 fn parse_token(token: String) -> Result<RagToken, ConfigError> {

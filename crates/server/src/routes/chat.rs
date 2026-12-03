@@ -123,10 +123,14 @@ pub async fn create_conversation(
     let bound = bound_view(&current);
     let mut tx = begin_account_write(&state, &current.session).await?;
     require_bound_player(&mut tx, bound).await?;
-    repo::make_room_for_conversation(&mut tx, current.session.user_id, bound).await?;
+    let dropped = repo::make_room_for_conversation(&mut tx, current.session.user_id, bound).await?;
     let row =
         repo::insert_conversation(&mut tx, Uuid::now_v7(), current.session.user_id, bound, now_ms()).await?;
     tx.commit().await?;
+    // A conversation that made room is deleted like any other: its running answer stops.
+    for gone in dropped {
+        state.chat.in_flight().cancel(current.session.user_id, gone);
+    }
     Ok(Reply::created(project_conversation(&grant, &row.record())))
 }
 
@@ -257,7 +261,7 @@ pub async fn send_message(
     let slot = state
         .chat
         .in_flight()
-        .try_begin(owner, id, cancel.clone())
+        .try_begin(owner, id, bound, cancel.clone())
         .ok_or_else(ApiError::chat_turn_in_progress)?;
 
     let mut tx = begin_account_write(&state, &current.session).await?;
@@ -272,7 +276,8 @@ pub async fn send_message(
     let grant = authorize_chat(&current.viewer);
     let (events, receiver) = mpsc::channel(EVENT_BUFFER);
     let stream = ChatStream::new(&grant, receiver);
-    tokio::spawn(run_turn(TurnInput {
+    let chat = state.chat.clone();
+    chat.spawn_turn(run_turn(TurnInput {
         state,
         session: current.session,
         owner,

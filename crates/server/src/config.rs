@@ -261,7 +261,12 @@ fn assistant_from_lookup(
         }
         return Ok(None);
     };
-    let url = parse_service_url("OLLAMA_URL", &raw_url, "http://ollama:11434")?;
+    let url = parse_service_url(
+        "OLLAMA_URL",
+        &raw_url,
+        "http://ollama:11434",
+        "the server needs none",
+    )?;
     let model = var("ASSISTANT_MODEL").unwrap_or_else(|| DEFAULT_ASSISTANT_MODEL.to_owned());
     if model.len() > 128 || model.chars().any(char::is_whitespace) {
         return Err(ConfigError::new(
@@ -301,8 +306,19 @@ fn assistant_from_lookup(
 /// The base URL of a service reached on the internal network (`RAG_URL`, `OLLAMA_URL`): plain
 /// `http`, a host, no credentials, query or fragment. A path is allowed (a service behind a
 /// prefix); calls go below it, so a trailing slash is added.
-pub(crate) fn parse_service_url(var: &'static str, raw: &str, example: &str) -> Result<Url, ConfigError> {
-    let invalid = |problem: &str| ConfigError::new(var, format!("{problem} (got {raw:?})"));
+///
+/// An error shows the value without its credentials, query and fragment (the logs may be shipped
+/// elsewhere); `credentials_hint` says where a secret belongs instead.
+pub(crate) fn parse_service_url(
+    var: &'static str,
+    raw: &str,
+    example: &str,
+    credentials_hint: &str,
+) -> Result<Url, ConfigError> {
+    let invalid = |problem: &str| match redacted(raw) {
+        Some(shown) => ConfigError::new(var, format!("{problem} (got {shown:?})")),
+        None => ConfigError::new(var, problem.to_owned()),
+    };
     let mut url = Url::parse(raw).map_err(|_| invalid(&format!("expected a URL like {example}")))?;
     if url.scheme() != "http" {
         return Err(invalid(
@@ -313,7 +329,9 @@ pub(crate) fn parse_service_url(var: &'static str, raw: &str, example: &str) -> 
         return Err(invalid("must include a host name"));
     }
     if !url.username().is_empty() || url.password().is_some() {
-        return Err(invalid("must not contain credentials"));
+        return Err(invalid(&format!(
+            "must not contain credentials ({credentials_hint})"
+        )));
     }
     if url.query().is_some() || url.fragment().is_some() {
         return Err(invalid("must not have a query or fragment"));
@@ -323,6 +341,17 @@ pub(crate) fn parse_service_url(var: &'static str, raw: &str, example: &str) -> 
         url.set_path(&path);
     }
     Ok(url)
+}
+
+/// A URL as it may be shown in an error: no user, password, query or fragment. `None` when it
+/// does not parse, because then nothing says which part is secret.
+fn redacted(raw: &str) -> Option<String> {
+    let mut url = Url::parse(raw).ok()?;
+    let _ = url.set_username("");
+    let _ = url.set_password(None);
+    url.set_query(None);
+    url.set_fragment(None);
+    Some(url.to_string())
 }
 
 fn require_unicode(name: &'static str) -> Result<(), ConfigError> {
@@ -418,6 +447,24 @@ mod tests {
             .map(|(k, v)| ((*k).to_owned(), (*v).to_owned()))
             .collect();
         Config::from_lookup(|key| map.get(key).cloned())
+    }
+
+    #[test]
+    fn a_bad_service_url_never_shows_its_secrets() {
+        for raw in [
+            "http://user:hunter2@ollama:11434",
+            "http://ollama:11434/?key=hunter2",
+            "http://ollama:11434/#hunter2",
+            "https://user:hunter2@ollama:11434",
+        ] {
+            let err = config(&[("OLLAMA_URL", raw)]).expect_err(raw).to_string();
+            assert!(!err.contains("hunter2"), "{raw}: {err}");
+            assert!(err.contains("OLLAMA_URL"), "{err}");
+        }
+        let err = config(&[("OLLAMA_URL", "http://user:hunter2@")])
+            .expect_err("no host")
+            .to_string();
+        assert!(!err.contains("hunter2"), "{err}");
     }
 
     #[test]

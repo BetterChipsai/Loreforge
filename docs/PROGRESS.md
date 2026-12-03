@@ -205,7 +205,7 @@ An MCP server built into the Rust server, so DMs and players can connect AI agen
 - [ ] Phase 6 left open: CI green (only targeted tests ran here). Confirmation before `set_audience` is the client's job (decided in ADR-148; the README warns about auto-approving clients)
 - [ ] OAuth 2.1 (phase 7), so claude.ai custom connectors can connect
 - [ ] Sourcebooks tools (phase 8), for DM tokens, with the one-click Sourcebooks install reusing the `modules` table (key `sourcebooks`)
-- [ ] The built-in AI chat (C1 to C4), calling `crate::agent` in-process: local Ollama by default, an optional cloud key
+- [ ] The built-in AI chat: C1 is done (see "After M8" below); C2 to C4 are listed there
 - [ ] A test with a local Ollama model through an MCP client, on the `minimal` tool set
 
 ## After M8: built-in AI assistant chat (product owner request)

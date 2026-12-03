@@ -127,7 +127,7 @@ impl OllamaProvider {
             "model": self.model,
             "stream": true,
             "keep_alive": KEEP_ALIVE,
-            "options": {"num_ctx": self.num_ctx, "temperature": TEMPERATURE},
+            "options": {"num_ctx": self.num_ctx, "num_predict": self.num_ctx / 4, "temperature": TEMPERATURE},
             "messages": messages,
         });
         if !request.tools.is_empty() {
@@ -313,6 +313,7 @@ struct Line {
     message: Option<LineMessage>,
     #[serde(default)]
     done: bool,
+    done_reason: Option<String>,
     prompt_eval_count: Option<u32>,
     eval_count: Option<u32>,
 }
@@ -362,6 +363,11 @@ fn parse_line(line: &[u8], queue: &mut VecDeque<ModelEvent>) -> Result<bool, Mod
                 name: call.function.name,
             }));
         }
+    }
+    if parsed.done && parsed.done_reason.as_deref() == Some("length") {
+        // The answer hit the token limit: it is cut off, not complete.
+        tracing::warn!("the language model stopped at its length limit");
+        return Err(ModelError::Truncated);
     }
     if parsed.done {
         let usage = match (parsed.prompt_eval_count, parsed.eval_count) {

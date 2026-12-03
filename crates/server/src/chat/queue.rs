@@ -13,6 +13,8 @@ use uuid::Uuid;
 #[derive(Debug)]
 struct Running {
     conversation: Uuid,
+    /// The player a DM's turn reads as, when it is not the owner's own view.
+    viewing: Option<Uuid>,
     cancel: CancellationToken,
 }
 
@@ -29,13 +31,21 @@ impl InFlight {
         self: &Arc<Self>,
         owner: Uuid,
         conversation: Uuid,
+        viewing: Option<Uuid>,
         cancel: CancellationToken,
     ) -> Option<InFlightGuard> {
         let mut running = self.running.lock().unwrap_or_else(PoisonError::into_inner);
         if running.contains_key(&owner) {
             return None;
         }
-        running.insert(owner, Running { conversation, cancel });
+        running.insert(
+            owner,
+            Running {
+                conversation,
+                viewing,
+                cancel,
+            },
+        );
         Some(InFlightGuard {
             registry: Arc::clone(self),
             owner,
@@ -61,6 +71,14 @@ impl InFlight {
             turn.cancel.cancel();
             true
         })
+    }
+
+    /// Cancels every running turn that reads as `player` (a DM viewing as them).
+    pub fn cancel_viewing(&self, player: Uuid) {
+        let running = self.running.lock().unwrap_or_else(PoisonError::into_inner);
+        for turn in running.values().filter(|turn| turn.viewing == Some(player)) {
+            turn.cancel.cancel();
+        }
     }
 
     /// Whether a turn of this person is running in `conversation`.
@@ -148,17 +166,29 @@ mod tests {
         let (owner, other) = (Uuid::from_u128(1), Uuid::from_u128(2));
         let (a, b) = (Uuid::from_u128(10), Uuid::from_u128(11));
         let guard = registry
-            .try_begin(owner, a, CancellationToken::new())
+            .try_begin(owner, a, None, CancellationToken::new())
             .expect("free");
-        assert!(registry.try_begin(owner, b, CancellationToken::new()).is_none());
-        assert!(registry.try_begin(other, b, CancellationToken::new()).is_some());
+        assert!(
+            registry
+                .try_begin(owner, b, None, CancellationToken::new())
+                .is_none()
+        );
+        assert!(
+            registry
+                .try_begin(other, b, None, CancellationToken::new())
+                .is_some()
+        );
         assert!(registry.is_running(owner, a));
         assert!(!registry.is_running(owner, b));
         assert!(!registry.cancel(owner, b));
         assert!(registry.cancel(owner, a));
         drop(guard);
         assert!(!registry.is_running(owner, a));
-        assert!(registry.try_begin(owner, b, CancellationToken::new()).is_some());
+        assert!(
+            registry
+                .try_begin(owner, b, None, CancellationToken::new())
+                .is_some()
+        );
     }
 
     #[test]

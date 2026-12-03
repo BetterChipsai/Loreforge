@@ -12,7 +12,7 @@ use serde_json::Value;
 use tokio::sync::Notify;
 
 use super::provider::{
-    ChatProvider, ModelError, ModelEvent, ModelMessage, ModelRequest, ModelStream, ModelToolCall,
+    ChatProvider, ModelError, ModelEvent, ModelMessage, ModelRequest, ModelStream, ModelToolCall, ModelUsage,
 };
 
 /// One step of a scripted round.
@@ -32,6 +32,10 @@ pub enum Beat {
     Fail(ModelError),
     /// The stream ends without `Done`.
     Truncate,
+    /// The round ends here, with the model server's count of prompt tokens.
+    Finish {
+        prompt_tokens: u32,
+    },
 }
 
 impl Beat {
@@ -188,6 +192,14 @@ impl ChatProvider for ScriptedModel {
                         Beat::Truncate => {
                             watch.finish();
                             return None;
+                        }
+                        Beat::Finish { prompt_tokens } => {
+                            watch.finish();
+                            let usage = ModelUsage {
+                                prompt_tokens,
+                                completion_tokens: 1,
+                            };
+                            return Some((Ok(ModelEvent::Done { usage: Some(usage) }), (beats, watch, true)));
                         }
                     }
                 }

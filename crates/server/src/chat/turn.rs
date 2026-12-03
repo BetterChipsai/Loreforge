@@ -34,7 +34,7 @@ use uuid::Uuid;
 
 use super::provider::{ModelEvent, ModelMessage, ModelRequest, ModelTool, ModelToolCall};
 use super::queue::InFlightGuard;
-use crate::agent::{self, AgentActor, SubjectKind, ToolDef};
+use crate::agent::{self, AgentActor, SubjectKind, ToolDef, ToolError};
 use crate::app::AppState;
 use crate::auth::AuthSession;
 use crate::clock::now_ms;
@@ -49,6 +49,13 @@ const INVALID_ARGUMENTS_TEXT: &str = "Invalid arguments.";
 const OMITTED_TEXT: &str = "Result omitted: too much text already read.";
 /// The tool name stored for a call to a tool that is not offered: never the model's own words.
 const UNKNOWN_TOOL: &str = "unknown";
+
+/// The share of the context the prompt may take, in percent; the rest is for the answer.
+const PROMPT_SHARE_PERCENT: usize = 75;
+/// Characters per token assumed when budgeting: JSON-heavy tool text is the densest.
+const CHARS_PER_TOKEN: usize = 3;
+/// A prompt of more than `num_ctx - num_ctx / this` tokens is taken to have been cut.
+const CONTEXT_MARGIN_DIVISOR: usize = 16;
 /// How long a send to a connected but stalled client may take before the client counts as gone.
 const SEND_PATIENCE: Duration = Duration::from_secs(30);
 /// How often a waiting turn looks at its place in line.
@@ -190,8 +197,11 @@ pub async fn run_turn(input: TurnInput) {
         answer: String::new(),
     };
     let outcome = turn.run().await;
-    turn.finish(outcome).await;
+    let terminal = turn.finish(outcome).await;
+    // The answer is stored: the person's slot frees now, not after a client that stopped reading
+    // has had its last event.
     drop(slot);
+    turn.emitter.send_last(terminal).await;
 }
 
 /// Runs `fut` unless the turn is cancelled or its deadline passes first.
@@ -236,10 +246,23 @@ impl Turn {
             })
             .collect();
 
-        let mut messages = self.history().await?;
+        // What the prompt may hold, in characters (the context is counted in tokens): a share of the
+        // context, with room left for the answer, less the system prompt and tool schemas that go
+        // with every round. History gets a third of what is left, tool results the rest.
+        let fixed_chars = SYSTEM_PROMPT.chars().count()
+            + tools
+                .iter()
+                .map(|tool| tool.name.len() + tool.description.len() + tool.parameters.to_string().len())
+                .sum::<usize>();
+        let num_ctx = limits.num_ctx as usize;
+        let room = (num_ctx * PROMPT_SHARE_PERCENT / 100 * CHARS_PER_TOKEN)
+            .saturating_sub(fixed_chars)
+            .max(num_ctx);
+        let history_budget = room / 3;
+        let mut messages = self.history(history_budget).await?;
         let provider = self.state.chat.provider();
-        let per_call_cap = limits.num_ctx as usize;
-        let mut tool_text_left = per_call_cap.saturating_mul(2);
+        let mut tool_text_left = room - history_budget;
+        let per_call_cap = tool_text_left / 2;
         let mut calls_used = 0usize;
 
         for _round in 0..limits.max_tool_calls + 2 {
@@ -277,7 +300,20 @@ impl Turn {
                         self.emitter.send(event).await;
                     }
                     Ok(ModelEvent::ToolCall(call)) => calls.push(call),
-                    Ok(ModelEvent::Done { .. }) => {
+                    Ok(ModelEvent::Done { usage }) => {
+                        // A prompt that fills the context was cut at its start by the model server:
+                        // the answer would rest on a prompt that lost its beginning.
+                        if let Some(usage) = usage
+                            && usage.prompt_tokens as usize >= num_ctx - num_ctx / CONTEXT_MARGIN_DIVISOR
+                        {
+                            tracing::warn!(
+                                provider = provider.kind(),
+                                prompt_tokens = usage.prompt_tokens,
+                                num_ctx,
+                                "the chat prompt filled the model's context"
+                            );
+                            return Err(Stop::Model);
+                        }
                         finished = true;
                         break;
                     }
@@ -396,7 +432,7 @@ impl Turn {
     }
 
     /// This conversation's user messages and the assistant's earlier replies, newest that fit.
-    async fn history(&self) -> Result<Vec<ModelMessage>, Stop> {
+    async fn history(&self, budget: usize) -> Result<Vec<ModelMessage>, Stop> {
         let rows = repo::list_messages(&self.state.db.reader, self.conversation)
             .await
             .map_err(|err| {
@@ -417,7 +453,6 @@ impl Turn {
                 _ => None,
             })
             .collect();
-        let budget = self.state.chat.limits().num_ctx as usize;
         Ok(history_window(&history, budget)
             .into_iter()
             .map(|message| match message.role {
@@ -448,6 +483,9 @@ impl Turn {
         let mut label = None;
         let mut target = None;
         let content = match &call.arguments {
+            // Only what the model was offered runs: a name outside the list (a DM-only read tool,
+            // a write tool) reads like any unknown tool, whatever the actor could call otherwise.
+            _ if known.is_none() => ToolError::UnknownTool.to_string(),
             Value::Object(arguments) => {
                 let mut arguments: Map<String, Value> = arguments.clone();
                 // A model never steers a call into another view.
@@ -502,12 +540,12 @@ impl Turn {
         Ok(content)
     }
 
-    /// Stores what the turn produced and ends the stream.
-    async fn finish(&mut self, outcome: Result<(), Stop>) {
+    /// Stores what the turn produced and returns the one terminal event to send, if any.
+    async fn finish(&mut self, outcome: Result<(), Stop>) -> Option<ChatEvent> {
         // Whoever lost their access gets nothing more: no rows, no last event.
         if outcome == Err(Stop::Revoked) || self.still_allowed().await == Err(Stop::Revoked) {
             self.emitter.hang_up();
-            return;
+            return None;
         }
         let status = if outcome.is_ok() {
             MessageStatus::Complete
@@ -515,7 +553,7 @@ impl Turn {
             MessageStatus::Interrupted
         };
         let stored = self.store(status).await;
-        let terminal = match (outcome, stored) {
+        match (outcome, stored) {
             (Ok(()), Ok(Some(row))) => match row.record() {
                 Ok(record) => {
                     let message = project_message(&self.grant, &record, |_, _| false);
@@ -545,8 +583,7 @@ impl Turn {
             (Err(Stop::Internal | Stop::Revoked), _) => {
                 Some(self.error_event(&ApiError::internal("chat turn")))
             }
-        };
-        self.emitter.send_last(terminal).await;
+        }
     }
 
     fn error_event(&self, err: &ApiError) -> ChatEvent {

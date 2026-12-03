@@ -31,7 +31,8 @@ Update: in-app
   not in the JSON export, and a DM's are deleted when they are demoted. It needs an Ollama server
   (0.8.0 or later): set `OLLAMA_URL` (and `ASSISTANT_MODEL`, default `qwen2.5:14b-instruct-q4_K_M`);
   without it the Assistant is hidden. Questions queue for one GPU, one answer at a time per person.
-  The README's "AI assistant" has the steps.
+  The README's "AI assistant" has the steps. An install that updated from the app needs the new
+  `docker-compose.yml` (or the variables in an override file) before `OLLAMA_URL` reaches the container.
 - DM agents with the publish scope can show or hide content: `set_audience` changes who can see a
   page, a section or field, a secret block, a relation, a map, a floor or overlay, a pin group, pins
   or areas, naming players by name. MCP clients ask the DM to confirm before it runs. Nothing becomes

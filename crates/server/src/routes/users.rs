@@ -171,6 +171,8 @@ pub async fn deactivate_user(
     let user = find_user(&mut tx, id).await?;
     tx.commit().await?;
     state.chat.in_flight().cancel_owner(id);
+    // A DM answering as this player stops reading as them.
+    state.chat.in_flight().cancel_viewing(id);
     admin_reply(&auth, &user)
 }
 
@@ -229,6 +231,9 @@ pub async fn promote_user(
     }
     let user = find_user(&mut tx, id).await?;
     tx.commit().await?;
+    // An answer started as a player reads as that player no more, and nobody reads as them now.
+    state.chat.in_flight().cancel_owner(id);
+    state.chat.in_flight().cancel_viewing(id);
     admin_reply(&auth, &user)
 }
 

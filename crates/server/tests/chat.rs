@@ -565,6 +565,63 @@ async fn the_model_is_offered_exactly_the_read_tools_and_write_calls_do_nothing(
 }
 
 #[tokio::test]
+async fn a_tool_the_model_was_not_offered_never_runs_whoever_asks() {
+    let w = wiki(says("x")).await;
+    let vault = w.vault;
+    // Every registry tool outside the offered list: DM-only reads, write tools, and more.
+    let tried: Vec<&'static str> = loreforge_server::agent::tool_defs()
+        .iter()
+        .map(|tool| tool.name)
+        .filter(|name| !READ_TOOLS.contains(name))
+        .collect();
+    assert!(
+        tried.contains(&"list_revisions"),
+        "the registry no longer has a DM-only read tool to try"
+    );
+    let calls = tried.clone();
+    let model = Arc::new(ScriptedModel::new(move |_, round| match round {
+        0 => calls
+            .iter()
+            .map(|name| {
+                Beat::call(
+                    *name,
+                    json!({"pageId": vault, "universeId": Uuid::now_v7(), "title": "Evil"}),
+                )
+            })
+            .collect(),
+        _ => vec![Beat::text("Done.")],
+    }));
+    w.app().state.chat.use_provider(model.clone());
+    w.app().state.chat.set_limits(ChatLimits {
+        max_tool_calls: 64,
+        ..ChatLimits::default()
+    });
+    let before = wiki_rows(w.app()).await;
+    for (who, view) in [
+        (w.a().clone(), None),
+        (w.b().clone(), None),
+        (w.dm().clone(), None),
+        (w.dm().clone(), Some(w.a().id)),
+    ] {
+        let first = model.requests().len();
+        let conversation = w.app().new_conversation(&who, view).await;
+        let events = w.app().say(&who, view, conversation, "try everything").await;
+        assert!(events.iter().any(|e| e.is("done")), "{:?}", names(&events));
+        let requests = model.requests();
+        let results = tool_results(&requests[first + 1]);
+        assert_eq!(results.len(), tried.len());
+        assert!(
+            results.iter().all(|text| text == "Unknown tool."),
+            "a tool outside the offered list answered: {results:?}"
+        );
+        for step in events.iter().filter(|e| e.is("step")) {
+            assert_eq!(step.data["step"], json!({"tool": "unknown"}));
+        }
+    }
+    assert_eq!(before, wiki_rows(w.app()).await);
+}
+
+#[tokio::test]
 async fn the_tool_call_cap_ends_the_tools_and_forces_an_answer() {
     let w = wiki(says("x")).await;
     // Many rounds, one call each.
@@ -1656,5 +1713,213 @@ async fn creating_conversations_keeps_the_list_whole_and_drops_the_oldest() {
     assert!(
         !ids.contains(&oldest.unwrap().to_string().as_str()),
         "the oldest stays"
+    );
+}
+
+// ---- second review: slots, shutdown, eviction, role changes ---------------------------------------
+
+#[tokio::test]
+async fn the_slot_is_free_once_the_answer_is_stored_even_if_the_client_stopped_reading() {
+    let w = wiki(says("x")).await;
+    // Exactly as many events as the stream's buffer holds, so only the last one has to wait.
+    w.app()
+        .state
+        .chat
+        .use_provider(Arc::new(ScriptedModel::new(|_, _| {
+            (0..32).map(|i| Beat::text(format!("w{i} "))).collect()
+        })));
+    let conversation = w.app().new_conversation(w.a(), None).await;
+    // Never read: the response body is held, not polled.
+    let response = w.app().send_chat(w.a(), None, conversation, "go").await;
+    eventually("the answer is stored", || async {
+        messages_of(w.app(), conversation).await.len() == 2
+    })
+    .await;
+    eventually("the slot is free while the last event waits", || async {
+        !w.app().state.chat.in_flight().is_running(w.a().id, conversation)
+    })
+    .await;
+    assert_eq!(
+        body_json(w.app().chat_get(w.a(), None, conversation).await).await["answering"],
+        false
+    );
+    drop(response);
+}
+
+#[tokio::test]
+async fn a_turn_whose_client_left_stores_its_answer_before_the_shutdown_ends() {
+    let w = wiki(says("x")).await;
+    w.app()
+        .state
+        .chat
+        .use_provider(Arc::new(holds("slow", Arc::new(Notify::new()))));
+    let conversation = w.app().new_conversation(w.a(), None).await;
+    let mut reader = EventReader::new(w.app().send_chat(w.a(), None, conversation, "slow").await);
+    assert_eq!(reader.next().await.unwrap().name, "delta");
+    drop(reader);
+    w.app().state.shutdown.cancel();
+    w.app().state.chat.finish_turns(Duration::from_secs(5)).await;
+    // No waiting: what the server does next is close the database.
+    let rows = messages_of(w.app(), conversation).await;
+    assert_eq!(rows.len(), 2, "{rows:?}");
+    assert_eq!(rows[1].1, "interrupted");
+}
+
+#[tokio::test]
+async fn making_room_for_a_conversation_stops_the_answer_running_in_the_one_that_goes() {
+    let w = wiki(says("x")).await;
+    w.app()
+        .state
+        .chat
+        .use_provider(Arc::new(holds("slow", Arc::new(Notify::new()))));
+    let running = w.app().new_conversation(w.a(), None).await;
+    let mut reader = EventReader::new(w.app().send_chat(w.a(), None, running, "slow").await);
+    assert_eq!(reader.next().await.unwrap().name, "delta");
+    // The rest of a full list is newer than the running one.
+    let cap = loreforge_server::repo::chat::MAX_CONVERSATIONS;
+    let mut tx = w.app().db.write().await.unwrap();
+    for i in 0..cap - 1 {
+        loreforge_server::repo::chat::insert_conversation(
+            &mut tx,
+            Uuid::now_v7(),
+            w.a().id,
+            None,
+            9_000_000_000_000 + i,
+        )
+        .await
+        .unwrap();
+    }
+    tx.commit().await.unwrap();
+    w.app().new_conversation(w.a(), None).await;
+    eventually("the person's slot is free", || async {
+        !w.app().state.chat.in_flight().is_running(w.a().id, running)
+    })
+    .await;
+    drop(reader);
+    assert_eq!(
+        w.app().chat_get(w.a(), None, running).await.status(),
+        StatusCode::NOT_FOUND
+    );
+}
+
+#[tokio::test]
+async fn promoting_a_player_or_deactivating_the_one_viewed_stops_their_running_turns() {
+    let w = wiki(says("x")).await;
+    w.app()
+        .state
+        .chat
+        .use_provider(Arc::new(holds("slow", Arc::new(Notify::new()))));
+    let post = |action: &'static str, id: Uuid| {
+        let w = &w;
+        async move {
+            let response = w
+                .app()
+                .call(
+                    Method::POST,
+                    &format!("/api/v1/users/{id}/{action}"),
+                    Some(&w.dm().cookie),
+                    None,
+                )
+                .await;
+            assert_eq!(response.status(), StatusCode::OK, "{action}");
+        }
+    };
+    // A player's own answer, then their promotion.
+    let own = w.app().new_conversation(w.a(), None).await;
+    let mut reader = EventReader::new(w.app().send_chat(w.a(), None, own, "slow").await);
+    assert_eq!(reader.next().await.unwrap().name, "delta");
+    post("promote", w.a().id).await;
+    eventually("the promoted player's turn ends", || async {
+        !w.app().state.chat.in_flight().is_running(w.a().id, own)
+    })
+    .await;
+    drop(reader);
+    // A DM's answer as a player, then that player's deactivation.
+    let viewed = w.app().new_conversation(w.dm(), Some(w.b().id)).await;
+    let mut reader = EventReader::new(w.app().send_chat(w.dm(), Some(w.b().id), viewed, "slow").await);
+    assert_eq!(reader.next().await.unwrap().name, "delta");
+    post("deactivate", w.b().id).await;
+    eventually("the DM's turn as the player ends", || async {
+        !w.app().state.chat.in_flight().is_running(w.dm().id, viewed)
+    })
+    .await;
+    drop(reader);
+}
+
+#[tokio::test]
+async fn a_prompt_that_filled_the_context_is_not_presented_as_a_complete_answer() {
+    let w = wiki(says("x")).await;
+    w.app()
+        .state
+        .chat
+        .use_provider(Arc::new(ScriptedModel::new(|request, _| {
+            if last_user(request) == "full" {
+                vec![Beat::text("Guess."), Beat::Finish { prompt_tokens: 8190 }]
+            } else {
+                vec![Beat::text("Fine."), Beat::Finish { prompt_tokens: 2000 }]
+            }
+        })));
+    let conversation = w.app().new_conversation(w.a(), None).await;
+    let events = w.app().say(w.a(), None, conversation, "full").await;
+    assert_eq!(names(&events), ["delta", "error"]);
+    assert_eq!(events[1].data["error"]["code"], "chat_model_failed");
+    assert_eq!(messages_of(w.app(), conversation).await[1].1, "interrupted");
+    let events = w.app().say(w.a(), None, conversation, "small").await;
+    assert_eq!(names(&events).last(), Some(&"done"));
+}
+
+#[tokio::test]
+async fn the_prompt_budget_counts_the_system_prompt_and_the_tool_schemas() {
+    let w = wiki(says("x")).await;
+    let universe = w.app().get_as("/api/v1/universes", &w.dm().cookie).await;
+    let universe = body_json(universe).await[0]["id"]
+        .as_str()
+        .unwrap()
+        .parse::<Uuid>()
+        .unwrap();
+    let long =
+        w.cw.world
+            .page(
+                universe,
+                "Very long",
+                everyone(),
+                doc(vec![paragraph(&"word ".repeat(4000))]),
+                None,
+            )
+            .await;
+    let model = Arc::new(ScriptedModel::new(move |_, round| match round {
+        0 => (0..6)
+            .map(|_| Beat::call("get_page", json!({"pageId": long})))
+            .collect(),
+        _ => vec![Beat::text("Read.")],
+    }));
+    w.app().state.chat.use_provider(model.clone());
+    w.app().state.chat.set_limits(ChatLimits {
+        max_tool_calls: 8,
+        ..ChatLimits::default()
+    });
+    let conversation = w.app().new_conversation(w.a(), None).await;
+    w.app().say(w.a(), None, conversation, &"q".repeat(1500)).await;
+    let requests = model.requests();
+    let last = requests.last().unwrap();
+    let sent: usize = last
+        .messages
+        .iter()
+        .map(|message| match message {
+            ModelMessage::User(text) | ModelMessage::Tool { content: text, .. } => text.chars().count(),
+            ModelMessage::Assistant { text, .. } => text.chars().count(),
+        })
+        .sum();
+    let fixed: usize = last.system.chars().count()
+        + last
+            .tools
+            .iter()
+            .map(|t| t.name.len() + t.description.len() + t.parameters.to_string().len())
+            .sum::<usize>();
+    let num_ctx = ChatLimits::default().num_ctx as usize;
+    // Three characters a token, three quarters of the context for the prompt.
+    assert!(
+        sent + fixed <= num_ctx * 3 / 4 * 3,
+        "the prompt can overflow the context: {sent} + {fixed} characters"
     );
 }

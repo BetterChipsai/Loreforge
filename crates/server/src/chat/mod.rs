@@ -13,11 +13,13 @@ pub mod queue;
 pub mod turn;
 
 use std::fmt;
+use std::future::Future;
 use std::sync::atomic::{AtomicBool, AtomicU64, Ordering};
 use std::sync::{Arc, Mutex, PoisonError};
 use std::time::Duration;
 
 use tokio::sync::Semaphore;
+use tokio_util::task::TaskTracker;
 
 pub use provider::{ChatProvider, ModelError};
 use queue::{InFlight, Line};
@@ -85,6 +87,8 @@ struct Inner {
     in_flight: Arc<InFlight>,
     /// The turns waiting for a model slot.
     line: Arc<Line>,
+    /// The running turn tasks, so a shutdown can wait for them to store what they have.
+    tasks: TaskTracker,
 }
 
 impl fmt::Debug for Chat {
@@ -117,6 +121,7 @@ impl Chat {
                 limits: Mutex::new(limits),
                 in_flight: Arc::default(),
                 line: Arc::default(),
+                tasks: TaskTracker::new(),
             }),
         }
     }
@@ -150,6 +155,24 @@ impl Chat {
     /// The turns running now.
     pub fn in_flight(&self) -> &Arc<InFlight> {
         &self.inner.in_flight
+    }
+
+    /// Runs a turn as a task the shutdown waits for ([`Chat::finish_turns`]).
+    pub fn spawn_turn(&self, turn: impl Future<Output = ()> + Send + 'static) {
+        self.inner.tasks.spawn(turn);
+    }
+
+    /// Waits up to `patience` for the turns still running to end. Called once the shutdown token
+    /// is cancelled: each turn then stores what it has and ends, even when its client is gone
+    /// and no open connection holds the graceful drain back.
+    pub async fn finish_turns(&self, patience: Duration) {
+        self.inner.tasks.close();
+        if tokio::time::timeout(patience, self.inner.tasks.wait())
+            .await
+            .is_err()
+        {
+            tracing::warn!("chat turns were still running at shutdown");
+        }
     }
 
     /// The line of turns waiting for a model slot.

@@ -176,26 +176,27 @@ pub async fn list_messages(
 
 /// Makes room for one more conversation under this view: the owner's oldest ones beyond what
 /// [`list_conversations`] shows go, with their messages, so nothing stays that the list cannot
-/// reach and nobody can delete.
+/// reach and nobody can delete. The ids that went, so a running answer in one can be cancelled.
 pub async fn make_room_for_conversation(
     conn: &mut SqliteConnection,
     owner: Uuid,
     bound: Option<Uuid>,
-) -> Result<u64, sqlx::Error> {
+) -> Result<Vec<Uuid>, sqlx::Error> {
     let keep = MAX_CONVERSATIONS - 1;
-    let done = sqlx::query!(
+    let gone = sqlx::query!(
         r#"DELETE FROM conversations WHERE user_id = ? AND bound_viewer IS ? AND id NOT IN (
                SELECT id FROM conversations WHERE user_id = ? AND bound_viewer IS ?
-               ORDER BY updated_at DESC, id DESC LIMIT ?)"#,
+               ORDER BY updated_at DESC, id DESC LIMIT ?)
+           RETURNING id AS "id: Uuid""#,
         owner,
         bound,
         owner,
         bound,
         keep
     )
-    .execute(conn)
+    .fetch_all(conn)
     .await?;
-    Ok(done.rows_affected())
+    Ok(gone.into_iter().map(|row| row.id).collect())
 }
 
 pub async fn insert_conversation(
