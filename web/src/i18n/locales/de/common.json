@@ -940,6 +940,7 @@
       "player": "Spieler"
     },
     "scopes": "Was die App darf",
+    "scopesHint": "Die App kann dies als du tun. Jede Änderung steht unter dem Namen der App im Versionsverlauf der Seite, und du kannst die vorherige Version wiederherstellen.",
     "requested": "Von der App angefragt",
     "expiry": "Der Zugriff endet nach {{days}} Tagen ohne Nutzung. Du kannst ihn jederzeit unter Konto, KI-Agenten widerrufen.",
     "approve": "Zulassen",

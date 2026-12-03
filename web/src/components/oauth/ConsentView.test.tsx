@@ -90,6 +90,14 @@ describe('ConsentView', () => {
     expect(write).toBeDisabled()
   })
 
+  it('explains scopes for an app, not for a pasted token', async () => {
+    POST.mockResolvedValueOnce(ok(ready()))
+    renderView()
+    await screen.findAllByRole('checkbox')
+    expect(screen.getByText(/The app can do this as you/)).toBeInTheDocument()
+    expect(screen.queryByText(/keep it secret/)).not.toBeInTheDocument()
+  })
+
   it('shows a player only read', async () => {
     POST.mockResolvedValueOnce(
       ok(

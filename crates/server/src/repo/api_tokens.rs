@@ -165,7 +165,8 @@ pub async fn find_active(
     sqlx::query_as!(
         ActiveToken,
         r#"SELECT t.id AS "id: Uuid", t.user_id AS "user_id: Uuid", u.username AS "username!",
-                  u.display_name AS "display_name!", u.role AS "role!", t.scopes, t.tool_set,
+                  u.display_name AS "display_name!", u.role AS "role!",
+                  COALESCE(t.access_scopes, t.scopes) AS "scopes!: String", t.tool_set,
                   t.last_used_at, t.client_id AS "client_id: Uuid", t.resource
            FROM api_tokens t JOIN users u ON u.id = t.user_id
            WHERE t.token_hash = ? AND t.expires_at > ? AND u.active = 1"#,
@@ -186,7 +187,7 @@ pub async fn find_live_by_id(
 ) -> Result<Option<LiveToken>, sqlx::Error> {
     sqlx::query_as!(
         LiveToken,
-        r#"SELECT t.name, u.role AS "role!", t.scopes
+        r#"SELECT t.name, u.role AS "role!", COALESCE(t.access_scopes, t.scopes) AS "scopes!: String"
            FROM api_tokens t JOIN users u ON u.id = t.user_id
            WHERE t.id = ? AND t.expires_at > ? AND u.active = 1"#,
         id,

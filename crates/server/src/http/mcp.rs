@@ -147,8 +147,9 @@ fn bearer(request: &Request) -> Option<&str> {
     scheme.eq_ignore_ascii_case("bearer").then_some(secret.trim())
 }
 
-/// Switch off: 404. No token, a malformed, unknown, expired or deactivated one: the same 401 for
-/// each, and each failure counts against the caller's address (in a bucket apart from sign-in's). Otherwise the token's owner, with
+/// Switch off: 404. No token, a malformed, unknown, expired or deactivated one: a 401 for each (with
+/// OAuth on the challenge differs only by `error="invalid_token"`, present when a bearer was
+/// presented), and each failure counts against the caller's address (in a bucket apart from sign-in's). Otherwise the token's owner, with
 /// their role as it is now, is handed to the tools as an [`AgentActor`].
 async fn authenticate(
     State(state): State<AppState>,

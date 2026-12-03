@@ -13,6 +13,9 @@ CREATE INDEX oauth_clients_by_age ON oauth_clients (last_used_at, created_at);
 ALTER TABLE api_tokens ADD COLUMN client_id BLOB REFERENCES oauth_clients (id) ON DELETE CASCADE;
 ALTER TABLE api_tokens ADD COLUMN resource TEXT;
 ALTER TABLE api_tokens ADD COLUMN grant_expires_at INTEGER;
+-- What the current access token may do when a refresh narrowed it; scopes keeps what the person
+-- granted. NULL = same as scopes.
+ALTER TABLE api_tokens ADD COLUMN access_scopes TEXT CHECK (access_scopes IS NULL OR json_valid(access_scopes));
 CREATE INDEX api_tokens_by_client ON api_tokens (client_id) WHERE client_id IS NOT NULL;
 
 CREATE TABLE oauth_codes (

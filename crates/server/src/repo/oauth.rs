@@ -7,7 +7,7 @@ use uuid::Uuid;
 
 /// Registered clients, all together.
 pub const MAX_OAUTH_CLIENTS: i64 = 1000;
-/// Grants one person may hold; the oldest is evicted when a new one would be the 21st.
+/// Grants one person may hold; the consent screen refuses a new one at this count.
 pub const MAX_OAUTH_GRANTS_PER_USER: i64 = 20;
 /// Retired refresh tokens kept per grant, for reuse detection.
 pub const RETIRED_REFRESH_KEPT: i64 = 5;
@@ -219,16 +219,17 @@ pub async fn set_code_grant(
     Ok(())
 }
 
-/// Removes a person's codes that expired or were used.
+/// Removes a person's codes that expired before `cutoff`. Used codes stay until then, so a replay
+/// of one still revokes its grant (RFC 6749 4.1.2).
 pub async fn delete_stale_codes_for_user(
     conn: &mut SqliteConnection,
     user_id: Uuid,
-    now: i64,
+    cutoff: i64,
 ) -> Result<u64, sqlx::Error> {
     let result = sqlx::query!(
-        r#"DELETE FROM oauth_codes WHERE user_id = ? AND (expires_at <= ? OR used_at IS NOT NULL)"#,
+        r#"DELETE FROM oauth_codes WHERE user_id = ? AND expires_at <= ?"#,
         user_id,
-        now
+        cutoff
     )
     .execute(conn)
     .await?;
@@ -308,22 +309,6 @@ pub async fn delete_grants_of_client_for_user(
     .execute(conn)
     .await?;
     Ok(result.rows_affected())
-}
-
-/// Removes a person's least recently used grant. False when they have none.
-pub async fn delete_oldest_grant_for_user(
-    conn: &mut SqliteConnection,
-    user_id: Uuid,
-) -> Result<bool, sqlx::Error> {
-    let result = sqlx::query!(
-        r#"DELETE FROM api_tokens WHERE id = (
-               SELECT id FROM api_tokens WHERE user_id = ? AND client_id IS NOT NULL
-               ORDER BY COALESCE(last_used_at, created_at), created_at, id LIMIT 1)"#,
-        user_id
-    )
-    .execute(conn)
-    .await?;
-    Ok(result.rows_affected() > 0)
 }
 
 pub async fn delete_grant(conn: &mut SqliteConnection, id: Uuid) -> Result<(), sqlx::Error> {
@@ -425,7 +410,8 @@ pub async fn prune_retired_refresh(conn: &mut SqliteConnection, grant_id: Uuid) 
     Ok(())
 }
 
-/// Puts a new access token into a grant, extends it and sets its scopes (a refresh).
+/// Puts a new access token into a grant, extends it and sets that token's scopes (a refresh); the
+/// grant's own `scopes` stay as granted.
 pub async fn rotate_grant(
     conn: &mut SqliteConnection,
     grant_id: Uuid,
@@ -437,7 +423,7 @@ pub async fn rotate_grant(
     let access_hash = access_hash.as_slice();
     sqlx::query!(
         r#"UPDATE api_tokens
-           SET token_hash = ?, scopes = ?, expires_at = ?, grant_expires_at = ?
+           SET token_hash = ?, access_scopes = ?, expires_at = ?, grant_expires_at = ?
            WHERE id = ? AND client_id IS NOT NULL"#,
         access_hash,
         scopes,

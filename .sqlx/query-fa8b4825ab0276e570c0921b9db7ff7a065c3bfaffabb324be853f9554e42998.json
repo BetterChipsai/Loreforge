@@ -1,6 +1,6 @@
 {
   "db_name": "SQLite",
-  "query": "SELECT t.name, u.role AS \"role!\", t.scopes\n           FROM api_tokens t JOIN users u ON u.id = t.user_id\n           WHERE t.id = ? AND t.expires_at > ? AND u.active = 1",
+  "query": "SELECT t.name, u.role AS \"role!\", COALESCE(t.access_scopes, t.scopes) AS \"scopes!: String\"\n           FROM api_tokens t JOIN users u ON u.id = t.user_id\n           WHERE t.id = ? AND t.expires_at > ? AND u.active = 1",
   "describe": {
     "columns": [
       {
@@ -26,15 +26,10 @@
         }
       },
       {
-        "name": "scopes",
+        "name": "scopes!: String",
         "ordinal": 2,
         "type_info": "Text",
-        "origin": {
-          "Table": {
-            "table": "api_tokens",
-            "name": "scopes"
-          }
-        }
+        "origin": "Expression"
       }
     ],
     "parameters": {
@@ -46,5 +41,5 @@
       false
     ]
   },
-  "hash": "8a0d4b9167b49d9cb065422d174eddf1ede32b738b1ad2c0e69c104a1e07fb1f"
+  "hash": "fa8b4825ab0276e570c0921b9db7ff7a065c3bfaffabb324be853f9554e42998"
 }

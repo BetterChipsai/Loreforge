@@ -408,9 +408,6 @@ fn server_result(joined: Result<std::io::Result<()>, tokio::task::JoinError>) ->
     }
 }
 
-/// The credential rate limits. Builds with the `dev-tools` feature (dev and end-to-end tests, never
-/// the release image) can relax them with `LOREFORGE_DEV_RELAXED_RATE_LIMITS=1`, because every
-/// browser in an e2e run shares one address.
 /// OAuth housekeeping (ADR-151): grants past their refresh horizon, old codes, clients nobody ever
 /// got a token for in 30 days, and clients without a grant that nobody used in 90 days.
 pub async fn purge_oauth(conn: &mut sqlx::SqliteConnection, now: i64) {
@@ -421,7 +418,7 @@ pub async fn purge_oauth(conn: &mut sqlx::SqliteConnection, now: i64) {
         Ok(_) => {}
         Err(err) => tracing::warn!(error = %err, "could not remove expired OAuth grants"),
     }
-    match oauth::delete_codes_expired_before(conn, now - 10 * 60_000).await {
+    match oauth::delete_codes_expired_before(conn, now - crate::services::oauth::CODE_RETAIN_MS).await {
         Ok(removed) if removed > 0 => tracing::debug!(removed, "old OAuth codes removed"),
         Ok(_) => {}
         Err(err) => tracing::warn!(error = %err, "could not remove old OAuth codes"),
@@ -438,6 +435,9 @@ pub async fn purge_oauth(conn: &mut sqlx::SqliteConnection, now: i64) {
     }
 }
 
+/// The credential rate limits. Builds with the `dev-tools` feature (dev and end-to-end tests, never
+/// the release image) can relax them with `LOREFORGE_DEV_RELAXED_RATE_LIMITS=1`, because every
+/// browser in an e2e run shares one address.
 fn rate_limits() -> RateLimitConfig {
     #[cfg(feature = "dev-tools")]
     if std::env::var_os("LOREFORGE_DEV_RELAXED_RATE_LIMITS").is_some_and(|value| value == "1") {

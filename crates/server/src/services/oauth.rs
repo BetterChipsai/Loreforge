@@ -29,6 +29,8 @@ use crate::services::accounts::begin_account_write_with_role;
 
 /// An authorization code works for a minute, once.
 pub const CODE_TTL_MS: i64 = 60_000;
+/// Used codes stay this long past expiry so a replay still revokes the grant it minted.
+pub const CODE_RETAIN_MS: i64 = 10 * 60_000;
 /// An access token works for an hour.
 pub const ACCESS_TOKEN_TTL_MS: i64 = HOUR_MS;
 /// A grant lasts 90 days from its last refresh.
@@ -479,7 +481,7 @@ pub async fn approve(
         return Err(grant_limit_error());
     }
     let token = Token::generate();
-    oauth::delete_stale_codes_for_user(&mut tx, auth.user_id, now).await?;
+    oauth::delete_stale_codes_for_user(&mut tx, auth.user_id, now - CODE_RETAIN_MS).await?;
     oauth::insert_code(
         &mut tx,
         &token.hash(),
@@ -737,6 +739,10 @@ pub async fn refresh(state: &AppState, request: RefreshRequest<'_>) -> Result<Is
         return Err(TokenError::InvalidGrant);
     }
     check_resource(state, request.resource)?;
+    // A changed PUBLIC_URL strands the grant: /mcp would refuse every token it gets.
+    if row.resource != state.config.mcp_resource() {
+        return Err(TokenError::InvalidGrant);
+    }
     if !row.owner_active
         || !state.config.oauth_transport_ok()
         || !modules::agent_access_enabled(&mut *tx).await?

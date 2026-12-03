@@ -1756,19 +1756,19 @@ async fn an_access_token_lasts_an_hour_and_a_refresh_restores_it() {
 #[tokio::test]
 async fn a_refresh_may_narrow_the_scope_but_never_widen_it() {
     let w = world().await;
-    let (first, client) = oa::connect(&w.app, &w.dm, &["publish"]).await;
-    assert_eq!(first["scope"], "read write publish");
+    let (first, client) = oa::connect(&w.app, &w.dm, &["write"]).await;
+    assert_eq!(first["scope"], "read write");
     let (status, narrowed) = oa::refresh(
         &w.app,
         &client,
         first["refresh_token"].as_str().unwrap(),
-        Some("read write"),
+        Some("read"),
     )
     .await;
     assert_eq!(status, StatusCode::OK);
-    assert_eq!(narrowed["scope"], "read write");
+    assert_eq!(narrowed["scope"], "read");
     let refresh = narrowed["refresh_token"].as_str().unwrap();
-    // Widening back is refused (without costing the token), and unknown scopes too.
+    // Widening past the grant is refused (without costing the token), and unknown scopes too.
     for scope in ["publish", "read publish", "admin"] {
         let (status, body) = oa::refresh(&w.app, &client, refresh, Some(scope)).await;
         assert_eq!(
@@ -1777,9 +1777,68 @@ async fn a_refresh_may_narrow_the_scope_but_never_widen_it() {
             "{scope}"
         );
     }
+    // The narrowing was for that one access token: the grant keeps what the person granted.
     let (status, same) = oa::refresh(&w.app, &client, refresh, None).await;
     assert_eq!(status, StatusCode::OK);
     assert_eq!(same["scope"], "read write");
+}
+
+#[tokio::test]
+async fn a_narrowed_access_token_is_narrow_but_the_grant_keeps_its_scopes() {
+    let w = world().await;
+    let (first, client) = oa::connect(&w.app, &w.dm, &["publish"]).await;
+    let (_, narrowed) = oa::refresh(
+        &w.app,
+        &client,
+        first["refresh_token"].as_str().unwrap(),
+        Some("read"),
+    )
+    .await;
+    assert_eq!(narrowed["scope"], "read");
+    assert_eq!(
+        oa::count(
+            &w.app,
+            "SELECT COUNT(*) FROM api_tokens WHERE client_id IS NOT NULL AND scopes LIKE '%publish%'"
+        )
+        .await,
+        1
+    );
+}
+
+#[tokio::test]
+async fn a_refresh_after_the_public_url_changed_is_an_invalid_grant() {
+    let w = world().await;
+    let (first, client) = oa::connect(&w.app, &w.a, &["read"]).await;
+    oa::exec(
+        &w.app,
+        "UPDATE api_tokens SET resource = 'https://old.example.test/mcp' WHERE client_id IS NOT NULL",
+    )
+    .await;
+    let (status, body) = oa::refresh(&w.app, &client, first["refresh_token"].as_str().unwrap(), None).await;
+    assert_eq!(
+        (status, body["error"].as_str()),
+        (StatusCode::BAD_REQUEST, Some("invalid_grant"))
+    );
+}
+
+#[tokio::test]
+async fn a_replay_still_revokes_after_the_person_approves_another_app() {
+    let w = world().await;
+    let (code, client, pkce) = consent(&w, &w.a, &["read"]).await;
+    let (status, first) = oa::exchange(&w.app, &client, &code, &pkce.verifier, REDIRECT, None).await;
+    assert_eq!(status, StatusCode::OK);
+    let access = first["access_token"].as_str().unwrap().to_owned();
+    // Another approval by the same person must not erase the used code.
+    let _ = consent(&w, &w.a, &["read"]).await;
+    let (status, body) = oa::exchange(&w.app, &client, &code, &pkce.verifier, REDIRECT, None).await;
+    assert_eq!(
+        (status, body["error"].as_str()),
+        (StatusCode::BAD_REQUEST, Some("invalid_grant"))
+    );
+    assert_eq!(
+        oa::mcp_status(&w.app, Some(&access)).await,
+        StatusCode::UNAUTHORIZED
+    );
 }
 
 #[tokio::test]

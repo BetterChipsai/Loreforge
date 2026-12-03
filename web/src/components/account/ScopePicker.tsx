@@ -15,6 +15,7 @@ export function ScopePicker({
   value,
   onChange,
   requested = [],
+  hint,
 }: {
   legend: string
   isDm: boolean
@@ -22,6 +23,8 @@ export function ScopePicker({
   onChange: (next: AgentWriteScope[]) => void
   /** Scopes an app asked for: tagged, but never ticked for the person. */
   requested?: readonly string[]
+  /** Replaces the DM's hint under the boxes. */
+  hint?: string
 }) {
   const { t } = useTranslation()
   return (
@@ -59,7 +62,7 @@ export function ScopePicker({
             )
           })
         : null}
-      {isDm ? <p className="text-sm text-muted">{t('account.agents.scopesHint')}</p> : null}
+      {isDm ? <p className="text-sm text-muted">{hint ?? t('account.agents.scopesHint')}</p> : null}
     </fieldset>
   )
 }

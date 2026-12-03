@@ -171,6 +171,7 @@ function Ready({ query, ready }: { query: string; ready: ConsentReady }) {
           value={extra}
           onChange={setExtra}
           requested={ready.requestedScopes}
+          hint={t('oauth.scopesHint')}
         />
       </div>
 
