@@ -174,7 +174,7 @@ An independent review of everything the AI agent work added: the `/mcp` endpoint
 
   A DM attacking their own instance was out of scope.
 - **Verification.** Every finding went to independent skeptics who tried to refute it from the code: two for critical and major findings, one for minor ones. A finding counted only if they couldn't refute it.
-- **Fixes.** Every confirmed finding was fixed with a regression test, and the test was seen failing without its fix. A check pass after the first round found two fixes that stopped short (S4 and S15), and they were fixed again.
+- **Fixes.** Every fix has a regression test, and each test was seen failing without its fix, except where the table says "not seen failing". A check pass after the first round found two fixes that stopped short (S4 and S15), and they were fixed again.
 
 ## Result
 
