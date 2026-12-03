@@ -321,6 +321,10 @@ const NOT_HIDEABLE: &[(&str, &str)] = &[
     ("AgentTokenView.id", ACCOUNT),
     ("AgentTokenView.scopes", ENUM),
     ("AgentTokenView.toolSet", ENUM),
+    ("AgentTokenView.kind", ENUM),
+    // The host an OAuth app the owner approved returns to (ADR-151): from the app's registration,
+    // shown only to the token's owner and, in Admin → Modules, to DMs.
+    ("AgentTokenView.redirectHost", ACCOUNT),
     ("AgentTokenView.createdAt", ACCOUNT),
     ("AgentTokenView.expiresAt", ACCOUNT),
     ("AgentTokenView.lastUsedAt", ACCOUNT),

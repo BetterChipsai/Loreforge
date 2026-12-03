@@ -927,10 +927,15 @@ async fn mcp_answers_never_carry_the_raw_time_of_a_hidden_edit() {
 
     let dm_times = ["2033-05-18t03:33", "2000000000"];
     let a_times = ["2036-07-18t13:20", "2100000000"];
+    // Tokens expire by the server clock (ADR-151), so the fixture's tokens, minted years
+    // before these edits, no longer work: mint fresh ones at the edits' time.
+    let dm_token = common::mcp::mint(&world.app, &world.dm, "full").await;
+    let a_token = common::mcp::mint(&world.app, &world.a, "full").await;
+    let b_token = common::mcp::mint(&world.app, &world.b, "full").await;
     // Positive control: a DM's agent does see the raw time of the DM-only page.
     let dm = fixture
         .mcp_transcripts(
-            Some(&fixture.agent_tokens.dm),
+            Some(&dm_token),
             &requests
                 .iter()
                 .filter(|call| {
@@ -945,11 +950,17 @@ async fn mcp_answers_never_carry_the_raw_time_of_a_hidden_edit() {
         joined.contains(dm_times[0]),
         "the DM's agent can't see the edit time"
     );
-    for (token, hidden) in [
-        (&fixture.agent_tokens.a, dm_times.to_vec()),
-        (&fixture.agent_tokens.b, [dm_times, a_times].concat()),
+    for (token, hidden, visible) in [
+        (&a_token, dm_times.to_vec(), "rewritten for a"),
+        (&b_token, [dm_times, a_times].concat(), "market square"),
     ] {
-        for (label, text) in fixture.mcp_transcripts(Some(token), &requests).await {
+        let transcripts = fixture.mcp_transcripts(Some(token), &requests).await;
+        // Positive control: the player's agent is signed in and reads what they may see.
+        assert!(
+            transcripts.values().any(|text| text.contains(visible)),
+            "a player's agent can't read {visible:?}"
+        );
+        for (label, text) in transcripts {
             for time in &hidden {
                 assert!(
                     !text.contains(time),
