@@ -1830,26 +1830,142 @@ async fn the_session_actor_is_rechecked_on_every_write_and_never_trusts_the_toke
     assert_eq!(err, agent::ToolError::UnknownTool);
 }
 
+const HIDDEN_TITLE: &str = "zqhiddentitlezq";
+const NEW_TEXT: &str = "zqnewtextzq";
+
+/// Everything a player can read that could carry the DM's cards or writes, as one lowercase text:
+/// the player's own chats (list, one, a fresh streamed answer), search, the page tree and list,
+/// the feed, the pages themselves with their backlinks, the trash and the chat status.
+async fn what_player_a_reads(w: &Wiki, hidden_page: Uuid, dm_conversation: Uuid) -> String {
+    let player = w.app().new_conversation(w.a(), None).await;
+    let events = w.app().say(w.a(), None, player, "anything new?").await;
+    assert!(!events.iter().any(|e| e.is("confirm")));
+    let mut seen = events.iter().map(|e| e.raw.to_lowercase()).collect::<String>();
+    let universe = w.universe;
+    let mut uris = vec![
+        "/api/v1/chat/conversations".to_owned(),
+        format!("/api/v1/chat/conversations/{player}"),
+        "/api/v1/chat/status".to_owned(),
+        "/api/v1/home".to_owned(),
+        "/api/v1/universes".to_owned(),
+        format!("/api/v1/universes/{universe}/tree"),
+        format!("/api/v1/universes/{universe}/pages"),
+        format!("/api/v1/pages/{}", w.goose),
+        format!("/api/v1/pages/{}/revisions", w.goose),
+        "/api/v1/trash".to_owned(),
+    ];
+    for query in [HIDDEN_TITLE, NEW_TEXT, "vault", "goose"] {
+        uris.push(format!("/api/v1/search?mode=full&q={query}"));
+        uris.push(format!("/api/v1/search?q={query}"));
+    }
+    for uri in uris {
+        let response = w.app().get_as(&uri, &w.a().cookie).await;
+        seen.push_str(&String::from_utf8_lossy(&common::body_bytes(response).await).to_lowercase());
+        seen.push('\n');
+    }
+    // The hidden page, and the DM's conversation, are not there for a player: 404 both ways.
+    let response = w
+        .app()
+        .get_as(&format!("/api/v1/pages/{hidden_page}"), &w.a().cookie)
+        .await;
+    assert_eq!(response.status(), StatusCode::NOT_FOUND);
+    let response = w.app().chat_get(w.a(), None, dm_conversation).await;
+    assert_eq!(response.status(), StatusCode::NOT_FOUND);
+    let response = w.app().send_chat(w.a(), None, dm_conversation, "hello").await;
+    assert_eq!(response.status(), StatusCode::NOT_FOUND);
+    seen
+}
+
 #[tokio::test]
 async fn nothing_of_a_dms_cards_or_writes_reaches_a_player() {
     let w = wiki().await;
     let conversation = w.conversation().await;
-    let call = edit_goose(&w, "zqsentinelzq").await;
-    let create = (
-        "create_page",
-        json!({"universeId": w.universe, "kind": "generic", "title": "zqsecretpagezq"}),
+    // A DM-only page whose title is a sentinel (the audience card names it), and an edit of a live
+    // page whose new text is a sentinel (the stored call holds it, the card never says it).
+    let hidden =
+        w.cw.world
+            .page(
+                w.universe,
+                HIDDEN_TITLE,
+                dm_only(),
+                doc(vec![paragraph("quiet")]),
+                None,
+            )
+            .await;
+    let show = (
+        "set_audience",
+        json!({"target": "page", "pageId": hidden, "version": w.version(hidden).await,
+               "audience": {"kind": "allPlayers"}}),
     );
-    let events = w.ask(conversation, vec![call, create]).await;
-    assert_eq!(card_ids(&events).len(), 1);
-    let sentinels = ["zqsentinelzq", "zqsecretpagezq"];
+    let edit = (
+        "update_page",
+        json!({"pageId": w.goose, "version": w.version(w.goose).await, "body": format!("## Overview\n\n{NEW_TEXT}")}),
+    );
+    let before = wiki_state(w.app()).await;
+    let events = w.ask(conversation, vec![show, edit]).await;
+    let ids = card_ids(&events);
+    assert_eq!(ids.len(), 2, "{:?}", names(&events));
+    assert_eq!(wiki_state(w.app()).await, before, "a card changes nothing");
 
-    // The player's own chat: no write tool, no card, none of the text.
-    let player = w.app().new_conversation(w.a(), None).await;
-    let before = w.cw.model.requests().len();
-    let events = w.app().say(w.a(), None, player, "anything new?").await;
-    assert!(!events.iter().any(|e| e.is("confirm")));
-    for request in &w.cw.model.requests()[before..] {
-        assert_eq!(request.system, SYSTEM_PROMPT);
+    // The sentinels are really in the DM's cards, or the check below proves nothing.
+    let dm_view = w
+        .app()
+        .transcript(w.dm(), None, conversation)
+        .await
+        .to_string()
+        .to_lowercase();
+    assert!(
+        dm_view.contains(HIDDEN_TITLE),
+        "the audience card names the page: {dm_view}"
+    );
+    let stored: Vec<String> = sqlx::query_scalar("SELECT content_json FROM messages WHERE role = 'action'")
+        .fetch_all(&w.app().db.reader)
+        .await
+        .unwrap();
+    assert!(
+        stored.iter().any(|json| json.contains(NEW_TEXT)),
+        "the stored call holds the new text"
+    );
+    let dm_pages = common::body_bytes(
+        w.app()
+            .get_as(&format!("/api/v1/universes/{}/tree", w.universe), &w.dm().cookie)
+            .await,
+    )
+    .await;
+    assert!(
+        String::from_utf8_lossy(&dm_pages).contains(HIDDEN_TITLE),
+        "the DM's own tree shows it"
+    );
+
+    let sentinels = [HIDDEN_TITLE, NEW_TEXT];
+    let seen = what_player_a_reads(&w, hidden, conversation).await;
+    for sentinel in sentinels {
+        assert!(
+            !seen.contains(sentinel),
+            "{sentinel} reached a player with the cards pending"
+        );
+    }
+
+    // Decline both: still nothing, and nothing changed.
+    for id in ids {
+        let response = w.app().chat_decline(w.dm(), None, conversation, id).await;
+        assert_eq!(response.status(), StatusCode::OK);
+    }
+    assert_eq!(wiki_state(w.app()).await, before);
+    let seen = what_player_a_reads(&w, hidden, conversation).await;
+    for sentinel in sentinels {
+        assert!(
+            !seen.contains(sentinel),
+            "{sentinel} reached a player after Decline"
+        );
+    }
+    // The DM viewing as the player sees neither the DM's conversation nor its cards.
+    let response = w.app().chat_get(w.dm(), Some(w.a().id), conversation).await;
+    assert_eq!(response.status(), StatusCode::NOT_FOUND);
+    let listed = body_json(w.app().chat_list(w.dm(), Some(w.a().id)).await).await;
+    assert_eq!(listed["items"].as_array().unwrap().len(), 0);
+    // The player's chat never offered a write tool.
+    for request in w.cw.model.requests().iter().filter(|r| r.system == SYSTEM_PROMPT) {
         assert!(
             request
                 .tools
@@ -1857,27 +1973,6 @@ async fn nothing_of_a_dms_cards_or_writes_reaches_a_player() {
                 .all(|t| !t.name.contains("update") && t.name != "set_audience")
         );
     }
-    let mut seen = String::new();
-    for uri in [
-        "/api/v1/chat/conversations".to_owned(),
-        format!("/api/v1/chat/conversations/{player}"),
-        format!("/api/v1/chat/conversations/{conversation}"),
-        "/api/v1/home".to_owned(),
-        "/api/v1/search?mode=full&q=zqsentinelzq".to_owned(),
-        "/api/v1/search?mode=full&q=zqsecretpagezq".to_owned(),
-        format!("/api/v1/pages/{}", w.goose),
-    ] {
-        let response = w.app().get_as(&uri, &w.a().cookie).await;
-        seen.push_str(&String::from_utf8_lossy(&common::body_bytes(response).await).to_lowercase());
-    }
-    for sentinel in sentinels {
-        assert!(!seen.contains(sentinel), "{sentinel} reached a player");
-    }
-    // The DM viewing as the player sees neither the DM's conversation nor its cards.
-    let response = w.app().chat_get(w.dm(), Some(w.a().id), conversation).await;
-    assert_eq!(response.status(), StatusCode::NOT_FOUND);
-    let listed = body_json(w.app().chat_list(w.dm(), Some(w.a().id)).await).await;
-    assert_eq!(listed["items"].as_array().unwrap().len(), 0);
 }
 
 #[tokio::test]
