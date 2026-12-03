@@ -2668,6 +2668,49 @@ async fn set_sheet_fields_changes_values_and_never_audiences() {
     assert!(result.is_error);
 }
 
+/// A slot that already had a value, with an audience the DM widened, is pinned to the DM when an
+/// agent overwrites it on a page players can't read yet: revealing the page later shows nothing
+/// the agent wrote (S4).
+#[tokio::test]
+async fn an_overwritten_sheet_slot_is_pinned_to_the_dm_so_a_later_reveal_hides_it() {
+    let w = McpWorld::new().await;
+    let universe = w.world.universe("Faerun", everyone()).await;
+    let write = w.dm_write().await;
+    let publish = w.dm_publish().await;
+    let page = w
+        .world
+        .typed_page(
+            universe,
+            "site",
+            "Draft",
+            dm_only(),
+            json!({"quickFacts": {"population": {"value": "zqold 1", "audience": {"kind": "allPlayers"}}}}),
+            None,
+        )
+        .await;
+    let set = w
+        .tool(
+            &write,
+            "set_sheet_fields",
+            json!({"pageId": page, "version": w.world.version(page).await, "fields": [
+                {"group": "quickFacts", "field": "population", "value": "zqinjected 9"}]}),
+        )
+        .await;
+    assert!(!set.is_error, "{}", set.text);
+    let revealed = w
+        .tool(
+            &publish,
+            "set_audience",
+            json!({"target": "page", "pageId": page, "version": w.world.version(page).await,
+                   "audience": {"kind": "allPlayers"}}),
+        )
+        .await;
+    assert!(!revealed.is_error, "{}", revealed.text);
+    let seen = player_text(&w, page).await;
+    assert!(!seen.contains("zqinjected"), "{seen}");
+    assert!(dm_page(&w, page).await.to_string().contains("zqinjected"));
+}
+
 #[tokio::test]
 async fn set_tags_hides_new_tags_and_guards_visible_ones() {
     let w = McpWorld::new().await;
