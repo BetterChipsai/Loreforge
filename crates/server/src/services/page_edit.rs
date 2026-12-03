@@ -282,8 +282,8 @@ pub struct FieldInput {
     pub value: Option<Value>,
 }
 
-/// The sheet with the fields set. Only values are written (INV-6), except that with `pin_dm` (a
-/// new page) each field first given a value is also pinned to `Dm`, so publishing the page later
+/// The sheet with the fields set. Only values are written (INV-6), except that with `pin_dm` (a new page, or
+/// a page players can't read yet) each field first given a value is also pinned to `Dm`, so publishing the page later
 /// can't show agent-written content unreviewed. Otherwise a new field takes the kind's default.
 pub async fn patch_sheet(
     actor: &WriteActor,
@@ -377,7 +377,10 @@ pub async fn set_sheet_fields(
         ));
     };
     let names = player_names(&mut *tx).await?;
-    let patched = patch_sheet(actor, sheet, patches, &names, false).await?;
+    // A page players can't read yet: pin each first value to `Dm`, so revealing the page later
+    // shows nothing unreviewed. On a live page the live-page rule decides who may write.
+    let pin = !pages::is_live_for_players(&mut *tx, actor, page_id).await?;
+    let patched = patch_sheet(actor, sheet, patches, &names, pin).await?;
     pages::update_page(
         &mut *tx,
         actor,

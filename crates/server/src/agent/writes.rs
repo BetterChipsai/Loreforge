@@ -32,6 +32,10 @@ use crate::services::pages::{self, NewPage, PagePatch};
 use crate::services::relations::{self as rel, NewRelation, RelationPatch};
 
 const MAX_FIELD_PATCHES: usize = 100;
+/// The most text, in bytes, that one `set_sheet_fields` call may send across all its fields: one
+/// field's worth. Parsing and merging run under the write lock, so this bounds how long a call
+/// can hold it.
+const MAX_FIELD_TEXT_BYTES: usize = 256 * 1024;
 const REVISIONS_DEFAULT_LIMIT: usize = 20;
 const REVISIONS_MAX_LIMIT: usize = 50;
 
@@ -417,10 +421,13 @@ pub(super) async fn begin(
 ) -> Result<(Tx, WriteActor), ToolError> {
     match actor.channel {
         Channel::Token => {
-            let Some((tx, token)) = begin_agent_write(state, actor, need).await? else {
+            let Some((tx, token, scopes)) = begin_agent_write(state, actor, need).await? else {
                 return Err(ToolError::UnknownTool);
             };
-            Ok((tx, WriteActor::token(actor, token.name)))
+            // The scopes as they are under the lock, not as the request started with.
+            let mut live = actor.clone();
+            live.scopes = scopes;
+            Ok((tx, WriteActor::token(&live, token.name)))
         }
         Channel::Assistant { session } => {
             let Some((tx, _)) = begin_assistant_write(state, actor, &session, need).await? else {
@@ -463,6 +470,21 @@ fn fields_of(raw: Vec<FieldArg>) -> Result<Vec<FieldInput>, ToolError> {
     if raw.len() > MAX_FIELD_PATCHES {
         return Err(ToolError::InvalidArgs(format!(
             "At most {MAX_FIELD_PATCHES} fields per call."
+        )));
+    }
+    let text: usize = raw
+        .iter()
+        .filter_map(|field| field.value.as_ref())
+        .map(|value| match value {
+            Value::String(text) => text.len(),
+            Value::Object(_) => value.to_string().len(),
+            _ => 0,
+        })
+        .sum();
+    if text > MAX_FIELD_TEXT_BYTES {
+        return Err(ToolError::InvalidArgs(format!(
+            "fields: at most {} KiB of text per call across all fields. Send the rest in another call.",
+            MAX_FIELD_TEXT_BYTES / 1024
         )));
     }
     Ok(raw
@@ -771,16 +793,22 @@ struct PageIdArgs {
     page_id: Uuid,
 }
 
+/// Why a call that takes something away from players is refused without `publish`.
+fn take_away_message(what: &str, act: &str, channel: &Channel) -> String {
+    let needs = match channel {
+        Channel::Assistant { .. } => "the DM's confirmation",
+        Channel::Token => "a token with the publish scope",
+    };
+    format!("Players can already see this {what}. {act} takes it away from them, so it needs {needs}.")
+}
+
 async fn trash_page(state: &AppState, actor: &AgentActor, args: PageIdArgs) -> Result<ToolOutput, ToolError> {
     let (mut tx, writer) = begin(state, actor, AgentScope::Write).await?;
-    // In the DM's chat, a page players can read goes away only on the DM's click (ADR-150). A
-    // token's behaviour is unchanged.
-    if matches!(actor.channel, Channel::Assistant { .. })
-        && !writer.can_widen
-        && pages::is_live_for_players(&mut tx, &writer, args.page_id).await?
-    {
+    // A page players can read goes away only with `publish` (ADR-146), or in the DM's chat on the
+    // DM's click (ADR-150).
+    if !writer.can_widen && pages::is_live_for_players(&mut tx, &writer, args.page_id).await? {
         return Err(ToolError::PublishRefusal {
-            message: "Players can already see this page. Moving it to the trash takes it away from them, so it needs the DM's confirmation.".to_owned(),
+            message: take_away_message("page", "Moving it to the trash", &actor.channel),
         });
     }
     pages::trash_page(&mut tx, &writer, state.clock.now_ms(), args.page_id).await?;
@@ -810,8 +838,8 @@ struct NotesArg {
 }
 
 impl NotesArg {
-    /// The stored notes with these values set. A slot that had no value, whatever audience it kept,
-    /// gets a DM-only one whatever the relation's audience, so revealing the relation later never
+    /// The stored notes with these values set. A slot whose text an agent writes, new or
+    /// replaced, whatever audience it kept, gets a DM-only one whatever the relation's audience, so revealing the relation later never
     /// shows an unreviewed note.
     fn apply(self, stored: &RelationNotes) -> Result<RelationNotes, ToolError> {
         let mut data = serde_json::to_value(stored).unwrap_or(Value::Null);
@@ -836,11 +864,8 @@ impl NotesArg {
             };
             match value {
                 Some(text) => {
-                    let first = !slot.contains_key("value");
                     slot.insert("value".to_owned(), Value::String(text));
-                    if first {
-                        slot.insert("audience".to_owned(), dm.clone());
-                    }
+                    slot.insert("audience".to_owned(), dm.clone());
                 }
                 None => {
                     slot.remove("value");
@@ -1030,12 +1055,9 @@ async fn delete_relation(
             current_version: stored.version,
         });
     }
-    if matches!(actor.channel, Channel::Assistant { .. })
-        && !writer.can_widen
-        && rel::is_live_for_players(&mut tx, args.relation_id).await?
-    {
+    if !writer.can_widen && rel::is_live_for_players(&mut tx, args.relation_id).await? {
         return Err(ToolError::PublishRefusal {
-            message: "Players can already see this relation. Deleting it takes it away from them, so it needs the DM's confirmation.".to_owned(),
+            message: take_away_message("relation", "Deleting it", &actor.channel),
         });
     }
     rel::delete_relation(&mut tx, &writer, state.clock.now_ms(), args.relation_id).await?;

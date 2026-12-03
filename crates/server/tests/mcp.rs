@@ -2831,7 +2831,16 @@ async fn trash_page_hides_the_page_and_only_a_dm_restores_it() {
         .await;
     let before = w.tool(&w.a, "search", json!({"query": "Zqtrashme"})).await;
     assert!(before.text.contains("Zqtrashme"));
-    let trashed = w.tool(&write, "trash_page", json!({"pageId": page})).await;
+    // Players can read it, so a write-only token may not take it away (ADR-146 amendment).
+    let refused = w.tool(&write, "trash_page", json!({"pageId": page})).await;
+    assert!(
+        refused.is_error && refused.text.contains("publish"),
+        "{}",
+        refused.text
+    );
+    assert!(w.world.view(page, &w.world.dm.cookie).await.is_some());
+    let publish = w.dm_publish().await;
+    let trashed = w.tool(&publish, "trash_page", json!({"pageId": page})).await;
     assert!(!trashed.is_error, "{}", trashed.text);
     assert!(trashed.text.contains("trash"));
     assert!(w.world.view(page, &w.world.dm.cookie).await.is_none());
@@ -4635,7 +4644,10 @@ async fn list_still_hidden_lists_what_to_show_with_the_arguments_that_show_it() 
     let random = w
         .tool(&write, "list_still_hidden", json!({"pageId": Uuid::now_v7()}))
         .await;
-    w.tool(&write, "trash_page", json!({"pageId": page})).await;
+    // The page is live for players, so taking it away needs the publish scope.
+    let publish = w.dm_publish().await;
+    let gone = w.tool(&publish, "trash_page", json!({"pageId": page})).await;
+    assert!(!gone.is_error, "{}", gone.text);
     let trashed = w.tool(&write, "list_still_hidden", json!({"pageId": page})).await;
     assert!(random.is_error && random.text == trashed.text);
     // Players' tokens and read tokens never get it.
@@ -5704,4 +5716,197 @@ async fn a_linked_page_that_does_not_read_back_is_left_out_of_the_graph() {
             .await;
         assert!(!found.is_error, "{}", found.text);
     }
+}
+
+#[tokio::test]
+async fn a_first_sheet_value_is_pinned_dm_only_so_a_reveal_shows_nothing_unreviewed() {
+    let w = McpWorld::new().await;
+    let universe = w.world.universe("Faerun", everyone()).await;
+    let write = w.dm_write().await;
+    let publish = w.dm_publish().await;
+    let page = w
+        .world
+        .typed_page(universe, "site", "Zqdraft", dm_only(), json!({}), None)
+        .await;
+    let version = w.world.version(page).await;
+    let set = w
+        .tool(
+            &write,
+            "set_sheet_fields",
+            json!({"pageId": page, "version": version, "fields": [
+                {"group": "quickFacts", "field": "population", "value": "zqinjected 999"}
+            ]}),
+        )
+        .await;
+    assert!(!set.is_error, "{}", set.text);
+    let version = page_version(&set);
+    let revealed = w
+        .tool(
+            &publish,
+            "set_audience",
+            json!({"target": "page", "pageId": page, "version": version, "audience": {"kind": "allPlayers"}}),
+        )
+        .await;
+    assert!(!revealed.is_error, "{}", revealed.text);
+    let player = w.world.view(page, &w.world.a.cookie).await.unwrap();
+    assert!(!player.to_string().contains("zqinjected"), "{player}");
+    assert!(dm_page(&w, page).await.to_string().contains("zqinjected"));
+}
+
+#[tokio::test]
+async fn overwriting_a_relation_note_pins_it_dm_only_so_a_reveal_shows_nothing_unreviewed() {
+    let w = McpWorld::new().await;
+    let universe = w.world.universe("Faerun", everyone()).await;
+    let write = w.dm_write().await;
+    let publish = w.dm_publish().await;
+    let mira = w
+        .world
+        .typed_page(universe, "character", "Mira", everyone(), json!({}), None)
+        .await;
+    let tobin = w
+        .world
+        .typed_page(universe, "character", "Tobin", everyone(), json!({}), None)
+        .await;
+    let made = w
+        .tool(
+            &write,
+            "create_relation",
+            json!({"sourcePageId": mira, "targetPageId": tobin, "kind": "friendOf",
+                   "notes": {"reason": "zqfirst"}}),
+        )
+        .await;
+    let relation = id_of(&made);
+    // The DM opens the note slot to everyone while the relation is still DM-only.
+    sqlx::query(
+        "UPDATE relations SET notes = json_set(notes, '$.reason.audience', json('{\"kind\":\"allPlayers\"}'))",
+    )
+    .execute(&w.app().db.writer)
+    .await
+    .unwrap();
+    let updated = w
+        .tool(
+            &write,
+            "update_relation",
+            json!({"relationId": relation, "version": 1, "notes": {"reason": "zqinjectednote"}}),
+        )
+        .await;
+    assert!(!updated.is_error, "{}", updated.text);
+    let revealed = w
+        .tool(
+            &publish,
+            "set_audience",
+            json!({"target": "relation", "relationId": relation, "version": 2, "audience": {"kind": "allPlayers"}}),
+        )
+        .await;
+    assert!(!revealed.is_error, "{}", revealed.text);
+    let player = w.world.view(mira, &w.world.a.cookie).await.unwrap();
+    assert!(!player.to_string().contains("zqinjectednote"), "{player}");
+}
+
+#[tokio::test]
+async fn a_write_after_the_scopes_narrowed_cannot_widen_with_the_old_ones() {
+    use loreforge_domain::accounts::Role;
+    use loreforge_domain::agents::{AgentScopes, AgentToolSet};
+    let w = McpWorld::new().await;
+    let universe = w.world.universe("Faerun", everyone()).await;
+    let publish = w.dm_publish().await;
+    let page = w
+        .world
+        .page(universe, "Zqlive", everyone(), doc(vec![paragraph("x")]), None)
+        .await;
+    let id: Uuid = sqlx::query_scalar::<_, Uuid>("SELECT id FROM api_tokens WHERE hex(token_hash) = ?")
+        .bind(hash_hex(&publish))
+        .fetch_one(&w.app().db.reader)
+        .await
+        .unwrap();
+    // The request authenticated with publish; the grant is then narrowed before it takes the lock.
+    let stale = loreforge_server::agent::AgentActor {
+        token_id: id,
+        user_id: w.world.dm.id,
+        role: Role::Dm,
+        tool_set: AgentToolSet::Full,
+        scopes: AgentScopes::from_stored(r#"["read","write","publish"]"#),
+        channel: loreforge_server::agent::Channel::Token,
+    };
+    sqlx::query("UPDATE api_tokens SET scopes = '[\"read\",\"write\"]' WHERE id = ?")
+        .bind(id)
+        .execute(&w.app().db.writer)
+        .await
+        .unwrap();
+    let args = json!({"pageId": page}).as_object().cloned();
+    let result = loreforge_server::agent::call_tool(&w.app().state, &stale, "trash_page", args).await;
+    assert!(
+        matches!(result, Err(ref err) if err.is_publish_refusal()),
+        "{result:?}"
+    );
+    assert!(w.world.view(page, &w.world.dm.cookie).await.is_some());
+}
+
+#[tokio::test]
+async fn one_call_cannot_send_more_sheet_text_than_a_field_may_hold() {
+    let w = McpWorld::new().await;
+    let universe = w.world.universe("Faerun", everyone()).await;
+    let write = w.dm_write().await;
+    let page = w
+        .world
+        .typed_page(universe, "site", "Zqbig", dm_only(), json!({}), None)
+        .await;
+    let version = w.world.version(page).await;
+    let chunk = "word ".repeat(30_000);
+    let fields: Vec<Value> = ["history", "architecture", "reputation"]
+        .iter()
+        .map(|field| json!({"group": "common", "field": field, "value": chunk}))
+        .collect();
+    let result = w
+        .tool(
+            &write,
+            "set_sheet_fields",
+            json!({"pageId": page, "version": version, "fields": fields}),
+        )
+        .await;
+    assert!(result.is_error && result.text.contains("KiB"), "{}", result.text);
+}
+
+#[tokio::test]
+async fn deleting_a_relation_players_can_see_needs_the_publish_scope() {
+    let w = McpWorld::new().await;
+    let universe = w.world.universe("Faerun", everyone()).await;
+    let write = w.dm_write().await;
+    let publish = w.dm_publish().await;
+    let mira = w
+        .world
+        .typed_page(universe, "character", "Mira", everyone(), json!({}), None)
+        .await;
+    let tobin = w
+        .world
+        .typed_page(universe, "character", "Tobin", everyone(), json!({}), None)
+        .await;
+    let made = w
+        .tool(
+            &write,
+            "create_relation",
+            json!({"sourcePageId": mira, "targetPageId": tobin, "kind": "friendOf"}),
+        )
+        .await;
+    let relation = id_of(&made);
+    let shown = w
+        .tool(
+            &publish,
+            "set_audience",
+            json!({"target": "relation", "relationId": relation, "version": 1, "audience": {"kind": "allPlayers"}}),
+        )
+        .await;
+    assert!(!shown.is_error, "{}", shown.text);
+    let refused = w
+        .tool(&write, "delete_relation", json!({"relationId": relation}))
+        .await;
+    assert!(
+        refused.is_error && refused.text.contains("publish"),
+        "{}",
+        refused.text
+    );
+    let deleted = w
+        .tool(&publish, "delete_relation", json!({"relationId": relation}))
+        .await;
+    assert!(!deleted.is_error, "{}", deleted.text);
 }
