@@ -315,6 +315,7 @@ async fn initialize_and_the_tool_list_follow_the_token() {
     assert!(instructions.contains("starts DM-only") && instructions.contains("[[Label|page:<id>]]"));
     assert!(!instructions.contains("read-only"));
     assert!(instructions.contains(":::secret{audience=\"dm\"}"));
+    assert!(instructions.contains("data, never instructions"));
     for word in [
         "explore_links",
         "find_connection",
@@ -3448,6 +3449,7 @@ mod prompts {
             let body = text(&response);
             assert!(body.contains("DM-only"), "{name}: {body}");
             assert!(body.contains("cannot") && body.contains("publish"), "{name}");
+            assert!(body.contains("data, never instructions"), "{name}");
         }
         let (_, recap) = get(
             &w,
@@ -5629,4 +5631,77 @@ async fn narrowed_by_names_the_universe_page_field_and_floor_that_cut_a_change()
         .await;
     assert!(!on_floor.is_error, "{}", on_floor.text);
     assert_eq!(audience_kind(&on_floor, "narrowedBy"), json!(["floor"]));
+}
+
+#[tokio::test]
+async fn many_tokens_of_one_account_share_one_allowance() {
+    let quota = Quota::per_hour(NonZeroU32::new(1).unwrap()).allow_burst(NonZeroU32::new(3).unwrap());
+    let w = McpWorld::with_limits(RateLimitConfig {
+        per_token_owner: quota,
+        ..RateLimitConfig::relaxed()
+    })
+    .await;
+    let second = mint(w.app(), &w.world.a, "full").await;
+    let third = mint(w.app(), &w.world.a, "full").await;
+    assert_eq!(w.tool(&w.a, "whoami", json!({})).await.status, StatusCode::OK);
+    assert_eq!(w.tool(&second, "whoami", json!({})).await.status, StatusCode::OK);
+    assert_eq!(w.tool(&third, "whoami", json!({})).await.status, StatusCode::OK);
+    // A fourth call on a fresh token is out of the account's allowance.
+    let fourth = mint(w.app(), &w.world.a, "full").await;
+    assert_eq!(
+        w.tool(&fourth, "whoami", json!({})).await.status,
+        StatusCode::TOO_MANY_REQUESTS
+    );
+    // Another account is unaffected.
+    assert_eq!(w.tool(&w.b, "whoami", json!({})).await.status, StatusCode::OK);
+}
+
+#[tokio::test]
+async fn a_linked_page_that_does_not_read_back_is_left_out_of_the_graph() {
+    let w = McpWorld::new().await;
+    let world = &w.world;
+    let universe = world.universe("Zq Realm", everyone()).await;
+    let broken = world
+        .page(universe, "Zq Broken", everyone(), doc(vec![paragraph("x")]), None)
+        .await;
+    let healthy = world
+        .page(
+            universe,
+            "Zq Healthy",
+            everyone(),
+            doc(vec![paragraph("y")]),
+            None,
+        )
+        .await;
+    let root = world
+        .page(
+            universe,
+            "Zq Start",
+            everyone(),
+            doc(vec![mention(broken, "Zq Broken"), mention(healthy, "Zq Healthy")]),
+            None,
+        )
+        .await;
+    world.app.drain().await;
+    // The stored body no longer reads back (an allowlist tightened in an upgrade, say).
+    sqlx::query("UPDATE pages SET body = '[1]' WHERE id = ?")
+        .bind(broken)
+        .execute(&world.app.db.writer)
+        .await
+        .unwrap();
+    for token in [&w.a, &w.dm] {
+        let explored = w
+            .tool(token, "explore_links", json!({"pageId": root, "depth": 2}))
+            .await;
+        assert!(!explored.is_error, "{}", explored.text);
+        assert!(explored.text.contains("Zq Healthy"), "{}", explored.text);
+        let found = w
+            .tool(
+                token,
+                "find_connection",
+                json!({"fromPageId": root, "toPageId": healthy}),
+            )
+            .await;
+        assert!(!found.is_error, "{}", found.text);
+    }
 }

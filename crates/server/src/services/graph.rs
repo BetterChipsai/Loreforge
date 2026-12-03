@@ -43,7 +43,16 @@ async fn expand(
     };
     match loaded {
         Ok(()) => Ok(true),
-        Err(err) if err.status() == axum::http::StatusCode::NOT_FOUND => Ok(false),
+        // Gone, or stored content that no longer reads back: left out of the graph and never
+        // offered again, so it neither fails the walk nor uses up the budget twice (see
+        // `unreadable` in services/content.rs).
+        Err(err) if matches!(err.code(), "not_found" | "internal") => {
+            if err.code() == "internal" {
+                tracing::error!(%id, ?err, "a linked node does not read back; the graph leaves it out");
+            }
+            builder.ignore(id);
+            Ok(false)
+        }
         Err(err) => Err(err),
     }
 }

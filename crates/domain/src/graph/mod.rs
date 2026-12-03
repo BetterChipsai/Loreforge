@@ -290,7 +290,7 @@ impl GraphBuilder {
 
     /// A view the fail-closed check refused: the node counts as expanded (with no edges), so the
     /// frontier never offers it again.
-    fn ignore(&mut self, id: Uuid) {
+    pub fn ignore(&mut self, id: Uuid) {
         if let Some(node) = self.nodes.get_mut(&id) {
             node.expanded = true;
         }
