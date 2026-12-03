@@ -468,17 +468,29 @@ pub async fn confirm_chat_action(
     ApiPath((conversation, action)): ApiPath<(Uuid, Uuid)>,
 ) -> Result<Reply<MessageView>, ApiError> {
     let call = claim(&state, &current, conversation, action, repo::ClaimAs::Running).await?;
-    // From here on the card is `running`: whatever happens, the outcome is stored.
-    let (outcome, step) = run_confirmed(&state, &current, &call).await;
-    let mut tx = begin_account_write(&state, &current.session).await?;
-    match &outcome {
-        Ok(()) => repo::finish_action(&mut tx, call.id, ConfirmState::Confirmed, None).await?,
-        Err(why) => repo::finish_action(&mut tx, call.id, ConfirmState::Failed, Some(*why)).await?,
-    }
-    if let Some(step) = step {
-        repo::insert_step(&mut tx, conversation, &step, now_ms()).await?;
-    }
-    tx.commit().await?;
+    // From here on the card is `running`: whatever happens, the outcome is stored. The run and
+    // the outcome are detached from the request, so a client that goes away cannot cancel them,
+    // and the outcome needs no live session (it was checked at the claim and in the tool's own
+    // write transaction).
+    let worker = {
+        let (state, current) = (state.clone(), current.clone());
+        tokio::spawn(async move {
+            let (outcome, step) = run_confirmed(&state, &current, &call).await;
+            let mut tx = state.db.write().await?;
+            match &outcome {
+                Ok(()) => repo::finish_action(&mut tx, call.id, ConfirmState::Confirmed, None).await?,
+                Err(why) => repo::finish_action(&mut tx, call.id, ConfirmState::Failed, Some(*why)).await?,
+            }
+            if let Some(step) = step {
+                repo::insert_step(&mut tx, conversation, &step, now_ms()).await?;
+            }
+            tx.commit().await?;
+            Ok::<(), ApiError>(())
+        })
+    };
+    worker
+        .await
+        .map_err(|_| ApiError::internal("confirming a chat action"))??;
     card_reply(&state, &current, conversation, action).await
 }
 

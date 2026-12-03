@@ -595,6 +595,54 @@ async fn a_confirmed_card_is_noted_for_the_model_as_applied() {
 }
 
 #[tokio::test]
+async fn a_card_still_running_is_not_noted_as_applied() {
+    let w = wiki().await;
+    let (conversation, id) = waiting_card(&w).await;
+    sqlx::query("UPDATE messages SET state = 'running' WHERE id = ?")
+        .bind(id)
+        .execute(&w.app().db.writer)
+        .await
+        .unwrap();
+    w.ask(conversation, vec![]).await;
+    let requests = w.cw.model.requests();
+    let notes = requests
+        .last()
+        .unwrap()
+        .messages
+        .iter()
+        .filter(|m| matches!(m, ModelMessage::User(text) if text.starts_with("[Wiki notice]")))
+        .count();
+    assert_eq!(notes, 0);
+}
+
+#[tokio::test]
+async fn the_outcome_is_stored_even_when_the_session_ends_while_the_change_runs() {
+    let w = wiki().await;
+    let (conversation, id) = waiting_card(&w).await;
+    // The DM signs out at the moment the change is saved.
+    sqlx::query("CREATE TRIGGER sign_out AFTER UPDATE ON pages BEGIN DELETE FROM sessions; END")
+        .execute(&w.app().db.writer)
+        .await
+        .unwrap();
+    let response = w.app().chat_confirm(w.dm(), None, conversation, id).await;
+    assert_eq!(response.status(), StatusCode::OK);
+    assert_eq!(body_json(response).await["confirm"]["state"], "confirmed");
+    assert_eq!(w.title_of(w.goose).await, "Pending title");
+    let state: String = sqlx::query_scalar("SELECT state FROM messages WHERE id = ?")
+        .bind(id)
+        .fetch_one(&w.app().db.reader)
+        .await
+        .unwrap();
+    assert_eq!(state, "confirmed");
+    let steps: i64 =
+        sqlx::query_scalar("SELECT COUNT(*) FROM messages WHERE role = 'step' AND tool = 'update_page'")
+            .fetch_one(&w.app().db.reader)
+            .await
+            .unwrap();
+    assert_eq!(steps, 1);
+}
+
+#[tokio::test]
 async fn set_audience_always_asks_and_confirming_shows_the_page_to_players() {
     let w = wiki().await;
     let conversation = w.conversation().await;

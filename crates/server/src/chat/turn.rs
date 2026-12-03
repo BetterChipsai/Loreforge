@@ -491,6 +491,10 @@ impl Turn {
                 }),
                 // How the DM answered a card: a fixed line, no arguments, no tool output.
                 "action" => {
+                    // A claimed card (running) has no outcome yet: nothing is said about it.
+                    if row.state.as_deref() == Some("running") {
+                        return None;
+                    }
                     let record = row.record(now).ok()?.confirm?;
                     (record.state != ConfirmState::Pending).then(|| HistoryMessage {
                         role: HistoryRole::Note,

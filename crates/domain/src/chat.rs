@@ -792,7 +792,13 @@ pub fn card_text(text: &str) -> String {
 pub fn confirm_note(record: &ConfirmRecord) -> String {
     let mut what = tool_phrase(&record.tool).to_owned();
     if let Some(label) = record.label.as_deref().and_then(clean_label) {
-        what.push_str(&format!(": {}", label.replace('"', "'")));
+        // A new page's label is its parent's: the note says so rather than name the parent as the page.
+        let joint = if record.tool == "create_page" {
+            " under "
+        } else {
+            ": "
+        };
+        what.push_str(&format!("{joint}{}", label.replace('"', "'")));
     }
     match record.state {
         ConfirmState::Confirmed => {
@@ -1001,6 +1007,17 @@ mod tests {
             format!(
                 "[Wiki notice] The DM confirmed the change \"{what}\" but it could not be applied (the page had changed)."
             )
+        );
+    }
+
+    #[test]
+    fn a_new_page_card_names_its_parent_as_the_parent() {
+        let mut record = card(ConfirmState::Confirmed, None);
+        record.tool = "create_page".to_owned();
+        record.label = Some("Parent".to_owned());
+        assert_eq!(
+            confirm_note(&record),
+            "[Wiki notice] The DM confirmed the change \"Create a page under Parent\" and it was applied."
         );
     }
 

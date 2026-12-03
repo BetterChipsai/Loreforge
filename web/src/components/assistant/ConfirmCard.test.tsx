@@ -1,7 +1,7 @@
 import '@/i18n'
 
 import { QueryClient, QueryClientProvider } from '@tanstack/react-query'
-import { render, screen } from '@testing-library/react'
+import { render, screen, waitFor } from '@testing-library/react'
 import userEvent from '@testing-library/user-event'
 import { beforeEach, describe, expect, it, vi } from 'vitest'
 
@@ -101,5 +101,15 @@ describe('ConfirmCard', () => {
     expect(await screen.findByText(/Confirmed\./)).toBeInTheDocument()
     expect(POST).toHaveBeenCalledTimes(1)
     expect(onAnswered).toHaveBeenCalled()
+  })
+
+  it('keeps focus on the card when the answer fails', async () => {
+    POST.mockRejectedValue(new Error('network down'))
+    const onAnswered = vi.fn()
+    renderCard(view('pending'), { onAnswered })
+    await userEvent.setup().click(screen.getByRole('button', { name: 'Confirm' }))
+    await waitFor(() => expect(POST).toHaveBeenCalledTimes(1))
+    expect(await screen.findByRole('button', { name: 'Confirm' })).toBeInTheDocument()
+    expect(onAnswered).not.toHaveBeenCalled()
   })
 })

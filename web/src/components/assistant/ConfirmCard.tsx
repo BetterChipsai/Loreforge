@@ -56,7 +56,6 @@ export function ConfirmCard({
         },
         onError: (caught) => {
           setError(caught)
-          onAnswered?.()
         },
       },
     )
