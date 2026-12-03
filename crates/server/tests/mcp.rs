@@ -5267,6 +5267,69 @@ async fn a_write_only_token_leaves_what_players_see_on_a_map_alone() {
 }
 
 #[tokio::test]
+async fn a_write_only_edit_of_a_part_held_back_by_its_group_is_not_shown_when_the_group_is_revealed() {
+    let w = McpWorld::new().await;
+    let write = w.dm_write().await;
+    let publish = w.dm_publish().await;
+    let f = map_fixture(&w).await;
+    let pin = w
+        .world
+        .map_part(
+            f.map,
+            "pins",
+            json!({"x": 6, "y": 6, "label": "zqheldpinzq", "audience": everyone(), "groupId": f.dm_group}),
+        )
+        .await;
+    let area = w
+        .world
+        .map_part(
+            f.map,
+            "areas",
+            json!({"shape": {"kind": "circle", "x": 50, "y": 50, "radius": 10}, "label": "zqheldareazq", "audience": everyone(), "groupId": f.dm_group}),
+        )
+        .await;
+    let edited = w
+        .tool(
+            &write,
+            "update_pin",
+            json!({"pinId": pin, "label": "zqagentpinzq"}),
+        )
+        .await;
+    assert!(!edited.is_error, "{}", edited.text);
+    let edited = w
+        .tool(
+            &write,
+            "update_area",
+            json!({"areaId": area, "label": "zqagentareazq"}),
+        )
+        .await;
+    assert!(!edited.is_error, "{}", edited.text);
+    // The edit took the parts' own audience back to the DM's.
+    for (key, id) in [("pins", pin), ("areas", area)] {
+        let part = map_part_json(&w, f.map, key, id, &w.world.dm.cookie).await;
+        assert_eq!(part["dm"]["audience"]["kind"], "dm", "{key}: {part}");
+    }
+    let revealed = w
+        .tool(
+            &publish,
+            "set_audience",
+            json!({"target": "pinGroup", "pinGroupId": f.dm_group, "audience": {"kind": "allPlayers"}}),
+        )
+        .await;
+    assert!(!revealed.is_error, "{}", revealed.text);
+    let a_text = w
+        .world
+        .map_view(f.map, &w.world.a.cookie)
+        .await
+        .unwrap()
+        .to_string();
+    assert!(
+        !a_text.contains("zqagentpinzq") && !a_text.contains("zqagentareazq"),
+        "{a_text}"
+    );
+}
+
+#[tokio::test]
 async fn a_write_only_token_cannot_reveal_a_part_by_moving_it_out_of_a_dm_only_group_or_floor() {
     let w = McpWorld::new().await;
     let write = w.dm_write().await;
