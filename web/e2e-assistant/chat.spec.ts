@@ -137,8 +137,10 @@ test('a second asker waits in line and sees it', async ({ page, browser, isMobil
   await openAssistantFromNav(playerPage, isMobile)
   await startChat(playerPage, isMobile)
   await ask(playerPage, `${world.visibleToken}: who runs it?`)
+  // A player is told only that they wait, never their place in line (it would show who else is
+  // using the assistant).
   await expect(
-    playerPage.getByRole('status').filter({ hasText: 'Waiting for the assistant. You are next.' }),
+    playerPage.getByRole('status').filter({ hasText: /^Waiting for the assistant\.$/ }),
   ).toBeVisible()
   await expectAccessible(playerPage)
 
