@@ -183,7 +183,7 @@ An independent review of everything the AI agent work added: the `/mcp` endpoint
   - S17 was a real gap: a write-only token, or the chat without a click, could move a page that players can't read and so change where players see the pages below it. It revealed nothing hidden. It changed what players see without publish rights.
   - S20 was a test gap: nothing covered a hidden-parent move or what a confirmed card may widen.
 - The other 23 were minor: defense-in-depth gaps, test gaps and small availability issues.
-- Six findings are only partly fixed (S1, S7, S18, S20, S22) or were left as accepted (S25). The table says what remains.
+- Five findings are only partly fixed (S1, S7, S18, S20, S22). One needed no change and is accepted (S25). The table says what remains.
 
 ### Confirmed findings, all fixed
 
