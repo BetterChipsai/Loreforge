@@ -1001,16 +1001,28 @@ impl Fixture {
 
 // ---- the publish sweep (ADR-148) -------------------------------------------------------------
 
-/// Text the publish sweep plants in its own objects and reveals (or not). `REVEALED_TO_A` ends up
-/// visible to player A only, `OPEN` to both players, and `STILL_HIDDEN` to nobody: it sits behind a
-/// DM-only container, is narrowed back or is never shown.
-pub const REVEALED_TO_A: &str = "zqagentrevealzq";
-pub const OPEN: &str = "zqagentopenzq";
+/// Text the publish sweep plants, one sentinel per object it reveals so that a target whose
+/// write silently did nothing is caught: each of `SEEN_BY_A` ends up visible to player A only,
+/// each of `SEEN_BY_BOTH` to both players, and `STILL_HIDDEN` to nobody: it sits behind a DM-only
+/// container, is narrowed back or is never shown.
+pub const R_PAGE: &str = "zqagentrpagezq";
+pub const R_BLOCK: &str = "zqagentrblockzq";
+pub const R_NOTE: &str = "zqagentrnotezq";
+pub const R_AREA: &str = "zqagentrareazq";
+pub const R_MAPBLOCK: &str = "zqagentrmapblockzq";
+pub const SEEN_BY_A: [&str; 5] = [R_PAGE, R_BLOCK, R_NOTE, R_AREA, R_MAPBLOCK];
+pub const O_MAP: &str = "zqagentomapzq";
+pub const O_GROUP: &str = "zqagentogroupzq";
+pub const O_LAYER: &str = "zqagentolayerzq";
+pub const O_PIN: &str = "zqagentopinzq";
+pub const O_RELATION: &str = "zqagentorelationzq";
+pub const O_FIELD: &str = "zqagentofieldzq";
+pub const SEEN_BY_BOTH: [&str; 6] = [O_MAP, O_GROUP, O_LAYER, O_PIN, O_RELATION, O_FIELD];
 pub const STILL_HIDDEN: &str = "zqagentstillzq";
 
 /// Every `set_audience` target, every audience kind and `inherit`, in an order where each call
 /// builds on the last (`Fixture::mcp_publish_sweep` creates the objects behind the placeholders).
-/// Ends with what each person may see: see `REVEALED_TO_A`, `OPEN` and `STILL_HIDDEN`.
+/// Ends with what each person may see: see `SEEN_BY_A`, `SEEN_BY_BOTH` and `STILL_HIDDEN`.
 pub fn publish_requests() -> Vec<McpRequest> {
     let a = json!({"kind": "players", "players": ["Player A"]});
     let by_username = json!({"kind": "players", "players": ["PLAYER-A"]});
@@ -1124,16 +1136,16 @@ impl Fixture {
                 "Gate",
                 dm_only(),
                 doc(vec![
-                    paragraph(REVEALED_TO_A),
+                    paragraph(R_PAGE),
                     secret(dm_only(), STILL_HIDDEN),
-                    secret(dm_only(), &format!("{REVEALED_TO_A} block")),
+                    secret(dm_only(), R_BLOCK),
                 ]),
                 None,
             )
             .await;
         let sheet = json!({
             "appearance": {"audience": dm_only(), "physicalCondition": {"value": doc(vec![
-                paragraph(OPEN), secret(dm_only(), STILL_HIDDEN)])}},
+                paragraph(O_FIELD), secret(dm_only(), STILL_HIDDEN)])}},
             "personality": {"audience": dm_only(), "motivation": {"value": doc(vec![paragraph(STILL_HIDDEN)]), "audience": dm_only()}},
         });
         let character = world
@@ -1145,27 +1157,27 @@ impl Fixture {
         let relation = world
             .relation(
                 json!({"sourcePageId": character, "targetPageId": friend, "kind": "friendOf",
-                "descriptor": OPEN, "audience": dm_only(),
-                "notes": {"reason": {"value": REVEALED_TO_A, "audience": dm_only()},
+                "descriptor": O_RELATION, "audience": dm_only(),
+                "notes": {"reason": {"value": R_NOTE, "audience": dm_only()},
                           "sharedSecrets": {"value": STILL_HIDDEN, "audience": dm_only()}}}),
             )
             .await;
         let map = world
             .map_with(
                 json!({"universeId": universe, "title": "Vale", "audience": dm_only(),
-                "description": doc(vec![paragraph(OPEN), secret(dm_only(), REVEALED_TO_A)])}),
+                "description": doc(vec![paragraph(O_MAP), secret(dm_only(), R_MAPBLOCK)])}),
             )
             .await;
         world.map_image(map, 300, 200, 7).await;
-        let group = world.map_part(map, "groups", json!({"name": OPEN})).await;
+        let group = world.map_part(map, "groups", json!({"name": O_GROUP})).await;
         let hidden_group = world
             .map_part(map, "groups", json!({"name": "zqhiddengroupzq"}))
             .await;
         let layer = world
-            .map_part(map, "layers", json!({"kind": "overlay", "name": OPEN}))
+            .map_part(map, "layers", json!({"kind": "overlay", "name": O_LAYER}))
             .await;
         let pin = world
-            .map_part(map, "pins", json!({"x": 5, "y": 5, "label": OPEN}))
+            .map_part(map, "pins", json!({"x": 5, "y": 5, "label": O_PIN}))
             .await;
         let pin2 = world
             .map_part(
@@ -1181,7 +1193,7 @@ impl Fixture {
             .map_part(
                 map,
                 "areas",
-                json!({"shape": {"kind": "circle", "x": 50, "y": 50, "radius": 9}, "label": REVEALED_TO_A}),
+                json!({"shape": {"kind": "circle", "x": 50, "y": 50, "radius": 9}, "label": R_AREA}),
             )
             .await;
         let block_of = |view: Value, index: usize| -> String {

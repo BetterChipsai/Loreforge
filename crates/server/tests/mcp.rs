@@ -3394,6 +3394,9 @@ mod prompts {
         )
         .await;
         assert!(init["result"]["capabilities"]["prompts"].is_object());
+        let instructions = init["result"]["instructions"].as_str().unwrap_or_default();
+        assert!(instructions.contains("set_audience") && instructions.contains("publish scope"));
+        assert!(!instructions.contains("never publish"));
     }
 
     #[tokio::test]
@@ -3428,6 +3431,30 @@ mod prompts {
         assert!(body.contains("via <token name>"));
         assert!(body.contains("sessionLog") && !body.contains("kind session "));
         assert!(!body.contains("File the page under"));
+    }
+
+    #[tokio::test]
+    async fn prompts_tell_a_publish_token_it_may_publish_and_a_write_token_it_may_not() {
+        let w = McpWorld::new().await;
+        let (writer, publisher) = (w.dm_write().await, w.dm_publish().await);
+        let page = Uuid::now_v7();
+        for name in ["draft_session_recap", "flesh_out_npc", "check_contradictions"] {
+            let arguments = match name {
+                "draft_session_recap" => json!({"notes": "n", "universeId": page}),
+                _ => json!({"pageId": page}),
+            };
+            let (_, write_only) = get(&w, &writer, name, arguments.clone()).await;
+            let body = text(&write_only);
+            assert!(body.contains("cannot show anything to players"), "{name}: {body}");
+            assert!(!body.contains("set_audience"), "{name}: {body}");
+            let (_, publishing) = get(&w, &publisher, name, arguments).await;
+            let body = text(&publishing);
+            assert!(
+                body.contains("set_audience") && body.contains("confirmed"),
+                "{name}: {body}"
+            );
+            assert!(!body.contains("You cannot"), "{name}: {body}");
+        }
     }
 
     #[tokio::test]
@@ -4217,6 +4244,83 @@ async fn set_audience_changes_sections_and_fields_and_says_when_a_container_narr
         .unwrap()
         .to_string();
     assert!(!b.contains("zqfieldblockzq"));
+}
+
+#[tokio::test]
+async fn set_audience_says_when_a_closed_condition_keeps_a_section_from_players() {
+    let w = McpWorld::new().await;
+    let publish = w.dm_publish().await;
+    let universe = w.world.universe("Faerun", everyone()).await;
+    // Not a deity: the Divine section is closed to players whatever its audience.
+    let page = w
+        .world
+        .typed_page(
+            universe,
+            "character",
+            "Mira",
+            everyone(),
+            json!({"quickFacts": {"characterType": {"value": {"key": "npc"}}}}),
+            None,
+        )
+        .await;
+    let section = w
+        .tool(
+            &publish,
+            "set_audience",
+            json!({"target": "section", "pageId": page, "version": w.world.version(page).await,
+                   "group": "divine", "audience": {"kind": "allPlayers"}}),
+        )
+        .await;
+    assert!(!section.is_error, "{}", section.text);
+    assert_eq!(audience_kind(&section, "effectiveAudience")["kind"], "dm");
+    assert_eq!(audience_kind(&section, "narrowedBy"), json!(["condition"]));
+    // The same for a field whose own condition is closed.
+    let field = w
+        .tool(
+            &publish,
+            "set_audience",
+            json!({"target": "field", "pageId": page, "version": w.world.version(page).await,
+                   "group": "quickFacts", "field": "playerAccount", "audience": {"kind": "allPlayers"}}),
+        )
+        .await;
+    assert!(!field.is_error, "{}", field.text);
+    assert_eq!(audience_kind(&field, "effectiveAudience")["kind"], "dm");
+    assert_eq!(audience_kind(&field, "narrowedBy"), json!(["condition"]));
+}
+
+#[tokio::test]
+async fn set_audience_blames_the_relation_when_its_own_audience_narrows_a_note() {
+    let w = McpWorld::new().await;
+    let publish = w.dm_publish().await;
+    let universe = w.world.universe("Faerun", everyone()).await;
+    let mira = w
+        .world
+        .typed_page(universe, "character", "Mira", everyone(), json!({}), None)
+        .await;
+    let tobin = w
+        .world
+        .typed_page(universe, "character", "Tobin", everyone(), json!({}), None)
+        .await;
+    let made = w
+        .tool(
+            &publish,
+            "create_relation",
+            json!({"sourcePageId": mira, "targetPageId": tobin, "kind": "friendOf",
+                   "descriptor": "zqrelationzq", "notes": {"reason": "zqnotezq"}}),
+        )
+        .await;
+    let relation = id_of(&made);
+    let note = w
+        .tool(
+            &publish,
+            "set_audience",
+            json!({"target": "relationNote", "relationId": relation, "version": 1, "note": "reason",
+                   "audience": {"kind": "allPlayers"}}),
+        )
+        .await;
+    assert!(!note.is_error, "{}", note.text);
+    assert_eq!(audience_kind(&note, "effectiveAudience")["kind"], "dm");
+    assert_eq!(audience_kind(&note, "narrowedBy"), json!(["relation"]));
 }
 
 #[tokio::test]

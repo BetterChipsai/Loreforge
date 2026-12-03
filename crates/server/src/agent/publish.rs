@@ -457,7 +457,10 @@ async fn apply(
                     (
                         set.clone(),
                         own.clone(),
-                        vec![(Container::RelationEnd, dm.effective_audience.clone())],
+                        vec![
+                            (Container::Relation, dm.audience.clone()),
+                            (Container::RelationEnd, dm.container_audience.clone()),
+                        ],
                     )
                 }
                 _ => (
@@ -541,6 +544,17 @@ fn page_facts(
                         containers.push((Container::Section, section.clone()));
                     }
                 }
+                // Conditions narrow as the projector applies them (section_local, gate).
+                if let Some(gate) = &slot.section_gate {
+                    effective = effective.intersect(gate);
+                    containers.push((Container::Condition, gate.clone()));
+                }
+                if args.target == Target::Field
+                    && let Some(gate) = &slot.field_gate
+                {
+                    effective = effective.intersect(gate);
+                    containers.push((Container::Condition, gate.clone()));
+                }
                 let set = if args.target == Target::Section {
                     slot.section.clone()
                 } else {
@@ -571,6 +585,12 @@ fn page_facts(
                     }
                     if let Some(field) = audiences.field {
                         containers.push((Container::Field, field));
+                    }
+                    for gate in [audiences.section_gate, audiences.field_gate]
+                        .into_iter()
+                        .flatten()
+                    {
+                        containers.push((Container::Condition, gate));
                     }
                 }
                 (requested, secret.effective_audience.clone(), containers)

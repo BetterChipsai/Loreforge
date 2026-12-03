@@ -12,7 +12,7 @@ use std::collections::{BTreeMap, BTreeSet};
 
 use axum::http::StatusCode;
 use common::canary::{Fixture, Who};
-use common::canary_mcp::{AGENT_SENTINELS, OPEN, REVEALED_TO_A, STILL_HIDDEN, publish_reads, requests};
+use common::canary_mcp::{AGENT_SENTINELS, SEEN_BY_A, SEEN_BY_BOTH, STILL_HIDDEN, publish_reads, requests};
 use common::mcp::rpc;
 use serde_json::{Value, json};
 
@@ -428,8 +428,8 @@ async fn prompts_carry_no_content_and_hide_from_unoffered_callers() {
 }
 
 /// The publish sweep: every `set_audience` target and audience kind, on objects the sweep creates.
-/// The oracle is hand-written. At the end player A sees `REVEALED_TO_A` and `OPEN`, player B sees
-/// only `OPEN`, and nobody sees `STILL_HIDDEN` (behind a DM-only container, narrowed back, never
+/// The oracle is hand-written. At the end player A sees `SEEN_BY_A` and `SEEN_BY_BOTH`, player B sees
+/// only `SEEN_BY_BOTH`, and nobody sees `STILL_HIDDEN` (behind a DM-only container, narrowed back, never
 /// shown): in the REST views, in every read tool, in search and the feed, and in every answer the
 /// sweep itself got. Every other token is told the publish tool does not exist.
 #[tokio::test]
@@ -493,7 +493,11 @@ async fn the_publish_sweep_shows_exactly_what_it_reveals() {
         }
         if who.is_none() {
             // The DM sees everything planted, so the scan below can't pass by finding nothing.
-            for planted in [OPEN, REVEALED_TO_A, STILL_HIDDEN, "zqhiddengroupzq"] {
+            for planted in SEEN_BY_A
+                .into_iter()
+                .chain(SEEN_BY_BOTH)
+                .chain([STILL_HIDDEN, "zqhiddengroupzq"])
+            {
                 assert!(text.contains(planted), "the DM never sees {planted}");
             }
         }
@@ -501,13 +505,17 @@ async fn the_publish_sweep_shows_exactly_what_it_reveals() {
     }
     let (a, b) = (&texts["a"], &texts["b"]);
     for (name, text) in [("a", a), ("b", b)] {
-        assert!(text.contains(OPEN), "{name} never sees {OPEN}");
+        for open in SEEN_BY_BOTH {
+            assert!(text.contains(open), "{name} never sees {open}");
+        }
         for hidden in [STILL_HIDDEN, "zqhiddengroupzq"] {
             assert!(!text.contains(hidden), "{name} sees {hidden}");
         }
     }
-    assert!(a.contains(REVEALED_TO_A), "A never sees what was shown to A");
-    assert!(!b.contains(REVEALED_TO_A), "B sees what was shown to A");
+    for shown in SEEN_BY_A {
+        assert!(a.contains(shown), "A never sees {shown}, shown to A");
+        assert!(!b.contains(shown), "B sees {shown}, shown to A");
+    }
     // What the sweep itself was told is DM data, but still names no one by id.
     let told: String = run.calls.iter().map(|call| call.answer.to_string()).collect();
     assert!(!told.contains(&fixture.world.a.id.to_string()));

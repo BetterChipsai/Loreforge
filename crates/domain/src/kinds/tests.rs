@@ -1435,3 +1435,14 @@ fn a_secret_block_in_a_field_changes_audience_and_nothing_else() {
     assert_eq!(shown.set_secret_audience(id, &Audience::Dm).unwrap(), sheet);
     assert!(sheet.set_secret_audience(Uuid::now_v7(), &Audience::Dm).is_none());
 }
+
+#[test]
+fn slot_audiences_report_what_a_closed_condition_narrows_to() {
+    let npc = character_with(json!({"quickFacts": {"characterType": {"value": {"key": "npc"}}}}));
+    let divine = npc.slot_audiences("divine", None).unwrap();
+    assert_eq!(divine.section_gate, Some(Audience::Dm));
+    let account = npc.slot_audiences("quickFacts", Some("playerAccount")).unwrap();
+    assert_eq!(account.field_gate, Some(Audience::Dm));
+    let deity = character_with(json!({"quickFacts": {"characterType": {"value": {"key": "deity"}}}}));
+    assert_eq!(deity.slot_audiences("divine", None).unwrap().section_gate, None);
+}

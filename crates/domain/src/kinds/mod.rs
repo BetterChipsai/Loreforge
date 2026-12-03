@@ -124,6 +124,10 @@ pub enum SheetInputError {
 pub struct SlotAudiences {
     pub section: Option<Audience>,
     pub field: Option<Audience>,
+    /// What the section's conditions narrow it to for players (DM-only while one is closed).
+    pub section_gate: Option<Audience>,
+    /// The same for the field.
+    pub field_gate: Option<Audience>,
 }
 
 /// Why a section's or field's audience could not be set.
@@ -457,9 +461,15 @@ impl Sheet {
             }
             None => None,
         };
+        let (section_gate, field_gate) = with_sheet!(self, s => (
+            crate::sheets::slot_gate_audience(s, group_meta.key, None),
+            field.and_then(|key| crate::sheets::slot_gate_audience(s, group_meta.key, Some(key))),
+        ));
         Some(SlotAudiences {
             section: section_audience,
             field: field_audience,
+            section_gate,
+            field_gate,
         })
     }
 

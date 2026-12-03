@@ -23,7 +23,11 @@ pub enum Container {
     Floor,
     Layer,
     Group,
+    /// The relation's own audience (a note can't be wider than its relation).
+    Relation,
     RelationEnd,
+    /// A condition on a sheet slot: it is closed, or its deciding field has a narrower audience.
+    Condition,
 }
 
 /// The containers whose audience does not admit everyone `own` admits, so they cut it.
@@ -161,7 +165,9 @@ fn container_name(container: Container) -> &'static str {
         Container::Floor => "its floor",
         Container::Layer => "its floor or overlay",
         Container::Group => "its pin group",
+        Container::Relation => "the relation itself",
         Container::RelationEnd => "a page at one end",
+        Container::Condition => "a condition on its section or field",
     }
 }
 
