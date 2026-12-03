@@ -401,6 +401,14 @@ pub async fn preview_audience(
     arguments: serde_json::Map<String, Value>,
 ) -> Result<AudienceChange, ToolError> {
     let args: SetAudienceArgs = parse(Value::Object(arguments))?;
+    // A card describes one part. Several pins or areas would be described by the weakest of them
+    // (their audiences intersect), which can read as "nobody" while another part reaches players.
+    let parts = args.pin_ids.as_ref().map_or(0, Vec::len).max(args.area_ids.as_ref().map_or(0, Vec::len));
+    if parts > 1 {
+        return Err(ToolError::InvalidArgs(
+            "Change one pin or area per call, so the DM can see exactly what each change does.".to_owned(),
+        ));
+    }
     Ok(set_audience_inner(state, actor, args, true).await?.1)
 }
 

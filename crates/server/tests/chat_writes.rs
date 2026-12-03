@@ -710,6 +710,49 @@ async fn set_audience_that_changes_nothing_or_is_invalid_makes_no_card() {
 }
 
 #[tokio::test]
+async fn set_audience_for_several_pins_is_refused_so_a_card_never_understates_who_gains_access() {
+    let w = wiki().await;
+    let conversation = w.conversation().await;
+    let second = w
+        .cw
+        .world
+        .map_part(
+            w.dm_map,
+            "pins",
+            json!({"x": 30, "y": 30, "label": "Hidden pin", "audience": dm_only()}),
+        )
+        .await;
+    let third = w
+        .cw
+        .world
+        .map_part(
+            w.dm_map,
+            "pins",
+            json!({"x": 40, "y": 40, "label": "Another pin", "audience": dm_only()}),
+        )
+        .await;
+    let before = wiki_state(w.app()).await;
+    let many = (
+        "set_audience",
+        json!({"target": "pin", "pinIds": [second, third], "audience": {"kind": "allPlayers"}}),
+    );
+    let events = w.ask(conversation, vec![many]).await;
+    assert!(card_ids(&events).is_empty(), "no card for a multi-part call");
+    let requests = w.cw.model.requests();
+    let results = tool_results(&requests[1]);
+    assert!(results[0].contains("one pin or area per call"), "{results:?}");
+    assert_eq!(wiki_state(w.app()).await, before);
+    // One pin at a time still makes a card.
+    let one = (
+        "set_audience",
+        json!({"target": "pin", "pinIds": [second], "audience": {"kind": "allPlayers"}}),
+    );
+    let events = w.ask(conversation, vec![one]).await;
+    let requests = w.cw.model.requests();
+    assert_eq!(card_ids(&events).len(), 1, "{:?}", tool_results(requests.last().unwrap()));
+}
+
+#[tokio::test]
 async fn a_stale_card_fails_safe_and_a_card_past_its_time_cannot_be_confirmed() {
     let w = wiki().await;
     let conversation = w.conversation().await;
@@ -745,6 +788,215 @@ async fn a_stale_card_fails_safe_and_a_card_past_its_time_cannot_be_confirmed() 
     assert_error(response, StatusCode::CONFLICT, "chat_action_expired").await;
     let card = the_card(&w, conversation, 1).await;
     assert_eq!(card["confirm"]["state"], "expired");
+}
+
+/// Whether player A's view of `page` shows any relation.
+async fn a_sees_relation_on(w: &Wiki, page: Uuid) -> bool {
+    w.cw.world
+        .view(page, &w.a().cookie)
+        .await
+        .and_then(|view| view.get("relations").and_then(Value::as_array).map(|r| !r.is_empty()))
+        .unwrap_or(false)
+}
+
+#[tokio::test]
+async fn trashing_a_page_players_can_see_waits_for_the_click() {
+    let w = wiki().await;
+    let conversation = w.conversation().await;
+    let before = wiki_state(w.app()).await;
+    let events = w
+        .ask(conversation, vec![("trash_page", json!({"pageId": w.goose}))])
+        .await;
+    assert_eq!(card_ids(&events).len(), 1, "{:?}", names(&events));
+    assert_eq!(wiki_state(w.app()).await, before, "the call changed the wiki");
+    assert!(w.a_reads(w.goose).await, "the player still reads it until the click");
+    let requests = w.cw.model.requests();
+    assert_eq!(tool_results(&requests[1]), [WAITING_TEXT]);
+    let confirm = &events[0].data["confirm"];
+    assert_eq!(confirm["tool"], "trash_page");
+    assert_eq!(confirm["label"], "The Gilded Goose");
+
+    // Declining keeps the page.
+    let id = card_ids(&events)[0];
+    let response = w.app().chat_decline(w.dm(), None, conversation, id).await;
+    assert_eq!(body_json(response).await["confirm"]["state"], "declined");
+    assert!(w.a_reads(w.goose).await);
+
+    // Confirming trashes it, once.
+    let events = w
+        .ask(conversation, vec![("trash_page", json!({"pageId": w.goose}))])
+        .await;
+    let id = card_ids(&events)[0];
+    let response = w.app().chat_confirm(w.dm(), None, conversation, id).await;
+    assert_eq!(body_json(response).await["confirm"]["state"], "confirmed");
+    w.app().drain().await;
+    assert!(!w.a_reads(w.goose).await, "the click took the page away");
+    // A DM-only page is still trashed without a card.
+    let events = w
+        .ask(conversation, vec![("trash_page", json!({"pageId": w.vault}))])
+        .await;
+    assert!(card_ids(&events).is_empty());
+    let trashed: Option<i64> = sqlx::query_scalar("SELECT deleted_at FROM pages WHERE id = ?")
+        .bind(w.vault)
+        .fetch_one(&w.app().db.reader)
+        .await
+        .unwrap();
+    assert!(trashed.is_some());
+}
+
+#[tokio::test]
+async fn deleting_and_editing_a_relation_players_can_see_wait_for_the_click() {
+    let w = wiki().await;
+    let conversation = w.conversation().await;
+    let other = w
+        .cw
+        .world
+        .page(w.universe, "The Mill", everyone(), doc(vec![paragraph("A mill.")]), None)
+        .await;
+    let relation = w
+        .cw
+        .world
+        .relation(json!({"sourcePageId": w.goose, "targetPageId": other, "kind": "friendOf",
+                         "audience": everyone()}))
+        .await;
+    assert!(a_sees_relation_on(&w, w.goose).await);
+    let before = wiki_state(w.app()).await;
+
+    // Editing its text (not only DM notes) is a refusal: a card.
+    let events = w
+        .ask(
+            conversation,
+            vec![(
+                "update_relation",
+                json!({"relationId": relation, "version": 1, "descriptor": "zqrelwordszq"}),
+            )],
+        )
+        .await;
+    assert_eq!(card_ids(&events).len(), 1, "{:?}", names(&events));
+    assert_eq!(events[0].data["confirm"]["tool"], "update_relation");
+    assert!(!events[0].raw.contains("zqrelwordszq"));
+    assert_eq!(wiki_state(w.app()).await, before);
+
+    // Deleting it is a card too: the player still sees it, Decline keeps it.
+    let events = w
+        .ask(conversation, vec![("delete_relation", json!({"relationId": relation}))])
+        .await;
+    assert_eq!(card_ids(&events).len(), 1, "{:?}", names(&events));
+    assert_eq!(wiki_state(w.app()).await, before);
+    assert!(a_sees_relation_on(&w, w.goose).await);
+    let id = card_ids(&events)[0];
+    let response = w.app().chat_decline(w.dm(), None, conversation, id).await;
+    assert_eq!(body_json(response).await["confirm"]["state"], "declined");
+    assert!(a_sees_relation_on(&w, w.goose).await);
+
+    let events = w
+        .ask(conversation, vec![("delete_relation", json!({"relationId": relation}))])
+        .await;
+    let id = card_ids(&events)[0];
+    let response = w.app().chat_confirm(w.dm(), None, conversation, id).await;
+    assert_eq!(body_json(response).await["confirm"]["state"], "confirmed");
+    assert!(!a_sees_relation_on(&w, w.goose).await, "the click removed it");
+    let remaining: i64 = sqlx::query_scalar("SELECT count(*) FROM relations WHERE id = ?")
+        .bind(relation)
+        .fetch_one(&w.app().db.reader)
+        .await
+        .unwrap();
+    assert_eq!(remaining, 0);
+}
+
+#[tokio::test]
+async fn editing_a_sheet_field_players_can_read_waits_for_the_click() {
+    let w = wiki().await;
+    let conversation = w.conversation().await;
+    let mill = w
+        .cw
+        .world
+        .typed_page(w.universe, "site", "Old Mill", everyone(), json!({}), None)
+        .await;
+    let before = wiki_state(w.app()).await;
+    let events = w
+        .ask(
+            conversation,
+            vec![(
+                "set_sheet_fields",
+                json!({"pageId": mill, "version": w.version(mill).await,
+                       "fields": [{"group": "quickFacts", "field": "population", "value": "40"}]}),
+            )],
+        )
+        .await;
+    assert_eq!(card_ids(&events).len(), 1, "{:?}", names(&events));
+    assert_eq!(events[0].data["confirm"]["tool"], "set_sheet_fields");
+    assert_eq!(wiki_state(w.app()).await, before);
+    let id = card_ids(&events)[0];
+    let response = w.app().chat_confirm(w.dm(), None, conversation, id).await;
+    assert_eq!(body_json(response).await["confirm"]["state"], "confirmed");
+    assert_ne!(wiki_state(w.app()).await, before);
+}
+
+#[tokio::test]
+async fn a_failed_card_is_noted_for_the_model_with_its_reason() {
+    let w = wiki().await;
+    let conversation = w.conversation().await;
+    let call = edit_goose(&w, "Stale").await;
+    let events = w.ask(conversation, vec![call]).await;
+    let id = card_ids(&events)[0];
+    w.cw.world
+        .update_page(w.goose, json!({"summary": "changed meanwhile"}))
+        .await;
+    let response = w.app().chat_confirm(w.dm(), None, conversation, id).await;
+    assert_eq!(body_json(response).await["confirm"]["state"], "failed");
+    w.ask(conversation, vec![]).await;
+    let requests = w.cw.model.requests();
+    let texts: Vec<String> = requests
+        .last()
+        .unwrap()
+        .messages
+        .iter()
+        .filter_map(|m| match m {
+            ModelMessage::User(text) => Some(text.clone()),
+            _ => None,
+        })
+        .collect();
+    assert!(
+        texts.contains(
+            &"[Wiki notice] The DM confirmed the change \"Change the page: The Gilded Goose\" but it could not be applied (the page had changed).".to_owned()
+        ),
+        "{texts:?}"
+    );
+    assert!(texts.iter().all(|t| !t.contains("Stale")), "{texts:?}");
+}
+
+#[tokio::test]
+async fn confirming_works_while_another_turn_is_still_running() {
+    let w = wiki().await;
+    let conversation = w.conversation().await;
+    let call = edit_goose(&w, "Confirmed mid-turn").await;
+    let events = w.ask(conversation, vec![call]).await;
+    let id = card_ids(&events)[0];
+
+    // A second conversation's turn is held open by the model.
+    let release = Arc::new(tokio::sync::Notify::new());
+    let held = Arc::clone(&release);
+    w.app().state.chat.use_provider(Arc::new(ScriptedModel::new(move |_, _| {
+        vec![Beat::text("working"), Beat::Wait(Arc::clone(&held)), Beat::text(" done")]
+    })));
+    w.app().state.chat.set_limits(ChatLimits {
+        concurrent_turns: 2,
+        ..ChatLimits::default()
+    });
+    let other = w.conversation().await;
+    let response = w.app().send_chat(w.dm(), None, other, "slow").await;
+    assert_eq!(response.status(), StatusCode::OK);
+    let mut reader = common::chat::EventReader::new(response);
+    assert_eq!(reader.next().await.unwrap().name, "delta");
+
+    let response = w.app().chat_confirm(w.dm(), None, conversation, id).await;
+    assert_eq!(response.status(), StatusCode::OK);
+    assert_eq!(body_json(response).await["confirm"]["state"], "confirmed");
+    assert_eq!(w.title_of(w.goose).await, "Confirmed mid-turn");
+    release.notify_waiters();
+    let rest = reader.rest().await;
+    assert_eq!(rest.last().map(|e| e.name.as_str()), Some("done"));
 }
 
 #[tokio::test]

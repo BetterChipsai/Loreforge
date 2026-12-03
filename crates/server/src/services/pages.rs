@@ -82,6 +82,24 @@ async fn guard_live(
     }
 }
 
+/// Whether some player can read this page now (its universe and the page both reach beyond the DM).
+/// A read, with no side effect: the built-in chat uses it to turn trashing such a page into a card
+/// (ADR-150). `NotFound` when the actor can't see the page.
+pub async fn is_live_for_players(
+    tx: &mut SqliteConnection,
+    actor: &WriteActor,
+    id: Uuid,
+) -> Result<bool, ApiError> {
+    let viewer = actor.viewer();
+    let page = load_page(&mut *tx, &viewer, id)
+        .await?
+        .ok_or_else(ApiError::not_found)?;
+    let (universe, _) = load_universe(&mut *tx, &viewer, page.universe_id)
+        .await?
+        .ok_or_else(ApiError::not_found)?;
+    Ok(effective_audience(&universe.audience, &page.audience) != Audience::Dm)
+}
+
 /// Every image a body uses, hidden or not.
 fn body_images(body: &Doc) -> BTreeSet<Uuid> {
     body.images().into_iter().map(|image| image.asset_id).collect()

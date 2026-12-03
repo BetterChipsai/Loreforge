@@ -44,6 +44,15 @@ pub async fn find_live(conn: &mut SqliteConnection, id: Uuid) -> Result<Relation
         .ok_or_else(ApiError::not_found)
 }
 
+/// Whether some player can see this relation now (its audience and both pages allow it). A read
+/// with no side effect, for the built-in chat's cards (ADR-150). `NotFound` like `find_live`.
+pub async fn is_live_for_players(conn: &mut SqliteConnection, id: Uuid) -> Result<bool, ApiError> {
+    Ok(find_live(conn, id)
+        .await?
+        .effective()
+        .is_some_and(|audience| audience != Audience::Dm))
+}
+
 pub fn version_conflict() -> ApiError {
     ApiError::conflict(
         "version_conflict",

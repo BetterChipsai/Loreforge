@@ -773,6 +773,16 @@ struct PageIdArgs {
 
 async fn trash_page(state: &AppState, actor: &AgentActor, args: PageIdArgs) -> Result<ToolOutput, ToolError> {
     let (mut tx, writer) = begin(state, actor, AgentScope::Write).await?;
+    // In the DM's chat, a page players can read goes away only on the DM's click (ADR-150). A
+    // token's behaviour is unchanged.
+    if matches!(actor.channel, Channel::Assistant { .. })
+        && !writer.can_widen
+        && pages::is_live_for_players(&mut tx, &writer, args.page_id).await?
+    {
+        return Err(ToolError::PublishRefusal {
+            message: "Players can already see this page. Moving it to the trash takes it away from them, so it needs the DM's confirmation.".to_owned(),
+        });
+    }
     pages::trash_page(&mut tx, &writer, state.clock.now_ms(), args.page_id).await?;
     tx.commit().await?;
     state.derive.wake();
@@ -1018,6 +1028,14 @@ async fn delete_relation(
     if args.version.is_some_and(|version| version != stored.version) {
         return Err(ToolError::VersionConflict {
             current_version: stored.version,
+        });
+    }
+    if matches!(actor.channel, Channel::Assistant { .. })
+        && !writer.can_widen
+        && rel::is_live_for_players(&mut tx, args.relation_id).await?
+    {
+        return Err(ToolError::PublishRefusal {
+            message: "Players can already see this relation. Deleting it takes it away from them, so it needs the DM's confirmation.".to_owned(),
         });
     }
     rel::delete_relation(&mut tx, &writer, state.clock.now_ms(), args.relation_id).await?;
