@@ -5,6 +5,7 @@
 #![allow(dead_code, clippy::unwrap_used, clippy::missing_panics_doc)]
 
 pub mod canary;
+pub mod canary_chat;
 pub mod canary_maps;
 pub mod canary_mcp;
 pub mod canary_sheets;
