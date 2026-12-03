@@ -189,7 +189,7 @@ Areas on maps (polygons, rectangles, circles), several maps per region or site, 
 - [ ] Done (owner): a real 0.2.0 → 0.2.1 update through GitHub on Docker, on x86-64 and on an ARM64 machine: check, install, the restart into 0.2.1 with the data kept, and the reload banner in a second tab
 
 ## After M8: AI agents over MCP (product owner request)
-An MCP server built into the Rust server, so DMs and players can connect AI agents that read the wiki as their owner and see exactly what the owner sees. Read tools for everyone, write tools for DM tokens with the `write` scope; tokens are per user, and agent access is a runtime switch in Admin → Modules (ADR-144, ADR-145). SPEC §11 (cookie sessions only) and §1 (non-goals) are deviated from knowingly; SPEC.md stays verbatim.
+An MCP server built into the Rust server, so DMs and players can connect AI agents that read the wiki as their owner and see exactly what the owner sees. Read tools for everyone, write and map tools for DM tokens with the `write` scope, publish tools with `publish`; tokens are per user, and agent access is a runtime switch in Admin → Modules (ADR-144, ADR-145). SPEC §11 (cookie sessions only) and §1 (non-goals) are deviated from knowingly; SPEC.md stays verbatim.
 - [x] Agent tokens and the switch (ADR-144): migration 0012 (`modules`, `api_tokens`), `lf_` tokens stored as SHA-256, 30/90/365-day lifetimes, at most 20 per user, scope `read`, tool sets `full` and `minimal`; deleted on deactivation, demotion and every credential reset; `tests/agent_tokens.rs`
 - [x] Agent tokens in the web app: Account → AI agents (secret shown once), Admin → Modules (the switch and everyone's tokens); Vitest and `web/e2e/agents.spec.ts`
 - [x] Lore Markdown renderers in the domain crate (rich text, pages, search, universes, maps) from projected views only; golden and unit tests
@@ -201,7 +201,8 @@ An MCP server built into the Rust server, so DMs and players can connect AI agen
 - [ ] CI green on PR #3: the full suite, e2e and the Docker build (only targeted tests ran on this machine)
 - [x] Write tools (phase 5, ADR-146): scopes `read`/`write`/`publish` (DM only for the last two), Lore Markdown input with lossless updates, ten write tools (`create_page`, `update_page`, `set_sheet_fields`, `set_tags`, `trash_page`, relation create/update/delete, `list_revisions`, `restore_revision`), everything created starts `Dm`, no widening without `publish`, revisions "via <token name>" that never coalesce with autosaves (migration 0013), and three MCP prompts
 - [ ] Phase 5 left open: CI green for the write tools (only targeted tests ran here), and the owner's call on whether text edits to a revealed page need `publish` (ADR-146, the one residual)
-- [ ] Publish tools and map editing (phase 6): reveal, with a confirmation step
+- [x] Publish tools and map editing (phase 6, ADR-148): `set_audience` (publish scope, destructive hint so clients ask first; reveal and hide for pages, sections, fields, secret blocks, relations, maps, floors, groups, pins and areas), `list_still_hidden`, and `create_pin`, `update_pin`, `create_area`, `update_area` (DM-only by default, write-only tokens can't touch what players see)
+- [ ] Phase 6 left open: CI green (only targeted tests ran here), and whether a client that never asks before `set_audience` is acceptable for publish tokens (ADR-148)
 - [ ] OAuth 2.1 (phase 7), so claude.ai custom connectors can connect
 - [ ] Sourcebooks tools (phase 8), for DM tokens, with the one-click Sourcebooks install reusing the `modules` table (key `sourcebooks`)
 - [ ] The built-in AI chat (C1 to C4), calling `crate::agent` in-process: local Ollama by default, an optional cloud key
