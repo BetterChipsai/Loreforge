@@ -675,7 +675,7 @@ async fn ollama_url_turns_the_chat_on_with_its_settings() {
         ("ASSISTANT_CONCURRENCY", "3"),
         ("ASSISTANT_TURN_TIMEOUT_SECS", "42"),
         ("ASSISTANT_MAX_TOOL_CALLS", "5"),
-        ("ASSISTANT_NUM_CTX", "4096"),
+        ("ASSISTANT_NUM_CTX", "12288"),
     ])
     .await;
     let chat = &app.state.chat;
@@ -689,7 +689,7 @@ async fn ollama_url_turns_the_chat_on_with_its_settings() {
             limits.max_tool_calls,
             limits.num_ctx
         ),
-        (3, Duration::from_secs(42), 5, 4096)
+        (3, Duration::from_secs(42), 5, 12_288)
     );
     assert_eq!(chat.model_slots().available_permits(), 3);
     // Configured but unreachable: a round fails as unreachable, naming nothing.

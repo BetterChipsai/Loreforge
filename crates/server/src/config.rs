@@ -91,6 +91,9 @@ pub const DEFAULT_ASSISTANT_MODEL: &str = "qwen2.5:14b-instruct-q4_K_M";
 /// The default context window requested from Ollama, in tokens. The DM chat's tool schemas take
 /// up to 30% of it (ADR-150); see `chat::tools::tests`.
 pub const DEFAULT_ASSISTANT_NUM_CTX: u32 = 16_384;
+/// The smallest `ASSISTANT_NUM_CTX` accepted: the DM's prompt (the fixed text and every write tool)
+/// plus room for history and tool results must fit (`chat::tools::tests` keeps it true).
+pub const MIN_ASSISTANT_NUM_CTX: u32 = 12_288;
 
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
 pub enum LogFormat {
@@ -294,8 +297,16 @@ fn assistant_from_lookup(
         "ASSISTANT_NUM_CTX",
         var("ASSISTANT_NUM_CTX"),
         DEFAULT_ASSISTANT_NUM_CTX.into(),
-        2048..=131_072,
+        0..=131_072,
     )?;
+    if num_ctx < u64::from(MIN_ASSISTANT_NUM_CTX) {
+        return Err(ConfigError::new(
+            "ASSISTANT_NUM_CTX",
+            format!(
+                "must be between {MIN_ASSISTANT_NUM_CTX} and 131072, got {num_ctx}: the assistant's tools and prompt need that much room"
+            ),
+        ));
+    }
     Ok(Some(AssistantSettings {
         url,
         model,
@@ -665,7 +676,7 @@ mod tests {
             ("ASSISTANT_CONCURRENCY", "2"),
             ("ASSISTANT_TURN_TIMEOUT_SECS", "10"),
             ("ASSISTANT_MAX_TOOL_CALLS", "20"),
-            ("ASSISTANT_NUM_CTX", "4096"),
+            ("ASSISTANT_NUM_CTX", "12288"),
         ])
         .expect("valid")
         .assistant
@@ -674,7 +685,25 @@ mod tests {
         assert_eq!(custom.model, "qwen3:8b");
         assert_eq!(
             (custom.concurrency, custom.max_tool_calls, custom.num_ctx),
-            (2, 20, 4096)
+            (2, 20, 12_288)
+        );
+    }
+
+    #[test]
+    fn a_context_too_small_for_the_dm_tools_says_what_it_needs() {
+        let err = config(&[
+            ("OLLAMA_URL", "http://ollama:11434"),
+            ("ASSISTANT_NUM_CTX", "8192"),
+        ])
+        .expect_err("too small");
+        assert_eq!(err.var, "ASSISTANT_NUM_CTX");
+        assert!(err.problem.contains("12288"), "{}", err.problem);
+        assert!(
+            config(&[
+                ("OLLAMA_URL", "http://ollama:11434"),
+                ("ASSISTANT_NUM_CTX", "12288")
+            ])
+            .is_ok()
         );
     }
 
@@ -700,6 +729,8 @@ mod tests {
             ("ASSISTANT_MAX_TOOL_CALLS", "0"),
             ("ASSISTANT_MAX_TOOL_CALLS", "21"),
             ("ASSISTANT_NUM_CTX", "2047"),
+            ("ASSISTANT_NUM_CTX", "8192"),
+            ("ASSISTANT_NUM_CTX", "12287"),
             ("ASSISTANT_NUM_CTX", "131073"),
             ("ASSISTANT_NUM_CTX", "big"),
         ] {

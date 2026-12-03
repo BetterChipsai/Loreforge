@@ -117,9 +117,69 @@ const LONG_ENUM: usize = 8;
 /// descriptions, bounds, `additionalProperties` and long enums. The short description and the
 /// property names carry what the model needs; the tool validates everything again.
 pub fn chat_schema(tool: &ToolDef) -> Value {
-    let mut schema = tool.input_schema(Role::Player);
+    let full = tool.input_schema(Role::Player);
+    let mut schema = full.clone();
     simplify(&mut schema);
+    // The few properties a model cannot guess keep a short, exact description, and a long enum
+    // that names the choices stays whole.
+    for (key, text) in guidance(tool.name) {
+        if let Some(property) = schema.pointer_mut(&format!("/properties/{key}")) {
+            property["description"] = Value::from(*text);
+        }
+    }
+    for key in KEEP_ENUM
+        .iter()
+        .filter(|(name, _)| *name == tool.name)
+        .map(|(_, key)| key)
+    {
+        if let Some(values) = full.pointer(&format!("/properties/{key}/enum"))
+            && let Some(property) = schema.pointer_mut(&format!("/properties/{key}"))
+        {
+            property["enum"] = values.clone();
+        }
+    }
     schema
+}
+
+/// Properties whose long enum the chat keeps: the model has to name one of them.
+const KEEP_ENUM: [(&str, &str); 1] = [(SET_AUDIENCE, "target")];
+
+/// Short descriptions that stay in the chat's schemas, for the tools whose arguments the model
+/// cannot work out from their names: which ids go with which target, the shape of an audience,
+/// the format of a page's text.
+fn guidance(tool: &str) -> &'static [(&'static str, &'static str)] {
+    match tool {
+        SET_AUDIENCE => &[
+            (
+                "target",
+                "What to change, with the ids it needs. page: pageId, version. section: also group. field: also group, field. secretBlock: secretBlockId with pageId and version, or with mapId. relation: relationId, version. relationNote: also note. map: mapId. layer: layerId. pinGroup: pinGroupId. pin: pinIds. area: areaIds.",
+            ),
+            (
+                "audience",
+                "Who may see it: kind dm (only the DM), allPlayers, or players with a players list of display names.",
+            ),
+            (
+                "inherit",
+                "Only for section and field, instead of audience: true follows the container.",
+            ),
+            ("version", "The page or relation version you read."),
+            ("pinIds", "Pins of one map."),
+            ("areaIds", "Areas of one map."),
+        ],
+        "update_page" => &[
+            ("version", "The page version you read."),
+            (
+                "body",
+                "The whole new text, not a change, in Markdown: ## headings, lists, **bold**, [text](https://...) links. Keep :::secret fences as you read them.",
+            ),
+            ("summary", "null removes the summary."),
+            (
+                "parentId",
+                "Move the page under this page; null moves it to the top level.",
+            ),
+        ],
+        _ => &[],
+    }
 }
 
 fn simplify(value: &mut Value) {
@@ -169,6 +229,13 @@ pub fn tool_chars(tools: &[&'static ToolDef]) -> usize {
         .iter()
         .map(|tool| tool.name.len() + chat_description(tool).len() + chat_schema(tool).to_string().len())
         .sum()
+}
+
+/// The characters the DM's fixed prompt takes in every round: the system prompt and every tool,
+/// counted as `turn` counts them.
+pub fn dm_prompt_chars() -> usize {
+    let tools = offered(ChatCapability::Writes, Uuid::nil(), Role::Dm);
+    loreforge_domain::chat::DM_SYSTEM_PROMPT.chars().count() + tool_chars(&tools)
 }
 
 #[cfg(test)]
@@ -254,5 +321,75 @@ mod tests {
         // The system prompt takes some more.
         let prompt = loreforge_domain::chat::DM_SYSTEM_PROMPT.chars().count();
         assert!(chars + prompt <= budget + 1500, "{chars} + {prompt}");
+    }
+
+    /// The schemas of the two tools with hard arguments keep what the model needs to fill them.
+    #[test]
+    fn the_chat_schema_of_set_audience_names_every_target_and_the_audience_values() {
+        let tool = offered(ChatCapability::Writes, Uuid::nil(), Role::Dm)
+            .into_iter()
+            .find(|tool| tool.name == SET_AUDIENCE)
+            .unwrap();
+        let full = tool.input_schema(Role::Player);
+        let wanted = full["properties"]["target"]["enum"].as_array().unwrap().clone();
+        assert!(wanted.len() > LONG_ENUM, "the case this guards: a long enum");
+        let chat = chat_schema(tool);
+        assert_eq!(chat["properties"]["target"]["enum"].as_array().unwrap(), &wanted);
+        let text = chat.to_string();
+        for kind in ["dm", "allPlayers", "players"] {
+            assert!(
+                chat["properties"]["audience"]["properties"]["kind"]["enum"]
+                    .as_array()
+                    .unwrap()
+                    .contains(&Value::from(kind)),
+                "{kind}"
+            );
+        }
+        // Which id goes with which target, and the audience shape.
+        for word in [
+            "pageId",
+            "secretBlockId",
+            "relationId",
+            "layerId",
+            "pinGroupId",
+            "pinIds",
+            "areaIds",
+            "display names",
+        ] {
+            assert!(
+                chat["properties"]["target"]["description"]
+                    .as_str()
+                    .unwrap()
+                    .contains(word)
+                    || chat["properties"]["audience"]["description"]
+                        .as_str()
+                        .unwrap()
+                        .contains(word),
+                "{word}"
+            );
+        }
+        assert!(text.len() < 2500, "short: {}", text.len());
+        let update = offered(ChatCapability::Writes, Uuid::nil(), Role::Dm)
+            .into_iter()
+            .find(|tool| tool.name == "update_page")
+            .unwrap();
+        let body = chat_schema(update)["properties"]["body"]["description"]
+            .as_str()
+            .unwrap()
+            .to_owned();
+        assert!(body.contains("whole new text") && body.contains("Markdown"));
+    }
+
+    #[test]
+    fn the_smallest_context_holds_the_dm_prompt_with_room_for_the_conversation() {
+        let min = crate::config::MIN_ASSISTANT_NUM_CTX as usize;
+        let fixed = dm_prompt_chars();
+        let allowed = crate::chat::prompt_chars(min);
+        assert!(
+            fixed + crate::chat::MIN_ROOM_CHARS <= allowed,
+            "the DM prompt takes {fixed} of the {allowed} characters a context of {min} tokens allows; \
+             history and tool results need {} more. Shorten the tools or raise MIN_ASSISTANT_NUM_CTX.",
+            crate::chat::MIN_ROOM_CHARS
+        );
     }
 }

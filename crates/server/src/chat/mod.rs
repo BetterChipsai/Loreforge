@@ -46,6 +46,19 @@ pub struct ChatLimits {
     pub confirm_ttl: Duration,
 }
 
+/// The share of the context the prompt may take, in percent; the rest is for the answer.
+pub const PROMPT_SHARE_PERCENT: usize = 75;
+/// Characters per token assumed when budgeting: JSON-heavy tool text is the densest.
+pub const CHARS_PER_TOKEN: usize = 3;
+/// What a turn must have left for history and tool results after the fixed prompt, in characters,
+/// at the smallest context a deployment may configure (`MIN_ASSISTANT_NUM_CTX`).
+pub const MIN_ROOM_CHARS: usize = 12_000;
+
+/// The characters of prompt a context of `num_ctx` tokens allows, before the answer's share.
+pub fn prompt_chars(num_ctx: usize) -> usize {
+    num_ctx * PROMPT_SHARE_PERCENT / 100 * CHARS_PER_TOKEN
+}
+
 /// The most confirmation cards one turn may make (ADR-150).
 pub const MAX_PENDING_PER_TURN: usize = 3;
 

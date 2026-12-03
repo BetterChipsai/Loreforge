@@ -35,11 +35,11 @@ use tokio::time::Instant;
 use tokio_util::sync::CancellationToken;
 use uuid::Uuid;
 
-use super::MAX_PENDING_PER_TURN;
 use super::card::target_of;
 use super::provider::{ModelEvent, ModelMessage, ModelRequest, ModelTool, ModelToolCall};
 use super::queue::InFlightGuard;
 use super::tools::{SET_AUDIENCE, chat_description, chat_schema, model_actor, offered, publish_actor};
+use super::{MAX_PENDING_PER_TURN, prompt_chars};
 use crate::agent::{self, AgentActor, SubjectKind, ToolDef, ToolError};
 use crate::app::AppState;
 use crate::auth::AuthSession;
@@ -56,10 +56,6 @@ const OMITTED_TEXT: &str = "Result omitted: too much text already read.";
 /// The tool name stored for a call to a tool that is not offered: never the model's own words.
 const UNKNOWN_TOOL: &str = "unknown";
 
-/// The share of the context the prompt may take, in percent; the rest is for the answer.
-const PROMPT_SHARE_PERCENT: usize = 75;
-/// Characters per token assumed when budgeting: JSON-heavy tool text is the densest.
-const CHARS_PER_TOKEN: usize = 3;
 /// A prompt of more than `num_ctx - num_ctx / this` tokens is taken to have been cut.
 const CONTEXT_MARGIN_DIVISOR: usize = 16;
 /// How long a send to a connected but stalled client may take before the client counts as gone.
@@ -293,9 +289,7 @@ impl Turn {
                 .map(|tool| tool.name.len() + tool.description.len() + tool.parameters.to_string().len())
                 .sum::<usize>();
         let num_ctx = limits.num_ctx as usize;
-        let room = (num_ctx * PROMPT_SHARE_PERCENT / 100 * CHARS_PER_TOKEN)
-            .saturating_sub(fixed_chars)
-            .max(num_ctx);
+        let room = prompt_chars(num_ctx).saturating_sub(fixed_chars).max(num_ctx);
         let history_budget = room / 3;
         let mut messages = self.history(history_budget).await?;
         let provider = self.state.chat.provider();
