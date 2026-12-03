@@ -2729,6 +2729,20 @@ async fn set_tags_hides_new_tags_and_guards_visible_ones() {
         .collect();
     assert_eq!(names, ["Fresh2", "lore"]);
 
+    // Removing a tag players see from a page they see needs publish too.
+    let version = page_version(&allowed);
+    for args in [
+        json!({"pageId": open, "version": version, "remove": ["lore"]}),
+        json!({"pageId": open, "version": version, "set": ["Fresh2"]}),
+    ] {
+        let result = w.tool(&write, "set_tags", args).await;
+        assert!(
+            result.is_error && result.text.contains("publish scope"),
+            "{}",
+            result.text
+        );
+    }
+
     // Both set and add, bad names and stale versions.
     let version = page_version(&allowed);
     for args in [

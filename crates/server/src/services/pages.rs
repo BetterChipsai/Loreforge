@@ -387,7 +387,11 @@ pub async fn update_page(
         if page.audience != Audience::Dm && !page_assets(&page).is_subset(&assets_before) {
             return Err(needs_publish_scope());
         }
-        let after = snapshot_of(&page);
+        let mut after = snapshot_of(&page);
+        // Tags are applied in `save`, so the page doesn't carry them yet.
+        if let Some(names) = &patch.tags {
+            after.tags = names.clone();
+        }
         // Text units, and the relations a reopened section or condition would bring back.
         if restore_widens(&snapshot_before, &after)
             || restore_widens_relations(id, &snapshot_before, &after, &relations_at(&mut *tx, id).await?)
