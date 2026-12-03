@@ -179,4 +179,33 @@ describe('ConfirmCard', () => {
     expect(screen.getByText(/Not confirmed in time\./)).toBeInTheDocument()
     expect(screen.queryByRole('button')).toBeNull()
   })
+
+  it('refreshes the conversation of the view the click was made in, not the one after a switch', async () => {
+    const client = new QueryClient()
+    const invalidate = vi.spyOn(client, 'invalidateQueries')
+    let reply!: (value: unknown) => void
+    POST.mockReturnValue(
+      new Promise((resolve) => {
+        reply = resolve
+      }),
+    )
+    const tree = (
+      <QueryClientProvider client={client}>
+        <ConfirmCard conversationId="c1" actionId="a1" confirm={view('pending')} />
+      </QueryClientProvider>
+    )
+    const { rerender } = render(tree)
+    await userEvent.click(screen.getByRole('button', { name: 'Confirm' }))
+    await waitFor(() => expect(POST).toHaveBeenCalled())
+    viewer.scope = scopeFor({ id: 'dm1', role: 'dm' }, 'p1')
+    rerender(tree)
+    await act(async () => {
+      reply({ data: { confirm: view('confirmed') }, response: { ok: true } })
+    })
+    await waitFor(() => expect(invalidate).toHaveBeenCalled())
+    const keys = invalidate.mock.calls.map((call) => JSON.stringify(call[0]?.queryKey))
+    const mine = keys.filter((key) => key.includes('assistant') || key.includes('chat'))
+    expect(mine.length).toBeGreaterThan(0)
+    expect(mine.some((key) => key.includes('as:p1'))).toBe(false)
+  })
 })
