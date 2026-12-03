@@ -451,12 +451,33 @@ pub async fn rotate_grant(
 ) -> Result<(), sqlx::Error> {
     let access_hash = access_hash.as_slice();
     let overlap_ends = now + PREVIOUS_ACCESS_OVERLAP_MS;
+    // The replaced token keeps what both it and the refresh allow: it never gets wider.
+    let replaced = sqlx::query_scalar!(
+        r#"SELECT COALESCE(access_scopes, scopes) AS "scopes!: String" FROM api_tokens
+           WHERE id = ? AND client_id IS NOT NULL"#,
+        grant_id
+    )
+    .fetch_optional(&mut *conn)
+    .await?;
+    let Some(replaced) = replaced else {
+        return Ok(());
+    };
+    let new_scopes = loreforge_domain::agents::AgentScopes::from_stored(scopes);
+    let prev_scopes = loreforge_domain::agents::AgentScopes::normalize(
+        &loreforge_domain::agents::AgentScopes::from_stored(&replaced)
+            .iter()
+            .filter(|scope| new_scopes.has(*scope))
+            .collect::<Vec<_>>(),
+    )
+    .to_json();
     sqlx::query!(
         r#"UPDATE api_tokens
            SET prev_token_hash = token_hash, prev_expires_at = MIN(expires_at, ?),
+               prev_access_scopes = ?,
                token_hash = ?, access_scopes = ?, expires_at = ?, grant_expires_at = ?
            WHERE id = ? AND client_id IS NOT NULL"#,
         overlap_ends,
+        prev_scopes,
         access_hash,
         scopes,
         access_expires_at,

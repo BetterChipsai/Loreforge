@@ -1,0 +1,21 @@
+{
+  "db_name": "SQLite",
+  "query": "SELECT COALESCE(access_scopes, scopes) AS \"scopes!: String\" FROM api_tokens\n           WHERE id = ? AND client_id IS NOT NULL",
+  "describe": {
+    "columns": [
+      {
+        "name": "scopes!: String",
+        "ordinal": 0,
+        "type_info": "Text",
+        "origin": "Expression"
+      }
+    ],
+    "parameters": {
+      "Right": 1
+    },
+    "nullable": [
+      false
+    ]
+  },
+  "hash": "bf17eacb93e7388540a26f35d13949d2ffe72ebaf6205982d5498982ee9a6c2a"
+}

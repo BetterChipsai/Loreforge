@@ -167,11 +167,13 @@ pub async fn find_active(
         ActiveToken,
         r#"SELECT t.id AS "id: Uuid", t.user_id AS "user_id: Uuid", u.username AS "username!",
                   u.display_name AS "display_name!", u.role AS "role!",
-                  COALESCE(t.access_scopes, t.scopes) AS "scopes!: String", t.tool_set,
+                  CASE WHEN t.token_hash = ? THEN COALESCE(t.access_scopes, t.scopes)
+                       ELSE COALESCE(t.prev_access_scopes, t.scopes) END AS "scopes!: String", t.tool_set,
                   t.last_used_at, t.client_id AS "client_id: Uuid", t.resource
            FROM api_tokens t JOIN users u ON u.id = t.user_id
            WHERE ((t.token_hash = ? AND t.expires_at > ?)
                   OR (t.prev_token_hash = ? AND t.prev_expires_at > ?)) AND u.active = 1"#,
+        token_hash,
         token_hash,
         now,
         token_hash,

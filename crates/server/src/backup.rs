@@ -782,9 +782,10 @@ fn unpack(archive: &Path, staging: &Path) -> Result<Manifest, BackupError> {
 /// Checks the restored database and voids the bearer links it carried: sessions end, password-reset
 /// links and open invites stop working (an invite revoked after the backup was made must not come
 /// back to life), and OAuth grants (with their refresh tokens), pending authorization codes end:
-/// a grant revoked after the backup was made must not come back for 90 days. Registered clients
-/// stay (they hold no capability), and so do the `lf_` tokens people made in Account, which are
-/// listed there to revoke.
+/// a grant revoked after the backup was made must not come back for 90 days. The `lf_` tokens
+/// people made in Account end too (a revoked token is a deleted row, so an older backup would
+/// bring it back with its write and publish scopes); people make new ones. Registered clients
+/// stay (they hold no capability).
 async fn prepare_restored(db: &Db) -> Result<(), BackupError> {
     let check: Vec<String> = sqlx::query_scalar("PRAGMA quick_check")
         .fetch_all(&db.reader)
@@ -801,10 +802,8 @@ async fn prepare_restored(db: &Db) -> Result<(), BackupError> {
         .execute(&mut *tx)
         .await?;
     sqlx::query!("DELETE FROM oauth_codes").execute(&mut *tx).await?;
-    // The refresh tokens cascade from their grant.
-    sqlx::query!("DELETE FROM api_tokens WHERE client_id IS NOT NULL")
-        .execute(&mut *tx)
-        .await?;
+    // Every token and OAuth grant; the refresh tokens cascade from their grant.
+    sqlx::query!("DELETE FROM api_tokens").execute(&mut *tx).await?;
     let now = now_ms();
     sqlx::query!(
         "UPDATE invites SET revoked_at = ? WHERE used_at IS NULL AND revoked_at IS NULL",

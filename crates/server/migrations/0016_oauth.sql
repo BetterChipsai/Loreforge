@@ -25,6 +25,9 @@ CREATE INDEX api_tokens_by_prev_hash ON api_tokens (prev_token_hash) WHERE prev_
 -- What the current access token may do when a refresh narrowed it; scopes keeps what the person
 -- granted. NULL = same as scopes.
 ALTER TABLE api_tokens ADD COLUMN access_scopes TEXT CHECK (access_scopes IS NULL OR json_valid(access_scopes));
+-- What the replaced access token may still do: the scopes it and the refresh that replaced it both
+-- held, so a later wider refresh does not widen it. NULL when there is no previous token.
+ALTER TABLE api_tokens ADD COLUMN prev_access_scopes TEXT CHECK (prev_access_scopes IS NULL OR json_valid(prev_access_scopes));
 CREATE INDEX api_tokens_by_client ON api_tokens (client_id) WHERE client_id IS NOT NULL;
 
 CREATE TABLE oauth_codes (

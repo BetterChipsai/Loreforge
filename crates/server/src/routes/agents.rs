@@ -66,20 +66,29 @@ fn scope_refused() -> ApiError {
     )
 }
 
-/// What a row says about OAuth: the end of the grant and the host its client returns to.
+/// What a row says about OAuth: the end of the grant and the hosts its client returns to.
 struct GrantInfo {
     client_id: Option<Uuid>,
     grant_expires_at: Option<i64>,
     redirect_uris: Option<String>,
 }
 
-/// The host of the first registered redirect URI.
-fn first_redirect_host(redirect_uris: Option<&str>) -> String {
-    redirect_uris
+/// Every host the client registered a redirect URI for, in order and without repeats, joined with
+/// ", ". The grant does not record which one the code went to, so the list names them all.
+fn redirect_hosts(redirect_uris: Option<&str>) -> String {
+    let mut hosts: Vec<String> = Vec::new();
+    for uri in redirect_uris
         .and_then(|json| serde_json::from_str::<Vec<String>>(json).ok())
-        .and_then(|uris| uris.first().and_then(|uri| url::Url::parse(uri).ok()))
-        .map(|url| loreforge_domain::oauth::redirect_host(&url))
         .unwrap_or_default()
+    {
+        if let Ok(url) = url::Url::parse(&uri) {
+            let host = loreforge_domain::oauth::redirect_host(&url);
+            if !hosts.contains(&host) {
+                hosts.push(host);
+            }
+        }
+    }
+    hosts.join(", ")
 }
 
 #[allow(clippy::too_many_arguments)]
@@ -96,7 +105,7 @@ fn record(
 ) -> Result<AgentTokenRecord, ApiError> {
     // A grant lasts until its refresh horizon; its access token only lives an hour.
     let (expires_at, oauth_redirect_host) = match (grant.client_id, grant.grant_expires_at) {
-        (Some(_), Some(until)) => (until, Some(first_redirect_host(grant.redirect_uris.as_deref()))),
+        (Some(_), Some(until)) => (until, Some(redirect_hosts(grant.redirect_uris.as_deref()))),
         _ => (expires_at, None),
     };
     Ok(AgentTokenRecord {
