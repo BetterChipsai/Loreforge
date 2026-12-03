@@ -24,9 +24,9 @@ use loreforge_domain::audience_change::{AudienceChange, audience_card_text};
 use loreforge_domain::chat::{
     AUDIENCE_UNCHANGED_TEXT, ChatCapability, ChatEvent, ChatGrant, ConfirmRecord, ConfirmState,
     HistoryMessage, HistoryRole, MessageStatus, StepRecord, StepTarget, TOO_MANY_CARDS_TEXT, WAITING_TEXT,
-    WriteGrant, authorize_chat_writes, card_text, clean_label, confirm_note, history_window, order_history,
-    project_confirm, project_message, project_step, refusal_description, system_prompt, touched_words,
-    truncate_tool_text,
+    WriteGrant, authorize_chat_writes, card_text, clean_label, confirm_note, excerpts, history_window,
+    order_history, project_confirm, project_message, project_step, refusal_description, system_prompt,
+    touched_words, truncate_tool_text,
 };
 use loreforge_domain::viewer::Viewer;
 use serde_json::{Map, Value};
@@ -624,6 +624,9 @@ impl Turn {
     async fn preview_audience(&self, name: &str, arguments: Map<String, Value>) -> Result<Done, ToolError> {
         debug_assert_eq!(name, SET_AUDIENCE);
         let actor = publish_actor(self.session.user_id, self.session.token_hash);
+        // The stored call names players by id, not by name: the click reaches whom the card named.
+        let mut arguments = arguments;
+        agent::pin_audience_players(&self.state, &mut arguments).await?;
         let change = agent::preview_audience(&self.state, &actor, arguments.clone()).await?;
         if !change.changed {
             return Ok(Done::Text(AUDIENCE_UNCHANGED_TEXT));
@@ -677,6 +680,7 @@ impl Turn {
                 tool,
                 label.as_deref(),
                 &touched_words(arguments.keys().map(String::as_str)),
+                &excerpts(&arguments),
                 restore.as_ref(),
             ),
         };

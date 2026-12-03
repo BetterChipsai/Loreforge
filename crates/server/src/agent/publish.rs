@@ -31,6 +31,7 @@ use crate::services::content::{load_page, page_view};
 use crate::services::maps::{self as map_service, map_view};
 use crate::services::page_edit::{AudienceChoice, player_names, resolve_audience};
 use crate::services::relations as rel;
+use loreforge_domain::richtext::NameLookup;
 
 const MAX_PLAYERS: usize = 50;
 const MAX_PARTS: usize = 100;
@@ -414,6 +415,32 @@ pub async fn preview_audience(
         ));
     }
     Ok(set_audience_inner(state, actor, args, true).await?.1)
+}
+
+/// Replaces the player names of a `set_audience` call by the ids they name now, so a card's
+/// stored call reaches exactly the people the card named however names change before the click
+/// (ADR-150). A name that does not resolve is left as it is: the dry run reports it.
+pub async fn pin_audience_players(
+    state: &AppState,
+    arguments: &mut serde_json::Map<String, Value>,
+) -> Result<(), ToolError> {
+    let Some(Value::Object(audience)) = arguments.get_mut("audience") else {
+        return Ok(());
+    };
+    let Some(Value::Array(list)) = audience.get_mut("players") else {
+        return Ok(());
+    };
+    let mut read = state.db.reader.begin().await?;
+    let players = player_names(&mut read).await?;
+    drop(read);
+    for entry in list.iter_mut() {
+        if let Value::String(name) = entry
+            && let NameLookup::One(id) = players.lookup(name)
+        {
+            *name = id.to_string();
+        }
+    }
+    Ok(())
 }
 
 async fn set_audience_inner(

@@ -809,6 +809,54 @@ pub fn touched_words<'a>(keys: impl IntoIterator<Item = &'a str>) -> Vec<&'stati
     words
 }
 
+/// Most characters of one excerpt on a card.
+pub const EXCERPT_MAX_CHARS: usize = 60;
+
+/// The start of the text a refused call would write, for the card, so the DM sees what the click
+/// would put on the page. Taken from the call's own arguments (strings only, capped, no quotes),
+/// in a fixed order, for the keys that carry words: the title, summary, text, label and
+/// description of the page or part, and the text in sheet fields.
+pub fn excerpts(arguments: &serde_json::Map<String, serde_json::Value>) -> Vec<(&'static str, String)> {
+    fn leaves(value: &serde_json::Value, out: &mut String) {
+        if out.chars().count() > 4 * EXCERPT_MAX_CHARS {
+            return;
+        }
+        match value {
+            serde_json::Value::String(text) => {
+                out.push_str(text);
+                out.push(' ');
+            }
+            serde_json::Value::Array(items) => items.iter().for_each(|item| leaves(item, out)),
+            serde_json::Value::Object(map) => map
+                .iter()
+                .filter(|(key, _)| key.as_str() != "type")
+                .for_each(|(_, item)| leaves(item, out)),
+            _ => {}
+        }
+    }
+    let mut found = Vec::new();
+    for (word, keys) in [
+        ("title", &["title"][..]),
+        ("summary", &["summary"][..]),
+        ("text", &["body", "bodyJson"][..]),
+        ("fields", &["fields", "sheetFields"][..]),
+        ("label", &["label"][..]),
+        ("description", &["description"][..]),
+    ] {
+        let mut raw = String::new();
+        for key in keys {
+            if let Some(value) = arguments.get(*key) {
+                leaves(value, &mut raw);
+            }
+        }
+        let cleaned = collapse_whitespace(&raw.replace('"', "'"));
+        if !cleaned.is_empty() {
+            found.push((word, shorten(&cleaned, EXCERPT_MAX_CHARS)));
+        }
+    }
+    found
+}
+
 /// What a refused `restore_revision` call would restore, read from the database as the DM.
 #[derive(Debug, Clone, PartialEq, Eq)]
 pub struct RestoreFacts {
@@ -822,12 +870,13 @@ pub struct RestoreFacts {
 
 /// The description of a card for a call the tool layer refused because it would change what
 /// players read. Built from the tool name, the target's label as the database has it, the names of
-/// the argument keys and, for a restore, the revision's number and date read from the database;
-/// never from argument values.
+/// the argument keys, a capped excerpt of the words it would write ([`excerpts`], so the click is
+/// an informed one) and, for a restore, the revision's number and date read from the database.
 pub fn refusal_description(
     tool: &str,
     label: Option<&str>,
     touched: &[&'static str],
+    excerpts: &[(&'static str, String)],
     restore: Option<&RestoreFacts>,
 ) -> String {
     let mut out = if tool == "create_page" {
@@ -846,6 +895,13 @@ pub fn refusal_description(
         }
         head
     };
+    if !excerpts.is_empty() {
+        let shown: Vec<String> = excerpts
+            .iter()
+            .map(|(word, text)| format!("{word} \"{text}\""))
+            .collect();
+        out.push_str(&format!(" It would write: {}.", shown.join("; ")));
+    }
     if let Some(restore) = restore {
         out.push_str(if restore.reveals {
             " Restoring it would show content to players that is hidden from them now."
@@ -1128,7 +1184,7 @@ mod tests {
             Some("A 'quoted' name")
         );
         assert_eq!(card_label(" \n"), None);
-        let text = refusal_description("update_page", Some(&long), &["text"], None);
+        let text = refusal_description("update_page", Some(&long), &["text"], &[], None);
         assert!(
             text.contains(&label) && text.ends_with("This would change what players can see."),
             "{text}"
@@ -1143,7 +1199,13 @@ mod tests {
             date: "2026-11-02".to_owned(),
             reveals: true,
         };
-        let text = refusal_description("restore_revision", Some("Vault"), &["revision"], Some(&restore));
+        let text = refusal_description(
+            "restore_revision",
+            Some("Vault"),
+            &["revision"],
+            &[],
+            Some(&restore),
+        );
         assert!(
             text.contains("\"Vault\" (revision 3, saved 2026-11-02)."),
             "{text}"
@@ -1156,7 +1218,7 @@ mod tests {
             reveals: false,
             ..restore
         };
-        let text = refusal_description("restore_revision", Some("Vault"), &[], Some(&quiet));
+        let text = refusal_description("restore_revision", Some("Vault"), &[], &[], Some(&quiet));
         assert!(
             text.contains("would change what players already read on this page"),
             "{text}"
@@ -1231,16 +1293,38 @@ mod tests {
         let words = touched_words(["title", "body", "bogus-key", "title", "fields"]);
         assert_eq!(words, vec!["fields", "text", "title"]);
         assert_eq!(
-            refusal_description("update_page", Some("The  Gilded Goose"), &words, None),
+            refusal_description("update_page", Some("The  Gilded Goose"), &words, &[], None),
             "Change the page \"The Gilded Goose\". It touches: fields, text, title. This would change what players can see."
         );
         assert_eq!(
-            refusal_description("create_page", None, &[], None),
+            refusal_description("create_page", None, &[], &[], None),
             "Create a page with content players could see. This would change what players can see."
         );
         assert_eq!(
-            refusal_description("nope", None, &[], None),
+            refusal_description("nope", None, &[], &[], None),
             "Make a change. This would change what players can see."
+        );
+    }
+
+    #[test]
+    fn a_card_shows_a_capped_excerpt_of_what_would_be_written() {
+        let args = serde_json::json!({
+            "title": "New \"title\"",
+            "body": "x".repeat(500),
+            "fields": {"motto": {"json": {"type": "doc", "content": [{"type": "text", "text": "Gold"}]}}},
+            "pageId": "ignored"
+        });
+        let found = excerpts(args.as_object().expect("an object"));
+        let words: Vec<&str> = found.iter().map(|(word, _)| *word).collect();
+        assert_eq!(words, ["title", "text", "fields"]);
+        assert_eq!(found[0].1, "New 'title'");
+        assert!(found[1].1.chars().count() <= EXCERPT_MAX_CHARS);
+        assert_eq!(found[2].1, "Gold");
+        let text = refusal_description("update_page", Some("P"), &[], &found, None);
+        assert!(text.contains("It would write: title \"New 'title'\"; "), "{text}");
+        assert!(
+            text.ends_with("This would change what players can see."),
+            "{text}"
         );
     }
 
@@ -1250,7 +1334,7 @@ mod tests {
             // The keys come from the model too: only the fixed words may appear.
             let words = touched_words([model.as_str(), "title"]);
             for tool in ["create_page", "update_page", "set_tags", "update_pin", "whatever"] {
-                let text = refusal_description(tool, None, &words, None);
+                let text = refusal_description(tool, None, &words, &[], None);
                 prop_assert!(!text.contains(&model));
             }
         }

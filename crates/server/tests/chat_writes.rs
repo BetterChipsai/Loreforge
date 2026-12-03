@@ -486,7 +486,12 @@ async fn a_refused_edit_of_a_live_page_becomes_a_card_that_changes_nothing_until
     );
     assert!(description.contains("It touches: title."));
     assert!(description.ends_with("This would change what players can see."));
-    assert!(!events[0].raw.to_lowercase().contains("zqmodelwordszq"));
+    // The card shows the start of what the click would write, so the DM clicks knowing it; the
+    // stored arguments themselves are never sent.
+    assert!(
+        description.contains("It would write: title \"zqmodelwordszq\"."),
+        "{description}"
+    );
     assert!(!events[0].raw.contains("arguments"));
 
     // The stored thread: the card comes after the person's message, before the answer; the stored
@@ -494,7 +499,7 @@ async fn a_refused_edit_of_a_live_page_becomes_a_card_that_changes_nothing_until
     assert_eq!(roles(&w, conversation).await, ["user", "action", "assistant"]);
     let card = the_card(&w, conversation, 0).await;
     assert_eq!(card["confirm"]["state"], "pending");
-    assert!(!card.to_string().contains("zqmodelwordszq"));
+    assert!(!card.to_string().contains("\"arguments\""));
 
     // Confirming runs the stored call once, as a publish.
     let id = card_ids(&events)[0];
@@ -708,6 +713,53 @@ async fn set_audience_always_asks_and_confirming_shows_the_page_to_players() {
     let events = w.ask(conversation, vec![narrow]).await;
     assert_eq!(card_ids(&events).len(), 1);
     assert!(w.a_reads(w.vault).await, "narrowing waits for the click as well");
+}
+
+#[tokio::test]
+async fn a_card_naming_players_reaches_those_players_even_if_names_change_before_the_click() {
+    let w = wiki().await;
+    for (id, name) in [(w.a().id, "Aria"), (w.cw.world.b.id, "Bram")] {
+        sqlx::query("UPDATE users SET display_name = ? WHERE id = ?")
+            .bind(name)
+            .bind(id)
+            .execute(&w.app().db.writer)
+            .await
+            .unwrap();
+    }
+    let conversation = w.conversation().await;
+    let call = (
+        "set_audience",
+        json!({"target": "page", "pageId": w.vault, "version": w.version(w.vault).await,
+               "audience": {"kind": "players", "players": ["Aria"]}}),
+    );
+    let events = w.ask(conversation, vec![call]).await;
+    let id = card_ids(&events)[0];
+    // Before the click: Aria renames, and Bram takes her name.
+    for (user, name) in [(w.a().id, "Aria II"), (w.cw.world.b.id, "Aria")] {
+        sqlx::query("UPDATE users SET display_name = ? WHERE id = ?")
+            .bind(name)
+            .bind(user)
+            .execute(&w.app().db.writer)
+            .await
+            .unwrap();
+    }
+    let response = w.app().chat_confirm(w.dm(), None, conversation, id).await;
+    assert_eq!(body_json(response).await["confirm"]["state"], "confirmed");
+    w.app().drain().await;
+    assert!(
+        w.a_reads(w.vault).await,
+        "the player the card named sees the page"
+    );
+    let b_status = w
+        .app()
+        .get_as(&format!("/api/v1/pages/{}", w.vault), &w.cw.world.b.cookie)
+        .await
+        .status();
+    assert_eq!(
+        b_status,
+        StatusCode::NOT_FOUND,
+        "the player who took the name does not"
+    );
 }
 
 #[tokio::test]
