@@ -1,12 +1,14 @@
 import '@/i18n'
 
 import { QueryClient, QueryClientProvider } from '@tanstack/react-query'
-import { render, screen, waitFor } from '@testing-library/react'
+import { act, render, screen, waitFor } from '@testing-library/react'
 import userEvent from '@testing-library/user-event'
-import { beforeEach, describe, expect, it, vi } from 'vitest'
+import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest'
 
 import type { ConfirmView } from '@/api/assistant'
 import { scopeFor, type ViewerScope } from '@/api/viewer'
+
+import i18n from '@/i18n'
 
 import { ConfirmCard } from './ConfirmCard'
 
@@ -35,6 +37,11 @@ function renderCard(confirm: ConfirmView, props: { superseded?: boolean; onAnswe
     </QueryClientProvider>,
   )
 }
+
+afterEach(async () => {
+  vi.useRealTimers()
+  await i18n.changeLanguage('en')
+})
 
 beforeEach(() => {
   POST.mockReset()
@@ -73,7 +80,7 @@ describe('ConfirmCard', () => {
 
   it('treats a pending card with a newer message as expired', () => {
     renderCard(view('pending'), { superseded: true })
-    expect(screen.getByText(/Not confirmed in time\./)).toBeInTheDocument()
+    expect(screen.getByText(/Replaced by a newer message\./)).toBeInTheDocument()
     expect(screen.queryByRole('button')).toBeNull()
   })
 
@@ -103,13 +110,73 @@ describe('ConfirmCard', () => {
     expect(onAnswered).toHaveBeenCalled()
   })
 
-  it('keeps focus on the card when the answer fails', async () => {
-    POST.mockRejectedValue(new Error('network down'))
-    const onAnswered = vi.fn()
-    renderCard(view('pending'), { onAnswered })
-    await userEvent.setup().click(screen.getByRole('button', { name: 'Confirm' }))
+  it.each(['Confirm', 'Decline'])(
+    'keeps focus on %s when the answer fails, so it can be tried again',
+    async (name) => {
+      POST.mockRejectedValue(new Error('network down'))
+      const onAnswered = vi.fn()
+      renderCard(view('pending'), { onAnswered })
+      const user = userEvent.setup()
+      await user.click(screen.getByRole('button', { name }))
+      await waitFor(() => expect(POST).toHaveBeenCalledTimes(1))
+      await screen.findByRole('alert')
+      expect(screen.getByRole('button', { name })).toHaveFocus()
+      expect(onAnswered).not.toHaveBeenCalled()
+      await user.keyboard('{Enter}')
+      await waitFor(() => expect(POST).toHaveBeenCalledTimes(2))
+    },
+  )
+
+  it('keeps focus on the pressed button while the answer is on its way', async () => {
+    POST.mockReturnValue(new Promise(() => {}))
+    renderCard(view('pending'))
+    const user = userEvent.setup()
+    await user.click(screen.getByRole('button', { name: 'Confirm' }))
     await waitFor(() => expect(POST).toHaveBeenCalledTimes(1))
-    expect(await screen.findByRole('button', { name: 'Confirm' })).toBeInTheDocument()
-    expect(onAnswered).not.toHaveBeenCalled()
+    // Not `disabled`: a browser drops the focus of a button that becomes disabled.
+    expect(screen.getByRole('button', { name: 'Confirm' })).not.toBeDisabled()
+    expect(screen.getByRole('button', { name: 'Confirm' })).toHaveFocus()
+    // A second press while it runs sends nothing.
+    await user.click(screen.getByRole('button', { name: 'Confirm' }))
+    await user.click(screen.getByRole('button', { name: 'Decline' }))
+    expect(POST).toHaveBeenCalledTimes(1)
+  })
+
+  it('says a card was replaced by a newer message, and differently from one that ran out of time', () => {
+    const { unmount } = renderCard(view('expired', { outcome: 'superseded' }))
+    expect(screen.getByText(/Replaced by a newer message\./)).toBeInTheDocument()
+    expect(screen.queryByText(/Not confirmed in time/)).toBeNull()
+    unmount()
+    renderCard(view('expired', { outcome: 'timeout' }))
+    expect(screen.getByText(/Not confirmed in time\./)).toBeInTheDocument()
+    expect(screen.queryByText(/Replaced by a newer message/)).toBeNull()
+  })
+
+  it('formats the valid-until time in the interface language', async () => {
+    const expiresAt = new Date(2030, 0, 1, 15, 5).getTime()
+    const { unmount } = renderCard(view('pending', { expiresAt }))
+    expect(screen.getByText(/Valid until 3:05\s?PM\./)).toBeInTheDocument()
+    unmount()
+    await i18n.changeLanguage('de')
+    renderCard(view('pending', { expiresAt }))
+    expect(screen.getByText(/Gültig bis 15:05\./)).toBeInTheDocument()
+  })
+
+  it('turns into the expired line when its time passes, without a click', async () => {
+    vi.useFakeTimers()
+    renderCard(view('pending', { expiresAt: Date.now() + 5_000 }))
+    expect(screen.getByRole('button', { name: 'Confirm' })).toBeInTheDocument()
+    await act(async () => {
+      await vi.advanceTimersByTimeAsync(5_001)
+    })
+    expect(screen.getByText(/Not confirmed in time\./)).toBeInTheDocument()
+    expect(screen.queryByRole('button')).toBeNull()
+    expect(POST).not.toHaveBeenCalled()
+  })
+
+  it('shows a card that is already past its time as expired at once', () => {
+    renderCard(view('pending', { expiresAt: Date.now() - 1 }))
+    expect(screen.getByText(/Not confirmed in time\./)).toBeInTheDocument()
+    expect(screen.queryByRole('button')).toBeNull()
   })
 })

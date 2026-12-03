@@ -1,5 +1,5 @@
 import { Loader } from 'lucide-react'
-import { type ReactNode, useEffect, useRef } from 'react'
+import { type ReactNode, useEffect, useLayoutEffect, useRef } from 'react'
 import { useTranslation } from 'react-i18next'
 
 import type { ChatMessage } from '@/api/assistant'
@@ -30,6 +30,10 @@ export function Thread({
   const count =
     messages.length + (live ? 1 + live.steps.length + live.confirms.length + (live.text ? 1 : 0) : 0)
   const first = useRef(true)
+  const log = useRef<HTMLDivElement>(null)
+  // The card that holds the keyboard, so the stored row that replaces an overlay card (a new
+  // element: the old one is removed) can take it over instead of dropping it on the page.
+  const held = useRef<string | null>(null)
 
   // Keep the newest line in view, but don't move the page when it first opens.
   useEffect(() => {
@@ -39,6 +43,19 @@ export function Thread({
     }
     end.current?.scrollIntoView?.({ block: 'nearest' })
   }, [count])
+
+  useLayoutEffect(() => {
+    const id = held.current
+    if (!id) return
+    const active = document.activeElement
+    if (active && active !== document.body && log.current?.contains(active)) return
+    const card = [...(log.current?.querySelectorAll<HTMLElement>('[data-card-id]') ?? [])].find(
+      (node) => node.dataset.cardId === id,
+    )
+    if (!card) return
+    held.current = null
+    ;(card.querySelector<HTMLElement>('button:not([aria-disabled])') ?? card).focus()
+  })
 
   const last = messages[messages.length - 1]
   // Once the stored rows hold this turn's question and something after it, they are the answer and
@@ -63,6 +80,15 @@ export function Thread({
 
   return (
     <div
+      ref={log}
+      onFocusCapture={(event) => {
+        held.current =
+          (event.target as HTMLElement).closest<HTMLElement>('[data-card-id]')?.dataset.cardId ?? null
+      }}
+      onBlurCapture={(event) => {
+        // Focus that moved somewhere on purpose is not ours to bring back; one that vanished is.
+        if (event.relatedTarget) held.current = null
+      }}
       role="log"
       aria-label={t('thread')}
       aria-busy={Boolean(overlay) || stillAnswering}

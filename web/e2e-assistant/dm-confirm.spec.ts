@@ -160,7 +160,7 @@ test('sending a new message expires the card, and a late Confirm is refused', as
 
   await ask(page, 'hello there')
   await expect(page.getByText('I found nothing.')).toBeVisible({ timeout: 20_000 })
-  await expect(page.getByText(/Not confirmed in time\./)).toBeVisible()
+  await expect(page.getByText(/Replaced by a newer message\./)).toBeVisible()
   await expect(page.getByRole('button', { name: 'Confirm' })).toHaveCount(0)
 
   const late = await page.request.post(

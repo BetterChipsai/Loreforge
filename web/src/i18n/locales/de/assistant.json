@@ -41,6 +41,7 @@
       "confirmed": "Bestätigt.",
       "declined": "Abgelehnt.",
       "expired": "Nicht rechtzeitig bestätigt.",
+      "superseded": "Durch eine neuere Nachricht ersetzt.",
       "failed": "Bestätigt, aber nicht umgesetzt.",
       "unknown": "Bestätigt, Ergebnis unbekannt."
     },

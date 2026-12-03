@@ -41,6 +41,7 @@
       "confirmed": "Confirmed.",
       "declined": "Declined.",
       "expired": "Not confirmed in time.",
+      "superseded": "Replaced by a newer message.",
       "failed": "Confirmed, but not applied.",
       "unknown": "Confirmed, result unknown."
     },

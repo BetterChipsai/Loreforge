@@ -552,8 +552,8 @@ describe('confirm cards (ADR-150)', () => {
       '/api/v1/chat/conversations/{id}/actions/{actionId}/confirm',
       expect.objectContaining({ params: { path: { id: 'c1', actionId: 'a1' } } }),
     )
-    expect(screen.getByRole('button', { name: 'Confirm' })).toBeDisabled()
-    expect(screen.getByRole('button', { name: 'Decline' })).toBeDisabled()
+    expect(screen.getByRole('button', { name: 'Confirm' })).toHaveAttribute('aria-disabled', 'true')
+    expect(screen.getByRole('button', { name: 'Decline' })).toHaveAttribute('aria-disabled', 'true')
 
     backend.details.c1 = detail('c1', [message('1', 'user', 'Reveal the inn'), card('confirmed')])
     release(ok(card('confirmed')))
@@ -605,7 +605,7 @@ describe('confirm cards (ADR-150)', () => {
     const { user } = renderPage({ c: 'c1' })
     const confirm = await screen.findByRole('button', { name: 'Confirm' })
     // The conversation read again after the click holds the stored state.
-    backend.details.c1 = detail('c1', [message('1', 'user', 'x'), card('expired')])
+    backend.details.c1 = detail('c1', [message('1', 'user', 'x'), card('expired', { outcome: 'timeout' })])
     await user.click(confirm)
     expect(await screen.findByText(/Not confirmed in time\./)).toBeInTheDocument()
     expect(screen.queryByRole('button', { name: 'Confirm' })).toBeNull()
@@ -615,7 +615,7 @@ describe('confirm cards (ADR-150)', () => {
     viewer.scope = DM
     open([message('1', 'user', 'x'), card(), message('3', 'user', 'y')])
     renderPage({ c: 'c1' })
-    expect(await screen.findByText(/Not confirmed in time\./)).toBeInTheDocument()
+    expect(await screen.findByText(/Replaced by a newer message\./)).toBeInTheDocument()
     expect(screen.queryByRole('button', { name: 'Confirm' })).toBeNull()
   })
 
