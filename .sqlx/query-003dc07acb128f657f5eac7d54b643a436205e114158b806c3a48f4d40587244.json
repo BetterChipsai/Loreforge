@@ -1,0 +1,12 @@
+{
+  "db_name": "SQLite",
+  "query": "UPDATE conversations SET title = ? WHERE id = ? AND title = ''",
+  "describe": {
+    "columns": [],
+    "parameters": {
+      "Right": 2
+    },
+    "nullable": []
+  },
+  "hash": "003dc07acb128f657f5eac7d54b643a436205e114158b806c3a48f4d40587244"
+}

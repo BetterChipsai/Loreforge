@@ -27,6 +27,12 @@ pub const ENV_VARS: &[&str] = &[
     "LOG_FORMAT",
     "RUST_LOG",
     "UPDATE_CHECK",
+    "OLLAMA_URL",
+    "ASSISTANT_MODEL",
+    "ASSISTANT_CONCURRENCY",
+    "ASSISTANT_TURN_TIMEOUT_SECS",
+    "ASSISTANT_MAX_TOOL_CALLS",
+    "ASSISTANT_NUM_CTX",
 ];
 
 /// The environment variables of optional modules compiled in (feature `rag`).
@@ -54,10 +60,34 @@ pub struct Config {
     pub log_filter: String,
     /// `UPDATE_CHECK`: whether and when the server asks GitHub for a newer release (ADR-139).
     pub update_check: UpdateCheckMode,
+    /// The built-in assistant chat (ADR-149): `None` unless `OLLAMA_URL` is set.
+    pub assistant: Option<AssistantSettings>,
     /// The Sourcebooks module: `None` unless `RAG_URL` and `RAG_TOKEN` are set.
     #[cfg(feature = "rag")]
     pub rag: Option<crate::rag::config::RagSettings>,
 }
+
+/// The assistant chat's settings (ADR-149). The chat is off unless `OLLAMA_URL` is set; setting
+/// any other `ASSISTANT_*` variable without it is a mistake and fails startup.
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub struct AssistantSettings {
+    /// The Ollama server's base URL, e.g. `http://ollama:11434/`.
+    pub url: Url,
+    /// The model name sent to Ollama; it must support tool calling.
+    pub model: String,
+    /// Model turns running at once (one GPU serves everyone).
+    pub concurrency: usize,
+    /// How long one answer may take, from its start to its end.
+    pub turn_timeout: Duration,
+    /// Tool calls the model may make in one answer.
+    pub max_tool_calls: usize,
+    /// The context window asked of the model, in tokens.
+    pub num_ctx: u32,
+}
+
+/// The model when `ASSISTANT_MODEL` is unset: the Sourcebooks default, which supports tools. The
+/// same model and context size on a shared Ollama avoid a reload.
+pub const DEFAULT_ASSISTANT_MODEL: &str = "qwen2.5:14b-instruct-q4_K_M";
 
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
 pub enum LogFormat {
@@ -185,6 +215,7 @@ impl Config {
             log_format,
             log_filter,
             update_check,
+            assistant: assistant_from_lookup(&var)?,
             #[cfg(feature = "rag")]
             rag: crate::rag::config::from_lookup(&var)?,
         })
@@ -207,6 +238,91 @@ impl Config {
     pub fn database_path(&self) -> PathBuf {
         self.data_dir.join(DATABASE_FILE)
     }
+}
+
+/// `OLLAMA_URL` and the `ASSISTANT_*` settings: `None` when `OLLAMA_URL` is unset. `var` yields
+/// trimmed, non-empty values.
+fn assistant_from_lookup(
+    var: &impl Fn(&str) -> Option<String>,
+) -> Result<Option<AssistantSettings>, ConfigError> {
+    const OTHERS: &[&str] = &[
+        "ASSISTANT_MODEL",
+        "ASSISTANT_CONCURRENCY",
+        "ASSISTANT_TURN_TIMEOUT_SECS",
+        "ASSISTANT_MAX_TOOL_CALLS",
+        "ASSISTANT_NUM_CTX",
+    ];
+    let Some(raw_url) = var("OLLAMA_URL") else {
+        if let Some(&name) = OTHERS.iter().find(|name| var(name).is_some()) {
+            return Err(ConfigError::new(
+                name,
+                "is set but OLLAMA_URL is not; set OLLAMA_URL to turn the assistant on",
+            ));
+        }
+        return Ok(None);
+    };
+    let url = parse_service_url("OLLAMA_URL", &raw_url, "http://ollama:11434")?;
+    let model = var("ASSISTANT_MODEL").unwrap_or_else(|| DEFAULT_ASSISTANT_MODEL.to_owned());
+    if model.len() > 128 || model.chars().any(char::is_whitespace) {
+        return Err(ConfigError::new(
+            "ASSISTANT_MODEL",
+            format!("must be a model name of at most 128 characters without spaces, got {model:?}"),
+        ));
+    }
+    let concurrency = parse_int("ASSISTANT_CONCURRENCY", var("ASSISTANT_CONCURRENCY"), 1, 1..=8)?;
+    let turn_timeout = parse_int(
+        "ASSISTANT_TURN_TIMEOUT_SECS",
+        var("ASSISTANT_TURN_TIMEOUT_SECS"),
+        300,
+        10..=1800,
+    )?;
+    let max_tool_calls = parse_int(
+        "ASSISTANT_MAX_TOOL_CALLS",
+        var("ASSISTANT_MAX_TOOL_CALLS"),
+        8,
+        1..=20,
+    )?;
+    let num_ctx = parse_int(
+        "ASSISTANT_NUM_CTX",
+        var("ASSISTANT_NUM_CTX"),
+        8192,
+        2048..=131_072,
+    )?;
+    Ok(Some(AssistantSettings {
+        url,
+        model,
+        concurrency: concurrency as usize,
+        turn_timeout: Duration::from_secs(turn_timeout),
+        max_tool_calls: max_tool_calls as usize,
+        num_ctx: num_ctx as u32,
+    }))
+}
+
+/// The base URL of a service reached on the internal network (`RAG_URL`, `OLLAMA_URL`): plain
+/// `http`, a host, no credentials, query or fragment. A path is allowed (a service behind a
+/// prefix); calls go below it, so a trailing slash is added.
+pub(crate) fn parse_service_url(var: &'static str, raw: &str, example: &str) -> Result<Url, ConfigError> {
+    let invalid = |problem: &str| ConfigError::new(var, format!("{problem} (got {raw:?})"));
+    let mut url = Url::parse(raw).map_err(|_| invalid(&format!("expected a URL like {example}")))?;
+    if url.scheme() != "http" {
+        return Err(invalid(
+            "must start with http:// (the service is reached on the internal network)",
+        ));
+    }
+    if url.host().is_none() {
+        return Err(invalid("must include a host name"));
+    }
+    if !url.username().is_empty() || url.password().is_some() {
+        return Err(invalid("must not contain credentials"));
+    }
+    if url.query().is_some() || url.fragment().is_some() {
+        return Err(invalid("must not have a query or fragment"));
+    }
+    if !url.path().ends_with('/') {
+        let path = format!("{}/", url.path());
+        url.set_path(&path);
+    }
+    Ok(url)
 }
 
 fn require_unicode(name: &'static str) -> Result<(), ConfigError> {
@@ -318,6 +434,7 @@ mod tests {
         assert!(config.trusted_proxies.is_empty());
         assert_eq!(config.log_format, LogFormat::Pretty);
         assert_eq!(config.update_check, UpdateCheckMode::Manual);
+        assert!(config.assistant.is_none());
         assert!(!config.uses_tls());
         assert!(config.is_loopback());
     }
@@ -457,5 +574,90 @@ mod tests {
             config(&[("LOG_FORMAT", "xml")]).expect_err("xml").var,
             "LOG_FORMAT"
         );
+    }
+
+    #[test]
+    fn the_assistant_is_off_without_ollama_url() {
+        assert!(
+            config(&[("OLLAMA_URL", "  ")])
+                .expect("blank is unset")
+                .assistant
+                .is_none()
+        );
+        for var in [
+            "ASSISTANT_MODEL",
+            "ASSISTANT_CONCURRENCY",
+            "ASSISTANT_TURN_TIMEOUT_SECS",
+            "ASSISTANT_MAX_TOOL_CALLS",
+            "ASSISTANT_NUM_CTX",
+        ] {
+            let err = config(&[(var, "2")]).expect_err(var);
+            assert_eq!(err.var, var);
+            assert!(err.problem.contains("OLLAMA_URL"), "{}", err.problem);
+        }
+    }
+
+    #[test]
+    fn the_assistant_has_documented_defaults() {
+        let settings = config(&[("OLLAMA_URL", "http://ollama:11434")])
+            .expect("valid")
+            .assistant
+            .expect("configured");
+        assert_eq!(settings.url.as_str(), "http://ollama:11434/");
+        assert_eq!(settings.model, DEFAULT_ASSISTANT_MODEL);
+        assert_eq!(settings.concurrency, 1);
+        assert_eq!(settings.turn_timeout, Duration::from_secs(300));
+        assert_eq!(settings.max_tool_calls, 8);
+        assert_eq!(settings.num_ctx, 8192);
+        let custom = config(&[
+            ("OLLAMA_URL", "http://10.0.0.5:11434/ollama"),
+            ("ASSISTANT_MODEL", "qwen3:8b"),
+            ("ASSISTANT_CONCURRENCY", "2"),
+            ("ASSISTANT_TURN_TIMEOUT_SECS", "10"),
+            ("ASSISTANT_MAX_TOOL_CALLS", "20"),
+            ("ASSISTANT_NUM_CTX", "4096"),
+        ])
+        .expect("valid")
+        .assistant
+        .expect("configured");
+        assert_eq!(custom.url.as_str(), "http://10.0.0.5:11434/ollama/");
+        assert_eq!(custom.model, "qwen3:8b");
+        assert_eq!(
+            (custom.concurrency, custom.max_tool_calls, custom.num_ctx),
+            (2, 20, 4096)
+        );
+    }
+
+    #[test]
+    fn bad_assistant_values_name_their_variable() {
+        let base = ("OLLAMA_URL", "http://ollama:11434");
+        for bad in [
+            "ollama:11434",
+            "https://ollama:11434",
+            "http://user:pw@ollama:11434",
+            "http://ollama:11434/?x=1",
+            "http://ollama:11434/#top",
+        ] {
+            assert_eq!(config(&[("OLLAMA_URL", bad)]).expect_err(bad).var, "OLLAMA_URL");
+        }
+        for (var, bad) in [
+            ("ASSISTANT_MODEL", "two words"),
+            ("ASSISTANT_MODEL", &"m".repeat(129)),
+            ("ASSISTANT_CONCURRENCY", "0"),
+            ("ASSISTANT_CONCURRENCY", "9"),
+            ("ASSISTANT_TURN_TIMEOUT_SECS", "9"),
+            ("ASSISTANT_TURN_TIMEOUT_SECS", "1801"),
+            ("ASSISTANT_MAX_TOOL_CALLS", "0"),
+            ("ASSISTANT_MAX_TOOL_CALLS", "21"),
+            ("ASSISTANT_NUM_CTX", "2047"),
+            ("ASSISTANT_NUM_CTX", "131073"),
+            ("ASSISTANT_NUM_CTX", "big"),
+        ] {
+            assert_eq!(
+                config(&[base, (var, bad)]).expect_err(bad).var,
+                var,
+                "{var}={bad}"
+            );
+        }
     }
 }
