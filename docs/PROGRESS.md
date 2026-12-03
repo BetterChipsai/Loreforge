@@ -218,4 +218,9 @@ C1 of four steps (ADR-149). The server runs the chat and carries out the model's
 - [ ] CI green: only targeted tests ran on this machine
 - [ ] C2: a cloud provider, the Assistant card on Admin → Modules, and the shared module manager that sets `OLLAMA_URL`
 - [ ] C3: Sourcebooks Ask folded into this chat as a DM-only tool
-- [ ] C4: DM write tools in the chat, with a confirm click before `set_audience`
+- [x] C4 (ADR-150): DM write tools in the chat, and a confirm click before anything that changes what players see
+  - [x] Server: session-based assistant actor re-checked under the write lock, write rights only; publish refusals and every `set_audience` become stored confirmation cards (migration 0015 rebuilds `messages`); confirm and decline endpoints (single use, 15-minute expiry, a new message expires them, own view only); `[Wiki notice]` line for the model; "via Assistant" revisions; shortened tool descriptions; default `ASSISTANT_NUM_CTX` 16384
+  - [x] Web: the confirm card in the thread (en and de), Vitest
+  - [x] Tests: chat write flows with the scripted model, the MCP write sweep driven through the chat, confirm, decline, expiry, owner and view-bound 404s, a demoted DM, attribution, the migration, the context budget, actor matrix rows, the chat canary, and a Playwright test that reveals a section only after Confirm
+  - [x] Docs: ADR-150, README "AI assistant", CLAUDE.md and the changelog
+  - [ ] CI green: only targeted tests ran on this machine
