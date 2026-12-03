@@ -186,7 +186,7 @@ impl ApiError {
     pub const fn chat_action_expired() -> Self {
         Self::conflict(
             "chat_action_expired",
-            "This change was not confirmed in time. Ask for it again.",
+            "This change can no longer be confirmed: a newer message replaced it, or time ran out. Ask for it again.",
         )
     }
 

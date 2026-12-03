@@ -1069,7 +1069,15 @@ async fn a_new_message_expires_the_cards_waiting() {
     let id = card_ids(&events)[0];
     w.ask(conversation, vec![]).await;
     let response = w.app().chat_confirm(w.dm(), None, conversation, id).await;
-    assert_error(response, StatusCode::CONFLICT, "chat_action_expired").await;
+    assert_eq!(response.status(), StatusCode::CONFLICT);
+    let body = body_json(response).await;
+    assert_eq!(body["error"]["code"], "chat_action_expired", "{body}");
+    // The text fits both a replaced card and one that ran out of time.
+    let message = body["error"]["message"].as_str().unwrap_or_default();
+    assert!(
+        message.contains("newer message") && message.contains("time ran out"),
+        "{message}"
+    );
     assert_eq!(w.title_of(w.goose).await, "The Gilded Goose");
     // A newer message ended it: the card says that, not that time ran out.
     let card = the_card(&w, conversation, 0).await;
