@@ -379,4 +379,33 @@ mod tests {
         assert!(plain.get().narrowed_by.is_empty());
         assert_eq!(BTreeSet::from([1]).len(), 1);
     }
+
+    #[test]
+    fn card_text_uses_the_stored_label_and_facts_only() {
+        let name = |id: Uuid| (id == Uuid::from_u128(1)).then(|| "Mira".to_owned());
+        let dm = Viewer::new(Uuid::from_u128(5), crate::accounts::Role::Dm);
+        let facts = ChangeFacts {
+            target: "pin",
+            ids: vec![Uuid::from_u128(9)],
+            label: Some("The \"Door\"".to_owned()),
+            changed: true,
+            set: Some(Audience::AllPlayers),
+            effective: players(&[1]),
+            narrowed_by: vec![Container::Group],
+            version: None,
+            effects: None,
+            still_hidden: 2,
+        };
+        let change = project_audience_change(&dm, facts, &name).unwrap();
+        let text = audience_card_text(change.get());
+        assert!(
+            text.starts_with("Change who can see pin \"The 'Door'\"."),
+            "{text}"
+        );
+        assert!(
+            text.contains("Narrowed by") && text.contains("Still hidden afterwards: 2."),
+            "{text}"
+        );
+        assert!(!text.contains(&Uuid::from_u128(1).to_string()), "{text}");
+    }
 }
