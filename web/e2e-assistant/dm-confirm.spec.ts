@@ -107,6 +107,37 @@ test('Decline leaves the page hidden', async ({ page, browser, isMobile }, testI
   await player.context.close()
 })
 
+test('the DM asks to fix text on a page players can see: the old text stays until Confirm', async ({
+  page,
+  browser,
+  isMobile,
+}, testInfo) => {
+  test.setTimeout(150_000)
+  const run = runOf(testInfo.project.name)
+  const origin = new URL(String(testInfo.project.use.baseURL)).origin
+  const world = await buildWorld(page.request, origin, run)
+  const player = await invitePlayer(page.request, browser, testInfo, origin, `edit-${run}`, `Edit ${run}`)
+  const url = `/api/v1/pages/${world.visible.id}`
+  const summaryOf = async () =>
+    ((await (await player.context.request.get(url)).json()) as { summary?: string }).summary ?? ''
+
+  expect(await summaryOf()).not.toContain('Edited by the assistant.')
+  await openAssistantFromNav(page, isMobile)
+  await startChat(page, isMobile)
+  await ask(page, `edit ${world.visibleToken}`)
+
+  // The page is live, so the edit is a card and the player still reads the old text.
+  const card = confirmCard(page)
+  await expect(card).toBeVisible({ timeout: 30_000 })
+  await expect(card).toContainText(world.visible.title)
+  expect(await summaryOf()).not.toContain('Edited by the assistant.')
+
+  await card.getByRole('button', { name: 'Confirm' }).click()
+  await expect(page.getByText(/Confirmed\./)).toBeVisible()
+  await expect.poll(summaryOf, { timeout: 20_000 }).toContain('Edited by the assistant.')
+  await player.context.close()
+})
+
 test('sending a new message expires the card, and a late Confirm is refused', async ({
   page,
   isMobile,

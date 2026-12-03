@@ -713,24 +713,22 @@ async fn set_audience_that_changes_nothing_or_is_invalid_makes_no_card() {
 async fn set_audience_for_several_pins_is_refused_so_a_card_never_understates_who_gains_access() {
     let w = wiki().await;
     let conversation = w.conversation().await;
-    let second = w
-        .cw
-        .world
-        .map_part(
-            w.dm_map,
-            "pins",
-            json!({"x": 30, "y": 30, "label": "Hidden pin", "audience": dm_only()}),
-        )
-        .await;
-    let third = w
-        .cw
-        .world
-        .map_part(
-            w.dm_map,
-            "pins",
-            json!({"x": 40, "y": 40, "label": "Another pin", "audience": dm_only()}),
-        )
-        .await;
+    let second =
+        w.cw.world
+            .map_part(
+                w.dm_map,
+                "pins",
+                json!({"x": 30, "y": 30, "label": "Hidden pin", "audience": dm_only()}),
+            )
+            .await;
+    let third =
+        w.cw.world
+            .map_part(
+                w.dm_map,
+                "pins",
+                json!({"x": 40, "y": 40, "label": "Another pin", "audience": dm_only()}),
+            )
+            .await;
     let before = wiki_state(w.app()).await;
     let many = (
         "set_audience",
@@ -749,7 +747,12 @@ async fn set_audience_for_several_pins_is_refused_so_a_card_never_understates_wh
     );
     let events = w.ask(conversation, vec![one]).await;
     let requests = w.cw.model.requests();
-    assert_eq!(card_ids(&events).len(), 1, "{:?}", tool_results(requests.last().unwrap()));
+    assert_eq!(
+        card_ids(&events).len(),
+        1,
+        "{:?}",
+        tool_results(requests.last().unwrap())
+    );
 }
 
 #[tokio::test]
@@ -795,7 +798,11 @@ async fn a_sees_relation_on(w: &Wiki, page: Uuid) -> bool {
     w.cw.world
         .view(page, &w.a().cookie)
         .await
-        .and_then(|view| view.get("relations").and_then(Value::as_array).map(|r| !r.is_empty()))
+        .and_then(|view| {
+            view.get("relations")
+                .and_then(Value::as_array)
+                .map(|r| !r.is_empty())
+        })
         .unwrap_or(false)
 }
 
@@ -809,7 +816,10 @@ async fn trashing_a_page_players_can_see_waits_for_the_click() {
         .await;
     assert_eq!(card_ids(&events).len(), 1, "{:?}", names(&events));
     assert_eq!(wiki_state(w.app()).await, before, "the call changed the wiki");
-    assert!(w.a_reads(w.goose).await, "the player still reads it until the click");
+    assert!(
+        w.a_reads(w.goose).await,
+        "the player still reads it until the click"
+    );
     let requests = w.cw.model.requests();
     assert_eq!(tool_results(&requests[1]), [WAITING_TEXT]);
     let confirm = &events[0].data["confirm"];
@@ -848,17 +858,23 @@ async fn trashing_a_page_players_can_see_waits_for_the_click() {
 async fn deleting_and_editing_a_relation_players_can_see_wait_for_the_click() {
     let w = wiki().await;
     let conversation = w.conversation().await;
-    let other = w
-        .cw
-        .world
-        .page(w.universe, "The Mill", everyone(), doc(vec![paragraph("A mill.")]), None)
-        .await;
-    let relation = w
-        .cw
-        .world
-        .relation(json!({"sourcePageId": w.goose, "targetPageId": other, "kind": "friendOf",
-                         "audience": everyone()}))
-        .await;
+    let other =
+        w.cw.world
+            .page(
+                w.universe,
+                "The Mill",
+                everyone(),
+                doc(vec![paragraph("A mill.")]),
+                None,
+            )
+            .await;
+    let relation =
+        w.cw.world
+            .relation(
+                json!({"sourcePageId": w.goose, "targetPageId": other, "kind": "friendOf",
+                         "audience": everyone()}),
+            )
+            .await;
     assert!(a_sees_relation_on(&w, w.goose).await);
     let before = wiki_state(w.app()).await;
 
@@ -879,7 +895,10 @@ async fn deleting_and_editing_a_relation_players_can_see_wait_for_the_click() {
 
     // Deleting it is a card too: the player still sees it, Decline keeps it.
     let events = w
-        .ask(conversation, vec![("delete_relation", json!({"relationId": relation}))])
+        .ask(
+            conversation,
+            vec![("delete_relation", json!({"relationId": relation}))],
+        )
         .await;
     assert_eq!(card_ids(&events).len(), 1, "{:?}", names(&events));
     assert_eq!(wiki_state(w.app()).await, before);
@@ -890,7 +909,10 @@ async fn deleting_and_editing_a_relation_players_can_see_wait_for_the_click() {
     assert!(a_sees_relation_on(&w, w.goose).await);
 
     let events = w
-        .ask(conversation, vec![("delete_relation", json!({"relationId": relation}))])
+        .ask(
+            conversation,
+            vec![("delete_relation", json!({"relationId": relation}))],
+        )
         .await;
     let id = card_ids(&events)[0];
     let response = w.app().chat_confirm(w.dm(), None, conversation, id).await;
@@ -908,11 +930,10 @@ async fn deleting_and_editing_a_relation_players_can_see_wait_for_the_click() {
 async fn editing_a_sheet_field_players_can_read_waits_for_the_click() {
     let w = wiki().await;
     let conversation = w.conversation().await;
-    let mill = w
-        .cw
-        .world
-        .typed_page(w.universe, "site", "Old Mill", everyone(), json!({}), None)
-        .await;
+    let mill =
+        w.cw.world
+            .typed_page(w.universe, "site", "Old Mill", everyone(), json!({}), None)
+            .await;
     let before = wiki_state(w.app()).await;
     let events = w
         .ask(
@@ -977,9 +998,16 @@ async fn confirming_works_while_another_turn_is_still_running() {
     // A second conversation's turn is held open by the model.
     let release = Arc::new(tokio::sync::Notify::new());
     let held = Arc::clone(&release);
-    w.app().state.chat.use_provider(Arc::new(ScriptedModel::new(move |_, _| {
-        vec![Beat::text("working"), Beat::Wait(Arc::clone(&held)), Beat::text(" done")]
-    })));
+    w.app()
+        .state
+        .chat
+        .use_provider(Arc::new(ScriptedModel::new(move |_, _| {
+            vec![
+                Beat::text("working"),
+                Beat::Wait(Arc::clone(&held)),
+                Beat::text(" done"),
+            ]
+        })));
     w.app().state.chat.set_limits(ChatLimits {
         concurrent_turns: 2,
         ..ChatLimits::default()
