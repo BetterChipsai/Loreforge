@@ -325,6 +325,7 @@ mod tests {
 
     /// The schemas of the two tools with hard arguments keep what the model needs to fill them.
     #[test]
+    #[allow(clippy::unwrap_used)]
     fn the_chat_schema_of_set_audience_names_every_target_and_the_audience_values() {
         let tool = offered(ChatCapability::Writes, Uuid::nil(), Role::Dm)
             .into_iter()

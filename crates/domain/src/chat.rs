@@ -1110,7 +1110,7 @@ mod tests {
     #[test]
     fn card_labels_are_capped_and_a_restore_card_names_its_revision() {
         let long = "w".repeat(300);
-        let label = card_label(&long).unwrap();
+        let label = card_label(&long).expect("a label");
         assert_eq!(label.chars().count(), CARD_LABEL_MAX_CHARS);
         assert!(label.ends_with('…'));
         assert_eq!(
