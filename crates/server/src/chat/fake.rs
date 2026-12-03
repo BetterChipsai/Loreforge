@@ -167,6 +167,8 @@ impl ChatProvider for ScriptedModel {
                     }
                     let Some(beat) = beats.pop_front() else {
                         ended = true;
+                        // `Done` is the end of the round: dropping the stream afterwards is not a cancel.
+                        watch.finish();
                         return Some((Ok(ModelEvent::Done { usage: None }), (beats, watch, ended)));
                     };
                     match beat {

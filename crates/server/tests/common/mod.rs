@@ -8,6 +8,7 @@ pub mod canary;
 pub mod canary_maps;
 pub mod canary_mcp;
 pub mod canary_sheets;
+pub mod chat;
 pub mod mcp;
 pub mod process;
 

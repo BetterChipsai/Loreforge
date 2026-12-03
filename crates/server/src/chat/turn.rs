@@ -1,0 +1,484 @@
+//! One answer of the assistant (ADR-149): the turn loop.
+//!
+//! What the model receives, in every round of a turn: the fixed system prompt, this conversation's
+//! user messages and earlier assistant replies, and the results of the tools it called in this
+//! turn. The tools run in-process through [`crate::agent::call_tool`] as the effective viewer (a DM
+//! viewing as a player is that player), with read scope only, so a result holds exactly what that
+//! viewer may read right now. Tool results are never stored: the next turn runs the tools again.
+//!
+//! This is the only code that makes chat stream events and the only caller of the tool layer from
+//! the chat. Because the model's whole input is a function of the viewer's own projection, its
+//! output counts as derived from it, like a search snippet.
+//!
+//! A turn is a spawned task that outlives the request: a client that leaves (a phone going to
+//! sleep) does not cancel it. The turn stops sending events, still stores its rows and frees its
+//! slot. It ends early only on Stop or delete, its time budget, a model failure or shutdown, and
+//! then stores what it has as `interrupted`.
+
+use std::future::Future;
+use std::time::Duration;
+
+use futures_util::{FutureExt, StreamExt};
+use loreforge_domain::accounts::Role;
+use loreforge_domain::agents::{AgentScope, AgentScopes, AgentToolSet};
+use loreforge_domain::chat::{
+    ChatEvent, ChatGrant, HistoryMessage, HistoryRole, MessageStatus, SYSTEM_PROMPT, StepRecord, StepTarget,
+    clean_label, history_window, project_message, project_step, truncate_tool_text,
+};
+use loreforge_domain::viewer::Viewer;
+use serde_json::{Map, Value};
+use tokio::sync::{OwnedSemaphorePermit, mpsc};
+use tokio::time::Instant;
+use tokio_util::sync::CancellationToken;
+use uuid::Uuid;
+
+use super::provider::{ModelEvent, ModelMessage, ModelRequest, ModelTool, ModelToolCall};
+use super::queue::InFlightGuard;
+use crate::agent::{self, AgentActor, SubjectKind, ToolDef};
+use crate::app::AppState;
+use crate::auth::AuthSession;
+use crate::clock::now_ms;
+use crate::http::ApiError;
+use crate::repo::chat as repo;
+use crate::services::accounts::begin_account_write;
+
+/// The result a call gets when the model has used up its tool calls.
+const TOOL_LIMIT_TEXT: &str = "Tool limit reached. Answer with what you already have.";
+const INVALID_ARGUMENTS_TEXT: &str = "Invalid arguments.";
+const OMITTED_TEXT: &str = "Result omitted: too much text already read.";
+/// The tool name stored for a call to a tool that is not offered: never the model's own words.
+const UNKNOWN_TOOL: &str = "unknown";
+/// How long a send to a connected but stalled client may take before the client counts as gone.
+const SEND_PATIENCE: Duration = Duration::from_secs(30);
+/// How often a waiting turn looks at its place in line.
+const LINE_CHECK: Duration = Duration::from_secs(1);
+
+/// Everything a turn needs. The person's message is already stored.
+pub struct TurnInput {
+    pub state: AppState,
+    /// The signed-in session, for the write transactions (re-checked under the write lock).
+    pub session: AuthSession,
+    /// The signed-in account, who owns the conversation.
+    pub owner: Uuid,
+    /// The effective viewer: the account itself, or the player a DM is viewing as.
+    pub viewer: Viewer,
+    pub conversation: Uuid,
+    pub grant: ChatGrant,
+    pub events: mpsc::Sender<ChatEvent>,
+    /// Cancelled by Stop, by deleting the conversation and by shutdown (it is a child of the
+    /// shutdown token). A client that leaves does not cancel it.
+    pub cancel: CancellationToken,
+    /// The person's slot in the in-flight registry, held until the turn is over.
+    pub slot: InFlightGuard,
+}
+
+/// Why a turn ended early.
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+enum Stop {
+    /// Stopped by the person, by deleting the conversation or by shutdown.
+    Cancelled,
+    /// The time budget ran out.
+    Budget,
+    /// No model slot came free in time.
+    QueueFull,
+    /// The model failed or answered nothing.
+    Model,
+    /// The server failed (a read from the database).
+    Internal,
+}
+
+/// Sends events to the client until it is gone; then the turn goes on silently.
+struct Emitter {
+    tx: Option<mpsc::Sender<ChatEvent>>,
+}
+
+impl Emitter {
+    async fn send(&mut self, event: Option<ChatEvent>) {
+        let (Some(tx), Some(event)) = (&self.tx, event) else {
+            return;
+        };
+        let sent = tokio::time::timeout(SEND_PATIENCE, tx.send(event)).await;
+        if !matches!(sent, Ok(Ok(()))) {
+            self.tx = None;
+        }
+    }
+}
+
+struct Turn {
+    state: AppState,
+    session: AuthSession,
+    viewer: Viewer,
+    conversation: Uuid,
+    grant: ChatGrant,
+    emitter: Emitter,
+    cancel: CancellationToken,
+    /// The steps of this turn, in order.
+    steps: Vec<repo::NewStep>,
+    /// The assistant's text so far, all rounds.
+    answer: String,
+}
+
+/// Runs one turn to its end. Always releases the person's slot and the model slot, and ends the
+/// stream with one terminal event unless the client left.
+pub async fn run_turn(input: TurnInput) {
+    let TurnInput {
+        state,
+        session,
+        owner: _,
+        viewer,
+        conversation,
+        grant,
+        events,
+        cancel,
+        slot,
+    } = input;
+    let mut turn = Turn {
+        state,
+        session,
+        viewer,
+        conversation,
+        grant,
+        emitter: Emitter { tx: Some(events) },
+        cancel,
+        steps: Vec::new(),
+        answer: String::new(),
+    };
+    let outcome = turn.run().await;
+    turn.finish(outcome).await;
+    drop(slot);
+}
+
+/// Runs `fut` unless the turn is cancelled or its deadline passes first.
+async fn guarded<T>(
+    cancel: &CancellationToken,
+    deadline: Instant,
+    fut: impl Future<Output = T>,
+) -> Result<T, Stop> {
+    tokio::select! {
+        biased;
+        () = cancel.cancelled() => Err(Stop::Cancelled),
+        result = tokio::time::timeout_at(deadline, fut) => result.map_err(|_| Stop::Budget),
+    }
+}
+
+impl Turn {
+    async fn run(&mut self) -> Result<(), Stop> {
+        let limits = self.state.chat.limits();
+        let _permit = self.wait_for_a_slot(limits.queue_wait).await?;
+        let deadline = Instant::now() + limits.turn_budget;
+
+        let actor = AgentActor {
+            token_id: Uuid::nil(),
+            user_id: self.viewer.user_id,
+            role: self.viewer.role,
+            tool_set: AgentToolSet::Full,
+            scopes: AgentScopes::read_only(),
+        };
+        let offered: Vec<&'static ToolDef> = agent::tools_for(&actor)
+            .filter(|tool| tool.scope == AgentScope::Read && !tool.dm_only)
+            .collect();
+        let tools: Vec<ModelTool> = offered
+            .iter()
+            .map(|tool| ModelTool {
+                name: tool.name.to_owned(),
+                description: tool.description.to_owned(),
+                // The player's schema: `viewAs` is never advertised.
+                parameters: tool.input_schema(Role::Player),
+            })
+            .collect();
+
+        let mut messages = self.history().await?;
+        let provider = self.state.chat.provider();
+        let per_call_cap = limits.num_ctx as usize;
+        let mut tool_text_left = per_call_cap.saturating_mul(2);
+        let mut calls_used = 0usize;
+
+        for _round in 0..limits.max_tool_calls + 2 {
+            let request = ModelRequest {
+                system: SYSTEM_PROMPT.to_owned(),
+                messages: messages.clone(),
+                tools: if calls_used >= limits.max_tool_calls {
+                    Vec::new()
+                } else {
+                    tools.clone()
+                },
+            };
+            let mut stream = match guarded(&self.cancel, deadline, provider.stream(request)).await? {
+                Ok(stream) => stream,
+                Err(err) => {
+                    tracing::warn!(provider = provider.kind(), error = ?err, "the chat model failed");
+                    return Err(Stop::Model);
+                }
+            };
+            let mut round_text = String::new();
+            let mut calls: Vec<ModelToolCall> = Vec::new();
+            let mut finished = false;
+            while let Some(item) = guarded(&self.cancel, deadline, stream.next()).await? {
+                match item {
+                    Ok(ModelEvent::Text(text)) => {
+                        if round_text.is_empty() && !self.answer.is_empty() {
+                            self.answer.push_str("\n\n");
+                            let event = ChatEvent::delta(&self.grant, "\n\n");
+                            self.emitter.send(event).await;
+                        }
+                        round_text.push_str(&text);
+                        self.answer.push_str(&text);
+                        let event = ChatEvent::delta(&self.grant, &text);
+                        self.emitter.send(event).await;
+                    }
+                    Ok(ModelEvent::ToolCall(call)) => calls.push(call),
+                    Ok(ModelEvent::Done { .. }) => {
+                        finished = true;
+                        break;
+                    }
+                    Err(err) => {
+                        tracing::warn!(provider = provider.kind(), error = ?err, "the chat model failed");
+                        return Err(Stop::Model);
+                    }
+                }
+            }
+            drop(stream);
+            if !finished {
+                tracing::warn!(
+                    provider = provider.kind(),
+                    "the chat model's stream ended without done"
+                );
+                return Err(Stop::Model);
+            }
+            if calls.is_empty() {
+                return if self.answer.trim().is_empty() {
+                    tracing::warn!(provider = provider.kind(), "the chat model answered with no text");
+                    Err(Stop::Model)
+                } else {
+                    Ok(())
+                };
+            }
+            messages.push(ModelMessage::Assistant {
+                text: round_text,
+                tool_calls: calls.clone(),
+            });
+            for call in calls {
+                calls_used += 1;
+                let content = if calls_used > limits.max_tool_calls {
+                    TOOL_LIMIT_TEXT.to_owned()
+                } else {
+                    self.run_tool(
+                        &actor,
+                        &offered,
+                        &call,
+                        deadline,
+                        per_call_cap,
+                        &mut tool_text_left,
+                    )
+                    .await?
+                };
+                messages.push(ModelMessage::Tool {
+                    call_id: call.id,
+                    name: call.name,
+                    content,
+                });
+            }
+        }
+        tracing::warn!("the chat model kept calling tools past the limit");
+        Err(Stop::Model)
+    }
+
+    /// Waits for a model slot, telling the client where it stands in line.
+    async fn wait_for_a_slot(&mut self, queue_wait: Duration) -> Result<OwnedSemaphorePermit, Stop> {
+        let slots = self.state.chat.model_slots();
+        let mut acquire = Box::pin(slots.acquire_owned());
+        // The first poll gets a place in the semaphore's queue; the ticket follows at once.
+        match (&mut acquire).now_or_never() {
+            Some(Ok(permit)) => return Ok(permit),
+            Some(Err(_)) => return Err(Stop::Internal),
+            None => {}
+        }
+        let ticket = self.state.chat.line().enter();
+        let give_up = tokio::time::sleep(queue_wait);
+        tokio::pin!(give_up);
+        let mut check = tokio::time::interval(LINE_CHECK);
+        let mut told = 0u32;
+        loop {
+            tokio::select! {
+                biased;
+                () = self.cancel.cancelled() => return Err(Stop::Cancelled),
+                permit = &mut acquire => return permit.map_err(|_| Stop::Internal),
+                () = &mut give_up => return Err(Stop::QueueFull),
+                _ = check.tick() => {
+                    let position = ticket.position();
+                    if position != told {
+                        told = position;
+                        let event = ChatEvent::waiting(&self.grant, position);
+                        self.emitter.send(Some(event)).await;
+                    }
+                }
+            }
+        }
+    }
+
+    /// This conversation's user messages and the assistant's earlier replies, newest that fit.
+    async fn history(&self) -> Result<Vec<ModelMessage>, Stop> {
+        let rows = repo::list_messages(&self.state.db.reader, self.conversation)
+            .await
+            .map_err(|err| {
+                tracing::error!(?err, "reading the chat history failed");
+                Stop::Internal
+            })?;
+        let history: Vec<HistoryMessage> = rows
+            .into_iter()
+            .filter_map(|row| match row.role.as_str() {
+                "user" => Some(HistoryMessage {
+                    role: HistoryRole::User,
+                    text: row.text,
+                }),
+                "assistant" => Some(HistoryMessage {
+                    role: HistoryRole::Assistant,
+                    text: row.text,
+                }),
+                _ => None,
+            })
+            .collect();
+        let budget = self.state.chat.limits().num_ctx as usize;
+        Ok(history_window(&history, budget)
+            .into_iter()
+            .map(|message| match message.role {
+                HistoryRole::User => ModelMessage::User(message.text),
+                HistoryRole::Assistant => ModelMessage::Assistant {
+                    text: message.text,
+                    tool_calls: Vec::new(),
+                },
+            })
+            .collect())
+    }
+
+    /// Runs one tool call as the effective viewer and records its step. Returns the text the model
+    /// reads.
+    async fn run_tool(
+        &mut self,
+        actor: &AgentActor,
+        offered: &[&'static ToolDef],
+        call: &ModelToolCall,
+        deadline: Instant,
+        per_call_cap: usize,
+        tool_text_left: &mut usize,
+    ) -> Result<String, Stop> {
+        let known = offered.iter().find(|tool| tool.name == call.name);
+        let mut label = None;
+        let mut target = None;
+        let content = match &call.arguments {
+            Value::Object(arguments) => {
+                let mut arguments: Map<String, Value> = arguments.clone();
+                // A model never steers a call into another view.
+                arguments.remove("viewAs");
+                let result = guarded(
+                    &self.cancel,
+                    deadline,
+                    agent::call_tool(&self.state, actor, &call.name, Some(arguments)),
+                )
+                .await?;
+                match result {
+                    Ok(output) => {
+                        if let Some(subject) = output.subject() {
+                            label = clean_label(subject.label());
+                            target = Some((
+                                match subject.kind() {
+                                    SubjectKind::Page => StepTarget::Page,
+                                    SubjectKind::Map => StepTarget::Map,
+                                },
+                                subject.id(),
+                            ));
+                        }
+                        if *tool_text_left == 0 {
+                            OMITTED_TEXT.to_owned()
+                        } else {
+                            let text = truncate_tool_text(output.text(), per_call_cap.min(*tool_text_left));
+                            *tool_text_left = tool_text_left.saturating_sub(text.chars().count());
+                            text
+                        }
+                    }
+                    // Hidden and missing read the same here, and make the same step.
+                    Err(err) => err.to_string(),
+                }
+            }
+            _ => INVALID_ARGUMENTS_TEXT.to_owned(),
+        };
+        let record = StepRecord {
+            tool: known.map_or(UNKNOWN_TOOL, |tool| tool.name).to_owned(),
+            label,
+            target,
+        };
+        let projected = project_step(&self.grant, &record, |_, _| true);
+        self.steps.push(repo::NewStep {
+            tool: record.tool,
+            label: record.label,
+            target: record.target,
+        });
+        let event = ChatEvent::step(&self.grant, projected);
+        self.emitter.send(Some(event)).await;
+        Ok(content)
+    }
+
+    /// Stores what the turn produced and ends the stream.
+    async fn finish(&mut self, outcome: Result<(), Stop>) {
+        let status = if outcome.is_ok() {
+            MessageStatus::Complete
+        } else {
+            MessageStatus::Interrupted
+        };
+        let stored = self.store(status).await;
+        let terminal = match (outcome, stored) {
+            (Ok(()), Ok(Some(row))) => match row.record() {
+                Ok(record) => {
+                    let message = project_message(&self.grant, &record, |_, _| false);
+                    Some(ChatEvent::done(&self.grant, message))
+                }
+                Err(err) => Some(self.error_event(&err)),
+            },
+            // The conversation was deleted while the answer was written, or the model said nothing.
+            (Ok(()), Ok(None)) => None,
+            (Ok(()), Err(err)) => Some(self.error_event(&err)),
+            (Err(Stop::Cancelled), stored) => {
+                if self.state.shutdown.is_cancelled() {
+                    Some(self.error_event(&ApiError::chat_unavailable()))
+                } else if let Ok(Some(row)) = stored
+                    && let Ok(record) = row.record()
+                {
+                    // Stopped by the person: the partial answer, as stored.
+                    let message = project_message(&self.grant, &record, |_, _| false);
+                    Some(ChatEvent::done(&self.grant, message))
+                } else {
+                    None
+                }
+            }
+            (Err(Stop::Budget), _) => Some(self.error_event(&ApiError::chat_timeout())),
+            (Err(Stop::QueueFull), _) => Some(self.error_event(&ApiError::busy())),
+            (Err(Stop::Model), _) => Some(self.error_event(&ApiError::chat_model_failed())),
+            (Err(Stop::Internal), _) => Some(self.error_event(&ApiError::internal("chat turn"))),
+        };
+        self.emitter.send(terminal).await;
+    }
+
+    fn error_event(&self, err: &ApiError) -> ChatEvent {
+        ChatEvent::error(&self.grant, err.code(), err.message())
+    }
+
+    /// Writes the steps and the answer in one transaction. `None` when there is nothing to keep
+    /// (no conversation any more, or no text).
+    async fn store(&self, status: MessageStatus) -> Result<Option<repo::MessageRow>, ApiError> {
+        if self.steps.is_empty() && self.answer.is_empty() {
+            return Ok(None);
+        }
+        let mut tx = begin_account_write(&self.state, &self.session).await?;
+        let stored = repo::insert_turn_rows(
+            &mut tx,
+            self.conversation,
+            &self.steps,
+            &self.answer,
+            status,
+            now_ms(),
+        )
+        .await?;
+        tx.commit().await?;
+        Ok(stored.and_then(|turn| turn.assistant))
+    }
+}

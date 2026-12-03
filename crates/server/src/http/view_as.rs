@@ -2,7 +2,8 @@
 //! player and may not change anything. Checked for every `/api` request that carries the header:
 //! - no session, or not a DM → 400 `view_as_not_allowed`
 //! - not an active player's id → 400 `view_as_invalid`
-//! - anything but GET/HEAD → 403 `view_as_read_only`
+//! - anything but GET/HEAD → 403 `view_as_read_only`, except the four writes of the DM's own
+//!   assistant chat ([`writes_only_own_chat`], ADR-149)
 
 use axum::extract::{FromRequestParts, Request, State};
 use axum::http::{HeaderName, Method};
@@ -58,7 +59,9 @@ pub async fn view_as(State(state): State<AppState>, request: Request, next: Next
         return ApiError::bad_request("view_as_invalid", "Choose an active player to view the wiki as.")
             .into_response();
     };
-    if !matches!(parts.method, Method::GET | Method::HEAD) {
+    if !matches!(parts.method, Method::GET | Method::HEAD)
+        && !writes_only_own_chat(&parts.method, parts.uri.path())
+    {
         return ApiError::new(
             axum::http::StatusCode::FORBIDDEN,
             "view_as_read_only",
@@ -68,6 +71,33 @@ pub async fn view_as(State(state): State<AppState>, request: Request, next: Next
     }
     parts.extensions.insert(ViewAs(Viewer::new(player, Role::Player)));
     next.run(Request::from_parts(parts, body)).await
+}
+
+/// The writes a DM may still make while viewing as a player: creating a conversation with the
+/// assistant, sending it a message, stopping its answer and deleting a conversation. They change
+/// only the DM's own chat rows, never wiki content (ADR-149); the handlers derive what the
+/// assistant may read from the effective viewer, so the player's limits apply. Anything else,
+/// including near-misses of these paths, stays read-only.
+///
+/// `path` is the request path without the query string. Segments must be non-empty and exactly as
+/// listed (no `.`/`..` tricks, no trailing slash), and ids must be UUIDs.
+pub fn writes_only_own_chat(method: &Method, path: &str) -> bool {
+    let segments: Vec<&str> = path.split('/').collect();
+    let clean = segments.len() >= 2
+        && segments[0].is_empty()
+        && segments[1..]
+            .iter()
+            .all(|segment| !segment.is_empty() && *segment != "." && *segment != "..");
+    if !clean {
+        return false;
+    }
+    let is_id = |segment: &str| Uuid::parse_str(segment).is_ok();
+    match (method, &segments[1..]) {
+        (&Method::POST, ["api", "v1", "chat", "conversations"]) => true,
+        (&Method::POST, ["api", "v1", "chat", "conversations", id, "messages" | "stop"]) => is_id(id),
+        (&Method::DELETE, ["api", "v1", "chat", "conversations", id]) => is_id(id),
+        _ => false,
+    }
 }
 
 /// The viewer a response is projected for: the signed-in account, or the player a DM is viewing
@@ -91,5 +121,67 @@ impl FromRequestParts<AppState> for CurrentViewer {
             .get::<ViewAs>()
             .map_or_else(|| session.viewer(), |view_as| view_as.0);
         Ok(Self { viewer, session })
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    const ID: &str = "0190a7a0-0000-7000-8000-000000000001";
+
+    #[test]
+    fn the_chat_writes_are_allowed() {
+        assert!(writes_only_own_chat(&Method::POST, "/api/v1/chat/conversations"));
+        for tail in ["messages", "stop"] {
+            assert!(writes_only_own_chat(
+                &Method::POST,
+                &format!("/api/v1/chat/conversations/{ID}/{tail}")
+            ));
+        }
+        assert!(writes_only_own_chat(
+            &Method::DELETE,
+            &format!("/api/v1/chat/conversations/{ID}")
+        ));
+    }
+
+    #[test]
+    fn near_misses_stay_read_only() {
+        let near = [
+            (Method::POST, "/api/v1/chat/conversations/".to_owned()),
+            (Method::POST, format!("/api/v1/chat/conversations/{ID}/messages/")),
+            (Method::POST, "/api/v1/chat/conversations/x/messages".to_owned()),
+            (
+                Method::POST,
+                "/api/v1/chat/conversations/x/messages/../../pages".to_owned(),
+            ),
+            (
+                Method::POST,
+                format!("/api/v1/chat/conversations/{ID}/messages/extra"),
+            ),
+            (Method::POST, format!("/api/v1/chat/conversations/{ID}")),
+            (Method::DELETE, "/api/v1/chat/conversations".to_owned()),
+            (
+                Method::DELETE,
+                format!("/api/v1/chat/conversations/{ID}/messages"),
+            ),
+            (Method::PATCH, format!("/api/v1/chat/conversations/{ID}")),
+            (Method::PUT, "/api/v1/chat/conversations".to_owned()),
+            (Method::POST, "/api/v1/chat/status".to_owned()),
+            (Method::POST, "/api/v1/pages".to_owned()),
+            (Method::POST, "/chat/conversations".to_owned()),
+            (Method::POST, "/api/v2/chat/conversations".to_owned()),
+            (Method::POST, "/api//v1/chat/conversations".to_owned()),
+            (Method::POST, "/api/v1/chat/./conversations".to_owned()),
+            (
+                Method::POST,
+                "/api/v1/chat/conversations/%2e%2e/messages".to_owned(),
+            ),
+            (Method::POST, "api/v1/chat/conversations".to_owned()),
+            (Method::POST, String::new()),
+        ];
+        for (method, path) in near {
+            assert!(!writes_only_own_chat(&method, &path), "{method} {path}");
+        }
     }
 }

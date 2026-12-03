@@ -51,6 +51,12 @@ const CANARY_COVERED_OPERATIONS: &[&str] = &[
     "downloadBackup",
     "downloadExport",
     "getUpdateStatus",
+    // The assistant chat (ADR-149): the caller's own conversations. Nothing in them comes from a
+    // hideable slot: tests/canary_chat.rs runs every read tool as every actor and scans the
+    // model's input, the stream, the stored rows and these three GETs for sentinels.
+    "getChatStatus",
+    "listConversations",
+    "getConversation",
 ];
 
 /// The Sourcebooks module's GET operations (feature `rag`): DM only, so a player gets 403 and no
@@ -222,8 +228,29 @@ const IMAGE_SIZE: &str = "the size of a map image whose id is planted: it only t
 const VISIBLE_CHANGE: &str = "the viewer's own visible_changed_at (SPEC §7): differential.rs changes everything B can't see \
      and checks that B's responses, these timestamps included, stay byte-identical";
 
+const CHAT_OWN: &str = "the caller's own chat (ADR-149): text they typed or the assistant wrote from what they could read; \
+     canary_chat.rs scans it for every actor's unentitled sentinels";
+const CHAT_LINK: &str = "a step's page or map id, sent only while the viewer can see the target (checked per read); \
+     canary_chat.rs asserts each link against the REST-visible set";
+
 /// Response properties that can't hold hidden world content, with the reason.
 const NOT_HIDEABLE: &[(&str, &str)] = &[
+    // The assistant chat (ADR-149).
+    ("ChatStatusView.available", ENUM),
+    ("ChatStatusView.maxMessageChars", ENUM),
+    ("ConversationDetailView.answering", CHAT_OWN),
+    ("ConversationView.id", CHAT_OWN),
+    ("ConversationView.title", CHAT_OWN),
+    ("ConversationView.updatedAt", CHAT_OWN),
+    ("MessageView.id", CHAT_OWN),
+    ("MessageView.role", ENUM),
+    ("MessageView.status", ENUM),
+    ("MessageView.text", CHAT_OWN),
+    ("MessageView.createdAt", CHAT_OWN),
+    ("StepView.tool", ENUM),
+    ("StepView.label", CHAT_OWN),
+    ("StepLink.kind", ENUM),
+    ("StepLink.id", CHAT_LINK),
     ("PageView.kind", ENUM),
     ("PageLinkView.kind", ENUM),
     ("MentionTargetView.kind", ENUM),

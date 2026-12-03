@@ -6,6 +6,7 @@
 
 use std::future::Future;
 
+use super::chat_stream::ChatStream;
 use super::download::Download;
 use super::error::ApiError;
 use super::reply::{AssetFile, NoContent, Reply};
@@ -23,6 +24,9 @@ impl sealed::Sealed for NoContent {}
 impl ApiResponse for NoContent {}
 impl sealed::Sealed for AssetFile {}
 impl ApiResponse for AssetFile {}
+// The assistant's answer stream, made only from events the turn loop minted.
+impl sealed::Sealed for ChatStream {}
+impl ApiResponse for ChatStream {}
 impl sealed::Sealed for Download {}
 impl ApiResponse for Download {}
 // Files from the Sourcebooks module's service, made only with its grant (feature `rag`).

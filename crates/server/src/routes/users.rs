@@ -19,7 +19,7 @@ use crate::auth::RequireDm;
 use crate::auth::tokens::Token;
 use crate::clock::{DAY_MS, datetime, now_ms};
 use crate::http::{ApiError, ApiJson, ApiPath, Reply};
-use crate::repo::{api_tokens, invites, resets, sessions, users};
+use crate::repo::{api_tokens, chat, invites, resets, sessions, users};
 use crate::services::accounts::{begin_dm_write, load_user, username_taken};
 use crate::services::derive;
 
@@ -258,6 +258,8 @@ pub async fn demote_user(
         sessions::delete_for_user(&mut tx, id).await?;
         // A token minted as a DM must not outlive the DM rights.
         api_tokens::delete_for_user(&mut tx, id).await?;
+        // Their chats may hold DM-only text, and what the assistant said as other players (ADR-149).
+        chat::delete_for_user(&mut tx, id).await?;
         revoke_issued_links(&mut tx, id, now).await?;
         // Anything left from an earlier time as a player goes now; the job builds their rows anew.
         derive::forget_player(&mut tx, id).await?;

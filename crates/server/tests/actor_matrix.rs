@@ -42,6 +42,13 @@ const OPERATIONS: &[(&str, Access)] = &[
     ("listAgentTokens", Access::Authenticated),
     ("createAgentToken", Access::Authenticated),
     ("revokeAgentToken", Access::Authenticated),
+    ("getChatStatus", Access::Authenticated),
+    ("listConversations", Access::Authenticated),
+    ("createConversation", Access::Authenticated),
+    ("getConversation", Access::Authenticated),
+    ("deleteConversation", Access::Authenticated),
+    ("sendMessage", Access::Authenticated),
+    ("stopTurn", Access::Authenticated),
     ("getAgentAccess", Access::Dm),
     ("setAgentAccess", Access::Dm),
     ("revokeAnyAgentToken", Access::Dm),
@@ -115,6 +122,16 @@ const OPERATIONS: &[(&str, Access)] = &[
     ("getUpdateStatus", Access::Dm),
     ("checkForUpdates", Access::Dm),
     ("installUpdate", Access::Dm),
+];
+
+/// The only writes a DM may make while viewing as a player: their own assistant chat (ADR-149).
+/// They change chat rows of the DM's account, never wiki content. A new chat route is not in this
+/// list until someone decides it belongs here.
+const VIEW_AS_WRITES: &[&str] = &[
+    "createConversation",
+    "sendMessage",
+    "deleteConversation",
+    "stopTurn",
 ];
 
 /// The Sourcebooks module's operations (feature `rag`): all DM only.
@@ -423,7 +440,10 @@ async fn only_dms_may_view_as_a_player() {
 async fn viewing_as_a_player_is_read_only() {
     let world = World::new().await;
     let before = world.app.snapshot().await;
-    for operation in operations().iter().filter(|op| op.method != Method::GET) {
+    for operation in operations()
+        .iter()
+        .filter(|op| op.method != Method::GET && !VIEW_AS_WRITES.contains(&op.id.as_str()))
+    {
         let body = operation.has_body().then(|| json!({}));
         let response = world
             .app
@@ -444,6 +464,48 @@ async fn viewing_as_a_player_is_read_only() {
         world.app.snapshot().await,
         "a rejected request changed data"
     );
+}
+
+#[test]
+fn the_view_as_exemption_matches_the_operations_listed_for_it() {
+    // Derived from the OpenAPI document: for every non-GET operation, whether the middleware's
+    // allow-list lets it through is exactly whether the operation is in VIEW_AS_WRITES.
+    let id = Uuid::now_v7();
+    let mut allowed = BTreeSet::new();
+    for operation in operations().iter().filter(|op| op.method != Method::GET) {
+        let path = operation.uri(id);
+        if loreforge_server::http::view_as::writes_only_own_chat(&operation.method, &path) {
+            allowed.insert(operation.id.clone());
+        }
+    }
+    let expected: BTreeSet<String> = VIEW_AS_WRITES.iter().map(|id| (*id).to_owned()).collect();
+    assert_eq!(allowed, expected);
+}
+
+#[tokio::test]
+async fn the_chat_writes_work_while_viewing_as_a_player_and_nothing_else_changes() {
+    let world = World::new().await;
+    let before = world.app.snapshot().await;
+    for operation in operations()
+        .iter()
+        .filter(|op| VIEW_AS_WRITES.contains(&op.id.as_str()))
+    {
+        let body = operation.has_body().then(|| json!({}));
+        let response = world
+            .app
+            .call_viewing_as(
+                operation.method.clone(),
+                &operation.uri(Uuid::now_v7()),
+                Some(&world.dm.cookie),
+                &world.a.id.to_string(),
+                body,
+            )
+            .await;
+        // Not refused for being read-only (here the assistant is not set up, or the id is unknown).
+        assert_ne!(response.status(), StatusCode::FORBIDDEN, "{}", operation.id);
+        operation.assert_documented(response.status());
+    }
+    assert_eq!(before, world.app.snapshot().await);
 }
 
 #[tokio::test]

@@ -9,6 +9,8 @@
 pub mod fake;
 pub mod ollama;
 pub mod provider;
+pub mod queue;
+pub mod turn;
 
 use std::fmt;
 use std::sync::atomic::{AtomicBool, AtomicU64, Ordering};
@@ -18,6 +20,7 @@ use std::time::Duration;
 use tokio::sync::Semaphore;
 
 pub use provider::{ChatProvider, ModelError};
+use queue::{InFlight, Line};
 
 use crate::config::{AssistantSettings, Config};
 
@@ -78,6 +81,10 @@ struct Inner {
     /// One permit per concurrent model turn. Tokio's semaphore queues waiters first in, first
     /// out, which is the fair queue.
     model_slots: Mutex<Arc<Semaphore>>,
+    /// The turns running now, one per person.
+    in_flight: Arc<InFlight>,
+    /// The turns waiting for a model slot.
+    line: Arc<Line>,
 }
 
 impl fmt::Debug for Chat {
@@ -108,6 +115,8 @@ impl Chat {
                 generation: AtomicU64::new(0),
                 model_slots: Mutex::new(Arc::new(Semaphore::new(limits.concurrent_turns))),
                 limits: Mutex::new(limits),
+                in_flight: Arc::default(),
+                line: Arc::default(),
             }),
         }
     }
@@ -136,6 +145,16 @@ impl Chat {
                 .lock()
                 .unwrap_or_else(PoisonError::into_inner),
         )
+    }
+
+    /// The turns running now.
+    pub fn in_flight(&self) -> &Arc<InFlight> {
+        &self.inner.in_flight
+    }
+
+    /// The line of turns waiting for a model slot.
+    pub fn line(&self) -> &Arc<Line> {
+        &self.inner.line
     }
 
     /// Changes whenever the provider or limits are replaced (tests).
