@@ -2051,10 +2051,10 @@ export interface components {
             other: string;
         };
         /**
-         * @description Why a confirmed change did not apply. A fixed set: the client has its own sentence for each.
+         * @description Why a confirmed change did not apply, or why a card expired. A fixed set: the client has its own sentence for each.
          * @enum {string}
          */
-        ConfirmOutcome: "conflict" | "notAllowed" | "invalid" | "internal" | "unknown";
+        ConfirmOutcome: "conflict" | "notAllowed" | "invalid" | "internal" | "unknown" | "superseded" | "timeout";
         /**
          * @description Where a confirmation stands.
          * @enum {string}

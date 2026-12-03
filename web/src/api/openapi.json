@@ -10697,13 +10697,15 @@
       },
       "ConfirmOutcome": {
         "type": "string",
-        "description": "Why a confirmed change did not apply. A fixed set: the client has its own sentence for each.",
+        "description": "Why a confirmed change did not apply, or why a card expired. A fixed set: the client has its own sentence for each.",
         "enum": [
           "conflict",
           "notAllowed",
           "invalid",
           "internal",
-          "unknown"
+          "unknown",
+          "superseded",
+          "timeout"
         ]
       },
       "ConfirmState": {

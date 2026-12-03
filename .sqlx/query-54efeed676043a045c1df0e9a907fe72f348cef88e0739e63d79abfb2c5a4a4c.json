@@ -1,0 +1,12 @@
+{
+  "db_name": "SQLite",
+  "query": "UPDATE messages SET state = 'expired', outcome = 'superseded' WHERE conversation_id = ? AND state = 'pending'",
+  "describe": {
+    "columns": [],
+    "parameters": {
+      "Right": 1
+    },
+    "nullable": []
+  },
+  "hash": "54efeed676043a045c1df0e9a907fe72f348cef88e0739e63d79abfb2c5a4a4c"
+}

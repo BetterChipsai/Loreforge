@@ -7,8 +7,8 @@
 -- and database labels, never the model's words), content_json = the exact validated call
 -- ({"v":1,"tool":..,"arguments":..}), which no view ever shows. state is the card's life:
 -- pending, running (claimed by a click, the change is being made), confirmed, declined,
--- expired (a new message, or past expires_at: also derived on read) or failed. outcome says why
--- a confirmed change did not apply.
+-- expired (a new message: outcome superseded; or past expires_at, also derived on read: outcome
+-- timeout) or failed. For failed, outcome says why a confirmed change did not apply.
 CREATE TABLE messages_new (
     id BLOB PRIMARY KEY NOT NULL CHECK (length(id) = 16),
     conversation_id BLOB NOT NULL REFERENCES conversations (id) ON DELETE CASCADE,
@@ -25,7 +25,7 @@ CREATE TABLE messages_new (
     created_at INTEGER NOT NULL,
     state TEXT CHECK (state IS NULL OR state IN ('pending', 'running', 'confirmed', 'declined', 'expired', 'failed')),
     expires_at INTEGER,
-    outcome TEXT CHECK (outcome IS NULL OR outcome IN ('conflict', 'notAllowed', 'invalid', 'internal', 'unknown')),
+    outcome TEXT CHECK (outcome IS NULL OR outcome IN ('conflict', 'notAllowed', 'invalid', 'internal', 'unknown', 'superseded', 'timeout')),
     UNIQUE (conversation_id, seq),
     CHECK ((role IN ('step', 'action')) = (tool IS NOT NULL)),
     CHECK ((role = 'action') = (kind = 'confirm')),

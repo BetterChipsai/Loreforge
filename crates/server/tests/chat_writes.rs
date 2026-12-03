@@ -822,6 +822,8 @@ async fn a_stale_card_fails_safe_and_a_card_past_its_time_cannot_be_confirmed() 
     assert_error(response, StatusCode::CONFLICT, "chat_action_expired").await;
     let card = the_card(&w, conversation, 1).await;
     assert_eq!(card["confirm"]["state"], "expired");
+    // It ran out of time: the card says so, not that a message replaced it.
+    assert_eq!(card["confirm"]["outcome"], "timeout");
 }
 
 /// Whether player A's view of `page` shows any relation.
@@ -1069,6 +1071,10 @@ async fn a_new_message_expires_the_cards_waiting() {
     let response = w.app().chat_confirm(w.dm(), None, conversation, id).await;
     assert_error(response, StatusCode::CONFLICT, "chat_action_expired").await;
     assert_eq!(w.title_of(w.goose).await, "The Gilded Goose");
+    // A newer message ended it: the card says that, not that time ran out.
+    let card = the_card(&w, conversation, 0).await;
+    assert_eq!(card["confirm"]["state"], "expired");
+    assert_eq!(card["confirm"]["outcome"], "superseded");
     // The model hears that it was not confirmed in time.
     let requests = w.cw.model.requests();
     let notified = requests.last().unwrap().messages.iter().any(|m| {

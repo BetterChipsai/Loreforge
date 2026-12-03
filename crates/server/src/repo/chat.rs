@@ -103,7 +103,9 @@ impl MessageRow {
                 if state == ConfirmState::Pending && expires_at <= now {
                     state = ConfirmState::Expired;
                 }
+                let expired_by_time = state == ConfirmState::Expired && self.outcome.is_none();
                 let outcome = match self.outcome.as_deref() {
+                    None if expired_by_time => Some(ConfirmOutcome::Timeout),
                     Some(text) => Some(
                         ConfirmOutcome::parse(text)
                             .ok_or_else(|| ApiError::internal("chat action with an unknown outcome"))?,
@@ -527,7 +529,7 @@ pub async fn insert_step(
 /// Marks every pending card of the conversation expired: a new message from the DM ends them.
 pub async fn expire_pending(conn: &mut SqliteConnection, conversation: Uuid) -> Result<u64, sqlx::Error> {
     let done = sqlx::query!(
-        "UPDATE messages SET state = 'expired' WHERE conversation_id = ? AND state = 'pending'",
+        "UPDATE messages SET state = 'expired', outcome = 'superseded' WHERE conversation_id = ? AND state = 'pending'",
         conversation
     )
     .execute(conn)
@@ -596,7 +598,7 @@ pub async fn claim_pending(
     }
     if found.expires_at <= now {
         sqlx::query!(
-            "UPDATE messages SET state = 'expired' WHERE id = ? AND state = 'pending'",
+            "UPDATE messages SET state = 'expired', outcome = 'timeout' WHERE id = ? AND state = 'pending'",
             action
         )
         .execute(&mut *conn)

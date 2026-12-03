@@ -220,7 +220,7 @@ impl ConfirmState {
     }
 }
 
-/// Why a confirmed change did not apply. A fixed set: the client has its own sentence for each.
+/// Why a confirmed change did not apply, or why a card expired. A fixed set: the client has its own sentence for each.
 #[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize)]
 #[cfg_attr(feature = "openapi", derive(utoipa::ToSchema))]
 #[serde(rename_all = "camelCase")]
@@ -235,6 +235,10 @@ pub enum ConfirmOutcome {
     /// The server stopped between the click and the report: the change may or may not have been
     /// applied (found `running` after a restart).
     Unknown,
+    /// An expired card: a newer message from the DM ended it.
+    Superseded,
+    /// An expired card: its time ran out.
+    Timeout,
 }
 
 impl ConfirmOutcome {
@@ -245,6 +249,8 @@ impl ConfirmOutcome {
             Self::Invalid => "invalid",
             Self::Internal => "internal",
             Self::Unknown => "unknown",
+            Self::Superseded => "superseded",
+            Self::Timeout => "timeout",
         }
     }
 
@@ -255,6 +261,8 @@ impl ConfirmOutcome {
             "invalid" => Self::Invalid,
             "internal" => Self::Internal,
             "unknown" => Self::Unknown,
+            "superseded" => Self::Superseded,
+            "timeout" => Self::Timeout,
             _ => return None,
         })
     }
@@ -266,6 +274,8 @@ impl ConfirmOutcome {
             Self::Invalid => "the request was no longer valid",
             Self::Internal => "the server failed",
             Self::Unknown => "the server stopped before it said whether it was applied",
+            Self::Superseded => "a newer message replaced it",
+            Self::Timeout => "its time ran out",
         }
     }
 }
