@@ -1,8 +1,10 @@
-"""SQLite system of record: entities, aliases, an FTS5 table for BM25, and a
+"""SQLite system of record: entities, aliases and an FTS5 table for BM25 over them, the
+passage corpus (passages + passages_fts, whose rows share their passage's rowid), and a
 files table for incremental (sha256-keyed) ingest.
 
 Faceted fields (kind, cr, type, size, spell_level, school, rarity) are columns so
-they can be filtered in SQL; the full Entity is stored as JSON for reconstruction.
+they can be filtered in SQL (today's queries filter on kind, cr and type); the full
+Entity is stored as JSON for reconstruction.
 """
 from __future__ import annotations
 

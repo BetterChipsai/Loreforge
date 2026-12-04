@@ -1,6 +1,7 @@
-"""LanceDB vector store (embedded, no server). Two tables per the plan:
-`name` (name + aliases vector) and `body` (descriptive text vector).
-Cosine similarity; upsert by entity_id so re-ingest replaces cleanly.
+"""LanceDB vector store (embedded, no server). Three tables: `name` (name + aliases
+vector) and `body` (descriptive text vector) per entity, and `passage` (page-text chunks,
+keyed by passage id in the entity_id column). Cosine similarity. `add` only appends:
+ingest deletes a file's old ids (or resets the tables) before it adds the new rows.
 """
 from __future__ import annotations
 
