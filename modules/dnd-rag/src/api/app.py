@@ -172,7 +172,9 @@ def _set_aside(cfg: Config, job: Job, key: str, sentence: str) -> str:
     `<pdf dir>/.failed/<job id>/<key>` (a dot-folder, which ingest discovery and the startup
     recovery skip), so its name is free for a new upload. Returns the job's error sentence."""
     try:
-        if _row(cfg, key) is not None:       # indexed after all (only the reload failed)
+        # in the index all the same: the run failed after this file was committed (its
+        # closing pass), or before it touched the rows of an earlier ingest
+        if _row(cfg, key) is not None:
             return sentence
         dest = cfg.pdf_dir / FAILED_DIR / job.id / key
         dest.parent.mkdir(parents=True, exist_ok=True)
