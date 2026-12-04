@@ -1,4 +1,5 @@
-"""Render a PNG crop of a source region (for `--show-source` and the web preview).
+"""Render a PNG of a source page or of a region on it (for `rag ask --show-source` and the
+API's entity-source and book-page images).
 
 Uses PyMuPDF to rasterize the exact bbox on the source page so you can eyeball the
 provenance of any answer. Coordinates are top-left origin PDF points (our convention).

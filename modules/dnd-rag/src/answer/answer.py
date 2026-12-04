@@ -1,9 +1,9 @@
 """Answer layer: turn a natural-language query into a grounded, cited answer.
 
 Routes to one of: verbatim statblock (entity request), specific-field probe,
-faceted/filtered list, disambiguation pick-list, or an explicit refusal. The
-default path performs NO generation — it returns extracted spans. The optional
-guarded LLM (--llm) is applied only on top of retrieved spans (see llm.py).
+faceted/filtered list, disambiguation pick-list, or an explicit refusal. This
+path performs NO generation — it returns extracted spans. `answer_query` still
+accepts `llm` (the CLI's --llm flag); it has no effect.
 """
 from __future__ import annotations
 
