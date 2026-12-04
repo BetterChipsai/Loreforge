@@ -36,7 +36,7 @@ class QAResult:
     sources: list[Source] = field(default_factory=list)
 
 
-def answer_question(cfg: Config, index: Index, query: str, session=None) -> QAResult:
+def answer_question(cfg: Config, index: Index, query: str) -> QAResult:
     sources = assemble(cfg, index, query)    # empty when nothing clears the relevance floor
     if not sources:
         return QAResult("not_found", _not_found(index, query))

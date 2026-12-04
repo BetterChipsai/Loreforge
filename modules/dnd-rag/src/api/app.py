@@ -444,7 +444,7 @@ def _chat_turn(cfg: Config, snap: Snapshot, session, message: str) -> dict:
     if intent in ("roll", "lookup"):
         return roll_turn(cfg, idx.con, session, message).to_dict()
     if intent == "ask":
-        res = answer_question(cfg, idx, message, session)
+        res = answer_question(cfg, idx, message)
         return {"mode": "answer", "kind": res.kind, "text": res.text,
                 "sources": [{"citation": s.citation, "source_pdf": s.source_pdf,
                              "book_id": file_slug(s.source_pdf), "page": s.page}
