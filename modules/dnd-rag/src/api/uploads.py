@@ -212,7 +212,7 @@ class Uploads:
                     buf += chunk
                     if len(buf) >= _WRITE_CHUNK:
                         with _disk_full_is_507(name):
-                            await run_in_threadpool(fh.write, bytes(buf))
+                            await run_in_threadpool(fh.write, buf)
                         buf.clear()
             except ClientDisconnect:
                 log.warning("upload of %s aborted by the client after %d of %d bytes", name,
@@ -220,7 +220,7 @@ class Uploads:
                 raise invalid("The upload was interrupted.") from None
             if buf:
                 with _disk_full_is_507(name):
-                    await run_in_threadpool(fh.write, bytes(buf))
+                    await run_in_threadpool(fh.write, buf)
             if received < length:
                 raise invalid("The body is shorter than its Content-Length.")
             if head != MAGIC:
