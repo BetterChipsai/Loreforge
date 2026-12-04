@@ -12,7 +12,7 @@ authors = [{ name = "chipsai" }]
 dependencies = [
     # --- PDF / document parsing ---
     "pymupdf>=1.24,<2",            # reference text layer + font runs + bbox + page render
-    "docling>=2.7,<3",            # default layout-aware parser (layout + TableFormer + granite-docling VLM)
+    "docling>=2.7,<3",            # opt-in layout-aware parser (layout + TableFormer) + granite-docling VLM for image pages
     "ocrmypdf>=16,<17",          # OCR fallback wrapper (needs system tesseract + ghostscript)
     # --- embeddings / rerank ---
     "sentence-transformers>=3.0,<4",  # bge-m3 dense embeddings + bge-reranker-v2-m3 cross-encoder

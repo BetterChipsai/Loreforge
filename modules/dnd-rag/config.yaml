@@ -10,7 +10,7 @@ paths:
   index_dir: data/index       # sqlite + lancedb live here
   cache_dir: data/index/cache # parser output cache, keyed on (sha256, parser, version)
   models_dir: models          # fetched weights (offline)
-  reports_dir: reports        # ingest_report.md, parser_diff.md, parser_bakeoff.md
+  reports_dir: reports        # needs_review.md, duplicates.md, tables.md, bake-off reports, CLI exports
 
 logging:
   level: INFO                 # logs go to stdout (systemd/container friendly)
@@ -71,10 +71,11 @@ models:
     # docling VLM pipeline model (reads in-image content)
     name: granite_docling
   llm:
-    # Guarded text LLM (local Ollama; start it with `--profile llm`). When the server is
-    # unreachable every feature degrades to retrieval-only, so enabling it is always safe.
+    # Guarded text LLM (local Ollama; Loreforge's compose runs it as `rag-ollama` in the `rag`
+    # profile). When the server is unreachable every feature degrades to retrieval-only, so
+    # enabling it is always safe.
     enabled: true
-    backend: ollama            # ollama | llamacpp (both HTTP, localhost/in-network only)
+    backend: ollama            # not read: only Ollama's HTTP API is implemented (in-network only)
     base_url: http://ollama:11434  # OLLAMA_BASE_URL overrides it
     model: qwen2.5:14b-instruct-q4_K_M   # 14B config path (needs CPU offload on 8GB GPU)
     num_ctx: 8192              # ~5 books of context; with Ollama's q8_0 KV cache + flash attention
@@ -89,8 +90,8 @@ models:
 # Index / embeddings
 # ---------------------------------------------------------------------------
 index:
-  vector_store: lancedb        # lancedb | qdrant
-  qdrant_url: http://qdrant:6333
+  vector_store: lancedb        # not read: the vector store is always LanceDB
+  qdrant_url: http://qdrant:6333   # not read
   # Two vectors per entity: one for name+aliases, one for body text.
   vectors: [name, body]
   body_chunk_chars: 1800
@@ -141,7 +142,7 @@ answer:
   mode: verbatim               # default path does NO generation
   show_source_dpi: 150         # PNG crop resolution for --show-source
   llm:
-    enabled: true              # mirrors models.llm.enabled; --llm flag overrides per call
+    enabled: true              # not read: models.llm.enabled is the switch; --llm has no effect
     require_citations: true
     drop_unverified_sentences: true   # post-gen validator
 
