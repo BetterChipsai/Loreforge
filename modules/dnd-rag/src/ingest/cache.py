@@ -103,6 +103,14 @@ def store(cache_dir: Path, result: ParseResult, tag: str = "") -> Path:
     path = cache_path(cache_dir, result.sha256, result.parser, result.parser_version, tag)
     tmp = path.with_suffix(".tmp")
     with gzip.open(tmp, "wt", encoding="utf-8") as fh:
-        json.dump(_result_to_dict(result), fh, ensure_ascii=False)
+        doc = _result_to_dict(result)
+        try:
+            # the whole text in one write: json.dump() runs the pure-Python encoder and hands
+            # the stream one token at a time (same text, same bytes, more time)
+            fh.write(json.dumps(doc, ensure_ascii=False))
+        except (TypeError, ValueError):
+            # not JSON, or not UTF-8 (a lone surrogate from an undecodable path). Nothing has
+            # been written yet: the streamed write fails exactly as it always did
+            json.dump(doc, fh, ensure_ascii=False)
     tmp.replace(path)
     return path
