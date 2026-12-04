@@ -6,7 +6,7 @@
 import './i18n'
 
 import { QueryClient, QueryClientProvider } from '@tanstack/react-query'
-import { act, fireEvent, render, screen, within } from '@testing-library/react'
+import { act, cleanup, fireEvent, render, screen, within } from '@testing-library/react'
 import type { ReactNode } from 'react'
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest'
 
@@ -294,5 +294,51 @@ describe('a conversation on screen', () => {
       'YouRoll again',
       `Sourcebooks${ROLL_CARD}`,
     ])
+  })
+
+  describe('keeping its end in view', () => {
+    // jsdom has no scrollIntoView; the panel calls it only where it exists.
+    const scrollIntoView = vi.fn()
+    beforeEach(() => {
+      scrollIntoView.mockReset()
+      Object.defineProperty(Element.prototype, 'scrollIntoView', {
+        configurable: true,
+        value: scrollIntoView,
+      })
+    })
+    afterEach(() => {
+      Reflect.deleteProperty(Element.prototype, 'scrollIntoView')
+    })
+
+    it('opens a remembered conversation at its end, and follows each new entry', async () => {
+      const answer = pendingAnswer()
+      const { log, box } = open()
+      expect(scrollIntoView).toHaveBeenCalledExactlyOnceWith({ block: 'nearest' })
+      expect(scrollIntoView.mock.contexts[0]).toBe(log.nextElementSibling)
+
+      fireEvent.change(box, { target: { value: 'One more' } })
+      expect(scrollIntoView).toHaveBeenCalledTimes(1)
+      fireEvent.keyDown(box, { key: 'Enter' })
+      expect(scrollIntoView).toHaveBeenCalledTimes(2)
+      await answer(ok(rollTurn))
+      await within(log).findAllByRole('region', { name: 'Roll on Road Encounters' })
+      expect(scrollIntoView).toHaveBeenCalledTimes(3)
+      expect(scrollIntoView).toHaveBeenLastCalledWith({ block: 'nearest' })
+    })
+
+    it('leaves the page where it is for an empty chat, also one just emptied', async () => {
+      const { box } = open([])
+      fireEvent.change(box, { target: { value: 'Nothing sent yet' } })
+      expect(scrollIntoView).not.toHaveBeenCalled()
+      cleanup()
+
+      open()
+      expect(scrollIntoView).toHaveBeenCalledTimes(1)
+      await act(async () => {
+        fireEvent.click(screen.getByRole('button', { name: 'New chat' }))
+        await Promise.resolve()
+      })
+      expect(scrollIntoView).toHaveBeenCalledTimes(1)
+    })
   })
 })
