@@ -83,8 +83,7 @@ def test_a_row_stored_twice_is_one_vector(tmp_path):
 
 # --- the read itself, and what the rows become ---------------------------------------------
 class _Query:
-    """Records the query-builder calls; yields `table` (or raises it) like LanceDB's builder,
-    whose to_list() is to_arrow().to_pylist()."""
+    """Records the query-builder calls; yields `table` (or raises it) like LanceDB's builder."""
 
     def __init__(self, log: list, table):
         self.log, self.table = log, table
@@ -105,9 +104,6 @@ class _Query:
         if isinstance(self.table, BaseException):
             raise self.table
         return self.table
-
-    def to_list(self) -> list[dict]:
-        return self.to_arrow().to_pylist()
 
 
 class _Table:

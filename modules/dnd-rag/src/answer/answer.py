@@ -322,12 +322,14 @@ def stored_body_vectors(index: Index, ids: list[str]) -> dict[str, np.ndarray]:
         where = ",".join("'" + x.replace("'", "''") + "'" for x in chunk)
         try:
             rows = (table.search().where(f"entity_id IN ({where})")
-                    .select(["entity_id", "vector"]).limit(2 * len(chunk)).to_list())
+                    .select(["entity_id", "vector"]).limit(2 * len(chunk)).to_arrow())
         except Exception as exc:  # noqa: BLE001 — the caller encodes what is missing
             log.warning("stored body vectors unavailable (%s); encoding instead", exc)
             return out
-        for r in rows:
-            out[r["entity_id"]] = np.asarray(r["vector"], dtype=np.float32)
+        if rows.num_rows:                    # one block per chunk, not a Python list per row
+            vecs = rows.column("vector").combine_chunks().flatten().to_numpy()
+            out.update(zip(rows.column("entity_id").to_pylist(),
+                           vecs.reshape(rows.num_rows, -1).astype(np.float32), strict=True))
     return out
 
 
