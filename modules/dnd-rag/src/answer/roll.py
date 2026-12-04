@@ -223,7 +223,8 @@ def resolve_target(con, session, message: str) -> Target:
     again = _entities(con, [last_id]) if last_id and _AGAIN.search(message) else []
     if again and (not words or covers(again[0].name, words)):
         return Target(table=again[0], via="again")
-    shown_all = _shown_entities(con, session, last_id)
+    # a message naming nothing ('roll it') is settled by `_bare_reference` below
+    shown_all = _shown_entities(con, session, last_id) if words else []
     shown = [e for e in shown_all if e.kind == "table"]
     if words and (named := _named(shown, words, message)):
         return _one_or_options(con, named, "shown", words)
@@ -602,8 +603,11 @@ def _partial_matches(con, words: list[str]) -> list[Entity]:
     """Tables naming the most of the words (when no table names them all)."""
     if len(words) < 2:
         return []
-    scored = [(sum(_word_in(_stem(w), [_stem(t) for t in _WORD.findall(e.name.lower())])
-                   for w in words), e) for e in named_tables(con, words, all_words=False)]
+    stems = [_stem(w) for w in words]
+    scored = []
+    for e in named_tables(con, words, all_words=False):
+        toks = [_stem(t) for t in _WORD.findall(e.name.lower())]
+        scored.append((sum(_word_in(w, toks) for w in stems), e))
     best = max((s for s, _ in scored), default=0)
     return _distinct([e for s, e in scored if s == best and s > 0])[:MAX_OPTIONS] if best else []
 
@@ -613,9 +617,12 @@ def _distinct(tables: list[Entity]) -> list[Entity]:
     (`same_table`) is dropped. Same-name tables with different rows both stay — two cards on one
     page can share a heading, and only their rows tell them apart."""
     out: list[Entity] = []
+    kept: dict[tuple, list[Entity]] = {}       # by `_sibling_key`: only those can be the same
     for e in tables:
-        if not any(same_table(e, o) for o in out):
+        group = kept.setdefault(_sibling_key(e), [])
+        if not any(same_table(e, o) for o in group):
             out.append(e)
+            group.append(e)
     return out
 
 
@@ -896,6 +903,9 @@ def continuation(con, table: Entity) -> list[Entity]:
     own = _extent(table)
     if own is None:
         return [table]
+    n, f, lo, hi = own
+    if hi >= n * f and lo <= n:                # complete on its own: neither loop would join
+        return [table]                         # a part, so the file's tables are not loaded
     pool = [e for r in con.execute("SELECT json FROM entities WHERE kind='table' AND source_pdf=?",
                                    (table.source_pdf,))
             if (e := Entity.model_validate_json(r[0])).id != table.id]

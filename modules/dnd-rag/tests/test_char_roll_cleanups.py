@@ -136,6 +136,20 @@ def test_a_table_cut_short_at_either_end_is_joined_that_way_only(make_con):
     assert (plan.dice, plan.status, plan.gaps, plan.table.id) == ("1d20", "gaps", [13], mid.id)
 
 
+def test_a_complete_table_is_planned_without_reading_the_files_other_tables(make_con):
+    whole = _d20("Whole", pages=(5,))
+    cut = _table("Cut", [(i, i, f"Cut {i}.") for i in range(1, 12)], "1d12", pages=(7,))
+    rest = _table("Cut II", [(i, i, f"Cut {i}.") for i in range(12, 21)], "1d20", pages=(8,))
+    con = make_con([whole, cut, rest])
+    queries: list[str] = []
+    con.set_trace_callback(queries.append)
+    assert _ids(R.continuation(con, whole)) == [whole.id]
+    assert queries == []
+    assert _ids(R.continuation(con, cut)) == [cut.id, rest.id]         # cut short: it looks
+    con.set_trace_callback(None)
+    assert len(queries) == 1 and "source_pdf" in queries[0]
+
+
 @pytest.mark.parametrize("kw", [{"die": None}, {"rows": []}, {"pages": []}])
 def test_a_table_without_die_rows_or_pages_is_not_joined(make_con, kw):
     t = _d20("Lost Parts", pages=(5,)).model_copy(update=kw)
@@ -183,6 +197,17 @@ def test_distinct_compares_only_with_the_entries_it_kept():
     assert _ids(R._distinct([x, z, y])) == [x.id, z.id]
     assert _ids(R._distinct([y, x, z])) == [y.id]
     assert _ids(R._distinct([z, y, x])) == [z.id, x.id]
+
+
+def test_distinct_compares_only_extractions_of_one_heading_on_one_page(monkeypatch):
+    tables = [_loot(range(1, 21), f"-{p}", page=p) for p in range(20, 60)]
+    dup = _loot(range(2, 21), "-dup", page=20)
+    compared = []
+    real = R.same_table
+    monkeypatch.setattr(R, "same_table",
+                        lambda a, b: compared.append((a.id, b.id)) or real(a, b))
+    assert _ids(R._distinct([*tables, dup])) == _ids(tables)
+    assert compared == [(dup.id, tables[0].id)]
 
 
 def test_namesakes_and_duplicates_found_by_name_are_listed_once_each(make_con):
