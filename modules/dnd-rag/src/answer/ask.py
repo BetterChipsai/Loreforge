@@ -166,12 +166,16 @@ def _best_window(text: str, query: str, width: int) -> str:
         return text
     qs = {topic.stem(w) for w in topic.query_words(query)}
     starts = [0] + [m.end() for m in re.finditer(r"[.!?]\s+", text)]
+    asked: dict[str, str | None] = {}                # word -> the question word it matches
 
     def score(i: int) -> tuple[int, int, int, int]:
         hits = []                                    # (offset in the window, question word)
         for m in _WORD.finditer(text, i, i + width):
-            s = topic.stem(m.group())
-            if q := next((q for q in qs if topic.stem_match(q, s)), None):
+            w = m.group()
+            if w not in asked:                       # windows overlap: stem each word once
+                s = topic.stem(w)
+                asked[w] = next((q for q in qs if topic.stem_match(q, s)), None)
+            if q := asked[w]:
                 hits.append((m.start() - i, q))
         return len({q for _, q in hits}), len(hits), -(hits[0][0] if hits else width), -i
 
