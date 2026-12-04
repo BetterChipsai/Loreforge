@@ -1,5 +1,14 @@
 import { Loader, MessageSquarePlus, SearchX, Send } from 'lucide-react'
-import { type KeyboardEvent, type ReactNode, useEffect, useId, useRef, useState } from 'react'
+import {
+  type KeyboardEvent,
+  memo,
+  type ReactNode,
+  useCallback,
+  useEffect,
+  useId,
+  useRef,
+  useState,
+} from 'react'
 import { useTranslation } from 'react-i18next'
 
 import { Alert } from '@/components/ui/alert'
@@ -54,7 +63,10 @@ export function AskPanel({
     if (count > 0) end.current?.scrollIntoView?.({ block: 'nearest' })
   }, [count])
 
-  const say: Say = (message, label) => void chat.send(message, label)
+  // Stable for as long as the conversation is, so the entries on screen aren't rendered again by
+  // every keystroke and every second of a wait.
+  const { send } = chat
+  const say: Say = useCallback((message, label) => void send(message, label), [send])
 
   const submit = () => {
     const text = draft.trim()
@@ -137,7 +149,8 @@ export function AskPanel({
   )
 }
 
-function Entry({
+/** One entry of the transcript. Rendered again only when what it is given changes. */
+const Entry = memo(function Entry({
   entry,
   onSay,
   onViewEntry,
@@ -176,7 +189,7 @@ function Entry({
     case 'cancelled':
       return <p className="text-sm text-muted">{t('chat.cancelled')}</p>
   }
-}
+})
 
 function NotInLibrary({ children }: { children: ReactNode }) {
   const { t } = useTranslation('rag')
