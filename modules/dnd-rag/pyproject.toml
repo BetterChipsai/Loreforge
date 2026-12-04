@@ -25,7 +25,6 @@ dependencies = [
     "rich>=13.7,<14",
     "fastapi>=0.111,<1",
     "uvicorn[standard]>=0.30,<1",
-    "python-multipart>=0.0.9,<1",   # unused since uploads stream (R1); drop at the next relock
     "pydantic>=2.7,<3",
     "pyyaml>=6.0,<7",
     "numpy>=1.26,<3",
