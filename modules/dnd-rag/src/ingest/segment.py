@@ -31,10 +31,14 @@ _FRACTIONS = {"½": "1/2", "¼": "1/4", "⅛": "1/8"}
 
 
 def _clean(s: str) -> str:
+    if s.isascii():  # NFC, the glyph table and the fractions only ever change non-ASCII text
+        return _CTRL.sub(" ", s)
     s = _unorm("NFC", _CTRL.sub(" ", s))
     for k, v in _GLYPHS.items():
         s = s.replace(k, v)
-    return _FRACTION.sub(lambda m: _FRACTIONS[m.group(1)], s)
+    if any(f in s for f in _FRACTIONS):  # the lookbehind pattern is slow to scan a long text with
+        s = _FRACTION.sub(lambda m: _FRACTIONS[m.group(1)], s)
+    return s
 
 
 SIZES = ("Tiny", "Small", "Medium", "Large", "Huge", "Gargantuan")
