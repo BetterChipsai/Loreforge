@@ -147,3 +147,38 @@ impl IntoResponse for RagFile {
         response
     }
 }
+
+#[cfg(test)]
+mod tests {
+    use std::sync::Arc;
+
+    use axum::body::Bytes;
+    use futures_util::stream;
+    use loreforge_domain::accounts::Role;
+    use loreforge_domain::rag::authorize_rag;
+    use loreforge_domain::viewer::Viewer;
+    use tokio::sync::Semaphore;
+    use uuid::Uuid;
+
+    use super::*;
+
+    fn file(length: Option<u64>) -> Response {
+        let grant = authorize_rag(&Viewer::new(Uuid::nil(), Role::Dm)).expect("a DM");
+        let permit = Arc::new(Semaphore::new(1)).try_acquire_owned().expect("a permit");
+        let body = UpstreamBody {
+            length,
+            chunks: stream::iter([Ok(Bytes::from_static(b"abc"))]).boxed(),
+        };
+        RagFile::new(&grant, RagFileKind::Page, "page.png", body, permit)
+            .unwrap_or_else(|_| panic!("a file"))
+            .into_response()
+    }
+
+    #[test]
+    fn the_declared_length_is_sent_and_none_is_invented() {
+        let declared = file(Some(3));
+        assert_eq!(declared.headers()[header::CONTENT_LENGTH], "3");
+        assert_eq!(declared.headers()[header::CONTENT_TYPE], "image/png");
+        assert!(!file(None).headers().contains_key(header::CONTENT_LENGTH));
+    }
+}

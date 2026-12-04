@@ -1055,6 +1055,8 @@ mod tests {
         let status: Status = parse(body.as_bytes()).expect("parses");
         let stats = status.into_view(1).stats.expect("stats");
         assert_eq!(stats.by_kind.len(), MAX_ITEMS);
+        let status: Status = parse(br#"{"ready":true,"stats":{"by_kind":null}}"#).expect("parses");
+        assert!(status.into_view(1).stats.expect("stats").by_kind.is_empty());
 
         let files: Vec<String> = (0..MAX_JOB_FILES + 1).map(|n| format!(r#""{n}.pdf""#)).collect();
         let body = format!(
