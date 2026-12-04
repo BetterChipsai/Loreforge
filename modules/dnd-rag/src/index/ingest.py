@@ -127,20 +127,20 @@ def _dedupe_variants_pass(cfg: Config, con, vs: VectorStore) -> list[tuple[str, 
     groups: dict[str, list[tuple[str, int]]] = {}
     for path, ncount in db.canonical_files(con):
         groups.setdefault(variant_key(path), []).append((path, ncount))
-    names: dict[str, set[str]] = {}
-    texts: dict[str, set[int]] = {}
     for members in groups.values():
         if len(members) < 2:
             continue
         members.sort(key=lambda x: (-x[1], x[0]))  # canonical = most entities, then name
         canon = members[0][0]
-        cnames = names.setdefault(canon, _file_named_norms(con, canon))
+        cnames = _file_named_norms(con, canon)
+        ctext: set[int] | None = None           # read on first use, once per group
         for path, _n in members[1:]:
-            pnames = names.setdefault(path, _file_named_norms(con, path))
+            pnames = _file_named_norms(con, path)
             jac = (len(pnames & cnames) / len(pnames | cnames)) if pnames and cnames else 0.0
             if jac < cfg.ingest.dedupe_min_overlap:
-                ctext = texts.setdefault(canon, _file_shingles(con, canon))
-                ptext = texts.setdefault(path, _file_shingles(con, path))
+                if ctext is None:
+                    ctext = _file_shingles(con, canon)
+                ptext = _file_shingles(con, path)
                 small = min(len(ctext), len(ptext))
                 if not small or len(ctext & ptext) / small < cfg.ingest.dedupe_min_text_overlap:
                     continue
