@@ -116,7 +116,7 @@ def assemble(cfg: Config, index, question: str) -> list[Source]:
     (budget, tokens), floor, k = _budget(cfg, question), ask.min_score, ask.candidate_k
     cands = index.passage_candidates(question, k)
     c = _Corpus(index, cands.qv, cands.passages, cfg.index.body_chunk_overlap)
-    topic = Topic(question, df=getattr(index, "term_df", None))
+    topic = Topic(question, df=index.term_df)
 
     ranked = [p for p in cands.passages if not c.is_toc(p.id)]
     score = {p.id: p.score + _lex_bonus(cands.lex_rank.get(p.id), k)

@@ -256,10 +256,6 @@ def content_words(text: str) -> set[str]:
     return {_stem(w) for w in re.findall(r"[a-z][a-z'-]{2,}", text.lower()) if w not in _STOP}
 
 
-def _norm_cite(c: str) -> str:
-    return re.sub(r"\s+", "", c.lower())
-
-
 def _cite_parts(c: str) -> tuple[str, int | None]:
     m = _CITE_PARTS.match(c.strip())
     return (re.sub(r"\s+", "", m.group(1).lower()), int(m.group(2))) if m else ("", None)
@@ -461,8 +457,8 @@ def ground_qa(text: str, sources: list[tuple[str, str]]) -> str:
             sum(has_num(n, {i}) for n in nums), len(ws & src_words[i])))
         if best in ids or not supported(ws, nums, {best}):
             return None                                   # nothing retrieved supports it
-        m = re.match(r"^(.*?)([.!?:;]*)$", content, re.DOTALL)   # re-cite to the supporter
-        return f"{m.group(1).rstrip()} {sources[best][0]}{m.group(2)}", [sources[best][0]]
+        tag = sources[best][0]                            # re-cite to the supporter
+        return _with_tags(content, [tag]), [tag]
 
     def inherits(s: str, tags: list[str]) -> list[str] | None:
         """The tags (of `tags`) whose sources support an uncited sentence (strict check), or
