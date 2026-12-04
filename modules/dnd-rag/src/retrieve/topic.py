@@ -19,6 +19,7 @@ _QSTOP = _STOP | {"rule", "rules", "work", "works", "happen", "happens", "tell",
                   "getting", "use", "using", "much", "many", "am", "me", "my"}
 _HSTOP = _STOP | {"chapter", "part", "section", "appendix"}
 _TOK = re.compile(r"[^\W\d_](?:[^\W\d_]|['’-])+")      # words: letters, inner ' and -
+_POSSESSIVE = re.compile(r"'s$")
 _FOLD = str.maketrans({"ı": "i", "ſ": "s", "ﬁ": "fi", "ﬂ": "fl", "’": "'"})
 
 # An edit-distance-1 heading word counts as an OCR misread of a question word only if its
@@ -31,7 +32,7 @@ def stem(word: str) -> str:
     """Light English stem: possessive, -ies/-ing/-ed/-sses and plural -s come off, so
     'grappling' -> 'grappl', 'injuries' -> 'injury', 'chases' -> 'chase'."""
     w = word.lower().replace("’", "'")
-    w = re.sub(r"'s$", "", w).strip("'")
+    w = _POSSESSIVE.sub("", w).strip("'")
     for suf, rep in (("ies", "y"), ("ing", ""), ("edly", ""), ("ed", ""), ("sses", "ss")):
         if w.endswith(suf) and len(w) - len(suf) >= 4:
             return w[: -len(suf)] + rep
@@ -49,7 +50,7 @@ def stem_match(a: str, b: str) -> bool:
 
 def _is_stop(word: str) -> bool:
     w = word.lower().replace("’", "'")
-    return w.strip("'") in _QSTOP or re.sub(r"'s$", "", w) in _QSTOP
+    return w.strip("'") in _QSTOP or _POSSESSIVE.sub("", w) in _QSTOP
 
 
 def query_words(question: str) -> list[str]:
