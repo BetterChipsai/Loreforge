@@ -14,7 +14,3 @@ def sha256_file(path: Path, chunk: int = 1 << 20) -> str:
                 break
             h.update(b)
     return h.hexdigest()
-
-
-def short_sha(sha: str, n: int = 12) -> str:
-    return sha[:n]

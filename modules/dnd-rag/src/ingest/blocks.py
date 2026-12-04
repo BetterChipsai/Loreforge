@@ -33,14 +33,6 @@ class Block:
     column: int = 0  # assigned by the column detector (0 = left / single)
     order: int = 0  # reading order within the page
 
-    @property
-    def x0(self) -> float:
-        return self.bbox[0]
-
-    @property
-    def y0(self) -> float:
-        return self.bbox[1]
-
 
 @dataclass
 class PageBlocks:
@@ -69,12 +61,6 @@ class ParseResult:
 
     def text(self) -> str:
         return "\n\f\n".join(p.text() for p in self.pages)
-
-    def page_text(self, page: int) -> str:
-        for p in self.pages:
-            if p.page == page:
-                return p.text()
-        return ""
 
     @property
     def n_pages(self) -> int:

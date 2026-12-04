@@ -11,8 +11,6 @@ from __future__ import annotations
 
 from pydantic import BaseModel, Field
 
-KINDS = ("creature", "spell", "item", "subclass", "feat", "table", "unknown")
-
 BBox = tuple[float, float, float, float]
 
 
