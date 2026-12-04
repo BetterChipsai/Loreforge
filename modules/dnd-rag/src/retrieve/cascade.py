@@ -16,6 +16,7 @@ from __future__ import annotations
 import re
 from dataclasses import dataclass, field
 
+import numpy as np
 from rapidfuzz import fuzz, process
 
 from src.config import Config
@@ -71,17 +72,22 @@ class Resolver:
         self.index = index
         self.con = index.con
         self._names: list[tuple[str, str, str]] | None = None
-        self._phon: dict[str, set[str]] | None = None
+        self._phon_index: dict[str, list[int]] | None = None
 
     def _load_names(self):
         if self._names is None:
             self._names = db.name_rows(self.con)
-            self._phon = {}
-            for eid, name, _norm in self._names:
-                self._phon[eid] = phonetic_keys(name)
+            # phonetic key -> positions in _names of the entities whose name has that key
+            self._phon_index = {}
+            for pos, (_eid, name, _norm) in enumerate(self._names):
+                for key in phonetic_keys(name):
+                    self._phon_index.setdefault(key, []).append(pos)
             # fuzzy match pool: every entity name AND every alias -> entity_id
             self._match_items = [(eid, norm) for eid, _n, norm in self._names]
             self._match_items += [(eid, norm) for eid, _al, norm in db.alias_rows(self.con)]
+            self._match_norms = [norm for _eid, norm in self._match_items]
+            self._match_words = np.array([len(norm.split()) for norm in self._match_norms],
+                                         dtype=np.int64)
         return self._names
 
     # --- stages ----------------------------------------------------------
@@ -100,26 +106,30 @@ class Resolver:
 
     def _fuzzy(self, norm_q: str, limit: int = 8) -> list[Candidate]:
         self._load_names()
-        # match over names AND aliases; choices index -> (entity_id, norm)
-        choices = {i: norm for i, (_eid, norm) in enumerate(self._match_items)}
         w1 = self.cfg.matching.fuzzy.token_set_weight
         w2 = self.cfg.matching.fuzzy.partial_weight
         floor = self.cfg.matching.fuzzy.min_score
 
-        def scorer(q, c, **kw):
-            base = w1 * fuzz.token_set_ratio(q, c) + w2 * fuzz.partial_ratio(q, c)
+        # match over names AND aliases: one pass per ratio over the whole pool, scores as
+        # float64 in the order of _match_items
+        norms = self._match_norms
+        ts = process.cdist([norm_q], norms, scorer=fuzz.token_set_ratio, dtype=np.float64)[0]
+        pr = process.cdist([norm_q], norms, scorer=fuzz.partial_ratio, dtype=np.float64)[0]
+        nq, nc = len(norm_q.split()), self._match_words
+        with np.errstate(over="ignore", invalid="ignore"):     # quiet, like float arithmetic
+            base = w1 * ts + w2 * pr
             # Penalize a short query that is merely a fragment of a much longer name
             # ("owlbear" vs "mask of the owlbear") while leaving comparable-length
             # matches ("apple dragon" vs "apple tree dragon") untouched.
-            nq, nc = len(q.split()), len(c.split())
-            if nq and nc:
-                base *= min(1.0, (min(nq, nc) / max(nq, nc)) / 0.6)
-            return base
+            if nq:
+                penalty = np.minimum(1.0, (np.minimum(nq, nc) / np.maximum(nq, nc)) / 0.6)
+                base = np.where(nc > 0, base * penalty, base)
 
-        results = process.extract(norm_q, choices, scorer=scorer, limit=limit * 2)
+        # the best limit * 2 of the pool, highest first; equal scores keep the pool's order
+        top = np.argsort(-base, kind="stable")[: max(limit * 2, 0)]
         best: dict[str, float] = {}
-        for _norm, score, idx in results:
-            if score < floor:
+        for idx, score in zip(top.tolist(), base[top].tolist(), strict=True):
+            if score < floor or not score >= 0.0:      # below 0 (or NaN) was never a match
                 continue
             eid = self._match_items[idx][0]
             best[eid] = max(best.get(eid, 0.0), score / 100.0)
@@ -135,12 +145,13 @@ class Resolver:
         qkeys = phonetic_keys(query_core)
         if not qkeys:
             return []
+        # every entity whose name shares a key with the query, in the order of _names
+        rows = sorted({pos for key in qkeys for pos in self._phon_index.get(key, ())})
         out = []
-        for eid, _name, _norm in self._names:
-            if qkeys & self._phon.get(eid, set()):
-                e = db.get_entity(self.con, eid)
-                if e:
-                    out.append(Candidate(e, 0.82, "phonetic"))
+        for pos in rows:
+            e = db.get_entity(self.con, self._names[pos][0])
+            if e:
+                out.append(Candidate(e, 0.82, "phonetic"))
         return out
 
     def _semantic(self, query: str) -> list[Candidate]:
