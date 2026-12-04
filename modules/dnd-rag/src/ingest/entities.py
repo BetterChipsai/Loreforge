@@ -1,4 +1,4 @@
-"""Entity schema — one row per creature / spell / item / subclass / feat.
+"""Entity schema — one row per creature / spell / item / subclass / feat / roll table.
 
 Design rules (constraints 3 + metadata section of the plan):
   - Unparseable field -> None, never a default value.

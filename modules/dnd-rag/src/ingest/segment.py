@@ -1,7 +1,7 @@
 """Statblock-aware segmentation: turn parsed pages into Entity rows.
 
 Boring, inspectable regexes (edit them yourself). Operates on the PyMuPDF reading
-order, which preserves label<->value adjacency (see the Phase-1 bake-off). The 5e
+order, which preserves label<->value adjacency (see the parser bake-off). The 5e
 anchors and the stylized-name/font handling match the real corpus, e.g. the Aconite
 Dragon stat box where the ability grid is 6 labels followed by 6 values, each on its
 own line, and minus signs are Unicode U+2212.
@@ -1141,7 +1141,7 @@ def segment_subclasses(result: ParseResult, source_pdf: str) -> list[Entity]:
     ent = Entity(id=_entity_id(source_pdf, "subclass", name, pages[0] if pages else 0),
                  name=name, kind="subclass", source_pdf=source_pdf, pages=pages,
                  bbox=name_bbox, provenance=prov, parent_class=parent,
-                 needs_review=True,  # subclass grouping is approximate (see README)
+                 needs_review=True,  # subclass grouping is approximate
                  raw_span="\n".join(f"{f.name}. {f.text}" for f in features)[:4000])
     ent.extra = {"features": [f.model_dump() for f in features]}
     ent.body_text = f"{name} ({parent or ''}). " + " ".join(f.name for f in features)
