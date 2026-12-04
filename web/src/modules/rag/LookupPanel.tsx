@@ -1,5 +1,5 @@
 import { useQuery } from '@tanstack/react-query'
-import { Search, SearchX } from 'lucide-react'
+import { Search } from 'lucide-react'
 import { useId, useState } from 'react'
 import { useTranslation } from 'react-i18next'
 
@@ -13,6 +13,7 @@ import { type RagCandidate, ragEntityQuery, type RagLookup, ragLookupQuery } fro
 import { EntityCard } from './EntityCard'
 import { useRagErrorMessage } from './errors'
 import { formatCr } from './format'
+import { NotInLibrary } from './NotInLibrary'
 
 /** What the Look up tab shows: the answer to a query, or one entry (from a suggestion). */
 export type LookupTarget = { kind: 'query'; q: string } | { kind: 'entity'; id: string }
@@ -169,13 +170,9 @@ export function LookupAnswer({
     case 'notFound':
       return (
         <div className="flex flex-col gap-3">
-          <div className="flex flex-col gap-1 rounded-sm border border-line-strong px-3 py-2">
-            <p className="flex items-center gap-1.5 text-sm font-medium">
-              <SearchX className="size-4 shrink-0 text-muted" aria-hidden />
-              {t('chat.notInLibrary')}
-            </p>
+          <NotInLibrary>
             <p className="whitespace-pre-wrap text-muted">{lookup.text}</p>
-          </div>
+          </NotInLibrary>
           {lookup.candidates.length > 0 ? (
             <Candidates title={t('lookup.nearest')} candidates={lookup.candidates} onPick={pick} />
           ) : null}

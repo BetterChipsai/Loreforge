@@ -1,14 +1,5 @@
-import { Loader, MessageSquarePlus, SearchX, Send } from 'lucide-react'
-import {
-  type KeyboardEvent,
-  memo,
-  type ReactNode,
-  useCallback,
-  useEffect,
-  useId,
-  useRef,
-  useState,
-} from 'react'
+import { Loader, MessageSquarePlus, Send } from 'lucide-react'
+import { type KeyboardEvent, memo, useCallback, useEffect, useId, useRef, useState } from 'react'
 import { useTranslation } from 'react-i18next'
 
 import { Alert } from '@/components/ui/alert'
@@ -19,6 +10,7 @@ import { ApiRequestError, type RagTurn } from './api/client'
 import { CitedText } from './CitedText'
 import type { Say } from './commands'
 import { useRagErrorMessage } from './errors'
+import { NotInLibrary } from './NotInLibrary'
 import { RollCard } from './RollCard'
 import { SuggestionCard } from './SuggestionCard'
 import { type ChatEntry, useChat } from './useChat'
@@ -190,19 +182,6 @@ const Entry = memo(function Entry({
       return <p className="text-sm text-muted">{t('chat.cancelled')}</p>
   }
 })
-
-function NotInLibrary({ children }: { children: ReactNode }) {
-  const { t } = useTranslation('rag')
-  return (
-    <div className="flex flex-col gap-1 rounded-sm border border-line-strong px-3 py-2">
-      <p className="flex items-center gap-1.5 text-sm font-medium">
-        <SearchX className="size-4 shrink-0 text-muted" aria-hidden />
-        {t('chat.notInLibrary')}
-      </p>
-      {children}
-    </div>
-  )
-}
 
 function Turn({
   turn,
