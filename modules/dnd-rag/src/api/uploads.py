@@ -148,9 +148,8 @@ class Uploads:
             return False
 
     def check(self, name: str, size: int) -> Reservation:
-        """Checks 1 and 3–6; returns the queue reservation, which the caller must submit or
-        release."""
-        check_name(name)
+        """Checks 3–6 (the caller has checked the name); returns the queue reservation, which
+        the caller must submit or release."""
         if size > self.max_bytes:
             raise ApiError(413, "too_large", f"The upload exceeds the limit of "
                                              f"{self.max_bytes // (1024 * 1024)} MiB.")
