@@ -369,8 +369,6 @@ def _finish(cfg: Config, con, vs: VectorStore, summary: dict) -> None:
 
 
 def _apply_alias_yaml(con, alias_map: dict[str, str]) -> None:
-    from src.ingest.textnorm import normalize_name
-
     for alias, canonical in alias_map.items():
         rows = con.execute("SELECT id FROM entities WHERE norm_name=?",
                            (normalize_name(canonical),)).fetchall()
@@ -430,7 +428,6 @@ def purge_missing(cfg: Config) -> list[str]:
     con.close()
     if removed:
         vs.optimize()
-    if removed:
         log.info("purged %d removed file(s): %s", len(removed), ", ".join(removed))
     return removed
 
@@ -438,8 +435,6 @@ def purge_missing(cfg: Config) -> list[str]:
 def ingest_watch(cfg: Config, interval: float = 3.0) -> None:
     """Poll pdf_dir and incrementally ingest new/changed files and purge removed ones.
     Dependency-free (mtime/size poll); logs to stdout (systemd-friendly). Runs forever."""
-    import time
-
     # initial reconcile: incremental ingest (sha-skips unchanged) + purge
     ingest_paths(cfg, discover_pdfs(cfg))
     purge_missing(cfg)

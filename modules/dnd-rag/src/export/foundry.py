@@ -363,9 +363,7 @@ def to_foundry_document(ent: Entity) -> tuple[dict | None, list[str]]:
         return to_foundry_spell(ent)
     if ent.kind == "item":
         return to_foundry_item(ent)
-    if ent.kind == "table":
-        return to_foundry_table(ent)
-    return None, [f"{ent.kind} not exported to Foundry"]
+    return to_foundry_table(ent)
 
 
 def export_library(cfg, out_dir) -> dict:
@@ -386,10 +384,8 @@ def export_library(cfg, out_dir) -> dict:
     books: dict[str, list[dict]] = {}
     counts = {"actors": 0, "spells": 0, "items": 0, "tables": 0}
     for e in ents:
-        if e.kind not in ("creature", "spell", "item", "table"):
-            continue
         doc, _unmapped = to_foundry_document(e)
-        if doc is None:
+        if doc is None:                     # a kind without a Foundry document
             continue
         doc.setdefault("_id", _doc_id(e.id))  # deterministic id -> RollTable links resolve (keepId)
         books.setdefault(e.source_pdf, []).append(doc)
