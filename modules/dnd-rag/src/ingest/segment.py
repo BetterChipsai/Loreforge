@@ -1044,6 +1044,14 @@ _SUBCLASS_KW = re.compile(
     r"origin|tradition|discipline|way of|school of)\b", re.IGNORECASE)
 
 
+def _level_gated(text: str) -> bool:
+    """A block holding a level gate ('at 3rd level'). Every gate ends in the word 'level', so
+    text without it is spared the regex, which has no literal to start from. The word is looked
+    for after the cleanup, which can be what completes it (a dropped glyph inside it)."""
+    s = _clean(text)
+    return "level" in s.lower() and _LEVEL_GATE.search(s) is not None
+
+
 def segment_feats(result: ParseResult, source_pdf: str) -> list[Entity]:
     flat = _flatten(result)
     body = _body_size(flat)
@@ -1052,7 +1060,7 @@ def segment_feats(result: ParseResult, source_pdf: str) -> list[Entity]:
     #  - only emit an entry that has a "Prerequisite:" line OR comes from an actual
     #    feat/background book (name says so). This avoids turning every guidebook's
     #    "you can ..." sidebar into a feat.
-    if sum(1 for b, _pg in flat if _LEVEL_GATE.search(_clean(b.text))) >= 3:
+    if sum(1 for b, _pg in flat if _level_gated(b.text)) >= 3:
         return []
     is_feat_book = bool(re.search(r"\bfeats?\b|\bbackgrounds?\b", source_pdf, re.IGNORECASE))
     heads = [i for i, (b, _pg) in enumerate(flat) if _looks_like_name(b, body)]
@@ -1089,7 +1097,7 @@ def segment_feats(result: ParseResult, source_pdf: str) -> list[Entity]:
 def segment_subclasses(result: ParseResult, source_pdf: str) -> list[Entity]:
     flat = _flatten(result)
     body = _body_size(flat)
-    gated = [i for i, (b, _pg) in enumerate(flat) if _LEVEL_GATE.search(_clean(b.text))]
+    gated = [i for i, (b, _pg) in enumerate(flat) if _level_gated(b.text)]
     if len(gated) < 3:   # a real subclass has several level-gated features
         return []
     parent = None
