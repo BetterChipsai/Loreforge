@@ -18,6 +18,7 @@ class Parser(abc.ABC):
         """Parse a PDF into page blocks. Must set provenance per page.
 
         page_range: optional (first, last) 1-based inclusive page window. None = all
-        pages. Used by the bake-off (bounded runs) and page previews.
+        pages. Used by the bake-off (bounded runs) and the re-parse of image-only /
+        corrupt-text pages.
         """
         raise NotImplementedError

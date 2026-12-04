@@ -1,4 +1,5 @@
-"""Docling parser backend (default).
+"""Docling parser backend (opt-in: `ingest.default_parser` / `per_file` for `docling`,
+`ingest.image_page_parser` for `docling_vlm`).
 
 Two modes:
   - standard  : layout model + TableFormer keep tables/columns intact. Uses the
@@ -22,7 +23,7 @@ from src.logging_setup import get_logger
 
 log = get_logger(__name__)
 
-# labels docling assigns to heading-like items (used for name recovery)
+# labels docling assigns to heading-like items (their blocks get kind "heading")
 _HEADING_LABELS = {"title", "section_header", "page_header"}
 
 

@@ -1,5 +1,6 @@
 """Parser bake-off: compare backends on a representative subset and write
-reports/parser_bakeoff.md + reports/ingest_report.md, then recommend a default.
+reports/parser_bakeoff.md (per-backend totals above the standing recommendation) +
+reports/ingest_report.md.
 
 Backend failures are recorded, not fatal ("if a PDF defeats the parser, say so").
 """
@@ -131,8 +132,7 @@ def run_bakeoff(
     page_cap: int = 40,
 ) -> dict:
     """Compare parsers on a bounded page window per file (page_cap) so the run is
-    fast and memory-bounded while comparing parsers on identical content. Full-file
-    ingest with the recommended parser happens in Phase 2."""
+    fast and memory-bounded while comparing parsers on identical content."""
     subset = subset or DEFAULT_SUBSET
     files = [cfg.pdf_dir / f for f in subset if (cfg.pdf_dir / f).exists()]
     missing = [f for f in subset if not (cfg.pdf_dir / f).exists()]

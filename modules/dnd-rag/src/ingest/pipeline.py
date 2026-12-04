@@ -1,7 +1,7 @@
-"""Ingest orchestration for parsing (Phase 1): resolve backend -> cache -> parse
--> route pages -> (optional) fidelity gate vs the PyMuPDF reference.
+"""Parse orchestration: resolve backend -> cache -> parse -> route pages -> re-parse the
+image-only / corrupt-text ones (`assemble_document`).
 
-Segmentation into entities + metadata extraction is layered on in Phase 2.
+Segmentation into entities happens afterwards, in src/ingest/segment.py.
 """
 from __future__ import annotations
 
@@ -65,7 +65,8 @@ def route_document(cfg: Config, ref: ParseResult) -> list[PageRoute]:
 
 def assemble_document(cfg: Config, pdf_path: Path, image_parser: str | None = None) -> ParseResult:
     """Hybrid parse (PyMuPDF-primary): use the PyMuPDF text layer everywhere, and
-    re-parse image-only / corrupt-text pages with the VLM (fallback OCR).
+    re-parse image-only / corrupt-text pages with cfg.ingest.image_page_parser (the VLM or
+    OCR; on failure cfg.ingest.image_page_fallback).
 
     A digital book with a few full-page ART pages is NOT re-parsed (those pages hold
     no entities). Only predominantly-scanned files (>half image-only) get the VLM/OCR
@@ -97,13 +98,14 @@ def assemble_document(cfg: Config, pdf_path: Path, image_parser: str | None = No
 def _reparse_pages(cfg: Config, pdf_path: Path, pages: list[int],
                    image_parser: str | None = None) -> ParseResult:
     """Re-parse the given pages with the configured image-page parser, falling back
-    to OCR on error. Uses one whole-file pass (cached) — cheapest for scanned books."""
+    to the configured fallback (OCR by default) on error. One pass (cached) over the window
+    from the first to the last of them, not one per page — cheapest for scanned books."""
     lo, hi = min(pages), max(pages)
     primary = image_parser or cfg.ingest.image_page_parser
     fallback = cfg.ingest.image_page_fallback
     try:
         return parse_pdf(cfg, pdf_path, parser_name=primary, page_range=(lo, hi)).result
-    except Exception as exc:  # VLM unavailable/failed -> OCR
+    except Exception as exc:  # primary unavailable/failed -> fallback
         log.warning("%s failed on %s (%s); falling back to %s",
                     primary, pdf_path.name, exc, fallback)
         return parse_pdf(cfg, pdf_path, parser_name=fallback, page_range=(lo, hi)).result
