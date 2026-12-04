@@ -50,7 +50,8 @@ export function AskPanel({
   const waiting = chat.pendingSince !== null
   const count = chat.entries.length
 
-  // Keep the newest entry in view (not on the first render: the page shouldn't jump).
+  // Keep the newest entry in view. An empty chat doesn't scroll (the page shouldn't jump); one
+  // restored from this tab's storage opens at its end.
   useEffect(() => {
     if (count > 0) end.current?.scrollIntoView?.({ block: 'nearest' })
   }, [count])
