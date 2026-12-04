@@ -92,6 +92,9 @@ class _Index:
         self.recall_queries.append(query)
         return [_Hit(e) for e in self.recall]
 
+    def qvec(self, query: str) -> np.ndarray:
+        return self.emb.encode_one(query)
+
 
 def _cfg(tmp_path) -> Config:
     cfg = Config()

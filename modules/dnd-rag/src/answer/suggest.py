@@ -536,7 +536,7 @@ def _retrieve_pool(cfg: Config, index: Index, query: str, facets: dict,
     ids, vecs = _vectors(index, list(cands), ents)
     if not ids:
         return []
-    cos = vecs @ index.emb.encode_one(eq)
+    cos = vecs @ index.qvec(eq)              # the vector the recall above searched with
     if float(cos.max()) < sc.min_score:
         return []                            # query-level gate: nothing in the library is close
     order = [int(i) for i in np.argsort(-cos, kind="stable")

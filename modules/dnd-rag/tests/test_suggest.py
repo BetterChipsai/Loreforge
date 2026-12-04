@@ -50,6 +50,9 @@ class _FakeIndex:
     def hybrid(self, query: str, k=None):
         return [_Hit(e) for e in self._ents]
 
+    def qvec(self, query: str) -> np.ndarray:
+        return self.emb.encode_one(query)
+
 
 def _cfg(tmp_path) -> Config:
     cfg = Config()
