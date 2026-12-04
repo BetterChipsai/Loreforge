@@ -61,7 +61,6 @@ MAX_PARTS = 12           # most entities one continued table is assembled from
 MAX_OPTIONS = 8          # tables listed when asking which one
 MAX_CONFIRM = 4          # full plans built to confirm candidates of a 'which one?' list
 MAX_EXCLUDED = 3         # tables named as 'not counted' under such a list
-AUTO_ROLL = ("ok", "gaps", "overlaps")   # plan statuses a suggestion turn rolls on its own
 
 # --- routing --------------------------------------------------------------------------
 _IMPERATIVE = re.compile(
@@ -212,7 +211,7 @@ def resolve_target(con, session, message: str) -> Target:
     An ordinal word inside a name ('Second Level Down', '3rd level spells') is a name word, not
     a list index; one that names nothing ('the first forest one') is dropped last."""
     latest = _latest_shown(session)
-    last_id = getattr(session, "last_rolled_id", None)
+    last_id = session.last_rolled_id
     words = content_words(message)
     n = _list_index(message)
     if n == -1 and _AGAIN.search(message):
@@ -349,12 +348,12 @@ def _one_or_options(con, tables: list[Entity], via: str,
     # a rival of every table offered: the words name it as closely, so it stays selectable
     kept = [(d, why) for d, why in sc.dropped
             if all(rival(e, d) for e in usable)][:max(0, MAX_OPTIONS - len(usable))]
-    dropped = [(d, why) for d, why in sc.dropped if d.id not in {k.id for k, _ in kept}]
+    kept_ids = {d.id for d, _ in kept}
+    dropped = [(d, why) for d, why in sc.dropped if d.id not in kept_ids]
     marks.update({e.id: ("unrollable", why) for e, why in kept})
     options = usable + [e for e, _ in kept]
     counted = _counted(len(sc.clean), len(sc.flagged), len(kept))
     ask = "roll it?" if len(options) == 1 and sc.complete else "which one?"
-    lead = ""
     if via == "latest":
         lead = f"The last list has {counted} — {ask}"
     elif via == "partial":
@@ -628,7 +627,7 @@ def _distinct(tables: list[Entity]) -> list[Entity]:
 
 def _latest_shown(session) -> list[str]:
     """Ids of the most recent list shown in the conversation."""
-    for t in reversed(getattr(session, "turns", None) or []):
+    for t in reversed(session.turns):
         if t.shown_ids:
             return list(t.shown_ids)
     return []
@@ -637,7 +636,7 @@ def _latest_shown(session) -> list[str]:
 def _shown_entities(con, session, last_id: str | None) -> list[Entity]:
     """Every entry shown in the conversation, most recent first, plus the last rolled table."""
     ids: list[str] = []
-    for t in reversed(getattr(session, "turns", None) or []):
+    for t in reversed(session.turns):
         ids += [i for i in t.shown_ids if i not in ids]
     if last_id and last_id not in ids:
         ids.append(last_id)
@@ -1056,7 +1055,7 @@ def roll_plan(con, plan: Plan, value: int | None = None, rng=None) -> RollResult
     if plan.status == "fragmented":
         base.outcome = "unreliable_text"
         base.rows = [_rolled(con, plan, k, r) for _, k, r in hits]
-        where = _where(base.rows, plan)
+        where = f"p.{base.rows[0].page}" if base.rows and base.rows[0].page else base.citation
         base.message = (f"{head}. This table's rows were extracted split at line breaks, so row "
                         f"{value}'s text can't be shown reliably — read row {value} on {where}.")
         base.source = _source(*_hit_part(plan, hits, base.rows))
@@ -1122,12 +1121,6 @@ def _hit_part(plan: Plan, hits: list, rows: list[RolledRow]) -> tuple[Entity, in
     if hits:
         return plan.parts[hits[0][1]], rows[0].page
     return plan.table, None
-
-
-def _where(rows: list[RolledRow], plan: Plan) -> str:
-    if rows and rows[0].page:
-        return f"p.{rows[0].page}"
-    return cite(plan.table.source_pdf, sorted({p for x in plan.parts for p in x.pages}))
 
 
 def _rolled(con, plan: Plan, k: int, r: TableRow, locate: bool = True,
@@ -1252,17 +1245,17 @@ def roll_after_suggest(cfg: Config, con, session, message: str, result,
                        rng=None) -> RollResult | None:
     """The roll a suggestion turn adds when its message asks for a random result
     (`wants_result`: 'give me a random tavern rumour') and its top card is a table: that table
-    rolled — only when it rolls cleanly (plan status in AUTO_ROLL, nothing flagged for review) —
-    its row verbatim and cited; otherwise a 'not_rolled' note saying why, pointing at a card
+    rolled — only when it rolls cleanly (status ok, gaps or overlaps; nothing flagged for review)
+    — its row verbatim and cited; otherwise a 'not_rolled' note saying why, pointing at a card
     that does roll. A later card with the same name is named with its file and citation, so the
     pick between them is never silent — unless it is the rolled table itself: a duplicate
     extraction (not mentioned) or another part of the same continued table (said to be part of
     the roll, never 'a different table'). None when no result was asked for or the top card is no
     table. The cards stay the conversation's last list ('roll the 2nd one'); a roll is
     remembered for 'roll again'. `cfg` is unused: the signature matches `roll_turn`."""
-    if getattr(result, "kind", "") != "suggestion" or not wants_result(message):
+    if result.kind != "suggestion" or not wants_result(message):
         return None
-    cards = [s.entity for s in getattr(result, "suggestions", None) or []]
+    cards = [s.entity for s in result.suggestions]
     if not cards or cards[0].kind != "table":
         return None
     top = cards[0]
@@ -1317,8 +1310,6 @@ def _not_auto_rolled(card: Entity, plan: Plan) -> str:
                 "can't be shown reliably")
     if card.needs_review or any(p.needs_review for p in plan.parts):
         return "was flagged for review at extraction, so it isn't rolled automatically"
-    if plan.status not in AUTO_ROLL:
-        return f"can't be rolled automatically ({plan.status})"
     return ""
 
 
@@ -1327,9 +1318,7 @@ def _remember(cfg: Config, session, message: str, ids: list[str]) -> None:
     bare 'roll it' refer to them next."""
     from src.answer.suggest import Turn
 
-    turns = getattr(session, "turns", None)
-    if turns is None:
-        return
+    turns = session.turns
     turns.append(Turn(query=message, shown_ids=ids))
     keep = cfg.suggest.history_turns
     if len(turns) > keep:
