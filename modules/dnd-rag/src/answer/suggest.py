@@ -649,6 +649,7 @@ def _load(con, ids: list[str]) -> dict[str, Entity]:
 
 
 # --- creature-type evidence -------------------------------------------------------
+@lru_cache(maxsize=1 << 16)     # a typed request asks this of every creature name, each turn
 def _name_hit(name: str, t: str) -> str | None:
     """'head' when a family word of `t` is the head (last) word of the name ('Field Giant',
     'Clockdrake'), 'mid' when it only modifies another noun ('Giant Spider', 'Stone Giant
@@ -750,7 +751,7 @@ def _evidence(e: Entity, t: str, phrase: tuple[str, ...] = ()) -> tuple[str, str
     hit = _name_hit(e.name, t)
     if hit == "head":
         return "strong", "name"
-    if t in phrase and (m := _self_phrase(re.sub(r"\s+", " ", _own_text(e)), phrase)):
+    if t in phrase and (m := _self_phrase(" ".join(_own_text(e).split()), phrase)):
         return "strong", f"text “{m.group(0)}”"
     if hit:
         return "medium", "name"
@@ -870,7 +871,7 @@ def _snippet(e: Entity, types: list[str]) -> str:
     """Body text shown to the selector: the head, plus — for a typed request — keyword-in-
     context windows around evidence for each type the name, type and head don't show, so
     the selector can see why an entry fits ('Fey Ancestry' 400 characters in)."""
-    body = re.sub(r"\s+", " ", (e.body_text or e.raw_span or "")).strip()
+    body = " ".join((e.body_text or e.raw_span or "").split())
     if not types:
         return body[:_SNIPPET_PLAIN]
     out = body[:_SNIPPET_HEAD]
@@ -922,7 +923,8 @@ def _select(cfg: Config, pool: list[Suggestion], message: str,
     # goblin shaman's bag'). A word met only in passing in some entry's text (a rumour row that
     # mentions a shopkeeper) or in none ('spooky') says nothing about which entries are on
     # topic: then the kind facet and the cosine floor are all the evidence there is.
-    named = any(where == "name" for s in pool for _, where in _term_hits(s.entity, terms))
+    stems = {stem for _, stem in terms}
+    named = any(not stems.isdisjoint(_words(s.entity.name)) for s in pool)
     gate = terms if named else []
     multi = all_of and len(types) >= 2
     n = cfg.suggest.max_suggestions
