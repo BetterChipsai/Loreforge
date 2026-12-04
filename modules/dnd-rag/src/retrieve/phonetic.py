@@ -64,9 +64,7 @@ def _koelner_char(c: str, prev: str, nxt: str, first: bool) -> str:
             return "4"
         if nxt in "ahkoqux":
             return "4"
-        if prev in "sz":
-            return "8"
-        return "8" if not first else "4"
+        return "8"
     if c == "x":
         return "48" if prev not in "ckq" else "8"
     if c == "l":

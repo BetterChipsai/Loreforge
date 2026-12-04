@@ -33,12 +33,8 @@ def _fts_query(text: str) -> str:
 @dataclass
 class Hit:
     entity: Entity
-    score: float                       # fused RRF score
-    stage: str = "semantic"            # which cascade stage produced it
+    score: float                       # fused RRF score (the reranker's when it is on)
     retrievers: dict = field(default_factory=dict)  # fts/name/body ranks
-
-    def citation(self) -> str:
-        return self.entity.citation()
 
 
 @dataclass
