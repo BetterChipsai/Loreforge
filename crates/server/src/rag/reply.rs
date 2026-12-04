@@ -64,7 +64,6 @@ impl RagFileKind {
 pub struct RagFile {
     kind: RagFileKind,
     disposition: HeaderValue,
-    length: Option<u64>,
     body: UpstreamBody,
     permit: OwnedSemaphorePermit,
 }
@@ -95,7 +94,6 @@ impl RagFile {
         Ok(Self {
             kind,
             disposition,
-            length: body.length,
             body,
             permit,
         })
@@ -105,6 +103,7 @@ impl RagFile {
 impl IntoResponse for RagFile {
     fn into_response(self) -> Response {
         let cap = self.kind.cap();
+        let length = self.body.length;
         let permit = self.permit;
         let mut sent: u64 = 0;
         // The permit lives as long as the body stream; past the cap the stream fails, which
@@ -139,7 +138,7 @@ impl IntoResponse for RagFile {
             Body::from_stream(chunks),
         )
             .into_response();
-        if let Some(length) = self.length {
+        if let Some(length) = length {
             response
                 .headers_mut()
                 .insert(header::CONTENT_LENGTH, HeaderValue::from(length));

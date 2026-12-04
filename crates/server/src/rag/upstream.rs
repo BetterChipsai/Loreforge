@@ -63,10 +63,6 @@ impl<'de, T: Deserialize<'de>, const N: usize> Deserialize<'de> for List<T, N> {
                 Ok(List(Vec::new()))
             }
 
-            fn visit_unit<E: de::Error>(self) -> Result<Self::Value, E> {
-                Ok(List(Vec::new()))
-            }
-
             fn visit_some<D: Deserializer<'de>>(self, deserializer: D) -> Result<Self::Value, D::Error> {
                 deserializer.deserialize_seq(self)
             }
@@ -105,10 +101,6 @@ impl<'de> Deserialize<'de> for Counts {
             }
 
             fn visit_none<E: de::Error>(self) -> Result<Self::Value, E> {
-                Ok(Counts::default())
-            }
-
-            fn visit_unit<E: de::Error>(self) -> Result<Self::Value, E> {
                 Ok(Counts::default())
             }
 
