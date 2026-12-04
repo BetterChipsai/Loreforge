@@ -12,7 +12,8 @@ from pathlib import Path
 from src.config import Config
 from src.ingest import fidelity
 from src.ingest.blocks import ParseResult
-from src.ingest.router import IMAGE_ONLY, classify_page
+from src.ingest.pipeline import parse_pdf
+from src.ingest.router import CORRUPT, IMAGE_ONLY, classify_page
 from src.ingest.segment_anchors import big_font_headings, count_intact_fields, count_statblocks
 from src.logging_setup import get_logger
 
@@ -72,13 +73,11 @@ def _reset_vram() -> None:
 
 def _get_result(
     cfg: Config, pdf: Path, parser_name: str, page_range: tuple[int, int] | None
-) -> tuple[ParseResult, float, bool]:
-    """Return (result, seconds, from_cache) via the shared pipeline (cache-aware)."""
-    from src.ingest.pipeline import parse_pdf
-
+) -> tuple[ParseResult, float]:
+    """Return (result, seconds) via the shared pipeline (cache-aware)."""
     _reset_vram()
-    out = parse_pdf(cfg, pdf, parser_name=parser_name, use_cache=True, page_range=page_range)
-    return out.result, out.seconds, out.from_cache
+    out = parse_pdf(cfg, pdf, parser_name=parser_name, page_range=page_range)
+    return out.result, out.seconds
 
 
 def _run_one(
@@ -87,7 +86,7 @@ def _run_one(
 ) -> Cell:
     cell = Cell(file=pdf.name, parser=parser_name)
     try:
-        result, seconds, _from_cache = _get_result(cfg, pdf, parser_name, page_range)
+        result, seconds = _get_result(cfg, pdf, parser_name, page_range)
         cell.seconds = seconds
         cell.vram_mb = _peak_vram_mb()
         cell.pages = result.n_pages
@@ -147,7 +146,7 @@ def run_bakeoff(
 
         # PyMuPDF reference first (also its own row).
         cells.append(_run_one(cfg, pdf, "pymupdf", None, pr))
-        ref, _, _ = _get_result(cfg, pdf, "pymupdf", pr)
+        ref, _ = _get_result(cfg, pdf, "pymupdf", pr)
         per_file_refs[pdf.name] = ref
 
         # Docling standard on every file.
@@ -198,7 +197,7 @@ def _write_reports(
     for fname, ref in refs.items():
         route = [classify_page(p.page, p.text(), cfg.ingest.router) for p in ref.pages]
         img = sum(1 for r in route if r.verdict == IMAGE_ONLY)
-        corrupt = sum(1 for r in route if r.verdict == "digital_corrupt")
+        corrupt = sum(1 for r in route if r.verdict == CORRUPT)
         ilines.append(f"## {fname}")
         ilines.append(
             f"- pages: {ref.n_pages} · statblock anchors: {count_statblocks(ref)} "

@@ -228,14 +228,13 @@ class _Cell:
 
 
 class _Raw:
-    __slots__ = ("rows", "pages", "y_top", "last_y", "band_x", "x_range", "dice", "cells")
+    __slots__ = ("rows", "pages", "y_top", "last_y", "x_range", "dice", "cells")
 
-    def __init__(self, band_x: float):
+    def __init__(self):
         self.rows: list[TableRow] = []
         self.pages: set[int] = set()
         self.y_top: float = 1e9
         self.last_y: float = -1e9
-        self.band_x = band_x
         self.x_range: tuple[float, float] | None = None   # the key column's x-range (headings)
         self.dice: set[int] = set()    # n of each 'd<n>' die header just above the first key
         self.cells: list[_Cell] = []
@@ -296,7 +295,7 @@ def _walk_column(col_tokens: list[tuple], band_x: float, page: int) -> list[_Raw
             own = " ".join([rest] + [t[0] for t in row[1:]]).strip()
             new = cur is None or lo <= cur.hi or lo > cur.hi + _MAX_GAP
             if new:
-                cur = _Raw(band_x)
+                cur = _Raw()
                 tables.append(cur)
             cur.cells.append(_Cell(_cy(row[0]), own, loose if new else []))
             cur.rows.append(TableRow(lo=lo, hi=hi, text=own))
@@ -304,15 +303,14 @@ def _walk_column(col_tokens: list[tuple], band_x: float, page: int) -> list[_Raw
             cur.y_top = min(cur.y_top, ly)
             cur.last_y = ly
             loose = []
-        elif (cur and cur.rows and _HAS_ALPHA.search(norm)
-              and 0 <= ly - cur.last_y <= _CONT_DY):
+        elif cur and _HAS_ALPHA.search(norm) and 0 <= ly - cur.last_y <= _CONT_DY:
             # wrapped result line (possibly left-aligned) -> append to the entry above, but only
             # if it is vertically close (don't swallow distant prose between table entries)
             cur.cells[-1].cont.append(line)
             cur.last_y = ly
         elif _HAS_ALPHA.search(norm):
             loose.append(line)
-        elif cur and cur.rows and _HAS_ALPHA.search(line[1]) and 0 <= ly - cur.last_y <= _CONT_DY:
+        elif cur and _HAS_ALPHA.search(line[1]) and 0 <= ly - cur.last_y <= _CONT_DY:
             # a worded line whose first span is not a word ('“', 'a'): not attached, but it is
             # no vertical gap either (see _trim_tail)
             cur.cells[-1].skip.append(line[0])
@@ -425,8 +423,6 @@ def _stitch(raws: list[_Raw]) -> list[_Raw]:
     line) or the next table, and merging it would also void the small-table certification."""
     out: list[_Raw] = []
     for r in raws:
-        if not r.rows:
-            continue
         if out and out[-1].hi < r.lo <= out[-1].hi + _MAX_GAP and not _complete(out[-1]):
             out[-1].rows.extend(r.rows)
             out[-1].pages |= r.pages

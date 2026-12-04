@@ -21,6 +21,3 @@ class Parser(abc.ABC):
         pages. Used by the bake-off (bounded runs) and page previews.
         """
         raise NotImplementedError
-
-    def cache_key_parts(self) -> tuple[str, str]:
-        return (self.name, self.version)

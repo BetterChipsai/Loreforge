@@ -320,7 +320,7 @@ def test_last_row_keeps_a_paragraph_break_its_table_has_in_every_row():
 
 
 def test_small_table_is_certified_on_its_final_rows():
-    raw = T._Raw(11.0)
+    raw = T._Raw()
     raw.dice = {6}
     raw.rows = [T.TableRow(lo=i, hi=i, text=f"Ideal {_WORDS[i]}") for i in (1, 2, 3, 4, 5, 6)]
     assert T._looks_like_table(raw, 8)

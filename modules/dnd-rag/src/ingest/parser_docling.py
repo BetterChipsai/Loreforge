@@ -39,7 +39,6 @@ class DoclingParser(Parser):
     version = "1"
 
     def __init__(self, cfg: Config, vlm: bool = False):
-        self.cfg = cfg
         self.vlm = vlm
         self.name = "docling_vlm" if vlm else "docling"
         self._cache_dir = configure_docling_cache(cfg.models_dir)
