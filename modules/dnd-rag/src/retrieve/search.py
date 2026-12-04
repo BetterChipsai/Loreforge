@@ -64,6 +64,10 @@ class Index:
             last = self._last_q = (query, self.emb.encode_one(query))
         return last[1]
 
+    def qvec(self, query: str) -> np.ndarray:
+        """The question's vector, encoded once per question: the one the retrievers use."""
+        return self._qvec(query)
+
     # --- individual retrievers ---
     def fts(self, query: str, k: int) -> list[str]:
         try:
