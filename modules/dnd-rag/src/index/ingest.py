@@ -181,11 +181,8 @@ def _dedupe_identical_pass(con, vs: VectorStore) -> list[tuple[str, str]]:
 
 def _suppress_file(con, vs: VectorStore, path: str, duplicate_of: str) -> None:
     """Drop a file's entities/vectors and mark it a suppressed variant of `duplicate_of`."""
-    ids = [r["id"] for r in con.execute(
-        "SELECT id FROM entities WHERE source_pdf=?", (path,))]
     row = con.execute("SELECT sha256, parser FROM files WHERE path=?", (path,)).fetchone()
-    db.clear_file(con, path)
-    vs.delete_entities(ids)
+    vs.delete_entities(db.clear_file(con, path))
     vs.delete_passages(db.clear_file_passages(con, path))
     db.record_file(con, path, row["sha256"] if row else "",
                    row["parser"] if row else "pymupdf", 0, _now(), duplicate_of=duplicate_of)
@@ -197,9 +194,7 @@ def _abandon_file(con, vs: VectorStore, key: str, ents: list[Entity], passages: 
     it cleanly. SQLite rolls back atomically, but vector writes are not transactional — drop
     whatever this file added (ids are deterministic) plus any rows from an earlier ingest."""
     con.rollback()
-    old_ids = [r["id"] for r in con.execute(
-        "SELECT id FROM entities WHERE source_pdf=?", (key,))]
-    db.clear_file(con, key)
+    old_ids = db.clear_file(con, key)
     old_pids = db.clear_file_passages(con, key)
     con.execute("DELETE FROM files WHERE path=?", (key,))   # not recorded -> retried next run
     con.commit()
@@ -252,10 +247,7 @@ def ingest_paths(cfg: Config, paths: list[Path], force: bool = False,
             stage = "index"
 
             # replace previous rows + vectors for this file (entities AND passages)
-            old_ids = [r["id"] for r in con.execute(
-                "SELECT id FROM entities WHERE source_pdf=?", (key,))]
-            db.clear_file(con, key)
-            vs.delete_entities(old_ids)
+            vs.delete_entities(db.clear_file(con, key))
             vs.delete_passages(db.clear_file_passages(con, key))
 
             _store_entities(con, emb, vs, ents, alias_map)
@@ -342,8 +334,12 @@ def _segment(cfg: Config, pdf: Path, key: str, image_parser: str | None = None):
 
 def _store_entities(con, emb, vs: VectorStore, ents: list[Entity], alias_map: dict) -> None:
     """One file's entities: rows + aliases + FTS, then the name and body vectors."""
+    # one FTS scan for the file instead of one per entity; after clear_file, rows are only
+    # left for an id another file owns too
+    in_fts = db.fts_entity_ids(con, [e.id for e in ents])
     for e in ents:
-        db.upsert_entity(con, e)
+        db.upsert_entity(con, e, fts_stale=e.id in in_fts)
+        in_fts.add(e.id)                # the same id again in this file replaces this row
         for al in e.aliases:
             db.upsert_alias(con, al, e.id, "generated")
     _apply_alias_yaml(con, alias_map)   # editable aliases.yaml (e.g. Apfeldrache -> Apple Dragon)
@@ -426,10 +422,7 @@ def purge_missing(cfg: Config) -> list[str]:
     for name in recorded:
         if name in present:
             continue
-        old_ids = [r["id"] for r in con.execute(
-            "SELECT id FROM entities WHERE source_pdf=?", (name,))]
-        db.clear_file(con, name)
-        vs.delete_entities(old_ids)
+        vs.delete_entities(db.clear_file(con, name))
         vs.delete_passages(db.clear_file_passages(con, name))
         con.execute("DELETE FROM files WHERE path=?", (name,))
         removed.append(name)

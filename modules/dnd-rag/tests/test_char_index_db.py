@@ -141,3 +141,50 @@ def test_clear_file_leaves_rows_that_no_entity_of_the_file_owns(tmp_path):
     db.clear_file(con, "Hills.pdf")
     assert _fts(con) == [(6, "ghost", "Lost Row")]
     assert _aliases(con) == [(8, "nobody", "Nobody", "ghost", "aliases.yaml")]
+
+
+def test_clear_file_returns_the_ids_it_removed(tmp_path):
+    con = db.connect(tmp_path)
+    _two_files(con)
+    assert db.clear_file(con, "Fen's Guide.pdf") == ["fen-1", "fen-it's", 'fen-"ü"']
+    assert db.clear_file(con, "Fen's Guide.pdf") == []          # already gone
+    assert db.clear_file(con, "Nowhere.pdf") == []
+    assert db.clear_file(con, "Hills.pdf") == ["hill-1", "hill-2"]
+
+
+def test_fts_entity_ids_names_the_ids_that_have_an_fts_row(tmp_path):
+    con = db.connect(tmp_path)
+    _two_files(con)
+    con.execute("INSERT INTO entities_fts (entity_id,name,aliases,body_text) "
+                "VALUES ('ghost','Lost Row','','')")              # no entity row, still found
+    asked = ["fen-1", "nobody", "fen-it's", 'fen-"ü"', "ghost", "fen-1", "FEN-1", "hill", ""]
+    assert db.fts_entity_ids(con, asked) == {"fen-1", "fen-it's", 'fen-"ü"', "ghost"}
+    assert db.fts_entity_ids(con, []) == set()
+    assert db.fts_entity_ids(con, ["nobody"]) == set()
+    db.clear_file(con, "Fen's Guide.pdf")                         # uncommitted deletes count
+    assert db.fts_entity_ids(con, asked) == {"ghost"}
+
+
+def test_fts_entity_ids_takes_more_ids_than_one_statement_binds(tmp_path):
+    con = db.connect(tmp_path)
+    con.executemany("INSERT INTO entities_fts (entity_id,name,aliases,body_text) "
+                    "VALUES (?,'Row','','')", [(f"id-{i}",) for i in range(0, 1300, 2)])
+    for n in (499, 500, 501, 1000, 1001, 1300):
+        asked = [f"id-{i}" for i in range(n)]
+        assert db.fts_entity_ids(con, asked) == {f"id-{i}" for i in range(0, n, 2)}, n
+
+
+def test_upsert_told_the_id_has_no_fts_row_writes_the_same_rows(tmp_path):
+    plain, told = db.connect(tmp_path / "plain"), db.connect(tmp_path / "told")
+    for con in (plain, told):
+        _two_files(con)
+    new = _ent("fen-9", "Sedge Crab", "Fen's Guide.pdf", body_text="It scuttles.")
+    db.upsert_entity(plain, new)
+    db.upsert_entity(told, new, fts_stale=False)
+    again = _ent("hill-1", "Crag Goat Elder", "Hills.pdf")       # has a row: must say so
+    db.upsert_entity(plain, again)
+    db.upsert_entity(told, again, fts_stale=True)
+    for sql in ("SELECT rowid, * FROM entities_fts ORDER BY rowid",
+                "SELECT rowid, * FROM entities ORDER BY rowid"):
+        assert [tuple(r) for r in told.execute(sql)] == [tuple(r) for r in plain.execute(sql)]
+    assert _fts(told)[-2:] == [(6, "fen-9", "Sedge Crab"), (7, "hill-1", "Crag Goat Elder")]
