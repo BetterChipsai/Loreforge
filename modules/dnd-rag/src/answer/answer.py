@@ -12,6 +12,7 @@ import sqlite3
 from dataclasses import dataclass, field
 
 import numpy as np
+import pyarrow as pa
 
 from src.answer.render import field_lookup, render_statblock
 from src.config import Config
@@ -327,10 +328,18 @@ def stored_body_vectors(index: Index, ids: list[str]) -> dict[str, np.ndarray]:
         except Exception as exc:  # noqa: BLE001 — the caller encodes what is missing
             log.warning("stored body vectors unavailable (%s); encoding instead", exc)
             return out
-        if rows.num_rows:                    # one block per chunk, not a Python list per row
-            vecs = rows.column("vector").combine_chunks().flatten().to_numpy()
+        if not rows.num_rows:
+            continue
+        col = rows.column("vector").combine_chunks()
+        flat = col.flatten() if pa.types.is_fixed_size_list(col.type) else None
+        if flat is None or col.null_count or flat.null_count:
+            # a store this code didn't write (null or ragged vectors): row by row
+            for r in rows.to_pylist():
+                out[r["entity_id"]] = np.asarray(r["vector"], dtype=np.float32)
+        else:                                # one block per chunk, not a Python list per row
             out.update(zip(rows.column("entity_id").to_pylist(),
-                           vecs.reshape(rows.num_rows, -1).astype(np.float32), strict=True))
+                           flat.to_numpy().reshape(rows.num_rows, -1).astype(np.float32),
+                           strict=True))
     return out
 
 

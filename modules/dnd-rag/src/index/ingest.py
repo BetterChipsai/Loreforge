@@ -335,7 +335,10 @@ def _segment(cfg: Config, pdf: Path, key: str, image_parser: str | None = None):
 def _store_entities(con, emb, vs: VectorStore, ents: list[Entity], alias_map: dict) -> None:
     """One file's entities: rows + aliases + FTS, then the name and body vectors."""
     # one FTS scan for the file instead of one per entity; after clear_file, rows are only
-    # left for an id another file owns too
+    # left for an id another file owns too. The scan must see what this transaction writes
+    # over, so the write lock is taken before it (a re-segment arrives here without one).
+    if ents and not con.in_transaction:
+        con.execute("BEGIN IMMEDIATE")
     in_fts = db.fts_entity_ids(con, [e.id for e in ents])
     for e in ents:
         db.upsert_entity(con, e, fts_stale=e.id in in_fts)

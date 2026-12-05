@@ -268,3 +268,38 @@ def test_a_cr_range_or_a_list_request_is_a_faceted_list(tmp_path, monkeypatch):
     assert ask("list all oozes").text == "No ooze creatures in your library."
     assert ask("cr 20-30").text == "No  creatures in CR 20.0-30.0 in your library."
     idx.close()
+
+
+def _foreign_table(tmp_path, name: str, vectors: list, typ=None):
+    """A `body` table written straight through Arrow, as no ingest of ours writes it."""
+    import lancedb
+
+    typ = typ or pa.list_(pa.float32(), 4)
+    ids = [chr(ord("a") + i) for i in range(len(vectors))]
+    table = lancedb.connect(str(tmp_path / "foreign")).create_table(name, schema=pa.schema(
+        [pa.field("entity_id", pa.string()), pa.field("vector", typ)]))
+    table.add(pa.table({"entity_id": pa.array(ids), "vector": pa.array(vectors, typ)}))
+    return SimpleNamespace(vs=SimpleNamespace(tables={"body": table})), ids
+
+
+def test_a_null_inside_a_stored_vector_reads_as_nan(tmp_path):
+    index, ids = _foreign_table(tmp_path, "null_element", [[1, None, 0, 0], [0.5] * 4])
+    got = A.stored_body_vectors(index, ids)
+    assert list(got) == ["a", "b"] and all(v.dtype == np.float32 for v in got.values())
+    assert got["a"].tolist()[::2] == [1.0, 0.0] and np.isnan(got["a"][1])
+    assert got["b"].tolist() == [0.5] * 4
+
+
+def test_a_null_stored_vector_reads_as_a_lone_nan(tmp_path):
+    index, ids = _foreign_table(tmp_path, "null_vector", [None, [0.5] * 4])
+    got = A.stored_body_vectors(index, ids)
+    assert got["a"].shape == () and np.isnan(got["a"])
+    assert got["b"].tolist() == [0.5] * 4
+
+
+def test_stored_vectors_in_a_plain_list_column_read_the_same(tmp_path):
+    index, ids = _foreign_table(tmp_path, "plain_list", [[1, 2, 3, 4], [5, 6, 7, 8]],
+                                pa.list_(pa.float32()))
+    got = A.stored_body_vectors(index, ids)
+    assert [got[i].tolist() for i in ids] == [[1.0, 2.0, 3.0, 4.0], [5.0, 6.0, 7.0, 8.0]]
+    assert all(v.dtype == np.float32 for v in got.values())

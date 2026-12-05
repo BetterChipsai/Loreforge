@@ -5,6 +5,7 @@ Offline: parser, segmenter, embedder and vector store are stubbed; SQLite is rea
 from __future__ import annotations
 
 import logging
+import sqlite3
 import types
 
 import numpy as np
@@ -501,3 +502,32 @@ def test_variant_pass_switched_off_suppresses_nothing(tmp_path):
     assert ing._dedupe_variants_pass(cfg, con, _NO_VS) == []
     assert len(db.canonical_files(con)) == 2
     con.close()
+
+
+def test_store_entities_looks_for_stale_rows_under_the_write_lock(tmp_path):
+    # a re-segment gets here outside a transaction: no other writer may commit the same ids
+    # between the look for stale FTS rows and the inserts, or both would leave a row
+    con = db.connect(tmp_path / "idx")
+    other = db.connect(tmp_path / "idx")
+    other.execute("PRAGMA busy_timeout=0")
+    emb = types.SimpleNamespace(encode=lambda texts: np.zeros((len(texts), 4), np.float32))
+    seen = []
+    real = db.fts_entity_ids
+
+    def looking(c, ids):
+        with pytest.raises(sqlite3.OperationalError, match="locked"):
+            other.execute("BEGIN IMMEDIATE")
+        seen.append(list(ids))
+        return real(c, ids)
+
+    with pytest.MonkeyPatch.context() as patch:
+        patch.setattr(db, "fts_entity_ids", looking)
+        assert not con.in_transaction
+        ing._store_entities(con, emb, _VS(), [_ent("fen-0", "Fen Lantern", "Fen.pdf")], {})
+    assert seen == [["fen-0"]] and con.in_transaction
+    con.commit()
+    other.execute("BEGIN IMMEDIATE")                            # free again once committed
+    other.rollback()
+
+    ing._store_entities(con, emb, _VS(), [], {})                # nothing to store: no lock
+    assert not con.in_transaction

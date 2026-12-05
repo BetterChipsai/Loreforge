@@ -114,13 +114,19 @@ def test_fuzzy_stage_matches_the_reference_for_other_limits_and_weights(tmp_path
         for q in queries:
             assert _fuzzy(r, normalize_name(q), limit) == \
                 _reference_fuzzy(r, normalize_name(q), limit), (limit, q)
-    for w1, w2, floor in ((0.5, 0.5, 70), (1.0, 0.0, 0), (0.0, 1.0, 55), (0.3, 0.9, 100)):
+    for w1, w2, floor in ((0.5, 0.5, 70), (1.0, 0.0, 0), (0.0, 1.0, 55), (0.3, 0.9, 100),
+                          (-0.5, 1.2, -10), (-1.0, -1.0, -500)):   # below 0 never matched
         r.cfg.matching.fuzzy.token_set_weight = w1
         r.cfg.matching.fuzzy.partial_weight = w2
         r.cfg.matching.fuzzy.min_score = floor
         for q in queries:
             assert _fuzzy(r, normalize_name(q)) == _reference_fuzzy(r, normalize_name(q)), \
                 (w1, w2, floor, q)
+    # a pool in which every name scores below 0: above the floor, and still no match
+    few = _resolver(tmp_path / "few", ["Ash Wyrmling", "Ash Dragon", "Ember Ash"], [])
+    few.cfg.matching.fuzzy.token_set_weight = few.cfg.matching.fuzzy.partial_weight = -1.0
+    few.cfg.matching.fuzzy.min_score = -500
+    assert _fuzzy(few, "ash") == _reference_fuzzy(few, "ash") == []
 
 
 _NAMES = ["Ash Wyrmling", "Ember Wyrmling", "Tallow Lamp Dragon", "Cinderhorn Dragon",
