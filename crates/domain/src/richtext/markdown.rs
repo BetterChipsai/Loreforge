@@ -21,24 +21,82 @@ use crate::audience::Audience;
 /// Renders `doc` as Lore Markdown. `names` resolves player ids to display names for the audience
 /// of secret blocks (the id itself stands in when it returns `None`).
 pub fn to_markdown(doc: &Doc, names: &dyn Fn(Uuid) -> Option<String>) -> String {
-    blocks_markdown(&doc.blocks, Ctx::default(), names)
+    to_markdown_with(doc, names, &MarkdownOptions::default())
+}
+
+/// What [`to_markdown_with`] adds to the plain rendering.
+#[derive(Debug, Clone, Copy, Default, PartialEq, Eq)]
+pub struct MarkdownOptions {
+    /// Writes the id of every secret block as `id="…"` on its fence, so an agent that edits the
+    /// text can hand the ids back and keep each block's identity (DM-only: the DM's tools turn it
+    /// on, nobody else's output carries ids).
+    pub secret_ids: bool,
+}
+
+/// [`to_markdown`] with options. The default options give byte-identical output.
+pub fn to_markdown_with(
+    doc: &Doc,
+    names: &dyn Fn(Uuid) -> Option<String>,
+    options: &MarkdownOptions,
+) -> String {
+    let ctx = Ctx {
+        table: false,
+        ids: options.secret_ids,
+    };
+    blocks_markdown(&doc.blocks, ctx, names)
 }
 
 #[derive(Clone, Copy, Default)]
 struct Ctx {
     /// Inside a table cell: no raw newlines and pipes are escaped.
     table: bool,
+    /// Secret fences carry their ids.
+    ids: bool,
 }
 
 fn blocks_markdown(blocks: &[Block], ctx: Ctx, names: &dyn Fn(Uuid) -> Option<String>) -> String {
-    let rendered: Vec<String> = blocks
-        .iter()
-        .filter_map(|block| block_markdown(block, ctx, names))
+    let rendered: Vec<String> = render_blocks(blocks, ctx, names)
+        .into_iter()
+        .map(|(_, text)| text)
         .collect();
     rendered.join("\n\n")
 }
 
-fn block_markdown(block: &Block, ctx: Ctx, names: &dyn Fn(Uuid) -> Option<String>) -> Option<String> {
+/// Renders each block that shows anything. A list that directly follows a list of the same kind
+/// gets the other marker (`-` then `*`, `.` then `)`), because a Markdown reader would otherwise
+/// read the two as one list.
+fn render_blocks<'b>(
+    blocks: &'b [Block],
+    ctx: Ctx,
+    names: &dyn Fn(Uuid) -> Option<String>,
+) -> Vec<(&'b Block, String)> {
+    let mut out = Vec::new();
+    // The kind (ordered or not) and marker parity of the list just written.
+    let mut previous: Option<(bool, bool)> = None;
+    for block in blocks {
+        let kind = match block {
+            Block::BulletList(_) => Some(false),
+            Block::OrderedList { .. } => Some(true),
+            _ => None,
+        };
+        let alternate = match (kind, previous) {
+            (Some(kind), Some((before, alternate))) if kind == before => !alternate,
+            _ => false,
+        };
+        if let Some(text) = block_markdown(block, ctx, names, alternate) {
+            previous = kind.map(|kind| (kind, alternate));
+            out.push((block, text));
+        }
+    }
+    out
+}
+
+fn block_markdown(
+    block: &Block,
+    ctx: Ctx,
+    names: &dyn Fn(Uuid) -> Option<String>,
+    alternate: bool,
+) -> Option<String> {
     let text = match block {
         Block::Paragraph(content) => paragraph(content, ctx),
         Block::Heading { level, content } => {
@@ -49,8 +107,8 @@ fn block_markdown(block: &Block, ctx: Ctx, names: &dyn Fn(Uuid) -> Option<String
             }
             format!("{} {text}", "#".repeat(usize::from((*level).clamp(2, 4))))
         }
-        Block::BulletList(items) => list(items, None, ctx, names),
-        Block::OrderedList { start, items } => list(items, Some(*start), ctx, names),
+        Block::BulletList(items) => list(items, None, alternate, ctx, names),
+        Block::OrderedList { start, items } => list(items, Some(*start), alternate, ctx, names),
         Block::Blockquote(content) => {
             let inner = blocks_markdown(content, ctx, names);
             if inner.is_empty() {
@@ -84,6 +142,12 @@ fn paragraph(content: &[Inline], ctx: Ctx) -> String {
     if ctx.table {
         return text.trim().to_owned();
     }
+    // A hard break at the end of a paragraph shows nothing and can't be read back (a backslash
+    // at the end of a paragraph is a backslash), so it is left out.
+    let mut text = text.trim_end();
+    while text.bytes().rev().take_while(|byte| *byte == b'\\').count() % 2 == 1 {
+        text = text[..text.len() - 1].trim_end();
+    }
     text.lines()
         .map(|line| fix_line_start(line.trim()))
         .collect::<Vec<_>>()
@@ -102,19 +166,30 @@ fn fix_line_start(line: &str) -> String {
     line.to_owned()
 }
 
-fn list(items: &[ListItem], start: Option<u32>, ctx: Ctx, names: &dyn Fn(Uuid) -> Option<String>) -> String {
+fn list(
+    items: &[ListItem],
+    start: Option<u32>,
+    alternate: bool,
+    ctx: Ctx,
+    names: &dyn Fn(Uuid) -> Option<String>,
+) -> String {
+    // Only the first number is read back, and numbers past nine digits aren't list markers.
+    let first = start.map(|start| {
+        if u64::from(start) + (items.len() as u64).saturating_sub(1) > MAX_LIST_NUMBER {
+            1
+        } else {
+            u64::from(start)
+        }
+    });
     let mut out = Vec::new();
     for (index, item) in items.iter().enumerate() {
-        let marker = match start {
-            None => "- ".to_owned(),
-            Some(start) => format!("{}. ", u64::from(start) + index as u64),
+        let marker = match first {
+            None => if alternate { "* " } else { "- " }.to_owned(),
+            Some(first) => format!("{}{} ", first + index as u64, if alternate { ')' } else { '.' }),
         };
         let indent = " ".repeat(marker.len());
         let mut text = String::new();
-        for block in &item.0 {
-            let Some(rendered) = block_markdown(block, ctx, names) else {
-                continue;
-            };
+        for (block, rendered) in render_blocks(&item.0, ctx, names) {
             if !text.is_empty() {
                 let tight = matches!(block, Block::BulletList(_) | Block::OrderedList { .. });
                 text.push_str(if tight { "\n" } else { "\n\n" });
@@ -122,8 +197,8 @@ fn list(items: &[ListItem], start: Option<u32>, ctx: Ctx, names: &dyn Fn(Uuid) -
             text.push_str(&rendered);
         }
         let mut lines = text.lines();
-        let first = lines.next().unwrap_or("");
-        let mut rendered = format!("{marker}{first}").trim_end().to_owned();
+        let first_line = lines.next().unwrap_or("");
+        let mut rendered = format!("{marker}{first_line}").trim_end().to_owned();
         for line in lines {
             rendered.push('\n');
             if !line.is_empty() {
@@ -136,8 +211,14 @@ fn list(items: &[ListItem], start: Option<u32>, ctx: Ctx, names: &dyn Fn(Uuid) -
     out.join("\n")
 }
 
+/// The largest number a list item can carry: ordered markers have at most nine digits.
+const MAX_LIST_NUMBER: u64 = 999_999_999;
+
 fn table(rows: &[TableRow], names: &dyn Fn(Uuid) -> Option<String>) -> Option<String> {
-    let ctx = Ctx { table: true };
+    let ctx = Ctx {
+        table: true,
+        ids: false,
+    };
     // Pipe tables have no spans, so the cells are laid out on a grid: a cell that spans columns or
     // rows leaves the slots it covers empty, and every later cell stays under its own column.
     // The first row is the header row, as pipe tables require one.
@@ -181,20 +262,45 @@ fn table(rows: &[TableRow], names: &dyn Fn(Uuid) -> Option<String>) -> Option<St
     Some(out.join("\n"))
 }
 
-/// One cell's blocks on a single line, joined by `<br>`.
+/// One cell's blocks on a single line, joined by `<br>`. A pipe table cell holds inline text, so
+/// lists, quotes, headings and nested tables are written as the paragraphs they contain: what an
+/// agent reads here is what it can write back.
 fn cell_markdown(cell: &TableCell, ctx: Ctx, names: &dyn Fn(Uuid) -> Option<String>) -> String {
-    let parts: Vec<String> = cell
-        .content
-        .iter()
-        .filter_map(|block| block_markdown(block, ctx, names))
-        .map(|text| {
-            text.split('\n')
-                .filter(|line| !line.is_empty())
-                .collect::<Vec<_>>()
-                .join("<br>")
+    let mut leaves = Vec::new();
+    cell_leaves(&cell.content, &mut leaves);
+    let parts: Vec<String> = leaves
+        .into_iter()
+        .filter_map(|block| match block {
+            Block::Heading { content, .. } => {
+                let text = inlines_markdown(content, ctx, true);
+                let text = text.trim();
+                (!text.is_empty()).then(|| text.to_owned())
+            }
+            other => block_markdown(other, ctx, names, false),
         })
         .collect();
     parts.join("<br>")
+}
+
+fn cell_leaves<'b>(blocks: &'b [Block], out: &mut Vec<&'b Block>) {
+    for block in blocks {
+        match block {
+            Block::Paragraph(_) | Block::Heading { .. } | Block::Image(_) => out.push(block),
+            Block::BulletList(items) | Block::OrderedList { items, .. } => {
+                for item in items {
+                    cell_leaves(&item.0, out);
+                }
+            }
+            Block::Blockquote(content) => cell_leaves(content, out),
+            Block::Table(rows) => {
+                for cell in rows.iter().flat_map(|row| &row.0) {
+                    cell_leaves(&cell.content, out);
+                }
+            }
+            Block::Secret(secret) => cell_leaves(&secret.content, out),
+            Block::HorizontalRule => {}
+        }
+    }
 }
 
 fn secret_block(secret: &SecretBlock, ctx: Ctx, names: &dyn Fn(Uuid) -> Option<String>) -> String {
@@ -204,6 +310,9 @@ fn secret_block(secret: &SecretBlock, ctx: Ctx, names: &dyn Fn(Uuid) -> Option<S
     );
     if let Some(label) = &secret.label {
         open.push_str(&format!(" label=\"{}\"", attr(label)));
+    }
+    if ctx.ids {
+        open.push_str(&format!(" id=\"{}\"", secret.id));
     }
     open.push('}');
     let inner = blocks_markdown(&secret.content, ctx, names);
@@ -218,7 +327,7 @@ fn image_markdown(image: &Image, ctx: Ctx) -> String {
     let mut alt = String::new();
     for ch in image.alt.as_deref().unwrap_or("").chars() {
         match ch {
-            '\\' | '[' | ']' => {
+            '\\' | '[' | ']' | '`' => {
                 alt.push('\\');
                 alt.push(ch);
             }
@@ -254,6 +363,19 @@ fn marks_of(inline: &Inline) -> Option<&Marks> {
     }
 }
 
+/// Whether two inlines share their markers: the same formatting and the same link (whether the
+/// link opens in a new tab is not written).
+fn same_run(a: &Marks, b: &Marks) -> bool {
+    a.link.as_ref().map(|link| &link.href) == b.link.as_ref().map(|link| &link.href)
+        && Marks {
+            link: None,
+            ..a.clone()
+        } == Marks {
+            link: None,
+            ..b.clone()
+        }
+}
+
 /// `flat`: hard breaks become spaces (headings).
 fn inlines_markdown(inlines: &[Inline], ctx: Ctx, flat: bool) -> String {
     let mut out = String::new();
@@ -273,7 +395,7 @@ fn inlines_markdown(inlines: &[Inline], ctx: Ctx, flat: bool) -> String {
         // One run: neighbours with identical marks share their markers.
         let mut pieces = Vec::new();
         while let Some(inline) = inlines.get(index) {
-            if marks_of(inline) != Some(marks) {
+            if !marks_of(inline).is_some_and(|other| same_run(other, marks)) {
                 break;
             }
             pieces.push(match inline {
@@ -283,7 +405,13 @@ fn inlines_markdown(inlines: &[Inline], ctx: Ctx, flat: bool) -> String {
             });
             index += 1;
         }
-        out.push_str(&run_markdown(&pieces, marks, ctx));
+        let run = run_markdown(&pieces, marks, ctx);
+        // `!` right before a link would read as an image.
+        if run.starts_with('[') && out.ends_with('!') {
+            out.pop();
+            out.push_str("\\!");
+        }
+        out.push_str(&run);
     }
     out
 }
@@ -303,18 +431,18 @@ fn run_markdown(pieces: &[Piece<'_>], marks: &Marks, ctx: Ctx) -> String {
             .iter()
             .map(|piece| match piece {
                 Piece::Text(text) => escape_text(text),
-                Piece::Mention(mention) => mention_markdown(mention),
+                Piece::Mention(mention) => mention_markdown(mention, ctx),
             })
             .collect()
     };
     wrap(&body, marks, ctx)
 }
 
-fn mention_markdown(mention: &Mention) -> String {
+fn mention_markdown(mention: &Mention, ctx: Ctx) -> String {
     let mut label = String::new();
     for ch in mention.label.chars() {
         match ch {
-            '\\' | '|' | '[' | ']' => {
+            '\\' | '|' | '[' | ']' | '`' => {
                 label.push('\\');
                 label.push(ch);
             }
@@ -322,7 +450,9 @@ fn mention_markdown(mention: &Mention) -> String {
             _ => label.push(ch),
         }
     }
-    format!("[[{label}|page:{}]]", mention.page_id)
+    // In a table cell the separator is an escaped pipe too, or it would end the cell.
+    let separator = if ctx.table { "\\|" } else { "|" };
+    format!("[[{label}{separator}page:{}]]", mention.page_id)
 }
 
 fn code_span(text: &str, ctx: Ctx) -> String {
@@ -382,6 +512,7 @@ fn link_destination(href: &str, ctx: Ctx) -> String {
             ' ' => out.push_str("%20"),
             '(' => out.push_str("%28"),
             ')' => out.push_str("%29"),
+            '`' => out.push_str("%60"),
             '<' => out.push_str("%3C"),
             '>' => out.push_str("%3E"),
             '|' if ctx.table => out.push_str("%7C"),
@@ -457,9 +588,17 @@ pub(crate) fn audience_label(audience: &Audience, names: &dyn Fn(Uuid) -> Option
         Audience::Dm => "dm".to_owned(),
         Audience::AllPlayers => "all players".to_owned(),
         Audience::Players(ids) => {
+            // A name with a comma, colon or quote is quoted, so the label reads back as written.
             let list: Vec<String> = ids
                 .iter()
-                .map(|id| names(*id).unwrap_or_else(|| id.to_string()))
+                .map(|id| {
+                    let name = names(*id).unwrap_or_else(|| id.to_string());
+                    if name.contains([',', ':', '"']) {
+                        format!("\"{}\"", attr(&name))
+                    } else {
+                        name
+                    }
+                })
                 .collect();
             format!("players: {}", list.join(", "))
         }
@@ -755,6 +894,83 @@ mod tests {
             to_markdown(&doc, &none),
             format!(":::secret{{audience=\"players: {player}\"}}\nhush\n:::")
         );
+    }
+
+    #[test]
+    fn adjacent_lists_alternate_markers_so_they_stay_two_lists() {
+        let item = |value: &str| json!({"type": "listItem", "content": [para(vec![text(value)])]});
+        let bullets = |value: &str| json!({"type": "bulletList", "content": [item(value)]});
+        let ordered =
+            |value: &str| json!({"type": "orderedList", "attrs": {"start": 1}, "content": [item(value)]});
+        assert_eq!(
+            render(vec![bullets("a"), bullets("b"), bullets("c")]),
+            "- a\n\n* b\n\n- c"
+        );
+        assert_eq!(render(vec![ordered("a"), ordered("b")]), "1. a\n\n1) b");
+        // Different kinds need no help, and a paragraph in between starts over.
+        assert_eq!(render(vec![bullets("a"), ordered("b")]), "- a\n\n1. b");
+        assert_eq!(
+            render(vec![bullets("a"), para(vec![text("x")]), bullets("b")]),
+            "- a\n\nx\n\n- b"
+        );
+        // Inside an item too.
+        let nested =
+            json!({"type": "listItem", "content": [para(vec![text("p")]), bullets("a"), bullets("b")]});
+        assert_eq!(
+            render(vec![json!({"type": "bulletList", "content": [nested]})]),
+            "- p\n  - a\n  * b"
+        );
+    }
+
+    #[test]
+    fn list_numbers_stay_within_nine_digits() {
+        let item = |value: &str| json!({"type": "listItem", "content": [para(vec![text(value)])]});
+        let list = |start: u64| json!({"type": "orderedList", "attrs": {"start": start}, "content": [item("a"), item("b")]});
+        assert_eq!(render(vec![list(999_999_998)]), "999999998. a\n999999999. b");
+        assert_eq!(render(vec![list(999_999_999)]), "1. a\n2. b");
+        assert_eq!(render(vec![list(4_000_000_000)]), "1. a\n2. b");
+    }
+
+    #[test]
+    fn a_trailing_hard_break_shows_nothing() {
+        let br = json!({"type": "hardBreak"});
+        assert_eq!(render(vec![para(vec![text("a"), br.clone()])]), "a");
+        assert_eq!(render(vec![para(vec![text("a"), br.clone(), br.clone()])]), "a");
+        assert_eq!(render(vec![para(vec![text("a\\"), br])]), "a\\\\");
+    }
+
+    #[test]
+    fn table_cells_hold_inline_text_and_mentions_do_not_end_the_cell() {
+        let cell = |blocks: Vec<Value>| json!({"type": "tableCell", "content": blocks});
+        let mention = json!({"type": "pageMention", "attrs": {"pageId": P1, "label": "A|B"}});
+        let out = render(vec![
+            json!({"type": "table", "content": [{"type": "tableRow", "content": [
+                cell(vec![para(vec![mention])]),
+                cell(vec![
+                    json!({"type": "bulletList", "content": [{"type": "listItem", "content": [para(vec![text("x")])]}]}),
+                    json!({"type": "heading", "attrs": {"level": 2}, "content": [text("H")]}),
+                    json!({"type": "horizontalRule"}),
+                ]),
+            ]}]}),
+        ]);
+        assert_eq!(out, format!("| [[A\\|B\\|page:{P1}]] | x<br>H |\n| --- | --- |"));
+    }
+
+    #[test]
+    fn a_link_that_opens_in_a_new_tab_is_not_written_twice() {
+        let link = |target: Value| json!({"type": "link", "attrs": {"href": "https://example.com/", "target": target}});
+        let out = render(vec![para(vec![
+            marked("a", vec![link(json!("_blank"))]),
+            marked("b", vec![link(Value::Null)]),
+        ])]);
+        assert_eq!(out, "[ab](https://example.com/)");
+    }
+
+    #[test]
+    fn a_bang_before_a_link_cannot_read_as_an_image() {
+        let link = json!({"type": "link", "attrs": {"href": "https://example.com/"}});
+        let out = render(vec![para(vec![text("wow!"), marked("x", vec![link])])]);
+        assert_eq!(out, "wow\\![x](https://example.com/)");
     }
 
     #[test]

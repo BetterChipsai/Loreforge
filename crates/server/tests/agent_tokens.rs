@@ -655,3 +655,222 @@ async fn credential_resets_delete_the_accounts_agent_tokens() {
     db.close().await;
     assert_eq!(token_count(&world).await, 0);
 }
+
+#[tokio::test]
+async fn tokens_are_read_only_unless_a_dm_asks_for_more() {
+    let world = enabled_world().await;
+    // Absent scopes mean read only; `read` is always included and listed.
+    assert_eq!(
+        created(&world, &world.dm, "default").await["token"]["scopes"],
+        json!(["read"])
+    );
+    let scoped = |scopes: Value| {
+        let world = &world;
+        async move {
+            world
+                .app
+                .post(
+                    TOKENS,
+                    Some(&world.dm.cookie),
+                    json!({"name": "s", "expiresInDays": 30, "toolSet": "full", "scopes": scopes}),
+                )
+                .await
+        }
+    };
+    let both = body_json(scoped(json!(["read", "write", "publish"])).await).await;
+    assert_eq!(both["token"]["scopes"], json!(["read", "write", "publish"]));
+    // `publish` includes `write`, and `read` is added.
+    let publish_only = body_json(scoped(json!(["publish"])).await).await;
+    assert_eq!(
+        publish_only["token"]["scopes"],
+        json!(["read", "write", "publish"])
+    );
+    let write = body_json(scoped(json!(["write", "write"])).await).await;
+    assert_eq!(write["token"]["scopes"], json!(["read", "write"]));
+    let stored: String = sqlx::query_scalar("SELECT scopes FROM api_tokens WHERE name = 'default'")
+        .fetch_one(&world.app.db.reader)
+        .await
+        .unwrap();
+    assert_eq!(stored, r#"["read"]"#);
+
+    // The listing shows them; an unknown scope is a body error, not a silent drop.
+    let listed = list(&world, &world.dm).await;
+    assert!(
+        listed
+            .to_string()
+            .contains(r#""scopes":["read","write","publish"]"#)
+    );
+    assert_eq!(
+        scoped(json!(["read", "admin"])).await.status(),
+        StatusCode::UNPROCESSABLE_ENTITY
+    );
+}
+
+#[tokio::test]
+async fn players_cannot_create_tokens_that_write_or_publish() {
+    let world = enabled_world().await;
+    for scopes in [
+        json!(["write"]),
+        json!(["publish"]),
+        json!(["read", "write", "publish"]),
+    ] {
+        let response = world
+            .app
+            .post(
+                TOKENS,
+                Some(&world.a.cookie),
+                json!({"name": "n", "expiresInDays": 30, "toolSet": "full", "scopes": scopes}),
+            )
+            .await;
+        assert_eq!(response.status(), StatusCode::UNPROCESSABLE_ENTITY);
+        let body = body_json(response).await;
+        assert_eq!(body["error"]["code"], "invalid_token_scope");
+        assert_eq!(body["error"]["field"], "scopes");
+    }
+    // Reading is fine, with or without the field.
+    for body in [
+        json!({"name": "n", "expiresInDays": 30, "toolSet": "full", "scopes": ["read"]}),
+        json!({"name": "n2", "expiresInDays": 30, "toolSet": "full", "scopes": []}),
+    ] {
+        assert_eq!(
+            world.app.post(TOKENS, Some(&world.a.cookie), body).await.status(),
+            StatusCode::CREATED
+        );
+    }
+    assert_eq!(
+        list(&world, &world.a).await["tokens"].as_array().unwrap().len(),
+        2
+    );
+}
+
+#[tokio::test]
+async fn a_live_token_lookup_follows_the_owners_role_and_the_token() {
+    let world = enabled_world().await;
+    let made = body_json(
+        world
+            .app
+            .post(
+                TOKENS,
+                Some(&world.dm.cookie),
+                json!({"name": "Scribe", "expiresInDays": 30, "toolSet": "full", "scopes": ["write"]}),
+            )
+            .await,
+    )
+    .await;
+    let id: Uuid = made["token"]["id"].as_str().unwrap().parse().unwrap();
+    let live = api_tokens::find_live_by_id(&world.app.db.reader, id, now_ms())
+        .await
+        .unwrap()
+        .unwrap();
+    assert_eq!((live.name.as_str(), live.role.as_str()), ("Scribe", "dm"));
+    assert_eq!(live.scopes, r#"["read","write"]"#);
+    // Expired, and unknown, tokens are not live.
+    let later = now_ms() + 31 * DAY_MS;
+    assert!(
+        api_tokens::find_live_by_id(&world.app.db.reader, id, later)
+            .await
+            .unwrap()
+            .is_none()
+    );
+    assert!(
+        api_tokens::find_live_by_id(&world.app.db.reader, Uuid::now_v7(), now_ms())
+            .await
+            .unwrap()
+            .is_none()
+    );
+    // A deactivated owner's token is not live even if its row survived.
+    sqlx::query("UPDATE users SET active = 0 WHERE id = ?")
+        .bind(world.dm.id)
+        .execute(&world.app.db.writer)
+        .await
+        .unwrap();
+    assert!(
+        api_tokens::find_live_by_id(&world.app.db.reader, id, now_ms())
+            .await
+            .unwrap()
+            .is_none()
+    );
+}
+
+async fn scoped_actor(world: &World, id: Uuid) -> loreforge_server::agent::AgentActor {
+    use loreforge_domain::accounts::Role;
+    use loreforge_domain::agents::{AgentScopes, AgentToolSet};
+    loreforge_server::agent::AgentActor {
+        token_id: id,
+        user_id: world.dm.id,
+        role: Role::Dm,
+        tool_set: AgentToolSet::Full,
+        scopes: AgentScopes::read_only(),
+    }
+}
+
+async fn mint_with(world: &World, scopes: Value) -> Uuid {
+    let made = body_json(
+        world
+            .app
+            .post(
+                TOKENS,
+                Some(&world.dm.cookie),
+                json!({"name": "Scribe", "expiresInDays": 30, "toolSet": "full", "scopes": scopes}),
+            )
+            .await,
+    )
+    .await;
+    made["token"]["id"].as_str().unwrap().parse().unwrap()
+}
+
+async fn gate(world: &World, id: Uuid, need: loreforge_domain::agents::AgentScope) -> bool {
+    let actor = scoped_actor(world, id).await;
+    loreforge_server::services::accounts::begin_agent_write(&world.app.state, &actor, need)
+        .await
+        .unwrap()
+        .is_some()
+}
+
+async fn exec(world: &World, sql: &'static str, bind: Uuid) {
+    sqlx::query(sql)
+        .bind(bind)
+        .execute(&world.app.db.writer)
+        .await
+        .unwrap();
+}
+
+#[tokio::test]
+async fn the_agent_write_gate_rechecks_everything_under_the_lock() {
+    use loreforge_domain::agents::AgentScope::{Publish, Write};
+    let world = enabled_world().await;
+    let id = mint_with(&world, json!(["write"])).await;
+    assert!(gate(&world, id, Write).await);
+    // Publish asked of a write-only token, and Write of a read-only one.
+    assert!(!gate(&world, id, Publish).await);
+    let read_only = mint_with(&world, json!([])).await;
+    assert!(!gate(&world, read_only, Write).await);
+    let publisher = mint_with(&world, json!(["publish"])).await;
+    assert!(gate(&world, publisher, Publish).await);
+
+    // The Modules switch off stops a write that was already on its way.
+    assert_eq!(switch(&world, false).await, StatusCode::OK);
+    assert!(!gate(&world, id, Write).await);
+    assert_eq!(switch(&world, true).await, StatusCode::OK);
+    assert!(gate(&world, id, Write).await);
+
+    // Expired.
+    exec(&world, "UPDATE api_tokens SET expires_at = 1 WHERE id = ?", id).await;
+    assert!(!gate(&world, id, Write).await);
+    // Owner demoted (the row survives), then deactivated.
+    exec(
+        &world,
+        "UPDATE users SET role = 'player' WHERE id = ?",
+        world.dm.id,
+    )
+    .await;
+    assert!(!gate(&world, publisher, Write).await);
+    exec(&world, "UPDATE users SET role = 'dm' WHERE id = ?", world.dm.id).await;
+    assert!(gate(&world, publisher, Write).await);
+    exec(&world, "UPDATE users SET active = 0 WHERE id = ?", world.dm.id).await;
+    assert!(!gate(&world, publisher, Write).await);
+    exec(&world, "UPDATE users SET active = 1 WHERE id = ?", world.dm.id).await;
+    // Deleted token row.
+    exec(&world, "DELETE FROM api_tokens WHERE id = ?", publisher).await;
+    assert!(!gate(&world, publisher, Write).await);
+}

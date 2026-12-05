@@ -11,7 +11,7 @@ mod common;
 
 use std::collections::BTreeMap;
 
-use common::canary_mcp::{Sweep, requests};
+use common::canary_mcp::{Sweep, WriteTargets, requests, write_requests};
 use loreforge_domain::accounts::Role;
 use loreforge_domain::visibility::NON_CONTENT_TYPES;
 use loreforge_server::{agent, openapi};
@@ -255,6 +255,7 @@ const NOT_HIDEABLE: &[(&str, &str)] = &[
     ("RevisionSummaryView.id", DM_ONLY_OPERATION),
     ("RevisionSummaryView.title", DM_ONLY_OPERATION),
     ("RevisionSummaryView.author", DM_ONLY_OPERATION),
+    ("RevisionSummaryView.viaTokenName", DM_ONLY_OPERATION),
     ("RevisionSummaryView.createdAt", DM_ONLY_OPERATION),
     ("RevisionSummaryView.updatedAt", DM_ONLY_OPERATION),
     ("RevisionDetailView.id", DM_ONLY_OPERATION),
@@ -262,6 +263,7 @@ const NOT_HIDEABLE: &[(&str, &str)] = &[
     ("RevisionDetailView.summary", DM_ONLY_OPERATION),
     ("RevisionDetailView.tags", DM_ONLY_OPERATION),
     ("RevisionDetailView.author", DM_ONLY_OPERATION),
+    ("RevisionDetailView.viaTokenName", DM_ONLY_OPERATION),
     ("RevisionDetailView.createdAt", DM_ONLY_OPERATION),
     ("RevisionDetailView.updatedAt", DM_ONLY_OPERATION),
     ("DiffLineView.text", DM_ONLY_OPERATION),
@@ -579,18 +581,35 @@ fn every_mcp_tool_argument_and_option_is_swept() {
         universes: vec![one],
         terms: vec!["zq".to_owned()],
         filters: vec!["npc".to_owned()],
+        write: WriteTargets {
+            dm_universe: one,
+            dm_page: one,
+            open_page: one,
+        },
     };
-    let mut arguments: BTreeMap<String, Vec<Value>> = BTreeMap::new();
-    for call in requests(&sweep) {
-        if let (Some(tool), Some(args)) = (&call.tool, call.arguments()) {
-            arguments
-                .entry(tool.clone())
-                .or_default()
-                .push(Value::Object(args.clone()));
+    // Read tools are swept with read tokens; tools that change the wiki are swept by the write
+    // sweep, which runs as a DM token that may write (ADR-146).
+    let mut read_arguments: BTreeMap<String, Vec<Value>> = BTreeMap::new();
+    let mut write_arguments: BTreeMap<String, Vec<Value>> = BTreeMap::new();
+    for (calls, into) in [
+        (requests(&sweep), &mut read_arguments),
+        (write_requests(&sweep), &mut write_arguments),
+    ] {
+        for call in calls {
+            if let (Some(tool), Some(args)) = (&call.tool, call.arguments()) {
+                into.entry(tool.clone())
+                    .or_default()
+                    .push(Value::Object(args.clone()));
+            }
         }
     }
     let mut problems = Vec::new();
     for def in agent::tool_defs() {
+        let arguments = if def.writes() {
+            &write_arguments
+        } else {
+            &read_arguments
+        };
         let Some(calls) = arguments.get(def.name) else {
             problems.push(format!("the sweep never calls {}", def.name));
             continue;

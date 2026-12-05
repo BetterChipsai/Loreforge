@@ -1,12 +1,13 @@
-//! AI agent access (ADR-144): read-only tokens that let an agent read the wiki as its owner, and the
+//! AI agent access (ADR-144, ADR-146): tokens that let an agent read the wiki as its owner (a DM's
+//! can also hold the write and publish scopes), and the
 //! DM's switch that turns the feature on. People manage their own tokens; DMs also see and revoke
 //! everyone's. A secret is shown once, when its token is created.
 
 use axum::extract::State;
 use loreforge_domain::agents::{
-    AGENT_TOKEN_LIFETIMES_DAYS, AdminAgentTokenRecord, AgentAccessView, AgentTokenListView, AgentTokenName,
-    AgentTokenRecord, AgentToolSet, CreatedAgentTokenView, MAX_AGENT_TOKENS_PER_USER, SCOPE_READ,
-    project_agent_access, project_created_agent_token, project_own_agent_tokens,
+    AGENT_TOKEN_LIFETIMES_DAYS, AdminAgentTokenRecord, AgentAccessView, AgentScope, AgentScopes,
+    AgentTokenListView, AgentTokenName, AgentTokenRecord, AgentToolSet, CreatedAgentTokenView,
+    MAX_AGENT_TOKENS_PER_USER, project_agent_access, project_created_agent_token, project_own_agent_tokens,
 };
 use loreforge_domain::views::ErrorEnvelope;
 use serde::Deserialize;
@@ -23,7 +24,7 @@ use crate::clock::{DAY_MS, datetime, now_ms};
 use crate::http::{ApiError, ApiJson, ApiPath, NoContent, Reply};
 use crate::repo::api_tokens::{AdminTokenRow, TokenRow};
 use crate::repo::{api_tokens, modules};
-use crate::services::accounts::{begin_account_write, begin_dm_write};
+use crate::services::accounts::{begin_account_write, begin_account_write_with_role, begin_dm_write};
 
 pub fn router() -> OpenApiRouter<AppState> {
     OpenApiRouter::new()
@@ -41,6 +42,10 @@ pub struct CreateAgentTokenRequest {
     /// How long the token works: 30, 90 or 365 days.
     pub expires_in_days: u32,
     pub tool_set: AgentToolSet,
+    /// What the token may do. Absent means read only. `write` and `publish` are for DMs; `read`
+    /// is always included and `publish` includes `write`.
+    #[serde(default)]
+    pub scopes: Option<Vec<AgentScope>>,
 }
 
 #[derive(Debug, Deserialize, ToSchema)]
@@ -53,8 +58,12 @@ fn forbidden(_: loreforge_domain::accounts::NotPermitted) -> ApiError {
     ApiError::forbidden()
 }
 
-fn scopes_json() -> String {
-    serde_json::to_string(&[SCOPE_READ]).expect("a string array serializes")
+fn scope_refused() -> ApiError {
+    ApiError::invalid_field(
+        "invalid_token_scope",
+        "Only a DM can create a token that writes or publishes.",
+        "scopes",
+    )
 }
 
 #[allow(clippy::too_many_arguments)]
@@ -149,7 +158,7 @@ pub async fn list_agent_tokens(
         .map_err(forbidden)
 }
 
-/// Creates a read-only agent token. The secret is shown only in this response.
+/// Creates an agent token (read only unless `scopes` asks for more, which only a DM may). The secret is shown only in this response.
 #[utoipa::path(
     post, path = "/account/agent-tokens", tag = "agents", operation_id = "createAgentToken",
     security(("session" = [])),
@@ -158,7 +167,7 @@ pub async fn list_agent_tokens(
         (status = 201, description = "The token and its one-time secret.", body = CreatedAgentTokenView),
         (status = 401, description = "Not signed in.", body = ErrorEnvelope),
         (status = 409, description = "Agent access is switched off, or the user already has 20 tokens.", body = ErrorEnvelope),
-        (status = 422, description = "The name or lifetime is invalid.", body = ErrorEnvelope),
+        (status = 422, description = "The name, lifetime or scopes are invalid, or a non-DM asked for write or publish.", body = ErrorEnvelope),
     ),
 )]
 pub async fn create_agent_token(
@@ -176,11 +185,15 @@ pub async fn create_agent_token(
             "expiresInDays",
         ));
     }
+    let scopes = AgentScopes::normalize(request.scopes.as_deref().unwrap_or_default());
+    scopes.permits_role(auth.role).map_err(|_| scope_refused())?;
     let id = Uuid::now_v7();
     let token = Token::generate();
     let now = now_ms();
     let expires_at = now + i64::from(request.expires_in_days) * DAY_MS;
-    let mut tx = begin_account_write(&state, &auth).await?;
+    let (mut tx, live_role) = begin_account_write_with_role(&state, &auth).await?;
+    // The role under the write lock: a DM demoted while this request queued gets no write scope.
+    scopes.permits_role(live_role).map_err(|_| scope_refused())?;
     if !modules::agent_access_enabled(&mut *tx).await? {
         return Err(ApiError::conflict(
             "agent_access_disabled",
@@ -200,7 +213,7 @@ pub async fn create_agent_token(
         auth.user_id,
         name.as_str(),
         &token.hash(),
-        &scopes_json(),
+        &scopes.to_json(),
         request.tool_set.as_str(),
         now,
         expires_at,

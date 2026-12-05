@@ -5,35 +5,33 @@ use axum::extract::State;
 use loreforge_domain::audience::Audience;
 use loreforge_domain::pages::{
     PageImage, PageKind, PageView, RevisionDetailView, RevisionSummaryView, Title, TrashedPageView,
-    UniverseLinkView, parse_summary, project_revision, project_revisions, project_trash, restore_widens,
-    restore_widens_relations, slugify,
+    UniverseLinkView, parse_summary, project_revision, project_revisions, project_trash,
 };
 use loreforge_domain::policy::authorize_content_write;
 use loreforge_domain::richtext::Doc;
-use loreforge_domain::sheets::RelationGate;
 use loreforge_domain::views::ErrorEnvelope;
 use serde::Deserialize;
 use serde_json::Value;
-use sqlx::SqliteConnection;
 use utoipa::ToSchema;
 use utoipa_axum::router::OpenApiRouter;
 use uuid::Uuid;
 
 use crate::api_routes;
 use crate::app::AppState;
-use crate::auth::{AuthSession, RequireDm};
+use crate::auth::RequireDm;
 use crate::clock::datetime;
 use crate::http::json::double_option;
 use crate::http::{ApiError, ApiJson, ApiPath, CurrentViewer, NoContent, Reply};
-use crate::repo::pages::{self, PageWrite};
-use crate::repo::{revisions, tags, users};
+use crate::repo::pages;
+use crate::repo::{revisions, users};
 use crate::services::accounts::begin_dm_write;
+use crate::services::actor::WriteActor;
 use crate::services::content::{
-    TRASH_RETENTION_MS, check_assets, check_maps, check_new_players, check_parent, load_page, load_universe,
-    page_view, parse_sheet, record_revision, refresh_refs, relations_at, resolve_tags, snapshot_of,
-    validate_audience, validate_body, validate_body_audiences,
+    TRASH_RETENTION_MS, load_page, page_view, parse_sheet, relations_at, snapshot_of, validate_body,
 };
 use crate::services::derive;
+use crate::services::pages as services;
+use crate::services::pages::{NewPage, PagePatch, SheetInput};
 
 pub fn router() -> OpenApiRouter<AppState> {
     OpenApiRouter::new()
@@ -120,92 +118,8 @@ pub struct RestoreRevisionRequest {
     pub confirm_widening: bool,
 }
 
-fn version_conflict() -> ApiError {
-    ApiError::conflict(
-        "version_conflict",
-        "Someone else changed this page. Reload it, or overwrite their changes.",
-    )
-}
-
-/// Every image a body uses, hidden or not.
-fn body_images(body: &Doc) -> std::collections::BTreeSet<Uuid> {
-    body.images().into_iter().map(|image| image.asset_id).collect()
-}
-
 fn forbidden(_: loreforge_domain::accounts::NotPermitted) -> ApiError {
     ApiError::forbidden()
-}
-
-/// What decides who sees a page's relations from the other end: its audience and the gates its
-/// sheet puts on them (ADR-023). When it changes, the related pages are derived again at once.
-fn reach(page: &loreforge_domain::pages::PageRecord) -> (Audience, Option<Vec<RelationGate>>) {
-    (
-        page.audience.clone(),
-        page.sheet
-            .as_ref()
-            .map(loreforge_domain::kinds::Sheet::relation_gates),
-    )
-}
-
-/// How a page is saved.
-struct Save<'a> {
-    /// The page's [`reach`] before the changes.
-    before: (Audience, Option<Vec<RelationGate>>),
-    /// The version the change is based on.
-    expected: i64,
-    tag_names: Option<&'a [String]>,
-    force_revision: bool,
-    now: i64,
-}
-
-/// Everything around one DM write: the stored page, merged changes, the write and its side effects
-/// (references, revisions, and every viewer's derived state, ADR-117).
-async fn save(
-    tx: &mut SqliteConnection,
-    auth: &AuthSession,
-    page: &mut loreforge_domain::pages::PageRecord,
-    write: Save<'_>,
-) -> Result<(), ApiError> {
-    let Save {
-        before,
-        expected,
-        tag_names,
-        force_revision,
-        now,
-    } = write;
-    page.version = expected + 1;
-    let written = pages::update(
-        &mut *tx,
-        &PageWrite {
-            id: page.id,
-            universe_id: page.universe_id,
-            kind: page.kind,
-            title: &page.title,
-            slug: &page.slug,
-            summary: page.summary.as_deref(),
-            image: page.image.as_ref(),
-            parent_id: page.parent_id,
-            audience: &page.audience,
-            body: &page.body,
-            sheet: page.sheet.as_ref(),
-            version: page.version,
-            by: auth.user_id,
-            now,
-        },
-        expected,
-    )
-    .await?;
-    if !written {
-        return Err(version_conflict());
-    }
-    if let Some(names) = tag_names {
-        let ids = resolve_tags(&mut *tx, names, now).await?;
-        tags::set_for_page(&mut *tx, page.id, &ids).await?;
-        page.tags = tags::for_page(&mut *tx, page.id).await?;
-    }
-    record_revision(&mut *tx, page, auth.user_id, now, force_revision).await?;
-    refresh_refs(&mut *tx, page).await?;
-    derive::page_written(&mut *tx, page.id, now, reach(page) != before).await
 }
 
 /// Creates a page. It starts DM-only unless an audience is given (INV-6).
@@ -239,68 +153,25 @@ pub async fn create_page(
     let sheet = parse_sheet(kind, request.sheet)?;
 
     let mut tx = begin_dm_write(&state, &auth).await?;
-    let (universe, _) = load_universe(&mut tx, &viewer, request.universe_id)
-        .await?
-        .ok_or_else(|| {
-            ApiError::invalid_field("invalid_universe", "Choose an existing universe.", "universeId")
-        })?;
-    validate_audience(&mut tx, &audience).await?;
-    validate_body_audiences(&mut tx, &body).await?;
-    check_assets(
-        &mut tx,
-        image.iter().map(|image| image.asset_id).collect(),
-        "image",
-    )
-    .await?;
-    check_assets(&mut tx, body_images(&body), "body").await?;
-    if let Some(sheet) = &sheet {
-        check_assets(&mut tx, sheet.images(), "sheet").await?;
-        check_maps(&mut tx, sheet.maps()).await?;
-        check_new_players(
-            &mut tx,
-            &std::collections::BTreeSet::new(),
-            &sheet.player_ids(),
-            "sheet",
-        )
-        .await?;
-    }
-    if let Some(parent) = request.parent_id {
-        check_parent(&mut tx, &viewer, &universe, None, kind, parent).await?;
-    }
-    let id = Uuid::now_v7();
     let now = state.clock.now_ms();
-    let slug = slugify(title.as_str());
-    pages::insert(
+    let id = services::create_page(
         &mut tx,
-        &PageWrite {
-            id,
-            universe_id: universe.id,
+        &WriteActor::session(&auth),
+        now,
+        NewPage {
+            universe_id: request.universe_id,
             kind,
-            title: title.as_str(),
-            slug: &slug,
-            summary: summary.as_deref(),
-            image: image.as_ref(),
+            title,
+            summary,
+            image,
             parent_id: request.parent_id,
-            audience: &audience,
-            body: &body,
-            sheet: sheet.as_ref(),
-            version: 1,
-            by: auth.user_id,
-            now,
+            body,
+            audience,
+            tags: request.tags,
+            sheet,
         },
     )
     .await?;
-    if let Some(names) = &request.tags {
-        let ids = resolve_tags(&mut tx, names, now).await?;
-        tags::set_for_page(&mut tx, id, &ids).await?;
-    }
-    let page = load_page(&mut tx, &viewer, id)
-        .await?
-        .ok_or_else(|| ApiError::internal("page vanished after insert"))?;
-    record_revision(&mut tx, &page, auth.user_id, now, true).await?;
-    refresh_refs(&mut tx, &page).await?;
-    // A new page has no relations and nothing mentions it yet.
-    derive::page_written(&mut tx, id, now, false).await?;
     let view = page_view(&mut tx, &viewer, id).await?;
     tx.commit().await?;
     Ok(Reply::created(view))
@@ -358,78 +229,21 @@ pub async fn update_page(
     let body: Option<Doc> = request.body.as_ref().map(validate_body).transpose()?;
 
     let mut tx = begin_dm_write(&state, &auth).await?;
-    let mut page = load_page(&mut tx, &viewer, id)
-        .await?
-        .ok_or_else(ApiError::not_found)?;
-    if page.version != request.version {
-        return Err(version_conflict());
-    }
-    let before = reach(&page);
-    if let Some(title) = title {
-        page.slug = slugify(title.as_str());
-        page.title = title.into_string();
-    }
-    if let Some(summary) = summary {
-        page.summary = summary;
-    }
-    if let Some(image) = image {
-        check_assets(
-            &mut tx,
-            image.iter().map(|image| image.asset_id).collect(),
-            "image",
-        )
-        .await?;
-        page.image = image;
-    }
-    if let Some(body) = body {
-        validate_body_audiences(&mut tx, &body).await?;
-        check_assets(&mut tx, body_images(&body), "body").await?;
-        page.body = body;
-    }
-    if let Some(audience) = request.audience {
-        validate_audience(&mut tx, &audience).await?;
-        page.audience = audience;
-    }
-    if let Some(value) = request.sheet {
-        let sheet = parse_sheet(page.kind, Some(value))?;
-        let before = page
-            .sheet
-            .as_ref()
-            .map(|sheet| sheet.player_ids())
-            .unwrap_or_default();
-        let after = sheet.as_ref().map(|sheet| sheet.player_ids()).unwrap_or_default();
-        check_new_players(&mut tx, &before, &after, "sheet").await?;
-        if let Some(sheet) = &sheet {
-            check_assets(&mut tx, sheet.images(), "sheet").await?;
-            // Only maps the save adds: a map deleted since must not block saving the rest.
-            let stored = page
-                .sheet
-                .as_ref()
-                .map(loreforge_domain::kinds::Sheet::maps)
-                .unwrap_or_default();
-            check_maps(&mut tx, sheet.maps().difference(&stored).copied().collect()).await?;
-        }
-        page.sheet = sheet;
-    }
-    if let Some(parent) = request.parent_id {
-        if let Some(parent) = parent {
-            let (universe, _) = load_universe(&mut tx, &viewer, page.universe_id)
-                .await?
-                .ok_or_else(ApiError::not_found)?;
-            check_parent(&mut tx, &viewer, &universe, Some(page.id), page.kind, parent).await?;
-        }
-        page.parent_id = parent;
-    }
-    save(
+    services::update_page(
         &mut tx,
-        &auth,
-        &mut page,
-        Save {
-            before,
-            expected: request.version,
-            tag_names: request.tags.as_deref(),
-            force_revision: false,
-            now: state.clock.now_ms(),
+        &WriteActor::session(&auth),
+        state.clock.now_ms(),
+        id,
+        request.version,
+        PagePatch {
+            title,
+            summary,
+            image,
+            body,
+            tags: request.tags,
+            parent_id: request.parent_id,
+            audience: request.audience,
+            sheet: request.sheet.map(SheetInput::Raw),
         },
     )
     .await?;
@@ -457,12 +271,7 @@ pub async fn trash_page(
 ) -> Result<NoContent, ApiError> {
     authorize_content_write(&auth.viewer()).map_err(forbidden)?;
     let mut tx = begin_dm_write(&state, &auth).await?;
-    let now = state.clock.now_ms();
-    if !pages::trash(&mut tx, id, auth.user_id, now).await? {
-        return Err(ApiError::not_found());
-    }
-    // Hidden from everyone now: its rows go, and so do its relations on the pages around it.
-    derive::page_written(&mut tx, id, now, true).await?;
+    services::trash_page(&mut tx, &WriteActor::session(&auth), state.clock.now_ms(), id).await?;
     tx.commit().await?;
     state.derive.wake();
     Ok(NoContent::new())
@@ -525,11 +334,7 @@ pub async fn restore_page(
     let viewer = auth.viewer();
     authorize_content_write(&viewer).map_err(forbidden)?;
     let mut tx = begin_dm_write(&state, &auth).await?;
-    let now = state.clock.now_ms();
-    if !pages::restore(&mut tx, id, auth.user_id, now).await? {
-        return Err(ApiError::not_found());
-    }
-    derive::page_written(&mut tx, id, now, true).await?;
+    services::restore_page(&mut tx, &WriteActor::session(&auth), state.clock.now_ms(), id).await?;
     let view = page_view(&mut tx, &viewer, id).await?;
     tx.commit().await?;
     state.derive.wake();
@@ -656,52 +461,14 @@ pub async fn restore_revision(
     let viewer = auth.viewer();
     authorize_content_write(&viewer).map_err(forbidden)?;
     let mut tx = begin_dm_write(&state, &auth).await?;
-    let mut page = load_page(&mut tx, &viewer, id)
-        .await?
-        .ok_or_else(ApiError::not_found)?;
-    let revision = revisions::find(&mut *tx, id, revision_id)
-        .await?
-        .ok_or_else(ApiError::not_found)?
-        .into_record()?;
-    if page.version != request.version {
-        return Err(version_conflict());
-    }
-    let snapshot = revision.snapshot;
-    let before = reach(&page);
-    if !request.confirm_widening {
-        let current = snapshot_of(&page);
-        // Content, and the relations the sheet's sections and conditions gate (ADR-023).
-        let widens = restore_widens(&current, &snapshot)
-            || restore_widens_relations(id, &current, &snapshot, &relations_at(&mut tx, id).await?);
-        if widens {
-            return Err(ApiError::conflict(
-                "restore_widens",
-                "Restoring this revision would show hidden content to players. Confirm to restore anyway.",
-            ));
-        }
-    }
-    page.slug = slugify(&snapshot.title);
-    page.title = snapshot.title;
-    page.summary = snapshot.summary;
-    page.image = snapshot.image;
-    page.body = snapshot.body;
-    // A kind never changes, so a snapshot's sheet always fits; an M3 snapshot has none.
-    if let Some(sheet) = snapshot.sheet.map(|stored| stored.0)
-        && sheet.kind() == page.kind
-    {
-        page.sheet = Some(sheet);
-    }
-    save(
+    services::restore_revision(
         &mut tx,
-        &auth,
-        &mut page,
-        Save {
-            before,
-            expected: request.version,
-            tag_names: Some(&snapshot.tags),
-            force_revision: true,
-            now: state.clock.now_ms(),
-        },
+        &WriteActor::session(&auth),
+        state.clock.now_ms(),
+        id,
+        revision_id,
+        request.version,
+        request.confirm_widening,
     )
     .await?;
     let view = page_view(&mut tx, &viewer, id).await?;

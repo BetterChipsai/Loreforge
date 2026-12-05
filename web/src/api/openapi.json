@@ -178,7 +178,7 @@
         "tags": [
           "agents"
         ],
-        "summary": "Creates a read-only agent token. The secret is shown only in this response.",
+        "summary": "Creates an agent token (read only unless `scopes` asks for more, which only a DM may). The secret is shown only in this response.",
         "operationId": "createAgentToken",
         "parameters": [
           {
@@ -274,7 +274,7 @@
             }
           },
           "422": {
-            "description": "The name or lifetime is invalid.",
+            "description": "The name, lifetime or scopes are invalid, or a non-DM asked for write or publish.",
             "content": {
               "application/json": {
                 "schema": {
@@ -8791,6 +8791,15 @@
           }
         }
       },
+      "AgentScope": {
+        "type": "string",
+        "description": "What a token may do. `read` is every token's; `write` creates and edits content (always\nstarting DM-only) and `publish` may widen who sees something. Only a DM's token can hold the\nlast two, and the owner's role is checked again on every call.",
+        "enum": [
+          "read",
+          "write",
+          "publish"
+        ]
+      },
       "AgentTokenListView": {
         "type": "object",
         "description": "The viewer's own tokens and whether agent access is switched on.",
@@ -9715,6 +9724,16 @@
           },
           "toolSet": {
             "$ref": "#/components/schemas/AgentToolSet"
+          },
+          "scopes": {
+            "type": [
+              "array",
+              "null"
+            ],
+            "items": {
+              "$ref": "#/components/schemas/AgentScope"
+            },
+            "description": "What the token may do. Absent means read only. `write` and `publish` are for DMs; `read`\nis always included and `publish` includes `write`."
           }
         },
         "additionalProperties": false
@@ -10508,6 +10527,10 @@
               "invite_invalid",
               "invalid_token_name",
               "invalid_token_expiry",
+              "invalid_token_scope",
+              "needs_publish_scope",
+              "unknown_audience_name",
+              "ambiguous_audience_name",
               "agent_access_disabled",
               "agent_token_limit",
               "invalid_title",
@@ -13184,6 +13207,13 @@
               "null"
             ]
           },
+          "viaTokenName": {
+            "type": [
+              "string",
+              "null"
+            ],
+            "description": "The agent token this revision came through, by the name it had then (DMs only; ADR-146)."
+          },
           "title": {
             "type": "string"
           },
@@ -13242,6 +13272,13 @@
               "string",
               "null"
             ]
+          },
+          "viaTokenName": {
+            "type": [
+              "string",
+              "null"
+            ],
+            "description": "The agent token this revision came through, by the name it had then (DMs only; ADR-146)."
           },
           "title": {
             "type": "string"

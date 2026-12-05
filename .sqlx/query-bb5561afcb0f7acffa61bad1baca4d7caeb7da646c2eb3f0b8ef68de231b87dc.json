@@ -1,6 +1,6 @@
 {
   "db_name": "SQLite",
-  "query": "SELECT r.id AS \"id: Uuid\", r.page_id AS \"page_id: Uuid\", r.created_at, r.updated_at,\n                  u.display_name AS \"author?\", r.snapshot\n           FROM page_revisions r LEFT JOIN users u ON u.id = r.author_id\n           WHERE r.page_id = ? AND r.id = ?",
+  "query": "SELECT r.id AS \"id: Uuid\", r.page_id AS \"page_id: Uuid\", r.created_at, r.updated_at,\n                  u.display_name AS \"author?\", r.via_token_name, r.snapshot\n           FROM page_revisions r LEFT JOIN users u ON u.id = r.author_id\n           WHERE r.page_id = ?\n           ORDER BY r.created_at DESC, r.id DESC",
   "describe": {
     "columns": [
       {
@@ -59,8 +59,19 @@
         }
       },
       {
-        "name": "snapshot",
+        "name": "via_token_name",
         "ordinal": 5,
+        "type_info": "Text",
+        "origin": {
+          "Table": {
+            "table": "page_revisions",
+            "name": "via_token_name"
+          }
+        }
+      },
+      {
+        "name": "snapshot",
+        "ordinal": 6,
         "type_info": "Text",
         "origin": {
           "Table": {
@@ -71,7 +82,7 @@
       }
     ],
     "parameters": {
-      "Right": 2
+      "Right": 1
     },
     "nullable": [
       false,
@@ -79,8 +90,9 @@
       false,
       false,
       true,
+      true,
       false
     ]
   },
-  "hash": "40ee7195b4711b2acabfce5626b10eadd9d597625e94c717c6624db5a6f901b3"
+  "hash": "bb5561afcb0f7acffa61bad1baca4d7caeb7da646c2eb3f0b8ef68de231b87dc"
 }

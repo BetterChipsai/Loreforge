@@ -8,6 +8,8 @@ export type AdminAgentToken = components['schemas']['AdminAgentTokenView']
 export type AgentToolSet = components['schemas']['AgentToolSet']
 export type CreatedAgentToken = components['schemas']['CreatedAgentTokenView']
 export type AgentExpiryDays = 30 | 90 | 365
+/** A scope a DM may ask for in addition to `read`, which every token has. */
+export type AgentWriteScope = 'write' | 'publish'
 
 /** The signed-in user's own tokens and the access switch. Account data: no viewer scope in the key. */
 export const agentTokensQuery = queryOptions({
@@ -29,6 +31,7 @@ export const createAgentToken = (body: {
   name: string
   expiresInDays: AgentExpiryDays
   toolSet: AgentToolSet
+  scopes: components['schemas']['AgentScope'][]
 }) => unwrap(fetchClient.POST('/api/v1/account/agent-tokens', { body }))
 
 export const revokeAgentToken = (id: string) =>

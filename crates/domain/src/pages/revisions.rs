@@ -102,6 +102,8 @@ pub struct RevisionRecord {
     pub created_at: OffsetDateTime,
     pub updated_at: OffsetDateTime,
     pub author: Option<String>,
+    /// The name of the agent token the revision was written through, as it was then (ADR-146).
+    pub via_token_name: Option<String>,
     pub snapshot: RevisionSnapshot,
 }
 
@@ -134,6 +136,9 @@ pub struct RevisionSummaryView {
     pub updated_at: OffsetDateTime,
     #[serde(skip_serializing_if = "Option::is_none")]
     pub author: Option<String>,
+    /// The agent token this revision came through, by the name it had then (DMs only; ADR-146).
+    #[serde(skip_serializing_if = "Option::is_none")]
+    pub via_token_name: Option<String>,
     pub title: String,
 }
 
@@ -148,6 +153,9 @@ pub struct RevisionDetailView {
     pub updated_at: OffsetDateTime,
     #[serde(skip_serializing_if = "Option::is_none")]
     pub author: Option<String>,
+    /// The agent token this revision came through, by the name it had then (DMs only; ADR-146).
+    #[serde(skip_serializing_if = "Option::is_none")]
+    pub via_token_name: Option<String>,
     pub title: String,
     #[serde(skip_serializing_if = "Option::is_none")]
     pub summary: Option<String>,
@@ -250,6 +258,60 @@ pub fn restore_widens(current: &RevisionSnapshot, restored: &RevisionSnapshot) -
     })
 }
 
+/// What differs between two versions of a page's content for the players who can see it.
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Default)]
+pub struct SightChange {
+    /// The body or the page image shows a player something different.
+    pub body: bool,
+    /// The sheet's values, or the gates it puts on relations, show a player something different.
+    pub sheet: bool,
+}
+
+/// Whether any player, whoever they are, would read something different in `after` than in
+/// `before`: text, images and sheet values, additions and removals alike. Checked per player named
+/// in either version, plus one named in neither. Reordering visible text counts as a change.
+pub(super) fn sight_change(before: &RevisionSnapshot, after: &RevisionSnapshot) -> SightChange {
+    let mut players: BTreeSet<Uuid> = BTreeSet::from([Uuid::nil()]);
+    for snapshot in [before, after] {
+        for secret in snapshot.body.secret_blocks() {
+            if let Some(ids) = secret.audience.player_ids() {
+                players.extend(ids.iter().copied());
+            }
+        }
+        if let Some(sheet) = snapshot.sheet() {
+            players.extend(sheet.player_ids());
+        }
+    }
+    let body_units = |snapshot: &RevisionSnapshot, player: &Viewer| {
+        let body = richtext::project(&snapshot.body, player, &Audience::AllPlayers, &AllVisible);
+        let mut units = extract_text_units(&body);
+        units.extend(image_units(&body, snapshot.image.as_ref()));
+        units
+    };
+    let sheet_units = |snapshot: &RevisionSnapshot, player: &Viewer| {
+        snapshot
+            .sheet()
+            .map(|sheet| sheet.visible_units(player, &Audience::AllPlayers, &AllVisible))
+            .unwrap_or_default()
+    };
+    let gates = |snapshot: &RevisionSnapshot| {
+        snapshot
+            .sheet()
+            .map(|sheet| format!("{:?}", sheet.relation_gates()))
+            .unwrap_or_default()
+    };
+    let mut change = SightChange {
+        body: false,
+        sheet: gates(before) != gates(after),
+    };
+    for id in players {
+        let player = Viewer::new(id, Role::Player);
+        change.body |= body_units(before, &player) != body_units(after, &player);
+        change.sheet |= sheet_units(before, &player) != sheet_units(after, &player);
+    }
+    change
+}
+
 fn extend_players(players: &mut BTreeSet<Uuid>, audience: &Audience) {
     if let Some(ids) = audience.player_ids() {
         players.extend(ids.iter().copied());
@@ -333,6 +395,7 @@ pub fn project_revisions(
                 created_at: revision.created_at,
                 updated_at: revision.updated_at,
                 author: revision.author.clone(),
+                via_token_name: revision.via_token_name.clone(),
                 title: revision.snapshot.title.clone(),
             })
             .collect(),
@@ -356,6 +419,7 @@ pub fn project_revision(
         created_at: revision.created_at,
         updated_at: revision.updated_at,
         author: revision.author.clone(),
+        via_token_name: revision.via_token_name.clone(),
         title: snapshot.title.clone(),
         summary: snapshot.summary.clone(),
         body: snapshot.body.clone(),

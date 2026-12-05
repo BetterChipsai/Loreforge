@@ -109,11 +109,13 @@ pub struct Fixture {
     pub agent_tokens: AgentTokens,
 }
 
-/// Full-set agent tokens, minted through `POST /api/v1/account/agent-tokens`.
+/// Full-set agent tokens (read-only, except `dm_write`), minted through `POST /api/v1/account/agent-tokens`.
 pub struct AgentTokens {
     pub dm: String,
     pub a: String,
     pub b: String,
+    /// The DM's token with the write scope (never publish); only the write sweep uses it.
+    pub dm_write: String,
 }
 
 impl AgentTokens {
@@ -760,17 +762,39 @@ impl Fixture {
             .await;
         assert_eq!(enabled.status(), StatusCode::OK);
         let mut minted = Vec::new();
-        for (cookie, name, entitled) in [
-            (&world.dm.cookie, sentinel("agenttokendm"), &[][..]),
-            (&world.a.cookie, sentinel("agenttokena"), &[PlayerA][..]),
-            (&world.b.cookie, sentinel("agenttokenb"), &[PlayerB][..]),
+        for (cookie, name, entitled, scopes) in [
+            (
+                &world.dm.cookie,
+                sentinel("agenttokendm"),
+                &[][..],
+                json!(["read"]),
+            ),
+            (
+                &world.a.cookie,
+                sentinel("agenttokena"),
+                &[PlayerA][..],
+                json!(["read"]),
+            ),
+            (
+                &world.b.cookie,
+                sentinel("agenttokenb"),
+                &[PlayerB][..],
+                json!(["read"]),
+            ),
+            // The token the write sweep runs as: its name lands in revisions (DM-only).
+            (
+                &world.dm.cookie,
+                sentinel("agenttokendmwrite"),
+                &[][..],
+                json!(["read", "write"]),
+            ),
         ] {
             let created = world
                 .app
                 .post(
                     "/api/v1/account/agent-tokens",
                     Some(cookie),
-                    json!({"name": hide(name, entitled), "expiresInDays": 30, "toolSet": "full"}),
+                    json!({"name": hide(name, entitled), "expiresInDays": 30, "toolSet": "full", "scopes": scopes}),
                 )
                 .await;
             assert_eq!(created.status(), StatusCode::CREATED);
@@ -779,7 +803,7 @@ impl Fixture {
             minted.push(secret.clone());
             hide(secret, &[]);
         }
-        let [dm_token, a_token, b_token]: [String; 3] = minted.try_into().unwrap();
+        let [dm_token, a_token, b_token, dm_write_token]: [String; 4] = minted.try_into().unwrap();
 
         // Hidden ids must not appear either.
         for (id, entitled) in [
@@ -884,6 +908,7 @@ impl Fixture {
                 dm: dm_token,
                 a: a_token,
                 b: b_token,
+                dm_write: dm_write_token,
             },
         }
     }

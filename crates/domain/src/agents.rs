@@ -1,13 +1,16 @@
-//! AI agent access (ADR-144): read-only tokens that let an agent read the wiki as its owner, and
+//! AI agent access (ADR-144, ADR-146): tokens that let an agent read the wiki as its owner (and, for
+//! a DM's token with the `write` scope, edit it), and
 //! the views that list them. Token lists are account data, never world content: a person sees
 //! only their own tokens, and DMs see everyone's in the admin view. The secret itself is returned
 //! once, when the token is created, and is never part of a list.
+
+use std::collections::BTreeSet;
 
 use serde::{Deserialize, Serialize};
 use time::OffsetDateTime;
 use uuid::Uuid;
 
-use crate::accounts::NotPermitted;
+use crate::accounts::{NotPermitted, Role};
 use crate::viewer::Viewer;
 use crate::visibility::Projected;
 
@@ -17,8 +20,102 @@ pub const MAX_AGENT_TOKENS_PER_USER: usize = 20;
 /// The lifetimes a new token may have, in days.
 pub const AGENT_TOKEN_LIFETIMES_DAYS: [u32; 3] = [30, 90, 365];
 
-/// The only scope that exists for now.
+/// Scope names as stored in `api_tokens.scopes` (a sorted JSON array).
 pub const SCOPE_READ: &str = "read";
+pub const SCOPE_WRITE: &str = "write";
+pub const SCOPE_PUBLISH: &str = "publish";
+
+/// What a token may do. `read` is every token's; `write` creates and edits content (always
+/// starting DM-only) and `publish` may widen who sees something. Only a DM's token can hold the
+/// last two, and the owner's role is checked again on every call.
+#[derive(Debug, Clone, Copy, PartialEq, Eq, PartialOrd, Ord, Hash, Serialize, Deserialize)]
+#[cfg_attr(feature = "openapi", derive(utoipa::ToSchema))]
+#[serde(rename_all = "camelCase")]
+pub enum AgentScope {
+    Read,
+    Write,
+    Publish,
+}
+
+impl AgentScope {
+    pub const fn as_str(self) -> &'static str {
+        match self {
+            Self::Read => SCOPE_READ,
+            Self::Write => SCOPE_WRITE,
+            Self::Publish => SCOPE_PUBLISH,
+        }
+    }
+
+    pub fn parse(value: &str) -> Option<Self> {
+        match value {
+            SCOPE_READ => Some(Self::Read),
+            SCOPE_WRITE => Some(Self::Write),
+            SCOPE_PUBLISH => Some(Self::Publish),
+            _ => None,
+        }
+    }
+}
+
+/// A scope that only DMs may hold was asked for by (or held for) someone who is not a DM.
+#[derive(Debug, Clone, Copy, PartialEq, Eq, thiserror::Error)]
+#[error("only a DM can hold the write or publish scope")]
+pub struct ScopeRoleError;
+
+/// A token's scopes. Always contains `read`, and `publish` implies `write`.
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub struct AgentScopes(BTreeSet<AgentScope>);
+
+impl AgentScopes {
+    pub fn read_only() -> Self {
+        Self(BTreeSet::from([AgentScope::Read]))
+    }
+
+    /// The scopes a request asks for, completed: `read` is added, `publish` adds `write`.
+    pub fn normalize(requested: &[AgentScope]) -> Self {
+        let mut set: BTreeSet<AgentScope> = requested.iter().copied().collect();
+        set.insert(AgentScope::Read);
+        if set.contains(&AgentScope::Publish) {
+            set.insert(AgentScope::Write);
+        }
+        Self(set)
+    }
+
+    /// Reads the stored JSON array. Fails closed: unknown names are ignored and anything that is
+    /// not a JSON array of strings means read-only. It never grants more than the row says.
+    pub fn from_stored(json: &str) -> Self {
+        match serde_json::from_str::<Vec<String>>(json) {
+            Ok(names) => {
+                let scopes: Vec<AgentScope> =
+                    names.iter().filter_map(|name| AgentScope::parse(name)).collect();
+                Self::normalize(&scopes)
+            }
+            Err(_) => Self::read_only(),
+        }
+    }
+
+    /// The sorted JSON array stored in the database.
+    pub fn to_json(&self) -> String {
+        let names: Vec<&str> = self.0.iter().map(|scope| scope.as_str()).collect();
+        serde_json::to_string(&names).expect("a string array serializes")
+    }
+
+    pub fn has(&self, scope: AgentScope) -> bool {
+        self.0.contains(&scope)
+    }
+
+    pub fn iter(&self) -> impl Iterator<Item = AgentScope> + '_ {
+        self.0.iter().copied()
+    }
+
+    /// `write` and `publish` belong to DMs only.
+    pub fn permits_role(&self, role: Role) -> Result<(), ScopeRoleError> {
+        if role != Role::Dm && (self.has(AgentScope::Write) || self.has(AgentScope::Publish)) {
+            Err(ScopeRoleError)
+        } else {
+            Ok(())
+        }
+    }
+}
 
 /// Which tools a token's agent is offered.
 #[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize, Deserialize)]
@@ -316,5 +413,46 @@ mod tests {
         let json = serde_json::to_value(view.get()).unwrap();
         assert_eq!(json["tokens"][0]["toolSet"], "full");
         assert_eq!(json["tokens"][0]["owner"]["displayName"], "Mira");
+    }
+}
+
+#[cfg(test)]
+mod scope_tests {
+    use super::*;
+
+    #[test]
+    fn normalize_adds_read_and_write_for_publish() {
+        let scopes = AgentScopes::normalize(&[AgentScope::Publish]);
+        assert_eq!(scopes.to_json(), r#"["read","write","publish"]"#);
+        assert_eq!(AgentScopes::normalize(&[]).to_json(), r#"["read"]"#);
+        let twice = AgentScopes::normalize(&[AgentScope::Write, AgentScope::Write]);
+        assert_eq!(twice.to_json(), r#"["read","write"]"#);
+    }
+
+    #[test]
+    fn stored_scopes_fail_closed() {
+        assert_eq!(AgentScopes::from_stored("not json"), AgentScopes::read_only());
+        assert_eq!(
+            AgentScopes::from_stored(r#"{"write":true}"#),
+            AgentScopes::read_only()
+        );
+        assert_eq!(
+            AgentScopes::from_stored(r#"["admin","root"]"#),
+            AgentScopes::read_only()
+        );
+        assert!(AgentScopes::from_stored(r#"["write","admin"]"#).has(AgentScope::Write));
+        assert!(!AgentScopes::from_stored(r#"["write"]"#).has(AgentScope::Publish));
+        assert_eq!(
+            AgentScopes::from_stored(r#"["publish"]"#).to_json(),
+            r#"["read","write","publish"]"#
+        );
+    }
+
+    #[test]
+    fn only_dms_hold_write_scopes() {
+        let write = AgentScopes::normalize(&[AgentScope::Write]);
+        assert!(write.permits_role(Role::Dm).is_ok());
+        assert_eq!(write.permits_role(Role::Player), Err(ScopeRoleError));
+        assert!(AgentScopes::read_only().permits_role(Role::Player).is_ok());
     }
 }

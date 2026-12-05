@@ -31,7 +31,7 @@ export interface paths {
         /** The signed-in user's own agent tokens, and whether agent access is switched on. */
         get: operations["listAgentTokens"];
         put?: never;
-        /** Creates a read-only agent token. The secret is shown only in this response. */
+        /** Creates an agent token (read only unless `scopes` asks for more, which only a DM may). The secret is shown only in this response. */
         post: operations["createAgentToken"];
         delete?: never;
         options?: never;
@@ -1556,6 +1556,13 @@ export interface components {
             enabled: boolean;
             tokens: components["schemas"]["AdminAgentTokenView"][];
         };
+        /**
+         * @description What a token may do. `read` is every token's; `write` creates and edits content (always
+         *     starting DM-only) and `publish` may widen who sees something. Only a DM's token can hold the
+         *     last two, and the owner's role is checked again on every call.
+         * @enum {string}
+         */
+        AgentScope: "read" | "write" | "publish";
         /** @description The viewer's own tokens and whether agent access is switched on. */
         AgentTokenListView: {
             enabled: boolean;
@@ -1875,6 +1882,11 @@ export interface components {
              */
             expiresInDays: number;
             toolSet: components["schemas"]["AgentToolSet"];
+            /**
+             * @description What the token may do. Absent means read only. `write` and `publish` are for DMs; `read`
+             *     is always included and `publish` includes `write`.
+             */
+            scopes?: components["schemas"]["AgentScope"][] | null;
         };
         CreateAreaRequest: {
             /** @description Base-image pixels, origin top-left; the whole shape lies on the base image. */
@@ -2074,7 +2086,7 @@ export interface components {
              * @description Stable machine-readable code, e.g. `not_found`. Clients localize by code.
              * @enum {string}
              */
-            code: "not_found" | "method_not_allowed" | "unauthenticated" | "forbidden" | "csrf_rejected" | "invalid_credentials" | "rate_limited" | "busy" | "internal" | "unavailable" | "unsupported_media_type" | "invalid_json" | "invalid_body" | "payload_too_large" | "invalid_username" | "invalid_display_name" | "invalid_password" | "invalid_setup_token" | "already_set_up" | "username_taken" | "wrong_password" | "last_dm" | "user_inactive" | "reset_invalid" | "invite_invalid" | "invalid_token_name" | "invalid_token_expiry" | "agent_access_disabled" | "agent_token_limit" | "invalid_title" | "invalid_summary" | "invalid_tag" | "invalid_universe_name" | "rich_text_invalid" | "rich_text_unsafe_link" | "rich_text_too_large" | "version_conflict" | "invalid_parent" | "invalid_universe" | "invalid_home_page" | "unknown_player" | "universe_not_empty" | "restore_widens" | "tag_exists" | "invalid_query" | "invalid_sheet" | "invalid_text" | "invalid_number" | "unknown_option" | "invalid_list" | "invalid_date" | "invalid_relation_page" | "relation_to_self" | "relation_source_kind" | "relation_target_kind" | "relation_target_rule" | "relation_cardinality" | "relation_exists" | "invalid_relation_label" | "invalid_descriptor" | "invalid_attitude" | "invalid_note" | "invalid_image" | "unknown_asset" | "invalid_upload" | "upload_too_large" | "unsupported_image" | "image_too_large" | "image_needs_too_much_memory" | "invalid_map_name" | "invalid_pin_label" | "invalid_base_label" | "invalid_position" | "invalid_opacity" | "invalid_scale" | "invalid_view" | "invalid_shape" | "invalid_depicts" | "invalid_floor" | "invalid_group" | "invalid_link" | "invalid_order" | "invalid_pin_selection" | "invalid_area_selection" | "map_has_no_image" | "unknown_map" | "map_image_too_large" | "map_image_interrupted" | "download_in_progress" | "update_checks_off" | "update_unverified" | "update_not_supported" | "update_in_progress" | "update_stale" | "update_restart_needed" | "update_needs_image" | "update_no_space" | "view_as_not_allowed" | "view_as_invalid" | "view_as_read_only";
+            code: "not_found" | "method_not_allowed" | "unauthenticated" | "forbidden" | "csrf_rejected" | "invalid_credentials" | "rate_limited" | "busy" | "internal" | "unavailable" | "unsupported_media_type" | "invalid_json" | "invalid_body" | "payload_too_large" | "invalid_username" | "invalid_display_name" | "invalid_password" | "invalid_setup_token" | "already_set_up" | "username_taken" | "wrong_password" | "last_dm" | "user_inactive" | "reset_invalid" | "invite_invalid" | "invalid_token_name" | "invalid_token_expiry" | "invalid_token_scope" | "needs_publish_scope" | "unknown_audience_name" | "ambiguous_audience_name" | "agent_access_disabled" | "agent_token_limit" | "invalid_title" | "invalid_summary" | "invalid_tag" | "invalid_universe_name" | "rich_text_invalid" | "rich_text_unsafe_link" | "rich_text_too_large" | "version_conflict" | "invalid_parent" | "invalid_universe" | "invalid_home_page" | "unknown_player" | "universe_not_empty" | "restore_widens" | "tag_exists" | "invalid_query" | "invalid_sheet" | "invalid_text" | "invalid_number" | "unknown_option" | "invalid_list" | "invalid_date" | "invalid_relation_page" | "relation_to_self" | "relation_source_kind" | "relation_target_kind" | "relation_target_rule" | "relation_cardinality" | "relation_exists" | "invalid_relation_label" | "invalid_descriptor" | "invalid_attitude" | "invalid_note" | "invalid_image" | "unknown_asset" | "invalid_upload" | "upload_too_large" | "unsupported_image" | "image_too_large" | "image_needs_too_much_memory" | "invalid_map_name" | "invalid_pin_label" | "invalid_base_label" | "invalid_position" | "invalid_opacity" | "invalid_scale" | "invalid_view" | "invalid_shape" | "invalid_depicts" | "invalid_floor" | "invalid_group" | "invalid_link" | "invalid_order" | "invalid_pin_selection" | "invalid_area_selection" | "map_has_no_image" | "unknown_map" | "map_image_too_large" | "map_image_interrupted" | "download_in_progress" | "update_checks_off" | "update_unverified" | "update_not_supported" | "update_in_progress" | "update_stale" | "update_restart_needed" | "update_needs_image" | "update_no_space" | "view_as_not_allowed" | "view_as_invalid" | "view_as_read_only";
             /** @description Short English description. Never contains internals. */
             message: string;
             /** @description For validation errors: the request field at fault (camelCase). */
@@ -3264,6 +3276,8 @@ export interface components {
             /** Format: date-time */
             updatedAt: string;
             author?: string | null;
+            /** @description The agent token this revision came through, by the name it had then (DMs only; ADR-146). */
+            viaTokenName?: string | null;
             title: string;
             summary?: string | null;
             body: components["schemas"]["RichTextDoc"];
@@ -3287,6 +3301,8 @@ export interface components {
              */
             updatedAt: string;
             author?: string | null;
+            /** @description The agent token this revision came through, by the name it had then (DMs only; ADR-146). */
+            viaTokenName?: string | null;
             title: string;
         };
         /** @description A TipTap/ProseMirror JSON document restricted to the rich-text allowlist (SPEC §5.2). */
@@ -4104,7 +4120,7 @@ export interface operations {
                     "application/json": components["schemas"]["ErrorEnvelope"];
                 };
             };
-            /** @description The name or lifetime is invalid. */
+            /** @description The name, lifetime or scopes are invalid, or a non-DM asked for write or publish. */
             422: {
                 headers: {
                     [name: string]: unknown;
