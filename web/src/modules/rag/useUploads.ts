@@ -94,7 +94,7 @@ export function useUploads(maxUploadMb: number): Uploads {
       update(key, { state: 'uploading', loaded: 0, total: file.size })
       try {
         const job = await upload.done
-        update(key, { state: 'reading', jobId: job.id })
+        update(key, { state: 'reading', jobId: job.id, loaded: file.size })
         void queryClient.invalidateQueries({ queryKey: ragKeys.jobs(scope) })
         void queryClient.invalidateQueries({ queryKey: ragKeys.status(scope) })
       } catch (error) {
