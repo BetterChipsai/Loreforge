@@ -21,7 +21,8 @@ vi.mock('./api/fetch', () => ({ ragFetch: { GET: vi.fn(), POST: vi.fn(), DELETE:
 
 const BOX = 'flex flex-col gap-1 rounded-sm border border-line-strong px-3 py-2'
 const HEADING = 'flex items-center gap-1.5 text-sm font-medium'
-const ICON = 'lucide lucide-search-x size-4 shrink-0 text-muted'
+/** The icon's own classes; the library adds its `lucide…` ones, `lucide-search-x` for this icon. */
+const ICON = ['size-4', 'shrink-0', 'text-muted']
 
 /** Checks a box by its heading; gives back the heading's markup and the box's second child. */
 function box(heading: HTMLElement) {
@@ -30,7 +31,8 @@ function box(heading: HTMLElement) {
   expect(heading.childNodes).toHaveLength(2)
   const icon = heading.firstElementChild!
   expect(icon.tagName).toBe('svg')
-  expect(icon.getAttribute('class')).toBe(ICON)
+  expect(icon).toHaveClass('lucide-search-x')
+  expect([...icon.classList].filter((name) => !name.startsWith('lucide'))).toEqual(ICON)
   expect(icon).toHaveAttribute('aria-hidden', 'true')
   expect(heading.lastChild?.textContent).toBe('Not in your library')
   const frame = heading.parentElement!

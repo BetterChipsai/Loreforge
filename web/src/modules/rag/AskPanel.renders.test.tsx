@@ -1,7 +1,9 @@
 /**
  * How often the transcript's entries render. A long conversation holds hundreds of elements and a
  * page dialog per citation, so typing a question or counting the seconds of a wait must not render
- * them again. What they show is pinned in AskPanel.char.test.tsx.
+ * them again: those counts are exact. Where the entries are given something new (a wait begins or
+ * ends, the page hands over another handler) the counts are ceilings, so rendering less stays free.
+ * What the entries show is pinned in AskPanel.char.test.tsx.
  */
 import '@/i18n'
 import './i18n'
@@ -76,6 +78,13 @@ function open(onViewEntry: (id: string) => void = vi.fn()) {
   return { ...view, box: screen.getByRole('textbox') }
 }
 
+/** A step may cost fewer renders than it does today, never more. */
+function atMost(limit: Partial<typeof renders>) {
+  for (const [what, most] of Object.entries(limit)) {
+    expect(renders[what as keyof typeof renders], what).toBeLessThanOrEqual(most)
+  }
+}
+
 describe('rendering the transcript', () => {
   beforeEach(() => {
     sessionStorage.clear()
@@ -88,7 +97,11 @@ describe('rendering the transcript', () => {
 
   it('renders each entry once when the conversation opens', () => {
     open()
-    expect(renders).toEqual({ roll: 1, suggestion: 2, dialog: 3 })
+    // Each is on screen, so each rendered at least once.
+    expect(screen.getAllByRole('region', { name: 'Roll on Road Encounters' })).toHaveLength(1)
+    expect(screen.getAllByRole('button', { name: 'View entry' })).toHaveLength(2)
+    expect(screen.getAllByRole('button', { name: /^Example Bestiary p\./ })).toHaveLength(3)
+    atMost({ roll: 1, suggestion: 2, dialog: 3 })
   })
 
   it('renders no entry again while a question is typed', () => {
@@ -108,13 +121,10 @@ describe('rendering the transcript', () => {
     fireEvent.change(box, { target: { value: 'A slow question' } })
     const opened = { ...renders }
     fireEvent.keyDown(box, { key: 'Enter' })
-    // Waiting holds the roll card's buttons: the cards render once more, the citations don't.
+    // Waiting holds the roll card's buttons: the cards may render once more, the citations don't.
     const waiting = { ...renders }
-    expect(waiting).toEqual({
-      roll: opened.roll + 1,
-      suggestion: opened.suggestion + 2,
-      dialog: opened.dialog,
-    })
+    atMost({ roll: opened.roll + 1, suggestion: opened.suggestion + 2 })
+    expect(waiting.dialog).toBe(opened.dialog)
     expect(screen.getByRole('button', { name: 'Roll again' })).toBeDisabled()
 
     await act(() => vi.advanceTimersByTimeAsync(5_000))
@@ -128,11 +138,8 @@ describe('rendering the transcript', () => {
     const opened = { ...renders }
     rerender(<AskPanel ready onViewEntry={second} />)
     // The new handler reaches the suggestions; an answer's text and sources are what they were.
-    expect(renders).toEqual({
-      roll: opened.roll + 1,
-      suggestion: opened.suggestion + 2,
-      dialog: opened.dialog,
-    })
+    atMost({ roll: opened.roll + 1, suggestion: opened.suggestion + 2 })
+    expect(renders.dialog).toBe(opened.dialog)
     fireEvent.click(screen.getAllByRole('button', { name: 'View entry' })[0]!)
     expect(second).toHaveBeenCalledExactlyOnceWith('example-bestiary-a34e3167-creature-ash-wyrmling-p12')
   })
@@ -149,11 +156,9 @@ describe('rendering the transcript', () => {
       await Promise.resolve()
     })
     expect(await screen.findAllByRole('button', { name: /^Example Bestiary p\./ })).toHaveLength(6)
-    // The wait is over (the cards free their buttons), and the new answer brings its three citations.
-    expect(renders).toEqual({
-      roll: waiting.roll + 1,
-      suggestion: waiting.suggestion + 2,
-      dialog: waiting.dialog + 3,
-    })
+    expect(screen.getByRole('button', { name: 'Roll again' })).toBeEnabled()
+    // The wait is over (the cards free their buttons), and the new answer brings its three
+    // citations: with one render each, none is left for the three already there.
+    atMost({ roll: waiting.roll + 1, suggestion: waiting.suggestion + 2, dialog: waiting.dialog + 3 })
   })
 })
