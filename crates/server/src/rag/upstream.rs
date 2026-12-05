@@ -32,7 +32,9 @@ pub const MAX_STRING: usize = 64 * 1024;
 pub const MAX_ITEMS: usize = 2000;
 
 /// A list in an answer: at most `N` items are kept, the rest are read over and dropped. `null`
-/// reads as an empty list.
+/// reads as an empty list (`visit_none`: serde_json reports `null` to `deserialize_option` that
+/// way, so this type and `Counts` are only ever read straight from serde_json, never through a
+/// buffered `Value` or `Content`, which would report a unit).
 #[derive(Debug)]
 pub struct List<T, const N: usize = MAX_ITEMS>(Vec<T>);
 

@@ -210,6 +210,8 @@ class Uploads:
                             raise invalid("The file is not a PDF.")
                     buf += chunk
                     if len(buf) >= _WRITE_CHUNK:
+                        # handed over without a copy: the write is awaited before the
+                        # buffer is cleared, and nothing else holds it meanwhile
                         with _disk_full_is_507(name):
                             await run_in_threadpool(fh.write, buf)
                         buf.clear()
