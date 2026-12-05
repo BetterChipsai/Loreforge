@@ -33,7 +33,10 @@ export function MobileNav() {
               </Button>
             </Dialog.Close>
           </div>
-          <SidebarNav onNavigate={() => setOpen(false)} />
+          {/* The nav can be taller than a phone screen, so the drawer body scrolls. */}
+          <div className="min-h-0 flex-1 overflow-y-auto">
+            <SidebarNav onNavigate={() => setOpen(false)} />
+          </div>
         </Dialog.Content>
       </Dialog.Portal>
     </Dialog.Root>

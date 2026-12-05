@@ -1,7 +1,17 @@
 import { RagNavLink } from '@rag-module'
 import { useQuery } from '@tanstack/react-query'
 import { Link } from '@tanstack/react-router'
-import { DatabaseBackup, House, Library, Map as MapIcon, Settings, Tag, Trash2, Users } from 'lucide-react'
+import {
+  Blocks,
+  DatabaseBackup,
+  House,
+  Library,
+  Map as MapIcon,
+  Settings,
+  Tag,
+  Trash2,
+  Users,
+} from 'lucide-react'
 import { type ReactNode, useId } from 'react'
 import { useTranslation } from 'react-i18next'
 
@@ -168,6 +178,10 @@ export function SidebarNav({ onNavigate }: { onNavigate?: () => void }) {
           <Link to="/admin/settings" className={linkClass} onClick={onNavigate}>
             <Settings aria-hidden />
             {t('nav.settings')}
+          </Link>
+          <Link to="/admin/modules" className={linkClass} onClick={onNavigate}>
+            <Blocks aria-hidden />
+            {t('nav.modules')}
           </Link>
           <UpdatesNavLink onNavigate={onNavigate} />
         </section>

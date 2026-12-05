@@ -1,0 +1,1875 @@
+//! The MCP endpoint (ADR-144): who may reach it, what the read tools answer, and that an agent
+//! never sees more than its token's owner does.
+
+#![allow(clippy::unwrap_used)]
+
+mod common;
+
+use std::num::NonZeroU32;
+
+use axum::body::Body;
+use axum::http::{Method, Request, StatusCode};
+use common::mcp::*;
+use common::{World, body_json, dm_only, doc, everyone, header, mention, only, paragraph, secret};
+use governor::Quota;
+use loreforge_server::auth::limits::RateLimitConfig;
+use loreforge_server::clock::now_ms;
+use serde_json::{Value, json};
+use uuid::Uuid;
+
+const SECRET_FOR_A: &str = "zqsecretforazq";
+const DM_NOTE: &str = "zqdmnotezq";
+const HIDDEN_TITLE: &str = "zqhiddentitlezq";
+const OPEN_TEXT: &str = "zqopentextzq";
+
+struct Content {
+    universe: Uuid,
+    open: Uuid,
+    hidden: Uuid,
+}
+
+/// An open page with a secret for player A, a DM-only note and a mention of a DM-only page.
+async fn content(w: &McpWorld) -> Content {
+    let world = &w.world;
+    let universe = world.universe("Faerun", everyone()).await;
+    let hidden = world
+        .page(
+            universe,
+            HIDDEN_TITLE,
+            dm_only(),
+            doc(vec![paragraph("nothing")]),
+            None,
+        )
+        .await;
+    let open = world
+        .page(
+            universe,
+            "Open Keep",
+            everyone(),
+            doc(vec![
+                paragraph(OPEN_TEXT),
+                secret(only(&[world.a.id]), SECRET_FOR_A),
+                secret(dm_only(), DM_NOTE),
+                mention(hidden, "Vault Label"),
+            ]),
+            None,
+        )
+        .await;
+    Content {
+        universe,
+        open,
+        hidden,
+    }
+}
+
+async fn expire(world: &World, user: Uuid) {
+    sqlx::query("UPDATE api_tokens SET expires_at = ? WHERE user_id = ?")
+        .bind(now_ms() - 1)
+        .bind(user)
+        .execute(&world.app.db.writer)
+        .await
+        .unwrap();
+}
+
+async fn last_used(world: &World, user: Uuid) -> Option<i64> {
+    sqlx::query_scalar("SELECT last_used_at FROM api_tokens WHERE user_id = ?")
+        .bind(user)
+        .fetch_one(&world.app.db.reader)
+        .await
+        .unwrap()
+}
+
+// ---- who may reach it ------------------------------------------------------------------------
+
+#[tokio::test]
+async fn the_endpoint_does_not_exist_while_agent_access_is_off() {
+    let w = McpWorld::new().await;
+    let off = w
+        .app()
+        .call(
+            Method::PUT,
+            "/api/v1/admin/agent-access",
+            Some(&w.world.dm.cookie),
+            Some(json!({"enabled": false})),
+        )
+        .await;
+    assert_eq!(off.status(), StatusCode::OK);
+    for token in [Some(w.dm.as_str()), None] {
+        let response = w
+            .app()
+            .send(request(token, &rpc_body("tools/list", json!({}))))
+            .await;
+        assert_eq!(response.status(), StatusCode::NOT_FOUND);
+        assert_eq!(body_json(response).await["error"]["code"], "not_found");
+    }
+}
+
+#[tokio::test]
+async fn every_failed_sign_in_gets_the_same_401() {
+    let w = McpWorld::new().await;
+    let body = rpc_body("tools/list", json!({}));
+    let unknown = format!("lf_{}", "a".repeat(43));
+    let expired = common::mcp::mint(w.app(), &w.world.b, "full").await;
+    sqlx::query("UPDATE api_tokens SET expires_at = ? WHERE hex(token_hash) = ?")
+        .bind(now_ms() - 1)
+        .bind({
+            use sha2::{Digest, Sha256};
+            let hash = Sha256::digest(expired.strip_prefix("lf_").unwrap().as_bytes());
+            hash.iter().map(|b| format!("{b:02X}")).collect::<String>()
+        })
+        .execute(&w.app().db.writer)
+        .await
+        .unwrap();
+    let deactivated = common::mcp::mint(w.app(), &w.world.a, "full").await;
+    // Deactivating removes every token of the account.
+    let response = w
+        .app()
+        .call(
+            Method::POST,
+            &format!("/api/v1/users/{}/deactivate", w.world.a.id),
+            Some(&w.world.dm.cookie),
+            None,
+        )
+        .await;
+    assert!(response.status().is_success());
+
+    let mut cases: Vec<(&str, Request<Body>)> = vec![
+        ("none", request(None, &body)),
+        ("malformed", request(Some("not-a-token"), &body)),
+        ("unknown", request(Some(&unknown), &body)),
+        ("expired", request(Some(&expired), &body)),
+        ("deactivated", request(Some(&deactivated), &body)),
+        (
+            "session cookie only",
+            Request::post("/mcp")
+                .header("host", HOST)
+                .header("content-type", "application/json")
+                .header("accept", "application/json, text/event-stream")
+                .header("cookie", &w.world.dm.cookie)
+                .body(Body::from(serde_json::to_vec(&body).unwrap()))
+                .unwrap(),
+        ),
+        (
+            "a session token as bearer",
+            request(Some(w.world.dm.cookie.split('=').nth(1).unwrap()), &body),
+        ),
+    ];
+    let mut basic = request(None, &body);
+    basic
+        .headers_mut()
+        .insert("authorization", format!("Basic {}", w.dm).parse().unwrap());
+    cases.push(("wrong scheme", basic));
+
+    let mut seen = Vec::new();
+    for (name, request) in cases {
+        let response = w.app().send(request).await;
+        assert_eq!(response.status(), StatusCode::UNAUTHORIZED, "{name}");
+        assert_eq!(
+            header(&response, "www-authenticate"),
+            Some("Bearer realm=\"Loreforge\""),
+            "{name}"
+        );
+        assert_eq!(header(&response, "cache-control"), Some("no-store"), "{name}");
+        seen.push((name, response_bytes(response).await));
+    }
+    for (name, one) in &seen[1..] {
+        assert_eq!(*one, seen[0].1, "{name} differs from a missing token");
+    }
+    let json: Value = serde_json::from_slice(&seen[0].1.2).unwrap();
+    assert_eq!(json["error"]["code"], "unauthenticated");
+}
+
+#[tokio::test]
+async fn a_token_never_authenticates_the_rest_api_and_a_cookie_never_the_endpoint() {
+    let w = McpWorld::new().await;
+    for uri in [
+        "/api/v1/auth/me",
+        "/api/v1/universes",
+        "/api/v1/account/agent-tokens",
+    ] {
+        let response = w
+            .app()
+            .send(
+                Request::get(uri)
+                    .header("authorization", format!("Bearer {}", w.dm))
+                    .body(Body::empty())
+                    .unwrap(),
+            )
+            .await;
+        assert_eq!(response.status(), StatusCode::UNAUTHORIZED, "{uri}");
+    }
+    // A token cannot mint tokens either.
+    let response = w
+        .app()
+        .send(
+            Request::post("/api/v1/account/agent-tokens")
+                .header("authorization", format!("Bearer {}", w.dm))
+                .header("origin", common::ORIGIN)
+                .header("content-type", "application/json")
+                .body(Body::from(
+                    json!({"name": "x", "expiresInDays": 30, "toolSet": "full"}).to_string(),
+                ))
+                .unwrap(),
+        )
+        .await;
+    assert_eq!(response.status(), StatusCode::UNAUTHORIZED);
+}
+
+#[tokio::test]
+async fn only_post_reaches_the_transport() {
+    let w = McpWorld::new().await;
+    for method in [Method::GET, Method::DELETE, Method::PUT] {
+        let response = w
+            .app()
+            .send(
+                Request::builder()
+                    .method(method.clone())
+                    .uri("/mcp")
+                    .header("host", HOST)
+                    .header("authorization", format!("Bearer {}", w.dm))
+                    .body(Body::empty())
+                    .unwrap(),
+            )
+            .await;
+        assert_eq!(response.status(), StatusCode::METHOD_NOT_ALLOWED, "{method}");
+        assert_eq!(header(&response, "content-type"), Some("application/json"));
+        assert_eq!(header(&response, "allow"), Some("POST"));
+        assert_eq!(body_json(response).await["error"]["code"], "method_not_allowed");
+    }
+    // Without a token a GET is a 401, like everything else.
+    let response = w.app().get("/mcp").await;
+    assert_eq!(response.status(), StatusCode::UNAUTHORIZED);
+    // Other paths under /mcp are plain 404s, never the web app.
+    let response = w.app().get("/mcp/anything").await;
+    assert_eq!(response.status(), StatusCode::NOT_FOUND);
+    assert_eq!(header(&response, "content-type"), Some("application/json"));
+}
+
+#[tokio::test]
+async fn a_foreign_host_or_origin_is_refused_by_the_transport() {
+    let w = McpWorld::new().await;
+    let mut foreign_host = request(Some(&w.dm), &rpc_body("tools/list", json!({})));
+    foreign_host
+        .headers_mut()
+        .insert("host", "evil.example".parse().unwrap());
+    assert_eq!(w.app().send(foreign_host).await.status(), StatusCode::FORBIDDEN);
+
+    let mut foreign_origin = request(Some(&w.dm), &rpc_body("tools/list", json!({})));
+    foreign_origin
+        .headers_mut()
+        .insert("origin", "https://evil.example".parse().unwrap());
+    assert_eq!(w.app().send(foreign_origin).await.status(), StatusCode::FORBIDDEN);
+
+    let mut own_origin = request(Some(&w.dm), &rpc_body("tools/list", json!({})));
+    own_origin
+        .headers_mut()
+        .insert("origin", common::ORIGIN.parse().unwrap());
+    assert_eq!(w.app().send(own_origin).await.status(), StatusCode::OK);
+}
+
+// ---- the tool list ---------------------------------------------------------------------------
+
+fn names(list: &Value) -> Vec<String> {
+    list["result"]["tools"]
+        .as_array()
+        .unwrap()
+        .iter()
+        .map(|tool| tool["name"].as_str().unwrap().to_owned())
+        .collect()
+}
+
+#[tokio::test]
+async fn initialize_and_the_tool_list_follow_the_token() {
+    let w = McpWorld::new().await;
+    let (status, init) = rpc(
+        w.app(),
+        Some(&w.a),
+        "initialize",
+        json!({"protocolVersion": "2025-06-18", "capabilities": {}, "clientInfo": {"name": "test", "version": "1"}}),
+    )
+    .await;
+    assert_eq!(status, StatusCode::OK);
+    assert_eq!(init["result"]["serverInfo"]["name"], "Loreforge");
+    let instructions = init["result"]["instructions"].as_str().unwrap();
+    assert!(instructions.contains("read-only") && instructions.contains("[[Label|page:<id>]]"));
+    for word in [
+        "explore_links",
+        "find_connection",
+        "whats_new",
+        "loreforge://page/<id>",
+        "loreforge://map/<id>",
+    ] {
+        assert!(instructions.contains(word), "{word}");
+    }
+    assert!(init["result"]["capabilities"]["resources"].is_object());
+
+    let (_, dm) = rpc(w.app(), Some(&w.dm), "tools/list", json!({})).await;
+    let (_, player) = rpc(w.app(), Some(&w.a), "tools/list", json!({})).await;
+    assert_eq!(
+        names(&dm),
+        [
+            "whoami",
+            "list_universes",
+            "get_page",
+            "search",
+            "get_page_tree",
+            "list_pages",
+            "list_maps",
+            "get_map",
+            "whats_new",
+            "describe_kind",
+            "explore_links",
+            "find_connection"
+        ]
+    );
+    assert_eq!(names(&player), names(&dm));
+    for tool in dm["result"]["tools"].as_array().unwrap() {
+        let hints = &tool["annotations"];
+        assert_eq!(hints["readOnlyHint"], true);
+        assert_eq!(hints["destructiveHint"], false);
+        assert_eq!(hints["openWorldHint"], false);
+    }
+    // Only a DM is told about viewAs.
+    let search = |list: &Value| {
+        list["result"]["tools"]
+            .as_array()
+            .unwrap()
+            .iter()
+            .find(|tool| tool["name"] == "search")
+            .unwrap()
+            .clone()
+    };
+    assert!(search(&dm)["inputSchema"]["properties"].get("viewAs").is_some());
+    assert!(
+        search(&player)["inputSchema"]["properties"]
+            .get("viewAs")
+            .is_none()
+    );
+
+    // A minimal token is offered the minimal set only, and the rest does not exist for it.
+    let minimal = mint(w.app(), &w.world.b, "minimal").await;
+    let (_, list) = rpc(w.app(), Some(&minimal), "tools/list", json!({})).await;
+    assert_eq!(names(&list), ["get_page", "search", "whats_new", "explore_links"]);
+    let result = call_tool(w.app(), Some(&minimal), "whoami", json!({})).await;
+    assert!(result.protocol_error.is_some());
+    assert_eq!(
+        result,
+        call_tool(w.app(), Some(&minimal), "no_such_tool", json!({})).await
+    );
+}
+
+// ---- the tools -------------------------------------------------------------------------------
+
+#[tokio::test]
+async fn whoami_names_the_token_owner() {
+    let w = McpWorld::new().await;
+    let me = w.tool(&w.a, "whoami", json!({})).await;
+    let structured = me.structured.unwrap();
+    assert_eq!(structured["username"], "player-a");
+    assert_eq!(structured["role"], "player");
+    assert_eq!(structured["toolSet"], "full");
+    assert_eq!(structured["id"], w.world.a.id.to_string());
+    let dm = w.tool(&w.dm, "whoami", json!({})).await.structured.unwrap();
+    assert_eq!(dm["role"], "dm");
+    // whoami never takes viewAs.
+    let refused = w.tool(&w.dm, "whoami", json!({"viewAs": w.world.a.id})).await;
+    assert!(refused.is_error);
+}
+
+#[tokio::test]
+async fn list_universes_shows_each_person_their_own() {
+    let w = McpWorld::new().await;
+    let open = w.world.universe("Open Realm", everyone()).await;
+    w.world.universe("zqsecretrealmzq", dm_only()).await;
+
+    let player = w.tool(&w.a, "list_universes", json!({})).await;
+    assert!(!player.is_error);
+    assert!(player.text.contains("Open Realm") && player.text.contains(&open.to_string()));
+    assert!(!player.text.contains("zqsecretrealmzq"));
+    assert_eq!(
+        player.structured.as_ref().unwrap()["universes"]
+            .as_array()
+            .unwrap()
+            .len(),
+        1
+    );
+    let dm = w.tool(&w.dm, "list_universes", json!({})).await;
+    assert!(dm.text.contains("zqsecretrealmzq"));
+
+    // The same list the REST API sends.
+    let rest = body_json(w.app().get_as("/api/v1/universes", &w.world.a.cookie).await).await;
+    assert_eq!(player.structured.unwrap()["universes"], rest);
+}
+
+#[tokio::test]
+async fn get_page_gives_each_person_exactly_their_view() {
+    let w = McpWorld::new().await;
+    let c = content(&w).await;
+    let args = json!({"pageId": c.open});
+
+    let dm = w.tool(&w.dm, "get_page", args.clone()).await;
+    let a = w.tool(&w.a, "get_page", args.clone()).await;
+    let b = w.tool(&w.b, "get_page", args.clone()).await;
+    for result in [&dm, &a, &b] {
+        assert!(!result.is_error, "{}", result.text);
+        assert!(result.text.contains(OPEN_TEXT));
+        assert!(result.text.starts_with("# Open Keep"));
+    }
+    // The DM sees every block, inside its :::secret container.
+    assert!(dm.text.contains(SECRET_FOR_A) && dm.text.contains(DM_NOTE));
+    assert!(dm.text.contains(":::secret"));
+    // Player A sees what was revealed to them; nobody else's.
+    assert!(a.text.contains(SECRET_FOR_A));
+    assert!(!a.text.contains(DM_NOTE) && !a.text.contains(":::secret"));
+    // Player B sees neither.
+    assert!(!b.text.contains(SECRET_FOR_A) && !b.text.contains(DM_NOTE));
+    // The hidden page's mention is a plain label for players: no id, no link, no title.
+    let hidden_id = c.hidden.to_string();
+    for player in [&a, &b] {
+        assert!(player.text.contains("Vault Label"));
+        assert!(!player.text.contains(&hidden_id));
+        assert!(!player.text.contains(HIDDEN_TITLE));
+        assert!(!player.text.contains("Vault Label|page:"));
+    }
+    assert!(dm.text.contains(&format!("[[Vault Label|page:{hidden_id}]]")));
+    assert!(!dm.text.contains("Vault Label|page:00000000"));
+}
+
+#[tokio::test]
+async fn get_page_json_is_the_rest_projection() {
+    let w = McpWorld::new().await;
+    let c = content(&w).await;
+    for (token, cookie) in [
+        (&w.a, &w.world.a.cookie),
+        (&w.dm, &w.world.dm.cookie),
+        (&w.b, &w.world.b.cookie),
+    ] {
+        let tool = w
+            .tool(token, "get_page", json!({"pageId": c.open, "format": "json"}))
+            .await;
+        let rest = body_json(w.app().get_as(&format!("/api/v1/pages/{}", c.open), cookie).await).await;
+        assert_eq!(tool.structured.unwrap(), rest);
+        assert_eq!(serde_json::from_str::<Value>(&tool.text).unwrap(), rest);
+    }
+    let player = w
+        .tool(&w.a, "get_page", json!({"pageId": c.open, "format": "json"}))
+        .await;
+    for key in ["\"dm\"", "\"version\"", "\"audience\"", "\"createdBy\""] {
+        assert!(!player.text.contains(key), "{key} leaked to a player");
+    }
+    assert!(!player.text.contains(&c.hidden.to_string()));
+}
+
+#[tokio::test]
+async fn get_page_can_return_chosen_sections() {
+    let w = McpWorld::new().await;
+    let c = content(&w).await;
+    let all = w.tool(&w.dm, "get_page", json!({"pageId": c.open})).await;
+    let some = w
+        .tool(
+            &w.dm,
+            "get_page",
+            json!({"pageId": c.open, "sections": ["Relations"]}),
+        )
+        .await;
+    assert!(all.text.contains(OPEN_TEXT));
+    assert!(!some.text.contains(OPEN_TEXT));
+    assert!(some.text.starts_with("# Open Keep"));
+}
+
+#[tokio::test]
+async fn hidden_and_missing_pages_get_byte_identical_answers() {
+    let w = McpWorld::new().await;
+    let c = content(&w).await;
+    let trashed = w
+        .world
+        .page(
+            c.universe,
+            "zqtrashedtitlezq",
+            everyone(),
+            doc(vec![paragraph("x")]),
+            None,
+        )
+        .await;
+    let response = w
+        .app()
+        .call(
+            Method::DELETE,
+            &format!("/api/v1/pages/{trashed}"),
+            Some(&w.world.dm.cookie),
+            None,
+        )
+        .await;
+    assert!(response.status().is_success());
+
+    for token in [&w.a, &w.b] {
+        for format in ["markdown", "json"] {
+            let missing = w
+                .tool(
+                    token,
+                    "get_page",
+                    json!({"pageId": Uuid::now_v7(), "format": format}),
+                )
+                .await;
+            assert!(missing.is_error);
+            assert!(!missing.text.is_empty());
+            for hidden in [c.hidden, trashed] {
+                let result = w
+                    .tool(token, "get_page", json!({"pageId": hidden, "format": format}))
+                    .await;
+                assert_eq!(result, missing, "hidden and missing differ");
+                assert!(!result.text.contains(HIDDEN_TITLE) && !result.text.contains("zqtrashedtitlezq"));
+                assert!(!result.text.contains(&hidden.to_string()));
+            }
+        }
+    }
+    // The DM does see the hidden page.
+    let dm = w.tool(&w.dm, "get_page", json!({"pageId": c.hidden})).await;
+    assert!(!dm.is_error && dm.text.contains(HIDDEN_TITLE));
+}
+
+#[tokio::test]
+async fn bad_arguments_are_errors_the_model_can_read() {
+    let w = McpWorld::new().await;
+    for arguments in [
+        json!({}),
+        json!({"pageId": "not-a-uuid"}),
+        json!({"pageId": Uuid::now_v7(), "format": "xml"}),
+        json!({"pageId": Uuid::now_v7(), "bogus": 1}),
+    ] {
+        let result = w.tool(&w.a, "get_page", arguments).await;
+        assert!(result.is_error);
+        assert!(result.text.starts_with("Invalid arguments"), "{}", result.text);
+    }
+    for arguments in [
+        json!({}),
+        json!({"query": "x", "limit": 0}),
+        json!({"query": "x", "limit": 51}),
+        json!({"query": "x", "kind": "dragon"}),
+        json!({"query": "x", "mode": "fuzzy"}),
+    ] {
+        assert!(w.tool(&w.a, "search", arguments).await.is_error);
+    }
+}
+
+#[tokio::test]
+async fn search_finds_titles_and_text_for_those_who_may_see_them() {
+    let w = McpWorld::new().await;
+    let universe = w.world.universe("Realm", everyone()).await;
+    let hidden = w
+        .world
+        .page(
+            universe,
+            "Dragon Lair",
+            dm_only(),
+            doc(vec![paragraph("zqlairtextzq")]),
+            None,
+        )
+        .await;
+    let open = w
+        .world
+        .page(
+            universe,
+            "Dragon Keep",
+            everyone(),
+            doc(vec![
+                paragraph("plain"),
+                secret(only(&[w.world.a.id]), "a zqrevealedtextzq here"),
+            ]),
+            None,
+        )
+        .await;
+    w.app().drain().await;
+
+    // Titles (the default): only visible pages, as a numbered list of links.
+    for token in [&w.a, &w.b] {
+        let result = w.tool(token, "search", json!({"query": "dragon"})).await;
+        assert!(!result.is_error);
+        assert_eq!(result.text, format!("1. [[Dragon Keep|page:{open}]] (generic)\n"));
+        assert!(!result.text.contains(&hidden.to_string()));
+    }
+    let dm = w.tool(&w.dm, "search", json!({"query": "dragon"})).await;
+    assert!(dm.text.contains(&hidden.to_string()) && dm.text.contains(&open.to_string()));
+
+    // Full text: A's revealed text is found for A only.
+    let full = json!({"query": "zqrevealedtextzq", "mode": "full"});
+    let a = w.tool(&w.a, "search", full.clone()).await;
+    assert!(
+        a.text.contains(&format!("[[Dragon Keep|page:{open}]]")),
+        "{}",
+        a.text
+    );
+    assert!(a.text.contains("**zqrevealedtextzq**"), "{}", a.text);
+    assert!(!a.text.contains('\u{E000}'));
+    let b = w.tool(&w.b, "search", full.clone()).await;
+    assert_eq!(b.text, "No pages found.\n");
+    let dm = w.tool(&w.dm, "search", full).await;
+    assert!(dm.text.contains(&open.to_string()));
+    let hidden_text = json!({"query": "zqlairtextzq", "mode": "full"});
+    assert_eq!(
+        w.tool(&w.a, "search", hidden_text.clone()).await.text,
+        "No pages found.\n"
+    );
+    assert!(
+        w.tool(&w.dm, "search", hidden_text)
+            .await
+            .text
+            .contains(&hidden.to_string())
+    );
+
+    // Filters and limits.
+    let only_sites = w
+        .tool(&w.dm, "search", json!({"query": "dragon", "kind": "site"}))
+        .await;
+    assert_eq!(only_sites.text, "No pages found.\n");
+    let one = w
+        .tool(
+            &w.dm,
+            "search",
+            json!({"query": "dragon", "limit": 1, "universeId": universe}),
+        )
+        .await;
+    assert_eq!(one.text.lines().count(), 1);
+    let elsewhere = w
+        .tool(
+            &w.dm,
+            "search",
+            json!({"query": "dragon", "universeId": Uuid::now_v7()}),
+        )
+        .await;
+    assert_eq!(elsewhere.text, "No pages found.\n");
+}
+
+// ---- viewAs ----------------------------------------------------------------------------------
+
+#[tokio::test]
+async fn a_dm_can_read_as_a_player_and_a_player_cannot() {
+    let w = McpWorld::new().await;
+    let c = content(&w).await;
+    w.app().drain().await;
+
+    let as_a = json!({"pageId": c.open, "viewAs": w.world.a.id});
+    let own = w.tool(&w.a, "get_page", json!({"pageId": c.open})).await;
+    assert_eq!(w.tool(&w.dm, "get_page", as_a).await, own);
+    let as_b = w
+        .tool(
+            &w.dm,
+            "get_page",
+            json!({"pageId": c.open, "viewAs": w.world.b.id}),
+        )
+        .await;
+    assert_eq!(as_b, w.tool(&w.b, "get_page", json!({"pageId": c.open})).await);
+    assert!(!as_b.text.contains(SECRET_FOR_A) && !as_b.text.contains(DM_NOTE));
+    let hidden = w
+        .tool(
+            &w.dm,
+            "get_page",
+            json!({"pageId": c.hidden, "viewAs": w.world.a.id}),
+        )
+        .await;
+    assert_eq!(
+        hidden,
+        w.tool(&w.a, "get_page", json!({"pageId": c.hidden})).await
+    );
+    assert!(hidden.is_error);
+
+    let search = json!({"query": "keep", "viewAs": w.world.b.id});
+    assert_eq!(
+        w.tool(&w.dm, "search", search).await,
+        w.tool(&w.b, "search", json!({"query": "keep"})).await
+    );
+    assert_eq!(
+        w.tool(&w.dm, "list_universes", json!({"viewAs": w.world.a.id}))
+            .await,
+        w.tool(&w.a, "list_universes", json!({})).await
+    );
+
+    // Only active players: not a DM, not a stranger.
+    for target in [w.world.dm.id, Uuid::now_v7()] {
+        let refused = w
+            .tool(&w.dm, "get_page", json!({"pageId": c.open, "viewAs": target}))
+            .await;
+        assert!(refused.is_error);
+        assert!(refused.text.contains("viewAs"), "{}", refused.text);
+    }
+
+    // A player is refused, whoever they name, and learns nothing.
+    for target in [w.world.b.id, w.world.a.id, Uuid::now_v7()] {
+        let refused = w
+            .tool(&w.a, "get_page", json!({"pageId": c.open, "viewAs": target}))
+            .await;
+        assert!(refused.is_error);
+        assert_eq!(refused.text, "viewAs is only available to DMs.");
+    }
+}
+
+#[tokio::test]
+async fn the_view_as_header_means_nothing_here() {
+    let w = McpWorld::new().await;
+    let c = content(&w).await;
+    let call = |token: &str, header: Option<Uuid>| {
+        let mut request = request(
+            Some(token),
+            &rpc_body(
+                "tools/call",
+                json!({"name": "get_page", "arguments": {"pageId": c.open}}),
+            ),
+        );
+        if let Some(player) = header {
+            request
+                .headers_mut()
+                .insert("x-view-as", player.to_string().parse().unwrap());
+        }
+        request
+    };
+    let plain = w.app().send(call(&w.dm, None)).await;
+    let with_header = w.app().send(call(&w.dm, Some(w.world.b.id))).await;
+    assert_eq!(with_header.status(), StatusCode::OK);
+    let (plain, with_header) = (
+        body_json(plain).await["result"]["content"][0]["text"].clone(),
+        body_json(with_header).await["result"]["content"][0]["text"].clone(),
+    );
+    assert!(plain.as_str().unwrap().contains(DM_NOTE));
+    assert_eq!(plain, with_header);
+    // From a player the header changes nothing either (no 400 as on the REST API).
+    let response = w.app().send(call(&w.a, Some(w.world.dm.id))).await;
+    assert_eq!(response.status(), StatusCode::OK);
+}
+
+// ---- tokens and limits -----------------------------------------------------------------------
+
+#[tokio::test]
+async fn using_a_token_is_recorded_and_failing_is_not() {
+    let w = McpWorld::new().await;
+    assert_eq!(last_used(&w.world, w.world.a.id).await, None);
+    assert_eq!(last_used(&w.world, w.world.b.id).await, None);
+
+    // A failed call with a lapsed token touches nothing.
+    expire(&w.world, w.world.b.id).await;
+    let failed = call_tool(w.app(), Some(&w.b), "whoami", json!({})).await;
+    assert_eq!(failed.status, StatusCode::UNAUTHORIZED);
+    assert_eq!(last_used(&w.world, w.world.b.id).await, None);
+
+    let before = now_ms();
+    assert!(!w.tool(&w.a, "whoami", json!({})).await.is_error);
+    let used = last_used(&w.world, w.world.a.id).await.unwrap();
+    assert!(used >= before);
+}
+
+#[tokio::test]
+async fn a_token_that_is_too_busy_is_slowed_down() {
+    let quota = Quota::per_hour(NonZeroU32::new(1).unwrap()).allow_burst(NonZeroU32::new(3).unwrap());
+    let w = McpWorld::with_limits(RateLimitConfig {
+        per_token: quota,
+        ..RateLimitConfig::relaxed()
+    })
+    .await;
+    for _ in 0..3 {
+        assert_eq!(w.tool(&w.a, "whoami", json!({})).await.status, StatusCode::OK);
+    }
+    let limited = w
+        .app()
+        .send(request(Some(&w.a), &rpc_body("tools/list", json!({}))))
+        .await;
+    assert_eq!(limited.status(), StatusCode::TOO_MANY_REQUESTS);
+    assert!(header(&limited, "retry-after").is_some());
+    // Another token has its own allowance.
+    assert_eq!(w.tool(&w.b, "whoami", json!({})).await.status, StatusCode::OK);
+}
+
+#[tokio::test]
+async fn guessing_tokens_is_throttled_by_address() {
+    let quota = Quota::per_hour(NonZeroU32::new(1).unwrap()).allow_burst(NonZeroU32::new(3).unwrap());
+    let w = McpWorld::with_limits(RateLimitConfig {
+        per_ip_agent: quota,
+        ..RateLimitConfig::relaxed()
+    })
+    .await;
+    let body = rpc_body("tools/list", json!({}));
+    let mut refused = 0;
+    let mut limited = false;
+    for _ in 0..20 {
+        let status = w.app().send(request(Some("lf_wrong"), &body)).await.status();
+        if status == StatusCode::TOO_MANY_REQUESTS {
+            limited = true;
+            break;
+        }
+        assert_eq!(status, StatusCode::UNAUTHORIZED);
+        refused += 1;
+    }
+    assert!(limited && refused == 3, "{refused} refusals before the limit");
+    // Good tokens are not counted against the address.
+    for _ in 0..5 {
+        assert_eq!(w.tool(&w.dm, "whoami", json!({})).await.status, StatusCode::OK);
+    }
+}
+
+#[tokio::test]
+async fn demoting_a_dm_ends_their_tokens_and_a_promotion_widens_them() {
+    let w = McpWorld::new().await;
+    let c = content(&w).await;
+    // Promote player A: their token now reads as a DM (the role is read on every call).
+    let promoted = w
+        .app()
+        .call(
+            Method::POST,
+            &format!("/api/v1/users/{}/promote", w.world.a.id),
+            Some(&w.world.dm.cookie),
+            None,
+        )
+        .await;
+    assert!(promoted.status().is_success());
+    let page = w.tool(&w.a, "get_page", json!({"pageId": c.hidden})).await;
+    assert!(!page.is_error && page.text.contains(HIDDEN_TITLE));
+    assert_eq!(
+        w.tool(&w.a, "whoami", json!({})).await.structured.unwrap()["role"],
+        "dm"
+    );
+
+    let demoted = w
+        .app()
+        .call(
+            Method::POST,
+            &format!("/api/v1/users/{}/demote", w.world.a.id),
+            Some(&w.world.dm.cookie),
+            None,
+        )
+        .await;
+    assert!(demoted.status().is_success());
+    let after = call_tool(w.app(), Some(&w.a), "whoami", json!({})).await;
+    assert_eq!(after.status, StatusCode::UNAUTHORIZED);
+}
+
+#[tokio::test]
+async fn a_revoked_token_stops_working() {
+    let w = McpWorld::new().await;
+    let listed = call_tool(w.app(), Some(&w.a), "whoami", json!({})).await;
+    assert!(!listed.is_error);
+    let (status, _) = rpc(w.app(), Some(&w.a), "tools/list", json!({})).await;
+    assert_eq!(status, StatusCode::OK);
+
+    let id: Uuid = sqlx::query_scalar("SELECT id FROM api_tokens WHERE user_id = ?")
+        .bind(w.world.a.id)
+        .fetch_one(&w.app().db.reader)
+        .await
+        .unwrap();
+    let revoked = w
+        .app()
+        .call(
+            Method::DELETE,
+            &format!("/api/v1/account/agent-tokens/{id}"),
+            Some(&w.world.a.cookie),
+            None,
+        )
+        .await;
+    assert!(revoked.status().is_success());
+
+    let body = rpc_body("tools/list", json!({}));
+    let after = response_bytes(w.app().send(request(Some(&w.a), &body)).await).await;
+    let missing = response_bytes(w.app().send(request(None, &body)).await).await;
+    assert_eq!(after.0, StatusCode::UNAUTHORIZED);
+    assert_eq!(after, missing);
+}
+
+// ---- a real client ---------------------------------------------------------------------------
+
+#[tokio::test]
+async fn a_real_mcp_client_can_connect_and_read() {
+    use rmcp::ServiceExt;
+    use rmcp::model::CallToolRequestParams;
+    use rmcp::transport::StreamableHttpClientTransport;
+    use rmcp::transport::streamable_http_client::StreamableHttpClientTransportConfig;
+
+    // reqwest is built without a crypto provider of its own (no aws-lc); plain HTTP needs none, but
+    // building a client asks for one.
+    let _ = rustls::crypto::ring::default_provider().install_default();
+    let w = McpWorld::new().await;
+    let c = content(&w).await;
+    let listener = tokio::net::TcpListener::bind("127.0.0.1:0").await.unwrap();
+    let address = listener.local_addr().unwrap();
+    let router = w.app().router.clone();
+    tokio::spawn(async move {
+        let _ = axum::serve(listener, router).await;
+    });
+
+    let secret = w.a.clone();
+    let config = StreamableHttpClientTransportConfig::with_uri(format!("http://{address}/mcp"))
+        .auth_header(secret.strip_prefix("Bearer ").unwrap_or(&secret).to_owned());
+    let client = ().serve(StreamableHttpClientTransport::from_config(config)).await.unwrap();
+    let tools = client.list_all_tools().await.unwrap();
+    assert_eq!(tools.len(), 12);
+    let arguments = json!({"pageId": c.open}).as_object().unwrap().clone();
+    let result = client
+        .call_tool(CallToolRequestParams::new("get_page").with_arguments(arguments))
+        .await
+        .unwrap();
+    let text = serde_json::to_value(&result).unwrap()["content"][0]["text"]
+        .as_str()
+        .unwrap()
+        .to_owned();
+    assert!(text.contains(SECRET_FOR_A) && !text.contains(DM_NOTE));
+    client.cancel().await.unwrap();
+}
+
+// ---- the read tools, the graph and the resources ----------------------------------------------
+
+const ISLAND_TITLE: &str = "Zq Island";
+const TRASHED_TITLE: &str = "zqtrashedlinkzq";
+const GATED_TITLE: &str = "zqgatedallyzq";
+const SECRET_TARGET: &str = "Zq Secret Target";
+const DM_MAP_TITLE: &str = "zqdmmapzq";
+const AREA_PAGE: &str = "Zq Area Page";
+const HIDDEN_PARENT: &str = "zqhiddenparentzq";
+
+/// A small world with one of every way a link can be hidden from a player.
+struct GraphWorld {
+    universe: Uuid,
+    root: Uuid,
+    far: Uuid,
+    farther: Uuid,
+    hidden: Uuid,
+    trashed: Uuid,
+    gated: Uuid,
+    island: Uuid,
+    area_page: Uuid,
+    hidden_parent: Uuid,
+    orphan: Uuid,
+    map: Uuid,
+    dm_map: Uuid,
+}
+
+async fn graph_world(w: &McpWorld) -> GraphWorld {
+    let world = &w.world;
+    let universe = world.universe("Aldermoor", everyone()).await;
+    let page = |title: &'static str, audience: Value| {
+        world.page(universe, title, audience, doc(vec![paragraph(title)]), None)
+    };
+    let hidden = page(HIDDEN_TITLE, dm_only()).await;
+    let friend = page("Zq Friend", everyone()).await;
+    let far = page("Zq Far", everyone()).await;
+    let farther = page("Zq Farther", everyone()).await;
+    let trashed = page(TRASHED_TITLE, everyone()).await;
+    let gated = page(GATED_TITLE, everyone()).await;
+    let island = page(ISLAND_TITLE, everyone()).await;
+    let secret_target = page(SECRET_TARGET, everyone()).await;
+    let area_page = page(AREA_PAGE, everyone()).await;
+    let hidden_parent = page(HIDDEN_PARENT, dm_only()).await;
+    let orphan = world
+        .page(
+            universe,
+            "Zq Orphan",
+            everyone(),
+            doc(vec![paragraph("under a hidden parent")]),
+            Some(hidden_parent),
+        )
+        .await;
+    let root = world
+        .page(
+            universe,
+            "Zq Root",
+            everyone(),
+            doc(vec![
+                mention(friend, "Friend label"),
+                mention(hidden, "Vault Label"),
+            ]),
+            None,
+        )
+        .await;
+    // The mention of the target is only inside the secret block for A.
+    let response = world
+        .update_page(
+            root,
+            json!({"body": doc(vec![
+                mention(friend, "Friend label"),
+                json!({"type": "secretBlock",
+                       "attrs": {"id": null, "audience": only(&[world.a.id]), "label": null},
+                       "content": [mention(secret_target, "Target label")]}),
+                mention(hidden, "Vault Label"),
+            ])}),
+        )
+        .await;
+    assert!(response.status().is_success());
+    let rel = |from: Uuid, to: Uuid, kind: &str, audience: Value| {
+        world.relation(json!({"sourcePageId": from, "targetPageId": to, "kind": kind, "audience": audience}))
+    };
+    rel(root, friend, "friendOf", everyone()).await;
+    rel(root, hidden, "enemyOf", everyone()).await;
+    rel(trashed, root, "allyOf", everyone()).await;
+    rel(root, gated, "allyOf", dm_only()).await;
+    rel(friend, far, "allyOf", everyone()).await;
+    rel(far, farther, "allyOf", everyone()).await;
+    rel(hidden, island, "allyOf", everyone()).await;
+    let response = world
+        .app
+        .call(
+            Method::DELETE,
+            &format!("/api/v1/pages/{trashed}"),
+            Some(&world.dm.cookie),
+            None,
+        )
+        .await;
+    assert!(response.status().is_success());
+
+    let map = world.map(universe, "Zq World Map", everyone()).await;
+    world.map_image(map, 1000, 500, 3).await;
+    world
+        .map_part(
+            map,
+            "pins",
+            json!({"x": 10, "y": 10, "label": "Root pin", "link": {"page": root}, "audience": everyone()}),
+        )
+        .await;
+    world
+        .map_part(
+            map,
+            "pins",
+            json!({"x": 20, "y": 20, "label": "Pin on hidden", "link": {"page": hidden}, "audience": everyone()}),
+        )
+        .await;
+    world
+        .map_part(
+            map,
+            "areas",
+            json!({"shape": {"kind": "rectangle", "x": 10, "y": 10, "width": 20, "height": 20},
+                   "label": "DM area", "link": {"page": area_page}, "audience": dm_only()}),
+        )
+        .await;
+    let dm_map = world.map(universe, DM_MAP_TITLE, dm_only()).await;
+    world.map_image(dm_map, 800, 400, 4).await;
+    world
+        .map_part(
+            dm_map,
+            "pins",
+            json!({"x": 5, "y": 5, "label": "Hidden pin", "link": {"page": root}, "audience": dm_only()}),
+        )
+        .await;
+    world.app.drain().await;
+    GraphWorld {
+        universe,
+        root,
+        far,
+        farther,
+        hidden,
+        trashed,
+        gated,
+        island,
+        area_page,
+        hidden_parent,
+        orphan,
+        map,
+        dm_map,
+    }
+}
+
+fn node_ids(result: &ToolResult) -> Vec<String> {
+    result.structured.as_ref().unwrap()["nodes"]
+        .as_array()
+        .unwrap()
+        .iter()
+        .map(|node| node["id"].as_str().unwrap().to_owned())
+        .collect()
+}
+
+#[tokio::test]
+async fn explore_links_shows_each_person_only_the_links_they_may_see() {
+    let w = McpWorld::new().await;
+    let g = graph_world(&w).await;
+    let args = json!({"pageId": g.root});
+    let dm = w.tool(&w.dm, "explore_links", args.clone()).await;
+    let a = w.tool(&w.a, "explore_links", args.clone()).await;
+    let b = w.tool(&w.b, "explore_links", args.clone()).await;
+    for result in [&dm, &a, &b] {
+        assert!(!result.is_error, "{}", result.text);
+        assert!(result.text.contains(&format!("[[Zq Root|page:{}]]", g.root)));
+        assert!(result.text.contains("Zq Friend") && result.text.contains("Zq Far"));
+        assert!(result.text.contains("Zq World Map"));
+        assert!(!result.text.contains("Zq Farther"), "depth 2 stops at Far");
+        assert!(result.text.contains(&format!("[[Zq World Map|map:{}]]", g.map)));
+    }
+    // The DM sees everything one link out and two out.
+    for token in [
+        HIDDEN_TITLE,
+        GATED_TITLE,
+        DM_MAP_TITLE,
+        AREA_PAGE,
+        SECRET_TARGET,
+        ISLAND_TITLE,
+    ] {
+        assert!(dm.text.contains(token), "DM misses {token}");
+    }
+    // A sees what was revealed to them, B does not.
+    assert!(a.text.contains(SECRET_TARGET) && !b.text.contains(SECRET_TARGET));
+    // Nothing hidden from a player is in the text, the JSON or an edge.
+    let hidden_ids = [
+        g.hidden,
+        g.trashed,
+        g.gated,
+        g.island,
+        g.area_page,
+        g.dm_map,
+        g.hidden_parent,
+    ];
+    for player in [&a, &b] {
+        for token in [
+            HIDDEN_TITLE,
+            TRASHED_TITLE,
+            GATED_TITLE,
+            DM_MAP_TITLE,
+            AREA_PAGE,
+            ISLAND_TITLE,
+            "Pin on hidden",
+            "Vault Label",
+        ] {
+            assert!(!player.text.contains(token), "player sees {token}");
+        }
+        let all = format!("{} {}", player.text, player.structured.as_ref().unwrap());
+        for id in hidden_ids {
+            assert!(!all.contains(&id.to_string()), "player sees id {id}");
+        }
+    }
+    let dm_nodes = node_ids(&dm);
+    for id in [g.hidden, g.gated, g.dm_map, g.area_page] {
+        assert!(dm_nodes.contains(&id.to_string()));
+    }
+}
+
+#[tokio::test]
+async fn explore_links_is_deterministic_and_obeys_its_caps() {
+    let w = McpWorld::new().await;
+    let g = graph_world(&w).await;
+    let args = json!({"pageId": g.root});
+    let first = w.tool(&w.a, "explore_links", args.clone()).await;
+    assert_eq!(first, w.tool(&w.a, "explore_links", args.clone()).await);
+
+    // Depth: 1 stops at the neighbours, 3 reaches one more.
+    let one = w
+        .tool(&w.a, "explore_links", json!({"pageId": g.root, "depth": 1}))
+        .await;
+    assert!(one.text.contains("Zq Friend") && !one.text.contains("Zq Far"));
+    let three = w
+        .tool(&w.a, "explore_links", json!({"pageId": g.root, "depth": 3}))
+        .await;
+    assert!(three.text.contains("Zq Farther"));
+    // Edge types.
+    let relations = w
+        .tool(
+            &w.a,
+            "explore_links",
+            json!({"pageId": g.root, "depth": 3, "edgeTypes": ["relation"]}),
+        )
+        .await;
+    assert!(relations.text.contains("Zq Farther") && !relations.text.contains("Zq World Map"));
+    assert!(!relations.text.contains(SECRET_TARGET));
+    // The node limit keeps the nearest and says so.
+    let limited = w
+        .tool(&w.a, "explore_links", json!({"pageId": g.root, "limit": 2}))
+        .await;
+    assert_eq!(node_ids(&limited).len(), 2);
+    assert_eq!(node_ids(&limited)[0], g.root.to_string());
+    assert_eq!(limited.structured.as_ref().unwrap()["truncated"], true);
+    assert!(limited.text.contains("cut short"));
+    assert_eq!(first.structured.as_ref().unwrap()["truncated"], false);
+    // Out-of-range arguments are errors the model can read.
+    for arguments in [
+        json!({"pageId": g.root, "depth": 0}),
+        json!({"pageId": g.root, "depth": 4}),
+        json!({"pageId": g.root, "limit": 0}),
+        json!({"pageId": g.root, "limit": 201}),
+        json!({"pageId": g.root, "edgeTypes": ["bogus"]}),
+    ] {
+        assert!(w.tool(&w.a, "explore_links", arguments).await.is_error);
+    }
+    // json is the projected graph.
+    let json = w
+        .tool(&w.a, "explore_links", json!({"pageId": g.root, "format": "json"}))
+        .await;
+    assert_eq!(
+        serde_json::from_str::<Value>(&json.text).unwrap()["root"],
+        g.root.to_string()
+    );
+}
+
+#[tokio::test]
+async fn explore_links_on_a_hidden_page_is_a_plain_not_found() {
+    let w = McpWorld::new().await;
+    let g = graph_world(&w).await;
+    for token in [&w.a, &w.b] {
+        let missing = w
+            .tool(token, "explore_links", json!({"pageId": Uuid::now_v7()}))
+            .await;
+        assert!(missing.is_error && !missing.text.is_empty());
+        for hidden in [g.hidden, g.trashed, g.hidden_parent] {
+            assert_eq!(
+                w.tool(token, "explore_links", json!({"pageId": hidden})).await,
+                missing
+            );
+        }
+        // A map id is not a page: also the same answer.
+        assert_eq!(
+            w.tool(token, "explore_links", json!({"pageId": g.dm_map})).await,
+            missing
+        );
+    }
+    assert!(
+        !w.tool(&w.dm, "explore_links", json!({"pageId": g.hidden}))
+            .await
+            .is_error
+    );
+}
+
+#[tokio::test]
+async fn find_connection_follows_visible_links_only() {
+    let w = McpWorld::new().await;
+    let g = graph_world(&w).await;
+    let args = json!({"fromPageId": g.root, "toPageId": g.far});
+    for token in [&w.dm, &w.a, &w.b] {
+        let found = w.tool(token, "find_connection", args.clone()).await;
+        assert!(!found.is_error, "{}", found.text);
+        assert_eq!(found.structured.as_ref().unwrap()["found"], true);
+        assert!(found.text.contains(&format!("[[Zq Root|page:{}]]", g.root)));
+        assert!(found.text.contains("friendOf") && found.text.contains("allyOf"));
+        assert!(found.text.contains(&format!("[[Zq Far|page:{}]]", g.far)));
+        assert_eq!(found, w.tool(token, "find_connection", args.clone()).await);
+    }
+    // Too short a distance is a plain no, not an error and not "cut short".
+    let short = w
+        .tool(
+            &w.a,
+            "find_connection",
+            json!({"fromPageId": g.root, "toPageId": g.far, "maxDepth": 1}),
+        )
+        .await;
+    assert!(!short.is_error);
+    assert_eq!(short.structured.as_ref().unwrap()["found"], false);
+    assert_eq!(short.structured.as_ref().unwrap()["truncated"], false);
+    // Four links: Root - Friend - Far - Farther.
+    let far = w
+        .tool(
+            &w.a,
+            "find_connection",
+            json!({"fromPageId": g.root, "toPageId": g.farther, "maxDepth": 2}),
+        )
+        .await;
+    assert_eq!(far.structured.as_ref().unwrap()["found"], false);
+    let far = w
+        .tool(
+            &w.a,
+            "find_connection",
+            json!({"fromPageId": g.root, "toPageId": g.farther}),
+        )
+        .await;
+    assert_eq!(far.structured.as_ref().unwrap()["found"], true);
+
+    // The island is only reachable through a DM-only page.
+    let to_island = json!({"fromPageId": g.root, "toPageId": g.island});
+    let dm = w.tool(&w.dm, "find_connection", to_island.clone()).await;
+    assert_eq!(dm.structured.as_ref().unwrap()["found"], true);
+    assert!(dm.text.contains(HIDDEN_TITLE));
+    for token in [&w.a, &w.b] {
+        let player = w.tool(token, "find_connection", to_island.clone()).await;
+        assert_eq!(player.structured.as_ref().unwrap()["found"], false);
+        assert!(!player.text.contains(HIDDEN_TITLE) && !player.text.contains(&g.hidden.to_string()));
+        // A hidden end and a missing end give the same answer.
+        for to in [g.hidden, g.trashed, g.dm_map, Uuid::now_v7()] {
+            let other = w
+                .tool(
+                    token,
+                    "find_connection",
+                    json!({"fromPageId": g.root, "toPageId": to}),
+                )
+                .await;
+            assert_eq!(other.is_error, player.is_error);
+            assert_eq!(other.text, player.text);
+            let (mut one, mut two) = (other.structured.unwrap(), player.structured.clone().unwrap());
+            one["to"] = Value::Null;
+            two["to"] = Value::Null;
+            assert_eq!(one, two);
+        }
+        // A hidden start is the plain not-found.
+        let missing = w
+            .tool(
+                token,
+                "find_connection",
+                json!({"fromPageId": Uuid::now_v7(), "toPageId": g.far}),
+            )
+            .await;
+        assert!(missing.is_error);
+        for from in [g.hidden, g.trashed] {
+            assert_eq!(
+                w.tool(
+                    token,
+                    "find_connection",
+                    json!({"fromPageId": from, "toPageId": g.far})
+                )
+                .await,
+                missing
+            );
+        }
+    }
+    // A page is connected to itself; bad depths are errors.
+    let same = w
+        .tool(
+            &w.a,
+            "find_connection",
+            json!({"fromPageId": g.root, "toPageId": g.root}),
+        )
+        .await;
+    assert_eq!(same.structured.as_ref().unwrap()["found"], true);
+    for max_depth in [0, 5] {
+        assert!(
+            w.tool(
+                &w.a,
+                "find_connection",
+                json!({"fromPageId": g.root, "toPageId": g.far, "maxDepth": max_depth})
+            )
+            .await
+            .is_error
+        );
+    }
+}
+
+#[tokio::test]
+async fn a_dm_viewing_as_a_player_gets_that_players_answers() {
+    let w = McpWorld::new().await;
+    let g = graph_world(&w).await;
+    let (a, b) = (w.world.a.id, w.world.b.id);
+    let calls: Vec<(&str, Value)> = vec![
+        ("explore_links", json!({"pageId": g.root, "depth": 3})),
+        (
+            "find_connection",
+            json!({"fromPageId": g.root, "toPageId": g.island}),
+        ),
+        (
+            "find_connection",
+            json!({"fromPageId": g.root, "toPageId": g.farther}),
+        ),
+        ("get_page_tree", json!({"universeId": g.universe})),
+        ("list_pages", json!({"universeId": g.universe})),
+        ("list_maps", json!({"universeId": g.universe})),
+        ("get_map", json!({"mapId": g.map})),
+        ("get_map", json!({"mapId": g.dm_map})),
+        ("whats_new", json!({})),
+        ("explore_links", json!({"pageId": g.hidden})),
+    ];
+    for (name, arguments) in calls {
+        for (player, token) in [(a, &w.a), (b, &w.b)] {
+            let own = w.tool(token, name, arguments.clone()).await;
+            let mut viewing = arguments.clone();
+            viewing["viewAs"] = json!(player);
+            let as_player = w.tool(&w.dm, name, viewing.clone()).await;
+            assert_eq!(as_player, own, "{name} {arguments}");
+            // A player cannot use viewAs.
+            assert!(w.tool(token, name, viewing).await.is_error);
+        }
+    }
+    // describe_kind has nothing to view as.
+    assert!(
+        w.tool(&w.dm, "describe_kind", json!({"kind": "site", "viewAs": a}))
+            .await
+            .is_error
+    );
+}
+
+#[tokio::test]
+async fn the_page_tree_rehomes_pages_under_hidden_parents() {
+    let w = McpWorld::new().await;
+    let g = graph_world(&w).await;
+    let args = json!({"universeId": g.universe});
+    let dm = w.tool(&w.dm, "get_page_tree", args.clone()).await;
+    let a = w.tool(&w.a, "get_page_tree", args.clone()).await;
+    assert!(dm.text.contains(&format!(
+        "- [[{HIDDEN_PARENT}|page:{}]] (generic)\n  - [[Zq Orphan|page:{}]]",
+        g.hidden_parent, g.orphan
+    )));
+    // For a player the orphan sits at the top, and the hidden parent is not there.
+    assert!(
+        a.text
+            .contains(&format!("\n- [[Zq Orphan|page:{}]] (generic)", g.orphan))
+            || a.text.starts_with(&format!("- [[Zq Orphan|page:{}]]", g.orphan))
+    );
+    for token in [HIDDEN_PARENT, HIDDEN_TITLE, TRASHED_TITLE] {
+        assert!(!a.text.contains(token));
+    }
+    assert!(!a.text.contains(&g.hidden_parent.to_string()));
+    for (token, cookie) in [
+        (&w.dm, &w.world.dm.cookie),
+        (&w.a, &w.world.a.cookie),
+        (&w.b, &w.world.b.cookie),
+    ] {
+        let tool = w
+            .tool(
+                token,
+                "get_page_tree",
+                json!({"universeId": g.universe, "format": "json"}),
+            )
+            .await;
+        let rest = body_json(
+            w.app()
+                .get_as(&format!("/api/v1/universes/{}/tree", g.universe), cookie)
+                .await,
+        )
+        .await;
+        assert_eq!(serde_json::from_str::<Value>(&tool.text).unwrap(), rest);
+    }
+    // A hidden universe and a missing one answer alike.
+    let secret_universe = w.world.universe("zqsecretuniversezq", dm_only()).await;
+    for tool in ["get_page_tree", "list_pages", "list_maps"] {
+        let missing = w.tool(&w.a, tool, json!({"universeId": Uuid::now_v7()})).await;
+        assert!(missing.is_error);
+        assert_eq!(
+            w.tool(&w.a, tool, json!({"universeId": secret_universe})).await,
+            missing
+        );
+        assert!(
+            !w.tool(&w.dm, tool, json!({"universeId": secret_universe}))
+                .await
+                .is_error
+        );
+    }
+}
+
+#[tokio::test]
+async fn list_pages_gives_the_facts_each_person_may_see() {
+    let w = McpWorld::new().await;
+    let world = &w.world;
+    let universe = world.universe("Aldermoor", everyone()).await;
+    let b = world.b.id;
+    for (title, audience, facts) in [
+        (
+            "Tam",
+            everyone(),
+            json!({"characterType": {"value": {"key": "npc"}}, "status": {"value": {"key": "alive"}}}),
+        ),
+        (
+            "Hidden Hal",
+            dm_only(),
+            json!({"characterType": {"value": {"key": "npc"}}, "status": {"value": {"key": "alive"}}}),
+        ),
+        (
+            "Fae",
+            everyone(),
+            json!({"characterType": {"value": {"key": "npc"}}, "status": {"value": {"key": "dead"}, "audience": only(&[b])}}),
+        ),
+    ] {
+        world
+            .typed_page(
+                universe,
+                "character",
+                title,
+                audience,
+                json!({"quickFacts": facts}),
+                None,
+            )
+            .await;
+    }
+    world
+        .page(universe, "Lore note", everyone(), doc(vec![paragraph("x")]), None)
+        .await;
+    for (query, dm, a, b_titles) in [
+        (
+            json!({}),
+            vec!["Fae", "Hidden Hal", "Lore note", "Tam"],
+            vec!["Fae", "Lore note", "Tam"],
+            vec!["Fae", "Lore note", "Tam"],
+        ),
+        (
+            json!({"kind": "character", "status": "dead"}),
+            vec!["Fae"],
+            vec![],
+            vec!["Fae"],
+        ),
+        (
+            json!({"kind": "character", "type": "npc"}),
+            vec!["Fae", "Hidden Hal", "Tam"],
+            vec!["Fae", "Tam"],
+            vec!["Fae", "Tam"],
+        ),
+        (
+            json!({"status": "alive"}),
+            vec!["Hidden Hal", "Tam"],
+            vec!["Tam"],
+            vec!["Tam"],
+        ),
+    ] {
+        let mut arguments = query.clone();
+        arguments["universeId"] = json!(universe);
+        arguments["format"] = json!("json");
+        for (token, cookie, expected) in [
+            (&w.dm, &world.dm.cookie, dm),
+            (&w.a, &world.a.cookie, a),
+            (&w.b, &world.b.cookie, b_titles),
+        ] {
+            let tool = w.tool(token, "list_pages", arguments.clone()).await;
+            assert!(!tool.is_error, "{}", tool.text);
+            let titles: Vec<String> = serde_json::from_str::<Value>(&tool.text)
+                .unwrap()
+                .as_array()
+                .unwrap()
+                .iter()
+                .map(|item| item["title"].as_str().unwrap().to_owned())
+                .collect();
+            assert_eq!(titles, expected, "{query}");
+            // The same body the REST API sends.
+            let mut query_string = vec![];
+            for key in ["kind", "type", "status", "tag"] {
+                if let Some(value) = query.get(key) {
+                    query_string.push(format!("{key}={}", value.as_str().unwrap()));
+                }
+            }
+            let rest = body_json(
+                w.app()
+                    .get_as(
+                        &format!("/api/v1/universes/{universe}/pages?{}", query_string.join("&")),
+                        cookie,
+                    )
+                    .await,
+            )
+            .await;
+            assert_eq!(serde_json::from_str::<Value>(&tool.text).unwrap(), rest);
+        }
+    }
+    let markdown = w
+        .tool(
+            &w.b,
+            "list_pages",
+            json!({"universeId": universe, "kind": "character"}),
+        )
+        .await;
+    assert!(markdown.text.contains("(character)") && markdown.text.contains("Status: Dead"));
+    let a_md = w
+        .tool(
+            &w.a,
+            "list_pages",
+            json!({"universeId": universe, "kind": "character"}),
+        )
+        .await;
+    assert!(!a_md.text.contains("Dead") && !a_md.text.contains("Hidden Hal"));
+    assert!(
+        w.tool(
+            &w.a,
+            "list_pages",
+            json!({"universeId": universe, "kind": "dragon"})
+        )
+        .await
+        .is_error
+    );
+}
+
+#[tokio::test]
+async fn maps_are_listed_and_read_as_each_person_may_see_them() {
+    let w = McpWorld::new().await;
+    let g = graph_world(&w).await;
+    let list_args = json!({"universeId": g.universe});
+    let dm = w.tool(&w.dm, "list_maps", list_args.clone()).await;
+    let a = w.tool(&w.a, "list_maps", list_args.clone()).await;
+    assert!(dm.text.contains(DM_MAP_TITLE) && dm.text.contains(&g.dm_map.to_string()));
+    assert!(a.text.contains("Zq World Map") && a.text.contains(&format!("(map:{})", g.map)));
+    assert!(!a.text.contains(DM_MAP_TITLE) && !a.text.contains(&g.dm_map.to_string()));
+
+    let map_dm = w.tool(&w.dm, "get_map", json!({"mapId": g.map})).await;
+    let map_a = w.tool(&w.a, "get_map", json!({"mapId": g.map})).await;
+    assert!(map_dm.text.contains("DM area") && map_dm.text.contains(AREA_PAGE));
+    assert!(!map_a.text.contains("DM area") && !map_a.text.contains(AREA_PAGE));
+    // The pin on a hidden page shows its label only: no title, id or link.
+    assert!(map_a.text.contains("Pin on hidden"));
+    for token in [
+        HIDDEN_TITLE.to_owned(),
+        g.hidden.to_string(),
+        g.area_page.to_string(),
+    ] {
+        assert!(!map_a.text.contains(&token), "{token}");
+    }
+    assert!(map_a.text.contains(&g.root.to_string()));
+    for (token, cookie) in [
+        (&w.dm, &w.world.dm.cookie),
+        (&w.a, &w.world.a.cookie),
+        (&w.b, &w.world.b.cookie),
+    ] {
+        for (tool, uri) in [
+            ("list_maps", format!("/api/v1/universes/{}/maps", g.universe)),
+            ("get_map", format!("/api/v1/maps/{}", g.map)),
+        ] {
+            let arguments = if tool == "get_map" {
+                json!({"mapId": g.map, "format": "json"})
+            } else {
+                json!({"universeId": g.universe, "format": "json"})
+            };
+            let result = w.tool(token, tool, arguments).await;
+            let rest = body_json(w.app().get_as(&uri, cookie).await).await;
+            assert_eq!(
+                serde_json::from_str::<Value>(&result.text).unwrap(),
+                rest,
+                "{tool}"
+            );
+        }
+    }
+    for token in [&w.a, &w.b] {
+        let missing = w.tool(token, "get_map", json!({"mapId": Uuid::now_v7()})).await;
+        assert!(missing.is_error);
+        // A page id is not a map either.
+        for hidden in [g.dm_map, g.hidden, g.root] {
+            assert_eq!(w.tool(token, "get_map", json!({"mapId": hidden})).await, missing);
+        }
+    }
+    assert!(
+        !w.tool(&w.dm, "get_map", json!({"mapId": g.dm_map}))
+            .await
+            .is_error
+    );
+}
+
+#[tokio::test]
+async fn whats_new_follows_what_a_reveal_makes_visible() {
+    let w = McpWorld::new().await;
+    let world = &w.world;
+    let universe = world.universe("Aldermoor", everyone()).await;
+    let open = world
+        .page(
+            universe,
+            "Open square",
+            everyone(),
+            doc(vec![paragraph("hello")]),
+            None,
+        )
+        .await;
+    let draft = world
+        .page(
+            universe,
+            "zqdraftzq",
+            dm_only(),
+            doc(vec![paragraph("later")]),
+            None,
+        )
+        .await;
+    world.app.drain().await;
+    let before = w.tool(&w.a, "whats_new", json!({})).await;
+    assert!(!before.is_error, "{}", before.text);
+    assert!(before.text.contains(&format!("[[Open square|page:{open}]]")));
+    assert!(before.text.contains("changed 20"), "{}", before.text);
+    assert!(!before.text.contains("zqdraftzq") && !before.text.contains(&draft.to_string()));
+    assert!(before.text.contains("## Universes") && before.text.contains("Aldermoor"));
+    // A DM gets the dashboard, with the draft in it.
+    let dm = w.tool(&w.dm, "whats_new", json!({})).await;
+    assert!(dm.text.contains("## Drafts") && dm.text.contains("zqdraftzq"));
+    assert!(!dm.text.contains("## New for you"));
+
+    let response = world.update_page(draft, json!({"audience": everyone()})).await;
+    assert!(response.status().is_success());
+    world.app.drain().await;
+    let after = w.tool(&w.a, "whats_new", json!({})).await;
+    assert!(
+        after.text.contains(&format!("[[zqdraftzq|page:{draft}]]")),
+        "{}",
+        after.text
+    );
+    // Reading it marked nothing: asking again gives the same feed.
+    assert_eq!(after, w.tool(&w.a, "whats_new", json!({})).await);
+    // JSON is the REST home body.
+    for (token, cookie) in [(&w.a, &world.a.cookie), (&w.dm, &world.dm.cookie)] {
+        let tool = w.tool(token, "whats_new", json!({"format": "json"})).await;
+        let rest = body_json(w.app().get_as("/api/v1/home", cookie).await).await;
+        assert_eq!(
+            serde_json::from_str::<Value>(&tool.text).unwrap()["universes"],
+            rest["universes"]
+        );
+    }
+}
+
+#[tokio::test]
+async fn describe_kind_lists_the_fields_of_each_kind() {
+    let w = McpWorld::new().await;
+    let kinds = ["generic", "character", "region", "site", "sessionLog"];
+    for kind in kinds {
+        let dm = w.tool(&w.dm, "describe_kind", json!({"kind": kind})).await;
+        let player = w.tool(&w.a, "describe_kind", json!({"kind": kind})).await;
+        assert!(!dm.is_error, "{}", dm.text);
+        assert_eq!(dm, player, "static for everyone");
+        assert!(dm.text.contains(&format!("(`{kind}`)")));
+        let json = w
+            .tool(&w.a, "describe_kind", json!({"kind": kind, "format": "json"}))
+            .await;
+        assert_eq!(serde_json::from_str::<Value>(&json.text).unwrap()["kind"], kind);
+    }
+    let character = w.tool(&w.a, "describe_kind", json!({"kind": "character"})).await;
+    for expected in [
+        "quickFacts",
+        "characterType",
+        "npc",
+        "DM only",
+        "dm",
+        "May sit under: none",
+    ] {
+        assert!(
+            character.text.contains(expected),
+            "{expected}\n{}",
+            character.text
+        );
+    }
+    let site = w
+        .tool(&w.a, "describe_kind", json!({"kind": "site", "format": "json"}))
+        .await;
+    let site: Value = serde_json::from_str(&site.text).unwrap();
+    assert!(
+        site["allowedParents"]
+            .as_array()
+            .unwrap()
+            .contains(&json!("region"))
+    );
+    let dm_group = site["groups"]
+        .as_array()
+        .unwrap()
+        .iter()
+        .find(|group| group["key"] == "dm")
+        .unwrap();
+    assert_eq!(dm_group["dmOnly"], true);
+    assert!(
+        w.tool(&w.a, "describe_kind", json!({"kind": "dragon"}))
+            .await
+            .is_error
+    );
+    assert!(w.tool(&w.a, "describe_kind", json!({})).await.is_error);
+}
+
+#[tokio::test]
+async fn pages_and_maps_are_resources_with_the_same_visibility() {
+    let w = McpWorld::new().await;
+    let g = graph_world(&w).await;
+    let (_, templates) = rpc(w.app(), Some(&w.a), "resources/templates/list", json!({})).await;
+    let list = templates["result"]["resourceTemplates"].as_array().unwrap();
+    let uris: Vec<&str> = list.iter().map(|t| t["uriTemplate"].as_str().unwrap()).collect();
+    assert_eq!(uris, ["loreforge://page/{id}", "loreforge://map/{id}"]);
+    assert!(list.iter().all(|t| t["mimeType"] == "text/markdown"));
+    let (_, resources) = rpc(w.app(), Some(&w.a), "resources/list", json!({})).await;
+    assert_eq!(resources["result"]["resources"], json!([]));
+    // They need a token like everything else.
+    let (status, _) = rpc(w.app(), None, "resources/templates/list", json!({})).await;
+    assert_eq!(status, StatusCode::UNAUTHORIZED);
+
+    for (token, name) in [(&w.dm, "DM"), (&w.a, "A"), (&w.b, "B")] {
+        for (uri, tool, arguments) in [
+            (
+                format!("loreforge://page/{}", g.root),
+                "get_page",
+                json!({"pageId": g.root}),
+            ),
+            (
+                format!("loreforge://map/{}", g.map),
+                "get_map",
+                json!({"mapId": g.map}),
+            ),
+        ] {
+            let (status, read) = rpc(w.app(), Some(token), "resources/read", json!({"uri": uri})).await;
+            assert_eq!(status, StatusCode::OK);
+            let content = &read["result"]["contents"][0];
+            assert_eq!(content["uri"], uri.as_str());
+            assert_eq!(content["mimeType"], "text/markdown");
+            let tool = w.tool(token, tool, arguments).await;
+            assert_eq!(content["text"].as_str().unwrap(), tool.text, "{name} {uri}");
+        }
+    }
+    // Hidden, missing and malformed all give the same error, byte for byte.
+    for token in [&w.a, &w.b] {
+        let (status, missing) = rpc(
+            w.app(),
+            Some(token),
+            "resources/read",
+            json!({"uri": format!("loreforge://page/{}", Uuid::now_v7())}),
+        )
+        .await;
+        assert!(missing["error"].is_object(), "{missing}");
+        for uri in [
+            format!("loreforge://page/{}", g.hidden),
+            format!("loreforge://page/{}", g.trashed),
+            format!("loreforge://map/{}", g.dm_map),
+            format!("loreforge://map/{}", Uuid::now_v7()),
+            format!("loreforge://page/{}", g.dm_map),
+            format!("loreforge://map/{}", g.root),
+            "loreforge://page/not-a-uuid".to_owned(),
+            "loreforge://other/1".to_owned(),
+            "https://example.com/x".to_owned(),
+        ] {
+            let (same_status, other) = rpc(w.app(), Some(token), "resources/read", json!({"uri": uri})).await;
+            assert_eq!(same_status, status);
+            assert_eq!(other, missing, "{uri}");
+        }
+        assert!(!missing.to_string().contains(HIDDEN_TITLE));
+    }
+    let (_, dm) = rpc(
+        w.app(),
+        Some(&w.dm),
+        "resources/read",
+        json!({"uri": format!("loreforge://page/{}", g.hidden)}),
+    )
+    .await;
+    assert!(
+        dm["result"]["contents"][0]["text"]
+            .as_str()
+            .unwrap()
+            .contains(HIDDEN_TITLE)
+    );
+}
+
+/// A few hundred pages in a ring with chords, a map and mentions: depth 3 must stay quick.
+#[tokio::test]
+async fn exploring_a_few_hundred_pages_stays_fast() {
+    let w = McpWorld::new().await;
+    let world = &w.world;
+    let universe = world.universe("Big", everyone()).await;
+    let count = 300usize;
+    let mut pages = Vec::new();
+    for index in 0..count {
+        pages.push(
+            world
+                .page(
+                    universe,
+                    &format!("Node {index:03}"),
+                    if index % 5 == 0 { dm_only() } else { everyone() },
+                    doc(vec![paragraph("filler")]),
+                    None,
+                )
+                .await,
+        );
+    }
+    for index in 0..count {
+        for step in [1usize, 7, 31] {
+            let to = (index + step) % count;
+            world
+                .relation(json!({"sourcePageId": pages[index], "targetPageId": pages[to],
+                                 "kind": "allyOf", "audience": everyone()}))
+                .await;
+        }
+    }
+    world.app.drain().await;
+    let mut report = String::new();
+    for (name, token) in [("dm", &w.dm), ("player", &w.a)] {
+        let start = std::time::Instant::now();
+        let result = w
+            .tool(
+                token,
+                "explore_links",
+                json!({"pageId": pages[1], "depth": 3, "limit": 200}),
+            )
+            .await;
+        let took = start.elapsed();
+        assert!(!result.is_error, "{}", result.text);
+        assert!(!node_ids(&result).is_empty());
+        report.push_str(&format!(
+            "explore_links depth 3 as {name}: {took:?} ({} nodes)\n",
+            node_ids(&result).len()
+        ));
+        assert!(took < std::time::Duration::from_secs(5), "{report}");
+        let start = std::time::Instant::now();
+        let far = w
+            .tool(
+                token,
+                "find_connection",
+                json!({"fromPageId": pages[1], "toPageId": pages[150], "maxDepth": 4}),
+            )
+            .await;
+        let took = start.elapsed();
+        assert!(!far.is_error, "{}", far.text);
+        report.push_str(&format!("find_connection depth 4 as {name}: {took:?}\n"));
+        assert!(took < std::time::Duration::from_secs(5), "{report}");
+    }
+    println!("{report}");
+}

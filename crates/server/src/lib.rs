@@ -1,5 +1,6 @@
 //! Loreforge server: HTTP API, persistence, background jobs and the CLI.
 
+pub mod agent;
 pub mod app;
 pub mod assets;
 pub mod auth;
@@ -13,6 +14,7 @@ pub mod export;
 pub mod http;
 pub mod jobs;
 pub mod maps;
+pub mod mcp;
 pub mod net;
 pub mod openapi;
 #[cfg(feature = "rag")]

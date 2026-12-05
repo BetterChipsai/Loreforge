@@ -72,8 +72,8 @@ async fn viewing_as_a_player_matches_that_player_exactly() {
     let fixture = Fixture::new().await;
     let world = &fixture.world;
     for (operation, uri) in fixture.get_requests() {
-        // The session's own account is the one thing that stays the DM's.
-        if operation == "getMe" {
+        // The session's own account (and its own agent tokens) are the one thing that stays the DM's.
+        if operation == "getMe" || operation == "listAgentTokens" {
             continue;
         }
         for player in [&world.a, &world.b] {
@@ -89,16 +89,11 @@ async fn viewing_as_a_player_matches_that_player_exactly() {
     }
 }
 
-#[tokio::test]
-async fn changes_a_player_cannot_see_leave_their_responses_untouched() {
-    let fixture = Fixture::new().await;
+/// Every kind of change B may not see: hidden blocks, pages, relations, sheet values and map parts
+/// are rewritten, added, narrowed or trashed.
+async fn change_what_b_cannot_see(fixture: &Fixture) {
     let world = &fixture.world;
     let ids = &fixture.ids;
-    // The job runs only when drained below, so B's second transcript includes every refresh the
-    // changes queued, whatever the scheduler does.
-    world.app.state.derive.pause();
-    let before = fixture.transcripts(Some(&world.b.cookie), None).await;
-
     // Rewrite what only A and DMs see on the open page; B's secret and the rest stay the same.
     let open = world
         .app
@@ -286,7 +281,18 @@ async fn changes_a_player_cannot_see_leave_their_responses_untouched() {
             .map_image_at(path, &common::test_map_png(120, 80, seed))
             .await;
     }
+}
 
+#[tokio::test]
+async fn changes_a_player_cannot_see_leave_their_responses_untouched() {
+    let fixture = Fixture::new().await;
+    let world = &fixture.world;
+    // The job runs only when drained below, so B's second transcript includes every refresh the
+    // changes queued, whatever the scheduler does.
+    world.app.state.derive.pause();
+    let before = fixture.transcripts(Some(&world.b.cookie), None).await;
+
+    change_what_b_cannot_see(&fixture).await;
     assert!(world.app.drain().await > 0, "the changes queued refreshes");
     let after = fixture.transcripts(Some(&world.b.cookie), None).await;
     assert_eq!(before.len(), after.len());
@@ -775,6 +781,11 @@ async fn player_responses_never_carry_dm_fields() {
             if uri == "/api/v1/health" {
                 continue;
             }
+            // A person's own agent tokens are account data, not world content: they carry the
+            // token's own creation time (ADR-144).
+            if uri == "/api/v1/account/agent-tokens" {
+                continue;
+            }
             let Some(start) = text.find(['{', '[']) else {
                 continue;
             };
@@ -793,5 +804,351 @@ async fn player_responses_never_carry_dm_fields() {
                 "{uri} sends a secret-block wrapper to a player"
             );
         }
+    }
+}
+
+// ---- the MCP tools (ADR-144) -------------------------------------------------------------------
+
+/// The `content` texts and structured content of every tool or resource answer in `answers`.
+fn mcp_payloads(
+    answers: &std::collections::BTreeMap<String, (axum::http::StatusCode, Value)>,
+) -> Vec<(String, Vec<Value>)> {
+    let mut all = Vec::new();
+    for (label, (_, body)) in answers {
+        if !label.starts_with("tools/call") && !label.starts_with("resources/read") {
+            continue;
+        }
+        let mut values = Vec::new();
+        if let Some(result) = body.get("result") {
+            if let Some(structured) = result.get("structuredContent") {
+                values.push(structured.clone());
+            }
+            for item in result["content"]
+                .as_array()
+                .into_iter()
+                .chain(result["contents"].as_array())
+                .flatten()
+            {
+                if let Some(text) = item["text"].as_str() {
+                    values
+                        .push(serde_json::from_str(text).unwrap_or_else(|_| Value::String(text.to_owned())));
+                }
+            }
+        }
+        all.push((label.clone(), values));
+    }
+    all
+}
+
+#[tokio::test]
+async fn mcp_answers_never_carry_dm_fields() {
+    let fixture = Fixture::new().await;
+    let requests = fixture.mcp_requests();
+    const DENIED: &[&str] = &[
+        "dm",
+        "dashboard",
+        "version",
+        "audience",
+        "effectiveAudience",
+        "universeAudience",
+        "createdAt",
+        "createdBy",
+        "updatedBy",
+        "playerVisible",
+        "secretBlocks",
+        "stillHidden",
+    ];
+    // Markers of DM-only material in Markdown and JSON alike.
+    const MARKERS: &[&str] = &[":::secret", "dm info", "secretblock", "secret block"];
+    let mut checked = 0;
+    for token in [&fixture.agent_tokens.a, &fixture.agent_tokens.b] {
+        let answers = fixture.mcp_answers(token, &requests).await;
+        for (label, values) in mcp_payloads(&answers) {
+            for value in values {
+                checked += 1;
+                let mut found = Vec::new();
+                keys(&value, &mut found);
+                let denied: Vec<&String> = found
+                    .iter()
+                    .filter(|key| DENIED.iter().any(|denied| denied.eq_ignore_ascii_case(key)))
+                    .collect();
+                assert!(denied.is_empty(), "{label} sends {denied:?} to a player");
+                let text = match &value {
+                    Value::String(text) => text.to_lowercase(),
+                    other => other.to_string().to_lowercase(),
+                };
+                for marker in MARKERS {
+                    assert!(!text.contains(marker), "{label} sends {marker:?} to a player");
+                }
+            }
+        }
+    }
+    assert!(checked > 1000, "only {checked} payloads were checked");
+}
+
+/// The time of an edit only DMs may see never reaches a player's agent, in any form or tool.
+#[tokio::test]
+async fn mcp_answers_never_carry_the_raw_time_of_a_hidden_edit() {
+    let fixture = Fixture::new().await;
+    let world = &fixture.world;
+    let ids = &fixture.ids;
+    let requests = fixture.mcp_requests();
+    let clock = &world.app.state.clock;
+
+    // An edit nobody but DMs can see, at a time nothing else happens at.
+    clock.set(2_000_000_000_000);
+    let response = world
+        .update_page(
+            ids.page_dm,
+            json!({"body": doc(vec![paragraph("edited in the dark")])}),
+        )
+        .await;
+    assert_eq!(response.status(), 200);
+    // An edit only A and DMs can see: B must not see its time either.
+    clock.set(2_100_000_000_000);
+    let open = common::body_json(
+        world
+            .app
+            .get_as(&format!("/api/v1/pages/{}", ids.page_open), &world.dm.cookie)
+            .await,
+    )
+    .await;
+    let mut blocks: Vec<Value> = open["body"]["content"].as_array().unwrap().clone();
+    for block in &mut blocks {
+        if block["type"] == "secretBlock" && block["attrs"]["audience"] == only(&[world.a.id]) {
+            block["content"] = json!([paragraph("rewritten for a")]);
+        }
+    }
+    let response = world
+        .update_page(ids.page_open, json!({"body": doc(blocks)}))
+        .await;
+    assert_eq!(response.status(), 200);
+    world.app.drain().await;
+
+    let dm_times = ["2033-05-18t03:33", "2000000000"];
+    let a_times = ["2036-07-18t13:20", "2100000000"];
+    // Positive control: a DM's agent does see the raw time of the DM-only page.
+    let dm = fixture
+        .mcp_transcripts(
+            Some(&fixture.agent_tokens.dm),
+            &requests
+                .iter()
+                .filter(|call| {
+                    call.label.contains(&ids.page_dm.to_string()) && call.label.contains("get_page")
+                })
+                .cloned()
+                .collect::<Vec<_>>(),
+        )
+        .await;
+    let joined: String = dm.values().cloned().collect();
+    assert!(
+        joined.contains(dm_times[0]),
+        "the DM's agent can't see the edit time"
+    );
+    for (token, hidden) in [
+        (&fixture.agent_tokens.a, dm_times.to_vec()),
+        (&fixture.agent_tokens.b, [dm_times, a_times].concat()),
+    ] {
+        for (label, text) in fixture.mcp_transcripts(Some(token), &requests).await {
+            for time in &hidden {
+                assert!(
+                    !text.contains(time),
+                    "{label} shows the time {time} of a hidden edit"
+                );
+            }
+        }
+    }
+}
+
+#[tokio::test]
+async fn narrowing_leaves_every_mcp_tool_at_once() {
+    let fixture = Fixture::new().await;
+    let world = &fixture.world;
+    let ids = &fixture.ids;
+    let requests = fixture.mcp_requests();
+    let b = &fixture.agent_tokens.b;
+    let everything = |token: &str| {
+        let requests = &requests;
+        let fixture = &fixture;
+        let token = token.to_owned();
+        async move {
+            fixture
+                .mcp_transcripts(Some(&token), requests)
+                .await
+                .into_values()
+                .collect::<String>()
+        }
+    };
+    // Narrowing never waits for the derive job (ADR-019): it stays paused throughout.
+    world.app.state.derive.pause();
+    let before = everything(b).await;
+    for present in ["zqsecretforbzq", "market square", "the square is busy"] {
+        assert!(
+            before.contains(present),
+            "B's agent can't see {present} to begin with"
+        );
+    }
+
+    // The block goes back to the DM: gone from page, search and feed at once.
+    let open = common::body_json(
+        world
+            .app
+            .get_as(&format!("/api/v1/pages/{}", ids.page_open), &world.dm.cookie)
+            .await,
+    )
+    .await;
+    let mut blocks = open["body"]["content"].as_array().unwrap().clone();
+    for block in &mut blocks {
+        if block.to_string().contains("zqsecretforbzq") {
+            block["attrs"]["audience"] = json!({"kind": "dm"});
+        }
+    }
+    let response = world
+        .update_page(ids.page_open, json!({"body": doc(blocks)}))
+        .await;
+    assert_eq!(response.status(), 200);
+    let after_block = everything(b).await;
+    assert!(
+        !after_block.contains("zqsecretforbzq"),
+        "B's agent still finds the block"
+    );
+    assert!(
+        after_block.contains("market square"),
+        "only the block was narrowed"
+    );
+    // A's secrets are untouched.
+    assert!(
+        everything(&fixture.agent_tokens.a)
+            .await
+            .contains("zqsecretforazq")
+    );
+
+    // The whole page goes to A alone: no tool shows it to B any more.
+    let response = world
+        .update_page(ids.page_open, json!({"audience": only(&[world.a.id])}))
+        .await;
+    assert_eq!(response.status(), 200);
+    let transcripts = fixture.mcp_transcripts(Some(b), &requests).await;
+    let after_page = transcripts.values().cloned().collect::<String>();
+    for gone in [
+        "market square",
+        "the square is busy",
+        "zqsecretforbzq",
+        "zqsharedtagzq",
+    ] {
+        assert!(!after_page.contains(gone), "B's agent still finds {gone}");
+    }
+    let found = fixture.leaks(Who::PlayerB, &transcripts);
+    assert!(found.is_empty(), "leaks: {found:#?}");
+
+    // A universe narrowed to A alone takes its pages and maps with it.
+    let response = world
+        .app
+        .call(
+            Method::PATCH,
+            &format!("/api/v1/universes/{}", ids.universe_open),
+            Some(&world.dm.cookie),
+            Some(json!({"audience": only(&[world.a.id])})),
+        )
+        .await;
+    assert_eq!(response.status(), 200);
+    let transcripts = fixture.mcp_transcripts(Some(b), &requests).await;
+    let after_universe = transcripts.values().cloned().collect::<String>();
+    for gone in ["toll house", "aldermoor"] {
+        assert!(!after_universe.contains(gone), "B's agent still finds {gone}");
+    }
+    // Every sentinel B could see in the narrowed universe is gone, whichever tool shows it: ids of
+    // its pages and maps included. B keeps only what is not world content.
+    let still: Vec<String> = fixture
+        .secrets
+        .iter()
+        .filter(|secret| secret.entitled.contains(&Who::PlayerB))
+        .filter(|secret| {
+            transcripts
+                .values()
+                .any(|text| text.contains(secret.value.as_str()))
+        })
+        .map(|secret| secret.value.clone())
+        .collect();
+    assert_eq!(
+        still,
+        ["zqplayerbnamezq"],
+        "B's agent still shows world content of the narrowed universe"
+    );
+    let opened = [ids.page_open, ids.page_child].map(|id| id.to_string());
+    for id in opened {
+        assert!(!after_universe.contains(&id), "B's agent still finds {id}");
+    }
+}
+
+#[tokio::test]
+async fn a_dm_reading_as_a_player_gets_that_players_answers_from_every_tool() {
+    let fixture = Fixture::new().await;
+    let world = &fixture.world;
+    let requests = fixture.mcp_requests();
+    // Which tools take viewAs is what the DM is told, not a list kept here.
+    let (_, list) = common::mcp::rpc(
+        &world.app,
+        Some(&fixture.agent_tokens.dm),
+        "tools/list",
+        json!({}),
+    )
+    .await;
+    let takes_view_as: std::collections::BTreeSet<String> = list["result"]["tools"]
+        .as_array()
+        .unwrap()
+        .iter()
+        .filter(|tool| tool["inputSchema"]["properties"].get("viewAs").is_some())
+        .map(|tool| tool["name"].as_str().unwrap().to_owned())
+        .collect();
+    assert!(takes_view_as.len() >= 10, "{takes_view_as:?}");
+    let swept: Vec<_> = requests
+        .iter()
+        .filter(|call| {
+            call.tool
+                .as_ref()
+                .is_some_and(|tool| takes_view_as.contains(tool))
+        })
+        .cloned()
+        .collect();
+    assert!(swept.len() > 1000);
+    for (player, token) in [
+        (world.a.id, &fixture.agent_tokens.a),
+        (world.b.id, &fixture.agent_tokens.b),
+    ] {
+        let own = fixture.mcp_answers(token, &swept).await;
+        let viewing: Vec<_> = swept.iter().map(|call| call.viewing_as(player)).collect();
+        let as_dm = fixture.mcp_answers(&fixture.agent_tokens.dm, &viewing).await;
+        for (call, view) in swept.iter().zip(&viewing) {
+            assert_eq!(
+                as_dm[&view.label], own[&call.label],
+                "{} differs between the DM viewing as {player} and their own token",
+                call.label
+            );
+        }
+    }
+}
+
+#[tokio::test]
+async fn changes_a_player_cannot_see_leave_their_agents_answers_untouched() {
+    let fixture = Fixture::new().await;
+    let world = &fixture.world;
+    let requests = fixture.mcp_requests();
+    world.app.state.derive.pause();
+    let before = fixture
+        .mcp_transcripts(Some(&fixture.agent_tokens.b), &requests)
+        .await;
+    change_what_b_cannot_see(&fixture).await;
+    assert!(world.app.drain().await > 0, "the changes queued refreshes");
+    let after = fixture
+        .mcp_transcripts(Some(&fixture.agent_tokens.b), &requests)
+        .await;
+    assert_eq!(before.len(), after.len());
+    for (label, text) in &before {
+        assert_eq!(
+            after.get(label),
+            Some(text),
+            "{label} changed for player B's agent"
+        );
     }
 }

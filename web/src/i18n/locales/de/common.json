@@ -55,6 +55,7 @@
     "newArticle": "Neuer Artikel",
     "settings": "Einstellungen",
     "backup": "Sicherung & Export",
+    "modules": "Module",
     "updates": "Updates",
     "updateAvailable": "(Update verfügbar)"
   },
@@ -154,6 +155,46 @@
       "action": "Überall abmelden",
       "confirmTitle": "Überall abmelden?",
       "confirmBody": "Alle Geräte, die bei deinem Konto angemeldet sind, werden abgemeldet, auch dieses."
+    },
+    "agents": {
+      "title": "KI-Agenten",
+      "intro": "Ein KI-Agent, etwa Claude Code oder ein lokales Modell über Ollama in einem MCP-Client, kann dieses Wiki als du lesen. Er sieht nur, was du siehst, und kann noch nichts ändern. Lege für jeden Agenten ein eigenes Token an und widerrufe es, sobald du es nicht mehr brauchst.",
+      "disabled": "Die Spielleitung hat den Zugriff für KI-Agenten ausgeschaltet. Deine Tokens bleiben in der Liste, funktionieren aber erst wieder, wenn er eingeschaltet wird.",
+      "address": "Serveradresse",
+      "name": "Name",
+      "nameHint": "Nenne den Einsatzort, zum Beispiel „Laptop, Claude Code“. 1–60 Zeichen.",
+      "expiry": "Läuft ab nach",
+      "expiryOption": {
+        "30": "30 Tagen",
+        "90": "90 Tagen",
+        "365": "1 Jahr"
+      },
+      "toolSet": "Werkzeuge",
+      "toolSetOption": {
+        "full": "Alle Werkzeuge",
+        "minimal": "Weniger Werkzeuge für kleine lokale Modelle"
+      },
+      "toolSetShort": {
+        "full": "Alle Werkzeuge",
+        "minimal": "Weniger Werkzeuge"
+      },
+      "submit": "Token erstellen",
+      "created": "Token erstellt. Kopiere es jetzt: Es wird nur einmal angezeigt.",
+      "secret": "Token",
+      "example": "Um es in Claude Code einzutragen, führe diesen Befehl aus:",
+      "command": "Befehl",
+      "done": "Fertig",
+      "listTitle": "Deine Tokens",
+      "empty": "Noch keine Tokens.",
+      "createdOn": "Erstellt am {{date}}",
+      "expiresOn": "Läuft ab am {{date}}",
+      "expired": "Abgelaufen",
+      "lastUsed": "Zuletzt verwendet am {{date}}",
+      "neverUsed": "Nie verwendet",
+      "revoke": "Widerrufen",
+      "revokeLabel": "Token {{name}} widerrufen",
+      "revokeTitle": "{{name}} widerrufen?",
+      "revokeBody": "Jeder Agent, der dieses Token nutzt, funktioniert sofort nicht mehr. Das lässt sich nicht rückgängig machen."
     }
   },
   "admin": {
@@ -426,6 +467,23 @@
         "rateLimited_other": "GitHub hat uns gebeten zu warten. Versuche es in {{count}} Minuten noch einmal.",
         "rateLimitedLater": "GitHub hat uns gebeten zu warten. Versuche es später noch einmal."
       }
+    },
+    "modules": {
+      "title": "Module",
+      "intro": "Optionale Teile dieses Wikis. Jedes ist ausgeschaltet, bis du es einschaltest.",
+      "agents": {
+        "title": "Zugriff für KI-Agenten",
+        "switch": "KI-Agenten erlauben",
+        "on": "An",
+        "off": "Aus",
+        "hint": "Agenten handeln als das Konto, das ihr Token erstellt hat, und sehen nur, was dieses Konto sieht. Standardmäßig ist das ausgeschaltet. Ausschalten stoppt alle Tokens sofort, ohne sie zu löschen.",
+        "tokens": "Alle Tokens",
+        "empty": "Noch niemand hat ein Token erstellt.",
+        "owner": "{{name}} ({{username}})",
+        "revokeLabel": "Token {{name}} von {{owner}} widerrufen",
+        "revokeTitle": "{{name}} widerrufen?",
+        "revokeBody": "Jeder Agent, der dieses Token für {{owner}} nutzt, funktioniert sofort nicht mehr. Das lässt sich nicht rückgängig machen."
+      }
     }
   },
   "errors": {
@@ -444,6 +502,10 @@
     "already_set_up": "Diese Instanz hat bereits ein Konto. Melde dich stattdessen an.",
     "invalid_setup_token": "Dieser Einrichtungslink ist ungültig. Nutze den Link aus dem Server-Log; nach einem Neustart erscheint dort ein neuer.",
     "invite_invalid": "Dieser Einladungslink ist nicht mehr gültig. Bitte deine Spielleitung um einen neuen.",
+    "invalid_token_name": "Token-Namen sind 1–60 Zeichen lang.",
+    "invalid_token_expiry": "Wähle, wie lange das Token gilt: 30, 90 oder 365 Tage.",
+    "agent_access_disabled": "Der Zugriff für KI-Agenten ist ausgeschaltet. Bitte deine Spielleitung, ihn einzuschalten.",
+    "agent_token_limit": "Du hast bereits 20 Agenten-Tokens. Widerrufe eines, bevor du ein neues erstellst.",
     "reset_invalid": "Dieser Link ist nicht mehr gültig. Bitte deine Spielleitung um einen neuen.",
     "username_taken": "Dieser Benutzername ist schon vergeben. Wähle einen anderen.",
     "last_dm": "Das ist die einzige aktive Spielleitung. Mache zuerst ein anderes Konto zur SL.",

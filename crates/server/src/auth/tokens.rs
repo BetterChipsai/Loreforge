@@ -45,6 +45,20 @@ pub fn parse_token(raw: &str) -> Option<[u8; 32]> {
     well_formed.then(|| hash_token(raw))
 }
 
+/// The prefix of an AI agent token (ADR-144): `lf_` followed by a 43-character token.
+pub const AGENT_TOKEN_PREFIX: &str = "lf_";
+
+/// Formats the secret of an agent token from a generated token.
+pub fn agent_secret(token: &Token) -> String {
+    format!("{AGENT_TOKEN_PREFIX}{}", token.raw())
+}
+
+/// Hashes a client-supplied agent token (`lf_` + 43 characters) if it has the right shape. The hash
+/// covers the 43-character part only, so a plain session or invite token never matches.
+pub fn parse_agent_token(raw: &str) -> Option<[u8; 32]> {
+    parse_token(raw.trim().strip_prefix(AGENT_TOKEN_PREFIX)?)
+}
+
 #[cfg(test)]
 mod tests {
     use super::*;
@@ -63,5 +77,16 @@ mod tests {
         assert_eq!(parse_token("short"), None);
         assert_eq!(parse_token(&"a".repeat(42)), None);
         assert_eq!(parse_token(&format!("{}=", "a".repeat(42))), None);
+    }
+
+    #[test]
+    fn agent_tokens_need_their_prefix() {
+        let token = Token::generate();
+        let secret = agent_secret(&token);
+        assert_eq!(secret.len(), 46);
+        assert_eq!(parse_agent_token(&secret), Some(token.hash()));
+        assert_eq!(parse_agent_token(token.raw()), None);
+        assert_eq!(parse_agent_token(&format!("lf_{}", "a".repeat(42))), None);
+        assert_eq!(parse_agent_token("lf_"), None);
     }
 }

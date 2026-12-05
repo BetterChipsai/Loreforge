@@ -66,6 +66,43 @@ With an `https` `PUBLIC_URL`, session cookies are marked `Secure` and the server
 - Allow request bodies as large as `MAX_MAP_UPLOAD_MB`. For example, nginx needs `client_max_body_size 200m;`.
 - The server rejects changes whose `Origin` doesn't match `PUBLIC_URL`. If saving fails with "The request was blocked because it didn't come from this site", check this setting first.
 
+## Connect an AI agent
+
+Loreforge has an MCP server, so AI agents (Claude Code, other MCP clients, local models) can read your wiki. It is read-only: an agent can't change anything. It sees exactly what the person whose token it uses sees, and no more.
+
+1. A DM turns it on in Admin → Modules → AI agent access. It is off until then, and `/mcp` doesn't exist while it is off.
+2. Each person who wants to connect an agent opens Account → AI agents, names a token, picks how long it lasts (30, 90 or 365 days) and a tool set, and copies the token. It is shown once. Each person can hold up to 20 tokens.
+3. The address is `<PUBLIC_URL>/mcp`, for example `https://wiki.example.com/mcp`. The token goes in an `Authorization: Bearer <token>` header.
+
+**Claude Code:**
+
+```sh
+claude mcp add --transport http loreforge <PUBLIC_URL>/mcp --header "Authorization: Bearer <token>"
+```
+
+**Any other MCP client** that speaks Streamable HTTP and lets you set headers takes the same two things. Many clients read a JSON file like this one (the exact keys differ a little between clients):
+
+```json
+{
+  "mcpServers": {
+    "loreforge": {
+      "url": "https://wiki.example.com/mcp",
+      "headers": { "Authorization": "Bearer <token>" }
+    }
+  }
+}
+```
+
+**Local models.** A model running in Ollama can use the wiki through a client that supports MCP, such as LM Studio, Open WebUI or Goose. Check each client's documentation for how it adds a remote MCP server with headers, as this differs. Small models cope badly with long tool lists: choose "Fewer tools" as the tool set when you create the token, and the agent gets four tools (`search`, `get_page`, `explore_links` and `whats_new`) instead of all of them.
+
+**What an agent can see.** The same as its token's owner: a player's agent sees only what has been revealed to that player, and a DM's agent sees everything the DM sees, including secret blocks. A DM's agent can also read as one of the players (`viewAs`), to check what a player would see. A page the owner can't see doesn't exist for the agent. The agent can't write, reveal or delete anything.
+
+**Be careful with the content.** What an agent reads goes to the model behind it, so a cloud model receives your campaign text. Use a local model if that matters to you.
+
+**Revoking.** Delete a token in Account → AI agents, and it stops working at once. DMs can revoke anyone's token in Admin → Modules. A token also stops when it expires, when its person is deactivated or demoted, and whenever its person's password is reset or changed. Turning AI agent access off in Admin → Modules stops every token until it is turned on again.
+
+**Behind a proxy.** Requests to `/mcp` must reach Loreforge. The bundled Caddy setup (`deploy/Caddyfile`) forwards every path to Loreforge, so it needs nothing more. Another proxy needs the same: forward `/mcp` like everything else, don't strip the `Authorization` header, and keep `PUBLIC_URL` equal to the address people use (Loreforge answers only to that host). A token is a bearer secret: anyone who has it reads what its person reads, so serve Loreforge over HTTPS when it is reachable from the internet, and don't paste tokens into chats or commit them to files.
+
 ## Images and versions
 
 `docker-compose.yml` runs the image published with each [release](https://github.com/BetterChipsai/Loreforge/releases) on GitHub's container registry. Each one is built for x86-64 and ARM64, and Docker picks the one for your machine.

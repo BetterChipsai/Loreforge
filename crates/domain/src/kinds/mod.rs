@@ -6,6 +6,7 @@
 //! [`crate::sheets`], the stored format, and the metadata exported to the web app.
 
 pub mod character;
+mod describe;
 pub mod region;
 pub mod session_log;
 pub mod site;
@@ -17,6 +18,10 @@ use serde_json::{Value, json};
 use uuid::Uuid;
 
 pub use character::CharacterSheet;
+pub use describe::{
+    FieldDescriptionView, GroupDescriptionView, KindDescriptionView, OptionGroupView,
+    RelationFieldDescriptionView, describe_kind, kind_markdown,
+};
 pub use region::RegionSheet;
 pub use session_log::SessionLogSheet;
 pub use site::SiteSheet;

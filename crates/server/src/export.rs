@@ -288,6 +288,8 @@ pub const EXCLUDED: &[&str] = &[
     "password_credentials",
     "sessions",
     "invites",
+    "api_tokens",
+    "modules",
     "password_resets",
     "page_refs",
     "page_map_refs",

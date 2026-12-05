@@ -22,7 +22,7 @@ use crate::clock::{DAY_MS, now_ms};
 use crate::config::Config;
 use crate::db::{Db, DbError};
 use crate::http::ApiError;
-use crate::repo::{resets, sessions, users};
+use crate::repo::{api_tokens, resets, sessions, users};
 use crate::serve_lock::{self, Acquired, ServeLockError};
 use crate::services::accounts::{NewAccount, insert_account};
 use crate::update;
@@ -433,6 +433,17 @@ fn spawn_housekeeping(state: AppState) {
                     Err(err) => tracing::warn!(error = %err, "could not remove expired sessions"),
                 }
             }
+            if ticks % 60 == 1
+                && let Ok(mut conn) = state.db.writer.acquire().await
+            {
+                // Expired agent tokens stay listed (as expired) for 30 days, then go.
+                let cutoff = now_ms() - 30 * crate::clock::DAY_MS;
+                match crate::repo::api_tokens::delete_expired_before(&mut conn, cutoff).await {
+                    Ok(removed) if removed > 0 => tracing::debug!(removed, "expired agent tokens removed"),
+                    Ok(_) => {}
+                    Err(err) => tracing::warn!(error = %err, "could not remove expired agent tokens"),
+                }
+            }
             if ticks % 60 == 1 {
                 match crate::services::content::purge_expired_trash(&state.db, now_ms()).await {
                     Ok(purged) if purged > 0 => tracing::info!(purged, "expired pages purged from the trash"),
@@ -545,6 +556,7 @@ pub async fn reset_account_password(
         users::set_password(&mut tx, user.id, &password_hash, now).await?;
         resets::invalidate_for_user(&mut tx, user.id, now).await?;
         sessions::delete_for_user(&mut tx, user.id).await?;
+        api_tokens::delete_for_user(&mut tx, user.id).await?;
         tx.commit().await?;
         return Ok(format!(
             "Password changed for \"{}\"; all of their sessions have ended.",

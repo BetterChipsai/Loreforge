@@ -108,6 +108,7 @@ struct Fixture {
     mentions: Vec<MentionCandidate>,
     names: HashMap<Uuid, String>,
     area_placements: Vec<PlacementCandidate>,
+    map_refs: Vec<crate::maps::MapCandidate>,
 }
 
 impl Fixture {
@@ -119,6 +120,7 @@ impl Fixture {
             mentions: Vec::new(),
             names: HashMap::from([(DM, "zqdmdisplayname".to_owned())]),
             area_placements: Vec::new(),
+            map_refs: Vec::new(),
         }
     }
 
@@ -136,7 +138,7 @@ impl Fixture {
             depicting: &[],
             placements: &[],
             area_placements: &self.area_placements,
-            map_refs: &[],
+            map_refs: &self.map_refs,
             changed_at: None,
         };
         project_page(viewer, page, &ctx).map(|view| serde_json::to_value(view.get()).unwrap())
@@ -1523,3 +1525,5 @@ proptest! {
         );
     }
 }
+
+mod markdown;

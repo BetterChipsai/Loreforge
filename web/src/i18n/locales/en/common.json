@@ -55,6 +55,7 @@
     "newArticle": "New article",
     "settings": "Settings",
     "backup": "Backup & export",
+    "modules": "Modules",
     "updates": "Updates",
     "updateAvailable": "(update available)"
   },
@@ -154,6 +155,46 @@
       "action": "Sign out everywhere",
       "confirmTitle": "Sign out everywhere?",
       "confirmBody": "Every device signed in to your account will be signed out, including this one."
+    },
+    "agents": {
+      "title": "AI agents",
+      "intro": "An AI agent, such as Claude Code or a local model run through Ollama in an MCP client, can read this wiki as you. It sees only what you can see, and it cannot change anything yet. Create a token for each agent and revoke it when you stop using it.",
+      "disabled": "A game master has turned AI agent access off. Your tokens stay listed but do not work until it is turned on again.",
+      "address": "Server address",
+      "name": "Name",
+      "nameHint": "Say where the token is used, for example \"Laptop, Claude Code\". 1–60 characters.",
+      "expiry": "Expires after",
+      "expiryOption": {
+        "30": "30 days",
+        "90": "90 days",
+        "365": "1 year"
+      },
+      "toolSet": "Tools",
+      "toolSetOption": {
+        "full": "All tools",
+        "minimal": "Fewer tools for small local models"
+      },
+      "toolSetShort": {
+        "full": "All tools",
+        "minimal": "Fewer tools"
+      },
+      "submit": "Create token",
+      "created": "Token created. Copy it now: it is shown only once.",
+      "secret": "Token",
+      "example": "To add it to Claude Code, run this command:",
+      "command": "Command",
+      "done": "Done",
+      "listTitle": "Your tokens",
+      "empty": "No tokens yet.",
+      "createdOn": "Created {{date}}",
+      "expiresOn": "Expires {{date}}",
+      "expired": "Expired",
+      "lastUsed": "Last used {{date}}",
+      "neverUsed": "Never used",
+      "revoke": "Revoke",
+      "revokeLabel": "Revoke the token {{name}}",
+      "revokeTitle": "Revoke {{name}}?",
+      "revokeBody": "Any agent that uses this token stops working at once. You cannot undo this."
     }
   },
   "admin": {
@@ -426,6 +467,23 @@
         "rateLimited_other": "GitHub asked us to wait. Try again in {{count}} minutes.",
         "rateLimitedLater": "GitHub asked us to wait. Try again later."
       }
+    },
+    "modules": {
+      "title": "Modules",
+      "intro": "Optional parts of this wiki. Each one is off until you turn it on.",
+      "agents": {
+        "title": "AI agent access",
+        "switch": "Allow AI agents",
+        "on": "On",
+        "off": "Off",
+        "hint": "Agents act as the account that created their token and see only what that account sees. This is off by default. Turning it off stops every token at once without deleting them.",
+        "tokens": "All tokens",
+        "empty": "Nobody has created a token yet.",
+        "owner": "{{name}} ({{username}})",
+        "revokeLabel": "Revoke the token {{name}} of {{owner}}",
+        "revokeTitle": "Revoke {{name}}?",
+        "revokeBody": "Any agent that uses this token for {{owner}} stops working at once. You cannot undo this."
+      }
     }
   },
   "errors": {
@@ -444,6 +502,10 @@
     "already_set_up": "This instance already has an account. Sign in instead.",
     "invalid_setup_token": "This setup link is not valid. Use the link printed in the server log; restarting the server prints a new one.",
     "invite_invalid": "This invite link is no longer valid. Ask your DM for a new one.",
+    "invalid_token_name": "Token names are 1–60 characters.",
+    "invalid_token_expiry": "Choose how long the token lasts: 30, 90 or 365 days.",
+    "agent_access_disabled": "AI agent access is switched off. Ask your DM to turn it on.",
+    "agent_token_limit": "You already have 20 agent tokens. Revoke one before creating another.",
     "reset_invalid": "This reset link is no longer valid. Ask your DM for a new one.",
     "username_taken": "That username is already taken. Choose another one.",
     "last_dm": "This is the only active DM. Make another account a DM first.",

@@ -20,6 +20,7 @@ import { Route as AuthLoginRouteImport } from './routes/_auth/login'
 import { Route as AuthResetPasswordRouteImport } from './routes/_auth/reset-password'
 import { Route as AuthSetupRouteImport } from './routes/_auth/setup'
 import { Route as AppAdminBackupRouteImport } from './routes/_app/admin/backup'
+import { Route as AppAdminModulesRouteImport } from './routes/_app/admin/modules'
 import { Route as AppAdminPlayersRouteImport } from './routes/_app/admin/players'
 import { Route as AppAdminSettingsRouteImport } from './routes/_app/admin/settings'
 import { Route as AppAdminTagsRouteImport } from './routes/_app/admin/tags'
@@ -84,6 +85,11 @@ const AuthSetupRoute = AuthSetupRouteImport.update({
 const AppAdminBackupRoute = AppAdminBackupRouteImport.update({
   id: '/backup',
   path: '/backup',
+  getParentRoute: () => AppAdminRouteRoute,
+} as any)
+const AppAdminModulesRoute = AppAdminModulesRouteImport.update({
+  id: '/modules',
+  path: '/modules',
   getParentRoute: () => AppAdminRouteRoute,
 } as any)
 const AppAdminPlayersRoute = AppAdminPlayersRouteImport.update({
@@ -158,6 +164,7 @@ export interface FileRoutesByFullPath {
   '/reset-password': typeof AuthResetPasswordRoute
   '/setup': typeof AuthSetupRoute
   '/admin/backup': typeof AppAdminBackupRoute
+  '/admin/modules': typeof AppAdminModulesRoute
   '/admin/players': typeof AppAdminPlayersRoute
   '/admin/settings': typeof AppAdminSettingsRoute
   '/admin/tags': typeof AppAdminTagsRoute
@@ -181,6 +188,7 @@ export interface FileRoutesByTo {
   '/reset-password': typeof AuthResetPasswordRoute
   '/setup': typeof AuthSetupRoute
   '/admin/backup': typeof AppAdminBackupRoute
+  '/admin/modules': typeof AppAdminModulesRoute
   '/admin/players': typeof AppAdminPlayersRoute
   '/admin/settings': typeof AppAdminSettingsRoute
   '/admin/tags': typeof AppAdminTagsRoute
@@ -207,6 +215,7 @@ export interface FileRoutesById {
   '/_auth/setup': typeof AuthSetupRoute
   '/_app/': typeof AppIndexRoute
   '/_app/admin/backup': typeof AppAdminBackupRoute
+  '/_app/admin/modules': typeof AppAdminModulesRoute
   '/_app/admin/players': typeof AppAdminPlayersRoute
   '/_app/admin/settings': typeof AppAdminSettingsRoute
   '/_app/admin/tags': typeof AppAdminTagsRoute
@@ -232,6 +241,7 @@ export interface FileRouteTypes {
     | '/reset-password'
     | '/setup'
     | '/admin/backup'
+    | '/admin/modules'
     | '/admin/players'
     | '/admin/settings'
     | '/admin/tags'
@@ -255,6 +265,7 @@ export interface FileRouteTypes {
     | '/reset-password'
     | '/setup'
     | '/admin/backup'
+    | '/admin/modules'
     | '/admin/players'
     | '/admin/settings'
     | '/admin/tags'
@@ -280,6 +291,7 @@ export interface FileRouteTypes {
     | '/_auth/setup'
     | '/_app/'
     | '/_app/admin/backup'
+    | '/_app/admin/modules'
     | '/_app/admin/players'
     | '/_app/admin/settings'
     | '/_app/admin/tags'
@@ -378,6 +390,13 @@ declare module '@tanstack/react-router' {
       preLoaderRoute: typeof AppAdminBackupRouteImport
       parentRoute: typeof AppAdminRouteRoute
     }
+    '/_app/admin/modules': {
+      id: '/_app/admin/modules'
+      path: '/modules'
+      fullPath: '/admin/modules'
+      preLoaderRoute: typeof AppAdminModulesRouteImport
+      parentRoute: typeof AppAdminRouteRoute
+    }
     '/_app/admin/players': {
       id: '/_app/admin/players'
       path: '/players'
@@ -467,6 +486,7 @@ declare module '@tanstack/react-router' {
 
 interface AppAdminRouteRouteChildren {
   AppAdminBackupRoute: typeof AppAdminBackupRoute
+  AppAdminModulesRoute: typeof AppAdminModulesRoute
   AppAdminPlayersRoute: typeof AppAdminPlayersRoute
   AppAdminSettingsRoute: typeof AppAdminSettingsRoute
   AppAdminTagsRoute: typeof AppAdminTagsRoute
@@ -477,6 +497,7 @@ interface AppAdminRouteRouteChildren {
 
 const AppAdminRouteRouteChildren: AppAdminRouteRouteChildren = {
   AppAdminBackupRoute: AppAdminBackupRoute,
+  AppAdminModulesRoute: AppAdminModulesRoute,
   AppAdminPlayersRoute: AppAdminPlayersRoute,
   AppAdminSettingsRoute: AppAdminSettingsRoute,
   AppAdminTagsRoute: AppAdminTagsRoute,

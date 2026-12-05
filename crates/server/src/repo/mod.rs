@@ -2,12 +2,14 @@
 //! the single writer inside a caller-controlled transaction (ADR-012).
 
 pub mod admin;
+pub mod api_tokens;
 pub mod assets;
 pub mod audience;
 pub mod derived;
 pub mod home;
 pub mod invites;
 pub mod maps;
+pub mod modules;
 pub mod pages;
 pub mod relations;
 pub mod resets;

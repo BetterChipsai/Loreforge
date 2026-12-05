@@ -3,12 +3,9 @@
 
 use axum::extract::{Query, State};
 use loreforge_domain::audience::Audience;
-use loreforge_domain::pages::{
-    ListCandidate, ListFilter, PageKind, PageListItemView, TreeNodeView, parse_summary, parse_universe_name,
-    project_page_list, project_tree,
-};
+use loreforge_domain::pages::{PageKind, PageListItemView, TreeNodeView, parse_summary, parse_universe_name};
 use loreforge_domain::policy::authorize_content_write;
-use loreforge_domain::universes::{UniverseView, project_universe, project_universes};
+use loreforge_domain::universes::{UniverseView, project_universe};
 use loreforge_domain::views::ErrorEnvelope;
 use serde::Deserialize;
 use utoipa::{IntoParams, ToSchema};
@@ -21,11 +18,10 @@ use crate::auth::RequireDm;
 use crate::clock::now_ms;
 use crate::http::json::double_option;
 use crate::http::{ApiError, ApiJson, ApiPath, CurrentViewer, NoContent, Reply};
-use crate::repo::audience::ViewerKey;
 use crate::repo::universes::{self, NewUniverse, UniverseUpdate};
-use crate::repo::{pages, tags};
 use crate::services::accounts::begin_dm_write;
-use crate::services::content::{load_page, load_tree, load_universe, validate_audience};
+use crate::services::catalog;
+use crate::services::content::{load_page, load_universe, validate_audience};
 use crate::services::derive;
 
 pub fn router() -> OpenApiRouter<AppState> {
@@ -74,12 +70,10 @@ pub async fn list_universes(
     State(state): State<AppState>,
     current: CurrentViewer,
 ) -> Result<Reply<Vec<UniverseView>>, ApiError> {
-    let rows = universes::list_visible(&state.db.reader, &ViewerKey::of(&current.viewer)).await?;
-    let records = rows
-        .into_iter()
-        .map(universes::UniverseRow::into_record)
-        .collect::<Result<Vec<_>, _>>()?;
-    Ok(Reply::ok(project_universes(&current.viewer, &records)))
+    let mut conn = state.db.reader.acquire().await?;
+    Ok(Reply::ok(
+        catalog::universe_list(&mut conn, &current.viewer).await?,
+    ))
 }
 
 /// One universe.
@@ -122,14 +116,10 @@ pub async fn get_page_tree(
     current: CurrentViewer,
     ApiPath(id): ApiPath<Uuid>,
 ) -> Result<Reply<Vec<TreeNodeView>>, ApiError> {
-    let mut tx = state.db.reader.begin().await?;
-    let (universe, _) = load_universe(&mut tx, &current.viewer, id)
-        .await?
-        .ok_or_else(ApiError::not_found)?;
-    let tree = load_tree(&mut tx, &current.viewer, &universe).await?;
-    project_tree(&current.viewer, &universe, &tree)
-        .map(Reply::ok)
-        .ok_or_else(ApiError::not_found)
+    let mut conn = state.db.reader.acquire().await?;
+    Ok(Reply::ok(
+        catalog::page_tree(&mut conn, &current.viewer, id).await?,
+    ))
 }
 
 #[derive(Debug, Deserialize, IntoParams)]
@@ -176,39 +166,16 @@ pub async fn list_pages(
             "The list parameters are not valid.",
         )
     })?;
-    let viewer = current.viewer;
-    let mut tx = state.db.reader.begin().await?;
-    let (universe, _) = load_universe(&mut tx, &viewer, id)
-        .await?
-        .ok_or_else(ApiError::not_found)?;
-    let rows = pages::list_visible(
-        &mut *tx,
-        &ViewerKey::of(&viewer),
-        id,
-        query.kind.map(PageKind::as_str),
-    )
-    .await?;
-    let mut tags = tags::for_universe(&mut *tx, id).await?;
-    let candidates = rows
-        .into_iter()
-        .map(|row| {
-            let node = row.node()?;
-            Ok(ListCandidate {
-                sheet: pages::load_sheet(node.kind, row.sheet.as_deref())?,
-                tags: tags.remove(&node.id).unwrap_or_default(),
-                node,
-            })
-        })
-        .collect::<Result<Vec<_>, ApiError>>()?;
-    let filter = ListFilter {
+    let params = catalog::PageListParams {
         kind: query.kind,
         type_: query.type_,
         status: query.status,
         tag: query.tag,
     };
-    project_page_list(&viewer, &universe, &candidates, &filter)
-        .map(Reply::ok)
-        .ok_or_else(ApiError::not_found)
+    let mut conn = state.db.reader.acquire().await?;
+    Ok(Reply::ok(
+        catalog::page_list(&mut conn, &current.viewer, id, params).await?,
+    ))
 }
 
 /// Creates a universe. It starts DM-only unless an audience is given.

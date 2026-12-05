@@ -116,6 +116,7 @@ pub fn build_router(state: AppState) -> Router {
     #[allow(clippy::disallowed_methods)]
     let router = Router::new()
         .merge(api)
+        .merge(http::mcp::router(&state))
         .route(
             "/api/v1/openapi.json",
             get(move || std::future::ready(openapi_json(spec.clone()))),
