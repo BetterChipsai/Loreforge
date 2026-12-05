@@ -12,6 +12,7 @@ use std::collections::BTreeSet;
 
 use axum::http::StatusCode;
 use common::canary::{Fixture, Who};
+use common::canary_mcp::{AGENT_SENTINELS, requests};
 use common::mcp::rpc;
 use serde_json::{Value, json};
 
@@ -178,4 +179,199 @@ async fn a_bogus_call_is_a_plain_error_for_everyone() {
     )
     .await;
     assert_eq!((status, body), (status_missing, missing));
+}
+
+/// What the write sweep must prove, in one run (it is slow, and each run changes its fixture):
+/// every write tool is called with every argument; what the agent writes is DM-only, so nothing of
+/// it reaches a player's agent or a player's REST responses; what would show content to players is
+/// refused; and every other token is told the write tools do not exist.
+#[tokio::test]
+async fn the_write_sweep_changes_nothing_a_player_may_see() {
+    let fixture = Fixture::new().await;
+    let tokens = &fixture.agent_tokens;
+    let (calls, made) = fixture.mcp_write_sweep(&tokens.dm_write).await;
+
+    // Not vacuous: every offered tool was called, and the creating calls worked.
+    let (status, list) = rpc(
+        &fixture.world.app,
+        Some(&tokens.dm_write),
+        "tools/list",
+        json!({}),
+    )
+    .await;
+    assert_eq!(status, StatusCode::OK);
+    let called: BTreeSet<&str> = calls
+        .iter()
+        .filter_map(|call| call.request.tool.as_deref())
+        .collect();
+    for tool in list["result"]["tools"].as_array().unwrap() {
+        let name = tool["name"].as_str().unwrap();
+        // The read tools are swept with the read tokens.
+        let writes = loreforge_server::agent::tool_defs()
+            .iter()
+            .any(|def| def.name == name && def.writes());
+        if writes {
+            assert!(called.contains(name), "the write sweep never calls {name}");
+        }
+    }
+    assert!(made.len() >= 12, "only {} pages were created", made.len());
+    let succeeded = |tool: &str| {
+        calls
+            .iter()
+            .filter(|call| call.request.tool.as_deref() == Some(tool) && !call.is_error())
+            .count()
+    };
+    for tool in [
+        "create_page",
+        "update_page",
+        "set_sheet_fields",
+        "set_tags",
+        "create_relation",
+        "update_relation",
+        "delete_relation",
+        "list_revisions",
+        "restore_revision",
+        "trash_page",
+    ] {
+        if succeeded(tool) == 0 {
+            let tried: Vec<String> = calls
+                .iter()
+                .filter(|call| call.request.tool.as_deref() == Some(tool))
+                .take(3)
+                .map(|call| format!("{} -> {}", call.request.params, call.answer))
+                .collect();
+            panic!("no {tool} call of the sweep worked: {tried:#?}");
+        }
+    }
+    // Whatever would have shown content to players was refused, and says so.
+    for call in &calls {
+        let text = call.request.params.to_string();
+        if text.contains("zqagentrefusedzq") {
+            assert!(call.is_error(), "{text} was accepted");
+        }
+    }
+    // The DM's agent sees its own work (a positive control for the scans below).
+    let dm_search = rpc(
+        &fixture.world.app,
+        Some(&tokens.dm),
+        "tools/call",
+        json!({"name": "search", "arguments": {"query": "zqagenttitlezq", "mode": "full"}}),
+    )
+    .await
+    .1
+    .to_string()
+    .to_lowercase();
+    assert!(dm_search.contains("zqagenttitlezq"), "{dm_search}");
+
+    // Every write tool is the unknown tool for the other tokens.
+    for token in [&tokens.dm, &tokens.a, &tokens.b] {
+        for call in calls
+            .iter()
+            .filter(|call| call.request.tool.as_deref() != Some("list_revisions"))
+        {
+            let answer = rpc(
+                &fixture.world.app,
+                Some(token),
+                call.request.method,
+                call.request.params.clone(),
+            )
+            .await;
+            assert_eq!(
+                answer.1["error"]["message"], "Unknown tool.",
+                "{}",
+                call.request.label
+            );
+        }
+    }
+
+    // No player's agent and no REST response carries anything the agent wrote.
+    let mut sweep = fixture.mcp_sweep();
+    sweep.ids.extend(made.iter().copied());
+    sweep.seeds.extend(made.iter().copied());
+    sweep
+        .terms
+        .extend(AGENT_SENTINELS.iter().map(|term| (*term).to_owned()));
+    let reads = requests(&sweep);
+    for who in [Who::PlayerA, Who::PlayerB] {
+        let mut transcripts = fixture.mcp_transcripts(tokens.of(who), &reads).await;
+        let actor = fixture.actor(who).unwrap();
+        for (uri, text) in fixture.transcripts(Some(&actor.cookie), None).await {
+            transcripts.insert(format!("REST {uri}"), text);
+        }
+        for id in &made {
+            for path in [
+                format!("/api/v1/pages/{id}"),
+                format!("/api/v1/pages/{id}/revisions"),
+            ] {
+                let response = fixture.request(&path, Some(&actor.cookie), None, None).await;
+                transcripts.insert(format!("REST {path}"), common::canary::transcript(response).await);
+            }
+        }
+        let planted = fixture.leaks(who, &transcripts);
+        assert!(planted.is_empty(), "leaks: {planted:#?}");
+        for (uri, text) in &transcripts {
+            for sentinel in AGENT_SENTINELS {
+                assert!(!text.contains(sentinel), "{who:?}: {uri} carries {sentinel}");
+            }
+        }
+    }
+}
+
+/// Prompts (ADR-146) embed no wiki content, and a caller who is not offered a prompt gets the
+/// answer for a name that does not exist, byte for byte.
+#[tokio::test]
+async fn prompts_carry_no_content_and_hide_from_unoffered_callers() {
+    let fixture = Fixture::new().await;
+    let requests = fixture.prompt_requests();
+    let tokens = &fixture.agent_tokens;
+    let dm_minimal = common::mcp::mint(&fixture.world.app, &fixture.world.dm, "minimal").await;
+    let callers = [
+        ("dm write", &tokens.dm_write, true),
+        ("dm read-only", &tokens.dm, false),
+        ("dm minimal", &dm_minimal, false),
+        ("player a", &tokens.a, false),
+        ("player b", &tokens.b, false),
+    ];
+    for (who, token, offered_writes) in callers {
+        let answers = fixture.mcp_answers(token, &requests).await;
+        for (label, (_, body)) in &answers {
+            // The ids sent as arguments may come back (a DM's own input); no sentinel word may.
+            let text = body.to_string().to_lowercase();
+            for secret in fixture.secrets.iter().filter(|s| s.value.starts_with("zq")) {
+                assert!(
+                    !text.contains(&secret.value),
+                    "{who}: {label} carries {}",
+                    secret.value
+                );
+            }
+            let Some(rest) = label.strip_prefix("prompts/get ") else {
+                continue;
+            };
+            let (name, id) = rest.split_once(' ').unwrap();
+            let reference = &answers[&format!("prompts/get no_such_prompt {id}")].1;
+            let is_write_prompt = name == "draft_session_recap" || name == "flesh_out_npc";
+            if name == "no_such_prompt" || (is_write_prompt && !offered_writes) {
+                assert_eq!(body["error"], reference["error"], "{who}: {label}");
+            }
+        }
+        let (_, list) = &answers["prompts/list"];
+        let count = list["result"]["prompts"].as_array().map_or(0, Vec::len);
+        let expected = match who {
+            "dm write" => 3,
+            "dm read-only" => 1,
+            _ => 0,
+        };
+        assert_eq!(count, expected, "{who}: prompts/list");
+    }
+    // Players and minimal tokens are told nothing exists, for every prompt including the read one.
+    for (who, token, _) in &callers[2..] {
+        let answers = fixture.mcp_answers(token, &requests).await;
+        for (label, (_, body)) in &answers {
+            if let Some(rest) = label.strip_prefix("prompts/get ") {
+                let id = rest.rsplit(' ').next().unwrap();
+                let reference = &answers[&format!("prompts/get no_such_prompt {id}")].1;
+                assert_eq!(body["error"], reference["error"], "{who}: {label}");
+            }
+        }
+    }
 }

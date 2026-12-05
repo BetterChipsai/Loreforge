@@ -46,7 +46,7 @@ function AccountPage() {
       <ProfileForm initialName={me.displayName} />
       <PasswordForm />
       <SessionsSection />
-      <AgentTokensSection id="agents" title={t('account.agents.title')} />
+      <AgentTokensSection id="agents" title={t('account.agents.title')} isDm={me.role === 'dm'} />
     </div>
   )
 }

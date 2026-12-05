@@ -20,7 +20,7 @@ use axum::middleware::Next;
 use axum::response::{IntoResponse, Response};
 use axum::routing::any;
 use loreforge_domain::accounts::Role;
-use loreforge_domain::agents::AgentToolSet;
+use loreforge_domain::agents::{AgentScopes, AgentToolSet};
 use loreforge_domain::brand::brand;
 use rmcp::transport::streamable_http_server::session::never::NeverSessionManager;
 use rmcp::transport::streamable_http_server::{StreamableHttpServerConfig, StreamableHttpService};
@@ -176,11 +176,19 @@ async fn authenticate(
         tracing::warn!(error = %err, "could not record the use of an agent token");
     }
 
+    // A demoted owner keeps the row's scopes, so fold the role in: write scopes belong to DMs only.
+    let scopes = AgentScopes::from_stored(&token.scopes);
+    let scopes = if scopes.permits_role(role).is_ok() {
+        scopes
+    } else {
+        AgentScopes::read_only()
+    };
     request.extensions_mut().insert(AgentActor {
         token_id: token.id,
         user_id: token.user_id,
         role,
         tool_set,
+        scopes,
     });
     Ok(next.run(request).await)
 }

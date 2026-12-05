@@ -28,6 +28,7 @@ use crate::db::Db;
 use crate::http::ApiError;
 use crate::repo::audience::ViewerKey;
 use crate::repo::{assets, maps, pages, relations, revisions, tags, universes, users};
+use crate::services::actor::WriteActor;
 use crate::services::derive::{self, state_key};
 
 /// Autosaves by the same author within this window update one revision (SPEC §5.1).
@@ -388,7 +389,7 @@ fn sheet_path(group: &'static str, field: &'static str) -> &'static str {
         .or_insert_with(|| Box::leak(format!("sheet.{group}.{field}").into_boxed_str()))
 }
 
-fn sheet_error(err: SheetInputError) -> ApiError {
+pub(crate) fn sheet_error(err: SheetInputError) -> ApiError {
     match err {
         SheetInputError::WrongKind => ApiError::invalid_field(
             "invalid_sheet",
@@ -501,12 +502,14 @@ pub fn snapshot_of(page: &PageRecord) -> RevisionSnapshot {
     )
 }
 
-/// Records a revision after a save. Saves by the same author within 10 minutes update the latest
-/// revision instead (unless `force_new`), and unchanged content adds nothing.
+/// Records a revision after a save. Saves by the same author, through the same channel (a
+/// session, or one agent token), within 10 minutes update the latest revision instead (unless
+/// `force_new`), and unchanged content adds nothing. A person's autosaves therefore never merge
+/// into an agent's revision or the other way round, so the DM can undo an agent's session alone.
 pub async fn record_revision(
     conn: &mut SqliteConnection,
     page: &PageRecord,
-    author: Uuid,
+    actor: &WriteActor,
     now: i64,
     force_new: bool,
 ) -> Result<(), ApiError> {
@@ -519,11 +522,17 @@ pub async fn record_revision(
         if unchanged {
             return Ok(());
         }
-        if !force_new && latest.author_id == Some(author) && now - latest.created_at < COALESCE_MS {
+        let same_channel = latest.via_token_id == actor.via.as_ref().map(|via| via.id);
+        if !force_new
+            && latest.author_id == Some(actor.user_id)
+            && same_channel
+            && now - latest.created_at < COALESCE_MS
+        {
+            // The merged revision keeps the name the token had when it was first saved.
             return revisions::replace_snapshot(conn, latest.id, now, &snapshot).await;
         }
     }
-    revisions::insert(conn, page.id, author, now, &snapshot).await
+    revisions::insert(conn, page.id, actor.user_id, actor.via.as_ref(), now, &snapshot).await
 }
 
 /// Keeps a page's derived rows in step with its content, inside the write transaction so any

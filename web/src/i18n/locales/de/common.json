@@ -158,7 +158,7 @@
     },
     "agents": {
       "title": "KI-Agenten",
-      "intro": "Ein KI-Agent, etwa Claude Code oder ein lokales Modell über Ollama in einem MCP-Client, kann dieses Wiki als du lesen. Er sieht nur, was du siehst, und kann noch nichts ändern. Lege für jeden Agenten ein eigenes Token an und widerrufe es, sobald du es nicht mehr brauchst.",
+      "intro": "Ein KI-Agent, etwa Claude Code oder ein lokales Modell über Ollama in einem MCP-Client, kann dieses Wiki als du lesen. Er sieht nur, was du siehst. Ein Token liest nur, außer du bist SL und erlaubst ihm auch das Bearbeiten. Lege für jeden Agenten ein eigenes Token an und widerrufe es, sobald du es nicht mehr brauchst.",
       "disabled": "Die Spielleitung hat den Zugriff für KI-Agenten ausgeschaltet. Deine Tokens bleiben in der Liste, funktionieren aber erst wieder, wenn er eingeschaltet wird.",
       "address": "Serveradresse",
       "name": "Name",
@@ -177,6 +177,18 @@
       "toolSetShort": {
         "full": "Alle Werkzeuge",
         "minimal": "Weniger Werkzeuge"
+      },
+      "scopes": "Was das Token darf",
+      "scopeOption": {
+        "read": "Lesen, was du sehen darfst",
+        "write": "Seiten, Beziehungen und Schlagwörter anlegen und bearbeiten. Neue Inhalte sind für Spieler zunächst verborgen.",
+        "publish": "Auch Inhalte für Spieler sichtbar machen (schließt Bearbeiten ein)"
+      },
+      "scopesHint": "Ein Token, das bearbeitet, handelt als du. Halte es daher geheim. Jede Änderung steht unter seinem Namen im Versionsverlauf der Seite, und du kannst die vorherige Version wiederherstellen.",
+      "scopeShort": {
+        "read": "Liest",
+        "write": "Liest und bearbeitet",
+        "publish": "Liest, bearbeitet und veröffentlicht"
       },
       "submit": "Token erstellen",
       "created": "Token erstellt. Kopiere es jetzt: Es wird nur einmal angezeigt.",
@@ -504,6 +516,10 @@
     "invite_invalid": "Dieser Einladungslink ist nicht mehr gültig. Bitte deine Spielleitung um einen neuen.",
     "invalid_token_name": "Token-Namen sind 1–60 Zeichen lang.",
     "invalid_token_expiry": "Wähle, wie lange das Token gilt: 30, 90 oder 365 Tage.",
+    "invalid_token_scope": "Nur eine Spielleitung kann ein Token erstellen, das schreibt oder veröffentlicht.",
+    "needs_publish_scope": "Diese Änderung würde Spielern Inhalte zeigen. Dafür braucht es ein Token mit dem Bereich „Veröffentlichen“.",
+    "unknown_audience_name": "Kein aktiver Spieler hat diesen Namen. Prüfe die Schreibweise oder nimm die ID des Spielers.",
+    "ambiguous_audience_name": "Mehr als ein Spieler hat diesen Namen. Nimm stattdessen die ID des Spielers.",
     "agent_access_disabled": "Der Zugriff für KI-Agenten ist ausgeschaltet. Bitte deine Spielleitung, ihn einzuschalten.",
     "agent_token_limit": "Du hast bereits 20 Agenten-Tokens. Widerrufe eines, bevor du ein neues erstellst.",
     "reset_invalid": "Dieser Link ist nicht mehr gültig. Bitte deine Spielleitung um einen neuen.",
@@ -786,6 +802,7 @@
     }
   },
   "revisions": {
+    "viaToken": "über {{name}}",
     "open": "Versionen",
     "title": "Versionen von {{title}}",
     "list": "Versionen, neueste zuerst",

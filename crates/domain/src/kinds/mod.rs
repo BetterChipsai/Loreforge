@@ -119,6 +119,15 @@ pub enum SheetInputError {
     Field(#[from] SheetError),
 }
 
+/// One value to set in a sheet: the field `group.field`, to `value`, or cleared when `None`
+/// (or JSON `null`). Only the value is ever written; the slot's audience stays as it is.
+#[derive(Debug, Clone, PartialEq)]
+pub struct FieldPatch {
+    pub group: String,
+    pub field: String,
+    pub value: Option<Value>,
+}
+
 /// A stored sheet that can't be read back (a bug or a missing upgrade; never the client's fault).
 #[derive(Debug, Clone, PartialEq, Eq, thiserror::Error)]
 #[error("stored sheet for {kind:?} is unreadable: {reason}")]
@@ -268,6 +277,75 @@ impl Sheet {
             PageKind::Site => Self::Site(Box::new(parse_as(value)?)),
             PageKind::SessionLog => Self::SessionLog(Box::new(parse_as(value)?)),
         })
+    }
+
+    /// The sheet with the given fields set (or cleared), validated like a sheet from a request.
+    ///
+    /// Only `value` is written: a patch never reads or changes the audience of a slot, a section
+    /// or the sheet, so what is hidden stays hidden and what is visible keeps its audience. A slot
+    /// that doesn't exist yet starts with no audience of its own (the kind's default applies when
+    /// the sheet is validated). A group or field the kind doesn't have is a shape error at
+    /// `group.field`. The DM group is writable like any other (it is DM-only by type).
+    pub fn set_fields(&self, patches: &[FieldPatch]) -> Result<Self, SheetInputError> {
+        self.set_fields_inner(patches, false)
+    }
+
+    /// Like [`Sheet::set_fields`], but a slot that gets its first value (it had none) is also
+    /// pinned to a DM-only audience of its own, so the kind's default can't show it later when
+    /// the page is published (SPEC §3.2, agent-created content).
+    pub fn set_fields_dm_only(&self, patches: &[FieldPatch]) -> Result<Self, SheetInputError> {
+        self.set_fields_inner(patches, true)
+    }
+
+    fn set_fields_inner(&self, patches: &[FieldPatch], pin_dm: bool) -> Result<Self, SheetInputError> {
+        let kind = self.kind();
+        let kinds = meta().kinds;
+        let groups = kinds
+            .iter()
+            .find(|meta| meta.kind == kind)
+            .map_or(&[][..], |meta| meta.groups);
+        let mut data = with_sheet!(self, s => serde_json::to_value(s).unwrap_or(Value::Null));
+        let unknown = |patch: &FieldPatch| SheetInputError::Shape {
+            path: format!("{}.{}", patch.group, patch.field),
+            at: None,
+        };
+        let Some(root) = data.as_object_mut() else {
+            return Err(SheetInputError::Shape {
+                path: ".".to_owned(),
+                at: None,
+            });
+        };
+        for patch in patches {
+            let group = groups
+                .iter()
+                .find(|group| group.key == patch.group)
+                .ok_or_else(|| unknown(patch))?;
+            let (_, field) = group.field(&patch.field).ok_or_else(|| unknown(patch))?;
+            let section = root
+                .entry(group.key.to_owned())
+                .or_insert_with(|| Value::Object(serde_json::Map::new()));
+            let slot = section
+                .as_object_mut()
+                .ok_or_else(|| unknown(patch))?
+                .entry(field.key.to_owned())
+                .or_insert_with(|| Value::Object(serde_json::Map::new()));
+            let slot = slot.as_object_mut().ok_or_else(|| unknown(patch))?;
+            match &patch.value {
+                Some(value) if !value.is_null() => {
+                    if pin_dm && !slot.contains_key("value") {
+                        slot.insert(
+                            "audience".to_owned(),
+                            serde_json::to_value(Audience::Dm).unwrap_or(Value::Null),
+                        );
+                    }
+                    slot.insert("value".to_owned(), value.clone());
+                }
+                _ => {
+                    slot.remove("value");
+                }
+            }
+        }
+        Self::parse(kind, data)
     }
 
     /// The stored form: `{"v": 2, "data": {…}}`.

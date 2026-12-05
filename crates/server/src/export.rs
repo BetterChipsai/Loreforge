@@ -114,6 +114,8 @@ pub const EXPORTED: &[ExportedTable] = &[
             "id",
             "page_id",
             "author_id",
+            "via_token_id",
+            "via_token_name",
             "created_at",
             "updated_at",
             "snapshot",

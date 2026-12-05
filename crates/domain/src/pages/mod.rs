@@ -6,6 +6,7 @@
 mod content;
 mod lists;
 mod markdown;
+mod no_widen;
 mod revisions;
 mod search;
 mod tree;
@@ -19,7 +20,12 @@ pub use content::{ContentContext, PageContent, SNIPPET_END, SNIPPET_START, Searc
 pub use lists::{ListCandidate, ListFilter, PageListItemView, project_page_list};
 pub(crate) use markdown::{escape_lines, map_mention, mention};
 pub use markdown::{
-    page_list_markdown, page_markdown, search_markdown, snippet_markdown, tree_markdown, universes_markdown,
+    page_list_markdown, page_markdown, page_markdown_with, search_markdown, snippet_markdown, tree_markdown,
+    universes_markdown,
+};
+pub use no_widen::{
+    LivePart, WidenCheck, WidenKind, audience_widens, doc_widening, live_page_changes, live_relation_changes,
+    merge_preserving,
 };
 pub use revisions::{
     DiffKind, DiffLineView, RevisionDetailView, RevisionRecord, RevisionSnapshot, RevisionSummaryView,

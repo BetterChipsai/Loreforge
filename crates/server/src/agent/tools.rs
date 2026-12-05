@@ -1,17 +1,20 @@
 //! The read tools: their definitions (what a model is told) and their implementations.
 
 use loreforge_domain::accounts::{Role, project_me};
+use loreforge_domain::agents::AgentScope;
 use loreforge_domain::graph::{EdgeFilter, EdgeKind, connection_markdown, graph_markdown};
 use loreforge_domain::home::home_markdown;
 use loreforge_domain::kinds::{describe_kind, kind_markdown};
 use loreforge_domain::maps::{map_list_markdown, map_markdown};
 use loreforge_domain::pages::{
-    PageKind, page_list_markdown, page_markdown, search_markdown, tree_markdown, universes_markdown,
+    PageKind, page_list_markdown, page_markdown_with, search_markdown, tree_markdown, universes_markdown,
 };
+use loreforge_domain::richtext::MarkdownOptions;
 use loreforge_domain::viewer::Viewer;
 use serde::Deserialize;
 use serde::de::DeserializeOwned;
 use serde_json::{Map, Value, json};
+use std::sync::LazyLock;
 use uuid::Uuid;
 
 use super::{AgentActor, ToolError, ToolOutput};
@@ -51,7 +54,11 @@ pub struct ToolDef {
     pub minimal: bool,
     /// Offered to DMs only.
     pub dm_only: bool,
-    schema: fn() -> Value,
+    /// The scope a token needs for this tool (ADR-146). Everything above `read` is also DM-only.
+    pub scope: AgentScope,
+    /// Takes a `viewAs` argument: reads as another player. Write tools never do.
+    pub view_as: bool,
+    pub(super) schema: fn() -> Value,
 }
 
 impl ToolDef {
@@ -59,7 +66,7 @@ impl ToolDef {
     pub fn input_schema(&self, role: Role) -> Value {
         let mut schema = (self.schema)();
         if role == Role::Dm
-            && self.takes_view_as()
+            && self.view_as
             && let Some(Value::Object(properties)) = schema.get_mut("properties")
         {
             properties.insert(
@@ -73,8 +80,9 @@ impl ToolDef {
         schema
     }
 
-    fn takes_view_as(&self) -> bool {
-        !matches!(self.name, "whoami" | "describe_kind")
+    /// Whether the tool changes the wiki.
+    pub fn writes(&self) -> bool {
+        self.scope != AgentScope::Read
     }
 }
 
@@ -93,7 +101,7 @@ fn format_schema() -> Value {
     })
 }
 
-const TOOLS: &[ToolDef] = &[
+const READ_TOOLS: &[ToolDef] = &[
     ToolDef {
         name: "whoami",
         title: "Who am I",
@@ -101,6 +109,8 @@ const TOOLS: &[ToolDef] = &[
         annotations: READ_ONLY,
         minimal: false,
         dm_only: false,
+        scope: AgentScope::Read,
+        view_as: false,
         schema: || json!({"type": "object", "properties": {}, "additionalProperties": false}),
     },
     ToolDef {
@@ -110,15 +120,19 @@ const TOOLS: &[ToolDef] = &[
         annotations: READ_ONLY,
         minimal: false,
         dm_only: false,
+        scope: AgentScope::Read,
+        view_as: true,
         schema: || json!({"type": "object", "properties": {}, "additionalProperties": false}),
     },
     ToolDef {
         name: "get_page",
         title: "Get a page",
-        description: "Reads one wiki page by id: its text, facts, relations and links to other pages. Page links look like [[Label|page:<id>]]; pass that id to get_page to follow them.",
+        description: "Reads one wiki page by id: its text, facts, relations and links to other pages. Page links look like [[Label|page:<id>]]; pass that id to get_page to follow them. To edit a page's text with update_page, send back what is under its '## Overview' heading.",
         annotations: READ_ONLY,
         minimal: true,
         dm_only: false,
+        scope: AgentScope::Read,
+        view_as: true,
         schema: || {
             json!({
                 "type": "object",
@@ -147,6 +161,8 @@ const TOOLS: &[ToolDef] = &[
         annotations: READ_ONLY,
         minimal: true,
         dm_only: false,
+        scope: AgentScope::Read,
+        view_as: true,
         schema: || {
             json!({
                 "type": "object",
@@ -182,6 +198,8 @@ const TOOLS: &[ToolDef] = &[
         annotations: READ_ONLY,
         minimal: false,
         dm_only: false,
+        scope: AgentScope::Read,
+        view_as: true,
         schema: || {
             json!({
                 "type": "object",
@@ -201,6 +219,8 @@ const TOOLS: &[ToolDef] = &[
         annotations: READ_ONLY,
         minimal: false,
         dm_only: false,
+        scope: AgentScope::Read,
+        view_as: true,
         schema: || {
             json!({
                 "type": "object",
@@ -228,6 +248,8 @@ const TOOLS: &[ToolDef] = &[
         annotations: READ_ONLY,
         minimal: false,
         dm_only: false,
+        scope: AgentScope::Read,
+        view_as: true,
         schema: || {
             json!({
                 "type": "object",
@@ -247,6 +269,8 @@ const TOOLS: &[ToolDef] = &[
         annotations: READ_ONLY,
         minimal: false,
         dm_only: false,
+        scope: AgentScope::Read,
+        view_as: true,
         schema: || {
             json!({
                 "type": "object",
@@ -266,6 +290,8 @@ const TOOLS: &[ToolDef] = &[
         annotations: READ_ONLY,
         minimal: true,
         dm_only: false,
+        scope: AgentScope::Read,
+        view_as: true,
         schema: || {
             json!({
                 "type": "object",
@@ -281,6 +307,8 @@ const TOOLS: &[ToolDef] = &[
         annotations: READ_ONLY,
         minimal: false,
         dm_only: false,
+        scope: AgentScope::Read,
+        view_as: false,
         schema: || {
             json!({
                 "type": "object",
@@ -304,6 +332,8 @@ const TOOLS: &[ToolDef] = &[
         annotations: READ_ONLY,
         minimal: true,
         dm_only: false,
+        scope: AgentScope::Read,
+        view_as: true,
         schema: || {
             json!({
                 "type": "object",
@@ -340,6 +370,8 @@ const TOOLS: &[ToolDef] = &[
         annotations: READ_ONLY,
         minimal: false,
         dm_only: false,
+        scope: AgentScope::Read,
+        view_as: true,
         schema: || {
             json!({
                 "type": "object",
@@ -366,9 +398,18 @@ const TOOLS: &[ToolDef] = &[
     },
 ];
 
+/// Every tool that exists: the read tools, then the write tools.
+static TOOLS: LazyLock<Vec<ToolDef>> = LazyLock::new(|| {
+    READ_TOOLS
+        .iter()
+        .chain(super::writes::WRITE_TOOLS)
+        .copied()
+        .collect()
+});
+
 /// Every tool that exists.
 pub fn tool_defs() -> &'static [ToolDef] {
-    TOOLS
+    &TOOLS
 }
 
 /// The tools this actor is offered: DM-only tools are hidden from players, and a minimal token
@@ -378,8 +419,12 @@ pub fn tools_for(actor: &AgentActor) -> impl Iterator<Item = &'static ToolDef> {
     TOOLS.iter().filter(move |tool| offered(tool, &actor))
 }
 
+/// Whether `tool` exists for `actor`: the same answer for the tool list and for a call, so a tool a
+/// token may not use is indistinguishable from one that does not exist.
 fn offered(tool: &ToolDef, actor: &AgentActor) -> bool {
     (!tool.dm_only || actor.is_dm())
+        && actor.scopes.has(tool.scope)
+        && (tool.scope == AgentScope::Read || actor.is_dm())
         && (actor.tool_set == loreforge_domain::agents::AgentToolSet::Full || tool.minimal)
 }
 
@@ -413,11 +458,11 @@ pub async fn call_tool(
         "describe_kind" => describe(parse(arguments)?),
         "explore_links" => explore_links(state, actor, parse(arguments)?).await,
         "find_connection" => find_connection(state, actor, parse(arguments)?).await,
-        _ => Err(ToolError::UnknownTool),
+        name => super::writes::call(state, actor, name, arguments).await,
     }
 }
 
-fn parse<T: DeserializeOwned>(arguments: Value) -> Result<T, ToolError> {
+pub(super) fn parse<T: DeserializeOwned>(arguments: Value) -> Result<T, ToolError> {
     serde_json::from_value(arguments)
         .map_err(|err| ToolError::InvalidArgs(format!("Invalid arguments: {err}.")))
 }
@@ -485,7 +530,7 @@ async fn list_universes(
 
 #[derive(Debug, Clone, Copy, Default, Deserialize)]
 #[serde(rename_all = "camelCase")]
-enum PageFormat {
+pub(super) enum PageFormat {
     #[default]
     Markdown,
     Json,
@@ -515,8 +560,13 @@ async fn get_page(state: &AppState, actor: &AgentActor, args: GetPageArgs) -> Re
                 Default::default()
             };
             let lookup = |id: Uuid| names.get(&id).cloned();
+            // A DM's agent that may write gets the ids of secret blocks, so an edit can hand them
+            // back; nobody else's output carries them.
+            let options = MarkdownOptions {
+                secret_ids: viewer.is_dm() && actor.scopes.has(AgentScope::Write),
+            };
             Ok(ToolOutput::from_rendered(&view, |view| {
-                page_markdown(view, &lookup, args.sections.as_deref())
+                page_markdown_with(view, &lookup, args.sections.as_deref(), &options)
             }))
         }
     }
@@ -865,6 +915,7 @@ mod tests {
             user_id: Uuid::nil(),
             role,
             tool_set: AgentToolSet::Full,
+            scopes: loreforge_domain::agents::AgentScopes::read_only(),
         }
     }
 

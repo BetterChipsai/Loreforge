@@ -68,10 +68,10 @@ With an `https` `PUBLIC_URL`, session cookies are marked `Secure` and the server
 
 ## Connect an AI agent
 
-Loreforge has an MCP server, so AI agents (Claude Code, other MCP clients, local models) can read your wiki. It is read-only: an agent can't change anything. It sees exactly what the person whose token it uses sees, and no more.
+Loreforge has an MCP server, so AI agents (Claude Code, other MCP clients, local models) can read your wiki, and DMs can let an agent help write it. A token can only read unless a DM gives it the write scope. An agent sees exactly what the person whose token it uses sees, and no more.
 
 1. A DM turns it on in Admin → Modules → AI agent access. It is off until then, and `/mcp` doesn't exist while it is off.
-2. Each person who wants to connect an agent opens Account → AI agents, names a token, picks how long it lasts (30, 90 or 365 days) and a tool set, and copies the token. It is shown once. Each person can hold up to 20 tokens.
+2. Each person who wants to connect an agent opens Account → AI agents, names a token, picks how long it lasts (30, 90 or 365 days), a tool set and, for DMs, what the token may do (read, write, publish), and copies the token. It is shown once. Each person can hold up to 20 tokens.
 3. The address is `<PUBLIC_URL>/mcp`, for example `https://wiki.example.com/mcp`. The token goes in an `Authorization: Bearer <token>` header.
 
 **Claude Code:**
@@ -96,6 +96,12 @@ claude mcp add --transport http loreforge <PUBLIC_URL>/mcp --header "Authorizati
 **Local models.** A model running in Ollama can use the wiki through a client that supports MCP, such as LM Studio, Open WebUI or Goose. Check each client's documentation for how it adds a remote MCP server with headers, as this differs. Small models cope badly with long tool lists: choose "Fewer tools" as the tool set when you create the token, and the agent gets four tools (`search`, `get_page`, `explore_links` and `whats_new`) instead of all of them.
 
 **What an agent can see.** The same as its token's owner: a player's agent sees only what has been revealed to that player, and a DM's agent sees everything the DM sees, including secret blocks. A DM's agent can also read as one of the players (`viewAs`), to check what a player would see. A page the owner can't see doesn't exist for the agent. The agent can't write, reveal or delete anything.
+
+**What an agent can change.** Only a DM's token can have the write scope (a token made by a player can only read). An agent with it can create pages, edit a page's text and sheet fields, set tags, add and edit relations, move a page to the trash and restore an earlier revision. It writes text as Markdown; the server checks it like anything typed in the editor. Everything an agent creates starts DM-only, and it can't reveal anything: a change that would show something to players (a secret block's audience, an existing visible tag, a restore that reveals text) needs the publish scope as well, and the tools that reveal content don't exist yet. It can't change users, tokens, settings, backups, universes or audiences, can't delete a page for good and can't upload images. A token without the publish scope also can't change anything players can already see: on a page players can read it can't edit the title, summary, parent, text or fields they see, or a relation they see. It can still add or edit DM-only secret blocks and fields there. Only a token with publish can edit what players read, so give that scope only to agents you trust and review what they did.
+
+**Undo.** Each change an agent makes is a revision of the page, shown in its revision history as "via <token name>". Restore the revision before it to undo. An agent's edits never merge into yours, so each one stays a separate step. Trashed pages come back from the trash. A deleted relation does not.
+
+**Prompts.** Clients that support MCP prompts offer "Draft a session recap from my notes", "Flesh out this NPC" and "Check this page for contradictions with linked pages" to DM tokens.
 
 **Be careful with the content.** What an agent reads goes to the model behind it, so a cloud model receives your campaign text. Use a local model if that matters to you.
 

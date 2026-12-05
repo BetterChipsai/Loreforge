@@ -25,7 +25,7 @@ use crate::kinds;
 use crate::maps::MapLinkView;
 use crate::pages::{HiddenKind, MentionStatus};
 use crate::relations::{Direction, RelationView};
-use crate::richtext::{Doc, audience_label, escape_text, humanize, to_markdown};
+use crate::richtext::{Doc, MarkdownOptions, audience_label, escape_text, humanize, to_markdown_with};
 use crate::universes::UniverseView;
 use crate::visibility::Projected;
 
@@ -45,6 +45,17 @@ struct Section {
 /// summary always come first. Sections, in order: Overview, one per sheet group, Relations,
 /// Parent, Children, Referenced by, Maps, Sessions, Residents, Tags and (DMs only) DM info.
 pub fn page_markdown(view: &Projected<PageView>, names: Names<'_>, sections: Option<&[String]>) -> String {
+    page_markdown_with(view, names, sections, &MarkdownOptions::default())
+}
+
+/// [`page_markdown`] with options: a DM's agent that may write asks for secret-block ids, so an
+/// edit can hand them back (see [`crate::pages::merge_preserving`]).
+pub fn page_markdown_with(
+    view: &Projected<PageView>,
+    names: Names<'_>,
+    sections: Option<&[String]>,
+    options: &MarkdownOptions,
+) -> String {
     let page = view.get();
     let mut out = format!("# {}\n\n", escape_text(&page.title));
     let _ = write!(
@@ -63,7 +74,7 @@ pub fn page_markdown(view: &Projected<PageView>, names: Names<'_>, sections: Opt
     }
     let wanted: Option<Vec<String>> =
         sections.map(|names| names.iter().map(|name| name.trim().to_lowercase()).collect());
-    for section in page_sections(page, names) {
+    for section in page_sections(page, names, options) {
         if section.body.trim().is_empty() {
             continue;
         }
@@ -90,12 +101,16 @@ fn section(heading: &str, key: &str, body: String) -> Section {
     }
 }
 
-fn page_sections(page: &PageView, names: Names<'_>) -> Vec<Section> {
+fn page_sections(page: &PageView, names: Names<'_>, opts: &MarkdownOptions) -> Vec<Section> {
     let mut out = Vec::new();
     if let Some(body) = &page.body {
-        out.push(section("Overview", "overview", to_markdown(body, names)));
+        out.push(section(
+            "Overview",
+            "overview",
+            to_markdown_with(body, names, opts),
+        ));
     }
-    out.extend(sheet_sections(page, names));
+    out.extend(sheet_sections(page, names, opts));
     out.push(section("Relations", "relations", relations(&page.relations)));
     out.push(section("Parent", "parent", parent(&page.ancestors)));
     out.push(section("Children", "children", links(&page.children, true)));
@@ -341,7 +356,7 @@ enum Rendered {
     Block(String),
 }
 
-fn sheet_sections(page: &PageView, names: Names<'_>) -> Vec<Section> {
+fn sheet_sections(page: &PageView, names: Names<'_>, opts: &MarkdownOptions) -> Vec<Section> {
     let Some(sheet) = &page.sheet else {
         return Vec::new();
     };
@@ -369,7 +384,7 @@ fn sheet_sections(page: &PageView, names: Names<'_>) -> Vec<Section> {
             let Some(value) = slots.get(field.key).and_then(|slot| slot.get("value")) else {
                 continue;
             };
-            let Some(rendered) = field_markdown(field, value, page, names) else {
+            let Some(rendered) = field_markdown(field, value, page, names, opts) else {
                 continue;
             };
             let label = humanize(field.key);
@@ -427,7 +442,13 @@ fn account(value: &Value, page: &PageView, names: Names<'_>) -> Option<String> {
     Some(escape_text(&name))
 }
 
-fn field_markdown(field: &FieldMeta, value: &Value, page: &PageView, names: Names<'_>) -> Option<Rendered> {
+fn field_markdown(
+    field: &FieldMeta,
+    value: &Value,
+    page: &PageView,
+    names: Names<'_>,
+    opts: &MarkdownOptions,
+) -> Option<Rendered> {
     if value.is_null() {
         return None;
     }
@@ -443,7 +464,7 @@ fn field_markdown(field: &FieldMeta, value: &Value, page: &PageView, names: Name
         }
         FieldType::RichText => {
             let doc: Doc = serde_json::from_value(value.clone()).ok()?;
-            let text = to_markdown(&doc, names);
+            let text = to_markdown_with(&doc, names, opts);
             (!text.trim().is_empty()).then_some(Rendered::Block(text))
         }
         FieldType::Number => value.as_i64().map(|number| Rendered::Line(number.to_string())),
