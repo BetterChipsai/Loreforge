@@ -152,6 +152,7 @@ def test_store_fails_on_text_utf8_cannot_hold_and_keeps_the_old_file(tmp_path):
     assert cache.load(tmp_path, _SHA, "pymupdf", "2") == _result()
     # the failed write's temp file stays, cut off before the string that could not be encoded
     tmp = tmp_path / f"{_SHA}.pymupdf.v2.json.tmp"
+    # quirk, pinned for the cleanup; free to fix deliberately
     assert sorted(p.name for p in tmp_path.iterdir()) == sorted([path.name, tmp.name])
     assert gzip.decompress(tmp.read_bytes()).decode("utf-8") == _TEXT[:_TEXT.index('"\\"quoted')]
 
@@ -164,5 +165,6 @@ def test_store_fails_on_a_value_json_cannot_hold(tmp_path):
     assert str(err.value) == "Object of type set is not JSON serializable"
     assert cache.load(tmp_path, _SHA, "pymupdf", "2") is None
     tmp = tmp_path / f"{_SHA}.pymupdf.v2.json.tmp"
+    # quirk, pinned for the cleanup; free to fix deliberately
     assert [p.name for p in tmp_path.iterdir()] == [tmp.name]
     assert gzip.decompress(tmp.read_bytes()).decode("utf-8") == _TEXT[:_TEXT.index("[[1, ")]

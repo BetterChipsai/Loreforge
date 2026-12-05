@@ -106,6 +106,7 @@ def test_first_turn_facets_and_the_kinds_and_types_read_from_them(
       "kinds": {"creature"}, "kind": "creature"},
      False, {"creature"}, ["dragon", "giant"], []),
     # a blank query, an unknown kind, no usable answer: the message as written
+    # quirk, pinned for the cleanup; free to fix deliberately (true read as CR 1)
     ({"query": "  ", "kind": "villain", "cr_min": True}, "something tougher",
      {"cr_min": 1.0}, False, None, [], []),
     (["not", "an", "object"], "something tougher", {}, False, None, [], []),

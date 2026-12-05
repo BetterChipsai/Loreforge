@@ -127,7 +127,8 @@ def test_an_unknown_path_is_a_plain_404(client):
 def test_a_body_that_is_not_utf8_is_the_frameworks_400(client):
     r = client.post("/api/chat", content=b'{"session_id": "' + SID.encode()
                     + b'", "message": "\xff"}', headers={"Content-Type": "application/json"})
-    _expect(r, 400, "http_error", "There was an error parsing the body")
+    # quirk, pinned for the cleanup; free to fix deliberately
+    _expect(r, 400, "http_error", "There was an error parsing the body")    # not a contract code
 
 
 def test_validation_errors_are_400_invalid_without_extra_headers(client):

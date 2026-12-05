@@ -6,10 +6,20 @@ Synthetic ParseResult fixtures with invented text — no PDFs, no models (offlin
 """
 from __future__ import annotations
 
+import random
+import re
+from re import _parser as rx
+
 import pytest
 
 from src.ingest.blocks import Block, PageBlocks, ParseResult
-from src.ingest.segment import segment_document, segment_feats, segment_subclasses
+from src.ingest.segment import (
+    _LEVEL_GATE,
+    _clean,
+    segment_document,
+    segment_feats,
+    segment_subclasses,
+)
 
 
 def _blk(text: str, y: float, size: float = 10.0, page: int = 1) -> Block:
@@ -62,7 +72,8 @@ def test_feat_book_emits_every_benefit_heading_and_flags_the_one_without_a_prere
                      "You can light a lantern as a bonus action.",
          "body_text": "Lantern Bearer. Lantern Bearer\nPrerequisite: Dexterity 13\n"
                       "or a steady hand\nYou can light a lantern as a bonus action.",
-         "prerequisite": "Dexterity 13"},
+         # quirk, pinned for the cleanup; free to fix deliberately
+         "prerequisite": "Dexterity 13"},                    # its second line is left out
         {"id": "books-hearthside-feats-c61ba3e1-feat-quiet-step-p1",
          "name": "Quiet Step", "kind": "feat", "source_pdf": "Books/Hearthside Feats.pdf",
          "pages": [1], "bbox": (50.0, 170.0, 250.0, 182.0), "provenance": "digital",
@@ -119,9 +130,9 @@ def _supplement(intro: str = "New options for the cleric, written for long campa
         _blk("Padding line four.", 76, page=2),
         # gates that only exist once the glyphs are cleaned: a dropped private-use glyph inside
         # the word, a control character and no-break spaces between the words
-        _blk("When you reach 11th level you can cross embers unharmed.", 88, page=2),
+        _blk("When you reach 11th le\uf0d7vel you can cross embers unharmed.", 88, page=2),
         _blk("Gate by control: at\x0315th level the hearth answers.", 100, page=2),
-        _blk("By 18th level you are the hearth.", 112, page=2),
+        _blk("By\u00a018th\u00a0level you are the hearth.", 112, page=2),
         # no gates: a spell level, a bare 'level 3', a ligature that only looks like the word
         _blk("A 3rd-level spell is not a gate, nor is level 3.", 124, page=2),
         _blk("Nor is at 3rd ﬂevel, a misprint.", 136, page=2),
@@ -178,7 +189,8 @@ def test_subclass_name_fallbacks(intro, heading, name, parent, bbox):
     (sub,) = segment_subclasses(_result(_supplement(intro, heading)), "Books/Ember Paths.pdf")
     assert (sub.name, sub.parent_class, sub.bbox) == (name, parent, bbox)
     assert sub.extra == {"features": _FEATURES}
-    assert sub.body_text.startswith(f"{name} ({parent or ''}). Kindled Hands ")
+    # quirk, pinned for the cleanup; free to fix deliberately
+    assert sub.body_text.startswith(f"{name} ({parent or ''}). Kindled Hands ")   # an empty '()'
 
 
 def test_three_gates_are_the_threshold():
@@ -189,3 +201,109 @@ def test_three_gates_are_the_threshold():
         "BEGINNING AT 7TH LEVEL, your lantern never gutters.",
         "By 9th level you can bank a fire."]
     assert segment_subclasses(_result(blocks[:-1]), "Books/Ember Paths.pdf") == []
+
+
+# --- the gate's shortcut ------------------------------------------------------------------------
+# A block is only tried against the gate pattern when its cleaned text holds the word 'level'
+# (in any case). That is only right while every text the pattern matches holds the word.
+_SPACES = " \t\n\u2003"
+_DIGITS = "0123456789\u0663\uff13"
+
+
+def _draw(tree, rng: random.Random) -> str:
+    """One text the parsed pattern `tree` matches, its alternatives and repeats picked by `rng`."""
+    out = []
+    for op, arg in tree:
+        if op is rx.LITERAL:
+            out.append(chr(arg))
+        elif op is rx.AT and arg is rx.AT_BOUNDARY:
+            pass                                   # the text around the drawn one sees to it
+        elif op is rx.BRANCH:
+            out.append(_draw(rng.choice(arg[1]), rng))
+        elif op is rx.SUBPATTERN:
+            out.append(_draw(arg[3], rng))
+        elif op in (rx.MAX_REPEAT, rx.MIN_REPEAT):
+            low, high, item = arg
+            out += [_draw(item, rng) for _ in range(rng.randint(low, min(high, low + 2)))]
+        elif op is rx.IN and arg == [(rx.CATEGORY, rx.CATEGORY_SPACE)]:
+            out.append(rng.choice(_SPACES))
+        elif op is rx.IN and arg == [(rx.CATEGORY, rx.CATEGORY_DIGIT)]:
+            out.append(rng.choice(_DIGITS))
+        else:                                      # a construct this helper has to learn first
+            raise AssertionError(f"cannot draw a text for {op} {arg}")
+    return "".join(out)
+
+
+def _drawn_gates(n: int = 3000) -> list[str]:
+    """Texts drawn from the gate pattern itself (so from any alternative added to it), in the
+    cases an ignore-case pattern takes."""
+    assert _LEVEL_GATE.flags & re.IGNORECASE
+    rng = random.Random(1107)
+    tree = rx.parse(_LEVEL_GATE.pattern, _LEVEL_GATE.flags)
+    gates = [rng.choice((str, str.upper, str.title, str.swapcase))(_draw(tree, rng))
+             for _ in range(n)]
+    assert all(_LEVEL_GATE.fullmatch(g) for g in gates)
+    return gates
+
+
+_HAND_PICKED = [
+    ("at 3rd level", True), ("Starting at 1st level, you hum.", True),
+    ("WHEN YOU REACH 20TH LEVEL", True), ("Beginning At 2nd Level", True),
+    ("by\n14th\tlevel", True), ("at 3rd levels", True), ("...at 3rd LeVeL.", True),
+    ("at 1\u017ft level", True),                   # long s: equal to 's' when case is ignored
+    ("at \uff13rd level", True),                   # a full-width digit is a digit
+    ("at 3rd le\uf0d7vel", True),                  # the word is whole only after the cleanup
+    ("at\u00a03rd\x03level", True),
+    ("at 3rd \ufb02evel", False), ("at 3rd l\u0435vel", False),     # a ligature; a Cyrillic 'e'
+    ("at 3rd lev el", False), ("at 3rd lvl", False), ("at 3 level", False),
+    ("bat 3rd level", False), ("a 3rd-level spell", False), ("level 3", False),
+    ("at 3rd", False), ("", False),
+]
+
+
+# new with the cleanup (not a pin of older behaviour): guards the fast path
+def test_every_text_the_gate_pattern_matches_holds_the_word_looked_for_first():
+    gates = _drawn_gates()
+    assert len(set(gates)) > 1000
+    for text in gates + [f"Padding. {g}, and more." for g in gates]:
+        assert _LEVEL_GATE.search(text) and "level" in text.lower(), ascii(text)
+    for text, gated in _HAND_PICKED:
+        cleaned = _clean(text)
+        assert (_LEVEL_GATE.search(cleaned) is not None) == gated, ascii(text)
+        assert "level" in cleaned.lower() or not gated, ascii(text)
+
+
+def _gated_blocks(texts: list[str]) -> list[str]:
+    """The cleaned text of every block the segmenter took for a gate, in order."""
+    blocks = [_blk(text, 12.0 * i) for i, text in enumerate(texts)]
+    (sub,) = segment_subclasses(_result(blocks), "Books/Ember Paths.pdf")
+    return [f["text"] for f in sub.extra["features"]]
+
+
+# new with the cleanup (not a pin of older behaviour): guards the fast path
+def test_gated_blocks_are_the_ones_the_pattern_alone_finds_in_generated_text():
+    rng = random.Random(4418)
+    noise = ["", "Padding. ", "level ", "LEVEL", "at ", "3rd ", "by 3rd", " lev", "el", "x",
+             "\n", "\u00a0", "\uf0d7", "\x03", "\ufb02evel"]
+    texts = [text for text, _gated in _HAND_PICKED]
+    assert _gated_blocks(texts) == [_clean(text) for text, gated in _HAND_PICKED if gated]
+    for gate in _drawn_gates():
+        at = rng.randrange(len(gate) + 1)
+        # as drawn; with a glyph the cleanup drops, or turns into a blank, put in somewhere;
+        # or broken by a letter
+        texts += [gate, gate[:at] + rng.choice("\uf0d7\x03\u00a0x") + gate[at:]]
+        texts.append(rng.choice(noise) + rng.choice(texts[-2:]) + rng.choice(noise))
+    for _ in range(2000):
+        texts.append("".join(rng.choice(noise) for _ in range(rng.randrange(1, 8))))
+    # the pattern tried on every cleaned text, as it was before the shortcut
+    cleaned = [_clean(text) for text in texts]
+    by_pattern = [c for c in cleaned if _LEVEL_GATE.search(c)]
+    assert _gated_blocks(texts) == by_pattern
+    # the generator reaches each side: gates, gates the cleanup completes, texts that hold the
+    # word without a gate, and texts without the word
+    with_word = [c for c in cleaned if "level" in c.lower()]
+    assert len(by_pattern) > 3000
+    assert sum("level" not in t.lower() and _LEVEL_GATE.search(c) is not None
+               for t, c in zip(texts, cleaned, strict=True)) > 100
+    assert len(with_word) - len(by_pattern) > 300
+    assert len(cleaned) - len(with_word) > 300

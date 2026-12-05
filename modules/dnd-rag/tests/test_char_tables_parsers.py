@@ -166,10 +166,12 @@ def test_marker_tags_are_stripped():
     strip = parser_marker._strip_html
     assert strip("<p>Marsh <b>Warden</b></p>") == "Marsh Warden"
     assert strip("  <h2 class=\"t\">A title</h2>\n") == "A title"
+    # quirk, pinned for the cleanup; free to fix deliberately
     assert strip("a < b and c > d") == "a  d"                     # anything between < and >
     assert strip("<br/>") == "" and strip("") == ""
     assert strip("2 <\n3> 4") == "2  4"                           # a tag may span lines
     assert strip("no tags, 1 > 0") == "no tags, 1 > 0"
+    # quirk, pinned for the cleanup; free to fix deliberately
     assert strip("<<i>>") == ">"
 
 

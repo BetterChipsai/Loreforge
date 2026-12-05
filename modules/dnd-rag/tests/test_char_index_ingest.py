@@ -6,6 +6,7 @@ from __future__ import annotations
 
 import logging
 import sqlite3
+import threading
 import types
 
 import numpy as np
@@ -390,8 +391,11 @@ def test_watch_ingests_changed_files_and_purges_removed_ones(tmp_path, monkeypat
                         lambda cfg, paths: calls.append(("ingest", [p.name for p in paths])))
     monkeypatch.setattr(ing, "purge_missing", lambda cfg: calls.append(("purge",)))
     sleeps: list[float] = []
+    watcher, real_sleep = threading.get_ident(), ing.time.sleep
 
     def sleep(seconds):                 # each poll interval, the library changes
+        if threading.get_ident() != watcher:
+            return real_sleep(seconds)  # another thread's sleep is not the watch loop's
         sleeps.append(seconds)
         calls.append(("sleep",))
         if len(sleeps) == 2:
@@ -403,6 +407,8 @@ def test_watch_ingests_changed_files_and_purges_removed_ones(tmp_path, monkeypat
         elif len(sleeps) == 5:
             raise _Stop
 
+    # the loop calls time.sleep on the module (code before the cleanup imported it inside the
+    # function), so this attribute is the one name both read
     monkeypatch.setattr(ing.time, "sleep", sleep)
     caplog.set_level(logging.INFO, logger="src.index.ingest")
     with pytest.raises(_Stop):
@@ -504,6 +510,7 @@ def test_variant_pass_switched_off_suppresses_nothing(tmp_path):
     con.close()
 
 
+# new with the cleanup (not a pin of older behaviour): fails on code before it by design
 def test_store_entities_looks_for_stale_rows_under_the_write_lock(tmp_path):
     # a re-segment gets here outside a transaction: no other writer may commit the same ids
     # between the look for stale FTS rows and the inserts, or both would leave a row

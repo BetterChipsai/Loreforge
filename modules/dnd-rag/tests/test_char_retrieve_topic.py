@@ -14,6 +14,7 @@ from src.retrieve.topic import Topic, fts_query, query_words, stem
     ("'s", ""), ("'", ""), ("", ""), ("'tis", "tis"), ("dogs'", "dogs"), ("rules'", "rule"),
     ("wizard's's", "wizard'"), ("wizards", "wizard"), ("'sword", "sword"),
     # '$' also matches before one trailing newline: the possessive goes, the newline stays
+    # quirk, pinned for the cleanup; free to fix deliberately
     ("x's\n", "x\n"), ("that's\n", "that\n"), ("'s\n", "\n"), ("x's\n\n", "x's\n\n"),
     ("x's ", "x's "),
 ])
@@ -26,6 +27,7 @@ def test_stem_takes_one_possessive_off_the_end(word, stemmed):
     ("how's", True), ("what’s", True), ("rule's", True), ("its's", True),
     ("wizard's", False), ("Baron's", False), ("'s", False), ("", False), ("the's's", False),
     # a trailing newline survives the possessive, so the word is not on the list
+    # quirk, pinned for the cleanup; free to fix deliberately
     ("it's\n", False), ("that's\n", False),
 ])
 def test_question_filler_is_recognised_with_or_without_a_possessive(word, stop):

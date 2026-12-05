@@ -105,6 +105,9 @@ class _Query:
             raise self.table
         return self.table
 
+    def to_list(self) -> list[dict]:
+        return self.to_arrow().to_pylist()                 # what LanceDB's builder does
+
 
 class _Table:
     def __init__(self, *results):
@@ -266,12 +269,16 @@ def test_a_cr_range_or_a_list_request_is_a_faceted_list(tmp_path, monkeypatch):
     assert none.data == {"filter": {"cr_min": 4.0, "cr_max": 9.0, "types": ["dragon"],
                                     "type": "dragon"}, "results": []}
     assert ask("list all oozes").text == "No ooze creatures in your library."
+    # quirk, pinned for the cleanup; free to fix deliberately
     assert ask("cr 20-30").text == "No  creatures in CR 20.0-30.0 in your library."
     idx.close()
 
 
 def _foreign_table(tmp_path, name: str, vectors: list, typ=None):
-    """A `body` table written straight through Arrow, as no ingest of ours writes it."""
+    """A `body` table written straight through Arrow, as no ingest of ours writes it. The null
+    tests rest on the locked lancedb and pyarrow storing a null (a vector or an element) and
+    handing it back as written: if an upgrade changes that, the read must be checked again,
+    not these tests loosened."""
     import lancedb
 
     typ = typ or pa.list_(pa.float32(), 4)
@@ -293,6 +300,7 @@ def test_a_null_inside_a_stored_vector_reads_as_nan(tmp_path):
 def test_a_null_stored_vector_reads_as_a_lone_nan(tmp_path):
     index, ids = _foreign_table(tmp_path, "null_vector", [None, [0.5] * 4])
     got = A.stored_body_vectors(index, ids)
+    # quirk, pinned for the cleanup; free to fix deliberately
     assert got["a"].shape == () and np.isnan(got["a"])
     assert got["b"].tolist() == [0.5] * 4
 

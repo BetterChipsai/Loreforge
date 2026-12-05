@@ -53,6 +53,9 @@ class _Query:                                          # LanceDB query-builder s
                          "vector": pa.array([self.vecs[i].tolist() for i in ids],
                                             pa.list_(pa.float32(), DIM))})
 
+    def to_list(self):
+        return self.to_arrow().to_pylist()             # what LanceDB's builder does
+
 
 class _Table:
     def __init__(self, vecs: dict):

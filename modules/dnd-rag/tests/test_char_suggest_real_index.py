@@ -16,6 +16,7 @@ def _creature(eid: str, name: str, body: str) -> Entity:
                   pages=[1], raw_span=f"{name}. {body}", body_text=f"{name} fey {body}")
 
 
+# new with the cleanup (not a pin of older behaviour): fails on code before it by design
 def test_pool_on_a_real_index_encodes_the_query_once(tmp_path, monkeypatch):
     ents = [_creature("a", "Marsh Lantern", "A marsh sprite carrying a lantern."),
             _creature("b", "Frost Hound", "A hound of frost."),

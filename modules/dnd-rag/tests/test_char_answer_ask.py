@@ -143,4 +143,5 @@ def test_save_crop_writes_the_png_and_makes_its_folder(tmp_path):
     assert save_crop(path, 1, out) == out and _size(out.read_bytes()) == (625, 834)
     with pytest.raises(PageNotFound):
         save_crop(path, 3, tmp_path / "never" / "x.png")
+    # quirk, pinned for the cleanup; free to fix deliberately
     assert (tmp_path / "never").is_dir()                 # the folder is made before the render

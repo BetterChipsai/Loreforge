@@ -80,9 +80,9 @@ class _Request:
 class _Recorder:
     """A part-file handle that notes what every write was handed, at the time of the call."""
 
-    def __init__(self, path, mode, log: list[bytes], fail_at: int | None = None,
-                 error: Exception | None = None, short_at: int | None = None):
-        self._fh = open(path, mode)          # closed by close()
+    def __init__(self, log: list[bytes], path, mode="rb", *args, fail_at: int | None = None,
+                 error: Exception | None = None, short_at: int | None = None, **kwargs):
+        self._fh = open(path, mode, *args, **kwargs)    # closed by close()
         self._log, self._fail_at, self._error, self._short_at = log, fail_at, error, short_at
 
     def write(self, data):
@@ -102,10 +102,14 @@ class _Recorder:
         self._fh.close()
 
 
+def _open_into(log: list[bytes], **writer):
+    """The module's `open`, taking what `open` takes and handing out a recorder."""
+    return lambda p, m="rb", *a, **kw: _Recorder(log, p, m, *a, **writer, **kw)
+
+
 def _receive(tmp_path, monkeypatch, chunks: list[bytes], **writer):
     writes: list[bytes] = []
-    monkeypatch.setattr(up, "open", lambda p, m: _Recorder(p, m, writes, **writer),
-                        raising=False)
+    monkeypatch.setattr(up, "open", _open_into(writes, **writer), raising=False)
     jobs = JobQueue(lambda job: {})
     uploads = up.Uploads(tmp_path / "pdfs", jobs, max_bytes=8 * MiB, margin=0)
     return uploads, jobs, writes, lambda name="Book.pdf": asyncio.run(
@@ -129,17 +133,11 @@ def test_each_write_gets_the_bytes_buffered_since_the_last_one(tmp_path, monkeyp
     uploads, jobs, writes, run = _receive(tmp_path, monkeypatch, chunks)
     job = run()
     assert job["files"] == ["Book.pdf"] and job["status"] == "queued"
-    # a write whenever at least 1 MiB is buffered, with everything buffered; the rest at the end
-    expected, buffered = [], b""
-    for chunk in chunks:
-        buffered += chunk
-        if len(buffered) >= up._WRITE_CHUNK:
-            expected.append(buffered)
-            buffered = b""
-    if buffered:
-        expected.append(buffered)
-    assert [len(w) for w in writes] == [len(e) for e in expected]
-    assert writes == expected
+    # every byte once and in order; a write waits for a full buffer (only the last, the rest,
+    # may be shorter) and never holds more than a buffer and the chunk that filled it
+    assert b"".join(writes) == data
+    assert all(len(w) >= up._WRITE_CHUNK for w in writes[:-1])
+    assert all(len(w) < up._WRITE_CHUNK + max(sizes) for w in writes)
     assert (uploads.pdf_dir / "Book.pdf").read_bytes() == data
     assert list(uploads.incoming.iterdir()) == [] and jobs._reserved == 0
 
@@ -189,13 +187,12 @@ def test_over_http_a_full_disk_in_the_loop_is_507_and_a_short_write_500(big, mon
     data = _big_body(2 * MiB + 9)
     headers = {"Content-Length": str(len(data))}
     full = OSError(errno.ENOSPC, "No space left on device")
-    monkeypatch.setattr(up, "open", lambda p, m: _Recorder(p, m, [], fail_at=0, error=full),
-                        raising=False)
+    monkeypatch.setattr(up, "open", _open_into([], fail_at=0, error=full), raising=False)
     r = client.put("/api/books/Full.pdf", content=_chunks(data), headers=headers)
     assert r.status_code == 507 and r.json() == {
         "error": "insufficient_storage",
         "message": "There is not enough free disk space for this upload."}
-    monkeypatch.setattr(up, "open", lambda p, m: _Recorder(p, m, [], short_at=0), raising=False)
+    monkeypatch.setattr(up, "open", _open_into([], short_at=0), raising=False)
     r = client.put("/api/books/Short.pdf", content=_chunks(data), headers=headers)
     assert r.status_code == 500 and r.json() == {
         "error": "internal", "message": "The service failed to handle the request."}

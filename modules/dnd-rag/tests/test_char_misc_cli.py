@@ -108,6 +108,7 @@ def test_show_raw_prints_the_span(rag):
 
 # --- stats ---------------------------------------------------------------------------------
 def _stats_info(cfg: Config) -> dict:
+    # quirk, pinned for the cleanup; free to fix deliberately:
     # pdf_count counts the PDFs directly in pdf_dir: one of the two books is in a subfolder
     return {"pdf_dir": str(cfg.pdf_dir), "pdf_count": 1, "index_present": True,
             "entities": 7, "by_kind": {"creature": 4, "feat": 1, "table": 2}, "files": 2,
@@ -201,6 +202,7 @@ def test_report_prints_where_it_wrote(rag):
     path = rag.cfg.reports_dir / "needs_review.md"
     res = rag.run("report")
     assert (res.code, res.out, res.err) == (0, _line({"status": "ok", "report": str(path)}), "")
+    # quirk, pinned for the cleanup; free to fix deliberately
     assert path.read_text(encoding="utf-8").startswith("# Needs review (1 entities)\n")
 
 

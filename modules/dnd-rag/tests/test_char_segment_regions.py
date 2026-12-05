@@ -77,8 +77,9 @@ def test_continuation_page_stops_at_the_next_statblock():
               _blk("Gulp. It gulps.", 122, page=2)]
     hound, toad = segment_creatures(_result(_head() + second), "t.pdf")
     assert (hound.name, hound.pages) == ("Moss Hound", [1, 2])
+    # quirk, pinned for the cleanup; free to fix deliberately
     assert hound.raw_span == ("Medium beast, unaligned\nArmor Class 13\n"
-                              "Hit Points 22 (4d8 + 4)\nFen Toad")
+                              "Hit Points 22 (4d8 + 4)\nFen Toad")     # the next one's heading
     assert (toad.name, toad.pages, [a.name for a in toad.actions]) == ("Fen Toad", [2], ["Gulp"])
 
 
@@ -111,7 +112,8 @@ def test_spell_fields_come_from_its_level_line_and_a_missing_casting_time_needs_
     mote, guard = segment_spells(_result(blocks), "Books/Hedge Spells.pdf")
     assert (mote.name, mote.spell_level, mote.school, mote.casting_time, mote.needs_review) == (
         "Glow Mote", 0, "light", None, True)
-    assert mote.raw_span == "Light cantrip\nThistle Guard"
+    # quirk, pinned for the cleanup; free to fix deliberately
+    assert mote.raw_span == "Light cantrip\nThistle Guard"           # the next spell's heading
     assert (guard.name, guard.spell_level, guard.school, guard.needs_review) == (
         "Thistle Guard", 2, "abjuration", False)
     assert (guard.casting_time, guard.spell_range, guard.components, guard.duration) == (
@@ -134,5 +136,6 @@ def test_item_type_comes_from_its_type_line_and_is_never_flagged_for_review():
         ("Brass Thimble", "armour", None, False, False),
         ("It turns a needle.", "weapon", "legendary", False, False)]
     assert items[0].id == "books-pocket-wonders-cdae5ba2-item-tin-whistle-of-rain-p1"
+    # quirk, pinned for the cleanup; free to fix deliberately
     assert items[0].raw_span == ("Wondrous item, uncommon (requires attunement)\n"
-                                 "It calls a drizzle.\nBrass Thimble")
+                                 "It calls a drizzle.\nBrass Thimble")   # the next item's heading

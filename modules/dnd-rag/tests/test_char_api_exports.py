@@ -6,6 +6,8 @@ import logging
 import os
 from pathlib import Path
 
+import pytest
+
 from src.api import exports
 from src.api.exports import TMP_PREFIX, sweep_leftovers
 
@@ -75,7 +77,7 @@ def test_a_link_to_a_folder_is_unlinked_not_followed(tmp_path, caplog):
     try:
         os.symlink(outside, link, target_is_directory=True)
     except (OSError, NotImplementedError):                           # Windows without the right
-        return
+        pytest.skip("symlinks need a privilege on this platform")
     with caplog.at_level(logging.INFO):
         sweep_leftovers(tmp)
     assert _tree(tmp) == [] and (outside / "precious.txt").read_text() == "keep me"

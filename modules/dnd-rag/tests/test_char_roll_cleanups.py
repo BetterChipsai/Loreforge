@@ -136,6 +136,7 @@ def test_a_table_cut_short_at_either_end_is_joined_that_way_only(make_con):
     assert (plan.dice, plan.status, plan.gaps, plan.table.id) == ("1d20", "gaps", [13], mid.id)
 
 
+# new with the cleanup (not a pin of older behaviour): fails on code before it by design
 def test_a_complete_table_is_planned_without_reading_the_files_other_tables(make_con):
     whole = _d20("Whole", pages=(5,))
     cut = _table("Cut", [(i, i, f"Cut {i}.") for i in range(1, 12)], "1d12", pages=(7,))
@@ -199,6 +200,7 @@ def test_distinct_compares_only_with_the_entries_it_kept():
     assert _ids(R._distinct([z, y, x])) == [z.id, x.id]
 
 
+# new with the cleanup (not a pin of older behaviour): fails on code before it by design
 def test_distinct_compares_only_extractions_of_one_heading_on_one_page(monkeypatch):
     tables = [_loot(range(1, 21), f"-{p}", page=p) for p in range(20, 60)]
     dup = _loot(range(2, 21), "-dup", page=20)

@@ -132,7 +132,8 @@ def test_keys_and_results_are_read_in_normal_form():
         (3, 4, "the creature's lair (3d6 gp)"),
         (5, 5, "'Quoted' result"),
         (6, 7, "hyphen-minus key a wrapped line"),
-        (8, 8, "3 to the roll"),
+        # quirk, pinned for the cleanup; free to fix deliberately
+        (8, 8, "3 to the roll"),                 # the result's leading minus is gone
         (9, 9, "Heron"),
         (10, 10, "Ivory"),
         (11, 11, "Jade"),
@@ -216,4 +217,5 @@ def test_span_that_continues_nothing_stays_in_its_column():
             if r.lo == 12:
                 right = r.text
     assert left == "Left Cedar"
+    # quirk, pinned for the cleanup; free to fix deliberately
     assert right == "Right Linden stray-note 13 Right Moss"

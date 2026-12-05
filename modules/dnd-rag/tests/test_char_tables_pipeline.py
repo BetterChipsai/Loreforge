@@ -142,6 +142,7 @@ def test_corrupt_pages_are_reread_in_one_window_and_only_recovered_pages_replace
         1: ("digital", GOOD),
         2: ("ocr_derived", "Two, re-read."),
         3: ("ocr_derived", "Three, re-read."),
+        # quirk, pinned for the cleanup; free to fix deliberately
         4: ("ocr_derived", "Four, re-read."),        # inside the window: replaced as well
         5: ("digital", SCRAMBLED),                   # nothing recovered: the reference stays
         6: ("digital", GOOD),

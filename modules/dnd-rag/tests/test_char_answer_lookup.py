@@ -174,8 +174,10 @@ def test_cr_text_reads_as_its_number(text, value):
 
 def test_a_zero_denominator_is_a_division_error():
     for text in ("1/0", "0/0", "1/00"):
+        # quirk, pinned for the cleanup; free to fix deliberately
         with pytest.raises(ZeroDivisionError, match="^(float )?division by zero$"):
             A._cr_val(text)
+    # quirk, pinned for the cleanup; free to fix deliberately
     with pytest.raises(ZeroDivisionError):
         A._parse_facets("monsters of cr 1/0")
 
@@ -184,6 +186,7 @@ def test_a_zero_denominator_is_a_division_error():
     ("monsters of cr 1/4", {"cr_min": 0.25, "cr_max": 0.25}),
     ("cr 1/8-1/2 creatures", {"cr_min": 0.125, "cr_max": 0.5}),
     ("anything CR 5", {"cr_min": 5.0, "cr_max": 5.0}),
+    # quirk, pinned for the cleanup; free to fix deliberately (a reversed range stays reversed)
     ("CR3 to 1/2", {"cr_min": 3.0, "cr_max": 0.5}),
     ("cr 2 – 10 undead", {"cr_min": 2.0, "cr_max": 10.0, "types": ["undead"], "type": "undead"}),
     ("a crab", {})])
@@ -219,6 +222,7 @@ def test_the_statblock_text_is_the_raw_span_whatever_was_parsed():
     parsed = _ent(5, size="Small", alignment="neutral", ac_text="15 (scales)", hp_text="22",
                   speeds={"walk": "30 ft."}, abilities={"STR": 10}, senses="darkvision 60 ft.")
     assert render_statblock(parsed) == f"Cinder Newt 5  [Embers.pdf p.15]\n\n{parsed.raw_span}"
+    # quirk, pinned for the cleanup; free to fix deliberately
     assert render_statblock(Entity(id="x", name="Blank")) == "Blank  [ p.?]\n\n"
 
 

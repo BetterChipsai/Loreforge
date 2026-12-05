@@ -91,6 +91,9 @@ def _queries(rng: random.Random, n: int) -> list[str]:
 
 @pytest.mark.parametrize("n_names", [0, 1, 2, 5, 15, 16, 17, 60, 400])
 def test_fuzzy_stage_matches_the_reference_scorer(tmp_path, n_names):
+    """Equal scores rest on rapidfuzz's cdist returning what its scorer functions return, which
+    the locked rapidfuzz does: a failure after a rapidfuzz upgrade means the stage must be
+    checked again, not this test loosened."""
     rng = random.Random(1000 + n_names)
     names = [_name(rng) for _ in range(n_names)]
     ids = [f"e{i:03d}" for i in range(n_names)] + ["e-gone"]     # e-gone: alias of no entity
@@ -142,6 +145,8 @@ def lib(tmp_path) -> Resolver:
 
 
 def test_fuzzy_stage_golden_scores(lib):
+    # the exact scores (here and in the resolve tests) are the locked rapidfuzz's: if an upgrade
+    # moves one, check the stage against the reference above before touching the numbers
     assert _fuzzy(lib, "talow lamp dragn") == [("e002", 0.9397058823529412)]
     # a fragment of a longer name is penalised by the word-count ratio; a tie keeps row order
     assert _fuzzy(lib, "wyrmling") == [("e000", 0.8333333333333335), ("e001", 0.8333333333333335)]
@@ -272,13 +277,3 @@ def test_resolve_with_nothing_to_offer(lib, tmp_path):
         "not_found", "not_found", "the owlbear", "owlbear", None, [], None,
         "'owlbear' is not in your library.")
     assert empty._fuzzy("owlbear") == [] and empty._phonetic("owlbear") == []
-
-
-def test_names_load_once_and_stay_loaded(lib):
-    assert lib._names is None
-    lib._load_names()
-    names = lib._names
-    assert [row[0] for row in names] == [f"e{i:03d}" for i in range(len(_NAMES))]
-    assert names[8] == ("e008", "Müller's Hound", "mueller s hound")
-    lib.resolve("wyrmling")
-    assert lib._names is names

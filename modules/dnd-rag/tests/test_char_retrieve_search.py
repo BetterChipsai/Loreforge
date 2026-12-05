@@ -71,10 +71,11 @@ def test_entity_hits_pair_each_hit_with_its_cosine_and_encode_the_question_once(
     assert idx.entity_hits("marsh lantern", 2)[0][0].retrievers == {"fts": 1, "name": 1, "body": 1}
 
 
+# new with the cleanup (not a pin of older behaviour): fails on code before it by design
 def test_qvec_is_the_vector_the_retrievers_use_and_costs_no_second_encode(idx):
     idx.emb.encoded.clear()
     qv = idx.qvec("marsh lantern")
-    assert qv is idx.qvec("marsh lantern") and qv is idx._qvec("marsh lantern")
+    assert qv is idx.qvec("marsh lantern")
     assert qv is idx.passage_candidates("marsh lantern", 2).qv
     idx.hybrid("marsh lantern", 2)
     assert idx.emb.encoded == ["marsh lantern"]

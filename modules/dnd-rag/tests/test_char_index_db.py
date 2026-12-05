@@ -143,6 +143,7 @@ def test_clear_file_leaves_rows_that_no_entity_of_the_file_owns(tmp_path):
     assert _aliases(con) == [(8, "nobody", "Nobody", "ghost", "aliases.yaml")]
 
 
+# new with the cleanup (not a pin of older behaviour): fails on code before it by design
 def test_clear_file_returns_the_ids_it_removed(tmp_path):
     con = db.connect(tmp_path)
     _two_files(con)
@@ -152,6 +153,7 @@ def test_clear_file_returns_the_ids_it_removed(tmp_path):
     assert db.clear_file(con, "Hills.pdf") == ["hill-1", "hill-2"]
 
 
+# new with the cleanup (not a pin of older behaviour): fails on code before it by design
 def test_fts_entity_ids_names_the_ids_that_have_an_fts_row(tmp_path):
     con = db.connect(tmp_path)
     _two_files(con)
@@ -165,6 +167,7 @@ def test_fts_entity_ids_names_the_ids_that_have_an_fts_row(tmp_path):
     assert db.fts_entity_ids(con, asked) == {"ghost"}
 
 
+# new with the cleanup (not a pin of older behaviour): fails on code before it by design
 def test_fts_entity_ids_takes_more_ids_than_one_statement_binds(tmp_path):
     con = db.connect(tmp_path)
     con.executemany("INSERT INTO entities_fts (entity_id,name,aliases,body_text) "
@@ -174,6 +177,7 @@ def test_fts_entity_ids_takes_more_ids_than_one_statement_binds(tmp_path):
         assert db.fts_entity_ids(con, asked) == {f"id-{i}" for i in range(0, n, 2)}, n
 
 
+# new with the cleanup (not a pin of older behaviour): fails on code before it by design
 def test_upsert_told_the_id_has_no_fts_row_writes_the_same_rows(tmp_path):
     plain, told = db.connect(tmp_path / "plain"), db.connect(tmp_path / "told")
     for con in (plain, told):
