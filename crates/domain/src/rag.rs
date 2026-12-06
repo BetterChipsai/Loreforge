@@ -47,6 +47,7 @@ macro_rules! rag_views {
 }
 
 rag_views!(
+    RagModuleView,
     RagStatusView,
     RagLookupView,
     RagEntityView,
@@ -58,6 +59,20 @@ rag_views!(
 /// A Sourcebooks view, for the DM holding the grant.
 pub fn project_rag<T: RagView>(_grant: &RagGrant, view: T) -> Projected<T> {
     Projected::new(view)
+}
+
+// ---- the module switch ---------------------------------------------------------------------------
+
+/// Whether Sourcebooks is switched on (Admin → Modules, ADR-147). While it is off, every
+/// `/api/v1/rag` route answers 404, as in a build without the module.
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize)]
+#[cfg_attr(feature = "openapi", derive(utoipa::ToSchema))]
+#[serde(rename_all = "camelCase")]
+pub struct RagModuleView {
+    /// Whether the module is on.
+    pub enabled: bool,
+    /// Whether `RAG_URL` and `RAG_TOKEN` are set. The module can only be switched on when they are.
+    pub configured: bool,
 }
 
 // ---- status -------------------------------------------------------------------------------------

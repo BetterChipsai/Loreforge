@@ -1119,6 +1119,22 @@ SPEC §11 describes cookie sessions as the only way in, and SPEC §1 lists "plug
 - **Attribution.** Maps, floors, groups, pins and areas have no versions or revisions, so there is nothing to attach `via_token_*` to and no migration is added. The trace is `touch_map` (`updated_by` is the token's owner, as for REST) and a `tracing::info!` line with the token id and tool name. Last edit wins, and the tool descriptions say so. Pages and relations keep their revision attribution (a pure audience change adds no revision, ADR-067).
 - **Deliberately still not exposed:** universe audiences, deleting pins, areas or maps, map or floor creation and edits, image upload, tag visibility, and `viewAs` on any write or publish tool. This supersedes ADR-146's "map editing, audiences of anything" for exactly the tools listed here.
 - **Tests:** `tests/mcp.rs` (each tool, each refusal, the scope-less "Unknown tool." answer), `tests/canary_mcp.rs` and `canary_guard.rs` (a publish sweep with a hand-written oracle, the map write sweep, and the guard that every tool argument is swept), `tests/differential.rs`, domain unit and property tests for the audience-change, narrowing and live-part rules. No REST route or DTO changed, so no OpenAPI regeneration.
+### ADR-147 Sourcebooks: a runtime switch in Admin → Modules (extends ADR-133, uses ADR-144's `modules` table)
+**Context.** The owner wants DMs to install and uninstall Sourcebooks from the UI with one click. The plan has four phases, and the first is a switch the server reads at runtime. ADR-133 made the module a build-time choice: `LOREFORGE_FEATURES=rag` compiles it in, and it is on exactly when `RAG_URL` and `RAG_TOKEN` are set.
+
+**Decision.**
+- **Two images stay** (the owner's choice, 2026-12-02). The base image still contains no module code, its OpenAPI document is byte for byte unchanged, and the signed update system with its `base` and `rag` variants (ADR-139 to ADR-143) is untouched. One-click install lives only in the `-rag` image. Merging the two images would be a separate decision.
+- **The switch** is the `modules` row `sourcebooks` (ADR-144's table, no new migration):
+  - A row decides: `installed` is on, every other state is off.
+  - Without a row, the module is on exactly when `RAG_URL` and `RAG_TOKEN` are set, as before. So an install set up by hand keeps its module after the update, and nothing has to be migrated.
+  - `PUT /api/v1/admin/modules/sourcebooks {enabled}` writes the row in a `begin_dm_write` transaction. Switching on while the service isn't configured answers 503 `unavailable` and writes nothing. Switching off always works, also when the configuration has gone.
+- **Off is "not there".** Every `/api/v1/rag/*` route answers 404 `not_found`, as in a base build, and never calls the service. The check runs after `RequireDm` and the grant, so players still get 403 and view-as 403 whether the module is on or off: the answer never tells them its state. It is one read of the `modules` table per request.
+- **The module's own operations.** `getRagModule` and `setRagModule` live in the rag router, so they exist only in the `-rag` build. Both are DM only and refuse view-as (the grant), and `RagModuleView {enabled, configured}` is a sealed `RagView`. No new error codes.
+- **Web.** The Modules page renders `RagModuleCard` from `@rag-module` (inert in base builds, its own lazy chunk otherwise). The card and the agent access card share `ModuleCard` and `ModuleSwitch` (`web/src/components/admin/ModuleCard.tsx`). The sidebar link shows only while the module is on, and `/sourcebooks` says it is switched off, with a link to Modules, instead of asking for the status.
+
+**Not yet.** The switch only turns on a service that already runs. Installing and removing the service itself (the module manager sidecar, the shared Ollama, progress and the `desired_state`, `progress` and `error_code` columns) is the plan's phase 2, with its own ADR.
+
+**Tests.** `tests/rag.rs`: off without `RAG_URL`, and on can't be switched without it; on by default with it, every route 404 and no service call once off, players and view-as unchanged, and on again; only a DM's own session reads or flips the switch; on without the configuration, status says so and the rest is 503. The unit test in `rag::module` covers every stored state. Actor matrix and canary guard list both operations. Vitest for the card, the sidebar link and the page; `web/e2e-rag/module.spec.ts` switches the module off and on in the browser.
 
 ## Admin
 

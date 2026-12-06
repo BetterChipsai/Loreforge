@@ -1,12 +1,14 @@
 import { useQuery } from '@tanstack/react-query'
+import { Link } from '@tanstack/react-router'
 import { Tabs } from 'radix-ui'
 import { useState } from 'react'
 import { useTranslation } from 'react-i18next'
 
 import { useViewerScope } from '@/api/viewer'
+import { Alert } from '@/components/ui/alert'
 import { useDocumentTitle } from '@/lib/useDocumentTitle'
 
-import { ragStatusQuery } from './api/client'
+import { ragModuleQuery, ragStatusQuery } from './api/client'
 import { AskPanel } from './AskPanel'
 import { LibraryPanel } from './LibraryPanel'
 import { type LookupTarget, LookupPanel } from './LookupPanel'
@@ -28,7 +30,10 @@ export default function RagPage() {
   const { t } = useTranslation('rag')
   useDocumentTitle(t('name'))
   const scope = useViewerScope()
-  const status = useQuery(ragStatusQuery(scope))
+  const module = useQuery(ragModuleQuery(scope))
+  // Switched off (ADR-147), the module's routes answer 404: nothing to ask until it is on again.
+  const on = module.data?.enabled ?? false
+  const status = useQuery({ ...ragStatusQuery(scope), enabled: on })
   const [tab, setTab] = useState<Tab>('ask')
   const [target, setTarget] = useState<LookupTarget | null>(null)
   const data = status.data
@@ -45,8 +50,17 @@ export default function RagPage() {
         <h1 className="font-serif text-2xl font-semibold md:text-3xl">{t('name')}</h1>
         <p className="max-w-[68ch] text-muted">{t('intro')}</p>
       </div>
-      <StatusCard status={status} />
-      {data?.configured && data.reachable ? (
+      {module.data && !on ? (
+        <Alert>
+          <span className="font-medium">{t('off.title')}</span> {t('off.body')}{' '}
+          <Link to="/admin/modules" className="underline underline-offset-2">
+            {t('off.link')}
+          </Link>
+        </Alert>
+      ) : (
+        <StatusCard status={status} />
+      )}
+      {on && data?.configured && data.reachable ? (
         <Tabs.Root value={tab} onValueChange={(value) => isTab(value) && setTab(value)}>
           <Tabs.List aria-label={t('tabs.label')} className="flex flex-wrap gap-1 border-b border-line">
             {TABS.map((key) => (

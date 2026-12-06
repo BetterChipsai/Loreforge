@@ -9,8 +9,8 @@ use axum::extract::{DefaultBodyLimit, Query, Request, State};
 use axum::http::{StatusCode, header};
 use loreforge_domain::accounts::NotPermitted;
 use loreforge_domain::rag::{
-    RagEntityView, RagGrant, RagJobView, RagLookupView, RagStatusView, RagTurnView, authorize_rag,
-    project_rag,
+    RagEntityView, RagGrant, RagJobView, RagLookupView, RagModuleView, RagStatusView, RagTurnView,
+    authorize_rag, project_rag,
 };
 use loreforge_domain::views::ErrorEnvelope;
 use serde::Deserialize;
@@ -19,14 +19,15 @@ use utoipa_axum::router::OpenApiRouter;
 use uuid::Uuid;
 
 use super::client::{invalid_message, invalid_query, invalid_upload};
-use super::ids;
 use super::reply::{RagFile, RagFileKind};
+use super::{ids, module};
 use crate::api_routes;
 use crate::app::AppState;
 use crate::auth::RequireDm;
 use crate::http::csrf::SameOriginFetch;
 use crate::http::view_as::CurrentViewer;
 use crate::http::{ApiError, ApiJson, ApiPath, NoContent, Reply};
+use crate::services::accounts::begin_dm_write;
 
 #[derive(OpenApi)]
 #[openapi(tags((name = "rag", description = "Sourcebooks: the DM's rulebook library, with lookups, chat, Foundry exports and book uploads.")))]
@@ -37,6 +38,7 @@ pub fn router() -> OpenApiRouter<AppState> {
         // A book streams through to the service; the handler checks its length itself.
         .routes(api_routes!(upload_rag_book))
         .layer(DefaultBodyLimit::disable())
+        .routes(api_routes!(get_rag_module, set_rag_module))
         .routes(api_routes!(get_rag_status))
         .routes(api_routes!(lookup_rag))
         .routes(api_routes!(get_rag_entity))
@@ -61,6 +63,17 @@ fn grant(current: &CurrentViewer) -> Result<RagGrant, ApiError> {
     authorize_rag(&current.viewer).map_err(forbidden)
 }
 
+/// The grant for a route of the module itself: as [`grant`], then 404 while Sourcebooks is
+/// switched off (ADR-147), as in a build without it. Players and view-as get their 401 or 403
+/// first, so the answer never tells them whether the module is on.
+async fn open(state: &AppState, current: &CurrentViewer) -> Result<RagGrant, ApiError> {
+    let grant = grant(current)?;
+    if !module::enabled(&state.db.reader, &state.rag).await? {
+        return Err(ApiError::not_found());
+    }
+    Ok(grant)
+}
+
 /// The highest page number accepted: far beyond any book.
 const MAX_PAGE: u32 = 100_000;
 
@@ -79,16 +92,88 @@ fn entity_id(id: String) -> Result<String, ApiError> {
     }
 }
 
+// ---- the switch (Admin → Modules) ----------------------------------------------------------------
+
+#[derive(Debug, Deserialize, ToSchema)]
+#[serde(rename_all = "camelCase", deny_unknown_fields)]
+pub struct SetRagModuleRequest {
+    pub enabled: bool,
+}
+
+fn module_view(state: &AppState, enabled: bool) -> RagModuleView {
+    RagModuleView {
+        enabled,
+        configured: state.rag.is_configured(),
+    }
+}
+
+/// Whether Sourcebooks is switched on (DM only). Answers whether the module is on or off.
+#[utoipa::path(
+    get, path = "/admin/modules/sourcebooks", tag = "rag", operation_id = "getRagModule",
+    security(("session" = [])),
+    responses(
+        (status = 200, description = "Whether the module is on, and whether its service is configured.", body = RagModuleView),
+        (status = 403, description = "Only DMs use Sourcebooks.", body = ErrorEnvelope),
+    ),
+)]
+pub async fn get_rag_module(
+    State(state): State<AppState>,
+    _: SameOriginFetch,
+    _: RequireDm,
+    current: CurrentViewer,
+) -> Result<Reply<RagModuleView>, ApiError> {
+    let grant = grant(&current)?;
+    let enabled = module::enabled(&state.db.reader, &state.rag).await?;
+    Ok(Reply::ok(project_rag(&grant, module_view(&state, enabled))))
+}
+
+/// Switches Sourcebooks on or off (DM only). Off, its routes answer 404 and the library stays
+/// where it is; on again, everything is as before.
+#[utoipa::path(
+    put, path = "/admin/modules/sourcebooks", tag = "rag", operation_id = "setRagModule",
+    security(("session" = [])),
+    request_body = SetRagModuleRequest,
+    responses(
+        (status = 200, description = "The switch as it is now.", body = RagModuleView),
+        (status = 403, description = "Only DMs use Sourcebooks.", body = ErrorEnvelope),
+        (status = 503, description = "Switching on while `RAG_URL` and `RAG_TOKEN` aren't set.", body = ErrorEnvelope),
+    ),
+)]
+pub async fn set_rag_module(
+    State(state): State<AppState>,
+    _: SameOriginFetch,
+    RequireDm(auth): RequireDm,
+    current: CurrentViewer,
+    ApiJson(request): ApiJson<SetRagModuleRequest>,
+) -> Result<Reply<RagModuleView>, ApiError> {
+    let grant = grant(&current)?;
+    if request.enabled && !state.rag.is_configured() {
+        return Err(ApiError::unavailable(
+            "Sourcebooks can't be switched on: RAG_URL and RAG_TOKEN aren't set",
+        ));
+    }
+    let mut tx = begin_dm_write(&state, &auth).await?;
+    module::set_enabled(&mut tx, request.enabled, crate::clock::now_ms()).await?;
+    tx.commit().await?;
+    tracing::info!(user = %auth.user_id, enabled = request.enabled, "Sourcebooks switched");
+    Ok(Reply::ok(project_rag(
+        &grant,
+        module_view(&state, request.enabled),
+    )))
+}
+
 // ---- status -------------------------------------------------------------------------------------
 
-/// Whether Sourcebooks is set up and its service is up, and what the library holds. Always 200:
-/// when `RAG_URL` isn't set, `configured` is false and the service isn't asked.
+/// Whether Sourcebooks is set up and its service is up, and what the library holds. Always 200
+/// while the module is on: when `RAG_URL` isn't set, `configured` is false and the service isn't
+/// asked.
 #[utoipa::path(
     get, path = "/rag/status", tag = "rag", operation_id = "getRagStatus",
     security(("session" = [])),
     responses(
         (status = 200, description = "The module's status.", body = RagStatusView),
         (status = 403, description = "Only DMs use Sourcebooks.", body = ErrorEnvelope),
+        (status = 404, description = "Sourcebooks is switched off.", body = ErrorEnvelope),
     ),
 )]
 pub async fn get_rag_status(
@@ -97,7 +182,7 @@ pub async fn get_rag_status(
     _: RequireDm,
     current: CurrentViewer,
 ) -> Result<Reply<RagStatusView>, ApiError> {
-    let grant = grant(&current)?;
+    let grant = open(&state, &current).await?;
     Ok(Reply::ok(project_rag(&grant, state.rag.status().await)))
 }
 
@@ -121,6 +206,7 @@ pub struct RagLookupQuery {
     responses(
         (status = 200, description = "The answer: a statblock, a field, a disambiguation or nothing found.", body = RagLookupView),
         (status = 403, description = "Only DMs use Sourcebooks.", body = ErrorEnvelope),
+        (status = 404, description = "Sourcebooks is switched off.", body = ErrorEnvelope),
         (status = 422, description = "`q` is missing, empty or longer than 200 characters, or `pick` is not 1–10.", body = ErrorEnvelope),
         (status = 429, description = "Too many lookups at once.", body = ErrorEnvelope),
         (status = 503, description = "Sourcebooks isn't set up, or its service is unavailable.", body = ErrorEnvelope),
@@ -133,7 +219,7 @@ pub async fn lookup_rag(
     current: CurrentViewer,
     query: Result<Query<RagLookupQuery>, QueryRejection>,
 ) -> Result<Reply<RagLookupView>, ApiError> {
-    let grant = grant(&current)?;
+    let grant = open(&state, &current).await?;
     let Query(query) = query.map_err(|_| invalid_query())?;
     let q = query.q.trim();
     if !(1..=200).contains(&q.chars().count()) || query.pick.is_some_and(|pick| !(1..=10).contains(&pick)) {
@@ -151,7 +237,7 @@ pub async fn lookup_rag(
     responses(
         (status = 200, description = "The entity.", body = RagEntityView),
         (status = 403, description = "Only DMs use Sourcebooks.", body = ErrorEnvelope),
-        (status = 404, description = "No such entity.", body = ErrorEnvelope),
+        (status = 404, description = "No such entity. Also while Sourcebooks is switched off.", body = ErrorEnvelope),
         (status = 429, description = "Too many lookups at once.", body = ErrorEnvelope),
         (status = 503, description = "Sourcebooks isn't set up, or its service is unavailable.", body = ErrorEnvelope),
     ),
@@ -163,7 +249,7 @@ pub async fn get_rag_entity(
     current: CurrentViewer,
     ApiPath(id): ApiPath<String>,
 ) -> Result<Reply<RagEntityView>, ApiError> {
-    let grant = grant(&current)?;
+    let grant = open(&state, &current).await?;
     let id = entity_id(id)?;
     let view = state.rag.entity(&id).await?;
     Ok(Reply::ok(project_rag(&grant, view)))
@@ -184,7 +270,7 @@ pub struct RagEntityPageQuery {
     responses(
         (status = 200, description = "The picture.", content_type = "image/png", body = Vec<u8>),
         (status = 403, description = "Only DMs use Sourcebooks.", body = ErrorEnvelope),
-        (status = 404, description = "No such entity, or the page isn't one of its pages.", body = ErrorEnvelope),
+        (status = 404, description = "No such entity, or the page isn't one of its pages. Also while Sourcebooks is switched off.", body = ErrorEnvelope),
         (status = 422, description = "`page` is not a page number.", body = ErrorEnvelope),
         (status = 429, description = "Too many pictures at once.", body = ErrorEnvelope),
         (status = 503, description = "Sourcebooks isn't set up, or its service is unavailable.", body = ErrorEnvelope),
@@ -198,7 +284,7 @@ pub async fn get_rag_entity_source(
     ApiPath(id): ApiPath<String>,
     query: Result<Query<RagEntityPageQuery>, QueryRejection>,
 ) -> Result<RagFile, ApiError> {
-    let grant = grant(&current)?;
+    let grant = open(&state, &current).await?;
     let id = entity_id(id)?;
     let Query(query) = query.map_err(|_| invalid_query())?;
     let page = page(query.page)?;
@@ -225,7 +311,7 @@ pub struct RagBookPageQuery {
     responses(
         (status = 200, description = "The page.", content_type = "image/png", body = Vec<u8>),
         (status = 403, description = "Only DMs use Sourcebooks.", body = ErrorEnvelope),
-        (status = 404, description = "No such book, or the book has no such page.", body = ErrorEnvelope),
+        (status = 404, description = "No such book, or the book has no such page. Also while Sourcebooks is switched off.", body = ErrorEnvelope),
         (status = 422, description = "`page` is missing or not a page number.", body = ErrorEnvelope),
         (status = 429, description = "Too many pictures at once.", body = ErrorEnvelope),
         (status = 503, description = "Sourcebooks isn't set up, or its service is unavailable.", body = ErrorEnvelope),
@@ -239,7 +325,7 @@ pub async fn get_rag_book_page(
     ApiPath(id): ApiPath<String>,
     query: Result<Query<RagBookPageQuery>, QueryRejection>,
 ) -> Result<RagFile, ApiError> {
-    let grant = grant(&current)?;
+    let grant = open(&state, &current).await?;
     if !ids::is_book_id(&id) {
         return Err(ApiError::not_found());
     }
@@ -265,7 +351,7 @@ pub async fn get_rag_book_page(
     responses(
         (status = 200, description = "The document, as an attachment.", content_type = "application/json", body = Object),
         (status = 403, description = "Only DMs use Sourcebooks.", body = ErrorEnvelope),
-        (status = 404, description = "No such entity, or its kind has no Foundry form.", body = ErrorEnvelope),
+        (status = 404, description = "No such entity, or its kind has no Foundry form. Also while Sourcebooks is switched off.", body = ErrorEnvelope),
         (status = 429, description = "Too many exports at once.", body = ErrorEnvelope),
         (status = 503, description = "Sourcebooks isn't set up, or its service is unavailable.", body = ErrorEnvelope),
     ),
@@ -277,7 +363,7 @@ pub async fn download_rag_foundry_entity(
     current: CurrentViewer,
     ApiPath(id): ApiPath<String>,
 ) -> Result<RagFile, ApiError> {
-    let grant = grant(&current)?;
+    let grant = open(&state, &current).await?;
     let id = entity_id(id)?;
     let (body, permit) = state.rag.foundry_entity(&id).await?;
     RagFile::new(
@@ -296,6 +382,7 @@ pub async fn download_rag_foundry_entity(
     responses(
         (status = 200, description = "The archive, as an attachment.", content_type = "application/zip", body = Vec<u8>),
         (status = 403, description = "Only DMs use Sourcebooks.", body = ErrorEnvelope),
+        (status = 404, description = "Sourcebooks is switched off.", body = ErrorEnvelope),
         (status = 409, description = "The library is already being exported.", body = ErrorEnvelope),
         (status = 429, description = "The service is too busy.", body = ErrorEnvelope),
         (status = 503, description = "Sourcebooks isn't set up, or its service is unavailable.", body = ErrorEnvelope),
@@ -307,7 +394,7 @@ pub async fn download_rag_foundry_library(
     RequireDm(auth): RequireDm,
     current: CurrentViewer,
 ) -> Result<RagFile, ApiError> {
-    let grant = grant(&current)?;
+    let grant = open(&state, &current).await?;
     let (body, permit) = state.rag.foundry_library().await?;
     let at = crate::clock::datetime(crate::clock::now_ms());
     let name = format!(
@@ -340,7 +427,7 @@ pub struct RagMessageRequest {
     responses(
         (status = 200, description = "The answer.", body = RagTurnView),
         (status = 403, description = "Only DMs use Sourcebooks.", body = ErrorEnvelope),
-        (status = 404, description = "The conversation id is not a UUID.", body = ErrorEnvelope),
+        (status = 404, description = "The conversation id is not a UUID. Also while Sourcebooks is switched off.", body = ErrorEnvelope),
         (status = 422, description = "The message is empty or longer than 2000 characters.", body = ErrorEnvelope),
         (status = 429, description = "Another answer is being written. Try again when it is done.", body = ErrorEnvelope),
         (status = 503, description = "Sourcebooks isn't set up, or its service is unavailable or took too long.", body = ErrorEnvelope),
@@ -354,7 +441,7 @@ pub async fn send_rag_message(
     ApiPath(conversation): ApiPath<Uuid>,
     ApiJson(request): ApiJson<RagMessageRequest>,
 ) -> Result<Reply<RagTurnView>, ApiError> {
-    let grant = grant(&current)?;
+    let grant = open(&state, &current).await?;
     let message = request.message.trim();
     if !(1..=2000).contains(&message.chars().count()) {
         return Err(invalid_message());
@@ -372,7 +459,7 @@ pub async fn send_rag_message(
     responses(
         (status = 204, description = "Forgotten."),
         (status = 403, description = "Only DMs use Sourcebooks.", body = ErrorEnvelope),
-        (status = 404, description = "The conversation id is not a UUID.", body = ErrorEnvelope),
+        (status = 404, description = "The conversation id is not a UUID. Also while Sourcebooks is switched off.", body = ErrorEnvelope),
         (status = 429, description = "Too many requests at once.", body = ErrorEnvelope),
         (status = 503, description = "Sourcebooks isn't set up, or its service is unavailable.", body = ErrorEnvelope),
     ),
@@ -384,7 +471,7 @@ pub async fn delete_rag_conversation(
     current: CurrentViewer,
     ApiPath(conversation): ApiPath<Uuid>,
 ) -> Result<NoContent, ApiError> {
-    grant(&current)?;
+    open(&state, &current).await?;
     state
         .rag
         .forget(&ids::session_id(auth.user_id, conversation))
@@ -416,6 +503,7 @@ const MIN_PDF: u64 = 5;
         (status = 204, description = "An upload of this book would be taken now."),
         (status = 400, description = "The file name isn't allowed, or the size is too small for a PDF.", body = ErrorEnvelope),
         (status = 403, description = "Only DMs use Sourcebooks.", body = ErrorEnvelope),
+        (status = 404, description = "Sourcebooks is switched off.", body = ErrorEnvelope),
         (status = 409, description = "A book with this file name is already in the library.", body = ErrorEnvelope),
         (status = 413, description = "The book is larger than this server accepts.", body = ErrorEnvelope),
         (status = 429, description = "The upload queue is full.", body = ErrorEnvelope),
@@ -429,7 +517,7 @@ pub async fn check_rag_upload(
     current: CurrentViewer,
     ApiJson(request): ApiJson<RagUploadCheckRequest>,
 ) -> Result<NoContent, ApiError> {
-    grant(&current)?;
+    open(&state, &current).await?;
     if !ids::is_upload_name(&request.name) || request.size < MIN_PDF {
         return Err(invalid_upload());
     }
@@ -465,6 +553,7 @@ pub struct RagPdf(Vec<u8>);
         (status = 202, description = "The book is stored and queued to be read.", body = RagJobView),
         (status = 400, description = "No valid `name`, no Content-Length, not a PDF, or the upload broke off.", body = ErrorEnvelope),
         (status = 403, description = "Only DMs use Sourcebooks.", body = ErrorEnvelope),
+        (status = 404, description = "Sourcebooks is switched off.", body = ErrorEnvelope),
         (status = 409, description = "A book with this file name is already in the library.", body = ErrorEnvelope),
         (status = 413, description = "The book is larger than this server accepts, or longer than its Content-Length.", body = ErrorEnvelope),
         (status = 415, description = "The body is not `application/pdf`.", body = ErrorEnvelope),
@@ -480,7 +569,7 @@ pub async fn upload_rag_book(
     query: Result<Query<RagUploadQuery>, QueryRejection>,
     request: Request,
 ) -> Result<Reply<RagJobView>, ApiError> {
-    let grant = grant(&current)?;
+    let grant = open(&state, &current).await?;
     // Everything is checked before the body is read.
     let pdf = request
         .headers()
@@ -525,6 +614,7 @@ pub async fn upload_rag_book(
     responses(
         (status = 200, description = "The jobs.", body = Vec<RagJobView>),
         (status = 403, description = "Only DMs use Sourcebooks.", body = ErrorEnvelope),
+        (status = 404, description = "Sourcebooks is switched off.", body = ErrorEnvelope),
         (status = 429, description = "Too many requests at once.", body = ErrorEnvelope),
         (status = 503, description = "Sourcebooks isn't set up, or its service is unavailable.", body = ErrorEnvelope),
     ),
@@ -535,7 +625,7 @@ pub async fn list_rag_jobs(
     _: RequireDm,
     current: CurrentViewer,
 ) -> Result<Reply<Vec<RagJobView>>, ApiError> {
-    let grant = grant(&current)?;
+    let grant = open(&state, &current).await?;
     let jobs = state.rag.jobs().await?;
     Ok(Reply::ok(project_rag(&grant, jobs)))
 }
@@ -548,7 +638,7 @@ pub async fn list_rag_jobs(
     responses(
         (status = 200, description = "The job.", body = RagJobView),
         (status = 403, description = "Only DMs use Sourcebooks.", body = ErrorEnvelope),
-        (status = 404, description = "No such job (only the latest are kept).", body = ErrorEnvelope),
+        (status = 404, description = "No such job (only the latest are kept). Also while Sourcebooks is switched off.", body = ErrorEnvelope),
         (status = 429, description = "Too many requests at once.", body = ErrorEnvelope),
         (status = 503, description = "Sourcebooks isn't set up, or its service is unavailable.", body = ErrorEnvelope),
     ),
@@ -560,7 +650,7 @@ pub async fn get_rag_job(
     current: CurrentViewer,
     ApiPath(id): ApiPath<String>,
 ) -> Result<Reply<RagJobView>, ApiError> {
-    let grant = grant(&current)?;
+    let grant = open(&state, &current).await?;
     if !ids::is_job_id(&id) {
         return Err(ApiError::not_found());
     }
