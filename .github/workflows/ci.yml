@@ -93,7 +93,8 @@ jobs:
           df -h /
 
   # The optional Sourcebooks module (ADR-133): its Python tests in Docker, the default-feature test
-  # suite, the browser tests with the module, the image built with it, and the compose profile.
+  # suite, the browser tests with the module, the image built with it, the compose profile, and the
+  # module manager's image started against the runner's Docker (ADR-152).
   sourcebooks:
     name: Sourcebooks module
     runs-on: ubuntu-latest

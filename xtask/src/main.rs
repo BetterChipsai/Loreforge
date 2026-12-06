@@ -15,8 +15,9 @@
 //!                                `rag`), against a fake RAG service; web/dist is rebuilt without
 //!                                the module afterwards
 //! cargo xtask rag-ci [--full]    the Sourcebooks module's checks on top of ci: Python tests in
-//!                                Docker, the default-feature test suite, e2e-rag, the rag image
-//!                                and the compose files (--full: the service's runtime image too)
+//!                                Docker, the default-feature test suite, e2e-rag, the rag image,
+//!                                the compose files and the module manager's image (--full: the
+//!                                service's runtime image too)
 //! cargo xtask prune             remove stale build artifacts (ci runs it first)
 //! cargo xtask perf [--reuse]     the performance check on a `seed-demo --perf` world (--reuse keeps
 //!                                the last seeded data directory)
@@ -1094,7 +1095,8 @@ fn run_steps(steps: &[Step], note: &str) -> Result {
 
 /// The module's checks, on top of `ci`: the service's Python tests in its Docker test image with no
 /// network, the test suite of the default build (`ci` tests with every feature), the browser tests
-/// with the module, the Loreforge image with the module, and the compose files.
+/// with the module, the Loreforge image with the module, the compose files, and the module manager's
+/// image started against this Docker (ADR-152).
 /// `--full` also builds the service's runtime image (several GB of CUDA wheels).
 fn rag_ci(full: bool) -> Result {
     let mut steps: Vec<Step> = vec![
@@ -1132,6 +1134,10 @@ fn rag_ci(full: bool) -> Result {
             }),
         ),
         ("compose files", Box::new(compose_checks)),
+        (
+            "module manager image and smoke test",
+            Box::new(module_manager_smoke),
+        ),
     ];
     if full {
         steps.push((
@@ -1241,6 +1247,8 @@ fn compose_checks() -> Result {
             "rag-models",
             "rag-ollama",
             "rag-internal",
+            "modman",
+            "docker.sock",
         ] {
             if base.contains(module_only) {
                 return Err(format!("{setup}: the base configuration mentions {module_only}"));
@@ -1369,12 +1377,180 @@ fn compose_checks() -> Result {
             &[],
             &["--profile", "rag", "config", "--quiet"],
         )?;
+        module_manager_checks(
+            &setup,
+            &config(files, &[], &["--profile", "modules", "config", "module-manager"])?,
+            builds,
+        )?;
+        let everything = config(
+            files,
+            &[],
+            &[
+                "--profile",
+                "rag",
+                "--profile",
+                "modules",
+                "--profile",
+                "tls",
+                "config",
+            ],
+        )?;
+        for (name, service) in everything["services"].as_object().into_iter().flatten() {
+            if name != "module-manager" && mounts_docker_socket(service) {
+                return Err(format!("{setup}: {name} mounts the Docker socket"));
+            }
+        }
     }
     println!(
         "Compose: Loreforge runs {IMAGE} (or a local build with docker-compose.build.yml) and restarts \
-         by itself; the base runs only loreforge; Sourcebooks publishes no port and has no route out."
+         by itself; the base runs only loreforge; Sourcebooks publishes no port and has no route out; \
+         only the module manager has the Docker socket, locked down and on an internal network."
     );
     Ok(())
+}
+
+fn mounts_docker_socket(service: &serde_json::Value) -> bool {
+    service["volumes"].as_array().into_iter().flatten().any(|volume| {
+        volume["source"]
+            .as_str()
+            .is_some_and(|source| source.ends_with("docker.sock"))
+    })
+}
+
+/// The module manager (ADR-152) holds the Docker socket, so it is locked down: built from this
+/// checkout under a local name, no port, internal networks only, a read-only root with every
+/// capability dropped, and nothing from the host but the socket.
+fn module_manager_checks(
+    setup: &str,
+    config: &serde_json::Value,
+    builds: impl Fn(&serde_json::Value, &str) -> bool,
+) -> Result {
+    let service = &config["services"]["module-manager"];
+    let fail = |problem: &str| Err(format!("{setup}: the module manager {problem}"));
+    if service.is_null() {
+        return fail("is missing from the modules profile");
+    }
+    if service["image"] != "loreforge-modman:local"
+        || service["pull_policy"] != "build"
+        || !builds(service, ".")
+        || service["build"]["dockerfile"] != "modules/manager/Dockerfile"
+    {
+        return fail("isn't built from modules/manager/Dockerfile as loreforge-modman:local");
+    }
+    if service["ports"].as_array().is_some_and(|ports| !ports.is_empty()) {
+        return fail("publishes a port");
+    }
+    let networks = service["networks"].as_object().cloned().unwrap_or_default();
+    if networks.is_empty()
+        || networks
+            .keys()
+            .any(|network| config["networks"][network]["internal"] != true)
+    {
+        return fail("must sit on internal networks only");
+    }
+    if service["read_only"] != true || service["init"] != true {
+        return fail("must have a read-only root and an init process");
+    }
+    if !service["cap_drop"]
+        .as_array()
+        .is_some_and(|caps| caps.iter().any(|c| c == "ALL"))
+        || service["cap_add"].as_array().is_some_and(|caps| !caps.is_empty())
+        || service["privileged"] == true
+    {
+        return fail("must drop every capability");
+    }
+    if !service["security_opt"]
+        .as_array()
+        .is_some_and(|opts| opts.iter().any(|o| o == "no-new-privileges:true"))
+    {
+        return fail("must set no-new-privileges");
+    }
+    let mut socket = false;
+    for volume in service["volumes"].as_array().into_iter().flatten() {
+        match volume["type"].as_str() {
+            Some("volume") => {}
+            Some("bind") if volume["source"] == "/var/run/docker.sock" => socket = true,
+            _ => {
+                return fail(&format!(
+                    "mounts something from the host besides the Docker socket: {volume}"
+                ));
+            }
+        }
+    }
+    if !socket {
+        return fail("doesn't get the Docker socket");
+    }
+    Ok(())
+}
+
+/// The module manager's image, started from the compose file in a throwaway project: it finds its
+/// project from its own labels, makes its token for Loreforge's group, and reads Docker's state
+/// with a read-only root and no capabilities. Installing a module is left to the live check: the
+/// service image alone is several GB.
+fn module_manager_smoke() -> Result {
+    const PROJECT: &str = "loreforge-modman-ci";
+    let env_file = target_dir().join("compose-checks.env");
+    fs::create_dir_all(target_dir())
+        .and_then(|()| fs::write(&env_file, ""))
+        .map_err(|err| format!("could not write {}: {err}", env_file.display()))?;
+    let compose = || {
+        let mut command = cmd("docker", &root());
+        command.args(["compose", "--env-file"]).arg(&env_file).args([
+            "--project-name",
+            PROJECT,
+            "--file",
+            "docker-compose.yml",
+            "--profile",
+            "modules",
+        ]);
+        for name in [
+            "COMPOSE_FILE",
+            "COMPOSE_PROFILES",
+            "RAG_TOKEN",
+            "RAG_PDF_DIR",
+            "RAG_MODELS_DIR",
+        ] {
+            command.env_remove(name);
+        }
+        command
+    };
+    let exec = |args: &[&str]| output(compose().args(["exec", "-T", "module-manager"]).args(args));
+    let checks = || -> Result {
+        run(compose().args([
+            "up",
+            "--detach",
+            "--build",
+            "--wait",
+            "--wait-timeout",
+            "120",
+            "module-manager",
+        ]))?;
+        let token = exec(&["stat", "-c", "%a %g", "/run/modman/token"])?;
+        if token.trim() != "640 10001" {
+            return Err(format!(
+                "the token file is {}, not mode 640 for group 10001",
+                token.trim()
+            ));
+        }
+        let status: serde_json::Value = serde_json::from_str(&exec(&["loreforge-modman", "status"])?)
+            .map_err(|err| format!("status printed no JSON: {err}"))?;
+        if status["modules"][0]["key"] != "sourcebooks" || status["modules"][0]["state"] != "not_installed" {
+            return Err(format!("unexpected status: {status}"));
+        }
+        let preflight: serde_json::Value =
+            serde_json::from_str(&exec(&["loreforge-modman", "preflight", "sourcebooks"])?)
+                .map_err(|err| format!("preflight printed no JSON: {err}"))?;
+        if !preflight["dockerVersion"].is_string() || !preflight["freeBytes"].is_u64() {
+            return Err(format!("unexpected preflight: {preflight}"));
+        }
+        Ok(())
+    };
+    let result = checks();
+    if result.is_err() {
+        let _ = run(compose().args(["logs", "module-manager"]));
+    }
+    let down = run(compose().args(["down", "--volumes"]));
+    result.and(down)
 }
 
 fn show_vars(vars: &[(&str, &str)]) -> String {

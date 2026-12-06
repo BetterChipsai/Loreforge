@@ -38,7 +38,8 @@ This Windows machine's shells don't inherit PATH. Start every PowerShell command
 - One Vitest: `npm test --prefix web -- <pattern>`.
 - e2e: `cargo xtask e2e`, or `npx playwright test <file>` inside `web/`. After the main suite, `cargo xtask e2e` runs `playwright.updates.config.ts` with the same binary: a DM checks for and installs an update from a fake GitHub (`web/e2e-updates/fake-github.mjs`) that publishes that binary as a signed 9.9.9 (it installs only on Linux x86-64/ARM64; elsewhere the spec checks that install isn't offered).
 - Performance check (not in ci): `cargo xtask perf [--reuse]` seeds `target/perf/data` and runs `web/e2e-perf` (page view p95 < 100 ms, map frame p95 < 50 ms).
-- Optional Sourcebooks module (ADR-133): Rust behind `#[cfg(feature = "rag")]`, web behind the `@rag-module` alias (`LOREFORGE_FEATURES=rag`); in that build a DM switches it off and on under Admin → Modules (the `modules` row `sourcebooks`, ADR-147; off, `/api/v1/rag/*` is 404). Service in `modules/dnd-rag` (its own CLAUDE.md; `contract/` is the interface). Check it with `cargo xtask rag-ci` (Python tests, `cargo xtask e2e-rag`, the rag Docker build).
+- Optional Sourcebooks module (ADR-133): Rust behind `#[cfg(feature = "rag")]`, web behind the `@rag-module` alias (`LOREFORGE_FEATURES=rag`); in that build a DM switches it off and on under Admin → Modules (the `modules` row `sourcebooks`, ADR-147; off, `/api/v1/rag/*` is 404). Service in `modules/dnd-rag` (its own CLAUDE.md; `contract/` is the interface). Check it with `cargo xtask rag-ci` (Python tests, `cargo xtask e2e-rag`, the rag Docker build, the module manager's image).
+- Module manager (ADR-152): `crates/modman` (`cargo test -p loreforge-modman`, against a fake Docker), image `modules/manager/Dockerfile`, compose service `module-manager` (profile `modules`). It runs only the commands in `docker::Op` for the services in `manifest::MANIFEST`; a test checks the manifest against `docker-compose.yml`, so change both together.
 
 **Releases** (ADR-142; `CHANGELOG.md` entries carry an `Update: in-app` or `Update: image: <why>` line; the steps and the owner's setup are in CONTRIBUTING.md, "Making a release": a version bump also runs `cargo xtask openapi`, and release tags are lightweight; operators read the README's "Upgrades")
 - `cargo xtask release-check <tag> [--since <tag>]`: versions agree and equal the tag, the tag is newer than every `v*` tag and its commit is on origin/main, `TRUSTED_KEYS` isn't empty and new keys are endorsed, the CHANGELOG entry and its marker (`in-app` is refused after a change to the Dockerfile's runtime stage, `LAUNCHER_FORMAT` or `rag::CONTRACT_VERSION` since the previous release; a changed runtime stage needs a higher `RUNTIME`), commit and tag emails. `--consistency`: only what holds at any commit.
@@ -71,7 +72,9 @@ crates/server   Axum: http/ (Reply, route builder, extractors, view-as, CSRF, oa
                 agent/ (tool layer), mcp/ (rmcp), http/mcp.rs
 xtask           cross-platform runner: openapi, ci, e2e; the release tooling is its library (src/lib.rs)
 web             React SPA: routes/ (TanStack file routes), api/ (generated), kinds/ (registry), editor/ (TipTap), maps/, i18n/locales/{en,de}/, e2e/
+crates/modman  the module manager sidecar: installs and removes modules with fixed Docker commands (ADR-152)
 modules/dnd-rag optional Sourcebooks service (Python, FastAPI) behind the DM-only gateway crates/server/src/rag
+modules/manager the module manager's Dockerfile
 ```
 
 ## Visibility invariants (docs/SPEC.md §4, verbatim)

@@ -24,6 +24,13 @@ line, which the Updates page wraps to its width.
 Update: in-app
 
 ### Added
+- A module manager installs and removes Sourcebooks for you (ADR-152). Start it with
+  `docker compose --profile modules up -d --build`, then run
+  `docker compose exec module-manager loreforge-modman install sourcebooks`: it builds the service,
+  downloads its models and starts it, with progress, and `uninstall sourcebooks` removes it again,
+  keeping your library unless you ask. An existing install is taken over as it is. It is the only
+  container with the Docker socket and runs only its own fixed commands. Buttons in Game master →
+  Modules come next. The README's Sourcebooks section has the details.
 - claude.ai and the Claude mobile apps can connect to Loreforge as a custom connector. Loreforge now
   signs people in for `/mcp` itself (OAuth 2.1): add `https://<your host>/mcp` as a connector, sign in,
   and approve on a Loreforge screen that names the app and where it returns to. Players grant read

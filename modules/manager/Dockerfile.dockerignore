@@ -1,0 +1,30 @@
+# The module manager's build context is the repository root, but it needs only the Rust sources,
+# the compose file and the module sources it starts (BuildKit reads this file instead of the root
+# .dockerignore for modules/manager/Dockerfile).
+*
+!Cargo.toml
+!Cargo.lock
+!rust-toolchain.toml
+!.cargo
+!crates
+!xtask
+!docker-compose.yml
+!modules/manager/docker.asc
+!modules/dnd-rag
+# As in modules/dnd-rag/.dockerignore: never data, models, reports, a virtualenv or secrets.
+**/target
+modules/dnd-rag/.git
+modules/dnd-rag/.venv
+modules/dnd-rag/venv
+modules/dnd-rag/**/__pycache__
+modules/dnd-rag/**/*.py[cod]
+modules/dnd-rag/.pytest_cache
+modules/dnd-rag/.mypy_cache
+modules/dnd-rag/.ruff_cache
+modules/dnd-rag/data
+modules/dnd-rag/models
+modules/dnd-rag/reports
+modules/dnd-rag/**/*.part
+**/.env
+**/.env.*
+**/*.key
