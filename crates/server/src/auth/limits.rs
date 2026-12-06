@@ -22,6 +22,9 @@ pub struct RateLimitConfig {
     pub per_account: Quota,
     /// Requests to the MCP endpoint per agent token (ADR-144).
     pub per_token: Quota,
+    /// Requests to the MCP endpoint per token owner, over all their tokens (ADR-144): minting more
+    /// tokens must not multiply the allowance.
+    pub per_token_owner: Quota,
     /// Failed agent-token authentications per client address. A bucket of its own, so an agent
     /// retrying a revoked token can't lock the people on its network out of signing in.
     pub per_ip_agent: Quota,
@@ -49,6 +52,8 @@ impl Default for RateLimitConfig {
                 .allow_burst(nonzero(5)),
             // 120 agent requests per minute per token, in bursts of up to 60.
             per_token: Quota::per_minute(nonzero(120)).allow_burst(nonzero(60)),
+            // 240 per minute per account over all its tokens, in bursts of up to 120.
+            per_token_owner: Quota::per_minute(nonzero(240)).allow_burst(nonzero(120)),
             // As for sign-in: 30 failures per minute per address, in bursts of up to 10.
             per_ip_agent: Quota::per_minute(nonzero(30)).allow_burst(nonzero(10)),
             // 20 chat requests per minute per account, in bursts of up to 5.
@@ -70,6 +75,7 @@ impl RateLimitConfig {
             per_ip: quota,
             per_account: quota,
             per_token: quota,
+            per_token_owner: quota,
             per_ip_agent: quota,
             per_chat: quota,
             per_ip_oauth_register: quota,
@@ -83,6 +89,7 @@ pub struct RateLimits {
     per_ip: DefaultKeyedRateLimiter<IpNet>,
     per_account: DefaultKeyedRateLimiter<String>,
     per_token: DefaultKeyedRateLimiter<Uuid>,
+    per_token_owner: DefaultKeyedRateLimiter<Uuid>,
     per_ip_agent: DefaultKeyedRateLimiter<IpNet>,
     per_chat: DefaultKeyedRateLimiter<Uuid>,
     per_ip_oauth_register: DefaultKeyedRateLimiter<IpNet>,
@@ -96,6 +103,7 @@ impl RateLimits {
             per_ip: RateLimiter::keyed(config.per_ip),
             per_account: RateLimiter::keyed(config.per_account),
             per_token: RateLimiter::keyed(config.per_token),
+            per_token_owner: RateLimiter::keyed(config.per_token_owner),
             per_ip_agent: RateLimiter::keyed(config.per_ip_agent),
             per_chat: RateLimiter::keyed(config.per_chat),
             per_ip_oauth_register: RateLimiter::keyed(config.per_ip_oauth_register),
@@ -118,9 +126,11 @@ impl RateLimits {
     }
 
     /// One request of an agent token; 429 when the token is going too fast.
-    pub fn check_token(&self, token_id: Uuid) -> Result<(), ApiError> {
+    /// The owner's shared allowance is checked as well, so many tokens do not add up to more.
+    pub fn check_token(&self, token_id: Uuid, owner: Uuid) -> Result<(), ApiError> {
         self.per_token
             .check_key(&token_id)
+            .and_then(|()| self.per_token_owner.check_key(&owner))
             .map_err(|not_until| ApiError::rate_limited(not_until.wait_time_from(self.clock.now()).as_secs()))
     }
 
@@ -157,6 +167,7 @@ impl RateLimits {
         self.per_ip.retain_recent();
         self.per_account.retain_recent();
         self.per_token.retain_recent();
+        self.per_token_owner.retain_recent();
         self.per_ip_agent.retain_recent();
         self.per_chat.retain_recent();
         self.per_ip_oauth_register.retain_recent();
@@ -164,6 +175,7 @@ impl RateLimits {
         self.per_ip.shrink_to_fit();
         self.per_account.shrink_to_fit();
         self.per_token.shrink_to_fit();
+        self.per_token_owner.shrink_to_fit();
         self.per_ip_agent.shrink_to_fit();
         self.per_chat.shrink_to_fit();
         self.per_ip_oauth_register.shrink_to_fit();

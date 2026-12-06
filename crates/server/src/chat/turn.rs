@@ -24,9 +24,9 @@ use loreforge_domain::audience_change::{AudienceChange, audience_card_text};
 use loreforge_domain::chat::{
     AUDIENCE_UNCHANGED_TEXT, ChatCapability, ChatEvent, ChatGrant, ConfirmRecord, ConfirmState,
     HistoryMessage, HistoryRole, MessageStatus, StepRecord, StepTarget, TOO_MANY_CARDS_TEXT, WAITING_TEXT,
-    WriteGrant, authorize_chat_writes, card_text, clean_label, confirm_note, history_window, order_history,
-    project_confirm, project_message, project_step, refusal_description, system_prompt, touched_words,
-    truncate_tool_text,
+    WriteGrant, authorize_chat_writes, card_text, clean_label, confirm_note, excerpts, history_window,
+    order_history, project_confirm, project_message, project_step, refusal_description, system_prompt,
+    touched_words, truncate_tool_text,
 };
 use loreforge_domain::viewer::Viewer;
 use serde_json::{Map, Value};
@@ -433,28 +433,42 @@ impl Turn {
     /// Waits for a model slot, telling the client where it stands in line.
     async fn wait_for_a_slot(&mut self, queue_wait: Duration) -> Result<OwnedSemaphorePermit, Stop> {
         let slots = self.state.chat.model_slots();
-        let mut acquire = Box::pin(slots.acquire_owned());
+        // A player's turn passes a one-at-a-time gate first, so the DM's turn waits behind at most
+        // one player's, however many accounts line up. The gate is held until the slot is won.
+        let is_dm = self.viewer.is_dm();
+        let gate = (!is_dm).then(|| self.state.chat.player_gate());
+        let mut acquire = Box::pin(async move {
+            let held = match gate {
+                Some(gate) => Some(gate.acquire_owned().await.map_err(|_| Stop::Internal)?),
+                None => None,
+            };
+            let permit = slots.acquire_owned().await.map_err(|_| Stop::Internal)?;
+            drop(held);
+            Ok::<_, Stop>(permit)
+        });
         // The first poll gets a place in the semaphore's queue; the ticket follows at once.
         match (&mut acquire).now_or_never() {
             Some(Ok(permit)) => return Ok(permit),
-            Some(Err(_)) => return Err(Stop::Internal),
+            Some(Err(stop)) => return Err(stop),
             None => {}
         }
         let ticket = self.state.chat.line().enter();
         let give_up = tokio::time::sleep(queue_wait);
         tokio::pin!(give_up);
         let mut check = tokio::time::interval(LINE_CHECK);
-        let mut told = 0u32;
+        let mut told: Option<u32> = None;
         loop {
             tokio::select! {
                 biased;
                 () = self.cancel.cancelled() => return Err(Stop::Cancelled),
-                permit = &mut acquire => return permit.map_err(|_| Stop::Internal),
+                permit = &mut acquire => return permit,
                 () = &mut give_up => return Err(Stop::QueueFull),
                 _ = check.tick() => {
-                    let position = ticket.position();
-                    if position != told {
-                        told = position;
+                    // A player is told only that they wait (position 0): a number would show how
+                    // busy the others, the DM among them, are (INV-4).
+                    let position = if is_dm { ticket.position() } else { 0 };
+                    if told != Some(position) {
+                        told = Some(position);
                         let event = ChatEvent::waiting(&self.grant, position);
                         self.emitter.send(Some(event)).await;
                     }
@@ -624,6 +638,9 @@ impl Turn {
     async fn preview_audience(&self, name: &str, arguments: Map<String, Value>) -> Result<Done, ToolError> {
         debug_assert_eq!(name, SET_AUDIENCE);
         let actor = publish_actor(self.session.user_id, self.session.token_hash);
+        // The stored call names players by id, not by name: the click reaches whom the card named.
+        let mut arguments = arguments;
+        agent::pin_audience_players(&self.state, &mut arguments).await?;
         let change = agent::preview_audience(&self.state, &actor, arguments.clone()).await?;
         if !change.changed {
             return Ok(Done::Text(AUDIENCE_UNCHANGED_TEXT));
@@ -677,6 +694,7 @@ impl Turn {
                 tool,
                 label.as_deref(),
                 &touched_words(arguments.keys().map(String::as_str)),
+                &excerpts(&arguments),
                 restore.as_ref(),
             ),
         };

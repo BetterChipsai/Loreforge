@@ -158,7 +158,8 @@ impl OllamaProvider {
         }
         body.truncate(MAX_ERROR_BODY);
         let text = String::from_utf8_lossy(&body);
-        tracing::warn!(%status, body = %text.trim(), "the language model refused the chat request");
+        // Status and size only: the body may quote the model's output (ADR-149).
+        tracing::warn!(%status, length = text.trim().len(), "the language model refused the chat request");
         if status == StatusCode::NOT_FOUND {
             Rejection::ModelMissing
         } else if status == StatusCode::BAD_REQUEST && text.contains("does not support tools") {
@@ -346,7 +347,11 @@ fn parse_line(line: &[u8], queue: &mut VecDeque<ModelEvent>) -> Result<bool, Mod
     if let Some(error) = parsed.error
         && !error.is_null()
     {
-        tracing::warn!(%error, "the language model reported an error");
+        // Never the text: the server quotes what the model wrote, which is built from wiki content.
+        tracing::warn!(
+            length = error.to_string().len(),
+            "the language model reported an error"
+        );
         return Err(ModelError::Upstream);
     }
     if let Some(message) = parsed.message {

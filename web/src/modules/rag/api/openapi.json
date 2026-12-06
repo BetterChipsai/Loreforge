@@ -12511,7 +12511,7 @@
         "oneOf": [
           {
             "type": "object",
-            "description": "Queued behind other people's answers; 1 is next.",
+            "description": "Queued behind other people's answers. For a DM, 1 is next; a player always gets 0, which\nsays only that they wait, since a number would show how busy the others are.",
             "required": [
               "position",
               "type"

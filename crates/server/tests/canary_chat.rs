@@ -19,7 +19,7 @@ use common::canary_chat::{
     results_this_turn, sweeping_model,
 };
 use common::canary_mcp::{Sweep, WriteTargets, requests};
-use common::chat::SseEvent;
+use common::chat::{EventReader, SseEvent};
 use common::{Actor, body_bytes, body_json, dm_only};
 use loreforge_domain::accounts::Role;
 use loreforge_domain::chat::{DM_SYSTEM_PROMPT, SYSTEM_PROMPT};
@@ -28,6 +28,7 @@ use loreforge_server::chat::ChatLimits;
 use loreforge_server::chat::fake::{Beat, ScriptedModel};
 use loreforge_server::chat::provider::{ModelMessage, ModelRequest};
 use serde_json::{Value, json};
+use tokio::sync::Notify;
 use uuid::Uuid;
 
 /// Everything one actor's sweep produced, lowercased, by where it was found.
@@ -448,6 +449,69 @@ async fn nothing_the_viewer_may_not_see_reaches_the_model_the_stream_or_the_tran
             StatusCode::NOT_FOUND
         );
     }
+}
+
+/// A page the DM takes back between two tool rounds of one turn is not read in the second round:
+/// every call queries the live projection, and nothing a turn read is cached or reused (INV-4).
+#[tokio::test]
+async fn hiding_a_page_between_two_tool_rounds_of_one_turn_hides_it_from_the_second_read() {
+    let fixture = Fixture::new().await;
+    let world = &fixture.world;
+    let page = fixture.ids.page_open;
+    let release = Arc::new(Notify::new());
+    let gate = release.clone();
+    world
+        .app
+        .state
+        .chat
+        .use_provider(Arc::new(ScriptedModel::new(move |request, round| match round {
+            0 => vec![Beat::call("get_page", json!({"pageId": page}))],
+            1 => vec![
+                Beat::text("mid"),
+                Beat::Wait(gate.clone()),
+                Beat::call("get_page", json!({"pageId": page})),
+            ],
+            _ => vec![Beat::text(format!(
+                "RESULTS{}",
+                results_this_turn(request).join("\n---\n")
+            ))],
+        })));
+    world.app.state.chat.set_limits(limits());
+    let conversation = world.app.new_conversation(&world.a, None).await;
+    let mut reader = EventReader::new(world.app.send_chat(&world.a, None, conversation, "go").await);
+    loop {
+        let event = reader.next().await.unwrap();
+        if event.is("delta") {
+            break;
+        }
+    }
+    // The first read happened; the DM takes the page back before the second.
+    let response = world.update_page(page, json!({"audience": dm_only()})).await;
+    assert_eq!(response.status(), StatusCode::OK);
+    release.notify_one();
+    let rest = reader.rest().await;
+    let answer = common::chat::answer(&rest);
+    let results: Vec<&str> = answer.split("RESULTS").nth(1).unwrap().split("\n---\n").collect();
+    assert_eq!(results.len(), 2, "{answer}");
+    let first = results[0].to_lowercase();
+    let tokens: Vec<&str> = first
+        .split(|c: char| !c.is_ascii_alphanumeric())
+        .filter(|word| word.starts_with("zq") && word.ends_with("zq"))
+        .collect();
+    assert!(!tokens.is_empty(), "the first read carried the page's sentinels");
+    let second = results[1].to_lowercase();
+    assert!(second.starts_with("not found"), "{second}");
+    assert!(tokens.iter().all(|t| !second.contains(t)));
+    // The step of the second read keeps its label at most and carries no link.
+    let detail = world.app.transcript(&world.a, None, conversation).await;
+    let steps: Vec<&Value> = detail["messages"]
+        .as_array()
+        .unwrap()
+        .iter()
+        .filter(|m| m["role"] == "step")
+        .collect();
+    assert_eq!(steps.len(), 2);
+    assert!(steps[1]["step"]["link"].is_null(), "{}", steps[1]);
 }
 
 #[tokio::test]

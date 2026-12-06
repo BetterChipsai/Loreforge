@@ -354,7 +354,9 @@ async fn every_refused_write_of_the_sweep_becomes_one_card_that_confirms_like_a_
                 .unwrap();
             assert_eq!(result, WAITING_TEXT, "{label}");
             let card = events.iter().find(|e| e.is("confirm")).unwrap();
-            let text = card.raw.to_lowercase();
+            // Model words may appear only in the card's excerpt of what the click would write.
+            let full = card.raw.to_lowercase();
+            let text = full.split("it would write:").next().unwrap_or_default();
             assert!(
                 !text.contains("zqagent"),
                 "{label}: the card holds model text: {text}"

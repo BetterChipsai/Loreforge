@@ -943,9 +943,10 @@ async fn people_queue_first_in_first_out_and_hear_where_they_stand() {
     );
     let mut reader_b = EventReader::new(w.app().send_chat(w.b(), None, cb, "from b").await);
     let waiting = reader_b.next().await.unwrap();
+    // B is a player, told only that they wait (S15); the DM hears where they stand.
     assert_eq!(
         (waiting.name.as_str(), waiting.data["position"].clone()),
-        ("waiting", json!(1))
+        ("waiting", json!(0))
     );
     let mut reader_c = EventReader::new(w.app().send_chat(w.dm(), None, cc, "from c").await);
     let waiting = reader_c.next().await.unwrap();
@@ -971,6 +972,100 @@ async fn people_queue_first_in_first_out_and_hear_where_they_stand() {
     assert_eq!(names(&reader_c.rest().await).last(), Some(&"done"));
     let order: Vec<String> = model.requests().iter().map(last_user).collect();
     assert_eq!(order, ["from a", "from b", "from c"]);
+}
+
+/// A player hears only that they wait, never how many turns are ahead: that count would show
+/// whether the DM, or another player, is using the assistant (INV-4, S15).
+#[tokio::test]
+async fn a_players_waiting_event_does_not_show_other_peoples_turns() {
+    let w = wiki(says("x")).await;
+    let (n_dm, n_a, n_b) = (
+        Arc::new(Notify::new()),
+        Arc::new(Notify::new()),
+        Arc::new(Notify::new()),
+    );
+    let (x_dm, x_a, x_b) = (n_dm.clone(), n_a.clone(), n_b.clone());
+    let model = Arc::new(ScriptedModel::new(move |request, _| {
+        let notify = match last_user(request).as_str() {
+            "from dm" => x_dm.clone(),
+            "from a" => x_a.clone(),
+            _ => x_b.clone(),
+        };
+        vec![Beat::text("hi"), Beat::Wait(notify)]
+    }));
+    w.app().state.chat.use_provider(model);
+    let (cd, ca, cb) = (
+        w.app().new_conversation(w.dm(), None).await,
+        w.app().new_conversation(w.a(), None).await,
+        w.app().new_conversation(w.b(), None).await,
+    );
+    let mut rd = EventReader::new(w.app().send_chat(w.dm(), None, cd, "from dm").await);
+    assert_eq!(rd.next().await.unwrap().name, "delta");
+    let mut ra = EventReader::new(w.app().send_chat(w.a(), None, ca, "from a").await);
+    let first = ra.next().await.unwrap();
+    assert_eq!(first.name, "waiting");
+    let mut rb = EventReader::new(w.app().send_chat(w.b(), None, cb, "from b").await);
+    let second = rb.next().await.unwrap();
+    assert_eq!(second.name, "waiting");
+    // One turn runs and another waits ahead of B, yet both players are told the same thing:
+    // that they wait, with no place in line.
+    assert_eq!(first.data, second.data);
+    assert_eq!(second.data["position"], json!(0));
+    n_dm.notify_one();
+    n_a.notify_one();
+    n_b.notify_one();
+    assert_eq!(names(&rd.rest().await).last(), Some(&"done"));
+    assert_eq!(names(&ra.rest().await).last(), Some(&"done"));
+    assert_eq!(names(&rb.rest().await).last(), Some(&"done"));
+}
+
+/// Players can't starve the DM by lining up: only one player's turn stands in the model queue,
+/// so the DM's turn gets the slot before the second waiting player's (S15).
+#[tokio::test]
+async fn a_dm_turn_goes_before_the_second_player_in_line() {
+    let w = wiki(says("x")).await;
+    let c = w.app().invite_player(w.dm(), "casey", "Casey").await;
+    let n_dm = Arc::new(Notify::new());
+    let others = Arc::new(Notify::new());
+    let (x_dm, x_other) = (n_dm.clone(), others.clone());
+    let model = Arc::new(ScriptedModel::new(move |request, _| {
+        let notify = if last_user(request) == "from dm" {
+            x_dm.clone()
+        } else {
+            x_other.clone()
+        };
+        vec![Beat::text("hi"), Beat::Wait(notify)]
+    }));
+    w.app().state.chat.use_provider(model.clone());
+    let (cd, ca, cb, cc) = (
+        w.app().new_conversation(w.dm(), None).await,
+        w.app().new_conversation(w.a(), None).await,
+        w.app().new_conversation(w.b(), None).await,
+        w.app().new_conversation(&c, None).await,
+    );
+    // A runs; B and C line up behind, then the DM.
+    let mut ra = EventReader::new(w.app().send_chat(w.a(), None, ca, "from a").await);
+    assert_eq!(ra.next().await.unwrap().name, "delta");
+    let mut rb = EventReader::new(w.app().send_chat(w.b(), None, cb, "from b").await);
+    assert_eq!(rb.next().await.unwrap().name, "waiting");
+    let mut rc = EventReader::new(w.app().send_chat(&c, None, cc, "from c").await);
+    assert_eq!(rc.next().await.unwrap().name, "waiting");
+    let mut rd = EventReader::new(w.app().send_chat(w.dm(), None, cd, "from dm").await);
+    assert_eq!(rd.next().await.unwrap().name, "waiting");
+    others.notify_one();
+    assert_eq!(names(&ra.rest().await).last(), Some(&"done"));
+    // B had the gate: B runs next. Then the DM, ahead of C, who has waited longer.
+    assert_eq!(rb.next().await.unwrap().name, "delta");
+    others.notify_one();
+    assert_eq!(names(&rb.rest().await).last(), Some(&"done"));
+    assert_eq!(rd.next().await.unwrap().name, "delta");
+    n_dm.notify_one();
+    assert_eq!(names(&rd.rest().await).last(), Some(&"done"));
+    assert_eq!(rc.next().await.unwrap().name, "delta");
+    others.notify_one();
+    assert_eq!(names(&rc.rest().await).last(), Some(&"done"));
+    let order: Vec<String> = model.requests().iter().map(last_user).collect();
+    assert_eq!(order, ["from a", "from b", "from dm", "from c"]);
 }
 
 #[tokio::test]

@@ -315,9 +315,10 @@ impl Sheet {
         self.set_fields_inner(patches, false)
     }
 
-    /// Like [`Sheet::set_fields`], but a slot that gets its first value (it had none) is also
-    /// pinned to a DM-only audience of its own, so the kind's default can't show it later when
-    /// the page is published (SPEC §3.2, agent-created content).
+    /// Like [`Sheet::set_fields`], but every slot that gets a value (a first one or an overwrite) is
+    /// also pinned to a DM-only audience of its own, so neither the kind's default nor an audience
+    /// the DM had widened can show agent-written text later when the page is published (SPEC §3.2,
+    /// agent-written content).
     pub fn set_fields_dm_only(&self, patches: &[FieldPatch]) -> Result<Self, SheetInputError> {
         self.set_fields_inner(patches, true)
     }
@@ -357,7 +358,7 @@ impl Sheet {
             let slot = slot.as_object_mut().ok_or_else(|| unknown(patch))?;
             match &patch.value {
                 Some(value) if !value.is_null() => {
-                    if pin_dm && !slot.contains_key("value") {
+                    if pin_dm {
                         slot.insert(
                             "audience".to_owned(),
                             serde_json::to_value(Audience::Dm).unwrap_or(Value::Null),

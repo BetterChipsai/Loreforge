@@ -21,7 +21,7 @@ describe('the router search codec', () => {
       const query = `?client_id=abc&state=${encodeURIComponent(state)}`
       // Spelling may differ (a space is `+` or `%20`); what the server decodes may not.
       expect(new URLSearchParams(roundTrip(query)).get('state'), state).toBe(state)
-      expect((parseSearch(query) as Record<string, unknown>).state, state).toBe(state)
+      expect(parseSearch(query).state, state).toBe(state)
     }
   })
 
@@ -38,6 +38,19 @@ describe('the router search codec', () => {
 
   it('keeps strings and other types apart when writing', () => {
     expect(stringifySearch({ n: 1, s: 'plain', t: true })).toBe('?n=1&s=plain&t=true')
+  })
+
+  it('writes numeric-looking strings raw, without quotes', () => {
+    expect(stringifySearch({ x: '123' })).toBe('?x=123')
+    expect(stringifySearch({ x: 'true' })).toBe('?x=true')
+  })
+
+  it('passes a repeated key on as it came', () => {
+    expect(parseSearch('?resource=a&resource=b')).toEqual({ resource: ['a', 'b'] })
+    expect(roundTrip('?resource=https%3A%2F%2Fa&resource=https%3A%2F%2Fb')).toBe(
+      '?resource=https%3A%2F%2Fa&resource=https%3A%2F%2Fb',
+    )
+    expect(roundTrip('?n=1&n=2')).toBe('?n=1&n=2')
   })
 
   it('is the codec of the application router', () => {

@@ -1,0 +1,12 @@
+{
+  "db_name": "SQLite",
+  "query": "UPDATE api_tokens\n           SET prev_token_hash = token_hash, prev_expires_at = MIN(expires_at, ?),\n               prev_access_scopes = ?,\n               token_hash = ?, access_scopes = ?, expires_at = ?, grant_expires_at = ?\n           WHERE id = ? AND client_id IS NOT NULL",
+  "describe": {
+    "columns": [],
+    "parameters": {
+      "Right": 7
+    },
+    "nullable": []
+  },
+  "hash": "688bfd7f16301cff36af3c784564085d976d4166a70f4c35fa598083c936c7e4"
+}

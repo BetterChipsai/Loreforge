@@ -2781,6 +2781,53 @@ async fn a_narrowed_access_token_is_narrow_on_mcp_and_a_plain_refresh_widens_it_
 }
 
 #[tokio::test]
+async fn a_narrowed_access_token_stays_narrow_after_a_wider_refresh_replaces_it() {
+    let w = world().await;
+    let (first, client) = oa::connect(&w.app, &w.dm, &["publish"]).await;
+    let (_, narrowed) = oa::refresh(
+        &w.app,
+        &client,
+        first["refresh_token"].as_str().unwrap(),
+        Some("read"),
+    )
+    .await;
+    let narrow = narrowed["access_token"].as_str().unwrap();
+    let (_, wide) = oa::refresh(&w.app, &client, narrowed["refresh_token"].as_str().unwrap(), None).await;
+    // The narrowed token is now the previous one and still works for its overlap, but not wider.
+    assert_eq!(oa::mcp_status(&w.app, Some(narrow)).await, StatusCode::OK);
+    let names = oa::tool_names(&w.app, narrow).await;
+    for write_tool in ["create_page", "set_audience"] {
+        assert!(!names.iter().any(|n| n == write_tool), "{write_tool} is listed");
+    }
+    let names = oa::tool_names(&w.app, wide["access_token"].as_str().unwrap()).await;
+    assert!(names.iter().any(|n| n == "create_page"));
+}
+
+#[tokio::test]
+async fn the_connected_apps_list_names_every_host_the_client_registered() {
+    let w = world().await;
+    let second = "https://other.example/cb";
+    let (status, body) = oa::register(
+        &w.app,
+        &json!({"redirect_uris": [REDIRECT, second], "client_name": "Two hosts"}),
+    )
+    .await;
+    assert_eq!(status, StatusCode::CREATED, "{body}");
+    let client = body["client_id"].as_str().unwrap().to_owned();
+    let pkce = Pkce::new();
+    let query = oa::authorize_query(&client, second, &pkce, None, Some("s"), None);
+    let redirect = oa::approve(&w.app, &w.a, &query, &["read"]).await;
+    let code = oa::param(&redirect, "code").unwrap();
+    let (status, body) = oa::exchange(&w.app, &client, &code, &pkce.verifier, second, None).await;
+    assert_eq!(status, StatusCode::OK, "{body}");
+    let listed = body_json(w.app.get_as("/api/v1/account/agent-tokens", &w.a.cookie).await).await;
+    assert_eq!(
+        listed["tokens"][0]["redirectHost"],
+        "client.example, other.example"
+    );
+}
+
+#[tokio::test]
 async fn a_malformed_code_or_refresh_token_is_an_invalid_grant() {
     let w = world().await;
     let client = oa::register_client(&w.app, REDIRECT).await;
@@ -3036,7 +3083,7 @@ async fn the_database_refuses_half_written_grants() {
 }
 
 #[tokio::test]
-async fn a_restore_does_not_bring_back_oauth_grants_or_pending_codes() {
+async fn a_restore_does_not_bring_back_tokens_oauth_grants_or_pending_codes() {
     let w = world().await;
     let (first, client) = oa::connect(&w.app, &w.a, &["read"]).await;
     let _pending = consent_for(&w, &w.b, &client, &["read"]).await;
@@ -3056,9 +3103,10 @@ async fn a_restore_does_not_bring_back_oauth_grants_or_pending_codes() {
         ("SELECT COUNT(*) FROM api_tokens WHERE client_id IS NOT NULL", 0),
         ("SELECT COUNT(*) FROM oauth_refresh_tokens", 0),
         ("SELECT COUNT(*) FROM oauth_codes", 0),
-        // What holds no capability, and the tokens listed in Account for revoking, stay.
+        // A revoked lf_ token is a deleted row, so none may come back from an older backup.
+        ("SELECT COUNT(*) FROM api_tokens", 0),
+        // What holds no capability stays.
         ("SELECT COUNT(*) FROM oauth_clients", 1),
-        ("SELECT COUNT(*) FROM api_tokens WHERE client_id IS NULL", 1),
     ] {
         assert_eq!(oa::count(&restored, sql).await, expected, "{sql}");
     }

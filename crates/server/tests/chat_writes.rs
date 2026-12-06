@@ -486,7 +486,12 @@ async fn a_refused_edit_of_a_live_page_becomes_a_card_that_changes_nothing_until
     );
     assert!(description.contains("It touches: title."));
     assert!(description.ends_with("This would change what players can see."));
-    assert!(!events[0].raw.to_lowercase().contains("zqmodelwordszq"));
+    // The card shows the start of what the click would write, so the DM clicks knowing it; the
+    // stored arguments themselves are never sent.
+    assert!(
+        description.contains("It would write: title \"zqmodelwordszq\"."),
+        "{description}"
+    );
     assert!(!events[0].raw.contains("arguments"));
 
     // The stored thread: the card comes after the person's message, before the answer; the stored
@@ -494,7 +499,7 @@ async fn a_refused_edit_of_a_live_page_becomes_a_card_that_changes_nothing_until
     assert_eq!(roles(&w, conversation).await, ["user", "action", "assistant"]);
     let card = the_card(&w, conversation, 0).await;
     assert_eq!(card["confirm"]["state"], "pending");
-    assert!(!card.to_string().contains("zqmodelwordszq"));
+    assert!(!card.to_string().contains("\"arguments\""));
 
     // Confirming runs the stored call once, as a publish.
     let id = card_ids(&events)[0];
@@ -528,6 +533,64 @@ async fn a_refused_edit_of_a_live_page_becomes_a_card_that_changes_nothing_until
 }
 
 #[tokio::test]
+async fn moving_a_hidden_page_that_players_read_below_waits_for_the_click() {
+    let w = wiki().await;
+    let u = w.universe;
+    let world = &w.cw.world;
+    let mid = world
+        .page(
+            u,
+            "Hidden Hall",
+            dm_only(),
+            doc(vec![paragraph("MID")]),
+            Some(w.goose),
+        )
+        .await;
+    let child = world
+        .page(
+            u,
+            "Open Cellar",
+            everyone(),
+            doc(vec![paragraph("KID")]),
+            Some(mid),
+        )
+        .await;
+    let parent_of = |page: Uuid| {
+        let db = w.app().db.reader.clone();
+        async move {
+            sqlx::query_scalar::<_, Option<Uuid>>("SELECT parent_id FROM pages WHERE id = ?")
+                .bind(page)
+                .fetch_one(&db)
+                .await
+                .unwrap()
+        }
+    };
+    let conversation = w.conversation().await;
+    let version = w.version(mid).await;
+    let events = w
+        .ask(
+            conversation,
+            vec![(
+                "update_page",
+                json!({"pageId": mid, "version": version, "parentId": null}),
+            )],
+        )
+        .await;
+    assert_eq!(names(&events), ["confirm", "delta", "done"]);
+    assert_eq!(
+        parent_of(mid).await,
+        Some(w.goose),
+        "the move ran without a click"
+    );
+    assert_eq!(parent_of(child).await, Some(mid));
+
+    let id = card_ids(&events)[0];
+    let response = w.app().chat_confirm(w.dm(), None, conversation, id).await;
+    assert_eq!(response.status(), StatusCode::OK);
+    assert_eq!(parent_of(mid).await, None);
+}
+
+#[tokio::test]
 async fn declining_leaves_the_wiki_alone_and_the_model_hears_it_next_turn() {
     let w = wiki().await;
     let conversation = w.conversation().await;
@@ -556,9 +619,7 @@ async fn declining_leaves_the_wiki_alone_and_the_model_hears_it_next_turn() {
         .collect();
     assert_eq!(
         notes,
-        [
-            "[Wiki notice] The DM declined the change \"Change the page: The Gilded Goose\". It was not applied."
-        ]
+        ["[Wiki notice] The DM declined the change \"Change the page\". It was not applied."]
     );
     assert!(!format!("{:?}", last.messages).contains("Nope"));
 }
@@ -620,9 +681,12 @@ async fn a_confirmed_card_is_noted_for_the_model_as_applied() {
             _ => None,
         })
         .collect();
-    assert!(texts.contains(
-        &"[Wiki notice] The DM confirmed the change \"Change the page: The Gilded Goose\" and it was applied.".to_owned()
-    ), "{texts:?}");
+    assert!(
+        texts.contains(
+            &"[Wiki notice] The DM confirmed the change \"Change the page\" and it was applied.".to_owned()
+        ),
+        "{texts:?}"
+    );
 }
 
 #[tokio::test]
@@ -708,6 +772,53 @@ async fn set_audience_always_asks_and_confirming_shows_the_page_to_players() {
     let events = w.ask(conversation, vec![narrow]).await;
     assert_eq!(card_ids(&events).len(), 1);
     assert!(w.a_reads(w.vault).await, "narrowing waits for the click as well");
+}
+
+#[tokio::test]
+async fn a_card_naming_players_reaches_those_players_even_if_names_change_before_the_click() {
+    let w = wiki().await;
+    for (id, name) in [(w.a().id, "Aria"), (w.cw.world.b.id, "Bram")] {
+        sqlx::query("UPDATE users SET display_name = ? WHERE id = ?")
+            .bind(name)
+            .bind(id)
+            .execute(&w.app().db.writer)
+            .await
+            .unwrap();
+    }
+    let conversation = w.conversation().await;
+    let call = (
+        "set_audience",
+        json!({"target": "page", "pageId": w.vault, "version": w.version(w.vault).await,
+               "audience": {"kind": "players", "players": ["Aria"]}}),
+    );
+    let events = w.ask(conversation, vec![call]).await;
+    let id = card_ids(&events)[0];
+    // Before the click: Aria renames, and Bram takes her name.
+    for (user, name) in [(w.a().id, "Aria II"), (w.cw.world.b.id, "Aria")] {
+        sqlx::query("UPDATE users SET display_name = ? WHERE id = ?")
+            .bind(name)
+            .bind(user)
+            .execute(&w.app().db.writer)
+            .await
+            .unwrap();
+    }
+    let response = w.app().chat_confirm(w.dm(), None, conversation, id).await;
+    assert_eq!(body_json(response).await["confirm"]["state"], "confirmed");
+    w.app().drain().await;
+    assert!(
+        w.a_reads(w.vault).await,
+        "the player the card named sees the page"
+    );
+    let b_status = w
+        .app()
+        .get_as(&format!("/api/v1/pages/{}", w.vault), &w.cw.world.b.cookie)
+        .await
+        .status();
+    assert_eq!(
+        b_status,
+        StatusCode::NOT_FOUND,
+        "the player who took the name does not"
+    );
 }
 
 #[tokio::test]
@@ -1013,7 +1124,7 @@ async fn a_failed_card_is_noted_for_the_model_with_its_reason() {
         .collect();
     assert!(
         texts.contains(
-            &"[Wiki notice] The DM confirmed the change \"Change the page: The Gilded Goose\" but it could not be applied (the page had changed).".to_owned()
+            &"[Wiki notice] The DM confirmed the change \"Change the page\" but it could not be applied (the page had changed).".to_owned()
         ),
         "{texts:?}"
     );
@@ -1086,7 +1197,7 @@ async fn a_new_message_expires_the_cards_waiting() {
     // The model hears that it was not confirmed in time.
     let requests = w.cw.model.requests();
     let notified = requests.last().unwrap().messages.iter().any(|m| {
-        matches!(m, ModelMessage::User(text) if text == "[Wiki notice] The change \"Change the page: The Gilded Goose\" was not confirmed in time and was not applied.")
+        matches!(m, ModelMessage::User(text) if text == "[Wiki notice] The change \"Change the page\" was not confirmed in time and was not applied.")
     });
     assert!(notified);
 }

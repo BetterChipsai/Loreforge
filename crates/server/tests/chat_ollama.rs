@@ -632,3 +632,45 @@ async fn an_answer_that_hit_the_length_limit_is_cut_off_not_done() {
             .any(|event| matches!(event, ModelEvent::Done { .. }))
     );
 }
+
+/// A log writer that keeps everything written to it.
+#[derive(Clone, Default)]
+struct LogSink(Arc<Mutex<Vec<u8>>>);
+
+impl std::io::Write for LogSink {
+    fn write(&mut self, buf: &[u8]) -> std::io::Result<usize> {
+        self.0.lock().expect("log").extend_from_slice(buf);
+        Ok(buf.len())
+    }
+    fn flush(&mut self) -> std::io::Result<()> {
+        Ok(())
+    }
+}
+
+impl<'a> tracing_subscriber::fmt::MakeWriter<'a> for LogSink {
+    type Writer = LogSink;
+    fn make_writer(&'a self) -> Self::Writer {
+        self.clone()
+    }
+}
+
+#[tokio::test]
+async fn the_models_error_text_never_reaches_the_logs() {
+    let sink = LogSink::default();
+    let subscriber = tracing_subscriber::fmt()
+        .with_writer(sink.clone())
+        .with_max_level(tracing::Level::TRACE)
+        .finish();
+    let _guard = tracing::subscriber::set_default(subscriber);
+    let quoted = "error parsing tool call: raw=DMONLYSENTINELTEXT";
+    let streamed = Server::start(Reply::Stream(vec![line(&json!({ "error": quoted }))])).await;
+    let (_, error) = run(&streamed.provider(), request()).await;
+    assert_eq!(error, Some(ModelError::Upstream));
+    let refused = Server::start(Reply::Status(500, quoted)).await;
+    let (_, error) = run(&refused.provider(), request()).await;
+    assert!(matches!(error, Some(ModelError::Rejected(_))));
+    let logs = String::from_utf8_lossy(&sink.0.lock().expect("log")).into_owned();
+    assert!(logs.contains("the language model reported an error"), "{logs}");
+    assert!(logs.contains("the language model refused"), "{logs}");
+    assert!(!logs.contains("DMONLYSENTINELTEXT"), "{logs}");
+}

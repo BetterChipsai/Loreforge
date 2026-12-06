@@ -755,6 +755,9 @@ pub async fn update_pin(
         if !live_part_changes(LivePart::Pin, &before, &after).is_ok() {
             return Err(live_part_scope(LivePart::Pin));
         }
+        // Held back only by its container: the agent's text must not appear unreviewed when the DM
+        // later reveals the container, so the edit takes the part's own audience back to `Dm`.
+        pin.audience = Audience::Dm;
     }
     repo::update_pin(&mut *conn, &pin, now).await?;
     repo::touch_map(&mut *conn, pin.map, actor.user_id, now).await?;
@@ -901,6 +904,9 @@ pub async fn update_area(
         if !live_part_changes(LivePart::Area, &before, &after).is_ok() {
             return Err(live_part_scope(LivePart::Area));
         }
+        // Held back only by its container: the agent's text must not appear unreviewed when the DM
+        // later reveals the container, so the edit takes the part's own audience back to `Dm`.
+        area.audience = Audience::Dm;
     }
     repo::update_area(&mut *conn, &area, now).await?;
     repo::touch_map(&mut *conn, area.map, actor.user_id, now).await?;

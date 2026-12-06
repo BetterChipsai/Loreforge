@@ -111,12 +111,12 @@ pub async fn begin_account_write(
 /// token is still live, its owner is still an active DM and the token still holds `need` (and
 /// `write`, for `publish`). Any failure is `None`: the caller answers exactly as for an unknown
 /// tool, so a revoked, expired, demoted or under-scoped token learns nothing. Returns the
-/// transaction and the token's name, for attributing revisions.
+/// transaction, the token's name (for attributing revisions) and its scopes as they are now.
 pub async fn begin_agent_write(
     state: &AppState,
     actor: &AgentActor,
     need: AgentScope,
-) -> Result<Option<(sqlx::Transaction<'static, sqlx::Sqlite>, TokenRef)>, ApiError> {
+) -> Result<Option<(sqlx::Transaction<'static, sqlx::Sqlite>, TokenRef, AgentScopes)>, ApiError> {
     let mut tx = state.db.write().await?;
     if !modules::agent_access_enabled(&mut *tx).await? {
         return Ok(None);
@@ -138,6 +138,7 @@ pub async fn begin_agent_write(
             id: actor.token_id,
             name: live.name,
         },
+        scopes,
     )))
 }
 

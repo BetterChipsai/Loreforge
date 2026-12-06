@@ -22,7 +22,7 @@ use uuid::Uuid;
 
 use crate::http::ApiError;
 
-pub use publish::preview_audience;
+pub use publish::{pin_audience_players, preview_audience};
 pub use tools::{ToolDef, call_tool, read_resource, tool_defs, tools_for};
 
 /// Who is calling: a token's owner, with the role they have right now (it is read on every request,

@@ -195,7 +195,7 @@ async fn authenticate(
         Role::parse(&token.role).ok_or_else(|| ApiError::internal("token owner with an unknown role"))?;
     let tool_set = AgentToolSet::parse(&token.tool_set)
         .ok_or_else(|| ApiError::internal("token with an unknown tool set"))?;
-    state.limits.check_token(token.id)?;
+    state.limits.check_token(token.id, token.user_id)?;
 
     // Record the use at most once a minute; a busy writer just skips it for now.
     if token

@@ -212,6 +212,11 @@ describe('the assistant page', () => {
       stream.push({ type: 'waiting', position: 1 })
     })
     expect(await screen.findByRole('status')).toHaveTextContent('You are next.')
+    // A player is never told their place in line (position 0).
+    act(() => {
+      stream.push({ type: 'waiting', position: 0 })
+    })
+    await waitFor(() => expect(screen.getByRole('status')).toHaveTextContent(/^Waiting for the assistant\.$/))
 
     act(() =>
       stream.push({
