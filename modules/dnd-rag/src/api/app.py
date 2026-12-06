@@ -172,7 +172,9 @@ def _set_aside(cfg: Config, job: Job, key: str, sentence: str) -> str:
     `<pdf dir>/.failed/<job id>/<key>` (a dot-folder, which ingest discovery and the startup
     recovery skip), so its name is free for a new upload. Returns the job's error sentence."""
     try:
-        if _row(cfg, key) is not None:       # indexed after all (only the reload failed)
+        # in the index all the same: the run failed after this file was committed (its
+        # closing pass), or before it touched the rows of an earlier ingest
+        if _row(cfg, key) is not None:
             return sentence
         dest = cfg.pdf_dir / FAILED_DIR / job.id / key
         dest.parent.mkdir(parents=True, exist_ok=True)
@@ -442,7 +444,7 @@ def _chat_turn(cfg: Config, snap: Snapshot, session, message: str) -> dict:
     if intent in ("roll", "lookup"):
         return roll_turn(cfg, idx.con, session, message).to_dict()
     if intent == "ask":
-        res = answer_question(cfg, idx, message, session)
+        res = answer_question(cfg, idx, message)
         return {"mode": "answer", "kind": res.kind, "text": res.text,
                 "sources": [{"citation": s.citation, "source_pdf": s.source_pdf,
                              "book_id": file_slug(s.source_pdf), "page": s.page}

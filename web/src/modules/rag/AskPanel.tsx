@@ -1,5 +1,5 @@
-import { Loader, MessageSquarePlus, SearchX, Send } from 'lucide-react'
-import { type KeyboardEvent, type ReactNode, useEffect, useId, useRef, useState } from 'react'
+import { Loader, MessageSquarePlus, Send } from 'lucide-react'
+import { type KeyboardEvent, memo, useCallback, useEffect, useId, useRef, useState } from 'react'
 import { useTranslation } from 'react-i18next'
 
 import { Alert } from '@/components/ui/alert'
@@ -10,6 +10,7 @@ import { ApiRequestError, type RagTurn } from './api/client'
 import { CitedText } from './CitedText'
 import type { Say } from './commands'
 import { useRagErrorMessage } from './errors'
+import { NotInLibrary } from './NotInLibrary'
 import { RollCard } from './RollCard'
 import { SuggestionCard } from './SuggestionCard'
 import { type ChatEntry, useChat } from './useChat'
@@ -49,12 +50,16 @@ export function AskPanel({
   const waiting = chat.pendingSince !== null
   const count = chat.entries.length
 
-  // Keep the newest entry in view (not on the first render: the page shouldn't jump).
+  // Keep the newest entry in view. An empty chat doesn't scroll (the page shouldn't jump); one
+  // restored from this tab's storage opens at its end.
   useEffect(() => {
     if (count > 0) end.current?.scrollIntoView?.({ block: 'nearest' })
   }, [count])
 
-  const say: Say = (message, label) => void chat.send(message, label)
+  // Stable for as long as the conversation is, so the entries on screen aren't rendered again by
+  // every keystroke and every second of a wait.
+  const { send } = chat
+  const say: Say = useCallback((message, label) => void send(message, label), [send])
 
   const submit = () => {
     const text = draft.trim()
@@ -137,7 +142,8 @@ export function AskPanel({
   )
 }
 
-function Entry({
+/** One entry of the transcript. Rendered again only when what it is given changes. */
+const Entry = memo(function Entry({
   entry,
   onSay,
   onViewEntry,
@@ -176,20 +182,7 @@ function Entry({
     case 'cancelled':
       return <p className="text-sm text-muted">{t('chat.cancelled')}</p>
   }
-}
-
-function NotInLibrary({ children }: { children: ReactNode }) {
-  const { t } = useTranslation('rag')
-  return (
-    <div className="flex flex-col gap-1 rounded-sm border border-line-strong px-3 py-2">
-      <p className="flex items-center gap-1.5 text-sm font-medium">
-        <SearchX className="size-4 shrink-0 text-muted" aria-hidden />
-        {t('chat.notInLibrary')}
-      </p>
-      {children}
-    </div>
-  )
-}
+})
 
 function Turn({
   turn,

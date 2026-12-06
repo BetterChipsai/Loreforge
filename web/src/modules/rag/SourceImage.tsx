@@ -11,18 +11,16 @@ import { cn } from '@/lib/cn'
 export function SourceImage({
   src,
   alt,
-  className,
   imageClassName,
 }: {
   src: string
   alt: string
-  className?: string
   imageClassName?: string
 }) {
   const { t } = useTranslation('rag')
   const [state, setState] = useState<'loading' | 'loaded' | 'failed'>('loading')
   return (
-    <div className={cn('flex flex-col gap-2', className)}>
+    <div className="flex flex-col gap-2">
       {state === 'loading' ? <p className="text-sm text-muted">{t('page.loading')}</p> : null}
       {state === 'failed' ? (
         <p className="flex items-start gap-1.5 text-sm text-wax">

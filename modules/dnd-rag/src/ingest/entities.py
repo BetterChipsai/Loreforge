@@ -1,4 +1,4 @@
-"""Entity schema — one row per creature / spell / item / subclass / feat.
+"""Entity schema — one row per creature / spell / item / subclass / feat / roll table.
 
 Design rules (constraints 3 + metadata section of the plan):
   - Unparseable field -> None, never a default value.
@@ -10,8 +10,6 @@ they can be filtered in SQL; everything else parsed lives in the same row.
 from __future__ import annotations
 
 from pydantic import BaseModel, Field
-
-KINDS = ("creature", "spell", "item", "subclass", "feat", "table", "unknown")
 
 BBox = tuple[float, float, float, float]
 

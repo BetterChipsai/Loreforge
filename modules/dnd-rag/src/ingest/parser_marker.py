@@ -12,6 +12,7 @@ Blocks carry page + bbox from Marker's JSON renderer. provenance='ocr_derived'
 from __future__ import annotations
 
 import os
+import re
 from pathlib import Path
 
 from src.config import Config
@@ -22,9 +23,10 @@ from src.ingest.textnorm import text_quality_ratio
 
 # env vars that would indicate a cloud LLM service — refuse if any is set.
 _CLOUD_ENV = ["GOOGLE_API_KEY", "GEMINI_API_KEY", "OPENAI_API_KEY", "ANTHROPIC_API_KEY"]
+_TAG = re.compile(r"<[^>]+>")
 
 
-def _assert_no_cloud_llm(cfg: Config) -> None:
+def _assert_no_cloud_llm() -> None:
     for var in _CLOUD_ENV:
         if os.environ.get(var):
             raise RuntimeError(
@@ -39,8 +41,7 @@ class MarkerParser(Parser):
     version = "1"
 
     def __init__(self, cfg: Config):
-        self.cfg = cfg
-        _assert_no_cloud_llm(cfg)
+        _assert_no_cloud_llm()
 
     def parse(self, pdf_path: Path, page_range: tuple[int, int] | None = None) -> ParseResult:
         try:
@@ -101,6 +102,4 @@ def _iter_leaf_blocks(node):
 
 
 def _strip_html(s: str) -> str:
-    import re
-
-    return re.sub(r"<[^>]+>", "", s).strip()
+    return _TAG.sub("", s).strip()

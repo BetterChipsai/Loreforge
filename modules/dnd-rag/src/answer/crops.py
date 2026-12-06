@@ -1,11 +1,11 @@
-"""Render a PNG crop of a source region (for `--show-source` and the web preview).
+"""Render a PNG of a source page or of a region on it (for `rag ask --show-source` and the
+API's entity-source and book-page images).
 
 Uses PyMuPDF to rasterize the exact bbox on the source page so you can eyeball the
 provenance of any answer. Coordinates are top-left origin PDF points (our convention).
 """
 from __future__ import annotations
 
-import base64
 from pathlib import Path
 
 import pymupdf
@@ -42,11 +42,6 @@ def render_crop_png(
         return pix.tobytes("png")
     finally:
         doc.close()
-
-
-def render_crop_data_uri(pdf_path: Path, page: int, bbox=None, dpi: int = 150) -> str:
-    png = render_crop_png(pdf_path, page, bbox, dpi)
-    return "data:image/png;base64," + base64.b64encode(png).decode("ascii")
 
 
 def save_crop(pdf_path: Path, page: int, out_path: Path, bbox=None, dpi: int = 150) -> Path:

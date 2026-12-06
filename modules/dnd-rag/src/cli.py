@@ -1,8 +1,7 @@
 """`rag` command-line interface (Typer + Rich).
 
 Every command supports --json for scripting. The default answer path performs
-NO generation (verbatim spans). Commands are filled in phase by phase; stubs
-report their phase honestly rather than faking output.
+NO generation (verbatim spans).
 """
 from __future__ import annotations
 
@@ -30,14 +29,7 @@ def _emit(obj: dict, as_json: bool) -> None:
     if as_json:
         console.print_json(_json.dumps(obj, ensure_ascii=False))
     else:
-        status = obj.get("status")
-        if status == "not_implemented":
-            err_console.print(
-                f"[yellow]Not implemented yet[/] — {obj.get('command')} lands in "
-                f"phase {obj.get('phase')}. {obj.get('note', '')}"
-            )
-        else:
-            console.print(obj)
+        console.print(obj)
 
 
 @app.command()
@@ -381,8 +373,6 @@ def export(
     json: bool = typer.Option(False, "--json"),
 ) -> None:
     """Export an entity (creature/spell/item) to a Foundry VTT dnd5e document JSON."""
-    import json as _j
-
     from src.export.foundry import to_foundry_document
     from src.index import db
 
@@ -403,7 +393,7 @@ def export(
     out_path = out or str(cfg.reports_dir / "exports" / f"{ent.id}.foundry.json")
     from pathlib import Path
     Path(out_path).parent.mkdir(parents=True, exist_ok=True)
-    Path(out_path).write_text(_j.dumps(doc, ensure_ascii=False, indent=2), encoding="utf-8")
+    Path(out_path).write_text(_json.dumps(doc, ensure_ascii=False, indent=2), encoding="utf-8")
     result = {"exported": out_path, "name": ent.name, "type": doc["type"],
               "unmapped_fields": unmapped}
     if json:

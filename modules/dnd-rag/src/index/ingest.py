@@ -127,20 +127,20 @@ def _dedupe_variants_pass(cfg: Config, con, vs: VectorStore) -> list[tuple[str, 
     groups: dict[str, list[tuple[str, int]]] = {}
     for path, ncount in db.canonical_files(con):
         groups.setdefault(variant_key(path), []).append((path, ncount))
-    names: dict[str, set[str]] = {}
-    texts: dict[str, set[int]] = {}
     for members in groups.values():
         if len(members) < 2:
             continue
         members.sort(key=lambda x: (-x[1], x[0]))  # canonical = most entities, then name
         canon = members[0][0]
-        cnames = names.setdefault(canon, _file_named_norms(con, canon))
+        cnames = _file_named_norms(con, canon)
+        ctext: set[int] | None = None           # read on first use, once per group
         for path, _n in members[1:]:
-            pnames = names.setdefault(path, _file_named_norms(con, path))
+            pnames = _file_named_norms(con, path)
             jac = (len(pnames & cnames) / len(pnames | cnames)) if pnames and cnames else 0.0
             if jac < cfg.ingest.dedupe_min_overlap:
-                ctext = texts.setdefault(canon, _file_shingles(con, canon))
-                ptext = texts.setdefault(path, _file_shingles(con, path))
+                if ctext is None:
+                    ctext = _file_shingles(con, canon)
+                ptext = _file_shingles(con, path)
                 small = min(len(ctext), len(ptext))
                 if not small or len(ctext & ptext) / small < cfg.ingest.dedupe_min_text_overlap:
                     continue
@@ -181,11 +181,8 @@ def _dedupe_identical_pass(con, vs: VectorStore) -> list[tuple[str, str]]:
 
 def _suppress_file(con, vs: VectorStore, path: str, duplicate_of: str) -> None:
     """Drop a file's entities/vectors and mark it a suppressed variant of `duplicate_of`."""
-    ids = [r["id"] for r in con.execute(
-        "SELECT id FROM entities WHERE source_pdf=?", (path,))]
     row = con.execute("SELECT sha256, parser FROM files WHERE path=?", (path,)).fetchone()
-    db.clear_file(con, path)
-    vs.delete_entities(ids)
+    vs.delete_entities(db.clear_file(con, path))
     vs.delete_passages(db.clear_file_passages(con, path))
     db.record_file(con, path, row["sha256"] if row else "",
                    row["parser"] if row else "pymupdf", 0, _now(), duplicate_of=duplicate_of)
@@ -197,9 +194,7 @@ def _abandon_file(con, vs: VectorStore, key: str, ents: list[Entity], passages: 
     it cleanly. SQLite rolls back atomically, but vector writes are not transactional — drop
     whatever this file added (ids are deterministic) plus any rows from an earlier ingest."""
     con.rollback()
-    old_ids = [r["id"] for r in con.execute(
-        "SELECT id FROM entities WHERE source_pdf=?", (key,))]
-    db.clear_file(con, key)
+    old_ids = db.clear_file(con, key)
     old_pids = db.clear_file_passages(con, key)
     con.execute("DELETE FROM files WHERE path=?", (key,))   # not recorded -> retried next run
     con.commit()
@@ -252,10 +247,7 @@ def ingest_paths(cfg: Config, paths: list[Path], force: bool = False,
             stage = "index"
 
             # replace previous rows + vectors for this file (entities AND passages)
-            old_ids = [r["id"] for r in con.execute(
-                "SELECT id FROM entities WHERE source_pdf=?", (key,))]
-            db.clear_file(con, key)
-            vs.delete_entities(old_ids)
+            vs.delete_entities(db.clear_file(con, key))
             vs.delete_passages(db.clear_file_passages(con, key))
 
             _store_entities(con, emb, vs, ents, alias_map)
@@ -342,8 +334,15 @@ def _segment(cfg: Config, pdf: Path, key: str, image_parser: str | None = None):
 
 def _store_entities(con, emb, vs: VectorStore, ents: list[Entity], alias_map: dict) -> None:
     """One file's entities: rows + aliases + FTS, then the name and body vectors."""
+    # one FTS scan for the file instead of one per entity; after clear_file, rows are only
+    # left for an id another file owns too. The scan must see what this transaction writes
+    # over, so the write lock is taken before it (a re-segment arrives here without one).
+    if ents and not con.in_transaction:
+        con.execute("BEGIN IMMEDIATE")
+    in_fts = db.fts_entity_ids(con, [e.id for e in ents])
     for e in ents:
-        db.upsert_entity(con, e)
+        db.upsert_entity(con, e, fts_stale=e.id in in_fts)
+        in_fts.add(e.id)                # the same id again in this file replaces this row
         for al in e.aliases:
             db.upsert_alias(con, al, e.id, "generated")
     _apply_alias_yaml(con, alias_map)   # editable aliases.yaml (e.g. Apfeldrache -> Apple Dragon)
@@ -373,8 +372,6 @@ def _finish(cfg: Config, con, vs: VectorStore, summary: dict) -> None:
 
 
 def _apply_alias_yaml(con, alias_map: dict[str, str]) -> None:
-    from src.ingest.textnorm import normalize_name
-
     for alias, canonical in alias_map.items():
         rows = con.execute("SELECT id FROM entities WHERE norm_name=?",
                            (normalize_name(canonical),)).fetchall()
@@ -426,10 +423,7 @@ def purge_missing(cfg: Config) -> list[str]:
     for name in recorded:
         if name in present:
             continue
-        old_ids = [r["id"] for r in con.execute(
-            "SELECT id FROM entities WHERE source_pdf=?", (name,))]
-        db.clear_file(con, name)
-        vs.delete_entities(old_ids)
+        vs.delete_entities(db.clear_file(con, name))
         vs.delete_passages(db.clear_file_passages(con, name))
         con.execute("DELETE FROM files WHERE path=?", (name,))
         removed.append(name)
@@ -437,7 +431,6 @@ def purge_missing(cfg: Config) -> list[str]:
     con.close()
     if removed:
         vs.optimize()
-    if removed:
         log.info("purged %d removed file(s): %s", len(removed), ", ".join(removed))
     return removed
 
@@ -445,8 +438,6 @@ def purge_missing(cfg: Config) -> list[str]:
 def ingest_watch(cfg: Config, interval: float = 3.0) -> None:
     """Poll pdf_dir and incrementally ingest new/changed files and purge removed ones.
     Dependency-free (mtime/size poll); logs to stdout (systemd-friendly). Runs forever."""
-    import time
-
     # initial reconcile: incremental ingest (sha-skips unchanged) + purge
     ingest_paths(cfg, discover_pdfs(cfg))
     purge_missing(cfg)

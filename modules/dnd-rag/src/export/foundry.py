@@ -1,7 +1,8 @@
-"""Foundry VTT dnd5e Actor export.
+"""Foundry VTT dnd5e export: NPC actors, spell and item documents, and core RollTables.
 
-Maps ONLY parsed fields to a dnd5e (V14) NPC Actor. Unparsed fields stay null/omitted
-and are listed in the export report — no value is fabricated to satisfy the schema.
+Maps ONLY parsed fields (dnd5e V14 data model). Unparsed fields stay null/omitted and
+come back in the `unmapped` list that `rag export` prints — no value is fabricated to
+satisfy the schema.
 """
 from __future__ import annotations
 
@@ -128,7 +129,7 @@ def to_foundry_actor(ent: Entity) -> tuple[dict, list[str]]:
     if details:
         system["details"] = details
 
-    # traits: size / senses / languages
+    # traits: size / languages (senses went to attributes.senses above)
     traits: dict = {}
     if ent.size:
         traits["size"] = _SIZE.get(ent.size.lower(), "med")
@@ -142,7 +143,7 @@ def to_foundry_actor(ent: Entity) -> tuple[dict, list[str]]:
     if ent.skills:
         unmapped.append("skill proficiencies (kept as note)")
 
-    # items: traits + actions + legendary as feat items, with parsed dnd5e activities
+    # items: traits + actions + legendary + reactions as feat items, with parsed dnd5e activities
     items = []
     idx = 0
     described_only = 0
@@ -363,9 +364,7 @@ def to_foundry_document(ent: Entity) -> tuple[dict | None, list[str]]:
         return to_foundry_spell(ent)
     if ent.kind == "item":
         return to_foundry_item(ent)
-    if ent.kind == "table":
-        return to_foundry_table(ent)
-    return None, [f"{ent.kind} not exported to Foundry"]
+    return to_foundry_table(ent)
 
 
 def export_library(cfg, out_dir) -> dict:
@@ -386,10 +385,8 @@ def export_library(cfg, out_dir) -> dict:
     books: dict[str, list[dict]] = {}
     counts = {"actors": 0, "spells": 0, "items": 0, "tables": 0}
     for e in ents:
-        if e.kind not in ("creature", "spell", "item", "table"):
-            continue
         doc, _unmapped = to_foundry_document(e)
-        if doc is None:
+        if doc is None:                     # a kind without a Foundry document
             continue
         doc.setdefault("_id", _doc_id(e.id))  # deterministic id -> RollTable links resolve (keepId)
         books.setdefault(e.source_pdf, []).append(doc)

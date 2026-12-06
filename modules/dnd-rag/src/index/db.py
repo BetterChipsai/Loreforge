@@ -1,8 +1,10 @@
-"""SQLite system of record: entities, aliases, an FTS5 table for BM25, and a
+"""SQLite system of record: entities, aliases and an FTS5 table for BM25 over them, the
+passage corpus (passages + passages_fts, whose rows share their passage's rowid), and a
 files table for incremental (sha256-keyed) ingest.
 
 Faceted fields (kind, cr, type, size, spell_level, school, rarity) are columns so
-they can be filtered in SQL; the full Entity is stored as JSON for reconstruction.
+they can be filtered in SQL (today's queries filter on kind, cr and type); the full
+Entity is stored as JSON for reconstruction.
 """
 from __future__ import annotations
 
@@ -115,16 +117,38 @@ def _migrate(con: sqlite3.Connection) -> None:
     con.commit()
 
 
-def clear_file(con: sqlite3.Connection, source_pdf: str) -> None:
-    """Remove all rows from a previously-ingested file (before re-ingest)."""
+def clear_file(con: sqlite3.Connection, source_pdf: str) -> list[str]:
+    """Remove all rows from a previously-ingested file (before re-ingest); return the entity
+    ids so their vectors can go too."""
     ids = [r["id"] for r in con.execute(
         "SELECT id FROM entities WHERE source_pdf=?", (source_pdf,))]
-    con.executemany("DELETE FROM entities_fts WHERE entity_id=?", [(i,) for i in ids])
-    con.executemany("DELETE FROM aliases WHERE entity_id=?", [(i,) for i in ids])
+    if ids:
+        # one statement per table, not one per id: no index leads with entity_id (it is
+        # UNINDEXED in the FTS table), so every statement is a full scan
+        con.execute("DELETE FROM entities_fts WHERE entity_id IN "
+                    "(SELECT id FROM entities WHERE source_pdf=?)", (source_pdf,))
+        con.execute("DELETE FROM aliases WHERE entity_id IN "
+                    "(SELECT id FROM entities WHERE source_pdf=?)", (source_pdf,))
     con.execute("DELETE FROM entities WHERE source_pdf=?", (source_pdf,))
+    return ids
 
 
-def upsert_entity(con: sqlite3.Connection, ent: Entity) -> None:
+def fts_entity_ids(con: sqlite3.Connection, ids: list[str]) -> set[str]:
+    """Which of `ids` have a row in entities_fts: one scan for a whole file's entities, so
+    upsert_entity can skip its own scan for all the others."""
+    found: set[str] = set()
+    for k in range(0, len(ids), 500):                # bounded IN-lists
+        part = ids[k:k + 500]
+        marks = ",".join("?" * len(part))
+        found.update(r[0] for r in con.execute(
+            f"SELECT entity_id FROM entities_fts WHERE entity_id IN ({marks})", part))
+    return found
+
+
+def upsert_entity(con: sqlite3.Connection, ent: Entity, fts_stale: bool = True) -> None:
+    """Write an entity's row and its FTS row, replacing those of the same id. Pass
+    `fts_stale=False` only when entities_fts holds no row for this id (see fts_entity_ids):
+    it skips the delete, which is a full scan of the FTS table (entity_id is UNINDEXED)."""
     norm = normalize_name(ent.name)
     con.execute(
         """INSERT OR REPLACE INTO entities
@@ -136,7 +160,8 @@ def upsert_entity(con: sqlite3.Connection, ent: Entity) -> None:
          ent.spell_level, ent.school, ent.rarity, ent.provenance,
          int(ent.needs_review), ent.model_dump_json()),
     )
-    con.execute("DELETE FROM entities_fts WHERE entity_id=?", (ent.id,))
+    if fts_stale:
+        con.execute("DELETE FROM entities_fts WHERE entity_id=?", (ent.id,))
     con.execute(
         "INSERT INTO entities_fts (entity_id,name,aliases,body_text) VALUES (?,?,?,?)",
         (ent.id, ent.name, " ".join(ent.aliases), ent.body_text or ent.raw_span[:2000]),

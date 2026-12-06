@@ -1,31 +1,11 @@
-"""Lightweight 5e statblock anchors + heading detection (shared by bake-off and
-Phase-2 segmentation)."""
+"""Lightweight 5e statblock anchors + heading detection (used by the parser bake-off)."""
 from __future__ import annotations
 
 import re
 
 from src.ingest.blocks import ParseResult
 
-# canonical 5e statblock anchors
-ANCHORS = [
-    r"Armor Class", r"Hit Points", r"Speed", r"Challenge",
-    r"Saving Throws", r"Senses", r"Languages", r"Actions",
-    r"Legendary Actions", r"Reactions",
-]
 AC_RE = re.compile(r"Armor Class", re.IGNORECASE)
-ABILITY_HEADER_RE = re.compile(
-    r"\bSTR\b.*\bDEX\b.*\bCON\b.*\bINT\b.*\bWIS\b.*\bCHA\b",
-    re.IGNORECASE | re.DOTALL,
-)
-
-# spell / item anchors
-SPELL_RE = re.compile(
-    r"\b\d+(?:st|nd|rd|th)[- ]level\b|\bcantrip\b|Casting Time:", re.IGNORECASE
-)
-ITEM_RE = re.compile(
-    r"\b(Wondrous item|Weapon|Armor|Potion|Ring|Rod|Scroll|Staff|Wand)\b.*\((requires attunement|cursed)",
-    re.IGNORECASE,
-)
 
 
 def count_statblocks(result: ParseResult) -> int:

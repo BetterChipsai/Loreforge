@@ -45,9 +45,16 @@ class _Query:                                          # LanceDB query-builder s
     def limit(self, n):
         return self
 
+    def to_arrow(self):
+        import pyarrow as pa
+
+        ids = [i for i in self.ids if i in self.vecs]
+        return pa.table({"entity_id": pa.array(ids, pa.string()),
+                         "vector": pa.array([self.vecs[i].tolist() for i in ids],
+                                            pa.list_(pa.float32(), DIM))})
+
     def to_list(self):
-        return [{"entity_id": i, "vector": self.vecs[i].tolist()} for i in self.ids
-                if i in self.vecs]
+        return self.to_arrow().to_pylist()             # what LanceDB's builder does
 
 
 class _Table:
@@ -87,6 +94,9 @@ class _Index:
     def hybrid(self, query: str, k=None):
         self.recall_queries.append(query)
         return [_Hit(e) for e in self.recall]
+
+    def qvec(self, query: str) -> np.ndarray:
+        return self.emb.encode_one(query)
 
 
 def _cfg(tmp_path) -> Config:

@@ -1,5 +1,6 @@
 """bge-m3 dense embeddings (multilingual, cross-lingual). Loaded offline from
-models/bge-m3. One vector for name/aliases, one for body text per entity.
+models/bge-m3. Per entity one vector for name/aliases and one for body text, one vector per
+page-text passage, and at query time the question's vector.
 """
 from __future__ import annotations
 

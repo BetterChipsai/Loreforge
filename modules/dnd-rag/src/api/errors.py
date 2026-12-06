@@ -20,10 +20,9 @@ log = get_logger(__name__)
 class ApiError(Exception):
     """An error the client is told about: HTTP status, contract error code, English message."""
 
-    def __init__(self, status: int, code: str, message: str,
-                 headers: dict[str, str] | None = None):
+    def __init__(self, status: int, code: str, message: str):
         super().__init__(message)
-        self.status, self.code, self.message, self.headers = status, code, message, headers
+        self.status, self.code, self.message = status, code, message
 
 
 def invalid(message: str) -> ApiError:
@@ -56,7 +55,7 @@ def _validation_message(exc: RequestValidationError) -> str:
 def install(app: FastAPI) -> None:
     @app.exception_handler(ApiError)
     async def _api_error(_request: Request, exc: ApiError) -> JSONResponse:
-        return error_response(exc.status, exc.code, exc.message, exc.headers)
+        return error_response(exc.status, exc.code, exc.message)
 
     @app.exception_handler(RequestValidationError)
     async def _validation(_request: Request, exc: RequestValidationError) -> JSONResponse:
@@ -68,8 +67,7 @@ def install(app: FastAPI) -> None:
             return error_response(404, "not_found", "No such path.")
         if exc.status_code == 405:
             return error_response(405, "method_not_allowed",
-                                  "This method is not allowed on this path.",
-                                  getattr(exc, "headers", None))
+                                  "This method is not allowed on this path.", exc.headers)
         return error_response(exc.status_code, "http_error", str(exc.detail))
 
     @app.exception_handler(Exception)

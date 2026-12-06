@@ -63,7 +63,7 @@ def _run_case(cfg, idx, resolver, case) -> CaseResult:
             ok = a.kind != "statblock" and len(a.candidates) >= exp.get("candidates_min", 1)
             return CaseResult(cid, t, ok, f"kind={a.kind} cands={len(a.candidates)}", build_breaking=bb)
         if t == "out_of_corpus":
-            ok = a.kind in ("not_found", "disambiguation") and a.kind != "statblock"
+            ok = a.kind in ("not_found", "disambiguation")
             return CaseResult(cid, t, ok, f"kind={a.kind}", build_breaking=bb)
         if t == "missing_field":
             txt = a.text.lower()
@@ -114,7 +114,7 @@ def run_eval(cfg: Config) -> dict:
     retrieval = [r for r in results if r.hit1 is not None]
     hit1 = sum(bool(r.hit1) for r in retrieval)
     hit5 = sum(bool(r.hit5) for r in retrieval)
-    disamb = [r for r in results if r.type in ("near_miss",)]
+    disamb = [r for r in results if r.type == "near_miss"]
     disamb_ok = sum(r.ok for r in disamb)
     broken = [r for r in results if r.build_breaking and not r.ok]
 

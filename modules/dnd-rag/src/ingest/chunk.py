@@ -1,9 +1,10 @@
 """Page-text chunking for the passage corpus.
 
-The entity segmenters only capture statblocks; general rules/lore/NPC prose is otherwise
-dropped. To answer questions grounded in the books, chunk each page's reading-order text
-into overlapping passages, each keeping its exact source_pdf + page for citation. Chunks
-never cross a page boundary, so every citation is page-accurate.
+The entity segmenters only capture structured entries (statblocks, spells, items, feats,
+subclass features, roll tables); general rules/lore/NPC prose is otherwise dropped. To answer
+questions grounded in the books, chunk each page's reading-order text into overlapping
+passages, each keeping its exact source_pdf + page for citation. Chunks never cross a page
+boundary, so every citation is page-accurate.
 """
 from __future__ import annotations
 

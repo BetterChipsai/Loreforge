@@ -69,7 +69,9 @@ def _norm(s: str) -> str:
 
 # --- token / row primitives -----------------------------------------------
 def _tokens(page) -> list[tuple]:
-    """(text, x0, y0, x1, y1) for every span on the page (fallback: whole block)."""
+    """(text, x0, y0, x1, y1, raw text) for every span on the page (fallback: whole block).
+    `text` is in normal form (`_norm`), once for all its readers below. The raw text is read by
+    nobody: it keeps two tokens equal only when their source texts are."""
     out = []
     for b in page.blocks:
         spans = getattr(b, "spans", None) or []
@@ -78,12 +80,12 @@ def _tokens(page) -> list[tuple]:
                 t = (s.text or "").strip()
                 if t:
                     x0, y0, x1, y1 = s.bbox
-                    out.append((t, x0, y0, x1, y1))
+                    out.append((_norm(t), x0, y0, x1, y1, t))
         else:
             t = (b.text or "").strip()
             if t:
                 x0, y0, x1, y1 = b.bbox
-                out.append((t, x0, y0, x1, y1))
+                out.append((_norm(t), x0, y0, x1, y1, t))
     return out
 
 
@@ -111,7 +113,7 @@ def _yrows(tokens: list[tuple]) -> list[list[tuple]]:
     moved: set[int] = set()
     for i in range(1, len(rows)):
         lead = rows[i][0]
-        if not _KEY.match(_norm(lead[0])):
+        if not _KEY.match(lead[0]):
             continue
         take = [t for t in rows[i - 1] if id(t) not in moved and t[1] >= lead[3] - 1.0
                 and _same_line(t, lead)]
@@ -126,7 +128,7 @@ def _yrows(tokens: list[tuple]) -> list[list[tuple]]:
 def _number_bands(tokens: list[tuple]) -> list[float]:
     """Cluster the x0 of every number-leading span into column bands (their centres). Uses all
     such spans, not just each row's leftmost, so a side-by-side two-column table is detected."""
-    lead_x = sorted(t[1] for t in tokens if _KEY.match(_norm(t[0])))
+    lead_x = sorted(t[1] for t in tokens if _KEY.match(t[0]))
     if not lead_x:
         return []
     bands, cur = [], [lead_x[0]]
@@ -169,7 +171,7 @@ def _reclaim_overflow(cols: list[list[tuple]], anchors: list[float | None]) -> N
         if anchors[j] is None:
             continue
         keys = [t for t in cols[j] if abs(t[1] - anchors[j]) <= _BAND_TOL
-                and _KEY.match(_norm(t[0]))]
+                and _KEY.match(t[0])]
         for k in keys:
             lead = sorted((t for t in cols[j] if t is not k and t[1] < k[1] and _same_line(k, t)),
                           key=lambda t: t[1])
@@ -187,7 +189,7 @@ def _band_anchor(col_tokens: list[tuple]) -> float | None:
     single stray number up to _BAND_GAP left of the keys (a folio, a line starting '16 (+3)'),
     which puts every real key out of band; the densest cluster alone is hijacked by a run of
     result texts that start with numbers. None when the column has no key-like token."""
-    xs = sorted(t[1] for t in col_tokens if _KEY.match(_norm(t[0])))
+    xs = sorted(t[1] for t in col_tokens if _KEY.match(t[0]))
     if not xs:
         return None
     clusters, cur = [], [xs[0]]
@@ -226,14 +228,13 @@ class _Cell:
 
 
 class _Raw:
-    __slots__ = ("rows", "pages", "y_top", "last_y", "band_x", "x_range", "dice", "cells")
+    __slots__ = ("rows", "pages", "y_top", "last_y", "x_range", "dice", "cells")
 
-    def __init__(self, band_x: float):
+    def __init__(self):
         self.rows: list[TableRow] = []
         self.pages: set[int] = set()
         self.y_top: float = 1e9
         self.last_y: float = -1e9
-        self.band_x = band_x
         self.x_range: tuple[float, float] | None = None   # the key column's x-range (headings)
         self.dice: set[int] = set()    # n of each 'd<n>' die header just above the first key
         self.cells: list[_Cell] = []
@@ -249,7 +250,7 @@ class _Raw:
 
 def _key_of(row: list[tuple], band_x: float) -> tuple[int, int] | None:
     """(lo, hi) when the row starts with a roll key inside the column's key band."""
-    m = _KEY.match(_norm(row[0][0]))
+    m = _KEY.match(row[0][0])
     if not m or abs(row[0][1] - band_x) > _BAND_TOL:
         return None
     lo = int(m.group(1))
@@ -276,9 +277,9 @@ def _walk_column(col_tokens: list[tuple], band_x: float, page: int) -> list[_Raw
     cur: _Raw | None = None
     loose: list[tuple[float, str]] = []   # worded lines since the last key row, not attached
     for i, row in enumerate(yrows):
-        norm = _norm(row[0][0])
+        norm = row[0][0]
         ly = row[0][2]
-        line = (sum(_cy(t) for t in row) / len(row), " ".join(_norm(t[0]) for t in row))
+        line = (sum(_cy(t) for t in row) / len(row), " ".join(t[0] for t in row))
         if keys[i]:
             lo, hi = keys[i]
             j = nxt[i]
@@ -291,10 +292,10 @@ def _walk_column(col_tokens: list[tuple], band_x: float, page: int) -> list[_Raw
                     cur.last_y = ly
                 continue
             rest = _LEAD_STRIP.sub("", norm[_KEY.match(norm).end():])
-            own = " ".join([rest] + [_norm(t[0]) for t in row[1:]]).strip()
+            own = " ".join([rest] + [t[0] for t in row[1:]]).strip()
             new = cur is None or lo <= cur.hi or lo > cur.hi + _MAX_GAP
             if new:
-                cur = _Raw(band_x)
+                cur = _Raw()
                 tables.append(cur)
             cur.cells.append(_Cell(_cy(row[0]), own, loose if new else []))
             cur.rows.append(TableRow(lo=lo, hi=hi, text=own))
@@ -302,15 +303,14 @@ def _walk_column(col_tokens: list[tuple], band_x: float, page: int) -> list[_Raw
             cur.y_top = min(cur.y_top, ly)
             cur.last_y = ly
             loose = []
-        elif (cur and cur.rows and _HAS_ALPHA.search(norm)
-              and 0 <= ly - cur.last_y <= _CONT_DY):
+        elif cur and _HAS_ALPHA.search(norm) and 0 <= ly - cur.last_y <= _CONT_DY:
             # wrapped result line (possibly left-aligned) -> append to the entry above, but only
             # if it is vertically close (don't swallow distant prose between table entries)
             cur.cells[-1].cont.append(line)
             cur.last_y = ly
         elif _HAS_ALPHA.search(norm):
             loose.append(line)
-        elif cur and cur.rows and _HAS_ALPHA.search(line[1]) and 0 <= ly - cur.last_y <= _CONT_DY:
+        elif cur and _HAS_ALPHA.search(line[1]) and 0 <= ly - cur.last_y <= _CONT_DY:
             # a worded line whose first span is not a word ('“', 'a'): not attached, but it is
             # no vertical gap either (see _trim_tail)
             cur.cells[-1].skip.append(line[0])
@@ -318,7 +318,7 @@ def _walk_column(col_tokens: list[tuple], band_x: float, page: int) -> list[_Raw
     pitch = _line_pitch(yrows)
     for raw in tables:
         _assign_cells(raw, pitch)
-        raw.dice = {int(m.group(1)) for t in col_tokens if (m := _DIE_HDR.match(_norm(t[0])))
+        raw.dice = {int(m.group(1)) for t in col_tokens if (m := _DIE_HDR.match(t[0]))
                     and 0 < raw.y_top - t[2] <= _HDR_DY and abs(t[1] - band_x) <= _HDR_DX}
     return tables
 
@@ -423,8 +423,6 @@ def _stitch(raws: list[_Raw]) -> list[_Raw]:
     line) or the next table, and merging it would also void the small-table certification."""
     out: list[_Raw] = []
     for r in raws:
-        if not r.rows:
-            continue
         if out and out[-1].hi < r.lo <= out[-1].hi + _MAX_GAP and not _complete(out[-1]):
             out[-1].rows.extend(r.rows)
             out[-1].pages |= r.pages

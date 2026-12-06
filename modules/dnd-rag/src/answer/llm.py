@@ -1,11 +1,17 @@
-"""Optional guarded LLM layer (OFF by default; `--llm`).
+"""The local LLM client (Ollama, `models.llm`) and the grounding of what the model writes.
 
-Rules (constraint 3): the LLM may ONLY rephrase/summarise/compare the retrieved
-spans. Its system prompt forbids outside knowledge and requires [file.pdf p.N]
-citations. A post-generation validator drops any sentence whose proper nouns or
-numbers are not present in the retrieved spans. With empty context it refuses.
+The LLM only ever works on retrieved text:
+- Q&A: `answer_from_passages` asks for an answer from numbered sources, every sentence tagged
+  [file.pdf p.N]; `ground_qa` then keeps only the sentences a retrieved source supports.
+- Suggestions: `complete_json` returns JSON about a closed candidate set (see suggest.py);
+  `drop_unverified` drops any sentence whose proper nouns or numbers are not in the context.
+- `guarded_answer` is the one-prompt form with that validator. It refuses on an empty context,
+  which `rag eval` checks; `rag ask --llm` does not reach it.
+With `models.llm.enabled` off, the server unreachable or a call failing, the three calls return
+None and their caller falls back to retrieval only.
 
-Backend is a local HTTP server (Ollama / llama.cpp) on localhost/LAN only.
+Backend: Ollama's HTTP API (`/api/tags`, `/api/generate`) at `models.llm.base_url`, on
+localhost/LAN only.
 
 Turn budget: a chat turn may call the LLM more than once (a suggestion turn condenses the
 follow-up, then selects). `turn_budget(seconds)` gives every call inside it one shared deadline:
@@ -190,9 +196,9 @@ _QA_SYSTEM = (
 
 
 def answer_from_passages(cfg: Config, query: str, sources: list[tuple[str, str]]) -> str | None:
-    """sources = [(citation, text), …]. Returns a grounded, cited answer; the refusal string
-    if there are no sources; or None if the LLM backend is unreachable (caller then returns the
-    passages verbatim)."""
+    """sources = [(citation, text), …]. Returns the model's reply as written (the caller
+    grounds it with `ground_qa`); the refusal string if there are no sources; or None if the LLM
+    backend is unreachable or the call fails (caller then returns the passages verbatim)."""
     if not sources:
         return _REFUSAL
     if not is_available(cfg):
@@ -254,10 +260,6 @@ def _stem(w: str) -> str:
 
 def content_words(text: str) -> set[str]:
     return {_stem(w) for w in re.findall(r"[a-z][a-z'-]{2,}", text.lower()) if w not in _STOP}
-
-
-def _norm_cite(c: str) -> str:
-    return re.sub(r"\s+", "", c.lower())
 
 
 def _cite_parts(c: str) -> tuple[str, int | None]:
@@ -461,8 +463,8 @@ def ground_qa(text: str, sources: list[tuple[str, str]]) -> str:
             sum(has_num(n, {i}) for n in nums), len(ws & src_words[i])))
         if best in ids or not supported(ws, nums, {best}):
             return None                                   # nothing retrieved supports it
-        m = re.match(r"^(.*?)([.!?:;]*)$", content, re.DOTALL)   # re-cite to the supporter
-        return f"{m.group(1).rstrip()} {sources[best][0]}{m.group(2)}", [sources[best][0]]
+        tag = sources[best][0]                            # re-cite to the supporter
+        return _with_tags(content, [tag]), [tag]
 
     def inherits(s: str, tags: list[str]) -> list[str] | None:
         """The tags (of `tags`) whose sources support an uncited sentence (strict check), or

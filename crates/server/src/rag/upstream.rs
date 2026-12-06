@@ -32,7 +32,9 @@ pub const MAX_STRING: usize = 64 * 1024;
 pub const MAX_ITEMS: usize = 2000;
 
 /// A list in an answer: at most `N` items are kept, the rest are read over and dropped. `null`
-/// reads as an empty list.
+/// reads as an empty list (`visit_none`: serde_json reports `null` to `deserialize_option` that
+/// way, so this type and `Counts` are only ever read straight from serde_json, never through a
+/// buffered `Value` or `Content`, which would report a unit).
 #[derive(Debug)]
 pub struct List<T, const N: usize = MAX_ITEMS>(Vec<T>);
 
@@ -60,10 +62,6 @@ impl<'de, T: Deserialize<'de>, const N: usize> Deserialize<'de> for List<T, N> {
             }
 
             fn visit_none<E: de::Error>(self) -> Result<Self::Value, E> {
-                Ok(List(Vec::new()))
-            }
-
-            fn visit_unit<E: de::Error>(self) -> Result<Self::Value, E> {
                 Ok(List(Vec::new()))
             }
 
@@ -105,10 +103,6 @@ impl<'de> Deserialize<'de> for Counts {
             }
 
             fn visit_none<E: de::Error>(self) -> Result<Self::Value, E> {
-                Ok(Counts::default())
-            }
-
-            fn visit_unit<E: de::Error>(self) -> Result<Self::Value, E> {
                 Ok(Counts::default())
             }
 
@@ -1055,6 +1049,8 @@ mod tests {
         let status: Status = parse(body.as_bytes()).expect("parses");
         let stats = status.into_view(1).stats.expect("stats");
         assert_eq!(stats.by_kind.len(), MAX_ITEMS);
+        let status: Status = parse(br#"{"ready":true,"stats":{"by_kind":null}}"#).expect("parses");
+        assert!(status.into_view(1).stats.expect("stats").by_kind.is_empty());
 
         let files: Vec<String> = (0..MAX_JOB_FILES + 1).map(|n| format!(r#""{n}.pdf""#)).collect();
         let body = format!(

@@ -12,6 +12,7 @@ from pathlib import Path
 
 from src.config import Config
 from src.ingest.blocks import ParseResult
+from src.ingest.hashing import sha256_file
 from src.ingest.parser_base import Parser
 from src.ingest.parser_pymupdf import PyMuPDFParser
 from src.logging_setup import get_logger
@@ -41,7 +42,6 @@ class OcrParser(Parser):
                 raise RuntimeError(f"ocrmypdf failed for {pdf_path.name}: {proc.stderr[:500]}")
             result = PyMuPDFParser().parse(out, page_range=page_range)
         # relabel provenance + parser identity; keep original sha (of the source PDF)
-        from src.ingest.hashing import sha256_file
         result.pdf_path = str(pdf_path)
         result.sha256 = sha256_file(pdf_path)
         result.parser = self.name

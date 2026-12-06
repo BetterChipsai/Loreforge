@@ -110,13 +110,13 @@ class Source:
 
 
 def assemble(cfg: Config, index, question: str) -> list[Source]:
-    """The answer context for a question: cited, verbatim sources within the char budget,
-    best section first. Empty when nothing clears the relevance floor."""
+    """The answer context for a question: cited, verbatim sources within the char and token
+    budgets, best section first. Empty when nothing clears the relevance floor."""
     ask = cfg.ask
     (budget, tokens), floor, k = _budget(cfg, question), ask.min_score, ask.candidate_k
     cands = index.passage_candidates(question, k)
     c = _Corpus(index, cands.qv, cands.passages, cfg.index.body_chunk_overlap)
-    topic = Topic(question, df=getattr(index, "term_df", None))
+    topic = Topic(question, df=index.term_df)
 
     ranked = [p for p in cands.passages if not c.is_toc(p.id)]
     score = {p.id: p.score + _lex_bonus(cands.lex_rank.get(p.id), k)
@@ -541,7 +541,8 @@ def _continues(a: _Piece, b: _Piece, c: _Corpus) -> bool:
 @dataclass(eq=False)
 class _Piece:
     """A chunk of a section, or a whole entity, that the packer can choose."""
-    unit: str                          # section uid, or "E<n>" for an entity
+    unit: str                          # section uid, "E<n>" for an entity, or "F<n>" for the
+                                       # statblock chunk standing in for its page's entities
     text: str
     cos: float
     seed: bool

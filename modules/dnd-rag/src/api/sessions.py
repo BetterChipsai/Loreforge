@@ -61,7 +61,6 @@ class SessionStore:
                 self._entries[sid] = entry
             if not entry.lock.acquire(blocking=False):
                 raise SessionBusy(sid)
-            entry.last_used = self._clock()
             self._entries.move_to_end(sid)
             self._evict()
         try:

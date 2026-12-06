@@ -1,7 +1,7 @@
 """Statblock-aware segmentation: turn parsed pages into Entity rows.
 
 Boring, inspectable regexes (edit them yourself). Operates on the PyMuPDF reading
-order, which preserves label<->value adjacency (see the Phase-1 bake-off). The 5e
+order, which preserves label<->value adjacency (see the parser bake-off). The 5e
 anchors and the stylized-name/font handling match the real corpus, e.g. the Aconite
 Dragon stat box where the ability grid is 6 labels followed by 6 values, each on its
 own line, and minus signs are Unicode U+2212.
@@ -31,10 +31,14 @@ _FRACTIONS = {"½": "1/2", "¼": "1/4", "⅛": "1/8"}
 
 
 def _clean(s: str) -> str:
+    if s.isascii():  # NFC, the glyph table and the fractions only ever change non-ASCII text
+        return _CTRL.sub(" ", s)
     s = _unorm("NFC", _CTRL.sub(" ", s))
     for k, v in _GLYPHS.items():
         s = s.replace(k, v)
-    return _FRACTION.sub(lambda m: _FRACTIONS[m.group(1)], s)
+    if any(f in s for f in _FRACTIONS):  # the lookbehind pattern is slow to scan a long text with
+        s = _FRACTION.sub(lambda m: _FRACTIONS[m.group(1)], s)
+    return s
 
 
 SIZES = ("Tiny", "Small", "Medium", "Large", "Huge", "Gargantuan")
@@ -506,7 +510,7 @@ def _page_heading_above(page: PageBlocks, anchor: Block, body: float, used: set[
         if body > 0 and b.max_size < body * 1.15:  # require a real heading font
             continue
         t = " ".join(b.text.split())
-        if len(t.split()) > 6 or _bad_name(t) or re.fullmatch(r"[\d\s]+", t) or t.lower() in used:
+        if len(t.split()) > 6 or _bad_name(t) or t.lower() in used:
             continue
         if _PROSE.search(t):
             continue
@@ -593,6 +597,20 @@ def _dedupe_creatures(ents: list[Entity]) -> list[Entity]:
     return kept
 
 
+def _footer(b: Block, pg: PageBlocks) -> bool:
+    """A block in the bottom footer band of its page (page number + running title)."""
+    return bool(pg.height) and b.bbox[1] > pg.height * 0.92
+
+
+def _cut(reg: list[tuple[Block, PageBlocks]]) -> bool:
+    """A statblock region cut short by a page break: no ability grid and no ACTIONS header."""
+    # the lenient grid reader on purpose: a grid that only the label-aware readers
+    # find must not keep a cut region from its continuation page (with its actions)
+    lines = [ln for b, _ in reg for ln in b.text.splitlines()]
+    return _grid_lenient(lines) is None \
+        and not any(_SECTION_HEADERS["actions"].match(ln) for ln in lines)
+
+
 def segment_creatures(result: ParseResult, source_pdf: str) -> list[Entity]:
     """Find statblock regions (anchored on the type line + Armor Class; a block without a
     type line on AC + HP + an ability grid) and parse them."""
@@ -632,11 +650,7 @@ def segment_creatures(result: ParseResult, source_pdf: str) -> list[Entity]:
         # and that page's footer — so two-page statblocks are captured without letting
         # a complete single-page block bleed into the following page's lore.
         start_page = flat[start][1].page
-        next_start = anchors[a_idx + 1][0] if a_idx + 1 < len(anchors) else len(flat)
-        end_limit = min(next_start, len(flat))
-
-        def _footer(b, pg) -> bool:
-            return bool(pg.height) and b.bbox[1] > pg.height * 0.92
+        end_limit = anchors[a_idx + 1][0] if a_idx + 1 < len(anchors) else len(flat)
 
         region: list[tuple[Block, PageBlocks]] = []
         k = start
@@ -645,14 +659,6 @@ def segment_creatures(result: ParseResult, source_pdf: str) -> list[Entity]:
             if not _footer(b, pg):
                 region.append((b, pg))
             k += 1
-
-        def _cut(reg) -> bool:
-            # the lenient grid reader on purpose: a grid that only the label-aware readers
-            # find must not keep a cut region from its continuation page (with its actions)
-            lines = [ln for b, _ in reg for ln in b.text.splitlines()]
-            text = "\n".join(lines)
-            return _grid_lenient(lines) is None and not _SECTION_HEADERS["actions"].search(text) \
-                and not any(_SECTION_HEADERS["actions"].match(ln) for ln in lines)
 
         if region and _cut(region) and k < end_limit:
             cont_page = flat[k][1].page
@@ -962,10 +968,10 @@ def segment_spells(result: ParseResult, source_pdf: str) -> list[Entity]:
         ent = Entity(id=_entity_id(source_pdf, "spell", name, pages[0] if pages else 0),
                      name=name or "Unnamed spell", kind="spell", source_pdf=source_pdf,
                      pages=pages, bbox=bbox, provenance=prov, raw_span=text)
+        # the level line that made this block an anchor, so it matches
         m = _SPELL_LEVEL.match(_clean(flat[start][0].text.splitlines()[0]))
-        if m:
-            ent.spell_level = int(m.group(1)) if m.group(1) else 0
-            ent.school = (m.group(2) or m.group(3) or "").lower() or None
+        ent.spell_level = int(m.group(1)) if m.group(1) else 0
+        ent.school = (m.group(2) or m.group(3) or "").lower() or None
         if mm := _CASTING.search(text):
             ent.casting_time = mm.group(1).strip()
         if mm := _RANGE.search(text):
@@ -975,7 +981,7 @@ def segment_spells(result: ParseResult, source_pdf: str) -> list[Entity]:
         if mm := _DURATION.search(text):
             ent.duration = mm.group(1).strip()
         ent.body_text = f"{ent.name}. {text[:1500]}"
-        if ent.spell_level is None or ent.casting_time is None:
+        if ent.casting_time is None:
             ent.needs_review = True
         out.append(ent)
     return out
@@ -1013,17 +1019,15 @@ def segment_items(result: ParseResult, source_pdf: str) -> list[Entity]:
         pages = sorted({pg.page for _, pg in region})
         prov = "ocr_derived" if any(pg.provenance == "ocr_derived" for _, pg in region) else "digital"
         type_line = _clean(flat[start][0].text.splitlines()[0])
-        m = _ITEM_TYPE.match(type_line)
+        m = _ITEM_TYPE.match(type_line)   # an anchor's first line is an item line, so it matches
         ent = Entity(id=_entity_id(source_pdf, "item", name, pages[0] if pages else 0),
                      name=name or "Unnamed item", kind="item", source_pdf=source_pdf,
                      pages=pages, bbox=bbox, provenance=prov, raw_span=text,
-                     item_type=m.group(1).strip().lower() if m else None,
+                     item_type=m.group(1).strip().lower(),
                      attunement="requires attunement" in type_line.lower())
         if rm := _RARITY.search(type_line):
             ent.rarity = rm.group(1).lower()
         ent.body_text = f"{ent.name}. {text[:1500]}"
-        if ent.item_type is None:
-            ent.needs_review = True
         out.append(ent)
     return out
 
@@ -1040,6 +1044,14 @@ _SUBCLASS_KW = re.compile(
     r"origin|tradition|discipline|way of|school of)\b", re.IGNORECASE)
 
 
+def _level_gated(text: str) -> bool:
+    """A block holding a level gate ('at 3rd level'). Every gate ends in the word 'level', so
+    text without it is spared the regex, which has no literal to start from. The word is looked
+    for after the cleanup, which can be what completes it (a dropped glyph inside it)."""
+    s = _clean(text)
+    return "level" in s.lower() and _LEVEL_GATE.search(s) is not None
+
+
 def segment_feats(result: ParseResult, source_pdf: str) -> list[Entity]:
     flat = _flatten(result)
     body = _body_size(flat)
@@ -1048,7 +1060,7 @@ def segment_feats(result: ParseResult, source_pdf: str) -> list[Entity]:
     #  - only emit an entry that has a "Prerequisite:" line OR comes from an actual
     #    feat/background book (name says so). This avoids turning every guidebook's
     #    "you can ..." sidebar into a feat.
-    if sum(1 for b, _pg in flat if _LEVEL_GATE.search(_clean(b.text))) >= 3:
+    if sum(1 for b, _pg in flat if _level_gated(b.text)) >= 3:
         return []
     is_feat_book = bool(re.search(r"\bfeats?\b|\bbackgrounds?\b", source_pdf, re.IGNORECASE))
     heads = [i for i, (b, _pg) in enumerate(flat) if _looks_like_name(b, body)]
@@ -1070,7 +1082,7 @@ def segment_feats(result: ParseResult, source_pdf: str) -> list[Entity]:
         pages = sorted({pg.page for _, pg in region})
         prov = "ocr_derived" if any(pg.provenance == "ocr_derived" for _, pg in region) else "digital"
         ent = Entity(id=_entity_id(source_pdf, "feat", name, pages[0] if pages else 0),
-                     name=name or "Unnamed feat", kind="feat", source_pdf=source_pdf,
+                     name=name, kind="feat", source_pdf=source_pdf,
                      pages=pages, bbox=flat[hi][0].bbox, provenance=prov, raw_span=text)
         if pm := _FEAT_PREREQ.search(text):
             ent.prerequisite = pm.group(1).splitlines()[0].strip()
@@ -1085,7 +1097,7 @@ def segment_feats(result: ParseResult, source_pdf: str) -> list[Entity]:
 def segment_subclasses(result: ParseResult, source_pdf: str) -> list[Entity]:
     flat = _flatten(result)
     body = _body_size(flat)
-    gated = [i for i, (b, _pg) in enumerate(flat) if _LEVEL_GATE.search(_clean(b.text))]
+    gated = [i for i, (b, _pg) in enumerate(flat) if _level_gated(b.text)]
     if len(gated) < 3:   # a real subclass has several level-gated features
         return []
     parent = None
@@ -1129,7 +1141,7 @@ def segment_subclasses(result: ParseResult, source_pdf: str) -> list[Entity]:
     ent = Entity(id=_entity_id(source_pdf, "subclass", name, pages[0] if pages else 0),
                  name=name, kind="subclass", source_pdf=source_pdf, pages=pages,
                  bbox=name_bbox, provenance=prov, parent_class=parent,
-                 needs_review=True,  # subclass grouping is approximate (see README)
+                 needs_review=True,  # subclass grouping is approximate
                  raw_span="\n".join(f"{f.name}. {f.text}" for f in features)[:4000])
     ent.extra = {"features": [f.model_dump() for f in features]}
     ent.body_text = f"{name} ({parent or ''}). " + " ".join(f.name for f in features)

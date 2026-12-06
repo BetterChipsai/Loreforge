@@ -24,7 +24,9 @@ pub fn is_job_id(id: &str) -> bool {
     is_lower_hex(id, 12..=32)
 }
 
-/// Session ids: `^[0-9a-f]{12,64}$`.
+/// Session ids: `^[0-9a-f]{12,64}$`. The gateway only ever makes them ([`session_id`]); the tests
+/// check what it makes against the contract's pattern.
+#[cfg(test)]
 pub fn is_session_id(id: &str) -> bool {
     is_lower_hex(id, 12..=64)
 }

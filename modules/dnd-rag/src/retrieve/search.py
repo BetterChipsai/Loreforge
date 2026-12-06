@@ -33,12 +33,8 @@ def _fts_query(text: str) -> str:
 @dataclass
 class Hit:
     entity: Entity
-    score: float                       # fused RRF score
-    stage: str = "semantic"            # which cascade stage produced it
+    score: float                       # fused RRF score (the reranker's when it is on)
     retrievers: dict = field(default_factory=dict)  # fts/name/body ranks
-
-    def citation(self) -> str:
-        return self.entity.citation()
 
 
 @dataclass
@@ -67,6 +63,10 @@ class Index:
         if last is None or last[0] != query:
             last = self._last_q = (query, self.emb.encode_one(query))
         return last[1]
+
+    def qvec(self, query: str) -> np.ndarray:
+        """The question's vector, encoded once per question: the one the retrievers use."""
+        return self._qvec(query)
 
     # --- individual retrievers ---
     def fts(self, query: str, k: int) -> list[str]:

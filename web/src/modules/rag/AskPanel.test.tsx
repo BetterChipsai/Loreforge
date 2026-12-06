@@ -11,8 +11,7 @@ import { type Me, meQueryOptions } from '@/api/session'
 import type { RagTurn } from './api/client'
 import { AskPanel } from './AskPanel'
 import { answerTurn, fail, ok, renderWithClient, rollClarify, rollHit, suggestionTurn } from './testing'
-import { OWNER_KEY, transcriptKey } from './transcript'
-import { CONVERSATION_KEY } from './useChat'
+import { CONVERSATION_KEY, OWNER_KEY, transcriptKey } from './transcript'
 
 const { POST, DELETE } = vi.hoisted(() => ({ POST: vi.fn(), DELETE: vi.fn() }))
 vi.mock('./api/fetch', () => ({ ragFetch: { GET: vi.fn(), POST, DELETE } }))

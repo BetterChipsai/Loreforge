@@ -32,25 +32,22 @@ ZIP_NAME = "foundry-library.zip"
 TMP_PREFIX = "loreforge-rag-export-"
 
 
-def sweep_leftovers(tmp_dir: Path) -> list[str]:
+def sweep_leftovers(tmp_dir: Path) -> None:
     """Remove the export files and work directories a killed process left in `tmp_dir` (at
-    startup no export can be running). Returns the names removed."""
-    removed = []
+    startup no export can be running)."""
     try:
         entries = [p for p in Path(tmp_dir).iterdir() if p.name.startswith(TMP_PREFIX)]
     except FileNotFoundError:
-        return removed
+        return
     for p in entries:
         try:
             if p.is_dir() and not p.is_symlink():
                 shutil.rmtree(p)
             else:
                 p.unlink()
-            removed.append(p.name)
             log.info("removed a stale export leftover %s", p.name)
         except OSError:
             log.warning("could not remove the stale export leftover %s", p.name, exc_info=True)
-    return removed
 
 
 class CleanupFileResponse(FileResponse):

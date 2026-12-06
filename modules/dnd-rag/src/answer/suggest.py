@@ -282,7 +282,7 @@ def suggest_turn(cfg: Config, index: Index, session: ChatSession, message: str) 
 
 
 def _reply(chosen: list[Suggestion], pool: list[Suggestion], types: list[str],
-           facets: dict, excluded: bool = False) -> str:
+           facets: dict, excluded: bool) -> str:
     """Honest header: for a request stacking several types, say how many picks match every
     type — and say so plainly when no close entry does, so partial matches aren't passed off as
     the ask. When entries already shown were excluded, the claim covers only the others. Entries
@@ -374,7 +374,7 @@ def _plan_query(cfg: Config, index: Index, session: ChatSession,
             if data.get("exclude_shown"):
                 exclude = True
 
-    local = _local_facets(query if query else message, index.con)
+    local = _local_facets(query, index.con)
     for key, val in local.items():          # LLM-provided hints win; local fills gaps
         facets.setdefault(key, val)
     return query, facets, exclude
@@ -424,7 +424,7 @@ def _type_phrase(text: str, con, types: list[str]) -> list[str]:
     return [t for *_, t in best] if len(best) >= 2 else []
 
 
-def _requested_kinds(text: str, con=None) -> set[str]:
+def _requested_kinds(text: str, con) -> set[str]:
     """The kinds of entry that can serve the request. An explicit kind word wins ('spells for
     a boss encounter' -> spell). An ambiguous one allows several — an encounter is a creature
     or an encounter table; loot / treasure / a reward / a hoard is an item or a loot table —
@@ -472,9 +472,7 @@ def _kind_terms(text: str) -> list[tuple[str, str]]:
 
 
 def _kind_set(facets: dict) -> set[str] | None:
-    if facets.get("kinds"):
-        return set(facets["kinds"])
-    return {facets["kind"]} if facets.get("kind") else None
+    return set(facets["kinds"]) if facets.get("kinds") else None
 
 
 def _types(facets: dict) -> list[str]:
@@ -482,7 +480,7 @@ def _types(facets: dict) -> list[str]:
     kinds = _kind_set(facets)
     if kinds and "creature" not in kinds:
         return []
-    return list(facets.get("types") or ([facets["type"]] if facets.get("type") else []))
+    return list(facets.get("types") or [])
 
 
 def _all_types(facets: dict) -> list[str]:
@@ -538,7 +536,7 @@ def _retrieve_pool(cfg: Config, index: Index, query: str, facets: dict,
     ids, vecs = _vectors(index, list(cands), ents)
     if not ids:
         return []
-    cos = vecs @ index.emb.encode_one(eq)
+    cos = vecs @ index.qvec(eq)              # the vector the recall above searched with
     if float(cos.max()) < sc.min_score:
         return []                            # query-level gate: nothing in the library is close
     order = [int(i) for i in np.argsort(-cos, kind="stable")
@@ -649,6 +647,7 @@ def _load(con, ids: list[str]) -> dict[str, Entity]:
 
 
 # --- creature-type evidence -------------------------------------------------------
+@lru_cache(maxsize=1 << 16)     # a typed request asks this of every creature name, each turn
 def _name_hit(name: str, t: str) -> str | None:
     """'head' when a family word of `t` is the head (last) word of the name ('Field Giant',
     'Clockdrake'), 'mid' when it only modifies another noun ('Giant Spider', 'Stone Giant
@@ -750,7 +749,7 @@ def _evidence(e: Entity, t: str, phrase: tuple[str, ...] = ()) -> tuple[str, str
     hit = _name_hit(e.name, t)
     if hit == "head":
         return "strong", "name"
-    if t in phrase and (m := _self_phrase(re.sub(r"\s+", " ", _own_text(e)), phrase)):
+    if t in phrase and (m := _self_phrase(" ".join(_own_text(e).split()), phrase)):
         return "strong", f"text “{m.group(0)}”"
     if hit:
         return "medium", "name"
@@ -855,8 +854,7 @@ def _evidence_reason(e: Entity, types: list[str], all_of: bool = True,
 
 
 def _has_evidence(s: Suggestion, types: list[str], multi: bool,
-                  terms: list[tuple[str, str]],
-                  kind_terms: list[tuple[str, str]] = ()) -> bool:
+                  terms: list[tuple[str, str]], kind_terms: list[tuple[str, str]]) -> bool:
     """The entry's own text evidences the request: every requested type (multi-type request),
     the requested type (a typed creature passed the type facet on it), or — otherwise — one of
     the request's subject words in its name or text, or one of its kind words in its name
@@ -870,7 +868,7 @@ def _snippet(e: Entity, types: list[str]) -> str:
     """Body text shown to the selector: the head, plus — for a typed request — keyword-in-
     context windows around evidence for each type the name, type and head don't show, so
     the selector can see why an entry fits ('Fey Ancestry' 400 characters in)."""
-    body = re.sub(r"\s+", " ", (e.body_text or e.raw_span or "")).strip()
+    body = " ".join((e.body_text or e.raw_span or "").split())
     if not types:
         return body[:_SNIPPET_PLAIN]
     out = body[:_SNIPPET_HEAD]
@@ -907,22 +905,21 @@ def _select_system(n: int) -> str:
     return _SELECT_SYSTEM.format(n=n)
 
 
-def _select(cfg: Config, pool: list[Suggestion], message: str,
-            types: list[str] | None = None, all_of: bool = True, *,
-            phrase: tuple[str, ...] = (), terms: list[tuple[str, str]] | None = None,
-            kind_terms: list[tuple[str, str]] | None = None, con=None) -> list[Suggestion]:
+def _select(cfg: Config, pool: list[Suggestion], message: str, types: list[str],
+            all_of: bool, *, phrase: tuple[str, ...], terms: list[tuple[str, str]],
+            kind_terms: list[tuple[str, str]], con) -> list[Suggestion]:
     """The selector's valid picks, then deterministic additions. `types` are the requested
     creature types; `all_of` is False when they were listed as alternatives; `phrase` is the
     types written as one phrase; `terms` the request's subject words (_request_terms) and
-    `kind_terms` its kind words (_kind_terms); `con` lets the roll planner vet tables (without
-    it a table's own rows are planned alone). When only flagged entries evidence the request,
+    `kind_terms` its kind words (_kind_terms); `con` lets the roll planner vet tables (with
+    None a table's own rows are planned alone). When only flagged entries evidence the request,
     they are listed as such rather than claiming the library has no fit."""
-    types, terms, kind_terms = types or [], terms or [], kind_terms or []
     # The subject words are evidence only where the library has entries NAMED for them ('the
     # goblin shaman's bag'). A word met only in passing in some entry's text (a rumour row that
     # mentions a shopkeeper) or in none ('spooky') says nothing about which entries are on
     # topic: then the kind facet and the cosine floor are all the evidence there is.
-    named = any(where == "name" for s in pool for _, where in _term_hits(s.entity, terms))
+    stems = {stem for _, stem in terms}
+    named = any(not stems.isdisjoint(_words(s.entity.name)) for s in pool)
     gate = terms if named else []
     multi = all_of and len(types) >= 2
     n = cfg.suggest.max_suggestions
@@ -1006,18 +1003,16 @@ def _claim_types(request: str, types: list[str], con=None) -> frozenset[str]:
     return frozenset(out)
 
 
-def _valid_picks(picks: list, pool: list[Suggestion], n: int, types: list[str] | None = None,
-                 all_of: bool = True, *, phrase: tuple[str, ...] = (),
-                 terms: list[tuple[str, str]] | None = None,
-                 kind_terms: list[tuple[str, str]] = (), claim: frozenset[str] = frozenset(),
-                 con=None, plans: dict[str, str] | None = None) -> list[Suggestion]:
+def _valid_picks(picks: list, pool: list[Suggestion], n: int, types: list[str],
+                 all_of: bool, *, phrase: tuple[str, ...], terms: list[tuple[str, str]],
+                 kind_terms: list[tuple[str, str]], claim: frozenset[str], con,
+                 plans: dict[str, str]) -> list[Suggestion]:
     """Picks that name a pool entry, each once. A reason the checks empty (`_safe_reason`;
     `claim` = _claim_types) falls back to the entry's own evidence line; a relaxed entry (below
     min_score) with no reason left is dropped — it is never shown bare. A pick flagged
     needs_review, or a table the roll planner can't roll faithfully, carries a note saying so."""
     chosen: list[Suggestion] = []
     seen: set[str] = set()
-    plans = {} if plans is None else plans
     for item in picks:
         if not isinstance(item, dict):
             continue
@@ -1030,8 +1025,7 @@ def _valid_picks(picks: list, pool: list[Suggestion], n: int, types: list[str] |
         seen.add(cand.entity.id)
         reason = item.get("reason") if isinstance(item.get("reason"), str) else ""
         reason = (_safe_reason(reason, cand.entity, claim, phrase)
-                  or _evidence_reason(cand.entity, types or [], all_of, phrase, terms,
-                                      kind_terms))
+                  or _evidence_reason(cand.entity, types, all_of, phrase, terms, kind_terms))
         if not reason and cand.relaxed:
             continue
         chosen.append(replace(cand, reason=_with_note(reason, _caveat(con, cand.entity, plans))))
@@ -1084,9 +1078,8 @@ def _caveat(con, e: Entity, plans: dict[str, str]) -> str:
     return ""
 
 
-def _select_prompt(pool: list[Suggestion], message: str, types: list[str] | None = None,
+def _select_prompt(pool: list[Suggestion], message: str, types: list[str],
                    all_of: bool = True, phrase: tuple[str, ...] = ()) -> str:
-    types = types or []
     lines = [f"Request: {message}", "", "Library entries (choose ONLY from these):"]
     for i, s in enumerate(pool, 1):
         e = s.entity
@@ -1131,7 +1124,7 @@ def _supported(sentence: str, words: set[str]) -> bool:
 
 
 def _types_evidenced(sentence: str, e: Entity, claim: frozenset[str],
-                     phrase: tuple[str, ...] = ()) -> bool:
+                     phrase: tuple[str, ...]) -> bool:
     """Every creature type the sentence names (a family word: 'ghost' names undead) is one the
     creature's own text evidences: by its statblock (type field, name, the requested phrase, a
     feature name — not lore or a neighbouring statblock's text) where the sentence claims it as

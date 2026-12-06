@@ -1,4 +1,4 @@
-import { useMemo, useState } from 'react'
+import { memo, useMemo, useState } from 'react'
 import { useTranslation } from 'react-i18next'
 
 import { cn } from '@/lib/cn'
@@ -10,9 +10,10 @@ import { PageDialog } from './PageDialog'
 
 /**
  * An answer as plain text (never markup), with its citation markers turned into chips that open
- * the cited page. A citation the answer's sources don't cover stays a plain label.
+ * the cited page. A citation the answer's sources don't cover stays a plain label. Rendered again
+ * only for another text, list of sources or class: each chip holds a page dialog.
  */
-export function CitedText({
+export const CitedText = memo(function CitedText({
   text,
   sources,
   className,
@@ -37,7 +38,7 @@ export function CitedText({
       )}
     </p>
   )
-}
+})
 
 const chip = 'mx-0.5 inline-flex items-baseline rounded-sm border px-1.5 text-sm whitespace-normal'
 

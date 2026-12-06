@@ -1,4 +1,5 @@
-"""Parser output cache, keyed on (file_sha256, parser, parser_version).
+"""Parser output cache, keyed on (file_sha256, parser, parser_version) and, for a parse of
+a page window, that window.
 
 Switching parser backends never re-runs a long VLM pass over unchanged files.
 Stored as gzipped JSON under paths.cache_dir.

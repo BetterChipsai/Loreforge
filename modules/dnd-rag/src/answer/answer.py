@@ -1,9 +1,9 @@
 """Answer layer: turn a natural-language query into a grounded, cited answer.
 
 Routes to one of: verbatim statblock (entity request), specific-field probe,
-faceted/filtered list, disambiguation pick-list, or an explicit refusal. The
-default path performs NO generation — it returns extracted spans. The optional
-guarded LLM (--llm) is applied only on top of retrieved spans (see llm.py).
+faceted/filtered list, disambiguation pick-list, or an explicit refusal. This
+path performs NO generation — it returns extracted spans. `answer_query` still
+accepts `llm` (the CLI's --llm flag); it has no effect.
 """
 from __future__ import annotations
 
@@ -12,6 +12,7 @@ import sqlite3
 from dataclasses import dataclass, field
 
 import numpy as np
+import pyarrow as pa
 
 from src.answer.render import field_lookup, render_statblock
 from src.config import Config
@@ -70,7 +71,8 @@ _FIELD_PROBE = re.compile(
 
 
 def _cr_val(s: str) -> float:
-    return {"1/8": .125, "1/4": .25, "1/2": .5}.get(s, float(s.split("/")[0]) if "/" not in s else float(s.split("/")[0]) / float(s.split("/")[1]))
+    num, *den = s.split("/")
+    return float(num) / float(den[0]) if den else float(num)
 
 
 @dataclass
@@ -105,7 +107,7 @@ def answer_query(cfg: Config, index: Index, resolver: Resolver, query: str,
     # specific-field probe? ("swim speed of X", "what is X's swim speed") — check first
     probe = _parse_field_probe(query)
     if probe and probe["entity_query"]:
-        return _field_answer(cfg, index, resolver, probe, pick)
+        return _field_answer(resolver, probe, pick)
 
     # faceted query? (CR range, or list-intent + type) — must not swallow entity names
     facet = _parse_facets(query, index.con)
@@ -116,13 +118,13 @@ def answer_query(cfg: Config, index: Index, resolver: Resolver, query: str,
     res = resolver.resolve(query)
     if pick is not None and res.candidates and 1 <= pick <= len(res.candidates):
         chosen = res.candidates[pick - 1].entity
-        return _statblock_answer(chosen, res.stage, resolved_from=res.core, llm=llm)
-    return _from_resolution(res, llm)
+        return _statblock_answer(chosen, res.stage, resolved_from=res.core)
+    return _from_resolution(res)
 
 
-def _from_resolution(res: Resolution, llm: bool) -> Answer:
+def _from_resolution(res: Resolution) -> Answer:
     if res.decision == "answer" and res.top:
-        return _statblock_answer(res.top.entity, res.stage, res.resolved_from, llm)
+        return _statblock_answer(res.top.entity, res.stage, res.resolved_from)
     if res.decision == "disambiguate":
         lines = [res.message, ""]
         for i, c in enumerate(res.candidates, 1):
@@ -137,11 +139,11 @@ def _from_resolution(res: Resolution, llm: bool) -> Answer:
                   data={"nearest": [c.entity.name for c in res.candidates]})
 
 
-def _statblock_answer(ent: Entity, stage: str, resolved_from: str | None, llm: bool) -> Answer:
+def _statblock_answer(ent: Entity, stage: str, resolved_from: str | None) -> Answer:
     header = ""
     if resolved_from and resolved_from.lower() != ent.name.lower():
         header = f"(Resolved '{resolved_from}' → {ent.name} via {stage}.)\n\n"
-    text = header + render_statblock(ent, structured=False)
+    text = header + render_statblock(ent)
     return Answer("statblock", text, stage=stage, entity=ent, citation=ent.citation(),
                   resolved_from=resolved_from,
                   data={"name": ent.name, "citation": ent.citation(),
@@ -162,7 +164,7 @@ def _parse_field_probe(query: str):
     return {"field": field_str.lower(), "entity_query": ent_q}
 
 
-def _field_answer(cfg, index, resolver, probe, pick) -> Answer:
+def _field_answer(resolver, probe, pick) -> Answer:
     res = resolver.resolve(probe["entity_query"])
     ent = None
     if res.decision == "answer" and res.top:
@@ -170,7 +172,7 @@ def _field_answer(cfg, index, resolver, probe, pick) -> Answer:
     elif pick is not None and res.candidates and 1 <= pick <= len(res.candidates):
         ent = res.candidates[pick - 1].entity
     if ent is None:
-        return _from_resolution(res, llm=False)
+        return _from_resolution(res)
     val = field_lookup(ent, probe["field"])
     if val is None:
         val = f"The statblock does not list '{probe['field']}'."
@@ -322,12 +324,22 @@ def stored_body_vectors(index: Index, ids: list[str]) -> dict[str, np.ndarray]:
         where = ",".join("'" + x.replace("'", "''") + "'" for x in chunk)
         try:
             rows = (table.search().where(f"entity_id IN ({where})")
-                    .select(["entity_id", "vector"]).limit(2 * len(chunk)).to_list())
+                    .select(["entity_id", "vector"]).limit(2 * len(chunk)).to_arrow())
         except Exception as exc:  # noqa: BLE001 — the caller encodes what is missing
             log.warning("stored body vectors unavailable (%s); encoding instead", exc)
             return out
-        for r in rows:
-            out[r["entity_id"]] = np.asarray(r["vector"], dtype=np.float32)
+        if not rows.num_rows:
+            continue
+        col = rows.column("vector").combine_chunks()
+        flat = col.flatten() if pa.types.is_fixed_size_list(col.type) else None
+        if flat is None or col.null_count or flat.null_count:
+            # a store this code didn't write (null or ragged vectors): row by row
+            for r in rows.to_pylist():
+                out[r["entity_id"]] = np.asarray(r["vector"], dtype=np.float32)
+        else:                                # one block per chunk, not a Python list per row
+            out.update(zip(rows.column("entity_id").to_pylist(),
+                           flat.to_numpy().reshape(rows.num_rows, -1).astype(np.float32),
+                           strict=True))
     return out
 
 

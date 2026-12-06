@@ -17,8 +17,6 @@ import {
   writeStored,
 } from './transcript'
 
-export { CONVERSATION_KEY } from './transcript'
-
 const UUID = /^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/i
 
 /**

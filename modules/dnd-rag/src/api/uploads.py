@@ -148,9 +148,8 @@ class Uploads:
             return False
 
     def check(self, name: str, size: int) -> Reservation:
-        """Checks 1 and 3–6; returns the queue reservation, which the caller must submit or
-        release."""
-        check_name(name)
+        """Checks 3–6 (the caller has checked the name); returns the queue reservation, which
+        the caller must submit or release."""
         if size > self.max_bytes:
             raise ApiError(413, "too_large", f"The upload exceeds the limit of "
                                              f"{self.max_bytes // (1024 * 1024)} MiB.")
@@ -211,8 +210,10 @@ class Uploads:
                             raise invalid("The file is not a PDF.")
                     buf += chunk
                     if len(buf) >= _WRITE_CHUNK:
+                        # handed over without a copy: the write is awaited before the
+                        # buffer is cleared, and nothing else holds it meanwhile
                         with _disk_full_is_507(name):
-                            await run_in_threadpool(fh.write, bytes(buf))
+                            await run_in_threadpool(fh.write, buf)
                         buf.clear()
             except ClientDisconnect:
                 log.warning("upload of %s aborted by the client after %d of %d bytes", name,
@@ -220,7 +221,7 @@ class Uploads:
                 raise invalid("The upload was interrupted.") from None
             if buf:
                 with _disk_full_is_507(name):
-                    await run_in_threadpool(fh.write, bytes(buf))
+                    await run_in_threadpool(fh.write, buf)
             if received < length:
                 raise invalid("The body is shorter than its Content-Length.")
             if head != MAGIC:
