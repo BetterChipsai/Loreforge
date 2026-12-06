@@ -168,6 +168,18 @@ impl Doc {
     pub fn to_json(&self) -> Value {
         json!({ "type": "doc", "content": blocks_json(&self.blocks) })
     }
+
+    /// A copy where the top-level secret block `id` has `audience` and nothing else changed;
+    /// `None` when no top-level block has that id.
+    pub fn set_secret_audience(&self, id: Uuid, audience: Audience) -> Option<Doc> {
+        let mut doc = self.clone();
+        let secret = doc.blocks.iter_mut().find_map(|block| match block {
+            Block::Secret(secret) if secret.id == id => Some(secret),
+            _ => None,
+        })?;
+        secret.audience = audience.normalized();
+        Some(doc)
+    }
 }
 
 impl Marks {

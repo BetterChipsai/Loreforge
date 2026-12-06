@@ -22,6 +22,14 @@ line, which the Updates page wraps to its width.
 ## [Unreleased]
 
 ### Added
+- DM agents with the publish scope can show or hide content: `set_audience` changes who can see a
+  page, a section or field, a secret block, a relation, a map, a floor or overlay, a pin group, pins
+  or areas, naming players by name. MCP clients ask the DM to confirm before it runs. Nothing becomes
+  wider than what contains it, and the reply says who really sees it. `list_still_hidden` lists what is
+  still hidden on a page or map.
+- DM agents with the write scope can add and edit pins and areas on a map (`create_pin`, `update_pin`,
+  `create_area`, `update_area`). They start DM-only, and without the publish scope an agent can't
+  change one players can see.
 - AI agents can read your wiki over MCP. A DM turns on Admin → Modules → AI agent access, and
   each person creates tokens in Account → AI agents (shown once; 30, 90 or 365 days; up to 20).
   An agent connects to `<PUBLIC_URL>/mcp` with the token and sees exactly what its person sees.

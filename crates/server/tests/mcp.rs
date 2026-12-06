@@ -1899,7 +1899,7 @@ async fn a_demoted_owners_write_token_is_offered_the_player_tool_list() {
 
 // ---- the write tools (ADR-146) ---------------------------------------------------------------
 
-const WRITE_TOOLS: [&str; 10] = [
+const WRITE_TOOLS: [&str; 15] = [
     "create_page",
     "update_page",
     "set_sheet_fields",
@@ -1910,6 +1910,11 @@ const WRITE_TOOLS: [&str; 10] = [
     "delete_relation",
     "list_revisions",
     "restore_revision",
+    "create_pin",
+    "update_pin",
+    "create_area",
+    "update_area",
+    "list_still_hidden",
 ];
 
 /// The id of the page or relation a write tool returned.
@@ -1972,7 +1977,7 @@ async fn write_tools_exist_only_for_dm_tokens_with_the_write_scope() {
 
     let (_, list) = rpc(w.app(), Some(&write), "tools/list", json!({})).await;
     let listed = names(&list);
-    assert_eq!(listed.len(), 12 + 10, "{listed:?}");
+    assert_eq!(listed.len(), 12 + 15, "{listed:?}");
     // The read tools first, then the write tools in registration order (list_revisions needs only
     // the read scope, so it sits where it is offered to DM read tokens too).
     assert_eq!(
@@ -1986,18 +1991,29 @@ async fn write_tools_exist_only_for_dm_tokens_with_the_write_scope() {
     with_history.insert(8, "list_revisions");
     assert_eq!(write_names, with_history);
     let (_, publish_list) = rpc(w.app(), Some(&publish), "tools/list", json!({})).await;
-    assert_eq!(names(&publish_list), listed);
+    // The publish scope adds exactly set_audience, registered last.
+    let mut with_publish = listed.clone();
+    with_publish.push("set_audience".to_owned());
+    assert_eq!(names(&publish_list), with_publish);
 
     // Annotations follow what each tool does; no write tool takes viewAs, an audience or an image.
     for tool in list["result"]["tools"].as_array().unwrap() {
         let name = tool["name"].as_str().unwrap();
         let hints = &tool["annotations"];
-        let writes = WRITE_TOOLS.contains(&name) && name != "list_revisions";
+        let writes = (WRITE_TOOLS.contains(&name) && !matches!(name, "list_revisions" | "list_still_hidden"))
+            || name == "set_audience";
         assert_eq!(hints["readOnlyHint"], !writes, "{name}");
         assert_eq!(hints["openWorldHint"], false, "{name}");
-        let destructive = matches!(name, "trash_page" | "delete_relation" | "restore_revision");
+        let destructive = matches!(
+            name,
+            "trash_page" | "delete_relation" | "restore_revision" | "set_audience"
+        );
         assert_eq!(hints["destructiveHint"], destructive, "{name}");
-        if WRITE_TOOLS.contains(&name) {
+        if name == "set_audience" {
+            let properties = tool["inputSchema"]["properties"].as_object().unwrap();
+            assert!(!properties.contains_key("viewAs"));
+            assert_eq!(hints["idempotentHint"], true);
+        } else if WRITE_TOOLS.contains(&name) {
             let properties = tool["inputSchema"]["properties"].as_object().unwrap();
             for forbidden in ["viewAs", "audience", "image", "assetId"] {
                 assert!(!properties.contains_key(forbidden), "{name} takes {forbidden}");
@@ -2044,7 +2060,7 @@ async fn write_tools_exist_only_for_dm_tokens_with_the_write_scope() {
     let args = json!({"pageId": page, "version": 1});
     for name in WRITE_TOOLS {
         for token in [&w.dm, &w.a, &demoted] {
-            if name == "list_revisions" && token == &w.dm {
+            if matches!(name, "list_revisions") && token == &w.dm {
                 continue;
             }
             let result = call_tool(w.app(), Some(token), name, args.clone()).await;
@@ -2053,6 +2069,10 @@ async fn write_tools_exist_only_for_dm_tokens_with_the_write_scope() {
             absent.text = result.text.clone();
             assert_eq!(result, absent, "{name}");
         }
+    }
+    for token in [&w.dm, &w.a, &demoted, &write] {
+        let result = call_tool(w.app(), Some(token), "set_audience", args.clone()).await;
+        assert!(is_unknown_tool(&result), "set_audience: {result:?}");
     }
     let gone = call_tool(w.app(), Some(&revoked), "create_page", args).await;
     assert_eq!(gone.status, StatusCode::UNAUTHORIZED);
@@ -3374,6 +3394,9 @@ mod prompts {
         )
         .await;
         assert!(init["result"]["capabilities"]["prompts"].is_object());
+        let instructions = init["result"]["instructions"].as_str().unwrap_or_default();
+        assert!(instructions.contains("set_audience") && instructions.contains("publish scope"));
+        assert!(!instructions.contains("never publish"));
     }
 
     #[tokio::test]
@@ -3408,6 +3431,30 @@ mod prompts {
         assert!(body.contains("via <token name>"));
         assert!(body.contains("sessionLog") && !body.contains("kind session "));
         assert!(!body.contains("File the page under"));
+    }
+
+    #[tokio::test]
+    async fn prompts_tell_a_publish_token_it_may_publish_and_a_write_token_it_may_not() {
+        let w = McpWorld::new().await;
+        let (writer, publisher) = (w.dm_write().await, w.dm_publish().await);
+        let page = Uuid::now_v7();
+        for name in ["draft_session_recap", "flesh_out_npc", "check_contradictions"] {
+            let arguments = match name {
+                "draft_session_recap" => json!({"notes": "n", "universeId": page}),
+                _ => json!({"pageId": page}),
+            };
+            let (_, write_only) = get(&w, &writer, name, arguments.clone()).await;
+            let body = text(&write_only);
+            assert!(body.contains("cannot show anything to players"), "{name}: {body}");
+            assert!(!body.contains("set_audience"), "{name}: {body}");
+            let (_, publishing) = get(&w, &publisher, name, arguments).await;
+            let body = text(&publishing);
+            assert!(
+                body.contains("set_audience") && body.contains("confirmed"),
+                "{name}: {body}"
+            );
+            assert!(!body.contains("You cannot"), "{name}: {body}");
+        }
     }
 
     #[tokio::test]
@@ -3864,4 +3911,1692 @@ async fn a_write_only_token_leaves_what_players_read_untouched() {
 
 async fn player_text(w: &McpWorld, page: Uuid) -> String {
     w.world.view(page, &w.world.a.cookie).await.unwrap().to_string()
+}
+
+// ---- the publish tools (ADR-148) -------------------------------------------------------------
+
+fn players(names: &[&str]) -> Value {
+    json!({"kind": "players", "players": names})
+}
+
+fn audience_kind(result: &ToolResult, key: &str) -> Value {
+    result.structured.as_ref().unwrap()[key].clone()
+}
+
+#[tokio::test]
+async fn set_audience_shows_and_hides_a_page_and_its_secret_blocks() {
+    let w = McpWorld::new().await;
+    let publish = w.dm_publish().await;
+    let universe = w.world.universe("Faerun", everyone()).await;
+    let page = w
+        .world
+        .page(
+            universe,
+            "Gate",
+            dm_only(),
+            doc(vec![paragraph(OPEN_TEXT), secret(dm_only(), "zqblockzq")]),
+            None,
+        )
+        .await;
+    let revisions_before = revision_list(&w, page).await.len();
+    let shown = w
+        .tool(
+            &publish,
+            "set_audience",
+            json!({"target": "page", "pageId": page, "version": 1, "audience": players(&["Player A"])}),
+        )
+        .await;
+    assert!(!shown.is_error, "{}", shown.text);
+    assert_eq!(audience_kind(&shown, "changed"), true);
+    assert_eq!(audience_kind(&shown, "audience")["players"], json!(["Player A"]));
+    assert_eq!(audience_kind(&shown, "reaches"), "Player A");
+    assert_eq!(audience_kind(&shown, "version"), 2);
+    // Names, never ids.
+    assert!(!shown.text.contains(&w.world.a.id.to_string()));
+    assert!(
+        !shown
+            .structured
+            .as_ref()
+            .unwrap()
+            .to_string()
+            .contains(&w.world.a.id.to_string())
+    );
+    assert!(w.world.view(page, &w.world.a.cookie).await.is_some());
+    assert!(w.world.view(page, &w.world.b.cookie).await.is_none());
+    // A pure audience change leaves no revision.
+    assert_eq!(revision_list(&w, page).await.len(), revisions_before);
+
+    // A stale version is a conflict that names the current one.
+    let stale = w
+        .tool(
+            &publish,
+            "set_audience",
+            json!({"target": "page", "pageId": page, "version": 1, "audience": {"kind": "allPlayers"}}),
+        )
+        .await;
+    assert!(
+        stale.is_error && stale.text.contains("current version 2"),
+        "{}",
+        stale.text
+    );
+
+    // Everyone, then the same again: nothing is written.
+    let all = w
+        .tool(
+            &publish,
+            "set_audience",
+            json!({"target": "page", "pageId": page, "version": 2, "audience": {"kind": "allPlayers"}}),
+        )
+        .await;
+    assert_eq!(audience_kind(&all, "version"), 3);
+    assert!(w.world.view(page, &w.world.b.cookie).await.is_some());
+    let again = w
+        .tool(
+            &publish,
+            "set_audience",
+            json!({"target": "page", "pageId": page, "version": 3, "audience": {"kind": "allPlayers"}}),
+        )
+        .await;
+    assert_eq!(audience_kind(&again, "changed"), false);
+    assert_eq!(audience_kind(&again, "version"), 3);
+
+    // The secret block: still hidden, then shown to A only.
+    assert!(!player_text(&w, page).await.contains("zqblockzq"));
+    let block = dm_page(&w, page).await["dm"]["secretBlocks"][0]["id"]
+        .as_str()
+        .unwrap()
+        .to_owned();
+    let opened = w
+        .tool(
+            &publish,
+            "set_audience",
+            json!({"target": "secretBlock", "pageId": page, "version": 3, "secretBlockId": block,
+                   "audience": players(&["player-a"])}),
+        )
+        .await;
+    assert!(!opened.is_error, "{}", opened.text);
+    assert!(player_text(&w, page).await.contains("zqblockzq"));
+    let b_view = w.world.view(page, &w.world.b.cookie).await.unwrap().to_string();
+    assert!(!b_view.contains("zqblockzq"));
+    // A block of another page is a missing one.
+    let other = w
+        .world
+        .page(universe, "Other", everyone(), doc(vec![paragraph("x")]), None)
+        .await;
+    let foreign = w
+        .tool(
+            &publish,
+            "set_audience",
+            json!({"target": "secretBlock", "pageId": other, "version": 1, "secretBlockId": block,
+                   "audience": {"kind": "allPlayers"}}),
+        )
+        .await;
+    let random = w
+        .tool(
+            &publish,
+            "set_audience",
+            json!({"target": "secretBlock", "pageId": other, "version": 1, "secretBlockId": Uuid::now_v7(),
+                   "audience": {"kind": "allPlayers"}}),
+        )
+        .await;
+    assert!(
+        foreign.is_error && foreign.text == random.text,
+        "{}",
+        foreign.text
+    );
+
+    // Hiding again.
+    let hidden = w
+        .tool(
+            &publish,
+            "set_audience",
+            json!({"target": "page", "pageId": page, "version": 4, "audience": {"kind": "dm"}}),
+        )
+        .await;
+    assert!(!hidden.is_error, "{}", hidden.text);
+    assert!(w.world.view(page, &w.world.a.cookie).await.is_none());
+}
+
+#[tokio::test]
+async fn set_audience_only_names_players_it_can_tell_apart() {
+    let w = McpWorld::new().await;
+    let publish = w.dm_publish().await;
+    // "player-a" is A's username and this player's display name.
+    w.app().invite_player(&w.world.dm, "zqcee", "player-a").await;
+    let universe = w.world.universe("Faerun", everyone()).await;
+    let page = w
+        .world
+        .page(universe, "Gate", dm_only(), doc(vec![paragraph("x")]), None)
+        .await;
+    let call = |audience: Value, version: i64| {
+        let publish = publish.clone();
+        let w = &w;
+        async move {
+            w.tool(
+                &publish,
+                "set_audience",
+                json!({"target": "page", "pageId": page, "version": version, "audience": audience}),
+            )
+            .await
+        }
+    };
+    let unknown = call(players(&["Nobody"]), 1).await;
+    assert!(
+        unknown.is_error && unknown.text.contains("unknown_audience_name"),
+        "{}",
+        unknown.text
+    );
+    let dm_name = call(players(&["DM gamemaster"]), 1).await;
+    assert!(
+        dm_name.is_error && dm_name.text.contains("unknown_audience_name"),
+        "{}",
+        dm_name.text
+    );
+    let ambiguous = call(players(&["player-a"]), 1).await;
+    assert!(
+        ambiguous.is_error && ambiguous.text.contains("ambiguous_audience_name"),
+        "{}",
+        ambiguous.text
+    );
+    let empty = call(players(&[]), 1).await;
+    assert!(empty.is_error, "{}", empty.text);
+    let mixed = call(json!({"kind": "dm", "players": ["Player A"]}), 1).await;
+    assert!(mixed.is_error, "{}", mixed.text);
+    let none = call(json!({"kind": "players"}), 1).await;
+    assert!(none.is_error, "{}", none.text);
+    assert_eq!(w.world.version(page).await, 1);
+    // Case, display names, ids and mixes.
+    let id = w.world.a.id.to_string();
+    let b_name = "PLAYER B";
+    let ok = call(players(&[&id, b_name]), 1).await;
+    assert!(!ok.is_error, "{}", ok.text);
+    assert!(w.world.view(page, &w.world.a.cookie).await.is_some());
+    assert!(w.world.view(page, &w.world.b.cookie).await.is_some());
+    assert_eq!(
+        audience_kind(&ok, "audience")["players"],
+        json!(["Player A", "Player B"])
+    );
+    // A deactivated player is no one to show things to.
+    sqlx::query("UPDATE users SET active = 0 WHERE id = ?")
+        .bind(w.world.b.id)
+        .execute(&w.app().db.writer)
+        .await
+        .unwrap();
+    let inactive = call(players(&["Player B"]), 2).await;
+    assert!(inactive.is_error, "{}", inactive.text);
+}
+
+#[tokio::test]
+async fn set_audience_changes_sections_and_fields_and_says_when_a_container_narrows() {
+    let w = McpWorld::new().await;
+    let publish = w.dm_publish().await;
+    let universe = w.world.universe("Faerun", everyone()).await;
+    let page = w
+        .world
+        .typed_page(
+            universe,
+            "character",
+            "Mira",
+            everyone(),
+            json!({"appearance": {"audience": dm_only(),
+                "physicalCondition": {"value": doc(vec![paragraph("zqfieldzq")])}}}),
+            None,
+        )
+        .await;
+    assert!(!player_text(&w, page).await.contains("zqfieldzq"));
+    // A field shown inside a DM-only section is still hidden, and the reply says why.
+    let field = w
+        .tool(
+            &publish,
+            "set_audience",
+            json!({"target": "field", "pageId": page, "version": w.world.version(page).await,
+                   "group": "appearance", "field": "physicalCondition", "audience": {"kind": "allPlayers"}}),
+        )
+        .await;
+    assert!(!field.is_error, "{}", field.text);
+    assert_eq!(audience_kind(&field, "effectiveAudience")["kind"], "dm");
+    assert_eq!(audience_kind(&field, "narrowedBy"), json!(["section"]));
+    assert!(!player_text(&w, page).await.contains("zqfieldzq"));
+    // Showing the section reveals it.
+    let section = w
+        .tool(
+            &publish,
+            "set_audience",
+            json!({"target": "section", "pageId": page, "version": w.world.version(page).await,
+                   "group": "appearance", "audience": {"kind": "allPlayers"}}),
+        )
+        .await;
+    assert!(!section.is_error, "{}", section.text);
+    assert_eq!(audience_kind(&section, "effectiveAudience")["kind"], "allPlayers");
+    assert!(player_text(&w, page).await.contains("zqfieldzq"));
+    // Hide the field again, then let it follow its section.
+    let hidden = w
+        .tool(
+            &publish,
+            "set_audience",
+            json!({"target": "field", "pageId": page, "version": w.world.version(page).await,
+                   "group": "appearance", "field": "physicalCondition", "audience": {"kind": "dm"}}),
+        )
+        .await;
+    assert!(!hidden.is_error, "{}", hidden.text);
+    assert!(!player_text(&w, page).await.contains("zqfieldzq"));
+    let inherit = w
+        .tool(
+            &publish,
+            "set_audience",
+            json!({"target": "field", "pageId": page, "version": w.world.version(page).await,
+                   "group": "appearance", "field": "physicalCondition", "inherit": true}),
+        )
+        .await;
+    assert!(!inherit.is_error, "{}", inherit.text);
+    assert_eq!(audience_kind(&inherit, "inherits"), true);
+    assert!(player_text(&w, page).await.contains("zqfieldzq"));
+    // The DM group is never shown; unknown keys are named.
+    let version = w.world.version(page).await;
+    for (group, field, expect) in [
+        ("dm", None, "always DM-only"),
+        ("nonsense", None, "unknown_group"),
+        ("appearance", Some("nonsense"), "unknown_field"),
+    ] {
+        let mut args = json!({"target": if field.is_some() { "field" } else { "section" },
+            "pageId": page, "version": version, "group": group, "audience": {"kind": "allPlayers"}});
+        if let Some(field) = field {
+            args["field"] = json!(field);
+        }
+        let refused = w.tool(&publish, "set_audience", args).await;
+        assert!(
+            refused.is_error && refused.text.contains(expect),
+            "{}",
+            refused.text
+        );
+    }
+    assert_eq!(w.world.version(page).await, version);
+    // A secret block inside a field.
+    let with_block = w
+        .world
+        .typed_page(
+            universe,
+            "character",
+            "Tobin",
+            everyone(),
+            json!({"appearance": {"physicalCondition": {"value": doc(vec![paragraph("zqopenfieldzq"), secret(dm_only(), "zqfieldblockzq")])}}}),
+            None,
+        )
+        .await;
+    let block = dm_page(&w, with_block).await["dm"]["secretBlocks"][0]["id"]
+        .as_str()
+        .unwrap()
+        .to_owned();
+    let opened = w
+        .tool(
+            &publish,
+            "set_audience",
+            json!({"target": "secretBlock", "pageId": with_block, "version": w.world.version(with_block).await,
+                   "secretBlockId": block, "audience": players(&["Player A"])}),
+        )
+        .await;
+    assert!(!opened.is_error, "{}", opened.text);
+    assert!(player_text(&w, with_block).await.contains("zqfieldblockzq"));
+    let b = w
+        .world
+        .view(with_block, &w.world.b.cookie)
+        .await
+        .unwrap()
+        .to_string();
+    assert!(!b.contains("zqfieldblockzq"));
+}
+
+#[tokio::test]
+async fn set_audience_says_when_a_closed_condition_keeps_a_section_from_players() {
+    let w = McpWorld::new().await;
+    let publish = w.dm_publish().await;
+    let universe = w.world.universe("Faerun", everyone()).await;
+    // Not a deity: the Divine section is closed to players whatever its audience.
+    let page = w
+        .world
+        .typed_page(
+            universe,
+            "character",
+            "Mira",
+            everyone(),
+            json!({"quickFacts": {"characterType": {"value": {"key": "npc"}}}}),
+            None,
+        )
+        .await;
+    let section = w
+        .tool(
+            &publish,
+            "set_audience",
+            json!({"target": "section", "pageId": page, "version": w.world.version(page).await,
+                   "group": "divine", "audience": {"kind": "allPlayers"}}),
+        )
+        .await;
+    assert!(!section.is_error, "{}", section.text);
+    assert_eq!(audience_kind(&section, "effectiveAudience")["kind"], "dm");
+    assert_eq!(audience_kind(&section, "narrowedBy"), json!(["condition"]));
+    // The same for a field whose own condition is closed.
+    let field = w
+        .tool(
+            &publish,
+            "set_audience",
+            json!({"target": "field", "pageId": page, "version": w.world.version(page).await,
+                   "group": "quickFacts", "field": "playerAccount", "audience": {"kind": "allPlayers"}}),
+        )
+        .await;
+    assert!(!field.is_error, "{}", field.text);
+    assert_eq!(audience_kind(&field, "effectiveAudience")["kind"], "dm");
+    assert_eq!(audience_kind(&field, "narrowedBy"), json!(["condition"]));
+}
+
+#[tokio::test]
+async fn set_audience_blames_the_relation_when_its_own_audience_narrows_a_note() {
+    let w = McpWorld::new().await;
+    let publish = w.dm_publish().await;
+    let universe = w.world.universe("Faerun", everyone()).await;
+    let mira = w
+        .world
+        .typed_page(universe, "character", "Mira", everyone(), json!({}), None)
+        .await;
+    let tobin = w
+        .world
+        .typed_page(universe, "character", "Tobin", everyone(), json!({}), None)
+        .await;
+    let made = w
+        .tool(
+            &publish,
+            "create_relation",
+            json!({"sourcePageId": mira, "targetPageId": tobin, "kind": "friendOf",
+                   "descriptor": "zqrelationzq", "notes": {"reason": "zqnotezq"}}),
+        )
+        .await;
+    let relation = id_of(&made);
+    let note = w
+        .tool(
+            &publish,
+            "set_audience",
+            json!({"target": "relationNote", "relationId": relation, "version": 1, "note": "reason",
+                   "audience": {"kind": "allPlayers"}}),
+        )
+        .await;
+    assert!(!note.is_error, "{}", note.text);
+    assert_eq!(audience_kind(&note, "effectiveAudience")["kind"], "dm");
+    assert_eq!(audience_kind(&note, "narrowedBy"), json!(["relation"]));
+}
+
+#[tokio::test]
+async fn set_audience_changes_relations_and_their_notes_and_never_beyond_the_pages() {
+    let w = McpWorld::new().await;
+    let publish = w.dm_publish().await;
+    let universe = w.world.universe("Faerun", everyone()).await;
+    let mira = w
+        .world
+        .typed_page(universe, "character", "Mira", everyone(), json!({}), None)
+        .await;
+    let tobin = w
+        .world
+        .typed_page(universe, "character", "Tobin", dm_only(), json!({}), None)
+        .await;
+    let made = w
+        .tool(
+            &publish,
+            "create_relation",
+            json!({"sourcePageId": mira, "targetPageId": tobin, "kind": "friendOf",
+                   "descriptor": "zqrelationzq", "notes": {"reason": "zqnotezq", "sharedSecrets": "zqsharedzq"}}),
+        )
+        .await;
+    let relation = id_of(&made);
+    let shown = w
+        .tool(
+            &publish,
+            "set_audience",
+            json!({"target": "relation", "relationId": relation, "version": 1, "audience": {"kind": "allPlayers"}}),
+        )
+        .await;
+    assert!(!shown.is_error, "{}", shown.text);
+    // Tobin's page is DM-only, so nobody sees the relation yet.
+    assert_eq!(audience_kind(&shown, "effectiveAudience")["kind"], "dm");
+    assert_eq!(audience_kind(&shown, "narrowedBy"), json!(["relationEnd"]));
+    assert!(!player_text(&w, mira).await.contains("zqrelationzq"));
+    let page = tobin;
+    let opened = w
+        .tool(
+            &publish,
+            "set_audience",
+            json!({"target": "page", "pageId": page, "version": 1, "audience": {"kind": "allPlayers"}}),
+        )
+        .await;
+    assert!(!opened.is_error, "{}", opened.text);
+    let seen = player_text(&w, mira).await;
+    assert!(seen.contains("zqrelationzq"), "{seen}");
+    // The notes stayed hidden; showing one shows only that one.
+    assert!(!seen.contains("zqnotezq") && !seen.contains("zqsharedzq"));
+    let note = w
+        .tool(
+            &publish,
+            "set_audience",
+            json!({"target": "relationNote", "relationId": relation, "version": 2, "note": "reason",
+                   "audience": {"kind": "allPlayers"}}),
+        )
+        .await;
+    assert!(!note.is_error, "{}", note.text);
+    let seen = player_text(&w, mira).await;
+    assert!(
+        seen.contains("zqnotezq") && !seen.contains("zqsharedzq"),
+        "{seen}"
+    );
+    let unknown = w
+        .tool(
+            &publish,
+            "set_audience",
+            json!({"target": "relationNote", "relationId": relation, "version": 3, "note": "nonsense",
+                   "audience": {"kind": "allPlayers"}}),
+        )
+        .await;
+    assert!(unknown.is_error, "{}", unknown.text);
+    // A trashed page's relation is a missing one.
+    let trash = w.tool(&publish, "trash_page", json!({"pageId": tobin})).await;
+    assert!(!trash.is_error);
+    let gone = w
+        .tool(
+            &publish,
+            "set_audience",
+            json!({"target": "relation", "relationId": relation, "version": 3, "audience": {"kind": "dm"}}),
+        )
+        .await;
+    assert!(
+        gone.is_error && gone.text.starts_with("Not found"),
+        "{}",
+        gone.text
+    );
+}
+
+#[tokio::test]
+async fn set_audience_reveals_map_parts_within_their_containers() {
+    let w = McpWorld::new().await;
+    let publish = w.dm_publish().await;
+    let universe = w.world.universe("Faerun", everyone()).await;
+    let description = doc(vec![paragraph("A valley."), secret(dm_only(), "zqmapblockzq")]);
+    let map = w
+        .world
+        .map_with(json!({"universeId": universe, "title": "Vale", "audience": dm_only(), "description": description}))
+        .await;
+    w.world.map_image(map, 300, 200, 3).await;
+    let group = w
+        .world
+        .map_part(map, "groups", json!({"name": "Secret places"}))
+        .await;
+    let pin = w
+        .world
+        .map_part(
+            map,
+            "pins",
+            json!({"x": 5, "y": 5, "label": "zqpinzq", "groupId": group}),
+        )
+        .await;
+    let pin2 = w
+        .world
+        .map_part(map, "pins", json!({"x": 9, "y": 9, "label": "zqpintwozq"}))
+        .await;
+    let area = w
+        .world
+        .map_part(
+            map,
+            "areas",
+            json!({"shape": {"kind": "circle", "x": 50, "y": 50, "radius": 10}, "label": "zqareazq"}),
+        )
+        .await;
+    let layer = w
+        .world
+        .map_part(map, "layers", json!({"kind": "overlay", "name": "zqlayerzq"}))
+        .await;
+    let seen = |cookie: &str| {
+        let world = &w.world;
+        let cookie = cookie.to_owned();
+        async move {
+            world
+                .map_view(map, &cookie)
+                .await
+                .map_or(String::new(), |view| view.to_string())
+        }
+    };
+    // The map first: nothing else shows until it does.
+    let reveal = |args: Value| {
+        let publish = publish.clone();
+        let w = &w;
+        async move { w.tool(&publish, "set_audience", args).await }
+    };
+    let pins =
+        reveal(json!({"target": "pin", "pinIds": [pin, pin2], "audience": {"kind": "allPlayers"}})).await;
+    assert!(!pins.is_error, "{}", pins.text);
+    assert_eq!(audience_kind(&pins, "effectiveAudience")["kind"], "dm");
+    assert_eq!(audience_kind(&pins, "narrowedBy"), json!(["map", "group"]));
+    assert_eq!(seen(&w.world.a.cookie).await, "");
+    let opened = reveal(json!({"target": "map", "mapId": map, "audience": {"kind": "allPlayers"}})).await;
+    assert!(!opened.is_error, "{}", opened.text);
+    // Parts are counted by what changed: both pins' audiences were already set.
+    assert_eq!(opened.structured.as_ref().unwrap()["effects"]["nowVisible"], 1);
+    let a = seen(&w.world.a.cookie).await;
+    assert!(
+        a.contains("zqpintwozq") && !a.contains("zqpinzq") && !a.contains("zqmapblockzq"),
+        "{a}"
+    );
+    // Showing the group shows the pin inside it.
+    let group_shown =
+        reveal(json!({"target": "pinGroup", "pinGroupId": group, "audience": players(&["Player A"])})).await;
+    assert!(!group_shown.is_error, "{}", group_shown.text);
+    assert!(seen(&w.world.a.cookie).await.contains("zqpinzq"));
+    assert!(!seen(&w.world.b.cookie).await.contains("zqpinzq"));
+    // Areas, layers and the map description's secret block.
+    let area_shown =
+        reveal(json!({"target": "area", "areaIds": [area], "audience": {"kind": "allPlayers"}})).await;
+    assert!(!area_shown.is_error, "{}", area_shown.text);
+    assert!(seen(&w.world.b.cookie).await.contains("zqareazq"));
+    let layer_shown =
+        reveal(json!({"target": "layer", "layerId": layer, "audience": {"kind": "allPlayers"}})).await;
+    assert!(!layer_shown.is_error, "{}", layer_shown.text);
+    assert!(seen(&w.world.b.cookie).await.contains("zqlayerzq"));
+    let block = w.world.map_view(map, &w.world.dm.cookie).await.unwrap()["dm"]["secretBlocks"][0]["id"]
+        .as_str()
+        .unwrap()
+        .to_owned();
+    let block_shown = reveal(
+        json!({"target": "secretBlock", "mapId": map, "secretBlockId": block,
+        "audience": players(&["Player A"])}),
+    )
+    .await;
+    assert!(!block_shown.is_error, "{}", block_shown.text);
+    assert!(seen(&w.world.a.cookie).await.contains("zqmapblockzq"));
+    assert!(!seen(&w.world.b.cookie).await.contains("zqmapblockzq"));
+    // All or none: pins of two maps, and an id that is not a pin, change nothing.
+    let other = w.world.map(universe, "Other", everyone()).await;
+    w.world.map_image(other, 100, 100, 4).await;
+    let foreign = w
+        .world
+        .map_part(other, "pins", json!({"x": 1, "y": 1, "label": "elsewhere"}))
+        .await;
+    let mixed = reveal(json!({"target": "pin", "pinIds": [pin2, foreign], "audience": {"kind": "dm"}})).await;
+    let missing =
+        reveal(json!({"target": "pin", "pinIds": [pin2, Uuid::now_v7()], "audience": {"kind": "dm"}})).await;
+    assert!(
+        mixed.is_error && mixed.text.starts_with("Not found"),
+        "{}",
+        mixed.text
+    );
+    assert_eq!(mixed.text, missing.text);
+    assert!(seen(&w.world.b.cookie).await.contains("zqpintwozq"));
+    // Hiding the map hides everything on it at once.
+    let hidden = reveal(json!({"target": "map", "mapId": map, "audience": {"kind": "dm"}})).await;
+    assert!(!hidden.is_error, "{}", hidden.text);
+    assert_eq!(seen(&w.world.a.cookie).await, "");
+    assert!(
+        hidden.structured.as_ref().unwrap()["effects"]["nowHidden"]
+            .as_i64()
+            .unwrap()
+            >= 3
+    );
+}
+
+#[tokio::test]
+async fn list_still_hidden_lists_what_to_show_with_the_arguments_that_show_it() {
+    let w = McpWorld::new().await;
+    let write = w.dm_write().await;
+    let publish = w.dm_publish().await;
+    let universe = w.world.universe("Faerun", everyone()).await;
+    let page = w
+        .world
+        .typed_page(
+            universe,
+            "character",
+            "Mira",
+            everyone(),
+            json!({"appearance": {"physicalCondition": {"value": doc(vec![paragraph("zqhiddenfieldzq")]), "audience": dm_only()}},
+                   "dm": {"secrets": {"value": doc(vec![paragraph("zqdmgroupzq")])}}}),
+            None,
+        )
+        .await;
+    let listed = w
+        .tool(
+            &write,
+            "list_still_hidden",
+            json!({"pageId": page, "format": "json"}),
+        )
+        .await;
+    assert!(!listed.is_error, "{}", listed.text);
+    let entries = listed.structured.as_ref().unwrap()["entries"]
+        .as_array()
+        .unwrap()
+        .clone();
+    assert_eq!(entries.len(), 1, "{entries:?}");
+    assert_eq!(entries[0]["kind"], "field");
+    // Not the DM group, which can never be shown.
+    assert!(!listed.text.contains("zqdmgroupzq"));
+    // Following the hint shows it.
+    let mut args = entries[0]["setAudience"].clone();
+    args["audience"] = json!({"kind": "allPlayers"});
+    let shown = w.tool(&publish, "set_audience", args).await;
+    assert!(!shown.is_error, "{}", shown.text);
+    assert!(player_text(&w, page).await.contains("zqhiddenfieldzq"));
+    let empty = w.tool(&write, "list_still_hidden", json!({"pageId": page})).await;
+    assert!(empty.text.contains("Nothing is hidden"), "{}", empty.text);
+    // A map's list, the same way.
+    let map = w.world.map(universe, "Vale", dm_only()).await;
+    let on_map = w
+        .tool(
+            &write,
+            "list_still_hidden",
+            json!({"mapId": map, "format": "json"}),
+        )
+        .await;
+    let entries = on_map.structured.as_ref().unwrap()["entries"]
+        .as_array()
+        .unwrap()
+        .clone();
+    assert_eq!(entries[0]["kind"], "map");
+    assert_eq!(entries[0]["setAudience"]["target"], "map");
+    // Exactly one of pageId and mapId; missing and trashed ids look the same.
+    assert!(w.tool(&write, "list_still_hidden", json!({})).await.is_error);
+    assert!(
+        w.tool(&write, "list_still_hidden", json!({"pageId": page, "mapId": map}))
+            .await
+            .is_error
+    );
+    let random = w
+        .tool(&write, "list_still_hidden", json!({"pageId": Uuid::now_v7()}))
+        .await;
+    w.tool(&write, "trash_page", json!({"pageId": page})).await;
+    let trashed = w.tool(&write, "list_still_hidden", json!({"pageId": page})).await;
+    assert!(random.is_error && random.text == trashed.text);
+    // Players' tokens and read tokens never get it.
+    let read = mint_scoped(w.app(), &w.world.dm, "full", &["read"]).await;
+    for token in [&read, &w.a] {
+        let result = call_tool(w.app(), Some(token), "list_still_hidden", json!({"pageId": page})).await;
+        assert!(is_unknown_tool(&result));
+    }
+}
+
+#[tokio::test]
+async fn set_audience_arguments_must_fit_the_target() {
+    let w = McpWorld::new().await;
+    let publish = w.dm_publish().await;
+    let universe = w.world.universe("Faerun", everyone()).await;
+    let page = w
+        .world
+        .page(universe, "Gate", dm_only(), doc(vec![paragraph("x")]), None)
+        .await;
+    let all = json!({"kind": "allPlayers"});
+    for (args, expect) in [
+        (
+            json!({"target": "page", "pageId": page, "audience": all}),
+            "version: required for target page",
+        ),
+        (
+            json!({"target": "page", "pageId": page, "version": 1}),
+            "audience: required (or inherit: true for a section or field)",
+        ),
+        (
+            json!({"target": "page", "pageId": page, "version": 1, "audience": all, "inherit": true}),
+            "Send exactly one of audience or inherit (true).",
+        ),
+        (
+            json!({"target": "page", "pageId": page, "version": 1, "inherit": true}),
+            "inherit: not used by target page",
+        ),
+        (
+            json!({"target": "pin", "pinIds": [Uuid::now_v7()], "pageId": page, "audience": all}),
+            "pageId: not used by target pin",
+        ),
+        (
+            json!({"target": "pin", "pinIds": [], "audience": all}),
+            "pinIds: send between 1 and 100 ids",
+        ),
+        (
+            json!({"target": "map", "mapId": Uuid::now_v7(), "audience": all, "viewAs": w.world.a.id}),
+            "Invalid arguments: unknown field `viewAs`",
+        ),
+        (
+            json!({"target": "nonsense", "audience": all}),
+            "Invalid arguments: unknown variant `nonsense`",
+        ),
+        (
+            json!({"target": "secretBlock", "secretBlockId": Uuid::now_v7(), "audience": all}),
+            "Send pageId (with version) or mapId, not both, for a secret block.",
+        ),
+    ] {
+        let result = w.tool(&publish, "set_audience", args.clone()).await;
+        assert!(
+            result.is_error && result.text.contains(expect),
+            "{args}: {}",
+            result.text
+        );
+    }
+    let foreign = w
+        .tool(
+            &publish,
+            "set_audience",
+            json!({"target": "pin", "pinIds": [Uuid::now_v7()], "pageId": page, "audience": all}),
+        )
+        .await;
+    assert!(
+        foreign.text.contains("pageId: not used by target pin"),
+        "{}",
+        foreign.text
+    );
+    // Hidden and missing ids answer alike.
+    let random = w
+        .tool(
+            &publish,
+            "set_audience",
+            json!({"target": "page", "pageId": Uuid::now_v7(), "version": 1, "audience": all}),
+        )
+        .await;
+    let other = w
+        .world
+        .typed_page(universe, "character", "Other", dm_only(), json!({}), None)
+        .await;
+    let first = w
+        .world
+        .typed_page(universe, "character", "First", dm_only(), json!({}), None)
+        .await;
+    let relation_id = w
+        .world
+        .relation(json!({"sourcePageId": first, "targetPageId": other, "kind": "friendOf"}))
+        .await;
+    let wrong_kind = w
+        .tool(
+            &publish,
+            "set_audience",
+            json!({"target": "page", "pageId": relation_id, "version": 1, "audience": all}),
+        )
+        .await;
+    assert!(random.is_error && random.text.starts_with("Not found"));
+    assert_eq!(random.text, wrong_kind.text);
+}
+
+// ---- the map tools (ADR-148) -----------------------------------------------------------------
+
+/// A visible map with an image, a visible group, a DM-only group, a floor and an overlay.
+struct MapFixture {
+    universe: Uuid,
+    map: Uuid,
+    open_group: Uuid,
+    dm_group: Uuid,
+    floor: Uuid,
+    overlay: Uuid,
+    page: Uuid,
+}
+
+async fn map_fixture(w: &McpWorld) -> MapFixture {
+    let universe = w.world.universe("Faerun", everyone()).await;
+    let map = w.world.map(universe, "Vale", everyone()).await;
+    w.world.map_image(map, 300, 200, 3).await;
+    let open_group = w
+        .world
+        .map_part(
+            map,
+            "groups",
+            json!({"name": "Open places", "audience": everyone()}),
+        )
+        .await;
+    let dm_group = w
+        .world
+        .map_part(map, "groups", json!({"name": "Secret places"}))
+        .await;
+    let floor = w
+        .world
+        .map_part(map, "layers", json!({"kind": "floor", "name": "Cellar"}))
+        .await;
+    let overlay = w
+        .world
+        .map_part(map, "layers", json!({"kind": "overlay", "name": "Roads"}))
+        .await;
+    let page = w
+        .world
+        .page(universe, "Tower", everyone(), doc(vec![paragraph("x")]), None)
+        .await;
+    MapFixture {
+        universe,
+        map,
+        open_group,
+        dm_group,
+        floor,
+        overlay,
+        page,
+    }
+}
+
+async fn map_part_json(w: &McpWorld, map: Uuid, key: &str, id: Uuid, cookie: &str) -> Value {
+    let view = w.world.map_view(map, cookie).await.expect("the map is visible");
+    view[key]
+        .as_array()
+        .unwrap()
+        .iter()
+        .find(|part| part["id"] == json!(id))
+        .cloned()
+        .unwrap_or(Value::Null)
+}
+
+#[tokio::test]
+async fn map_tools_add_dm_only_pins_and_areas_with_lore_markdown() {
+    let w = McpWorld::new().await;
+    let write = w.dm_write().await;
+    let f = map_fixture(&w).await;
+    let before_a = w.world.map_view(f.map, &w.world.a.cookie).await.unwrap();
+    let pin = w
+        .tool(
+            &write,
+            "create_pin",
+            json!({
+                "mapId": f.map, "x": 10, "y": 20, "label": "  zqagentpinzq ", "icon": "castle", "color": "wax",
+                "description": format!("Watch the **gate** and [[Tower|page:{}]] and [docs](https://example.com).", f.page),
+                "link": {"page": f.page}, "groupId": f.open_group, "floorId": f.floor
+            }),
+        )
+        .await;
+    assert!(!pin.is_error, "{}", pin.text);
+    let pin_id = id_of(&pin);
+    assert!(
+        pin.text.contains("zqagentpinzq") && pin.text.contains("Audience set: dm"),
+        "{}",
+        pin.text
+    );
+    assert_eq!(pin.structured.as_ref().unwrap()["label"], "zqagentpinzq");
+    let area = w
+        .tool(
+            &write,
+            "create_area",
+            json!({
+                "mapId": f.map, "label": "zqagentareazq", "color": "moss",
+                "shape": {"kind": "polygon", "points": [{"x": 1, "y": 1}, {"x": 50, "y": 1}, {"x": 20, "y": 40}]},
+                "description": "A *marsh*.", "groupId": f.dm_group
+            }),
+        )
+        .await;
+    assert!(!area.is_error, "{}", area.text);
+    let area_id = id_of(&area);
+    for shape in [
+        json!({"kind": "rectangle", "x": 5, "y": 5, "width": 20, "height": 10}),
+        json!({"kind": "circle", "x": 100, "y": 100, "radius": 15}),
+    ] {
+        let more = w
+            .tool(
+                &write,
+                "create_area",
+                json!({"mapId": f.map, "label": "shape", "shape": shape}),
+            )
+            .await;
+        assert!(!more.is_error, "{}", more.text);
+    }
+    // Players see exactly what they saw before; the DM sees DM-only parts.
+    for cookie in [&w.world.a.cookie, &w.world.b.cookie] {
+        let view = w.world.map_view(f.map, cookie).await.unwrap();
+        let text = view.to_string();
+        assert!(!text.contains("zqagent") && !text.contains("shape"), "{text}");
+    }
+    assert_eq!(
+        w.world.map_view(f.map, &w.world.a.cookie).await.unwrap(),
+        before_a
+    );
+    let dm_pin = map_part_json(&w, f.map, "pins", pin_id, &w.world.dm.cookie).await;
+    assert_eq!(dm_pin["dm"]["audience"]["kind"], "dm");
+    assert_eq!(dm_pin["icon"], "castle");
+    assert_eq!(dm_pin["linkPage"]["id"], json!(f.page));
+    assert_eq!(dm_pin["floorId"], json!(f.floor));
+    let dm_area = map_part_json(&w, f.map, "areas", area_id, &w.world.dm.cookie).await;
+    assert_eq!(dm_area["dm"]["audience"]["kind"], "dm");
+    // The description is stored as a document with the mention and the link.
+    let stored = dm_pin["description"].to_string();
+    assert!(stored.contains("zq") || stored.contains("Tower"), "{stored}");
+    assert!(
+        stored.contains("https://example.com") && stored.contains("bold"),
+        "{stored}"
+    );
+    // get_map now prints the ids the tools take, for the DM only.
+    let read = w.tool(&w.dm, "get_map", json!({"mapId": f.map})).await;
+    for id in [pin_id, area_id, f.open_group, f.dm_group, f.floor, f.overlay] {
+        assert!(read.text.contains(&id.to_string()), "{id}: {}", read.text);
+    }
+    let player_read = w.tool(&w.a, "get_map", json!({"mapId": f.map})).await;
+    assert!(
+        !player_read.text.contains(&f.open_group.to_string()),
+        "{}",
+        player_read.text
+    );
+    // Every icon and colour is accepted.
+    for icon in loreforge_domain::maps::PinIcon::ALL {
+        let made = w
+            .tool(
+                &write,
+                "create_pin",
+                json!({"mapId": f.map, "x": 1, "y": 1, "label": "i", "icon": icon.key()}),
+            )
+            .await;
+        assert!(!made.is_error, "{}: {}", icon.key(), made.text);
+    }
+    for color in loreforge_domain::maps::PinColor::ALL {
+        let made = w
+            .tool(
+                &write,
+                "create_pin",
+                json!({"mapId": f.map, "x": 1, "y": 1, "label": "c", "color": color.key()}),
+            )
+            .await;
+        assert!(!made.is_error, "{}: {}", color.key(), made.text);
+    }
+}
+
+#[tokio::test]
+async fn map_tool_arguments_are_checked_like_the_rest_api_checks_them() {
+    let w = McpWorld::new().await;
+    let write = w.dm_write().await;
+    let f = map_fixture(&w).await;
+    let bare = w.world.map(f.universe, "Bare", everyone()).await;
+    let other = w.world.map(f.universe, "Other", everyone()).await;
+    w.world.map_image(other, 50, 50, 5).await;
+    let foreign_group = w
+        .world
+        .map_part(other, "groups", json!({"name": "Elsewhere"}))
+        .await;
+    let base = json!({"mapId": f.map, "x": 10, "y": 10, "label": "p"});
+    let with = |extra: Value| {
+        let mut args = base.clone();
+        for (key, value) in extra.as_object().unwrap() {
+            args[key] = value.clone();
+        }
+        args
+    };
+    let cases = [
+        (with(json!({"description": "## Heading"})), "description"),
+        (
+            with(json!({"description": ":::secret{audience=\"dm\"}\nx\n:::"})),
+            "description",
+        ),
+        (with(json!({"description": "- a list"})), "description"),
+        (with(json!({"x": 9999})), "invalid_position"),
+        (with(json!({"label": "  "})), "invalid_pin_label"),
+        (with(json!({"floorId": f.overlay})), "invalid_floor"),
+        (with(json!({"groupId": foreign_group})), "invalid_group"),
+        (with(json!({"link": {"page": Uuid::now_v7()}})), "invalid_link"),
+        (with(json!({"link": {"map": f.map}})), "invalid_link"),
+        (with(json!({"icon": "nope"})), "Invalid arguments"),
+        (
+            with(json!({"audience": {"kind": "allPlayers"}})),
+            "Invalid arguments",
+        ),
+        (with(json!({"viewAs": Uuid::now_v7()})), "Invalid arguments"),
+        (with(json!({"mapId": bare})), "map_has_no_image"),
+    ];
+    for (args, expect) in cases {
+        let result = w.tool(&write, "create_pin", args.clone()).await;
+        assert!(
+            result.is_error && result.text.contains(expect),
+            "{args}: {}",
+            result.text
+        );
+    }
+    let bad_shape = w
+        .tool(
+            &write,
+            "create_area",
+            json!({"mapId": f.map, "label": "a", "shape": {"kind": "polygon", "points": [{"x": 1, "y": 1}, {"x": 2, "y": 2}]}}),
+        )
+        .await;
+    assert!(
+        bad_shape.is_error && bad_shape.text.contains("invalid_shape"),
+        "{}",
+        bad_shape.text
+    );
+    let off_image = w
+        .tool(
+            &write,
+            "create_area",
+            json!({"mapId": f.map, "label": "a", "shape": {"kind": "circle", "x": 290, "y": 190, "radius": 50}}),
+        )
+        .await;
+    assert!(off_image.is_error, "{}", off_image.text);
+    // Hidden and missing ids answer alike; nothing to change is an error.
+    let random = w
+        .tool(&write, "create_pin", with(json!({"mapId": Uuid::now_v7()})))
+        .await;
+    let missing_pin = w
+        .tool(&write, "update_pin", json!({"pinId": Uuid::now_v7(), "x": 1}))
+        .await;
+    let missing_area = w
+        .tool(
+            &write,
+            "update_area",
+            json!({"areaId": Uuid::now_v7(), "label": "z"}),
+        )
+        .await;
+    assert!(
+        random.is_error && random.text.starts_with("Not found"),
+        "{}",
+        random.text
+    );
+    assert_eq!(random.text, missing_pin.text);
+    assert_eq!(random.text, missing_area.text);
+    let pin = id_of(&w.tool(&write, "create_pin", base.clone()).await);
+    let empty = w.tool(&write, "update_pin", json!({"pinId": pin})).await;
+    assert!(
+        empty.is_error && empty.text.contains("at least one"),
+        "{}",
+        empty.text
+    );
+    // No map tool for read tokens, players or without the write scope.
+    for token in [&w.a, &w.dm] {
+        let result = call_tool(w.app(), Some(token), "create_pin", base.clone()).await;
+        assert!(is_unknown_tool(&result), "{result:?}");
+    }
+    // Nothing the failed calls did reached the map.
+    let dm = w.world.map_view(f.map, &w.world.dm.cookie).await.unwrap();
+    assert_eq!(dm["pins"].as_array().unwrap().len(), 1, "{dm}");
+    assert!(dm["areas"].as_array().is_none_or(Vec::is_empty), "{dm}");
+}
+
+#[tokio::test]
+async fn map_updates_keep_the_rest_clear_with_null_and_match_the_rest_api() {
+    let w = McpWorld::new().await;
+    let write = w.dm_write().await;
+    let f = map_fixture(&w).await;
+    let args = json!({
+        "mapId": f.map, "x": 10, "y": 20, "label": "Gate", "icon": "castle", "color": "wax",
+        "description": "Old *text*.", "link": {"page": f.page}, "groupId": f.dm_group
+    });
+    let pin = id_of(&w.tool(&write, "create_pin", args).await);
+    let moved = w
+        .tool(
+            &write,
+            "update_pin",
+            json!({"pinId": pin, "x": 30, "label": "New gate"}),
+        )
+        .await;
+    assert!(!moved.is_error, "{}", moved.text);
+    let now = map_part_json(&w, f.map, "pins", pin, &w.world.dm.cookie).await;
+    assert_eq!(
+        (now["x"].clone(), now["y"].clone(), now["label"].clone()),
+        (json!(30.0), json!(20.0), json!("New gate"))
+    );
+    assert_eq!(now["icon"], "castle");
+    assert_eq!(now["groupId"], json!(f.dm_group));
+    assert!(now["description"].is_object() && now["linkPage"].is_object());
+    let cleared = w
+        .tool(
+            &write,
+            "update_pin",
+            json!({"pinId": pin, "icon": null, "color": null, "description": null, "link": null, "groupId": null, "floorId": null}),
+        )
+        .await;
+    assert!(!cleared.is_error, "{}", cleared.text);
+    let now = map_part_json(&w, f.map, "pins", pin, &w.world.dm.cookie).await;
+    for key in ["icon", "color", "description", "linkPage", "groupId", "floorId"] {
+        assert!(now.get(key).is_none(), "{key}: {now}");
+    }
+    let bad = w.tool(&write, "update_pin", json!({"pinId": pin, "x": -4})).await;
+    assert!(bad.is_error && bad.text.contains("invalid_position"));
+    // The same input through REST makes the same part.
+    let rest = w
+        .world
+        .map_part(
+            f.map,
+            "pins",
+            json!({"x": 10, "y": 20, "label": "Gate", "icon": "castle", "color": "wax",
+                   "link": {"page": f.page}, "groupId": f.dm_group,
+                   "description": {"type": "doc", "content": [{"type": "paragraph", "content": [{"type": "text", "text": "Plain."}]}]}}),
+        )
+        .await;
+    let tool = id_of(
+        &w.tool(
+            &write,
+            "create_pin",
+            json!({"mapId": f.map, "x": 10, "y": 20, "label": "Gate", "icon": "castle", "color": "wax",
+                   "link": {"page": f.page}, "groupId": f.dm_group, "description": "Plain."}),
+        )
+        .await,
+    );
+    let mut rest_json = map_part_json(&w, f.map, "pins", rest, &w.world.dm.cookie).await;
+    let mut tool_json = map_part_json(&w, f.map, "pins", tool, &w.world.dm.cookie).await;
+    rest_json["id"] = Value::Null;
+    tool_json["id"] = Value::Null;
+    assert_eq!(rest_json, tool_json);
+    // Areas: replace the shape and clear the description.
+    let area = id_of(
+        &w.tool(
+            &write,
+            "create_area",
+            json!({"mapId": f.map, "label": "Marsh", "shape": {"kind": "circle", "x": 50, "y": 50, "radius": 10}, "description": "Wet."}),
+        )
+        .await,
+    );
+    let changed = w
+        .tool(
+            &write,
+            "update_area",
+            json!({"areaId": area, "shape": {"kind": "rectangle", "x": 1, "y": 1, "width": 9, "height": 9}, "description": null, "color": "moss"}),
+        )
+        .await;
+    assert!(!changed.is_error, "{}", changed.text);
+    let now = map_part_json(&w, f.map, "areas", area, &w.world.dm.cookie).await;
+    assert_eq!(now["shape"]["kind"], "rectangle");
+    assert!(now.get("description").is_none());
+    assert_eq!(now["color"], "moss");
+}
+
+#[tokio::test]
+async fn a_write_only_token_leaves_what_players_see_on_a_map_alone() {
+    let w = McpWorld::new().await;
+    let write = w.dm_write().await;
+    let publish = w.dm_publish().await;
+    let f = map_fixture(&w).await;
+    let dm = &w.world.dm.cookie;
+    // A pin and an area players can see, one revealed but held back by the DM-only group, and one
+    // DM-only pin in the open group.
+    let patch = |uri: String, body: Value| {
+        let w = &w;
+        async move {
+            let response = w
+                .app()
+                .call(Method::PATCH, &uri, Some(&w.world.dm.cookie), Some(body))
+                .await;
+            assert!(response.status().is_success(), "{uri}");
+        }
+    };
+    let visible = w
+        .world
+        .map_part(
+            f.map,
+            "pins",
+            json!({"x": 5, "y": 5, "label": "zqseenpinzq", "audience": everyone()}),
+        )
+        .await;
+    let held = w
+        .world
+        .map_part(
+            f.map,
+            "pins",
+            json!({"x": 6, "y": 6, "label": "zqheldpinzq", "audience": everyone(), "groupId": f.dm_group}),
+        )
+        .await;
+    let hidden = w
+        .world
+        .map_part(
+            f.map,
+            "pins",
+            json!({"x": 7, "y": 7, "label": "zqdmpinzq", "groupId": f.open_group}),
+        )
+        .await;
+    let seen_area = w
+        .world
+        .map_part(
+            f.map,
+            "areas",
+            json!({"shape": {"kind": "circle", "x": 50, "y": 50, "radius": 10}, "label": "zqseenareazq", "audience": everyone()}),
+        )
+        .await;
+    let _ = (&patch, dm);
+    let seen_before = w.world.map_view(f.map, &w.world.a.cookie).await.unwrap();
+
+    // Changing a part players see, in any way, is refused; so is showing one by moving it.
+    for (tool, args) in [
+        ("update_pin", json!({"pinId": visible, "label": "renamed"})),
+        ("update_pin", json!({"pinId": visible, "x": 40})),
+        ("update_pin", json!({"pinId": visible, "description": "text"})),
+        ("update_pin", json!({"pinId": visible, "groupId": f.dm_group})),
+        ("update_pin", json!({"pinId": held, "groupId": f.open_group})),
+        ("update_pin", json!({"pinId": held, "groupId": null})),
+        ("update_area", json!({"areaId": seen_area, "label": "renamed"})),
+        (
+            "update_area",
+            json!({"areaId": seen_area, "shape": {"kind": "circle", "x": 60, "y": 60, "radius": 5}}),
+        ),
+    ] {
+        let refused = w.tool(&write, tool, args.clone()).await;
+        assert!(
+            refused.is_error && refused.text.contains("publish scope"),
+            "{tool} {args}: {}",
+            refused.text
+        );
+    }
+    assert_eq!(
+        w.world.map_view(f.map, &w.world.a.cookie).await.unwrap(),
+        seen_before
+    );
+    // A DM-only pin is the agent's to edit, also into another DM-only place; a held-back one can
+    // still be edited while it stays held back.
+    for (tool, args) in [
+        ("update_pin", json!({"pinId": hidden, "label": "renamed", "x": 8})),
+        ("update_pin", json!({"pinId": hidden, "groupId": f.dm_group})),
+        ("update_pin", json!({"pinId": held, "label": "held, renamed"})),
+        (
+            "update_pin",
+            json!({"pinId": held, "groupId": f.dm_group, "floorId": f.floor}),
+        ),
+    ] {
+        let done = w.tool(&write, tool, args.clone()).await;
+        assert!(!done.is_error, "{tool} {args}: {}", done.text);
+    }
+    // A DM-only pin stays hidden in a visible group, so that is fine too.
+    let moved = w
+        .tool(
+            &write,
+            "update_pin",
+            json!({"pinId": hidden, "groupId": f.open_group}),
+        )
+        .await;
+    assert!(!moved.is_error, "{}", moved.text);
+    // New parts are DM-only wherever they are put.
+    let created = w
+        .tool(
+            &write,
+            "create_pin",
+            json!({"mapId": f.map, "x": 3, "y": 3, "label": "zqnewpinzq", "groupId": f.open_group}),
+        )
+        .await;
+    assert!(!created.is_error, "{}", created.text);
+    let a_text = w
+        .world
+        .map_view(f.map, &w.world.a.cookie)
+        .await
+        .unwrap()
+        .to_string();
+    assert!(
+        !a_text.contains("zqnewpinzq") && !a_text.contains("zqdmpinzq") && !a_text.contains("renamed"),
+        "{a_text}"
+    );
+    // With the publish scope the same edit goes through.
+    let allowed = w
+        .tool(
+            &publish,
+            "update_pin",
+            json!({"pinId": visible, "label": "renamed"}),
+        )
+        .await;
+    assert!(!allowed.is_error, "{}", allowed.text);
+    let a_text = w
+        .world
+        .map_view(f.map, &w.world.a.cookie)
+        .await
+        .unwrap()
+        .to_string();
+    assert!(
+        a_text.contains("renamed") && !a_text.contains("zqseenpinzq"),
+        "{a_text}"
+    );
+}
+
+#[tokio::test]
+async fn a_write_only_token_cannot_reveal_a_part_by_moving_it_out_of_a_dm_only_group_or_floor() {
+    let w = McpWorld::new().await;
+    let write = w.dm_write().await;
+    let publish = w.dm_publish().await;
+    let f = map_fixture(&w).await;
+    let open_floor = w
+        .world
+        .map_part(
+            f.map,
+            "layers",
+            json!({"kind": "floor", "name": "Attic", "audience": everyone()}),
+        )
+        .await;
+    let circle = json!({"kind": "circle", "x": 50, "y": 50, "radius": 10});
+    let area =
+        |label: &str| json!({"shape": circle, "label": label, "audience": everyone(), "groupId": f.dm_group});
+    let area_out = w.world.map_part(f.map, "areas", area("zqareaoutzq")).await;
+    let area_in = w.world.map_part(f.map, "areas", area("zqareainzq")).await;
+    let area_pub = w.world.map_part(f.map, "areas", area("zqareapubzq")).await;
+    let pin =
+        |label: &str| json!({"x": 5, "y": 5, "label": label, "audience": everyone(), "floorId": f.floor});
+    let pin_null = w.world.map_part(f.map, "pins", pin("zqpinnullzq")).await;
+    let pin_other = w.world.map_part(f.map, "pins", pin("zqpinotherzq")).await;
+    let pin_pub = w.world.map_part(f.map, "pins", pin("zqpinpubzq")).await;
+    let players_see = |label: &'static str| {
+        let w = &w;
+        let map = f.map;
+        async move {
+            w.world
+                .map_view(map, &w.world.a.cookie)
+                .await
+                .unwrap()
+                .to_string()
+                .contains(label)
+        }
+    };
+    for label in ["zqareaoutzq", "zqareainzq", "zqpinnullzq", "zqpinotherzq"] {
+        assert!(!players_see(label).await, "{label}");
+    }
+    let seen_before = w.world.map_view(f.map, &w.world.a.cookie).await.unwrap();
+    let dm = &w.world.dm.cookie;
+    // Moving a part out of the DM-only group or floor that held it back would show it.
+    for (tool, args) in [
+        ("update_area", json!({"areaId": area_out, "groupId": null})),
+        ("update_area", json!({"areaId": area_in, "groupId": f.open_group})),
+        ("update_pin", json!({"pinId": pin_null, "floorId": null})),
+        ("update_pin", json!({"pinId": pin_other, "floorId": open_floor})),
+    ] {
+        let refused = w.tool(&write, tool, args.clone()).await;
+        assert!(
+            refused.is_error && refused.text.contains("publish scope"),
+            "{tool} {args}: {}",
+            refused.text
+        );
+    }
+    // Nothing moved: not for the DM, not for the players.
+    let stored = |key: &'static str, id: Uuid| {
+        let w = &w;
+        let map = f.map;
+        async move { map_part_json(w, map, key, id, &w.world.dm.cookie).await }
+    };
+    assert_eq!(stored("areas", area_out).await["groupId"], json!(f.dm_group));
+    assert_eq!(stored("areas", area_in).await["groupId"], json!(f.dm_group));
+    assert_eq!(stored("pins", pin_null).await["floorId"], json!(f.floor));
+    assert_eq!(stored("pins", pin_other).await["floorId"], json!(f.floor));
+    assert_eq!(
+        w.world.map_view(f.map, &w.world.a.cookie).await.unwrap(),
+        seen_before
+    );
+    let _ = dm;
+    // Staying held back is fine, and so is a label change on a part that stays hidden.
+    for (tool, args) in [
+        (
+            "update_area",
+            json!({"areaId": area_out, "label": "zqareaoutzq renamed"}),
+        ),
+        (
+            "update_pin",
+            json!({"pinId": pin_null, "floorId": f.floor, "x": 9}),
+        ),
+    ] {
+        let done = w.tool(&write, tool, args.clone()).await;
+        assert!(!done.is_error, "{tool} {args}: {}", done.text);
+    }
+    // With the publish scope the same moves show the parts.
+    let freed = w
+        .tool(
+            &publish,
+            "update_area",
+            json!({"areaId": area_pub, "groupId": null}),
+        )
+        .await;
+    assert!(!freed.is_error, "{}", freed.text);
+    assert!(players_see("zqareapubzq").await);
+    let freed = w
+        .tool(
+            &publish,
+            "update_pin",
+            json!({"pinId": pin_pub, "floorId": open_floor}),
+        )
+        .await;
+    assert!(!freed.is_error, "{}", freed.text);
+    assert!(players_see("zqpinpubzq").await);
+    let freed = w
+        .tool(
+            &publish,
+            "update_pin",
+            json!({"pinId": pin_other, "floorId": null}),
+        )
+        .await;
+    assert!(!freed.is_error, "{}", freed.text);
+    assert!(players_see("zqpinotherzq").await);
+}
+
+#[tokio::test]
+async fn a_write_only_token_may_edit_parts_players_cannot_see_before_or_after_on_a_hidden_map_or_universe() {
+    let w = McpWorld::new().await;
+    let write = w.dm_write().await;
+    let f = map_fixture(&w).await;
+    let hidden_universe = w.world.universe("Underdark", dm_only()).await;
+    let hidden_maps = [
+        (
+            "DM-only map",
+            w.world.map(f.universe, "Secret vale", dm_only()).await,
+        ),
+        (
+            "DM-only universe",
+            w.world.map(hidden_universe, "Deep vale", everyone()).await,
+        ),
+    ];
+    for (what, map) in hidden_maps {
+        w.world.map_image(map, 300, 200, 7).await;
+        let group = w
+            .world
+            .map_part(map, "groups", json!({"name": "Places", "audience": everyone()}))
+            .await;
+        let floor = w
+            .world
+            .map_part(
+                map,
+                "layers",
+                json!({"kind": "floor", "name": "Cellar", "audience": everyone()}),
+            )
+            .await;
+        let pin = w
+            .world
+            .map_part(
+                map,
+                "pins",
+                json!({"x": 5, "y": 5, "label": "zqdeeppinzq", "audience": everyone(), "floorId": floor}),
+            )
+            .await;
+        let area = w
+            .world
+            .map_part(
+                map,
+                "areas",
+                json!({"shape": {"kind": "circle", "x": 50, "y": 50, "radius": 10}, "label": "zqdeepareazq",
+                       "audience": everyone(), "groupId": group}),
+            )
+            .await;
+        assert!(w.world.map_view(map, &w.world.a.cookie).await.is_none(), "{what}");
+        for (tool, args) in [
+            ("update_pin", json!({"pinId": pin, "label": "renamed", "x": 8})),
+            (
+                "update_pin",
+                json!({"pinId": pin, "floorId": null, "groupId": group}),
+            ),
+            ("update_area", json!({"areaId": area, "label": "renamed"})),
+            ("update_area", json!({"areaId": area, "groupId": null})),
+        ] {
+            let done = w.tool(&write, tool, args.clone()).await;
+            assert!(!done.is_error, "{what}: {tool} {args}: {}", done.text);
+        }
+        let now = map_part_json(&w, map, "pins", pin, &w.world.dm.cookie).await;
+        assert_eq!(now["label"], "renamed", "{what}");
+        assert!(now.get("floorId").is_none(), "{what}: {now}");
+        assert!(w.world.map_view(map, &w.world.a.cookie).await.is_none(), "{what}");
+    }
+}
+
+#[tokio::test]
+async fn list_still_hidden_hints_retarget_set_audience_for_every_kind_of_row() {
+    let w = McpWorld::new().await;
+    let write = w.dm_write().await;
+    let publish = w.dm_publish().await;
+    let universe = w.world.universe("Faerun", everyone()).await;
+    let mira = w
+        .world
+        .typed_page(universe, "character", "Mira", everyone(), json!({}), None)
+        .await;
+    let tobin = w
+        .world
+        .typed_page(universe, "character", "Tobin", everyone(), json!({}), None)
+        .await;
+    let page = w
+        .world
+        .page(
+            universe,
+            "Gate",
+            everyone(),
+            doc(vec![paragraph(OPEN_TEXT), secret(dm_only(), "zqbodyblockzq")]),
+            None,
+        )
+        .await;
+    let made = w
+        .tool(
+            &publish,
+            "create_relation",
+            json!({"sourcePageId": mira, "targetPageId": tobin, "kind": "friendOf",
+                   "descriptor": "zqrelationzq", "notes": {"reason": "zqnotezq"}}),
+        )
+        .await;
+    assert!(!made.is_error, "{}", made.text);
+    let f = map_fixture(&w).await;
+    let pin = w
+        .world
+        .map_part(f.map, "pins", json!({"x": 5, "y": 5, "label": "zqhintpinzq"}))
+        .await;
+    // Every row, listed afresh each time, is shown with the arguments it carries and then gone.
+    // A row is told apart by kind, id and (for a note) which note.
+    async fn rows(w: &McpWorld, write: &str, args: Value) -> Vec<Value> {
+        let mut args = args;
+        args["format"] = json!("json");
+        let listed = w.tool(write, "list_still_hidden", args).await;
+        assert!(!listed.is_error, "{}", listed.text);
+        listed.structured.as_ref().unwrap()["entries"]
+            .as_array()
+            .unwrap()
+            .clone()
+    }
+    fn key(row: &Value) -> (String, String, String) {
+        (
+            row["kind"].as_str().unwrap().to_owned(),
+            row["id"].as_str().unwrap().to_owned(),
+            row["setAudience"]["note"].as_str().unwrap_or_default().to_owned(),
+        )
+    }
+    let cases = [
+        ("secretBlock", json!({"pageId": page})),
+        ("relation", json!({"pageId": mira})),
+        ("relationNote", json!({"pageId": mira})),
+        ("pin", json!({"mapId": f.map})),
+        ("layer", json!({"mapId": f.map})),
+    ];
+    for (kind, list_args) in cases {
+        let before = rows(&w, &write, list_args.clone()).await;
+        let row = before
+            .iter()
+            .find(|row| row["kind"] == kind)
+            .unwrap_or_else(|| panic!("no {kind} row in {before:?}"))
+            .clone();
+        if kind == "pin" {
+            assert_eq!(row["id"], json!(pin));
+        }
+        let mut args = row["setAudience"].clone();
+        args["audience"] = json!({"kind": "allPlayers"});
+        let shown = w.tool(&publish, "set_audience", args.clone()).await;
+        assert!(!shown.is_error, "{kind} {args}: {}", shown.text);
+        assert_eq!(shown.structured.as_ref().unwrap()["changed"], true, "{kind}");
+        let after = rows(&w, &write, list_args).await;
+        assert!(
+            !after.iter().any(|candidate| key(candidate) == key(&row)),
+            "{kind} is still listed: {after:?}"
+        );
+    }
+    // What the rows opened is now what players read.
+    let gate = player_text(&w, page).await;
+    assert!(gate.contains("zqbodyblockzq"), "{gate}");
+    let seen = player_text(&w, mira).await;
+    assert!(
+        seen.contains("zqrelationzq") && seen.contains("zqnotezq"),
+        "{seen}"
+    );
+    let map = w
+        .world
+        .map_view(f.map, &w.world.a.cookie)
+        .await
+        .unwrap()
+        .to_string();
+    assert!(map.contains("zqhintpinzq") && map.contains("Cellar"), "{map}");
+}
+
+#[tokio::test]
+async fn narrowed_by_names_the_universe_page_field_and_floor_that_cut_a_change() {
+    let w = McpWorld::new().await;
+    let publish = w.dm_publish().await;
+    let all = json!({"kind": "allPlayers"});
+    // Universe: a page shown inside a DM-only universe.
+    let hidden_universe = w.world.universe("Underdark", dm_only()).await;
+    let page = w
+        .world
+        .page(
+            hidden_universe,
+            "Gate",
+            dm_only(),
+            doc(vec![paragraph("x")]),
+            None,
+        )
+        .await;
+    let shown = w
+        .tool(
+            &publish,
+            "set_audience",
+            json!({"target": "page", "pageId": page, "version": 1, "audience": all}),
+        )
+        .await;
+    assert!(!shown.is_error, "{}", shown.text);
+    assert_eq!(audience_kind(&shown, "narrowedBy"), json!(["universe"]));
+    // Page: a section of a DM-only page.
+    let universe = w.world.universe("Faerun", everyone()).await;
+    let dm_page = w
+        .world
+        .typed_page(
+            universe,
+            "character",
+            "Mira",
+            dm_only(),
+            json!({"appearance": {"physicalCondition": {"value": doc(vec![paragraph("x")])}}}),
+            None,
+        )
+        .await;
+    let section = w
+        .tool(
+            &publish,
+            "set_audience",
+            json!({"target": "field", "pageId": dm_page, "version": w.world.version(dm_page).await,
+                   "group": "appearance", "field": "physicalCondition", "audience": all}),
+        )
+        .await;
+    assert!(!section.is_error, "{}", section.text);
+    assert_eq!(audience_kind(&section, "narrowedBy"), json!(["page"]));
+    // Field: a secret block shown inside a DM-only field.
+    let sheet = w
+        .world
+        .typed_page(
+            universe,
+            "character",
+            "Tobin",
+            everyone(),
+            json!({"appearance": {"physicalCondition": {"audience": dm_only(),
+                "value": doc(vec![paragraph("x"), secret(dm_only(), "zqfieldblockzq")])}}}),
+            None,
+        )
+        .await;
+    let view = w.world.view(sheet, &w.world.dm.cookie).await.unwrap();
+    let block = view["dm"]["secretBlocks"][0]["id"].as_str().unwrap().to_owned();
+    let inner = w
+        .tool(
+            &publish,
+            "set_audience",
+            json!({"target": "secretBlock", "pageId": sheet, "version": w.world.version(sheet).await,
+                   "secretBlockId": block, "audience": all}),
+        )
+        .await;
+    assert!(!inner.is_error, "{}", inner.text);
+    assert_eq!(audience_kind(&inner, "narrowedBy"), json!(["field"]));
+    // Floor: a pin shown on a DM-only floor.
+    let f = map_fixture(&w).await;
+    let pin = w
+        .world
+        .map_part(
+            f.map,
+            "pins",
+            json!({"x": 5, "y": 5, "label": "p", "floorId": f.floor}),
+        )
+        .await;
+    let on_floor = w
+        .tool(
+            &publish,
+            "set_audience",
+            json!({"target": "pin", "pinIds": [pin], "audience": all}),
+        )
+        .await;
+    assert!(!on_floor.is_error, "{}", on_floor.text);
+    assert_eq!(audience_kind(&on_floor, "narrowedBy"), json!(["floor"]));
 }

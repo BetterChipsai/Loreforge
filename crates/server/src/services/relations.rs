@@ -8,7 +8,7 @@ use std::collections::BTreeSet;
 use loreforge_domain::audience::Audience;
 use loreforge_domain::dates::InWorldDate;
 use loreforge_domain::fields::SectionFields;
-use loreforge_domain::pages::live_relation_changes;
+use loreforge_domain::pages::{audience_widens, live_relation_changes};
 use loreforge_domain::relations::{
     RelationCandidate, RelationContent, RelationError, RelationInputError, RelationKind, RelationNotes,
     RelationView, check_endpoints, project_relation_reply, same_relation,
@@ -310,6 +310,10 @@ pub async fn update_relation(
     let audience = patch
         .audience
         .map_or(stored.audience.clone(), Audience::normalized);
+    // Belt and braces: only a caller that may publish changes who sees a relation.
+    if !actor.can_widen && audience_widens(&stored.audience, &audience) {
+        return Err(crate::services::pages::needs_publish_scope());
+    }
     if audience != stored.audience {
         validate_audience(&mut *tx, &audience).await?;
     }

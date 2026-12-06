@@ -13,6 +13,7 @@ use super::views::{AreaView, MapDmView, MapHiddenKind, MapSummaryView, MapView, 
 use super::{AreaShape, MapPoint};
 use super::{LayerKind, MapLinkView};
 use crate::audience::Audience;
+use crate::pages::MentionStatus;
 use crate::richtext::{audience_label, escape_text, to_markdown};
 use crate::visibility::Projected;
 
@@ -128,6 +129,9 @@ pub fn map_markdown(view: &Projected<MapView>, names: Names<'_>) -> String {
             let _ = write!(line, ", opacity {}", layer.opacity);
         }
         line.push(')');
+        if layer.dm.is_some() {
+            let _ = write!(line, " · id `{}`", layer.id);
+        }
         layers.push(line);
     }
     section("Layers", bullets(layers));
@@ -135,11 +139,17 @@ pub fn map_markdown(view: &Projected<MapView>, names: Names<'_>) -> String {
         "Pin groups",
         bullets(map.groups.iter().map(|group| {
             format!(
-                "{} ({}, {}{})",
+                "{} ({}, {}{}){}",
                 escape_text(&group.name),
                 group.color.key(),
                 group.icon.key(),
-                if group.default_on { ", on by default" } else { "" }
+                if group.default_on { ", on by default" } else { "" },
+                // Ids are what the DM's map tools take, so only the DM block carries them.
+                if group.dm.is_some() {
+                    format!(" · id `{}`", group.id)
+                } else {
+                    String::new()
+                }
             )
         })),
     );
@@ -171,6 +181,7 @@ fn pin_markdown(map: &MapView, pin: &PinView, names: Names<'_>) -> String {
     part_markdown(
         map,
         &Part {
+            id: pin.dm.as_ref().map(|_| pin.id),
             label: &pin.label,
             place,
             group_id: pin.group_id,
@@ -188,6 +199,7 @@ fn area_markdown(map: &MapView, area: &AreaView, names: Names<'_>) -> String {
     part_markdown(
         map,
         &Part {
+            id: area.dm.as_ref().map(|_| area.id),
             label: &area.label,
             place: shape_text(&area.shape),
             group_id: area.group_id,
@@ -219,6 +231,8 @@ fn shape_text(shape: &AreaShape) -> String {
 
 /// What a pin and an area have in common.
 struct Part<'a> {
+    /// Printed for DMs only (the id their map tools take).
+    id: Option<Uuid>,
     label: &'a str,
     place: String,
     group_id: Option<Uuid>,
@@ -244,6 +258,9 @@ fn part_markdown(map: &MapView, part: &Part<'_>, names: Names<'_>) -> String {
         let _ = write!(line, "; floor {}", escape_text(&floor.name));
     }
     line.push(')');
+    if let Some(id) = part.id {
+        let _ = write!(line, " · id `{id}`");
+    }
     if let Some((title, id)) = part.link_page {
         let _ = write!(line, " → {}", page_mention(title, id));
     }
@@ -307,4 +324,80 @@ fn dm_info(dm: &MapDmView, names: Names<'_>) -> String {
         let _ = write!(out, "\n\n### Still hidden\n\n{}", bullets(items));
     }
     out
+}
+
+/// A pin or an area of a map, to render on its own.
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub enum PartRef {
+    Pin(Uuid),
+    Area(Uuid),
+}
+
+/// One pin of the map, projected for the same viewer as the map.
+pub fn project_pin_part(view: &Projected<MapView>, id: Uuid) -> Option<Projected<PinView>> {
+    let pin = view.get().pins.iter().find(|pin| pin.id == id)?;
+    Some(Projected::new(pin.clone()))
+}
+
+/// One area of the map, projected for the same viewer as the map.
+pub fn project_area_part(view: &Projected<MapView>, id: Uuid) -> Option<Projected<AreaView>> {
+    let area = view.get().areas.iter().find(|area| area.id == id)?;
+    Some(Projected::new(area.clone()))
+}
+
+/// A pin or an area as the DM sees it after a write: where it is, its group and floor, its link
+/// and whether that link narrows who can follow it, who sees it, and its description as Lore
+/// Markdown. `None` when the part is not on the map.
+pub fn map_part_markdown(view: &Projected<MapView>, part: PartRef, names: Names<'_>) -> Option<String> {
+    let map = view.get();
+    let (kind, line, dm_audience, status, label) = match part {
+        PartRef::Pin(id) => {
+            let pin = map.pins.iter().find(|pin| pin.id == id)?;
+            let dm = pin.dm.as_ref();
+            (
+                "Pin",
+                pin_markdown(map, pin, names),
+                dm.map(|dm| (dm.audience.clone(), dm.effective_audience.clone())),
+                dm.and_then(|dm| dm.link_status),
+                pin.label.as_str(),
+            )
+        }
+        PartRef::Area(id) => {
+            let area = map.areas.iter().find(|area| area.id == id)?;
+            let dm = area.dm.as_ref();
+            (
+                "Area",
+                area_markdown(map, area, names),
+                dm.map(|dm| (dm.audience.clone(), dm.effective_audience.clone())),
+                dm.and_then(|dm| dm.link_status),
+                area.label.as_str(),
+            )
+        }
+    };
+    let mut out = format!(
+        "{kind} \"{}\" on map \"{}\":\n\n{line}\n",
+        escape_text(label),
+        escape_text(&map.title)
+    );
+    if let Some((own, effective)) = dm_audience {
+        let name = |audience: &Audience| escape_text(&audience_label(audience, names));
+        let _ = write!(out, "\nAudience set: {}.", name(&own));
+        if own != effective {
+            let _ = write!(
+                out,
+                " Effective audience: {} (a container narrows it).",
+                name(&effective)
+            );
+        }
+        out.push('\n');
+    }
+    match status {
+        Some(MentionStatus::Narrower) => {
+            out.push_str("\nIts link goes to something some of its viewers cannot see.\n");
+        }
+        Some(MentionStatus::Deleted) => out.push_str("\nIts link goes to something in the trash.\n"),
+        Some(MentionStatus::Missing) => out.push_str("\nIts link goes to something that no longer exists.\n"),
+        Some(MentionStatus::Ok) | None => {}
+    }
+    Some(out)
 }

@@ -29,7 +29,9 @@ jobs:
   checks:
     name: Definition of done
     runs-on: ubuntu-latest
-    timeout-minutes: 60
+    # The whole pipeline takes 45 to 55 minutes on a hosted runner, and a slow runner adds a
+    # quarter to the Docker builds; 60 cut off runs that had passed every test so far.
+    timeout-minutes: 90
     steps:
       # A hosted runner starts with about 14 GB free; the Rust, Docker and browser builds need more.
       - name: Free disk space

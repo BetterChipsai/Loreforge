@@ -132,6 +132,13 @@ fn gate<S: SheetSpec>(sheet: &S, group: &str, field: Option<&str>) -> Gate {
     Gate::Open(audience)
 }
 
+/// The audience a slot's conditions narrow it to, as the projector applies it: `None` when it
+/// has no condition (or only open ones whose deciding fields inherit), DM-only when a condition
+/// is closed (`field` None: the section itself).
+pub fn slot_gate_audience<S: SheetSpec>(sheet: &S, group: &str, field: Option<&str>) -> Option<Audience> {
+    gate(sheet, group, field).audience()
+}
+
 /// Validates and normalizes a sheet that was already deserialized (which checked its shape and
 /// ran the rich-text allowlist on every rich-text field). Stateless: the same input always gives
 /// the same result, so an editor re-sending its own draft never changes what is stored (ADR-075).

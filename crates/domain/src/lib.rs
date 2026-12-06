@@ -9,6 +9,7 @@ pub mod admin;
 pub mod agents;
 pub mod assets;
 pub mod audience;
+pub mod audience_change;
 pub mod brand;
 pub mod dates;
 pub mod fields;

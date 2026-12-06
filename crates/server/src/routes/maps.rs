@@ -11,11 +11,10 @@ use std::collections::BTreeSet;
 use axum::extract::{DefaultBodyLimit, Request, State};
 use loreforge_domain::audience::Audience;
 use loreforge_domain::maps::{
-    AreaRecord, AreaShape, ImageStatus, LayerKind, LayerRecord, MapFile, MapImageRecord, MapPartCreated,
-    MapRecord, MapScale, MapSummaryView, MapView, MapViewport, PendingImageView, PinColor, PinGroupRecord,
-    PinIcon, PinLink, PinRecord, check_position, created_in, grant_map_file, parse_area_shape,
-    parse_base_label, parse_name, parse_opacity, parse_pin_label, parse_scale, parse_view,
-    project_pending_image,
+    AreaRecord, AreaShape, LayerKind, LayerRecord, MapFile, MapPartCreated, MapRecord, MapScale,
+    MapSummaryView, MapView, MapViewport, PendingImageView, PinColor, PinGroupRecord, PinIcon, PinLink,
+    PinRecord, created_in, grant_map_file, parse_base_label, parse_name, parse_opacity, parse_pin_label,
+    parse_scale, parse_view, project_pending_image,
 };
 use loreforge_domain::pages::{PageKind, Title};
 use loreforge_domain::policy::authorize_content_write;
@@ -41,9 +40,10 @@ use crate::repo::audience::ViewerKey;
 use crate::repo::maps::{self as repo, ImageWrite, MapWrite};
 use crate::routes::assets::{receive, upload_form};
 use crate::services::accounts::begin_dm_write;
+use crate::services::actor::WriteActor;
 use crate::services::content::{check_players, load_page, load_universe, rich_text_error, validate_audience};
 use crate::services::derive;
-use crate::services::maps::{map_list, map_view};
+use crate::services::maps::{self as maps_service, map_list, map_view};
 
 pub fn router() -> OpenApiRouter<AppState> {
     OpenApiRouter::new()
@@ -92,30 +92,6 @@ async fn find_map(conn: &mut SqliteConnection, id: Uuid) -> Result<MapRecord, Ap
         .await?
         .ok_or_else(ApiError::not_found)?
         .into_record()
-}
-
-/// The ready base image of a map, whose pixels pins, areas and the default view are given in.
-async fn base_image(conn: &mut SqliteConnection, map: Uuid) -> Result<Option<MapImageRecord>, ApiError> {
-    let dm = ViewerKey {
-        is_dm: true,
-        player: String::new(),
-    };
-    Ok(repo::images(&mut *conn, &dm, map)
-        .await?
-        .into_iter()
-        .map(repo::ImageRow::into_record)
-        .collect::<Result<Vec<_>, _>>()?
-        .into_iter()
-        .find(|image| image.layer.is_none() && image.status == ImageStatus::Ready))
-}
-
-/// The map has no ready base image yet; `field` is the request field that needs one.
-fn no_image(field: &'static str) -> ApiError {
-    ApiError::invalid_field(
-        "map_has_no_image",
-        "Upload the map’s image and wait until it is ready before placing pins or drawing areas.",
-        field,
-    )
 }
 
 /// A rich-text description under `profile`: validated, its secret blocks naming only players,
@@ -337,8 +313,7 @@ pub async fn update_map(
         map.base_label = base_label;
     }
     if let Some(audience) = request.audience {
-        validate_audience(&mut tx, &audience).await?;
-        map.audience = audience;
+        maps_service::assign_audience(&mut tx, &mut map.audience, audience).await?;
     }
     if let Some(depicts) = request.depicts_page_id {
         if let Some(page) = depicts {
@@ -352,7 +327,7 @@ pub async fn update_map(
     if let Some(view) = request.default_view {
         map.default_view = match view {
             Some(view) => {
-                let image = base_image(&mut tx, id).await?.ok_or_else(|| {
+                let image = maps_service::base_image(&mut tx, id).await?.ok_or_else(|| {
                     ApiError::invalid_field(
                         "invalid_view",
                         "The default view must point at the map.",
@@ -734,8 +709,7 @@ pub async fn update_layer(
         layer.name = name;
     }
     if let Some(audience) = request.audience {
-        validate_audience(&mut tx, &audience).await?;
-        layer.audience = audience;
+        maps_service::assign_audience(&mut tx, &mut layer.audience, audience).await?;
     }
     if let Some(default_on) = request.default_on {
         layer.default_on = default_on;
@@ -928,8 +902,7 @@ pub async fn update_pin_group(
         group.icon = icon;
     }
     if let Some(audience) = request.audience {
-        validate_audience(&mut tx, &audience).await?;
-        group.audience = audience;
+        maps_service::assign_audience(&mut tx, &mut group.audience, audience).await?;
     }
     if let Some(default_on) = request.default_on {
         group.default_on = default_on;
@@ -1050,59 +1023,6 @@ pub struct UpdatePinsRequest {
     pub audience: Option<Audience>,
 }
 
-/// Checks a map part's references against its map: a floor of the map, a group of the map, and a
-/// link to an existing page outside the trash or another existing map. `link` is passed only where
-/// a request sets or changes it, so an unchanged link to a page in the trash stays (ADR-112). The
-/// part's audience is checked only where a request sets it (ADR-074), so a stored one naming a
-/// player promoted since doesn't block edits.
-async fn check_refs(
-    conn: &mut SqliteConnection,
-    viewer: &Viewer,
-    map: Uuid,
-    floor: Option<Uuid>,
-    group: Option<Uuid>,
-    link: Option<PinLink>,
-) -> Result<(), ApiError> {
-    if let Some(floor) = floor {
-        let layer = repo::find_layer(&mut *conn, floor).await?;
-        if !layer.is_some_and(|layer| layer.map_id == map && layer.kind == LayerKind::Floor.key()) {
-            return Err(ApiError::invalid_field(
-                "invalid_floor",
-                "Choose a floor of this map.",
-                "floorId",
-            ));
-        }
-    }
-    if let Some(group) = group {
-        let found = repo::find_group(&mut *conn, group).await?;
-        if !found.is_some_and(|group| group.map_id == map) {
-            return Err(ApiError::invalid_field(
-                "invalid_group",
-                "Choose a group of this map.",
-                "groupId",
-            ));
-        }
-    }
-    let link_ok = match link {
-        None => true,
-        Some(PinLink::Page(page)) => load_page(&mut *conn, viewer, page).await?.is_some(),
-        Some(PinLink::Map(other)) => other != map && repo::find(&mut *conn, other).await?.is_some(),
-    };
-    if !link_ok {
-        return Err(ApiError::invalid_field(
-            "invalid_link",
-            "Link it to an existing page, or to another map.",
-            "link",
-        ));
-    }
-    Ok(())
-}
-
-fn position(image: Option<&MapImageRecord>, x: f64, y: f64) -> Result<(), ApiError> {
-    let image = image.ok_or_else(|| no_image("x"))?;
-    Ok(check_position(x, y, image.width, image.height)?)
-}
-
 /// Adds a pin. The map needs its image first, since pins sit on its pixels.
 #[utoipa::path(
     post, path = "/maps/{id}/pins", tag = "maps", operation_id = "createPin",
@@ -1125,36 +1045,30 @@ pub async fn create_pin(
     authorize_content_write(&viewer).map_err(forbidden)?;
     let label = parse_pin_label(&request.label)?;
     let mut tx = begin_dm_write(&state, &auth).await?;
-    find_map(&mut tx, id).await?;
-    let image = base_image(&mut tx, id).await?;
-    position(image.as_ref(), request.x, request.y)?;
-    let description = match &request.description {
-        Some(value) => description(&mut tx, value, Profile::PinDescription).await?,
-        None => None,
-    };
-    let pin = PinRecord {
-        id: Uuid::now_v7(),
-        map: id,
-        x: request.x,
-        y: request.y,
-        label,
-        show_label: request.show_label.unwrap_or(true),
-        icon: request.icon,
-        color: request.color,
-        description,
-        link: request.link,
-        floor: request.floor_id,
-        group: request.group_id,
-        audience: request.audience.unwrap_or_default(),
-    };
-    check_refs(&mut tx, &viewer, pin.map, pin.floor, pin.group, pin.link).await?;
-    validate_audience(&mut tx, &pin.audience).await?;
     let now = now_ms();
-    repo::insert_pin(&mut tx, &pin, now).await?;
-    repo::touch_map(&mut tx, id, auth.user_id, now).await?;
+    let pin = maps_service::create_pin(
+        &mut tx,
+        &WriteActor::session(&auth),
+        now,
+        id,
+        maps_service::NewPin {
+            x: request.x,
+            y: request.y,
+            label,
+            show_label: request.show_label,
+            icon: request.icon,
+            color: request.color,
+            description: request.description.map(maps_service::DescriptionInput::Json),
+            link: request.link,
+            floor: request.floor_id,
+            group: request.group_id,
+            audience: request.audience.unwrap_or_default(),
+        },
+    )
+    .await?;
     let view = reply(&mut tx, &state, &viewer, id).await?;
     tx.commit().await?;
-    Ok(Reply::created(created_in(view, pin.id)))
+    Ok(Reply::created(created_in(view, pin)))
 }
 
 /// Changes many pins of a map at once: their group, their audience (bulk reveal), or both.
@@ -1205,7 +1119,7 @@ pub async fn update_pins(
             pin.audience = audience.clone();
         }
         // Links don't change here, so one to a page in the trash now stays (ADR-112).
-        check_refs(&mut tx, &viewer, pin.map, pin.floor, pin.group, None).await?;
+        maps_service::check_refs(&mut tx, &viewer, pin.map, pin.floor, pin.group, None).await?;
         repo::update_pin(&mut tx, &pin, now).await?;
     }
     if found != wanted.len() {
@@ -1247,52 +1161,29 @@ pub async fn update_pin(
     authorize_content_write(&viewer).map_err(forbidden)?;
     let label = request.label.as_deref().map(parse_pin_label).transpose()?;
     let mut tx = begin_dm_write(&state, &auth).await?;
-    let mut pin = find_pin(&mut tx, id).await?;
-    if request.x.is_some() || request.y.is_some() {
-        pin.x = request.x.unwrap_or(pin.x);
-        pin.y = request.y.unwrap_or(pin.y);
-        let image = base_image(&mut tx, pin.map).await?;
-        position(image.as_ref(), pin.x, pin.y)?;
-    }
-    if let Some(label) = label {
-        pin.label = label;
-    }
-    if let Some(show_label) = request.show_label {
-        pin.show_label = show_label;
-    }
-    if let Some(icon) = request.icon {
-        pin.icon = icon;
-    }
-    if let Some(color) = request.color {
-        pin.color = color;
-    }
-    if let Some(value) = request.description {
-        pin.description = match value {
-            Some(value) => description(&mut tx, &value, Profile::PinDescription).await?,
-            None => None,
-        };
-    }
-    // An unchanged link stays even if its target is in the trash now: a restore brings it back.
-    let link_changed = request.link.is_some_and(|link| link != pin.link);
-    if let Some(link) = request.link {
-        pin.link = link;
-    }
-    if let Some(floor) = request.floor_id {
-        pin.floor = floor;
-    }
-    if let Some(group) = request.group_id {
-        pin.group = group;
-    }
-    if let Some(audience) = request.audience {
-        validate_audience(&mut tx, &audience).await?;
-        pin.audience = audience;
-    }
-    let link = if link_changed { pin.link } else { None };
-    check_refs(&mut tx, &viewer, pin.map, pin.floor, pin.group, link).await?;
-    let now = now_ms();
-    repo::update_pin(&mut tx, &pin, now).await?;
-    repo::touch_map(&mut tx, pin.map, auth.user_id, now).await?;
-    let view = reply(&mut tx, &state, &viewer, pin.map).await?;
+    let map = maps_service::update_pin(
+        &mut tx,
+        &WriteActor::session(&auth),
+        now_ms(),
+        id,
+        maps_service::PinPatch {
+            x: request.x,
+            y: request.y,
+            label,
+            show_label: request.show_label,
+            icon: request.icon,
+            color: request.color,
+            description: request
+                .description
+                .map(|value| value.map(maps_service::DescriptionInput::Json)),
+            link: request.link,
+            floor: request.floor_id,
+            group: request.group_id,
+            audience: request.audience,
+        },
+    )
+    .await?;
+    let view = reply(&mut tx, &state, &viewer, map).await?;
     tx.commit().await?;
     Ok(Reply::ok(view))
 }
@@ -1383,12 +1274,6 @@ pub struct UpdateAreasRequest {
     pub audience: Option<Audience>,
 }
 
-/// An area's shape on the map's ready base image (ADR-134).
-fn shape_on(image: Option<&MapImageRecord>, shape: AreaShape) -> Result<AreaShape, ApiError> {
-    let image = image.ok_or_else(|| no_image("shape"))?;
-    Ok(parse_area_shape(shape, image.width, image.height)?)
-}
-
 /// Adds an area: a polygon, a rectangle or a circle (ADR-134). The map needs its image first,
 /// since areas lie on its pixels.
 #[utoipa::path(
@@ -1412,34 +1297,27 @@ pub async fn create_area(
     authorize_content_write(&viewer).map_err(forbidden)?;
     let label = parse_pin_label(&request.label)?;
     let mut tx = begin_dm_write(&state, &auth).await?;
-    find_map(&mut tx, id).await?;
-    let image = base_image(&mut tx, id).await?;
-    let shape = shape_on(image.as_ref(), request.shape)?;
-    let description = match &request.description {
-        Some(value) => description(&mut tx, value, Profile::PinDescription).await?,
-        None => None,
-    };
-    let area = AreaRecord {
-        id: Uuid::now_v7(),
-        map: id,
-        shape,
-        label,
-        show_label: request.show_label.unwrap_or(true),
-        color: request.color,
-        description,
-        link: request.link,
-        floor: request.floor_id,
-        group: request.group_id,
-        audience: request.audience.unwrap_or_default(),
-    };
-    check_refs(&mut tx, &viewer, area.map, area.floor, area.group, area.link).await?;
-    validate_audience(&mut tx, &area.audience).await?;
-    let now = now_ms();
-    repo::insert_area(&mut tx, &area, now).await?;
-    repo::touch_map(&mut tx, id, auth.user_id, now).await?;
+    let area = maps_service::create_area(
+        &mut tx,
+        &WriteActor::session(&auth),
+        now_ms(),
+        id,
+        maps_service::NewArea {
+            shape: request.shape,
+            label,
+            show_label: request.show_label,
+            color: request.color,
+            description: request.description.map(maps_service::DescriptionInput::Json),
+            link: request.link,
+            floor: request.floor_id,
+            group: request.group_id,
+            audience: request.audience.unwrap_or_default(),
+        },
+    )
+    .await?;
     let view = reply(&mut tx, &state, &viewer, id).await?;
     tx.commit().await?;
-    Ok(Reply::created(created_in(view, area.id)))
+    Ok(Reply::created(created_in(view, area)))
 }
 
 /// Changes many areas of a map at once: their group, their audience (bulk reveal), or both.
@@ -1490,7 +1368,7 @@ pub async fn update_areas(
             area.audience = audience.clone();
         }
         // Links don't change here, so one to a page in the trash now stays (ADR-112).
-        check_refs(&mut tx, &viewer, area.map, area.floor, area.group, None).await?;
+        maps_service::check_refs(&mut tx, &viewer, area.map, area.floor, area.group, None).await?;
         repo::update_area(&mut tx, &area, now).await?;
     }
     if found != wanted.len() {
@@ -1532,47 +1410,27 @@ pub async fn update_area(
     authorize_content_write(&viewer).map_err(forbidden)?;
     let label = request.label.as_deref().map(parse_pin_label).transpose()?;
     let mut tx = begin_dm_write(&state, &auth).await?;
-    let mut area = find_area(&mut tx, id).await?;
-    if let Some(shape) = request.shape {
-        let image = base_image(&mut tx, area.map).await?;
-        area.shape = shape_on(image.as_ref(), shape)?;
-    }
-    if let Some(label) = label {
-        area.label = label;
-    }
-    if let Some(show_label) = request.show_label {
-        area.show_label = show_label;
-    }
-    if let Some(color) = request.color {
-        area.color = color;
-    }
-    if let Some(value) = request.description {
-        area.description = match value {
-            Some(value) => description(&mut tx, &value, Profile::PinDescription).await?,
-            None => None,
-        };
-    }
-    // An unchanged link stays even if its target is in the trash now: a restore brings it back.
-    let link_changed = request.link.is_some_and(|link| link != area.link);
-    if let Some(link) = request.link {
-        area.link = link;
-    }
-    if let Some(floor) = request.floor_id {
-        area.floor = floor;
-    }
-    if let Some(group) = request.group_id {
-        area.group = group;
-    }
-    if let Some(audience) = request.audience {
-        validate_audience(&mut tx, &audience).await?;
-        area.audience = audience;
-    }
-    let link = if link_changed { area.link } else { None };
-    check_refs(&mut tx, &viewer, area.map, area.floor, area.group, link).await?;
-    let now = now_ms();
-    repo::update_area(&mut tx, &area, now).await?;
-    repo::touch_map(&mut tx, area.map, auth.user_id, now).await?;
-    let view = reply(&mut tx, &state, &viewer, area.map).await?;
+    let map = maps_service::update_area(
+        &mut tx,
+        &WriteActor::session(&auth),
+        now_ms(),
+        id,
+        maps_service::AreaPatch {
+            shape: request.shape,
+            label,
+            show_label: request.show_label,
+            color: request.color,
+            description: request
+                .description
+                .map(|value| value.map(maps_service::DescriptionInput::Json)),
+            link: request.link,
+            floor: request.floor_id,
+            group: request.group_id,
+            audience: request.audience,
+        },
+    )
+    .await?;
+    let view = reply(&mut tx, &state, &viewer, map).await?;
     tx.commit().await?;
     Ok(Reply::ok(view))
 }

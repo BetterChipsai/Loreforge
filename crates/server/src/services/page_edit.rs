@@ -4,6 +4,7 @@
 
 use std::collections::BTreeSet;
 
+use loreforge_domain::audience::Audience;
 use loreforge_domain::fields::FieldType;
 use loreforge_domain::kinds::{FieldPatch, Sheet, meta};
 use loreforge_domain::pages::{
@@ -53,6 +54,11 @@ pub async fn player_names(conn: &mut SqliteConnection) -> Result<PlayerNames, To
 }
 
 impl PlayerNames {
+    /// Whether the player is an active account.
+    fn is_active(&self, id: Uuid) -> bool {
+        self.0.iter().any(|player| player.id == id && player.active)
+    }
+
     /// A display name, a username (both case-insensitive) or an id; two players with one name are
     /// never guessed between.
     pub fn lookup(&self, name: &str) -> NameLookup {
@@ -134,15 +140,69 @@ pub fn markdown_error(err: MarkdownError, what: &str) -> ToolError {
     }
 }
 
+/// An audience as an agent names it: players by display name or username (or id).
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub enum AudienceChoice {
+    Dm,
+    AllPlayers,
+    Players(Vec<String>),
+}
+
+/// The audience a choice names. Unknown and ambiguous names carry the same codes as in a secret
+/// fence (`unknown_audience_name`, `ambiguous_audience_name`); an empty list is not an audience
+/// (use `Dm`).
+pub fn resolve_audience(names: &PlayerNames, choice: AudienceChoice) -> Result<Audience, ToolError> {
+    match choice {
+        AudienceChoice::Dm => Ok(Audience::Dm),
+        AudienceChoice::AllPlayers => Ok(Audience::AllPlayers),
+        AudienceChoice::Players(list) => {
+            if list.is_empty() {
+                return Err(ToolError::InvalidArgs(
+                    "audience.players: name at least one player, or use kind dm".to_owned(),
+                ));
+            }
+            let mut ids = BTreeSet::new();
+            for name in list {
+                match names.lookup(&name) {
+                    NameLookup::One(id) if !names.is_active(id) => {
+                        return Err(ToolError::InvalidArgs(format!(
+                            "audience.players: \"{name}\" is not an active player (unknown_player)"
+                        )));
+                    }
+                    NameLookup::One(id) => {
+                        ids.insert(id);
+                    }
+                    NameLookup::Unknown => {
+                        return Err(ToolError::InvalidArgs(format!(
+                            "audience.players: no player is called \"{name}\" (unknown_audience_name)"
+                        )));
+                    }
+                    NameLookup::Ambiguous => {
+                        return Err(ToolError::InvalidArgs(format!(
+                            "audience.players: more than one player is called \"{name}\"; use the player's user id (ambiguous_audience_name)"
+                        )));
+                    }
+                }
+            }
+            Ok(Audience::players(ids))
+        }
+    }
+}
+
 /// Parses Lore Markdown off the async workers (the parser is linear but not free).
-async fn parse(md: String, names: &PlayerNames, what: &str) -> Result<richtext::ParsedDoc, ToolError> {
+async fn parse(
+    md: String,
+    names: &PlayerNames,
+    what: &str,
+    profile: Profile,
+) -> Result<richtext::ParsedDoc, ToolError> {
     let names = names.clone();
     tokio::task::spawn_blocking(move || {
         let lookup = |name: &str| names.lookup(name);
         parse_markdown(
             &md,
             &ParseOptions {
-                profile: Profile::Full,
+                profile,
                 audience_names: &lookup,
             },
         )
@@ -184,7 +244,7 @@ pub async fn resolve_doc(
 ) -> Result<Doc, ToolError> {
     let doc = match input {
         RichInput::Markdown(md) => {
-            let parsed = parse(md, names, what).await?;
+            let parsed = parse(md, names, what, Profile::Full).await?;
             match old {
                 Some(old) => merge_preserving(old, parsed.doc, &parsed.secret_ids),
                 None => parsed.doc,
@@ -195,6 +255,22 @@ pub async fn resolve_doc(
     };
     guard_doc(actor, old, &doc)?;
     Ok(doc)
+}
+
+/// A pin or area description from the agent: Lore Markdown (or an exact document) under the
+/// pin-description profile, so headings, lists, tables, code, images and secret blocks are refused.
+/// Blank is no description (`None`).
+pub async fn resolve_pin_description(
+    input: RichInput,
+    names: &PlayerNames,
+    what: &str,
+) -> Result<Option<Doc>, ToolError> {
+    let doc = match input {
+        RichInput::Markdown(md) => parse(md, names, what, Profile::PinDescription).await?.doc,
+        RichInput::Json(value) => richtext::validate(&value, Profile::PinDescription)
+            .map_err(|err| ToolError::InvalidArgs(format!("{what}: {} ({})", err.message(), err.code)))?,
+    };
+    Ok((!doc.is_blank()).then_some(doc))
 }
 
 /// One field to set.

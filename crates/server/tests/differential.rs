@@ -1162,10 +1162,14 @@ async fn an_agents_writes_leave_a_players_responses_untouched() {
     let requests = fixture.mcp_requests();
     let (who, token) = (Who::PlayerB, &fixture.agent_tokens.b);
     let cookie = &fixture.actor(who).unwrap().cookie;
+    // The maps the map tools work on exist (the open one is visible) before anything is measured.
+    let maps = fixture.mcp_write_maps().await;
     world.app.state.derive.pause();
     let rest_before = fixture.transcripts(Some(cookie), None).await;
     let mcp_before = fixture.mcp_transcripts(Some(token), &requests).await;
-    let (calls, _) = fixture.mcp_write_sweep(&fixture.agent_tokens.dm_write).await;
+    let (calls, _) = fixture
+        .mcp_write_sweep_on(&fixture.agent_tokens.dm_write, &maps)
+        .await;
     assert!(calls.iter().any(|call| !call.is_error()));
     world.app.drain().await;
     let rest_after = fixture.transcripts(Some(cookie), None).await;
@@ -1238,4 +1242,110 @@ async fn a_write_tools_page_is_the_pages_rest_projection() {
         .await;
     assert!(!edited.is_error, "{}", edited.text);
     assert_eq!(strip(edited.structured.unwrap()), rest(id).await);
+}
+
+/// Hiding something with `set_audience` reaches every viewer at once, with no derive job (ADR-019);
+/// showing it reaches REST and the agent alike once the job has run, and both agree.
+#[tokio::test]
+async fn set_audience_narrows_at_once_and_widens_after_the_job_with_rest_and_mcp_agreeing() {
+    use common::mcp::McpWorld;
+    let w = McpWorld::new().await;
+    let publish = w.dm_publish().await;
+    let universe = w.world.universe("Faerun", everyone()).await;
+    let page = w
+        .world
+        .page(
+            universe,
+            "Zq Gate",
+            dm_only(),
+            doc(vec![paragraph("zqgatebodyzq")]),
+            None,
+        )
+        .await;
+    let map = w.world.map(universe, "Vale", everyone()).await;
+    w.world.map_image(map, 300, 200, 9).await;
+    let pin = w
+        .world
+        .map_part(map, "pins", json!({"x": 3, "y": 3, "label": "zqgatepinzq"}))
+        .await;
+    w.app().state.derive.pause();
+    let reveal = |audience: Value| {
+        let publish = publish.clone();
+        let w = &w;
+        async move {
+            let version = w.world.version(page).await;
+            let first = w
+                .tool(
+                    &publish,
+                    "set_audience",
+                    json!({"target": "page", "pageId": page, "version": version, "audience": audience.clone()}),
+                )
+                .await;
+            assert!(!first.is_error, "{}", first.text);
+            let second = w
+                .tool(
+                    &publish,
+                    "set_audience",
+                    json!({"target": "pin", "pinIds": [pin], "audience": audience}),
+                )
+                .await;
+            assert!(!second.is_error, "{}", second.text);
+        }
+    };
+    let seen = |cookie: &'static str| {
+        let w = &w;
+        async move {
+            let cookie = match cookie {
+                "a" => &w.world.a.cookie,
+                _ => &w.world.b.cookie,
+            };
+            let rest_page = w.world.view(page, cookie).await.map(|view| view.to_string());
+            let rest_map = w.world.map_view(map, cookie).await.unwrap().to_string();
+            (rest_page, rest_map)
+        }
+    };
+    let players = json!({"kind": "players", "players": ["Player A"]});
+    reveal(players).await;
+    w.app().drain().await;
+    let (page_a, map_a) = seen("a").await;
+    assert!(page_a.is_some_and(|text| text.contains("zqgatebodyzq")));
+    assert!(map_a.contains("zqgatepinzq"));
+    let (page_b, map_b) = seen("b").await;
+    assert!(page_b.is_none() && !map_b.contains("zqgatepinzq"));
+    // The agent reads what REST reads.
+    let mcp_page = w
+        .tool(&w.a, "get_page", json!({"pageId": page, "format": "json"}))
+        .await;
+    assert_eq!(
+        mcp_page.structured.unwrap(),
+        w.world.view(page, &w.world.a.cookie).await.unwrap()
+    );
+    let mcp_map = w
+        .tool(&w.a, "get_map", json!({"mapId": map, "format": "json"}))
+        .await;
+    assert_eq!(
+        mcp_map.structured.unwrap(),
+        w.world.map_view(map, &w.world.a.cookie).await.unwrap()
+    );
+    // Narrowing needs no job: with the deriver paused, A loses it everywhere at once.
+    reveal(dm_only()).await;
+    let (page_a, map_a) = seen("a").await;
+    assert!(page_a.is_none() && !map_a.contains("zqgatepinzq"));
+    let gone = w.tool(&w.a, "get_page", json!({"pageId": page})).await;
+    assert!(gone.is_error && gone.text.starts_with("Not found"));
+    let found = w
+        .tool(&w.a, "search", json!({"query": "zqgatebodyzq", "mode": "full"}))
+        .await;
+    assert!(
+        !found.text.contains("zqgatebodyzq") && !found.text.contains(&page.to_string()),
+        "{}",
+        found.text
+    );
+    let feed = w.tool(&w.a, "whats_new", json!({})).await;
+    assert!(!feed.text.contains(&page.to_string()), "{}", feed.text);
+    let mcp_map = w.tool(&w.a, "get_map", json!({"mapId": map})).await;
+    assert!(!mcp_map.text.contains("zqgatepinzq"), "{}", mcp_map.text);
+    w.app().drain().await;
+    let (page_a, _) = seen("a").await;
+    assert!(page_a.is_none());
 }

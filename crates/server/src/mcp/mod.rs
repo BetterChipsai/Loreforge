@@ -25,8 +25,11 @@ use crate::app::AppState;
 const INSTRUCTIONS: &str = "\
 This server lets you work with a tabletop campaign wiki. You act as the account the access token \
 belongs to (check with whoami) and can read exactly what that person can read, no more. Content you \
-create starts DM-only. Write tools appear only if your token has the write scope; you can never \
-publish content to players.
+create starts DM-only. Write tools (pages, sheets, relations, maps) appear only if your token has the \
+write scope. Without the publish scope you cannot show anything to players. With it, set_audience \
+changes who can see a page, section, field, secret block, relation, map, layer, pin group, pin or \
+area, and list_still_hidden lists what is still hidden on a page or map; use them only when the \
+person asks, and ask them to confirm who it reaches first, because players may read it before it is hidden again.
 
 Pages come back as Lore Markdown. A link to another page looks like [[Label|page:<id>]]: pass that \
 id to get_page to follow it. A link with only a label and no id points to a page you cannot see. \

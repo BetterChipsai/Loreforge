@@ -406,11 +406,11 @@ pub(super) async fn call(
     }
 }
 
-type Tx = sqlx::Transaction<'static, sqlx::Sqlite>;
+pub(super) type Tx = sqlx::Transaction<'static, sqlx::Sqlite>;
 
 /// The write transaction, with the token re-checked under the write lock. Anything but a live DM
 /// token holding `need` is the answer for a tool that does not exist.
-async fn begin(
+pub(super) async fn begin(
     state: &AppState,
     actor: &AgentActor,
     need: AgentScope,
@@ -422,7 +422,12 @@ async fn begin(
 }
 
 /// An error from a page write; a stale version carries the current one.
-async fn page_error(conn: &mut SqliteConnection, actor: &WriteActor, id: Uuid, err: ApiError) -> ToolError {
+pub(super) async fn page_error(
+    conn: &mut SqliteConnection,
+    actor: &WriteActor,
+    id: Uuid,
+    err: ApiError,
+) -> ToolError {
     if err.code() == "version_conflict"
         && let Ok(Some(page)) = load_page(conn, &actor.viewer(), id).await
     {

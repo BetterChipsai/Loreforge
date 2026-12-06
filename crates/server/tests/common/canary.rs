@@ -116,6 +116,8 @@ pub struct AgentTokens {
     pub b: String,
     /// The DM's token with the write scope (never publish); only the write sweep uses it.
     pub dm_write: String,
+    /// The DM's token with the publish scope; only the publish sweep uses it (ADR-148).
+    pub dm_publish: String,
 }
 
 impl AgentTokens {
@@ -788,6 +790,12 @@ impl Fixture {
                 &[][..],
                 json!(["read", "write"]),
             ),
+            (
+                &world.dm.cookie,
+                sentinel("agenttokendmpublish"),
+                &[][..],
+                json!(["read", "write", "publish"]),
+            ),
         ] {
             let created = world
                 .app
@@ -803,7 +811,8 @@ impl Fixture {
             minted.push(secret.clone());
             hide(secret, &[]);
         }
-        let [dm_token, a_token, b_token, dm_write_token]: [String; 4] = minted.try_into().unwrap();
+        let [dm_token, a_token, b_token, dm_write_token, dm_publish_token]: [String; 5] =
+            minted.try_into().unwrap();
 
         // Hidden ids must not appear either.
         for (id, entitled) in [
@@ -909,6 +918,7 @@ impl Fixture {
                 a: a_token,
                 b: b_token,
                 dm_write: dm_write_token,
+                dm_publish: dm_publish_token,
             },
         }
     }

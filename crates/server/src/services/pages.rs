@@ -8,8 +8,8 @@ use std::collections::BTreeSet;
 use loreforge_domain::audience::Audience;
 use loreforge_domain::kinds::Sheet;
 use loreforge_domain::pages::{
-    PageImage, PageKind, PageRecord, RevisionSnapshot, TagName, Title, WidenCheck, effective_audience,
-    live_page_changes, restore_widens, restore_widens_relations, slugify,
+    PageImage, PageKind, PageRecord, RevisionSnapshot, TagName, Title, WidenCheck, audience_widens,
+    effective_audience, live_page_changes, restore_widens, restore_widens_relations, slugify,
 };
 use loreforge_domain::richtext::Doc;
 use loreforge_domain::sheets::RelationGate;
@@ -351,6 +351,10 @@ pub async fn update_page(
         page.body = body;
     }
     if let Some(audience) = patch.audience {
+        // Belt and braces: only a caller that may publish changes who sees a page.
+        if !actor.can_widen && audience_widens(&page.audience, &audience) {
+            return Err(needs_publish_scope());
+        }
         validate_audience(&mut *tx, &audience).await?;
         page.audience = audience;
     }

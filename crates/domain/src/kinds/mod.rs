@@ -119,6 +119,31 @@ pub enum SheetInputError {
     Field(#[from] SheetError),
 }
 
+/// The audiences of a section and one of its fields (see [`Sheet::slot_audiences`]).
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub struct SlotAudiences {
+    pub section: Option<Audience>,
+    pub field: Option<Audience>,
+    /// What the section's conditions narrow it to for players (DM-only while one is closed).
+    pub section_gate: Option<Audience>,
+    /// The same for the field.
+    pub field_gate: Option<Audience>,
+}
+
+/// Why a section's or field's audience could not be set.
+#[derive(Debug, Clone, PartialEq, Eq, thiserror::Error)]
+pub enum SlotAudienceError {
+    #[error("unknown group")]
+    UnknownGroup,
+    #[error("unknown field")]
+    UnknownField,
+    /// The DM group is always DM-only (INV-6).
+    #[error("the DM group is always DM-only")]
+    DmGroup,
+    #[error(transparent)]
+    Sheet(SheetInputError),
+}
+
 /// One value to set in a sheet: the field `group.field`, to `value`, or cleared when `None`
 /// (or JSON `null`). Only the value is ever written; the slot's audience stays as it is.
 #[derive(Debug, Clone, PartialEq)]
@@ -346,6 +371,145 @@ impl Sheet {
             }
         }
         Self::parse(kind, data)
+    }
+
+    /// A copy where the section `group` (or, with `field`, that field) has `audience` and nothing
+    /// else changed. `None` clears it (the section inherits the page's; a field takes the kind's
+    /// default, which is DM for some). The DM group has no audience to set (INV-6).
+    pub fn set_slot_audience(
+        &self,
+        group: &str,
+        field: Option<&str>,
+        audience: Option<Audience>,
+    ) -> Result<Self, SlotAudienceError> {
+        let kind = self.kind();
+        let kinds = meta().kinds;
+        let group_meta = kinds
+            .iter()
+            .find(|meta| meta.kind == kind)
+            .and_then(|meta| meta.groups.iter().find(|candidate| candidate.key == group))
+            .ok_or(SlotAudienceError::UnknownGroup)?;
+        if group_meta.dm_only {
+            return Err(SlotAudienceError::DmGroup);
+        }
+        let field_key = match field {
+            Some(key) => Some(
+                group_meta
+                    .field(key)
+                    .ok_or(SlotAudienceError::UnknownField)?
+                    .1
+                    .key,
+            ),
+            None => None,
+        };
+        let mut data = with_sheet!(self, s => serde_json::to_value(s).unwrap_or(Value::Null));
+        let root = data.as_object_mut().ok_or(SlotAudienceError::UnknownGroup)?;
+        let section = root
+            .entry(group_meta.key.to_owned())
+            .or_insert_with(|| Value::Object(serde_json::Map::new()))
+            .as_object_mut()
+            .ok_or(SlotAudienceError::UnknownGroup)?;
+        let target = match field_key {
+            Some(key) => section
+                .entry(key.to_owned())
+                .or_insert_with(|| Value::Object(serde_json::Map::new()))
+                .as_object_mut()
+                .ok_or(SlotAudienceError::UnknownField)?,
+            None => section,
+        };
+        match audience {
+            Some(audience) => {
+                target.insert(
+                    "audience".to_owned(),
+                    serde_json::to_value(audience.normalized()).unwrap_or(Value::Null),
+                );
+            }
+            None => {
+                target.remove("audience");
+            }
+        }
+        Self::parse(kind, data).map_err(SlotAudienceError::Sheet)
+    }
+
+    /// The audiences a section and one of its fields have: the section's own (`None`: inherits the
+    /// page's) and the field's, with the kind's DM default applied. `None` for an unknown slot.
+    pub fn slot_audiences(&self, group: &str, field: Option<&str>) -> Option<SlotAudiences> {
+        let kind = self.kind();
+        let kinds = meta().kinds;
+        let group_meta = kinds
+            .iter()
+            .find(|meta| meta.kind == kind)?
+            .groups
+            .iter()
+            .find(|candidate| candidate.key == group)?;
+        let data = with_sheet!(self, s => serde_json::to_value(s).unwrap_or(Value::Null));
+        let section = data.get(group_meta.key);
+        let read = |value: Option<&Value>| -> Option<Audience> {
+            value
+                .and_then(|value| value.get("audience"))
+                .and_then(|audience| serde_json::from_value(audience.clone()).ok())
+        };
+        let section_audience = if group_meta.dm_only {
+            Some(Audience::Dm)
+        } else {
+            read(section)
+        };
+        let field_audience = match field {
+            Some(key) => {
+                let field_meta = group_meta.field(key)?.1;
+                field_meta.resolve(read(section.and_then(|section| section.get(key))).as_ref())
+            }
+            None => None,
+        };
+        let (section_gate, field_gate) = with_sheet!(self, s => (
+            crate::sheets::slot_gate_audience(s, group_meta.key, None),
+            field.and_then(|key| crate::sheets::slot_gate_audience(s, group_meta.key, Some(key))),
+        ));
+        Some(SlotAudiences {
+            section: section_audience,
+            field: field_audience,
+            section_gate,
+            field_gate,
+        })
+    }
+
+    /// A copy where the secret block `id` inside a rich-text field has `audience` and nothing
+    /// else changed; `None` when no field holds a top-level block with that id.
+    pub fn set_secret_audience(&self, id: Uuid, audience: &Audience) -> Option<Self> {
+        let kind = self.kind();
+        let kinds = meta().kinds;
+        let groups = kinds
+            .iter()
+            .find(|meta| meta.kind == kind)
+            .map_or(&[][..], |meta| meta.groups);
+        let mut data = with_sheet!(self, s => serde_json::to_value(s).unwrap_or(Value::Null));
+        let root = data.as_object_mut()?;
+        for group in groups {
+            let Some(section) = root.get_mut(group.key).and_then(Value::as_object_mut) else {
+                continue;
+            };
+            for field in group
+                .fields
+                .iter()
+                .filter(|field| field.ty == FieldType::RichText)
+            {
+                let Some(value) = section
+                    .get_mut(field.key)
+                    .and_then(Value::as_object_mut)
+                    .and_then(|slot| slot.get_mut("value"))
+                else {
+                    continue;
+                };
+                let Ok(doc) = richtext::validate(value, Profile::Full) else {
+                    continue;
+                };
+                if let Some(changed) = doc.set_secret_audience(id, audience.clone()) {
+                    *value = changed.to_json();
+                    return Self::parse(kind, data).ok();
+                }
+            }
+        }
+        None
     }
 
     /// The stored form: `{"v": 2, "data": {…}}`.

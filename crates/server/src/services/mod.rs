@@ -2,6 +2,7 @@
 
 pub mod accounts;
 pub mod actor;
+pub mod audience;
 pub mod catalog;
 pub mod content;
 pub mod derive;
