@@ -189,6 +189,7 @@ async fn authenticate(
         role,
         tool_set,
         scopes,
+        channel: crate::agent::Channel::Token,
     });
     Ok(next.run(request).await)
 }

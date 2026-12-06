@@ -24,6 +24,14 @@ line, which the Updates page wraps to its width.
 Update: in-app
 
 ### Added
+- The assistant can change the wiki for a DM. In their own view, a DM's assistant creates and edits
+  pages, tags and relations, places map pins and areas and moves pages to the trash; the history shows
+  these as "via Assistant". Nothing it does changes what players see without the DM's click: anything
+  that shows or hides content, or edits a page players can already read, appears as a card in the chat
+  with **Confirm** and **Decline**, and runs once, only if confirmed in time (15 minutes). Players and a
+  DM viewing as a player still get read-only lookups. `ASSISTANT_NUM_CTX` now defaults to 16384 to make
+  room for the extra tools, which needs more memory on the Ollama machine; set it to 8192 to share one
+  model with Sourcebooks. The README's "AI assistant" explains the confirm rule.
 - AI assistant chat. Players and DMs get an Assistant page where they ask questions about the wiki
   and read the answer as it streams in. The assistant looks things up with the same read tools an
   AI agent has, as the person asking, so it can only use what they can see; a DM viewing as a

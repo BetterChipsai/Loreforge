@@ -3,7 +3,9 @@ import { act, renderHook } from '@testing-library/react'
 import type { ReactNode } from 'react'
 import { beforeEach, describe, expect, it, vi } from 'vitest'
 
-type ChatEvent = { type: 'error'; error: { code: string; message: string } }
+type ChatEvent =
+  | { type: 'error'; error: { code: string; message: string } }
+  | { type: 'confirm'; id: string; confirm: Record<string, unknown> }
 
 const hoisted = vi.hoisted(() => ({
   sendMessage: vi.fn(),
@@ -68,5 +70,28 @@ describe('useTurn', () => {
       await result.current.send('c1', 'hello')
     })
     expect(result.current.error).not.toBeNull()
+  })
+
+  it('keeps a confirm event in the live turn', async () => {
+    let finish!: () => void
+    const gate = new Promise<void>((resolve) => {
+      finish = resolve
+    })
+    hoisted.sendMessage.mockImplementation(async function* (): AsyncGenerator<ChatEvent> {
+      yield { type: 'confirm', id: 'a1', confirm: { state: 'pending', description: 'Show it.' } }
+      await gate
+    })
+    const { result } = renderHook(() => useTurn(), { wrapper })
+    let sent!: Promise<boolean>
+    act(() => {
+      sent = result.current.send('c1', 'reveal it')
+    })
+    await vi.waitFor(() => expect(result.current.live?.confirms).toHaveLength(1))
+    expect(result.current.live?.confirms[0]?.id).toBe('a1')
+    await act(async () => {
+      finish()
+      await sent
+    })
+    expect(result.current.live).toBeNull()
   })
 })

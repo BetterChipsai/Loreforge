@@ -29,6 +29,30 @@
   "deleteBody": "This cannot be undone.",
   "deleteConfirm": "Delete chat",
   "charsLeft": "{{count}} characters left",
+  "privacyDm": "In your own view the assistant can also change the wiki. Anything players would see needs your confirmation.",
+  "confirm": {
+    "title": "Waiting for your confirmation",
+    "confirm": "Confirm",
+    "decline": "Decline",
+    "hint": "Sending a message cancels this.",
+    "waiting": "The assistant proposed a change that waits for your confirmation.",
+    "expires": "Valid until {{time}}.",
+    "state": {
+      "confirmed": "Confirmed.",
+      "declined": "Declined.",
+      "expired": "Not confirmed in time.",
+      "superseded": "Replaced by a newer message.",
+      "failed": "Confirmed, but not applied.",
+      "unknown": "Confirmed, result unknown."
+    },
+    "failed": {
+      "conflict": "The page changed since.",
+      "notAllowed": "This is not allowed any more.",
+      "invalid": "The change no longer fits the wiki.",
+      "internal": "Something went wrong.",
+      "unknown": "The server stopped before it said whether this was applied. Check the page."
+    }
+  },
   "step": {
     "get_page": "Looked up: {{title}}",
     "get_page_untitled": "Looked up a page",
@@ -44,6 +68,29 @@
     "explore_links": "Followed links between pages",
     "find_connection": "Looked for a connection",
     "whoami": "Checked who is asking",
+    "create_page": "Created the page: {{title}}",
+    "create_page_untitled": "Created a page",
+    "update_page": "Changed the page: {{title}}",
+    "update_page_untitled": "Changed a page",
+    "set_sheet_fields": "Filled in the sheet of: {{title}}",
+    "set_sheet_fields_untitled": "Filled in a sheet",
+    "set_tags": "Changed the tags of: {{title}}",
+    "set_tags_untitled": "Changed tags",
+    "trash_page": "Moved to the trash: {{title}}",
+    "trash_page_untitled": "Moved a page to the trash",
+    "restore_revision": "Restored an earlier version of: {{title}}",
+    "restore_revision_untitled": "Restored an earlier version",
+    "set_audience": "Changed who can see: {{title}}",
+    "set_audience_untitled": "Changed who can see something",
+    "create_relation": "Created a relation",
+    "update_relation": "Changed a relation",
+    "delete_relation": "Deleted a relation",
+    "list_revisions": "Looked at earlier versions",
+    "create_pin": "Added a map pin",
+    "update_pin": "Changed a map pin",
+    "create_area": "Added a map area",
+    "update_area": "Changed a map area",
+    "list_still_hidden": "Listed what is still hidden",
     "unknown": "Looked something up"
   }
 }

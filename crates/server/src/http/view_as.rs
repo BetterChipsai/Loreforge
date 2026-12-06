@@ -168,6 +168,15 @@ mod tests {
             (Method::PATCH, format!("/api/v1/chat/conversations/{ID}")),
             (Method::PUT, "/api/v1/chat/conversations".to_owned()),
             (Method::POST, "/api/v1/chat/status".to_owned()),
+            // Confirming or declining a card changes the wiki: never as a viewed player.
+            (
+                Method::POST,
+                format!("/api/v1/chat/conversations/{ID}/actions/{ID}/confirm"),
+            ),
+            (
+                Method::POST,
+                format!("/api/v1/chat/conversations/{ID}/actions/{ID}/decline"),
+            ),
             (Method::POST, "/api/v1/pages".to_owned()),
             (Method::POST, "/chat/conversations".to_owned()),
             (Method::POST, "/api/v2/chat/conversations".to_owned()),

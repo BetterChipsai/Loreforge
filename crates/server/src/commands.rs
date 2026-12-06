@@ -158,6 +158,12 @@ pub async fn serve(config: Config, lock: &Acquired) -> Result<Served, CommandErr
     if let Err(err) = crate::maps::resume(&state).await {
         tracing::warn!(code = err.code(), "could not resume map image processing");
     }
+    // A change the DM confirmed that was cut off by a crash left its card `running`: it failed.
+    match crate::repo::chat::sweep_running(&db.writer).await {
+        Ok(0) => {}
+        Ok(count) => tracing::warn!(count, "chat changes cut off by a restart were marked failed"),
+        Err(err) => tracing::warn!(error = %err, "could not mark cut-off chat changes failed"),
+    }
     let updates = state.updates.clone();
     let chat = state.chat.clone();
     spawn_housekeeping(state);

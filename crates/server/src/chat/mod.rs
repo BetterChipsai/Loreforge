@@ -6,10 +6,12 @@
 //! model only ever sees the fixed system prompt, the owner's own messages, the model's earlier
 //! answers in the conversation and tool results produced for the effective viewer in this turn.
 
+pub mod card;
 pub mod fake;
 pub mod ollama;
 pub mod provider;
 pub mod queue;
+pub mod tools;
 pub mod turn;
 
 use std::fmt;
@@ -40,7 +42,25 @@ pub struct ChatLimits {
     pub queue_wait: Duration,
     /// The model's context size in tokens; the history sent is a fraction of it.
     pub num_ctx: u32,
+    /// How long a confirmation card waits for the DM's click (ADR-150).
+    pub confirm_ttl: Duration,
 }
+
+/// The share of the context the prompt may take, in percent; the rest is for the answer.
+pub const PROMPT_SHARE_PERCENT: usize = 75;
+/// Characters per token assumed when budgeting: JSON-heavy tool text is the densest.
+pub const CHARS_PER_TOKEN: usize = 3;
+/// What a turn must have left for history and tool results after the fixed prompt, in characters,
+/// at the smallest context a deployment may configure (`MIN_ASSISTANT_NUM_CTX`).
+pub const MIN_ROOM_CHARS: usize = 12_000;
+
+/// The characters of prompt a context of `num_ctx` tokens allows, before the answer's share.
+pub fn prompt_chars(num_ctx: usize) -> usize {
+    num_ctx * PROMPT_SHARE_PERCENT / 100 * CHARS_PER_TOKEN
+}
+
+/// The most confirmation cards one turn may make (ADR-150).
+pub const MAX_PENDING_PER_TURN: usize = 3;
 
 impl Default for ChatLimits {
     fn default() -> Self {
@@ -49,7 +69,8 @@ impl Default for ChatLimits {
             turn_budget: Duration::from_secs(300),
             max_tool_calls: 8,
             queue_wait: Duration::from_secs(300),
-            num_ctx: 8192,
+            num_ctx: crate::config::DEFAULT_ASSISTANT_NUM_CTX,
+            confirm_ttl: Duration::from_secs(15 * 60),
         }
     }
 }
@@ -87,8 +108,11 @@ struct Inner {
     in_flight: Arc<InFlight>,
     /// The turns waiting for a model slot.
     line: Arc<Line>,
-    /// The running turn tasks, so a shutdown can wait for them to store what they have.
+    /// The running turn tasks and confirmed changes, so a shutdown can wait for them to store what
+    /// they have.
     tasks: TaskTracker,
+    /// Held by a test to keep confirmed changes from starting (see [`Chat::hold_confirmations`]).
+    confirm_gate: Arc<tokio::sync::Mutex<()>>,
 }
 
 impl fmt::Debug for Chat {
@@ -122,6 +146,7 @@ impl Chat {
                 in_flight: Arc::default(),
                 line: Arc::default(),
                 tasks: TaskTracker::new(),
+                confirm_gate: Arc::default(),
             }),
         }
     }
@@ -160,6 +185,27 @@ impl Chat {
     /// Runs a turn as a task the shutdown waits for ([`Chat::finish_turns`]).
     pub fn spawn_turn(&self, turn: impl Future<Output = ()> + Send + 'static) {
         self.inner.tasks.spawn(turn);
+    }
+
+    /// Runs the work of a confirmed change as a task the shutdown waits for, and gives back what
+    /// it returns. A client that leaves does not cancel it (the tool call and its outcome are
+    /// stored whatever happens to the request), and a graceful shutdown waits for it like a turn.
+    pub fn spawn_tracked<T: Send + 'static>(
+        &self,
+        work: impl Future<Output = T> + Send + 'static,
+    ) -> tokio::task::JoinHandle<T> {
+        self.inner.tasks.spawn(work)
+    }
+
+    /// Waits until no test holds the confirmation gate: every confirmed change passes it before it
+    /// runs its tool (tests, to keep one in flight).
+    pub async fn confirmation_gate(&self) {
+        drop(self.inner.confirm_gate.lock().await);
+    }
+
+    /// Keeps confirmed changes from running their tool until the guard drops (tests).
+    pub async fn hold_confirmations(&self) -> tokio::sync::OwnedMutexGuard<()> {
+        Arc::clone(&self.inner.confirm_gate).lock_owned().await
     }
 
     /// Waits up to `patience` for the turns still running to end. Called once the shutdown token

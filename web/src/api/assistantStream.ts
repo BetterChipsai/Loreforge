@@ -70,7 +70,7 @@ export async function* parseSse(readable: ReadableStream<Uint8Array>): AsyncGene
   }
 }
 
-const EVENT_TYPES: readonly string[] = ['waiting', 'step', 'delta', 'done', 'error']
+const EVENT_TYPES: readonly string[] = ['waiting', 'step', 'confirm', 'delta', 'done', 'error']
 
 function isEnvelope(value: unknown): value is ErrorEnvelope {
   return (

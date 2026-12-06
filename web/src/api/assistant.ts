@@ -1,6 +1,7 @@
 import { queryOptions, useMutation, useQueryClient } from '@tanstack/react-query'
 
 import { fetchClient, unwrap } from './client'
+import { contentChanged } from './content'
 import type { components } from './schema.gen'
 import { useViewerScope, type ViewerScope } from './viewer'
 
@@ -10,6 +11,7 @@ export type Conversation = components['schemas']['ConversationView']
 export type ConversationDetail = components['schemas']['ConversationDetailView']
 export type ChatMessage = components['schemas']['MessageView']
 export type ChatStep = components['schemas']['StepView']
+export type ConfirmView = components['schemas']['ConfirmView']
 export type ChatEvent = components['schemas']['ChatEventView']
 
 type Scoped = Pick<ViewerScope, 'key' | 'headers'>
@@ -109,3 +111,36 @@ export function useDeleteConversation() {
     },
   })
 }
+
+/**
+ * The DM's click on a confirm card (ADR-150): Confirm runs the stored change once, Decline drops
+ * it. Both reply with the updated card, and both read the conversation again so the stored state
+ * is what shows. A 409 (answered already, expired) is read the same way. A confirmed change can
+ * touch any wiki content, so those queries are read again too.
+ */
+function useCardAction(action: 'confirm' | 'decline') {
+  const queryClient = useQueryClient()
+  const scope = useViewerScope()
+  return useMutation({
+    mutationFn: ({ conversationId, actionId }: { conversationId: string; actionId: string }) => {
+      const params = { params: { path: { id: conversationId, actionId } }, headers: scope.headers }
+      return unwrap(
+        action === 'confirm'
+          ? fetchClient.POST('/api/v1/chat/conversations/{id}/actions/{actionId}/confirm', params)
+          : fetchClient.POST('/api/v1/chat/conversations/{id}/actions/{actionId}/decline', params),
+      )
+    },
+    onMutate: () => ({ sentAs: scope }),
+    onSettled: (_card, _error, variables, context) => {
+      if (!context) return
+      void queryClient.invalidateQueries({
+        queryKey: assistantKeys.conversation(context.sentAs, variables.conversationId),
+      })
+      void queryClient.invalidateQueries({ queryKey: assistantKeys.conversations(context.sentAs) })
+      if (action === 'confirm') contentChanged(queryClient)
+    },
+  })
+}
+
+export const useConfirmAction = () => useCardAction('confirm')
+export const useDeclineAction = () => useCardAction('decline')

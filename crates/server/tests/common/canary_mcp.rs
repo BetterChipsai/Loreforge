@@ -1123,12 +1123,74 @@ pub struct PublishRun {
     pub map: Uuid,
 }
 
+/// The objects behind the placeholders of `publish_requests`, made by `Fixture::publish_objects`.
+pub struct PublishObjects {
+    pub created: BTreeMap<String, String>,
+    pub pages: Vec<Uuid>,
+    pub map: Uuid,
+}
+
 impl Fixture {
     /// Runs the publish sweep as the holder of `token` (a DM token with the publish scope).
     pub async fn mcp_publish_sweep(&self, token: &str) -> PublishRun {
+        let objects = self.publish_objects().await;
+        let mut calls = Vec::new();
+        for request in publish_requests() {
+            let request = self.publish_request(request, &objects.created).await;
+            let (status, answer) = rpc(
+                &self.world.app,
+                Some(token),
+                request.method,
+                request.params.clone(),
+            )
+            .await;
+            calls.push(WriteCall {
+                request,
+                status,
+                answer,
+            });
+        }
+        PublishRun {
+            calls,
+            pages: objects.pages,
+            map: objects.map,
+        }
+    }
+
+    /// The request with its placeholders filled and a `version` of -1 replaced by the current one.
+    pub async fn publish_request(
+        &self,
+        mut request: McpRequest,
+        created: &BTreeMap<String, String>,
+    ) -> McpRequest {
+        let pool = &self.world.app.db.reader;
+        fill(&mut request.params["arguments"], created);
+        if request.params["arguments"]["version"] == json!(-1) {
+            let arguments = &request.params["arguments"];
+            let current: Option<i64> = if let Some(id) = arguments["pageId"].as_str() {
+                sqlx::query_scalar("SELECT version FROM pages WHERE id = ?")
+                    .bind(id.parse::<Uuid>().unwrap())
+                    .fetch_optional(pool)
+                    .await
+                    .unwrap()
+            } else if let Some(id) = arguments["relationId"].as_str() {
+                sqlx::query_scalar("SELECT version FROM relations WHERE id = ?")
+                    .bind(id.parse::<Uuid>().unwrap())
+                    .fetch_optional(pool)
+                    .await
+                    .unwrap()
+            } else {
+                None
+            };
+            request.params["arguments"]["version"] = json!(current.unwrap_or(1));
+        }
+        request
+    }
+
+    /// Creates the objects the publish sweep changes (DM-only, through the API).
+    pub async fn publish_objects(&self) -> PublishObjects {
         use super::{dm_only, doc, everyone, paragraph, secret};
         let world = &self.world;
-        let pool = &world.app.db.reader;
         let universe = world.universe("zqagentpublishzq", everyone()).await;
         let gate = world
             .page(
@@ -1224,37 +1286,8 @@ impl Fixture {
         .into_iter()
         .map(|(key, value)| (key.to_owned(), value))
         .collect();
-        let mut calls = Vec::new();
-        for mut request in publish_requests() {
-            fill(&mut request.params["arguments"], &created);
-            if request.params["arguments"]["version"] == json!(-1) {
-                let arguments = &request.params["arguments"];
-                let current: Option<i64> = if let Some(id) = arguments["pageId"].as_str() {
-                    sqlx::query_scalar("SELECT version FROM pages WHERE id = ?")
-                        .bind(id.parse::<Uuid>().unwrap())
-                        .fetch_optional(pool)
-                        .await
-                        .unwrap()
-                } else if let Some(id) = arguments["relationId"].as_str() {
-                    sqlx::query_scalar("SELECT version FROM relations WHERE id = ?")
-                        .bind(id.parse::<Uuid>().unwrap())
-                        .fetch_optional(pool)
-                        .await
-                        .unwrap()
-                } else {
-                    None
-                };
-                request.params["arguments"]["version"] = json!(current.unwrap_or(1));
-            }
-            let (status, answer) = rpc(&world.app, Some(token), request.method, request.params.clone()).await;
-            calls.push(WriteCall {
-                request,
-                status,
-                answer,
-            });
-        }
-        PublishRun {
-            calls,
+        PublishObjects {
+            created,
             pages: vec![gate, character, friend],
             map,
         }

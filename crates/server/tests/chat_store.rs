@@ -31,6 +31,7 @@ fn actor(id: Uuid, role: Role) -> AgentActor {
         role,
         tool_set: AgentToolSet::Full,
         scopes: AgentScopes::read_only(),
+        channel: loreforge_server::agent::Channel::Token,
     }
 }
 
@@ -173,7 +174,7 @@ async fn messages_get_ordered_rows_a_title_and_a_turn_stores_steps_then_the_answ
     assert_eq!(row.updated_at, 50);
 
     let rows = chat::list_messages(&pool.reader, conversation).await.unwrap();
-    let records: Vec<_> = rows.into_iter().map(|row| row.record().unwrap()).collect();
+    let records: Vec<_> = rows.into_iter().map(|row| row.record(0).unwrap()).collect();
     let roles: Vec<_> = records.iter().map(|record| record.role).collect();
     assert_eq!(
         roles,
@@ -674,7 +675,7 @@ async fn ollama_url_turns_the_chat_on_with_its_settings() {
         ("ASSISTANT_CONCURRENCY", "3"),
         ("ASSISTANT_TURN_TIMEOUT_SECS", "42"),
         ("ASSISTANT_MAX_TOOL_CALLS", "5"),
-        ("ASSISTANT_NUM_CTX", "4096"),
+        ("ASSISTANT_NUM_CTX", "12288"),
     ])
     .await;
     let chat = &app.state.chat;
@@ -688,7 +689,7 @@ async fn ollama_url_turns_the_chat_on_with_its_settings() {
             limits.max_tool_calls,
             limits.num_ctx
         ),
-        (3, Duration::from_secs(42), 5, 4096)
+        (3, Duration::from_secs(42), 5, 12_288)
     );
     assert_eq!(chat.model_slots().available_permits(), 3);
     // Configured but unreachable: a round fails as unreachable, naming nothing.

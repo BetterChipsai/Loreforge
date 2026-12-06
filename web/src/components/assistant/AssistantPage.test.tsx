@@ -492,3 +492,159 @@ describe('the assistant page', () => {
     expect(keys.every((key) => !key.includes('as:p1'))).toBe(true)
   })
 })
+
+describe('confirm cards (ADR-150)', () => {
+  const card = (
+    state: NonNullable<ChatMessage['confirm']>['state'] = 'pending',
+    extra: Partial<NonNullable<ChatMessage['confirm']>> = {},
+  ): ChatMessage =>
+    message('a1', 'action', 'Show "The Inn" to all players.', {
+      confirm: {
+        state,
+        tool: 'set_audience',
+        description: 'Show "The Inn" to all players. Now: only you.',
+        expiresAt: Date.now() + 600_000,
+        ...extra,
+      },
+    })
+
+  const open = (messages: ChatMessage[]) => {
+    backend.conversations = [{ id: 'c1', title: 'T', updatedAt: 1 }]
+    backend.details.c1 = detail('c1', messages)
+  }
+
+  it('shows a stored card to the DM, with its description as plain text', async () => {
+    viewer.scope = DM
+    open([
+      message('1', 'user', 'Reveal the inn'),
+      card('pending', { description: 'Show <b>The Inn</b> to all players.' }),
+    ])
+    renderPage({ c: 'c1' })
+    const article = await screen.findByRole('article', { name: 'Waiting for your confirmation' })
+    expect(within(article).getByText('Show <b>The Inn</b> to all players.')).toBeInTheDocument()
+    expect(within(article).getByRole('button', { name: 'Confirm' })).toBeEnabled()
+    expect(within(article).getByRole('button', { name: 'Decline' })).toBeEnabled()
+    expect(screen.getByText(/Anything players would see needs your confirmation/)).toBeInTheDocument()
+  })
+
+  it('shows no card in a view-as or a player chat', async () => {
+    open([message('1', 'user', 'Hi'), card()])
+    for (const scope of [AS_PLAYER, PLAYER]) {
+      viewer.scope = scope
+      const { unmount } = renderPage({ c: 'c1' })
+      expect(await screen.findByText('Hi')).toBeInTheDocument()
+      expect(screen.queryByRole('article')).toBeNull()
+      expect(screen.queryByRole('button', { name: 'Confirm' })).toBeNull()
+      unmount()
+    }
+  })
+
+  it('confirms once, disables the buttons meanwhile, reads the chat again and focuses the box', async () => {
+    viewer.scope = DM
+    open([message('1', 'user', 'Reveal the inn'), card()])
+    let release: (value: unknown) => void = () => undefined
+    POST.mockReturnValue(new Promise((resolve) => (release = resolve)))
+    const { user } = renderPage({ c: 'c1' })
+    await user.click(await screen.findByRole('button', { name: 'Confirm' }))
+
+    expect(POST).toHaveBeenCalledTimes(1)
+    expect(POST).toHaveBeenCalledWith(
+      '/api/v1/chat/conversations/{id}/actions/{actionId}/confirm',
+      expect.objectContaining({ params: { path: { id: 'c1', actionId: 'a1' } } }),
+    )
+    expect(screen.getByRole('button', { name: 'Confirm' })).toHaveAttribute('aria-disabled', 'true')
+    expect(screen.getByRole('button', { name: 'Decline' })).toHaveAttribute('aria-disabled', 'true')
+
+    backend.details.c1 = detail('c1', [message('1', 'user', 'Reveal the inn'), card('confirmed')])
+    release(ok(card('confirmed')))
+    expect(await screen.findByText(/Confirmed\. Show "The Inn"/)).toBeInTheDocument()
+    expect(screen.queryByRole('button', { name: 'Confirm' })).toBeNull()
+    await waitFor(() => expect(screen.getByRole('textbox', { name: 'Your message' })).toHaveFocus())
+  })
+
+  it('declines', async () => {
+    viewer.scope = DM
+    open([message('1', 'user', 'Reveal the inn'), card()])
+    POST.mockResolvedValue(ok(card('declined')))
+    const { user } = renderPage({ c: 'c1' })
+    await user.click(await screen.findByRole('button', { name: 'Decline' }))
+    expect(POST).toHaveBeenCalledWith(
+      '/api/v1/chat/conversations/{id}/actions/{actionId}/decline',
+      expect.anything(),
+    )
+    expect(await screen.findByText(/Declined\./)).toBeInTheDocument()
+  })
+
+  it('says why a confirmed change did not apply', async () => {
+    viewer.scope = DM
+    open([message('1', 'user', 'x'), card()])
+    POST.mockResolvedValue(ok(card('failed', { outcome: 'conflict' })))
+    const { user } = renderPage({ c: 'c1' })
+    await user.click(await screen.findByRole('button', { name: 'Confirm' }))
+    expect(
+      await screen.findByText(/Confirmed, but not applied\. The page changed since\./),
+    ).toBeInTheDocument()
+  })
+
+  it('does not claim a change was not applied when a restart cut it off', async () => {
+    viewer.scope = DM
+    open([message('1', 'user', 'x'), card('failed', { outcome: 'unknown' })])
+    renderPage({ c: 'c1' })
+    expect(
+      await screen.findByText(
+        /Confirmed, result unknown\. The server stopped before it said whether this was applied\. Check the page\./,
+      ),
+    ).toBeInTheDocument()
+    expect(screen.queryByText(/not applied\. /)).toBeNull()
+  })
+
+  it('shows the stored state after a 409 (expired)', async () => {
+    viewer.scope = DM
+    open([message('1', 'user', 'x'), card()])
+    POST.mockResolvedValue(fail(409, 'chat_action_expired'))
+    const { user } = renderPage({ c: 'c1' })
+    const confirm = await screen.findByRole('button', { name: 'Confirm' })
+    // The conversation read again after the click holds the stored state.
+    backend.details.c1 = detail('c1', [message('1', 'user', 'x'), card('expired', { outcome: 'timeout' })])
+    await user.click(confirm)
+    expect(await screen.findByText(/Not confirmed in time\./)).toBeInTheDocument()
+    expect(screen.queryByRole('button', { name: 'Confirm' })).toBeNull()
+  })
+
+  it('treats a pending card as expired once a later question exists', async () => {
+    viewer.scope = DM
+    open([message('1', 'user', 'x'), card(), message('3', 'user', 'y')])
+    renderPage({ c: 'c1' })
+    expect(await screen.findByText(/Replaced by a newer message\./)).toBeInTheDocument()
+    expect(screen.queryByRole('button', { name: 'Confirm' })).toBeNull()
+  })
+
+  it('shows a card from the stream, once, and not again when it is stored', async () => {
+    viewer.scope = DM
+    open([])
+    const stream = controlled()
+    send.mockReturnValue(stream.run())
+    const { user } = renderPage({ c: 'c1' })
+    await user.type(await box(), 'Reveal it{Enter}')
+    act(() =>
+      stream.push({
+        type: 'confirm',
+        id: 'a1',
+        confirm: {
+          state: 'pending',
+          tool: 'set_audience',
+          description: 'Show it.',
+          expiresAt: Date.now() + 1000,
+        },
+      }),
+    )
+    expect(await screen.findAllByRole('article')).toHaveLength(1)
+    backend.details.c1 = detail('c1', [message('1', 'user', 'Reveal it'), card()])
+    act(() => {
+      stream.push({ type: 'done', message: message('3', 'assistant', 'Waiting.') })
+      stream.end()
+    })
+    await screen.findByRole('button', { name: 'Send' })
+    expect(screen.getAllByRole('article')).toHaveLength(1)
+  })
+})

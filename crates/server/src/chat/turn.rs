@@ -20,10 +20,13 @@ use std::time::Duration;
 
 use futures_util::{FutureExt, StreamExt};
 use loreforge_domain::accounts::Role;
-use loreforge_domain::agents::{AgentScope, AgentScopes, AgentToolSet};
+use loreforge_domain::audience_change::{AudienceChange, audience_card_text};
 use loreforge_domain::chat::{
-    ChatEvent, ChatGrant, HistoryMessage, HistoryRole, MessageStatus, SYSTEM_PROMPT, StepRecord, StepTarget,
-    clean_label, history_window, project_message, project_step, truncate_tool_text,
+    AUDIENCE_UNCHANGED_TEXT, ChatCapability, ChatEvent, ChatGrant, ConfirmRecord, ConfirmState,
+    HistoryMessage, HistoryRole, MessageStatus, StepRecord, StepTarget, TOO_MANY_CARDS_TEXT, WAITING_TEXT,
+    WriteGrant, authorize_chat_writes, card_text, clean_label, confirm_note, history_window, order_history,
+    project_confirm, project_message, project_step, refusal_description, system_prompt, touched_words,
+    truncate_tool_text,
 };
 use loreforge_domain::viewer::Viewer;
 use serde_json::{Map, Value};
@@ -32,8 +35,11 @@ use tokio::time::Instant;
 use tokio_util::sync::CancellationToken;
 use uuid::Uuid;
 
+use super::card::{restore_facts, target_of};
 use super::provider::{ModelEvent, ModelMessage, ModelRequest, ModelTool, ModelToolCall};
 use super::queue::InFlightGuard;
+use super::tools::{SET_AUDIENCE, chat_description, chat_schema, model_actor, offered, publish_actor};
+use super::{MAX_PENDING_PER_TURN, prompt_chars};
 use crate::agent::{self, AgentActor, SubjectKind, ToolDef, ToolError};
 use crate::app::AppState;
 use crate::auth::AuthSession;
@@ -41,7 +47,7 @@ use crate::clock::now_ms;
 use crate::http::ApiError;
 use crate::repo::chat as repo;
 use crate::repo::{sessions, users};
-use crate::services::accounts::begin_account_write;
+use crate::services::accounts::{begin_account_write, begin_dm_write};
 
 /// The result a call gets when the model has used up its tool calls.
 const TOOL_LIMIT_TEXT: &str = "Tool limit reached. Answer with what you already have.";
@@ -50,10 +56,6 @@ const OMITTED_TEXT: &str = "Result omitted: too much text already read.";
 /// The tool name stored for a call to a tool that is not offered: never the model's own words.
 const UNKNOWN_TOOL: &str = "unknown";
 
-/// The share of the context the prompt may take, in percent; the rest is for the answer.
-const PROMPT_SHARE_PERCENT: usize = 75;
-/// Characters per token assumed when budgeting: JSON-heavy tool text is the densest.
-const CHARS_PER_TOKEN: usize = 3;
 /// A prompt of more than `num_ctx - num_ctx / this` tokens is taken to have been cut.
 const CONTEXT_MARGIN_DIVISOR: usize = 16;
 /// How long a send to a connected but stalled client may take before the client counts as gone.
@@ -78,6 +80,18 @@ pub struct TurnInput {
     pub cancel: CancellationToken,
     /// The person's slot in the in-flight registry, held until the turn is over.
     pub slot: InFlightGuard,
+}
+
+/// What a tool call came to, in a turn that may write.
+enum Done {
+    /// The tool ran.
+    Output(agent::ToolOutput),
+    /// A fixed text for the model, nothing ran.
+    Text(&'static str),
+    /// The tool layer refused the call only because it would change what players see.
+    Refused(Map<String, Value>),
+    /// A `set_audience` call and the change it would make.
+    Preview(Map<String, Value>, AudienceChange),
 }
 
 /// Why a turn ended early.
@@ -163,8 +177,14 @@ struct Turn {
     cancel: CancellationToken,
     /// The steps of this turn, in order.
     steps: Vec<repo::NewStep>,
+    /// How many of `steps` are stored already (a card stores the ones before it).
+    flushed: usize,
     /// The assistant's text so far, all rounds.
     answer: String,
+    /// Set in the DM's own view only (ADR-150): the assistant may write there, and cards exist.
+    writes: Option<WriteGrant>,
+    /// The calls that became cards in this turn, to answer a repeat with the same text.
+    proposed: Vec<(String, Map<String, Value>)>,
 }
 
 /// Runs one turn to its end. Always releases the person's slot and the model slot, and ends the
@@ -181,6 +201,7 @@ pub async fn run_turn(input: TurnInput) {
         cancel,
         slot,
     } = input;
+    let writes = authorize_chat_writes(&viewer, viewer.user_id == session.user_id);
     let mut turn = Turn {
         state,
         session,
@@ -194,7 +215,10 @@ pub async fn run_turn(input: TurnInput) {
         },
         cancel,
         steps: Vec::new(),
+        flushed: 0,
         answer: String::new(),
+        writes,
+        proposed: Vec::new(),
     };
     let outcome = turn.run().await;
     let terminal = turn.finish(outcome).await;
@@ -226,38 +250,46 @@ impl Turn {
         // The turn may have waited a long time in line: who it runs as is read again.
         self.still_allowed().await?;
 
-        let actor = AgentActor {
-            token_id: Uuid::nil(),
-            user_id: self.viewer.user_id,
-            role: self.viewer.role,
-            tool_set: AgentToolSet::Full,
-            scopes: AgentScopes::read_only(),
-        };
-        let offered: Vec<&'static ToolDef> = agent::tools_for(&actor)
-            .filter(|tool| tool.scope == AgentScope::Read && !tool.dm_only)
-            .collect();
+        let capability = self
+            .writes
+            .as_ref()
+            .map_or(ChatCapability::ReadOnly, WriteGrant::capability);
+        let actor = model_actor(
+            capability,
+            self.viewer.user_id,
+            self.viewer.role,
+            self.session.token_hash,
+        );
+        let offered: Vec<&'static ToolDef> = offered(capability, self.viewer.user_id, self.viewer.role);
         let tools: Vec<ModelTool> = offered
             .iter()
-            .map(|tool| ModelTool {
-                name: tool.name.to_owned(),
-                description: tool.description.to_owned(),
+            .map(|tool| match capability {
                 // The player's schema: `viewAs` is never advertised.
-                parameters: tool.input_schema(Role::Player),
+                ChatCapability::ReadOnly => ModelTool {
+                    name: tool.name.to_owned(),
+                    description: tool.description.to_owned(),
+                    parameters: tool.input_schema(Role::Player),
+                },
+                // 28 full schemas would crowd a small model's context: the chat's are short.
+                ChatCapability::Writes => ModelTool {
+                    name: tool.name.to_owned(),
+                    description: chat_description(tool).to_owned(),
+                    parameters: chat_schema(tool),
+                },
             })
             .collect();
+        let system = system_prompt(capability);
 
         // What the prompt may hold, in characters (the context is counted in tokens): a share of the
         // context, with room left for the answer, less the system prompt and tool schemas that go
         // with every round. History gets a third of what is left, tool results the rest.
-        let fixed_chars = SYSTEM_PROMPT.chars().count()
+        let fixed_chars = system.chars().count()
             + tools
                 .iter()
                 .map(|tool| tool.name.len() + tool.description.len() + tool.parameters.to_string().len())
                 .sum::<usize>();
         let num_ctx = limits.num_ctx as usize;
-        let room = (num_ctx * PROMPT_SHARE_PERCENT / 100 * CHARS_PER_TOKEN)
-            .saturating_sub(fixed_chars)
-            .max(num_ctx);
+        let room = prompt_chars(num_ctx).saturating_sub(fixed_chars).max(num_ctx);
         let history_budget = room / 3;
         let mut messages = self.history(history_budget).await?;
         let provider = self.state.chat.provider();
@@ -268,7 +300,7 @@ impl Turn {
         for _round in 0..limits.max_tool_calls + 2 {
             self.still_allowed().await?;
             let request = ModelRequest {
-                system: SYSTEM_PROMPT.to_owned(),
+                system: system.to_owned(),
                 messages: messages.clone(),
                 tools: if calls_used >= limits.max_tool_calls {
                     Vec::new()
@@ -431,7 +463,8 @@ impl Turn {
         }
     }
 
-    /// This conversation's user messages and the assistant's earlier replies, newest that fit.
+    /// This conversation's user messages and the assistant's earlier replies, newest that fit, and
+    /// the wiki's notes on the cards the DM answered.
     async fn history(&self, budget: usize) -> Result<Vec<ModelMessage>, Stop> {
         let rows = repo::list_messages(&self.state.db.reader, self.conversation)
             .await
@@ -439,6 +472,7 @@ impl Turn {
                 tracing::error!(?err, "reading the chat history failed");
                 Stop::Internal
             })?;
+        let now = now_ms();
         let history: Vec<HistoryMessage> = rows
             .into_iter()
             .filter_map(|row| match row.role.as_str() {
@@ -450,13 +484,25 @@ impl Turn {
                     role: HistoryRole::Assistant,
                     text: row.text,
                 }),
+                // How the DM answered a card: a fixed line, no arguments, no tool output.
+                "action" => {
+                    // A claimed card (running) has no outcome yet: nothing is said about it.
+                    if row.state.as_deref() == Some("running") {
+                        return None;
+                    }
+                    let record = row.record(now).ok()?.confirm?;
+                    (record.state != ConfirmState::Pending).then(|| HistoryMessage {
+                        role: HistoryRole::Note,
+                        text: confirm_note(&record),
+                    })
+                }
                 _ => None,
             })
             .collect();
-        Ok(history_window(&history, budget)
+        Ok(history_window(&order_history(history), budget)
             .into_iter()
             .map(|message| match message.role {
-                HistoryRole::User => ModelMessage::User(message.text),
+                HistoryRole::User | HistoryRole::Note => ModelMessage::User(message.text),
                 HistoryRole::Assistant => ModelMessage::Assistant {
                     text: message.text,
                     tool_calls: Vec::new(),
@@ -482,6 +528,7 @@ impl Turn {
         let known = offered.iter().find(|tool| tool.name == call.name);
         let mut label = None;
         let mut target = None;
+        let mut card = false;
         let content = match &call.arguments {
             // Only what the model was offered runs: a name outside the list (a DM-only read tool,
             // a write tool) reads like any unknown tool, whatever the actor could call otherwise.
@@ -490,14 +537,32 @@ impl Turn {
                 let mut arguments: Map<String, Value> = arguments.clone();
                 // A model never steers a call into another view.
                 arguments.remove("viewAs");
-                let result = guarded(
-                    &self.cancel,
-                    deadline,
-                    agent::call_tool(&self.state, actor, &call.name, Some(arguments)),
-                )
-                .await?;
+                // Never run: `set_audience` always asks the DM first, narrowing included.
+                let result = if self.writes.is_some() && call.name == SET_AUDIENCE {
+                    guarded(
+                        &self.cancel,
+                        deadline,
+                        self.preview_audience(&call.name, arguments),
+                    )
+                    .await?
+                } else {
+                    guarded(
+                        &self.cancel,
+                        deadline,
+                        agent::call_tool(&self.state, actor, &call.name, Some(arguments.clone())),
+                    )
+                    .await?
+                    .map(Done::Output)
+                    .or_else(|err| {
+                        if self.writes.is_some() && err.is_publish_refusal() {
+                            Ok(Done::Refused(arguments))
+                        } else {
+                            Err(err)
+                        }
+                    })
+                };
                 match result {
-                    Ok(output) => {
+                    Ok(Done::Output(output)) => {
                         if let Some(subject) = output.subject() {
                             label = clean_label(subject.label());
                             target = Some((
@@ -516,6 +581,16 @@ impl Turn {
                             text
                         }
                     }
+                    Ok(Done::Text(text)) => text.to_owned(),
+                    // The call would change what players see: it waits for the DM's click.
+                    Ok(Done::Refused(arguments)) => {
+                        card = true;
+                        self.propose(&call.name, arguments, None).await?
+                    }
+                    Ok(Done::Preview(arguments, change)) => {
+                        card = true;
+                        self.propose(&call.name, arguments, Some(change)).await?
+                    }
                     // Hidden and missing read the same here, and make the same step.
                     Err(err) => err.to_string(),
                 }
@@ -524,6 +599,10 @@ impl Turn {
         };
         // Revoked while the tool ran: its result goes nowhere.
         self.still_allowed().await?;
+        if card {
+            // The card is the line for this call.
+            return Ok(content);
+        }
         let record = StepRecord {
             tool: known.map_or(UNKNOWN_TOOL, |tool| tool.name).to_owned(),
             label,
@@ -540,6 +619,126 @@ impl Turn {
         Ok(content)
     }
 
+    /// Describes a `set_audience` call without making it: a dry run that is rolled back. `Done::Text`
+    /// when nothing would change.
+    async fn preview_audience(&self, name: &str, arguments: Map<String, Value>) -> Result<Done, ToolError> {
+        debug_assert_eq!(name, SET_AUDIENCE);
+        let actor = publish_actor(self.session.user_id, self.session.token_hash);
+        let change = agent::preview_audience(&self.state, &actor, arguments.clone()).await?;
+        if !change.changed {
+            return Ok(Done::Text(AUDIENCE_UNCHANGED_TEXT));
+        }
+        Ok(Done::Preview(arguments, change))
+    }
+
+    /// Turns a call into a confirmation card: stores it with the steps so far, tells the DM and
+    /// returns what the model is told (that the change waits). Nothing is changed. A call that
+    /// repeats a card of this turn makes no new card; a fourth card is refused.
+    async fn propose(
+        &mut self,
+        tool: &str,
+        arguments: Map<String, Value>,
+        change: Option<AudienceChange>,
+    ) -> Result<String, Stop> {
+        let Some(writes) = self.writes.as_ref() else {
+            return Ok(WAITING_TEXT.to_owned());
+        };
+        if self
+            .proposed
+            .iter()
+            .any(|(name, args)| name == tool && *args == arguments)
+        {
+            return Ok(WAITING_TEXT.to_owned());
+        }
+        if self.proposed.len() >= MAX_PENDING_PER_TURN {
+            return Ok(TOO_MANY_CARDS_TEXT.to_owned());
+        }
+        // What the card names is read from the database as the DM, never taken from the call.
+        let found = target_of(&self.state, self.session.user_id, tool, &arguments).await;
+        let (label, target) = match &found {
+            Some((kind, id, title)) => (clean_label(title), Some((*kind, *id))),
+            None => (None, None),
+        };
+        // A relation has no title of its own: its card carries the two ends, "A – B".
+        let change = change.map(|mut change| {
+            if matches!(change.target.as_str(), "relation" | "relationNote") && change.label.is_none() {
+                change.label = label.clone();
+            }
+            change
+        });
+        let restore = if tool == "restore_revision" {
+            restore_facts(&self.state, self.session.user_id, &arguments).await
+        } else {
+            None
+        };
+        let description = match &change {
+            Some(change) => card_text(&audience_card_text(change)),
+            None => refusal_description(
+                tool,
+                label.as_deref(),
+                &touched_words(arguments.keys().map(String::as_str)),
+                restore.as_ref(),
+            ),
+        };
+        let label = change
+            .as_ref()
+            .and_then(|change| change.label.as_deref().and_then(clean_label))
+            .or(label);
+        let ttl = self.state.chat.limits().confirm_ttl;
+        let now = now_ms();
+        let expires_at = now.saturating_add(i64::try_from(ttl.as_millis()).unwrap_or(i64::MAX));
+        let content = serde_json::json!({"v": 1, "tool": tool, "arguments": arguments});
+        let new_card = repo::NewCard {
+            tool: tool.to_owned(),
+            description: description.clone(),
+            label: label.clone(),
+            target,
+            content_json: content.to_string(),
+            expires_at,
+        };
+        // One small transaction, re-checking the session under the write lock: a signed-out or
+        // demoted DM gets no card.
+        let mut tx = begin_dm_write(&self.state, &self.session)
+            .await
+            .map_err(|_| Stop::Revoked)?;
+        let stored = repo::insert_card(
+            &mut tx,
+            self.conversation,
+            &self.steps[self.flushed..],
+            &new_card,
+            now,
+        )
+        .await
+        .map_err(|err| {
+            tracing::error!(?err, "storing a confirmation card failed");
+            Stop::Internal
+        })?;
+        let Some(row) = stored else {
+            // The conversation was deleted meanwhile.
+            return Err(Stop::Cancelled);
+        };
+        tx.commit().await.map_err(|err| {
+            tracing::error!(?err, "storing a confirmation card failed");
+            Stop::Internal
+        })?;
+        self.flushed = self.steps.len();
+        self.proposed.push((tool.to_owned(), arguments));
+        let record = ConfirmRecord {
+            state: ConfirmState::Pending,
+            tool: tool.to_owned(),
+            description,
+            label,
+            target,
+            expires_at,
+            outcome: None,
+        };
+        let view = project_confirm(writes, &record, |_, _| true);
+        self.emitter
+            .send(Some(ChatEvent::confirm(writes, row.id, view)))
+            .await;
+        Ok(WAITING_TEXT.to_owned())
+    }
+
     /// Stores what the turn produced and returns the one terminal event to send, if any.
     async fn finish(&mut self, outcome: Result<(), Stop>) -> Option<ChatEvent> {
         // Whoever lost their access gets nothing more: no rows, no last event.
@@ -554,11 +753,8 @@ impl Turn {
         };
         let stored = self.store(status).await;
         match (outcome, stored) {
-            (Ok(()), Ok(Some(row))) => match row.record() {
-                Ok(record) => {
-                    let message = project_message(&self.grant, &record, |_, _| false);
-                    Some(ChatEvent::done(&self.grant, message))
-                }
+            (Ok(()), Ok(Some(row))) => match row.record(now_ms()) {
+                Ok(record) => self.done_event(&record),
                 Err(err) => Some(self.error_event(&err)),
             },
             // The conversation was deleted while the answer was written, or the model said nothing.
@@ -568,11 +764,10 @@ impl Turn {
                 if self.state.shutdown.is_cancelled() {
                     Some(self.error_event(&ApiError::chat_unavailable()))
                 } else if let Ok(Some(row)) = stored
-                    && let Ok(record) = row.record()
+                    && let Ok(record) = row.record(now_ms())
                 {
                     // Stopped by the person: the partial answer, as stored.
-                    let message = project_message(&self.grant, &record, |_, _| false);
-                    Some(ChatEvent::done(&self.grant, message))
+                    self.done_event(&record)
                 } else {
                     None
                 }
@@ -586,6 +781,11 @@ impl Turn {
         }
     }
 
+    fn done_event(&self, record: &loreforge_domain::chat::MessageRecord) -> Option<ChatEvent> {
+        project_message(&self.grant, self.writes.as_ref(), record, |_, _| false)
+            .map(|message| ChatEvent::done(&self.grant, message))
+    }
+
     fn error_event(&self, err: &ApiError) -> ChatEvent {
         ChatEvent::error(&self.grant, err.code(), err.message())
     }
@@ -593,14 +793,14 @@ impl Turn {
     /// Writes the steps and the answer in one transaction. `None` when there is nothing to keep
     /// (no conversation any more, or no text).
     async fn store(&self, status: MessageStatus) -> Result<Option<repo::MessageRow>, ApiError> {
-        if self.steps.is_empty() && self.answer.is_empty() {
+        if self.steps[self.flushed..].is_empty() && self.answer.is_empty() {
             return Ok(None);
         }
         let mut tx = begin_account_write(&self.state, &self.session).await?;
         let stored = repo::insert_turn_rows(
             &mut tx,
             self.conversation,
-            &self.steps,
+            &self.steps[self.flushed..],
             &self.answer,
             status,
             now_ms(),

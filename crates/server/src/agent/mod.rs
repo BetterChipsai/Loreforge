@@ -22,6 +22,7 @@ use uuid::Uuid;
 
 use crate::http::ApiError;
 
+pub use publish::preview_audience;
 pub use tools::{ToolDef, call_tool, read_resource, tool_defs, tools_for};
 
 /// Who is calling: a token's owner, with the role they have right now (it is read on every request,
@@ -35,6 +36,19 @@ pub struct AgentActor {
     /// What the token may do (ADR-146). Write tools also need a DM owner, checked again under the
     /// write lock.
     pub scopes: AgentScopes,
+    /// Where the actor's authority comes from.
+    pub channel: Channel,
+}
+
+/// How an actor is authorized to write.
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub enum Channel {
+    /// An API token (`/mcp`): checked against the token row and the `agent_access` switch.
+    Token,
+    /// The built-in chat (ADR-150): the DM's own session, with the scopes the actor carries.
+    /// Checked against that session and the account's role under the write lock; the
+    /// `agent_access` switch does not apply. `session` is the session's token hash.
+    Assistant { session: [u8; 32] },
 }
 
 impl AgentActor {
@@ -218,9 +232,22 @@ pub enum ToolError {
         .kinds.join(", ")
     )]
     NeedsPublishScope { kinds: Vec<String> },
+    /// The tool layer refused because the change would alter what players see, and the actor may
+    /// not publish. Reads like `InvalidArgs` to a model; the built-in chat turns it into a
+    /// confirmation card (ADR-150). The message is the same text `InvalidArgs` used to carry.
+    #[error("{message}")]
+    PublishRefusal { message: String },
     /// Something broke on the server; the details are logged, never sent.
     #[error("Something went wrong on the server. Try again later.")]
     Internal,
+}
+
+impl ToolError {
+    /// Whether the call was refused only because it would change what players see (a refusal a
+    /// publish right would lift). Typed: nothing matches on message text.
+    pub fn is_publish_refusal(&self) -> bool {
+        matches!(self, Self::NeedsPublishScope { .. } | Self::PublishRefusal { .. })
+    }
 }
 
 impl From<ApiError> for ToolError {
@@ -231,10 +258,15 @@ impl From<ApiError> for ToolError {
         } else if err.status().is_server_error() {
             Self::Internal
         } else {
-            Self::InvalidArgs(match err.field() {
+            let message = match err.field() {
                 Some(field) => format!("{field}: {}", err.message()),
                 None => err.message().to_owned(),
-            })
+            };
+            if err.code() == "needs_publish_scope" {
+                Self::PublishRefusal { message }
+            } else {
+                Self::InvalidArgs(message)
+            }
         }
     }
 }

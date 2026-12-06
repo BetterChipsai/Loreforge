@@ -17,7 +17,7 @@ use uuid::Uuid;
 
 use super::tools::{ToolAnnotations, ToolDef, parse};
 use super::writes::begin;
-use super::{AgentActor, ToolError, ToolOutput};
+use super::{AgentActor, SubjectKind, ToolError, ToolOutput, ToolSubject};
 use crate::app::AppState;
 use crate::http::ApiError;
 use crate::http::json::double_option;
@@ -304,6 +304,9 @@ fn map_error(err: ApiError) -> ToolError {
     let code = err.code();
     match ToolError::from(err) {
         ToolError::InvalidArgs(text) => ToolError::InvalidArgs(format!("{text} ({code})")),
+        ToolError::PublishRefusal { message } => ToolError::PublishRefusal {
+            message: format!("{message} ({code})"),
+        },
         other => other,
     }
 }
@@ -375,14 +378,20 @@ async fn part_output(
     let names = users::display_names(&mut *tx).await?;
     let lookup = |id: Uuid| names.get(&id).cloned();
     let text = map_part_markdown(&view, part, &lookup).ok_or(ToolError::Internal)?;
+    // The step line links the map, by the title this DM sees.
+    let subject = ToolSubject::new(SubjectKind::Map, view.get().id, &view.get().title);
     match part {
         PartRef::Pin(id) => {
             let pin = project_pin_part(&view, id).ok_or(ToolError::Internal)?;
-            Ok(ToolOutput::from_rendered_with_data("pin", &pin, |_| text)?.with_field("id", json!(id)))
+            Ok(ToolOutput::from_rendered_with_data("pin", &pin, |_| text)?
+                .with_field("id", json!(id))
+                .with_subject(subject))
         }
         PartRef::Area(id) => {
             let area = project_area_part(&view, id).ok_or(ToolError::Internal)?;
-            Ok(ToolOutput::from_rendered_with_data("area", &area, |_| text)?.with_field("id", json!(id)))
+            Ok(ToolOutput::from_rendered_with_data("area", &area, |_| text)?
+                .with_field("id", json!(id))
+                .with_subject(subject))
         }
     }
 }

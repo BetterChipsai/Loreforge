@@ -82,6 +82,24 @@ async fn guard_live(
     }
 }
 
+/// Whether some player can read this page now (its universe and the page both reach beyond the DM).
+/// A read, with no side effect: the built-in chat uses it to turn trashing such a page into a card
+/// (ADR-150). `NotFound` when the actor can't see the page.
+pub async fn is_live_for_players(
+    tx: &mut SqliteConnection,
+    actor: &WriteActor,
+    id: Uuid,
+) -> Result<bool, ApiError> {
+    let viewer = actor.viewer();
+    let page = load_page(&mut *tx, &viewer, id)
+        .await?
+        .ok_or_else(ApiError::not_found)?;
+    let (universe, _) = load_universe(&mut *tx, &viewer, page.universe_id)
+        .await?
+        .ok_or_else(ApiError::not_found)?;
+    Ok(effective_audience(&universe.audience, &page.audience) != Audience::Dm)
+}
+
 /// Every image a body uses, hidden or not.
 fn body_images(body: &Doc) -> BTreeSet<Uuid> {
     body.images().into_iter().map(|image| image.asset_id).collect()
@@ -453,6 +471,38 @@ pub async fn restore_page(
         return Err(ApiError::not_found());
     }
     derive::page_written(&mut *tx, id, now, true).await
+}
+
+/// Whether restoring `revision_id` on page `id` would show players content that is hidden from
+/// them now: tags players can see that the page lacks, content or relations that widen. A read
+/// with no side effect, for the built-in chat's cards (ADR-150); it applies the same tests
+/// `restore_revision` refuses on. `NotFound` for a page or revision that does not exist.
+pub async fn restore_reveals(
+    tx: &mut SqliteConnection,
+    viewer: &loreforge_domain::viewer::Viewer,
+    id: Uuid,
+    revision_id: Uuid,
+) -> Result<bool, ApiError> {
+    let page = load_page(&mut *tx, viewer, id)
+        .await?
+        .ok_or_else(ApiError::not_found)?;
+    let snapshot = revisions::find(&mut *tx, id, revision_id)
+        .await?
+        .ok_or_else(ApiError::not_found)?
+        .into_record()?
+        .snapshot;
+    if page.audience != Audience::Dm {
+        let have: Vec<String> = page.tags.iter().map(|tag| tag.name.clone()).collect();
+        if !added_visible_tags(&mut *tx, &have, &snapshot.tags)
+            .await?
+            .is_empty()
+        {
+            return Ok(true);
+        }
+    }
+    let current = snapshot_of(&page);
+    Ok(restore_widens(&current, &snapshot)
+        || restore_widens_relations(id, &current, &snapshot, &relations_at(&mut *tx, id).await?))
 }
 
 /// Restores a revision's title, summary, body, sheet and tags (ADR-025). If that would show hidden

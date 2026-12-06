@@ -1,0 +1,12 @@
+{
+  "db_name": "SQLite",
+  "query": "UPDATE messages SET state = ? WHERE id = ? AND state = 'pending' AND expires_at > ?",
+  "describe": {
+    "columns": [],
+    "parameters": {
+      "Right": 3
+    },
+    "nullable": []
+  },
+  "hash": "455c71c157bf9f494734eb145a69ccd502dfd581309067d5b6e19b5573aedc40"
+}

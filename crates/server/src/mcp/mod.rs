@@ -246,7 +246,8 @@ impl ServerHandler for LoreforgeMcp {
                 err @ (ToolError::NotFound
                 | ToolError::InvalidArgs(_)
                 | ToolError::VersionConflict { .. }
-                | ToolError::NeedsPublishScope { .. }),
+                | ToolError::NeedsPublishScope { .. }
+                | ToolError::PublishRefusal { .. }),
             ) => CallToolResult::error(vec![ContentBlock::text(err.to_string())]),
         };
         Ok(result.into())

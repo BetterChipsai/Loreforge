@@ -98,6 +98,7 @@ describe('sendMessage', () => {
         respond(
           [
             'event: step\ndata: {"type":"step","step":{"tool":"search"}}\n\n',
+            'event: confirm\ndata: {"type":"confirm","id":"a1","confirm":{"state":"pending"}}\n\n',
             'event: unknown\ndata: {"type":"unknown"}\n\n',
             'event: delta\ndata: not json\n\n',
             'event: delta\ndata: {"type":"delta","text":"Hi"}\n\n',
@@ -113,6 +114,7 @@ describe('sendMessage', () => {
 
     expect(events).toEqual([
       { type: 'step', step: { tool: 'search' } },
+      { type: 'confirm', id: 'a1', confirm: { state: 'pending' } },
       { type: 'delta', text: 'Hi' },
       { type: 'done', message: { id: 'm' } },
     ])

@@ -29,6 +29,30 @@
   "deleteBody": "Das lässt sich nicht rückgängig machen.",
   "deleteConfirm": "Chat löschen",
   "charsLeft": "Noch {{count}} Zeichen",
+  "privacyDm": "In deiner eigenen Ansicht kann der Assistent auch das Wiki ändern. Alles, was Spielende danach sehen würden, braucht deine Bestätigung.",
+  "confirm": {
+    "title": "Wartet auf deine Bestätigung",
+    "confirm": "Bestätigen",
+    "decline": "Ablehnen",
+    "hint": "Eine neue Nachricht bricht das ab.",
+    "waiting": "Der Assistent hat eine Änderung vorgeschlagen, die auf deine Bestätigung wartet.",
+    "expires": "Gültig bis {{time}}.",
+    "state": {
+      "confirmed": "Bestätigt.",
+      "declined": "Abgelehnt.",
+      "expired": "Nicht rechtzeitig bestätigt.",
+      "superseded": "Durch eine neuere Nachricht ersetzt.",
+      "failed": "Bestätigt, aber nicht umgesetzt.",
+      "unknown": "Bestätigt, Ergebnis unbekannt."
+    },
+    "failed": {
+      "conflict": "Die Seite wurde inzwischen geändert.",
+      "notAllowed": "Das ist nicht mehr erlaubt.",
+      "invalid": "Die Änderung passt nicht mehr zum Wiki.",
+      "internal": "Etwas ist schiefgegangen.",
+      "unknown": "Der Server wurde angehalten, bevor er meldete, ob das umgesetzt wurde. Prüfe die Seite."
+    }
+  },
   "step": {
     "get_page": "Nachgeschlagen: {{title}}",
     "get_page_untitled": "Eine Seite nachgeschlagen",
@@ -44,6 +68,29 @@
     "explore_links": "Verknüpfungen zwischen Seiten verfolgt",
     "find_connection": "Nach einer Verbindung gesucht",
     "whoami": "Geprüft, wer fragt",
+    "create_page": "Seite erstellt: {{title}}",
+    "create_page_untitled": "Eine Seite erstellt",
+    "update_page": "Seite geändert: {{title}}",
+    "update_page_untitled": "Eine Seite geändert",
+    "set_sheet_fields": "Datenblatt ausgefüllt: {{title}}",
+    "set_sheet_fields_untitled": "Ein Datenblatt ausgefüllt",
+    "set_tags": "Tags geändert: {{title}}",
+    "set_tags_untitled": "Tags geändert",
+    "trash_page": "In den Papierkorb verschoben: {{title}}",
+    "trash_page_untitled": "Eine Seite in den Papierkorb verschoben",
+    "restore_revision": "Frühere Fassung wiederhergestellt: {{title}}",
+    "restore_revision_untitled": "Eine frühere Fassung wiederhergestellt",
+    "set_audience": "Sichtbarkeit geändert: {{title}}",
+    "set_audience_untitled": "Sichtbarkeit geändert",
+    "create_relation": "Eine Beziehung erstellt",
+    "update_relation": "Eine Beziehung geändert",
+    "delete_relation": "Eine Beziehung gelöscht",
+    "list_revisions": "Frühere Fassungen angesehen",
+    "create_pin": "Eine Kartennadel hinzugefügt",
+    "update_pin": "Eine Kartennadel geändert",
+    "create_area": "Ein Kartengebiet hinzugefügt",
+    "update_area": "Ein Kartengebiet geändert",
+    "list_still_hidden": "Aufgelistet, was noch verborgen ist",
     "unknown": "Etwas nachgeschlagen"
   }
 }

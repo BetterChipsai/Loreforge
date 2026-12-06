@@ -5,6 +5,12 @@
 //   - after a `search` result       -> call `get_page` with the first `page:<uuid>` of that result
 //                                      (none: answer "I found nothing.")
 //   - after a `get_page` result     -> stream "Here is what the wiki says about " + the page's title
+// The DM's chat also offers write tools (ADR-150), driven by keywords:
+//   - `reveal <word>`               -> search, get_page, then `set_audience` (all players) for that page; after the
+//                                      tool result that says the change waits for the DM, "Waiting for your confirmation."
+//   - `edit <word>`                 -> search, get_page, then `update_page` (a new summary); same waiting answer
+//   - `make <word> in <universeId>` -> `create_page` (starts DM-only, runs at once), then "Created <word>."
+// `GET /__requests` bodies keep the `tools` the server offered, so a spec can prove a player's chat got no write tool.
 // A question that is exactly `slow` waits 4 s before the first chunk (so a second asker queues);
 // `broken` sends an error line in the middle of an answer. `GET /__requests` returns every request
 // body received, so a spec can prove what the model was (and wasn't) given; `DELETE /__requests`
@@ -65,7 +71,35 @@ async function answer(response, body) {
     response.write(`${JSON.stringify({ error: 'boom' })}\n`)
     return response.end()
   }
+  const make = /^make (\S+) in ([0-9a-f-]{36})\s*$/.exec(question.trim())
+  const word = /^(reveal|edit) (\S+)/.exec(question.trim())
   const lastTool = [...after].reverse().find((message) => message.role === 'tool')
+  if (make && !lastTool) {
+    return toolCall(response, 'create_page', {
+      universeId: make[2],
+      kind: 'generic',
+      title: make[1],
+      body: `Made by the assistant: ${make[1]}.`,
+    })
+  }
+  if (make) return say(response, `Created ${make[1]}.`)
+  if (lastTool && /DM's confirmation/.test(lastTool.content)) {
+    return say(response, 'Waiting for your confirmation.')
+  }
+  if (word && !lastTool) return toolCall(response, 'search', { query: word[2] })
+  if (word && lastTool?.tool_name === 'get_page') {
+    const pageId = /([0-9a-f]{8}-[0-9a-f-]{27})/.exec(JSON.stringify(after))?.[1]
+    const version = Number(/\*\*Version:\*\*\s*(\d+)/.exec(lastTool.content)?.[1] ?? 1)
+    if (!pageId) return say(response, 'I found nothing.')
+    return word[1] === 'reveal'
+      ? toolCall(response, 'set_audience', {
+          target: 'page',
+          pageId,
+          version,
+          audience: { kind: 'allPlayers' },
+        })
+      : toolCall(response, 'update_page', { pageId, version, summary: 'Edited by the assistant.' })
+  }
   if (!lastTool) {
     const word = question.match(/[\p{L}\p{N}']+/gu)?.find((candidate) => candidate.length > 3) ?? question
     return toolCall(response, 'search', { query: word })

@@ -1,5 +1,5 @@
 import { Send, Square } from 'lucide-react'
-import { type KeyboardEvent, useEffect, useRef } from 'react'
+import { type KeyboardEvent, type RefObject, useEffect, useRef } from 'react'
 import { useTranslation } from 'react-i18next'
 
 import { Button } from '@/components/ui/button'
@@ -17,6 +17,7 @@ export function Composer({
   onStop,
   answering,
   maxChars,
+  inputRef,
 }: {
   value: string
   onChange: (value: string) => void
@@ -24,11 +25,14 @@ export function Composer({
   onStop: () => void
   answering: boolean
   maxChars: number
+  /** Lets the page put focus in the box (after a card was answered). */
+  inputRef?: RefObject<HTMLTextAreaElement | null>
 }) {
   const { t } = useTranslation('assistant')
   const left = maxChars - value.length
   const nearLimit = value.length >= maxChars * 0.9
-  const box = useRef<HTMLTextAreaElement>(null)
+  const own = useRef<HTMLTextAreaElement>(null)
+  const box = inputRef ?? own
   const wasAnswering = useRef(answering)
 
   // The Send button is replaced by Stop while an answer is written, and focus with it: when the
@@ -39,7 +43,7 @@ export function Composer({
       if (!active || active === document.body) box.current?.focus()
     }
     wasAnswering.current = answering
-  }, [answering])
+  }, [answering, box])
 
   const onKeyDown = (event: KeyboardEvent<HTMLTextAreaElement>) => {
     if (event.key === 'Enter' && !event.shiftKey && !event.nativeEvent.isComposing) {

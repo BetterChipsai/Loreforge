@@ -15,14 +15,14 @@ use std::sync::Arc;
 use axum::http::StatusCode;
 use common::canary::{Fixture, Who};
 use common::canary_chat::{
-    BATCH, batches, chat_calls, chat_tool_names, model_input, registry_read_tools, results_this_turn,
-    sweeping_model,
+    BATCH, batches, chat_calls, chat_dm_tool_names, chat_tool_names, model_input, registry_read_tools,
+    results_this_turn, sweeping_model,
 };
 use common::canary_mcp::{Sweep, WriteTargets, requests};
 use common::chat::SseEvent;
 use common::{Actor, body_bytes, body_json, dm_only};
 use loreforge_domain::accounts::Role;
-use loreforge_domain::chat::SYSTEM_PROMPT;
+use loreforge_domain::chat::{DM_SYSTEM_PROMPT, SYSTEM_PROMPT};
 use loreforge_server::agent;
 use loreforge_server::chat::ChatLimits;
 use loreforge_server::chat::fake::{Beat, ScriptedModel};
@@ -252,6 +252,22 @@ async fn nothing_the_viewer_may_not_see_reaches_the_model_the_stream_or_the_tran
         let found = sweep_as(&fixture, &model, &chatter, turns).await;
         let requests = model.requests();
         for request in &requests[first..] {
+            let expected_system = if chatter.view_as.is_none() && chatter.who.is_none() {
+                DM_SYSTEM_PROMPT
+            } else {
+                SYSTEM_PROMPT
+            };
+            assert_eq!(request.system, expected_system, "{}", chatter.label);
+            let mut offered: Vec<String> = request.tools.iter().map(|t| t.name.clone()).collect();
+            offered.sort();
+            if !offered.is_empty() {
+                let expected_tools: Vec<String> = if chatter.who.is_none() {
+                    chat_dm_tool_names().into_iter().collect()
+                } else {
+                    chat_tool_names(Role::Player).into_iter().collect()
+                };
+                assert_eq!(offered, expected_tools, "{}", chatter.label);
+            }
             systems.insert(request.system.clone());
             if !request.tools.is_empty() {
                 tool_lists.insert(format!("{:?}", request.tools));
@@ -383,8 +399,17 @@ async fn nothing_the_viewer_may_not_see_reaches_the_model_the_stream_or_the_tran
     }
 
     // Nothing viewer- or content-dependent is sent besides tool results.
-    assert_eq!(systems, BTreeSet::from([SYSTEM_PROMPT.to_owned()]));
-    assert_eq!(tool_lists.len(), 1, "the tool list differs between actors");
+    // Players and the DM viewing as one get the read-only prompt and tools; only the DM's own view
+    // gets the DM prompt and the write tools (ADR-150).
+    assert_eq!(
+        systems,
+        BTreeSet::from([SYSTEM_PROMPT.to_owned(), DM_SYSTEM_PROMPT.to_owned()])
+    );
+    assert_eq!(
+        tool_lists.len(),
+        2,
+        "the tool lists: one for players and view-as, one for the DM's own view"
+    );
 
     // A conversation of someone else is a 404 for everyone, whoever else they are viewing as.
     let players = [(&world.a, "a"), (&world.b, "b")];

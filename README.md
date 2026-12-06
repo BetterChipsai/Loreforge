@@ -155,7 +155,7 @@ All settings are environment variables. In Docker, set them in `.env` or in `doc
 | `ASSISTANT_CONCURRENCY` | `1` | How many answers the model writes at once (1 to 8). Others wait in line. |
 | `ASSISTANT_TURN_TIMEOUT_SECS` | `300` | The most time one answer may take (10 to 1800). |
 | `ASSISTANT_MAX_TOOL_CALLS` | `8` | How many wiki lookups one answer may make (1 to 20). |
-| `ASSISTANT_NUM_CTX` | `8192` | The context window requested from Ollama (2048 to 131072). |
+| `ASSISTANT_NUM_CTX` | `16384` | The context window requested from Ollama (12288 to 131072; a smaller value stops the server at start, because the DM's prompt and write tools need the room). The DM's own-view chat offers the write tools too, whose schemas need the room (ADR-150); this is also more memory than the Sourcebooks module's 8192, so one model shared by both may reload between them. |
 
 When the server is asked to stop (`SIGTERM` or Ctrl+C), requests in flight get up to 10 seconds to finish, and closing takes up to 10 seconds more. `docker-compose.yml` therefore gives the container 30 seconds (`stop_grace_period`) before Docker kills it. With plain `docker run`, add `--stop-timeout 30`.
 
@@ -394,7 +394,7 @@ A reset ends all of that account's sessions. The first account created this way 
 
 ## AI assistant
 
-Loreforge can answer questions about your wiki in a chat, for players and DMs. The **Assistant** entry appears in the menu once an Ollama server is configured; until then it is hidden. It only reads: it can't change, create or reveal anything (ADR-149).
+Loreforge can answer questions about your wiki in a chat, for players and DMs. The **Assistant** entry appears in the menu once an Ollama server is configured; until then it is hidden. For players it only reads (ADR-149). For a DM in their own view it can also write for you (ADR-150, below), and it can never show anything to players without your click.
 
 **Turn it on**
 1. Run Ollama 0.8.0 or later on a machine your Loreforge container can reach, ideally one with a GPU. On the Docker host itself, install Ollama and give the container a route to it: add `extra_hosts: ["host.docker.internal:host-gateway"]` to the `loreforge` service (Docker Desktop has the name already), then set `OLLAMA_URL=http://host.docker.internal:11434` in `.env`. Another way is to put an Ollama container on a network Loreforge shares and use its service name. The Sourcebooks `rag-ollama` service is on the internal `rag-internal` network that Loreforge isn't on, and it is an older version, so using it needs changes to the compose file.
@@ -408,6 +408,12 @@ Loreforge can answer questions about your wiki in a chat, for players and DMs. T
 **Privacy of chats.** A chat belongs to the person who started it. Nobody else, DMs included, can open it in Loreforge. Chats are in backups (a backup is the whole database, so a DM who downloads one can read them) and are not in the JSON export. A chat is deleted when its owner deletes it, and all of a DM's chats are deleted when that DM is demoted.
 
 **View as a player.** A DM who is viewing as a player chats with that player's view, and the chat is kept apart: it shows up only while the DM views as that player. It changes nothing in the wiki.
+
+**What a DM's assistant can do (ADR-150).** In your own view (not while viewing as a player, and never for players) the assistant can also create and edit pages, sheet fields, tags and relations, put pins and areas on maps, move pages to the trash, list a page's revisions and restore one, and list what is still hidden. New pages and map items start hidden from players, like everything else. Changes made this way appear in the page history as "via Assistant". It uses your session, so it can do only what you can, and it stops working the moment you are signed out or no longer a DM. It doesn't need the AI agents switch in Admin → Modules, which is only for `/mcp` tokens.
+
+**The confirm rule.** Nothing the assistant does changes what players see until you click. Any change that would show something to players, hide something from them, or edit something they can already read (a live page), is not made. The chat shows a card instead that says what would change, from which audience to which, and who it reaches, with **Confirm** and **Decline**. Confirming makes that one change once; a card can't be used twice. A card expires after 15 minutes, or when you send your next message in that conversation, and then nothing happens. The card says which: "Replaced by a newer message" or "Not confirmed in time" (it also switches to that on screen when its time passes). If the server stops right after you click Confirm, the card says the result is unknown: check the page before asking again. Every `set_audience` that would change something shows a card, even when it only narrows; a call that changes nothing, or is invalid, gets a plain answer. The assistant is told afterwards whether you confirmed, declined or let it expire, and doesn't repeat it. Cards live only in your own chat; players never see them.
+
+**Memory cost.** The write tools take room in the model's context, so `ASSISTANT_NUM_CTX` now defaults to 16384 (was 8192). That needs more memory on the Ollama machine. Sourcebooks uses 8192, so if both share one Ollama they may make it reload the model when you alternate; the lowest allowed value is `ASSISTANT_NUM_CTX=12288` (smaller values are refused at start, the DM's tools need that room). Small models can be unreliable at tool calls, so read what the assistant says it did, and check the history.
 
 **One GPU, many people.** Answers line up in order and the chat says when it is waiting. By default one answer is written at a time (`ASSISTANT_CONCURRENCY`), each person can have one answer running, an answer may take five minutes and eight lookups, a message may have 2,000 characters, and each person can send about 20 messages a minute. A closed tab or sleeping phone doesn't cancel an answer; **Stop** does.
 
