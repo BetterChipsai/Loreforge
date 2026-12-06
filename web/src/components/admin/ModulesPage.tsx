@@ -1,5 +1,6 @@
+import { RagModuleCard, ragEnabled } from '@rag-module'
 import { useMutation, useQuery, useQueryClient } from '@tanstack/react-query'
-import { type ReactNode, useId, useRef, useState } from 'react'
+import { useRef, useState } from 'react'
 import { useTranslation } from 'react-i18next'
 
 import {
@@ -10,10 +11,10 @@ import {
   setAgentAccess,
 } from '@/api/agents'
 import { useViewerScope } from '@/api/viewer'
+import { ModuleCard, ModuleSwitch } from '@/components/admin/ModuleCard'
 import { Alert } from '@/components/ui/alert'
 import { Button } from '@/components/ui/button'
 import { ConfirmDialog } from '@/components/ui/dialog'
-import { cn } from '@/lib/cn'
 import { useErrorMessage } from '@/lib/errors'
 import { useDateTime } from '@/lib/format'
 import { useDocumentTitle } from '@/lib/useDocumentTitle'
@@ -31,20 +32,13 @@ export function ModulesPage() {
         <li>
           <AgentAccessCard />
         </li>
+        {ragEnabled ? (
+          <li>
+            <RagModuleCard />
+          </li>
+        ) : null}
       </ul>
     </div>
-  )
-}
-
-function ModuleCard({ title, children }: { title: string; children: ReactNode }) {
-  const id = useId()
-  return (
-    <section aria-labelledby={id} className="flex flex-col gap-4 rounded-md border border-line p-4">
-      <h2 id={id} className="font-serif text-xl font-semibold">
-        {title}
-      </h2>
-      {children}
-    </section>
   )
 }
 
@@ -54,8 +48,6 @@ function AgentAccessCard() {
   const queryClient = useQueryClient()
   const toMessage = useErrorMessage()
   const formatDate = useDateTime()
-  const switchId = useId()
-  const hintId = useId()
   const access = useQuery({ ...agentAccessQuery, enabled: scope.isDm })
   const [revoking, setRevoking] = useState<AdminAgentToken | null>(null)
   const opener = useRef<HTMLElement | null>(null)
@@ -83,41 +75,14 @@ function AgentAccessCard() {
     <ModuleCard title={t('admin.modules.agents.title')}>
       {access.error ? <Alert tone="error">{toMessage(access.error).message}</Alert> : null}
       {toggle.error ? <Alert tone="error">{toMessage(toggle.error).message}</Alert> : null}
-      <div className="flex items-start gap-3">
-        <button
-          id={switchId}
-          type="button"
-          role="switch"
-          aria-checked={enabled}
-          aria-describedby={hintId}
-          aria-label={t('admin.modules.agents.switch')}
-          disabled={!access.data || toggle.isPending}
-          onClick={() => toggle.mutate(!enabled)}
-          className={cn(
-            'relative mt-0.5 inline-flex h-6 w-11 shrink-0 items-center rounded-full border border-control-border transition-colors disabled:opacity-50',
-            enabled ? 'bg-ink' : 'bg-surface',
-          )}
-        >
-          <span
-            aria-hidden
-            className={cn(
-              'inline-block size-4 rounded-full transition-transform',
-              enabled ? 'translate-x-6 bg-on-ink' : 'translate-x-1 bg-muted',
-            )}
-          />
-        </button>
-        <div className="min-w-0">
-          <label htmlFor={switchId} className="text-sm font-medium">
-            {t('admin.modules.agents.switch')}
-            <span className="ml-2 font-normal text-muted">
-              {enabled ? t('admin.modules.agents.on') : t('admin.modules.agents.off')}
-            </span>
-          </label>
-          <p id={hintId} className="mt-1 max-w-[68ch] text-sm text-muted">
-            {t('admin.modules.agents.hint')}
-          </p>
-        </div>
-      </div>
+      <ModuleSwitch
+        label={t('admin.modules.agents.switch')}
+        stateLabel={enabled ? t('admin.modules.agents.on') : t('admin.modules.agents.off')}
+        hint={t('admin.modules.agents.hint')}
+        checked={enabled}
+        disabled={!access.data || toggle.isPending}
+        onToggle={() => toggle.mutate(!enabled)}
+      />
 
       <h3 ref={listHeading} tabIndex={-1} className="text-sm font-medium text-muted focus:outline-none">
         {t('admin.modules.agents.tokens')}

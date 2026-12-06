@@ -120,6 +120,8 @@ const OPERATIONS: &[(&str, Access)] = &[
 /// The Sourcebooks module's operations (feature `rag`): all DM only.
 #[cfg(feature = "rag")]
 const RAG_OPERATIONS: &[(&str, Access)] = &[
+    ("getRagModule", Access::Dm),
+    ("setRagModule", Access::Dm),
     ("getRagStatus", Access::Dm),
     ("lookupRag", Access::Dm),
     ("getRagEntity", Access::Dm),

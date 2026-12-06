@@ -3,6 +3,7 @@ import './i18n'
 
 import type { UseQueryResult } from '@tanstack/react-query'
 import { render, screen, within } from '@testing-library/react'
+import type { ReactNode } from 'react'
 import userEvent from '@testing-library/user-event'
 import { beforeEach, describe, expect, it, vi } from 'vitest'
 
@@ -16,6 +17,16 @@ vi.mock('./api/fetch', () => ({ ragFetch: { GET, POST, DELETE: vi.fn() } }))
 vi.mock('@/api/viewer', () => ({
   useViewerScope: () => ({ key: 'dm', headers: {}, isDm: true, viewingAs: null }),
 }))
+vi.mock('@tanstack/react-router', () => ({
+  Link: ({ to, children, className }: { to: string; children: ReactNode; className?: string }) => (
+    <a href={to} className={className}>
+      {children}
+    </a>
+  ),
+}))
+
+const MODULE = '/api/v1/admin/modules/sourcebooks'
+const on = { enabled: true, configured: true }
 
 function card(result: Partial<UseQueryResult<RagStatus>>) {
   render(<StatusCard status={{ isError: false, ...result } as UseQueryResult<RagStatus>} />)
@@ -85,8 +96,26 @@ describe('the Sourcebooks page', () => {
     POST.mockReset()
   })
 
+  it('says when the module is switched off, and asks nothing else', async () => {
+    GET.mockImplementation((path: string) =>
+      Promise.resolve(path === MODULE ? ok({ enabled: false, configured: true }) : fail(404, 'not_found')),
+    )
+    renderWithClient(<RagPage />)
+    expect(await screen.findByText('Sourcebooks is switched off')).toBeInTheDocument()
+    expect(screen.getByRole('link', { name: 'Open modules' })).toHaveAttribute('href', '/admin/modules')
+    expect(screen.queryByRole('tablist')).not.toBeInTheDocument()
+    expect(GET).toHaveBeenCalledTimes(1)
+    expect(GET).toHaveBeenCalledWith(MODULE)
+  })
+
   it('shows the tabs only when the service can be used', async () => {
-    GET.mockResolvedValue(ok({ ...status, configured: false, reachable: false, ready: false, stats: null }))
+    GET.mockImplementation((path: string) =>
+      Promise.resolve(
+        path === MODULE
+          ? ok({ enabled: true, configured: false })
+          : ok({ ...status, configured: false, reachable: false, ready: false, stats: null }),
+      ),
+    )
     renderWithClient(<RagPage />)
     expect(await screen.findByText(/isn’t set up on this server/)).toBeInTheDocument()
     expect(screen.getByRole('heading', { level: 1, name: 'Sourcebooks' })).toBeInTheDocument()
@@ -95,6 +124,7 @@ describe('the Sourcebooks page', () => {
 
   it('switches tabs, keeping the conversation; View entry opens Look up', async () => {
     GET.mockImplementation((path: string) => {
+      if (path === MODULE) return Promise.resolve(ok(on))
       if (path === '/api/v1/rag/status') return Promise.resolve(ok(status))
       if (path === '/api/v1/rag/entities/{id}') return Promise.resolve(ok(entity))
       if (path === '/api/v1/rag/jobs') return Promise.resolve(ok([]))

@@ -17,10 +17,17 @@ pub const STATES: [&str; 5] = [
 
 /// The state of a module, or `not_installed` when it has no row.
 pub async fn get_state(exec: impl SqliteExecutor<'_>, key: &str) -> Result<String, sqlx::Error> {
-    let state = sqlx::query_scalar!(r#"SELECT state AS "state!" FROM modules WHERE key = ?"#, key)
+    Ok(find_state(exec, key)
+        .await?
+        .unwrap_or_else(|| "not_installed".to_owned()))
+}
+
+/// The stored state of a module: `None` when it has no row, which a module may read differently
+/// from `not_installed` (Sourcebooks: a manual setup from before the switch, ADR-147).
+pub async fn find_state(exec: impl SqliteExecutor<'_>, key: &str) -> Result<Option<String>, sqlx::Error> {
+    sqlx::query_scalar!(r#"SELECT state AS "state!" FROM modules WHERE key = ?"#, key)
         .fetch_optional(exec)
-        .await?;
-    Ok(state.unwrap_or_else(|| "not_installed".to_owned()))
+        .await
 }
 
 pub async fn set_state(

@@ -30,6 +30,9 @@ line, which the Updates page wraps to its width.
   "Fewer tools" suits small local models. The README's "Connect an AI agent" has the steps.
 - DMs can give an agent token the write scope (Account → AI agents). Such an agent can create and edit pages, sheet fields, tags and relations, trash pages and restore revisions, writing text as Markdown. Everything it creates starts DM-only, and a change that would show something to players needs the publish scope as well. Each change is a revision marked "via <token name>" that never merges into your own edits, so you can restore the version before it. Agents also get three prompts: draft a session recap, flesh out an NPC and check a page for contradictions.
 - Admin → Modules, with the AI agent access switch and every token, which DMs can revoke.
+- With Sourcebooks, a DM can switch the module off and on again under Admin → Modules, without
+  changing `.env` or the containers. Off, its page and link are gone for every DM, and the
+  library stays as it is.
 
 ### Security
 - A token stops when it expires, when its account is deactivated or demoted, and whenever its

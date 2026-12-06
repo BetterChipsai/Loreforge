@@ -12,6 +12,7 @@ const disabled = {
   forgetRagTab: (): void => undefined,
   RagNavLink: (): ReactNode => null,
   RagPage: (): ReactNode => null,
+  RagModuleCard: (): ReactNode => null,
 } satisfies typeof Module
 
-export const { ragEnabled, forgetRagTab, RagNavLink, RagPage }: typeof Module = disabled
+export const { ragEnabled, forgetRagTab, RagNavLink, RagPage, RagModuleCard }: typeof Module = disabled

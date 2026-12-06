@@ -9,6 +9,7 @@ import type { components } from './schema.gen'
 export { ApiRequestError, unwrap }
 
 type Schemas = components['schemas']
+export type RagModule = Schemas['RagModuleView']
 export type RagStatus = Schemas['RagStatusView']
 export type RagLookup = Schemas['RagLookupView']
 export type RagEntity = Schemas['RagEntityView']
@@ -30,12 +31,24 @@ const API = '/api/v1/rag'
  */
 export const ragKeys = {
   all: (scope: ViewerScope) => ['v', scope.key, 'rag'] as const,
+  module: (scope: ViewerScope) => ['v', scope.key, 'rag', 'module'] as const,
   status: (scope: ViewerScope) => ['v', scope.key, 'rag', 'status'] as const,
   lookup: (scope: ViewerScope, q: string) => ['v', scope.key, 'rag', 'lookup', q] as const,
   entity: (scope: ViewerScope, id: string) => ['v', scope.key, 'rag', 'entity', id] as const,
   jobs: (scope: ViewerScope) => ['v', scope.key, 'rag', 'jobs'] as const,
   job: (scope: ViewerScope, id: string) => ['v', scope.key, 'rag', 'job', id] as const,
 }
+
+/** Whether Sourcebooks is switched on (Admin → Modules, ADR-147). */
+export const ragModuleQuery = (scope: ViewerScope) =>
+  queryOptions({
+    queryKey: ragKeys.module(scope),
+    queryFn: () => unwrap(ragFetch.GET('/api/v1/admin/modules/sourcebooks')),
+  })
+
+/** Switches Sourcebooks on or off; the reply is the switch as it is now. */
+export const setRagModule = (enabled: boolean) =>
+  unwrap(ragFetch.PUT('/api/v1/admin/modules/sourcebooks', { body: { enabled } }))
 
 /** How often the status is asked again: often while something is changing, otherwise not. */
 function statusInterval(status: RagStatus | undefined): number | false {

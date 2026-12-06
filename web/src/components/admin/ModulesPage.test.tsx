@@ -67,7 +67,7 @@ describe('ModulesPage', () => {
     expect(await screen.findByText('Desk')).toBeInTheDocument()
     expect(screen.getByText(/Mira \(mira\)/)).toBeInTheDocument()
     expect(screen.getByText(/Never used/)).toBeInTheDocument()
-    expect(screen.getByRole('switch')).toHaveAttribute('aria-checked', 'true')
+    expect(screen.getByRole('switch', { name: 'Allow AI agents' })).toHaveAttribute('aria-checked', 'true')
 
     await user.click(screen.getByRole('button', { name: 'Revoke the token Desk of Mira' }))
     const dialog = await screen.findByRole('dialog')
