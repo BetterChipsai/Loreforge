@@ -113,10 +113,8 @@ def test_a_put_on_the_preflight_path_is_an_upload_named_preflight(client):
 
 
 def test_a_wrong_method_on_health_lists_both(client):
-    r = client.post("/health")
-    assert r.status_code == 405 and r.json()["error"] == "method_not_allowed"
-    assert sorted(r.headers["allow"].split(", ")) == ["GET", "HEAD"]
-    assert set(r.headers) == {"content-length", "content-type", "allow"}
+    _expect(client.post("/health"), 405, "method_not_allowed",
+            "This method is not allowed on this path.", allow="GET, HEAD")
 
 
 def test_an_unknown_path_is_a_plain_404(client):
@@ -124,11 +122,10 @@ def test_an_unknown_path_is_a_plain_404(client):
     _expect(client.post("/api/nothing"), 404, "not_found", "No such path.")
 
 
-def test_a_body_that_is_not_utf8_is_the_frameworks_400(client):
+def test_a_body_that_is_not_utf8_is_a_400_invalid(client):
     r = client.post("/api/chat", content=b'{"session_id": "' + SID.encode()
                     + b'", "message": "\xff"}', headers={"Content-Type": "application/json"})
-    # quirk, pinned for the cleanup; free to fix deliberately
-    _expect(r, 400, "http_error", "There was an error parsing the body")    # not a contract code
+    _expect(r, 400, "invalid", "The request body could not be read.")
 
 
 def test_validation_errors_are_400_invalid_without_extra_headers(client):
