@@ -241,6 +241,26 @@ impl Config {
         }
     }
 
+    /// OAuth for `/mcp` (ADR-151) is offered only over HTTPS, or on this machine (tests, local use).
+    pub fn oauth_transport_ok(&self) -> bool {
+        self.uses_tls() || self.is_loopback()
+    }
+
+    /// The OAuth issuer: the public origin, with no trailing slash and no path.
+    pub fn issuer(&self) -> &str {
+        &self.public_origin
+    }
+
+    /// The protected resource tokens are bound to: this instance's `/mcp`.
+    pub fn mcp_resource(&self) -> String {
+        format!("{}/mcp", self.public_origin)
+    }
+
+    /// Where the protected-resource metadata (RFC 9728) for `/mcp` is served.
+    pub fn prm_url(&self) -> String {
+        format!("{}/.well-known/oauth-protected-resource/mcp", self.public_origin)
+    }
+
     pub fn database_path(&self) -> PathBuf {
         self.data_dir.join(DATABASE_FILE)
     }

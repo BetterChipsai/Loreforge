@@ -1,6 +1,6 @@
 {
   "db_name": "SQLite",
-  "query": "SELECT t.id AS \"id: Uuid\", t.user_id AS \"user_id: Uuid\", u.username AS \"username!\",\n                  u.display_name AS \"display_name!\", u.role AS \"role!\", t.scopes, t.tool_set,\n                  t.last_used_at\n           FROM api_tokens t JOIN users u ON u.id = t.user_id\n           WHERE t.token_hash = ? AND t.expires_at > ? AND u.active = 1",
+  "query": "SELECT t.id AS \"id: Uuid\", t.user_id AS \"user_id: Uuid\", u.username AS \"username!\",\n                  u.display_name AS \"display_name!\", u.role AS \"role!\",\n                  COALESCE(t.access_scopes, t.scopes) AS \"scopes!: String\", t.tool_set,\n                  t.last_used_at, t.client_id AS \"client_id: Uuid\", t.resource\n           FROM api_tokens t JOIN users u ON u.id = t.user_id\n           WHERE ((t.token_hash = ? AND t.expires_at > ?)\n                  OR (t.prev_token_hash = ? AND t.prev_expires_at > ?)) AND u.active = 1",
   "describe": {
     "columns": [
       {
@@ -59,15 +59,10 @@
         }
       },
       {
-        "name": "scopes",
+        "name": "scopes!: String",
         "ordinal": 5,
         "type_info": "Text",
-        "origin": {
-          "Table": {
-            "table": "api_tokens",
-            "name": "scopes"
-          }
-        }
+        "origin": "Expression"
       },
       {
         "name": "tool_set",
@@ -90,10 +85,32 @@
             "name": "last_used_at"
           }
         }
+      },
+      {
+        "name": "client_id: Uuid",
+        "ordinal": 8,
+        "type_info": "Blob",
+        "origin": {
+          "Table": {
+            "table": "api_tokens",
+            "name": "client_id"
+          }
+        }
+      },
+      {
+        "name": "resource",
+        "ordinal": 9,
+        "type_info": "Text",
+        "origin": {
+          "Table": {
+            "table": "api_tokens",
+            "name": "resource"
+          }
+        }
       }
     ],
     "parameters": {
-      "Right": 2
+      "Right": 4
     },
     "nullable": [
       false,
@@ -103,8 +120,10 @@
       false,
       false,
       false,
+      true,
+      true,
       true
     ]
   },
-  "hash": "ce6bc412cd5a8fce89e4e7c96fbef7eed274673cd8244ff4e93fb1d65d751fc4"
+  "hash": "77eede0e710feb51e1d81abdd4924a1f4af720aeeed4891b8d66ae349d54058e"
 }

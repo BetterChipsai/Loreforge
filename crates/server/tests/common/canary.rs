@@ -107,6 +107,8 @@ pub struct Fixture {
     pub one_time: Vec<String>,
     /// The raw secrets of the agent tokens minted for the DM and both players (ADR-144).
     pub agent_tokens: AgentTokens,
+    /// The same callers' OAuth access tokens (`lfo_`), with the same scopes.
+    pub oauth_tokens: AgentTokens,
 }
 
 /// Full-set agent tokens (read-only, except `dm_write`), minted through `POST /api/v1/account/agent-tokens`.
@@ -814,6 +816,27 @@ impl Fixture {
         let [dm_token, a_token, b_token, dm_write_token, dm_publish_token]: [String; 5] =
             minted.try_into().unwrap();
 
+        // The same five callers, connected through OAuth (ADR-151): the access tokens are
+        // swept like the pasted ones, and their secrets (and refresh tokens) must never show.
+        let mut oauth_minted = Vec::new();
+        for (actor, scopes) in [
+            (&world.dm, &["read"][..]),
+            (&world.a, &["read"][..]),
+            (&world.b, &["read"][..]),
+            (&world.dm, &["write"][..]),
+            (&world.dm, &["publish"][..]),
+        ] {
+            let (granted, _client) = super::oauth::connect(&world.app, actor, scopes).await;
+            for field in ["access_token", "refresh_token"] {
+                let secret = granted[field].as_str().unwrap().to_owned();
+                one_time.push(secret.to_lowercase());
+                hide(secret, &[]);
+            }
+            oauth_minted.push(granted["access_token"].as_str().unwrap().to_owned());
+        }
+        let [oauth_dm, oauth_a, oauth_b, oauth_dm_write, oauth_dm_publish]: [String; 5] =
+            oauth_minted.try_into().unwrap();
+
         // Hidden ids must not appear either.
         for (id, entitled) in [
             (universe_dm, &[][..]),
@@ -919,6 +942,13 @@ impl Fixture {
                 b: b_token,
                 dm_write: dm_write_token,
                 dm_publish: dm_publish_token,
+            },
+            oauth_tokens: AgentTokens {
+                dm: oauth_dm,
+                a: oauth_a,
+                b: oauth_b,
+                dm_write: oauth_dm_write,
+                dm_publish: oauth_dm_publish,
             },
         }
     }

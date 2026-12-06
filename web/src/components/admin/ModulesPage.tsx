@@ -94,8 +94,21 @@ function AgentAccessCard() {
           {tokens.map((token) => (
             <li key={token.id} className="flex flex-wrap items-center justify-between gap-3 py-3">
               <div className="min-w-0">
-                <p className="font-medium break-words">{token.name}</p>
+                <p className="font-medium break-words">
+                  <bdi>{token.name}</bdi>
+                  {token.kind === 'oauth' ? (
+                    <span className="ml-2 rounded-sm border border-line-strong px-1.5 py-0.5 text-xs font-normal text-muted">
+                      {t('admin.modules.agents.connectedApp')}
+                    </span>
+                  ) : null}
+                </p>
                 <p className="text-sm text-muted">
+                  {token.kind === 'oauth' && token.redirectHost ? (
+                    <>
+                      <bdi className="font-mono">{token.redirectHost}</bdi>
+                      {' · '}
+                    </>
+                  ) : null}
                   {t('admin.modules.agents.owner', {
                     name: token.owner.displayName,
                     username: token.owner.username,

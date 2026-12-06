@@ -1,0 +1,21 @@
+{
+  "db_name": "SQLite",
+  "query": "SELECT 1 AS \"one!: i64\" FROM api_tokens\n           WHERE (token_hash = ? OR prev_token_hash = ?) AND client_id IS NOT NULL LIMIT 1",
+  "describe": {
+    "columns": [
+      {
+        "name": "one!: i64",
+        "ordinal": 0,
+        "type_info": "Integer",
+        "origin": "Expression"
+      }
+    ],
+    "parameters": {
+      "Right": 2
+    },
+    "nullable": [
+      false
+    ]
+  },
+  "hash": "a121edd82e0c49f042f2eb9bc97ea2158d54f86c98c62377b9d8c5b149a34c28"
+}

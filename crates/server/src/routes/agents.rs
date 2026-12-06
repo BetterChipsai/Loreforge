@@ -20,7 +20,7 @@ use crate::api_routes;
 use crate::app::AppState;
 use crate::auth::tokens::{Token, agent_secret};
 use crate::auth::{AuthSession, RequireDm};
-use crate::clock::{DAY_MS, datetime, now_ms};
+use crate::clock::{DAY_MS, datetime};
 use crate::http::{ApiError, ApiJson, ApiPath, NoContent, Reply};
 use crate::repo::api_tokens::{AdminTokenRow, TokenRow};
 use crate::repo::{api_tokens, modules};
@@ -66,6 +66,22 @@ fn scope_refused() -> ApiError {
     )
 }
 
+/// What a row says about OAuth: the end of the grant and the host its client returns to.
+struct GrantInfo {
+    client_id: Option<Uuid>,
+    grant_expires_at: Option<i64>,
+    redirect_uris: Option<String>,
+}
+
+/// The host of the first registered redirect URI.
+fn first_redirect_host(redirect_uris: Option<&str>) -> String {
+    redirect_uris
+        .and_then(|json| serde_json::from_str::<Vec<String>>(json).ok())
+        .and_then(|uris| uris.first().and_then(|uri| url::Url::parse(uri).ok()))
+        .map(|url| loreforge_domain::oauth::redirect_host(&url))
+        .unwrap_or_default()
+}
+
 #[allow(clippy::too_many_arguments)]
 fn record(
     id: Uuid,
@@ -76,7 +92,13 @@ fn record(
     created_at: i64,
     expires_at: i64,
     last_used_at: Option<i64>,
+    grant: GrantInfo,
 ) -> Result<AgentTokenRecord, ApiError> {
+    // A grant lasts until its refresh horizon; its access token only lives an hour.
+    let (expires_at, oauth_redirect_host) = match (grant.client_id, grant.grant_expires_at) {
+        (Some(_), Some(until)) => (until, Some(first_redirect_host(grant.redirect_uris.as_deref()))),
+        _ => (expires_at, None),
+    };
     Ok(AgentTokenRecord {
         id,
         user_id,
@@ -87,6 +109,7 @@ fn record(
         created_at: datetime(created_at),
         expires_at: datetime(expires_at),
         last_used_at: last_used_at.map(datetime),
+        oauth_redirect_host,
     })
 }
 
@@ -100,6 +123,11 @@ fn own_record(row: TokenRow) -> Result<AgentTokenRecord, ApiError> {
         row.created_at,
         row.expires_at,
         row.last_used_at,
+        GrantInfo {
+            client_id: row.client_id,
+            grant_expires_at: row.grant_expires_at,
+            redirect_uris: row.redirect_uris,
+        },
     )
 }
 
@@ -114,6 +142,11 @@ fn admin_record(row: AdminTokenRow) -> Result<AdminAgentTokenRecord, ApiError> {
             row.created_at,
             row.expires_at,
             row.last_used_at,
+            GrantInfo {
+                client_id: row.client_id,
+                grant_expires_at: row.grant_expires_at,
+                redirect_uris: row.redirect_uris,
+            },
         )?,
         owner_username: row.owner_username,
         owner_display_name: row.owner_display_name,
@@ -149,7 +182,7 @@ pub async fn list_agent_tokens(
     State(state): State<AppState>,
     auth: AuthSession,
 ) -> Result<Reply<AgentTokenListView>, ApiError> {
-    let now = now_ms();
+    let now = state.clock.now_ms();
     let enabled = modules::agent_access_enabled(&state.db.reader).await?;
     let rows = api_tokens::list_for_user(&state.db.reader, auth.user_id).await?;
     let records = rows.into_iter().map(own_record).collect::<Result<Vec<_>, _>>()?;
@@ -189,7 +222,7 @@ pub async fn create_agent_token(
     scopes.permits_role(auth.role).map_err(|_| scope_refused())?;
     let id = Uuid::now_v7();
     let token = Token::generate();
-    let now = now_ms();
+    let now = state.clock.now_ms();
     let expires_at = now + i64::from(request.expires_in_days) * DAY_MS;
     let (mut tx, live_role) = begin_account_write_with_role(&state, &auth).await?;
     // The role under the write lock: a DM demoted while this request queued gets no write scope.
@@ -268,7 +301,7 @@ pub async fn get_agent_access(
     RequireDm(auth): RequireDm,
 ) -> Result<Reply<AgentAccessView>, ApiError> {
     let mut conn = state.db.reader.acquire().await?;
-    access_view(&mut conn, &auth, now_ms()).await
+    access_view(&mut conn, &auth, state.clock.now_ms()).await
 }
 
 /// Switches agent access on or off (DM only). Tokens are kept while it is off but do not work.
@@ -287,7 +320,7 @@ pub async fn set_agent_access(
     RequireDm(auth): RequireDm,
     ApiJson(request): ApiJson<SetAgentAccessRequest>,
 ) -> Result<Reply<AgentAccessView>, ApiError> {
-    let now = now_ms();
+    let now = state.clock.now_ms();
     let mut tx = begin_dm_write(&state, &auth).await?;
     modules::set_agent_access(&mut tx, request.enabled, now).await?;
     let reply = access_view(&mut tx, &auth, now).await?;

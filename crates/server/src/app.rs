@@ -107,6 +107,15 @@ impl AppState {
     }
 }
 
+impl AppState {
+    /// Whether OAuth for `/mcp` is on (ADR-151): the instance is on HTTPS (or loopback) and a DM
+    /// has switched agent access on. The one predicate every OAuth surface uses.
+    pub async fn oauth_enabled(&self) -> Result<bool, sqlx::Error> {
+        Ok(self.config.oauth_transport_ok()
+            && crate::repo::modules::agent_access_enabled(&self.db.reader).await?)
+    }
+}
+
 /// Builds the complete router: the versioned API, its OpenAPI document, JSON 404s for unknown
 /// API paths, and the embedded single-page app for everything else.
 pub fn build_router(state: AppState) -> Router {
@@ -121,6 +130,7 @@ pub fn build_router(state: AppState) -> Router {
     let router = Router::new()
         .merge(api)
         .merge(http::mcp::router(&state))
+        .merge(http::oauth::router())
         .route(
             "/api/v1/openapi.json",
             get(move || std::future::ready(openapi_json(spec.clone()))),

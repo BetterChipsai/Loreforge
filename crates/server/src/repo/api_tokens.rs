@@ -17,6 +17,11 @@ pub struct TokenRow {
     pub created_at: i64,
     pub expires_at: i64,
     pub last_used_at: Option<i64>,
+    /// Set for an OAuth grant: the client, the end of the grant (refresh horizon) and the
+    /// client's registered redirect URIs (JSON). `expires_at` is then the access token's.
+    pub client_id: Option<Uuid>,
+    pub grant_expires_at: Option<i64>,
+    pub redirect_uris: Option<String>,
 }
 
 /// A token with its owner's names, for the admin list.
@@ -30,6 +35,9 @@ pub struct AdminTokenRow {
     pub created_at: i64,
     pub expires_at: i64,
     pub last_used_at: Option<i64>,
+    pub client_id: Option<Uuid>,
+    pub grant_expires_at: Option<i64>,
+    pub redirect_uris: Option<String>,
     pub owner_username: String,
     pub owner_display_name: String,
 }
@@ -45,6 +53,9 @@ pub struct ActiveToken {
     pub scopes: String,
     pub tool_set: String,
     pub last_used_at: Option<i64>,
+    /// Set for an OAuth access token, with the resource it is bound to.
+    pub client_id: Option<Uuid>,
+    pub resource: Option<String>,
 }
 
 /// A token as it stands inside a write transaction.
@@ -88,9 +99,11 @@ pub async fn insert(
 pub async fn find(exec: impl SqliteExecutor<'_>, id: Uuid) -> Result<Option<TokenRow>, sqlx::Error> {
     sqlx::query_as!(
         TokenRow,
-        r#"SELECT id AS "id: Uuid", user_id AS "user_id: Uuid", name, scopes, tool_set,
-                  created_at, expires_at, last_used_at
-           FROM api_tokens WHERE id = ?"#,
+        r#"SELECT t.id AS "id: Uuid", t.user_id AS "user_id: Uuid", t.name, t.scopes, t.tool_set,
+                  t.created_at, t.expires_at, t.last_used_at, t.client_id AS "client_id: Uuid",
+                  t.grant_expires_at, c.redirect_uris AS "redirect_uris?"
+           FROM api_tokens t LEFT JOIN oauth_clients c ON c.id = t.client_id
+           WHERE t.id = ?"#,
         id
     )
     .fetch_optional(exec)
@@ -99,7 +112,7 @@ pub async fn find(exec: impl SqliteExecutor<'_>, id: Uuid) -> Result<Option<Toke
 
 pub async fn count_for_user(exec: impl SqliteExecutor<'_>, user_id: Uuid) -> Result<i64, sqlx::Error> {
     sqlx::query_scalar!(
-        r#"SELECT COUNT(*) AS "count!: i64" FROM api_tokens WHERE user_id = ?"#,
+        r#"SELECT COUNT(*) AS "count!: i64" FROM api_tokens WHERE user_id = ? AND client_id IS NULL"#,
         user_id
     )
     .fetch_one(exec)
@@ -113,10 +126,12 @@ pub async fn list_for_user(
 ) -> Result<Vec<TokenRow>, sqlx::Error> {
     sqlx::query_as!(
         TokenRow,
-        r#"SELECT id AS "id: Uuid", user_id AS "user_id: Uuid", name, scopes, tool_set,
-                  created_at, expires_at, last_used_at
-           FROM api_tokens WHERE user_id = ?
-           ORDER BY created_at DESC, id DESC"#,
+        r#"SELECT t.id AS "id: Uuid", t.user_id AS "user_id: Uuid", t.name, t.scopes, t.tool_set,
+                  t.created_at, t.expires_at, t.last_used_at, t.client_id AS "client_id: Uuid",
+                  t.grant_expires_at, c.redirect_uris AS "redirect_uris?"
+           FROM api_tokens t LEFT JOIN oauth_clients c ON c.id = t.client_id
+           WHERE t.user_id = ?
+           ORDER BY t.created_at DESC, t.id DESC"#,
         user_id
     )
     .fetch_all(exec)
@@ -128,16 +143,19 @@ pub async fn list_all(exec: impl SqliteExecutor<'_>) -> Result<Vec<AdminTokenRow
     sqlx::query_as!(
         AdminTokenRow,
         r#"SELECT t.id AS "id: Uuid", t.user_id AS "user_id: Uuid", t.name, t.scopes, t.tool_set,
-                  t.created_at, t.expires_at, t.last_used_at,
+                  t.created_at, t.expires_at, t.last_used_at, t.client_id AS "client_id: Uuid",
+                  t.grant_expires_at, c.redirect_uris AS "redirect_uris?",
                   u.username AS "owner_username!", u.display_name AS "owner_display_name!"
            FROM api_tokens t JOIN users u ON u.id = t.user_id
+                LEFT JOIN oauth_clients c ON c.id = t.client_id
            ORDER BY t.created_at DESC, t.id DESC"#
     )
     .fetch_all(exec)
     .await
 }
 
-/// The token for `token_hash` if it has not expired and its owner is active. The role is read
+/// The token for `token_hash` if it has not expired (a grant's previous access token counts until
+/// its short overlap ends) and its owner is active. The role is read
 /// live, so a demotion applies to the next request.
 pub async fn find_active(
     exec: impl SqliteExecutor<'_>,
@@ -148,10 +166,14 @@ pub async fn find_active(
     sqlx::query_as!(
         ActiveToken,
         r#"SELECT t.id AS "id: Uuid", t.user_id AS "user_id: Uuid", u.username AS "username!",
-                  u.display_name AS "display_name!", u.role AS "role!", t.scopes, t.tool_set,
-                  t.last_used_at
+                  u.display_name AS "display_name!", u.role AS "role!",
+                  COALESCE(t.access_scopes, t.scopes) AS "scopes!: String", t.tool_set,
+                  t.last_used_at, t.client_id AS "client_id: Uuid", t.resource
            FROM api_tokens t JOIN users u ON u.id = t.user_id
-           WHERE t.token_hash = ? AND t.expires_at > ? AND u.active = 1"#,
+           WHERE ((t.token_hash = ? AND t.expires_at > ?)
+                  OR (t.prev_token_hash = ? AND t.prev_expires_at > ?)) AND u.active = 1"#,
+        token_hash,
+        now,
         token_hash,
         now
     )
@@ -169,7 +191,7 @@ pub async fn find_live_by_id(
 ) -> Result<Option<LiveToken>, sqlx::Error> {
     sqlx::query_as!(
         LiveToken,
-        r#"SELECT t.name, u.role AS "role!", t.scopes
+        r#"SELECT t.name, u.role AS "role!", COALESCE(t.access_scopes, t.scopes) AS "scopes!: String"
            FROM api_tokens t JOIN users u ON u.id = t.user_id
            WHERE t.id = ? AND t.expires_at > ? AND u.active = 1"#,
         id,
@@ -214,7 +236,11 @@ pub async fn delete(conn: &mut SqliteConnection, id: Uuid) -> Result<bool, sqlx:
     Ok(result.rows_affected() > 0)
 }
 
+/// Removes every token and grant of a person, and the authorization codes they have pending.
 pub async fn delete_for_user(conn: &mut SqliteConnection, user_id: Uuid) -> Result<u64, sqlx::Error> {
+    sqlx::query!(r#"DELETE FROM oauth_codes WHERE user_id = ?"#, user_id)
+        .execute(&mut *conn)
+        .await?;
     let result = sqlx::query!(r#"DELETE FROM api_tokens WHERE user_id = ?"#, user_id)
         .execute(conn)
         .await?;
@@ -223,8 +249,22 @@ pub async fn delete_for_user(conn: &mut SqliteConnection, user_id: Uuid) -> Resu
 
 /// Removes tokens that expired at or before `cutoff`.
 pub async fn delete_expired_before(conn: &mut SqliteConnection, cutoff: i64) -> Result<u64, sqlx::Error> {
-    let result = sqlx::query!(r#"DELETE FROM api_tokens WHERE expires_at <= ?"#, cutoff)
-        .execute(conn)
-        .await?;
+    let result = sqlx::query!(
+        r#"DELETE FROM api_tokens WHERE expires_at <= ? AND client_id IS NULL"#,
+        cutoff
+    )
+    .execute(conn)
+    .await?;
+    Ok(result.rows_affected())
+}
+
+/// Removes OAuth grants whose refresh horizon has passed.
+pub async fn delete_expired_grants(conn: &mut SqliteConnection, now: i64) -> Result<u64, sqlx::Error> {
+    let result = sqlx::query!(
+        r#"DELETE FROM api_tokens WHERE client_id IS NOT NULL AND grant_expires_at <= ?"#,
+        now
+    )
+    .execute(conn)
+    .await?;
     Ok(result.rows_affected())
 }

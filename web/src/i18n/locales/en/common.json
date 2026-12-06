@@ -207,7 +207,13 @@
       "revoke": "Revoke",
       "revokeLabel": "Revoke the token {{name}}",
       "revokeTitle": "Revoke {{name}}?",
-      "revokeBody": "Any agent that uses this token stops working at once. You cannot undo this."
+      "revokeBody": "Any agent that uses this token stops working at once. You cannot undo this.",
+      "connectedTitle": "Connected apps",
+      "connectedIntro": "Apps such as Claude.ai connect with the address {{address}}. Each app you approve is listed here.",
+      "connectedEmpty": "No apps connected.",
+      "accessEnds": "Access ends {{date}}",
+      "revokeAppLabel": "Revoke access for {{name}}",
+      "revokeAppBody": "The app stops working at once and has to be connected again. You cannot undo this."
     }
   },
   "admin": {
@@ -495,7 +501,8 @@
         "owner": "{{name}} ({{username}})",
         "revokeLabel": "Revoke the token {{name}} of {{owner}}",
         "revokeTitle": "Revoke {{name}}?",
-        "revokeBody": "Any agent that uses this token for {{owner}} stops working at once. You cannot undo this."
+        "revokeBody": "Any agent that uses this token for {{owner}} stops working at once. You cannot undo this.",
+        "connectedApp": "Connected app"
       }
     }
   },
@@ -523,6 +530,9 @@
     "ambiguous_audience_name": "More than one player has that name. Use the player's id instead.",
     "agent_access_disabled": "AI agent access is switched off. Ask your DM to turn it on.",
     "agent_token_limit": "You already have 20 agent tokens. Revoke one before creating another.",
+    "oauth_request_invalid": "This connection link is not valid. Start the connection again from the app.",
+    "oauth_unavailable": "Connecting apps needs this site to be served over HTTPS.",
+    "oauth_grant_limit": "You already have 20 connected apps. Revoke one under Account, AI agents, then connect again.",
     "reset_invalid": "This reset link is no longer valid. Ask your DM for a new one.",
     "username_taken": "That username is already taken. Choose another one.",
     "last_dm": "This is the only active DM. Make another account a DM first.",
@@ -915,5 +925,41 @@
     "sessions": "Sessions",
     "sessionNumbered": "Session {{number}}: {{title}}",
     "mentioned": "Mentioned in this session"
+  },
+  "oauth": {
+    "heading": "Connect an app",
+    "loading": "Checking the connection request…",
+    "title": "Connect <app/> to <product/>?",
+    "titleText": "Connect {{name}} to {{product}}?",
+    "destination": "After you decide, you'll go to",
+    "loopback": "This app runs on your own computer.",
+    "unverified": "{{product}} can't verify this app. Continue only if you started this connection yourself.",
+    "signedInAs": "Signed in as {{name}} ({{role}}).",
+    "role": {
+      "dm": "DM",
+      "player": "player"
+    },
+    "scopes": "What the app may do",
+    "scopesHint": "The app can do this as you. Every change it makes is listed in the page's revisions under the app's name, and you can restore the previous version.",
+    "requested": "Requested by the app",
+    "playerReadOnly": "This app asked for more than reading. Players can only grant reading, so that is all it will get.",
+    "expiry": "Access ends after {{days}} days without use. You can revoke it any time under Account, AI agents.",
+    "approve": "Approve",
+    "deny": "Deny",
+    "returning": "Returning to {{host}}…",
+    "returnLink": "Continue to the app",
+    "returnLinkDeny": "Return to the app",
+    "returnTo": "Return to {{host}}",
+    "invalid": {
+      "title": "This connection link isn't valid",
+      "body": "Start the connection again from the app. Nothing was connected."
+    },
+    "rejected": {
+      "title": "The app's request can't be approved",
+      "invalid_request": "The request is incomplete or malformed.",
+      "unsupported_response_type": "The app asked for a kind of response that isn't supported.",
+      "invalid_scope": "The app asked for permissions that don't exist.",
+      "invalid_target": "The app asked to connect to a different server."
+    }
   }
 }

@@ -45,7 +45,13 @@ export default defineConfig({
   server: {
     port: 5173,
     strictPort: true,
-    proxy: { '/api': { target: 'http://localhost:8080' } },
+    // `/oauth/authorize` stays in the SPA (the consent screen); the rest of OAuth and /mcp is the server's.
+    proxy: Object.fromEntries(
+      ['/api', '/oauth/token', '/oauth/register', '/oauth/revoke', '/.well-known', '/mcp'].map((path) => [
+        path,
+        { target: 'http://localhost:8080' },
+      ]),
+    ),
   },
   test: {
     environment: 'jsdom',

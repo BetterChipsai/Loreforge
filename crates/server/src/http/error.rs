@@ -53,6 +53,10 @@ pub const ERROR_CODES: &[&str] = &[
     "ambiguous_audience_name",
     "agent_access_disabled",
     "agent_token_limit",
+    // OAuth for /mcp (ADR-151).
+    "oauth_request_invalid",
+    "oauth_unavailable",
+    "oauth_grant_limit",
     // Content (M3).
     "invalid_title",
     "invalid_summary",

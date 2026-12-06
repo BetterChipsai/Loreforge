@@ -1,10 +1,10 @@
 {
   "db_name": "SQLite",
-  "query": "SELECT t.id AS \"id: Uuid\", t.user_id AS \"user_id: Uuid\", t.name, t.scopes, t.tool_set,\n                  t.created_at, t.expires_at, t.last_used_at,\n                  u.username AS \"owner_username!\", u.display_name AS \"owner_display_name!\"\n           FROM api_tokens t JOIN users u ON u.id = t.user_id\n           ORDER BY t.created_at DESC, t.id DESC",
+  "query": "SELECT t.id AS \"grant_id: Uuid\", t.user_id AS \"user_id: Uuid\", t.client_id AS \"client_id!: Uuid\",\n                  t.scopes, t.resource AS \"resource!\", r.expires_at AS refresh_expires_at, r.used_at,\n                  t.grant_expires_at AS \"grant_expires_at!\", u.active AS \"owner_active: bool\",\n                  u.role AS \"owner_role!\"\n           FROM oauth_refresh_tokens r\n                JOIN api_tokens t ON t.id = r.grant_id\n                JOIN users u ON u.id = t.user_id\n           WHERE r.token_hash = ? AND t.client_id IS NOT NULL",
   "describe": {
     "columns": [
       {
-        "name": "id: Uuid",
+        "name": "grant_id: Uuid",
         "ordinal": 0,
         "type_info": "Blob",
         "origin": {
@@ -26,13 +26,13 @@
         }
       },
       {
-        "name": "name",
+        "name": "client_id!: Uuid",
         "ordinal": 2,
-        "type_info": "Text",
+        "type_info": "Blob",
         "origin": {
           "Table": {
             "table": "api_tokens",
-            "name": "name"
+            "name": "client_id"
           }
         }
       },
@@ -48,87 +48,87 @@
         }
       },
       {
-        "name": "tool_set",
+        "name": "resource!",
         "ordinal": 4,
         "type_info": "Text",
         "origin": {
           "Table": {
             "table": "api_tokens",
-            "name": "tool_set"
+            "name": "resource"
           }
         }
       },
       {
-        "name": "created_at",
+        "name": "refresh_expires_at",
         "ordinal": 5,
         "type_info": "Integer",
         "origin": {
           "Table": {
-            "table": "api_tokens",
-            "name": "created_at"
-          }
-        }
-      },
-      {
-        "name": "expires_at",
-        "ordinal": 6,
-        "type_info": "Integer",
-        "origin": {
-          "Table": {
-            "table": "api_tokens",
+            "table": "oauth_refresh_tokens",
             "name": "expires_at"
           }
         }
       },
       {
-        "name": "last_used_at",
+        "name": "used_at",
+        "ordinal": 6,
+        "type_info": "Integer",
+        "origin": {
+          "Table": {
+            "table": "oauth_refresh_tokens",
+            "name": "used_at"
+          }
+        }
+      },
+      {
+        "name": "grant_expires_at!",
         "ordinal": 7,
         "type_info": "Integer",
         "origin": {
           "Table": {
             "table": "api_tokens",
-            "name": "last_used_at"
+            "name": "grant_expires_at"
           }
         }
       },
       {
-        "name": "owner_username!",
+        "name": "owner_active: bool",
         "ordinal": 8,
-        "type_info": "Text",
+        "type_info": "Integer",
         "origin": {
           "Table": {
             "table": "users",
-            "name": "username"
+            "name": "active"
           }
         }
       },
       {
-        "name": "owner_display_name!",
+        "name": "owner_role!",
         "ordinal": 9,
         "type_info": "Text",
         "origin": {
           "Table": {
             "table": "users",
-            "name": "display_name"
+            "name": "role"
           }
         }
       }
     ],
     "parameters": {
-      "Right": 0
+      "Right": 1
     },
     "nullable": [
       false,
       false,
+      true,
       false,
+      true,
       false,
-      false,
-      false,
-      false,
+      true,
       true,
       false,
       false
     ]
   },
-  "hash": "ec50eb9bb2402d9059617c26a3ad0463f81d18f8d6b1004169fe56ee1bb421a7"
+  "hash": "3c6cd9eb1df8bf8d3d1e4fa2e0e79b833d70ca4a46a31c36f22af922a3732a57"
 }

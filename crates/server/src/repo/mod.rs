@@ -11,6 +11,7 @@ pub mod home;
 pub mod invites;
 pub mod maps;
 pub mod modules;
+pub mod oauth;
 pub mod pages;
 pub mod relations;
 pub mod resets;

@@ -1,0 +1,122 @@
+{
+  "db_name": "SQLite",
+  "query": "SELECT client_id AS \"client_id: Uuid\", user_id AS \"user_id: Uuid\", redirect_uri, scopes,\n                  code_challenge, resource, expires_at, used_at, grant_id AS \"grant_id: Uuid\"\n           FROM oauth_codes WHERE code_hash = ?",
+  "describe": {
+    "columns": [
+      {
+        "name": "client_id: Uuid",
+        "ordinal": 0,
+        "type_info": "Blob",
+        "origin": {
+          "Table": {
+            "table": "oauth_codes",
+            "name": "client_id"
+          }
+        }
+      },
+      {
+        "name": "user_id: Uuid",
+        "ordinal": 1,
+        "type_info": "Blob",
+        "origin": {
+          "Table": {
+            "table": "oauth_codes",
+            "name": "user_id"
+          }
+        }
+      },
+      {
+        "name": "redirect_uri",
+        "ordinal": 2,
+        "type_info": "Text",
+        "origin": {
+          "Table": {
+            "table": "oauth_codes",
+            "name": "redirect_uri"
+          }
+        }
+      },
+      {
+        "name": "scopes",
+        "ordinal": 3,
+        "type_info": "Text",
+        "origin": {
+          "Table": {
+            "table": "oauth_codes",
+            "name": "scopes"
+          }
+        }
+      },
+      {
+        "name": "code_challenge",
+        "ordinal": 4,
+        "type_info": "Text",
+        "origin": {
+          "Table": {
+            "table": "oauth_codes",
+            "name": "code_challenge"
+          }
+        }
+      },
+      {
+        "name": "resource",
+        "ordinal": 5,
+        "type_info": "Text",
+        "origin": {
+          "Table": {
+            "table": "oauth_codes",
+            "name": "resource"
+          }
+        }
+      },
+      {
+        "name": "expires_at",
+        "ordinal": 6,
+        "type_info": "Integer",
+        "origin": {
+          "Table": {
+            "table": "oauth_codes",
+            "name": "expires_at"
+          }
+        }
+      },
+      {
+        "name": "used_at",
+        "ordinal": 7,
+        "type_info": "Integer",
+        "origin": {
+          "Table": {
+            "table": "oauth_codes",
+            "name": "used_at"
+          }
+        }
+      },
+      {
+        "name": "grant_id: Uuid",
+        "ordinal": 8,
+        "type_info": "Blob",
+        "origin": {
+          "Table": {
+            "table": "oauth_codes",
+            "name": "grant_id"
+          }
+        }
+      }
+    ],
+    "parameters": {
+      "Right": 1
+    },
+    "nullable": [
+      false,
+      false,
+      false,
+      false,
+      false,
+      false,
+      false,
+      true,
+      true
+    ]
+  },
+  "hash": "8fca9d204d2865261596d5d78a8c482146cbe7d2c4c5bb1915af81f31f28f56d"
+}

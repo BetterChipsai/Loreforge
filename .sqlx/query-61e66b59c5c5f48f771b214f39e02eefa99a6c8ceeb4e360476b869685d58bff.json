@@ -1,0 +1,12 @@
+{
+  "db_name": "SQLite",
+  "query": "DELETE FROM oauth_clients WHERE last_used_at IS NULL AND created_at < ?",
+  "describe": {
+    "columns": [],
+    "parameters": {
+      "Right": 1
+    },
+    "nullable": []
+  },
+  "hash": "61e66b59c5c5f48f771b214f39e02eefa99a6c8ceeb4e360476b869685d58bff"
+}

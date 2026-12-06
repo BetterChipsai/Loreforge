@@ -1596,6 +1596,7 @@ dependencies = [
  "similar",
  "thiserror",
  "time",
+ "unicode-normalization",
  "url",
  "utoipa",
  "uuid",

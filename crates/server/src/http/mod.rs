@@ -9,6 +9,7 @@ pub mod error;
 pub mod json;
 pub mod mcp;
 pub mod middleware;
+pub mod oauth;
 pub mod path;
 pub mod reply;
 pub mod routing;

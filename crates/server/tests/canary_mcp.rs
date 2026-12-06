@@ -542,3 +542,208 @@ async fn the_publish_sweep_shows_exactly_what_it_reveals() {
         }
     }
 }
+
+/// OAuth access tokens (ADR-151) are the same callers as pasted tokens: the sweep answers each of
+/// them exactly as it answers the `lf_` token with the same owner and scopes, which also proves no
+/// player's or stranger's OAuth token reaches anything a pasted one could not.
+#[tokio::test]
+async fn no_mcp_tool_leaks_to_players_or_strangers_with_oauth_tokens() {
+    let fixture = Fixture::new().await;
+    let requests = fixture.mcp_requests();
+    for who in [Who::Anonymous, Who::PlayerA, Who::PlayerB] {
+        let ours = fixture
+            .mcp_transcripts(fixture.oauth_tokens.of(who), &requests)
+            .await;
+        let found = fixture.leaks(who, &ours);
+        assert!(found.is_empty(), "leaks: {found:#?}");
+        let theirs = fixture
+            .mcp_transcripts(fixture.agent_tokens.of(who), &requests)
+            .await;
+        assert_eq!(ours, theirs, "{who:?}: the OAuth token is answered differently");
+    }
+    // The DM's too (the strongest check, and a positive control).
+    let ours = fixture
+        .mcp_transcripts(Some(&fixture.oauth_tokens.dm), &requests)
+        .await;
+    let theirs = fixture
+        .mcp_transcripts(Some(&fixture.agent_tokens.dm), &requests)
+        .await;
+    assert_eq!(ours, theirs, "DM: the OAuth token is answered differently");
+    assert!(
+        ours.values().any(|text| text.starts_with("200")),
+        "the sweep reaches content"
+    );
+
+    // A well-formed `lfo_` token nobody was issued gets the stranger's nothing, with the 401's
+    // `error` attribute as the only difference.
+    let bogus = format!("lfo_{}", "b".repeat(43));
+    let mut stranger = fixture.mcp_transcripts(Some(&bogus), &requests).await;
+    let anonymous = fixture.mcp_transcripts(None, &requests).await;
+    for text in stranger.values_mut() {
+        *text = text.replace(", error=\"invalid_token\"", "");
+    }
+    assert_eq!(stranger, anonymous);
+    assert!(
+        anonymous
+            .values()
+            .all(|text| text.starts_with("401 unauthorized"))
+    );
+}
+
+/// The write and publish sweeps again, as OAuth grants with the write and publish scopes.
+#[tokio::test]
+async fn the_write_and_publish_sweeps_with_oauth_tokens_leak_nothing() {
+    let fixture = Fixture::new().await;
+    let tokens = &fixture.oauth_tokens;
+    let (calls, made) = fixture.mcp_write_sweep(&tokens.dm_write).await;
+    assert!(made.len() >= 12, "only {} pages were created", made.len());
+    for call in &calls {
+        let text = call.request.params.to_string();
+        if text.contains("zqagentrefusedzq") {
+            assert!(call.is_error(), "{text} was accepted");
+        }
+    }
+    // Every other OAuth token is told the write tools do not exist.
+    for token in [&tokens.dm, &tokens.a, &tokens.b] {
+        for call in calls
+            .iter()
+            .filter(|call| call.request.tool.as_deref() != Some("list_revisions"))
+        {
+            let answer = rpc(
+                &fixture.world.app,
+                Some(token),
+                call.request.method,
+                call.request.params.clone(),
+            )
+            .await;
+            assert_eq!(
+                answer.1["error"]["message"], "Unknown tool.",
+                "{}",
+                call.request.label
+            );
+        }
+    }
+    let mut sweep = fixture.mcp_sweep();
+    sweep.ids.extend(made.iter().copied());
+    sweep.seeds.extend(made.iter().copied());
+    sweep
+        .terms
+        .extend(AGENT_SENTINELS.iter().map(|term| (*term).to_owned()));
+    let reads = requests(&sweep);
+    for who in [Who::PlayerA, Who::PlayerB] {
+        let transcripts = fixture.mcp_transcripts(tokens.of(who), &reads).await;
+        let planted = fixture.leaks(who, &transcripts);
+        assert!(planted.is_empty(), "leaks: {planted:#?}");
+        for (label, text) in &transcripts {
+            for sentinel in AGENT_SENTINELS {
+                assert!(!text.contains(sentinel), "{who:?}: {label} carries {sentinel}");
+            }
+        }
+    }
+
+    // The publish sweep: what would show content to players is refused, the rest reveals exactly
+    // what a pasted publish token reveals.
+    let run = fixture.mcp_publish_sweep(&tokens.dm_publish).await;
+    fixture.world.app.drain().await;
+    let refused = |call: &common::canary_mcp::WriteCall| {
+        let text = call.request.params.to_string();
+        text.contains("Nobody Known")
+            || text.contains("\"group\":\"dm\"")
+            || text.contains("\"pageId\"") && text.contains("\"pinIds\"")
+            || text.contains("00000000-0000-0000-0000-000000000000")
+    };
+    for call in &run.calls {
+        assert_eq!(
+            call.is_error(),
+            refused(call),
+            "{} -> {}",
+            call.request.params,
+            call.answer
+        );
+    }
+}
+
+/// The OAuth endpoints answer with protocol data only: no sentinel of any page, and none of the
+/// one-time secrets of other flows (every token and refresh token minted by the fixture).
+#[tokio::test]
+async fn the_oauth_endpoints_carry_no_content_and_no_secrets_of_other_flows() {
+    use common::oauth as oa;
+    let fixture = Fixture::new().await;
+    let app = &fixture.world.app;
+    let mut transcripts: BTreeMap<String, String> = BTreeMap::new();
+    for path in [
+        "/.well-known/oauth-protected-resource/mcp",
+        "/.well-known/oauth-authorization-server",
+        "/.well-known/nothing",
+    ] {
+        transcripts.insert(
+            path.to_owned(),
+            common::canary::transcript(app.get(path).await).await,
+        );
+    }
+    let register = oa::json_post(
+        app,
+        "/oauth/register",
+        &json!({"redirect_uris": [oa::REDIRECT], "client_name": "Canary"}),
+    )
+    .await;
+    transcripts.insert("register".into(), common::canary::transcript(register).await);
+    let bad = oa::json_post(
+        app,
+        "/oauth/register",
+        &json!({"redirect_uris": ["http://evil.example"]}),
+    )
+    .await;
+    transcripts.insert("register error".into(), common::canary::transcript(bad).await);
+    for (label, pairs) in [
+        (
+            "token",
+            vec![("grant_type", "authorization_code"), ("client_id", "x")],
+        ),
+        ("token password", vec![("grant_type", "password")]),
+    ] {
+        let response = app
+            .send(
+                axum::http::Request::post("/oauth/token")
+                    .header("content-type", "application/x-www-form-urlencoded")
+                    .body(axum::body::Body::from(
+                        url::form_urlencoded::Serializer::new(String::new())
+                            .extend_pairs(pairs)
+                            .finish(),
+                    ))
+                    .unwrap(),
+            )
+            .await;
+        transcripts.insert(label.into(), common::canary::transcript(response).await);
+    }
+    let revoke = app
+        .send(
+            axum::http::Request::post("/oauth/revoke")
+                .header("content-type", "application/x-www-form-urlencoded")
+                .body(axum::body::Body::from(format!(
+                    "client_id=x&token={}",
+                    fixture.oauth_tokens.a
+                )))
+                .unwrap(),
+        )
+        .await;
+    transcripts.insert("revoke".into(), common::canary::transcript(revoke).await);
+    // The consent API as player A, for a valid and an invalid request.
+    let client = oa::register_client(app, oa::REDIRECT).await;
+    let query = oa::authorize_query(&client, oa::REDIRECT, &oa::Pkce::new(), None, Some("s"), None);
+    for (label, query) in [("consent", query.as_str()), ("consent invalid", "client_id=nope")] {
+        let preview = oa::preview(app, &fixture.world.a, query).await;
+        transcripts.insert(
+            format!("{label} preview"),
+            common::canary::transcript(preview).await,
+        );
+        let decision = oa::decide(app, &fixture.world.a, query, "deny", &[]).await;
+        transcripts.insert(
+            format!("{label} decision"),
+            common::canary::transcript(decision).await,
+        );
+    }
+    // Player A's own sentinels may appear in A's own responses; none appear here at all.
+    let found = fixture.leaks(Who::Anonymous, &transcripts);
+    assert!(found.is_empty(), "leaks: {found:#?}");
+}

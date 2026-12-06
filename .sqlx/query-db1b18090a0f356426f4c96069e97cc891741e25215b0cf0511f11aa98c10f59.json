@@ -1,6 +1,6 @@
 {
   "db_name": "SQLite",
-  "query": "SELECT COUNT(*) AS \"count!: i64\" FROM api_tokens WHERE user_id = ?",
+  "query": "SELECT COUNT(*) AS \"count!: i64\" FROM api_tokens WHERE user_id = ? AND client_id IS NULL",
   "describe": {
     "columns": [
       {
@@ -17,5 +17,5 @@
       false
     ]
   },
-  "hash": "ac447624e40403c531ff13f2b03ddb42954fe9a90ba74d25456b42b24c9182db"
+  "hash": "db1b18090a0f356426f4c96069e97cc891741e25215b0cf0511f11aa98c10f59"
 }

@@ -1,0 +1,12 @@
+{
+  "db_name": "SQLite",
+  "query": "DELETE FROM api_tokens WHERE client_id IS NOT NULL AND grant_expires_at <= ?",
+  "describe": {
+    "columns": [],
+    "parameters": {
+      "Right": 1
+    },
+    "nullable": []
+  },
+  "hash": "32f0d0cf21a7e1497564587cb4e081204c958116b8bc2d72f7c75d292251fbe0"
+}

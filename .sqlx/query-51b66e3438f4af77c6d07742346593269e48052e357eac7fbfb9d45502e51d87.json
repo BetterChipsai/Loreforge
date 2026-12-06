@@ -1,0 +1,12 @@
+{
+  "db_name": "SQLite",
+  "query": "DELETE FROM oauth_refresh_tokens\n           WHERE grant_id = ? AND used_at IS NOT NULL AND token_hash NOT IN (\n               SELECT token_hash FROM oauth_refresh_tokens\n               WHERE grant_id = ? AND used_at IS NOT NULL\n               ORDER BY used_at DESC, created_at DESC LIMIT ?)",
+  "describe": {
+    "columns": [],
+    "parameters": {
+      "Right": 3
+    },
+    "nullable": []
+  },
+  "hash": "51b66e3438f4af77c6d07742346593269e48052e357eac7fbfb9d45502e51d87"
+}

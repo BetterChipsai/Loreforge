@@ -11,6 +11,7 @@
 import { Route as rootRouteImport } from './routes/__root'
 import { Route as AppRouteImport } from './routes/_app'
 import { Route as AuthRouteImport } from './routes/_auth'
+import { Route as ConsentRouteImport } from './routes/_consent'
 import { Route as AppIndexRouteImport } from './routes/_app/index'
 import { Route as AppAccountRouteImport } from './routes/_app/account'
 import { Route as AppAdminRouteRouteImport } from './routes/_app/admin/route'
@@ -32,6 +33,7 @@ import { Route as AppEditPageIdRouteImport } from './routes/_app/edit/$pageId'
 import { Route as AppMapsIndexRouteImport } from './routes/_app/maps/index'
 import { Route as AppMapsMapIdRouteImport } from './routes/_app/maps/$mapId'
 import { Route as AppUUniverseIdRouteImport } from './routes/_app/u/$universeId'
+import { Route as ConsentOauthAuthorizeRouteImport } from './routes/_consent/oauth/authorize'
 import { Route as AppMapsMapIdEditRouteImport } from './routes/_app/maps/$mapId_.edit'
 import { Route as AppPPageIdChar123SlugChar125RouteImport } from './routes/_app/p/$pageId/{-$slug}'
 
@@ -41,6 +43,10 @@ const AppRoute = AppRouteImport.update({
 } as any)
 const AuthRoute = AuthRouteImport.update({
   id: '/_auth',
+  getParentRoute: () => rootRouteImport,
+} as any)
+const ConsentRoute = ConsentRouteImport.update({
+  id: '/_consent',
   getParentRoute: () => rootRouteImport,
 } as any)
 const AppIndexRoute = AppIndexRouteImport.update({
@@ -148,6 +154,11 @@ const AppUUniverseIdRoute = AppUUniverseIdRouteImport.update({
   path: '/u/$universeId',
   getParentRoute: () => AppRoute,
 } as any)
+const ConsentOauthAuthorizeRoute = ConsentOauthAuthorizeRouteImport.update({
+  id: '/oauth/authorize',
+  path: '/oauth/authorize',
+  getParentRoute: () => ConsentRoute,
+} as any)
 const AppMapsMapIdEditRoute = AppMapsMapIdEditRouteImport.update({
   id: '/maps/$mapId_/edit',
   path: '/maps/$mapId/edit',
@@ -181,6 +192,7 @@ export interface FileRoutesByFullPath {
   '/edit/$pageId': typeof AppEditPageIdRoute
   '/maps/$mapId': typeof AppMapsMapIdRoute
   '/u/$universeId': typeof AppUUniverseIdRoute
+  '/oauth/authorize': typeof ConsentOauthAuthorizeRoute
   '/maps/': typeof AppMapsIndexRoute
   '/maps/$mapId/edit': typeof AppMapsMapIdEditRoute
   '/p/$pageId/{-$slug}': typeof AppPPageIdChar123SlugChar125Route
@@ -206,6 +218,7 @@ export interface FileRoutesByTo {
   '/edit/$pageId': typeof AppEditPageIdRoute
   '/maps/$mapId': typeof AppMapsMapIdRoute
   '/u/$universeId': typeof AppUUniverseIdRoute
+  '/oauth/authorize': typeof ConsentOauthAuthorizeRoute
   '/maps': typeof AppMapsIndexRoute
   '/maps/$mapId/edit': typeof AppMapsMapIdEditRoute
   '/p/$pageId/{-$slug}': typeof AppPPageIdChar123SlugChar125Route
@@ -214,6 +227,7 @@ export interface FileRoutesById {
   __root__: typeof rootRouteImport
   '/_app': typeof AppRouteWithChildren
   '/_auth': typeof AuthRouteWithChildren
+  '/_consent': typeof ConsentRouteWithChildren
   '/_app/admin': typeof AppAdminRouteRouteWithChildren
   '/_app/account': typeof AppAccountRoute
   '/_app/assistant': typeof AppAssistantRoute
@@ -234,6 +248,7 @@ export interface FileRoutesById {
   '/_app/edit/$pageId': typeof AppEditPageIdRoute
   '/_app/maps/$mapId': typeof AppMapsMapIdRoute
   '/_app/u/$universeId': typeof AppUUniverseIdRoute
+  '/_consent/oauth/authorize': typeof ConsentOauthAuthorizeRoute
   '/_app/maps/': typeof AppMapsIndexRoute
   '/_app/maps/$mapId_/edit': typeof AppMapsMapIdEditRoute
   '/_app/p/$pageId/{-$slug}': typeof AppPPageIdChar123SlugChar125Route
@@ -261,6 +276,7 @@ export interface FileRouteTypes {
     | '/edit/$pageId'
     | '/maps/$mapId'
     | '/u/$universeId'
+    | '/oauth/authorize'
     | '/maps/'
     | '/maps/$mapId/edit'
     | '/p/$pageId/{-$slug}'
@@ -286,6 +302,7 @@ export interface FileRouteTypes {
     | '/edit/$pageId'
     | '/maps/$mapId'
     | '/u/$universeId'
+    | '/oauth/authorize'
     | '/maps'
     | '/maps/$mapId/edit'
     | '/p/$pageId/{-$slug}'
@@ -293,6 +310,7 @@ export interface FileRouteTypes {
     | '__root__'
     | '/_app'
     | '/_auth'
+    | '/_consent'
     | '/_app/admin'
     | '/_app/account'
     | '/_app/assistant'
@@ -313,6 +331,7 @@ export interface FileRouteTypes {
     | '/_app/edit/$pageId'
     | '/_app/maps/$mapId'
     | '/_app/u/$universeId'
+    | '/_consent/oauth/authorize'
     | '/_app/maps/'
     | '/_app/maps/$mapId_/edit'
     | '/_app/p/$pageId/{-$slug}'
@@ -321,6 +340,7 @@ export interface FileRouteTypes {
 export interface RootRouteChildren {
   AppRoute: typeof AppRouteWithChildren
   AuthRoute: typeof AuthRouteWithChildren
+  ConsentRoute: typeof ConsentRouteWithChildren
 }
 
 declare module '@tanstack/react-router' {
@@ -337,6 +357,13 @@ declare module '@tanstack/react-router' {
       path: ''
       fullPath: '/'
       preLoaderRoute: typeof AuthRouteImport
+      parentRoute: typeof rootRouteImport
+    }
+    '/_consent': {
+      id: '/_consent'
+      path: ''
+      fullPath: '/'
+      preLoaderRoute: typeof ConsentRouteImport
       parentRoute: typeof rootRouteImport
     }
     '/_app/': {
@@ -486,6 +513,13 @@ declare module '@tanstack/react-router' {
       preLoaderRoute: typeof AppUUniverseIdRouteImport
       parentRoute: typeof AppRoute
     }
+    '/_consent/oauth/authorize': {
+      id: '/_consent/oauth/authorize'
+      path: '/oauth/authorize'
+      fullPath: '/oauth/authorize'
+      preLoaderRoute: typeof ConsentOauthAuthorizeRouteImport
+      parentRoute: typeof ConsentRoute
+    }
     '/_app/maps/$mapId_/edit': {
       id: '/_app/maps/$mapId_/edit'
       path: '/maps/$mapId/edit'
@@ -575,9 +609,21 @@ const AuthRouteChildren: AuthRouteChildren = {
 
 const AuthRouteWithChildren = AuthRoute._addFileChildren(AuthRouteChildren)
 
+interface ConsentRouteChildren {
+  ConsentOauthAuthorizeRoute: typeof ConsentOauthAuthorizeRoute
+}
+
+const ConsentRouteChildren: ConsentRouteChildren = {
+  ConsentOauthAuthorizeRoute: ConsentOauthAuthorizeRoute,
+}
+
+const ConsentRouteWithChildren =
+  ConsentRoute._addFileChildren(ConsentRouteChildren)
+
 const rootRouteChildren: RootRouteChildren = {
   AppRoute: AppRouteWithChildren,
   AuthRoute: AuthRouteWithChildren,
+  ConsentRoute: ConsentRouteWithChildren,
 }
 export const routeTree = rootRouteImport
   ._addFileChildren(rootRouteChildren)

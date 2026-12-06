@@ -7,7 +7,7 @@
 //! which a new version's trial checks before it confirms (ADR-141).
 //! Files are always embedded (rust-embed `debug-embed`), so no request path reaches the filesystem.
 
-use axum::http::{HeaderValue, Method, StatusCode, Uri, header};
+use axum::http::{HeaderName, HeaderValue, Method, StatusCode, Uri, header};
 use axum::response::{IntoResponse, Response};
 use base64::prelude::*;
 use loreforge_domain::brand::brand;
@@ -80,7 +80,35 @@ pub async fn serve(method: Method, uri: Uri) -> Response {
         return not_found();
     }
     // Client-side route: let the SPA router handle it.
-    index()
+    let mut response = index();
+    if keeps_opener(path, uri.query()) {
+        // The consent screen of an OAuth connection (ADR-151) is opened by the app's own window
+        // (claude.ai uses a popup): keep that window's reference to it, and send no referrer.
+        let headers = response.headers_mut();
+        headers.insert(
+            HeaderName::from_static("cross-origin-opener-policy"),
+            HeaderValue::from_static("unsafe-none"),
+        );
+        headers.insert(header::REFERRER_POLICY, HeaderValue::from_static("no-referrer"));
+    }
+    response
+}
+
+/// Whether a page is part of connecting an app: the consent screen, and the sign-in page it sends
+/// people through when they are signed out.
+fn keeps_opener(path: &str, query: Option<&str>) -> bool {
+    path == "oauth/authorize" || (path == "login" && query.is_some_and(returns_to_consent))
+}
+
+/// Whether a login query sends the person back to the consent screen: its `redirect` is exactly
+/// `/oauth/authorize`, with or without a query of its own.
+fn returns_to_consent(query: &str) -> bool {
+    url::form_urlencoded::parse(query.as_bytes()).any(|(key, value)| {
+        key == "redirect"
+            && value
+                .strip_prefix("/oauth/authorize")
+                .is_some_and(|rest| rest.is_empty() || rest.starts_with('?'))
+    })
 }
 
 /// Rejects anything that is not a plain relative path: backslashes and colons (Windows drive and

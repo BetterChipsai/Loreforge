@@ -5,9 +5,10 @@
 //! The transport runs stateless: every POST is one JSON-RPC exchange answered as plain JSON, so
 //! there are no sessions to hold, GET and DELETE are 405 and nothing streams.
 //!
-//! Authentication is the `Authorization: Bearer lf_…` header and nothing else: the cookie is never
-//! read here and a token is never read anywhere else, so neither can stand in for the other (and
-//! CSRF cannot apply, as no credential is sent by the browser on its own).
+//! Authentication is the `Authorization: Bearer …` header and nothing else (a pasted `lf_` token or
+//! an OAuth `lfo_` access token, ADR-151): the cookie is never read here and a token is never read
+//! anywhere else, so neither can stand in for the other (and CSRF cannot apply, as no credential is
+//! sent by the browser on its own).
 
 use std::sync::Arc;
 use std::time::Duration;
@@ -29,9 +30,9 @@ use super::ApiError;
 use crate::agent::AgentActor;
 use crate::app::AppState;
 use crate::auth::limits::ClientIp;
-use crate::auth::tokens::parse_agent_token;
-use crate::clock::now_ms;
+use crate::auth::tokens::{BearerKind, parse_bearer};
 use crate::mcp::LoreforgeMcp;
+use crate::repo::oauth as oauth_repo;
 use crate::repo::{api_tokens, modules};
 
 /// JSON-RPC requests are small.
@@ -109,22 +110,30 @@ async fn no_store(mut response: Response) -> Response {
     response
 }
 
-/// The `WWW-Authenticate` challenge, naming the product. Identical for every kind of failure.
-fn challenge() -> HeaderValue {
+/// The `WWW-Authenticate` challenge, naming the product. Where OAuth is on (ADR-151) it also
+/// points at the protected-resource metadata, and says `invalid_token` when a bearer credential
+/// was presented and failed. Where it is off the challenge is the plain one, for every failure.
+fn challenge(state: &AppState, failed_credential: bool) -> HeaderValue {
     let realm: String = brand()
         .product_name
         .chars()
         .filter(|c| c.is_ascii_alphanumeric() || *c == ' ' || *c == '-')
         .collect();
-    HeaderValue::from_str(&format!("Bearer realm=\"{realm}\""))
-        .unwrap_or_else(|_| HeaderValue::from_static("Bearer"))
+    let mut value = format!("Bearer realm=\"{realm}\"");
+    if state.config.oauth_transport_ok() {
+        value.push_str(&format!(", resource_metadata=\"{}\"", state.config.prm_url()));
+        if failed_credential {
+            value.push_str(", error=\"invalid_token\"");
+        }
+    }
+    HeaderValue::from_str(&value).unwrap_or_else(|_| HeaderValue::from_static("Bearer"))
 }
 
-fn unauthorized() -> Response {
+fn unauthorized(state: &AppState, failed_credential: bool) -> Response {
     let mut response = ApiError::unauthenticated().into_response();
     response
         .headers_mut()
-        .insert(header::WWW_AUTHENTICATE, challenge());
+        .insert(header::WWW_AUTHENTICATE, challenge(state, failed_credential));
     response
 }
 
@@ -139,8 +148,10 @@ fn bearer(request: &Request) -> Option<&str> {
     scheme.eq_ignore_ascii_case("bearer").then_some(secret.trim())
 }
 
-/// Switch off: 404. No token, a malformed, unknown, expired or deactivated one: the same 401 for
-/// each, and each failure counts against the caller's address (in a bucket apart from sign-in's). Otherwise the token's owner, with
+/// Switch off: 404. No token, a malformed, unknown, expired or deactivated one: a 401 for each (with
+/// OAuth on the challenge differs only by `error="invalid_token"`, present when a bearer was
+/// presented), and each failure counts against the caller's address (in a bucket apart from sign-in's), except an
+/// expired OAuth access token of a grant that exists: that is a client about to refresh. Otherwise the token's owner, with
 /// their role as it is now, is handed to the tools as an [`AgentActor`].
 async fn authenticate(
     State(state): State<AppState>,
@@ -151,14 +162,34 @@ async fn authenticate(
     if !modules::agent_access_enabled(&state.db.reader).await? {
         return Err(ApiError::not_found());
     }
-    let now = now_ms();
-    let token = match bearer(&request).and_then(parse_agent_token) {
-        Some(hash) => api_tokens::find_active(&state.db.reader, &hash, now).await?,
+    let now = state.clock.now_ms();
+    let presented = bearer(&request);
+    let parsed = presented.and_then(parse_bearer);
+    let token = match parsed {
+        Some((kind, hash)) => api_tokens::find_active(&state.db.reader, &hash, now)
+            .await?
+            // The prefix and the row must agree, and an OAuth token is good only for this
+            // instance's /mcp: otherwise one kind's body would work under the other's prefix.
+            .filter(|token| match kind {
+                BearerKind::Manual => token.client_id.is_none(),
+                BearerKind::OAuth => {
+                    token.client_id.is_some()
+                        && token.resource.as_deref() == Some(state.config.mcp_resource().as_str())
+                }
+            }),
         None => None,
     };
     let Some(token) = token else {
+        // An OAuth access token of a grant that exists (it has only expired) is a client that is
+        // about to refresh, not a guess: it gets the plain challenge and costs nothing, so a
+        // shared address full of such clients cannot turn the refresh trigger into a 429.
+        if let Some((BearerKind::OAuth, hash)) = parsed
+            && oauth_repo::access_token_known(&state.db.reader, &hash).await?
+        {
+            return Ok(unauthorized(&state, true));
+        }
         state.limits.check_agent_failure(ip)?;
-        return Ok(unauthorized());
+        return Ok(unauthorized(&state, presented.is_some()));
     };
     let role =
         Role::parse(&token.role).ok_or_else(|| ApiError::internal("token owner with an unknown role"))?;

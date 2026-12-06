@@ -408,6 +408,33 @@ fn server_result(joined: Result<std::io::Result<()>, tokio::task::JoinError>) ->
     }
 }
 
+/// OAuth housekeeping (ADR-151): grants past their refresh horizon, old codes, clients nobody ever
+/// got a token for in 30 days, and clients without a grant that nobody used in 90 days.
+pub async fn purge_oauth(conn: &mut sqlx::SqliteConnection, now: i64) {
+    use crate::repo::oauth;
+    let day = crate::clock::DAY_MS;
+    match api_tokens::delete_expired_grants(conn, now).await {
+        Ok(removed) if removed > 0 => tracing::debug!(removed, "expired OAuth grants removed"),
+        Ok(_) => {}
+        Err(err) => tracing::warn!(error = %err, "could not remove expired OAuth grants"),
+    }
+    match oauth::delete_codes_expired_before(conn, now - crate::services::oauth::CODE_RETAIN_MS).await {
+        Ok(removed) if removed > 0 => tracing::debug!(removed, "old OAuth codes removed"),
+        Ok(_) => {}
+        Err(err) => tracing::warn!(error = %err, "could not remove old OAuth codes"),
+    }
+    match oauth::delete_unused_clients_before(conn, now - 30 * day).await {
+        Ok(removed) if removed > 0 => tracing::debug!(removed, "unused OAuth clients removed"),
+        Ok(_) => {}
+        Err(err) => tracing::warn!(error = %err, "could not remove unused OAuth clients"),
+    }
+    match oauth::delete_idle_clients_before(conn, now - 90 * day).await {
+        Ok(removed) if removed > 0 => tracing::debug!(removed, "idle OAuth clients removed"),
+        Ok(_) => {}
+        Err(err) => tracing::warn!(error = %err, "could not remove idle OAuth clients"),
+    }
+}
+
 /// The credential rate limits. Builds with the `dev-tools` feature (dev and end-to-end tests, never
 /// the release image) can relax them with `LOREFORGE_DEV_RELAXED_RATE_LIMITS=1`, because every
 /// browser in an e2e run shares one address.
@@ -450,12 +477,14 @@ fn spawn_housekeeping(state: AppState) {
                 && let Ok(mut conn) = state.db.writer.acquire().await
             {
                 // Expired agent tokens stay listed (as expired) for 30 days, then go.
-                let cutoff = now_ms() - 30 * crate::clock::DAY_MS;
+                let now = state.clock.now_ms();
+                let cutoff = now - 30 * crate::clock::DAY_MS;
                 match crate::repo::api_tokens::delete_expired_before(&mut conn, cutoff).await {
                     Ok(removed) if removed > 0 => tracing::debug!(removed, "expired agent tokens removed"),
                     Ok(_) => {}
                     Err(err) => tracing::warn!(error = %err, "could not remove expired agent tokens"),
                 }
+                purge_oauth(&mut conn, now).await;
             }
             if ticks % 60 == 1 {
                 match crate::services::content::purge_expired_trash(&state.db, now_ms()).await {

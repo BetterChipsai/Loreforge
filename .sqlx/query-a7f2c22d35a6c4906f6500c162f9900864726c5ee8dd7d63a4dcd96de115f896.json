@@ -1,0 +1,12 @@
+{
+  "db_name": "SQLite",
+  "query": "DELETE FROM api_tokens WHERE user_id = ? AND client_id = ?",
+  "describe": {
+    "columns": [],
+    "parameters": {
+      "Right": 2
+    },
+    "nullable": []
+  },
+  "hash": "a7f2c22d35a6c4906f6500c162f9900864726c5ee8dd7d63a4dcd96de115f896"
+}

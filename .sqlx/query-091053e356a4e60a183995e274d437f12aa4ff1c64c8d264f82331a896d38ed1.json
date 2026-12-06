@@ -1,0 +1,12 @@
+{
+  "db_name": "SQLite",
+  "query": "UPDATE oauth_refresh_tokens SET used_at = ? WHERE token_hash = ?",
+  "describe": {
+    "columns": [],
+    "parameters": {
+      "Right": 2
+    },
+    "nullable": []
+  },
+  "hash": "091053e356a4e60a183995e274d437f12aa4ff1c64c8d264f82331a896d38ed1"
+}

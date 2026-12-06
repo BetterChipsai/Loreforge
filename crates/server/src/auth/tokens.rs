@@ -59,6 +59,40 @@ pub fn parse_agent_token(raw: &str) -> Option<[u8; 32]> {
     parse_token(raw.trim().strip_prefix(AGENT_TOKEN_PREFIX)?)
 }
 
+/// OAuth access token (ADR-151): `lfo_` followed by a 43-character token.
+pub const OAUTH_ACCESS_PREFIX: &str = "lfo_";
+/// OAuth refresh token: `lfr_` followed by a 43-character token.
+pub const OAUTH_REFRESH_PREFIX: &str = "lfr_";
+/// OAuth authorization code: `lfc_` followed by a 43-character token.
+pub const OAUTH_CODE_PREFIX: &str = "lfc_";
+
+/// The wire form of a generated token under one of the OAuth prefixes.
+pub fn prefixed_secret(prefix: &str, token: &Token) -> String {
+    format!("{prefix}{}", token.raw())
+}
+
+/// Hashes a client-supplied token that must carry `prefix` and a well-formed 43-character body.
+pub fn parse_prefixed(prefix: &str, raw: &str) -> Option<[u8; 32]> {
+    parse_token(raw.trim().strip_prefix(prefix)?)
+}
+
+/// Which kind of credential `/mcp` was sent.
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub enum BearerKind {
+    /// A token someone pasted into an agent (`lf_`).
+    Manual,
+    /// An OAuth access token (`lfo_`).
+    OAuth,
+}
+
+/// A bearer credential for `/mcp`: its kind and the hash of its 43-character body.
+pub fn parse_bearer(raw: &str) -> Option<(BearerKind, [u8; 32])> {
+    if let Some(hash) = parse_agent_token(raw) {
+        return Some((BearerKind::Manual, hash));
+    }
+    parse_prefixed(OAUTH_ACCESS_PREFIX, raw).map(|hash| (BearerKind::OAuth, hash))
+}
+
 #[cfg(test)]
 mod tests {
     use super::*;
@@ -88,5 +122,18 @@ mod tests {
         assert_eq!(parse_agent_token(token.raw()), None);
         assert_eq!(parse_agent_token(&format!("lf_{}", "a".repeat(42))), None);
         assert_eq!(parse_agent_token("lf_"), None);
+    }
+
+    #[test]
+    fn bearers_carry_their_kind() {
+        let token = Token::generate();
+        let manual = agent_secret(&token);
+        let access = prefixed_secret(OAUTH_ACCESS_PREFIX, &token);
+        assert_eq!(parse_bearer(&manual), Some((BearerKind::Manual, token.hash())));
+        assert_eq!(parse_bearer(&access), Some((BearerKind::OAuth, token.hash())));
+        assert_eq!(parse_bearer(&prefixed_secret(OAUTH_REFRESH_PREFIX, &token)), None);
+        assert_eq!(parse_bearer(&prefixed_secret(OAUTH_CODE_PREFIX, &token)), None);
+        assert_eq!(parse_bearer(token.raw()), None);
+        assert_eq!(parse_bearer("lfo_"), None);
     }
 }

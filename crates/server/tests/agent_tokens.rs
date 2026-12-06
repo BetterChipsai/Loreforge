@@ -875,3 +875,112 @@ async fn the_agent_write_gate_rechecks_everything_under_the_lock() {
     exec(&world, "DELETE FROM api_tokens WHERE id = ?", publisher).await;
     assert!(!gate(&world, publisher, Write).await);
 }
+
+#[tokio::test]
+async fn oauth_grants_are_listed_as_connected_apps_next_to_tokens() {
+    use common::oauth as oa;
+    let world = enabled_world().await;
+    created(&world, &world.a, "My laptop").await;
+    let (token, _client) = oa::connect(&world.app, &world.a, &["read"]).await;
+    assert!(token["access_token"].is_string());
+
+    let own = list(&world, &world.a).await;
+    let tokens = own["tokens"].as_array().unwrap();
+    assert_eq!(tokens.len(), 2);
+    let app = tokens.iter().find(|t| t["kind"] == "oauth").unwrap();
+    assert_eq!(app["name"], "Test client");
+    assert_eq!(app["redirectHost"], "client.example");
+    assert_eq!(app["scopes"], json!(["read"]));
+    assert_eq!(app["expired"], false);
+    // The end shown is the grant's (90 days), not the access token's (one hour).
+    let ends = time::OffsetDateTime::parse(
+        app["expiresAt"].as_str().unwrap(),
+        &time::format_description::well_known::Rfc3339,
+    )
+    .unwrap();
+    let days = (ends - time::OffsetDateTime::now_utc()).whole_days();
+    assert!((88..=90).contains(&days), "{days}");
+    let manual = tokens.iter().find(|t| t["kind"] == "token").unwrap();
+    assert_eq!(manual["name"], "My laptop");
+    assert!(manual.get("redirectHost").is_none());
+
+    // The DM sees it among everyone's, with its owner, and can revoke it.
+    let admin = body_json(world.app.get_as(ACCESS, &world.dm.cookie).await).await;
+    let listed = admin["tokens"]
+        .as_array()
+        .unwrap()
+        .iter()
+        .find(|t| t["kind"] == "oauth")
+        .unwrap();
+    assert_eq!(listed["owner"]["username"], "player-a");
+    assert_eq!(listed["redirectHost"], "client.example");
+    let id = listed["id"].as_str().unwrap();
+    assert_eq!(
+        revoke(&world, &world.dm, format!("/api/v1/admin/agent-tokens/{id}")).await,
+        StatusCode::NO_CONTENT
+    );
+    assert_eq!(
+        oa::count(&world.app, "SELECT COUNT(*) FROM oauth_refresh_tokens").await,
+        0
+    );
+    let own = list(&world, &world.a).await;
+    assert_eq!(own["tokens"].as_array().unwrap().len(), 1);
+}
+
+#[tokio::test]
+async fn the_token_cap_and_the_expiry_purge_leave_grants_alone() {
+    use common::oauth as oa;
+    let world = enabled_world().await;
+    let (token, _) = oa::connect(&world.app, &world.a, &["read"]).await;
+    for n in 0..20 {
+        let response = create(&world, &world.a, &format!("t{n}")).await;
+        assert_eq!(
+            response.status(),
+            StatusCode::CREATED,
+            "token {n}: grants are not counted"
+        );
+    }
+    assert_error(
+        create(&world, &world.a, "one too many").await,
+        StatusCode::CONFLICT,
+        "agent_token_limit",
+    )
+    .await;
+
+    // 40 days later the grant's access token has long expired, but the refresh token is good:
+    // the 30-day purge of expired tokens must not take the grant, the grant sweep must not either.
+    world.app.state.clock.advance(40 * DAY_MS);
+    let now = world.app.state.clock.now_ms();
+    let mut conn = world.app.db.writer.acquire().await.unwrap();
+    let removed = api_tokens::delete_expired_before(&mut conn, now - 30 * DAY_MS)
+        .await
+        .unwrap();
+    assert_eq!(removed, 0, "manual tokens last 30 days or more here");
+    assert_eq!(
+        api_tokens::delete_expired_grants(&mut conn, now).await.unwrap(),
+        0
+    );
+    drop(conn);
+    assert_eq!(
+        oa::count(
+            &world.app,
+            "SELECT COUNT(*) FROM api_tokens WHERE client_id IS NOT NULL"
+        )
+        .await,
+        1
+    );
+    let _ = token;
+
+    // Past its 90 days the grant is swept, and its refresh token goes with it.
+    let later = now + 60 * DAY_MS;
+    let mut conn = world.app.db.writer.acquire().await.unwrap();
+    assert_eq!(
+        api_tokens::delete_expired_grants(&mut conn, later).await.unwrap(),
+        1
+    );
+    drop(conn);
+    assert_eq!(
+        oa::count(&world.app, "SELECT COUNT(*) FROM oauth_refresh_tokens").await,
+        0
+    );
+}

@@ -207,7 +207,13 @@ An MCP server built into the Rust server, so DMs and players can connect AI agen
 - [ ] Phase 5 left open: CI green for the write tools (only targeted tests ran here), and the owner's call on whether text edits to a revealed page need `publish` (ADR-146, the one residual)
 - [x] Publish tools and map editing (phase 6, ADR-148): `set_audience` (publish scope, destructive hint so clients ask first; reveal and hide for pages, sections, fields, secret blocks, relations, maps, floors, groups, pins and areas), `list_still_hidden`, and `create_pin`, `update_pin`, `create_area`, `update_area` (DM-only by default, write-only tokens can't touch what players see)
 - [ ] Phase 6 left open: CI green (only targeted tests ran here). Confirmation before `set_audience` is the client's job (decided in ADR-148; the README warns about auto-approving clients)
-- [ ] OAuth 2.1 (phase 7), so claude.ai custom connectors can connect
+- [x] OAuth 2.1 (phase 7, ADR-151), so claude.ai custom connectors can connect
+  - [x] Server: metadata (RFC 9728, 8414), dynamic registration of public clients, authorization code with PKCE S256, resource indicators, refresh tokens with strict rotation, revocation, `iss`; a grant is an `api_tokens` row with a client (migration 0016); gates on https and the agent access switch; limits and caps; the consent API
+  - [x] Web: the consent screen `/oauth/authorize`, Connected apps in Account → AI agents, Admin → Modules labels, en and de, Vitest and a Playwright spec
+  - [x] Docs: ADR-151, README "Connect claude.ai", CLAUDE.md and the changelog
+  - [x] Second review: the replaced access token overlaps 5 minutes, malformed code or refresh token is `invalid_grant`, no OIDC alias, expired known access tokens and retired replays are not counted as guesses, the 20-grant check comes before the replacement, reuse detection before expiry, young clients are never evicted, a lossless router search codec (a `state` like `1e3` survives sign-in), blank-looking client names, a precise opener rule, CHECKs and indexes in 0016, restore voids grants, `state.clock` in the agent routes, a player is told extra scopes are withheld, the connect hint follows availability
+  - [ ] Verify with a live claude.ai connector: its redirect URIs, `resource` and `scope`, whether the popup needs `window.opener`, rotated refresh token loss, mobile return
+  - [ ] CI green: only targeted tests ran on this machine
 - [ ] Sourcebooks tools (phase 8), for DM tokens, with the one-click Sourcebooks install reusing the `modules` table (key `sourcebooks`)
 - [ ] The built-in AI chat: C1 is done (see "After M8" below); C2 to C4 are listed there
 - [ ] A test with a local Ollama model through an MCP client, on the `minimal` tool set
