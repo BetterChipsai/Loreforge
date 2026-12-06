@@ -437,7 +437,8 @@ fn tiptap_pro_guard() -> Result {
 
 /// The browser tests: the main suite, then checking for and installing an update from a fake
 /// GitHub that publishes the same binary as a signed release (web/e2e-updates, ADR-141), on a
-/// server of its own.
+/// server of its own; then the built-in assistant against a fake Ollama (web/e2e-assistant,
+/// ADR-149), also on a server of its own.
 fn e2e() -> Result {
     let binary = e2e_binary()?;
     run(cmd("npx", &web()).args(["playwright", "install", "chromium"]))?;
@@ -446,6 +447,9 @@ fn e2e() -> Result {
         .env("LOREFORGE_BIN", &binary))?;
     run(cmd("npx", &web())
         .args(["playwright", "test", "--config", "playwright.updates.config.ts"])
+        .env("LOREFORGE_BIN", &binary))?;
+    run(cmd("npx", &web())
+        .args(["playwright", "test", "--config", "playwright.assistant.config.ts"])
         .env("LOREFORGE_BIN", &binary))
 }
 

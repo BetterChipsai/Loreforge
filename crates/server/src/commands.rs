@@ -159,6 +159,7 @@ pub async fn serve(config: Config, lock: &Acquired) -> Result<Served, CommandErr
         tracing::warn!(code = err.code(), "could not resume map image processing");
     }
     let updates = state.updates.clone();
+    let chat = state.chat.clone();
     spawn_housekeeping(state);
     // The address actually bound: with port 0 the system picks the port.
     let addr = listener.local_addr().unwrap_or(bind_addr);
@@ -203,6 +204,9 @@ pub async fn serve(config: Config, lock: &Acquired) -> Result<Served, CommandErr
     .await;
 
     shutdown.cancel();
+    // Turns whose client left are not held back by the drain: they store their partial answer
+    // before the database closes.
+    chat.finish_turns(TURN_DRAIN_TIMEOUT).await;
     if let Some(prepared) = updates.take_prepared() {
         if result.is_ok() && matches!(cause.await, Ok(true)) {
             return Ok(match update::apply::finish(prepared, &db, &stop_asked).await {
@@ -339,6 +343,9 @@ fn warn_if_unlocked(lock: &Acquired, config: &Config) {
 /// How long requests in flight get to finish once the server stops. Requests still running then
 /// are no longer waited for.
 pub const DRAIN_TIMEOUT: Duration = Duration::from_secs(10);
+
+/// How long a shutdown waits for chat turns to store their interrupted answers.
+const TURN_DRAIN_TIMEOUT: Duration = Duration::from_secs(5);
 
 /// How long closing the database waits for connections still in use after the drain.
 const DB_CLOSE_TIMEOUT: Duration = Duration::from_secs(5);

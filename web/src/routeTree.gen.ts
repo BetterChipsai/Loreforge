@@ -14,6 +14,7 @@ import { Route as AuthRouteImport } from './routes/_auth'
 import { Route as AppIndexRouteImport } from './routes/_app/index'
 import { Route as AppAccountRouteImport } from './routes/_app/account'
 import { Route as AppAdminRouteRouteImport } from './routes/_app/admin/route'
+import { Route as AppAssistantRouteImport } from './routes/_app/assistant'
 import { Route as AppSourcebooksRouteImport } from './routes/_app/sourcebooks'
 import { Route as AuthInviteRouteImport } from './routes/_auth/invite'
 import { Route as AuthLoginRouteImport } from './routes/_auth/login'
@@ -55,6 +56,11 @@ const AppAccountRoute = AppAccountRouteImport.update({
 const AppAdminRouteRoute = AppAdminRouteRouteImport.update({
   id: '/admin',
   path: '/admin',
+  getParentRoute: () => AppRoute,
+} as any)
+const AppAssistantRoute = AppAssistantRouteImport.update({
+  id: '/assistant',
+  path: '/assistant',
   getParentRoute: () => AppRoute,
 } as any)
 const AppSourcebooksRoute = AppSourcebooksRouteImport.update({
@@ -158,6 +164,7 @@ export interface FileRoutesByFullPath {
   '/': typeof AppIndexRoute
   '/admin': typeof AppAdminRouteRouteWithChildren
   '/account': typeof AppAccountRoute
+  '/assistant': typeof AppAssistantRoute
   '/sourcebooks': typeof AppSourcebooksRoute
   '/invite': typeof AuthInviteRoute
   '/login': typeof AuthLoginRoute
@@ -182,6 +189,7 @@ export interface FileRoutesByTo {
   '/': typeof AppIndexRoute
   '/admin': typeof AppAdminRouteRouteWithChildren
   '/account': typeof AppAccountRoute
+  '/assistant': typeof AppAssistantRoute
   '/sourcebooks': typeof AppSourcebooksRoute
   '/invite': typeof AuthInviteRoute
   '/login': typeof AuthLoginRoute
@@ -208,6 +216,7 @@ export interface FileRoutesById {
   '/_auth': typeof AuthRouteWithChildren
   '/_app/admin': typeof AppAdminRouteRouteWithChildren
   '/_app/account': typeof AppAccountRoute
+  '/_app/assistant': typeof AppAssistantRoute
   '/_app/sourcebooks': typeof AppSourcebooksRoute
   '/_auth/invite': typeof AuthInviteRoute
   '/_auth/login': typeof AuthLoginRoute
@@ -235,6 +244,7 @@ export interface FileRouteTypes {
     | '/'
     | '/admin'
     | '/account'
+    | '/assistant'
     | '/sourcebooks'
     | '/invite'
     | '/login'
@@ -259,6 +269,7 @@ export interface FileRouteTypes {
     | '/'
     | '/admin'
     | '/account'
+    | '/assistant'
     | '/sourcebooks'
     | '/invite'
     | '/login'
@@ -284,6 +295,7 @@ export interface FileRouteTypes {
     | '/_auth'
     | '/_app/admin'
     | '/_app/account'
+    | '/_app/assistant'
     | '/_app/sourcebooks'
     | '/_auth/invite'
     | '/_auth/login'
@@ -346,6 +358,13 @@ declare module '@tanstack/react-router' {
       path: '/admin'
       fullPath: '/admin'
       preLoaderRoute: typeof AppAdminRouteRouteImport
+      parentRoute: typeof AppRoute
+    }
+    '/_app/assistant': {
+      id: '/_app/assistant'
+      path: '/assistant'
+      fullPath: '/assistant'
+      preLoaderRoute: typeof AppAssistantRouteImport
       parentRoute: typeof AppRoute
     }
     '/_app/sourcebooks': {
@@ -513,6 +532,7 @@ const AppAdminRouteRouteWithChildren = AppAdminRouteRoute._addFileChildren(
 interface AppRouteChildren {
   AppAdminRouteRoute: typeof AppAdminRouteRouteWithChildren
   AppAccountRoute: typeof AppAccountRoute
+  AppAssistantRoute: typeof AppAssistantRoute
   AppSourcebooksRoute: typeof AppSourcebooksRoute
   AppIndexRoute: typeof AppIndexRoute
   AppEditPageIdRoute: typeof AppEditPageIdRoute
@@ -526,6 +546,7 @@ interface AppRouteChildren {
 const AppRouteChildren: AppRouteChildren = {
   AppAdminRouteRoute: AppAdminRouteRouteWithChildren,
   AppAccountRoute: AppAccountRoute,
+  AppAssistantRoute: AppAssistantRoute,
   AppSourcebooksRoute: AppSourcebooksRoute,
   AppIndexRoute: AppIndexRoute,
   AppEditPageIdRoute: AppEditPageIdRoute,

@@ -131,6 +131,12 @@ pub const ERROR_CODES: &[&str] = &[
     "view_as_not_allowed",
     "view_as_invalid",
     "view_as_read_only",
+    // Chat (ADR-149).
+    "chat_unavailable",
+    "chat_turn_in_progress",
+    "chat_message_too_long",
+    "chat_timeout",
+    "chat_model_failed",
 ];
 
 #[derive(Debug)]
@@ -153,6 +159,42 @@ impl ApiError {
             retry_after_secs: None,
             source: None,
         }
+    }
+
+    /// No language model is set up (`OLLAMA_URL`), or the server is shutting down.
+    pub const fn chat_unavailable() -> Self {
+        Self::new(
+            StatusCode::SERVICE_UNAVAILABLE,
+            "chat_unavailable",
+            "The assistant is not available right now.",
+        )
+    }
+
+    /// The person already has an answer being written.
+    pub const fn chat_turn_in_progress() -> Self {
+        Self::conflict("chat_turn_in_progress", "Wait for the current answer to finish.")
+    }
+
+    pub fn chat_message_too_long() -> Self {
+        Self::invalid_field("chat_message_too_long", "That message is too long.", "message")
+    }
+
+    /// The turn's time budget ran out. Only sent as a stream event.
+    pub const fn chat_timeout() -> Self {
+        Self::new(
+            StatusCode::GATEWAY_TIMEOUT,
+            "chat_timeout",
+            "The answer took too long and was stopped.",
+        )
+    }
+
+    /// The language model failed. Only sent as a stream event; the details are logged.
+    pub const fn chat_model_failed() -> Self {
+        Self::new(
+            StatusCode::BAD_GATEWAY,
+            "chat_model_failed",
+            "The assistant could not answer. Try again.",
+        )
     }
 
     /// Used for missing *and* hidden objects alike (INV-4).

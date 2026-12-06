@@ -18,6 +18,7 @@
     "moveDown": "Move {{name}} down"
   },
   "nav": {
+    "assistant": "Assistant",
     "label": "Main navigation",
     "open": "Open navigation",
     "close": "Close navigation",
@@ -553,6 +554,11 @@
     "view_as_not_allowed": "Only DMs can view the wiki as a player.",
     "view_as_invalid": "That player can’t be viewed as. Choose an active player.",
     "view_as_read_only": "Viewing as a player is read-only. Switch back to your own view to make changes.",
+    "chat_unavailable": "The assistant isn’t available right now.",
+    "chat_turn_in_progress": "Wait for the current answer to finish.",
+    "chat_message_too_long": "That message is too long.",
+    "chat_timeout": "The answer took too long and was stopped.",
+    "chat_model_failed": "The assistant couldn’t answer. Try again.",
     "invalid_sheet": "Part of the sheet doesn’t fit this kind of page. Check the marked field, or reload the page and try again.",
     "invalid_text": "This text is too long or spans several lines. Shorten it.",
     "invalid_number": "This number is out of range.",

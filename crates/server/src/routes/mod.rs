@@ -11,6 +11,7 @@ pub mod admin;
 pub mod agents;
 pub mod assets;
 pub mod auth;
+pub mod chat;
 pub mod health;
 pub mod home;
 pub mod invites;
@@ -34,6 +35,7 @@ fn v1() -> OpenApiRouter<AppState> {
         .merge(auth::router())
         .merge(account::router())
         .merge(agents::router())
+        .merge(chat::router())
         .merge(users::router())
         .merge(invites::router())
         .merge(universes::router())

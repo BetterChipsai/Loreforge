@@ -1,0 +1,26 @@
+{
+  "db_name": "SQLite",
+  "query": "SELECT p.id AS \"id: Uuid\"\n           FROM pages p JOIN universes u ON u.id = p.universe_id\n           WHERE p.id IN (SELECT unhex(value) FROM json_each(?3)) AND p.deleted_at IS NULL\n             AND (?1 OR (\n                 (u.audience_kind = 'all' OR (u.audience_kind = 'players'\n                     AND EXISTS (SELECT 1 FROM json_each(u.audience_players) WHERE value = ?2)))\n                 AND (p.audience_kind = 'all' OR (p.audience_kind = 'players'\n                     AND EXISTS (SELECT 1 FROM json_each(p.audience_players) WHERE value = ?2)))))",
+  "describe": {
+    "columns": [
+      {
+        "name": "id: Uuid",
+        "ordinal": 0,
+        "type_info": "Blob",
+        "origin": {
+          "Table": {
+            "table": "pages",
+            "name": "id"
+          }
+        }
+      }
+    ],
+    "parameters": {
+      "Right": 3
+    },
+    "nullable": [
+      false
+    ]
+  },
+  "hash": "192d32ce02461e7fb11e5d3af988bee619c52275857bfd4831679285776c3499"
+}

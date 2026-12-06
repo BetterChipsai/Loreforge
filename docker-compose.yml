@@ -56,6 +56,14 @@ services:
       RAG_TOKEN: ${RAG_TOKEN:-}
       RAG_MAX_UPLOAD_MB: ${RAG_MAX_UPLOAD_MB:-1536}
       RAG_CHAT_TIMEOUT_SECS: ${RAG_CHAT_TIMEOUT_SECS:-330}
+      # The built-in AI assistant (ADR-149): off while OLLAMA_URL is empty. Needs an Ollama 0.8.0 or later
+      # that this container can reach; see the README's "AI assistant".
+      OLLAMA_URL: ${OLLAMA_URL:-}
+      ASSISTANT_MODEL: ${ASSISTANT_MODEL:-}
+      ASSISTANT_CONCURRENCY: ${ASSISTANT_CONCURRENCY:-}
+      ASSISTANT_TURN_TIMEOUT_SECS: ${ASSISTANT_TURN_TIMEOUT_SECS:-}
+      ASSISTANT_MAX_TOOL_CALLS: ${ASSISTANT_MAX_TOOL_CALLS:-}
+      ASSISTANT_NUM_CTX: ${ASSISTANT_NUM_CTX:-}
     volumes:
       - loreforge-data:/data
     networks:

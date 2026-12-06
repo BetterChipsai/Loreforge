@@ -52,12 +52,65 @@ impl AgentActor {
 pub struct ToolOutput {
     text: String,
     structured: Option<Value>,
+    subject: Option<ToolSubject>,
+}
+
+/// What a tool looked up: the one page or map a result is about (ADR-149). The built-in chat shows
+/// it as a step line. Built only from the projected view a tool already produced, so its label
+/// is the title this viewer may see; never from the model's arguments or text.
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub struct ToolSubject {
+    kind: SubjectKind,
+    id: Uuid,
+    label: String,
+}
+
+/// Whether a [`ToolSubject`] is a page or a map.
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub enum SubjectKind {
+    Page,
+    Map,
+}
+
+impl ToolSubject {
+    pub(super) fn new(kind: SubjectKind, id: Uuid, label: &str) -> Self {
+        Self {
+            kind,
+            id,
+            label: label.to_owned(),
+        }
+    }
+
+    pub fn kind(&self) -> SubjectKind {
+        self.kind
+    }
+
+    pub fn id(&self) -> Uuid {
+        self.id
+    }
+
+    /// The title, as the viewer sees it.
+    pub fn label(&self) -> &str {
+        &self.label
+    }
 }
 
 impl ToolOutput {
     /// The text the model reads.
     pub fn text(&self) -> &str {
         &self.text
+    }
+
+    /// The page or map this result is about, for the tools that have exactly one (`get_page`,
+    /// `get_map`). Absent for every other tool.
+    pub fn subject(&self) -> Option<&ToolSubject> {
+        self.subject.as_ref()
+    }
+
+    /// Marks the result as about one page or map, taken from the projected view it was built from.
+    pub(super) fn with_subject(mut self, subject: ToolSubject) -> Self {
+        self.subject = Some(subject);
+        self
     }
 
     /// The same result as a JSON object, for clients that want it.
@@ -71,6 +124,7 @@ impl ToolOutput {
         Self {
             text: text.to_owned(),
             structured: None,
+            subject: None,
         }
     }
 
@@ -80,6 +134,7 @@ impl ToolOutput {
         Ok(Self {
             text: value.to_string(),
             structured: Some(wrap_object("items", value)),
+            subject: None,
         })
     }
 
@@ -93,6 +148,7 @@ impl ToolOutput {
         Ok(Self {
             text: wrapped.to_string(),
             structured: Some(wrapped),
+            subject: None,
         })
     }
 
@@ -101,6 +157,7 @@ impl ToolOutput {
         Self {
             text: render(projected),
             structured: None,
+            subject: None,
         }
     }
 
@@ -114,6 +171,7 @@ impl ToolOutput {
         Ok(Self {
             text: render(projected),
             structured: Some(wrap_object(key, value)),
+            subject: None,
         })
     }
 

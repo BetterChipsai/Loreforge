@@ -11,6 +11,7 @@ pub mod assets;
 pub mod audience;
 pub mod audience_change;
 pub mod brand;
+pub mod chat;
 pub mod dates;
 pub mod fields;
 pub mod gated;

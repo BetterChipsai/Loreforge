@@ -1,0 +1,12 @@
+{
+  "db_name": "SQLite",
+  "query": "DELETE FROM conversations WHERE id = ? AND user_id = ? AND bound_viewer IS ?",
+  "describe": {
+    "columns": [],
+    "parameters": {
+      "Right": 3
+    },
+    "nullable": []
+  },
+  "hash": "aad9b49cf84b7bd5380ea477f1d1e9bb1c8ba1f92b6fd897d3c4a5e581045441"
+}

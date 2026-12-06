@@ -5,6 +5,7 @@ pub mod admin;
 pub mod api_tokens;
 pub mod assets;
 pub mod audience;
+pub mod chat;
 pub mod derived;
 pub mod home;
 pub mod invites;

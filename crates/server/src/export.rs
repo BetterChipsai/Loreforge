@@ -282,8 +282,9 @@ pub const EXPORTED: &[ExportedTable] = &[
     },
 ];
 
-/// Tables the export leaves out: credentials and one-time tokens, sessions, and data derived from
-/// the content (rebuilt by `reindex`). Full-text tables are recognised by their virtual-table SQL.
+/// Tables the export leaves out: credentials and one-time tokens, sessions, each person's private
+/// assistant chats (not campaign content, ADR-149) and data derived from the content (rebuilt by
+/// `reindex`). Full-text tables are recognised by their virtual-table SQL.
 pub const EXCLUDED: &[&str] = &[
     "_sqlx_migrations",
     "instance_meta",
@@ -292,6 +293,8 @@ pub const EXCLUDED: &[&str] = &[
     "invites",
     "api_tokens",
     "modules",
+    "conversations",
+    "messages",
     "password_resets",
     "page_refs",
     "page_map_refs",

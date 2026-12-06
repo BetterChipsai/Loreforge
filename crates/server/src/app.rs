@@ -56,6 +56,8 @@ pub struct AppState {
     pub admin_downloads: Arc<Semaphore>,
     /// Checks of GitHub for a newer release, and what DMs see of updates (ADR-139).
     pub updates: Updates,
+    /// The assistant chat: its model and limits (off unless `OLLAMA_URL` is set, ADR-149).
+    pub chat: crate::chat::Chat,
     /// The Sourcebooks module's client for the RAG service (off unless `RAG_URL` is set).
     #[cfg(feature = "rag")]
     pub rag: crate::rag::Gateway,
@@ -75,6 +77,7 @@ impl AppState {
         let assets = AssetStore::new(&config.data_dir);
         let map_store = MapStore::new(&config.data_dir);
         let updates = Updates::new(&config);
+        let chat = crate::chat::Chat::new(&config);
         #[cfg(feature = "rag")]
         let rag = crate::rag::Gateway::new(config.rag.as_ref());
         let state = Self {
@@ -87,6 +90,7 @@ impl AppState {
             derive: DeriveJobs::default(),
             admin_downloads: Arc::new(Semaphore::new(1)),
             updates,
+            chat,
             config: Arc::new(config),
             db,
             shutdown,

@@ -25,6 +25,9 @@ pub struct RateLimitConfig {
     /// Failed agent-token authentications per client address. A bucket of its own, so an agent
     /// retrying a revoked token can't lock the people on its network out of signing in.
     pub per_ip_agent: Quota,
+    /// Messages and new conversations in the assistant chat per account (ADR-149). Keyed on the
+    /// signed-in account, never on the player a DM views as.
+    pub per_chat: Quota,
 }
 
 fn nonzero(n: u32) -> NonZeroU32 {
@@ -44,6 +47,8 @@ impl Default for RateLimitConfig {
             per_token: Quota::per_minute(nonzero(120)).allow_burst(nonzero(60)),
             // As for sign-in: 30 failures per minute per address, in bursts of up to 10.
             per_ip_agent: Quota::per_minute(nonzero(30)).allow_burst(nonzero(10)),
+            // 20 chat requests per minute per account, in bursts of up to 5.
+            per_chat: Quota::per_minute(nonzero(20)).allow_burst(nonzero(5)),
         }
     }
 }
@@ -57,6 +62,7 @@ impl RateLimitConfig {
             per_account: quota,
             per_token: quota,
             per_ip_agent: quota,
+            per_chat: quota,
         }
     }
 }
@@ -67,6 +73,7 @@ pub struct RateLimits {
     per_account: DefaultKeyedRateLimiter<String>,
     per_token: DefaultKeyedRateLimiter<Uuid>,
     per_ip_agent: DefaultKeyedRateLimiter<IpNet>,
+    per_chat: DefaultKeyedRateLimiter<Uuid>,
     clock: DefaultClock,
 }
 
@@ -77,6 +84,7 @@ impl RateLimits {
             per_account: RateLimiter::keyed(config.per_account),
             per_token: RateLimiter::keyed(config.per_token),
             per_ip_agent: RateLimiter::keyed(config.per_ip_agent),
+            per_chat: RateLimiter::keyed(config.per_chat),
             clock: DefaultClock::default(),
         }
     }
@@ -108,16 +116,25 @@ impl RateLimits {
             .map_err(|not_until| ApiError::rate_limited(not_until.wait_time_from(self.clock.now()).as_secs()))
     }
 
+    /// One chat request of an account (a message or a new conversation); 429 when too fast.
+    pub fn check_chat(&self, account: Uuid) -> Result<(), ApiError> {
+        self.per_chat
+            .check_key(&account)
+            .map_err(|not_until| ApiError::rate_limited(not_until.wait_time_from(self.clock.now()).as_secs()))
+    }
+
     /// Drops idle keys; called periodically so the maps cannot grow without bound.
     pub fn housekeeping(&self) {
         self.per_ip.retain_recent();
         self.per_account.retain_recent();
         self.per_token.retain_recent();
         self.per_ip_agent.retain_recent();
+        self.per_chat.retain_recent();
         self.per_ip.shrink_to_fit();
         self.per_account.shrink_to_fit();
         self.per_token.shrink_to_fit();
         self.per_ip_agent.shrink_to_fit();
+        self.per_chat.shrink_to_fit();
     }
 }
 

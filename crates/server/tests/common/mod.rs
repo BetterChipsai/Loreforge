@@ -5,9 +5,11 @@
 #![allow(dead_code, clippy::unwrap_used, clippy::missing_panics_doc)]
 
 pub mod canary;
+pub mod canary_chat;
 pub mod canary_maps;
 pub mod canary_mcp;
 pub mod canary_sheets;
+pub mod chat;
 pub mod mcp;
 pub mod process;
 
@@ -249,6 +251,8 @@ impl TestApp {
             "SELECT hex(id) || '|' || x || '|' || y || '|' || label || '|' || show_label || '|' || coalesce(icon, '') || coalesce(color, '') || '|' || coalesce(description, '') || '|' || coalesce(hex(link_page_id), '') || coalesce(hex(link_map_id), '') || '|' || coalesce(hex(floor_id), '') || coalesce(hex(group_id), '') || '|' || audience_kind || coalesce(audience_players, '') FROM pins ORDER BY id",
             "SELECT hex(id) || '|' || shape || '|' || label || '|' || show_label || '|' || coalesce(color, '') || '|' || coalesce(description, '') || '|' || coalesce(hex(link_page_id), '') || coalesce(hex(link_map_id), '') || '|' || coalesce(hex(floor_id), '') || coalesce(hex(group_id), '') || '|' || audience_kind || coalesce(audience_players, '') FROM map_areas ORDER BY id",
             "SELECT hex(id) || '|' || hex(map_id) || '|' || coalesce(hex(layer_id), '') || '|' || status || '|' || coalesce(format, '') FROM map_images ORDER BY id",
+            "SELECT hex(id) || '|' || hex(user_id) || '|' || coalesce(hex(bound_viewer), '') || '|' || title || '|' || updated_at FROM conversations ORDER BY id",
+            "SELECT hex(id) || '|' || hex(conversation_id) || '|' || seq || '|' || role || '|' || text || '|' || status || '|' || coalesce(tool, '') || '|' || coalesce(label, '') || '|' || coalesce(hex(target_id), '') FROM messages ORDER BY id",
         ] {
             let found: Vec<String> = sqlx::query_scalar(sqlx::AssertSqlSafe(query))
                 .fetch_all(&self.db.reader)

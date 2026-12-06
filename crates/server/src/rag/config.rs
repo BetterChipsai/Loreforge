@@ -83,32 +83,8 @@ pub fn from_lookup(var: &impl Fn(&str) -> Option<String>) -> Result<Option<RagSe
     }))
 }
 
-/// Plain `http` on the internal network: no credentials, query or fragment. A path is allowed
-/// (a service behind a prefix); calls go below it.
 fn parse_url(raw: &str) -> Result<Url, ConfigError> {
-    let invalid = |problem: &str| error("RAG_URL", format!("{problem} (got {raw:?})"));
-    let mut url = Url::parse(raw).map_err(|_| invalid("expected a URL like http://rag:8000"))?;
-    if url.scheme() != "http" {
-        return Err(invalid(
-            "must start with http:// (the service is reached on the internal network)",
-        ));
-    }
-    if url.host().is_none() {
-        return Err(invalid("must include a host name"));
-    }
-    if !url.username().is_empty() || url.password().is_some() {
-        return Err(invalid(
-            "must not contain credentials (the token goes in RAG_TOKEN)",
-        ));
-    }
-    if url.query().is_some() || url.fragment().is_some() {
-        return Err(invalid("must not have a query or fragment"));
-    }
-    if !url.path().ends_with('/') {
-        let path = format!("{}/", url.path());
-        url.set_path(&path);
-    }
-    Ok(url)
+    crate::config::parse_service_url("RAG_URL", raw, "http://rag:8000", "the token goes in RAG_TOKEN")
 }
 
 fn parse_token(token: String) -> Result<RagToken, ConfigError> {

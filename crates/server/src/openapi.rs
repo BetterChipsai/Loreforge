@@ -20,7 +20,7 @@ pub const SESSION_SCHEME: &str = "session";
 #[openapi(
     info(description = "REST/JSON API of a self-hosted campaign wiki."),
     // Path-parameter enums aren't collected from the routes; register them here.
-    components(schemas(crate::assets::Variant)),
+    components(schemas(crate::assets::Variant, loreforge_domain::chat::ChatEventView)),
     tags(
         (name = "system", description = "Health and metadata."),
         (name = "auth", description = "First-run setup, sign-in, sessions and password-reset links."),
@@ -34,6 +34,7 @@ pub const SESSION_SCHEME: &str = "session";
         (name = "tags", description = "Tag management for DMs."),
         (name = "assets", description = "Uploaded images and their files."),
         (name = "maps", description = "Maps, their floors, overlays, pin groups, pins and areas, and their image files."),
+        (name = "chat", description = "The built-in assistant chat: conversations, and the answer as a server-sent event stream."),
         (name = "agents", description = "AI agent tokens and the agent-access switch."),
         (name = "admin", description = "Instance settings, backups, the full export and updates, for DMs."),
     ),
@@ -143,7 +144,7 @@ fn add_view_as_header(operation: &mut Operation) {
         .parameter_in(ParameterIn::Header)
         .required(Required::False)
         .description(Some(
-            "DMs only: the id of an active player to view the wiki as. Requests become read-only.",
+            "DMs only: the id of an active player to view the wiki as. Requests become read-only, except for the DM's own assistant chat (conversations, messages, stop and delete).",
         ))
         .schema(Some(
             ObjectBuilder::new()

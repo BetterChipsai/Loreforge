@@ -26,7 +26,7 @@ tower-http = { version = "0.7.1", features = [
     "sensitive-headers",
 ] }
 tokio = { version = "1.53.1", features = ["rt-multi-thread", "macros", "net", "signal", "fs", "sync", "time", "io-util", "process"] }
-tokio-util = "0.7"
+tokio-util = { version = "0.7", features = ["rt"] }
 futures-util = "0.3"
 utoipa = { version = "5.5.0", features = ["axum_extras", "uuid", "time", "preserve_order"] }
 utoipa-axum = "0.2.0"

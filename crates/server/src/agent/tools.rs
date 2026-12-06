@@ -17,7 +17,7 @@ use serde_json::{Map, Value, json};
 use std::sync::LazyLock;
 use uuid::Uuid;
 
-use super::{AgentActor, ToolError, ToolOutput};
+use super::{AgentActor, SubjectKind, ToolError, ToolOutput, ToolSubject};
 use crate::app::AppState;
 use crate::repo::users;
 use crate::services::accounts::load_user;
@@ -556,8 +556,9 @@ async fn get_page(state: &AppState, actor: &AgentActor, args: GetPageArgs) -> Re
     let viewer = viewer_for(state, actor, args.view_as).await?;
     let mut tx = state.db.reader.begin().await?;
     let view = page_view(&mut tx, &viewer, args.page_id).await?;
-    match args.format {
-        PageFormat::Json => ToolOutput::from_projected(&view),
+    let subject = ToolSubject::new(SubjectKind::Page, view.get().id, &view.get().title);
+    let output = match args.format {
+        PageFormat::Json => ToolOutput::from_projected(&view)?,
         PageFormat::Markdown => {
             // Player names label the audience of a DM's secret blocks; nobody else gets them.
             let names = if viewer.is_dm() {
@@ -571,11 +572,12 @@ async fn get_page(state: &AppState, actor: &AgentActor, args: GetPageArgs) -> Re
             let options = MarkdownOptions {
                 secret_ids: viewer.is_dm() && actor.scopes.has(AgentScope::Write),
             };
-            Ok(ToolOutput::from_rendered(&view, |view| {
+            ToolOutput::from_rendered(&view, |view| {
                 page_markdown_with(view, &lookup, args.sections.as_deref(), &options)
-            }))
+            })
         }
-    }
+    };
+    Ok(output.with_subject(subject))
 }
 
 #[derive(Debug, Clone, Copy, Default, Deserialize)]
@@ -706,8 +708,9 @@ async fn get_map(state: &AppState, actor: &AgentActor, args: GetMapArgs) -> Resu
     let viewer = viewer_for(state, actor, args.view_as).await?;
     let mut tx = state.db.reader.begin().await?;
     let view = maps::map_view(&mut tx, &state.map_jobs, &viewer, args.map_id).await?;
-    match args.format {
-        PageFormat::Json => ToolOutput::from_projected(&view),
+    let subject = ToolSubject::new(SubjectKind::Map, view.get().id, &view.get().title);
+    let output = match args.format {
+        PageFormat::Json => ToolOutput::from_projected(&view)?,
         PageFormat::Markdown => {
             let names = if viewer.is_dm() {
                 users::display_names(&mut *tx).await?
@@ -715,11 +718,10 @@ async fn get_map(state: &AppState, actor: &AgentActor, args: GetMapArgs) -> Resu
                 Default::default()
             };
             let lookup = |id: Uuid| names.get(&id).cloned();
-            Ok(ToolOutput::from_rendered(&view, |view| {
-                map_markdown(view, &lookup)
-            }))
+            ToolOutput::from_rendered(&view, |view| map_markdown(view, &lookup))
         }
-    }
+    };
+    Ok(output.with_subject(subject))
 }
 
 #[derive(Debug, Deserialize)]

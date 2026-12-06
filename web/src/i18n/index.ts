@@ -3,6 +3,7 @@ import LanguageDetector from 'i18next-browser-languagedetector'
 import { initReactI18next } from 'react-i18next'
 
 import deAssets from './locales/de/assets.json'
+import deAssistant from './locales/de/assistant.json'
 import deCommon from './locales/de/common.json'
 import deHome from './locales/de/home.json'
 import deCharacter from './locales/de/kinds/character.json'
@@ -17,6 +18,7 @@ import deMapViewer from './locales/de/mapViewer.json'
 import deRelations from './locales/de/relations.json'
 import deSearch from './locales/de/search.json'
 import enAssets from './locales/en/assets.json'
+import enAssistant from './locales/en/assistant.json'
 import enCommon from './locales/en/common.json'
 import enHome from './locales/en/home.json'
 import enCharacter from './locales/en/kinds/character.json'
@@ -38,7 +40,7 @@ export const LANGUAGE_STORAGE_KEY = 'lf-lang'
 
 /**
  * UI copy (`common`), plus one file per page kind (`kinds`, ADR-082), the relation catalogue
- * (`relations`), the page image with the image library (`assets`), and maps: what the viewer and
+ * (`relations`), the page image with the image library (`assets`), the built-in assistant chat (`assistant`), and maps: what the viewer and
  * the editor share (`maps`), the viewer (`mapViewer`), the DM's editor (`mapEditor`) and its panels
  * (`mapSettings`), the search palette (`search`) and the home screen (`home`). Kind files are owned
  * by their kind's module.
@@ -55,6 +57,7 @@ export const resources = {
     },
     relations: enRelations,
     assets: enAssets,
+    assistant: enAssistant,
     maps: enMaps,
     mapViewer: enMapViewer,
     mapEditor: enMapEditor,
@@ -73,6 +76,7 @@ export const resources = {
     },
     relations: deRelations,
     assets: deAssets,
+    assistant: deAssistant,
     maps: deMaps,
     mapViewer: deMapViewer,
     mapEditor: deMapEditor,
@@ -93,6 +97,7 @@ void i18n
       'kinds',
       'relations',
       'assets',
+      'assistant',
       'maps',
       'mapViewer',
       'mapEditor',

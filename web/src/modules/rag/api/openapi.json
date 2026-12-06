@@ -20,7 +20,7 @@
           {
             "name": "X-View-As",
             "in": "header",
-            "description": "DMs only: the id of an active player to view the wiki as. Requests become read-only.",
+            "description": "DMs only: the id of an active player to view the wiki as. Requests become read-only, except for the DM's own assistant chat (conversations, messages, stop and delete).",
             "required": false,
             "schema": {
               "type": "string",
@@ -128,7 +128,7 @@
           {
             "name": "X-View-As",
             "in": "header",
-            "description": "DMs only: the id of an active player to view the wiki as. Requests become read-only.",
+            "description": "DMs only: the id of an active player to view the wiki as. Requests become read-only, except for the DM's own assistant chat (conversations, messages, stop and delete).",
             "required": false,
             "schema": {
               "type": "string",
@@ -184,7 +184,7 @@
           {
             "name": "X-View-As",
             "in": "header",
-            "description": "DMs only: the id of an active player to view the wiki as. Requests become read-only.",
+            "description": "DMs only: the id of an active player to view the wiki as. Requests become read-only, except for the DM's own assistant chat (conversations, messages, stop and delete).",
             "required": false,
             "schema": {
               "type": "string",
@@ -312,7 +312,7 @@
           {
             "name": "X-View-As",
             "in": "header",
-            "description": "DMs only: the id of an active player to view the wiki as. Requests become read-only.",
+            "description": "DMs only: the id of an active player to view the wiki as. Requests become read-only, except for the DM's own assistant chat (conversations, messages, stop and delete).",
             "required": false,
             "schema": {
               "type": "string",
@@ -383,7 +383,7 @@
           {
             "name": "X-View-As",
             "in": "header",
-            "description": "DMs only: the id of an active player to view the wiki as. Requests become read-only.",
+            "description": "DMs only: the id of an active player to view the wiki as. Requests become read-only, except for the DM's own assistant chat (conversations, messages, stop and delete).",
             "required": false,
             "schema": {
               "type": "string",
@@ -494,7 +494,7 @@
           {
             "name": "X-View-As",
             "in": "header",
-            "description": "DMs only: the id of an active player to view the wiki as. Requests become read-only.",
+            "description": "DMs only: the id of an active player to view the wiki as. Requests become read-only, except for the DM's own assistant chat (conversations, messages, stop and delete).",
             "required": false,
             "schema": {
               "type": "string",
@@ -560,7 +560,7 @@
           {
             "name": "X-View-As",
             "in": "header",
-            "description": "DMs only: the id of an active player to view the wiki as. Requests become read-only.",
+            "description": "DMs only: the id of an active player to view the wiki as. Requests become read-only, except for the DM's own assistant chat (conversations, messages, stop and delete).",
             "required": false,
             "schema": {
               "type": "string",
@@ -678,7 +678,7 @@
           {
             "name": "X-View-As",
             "in": "header",
-            "description": "DMs only: the id of an active player to view the wiki as. Requests become read-only.",
+            "description": "DMs only: the id of an active player to view the wiki as. Requests become read-only, except for the DM's own assistant chat (conversations, messages, stop and delete).",
             "required": false,
             "schema": {
               "type": "string",
@@ -749,7 +749,7 @@
           {
             "name": "X-View-As",
             "in": "header",
-            "description": "DMs only: the id of an active player to view the wiki as. Requests become read-only.",
+            "description": "DMs only: the id of an active player to view the wiki as. Requests become read-only, except for the DM's own assistant chat (conversations, messages, stop and delete).",
             "required": false,
             "schema": {
               "type": "string",
@@ -832,7 +832,7 @@
           {
             "name": "X-View-As",
             "in": "header",
-            "description": "DMs only: the id of an active player to view the wiki as. Requests become read-only.",
+            "description": "DMs only: the id of an active player to view the wiki as. Requests become read-only, except for the DM's own assistant chat (conversations, messages, stop and delete).",
             "required": false,
             "schema": {
               "type": "string",
@@ -910,7 +910,7 @@
           {
             "name": "X-View-As",
             "in": "header",
-            "description": "DMs only: the id of an active player to view the wiki as. Requests become read-only.",
+            "description": "DMs only: the id of an active player to view the wiki as. Requests become read-only, except for the DM's own assistant chat (conversations, messages, stop and delete).",
             "required": false,
             "schema": {
               "type": "string",
@@ -1162,7 +1162,7 @@
           {
             "name": "X-View-As",
             "in": "header",
-            "description": "DMs only: the id of an active player to view the wiki as. Requests become read-only.",
+            "description": "DMs only: the id of an active player to view the wiki as. Requests become read-only, except for the DM's own assistant chat (conversations, messages, stop and delete).",
             "required": false,
             "schema": {
               "type": "string",
@@ -1230,7 +1230,7 @@
           {
             "name": "X-View-As",
             "in": "header",
-            "description": "DMs only: the id of an active player to view the wiki as. Requests become read-only.",
+            "description": "DMs only: the id of an active player to view the wiki as. Requests become read-only, except for the DM's own assistant chat (conversations, messages, stop and delete).",
             "required": false,
             "schema": {
               "type": "string",
@@ -1338,7 +1338,7 @@
           {
             "name": "X-View-As",
             "in": "header",
-            "description": "DMs only: the id of an active player to view the wiki as. Requests become read-only.",
+            "description": "DMs only: the id of an active player to view the wiki as. Requests become read-only, except for the DM's own assistant chat (conversations, messages, stop and delete).",
             "required": false,
             "schema": {
               "type": "string",
@@ -1506,7 +1506,7 @@
           {
             "name": "X-View-As",
             "in": "header",
-            "description": "DMs only: the id of an active player to view the wiki as. Requests become read-only.",
+            "description": "DMs only: the id of an active player to view the wiki as. Requests become read-only, except for the DM's own assistant chat (conversations, messages, stop and delete).",
             "required": false,
             "schema": {
               "type": "string",
@@ -1592,7 +1592,7 @@
           {
             "name": "X-View-As",
             "in": "header",
-            "description": "DMs only: the id of an active player to view the wiki as. Requests become read-only.",
+            "description": "DMs only: the id of an active player to view the wiki as. Requests become read-only, except for the DM's own assistant chat (conversations, messages, stop and delete).",
             "required": false,
             "schema": {
               "type": "string",
@@ -1710,7 +1710,7 @@
           {
             "name": "X-View-As",
             "in": "header",
-            "description": "DMs only: the id of an active player to view the wiki as. Requests become read-only.",
+            "description": "DMs only: the id of an active player to view the wiki as. Requests become read-only, except for the DM's own assistant chat (conversations, messages, stop and delete).",
             "required": false,
             "schema": {
               "type": "string",
@@ -1779,7 +1779,7 @@
           {
             "name": "X-View-As",
             "in": "header",
-            "description": "DMs only: the id of an active player to view the wiki as. Requests become read-only.",
+            "description": "DMs only: the id of an active player to view the wiki as. Requests become read-only, except for the DM's own assistant chat (conversations, messages, stop and delete).",
             "required": false,
             "schema": {
               "type": "string",
@@ -1896,7 +1896,7 @@
           {
             "name": "X-View-As",
             "in": "header",
-            "description": "DMs only: the id of an active player to view the wiki as. Requests become read-only.",
+            "description": "DMs only: the id of an active player to view the wiki as. Requests become read-only, except for the DM's own assistant chat (conversations, messages, stop and delete).",
             "required": false,
             "schema": {
               "type": "string",
@@ -1969,7 +1969,7 @@
           {
             "name": "X-View-As",
             "in": "header",
-            "description": "DMs only: the id of an active player to view the wiki as. Requests become read-only.",
+            "description": "DMs only: the id of an active player to view the wiki as. Requests become read-only, except for the DM's own assistant chat (conversations, messages, stop and delete).",
             "required": false,
             "schema": {
               "type": "string",
@@ -2082,7 +2082,7 @@
           {
             "name": "X-View-As",
             "in": "header",
-            "description": "DMs only: the id of an active player to view the wiki as. Requests become read-only.",
+            "description": "DMs only: the id of an active player to view the wiki as. Requests become read-only, except for the DM's own assistant chat (conversations, messages, stop and delete).",
             "required": false,
             "schema": {
               "type": "string",
@@ -2128,7 +2128,7 @@
           {
             "name": "X-View-As",
             "in": "header",
-            "description": "DMs only: the id of an active player to view the wiki as. Requests become read-only.",
+            "description": "DMs only: the id of an active player to view the wiki as. Requests become read-only, except for the DM's own assistant chat (conversations, messages, stop and delete).",
             "required": false,
             "schema": {
               "type": "string",
@@ -2189,7 +2189,7 @@
           {
             "name": "X-View-As",
             "in": "header",
-            "description": "DMs only: the id of an active player to view the wiki as. Requests become read-only.",
+            "description": "DMs only: the id of an active player to view the wiki as. Requests become read-only, except for the DM's own assistant chat (conversations, messages, stop and delete).",
             "required": false,
             "schema": {
               "type": "string",
@@ -2247,7 +2247,7 @@
           {
             "name": "X-View-As",
             "in": "header",
-            "description": "DMs only: the id of an active player to view the wiki as. Requests become read-only.",
+            "description": "DMs only: the id of an active player to view the wiki as. Requests become read-only, except for the DM's own assistant chat (conversations, messages, stop and delete).",
             "required": false,
             "schema": {
               "type": "string",
@@ -2350,7 +2350,7 @@
           {
             "name": "X-View-As",
             "in": "header",
-            "description": "DMs only: the id of an active player to view the wiki as. Requests become read-only.",
+            "description": "DMs only: the id of an active player to view the wiki as. Requests become read-only, except for the DM's own assistant chat (conversations, messages, stop and delete).",
             "required": false,
             "schema": {
               "type": "string",
@@ -2453,7 +2453,7 @@
           {
             "name": "X-View-As",
             "in": "header",
-            "description": "DMs only: the id of an active player to view the wiki as. Requests become read-only.",
+            "description": "DMs only: the id of an active player to view the wiki as. Requests become read-only, except for the DM's own assistant chat (conversations, messages, stop and delete).",
             "required": false,
             "schema": {
               "type": "string",
@@ -2566,7 +2566,7 @@
           {
             "name": "X-View-As",
             "in": "header",
-            "description": "DMs only: the id of an active player to view the wiki as. Requests become read-only.",
+            "description": "DMs only: the id of an active player to view the wiki as. Requests become read-only, except for the DM's own assistant chat (conversations, messages, stop and delete).",
             "required": false,
             "schema": {
               "type": "string",
@@ -2598,6 +2598,604 @@
         }
       }
     },
+    "/api/v1/chat/conversations": {
+      "get": {
+        "tags": [
+          "chat"
+        ],
+        "summary": "The signed-in person's conversations under the current view, newest first.",
+        "operationId": "listConversations",
+        "parameters": [
+          {
+            "name": "X-View-As",
+            "in": "header",
+            "description": "DMs only: the id of an active player to view the wiki as. Requests become read-only, except for the DM's own assistant chat (conversations, messages, stop and delete).",
+            "required": false,
+            "schema": {
+              "type": "string",
+              "format": "uuid"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "description": "Up to 100 conversations, newest first.",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ConversationListView"
+                }
+              }
+            }
+          },
+          "400": {
+            "description": "`X-View-As` was sent by someone who isn't a DM, or doesn't name an active player.",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorEnvelope"
+                }
+              }
+            }
+          },
+          "401": {
+            "description": "Not signed in.",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorEnvelope"
+                }
+              }
+            }
+          }
+        },
+        "security": [
+          {
+            "session": []
+          }
+        ]
+      },
+      "post": {
+        "tags": [
+          "chat"
+        ],
+        "summary": "Starts an empty conversation, bound to the current view.",
+        "operationId": "createConversation",
+        "parameters": [
+          {
+            "name": "X-View-As",
+            "in": "header",
+            "description": "DMs only: the id of an active player to view the wiki as. Requests become read-only, except for the DM's own assistant chat (conversations, messages, stop and delete).",
+            "required": false,
+            "schema": {
+              "type": "string",
+              "format": "uuid"
+            }
+          }
+        ],
+        "responses": {
+          "201": {
+            "description": "The new conversation; its title stays empty until the first message.",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ConversationView"
+                }
+              }
+            }
+          },
+          "400": {
+            "description": "`X-View-As` was sent by someone who isn't a DM, or doesn't name an active player.",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorEnvelope"
+                }
+              }
+            }
+          },
+          "401": {
+            "description": "Not signed in.",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorEnvelope"
+                }
+              }
+            }
+          },
+          "403": {
+            "description": "The request did not come from this site (its Origin doesn't match PUBLIC_URL), or a DM viewing as a player tried to change something (view-as is read-only).",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorEnvelope"
+                }
+              }
+            }
+          },
+          "429": {
+            "description": "Too many chat requests.",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorEnvelope"
+                }
+              }
+            }
+          },
+          "503": {
+            "description": "No assistant is set up.",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorEnvelope"
+                }
+              }
+            }
+          }
+        },
+        "security": [
+          {
+            "session": []
+          }
+        ]
+      }
+    },
+    "/api/v1/chat/conversations/{id}": {
+      "get": {
+        "tags": [
+          "chat"
+        ],
+        "summary": "One conversation with its messages. Steps link to a page or map only when the viewer can see it\nnow.",
+        "operationId": "getConversation",
+        "parameters": [
+          {
+            "name": "id",
+            "in": "path",
+            "description": "Conversation id",
+            "required": true,
+            "schema": {
+              "type": "string",
+              "format": "uuid"
+            }
+          },
+          {
+            "name": "X-View-As",
+            "in": "header",
+            "description": "DMs only: the id of an active player to view the wiki as. Requests become read-only, except for the DM's own assistant chat (conversations, messages, stop and delete).",
+            "required": false,
+            "schema": {
+              "type": "string",
+              "format": "uuid"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "description": "The conversation, its messages and whether an answer is being written.",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ConversationDetailView"
+                }
+              }
+            }
+          },
+          "400": {
+            "description": "`X-View-As` was sent by someone who isn't a DM, or doesn't name an active player.",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorEnvelope"
+                }
+              }
+            }
+          },
+          "401": {
+            "description": "Not signed in.",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorEnvelope"
+                }
+              }
+            }
+          },
+          "404": {
+            "description": "No such conversation of the signed-in person under this view.",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorEnvelope"
+                }
+              }
+            }
+          }
+        },
+        "security": [
+          {
+            "session": []
+          }
+        ]
+      },
+      "delete": {
+        "tags": [
+          "chat"
+        ],
+        "summary": "Deletes a conversation and its messages; an answer being written for it is cancelled.",
+        "operationId": "deleteConversation",
+        "parameters": [
+          {
+            "name": "id",
+            "in": "path",
+            "description": "Conversation id",
+            "required": true,
+            "schema": {
+              "type": "string",
+              "format": "uuid"
+            }
+          },
+          {
+            "name": "X-View-As",
+            "in": "header",
+            "description": "DMs only: the id of an active player to view the wiki as. Requests become read-only, except for the DM's own assistant chat (conversations, messages, stop and delete).",
+            "required": false,
+            "schema": {
+              "type": "string",
+              "format": "uuid"
+            }
+          }
+        ],
+        "responses": {
+          "204": {
+            "description": "Deleted."
+          },
+          "400": {
+            "description": "`X-View-As` was sent by someone who isn't a DM, or doesn't name an active player.",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorEnvelope"
+                }
+              }
+            }
+          },
+          "401": {
+            "description": "Not signed in.",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorEnvelope"
+                }
+              }
+            }
+          },
+          "403": {
+            "description": "The request did not come from this site (its Origin doesn't match PUBLIC_URL), or a DM viewing as a player tried to change something (view-as is read-only).",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorEnvelope"
+                }
+              }
+            }
+          },
+          "404": {
+            "description": "No such conversation of the signed-in person under this view.",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorEnvelope"
+                }
+              }
+            }
+          }
+        },
+        "security": [
+          {
+            "session": []
+          }
+        ]
+      }
+    },
+    "/api/v1/chat/conversations/{id}/messages": {
+      "post": {
+        "tags": [
+          "chat"
+        ],
+        "summary": "Sends a message and streams the answer as server-sent events: `waiting`, `step`, `delta`, then\n`done` or `error`. Closing the connection does not stop the answer; Stop does.",
+        "operationId": "sendMessage",
+        "parameters": [
+          {
+            "name": "id",
+            "in": "path",
+            "description": "Conversation id",
+            "required": true,
+            "schema": {
+              "type": "string",
+              "format": "uuid"
+            }
+          },
+          {
+            "name": "X-View-As",
+            "in": "header",
+            "description": "DMs only: the id of an active player to view the wiki as. Requests become read-only, except for the DM's own assistant chat (conversations, messages, stop and delete).",
+            "required": false,
+            "schema": {
+              "type": "string",
+              "format": "uuid"
+            }
+          }
+        ],
+        "requestBody": {
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/SendMessageRequest"
+              }
+            }
+          },
+          "required": true
+        },
+        "responses": {
+          "200": {
+            "description": "The answer as a stream of events; each frame's data is a ChatEventView.",
+            "content": {
+              "text/event-stream": {
+                "schema": {
+                  "$ref": "#/components/schemas/ChatEventView"
+                }
+              }
+            }
+          },
+          "400": {
+            "description": "The request body is not valid JSON. Also: `X-View-As` was sent by someone who isn't a DM, or doesn't name an active player.",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorEnvelope"
+                }
+              }
+            }
+          },
+          "401": {
+            "description": "Not signed in.",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorEnvelope"
+                }
+              }
+            }
+          },
+          "403": {
+            "description": "The request did not come from this site (its Origin doesn't match PUBLIC_URL), or a DM viewing as a player tried to change something (view-as is read-only).",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorEnvelope"
+                }
+              }
+            }
+          },
+          "404": {
+            "description": "No such conversation of the signed-in person under this view.",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorEnvelope"
+                }
+              }
+            }
+          },
+          "409": {
+            "description": "An answer is already being written for this person.",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorEnvelope"
+                }
+              }
+            }
+          },
+          "413": {
+            "description": "The request body is too large.",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorEnvelope"
+                }
+              }
+            }
+          },
+          "415": {
+            "description": "The request body is not JSON.",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorEnvelope"
+                }
+              }
+            }
+          },
+          "422": {
+            "description": "The message is empty or longer than 2000 characters.",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorEnvelope"
+                }
+              }
+            }
+          },
+          "429": {
+            "description": "Too many chat requests.",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorEnvelope"
+                }
+              }
+            }
+          },
+          "503": {
+            "description": "No assistant is set up.",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorEnvelope"
+                }
+              }
+            }
+          }
+        },
+        "security": [
+          {
+            "session": []
+          }
+        ]
+      }
+    },
+    "/api/v1/chat/conversations/{id}/stop": {
+      "post": {
+        "tags": [
+          "chat"
+        ],
+        "summary": "Stops the answer being written for a conversation. What was written so far is kept, marked\ninterrupted. Nothing running is not an error.",
+        "operationId": "stopTurn",
+        "parameters": [
+          {
+            "name": "id",
+            "in": "path",
+            "description": "Conversation id",
+            "required": true,
+            "schema": {
+              "type": "string",
+              "format": "uuid"
+            }
+          },
+          {
+            "name": "X-View-As",
+            "in": "header",
+            "description": "DMs only: the id of an active player to view the wiki as. Requests become read-only, except for the DM's own assistant chat (conversations, messages, stop and delete).",
+            "required": false,
+            "schema": {
+              "type": "string",
+              "format": "uuid"
+            }
+          }
+        ],
+        "responses": {
+          "204": {
+            "description": "Stopped, or nothing was running."
+          },
+          "400": {
+            "description": "`X-View-As` was sent by someone who isn't a DM, or doesn't name an active player.",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorEnvelope"
+                }
+              }
+            }
+          },
+          "401": {
+            "description": "Not signed in.",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorEnvelope"
+                }
+              }
+            }
+          },
+          "403": {
+            "description": "The request did not come from this site (its Origin doesn't match PUBLIC_URL), or a DM viewing as a player tried to change something (view-as is read-only).",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorEnvelope"
+                }
+              }
+            }
+          },
+          "404": {
+            "description": "No such conversation of the signed-in person under this view.",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorEnvelope"
+                }
+              }
+            }
+          }
+        },
+        "security": [
+          {
+            "session": []
+          }
+        ]
+      }
+    },
+    "/api/v1/chat/status": {
+      "get": {
+        "tags": [
+          "chat"
+        ],
+        "summary": "Whether the assistant is set up.",
+        "operationId": "getChatStatus",
+        "parameters": [
+          {
+            "name": "X-View-As",
+            "in": "header",
+            "description": "DMs only: the id of an active player to view the wiki as. Requests become read-only, except for the DM's own assistant chat (conversations, messages, stop and delete).",
+            "required": false,
+            "schema": {
+              "type": "string",
+              "format": "uuid"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "description": "Whether the assistant is available, and the longest message.",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ChatStatusView"
+                }
+              }
+            }
+          },
+          "400": {
+            "description": "`X-View-As` was sent by someone who isn't a DM, or doesn't name an active player.",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorEnvelope"
+                }
+              }
+            }
+          },
+          "401": {
+            "description": "Not signed in.",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorEnvelope"
+                }
+              }
+            }
+          }
+        },
+        "security": [
+          {
+            "session": []
+          }
+        ]
+      }
+    },
     "/api/v1/health": {
       "get": {
         "tags": [
@@ -2609,7 +3207,7 @@
           {
             "name": "X-View-As",
             "in": "header",
-            "description": "DMs only: the id of an active player to view the wiki as. Requests become read-only.",
+            "description": "DMs only: the id of an active player to view the wiki as. Requests become read-only, except for the DM's own assistant chat (conversations, messages, stop and delete).",
             "required": false,
             "schema": {
               "type": "string",
@@ -2662,7 +3260,7 @@
           {
             "name": "X-View-As",
             "in": "header",
-            "description": "DMs only: the id of an active player to view the wiki as. Requests become read-only.",
+            "description": "DMs only: the id of an active player to view the wiki as. Requests become read-only, except for the DM's own assistant chat (conversations, messages, stop and delete).",
             "required": false,
             "schema": {
               "type": "string",
@@ -2720,7 +3318,7 @@
           {
             "name": "X-View-As",
             "in": "header",
-            "description": "DMs only: the id of an active player to view the wiki as. Requests become read-only.",
+            "description": "DMs only: the id of an active player to view the wiki as. Requests become read-only, except for the DM's own assistant chat (conversations, messages, stop and delete).",
             "required": false,
             "schema": {
               "type": "string",
@@ -2781,7 +3379,7 @@
           {
             "name": "X-View-As",
             "in": "header",
-            "description": "DMs only: the id of an active player to view the wiki as. Requests become read-only.",
+            "description": "DMs only: the id of an active player to view the wiki as. Requests become read-only, except for the DM's own assistant chat (conversations, messages, stop and delete).",
             "required": false,
             "schema": {
               "type": "string",
@@ -2850,7 +3448,7 @@
           {
             "name": "X-View-As",
             "in": "header",
-            "description": "DMs only: the id of an active player to view the wiki as. Requests become read-only.",
+            "description": "DMs only: the id of an active player to view the wiki as. Requests become read-only, except for the DM's own assistant chat (conversations, messages, stop and delete).",
             "required": false,
             "schema": {
               "type": "string",
@@ -2958,7 +3556,7 @@
           {
             "name": "X-View-As",
             "in": "header",
-            "description": "DMs only: the id of an active player to view the wiki as. Requests become read-only.",
+            "description": "DMs only: the id of an active player to view the wiki as. Requests become read-only, except for the DM's own assistant chat (conversations, messages, stop and delete).",
             "required": false,
             "schema": {
               "type": "string",
@@ -3071,7 +3669,7 @@
           {
             "name": "X-View-As",
             "in": "header",
-            "description": "DMs only: the id of an active player to view the wiki as. Requests become read-only.",
+            "description": "DMs only: the id of an active player to view the wiki as. Requests become read-only, except for the DM's own assistant chat (conversations, messages, stop and delete).",
             "required": false,
             "schema": {
               "type": "string",
@@ -3184,7 +3782,7 @@
           {
             "name": "X-View-As",
             "in": "header",
-            "description": "DMs only: the id of an active player to view the wiki as. Requests become read-only.",
+            "description": "DMs only: the id of an active player to view the wiki as. Requests become read-only, except for the DM's own assistant chat (conversations, messages, stop and delete).",
             "required": false,
             "schema": {
               "type": "string",
@@ -3265,7 +3863,7 @@
           {
             "name": "X-View-As",
             "in": "header",
-            "description": "DMs only: the id of an active player to view the wiki as. Requests become read-only.",
+            "description": "DMs only: the id of an active player to view the wiki as. Requests become read-only, except for the DM's own assistant chat (conversations, messages, stop and delete).",
             "required": false,
             "schema": {
               "type": "string",
@@ -3348,7 +3946,7 @@
           {
             "name": "X-View-As",
             "in": "header",
-            "description": "DMs only: the id of an active player to view the wiki as. Requests become read-only.",
+            "description": "DMs only: the id of an active player to view the wiki as. Requests become read-only, except for the DM's own assistant chat (conversations, messages, stop and delete).",
             "required": false,
             "schema": {
               "type": "string",
@@ -3464,7 +4062,7 @@
           {
             "name": "X-View-As",
             "in": "header",
-            "description": "DMs only: the id of an active player to view the wiki as. Requests become read-only.",
+            "description": "DMs only: the id of an active player to view the wiki as. Requests become read-only, except for the DM's own assistant chat (conversations, messages, stop and delete).",
             "required": false,
             "schema": {
               "type": "string",
@@ -3547,7 +4145,7 @@
           {
             "name": "X-View-As",
             "in": "header",
-            "description": "DMs only: the id of an active player to view the wiki as. Requests become read-only.",
+            "description": "DMs only: the id of an active player to view the wiki as. Requests become read-only, except for the DM's own assistant chat (conversations, messages, stop and delete).",
             "required": false,
             "schema": {
               "type": "string",
@@ -3633,7 +4231,7 @@
           {
             "name": "X-View-As",
             "in": "header",
-            "description": "DMs only: the id of an active player to view the wiki as. Requests become read-only.",
+            "description": "DMs only: the id of an active player to view the wiki as. Requests become read-only, except for the DM's own assistant chat (conversations, messages, stop and delete).",
             "required": false,
             "schema": {
               "type": "string",
@@ -3761,7 +4359,7 @@
           {
             "name": "X-View-As",
             "in": "header",
-            "description": "DMs only: the id of an active player to view the wiki as. Requests become read-only.",
+            "description": "DMs only: the id of an active player to view the wiki as. Requests become read-only, except for the DM's own assistant chat (conversations, messages, stop and delete).",
             "required": false,
             "schema": {
               "type": "string",
@@ -3869,7 +4467,7 @@
           {
             "name": "X-View-As",
             "in": "header",
-            "description": "DMs only: the id of an active player to view the wiki as. Requests become read-only.",
+            "description": "DMs only: the id of an active player to view the wiki as. Requests become read-only, except for the DM's own assistant chat (conversations, messages, stop and delete).",
             "required": false,
             "schema": {
               "type": "string",
@@ -3987,7 +4585,7 @@
           {
             "name": "X-View-As",
             "in": "header",
-            "description": "DMs only: the id of an active player to view the wiki as. Requests become read-only.",
+            "description": "DMs only: the id of an active player to view the wiki as. Requests become read-only, except for the DM's own assistant chat (conversations, messages, stop and delete).",
             "required": false,
             "schema": {
               "type": "string",
@@ -4063,7 +4661,7 @@
           {
             "name": "X-View-As",
             "in": "header",
-            "description": "DMs only: the id of an active player to view the wiki as. Requests become read-only.",
+            "description": "DMs only: the id of an active player to view the wiki as. Requests become read-only, except for the DM's own assistant chat (conversations, messages, stop and delete).",
             "required": false,
             "schema": {
               "type": "string",
@@ -4142,7 +4740,7 @@
           {
             "name": "X-View-As",
             "in": "header",
-            "description": "DMs only: the id of an active player to view the wiki as. Requests become read-only.",
+            "description": "DMs only: the id of an active player to view the wiki as. Requests become read-only, except for the DM's own assistant chat (conversations, messages, stop and delete).",
             "required": false,
             "schema": {
               "type": "string",
@@ -4270,7 +4868,7 @@
           {
             "name": "X-View-As",
             "in": "header",
-            "description": "DMs only: the id of an active player to view the wiki as. Requests become read-only.",
+            "description": "DMs only: the id of an active player to view the wiki as. Requests become read-only, except for the DM's own assistant chat (conversations, messages, stop and delete).",
             "required": false,
             "schema": {
               "type": "string",
@@ -4396,7 +4994,7 @@
           {
             "name": "X-View-As",
             "in": "header",
-            "description": "DMs only: the id of an active player to view the wiki as. Requests become read-only.",
+            "description": "DMs only: the id of an active player to view the wiki as. Requests become read-only, except for the DM's own assistant chat (conversations, messages, stop and delete).",
             "required": false,
             "schema": {
               "type": "string",
@@ -4524,7 +5122,7 @@
           {
             "name": "X-View-As",
             "in": "header",
-            "description": "DMs only: the id of an active player to view the wiki as. Requests become read-only.",
+            "description": "DMs only: the id of an active player to view the wiki as. Requests become read-only, except for the DM's own assistant chat (conversations, messages, stop and delete).",
             "required": false,
             "schema": {
               "type": "string",
@@ -4652,7 +5250,7 @@
           {
             "name": "X-View-As",
             "in": "header",
-            "description": "DMs only: the id of an active player to view the wiki as. Requests become read-only.",
+            "description": "DMs only: the id of an active player to view the wiki as. Requests become read-only, except for the DM's own assistant chat (conversations, messages, stop and delete).",
             "required": false,
             "schema": {
               "type": "string",
@@ -4780,7 +5378,7 @@
           {
             "name": "X-View-As",
             "in": "header",
-            "description": "DMs only: the id of an active player to view the wiki as. Requests become read-only.",
+            "description": "DMs only: the id of an active player to view the wiki as. Requests become read-only, except for the DM's own assistant chat (conversations, messages, stop and delete).",
             "required": false,
             "schema": {
               "type": "string",
@@ -4898,7 +5496,7 @@
           {
             "name": "X-View-As",
             "in": "header",
-            "description": "DMs only: the id of an active player to view the wiki as. Requests become read-only.",
+            "description": "DMs only: the id of an active player to view the wiki as. Requests become read-only, except for the DM's own assistant chat (conversations, messages, stop and delete).",
             "required": false,
             "schema": {
               "type": "string",
@@ -5026,7 +5624,7 @@
           {
             "name": "X-View-As",
             "in": "header",
-            "description": "DMs only: the id of an active player to view the wiki as. Requests become read-only.",
+            "description": "DMs only: the id of an active player to view the wiki as. Requests become read-only, except for the DM's own assistant chat (conversations, messages, stop and delete).",
             "required": false,
             "schema": {
               "type": "string",
@@ -5154,7 +5752,7 @@
           {
             "name": "X-View-As",
             "in": "header",
-            "description": "DMs only: the id of an active player to view the wiki as. Requests become read-only.",
+            "description": "DMs only: the id of an active player to view the wiki as. Requests become read-only, except for the DM's own assistant chat (conversations, messages, stop and delete).",
             "required": false,
             "schema": {
               "type": "string",
@@ -5280,7 +5878,7 @@
           {
             "name": "X-View-As",
             "in": "header",
-            "description": "DMs only: the id of an active player to view the wiki as. Requests become read-only.",
+            "description": "DMs only: the id of an active player to view the wiki as. Requests become read-only, except for the DM's own assistant chat (conversations, messages, stop and delete).",
             "required": false,
             "schema": {
               "type": "string",
@@ -5398,7 +5996,7 @@
           {
             "name": "X-View-As",
             "in": "header",
-            "description": "DMs only: the id of an active player to view the wiki as. Requests become read-only.",
+            "description": "DMs only: the id of an active player to view the wiki as. Requests become read-only, except for the DM's own assistant chat (conversations, messages, stop and delete).",
             "required": false,
             "schema": {
               "type": "string",
@@ -5516,7 +6114,7 @@
           {
             "name": "X-View-As",
             "in": "header",
-            "description": "DMs only: the id of an active player to view the wiki as. Requests become read-only.",
+            "description": "DMs only: the id of an active player to view the wiki as. Requests become read-only, except for the DM's own assistant chat (conversations, messages, stop and delete).",
             "required": false,
             "schema": {
               "type": "string",
@@ -5592,7 +6190,7 @@
           {
             "name": "X-View-As",
             "in": "header",
-            "description": "DMs only: the id of an active player to view the wiki as. Requests become read-only.",
+            "description": "DMs only: the id of an active player to view the wiki as. Requests become read-only, except for the DM's own assistant chat (conversations, messages, stop and delete).",
             "required": false,
             "schema": {
               "type": "string",
@@ -5671,7 +6269,7 @@
           {
             "name": "X-View-As",
             "in": "header",
-            "description": "DMs only: the id of an active player to view the wiki as. Requests become read-only.",
+            "description": "DMs only: the id of an active player to view the wiki as. Requests become read-only, except for the DM's own assistant chat (conversations, messages, stop and delete).",
             "required": false,
             "schema": {
               "type": "string",
@@ -5809,7 +6407,7 @@
           {
             "name": "X-View-As",
             "in": "header",
-            "description": "DMs only: the id of an active player to view the wiki as. Requests become read-only.",
+            "description": "DMs only: the id of an active player to view the wiki as. Requests become read-only, except for the DM's own assistant chat (conversations, messages, stop and delete).",
             "required": false,
             "schema": {
               "type": "string",
@@ -5910,7 +6508,7 @@
           {
             "name": "X-View-As",
             "in": "header",
-            "description": "DMs only: the id of an active player to view the wiki as. Requests become read-only.",
+            "description": "DMs only: the id of an active player to view the wiki as. Requests become read-only, except for the DM's own assistant chat (conversations, messages, stop and delete).",
             "required": false,
             "schema": {
               "type": "string",
@@ -6008,7 +6606,7 @@
           {
             "name": "X-View-As",
             "in": "header",
-            "description": "DMs only: the id of an active player to view the wiki as. Requests become read-only.",
+            "description": "DMs only: the id of an active player to view the wiki as. Requests become read-only, except for the DM's own assistant chat (conversations, messages, stop and delete).",
             "required": false,
             "schema": {
               "type": "string",
@@ -6146,7 +6744,7 @@
           {
             "name": "X-View-As",
             "in": "header",
-            "description": "DMs only: the id of an active player to view the wiki as. Requests become read-only.",
+            "description": "DMs only: the id of an active player to view the wiki as. Requests become read-only, except for the DM's own assistant chat (conversations, messages, stop and delete).",
             "required": false,
             "schema": {
               "type": "string",
@@ -6232,7 +6830,7 @@
           {
             "name": "X-View-As",
             "in": "header",
-            "description": "DMs only: the id of an active player to view the wiki as. Requests become read-only.",
+            "description": "DMs only: the id of an active player to view the wiki as. Requests become read-only, except for the DM's own assistant chat (conversations, messages, stop and delete).",
             "required": false,
             "schema": {
               "type": "string",
@@ -6360,7 +6958,7 @@
           {
             "name": "X-View-As",
             "in": "header",
-            "description": "DMs only: the id of an active player to view the wiki as. Requests become read-only.",
+            "description": "DMs only: the id of an active player to view the wiki as. Requests become read-only, except for the DM's own assistant chat (conversations, messages, stop and delete).",
             "required": false,
             "schema": {
               "type": "string",
@@ -6446,7 +7044,7 @@
           {
             "name": "X-View-As",
             "in": "header",
-            "description": "DMs only: the id of an active player to view the wiki as. Requests become read-only.",
+            "description": "DMs only: the id of an active player to view the wiki as. Requests become read-only, except for the DM's own assistant chat (conversations, messages, stop and delete).",
             "required": false,
             "schema": {
               "type": "string",
@@ -6573,7 +7171,7 @@
           {
             "name": "X-View-As",
             "in": "header",
-            "description": "DMs only: the id of an active player to view the wiki as. Requests become read-only.",
+            "description": "DMs only: the id of an active player to view the wiki as. Requests become read-only, except for the DM's own assistant chat (conversations, messages, stop and delete).",
             "required": false,
             "schema": {
               "type": "string",
@@ -6711,7 +7309,7 @@
           {
             "name": "X-View-As",
             "in": "header",
-            "description": "DMs only: the id of an active player to view the wiki as. Requests become read-only.",
+            "description": "DMs only: the id of an active player to view the wiki as. Requests become read-only, except for the DM's own assistant chat (conversations, messages, stop and delete).",
             "required": false,
             "schema": {
               "type": "string",
@@ -6872,7 +7470,7 @@
           {
             "name": "X-View-As",
             "in": "header",
-            "description": "DMs only: the id of an active player to view the wiki as. Requests become read-only.",
+            "description": "DMs only: the id of an active player to view the wiki as. Requests become read-only, except for the DM's own assistant chat (conversations, messages, stop and delete).",
             "required": false,
             "schema": {
               "type": "string",
@@ -6995,7 +7593,7 @@
           {
             "name": "X-View-As",
             "in": "header",
-            "description": "DMs only: the id of an active player to view the wiki as. Requests become read-only.",
+            "description": "DMs only: the id of an active player to view the wiki as. Requests become read-only, except for the DM's own assistant chat (conversations, messages, stop and delete).",
             "required": false,
             "schema": {
               "type": "string",
@@ -7096,7 +7694,7 @@
           {
             "name": "X-View-As",
             "in": "header",
-            "description": "DMs only: the id of an active player to view the wiki as. Requests become read-only.",
+            "description": "DMs only: the id of an active player to view the wiki as. Requests become read-only, except for the DM's own assistant chat (conversations, messages, stop and delete).",
             "required": false,
             "schema": {
               "type": "string",
@@ -7243,7 +7841,7 @@
           {
             "name": "X-View-As",
             "in": "header",
-            "description": "DMs only: the id of an active player to view the wiki as. Requests become read-only.",
+            "description": "DMs only: the id of an active player to view the wiki as. Requests become read-only, except for the DM's own assistant chat (conversations, messages, stop and delete).",
             "required": false,
             "schema": {
               "type": "string",
@@ -7350,7 +7948,7 @@
           {
             "name": "X-View-As",
             "in": "header",
-            "description": "DMs only: the id of an active player to view the wiki as. Requests become read-only.",
+            "description": "DMs only: the id of an active player to view the wiki as. Requests become read-only, except for the DM's own assistant chat (conversations, messages, stop and delete).",
             "required": false,
             "schema": {
               "type": "string",
@@ -7468,7 +8066,7 @@
           {
             "name": "X-View-As",
             "in": "header",
-            "description": "DMs only: the id of an active player to view the wiki as. Requests become read-only.",
+            "description": "DMs only: the id of an active player to view the wiki as. Requests become read-only, except for the DM's own assistant chat (conversations, messages, stop and delete).",
             "required": false,
             "schema": {
               "type": "string",
@@ -7581,7 +8179,7 @@
           {
             "name": "X-View-As",
             "in": "header",
-            "description": "DMs only: the id of an active player to view the wiki as. Requests become read-only.",
+            "description": "DMs only: the id of an active player to view the wiki as. Requests become read-only, except for the DM's own assistant chat (conversations, messages, stop and delete).",
             "required": false,
             "schema": {
               "type": "string",
@@ -7694,7 +8292,7 @@
           {
             "name": "X-View-As",
             "in": "header",
-            "description": "DMs only: the id of an active player to view the wiki as. Requests become read-only.",
+            "description": "DMs only: the id of an active player to view the wiki as. Requests become read-only, except for the DM's own assistant chat (conversations, messages, stop and delete).",
             "required": false,
             "schema": {
               "type": "string",
@@ -7804,7 +8402,7 @@
           {
             "name": "X-View-As",
             "in": "header",
-            "description": "DMs only: the id of an active player to view the wiki as. Requests become read-only.",
+            "description": "DMs only: the id of an active player to view the wiki as. Requests become read-only, except for the DM's own assistant chat (conversations, messages, stop and delete).",
             "required": false,
             "schema": {
               "type": "string",
@@ -7922,7 +8520,7 @@
           {
             "name": "X-View-As",
             "in": "header",
-            "description": "DMs only: the id of an active player to view the wiki as. Requests become read-only.",
+            "description": "DMs only: the id of an active player to view the wiki as. Requests become read-only, except for the DM's own assistant chat (conversations, messages, stop and delete).",
             "required": false,
             "schema": {
               "type": "string",
@@ -8030,7 +8628,7 @@
           {
             "name": "X-View-As",
             "in": "header",
-            "description": "DMs only: the id of an active player to view the wiki as. Requests become read-only.",
+            "description": "DMs only: the id of an active player to view the wiki as. Requests become read-only, except for the DM's own assistant chat (conversations, messages, stop and delete).",
             "required": false,
             "schema": {
               "type": "string",
@@ -8108,7 +8706,7 @@
           {
             "name": "X-View-As",
             "in": "header",
-            "description": "DMs only: the id of an active player to view the wiki as. Requests become read-only.",
+            "description": "DMs only: the id of an active player to view the wiki as. Requests become read-only, except for the DM's own assistant chat (conversations, messages, stop and delete).",
             "required": false,
             "schema": {
               "type": "string",
@@ -8226,7 +8824,7 @@
           {
             "name": "X-View-As",
             "in": "header",
-            "description": "DMs only: the id of an active player to view the wiki as. Requests become read-only.",
+            "description": "DMs only: the id of an active player to view the wiki as. Requests become read-only, except for the DM's own assistant chat (conversations, messages, stop and delete).",
             "required": false,
             "schema": {
               "type": "string",
@@ -8305,7 +8903,7 @@
           {
             "name": "X-View-As",
             "in": "header",
-            "description": "DMs only: the id of an active player to view the wiki as. Requests become read-only.",
+            "description": "DMs only: the id of an active player to view the wiki as. Requests become read-only, except for the DM's own assistant chat (conversations, messages, stop and delete).",
             "required": false,
             "schema": {
               "type": "string",
@@ -8492,7 +9090,7 @@
           {
             "name": "X-View-As",
             "in": "header",
-            "description": "DMs only: the id of an active player to view the wiki as. Requests become read-only.",
+            "description": "DMs only: the id of an active player to view the wiki as. Requests become read-only, except for the DM's own assistant chat (conversations, messages, stop and delete).",
             "required": false,
             "schema": {
               "type": "string",
@@ -8563,7 +9161,7 @@
           {
             "name": "X-View-As",
             "in": "header",
-            "description": "DMs only: the id of an active player to view the wiki as. Requests become read-only.",
+            "description": "DMs only: the id of an active player to view the wiki as. Requests become read-only, except for the DM's own assistant chat (conversations, messages, stop and delete).",
             "required": false,
             "schema": {
               "type": "string",
@@ -8644,7 +9242,7 @@
           {
             "name": "X-View-As",
             "in": "header",
-            "description": "DMs only: the id of an active player to view the wiki as. Requests become read-only.",
+            "description": "DMs only: the id of an active player to view the wiki as. Requests become read-only, except for the DM's own assistant chat (conversations, messages, stop and delete).",
             "required": false,
             "schema": {
               "type": "string",
@@ -8772,7 +9370,7 @@
           {
             "name": "X-View-As",
             "in": "header",
-            "description": "DMs only: the id of an active player to view the wiki as. Requests become read-only.",
+            "description": "DMs only: the id of an active player to view the wiki as. Requests become read-only, except for the DM's own assistant chat (conversations, messages, stop and delete).",
             "required": false,
             "schema": {
               "type": "string",
@@ -8853,7 +9451,7 @@
           {
             "name": "X-View-As",
             "in": "header",
-            "description": "DMs only: the id of an active player to view the wiki as. Requests become read-only.",
+            "description": "DMs only: the id of an active player to view the wiki as. Requests become read-only, except for the DM's own assistant chat (conversations, messages, stop and delete).",
             "required": false,
             "schema": {
               "type": "string",
@@ -8934,7 +9532,7 @@
           {
             "name": "X-View-As",
             "in": "header",
-            "description": "DMs only: the id of an active player to view the wiki as. Requests become read-only.",
+            "description": "DMs only: the id of an active player to view the wiki as. Requests become read-only, except for the DM's own assistant chat (conversations, messages, stop and delete).",
             "required": false,
             "schema": {
               "type": "string",
@@ -9012,7 +9610,7 @@
           {
             "name": "X-View-As",
             "in": "header",
-            "description": "DMs only: the id of an active player to view the wiki as. Requests become read-only.",
+            "description": "DMs only: the id of an active player to view the wiki as. Requests become read-only, except for the DM's own assistant chat (conversations, messages, stop and delete).",
             "required": false,
             "schema": {
               "type": "string",
@@ -9071,7 +9669,7 @@
           {
             "name": "X-View-As",
             "in": "header",
-            "description": "DMs only: the id of an active player to view the wiki as. Requests become read-only.",
+            "description": "DMs only: the id of an active player to view the wiki as. Requests become read-only, except for the DM's own assistant chat (conversations, messages, stop and delete).",
             "required": false,
             "schema": {
               "type": "string",
@@ -9189,7 +9787,7 @@
           {
             "name": "X-View-As",
             "in": "header",
-            "description": "DMs only: the id of an active player to view the wiki as. Requests become read-only.",
+            "description": "DMs only: the id of an active player to view the wiki as. Requests become read-only, except for the DM's own assistant chat (conversations, messages, stop and delete).",
             "required": false,
             "schema": {
               "type": "string",
@@ -9265,7 +9863,7 @@
           {
             "name": "X-View-As",
             "in": "header",
-            "description": "DMs only: the id of an active player to view the wiki as. Requests become read-only.",
+            "description": "DMs only: the id of an active player to view the wiki as. Requests become read-only, except for the DM's own assistant chat (conversations, messages, stop and delete).",
             "required": false,
             "schema": {
               "type": "string",
@@ -9354,7 +9952,7 @@
           {
             "name": "X-View-As",
             "in": "header",
-            "description": "DMs only: the id of an active player to view the wiki as. Requests become read-only.",
+            "description": "DMs only: the id of an active player to view the wiki as. Requests become read-only, except for the DM's own assistant chat (conversations, messages, stop and delete).",
             "required": false,
             "schema": {
               "type": "string",
@@ -9482,7 +10080,7 @@
           {
             "name": "X-View-As",
             "in": "header",
-            "description": "DMs only: the id of an active player to view the wiki as. Requests become read-only.",
+            "description": "DMs only: the id of an active player to view the wiki as. Requests become read-only, except for the DM's own assistant chat (conversations, messages, stop and delete).",
             "required": false,
             "schema": {
               "type": "string",
@@ -9607,7 +10205,7 @@
           {
             "name": "X-View-As",
             "in": "header",
-            "description": "DMs only: the id of an active player to view the wiki as. Requests become read-only.",
+            "description": "DMs only: the id of an active player to view the wiki as. Requests become read-only, except for the DM's own assistant chat (conversations, messages, stop and delete).",
             "required": false,
             "schema": {
               "type": "string",
@@ -9698,7 +10296,7 @@
           {
             "name": "X-View-As",
             "in": "header",
-            "description": "DMs only: the id of an active player to view the wiki as. Requests become read-only.",
+            "description": "DMs only: the id of an active player to view the wiki as. Requests become read-only, except for the DM's own assistant chat (conversations, messages, stop and delete).",
             "required": false,
             "schema": {
               "type": "string",
@@ -9769,7 +10367,7 @@
           {
             "name": "X-View-As",
             "in": "header",
-            "description": "DMs only: the id of an active player to view the wiki as. Requests become read-only.",
+            "description": "DMs only: the id of an active player to view the wiki as. Requests become read-only, except for the DM's own assistant chat (conversations, messages, stop and delete).",
             "required": false,
             "schema": {
               "type": "string",
@@ -9850,7 +10448,7 @@
           {
             "name": "X-View-As",
             "in": "header",
-            "description": "DMs only: the id of an active player to view the wiki as. Requests become read-only.",
+            "description": "DMs only: the id of an active player to view the wiki as. Requests become read-only, except for the DM's own assistant chat (conversations, messages, stop and delete).",
             "required": false,
             "schema": {
               "type": "string",
@@ -9988,7 +10586,7 @@
           {
             "name": "X-View-As",
             "in": "header",
-            "description": "DMs only: the id of an active player to view the wiki as. Requests become read-only.",
+            "description": "DMs only: the id of an active player to view the wiki as. Requests become read-only, except for the DM's own assistant chat (conversations, messages, stop and delete).",
             "required": false,
             "schema": {
               "type": "string",
@@ -10086,7 +10684,7 @@
           {
             "name": "X-View-As",
             "in": "header",
-            "description": "DMs only: the id of an active player to view the wiki as. Requests become read-only.",
+            "description": "DMs only: the id of an active player to view the wiki as. Requests become read-only, except for the DM's own assistant chat (conversations, messages, stop and delete).",
             "required": false,
             "schema": {
               "type": "string",
@@ -10184,7 +10782,7 @@
           {
             "name": "X-View-As",
             "in": "header",
-            "description": "DMs only: the id of an active player to view the wiki as. Requests become read-only.",
+            "description": "DMs only: the id of an active player to view the wiki as. Requests become read-only, except for the DM's own assistant chat (conversations, messages, stop and delete).",
             "required": false,
             "schema": {
               "type": "string",
@@ -10282,7 +10880,7 @@
           {
             "name": "X-View-As",
             "in": "header",
-            "description": "DMs only: the id of an active player to view the wiki as. Requests become read-only.",
+            "description": "DMs only: the id of an active player to view the wiki as. Requests become read-only, except for the DM's own assistant chat (conversations, messages, stop and delete).",
             "required": false,
             "schema": {
               "type": "string",
@@ -10370,7 +10968,7 @@
           {
             "name": "X-View-As",
             "in": "header",
-            "description": "DMs only: the id of an active player to view the wiki as. Requests become read-only.",
+            "description": "DMs only: the id of an active player to view the wiki as. Requests become read-only, except for the DM's own assistant chat (conversations, messages, stop and delete).",
             "required": false,
             "schema": {
               "type": "string",
@@ -11401,6 +11999,139 @@
         },
         "additionalProperties": false
       },
+      "ChatErrorView": {
+        "type": "object",
+        "description": "An error event's payload: a code from the API's error list and its fixed English message (the\nclient shows its own translation of the code).",
+        "required": [
+          "code",
+          "message"
+        ],
+        "properties": {
+          "code": {
+            "type": "string"
+          },
+          "message": {
+            "type": "string"
+          }
+        }
+      },
+      "ChatEventView": {
+        "oneOf": [
+          {
+            "type": "object",
+            "description": "Queued behind other people's answers; 1 is next.",
+            "required": [
+              "position",
+              "type"
+            ],
+            "properties": {
+              "position": {
+                "type": "integer",
+                "format": "int32",
+                "minimum": 0
+              },
+              "type": {
+                "type": "string",
+                "enum": [
+                  "waiting"
+                ]
+              }
+            }
+          },
+          {
+            "type": "object",
+            "required": [
+              "step",
+              "type"
+            ],
+            "properties": {
+              "step": {
+                "$ref": "#/components/schemas/StepView"
+              },
+              "type": {
+                "type": "string",
+                "enum": [
+                  "step"
+                ]
+              }
+            }
+          },
+          {
+            "type": "object",
+            "required": [
+              "text",
+              "type"
+            ],
+            "properties": {
+              "text": {
+                "type": "string"
+              },
+              "type": {
+                "type": "string",
+                "enum": [
+                  "delta"
+                ]
+              }
+            }
+          },
+          {
+            "type": "object",
+            "description": "The stored assistant message. Always the last event of a successful turn.",
+            "required": [
+              "message",
+              "type"
+            ],
+            "properties": {
+              "message": {
+                "$ref": "#/components/schemas/MessageView"
+              },
+              "type": {
+                "type": "string",
+                "enum": [
+                  "done"
+                ]
+              }
+            }
+          },
+          {
+            "type": "object",
+            "required": [
+              "error",
+              "type"
+            ],
+            "properties": {
+              "error": {
+                "$ref": "#/components/schemas/ChatErrorView"
+              },
+              "type": {
+                "type": "string",
+                "enum": [
+                  "error"
+                ]
+              }
+            }
+          }
+        ],
+        "description": "What a frame of the answer stream carries; the SSE `data:` line is exactly this as JSON."
+      },
+      "ChatStatusView": {
+        "type": "object",
+        "description": "Whether a model is set up. The UI hides the chat entry point when it is not.",
+        "required": [
+          "available",
+          "maxMessageChars"
+        ],
+        "properties": {
+          "available": {
+            "type": "boolean"
+          },
+          "maxMessageChars": {
+            "type": "integer",
+            "format": "int32",
+            "minimum": 0
+          }
+        }
+      },
       "Choice": {
         "oneOf": [
           {
@@ -11431,6 +12162,66 @@
           }
         ],
         "description": "A chosen option: one of the field's option keys, or (for fields that allow it) a free value."
+      },
+      "ConversationDetailView": {
+        "type": "object",
+        "required": [
+          "conversation",
+          "messages",
+          "answering"
+        ],
+        "properties": {
+          "conversation": {
+            "$ref": "#/components/schemas/ConversationView"
+          },
+          "messages": {
+            "type": "array",
+            "items": {
+              "$ref": "#/components/schemas/MessageView"
+            }
+          },
+          "answering": {
+            "type": "boolean",
+            "description": "Whether a turn of this conversation is running now, so a client that lost the stream\n(a phone that slept) knows to ask again shortly."
+          }
+        }
+      },
+      "ConversationListView": {
+        "type": "object",
+        "required": [
+          "items"
+        ],
+        "properties": {
+          "items": {
+            "type": "array",
+            "items": {
+              "$ref": "#/components/schemas/ConversationView"
+            }
+          }
+        }
+      },
+      "ConversationView": {
+        "type": "object",
+        "description": "A conversation in the owner's list. The title is empty until the first message.",
+        "required": [
+          "id",
+          "title",
+          "updatedAt"
+        ],
+        "properties": {
+          "id": {
+            "type": "string",
+            "format": "uuid"
+          },
+          "title": {
+            "type": "string"
+          },
+          "updatedAt": {
+            "type": "integer",
+            "format": "int64",
+            "description": "Unix milliseconds of the last message. The owner's own chat, not wiki content."
+          }
+        }
       },
       "CreateAgentTokenRequest": {
         "type": "object",
@@ -12331,7 +13122,12 @@
               "update_no_space",
               "view_as_not_allowed",
               "view_as_invalid",
-              "view_as_read_only"
+              "view_as_read_only",
+              "chat_unavailable",
+              "chat_turn_in_progress",
+              "chat_message_too_long",
+              "chat_timeout",
+              "chat_model_failed"
             ]
           },
           "message": {
@@ -13615,6 +14411,61 @@
               {
                 "$ref": "#/components/schemas/PageImage",
                 "description": "The page's image, for the preview card."
+              }
+            ]
+          }
+        }
+      },
+      "MessageRole": {
+        "type": "string",
+        "enum": [
+          "user",
+          "assistant",
+          "step"
+        ]
+      },
+      "MessageStatus": {
+        "type": "string",
+        "enum": [
+          "complete",
+          "interrupted"
+        ]
+      },
+      "MessageView": {
+        "type": "object",
+        "required": [
+          "id",
+          "role",
+          "text",
+          "status",
+          "createdAt"
+        ],
+        "properties": {
+          "id": {
+            "type": "string",
+            "format": "uuid"
+          },
+          "role": {
+            "$ref": "#/components/schemas/MessageRole"
+          },
+          "text": {
+            "type": "string"
+          },
+          "status": {
+            "$ref": "#/components/schemas/MessageStatus"
+          },
+          "createdAt": {
+            "type": "integer",
+            "format": "int64",
+            "description": "Unix milliseconds."
+          },
+          "step": {
+            "oneOf": [
+              {
+                "type": "null"
+              },
+              {
+                "$ref": "#/components/schemas/StepView"
               }
             ]
           }
@@ -16070,6 +16921,19 @@
           }
         }
       },
+      "SendMessageRequest": {
+        "type": "object",
+        "required": [
+          "message"
+        ],
+        "properties": {
+          "message": {
+            "type": "string",
+            "description": "What the person writes, 1 to 2000 characters after trimming."
+          }
+        },
+        "additionalProperties": false
+      },
       "SessionLinkView": {
         "type": "object",
         "description": "A session log listed on a page it concerns (SPEC §6.4).",
@@ -16590,6 +17454,59 @@
             "type": [
               "string",
               "null"
+            ]
+          }
+        }
+      },
+      "StepLink": {
+        "type": "object",
+        "description": "Where a step line leads.",
+        "required": [
+          "kind",
+          "id"
+        ],
+        "properties": {
+          "kind": {
+            "$ref": "#/components/schemas/StepTarget"
+          },
+          "id": {
+            "type": "string",
+            "format": "uuid"
+          }
+        }
+      },
+      "StepTarget": {
+        "type": "string",
+        "enum": [
+          "page",
+          "map"
+        ]
+      },
+      "StepView": {
+        "type": "object",
+        "description": "One lookup the assistant made. The label is a title the viewer could see when it happened.",
+        "required": [
+          "tool"
+        ],
+        "properties": {
+          "tool": {
+            "type": "string"
+          },
+          "label": {
+            "type": [
+              "string",
+              "null"
+            ]
+          },
+          "link": {
+            "oneOf": [
+              {
+                "type": "null"
+              },
+              {
+                "$ref": "#/components/schemas/StepLink",
+                "description": "Present only while the viewer can see the target (INV-5): a hidden or deleted page leaves\nthe plain label."
+              }
             ]
           }
         }
@@ -18011,6 +18928,10 @@
     {
       "name": "maps",
       "description": "Maps, their floors, overlays, pin groups, pins and areas, and their image files."
+    },
+    {
+      "name": "chat",
+      "description": "The built-in assistant chat: conversations, and the answer as a server-sent event stream."
     },
     {
       "name": "agents",
