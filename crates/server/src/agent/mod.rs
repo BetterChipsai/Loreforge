@@ -353,6 +353,7 @@ impl From<sqlx::Error> for ToolError {
 }
 
 #[cfg(all(test, feature = "rag"))]
+#[allow(clippy::unwrap_used)]
 mod rag_output_tests {
     use loreforge_domain::accounts::Role;
     use loreforge_domain::rag::{RagEntitySummary, RagEntityView, RagProvenance, authorize_rag};
@@ -384,10 +385,24 @@ mod rag_output_tests {
     #[test]
     fn structured_content_over_the_bound_is_left_out_but_the_text_stays_capped() {
         let grant = authorize_rag(&Viewer::new(Uuid::now_v7(), Role::Dm)).unwrap();
-        let big = ToolOutput::from_rag(&grant, entity(250_000), "entity", |v, _| entity_text(v, 20_000), false).unwrap();
+        let big = ToolOutput::from_rag(
+            &grant,
+            entity(250_000),
+            "entity",
+            |v, _| entity_text(v, 20_000),
+            false,
+        )
+        .unwrap();
         assert!(big.structured.is_none());
         assert!(big.text.chars().count() < 20_600);
-        let small = ToolOutput::from_rag(&grant, entity(1_000), "entity", |v, _| entity_text(v, 20_000), false).unwrap();
+        let small = ToolOutput::from_rag(
+            &grant,
+            entity(1_000),
+            "entity",
+            |v, _| entity_text(v, 20_000),
+            false,
+        )
+        .unwrap();
         assert!(small.structured.is_some());
     }
 }

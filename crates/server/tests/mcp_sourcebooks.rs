@@ -139,7 +139,11 @@ async fn an_installing_or_uninstalling_row_offers_nothing() {
         drop(conn);
         assert!(has_none(&names(w.app(), &w.dm).await), "{state}");
         let result = call(&w, &w.dm, "lookup_rules", json!({"q": "ash"})).await;
-        assert_eq!(result.protocol_error.unwrap()["message"], "Unknown tool.", "{state}");
+        assert_eq!(
+            result.protocol_error.unwrap()["message"],
+            "Unknown tool.",
+            "{state}"
+        );
     }
     assert!(fake.calls().is_empty());
 }
@@ -200,7 +204,9 @@ async fn an_ask_in_flight_is_not_answered_after_the_owner_is_demoted() {
     hold.notify_one();
     let response = first.await.unwrap().unwrap();
     let text = String::from_utf8_lossy(
-        &axum::body::to_bytes(response.into_body(), usize::MAX).await.unwrap(),
+        &axum::body::to_bytes(response.into_body(), usize::MAX)
+            .await
+            .unwrap(),
     )
     .into_owned();
     assert!(text.contains("Unknown tool"), "{text}");
@@ -292,7 +298,11 @@ async fn lookup_rules_refuses_bad_arguments_before_the_service_is_asked() {
         assert!(result.is_error, "{args}");
         assert!(!result.text.is_empty(), "{args}");
         if parsed {
-            assert!(result.text.starts_with("Invalid arguments"), "{args}: {}", result.text);
+            assert!(
+                result.text.starts_with("Invalid arguments"),
+                "{args}: {}",
+                result.text
+            );
         }
         for other in [
             ToolError::Busy,

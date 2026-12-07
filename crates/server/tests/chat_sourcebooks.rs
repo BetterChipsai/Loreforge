@@ -19,8 +19,8 @@ use loreforge_server::chat::ChatLimits;
 use loreforge_server::chat::fake::{Beat, ScriptedModel};
 use loreforge_server::chat::provider::{ModelMessage, ModelRequest};
 use loreforge_server::rag::ids::session_id;
-use loreforge_server::repo::modules as chat_modules;
 use loreforge_server::repo::chat::{self, NewStep};
+use loreforge_server::repo::modules as chat_modules;
 use serde_json::{Value, json};
 use uuid::Uuid;
 
@@ -148,7 +148,9 @@ async fn the_chat_offers_nothing_while_the_row_installs_or_uninstalls() {
     let c = w.conversation().await;
     for state in ["installing", "uninstalling"] {
         let mut conn = w.app().db.writer.acquire().await.unwrap();
-        chat_modules::set_state(&mut conn, "sourcebooks", state, 1).await.unwrap();
+        chat_modules::set_state(&mut conn, "sourcebooks", state, 1)
+            .await
+            .unwrap();
         drop(conn);
         w.say(c, "hello").await;
         let last = w.requests().pop().unwrap();
@@ -389,15 +391,24 @@ async fn rulebook_text_blocks_set_audience_and_publish_refusals_and_makes_no_car
             "set_audience",
             json!({"target": "page", "pageId": hidden, "version": 1, "audience": {"kind": "allPlayers"}}),
         )],
-        vec![("update_page", json!({"pageId": live, "version": 1, "title": "Renamed"}))],
+        vec![(
+            "update_page",
+            json!({"pageId": live, "version": 1, "title": "Renamed"}),
+        )],
         vec![("get_page", json!({"pageId": hidden}))],
     ]);
     let events = w.say(c, "go").await;
     assert_eq!(names(&events).last(), Some(&"done"));
     assert!(!names(&events).contains(&"confirm"), "{:?}", names(&events));
     let results = tool_results(&w.requests().pop().unwrap());
-    assert!(results[1].starts_with("Not allowed after reading rulebook text"), "{results:?}");
-    assert!(results[2].starts_with("Not allowed after reading rulebook text"), "{results:?}");
+    assert!(
+        results[1].starts_with("Not allowed after reading rulebook text"),
+        "{results:?}"
+    );
+    assert!(
+        results[2].starts_with("Not allowed after reading rulebook text"),
+        "{results:?}"
+    );
     assert!(!results[3].starts_with("Not allowed"));
     assert!(stored_rows(w.app(), c).await.iter().all(|r| r.0 != "action"));
 
@@ -408,13 +419,22 @@ async fn rulebook_text_blocks_set_audience_and_publish_refusals_and_makes_no_car
             "set_audience",
             json!({"target": "page", "pageId": hidden, "version": 1, "audience": {"kind": "allPlayers"}}),
         ),
-        ("update_page", json!({"pageId": live, "version": 1, "title": "Renamed"})),
+        (
+            "update_page",
+            json!({"pageId": live, "version": 1, "title": "Renamed"}),
+        ),
     ]]);
     let events = w.say(c, "go").await;
     assert!(!names(&events).contains(&"confirm"), "{:?}", names(&events));
     let results = tool_results(&w.requests().pop().unwrap());
-    assert!(results[1].starts_with("Not allowed after reading rulebook text"), "{results:?}");
-    assert!(results[2].starts_with("Not allowed after reading rulebook text"), "{results:?}");
+    assert!(
+        results[1].starts_with("Not allowed after reading rulebook text"),
+        "{results:?}"
+    );
+    assert!(
+        results[2].starts_with("Not allowed after reading rulebook text"),
+        "{results:?}"
+    );
     assert!(stored_rows(w.app(), c).await.iter().all(|r| r.0 != "action"));
 }
 
