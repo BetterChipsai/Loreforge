@@ -152,7 +152,7 @@ To stay on one release, set `LOREFORGE_TAG=0.2.0` in `.env`. Compose adds the `-
 
 A tag is only the registry's name for an image, and whoever can push to the registry can move it. Each release's signed files name its images by digest, which nobody can move: to run only an image the release key signed, pin it by that digest (see [Verifying a release by hand](#verifying-a-release-by-hand)).
 
-**Build from source instead.** `docker-compose.build.yml` builds Loreforge from your checkout. It compiles the server and the web app inside Docker, which takes a while the first time:
+**Build from source instead.** `docker-compose.build.yml` builds Loreforge from your checkout. It compiles the server and the web app inside Docker, which takes a while the first time. The build compiles Sourcebooks in by default; put `LOREFORGE_FEATURES=` (empty) in `.env` to build the base image instead.
 
 ```sh
 git checkout v0.2.0          # a release; stay on main for the newest code
@@ -357,11 +357,11 @@ Both signatures must verify, and their trusted comments must name the version yo
 **Images.** Each release's signed manifest names the image of every platform and build by its digest: `image`, beside the program's `binarySha256`. The signature covers that digest, not a tag such as `0.2.1` or `latest`, which whoever can push to the registry can move. Comparing only the program inside an image with `binarySha256` isn't enough: the image holds more than the program, such as the system libraries it runs with and its settings. Compare the image's digest instead:
 
 ```sh
-docker buildx imagetools inspect ghcr.io/betterchipsai/loreforge:0.2.1
-jq -r '.assets[] | select(.target == "x86_64-linux-gnu" and .variant == "base") | .image' loreforge-release.json
+docker buildx imagetools inspect ghcr.io/betterchipsai/loreforge:0.2.1-rag
+jq -r '.assets[] | select(.target == "x86_64-linux-gnu" and .variant == "rag") | .image' loreforge-release.json
 ```
 
-The first command lists one `Name: …@sha256:…` for each `Platform:`. The one for `linux/amd64` must end in the digest the second prints. On ARM64, use `aarch64-linux-gnu` and `linux/arm64`; for a `-rag` image, use `rag`.
+The first command lists one `Name: …@sha256:…` for each `Platform:`. The one for `linux/amd64` must end in the digest the second prints. On ARM64, use `aarch64-linux-gnu` and `linux/arm64`. This is the image with Sourcebooks, which compose runs by default. If you set `LOREFORGE_FEATURES=` (empty) in `.env`, check the base image instead: use the tag `0.2.1` and `.variant == "base"`.
 
 **To run only the signed image**, pin it by that digest in a file named `docker-compose.override.yml` next to `docker-compose.yml`:
 
@@ -395,18 +395,18 @@ The cloud model of the assistant (below) uses the same proxy settings and reache
 Set `UPDATE_CHECK=off`: Loreforge then never connects. Bring new images over by hand. On a machine with internet access, verify the release's files and take the digest it signed for the server's platform (see [Verifying a release by hand](#verifying-a-release-by-hand)). Pull the image by that digest, which Docker checks, name it, and save it to a file:
 
 ```sh
-docker pull --platform linux/amd64 ghcr.io/betterchipsai/loreforge@sha256:<the digest from the manifest>
-docker tag ghcr.io/betterchipsai/loreforge@sha256:<the digest from the manifest> ghcr.io/betterchipsai/loreforge:0.2.1
-docker save -o loreforge-0.2.1.tar ghcr.io/betterchipsai/loreforge:0.2.1
+docker pull --platform linux/amd64 ghcr.io/betterchipsai/loreforge@sha256:<the digest of the rag image>
+docker tag ghcr.io/betterchipsai/loreforge@sha256:<the digest of the rag image> ghcr.io/betterchipsai/loreforge:0.2.1-rag
+docker save -o loreforge-0.2.1-rag.tar ghcr.io/betterchipsai/loreforge:0.2.1-rag
 ```
 
-For an ARM64 server, use the `aarch64-linux-gnu` digest and `linux/arm64`. With Sourcebooks, use the `rag` digest and the name `0.2.1-rag`. On the server, make a backup, then load the image and start it:
+For an ARM64 server, use the `aarch64-linux-gnu` digest and `linux/arm64`. If you set `LOREFORGE_FEATURES=` (empty) in `.env`, use the `base` digest and the name `0.2.1` instead. On the server, make a backup, then load the image and start it:
 
 ```sh
-docker load -i loreforge-0.2.1.tar
+docker load -i loreforge-0.2.1-rag.tar
 ```
 
-Set `LOREFORGE_TAG=0.2.1` in `.env`, then run `docker compose up -d`. Don't run `docker compose pull` there.
+Set `LOREFORGE_TAG=0.2.1` in `.env` (compose adds the `-rag`), then run `docker compose up -d`. Don't run `docker compose pull` there.
 
 ### Docker Desktop on Windows
 
@@ -586,7 +586,7 @@ The service and its model server have no internet access on purpose, so the two 
 
 **What it can and can't reach.**
 - Only DMs can use it. Players get 403, and while you view as a player the page is hidden.
-- The service publishes no port, and it and its model server sit on internal networks with no route out. Only Loreforge reaches the service, and it sends its token with every request (`RAG_TOKEN`, or the one it made in `sourcebooks.token` in its data directory). In a base install the `rag-gateway`, `modman` and `ollama-gateway` networks exist but stay empty. `ollama-gateway` is internal too: its only members are Loreforge and the model server, which the assistant shares (and the Assistant's marker service, which has no network at all).
+- The service publishes no port, and it and its model server sit on internal networks with no route out. Only Loreforge reaches the service, and it sends its token with every request (`RAG_TOKEN`, or the one it made in `sourcebooks.token` in its data directory). The `rag-gateway` and `ollama-gateway` networks stay empty until a module is installed (or the `rag` or `assistant` profile runs). The `modman` network holds Loreforge and the module manager; it is empty only with `MODULE_MANAGER_SCALE=0`. `ollama-gateway` is internal too: its only members are Loreforge and the model server, which the assistant shares (and the Assistant's marker service, which has no network at all).
 - The PDFs, the index and every exported file contain your books in full. Treat the volumes like the books themselves.
 
 **Backups.** `loreforge backup` covers the campaign, not Sourcebooks (nor the token Loreforge made for it). The PDFs are what matters: the index can be rebuilt from them with `rag ingest --rebuild`, which takes hours. To keep a copy of the PDFs:
