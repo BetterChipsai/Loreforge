@@ -12,8 +12,8 @@ use serde::Serialize;
 use tokio::sync::OnceCell;
 
 use crate::docker::{Context, Invocation, LineSink, Op, Output, Project, RunError, Runner, Secret};
-use crate::manifest::{Component, DISK_MARGIN, Manifest, Module, Volume};
-use crate::parse::{self, Container};
+use crate::manifest::{Component, DISK_MARGIN, Manifest, Module, OLLAMA_ALIAS, OLLAMA_NETWORK, Volume};
+use crate::parse::{self, Container, OllamaTag};
 
 /// Whether containers get the GPU override (`modules/dnd-rag/compose.gpu.yml`).
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
@@ -100,7 +100,8 @@ pub struct Step {
     #[serde(skip_serializing_if = "Option::is_none")]
     pub percent: Option<u8>,
     /// Why it was skipped or what it left in place: `kept`, `host_folder_kept`, `shared`,
-    /// `image_kept`.
+    /// `image_kept`, or `image_unverified` (an existing model server whose version the check
+    /// couldn't read from its tag).
     #[serde(skip_serializing_if = "Option::is_none")]
     pub note: Option<&'static str>,
 }
@@ -160,6 +161,28 @@ pub struct DataView {
     pub host_folder: bool,
 }
 
+/// A shared part such as the language model server, as Docker shows it.
+#[derive(Debug, Clone, Serialize)]
+#[serde(rename_all = "camelCase")]
+pub struct ComponentView {
+    pub key: &'static str,
+    /// Its container exists.
+    pub present: bool,
+    pub running: bool,
+    /// The image reference it was created from.
+    #[serde(skip_serializing_if = "Option::is_none")]
+    pub image: Option<String>,
+    /// Its image tag is a version below the oldest the Assistant accepts. A digest pin or
+    /// `latest` is never outdated here: Loreforge's own probe decides.
+    pub outdated: bool,
+    /// It was created with GPU device requests.
+    pub gpu: bool,
+    /// It is on `ollama-gateway` with the alias `ollama`.
+    pub on_gateway: bool,
+    /// The other installed modules that need it.
+    pub used_by: Vec<&'static str>,
+}
+
 #[derive(Debug, Clone, Serialize)]
 #[serde(rename_all = "camelCase")]
 pub struct ModuleStatus {
@@ -168,6 +191,8 @@ pub struct ModuleStatus {
     pub containers: Vec<ContainerView>,
     pub library: DataView,
     pub models: DataView,
+    /// The shared parts it needs, and who else uses them.
+    pub components: Vec<ComponentView>,
     /// The running job, or the last one, for this module.
     #[serde(skip_serializing_if = "Option::is_none")]
     pub job: Option<Job>,
@@ -185,6 +210,8 @@ pub struct Preflight {
     pub enough_space: bool,
     /// What an install would adopt instead of fetching again.
     pub existing: Existing,
+    /// The shared parts it needs, and who else uses them.
+    pub components: Vec<ComponentView>,
 }
 
 #[derive(Debug, Clone, Copy, Serialize)]
@@ -393,6 +420,72 @@ impl<R: Runner> Manager<R> {
         }
     }
 
+    /// What Docker shows of the shared parts `module` needs. `docker inspect` reads the image, the
+    /// GPU request and the networks of a container that exists; where it can't answer, those
+    /// show as unknown.
+    async fn components(
+        &self,
+        module: &'static Module,
+        project: &Project,
+        world: &World,
+    ) -> Vec<ComponentView> {
+        let present = self.present(world);
+        let mut views = Vec::new();
+        for component in self.manifest.needed_by(module) {
+            let container = world.containers.iter().find(|c| c.service == component.service);
+            let inspected = match container {
+                Some(container) => self.inspect(project, container).await,
+                None => None,
+            };
+            let used_by = self
+                .manifest
+                .modules
+                .iter()
+                .filter(|other| {
+                    other.key != module.key
+                        && present.contains(&other.key)
+                        && other.needs.contains(&component.key)
+                })
+                .map(|other| other.key)
+                .collect();
+            views.push(ComponentView {
+                key: component.key,
+                present: container.is_some(),
+                running: container.is_some_and(|c| c.state == "running"),
+                outdated: inspected
+                    .as_ref()
+                    .is_some_and(|i| parse::ollama_tag(&i.image) == OllamaTag::Outdated),
+                gpu: inspected.as_ref().is_some_and(|i| i.gpu),
+                on_gateway: inspected
+                    .as_ref()
+                    .is_some_and(|i| i.has_alias(&project.network(OLLAMA_NETWORK), OLLAMA_ALIAS)),
+                image: inspected.map(|i| i.image),
+                used_by,
+            });
+        }
+        views
+    }
+
+    async fn inspect(&self, project: &Project, container: &Container) -> Option<parse::Inspected> {
+        let name = if container.name.is_empty() {
+            // Compose's own naming, for a `ps` that printed none.
+            format!("{}-{}-1", project, container.service)
+        } else {
+            container.name.clone()
+        };
+        if !valid_container_ref(&name) {
+            return None;
+        }
+        let output = self
+            .run(&Op::Inspect { container: name }, &ignore_lines)
+            .await
+            .ok()?;
+        output
+            .success()
+            .then(|| parse::inspected(&output.stdout))
+            .flatten()
+    }
+
     /// Every service the module runs: its own and its components'.
     fn services(&self, module: &'static Module) -> Vec<&'static str> {
         let mut services: Vec<&'static str> = module.services.to_vec();
@@ -475,6 +568,7 @@ impl<R: Runner> Manager<R> {
             containers,
             library: self.data_view(&project, &world, module.library),
             models: self.data_view(&project, &world, &models),
+            components: self.components(module, &project, &world).await,
             job,
         })
     }
@@ -501,9 +595,12 @@ impl<R: Runner> Manager<R> {
         let info = parse::info(&self.ask(&Op::Info).await?)
             .ok_or_else(|| Error::Docker("docker info printed something unexpected".into()))?;
         let world = self.world().await?;
-        let image = self.image_exists(module.image).await;
+        let image = match module.image {
+            Some(image) => self.image_exists(image).await,
+            None => false,
+        };
         let mut needed = DISK_MARGIN;
-        if !image {
+        if module.image.is_some() && !image {
             needed += module.disk.image;
         }
         if module.fetch.is_some()
@@ -518,7 +615,7 @@ impl<R: Runner> Manager<R> {
             if !self.image_exists(component.image).await {
                 needed += component.disk.image;
             }
-            if component.model.is_some()
+            if component.model_target.is_some()
                 && !component
                     .models
                     .iter()
@@ -545,6 +642,7 @@ impl<R: Runner> Manager<R> {
                 library: self.data_view(&project, &world, module.library).present,
                 models: self.data_view(&project, &world, module.models).present,
             },
+            components: self.components(module, &project, &world).await,
         })
     }
 
@@ -668,38 +766,93 @@ impl<R: Runner> Manager<R> {
     }
 
     /// Starts installing `key`. `token` is the module's secret; without it the manager's own
-    /// (`RAG_TOKEN`) is used.
+    /// (`RAG_TOKEN`) is used. A module without a `token_env` takes none, and ignores one.
     pub fn install(self: &Arc<Self>, key: &str, token: Option<&str>) -> Result<Job, Error> {
         let module = self.module(key)?;
-        let token = match token {
-            Some(token) => Secret::new(token).ok_or(Error::InvalidToken)?,
-            None => self
-                .settings
-                .tokens
-                .iter()
-                .find(|(var, _)| *var == module.token_env)
-                .map(|(_, secret)| secret.clone())
-                .ok_or(Error::TokenRequired)?,
+        let token = match module.token_env {
+            None => None,
+            Some(var) => Some(match token {
+                Some(token) => Secret::new(token).ok_or(Error::InvalidToken)?,
+                None => self
+                    .settings
+                    .tokens
+                    .iter()
+                    .find(|(name, _)| *name == var)
+                    .map(|(_, secret)| secret.clone())
+                    .ok_or(Error::TokenRequired)?,
+            }),
         };
         let job = self.begin(module, Action::Install)?;
         let this = Arc::clone(self);
         let id = job.id;
         tokio::spawn(async move {
-            let failure = this.run_install(id, module, &token).await.err();
+            let failure = this.run_install(id, module, token.as_ref()).await.err();
             // A download stopped halfway leaves its temporary container behind.
             if failure.as_ref().is_some_and(|(step, _)| *step != "check") {
                 this.remove_helpers(module).await;
             }
-            this.finish(id, failure, Some(&token));
+            this.finish(id, failure, token.as_ref());
         });
         Ok(job)
+    }
+
+    /// The `check` step's look at the shared parts that must already be current: an existing
+    /// container of the component is inspected, and an install that would not work is refused
+    /// before anything is created. Returns the note for a tag that couldn't be read.
+    async fn check_current(&self, module: &'static Module) -> Result<Option<&'static str>, StepFailure> {
+        let project = self.project().await.map_err(|err| StepFailure {
+            code: err.code(),
+            detail: vec![err.to_string()],
+        })?;
+        let world = self.world().await.map_err(|err| StepFailure {
+            code: err.code(),
+            detail: vec![err.to_string()],
+        })?;
+        let mut note = None;
+        for component in self.manifest.needed_by(module) {
+            if !module.requires_current.contains(&component.key) {
+                continue;
+            }
+            let Some(container) = world.containers.iter().find(|c| c.service == component.service) else {
+                continue;
+            };
+            let Some(inspected) = self.inspect(&project, container).await else {
+                return Err(StepFailure {
+                    code: "docker_unavailable",
+                    detail: vec![format!("could not inspect the {} container", component.service)],
+                });
+            };
+            match parse::ollama_tag(&inspected.image) {
+                OllamaTag::Outdated => {
+                    return Err(StepFailure {
+                        code: "ollama_outdated",
+                        detail: vec![format!(
+                            "{} runs {}, which is older than Ollama 0.8.0",
+                            component.service, inspected.image
+                        )],
+                    });
+                }
+                OllamaTag::Unknown => note = Some("image_unverified"),
+                OllamaTag::Current => {}
+            }
+            if !inspected.has_alias(&project.network(OLLAMA_NETWORK), OLLAMA_ALIAS) {
+                return Err(StepFailure {
+                    code: "ollama_network",
+                    detail: vec![format!(
+                        "{} isn't on the network {OLLAMA_NETWORK} as {OLLAMA_ALIAS}",
+                        component.service
+                    )],
+                });
+            }
+        }
+        Ok(note)
     }
 
     async fn run_install(
         &self,
         id: u64,
         module: &'static Module,
-        token: &Secret,
+        token: Option<&Secret>,
     ) -> Result<(), (&'static str, StepFailure)> {
         // check: Docker answers, and there is room.
         self.set_step(id, "check", StepState::Running, None);
@@ -726,9 +879,13 @@ impl<R: Runner> Manager<R> {
                 },
             ));
         }
+        let note = self
+            .check_current(module)
+            .await
+            .map_err(|failure| ("check", failure))?;
         let gpu = preflight.gpu;
         self.remove_helpers(module).await;
-        self.set_step(id, "check", StepState::Done, None);
+        self.set_step(id, "check", StepState::Done, note);
 
         let components: Vec<&'static Component> = self.manifest.needed_by(module).collect();
         let services = self.services(module);
@@ -764,7 +921,7 @@ impl<R: Runner> Manager<R> {
                 module,
                 services: services.clone(),
                 gpu,
-                token: token.clone(),
+                token: token.cloned(),
             }),
         )
         .await?;
@@ -773,11 +930,16 @@ impl<R: Runner> Manager<R> {
             module.fetch.as_ref().map(|_| Op::FetchModels { module }),
         )
         .await?;
-        let pulls: Vec<Op> = components
-            .iter()
-            .filter(|c| c.model.is_some())
-            .map(|component| Op::PullModel { component })
-            .collect();
+        let pulls: Vec<Op> = module
+            .language_model
+            .map(|model| {
+                components
+                    .iter()
+                    .filter(|c| c.model_target.is_some())
+                    .map(|&component| Op::PullModel { component, model })
+                    .collect()
+            })
+            .unwrap_or_default();
         if pulls.is_empty() {
             self.set_step(id, "language_model", StepState::Skipped, Some("not_needed"));
         } else {
@@ -795,7 +957,7 @@ impl<R: Runner> Manager<R> {
                 module,
                 services,
                 gpu,
-                token: token.clone(),
+                token: token.cloned(),
             }),
         )
         .await?;
@@ -877,7 +1039,7 @@ impl<R: Runner> Manager<R> {
         }
 
         self.set_step(id, "images", StepState::Running, None);
-        let mut images = vec![module.image];
+        let mut images: Vec<&'static str> = module.image.into_iter().collect();
         images.extend(freed.iter().map(|c| c.image));
         let mut kept = false;
         for image in images {

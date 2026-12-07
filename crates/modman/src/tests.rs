@@ -17,11 +17,10 @@ use crate::api;
 use crate::auth::Token;
 use crate::docker::{Context, Invocation, LineSink, Output, RunError, Runner, Secret};
 use crate::manager::{Error, Gpu, JobState, Manager, ModuleState, Settings, StepState};
-use crate::manifest::{MANIFEST, Manifest};
+use crate::manifest::{MANIFEST, Manifest, OLLAMA_IMAGE};
 
 const GIB: u64 = 1024 * 1024 * 1024;
 const RAG_IMAGE: &str = "loreforge-rag:local";
-const OLLAMA_IMAGE: &str = "ollama/ollama:0.5.4";
 
 fn module_token() -> String {
     "t0ken".repeat(8)
@@ -34,6 +33,12 @@ struct World {
     volumes: BTreeSet<String>,
     images: BTreeSet<String>,
     gpu: bool,
+    /// The image the model server's container was created from, when not the manifest's.
+    ollama_image: Option<String>,
+    /// The model server isn't on the gateway network.
+    off_gateway: bool,
+    /// The model server's container asked for a GPU.
+    ollama_gpu: bool,
     fail: Option<&'static str>,
     calls: Vec<Invocation>,
 }
@@ -98,10 +103,35 @@ impl Runner for FakeDocker {
                 .containers
                 .iter()
                 .map(|(service, (state, health))| {
-                    format!(r#"{{"Service":"{service}","State":"{state}","Health":"{health}"}}"#)
+                    format!(
+                        r#"{{"Service":"{service}","Name":"wiki-{service}-1","State":"{state}","Health":"{health}"}}"#
+                    )
                 })
                 .collect::<Vec<_>>()
                 .join("\n")),
+            "inspect" => {
+                let service = last
+                    .strip_prefix("wiki-")
+                    .and_then(|name| name.strip_suffix("-1"))
+                    .unwrap_or_default();
+                if !world.containers.contains_key(service) {
+                    return Ok(Output {
+                        code: Some(1),
+                        tail: vec![format!("Error: No such container: {last}")],
+                        ..Output::default()
+                    });
+                }
+                let image = world.ollama_image.clone().unwrap_or_else(|| OLLAMA_IMAGE.into());
+                let gateway = if world.off_gateway {
+                    String::new()
+                } else {
+                    r#","wiki_ollama-gateway":{"Aliases":["rag-ollama","ollama"]}"#.into()
+                };
+                ok(format!(
+                    r#"{{"image":"{image}","gpu":{},"networks":{{"wiki_rag-internal":{{"Aliases":["{service}"]}}{gateway}}}}}"#,
+                    world.ollama_gpu
+                ))
+            }
             "volumes" => ok(world.volumes.iter().cloned().collect::<Vec<_>>().join("\n")),
             "image_exists" => Ok(Output {
                 code: Some(if world.images.contains(&last) { 0 } else { 1 }),
@@ -150,7 +180,11 @@ impl Runner for FakeDocker {
             }
             "up" => {
                 for service in after(&inv.argv, "600") {
-                    let health = if service == "rag" { "healthy" } else { "" };
+                    let health = if service == "rag" || service == "assistant" {
+                        "healthy"
+                    } else {
+                        ""
+                    };
                     world
                         .containers
                         .insert(service.clone(), ("running".into(), health.into()));
@@ -207,7 +241,12 @@ impl FakeDocker {
         self.calls()
             .iter()
             .map(|inv| inv.kind)
-            .filter(|kind| !matches!(*kind, "labels" | "info" | "ps" | "volumes" | "image_exists"))
+            .filter(|kind| {
+                !matches!(
+                    *kind,
+                    "labels" | "info" | "ps" | "volumes" | "image_exists" | "inspect"
+                )
+            })
             .collect()
     }
 
@@ -687,13 +726,18 @@ async fn host_folders_are_never_deleted() {
     );
 }
 
+/// Sourcebooks and the Assistant are installed and share the model server.
+fn both_installed() -> FakeDocker {
+    FakeDocker::installed().with(|w| {
+        w.containers
+            .insert("assistant".into(), ("running".into(), "healthy".into()));
+    })
+}
+
 #[tokio::test]
 async fn a_shared_component_stays_while_another_module_uses_it() {
-    let fake = FakeDocker::installed().with(|w| {
-        w.containers
-            .insert("assistant".into(), ("running".into(), String::new()));
-    });
-    let manager = manager_with(&fake, &crate::manifest::tests::SHARED, settings(Some(100 * GIB)));
+    let fake = both_installed();
+    let manager = manage(&fake);
     manager.uninstall("sourcebooks", true, true).expect("started");
     let job = finished(&manager).await;
     assert_eq!(job.state, JobState::Succeeded);
@@ -702,8 +746,357 @@ async fn a_shared_component_stays_while_another_module_uses_it() {
     let remove = fake.call("remove").argv;
     assert_eq!(remove.last().map(String::as_str), Some("rag"));
     assert!(!remove.contains(&"rag-ollama".to_owned()));
+    // The model server's volume and image stay, for the Assistant.
     assert_eq!(fake.volumes(), ["wiki_rag-ollama"]);
     assert_eq!(fake.images(), [OLLAMA_IMAGE]);
+    assert_eq!(
+        manager.status("assistant").await.expect("status").state,
+        ModuleState::Installed
+    );
+
+    // The other way round: the Assistant goes, Sourcebooks keeps its model server.
+    let fake = both_installed();
+    let manager = manage(&fake);
+    manager.uninstall("assistant", false, true).expect("started");
+    let job = finished(&manager).await;
+    assert_eq!(job.state, JobState::Succeeded);
+    assert_eq!(
+        step_states(&job),
+        [
+            ("stop", StepState::Done, Some("shared")),
+            ("library", StepState::Skipped, Some("kept")),
+            ("models", StepState::Done, Some("shared")),
+            ("images", StepState::Done, None),
+        ]
+    );
+    let remove = fake.call("remove").argv;
+    assert_eq!(remove.last().map(String::as_str), Some("assistant"));
+    assert_eq!(fake.volumes().len(), 4);
+    assert!(fake.images().contains(&OLLAMA_IMAGE.to_owned()));
+    assert_eq!(
+        manager.status("sourcebooks").await.expect("status").state,
+        ModuleState::Installed
+    );
+}
+
+#[tokio::test]
+async fn the_last_module_out_frees_the_model_server_and_its_image() {
+    let fake = FakeDocker::installed().with(|w| {
+        w.containers.remove("rag");
+        w.containers
+            .insert("assistant".into(), ("running".into(), "healthy".into()));
+    });
+    let manager = manage(&fake);
+    manager.uninstall("assistant", false, false).expect("started");
+    let job = finished(&manager).await;
+    assert_eq!(job.state, JobState::Succeeded);
+    let remove = fake.call("remove").argv;
+    assert_eq!(remove[remove.len() - 2..], ["assistant", "rag-ollama"]);
+    // Its image goes with it; Sourcebooks' own image isn't the Assistant's to remove.
+    assert_eq!(fake.images(), [RAG_IMAGE]);
+    // The models stay unless asked for.
+    assert_eq!(job.steps[2].state, StepState::Skipped);
+    assert_eq!(fake.volumes().len(), 4);
+}
+
+#[tokio::test]
+async fn uninstall_assistant_delete_models_only_when_ollama_is_freed() {
+    let alone = FakeDocker::installed().with(|w| {
+        w.containers.remove("rag");
+        w.containers
+            .insert("assistant".into(), ("running".into(), "healthy".into()));
+    });
+    let manager = manage(&alone);
+    manager.uninstall("assistant", false, true).expect("started");
+    assert_eq!(finished(&manager).await.state, JobState::Succeeded);
+    assert!(!alone.volumes().contains(&"wiki_rag-ollama".to_owned()));
+    // The library and Sourcebooks' own volumes are not the Assistant's to delete.
+    assert!(alone.volumes().contains(&"wiki_rag-pdfs".to_owned()));
+
+    let shared = both_installed();
+    let manager = manage(&shared);
+    manager.uninstall("assistant", false, true).expect("started");
+    assert_eq!(finished(&manager).await.state, JobState::Succeeded);
+    assert!(shared.volumes().contains(&"wiki_rag-ollama".to_owned()));
+}
+
+/// A half-made install keeps the model server for the other module: the safe direction.
+#[tokio::test]
+async fn a_failed_half_install_still_counts_as_present() {
+    let fake = FakeDocker::installed().with(|w| {
+        w.containers
+            .insert("assistant".into(), ("exited".into(), String::new()));
+    });
+    let manager = manage(&fake);
+    assert_eq!(
+        manager.status("assistant").await.expect("status").state,
+        ModuleState::Failed
+    );
+    manager.uninstall("sourcebooks", true, true).expect("started");
+    assert_eq!(finished(&manager).await.state, JobState::Succeeded);
+    assert!(!fake.call("remove").argv.contains(&"rag-ollama".to_owned()));
+    assert!(fake.volumes().contains(&"wiki_rag-ollama".to_owned()));
+}
+
+// --- the Assistant (ADR-155) ---------------------------------------------------------------------
+
+#[tokio::test]
+async fn assistant_install_from_nothing() {
+    let fake = FakeDocker::default();
+    let manager = manage(&fake);
+    // No token: the Assistant has none, and a stray one is ignored.
+    manager.install("assistant", None).expect("started");
+    let job = finished(&manager).await;
+    assert_eq!(job.state, JobState::Succeeded, "{job:?}");
+    assert_eq!(
+        step_states(&job),
+        [
+            ("check", StepState::Done, None),
+            ("build", StepState::Skipped, Some("not_needed")),
+            ("pull", StepState::Done, None),
+            ("create", StepState::Done, None),
+            ("models", StepState::Skipped, Some("not_needed")),
+            ("language_model", StepState::Done, None),
+            ("start", StepState::Done, None),
+        ]
+    );
+    assert_eq!(
+        fake.changes(),
+        [
+            "remove_helper",
+            "remove_helper",
+            "pull",
+            "create",
+            "pull_model",
+            "up"
+        ]
+    );
+    let create = fake.call("create").argv;
+    assert!(create.contains(&"--no-recreate".to_owned()));
+    assert!(!create.contains(&"--no-deps".to_owned()));
+    assert!(create.join(" ").contains("--profile assistant"));
+    assert_eq!(create[create.len() - 2..], ["assistant", "rag-ollama"]);
+    let pull = fake.call("pull_model").argv;
+    assert_eq!(
+        pull.last().map(String::as_str),
+        Some(crate::manifest::ASSISTANT_MODEL)
+    );
+    for inv in fake.calls() {
+        assert!(
+            inv.env.iter().all(|(k, _)| k != "RAG_TOKEN"),
+            "{} got a token",
+            inv.kind
+        );
+    }
+    let status = manager.status("assistant").await.expect("status");
+    assert_eq!(status.state, ModuleState::Installed);
+    assert!(!status.library.present && status.job.is_some());
+    // Sourcebooks was not touched, and is not there.
+    assert_eq!(
+        manager.status("sourcebooks").await.expect("status").state,
+        ModuleState::NotInstalled
+    );
+    let model_server = &status.components[0];
+    assert!(model_server.present && model_server.running && !model_server.outdated);
+    assert!(model_server.on_gateway && model_server.used_by.is_empty());
+
+    // The same install with a token in the body is no different.
+    let fake = FakeDocker::default();
+    let manager = manage(&fake);
+    manager
+        .install("assistant", Some(&module_token()))
+        .expect("started");
+    assert_eq!(finished(&manager).await.state, JobState::Succeeded);
+    assert!(
+        fake.calls()
+            .iter()
+            .all(|i| i.env.iter().all(|(_, v)| *v != module_token()))
+    );
+}
+
+#[tokio::test]
+async fn assistant_install_leaves_a_running_ollama_alone() {
+    let fake = FakeDocker::installed();
+    let manager = manage(&fake);
+    manager.install("assistant", None).expect("started");
+    let job = finished(&manager).await;
+    assert_eq!(job.state, JobState::Succeeded, "{job:?}");
+    // Nothing is removed or recreated: only the marker is new.
+    assert!(!fake.changes().contains(&"remove"));
+    for kind in ["create", "up"] {
+        assert!(
+            fake.call(kind).argv.contains(&"--no-recreate".to_owned()),
+            "{kind}"
+        );
+    }
+    assert_eq!(fake.volumes().len(), 4);
+    let status = manager.status("assistant").await.expect("status");
+    assert_eq!(status.components[0].used_by, ["sourcebooks"]);
+    assert_eq!(
+        manager.status("sourcebooks").await.expect("status").components[0].used_by,
+        ["assistant"]
+    );
+    // The model is the one already in the volume: no disk is due beyond the margin.
+    let preflight = manager.preflight("assistant").await.expect("preflight");
+    assert_eq!(preflight.needed_bytes, 2 * GIB);
+    assert!(preflight.existing.containers && !preflight.existing.image);
+}
+
+#[tokio::test]
+async fn assistant_install_starts_a_stopped_ollama_without_recreating_it() {
+    let fake = FakeDocker::installed().with(|w| {
+        w.containers
+            .insert("rag-ollama".into(), ("exited".into(), String::new()));
+    });
+    let manager = manage(&fake);
+    manager.install("assistant", None).expect("started");
+    assert_eq!(finished(&manager).await.state, JobState::Succeeded);
+    // The start lists the model server too, which compose starts and doesn't recreate.
+    let up = fake.call("up").argv;
+    assert!(up.contains(&"--no-recreate".to_owned()) && !up.contains(&"--no-deps".to_owned()));
+    assert_eq!(up[up.len() - 2..], ["assistant", "rag-ollama"]);
+    assert!(!fake.changes().contains(&"remove"));
+    assert_eq!(
+        manager.status("assistant").await.expect("status").state,
+        ModuleState::Installed
+    );
+}
+
+#[tokio::test]
+async fn assistant_install_refuses_an_outdated_ollama() {
+    let fake = FakeDocker::installed().with(|w| w.ollama_image = Some("ollama/ollama:0.5.4".into()));
+    let manager = manage(&fake);
+    let component = manager
+        .status("assistant")
+        .await
+        .expect("status")
+        .components
+        .remove(0);
+    assert!(component.outdated);
+    manager.install("assistant", None).expect("started");
+    let job = finished(&manager).await;
+    let error = job.error.expect("an error");
+    assert_eq!((error.step, error.code), ("check", "ollama_outdated"));
+    assert!(error.detail[0].contains("0.5.4"));
+    // Nothing was created, pulled or removed.
+    assert!(fake.changes().is_empty());
+    // Sourcebooks doesn't care which version it has.
+    manager
+        .install("sourcebooks", Some(&module_token()))
+        .expect("started");
+    assert_eq!(finished(&manager).await.state, JobState::Succeeded);
+}
+
+#[tokio::test]
+async fn inspect_tag_parsing_decides_what_blocks_an_install() {
+    for (image, outcome) in [
+        ("docker.io/ollama/ollama:0.9.1", None),
+        ("ollama/ollama:0.8.0", None),
+        ("ollama/ollama@sha256:0123456789abcdef", Some("image_unverified")),
+        ("ollama/ollama:latest", Some("image_unverified")),
+    ] {
+        let fake = FakeDocker::installed().with(|w| w.ollama_image = Some(image.into()));
+        let manager = manage(&fake);
+        manager.install("assistant", None).expect("started");
+        let job = finished(&manager).await;
+        assert_eq!(job.state, JobState::Succeeded, "{image}: {job:?}");
+        // A tag that can't be read doesn't block: it adds a note, and Loreforge's probe decides.
+        assert_eq!(job.steps[0].note, outcome, "{image}");
+        let component = manager
+            .status("assistant")
+            .await
+            .expect("status")
+            .components
+            .remove(0);
+        assert!(!component.outdated, "{image}");
+        assert_eq!(component.image.as_deref(), Some(image));
+    }
+    let fake = FakeDocker::installed().with(|w| w.ollama_image = Some("ollama/ollama:0.7.9".into()));
+    let manager = manage(&fake);
+    manager.install("assistant", None).expect("started");
+    assert_eq!(
+        finished(&manager).await.error.map(|e| e.code),
+        Some("ollama_outdated")
+    );
+}
+
+#[tokio::test]
+async fn not_on_the_gateway_is_ollama_network() {
+    let fake = FakeDocker::installed().with(|w| w.off_gateway = true);
+    let manager = manage(&fake);
+    let component = manager
+        .status("assistant")
+        .await
+        .expect("status")
+        .components
+        .remove(0);
+    assert!(component.present && !component.on_gateway);
+    manager.install("assistant", None).expect("started");
+    let job = finished(&manager).await;
+    let error = job.error.expect("an error");
+    assert_eq!((error.step, error.code), ("check", "ollama_network"));
+    assert!(fake.changes().is_empty());
+}
+
+#[tokio::test]
+async fn token_is_required_only_for_modules_with_a_token_env() {
+    let fake = FakeDocker::default();
+    let manager = manage(&fake);
+    assert!(matches!(
+        manager.install("sourcebooks", None),
+        Err(Error::TokenRequired)
+    ));
+    // The Assistant has no secret: a token in the request is ignored, not checked.
+    assert!(manager.install("assistant", Some("short")).is_ok());
+    assert_eq!(finished(&manager).await.module, "assistant");
+}
+
+#[tokio::test]
+async fn status_reports_components_and_used_by() {
+    let fake = FakeDocker::installed().with(|w| w.ollama_gpu = true);
+    let manager = manage(&fake);
+    let all = manager.statuses().await.expect("statuses");
+    assert_eq!(
+        all.iter().map(|s| s.key).collect::<Vec<_>>(),
+        ["sourcebooks", "assistant"]
+    );
+    assert_eq!(all[1].state, ModuleState::NotInstalled);
+    let json = serde_json::to_value(&all[0]).expect("json");
+    assert_eq!(
+        json["components"][0],
+        serde_json::json!({
+            "key": "ollama",
+            "present": true,
+            "running": true,
+            "image": OLLAMA_IMAGE,
+            "outdated": false,
+            "gpu": true,
+            "onGateway": true,
+            "usedBy": [],
+        })
+    );
+    // Not installed at all: nothing to inspect, and nobody uses it.
+    let empty = manage(&FakeDocker::default());
+    let json = serde_json::to_value(empty.status("assistant").await.expect("status")).expect("json");
+    assert_eq!(
+        json["components"][0],
+        serde_json::json!({
+            "key": "ollama",
+            "present": false,
+            "running": false,
+            "outdated": false,
+            "gpu": false,
+            "onGateway": false,
+            "usedBy": [],
+        })
+    );
+    // The preflight carries the same list.
+    let json = serde_json::to_value(manager.preflight("assistant").await.expect("preflight")).expect("json");
+    assert_eq!(json["components"][0]["key"], "ollama");
+    assert_eq!(
+        json["components"][0]["usedBy"],
+        serde_json::json!(["sourcebooks"])
+    );
 }
 
 #[tokio::test]
@@ -897,4 +1290,22 @@ async fn the_api_starts_jobs() {
         (status, &reply["error"]["code"]),
         (StatusCode::BAD_REQUEST, &Value::from("bad_request"))
     );
+}
+
+#[tokio::test]
+async fn the_api_installs_the_assistant_without_a_body() {
+    let dir = tempfile::tempdir().expect("temp dir");
+    let token = Token::load_or_create(&dir.path().join("token"), None).expect("a token");
+    let secret = token.expose().to_owned();
+    let fake = FakeDocker::default();
+    let manager = manage(&fake);
+    let app = api::router(Arc::clone(&manager), token);
+    let (status, job) = send(&app, "POST", "/v1/modules/assistant/install", Some(&secret), "").await;
+    assert_eq!(status, StatusCode::ACCEPTED);
+    assert_eq!(job["module"], "assistant");
+    assert_eq!(finished(&manager).await.state, JobState::Succeeded);
+    let (_, module) = send(&app, "GET", "/v1/modules/assistant", Some(&secret), "").await;
+    assert_eq!(module["state"], "installed");
+    assert_eq!(module["components"][0]["key"], "ollama");
+    assert_eq!(module["components"][0]["onGateway"], true);
 }
