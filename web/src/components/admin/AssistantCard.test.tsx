@@ -76,6 +76,15 @@ describe('the Assistant card on Admin → Modules', () => {
     expect(screen.getByText('Installer for source none')).toBeInTheDocument()
   })
 
+  it('can be switched on with a saved key and the cloud model on, whatever the last error', async () => {
+    GET.mockResolvedValue(
+      ok(assistantModule({ cloud: { enabled: true, keySet: true, state: 'keyRejected' } })),
+    )
+    renderCard()
+    await screen.findByText('No model server is set up.')
+    expect(screen.getByRole('switch', { name: 'Use the Assistant' })).toBeEnabled()
+  })
+
   it('tells the installer where the model server comes from, and shows what the probe found', async () => {
     GET.mockResolvedValue(
       ok(

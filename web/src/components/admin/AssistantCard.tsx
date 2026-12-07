@@ -23,7 +23,9 @@ export function AssistantCard() {
   const module = query.data
 
   // Switching on needs a model: the host's server, one installed here, or the cloud.
-  const canSwitchOn = module ? module.local.source !== 'none' || module.cloud.state === 'on' : false
+  const canSwitchOn = module
+    ? module.local.source !== 'none' || (module.cloud.enabled && module.cloud.keySet)
+    : false
 
   return (
     <ModuleCard title={t('admin.modules.assistant.title')}>
