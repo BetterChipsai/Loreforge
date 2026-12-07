@@ -270,3 +270,13 @@ ADR-156: from a highlighted passage, the checks and DCs that fit a player's atte
 - [x] Docs: ADR-156, README, CLAUDE.md, changelog, and the user guide's `DM-suggestions.md` with two screenshots
 - [ ] CI green
 - [ ] Tried with a real Ollama model
+
+## After M8: modules out of the box (product owner request)
+ADR-158: `docker compose up -d` starts the module manager and runs the `-rag` image by default, and the Assistant's model server installs in every build. Nothing to set in `.env`.
+- [ ] Compose: `module-manager` without a profile, `scale: ${MODULE_MANAGER_SCALE:-1}`, the `-rag` default and the `LOREFORGE_FEATURES=` opt-out, in `docker-compose.yml` and `docker-compose.build.yml`; xtask compose checks; `UPGRADE_COMMAND` and `START_MANAGER` without `--profile modules`
+- [ ] Server: `module_manager/` in every build, `routes/assistant_install.rs`, the `Module*` views in `domain/src/module_install.rs`, `state.installer()`, `Config.modman`, OpenAPI regenerated
+- [ ] Web: `AssistantInstaller`, `InstallProgress`, `assistantInstaller.ts` and `installErrors.ts` in base, translations in `common.json`, en and de
+- [ ] Tests: `assistant_install.rs` and `common/manager_fake.rs` (ungated), `rag_install.rs`, `rag_base_build.rs`, actor matrix, Vitest, e2e
+- [x] Docs: ADR-158, README, CLAUDE.md, changelog, the user guide's Self-hosting, Assistant and Sourcebooks pages (screenshots to retake)
+- [ ] CI green
+- [ ] A live try of the manager on a real Docker host (the module manager smoke test in CI is blocked by GitHub billing)

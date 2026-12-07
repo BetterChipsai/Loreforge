@@ -37,17 +37,17 @@ Update: in-app
   edit it and **Reveal** it, and it appears right after the highlighted text, visible to that player
   only. The model reads the highlighted text, your note and what that player can already see,
   nothing else from your notes. The player must already see the page (ADR-156).
-- Install Sourcebooks with one click. With `LOREFORGE_FEATURES=rag` and the module manager running
-  (`docker compose --profile modules up -d --build`), a DM chooses **Install Sourcebooks** under
+- Install Sourcebooks with one click. With the module manager running (it starts with
+  `docker compose up -d`, see Changed below), a DM chooses **Install Sourcebooks** under
   Game master → Modules: it checks the free space and the GPU, then builds the service, downloads its
   models and starts it, showing each step, and switches the module on when it is done. A failed step
   says why, with what Docker printed. **Uninstall** removes it again and deletes your books or the
   models only if you tick them. Loreforge makes the service's token itself, so `RAG_URL` and
   `RAG_TOKEN` are no longer needed; a setup made by hand keeps working and is taken over as it is.
-  After updating, run `docker compose up -d` once so Loreforge joins the manager's network
+  After updating, run `docker compose up -d --build` once so Loreforge joins the manager's network
   (ADR-153).
-- A module manager installs and removes Sourcebooks for you (ADR-152). Start it with
-  `docker compose --profile modules up -d --build`; besides the buttons above, it runs from a
+- A module manager installs and removes Sourcebooks for you (ADR-152). It starts
+  with `docker compose up -d --build`; besides the buttons above, it runs from a
   terminal too: `docker compose exec module-manager loreforge-modman install sourcebooks` builds the
   service, downloads its models and starts it, with progress, and `uninstall sourcebooks` removes it
   again, keeping your library unless you ask. An existing install is taken over as it is. It is the
@@ -101,12 +101,12 @@ Update: in-app
   library stays as it is.
 - The Assistant is a module with a card under Game master → Modules (ADR-155). A DM switches it on
   and off for everyone; off, its link is gone and no chat reaches any model. Two ways power it. With
-  the Sourcebooks image and the module manager running, **Install the model server** checks the disk
+  the module manager running, **Install the model server** checks the disk
   and the GPU, starts the one Ollama that Sourcebooks shares (an Ollama you already run for
   Sourcebooks is used as it is, with its models), downloads the Assistant's model only if it is
   missing, and connects Loreforge to it, with no setting to type. **Uninstall** keeps the model
   server while Sourcebooks still uses it. A host that sets `OLLAMA_URL` by hand keeps that server and
-  gets no install buttons. The other way is the Claude API, in either image: off by default, with
+  gets no install buttons. The other way is the Claude API: off by default, with
   your own API key, which is stored in a file on the server (never shown again, not in backups) and
   is tested with **Test key**. Turning it on sends the Assistant's chats and DM suggestions, with the
   wiki text each person may see, to Anthropic, so it asks for a confirmation with a checkbox, and
@@ -116,7 +116,7 @@ Update: in-app
   **Upgrading an install that already has Sourcebooks.** An in-app update changes Loreforge only, not
   your compose file or the module manager. To use the one-click Assistant, run `git pull` and then
   this command once, in the folder with your compose file:
-  `docker compose --profile rag --profile modules up -d --build --no-deps module-manager rag-ollama loreforge`
+  `docker compose --profile rag up -d --build --no-deps module-manager rag-ollama loreforge`
   (with `-f docker-compose.yml -f modules/dnd-rag/compose.gpu.yml` in front if you use the GPU file;
   the Assistant's card prints both forms). It rebuilds the module manager, recreates the Sourcebooks
   model server once on a newer Ollama (0.8.0 or later, which the Assistant needs; its models and
@@ -127,6 +127,17 @@ Update: in-app
   Assistant's card.
 
 ### Changed
+- Modules install with one click on every install, with nothing in `.env` (ADR-158). `docker compose
+  up -d` now also starts the module manager, which builds from your checkout (a few minutes the first
+  time, from cache after), and `docker-compose.yml` runs the `-rag` image by default: it holds the
+  Sourcebooks code, which stays off (its API answers 404) until a DM installs it. The Assistant's
+  model server can be installed in the image without Sourcebooks too. Opt out with
+  `LOREFORGE_FEATURES=` (empty, the image without Sourcebooks) or `MODULE_MANAGER_SCALE=0` (no
+  manager; use 0 or 1 only). The `LOREFORGE_FEATURES=rag`, `COMPOSE_PROFILES=modules` and
+  `--profile modules` lines are no longer needed; they do no harm. To use the one-click installs,
+  run `git pull` and `docker compose up -d --build` once. Hand setups (`OLLAMA_URL`, `RAG_URL` and
+  `RAG_TOKEN` with `--profile rag`) work as before. The command that moves an existing Sourcebooks
+  model server onto the new Ollama loses `--profile modules` (see Added above).
 - A step in the Assistant's chat can carry a stored Sourcebooks card, so chats made after this
   update hold library text and their backups do too (deleting the conversation deletes it).
 - The chat status says whether the cloud model answers (`cloud`) and whether rulebook text is kept
