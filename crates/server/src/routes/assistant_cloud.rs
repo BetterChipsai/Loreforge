@@ -63,6 +63,22 @@ fn revoke_running(state: &AppState) {
     }
 }
 
+/// Puts the key file back as it was (`None`: there was none), after a change to it could not be
+/// finished. Best effort: the log says when it fails.
+fn restore_file(state: &AppState, previous: Option<&CloudFile>) {
+    restore_in(&state.config.data_dir, previous);
+}
+
+fn restore_in(data_dir: &std::path::Path, previous: Option<&CloudFile>) {
+    let result = match previous {
+        Some(file) => cloud::write(data_dir, file),
+        None => cloud::remove(data_dir),
+    };
+    if result.is_err() {
+        tracing::error!("the cloud key file could not be put back after a failed change");
+    }
+}
+
 /// Saves the cloud model's key and settings, and switches it on or off (DM only). Every field is
 /// optional; what is left out stays as it is. The key is never returned, and saving one does not
 /// switch the cloud on. Switching on, ticking the rulebook option and replacing the key while the
@@ -170,34 +186,42 @@ pub async fn set_assistant_cloud(
         written = Some(file);
     }
     // 5. The row (the cloud's own, never the Assistant's), and the end of what must not go on.
-    if let Some(on) = request.enabled {
-        modules::set_state(
+    if let Some(on) = request.enabled
+        && let Err(err) = modules::set_state(
             &mut tx,
             module::CLOUD_KEY,
             if on { "installed" } else { "not_installed" },
             now,
         )
-        .await?;
+        .await
+    {
+        if written.is_some() {
+            restore_file(&state, existing.as_ref());
+        }
+        module::refresh(&state).await;
+        return Err(err.into());
     }
     let key_changed = request.key.as_ref().is_some_and(|new| {
         existing
             .as_ref()
             .is_none_or(|file| file.key.expose() != new.as_str())
     });
-    if (disabling && row_on) || key_changed {
+    // Narrowing ends running answers too: a turn keeps the provider and limits it started with,
+    // so it would otherwise go on sending what was just switched off or past a lowered ceiling.
+    let unticks_sourcebooks = request.include_sourcebooks == Some(false)
+        && existing.as_ref().is_some_and(|file| file.include_sourcebooks);
+    let lowers_ceiling = request
+        .daily_token_ceiling
+        .zip(existing.as_ref().map(|file| file.daily_token_ceiling))
+        .is_some_and(|(new, old)| new < old);
+    if (disabling && row_on) || key_changed || unticks_sourcebooks || lowers_ceiling {
         revoke_running(&state);
     }
     if let Err(err) = tx.commit().await {
         // The old answers are over; the chat is rebuilt from what the rows say, and the file is
         // put back as it was.
-        match &existing {
-            Some(file) if written.is_some() => {
-                let _ = cloud::write(&state.config.data_dir, file);
-            }
-            None if written.is_some() => {
-                let _ = cloud::remove(&state.config.data_dir);
-            }
-            _ => {}
+        if written.is_some() {
+            restore_file(&state, existing.as_ref());
         }
         module::refresh(&state).await;
         return Err(err.into());
@@ -232,11 +256,21 @@ pub async fn delete_assistant_cloud_key(
 ) -> Result<Reply<AssistantModuleView>, ApiError> {
     let grant = authorize_admin(&auth.viewer()).map_err(forbidden)?;
     let mut tx = begin_dm_write(&state, &auth).await?;
-    // The file first: with no key a row that says on is off (the card says the key is missing).
+    // The file first, so a crash after the commit never leaves the key on disk: with no key a row
+    // that says on is off (the card says the key is missing). The old file is kept in memory and
+    // put back if the row or the commit then fails.
+    let previous = stored(&state)?;
     cloud::remove(&state.config.data_dir).map_err(ApiError::internal)?;
-    modules::set_state(&mut tx, module::CLOUD_KEY, "not_installed", state.clock.now_ms()).await?;
+    if let Err(err) =
+        modules::set_state(&mut tx, module::CLOUD_KEY, "not_installed", state.clock.now_ms()).await
+    {
+        restore_file(&state, previous.as_ref());
+        module::refresh(&state).await;
+        return Err(err.into());
+    }
     revoke_running(&state);
     if let Err(err) = tx.commit().await {
+        restore_file(&state, previous.as_ref());
         module::refresh(&state).await;
         return Err(err.into());
     }
@@ -279,4 +313,39 @@ pub async fn test_assistant_cloud(
             max_input_tokens: result.max_input_tokens,
         },
     )))
+}
+
+#[cfg(test)]
+mod tests {
+    #![allow(clippy::unwrap_used)]
+
+    use super::*;
+
+    fn file(model: &str) -> CloudFile {
+        CloudFile {
+            key: CloudKey::new("sk-ant-0123456789abcdefghij"),
+            hint: "ghij".to_owned(),
+            model: model.to_owned(),
+            include_sourcebooks: false,
+            daily_token_ceiling: 100_000,
+            acknowledged_at: 1,
+        }
+    }
+
+    #[test]
+    fn a_failed_change_puts_the_old_file_back_or_removes_the_new_one() {
+        let dir = tempfile::tempdir().unwrap();
+        let old = file("claude-opus-5-5");
+        // A new file was written over an old one: the old one returns.
+        cloud::write(dir.path(), &file("claude-haiku-5-5")).unwrap();
+        restore_in(dir.path(), Some(&old));
+        assert_eq!(cloud::read(dir.path()).unwrap(), Some(old.clone()));
+        // The old file was removed (a delete that failed to commit): it returns.
+        cloud::remove(dir.path()).unwrap();
+        restore_in(dir.path(), Some(&old));
+        assert_eq!(cloud::read(dir.path()).unwrap(), Some(old));
+        // There was none before: the new one goes.
+        restore_in(dir.path(), None);
+        assert_eq!(cloud::read(dir.path()).unwrap(), None);
+    }
 }

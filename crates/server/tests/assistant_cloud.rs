@@ -287,6 +287,16 @@ async fn a_key_over_plain_http_is_refused_unless_the_host_is_loopback() {
         "assistant_key_missing",
     )
     .await;
+    // On the loopback host http is fine.
+    for url in ["http://127.0.0.1:8080", "http://localhost:8080"] {
+        let local = World::with_public_url(url).await;
+        assert_eq!(
+            put(&local, json!({"key": SENTINEL_KEY})).await.status(),
+            StatusCode::OK,
+            "{url}"
+        );
+        assert!(key_file(&local).exists(), "{url}");
+    }
     // Over https it is fine.
     let secure = World::with_public_url("https://wiki.example.org").await;
     assert_eq!(
@@ -800,6 +810,51 @@ async fn a_widening_call_with_an_injected_instruction_still_waits_for_a_card() {
     assert_eq!(seen_by_player, StatusCode::NOT_FOUND, "nothing was published");
 }
 
+/// Starts a cloud answer that stops after its first words, and returns its reader.
+async fn running_answer(world: &World, fake: &FakeClaude) -> EventReader {
+    let mut pieces = vec![start(10, 0, 0)];
+    pieces.extend(text_block(0, &["Begin"]));
+    pieces.push(Piece::Hang);
+    fake.script(vec![Reply::Stream(pieces)]);
+    let conversation = world.app.new_conversation(&world.dm, None).await;
+    let mut reader = EventReader::new(
+        world
+            .app
+            .send_chat(&world.dm, None, conversation, "Tell me")
+            .await,
+    );
+    while !reader.next().await.unwrap().is("delta") {}
+    reader
+}
+
+#[tokio::test]
+async fn narrowing_the_settings_ends_running_answers_and_widening_does_not() {
+    // Unticking "send Sourcebooks text" ends a running answer.
+    let (world, fake) = world_with_fake().await;
+    all_on(&world).await;
+    ok(&world, json!({"includeSourcebooks": true, "acknowledge": true})).await;
+    let reader = running_answer(&world, &fake).await;
+    ok(&world, json!({"includeSourcebooks": false})).await;
+    assert_eq!(names(&reader.rest().await).last(), Some(&"error"));
+
+    // So does lowering the ceiling.
+    let (world, fake) = world_with_fake().await;
+    all_on(&world).await;
+    let reader = running_answer(&world, &fake).await;
+    ok(&world, json!({"dailyTokenCeiling": 1_000_000})).await;
+    assert_eq!(names(&reader.rest().await).last(), Some(&"error"));
+
+    // Raising it, ticking the option and changing the model do not.
+    let (world, fake) = world_with_fake().await;
+    all_on(&world).await;
+    let mut reader = running_answer(&world, &fake).await;
+    ok(&world, json!({"dailyTokenCeiling": 3_000_000})).await;
+    ok(&world, json!({"includeSourcebooks": true, "acknowledge": true})).await;
+    ok(&world, json!({"model": "claude-sonnet-5-5"})).await;
+    let quiet = tokio::time::timeout(std::time::Duration::from_millis(400), reader.next()).await;
+    assert!(quiet.is_err(), "the answer is still running: {quiet:?}");
+}
+
 #[tokio::test]
 async fn the_per_account_daily_cap_answers_429_before_anything_is_sent() {
     let (world, fake) = world_with_fake().await;
@@ -844,8 +899,9 @@ async fn the_players_share_of_the_ceiling_leaves_dm_chat_working() {
     assert_eq!(names(&first).last(), Some(&"done"));
     let second = world.app.say(&world.a, None, player, "Again").await;
     assert_eq!(names(&second).last(), Some(&"error"), "the players' half is gone");
-    // The DM's own chat is not held back by it: the ceiling itself still has room only if it
-    // was not used, so this one starts with a fresh estimate against what is left.
+    // The DM's own chat is not held back by the players' half: it has its own share, so a turn
+    // starts and finishes. A refusal would arrive as an `error` event in a 200 stream, so the
+    // events are read, not the status.
     fake.fallback(answer("DM answer."));
     let tokens = world
         .app
@@ -854,9 +910,12 @@ async fn the_players_share_of_the_ceiling_leaves_dm_chat_working() {
         .spend()
         .tokens_today(world.app.state.clock.now_ms());
     assert!(tokens >= 30_000);
+    let sent = fake.messages().len();
     let conversation = world.app.new_conversation(&world.dm, None).await;
-    let response = world.app.send_chat(&world.dm, None, conversation, "Hi").await;
-    assert_eq!(response.status(), StatusCode::OK);
+    let events = world.app.say(&world.dm, None, conversation, "Hi").await;
+    assert_eq!(names(&events).last(), Some(&"done"), "{:?}", names(&events));
+    assert_eq!(common::chat::answer(&events), "DM answer.");
+    assert_eq!(fake.messages().len(), sent + 1, "the DM's turn reached the model");
 }
 
 // ---- Sourcebooks results and the cloud (rag build) ---------------------------------------------
