@@ -15,6 +15,7 @@ use axum::routing::get;
 use common::chat::{EventReader, collect, names};
 use common::{Actor, World, assert_error, body_json};
 use loreforge_server::chat::fake::{Beat, ScriptedModel};
+use loreforge_server::chat::provider::ModelMessage;
 use loreforge_server::chat::{Active, ActiveSource, CLOUD_NUM_CTX, ChatLimits};
 use serde_json::{Value, json};
 use tokio::net::TcpListener;
@@ -209,8 +210,22 @@ async fn the_view_reports_what_the_model_server_says() {
     assert_eq!(local["toolsSupported"], true);
     assert_eq!(local["modelReady"], true);
 
-    // A model named without a tag is its `latest`.
+    // Another model is not the configured one.
     *ollama.fake.models.lock().unwrap() = vec!["other:7b"];
+    assert_eq!(view(&world).await["local"]["modelReady"], false);
+}
+
+#[tokio::test]
+async fn a_model_named_without_a_tag_is_its_latest() {
+    let ollama = Ollama::start("0.9.1", &["qwen2.5:latest"]).await;
+    let world = World::with_env(&[("OLLAMA_URL", &ollama.url), ("ASSISTANT_MODEL", "qwen2.5")]).await;
+    *ollama.fake.version.lock().unwrap() = "0.9.1";
+    *ollama.fake.models.lock().unwrap() = vec!["qwen2.5:latest"];
+    let local = view(&world).await["local"].clone();
+    assert_eq!(local["model"], "qwen2.5");
+    assert_eq!(local["modelReady"], true);
+    // Another tag of the same name is a different model.
+    *ollama.fake.models.lock().unwrap() = vec!["qwen2.5:7b"];
     assert_eq!(view(&world).await["local"]["modelReady"], false);
 }
 
@@ -340,7 +355,21 @@ async fn a_queued_turn_runs_on_the_model_that_is_there_when_it_gets_its_slot() {
     let held = release.clone();
     let cloud = Arc::new(ScriptedModel::new(move |request, _| {
         if request.messages.iter().any(|m| format!("{m:?}").contains("hold")) {
-            vec![Beat::text("cloud"), Beat::Wait(held.clone())]
+            // The first round waits and then calls a tool, so the turn needs a second round
+            // after the model was swapped.
+            if request
+                .messages
+                .iter()
+                .any(|m| matches!(m, ModelMessage::Tool { .. }))
+            {
+                vec![Beat::text("cloud finished")]
+            } else {
+                vec![
+                    Beat::text("cloud"),
+                    Beat::Wait(held.clone()),
+                    Beat::call("list_universes", json!({})),
+                ]
+            }
         } else {
             vec![Beat::text("cloud answer")]
         }
@@ -371,9 +400,18 @@ async fn a_queued_turn_runs_on_the_model_that_is_there_when_it_gets_its_slot() {
         "the player's message reached the cloud model"
     );
     assert_eq!(local.requests().len(), 1);
-    // The turn that was running finished on the model it started with.
+    // The turn that was running finished on the model it started with, second round included.
     let finished = running.rest().await;
-    assert_eq!(names(&finished).last(), Some(&"done"));
+    assert_eq!(names(&finished).last(), Some(&"done"), "{finished:?}");
+    assert!(
+        common::chat::answer(&finished).contains("cloud finished"),
+        "{finished:?}"
+    );
+    assert_eq!(
+        cloud.requests().len(),
+        2,
+        "the running turn's second round went elsewhere"
+    );
     assert_eq!(
         local.requests().len(),
         1,
@@ -395,7 +433,7 @@ async fn the_queue_wait_is_one_deadline_across_a_change_of_model() {
     }));
     install_scripted(&world, first_model, ActiveSource::Cloud, 1);
     world.app.state.chat.set_limits(ChatLimits {
-        queue_wait: Duration::from_millis(700),
+        queue_wait: Duration::from_millis(1500),
         ..world.app.state.chat.limits()
     });
     let first = world.app.new_conversation(&world.dm, None).await;
@@ -406,7 +444,7 @@ async fn the_queue_wait_is_one_deadline_across_a_change_of_model() {
     let waiting = tokio::spawn(collect(
         world.app.send_chat(&world.a, None, second, "hello").await,
     ));
-    tokio::time::sleep(Duration::from_millis(100)).await;
+    tokio::time::sleep(Duration::from_millis(1000)).await;
     // A new model whose only slot is taken by someone else for good.
     let other = Arc::new(ScriptedModel::new(|_, _| vec![Beat::text("other")]));
     install_scripted(&world, other, ActiveSource::LocalEnv, 0);
@@ -414,8 +452,15 @@ async fn the_queue_wait_is_one_deadline_across_a_change_of_model() {
     release.notify_one();
     let events = waiting.await.unwrap();
     assert_eq!(events.last().unwrap().data["error"]["code"], "busy", "{events:?}");
+    // One deadline of 1.5 s from the start. A wait that began again at the swap (after 1 s)
+    // would end at about 2.5 s.
     assert!(
-        started.elapsed() < Duration::from_millis(1800),
+        started.elapsed() >= Duration::from_millis(1400),
+        "the wait ended early: {:?}",
+        started.elapsed()
+    );
+    assert!(
+        started.elapsed() < Duration::from_millis(2000),
         "the wait started again instead of keeping its deadline: {:?}",
         started.elapsed()
     );
@@ -440,7 +485,7 @@ async fn an_account_may_start_a_hundred_cloud_turns_a_day() {
         .app
         .send_chat(&world.a, None, conversation, "one more")
         .await;
-    assert_error(response, StatusCode::TOO_MANY_REQUESTS, "rate_limited").await;
+    assert_error(response, StatusCode::TOO_MANY_REQUESTS, "chat_cloud_daily_limit").await;
     // Someone else, and the local model, are not held back.
     let other = world.app.new_conversation(&world.b, None).await;
     assert_eq!(
