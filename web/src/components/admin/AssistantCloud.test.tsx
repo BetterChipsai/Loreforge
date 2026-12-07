@@ -202,6 +202,25 @@ describe('the cloud model on the Assistant card', () => {
     expect(document.body.innerHTML).not.toContain('SENTINEL')
   })
 
+  it('closes the consent dialog when a key replacement fails, and never sends an empty key', async () => {
+    const user = userEvent.setup()
+    GET.mockResolvedValue(ok(withKey({ provider: 'cloud', cloud: { enabled: true, state: 'on' } })))
+    PUT.mockResolvedValue(fail(422, 'assistant_key_invalid'))
+    renderCard()
+    const section = await cloudSection()
+    await user.click(within(section).getByRole('button', { name: 'Replace key' }))
+    await user.type(within(section).getByLabelText('API key'), SENTINEL_KEY)
+    await user.click(within(section).getByRole('button', { name: 'Save key' }))
+    const dialog = await screen.findByRole('dialog', { name: 'Replace the key while the cloud model is on?' })
+    await user.click(within(dialog).getByRole('checkbox'))
+    await user.click(within(dialog).getByRole('button', { name: 'Replace the key' }))
+    await waitFor(() => expect(screen.queryByRole('dialog')).not.toBeInTheDocument())
+    expect(within(section).getByRole('alert')).toBeInTheDocument()
+    expect(PUT).toHaveBeenCalledTimes(1)
+    expect(PUT).toHaveBeenCalledWith(CLOUD, { body: { key: SENTINEL_KEY, acknowledge: true } })
+    expect(screen.queryByDisplayValue(SENTINEL_KEY)).not.toBeInTheDocument()
+  })
+
   it('needs its own consent to send rulebook text, and none to stop', async () => {
     const user = userEvent.setup()
     GET.mockResolvedValue(ok(withKey()))

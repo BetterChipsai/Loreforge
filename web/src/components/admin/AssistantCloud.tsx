@@ -62,9 +62,11 @@ export function AssistantCloud({ module }: { module: AssistantModule }) {
         setConsent(null)
         after?.()
       },
-      // The key never stays in the form, whether the save worked or not.
+      // The key never stays in the form, whether the save worked or not, so a key's consent
+      // dialog closes too (the error shows on the form): a second confirm would send no key.
       onSettled: () => {
         if (changes.key !== undefined) {
+          setConsent(null)
           setKeyInput('')
           setReplacing(false)
         }
