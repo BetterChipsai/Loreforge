@@ -67,6 +67,9 @@ const CANARY_COVERED_OPERATIONS: &[&str] = &[
 const RAG_OPERATIONS: &[&str] = &[
     "getRagModule",
     "getRagInstallCheck",
+    // The Assistant's model server (ADR-155): the same module manager views, DM only.
+    "getAssistantInstaller",
+    "getAssistantInstallCheck",
     "getRagStatus",
     "lookupRag",
     "getRagEntity",
