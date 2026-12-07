@@ -48,6 +48,7 @@ macro_rules! rag_views {
 
 rag_views!(
     RagModuleView,
+    RagInstallerView,
     RagPreflightView,
     RagStatusView,
     RagLookupView,
@@ -99,6 +100,32 @@ pub struct RagInstallerView {
     /// The install or uninstall running now, or the last one since the manager started.
     #[serde(skip_serializing_if = "Option::is_none")]
     pub job: Option<RagInstallJobView>,
+    /// The shared parts the module needs, such as the language model server, and who else uses
+    /// them. Empty when the manager says nothing of them.
+    #[serde(skip_serializing_if = "Vec::is_empty")]
+    pub components: Vec<RagComponentView>,
+}
+
+/// A part several modules share, as Docker shows it: the language model server.
+#[derive(Debug, Clone, PartialEq, Eq, Serialize)]
+#[cfg_attr(feature = "openapi", derive(utoipa::ToSchema))]
+#[serde(rename_all = "camelCase")]
+pub struct RagComponentView {
+    pub key: String,
+    /// Its container exists.
+    pub present: bool,
+    pub running: bool,
+    /// The image it was created from.
+    #[serde(skip_serializing_if = "Option::is_none")]
+    pub image: Option<String>,
+    /// Its image is older than the Assistant accepts (0.8.0).
+    pub outdated: bool,
+    /// It was created with a GPU.
+    pub gpu: bool,
+    /// It is reachable by the alias `ollama` on the Assistant's network.
+    pub on_gateway: bool,
+    /// The other installed modules that need it.
+    pub used_by: Vec<String>,
 }
 
 impl RagInstallerView {
@@ -110,6 +137,7 @@ impl RagInstallerView {
             library: None,
             models: None,
             job: None,
+            components: Vec::new(),
         }
     }
 }
@@ -235,6 +263,8 @@ pub enum RagInstallNote {
     ImageKept,
     /// A folder on the host, which is never deleted.
     HostFolderKept,
+    /// An existing model server whose version couldn't be read from its tag.
+    ImageUnverified,
     Other,
 }
 
@@ -262,6 +292,10 @@ pub enum RagInstallError {
     DockerUnavailable,
     /// The manager can't tell its Compose project (`MODMAN_PROJECT`).
     ProjectUnknown,
+    /// The model server that is there is older than the Assistant needs (0.8.0).
+    OllamaOutdated,
+    /// The model server that is there isn't on the Assistant's network under the alias `ollama`.
+    OllamaNetwork,
     Other,
 }
 
@@ -283,6 +317,9 @@ pub struct RagPreflightView {
     pub enough_space: bool,
     /// What the install would take over as it is instead of fetching again.
     pub existing: RagExistingView,
+    /// The shared parts the module needs, and who else uses them.
+    #[serde(skip_serializing_if = "Vec::is_empty")]
+    pub components: Vec<RagComponentView>,
 }
 
 #[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize)]

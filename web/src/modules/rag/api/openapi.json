@@ -1415,6 +1415,378 @@
         ]
       }
     },
+    "/api/v1/admin/modules/assistant/install": {
+      "post": {
+        "tags": [
+          "rag"
+        ],
+        "summary": "Installs the Assistant's model server with the module manager (DM only): starts the shared\nmodel server if it isn't running, and downloads the language model unless it is there. The\nAssistant is off until the install has succeeded; then it is on. The answer comes at once; the\nprogress is in `job`.",
+        "operationId": "installAssistant",
+        "parameters": [
+          {
+            "name": "X-View-As",
+            "in": "header",
+            "description": "DMs only: the id of an active player to view the wiki as. Requests become read-only, except for the DM's own assistant chat (conversations, messages, stop and delete).",
+            "required": false,
+            "schema": {
+              "type": "string",
+              "format": "uuid"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "description": "The install has started.",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/RagInstallerView"
+                }
+              }
+            }
+          },
+          "400": {
+            "description": "`X-View-As` was sent by someone who isn't a DM, or doesn't name an active player.",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorEnvelope"
+                }
+              }
+            }
+          },
+          "401": {
+            "description": "Not signed in.",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorEnvelope"
+                }
+              }
+            }
+          },
+          "403": {
+            "description": "Only DMs set up the Assistant. Also: The request did not come from this site (its Origin doesn't match PUBLIC_URL), or a DM viewing as a player tried to change something (view-as is read-only).",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorEnvelope"
+                }
+              }
+            }
+          },
+          "409": {
+            "description": "An install or uninstall is running (`busy`).",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorEnvelope"
+                }
+              }
+            }
+          },
+          "503": {
+            "description": "This server has no module manager, or it doesn't answer.",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorEnvelope"
+                }
+              }
+            }
+          }
+        },
+        "security": [
+          {
+            "session": []
+          }
+        ]
+      }
+    },
+    "/api/v1/admin/modules/assistant/install-check": {
+      "get": {
+        "tags": [
+          "rag"
+        ],
+        "summary": "What an install of the Assistant's model server needs, and what it would take over as it is: a\nmodel server that runs already, with its version, network and GPU (DM only).",
+        "operationId": "getAssistantInstallCheck",
+        "parameters": [
+          {
+            "name": "X-View-As",
+            "in": "header",
+            "description": "DMs only: the id of an active player to view the wiki as. Requests become read-only, except for the DM's own assistant chat (conversations, messages, stop and delete).",
+            "required": false,
+            "schema": {
+              "type": "string",
+              "format": "uuid"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "description": "Docker, the GPU, the space, and what is there already.",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/RagPreflightView"
+                }
+              }
+            }
+          },
+          "400": {
+            "description": "`X-View-As` was sent by someone who isn't a DM, or doesn't name an active player.",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorEnvelope"
+                }
+              }
+            }
+          },
+          "401": {
+            "description": "Not signed in.",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorEnvelope"
+                }
+              }
+            }
+          },
+          "403": {
+            "description": "Only DMs set up the Assistant.",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorEnvelope"
+                }
+              }
+            }
+          },
+          "503": {
+            "description": "This server has no module manager, or it doesn't answer.",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorEnvelope"
+                }
+              }
+            }
+          }
+        },
+        "security": [
+          {
+            "session": []
+          }
+        ]
+      }
+    },
+    "/api/v1/admin/modules/assistant/installer": {
+      "get": {
+        "tags": [
+          "rag"
+        ],
+        "summary": "What the module manager shows of the Assistant's model server, with its row settled if its job\nhas ended (DM only). `reachable` is false while the manager doesn't answer.",
+        "operationId": "getAssistantInstaller",
+        "parameters": [
+          {
+            "name": "X-View-As",
+            "in": "header",
+            "description": "DMs only: the id of an active player to view the wiki as. Requests become read-only, except for the DM's own assistant chat (conversations, messages, stop and delete).",
+            "required": false,
+            "schema": {
+              "type": "string",
+              "format": "uuid"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "description": "The install, its job and the shared model server.",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/RagInstallerView"
+                }
+              }
+            }
+          },
+          "400": {
+            "description": "`X-View-As` was sent by someone who isn't a DM, or doesn't name an active player.",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorEnvelope"
+                }
+              }
+            }
+          },
+          "401": {
+            "description": "Not signed in.",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorEnvelope"
+                }
+              }
+            }
+          },
+          "403": {
+            "description": "Only DMs set up the Assistant.",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorEnvelope"
+                }
+              }
+            }
+          },
+          "503": {
+            "description": "This server has no module manager.",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorEnvelope"
+                }
+              }
+            }
+          }
+        },
+        "security": [
+          {
+            "session": []
+          }
+        ]
+      }
+    },
+    "/api/v1/admin/modules/assistant/uninstall": {
+      "post": {
+        "tags": [
+          "rag"
+        ],
+        "summary": "Uninstalls the Assistant's model server with the module manager (DM only): removes its marker,\nand the shared model server too unless Sourcebooks still needs it. The downloaded models stay\nunless asked for. The Assistant is off from now on unless the cloud model is on, which keeps\nit going. The answer comes at once; the progress is in `job`.",
+        "operationId": "uninstallAssistant",
+        "parameters": [
+          {
+            "name": "X-View-As",
+            "in": "header",
+            "description": "DMs only: the id of an active player to view the wiki as. Requests become read-only, except for the DM's own assistant chat (conversations, messages, stop and delete).",
+            "required": false,
+            "schema": {
+              "type": "string",
+              "format": "uuid"
+            }
+          }
+        ],
+        "requestBody": {
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/UninstallAssistantRequest"
+              }
+            }
+          },
+          "required": true
+        },
+        "responses": {
+          "200": {
+            "description": "The uninstall has started.",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/RagInstallerView"
+                }
+              }
+            }
+          },
+          "400": {
+            "description": "The request body is not valid JSON. Also: `X-View-As` was sent by someone who isn't a DM, or doesn't name an active player.",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorEnvelope"
+                }
+              }
+            }
+          },
+          "401": {
+            "description": "Not signed in.",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorEnvelope"
+                }
+              }
+            }
+          },
+          "403": {
+            "description": "Only DMs set up the Assistant. Also: The request did not come from this site (its Origin doesn't match PUBLIC_URL), or a DM viewing as a player tried to change something (view-as is read-only).",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorEnvelope"
+                }
+              }
+            }
+          },
+          "409": {
+            "description": "An install or uninstall is running (`busy`).",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorEnvelope"
+                }
+              }
+            }
+          },
+          "413": {
+            "description": "The request body is too large.",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorEnvelope"
+                }
+              }
+            }
+          },
+          "415": {
+            "description": "The request body is not JSON.",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorEnvelope"
+                }
+              }
+            }
+          },
+          "422": {
+            "description": "A field is missing, has the wrong type, or is invalid.",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorEnvelope"
+                }
+              }
+            }
+          },
+          "503": {
+            "description": "This server has no module manager, or it doesn't answer.",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorEnvelope"
+                }
+              }
+            }
+          }
+        },
+        "security": [
+          {
+            "session": []
+          }
+        ]
+      }
+    },
     "/api/v1/admin/modules/sourcebooks": {
       "get": {
         "tags": [
@@ -17049,6 +17421,57 @@
           }
         }
       },
+      "RagComponentView": {
+        "type": "object",
+        "description": "A part several modules share, as Docker shows it: the language model server.",
+        "required": [
+          "key",
+          "present",
+          "running",
+          "outdated",
+          "gpu",
+          "onGateway",
+          "usedBy"
+        ],
+        "properties": {
+          "key": {
+            "type": "string"
+          },
+          "present": {
+            "type": "boolean",
+            "description": "Its container exists."
+          },
+          "running": {
+            "type": "boolean"
+          },
+          "image": {
+            "type": [
+              "string",
+              "null"
+            ],
+            "description": "The image it was created from."
+          },
+          "outdated": {
+            "type": "boolean",
+            "description": "Its image is older than the Assistant accepts (0.8.0)."
+          },
+          "gpu": {
+            "type": "boolean",
+            "description": "It was created with a GPU."
+          },
+          "onGateway": {
+            "type": "boolean",
+            "description": "It is reachable by the alias `ollama` on the Assistant's network."
+          },
+          "usedBy": {
+            "type": "array",
+            "items": {
+              "type": "string"
+            },
+            "description": "The other installed modules that need it."
+          }
+        }
+      },
       "RagEntitySummary": {
         "type": "object",
         "description": "One entity of the library: a creature, spell, item, table, ….",
@@ -17195,6 +17618,8 @@
           "insufficientDisk",
           "dockerUnavailable",
           "projectUnknown",
+          "ollamaOutdated",
+          "ollamaNetwork",
           "other"
         ]
       },
@@ -17282,6 +17707,7 @@
           "shared",
           "imageKept",
           "hostFolderKept",
+          "imageUnverified",
           "other"
         ]
       },
@@ -17412,6 +17838,13 @@
                 "description": "The install or uninstall running now, or the last one since the manager started."
               }
             ]
+          },
+          "components": {
+            "type": "array",
+            "items": {
+              "$ref": "#/components/schemas/RagComponentView"
+            },
+            "description": "The shared parts the module needs, such as the language model server, and who else uses\nthem. Empty when the manager says nothing of them."
           }
         }
       },
@@ -17667,6 +18100,13 @@
           "existing": {
             "$ref": "#/components/schemas/RagExistingView",
             "description": "What the install would take over as it is instead of fetching again."
+          },
+          "components": {
+            "type": "array",
+            "items": {
+              "$ref": "#/components/schemas/RagComponentView"
+            },
+            "description": "The shared parts the module needs, and who else uses them."
           }
         }
       },
@@ -19913,6 +20353,19 @@
             "description": "The nearest visible ancestor; absent at the root."
           }
         }
+      },
+      "UninstallAssistantRequest": {
+        "type": "object",
+        "required": [
+          "deleteModels"
+        ],
+        "properties": {
+          "deleteModels": {
+            "type": "boolean",
+            "description": "Also delete the downloaded models, the Assistant's language model included, unless\nSourcebooks still uses them."
+          }
+        },
+        "additionalProperties": false
       },
       "UninstallRagModuleRequest": {
         "type": "object",

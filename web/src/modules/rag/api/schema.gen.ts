@@ -251,6 +251,90 @@ export interface paths {
         patch?: never;
         trace?: never;
     };
+    "/api/v1/admin/modules/assistant/install": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get?: never;
+        put?: never;
+        /**
+         * Installs the Assistant's model server with the module manager (DM only): starts the shared
+         *     model server if it isn't running, and downloads the language model unless it is there. The
+         *     Assistant is off until the install has succeeded; then it is on. The answer comes at once; the
+         *     progress is in `job`.
+         */
+        post: operations["installAssistant"];
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/api/v1/admin/modules/assistant/install-check": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        /**
+         * What an install of the Assistant's model server needs, and what it would take over as it is: a
+         *     model server that runs already, with its version, network and GPU (DM only).
+         */
+        get: operations["getAssistantInstallCheck"];
+        put?: never;
+        post?: never;
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/api/v1/admin/modules/assistant/installer": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        /**
+         * What the module manager shows of the Assistant's model server, with its row settled if its job
+         *     has ended (DM only). `reachable` is false while the manager doesn't answer.
+         */
+        get: operations["getAssistantInstaller"];
+        put?: never;
+        post?: never;
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/api/v1/admin/modules/assistant/uninstall": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get?: never;
+        put?: never;
+        /**
+         * Uninstalls the Assistant's model server with the module manager (DM only): removes its marker,
+         *     and the shared model server too unless Sourcebooks still needs it. The downloaded models stay
+         *     unless asked for. The Assistant is off from now on unless the cloud model is on, which keeps
+         *     it going. The answer comes at once; the progress is in `job`.
+         */
+        post: operations["uninstallAssistant"];
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
     "/api/v1/admin/modules/sourcebooks": {
         parameters: {
             query?: never;
@@ -3404,6 +3488,23 @@ export interface components {
             score: number;
             stage: string;
         };
+        /** @description A part several modules share, as Docker shows it: the language model server. */
+        RagComponentView: {
+            key: string;
+            /** @description Its container exists. */
+            present: boolean;
+            running: boolean;
+            /** @description The image it was created from. */
+            image?: string | null;
+            /** @description Its image is older than the Assistant accepts (0.8.0). */
+            outdated: boolean;
+            /** @description It was created with a GPU. */
+            gpu: boolean;
+            /** @description It is reachable by the alias `ollama` on the Assistant's network. */
+            onGateway: boolean;
+            /** @description The other installed modules that need it. */
+            usedBy: string[];
+        };
         /** @description One entity of the library: a creature, spell, item, table, …. */
         RagEntitySummary: {
             id: string;
@@ -3451,7 +3552,7 @@ export interface components {
         /** @enum {string} */
         RagInstallAction: "install" | "uninstall";
         /** @enum {string} */
-        RagInstallError: "buildFailed" | "pullFailed" | "modelsFailed" | "languageModelFailed" | "startFailed" | "removeFailed" | "insufficientDisk" | "dockerUnavailable" | "projectUnknown" | "other";
+        RagInstallError: "buildFailed" | "pullFailed" | "modelsFailed" | "languageModelFailed" | "startFailed" | "removeFailed" | "insufficientDisk" | "dockerUnavailable" | "projectUnknown" | "ollamaOutdated" | "ollamaNetwork" | "other";
         /** @description Why an install or uninstall failed, with the last lines Docker printed. */
         RagInstallErrorView: {
             code: components["schemas"]["RagInstallError"];
@@ -3472,7 +3573,7 @@ export interface components {
             error?: null | components["schemas"]["RagInstallErrorView"];
         };
         /** @enum {string} */
-        RagInstallNote: "notNeeded" | "kept" | "shared" | "imageKept" | "hostFolderKept" | "other";
+        RagInstallNote: "notNeeded" | "kept" | "shared" | "imageKept" | "hostFolderKept" | "imageUnverified" | "other";
         /**
          * @description The install as Docker shows it.
          * @enum {string}
@@ -3503,6 +3604,11 @@ export interface components {
             library?: null | components["schemas"]["RagStoredView"];
             models?: null | components["schemas"]["RagStoredView"];
             job?: null | components["schemas"]["RagInstallJobView"];
+            /**
+             * @description The shared parts the module needs, such as the language model server, and who else uses
+             *     them. Empty when the manager says nothing of them.
+             */
+            components?: components["schemas"]["RagComponentView"][];
         };
         /** @enum {string} */
         RagJobStatus: "queued" | "running" | "done" | "error" | "unknown";
@@ -3601,6 +3707,8 @@ export interface components {
             enoughSpace: boolean;
             /** @description What the install would take over as it is instead of fetching again. */
             existing: components["schemas"]["RagExistingView"];
+            /** @description The shared parts the module needs, and who else uses them. */
+            components?: components["schemas"]["RagComponentView"][];
         };
         /** @enum {string} */
         RagProvenance: "digital" | "ocrDerived" | "unknown";
@@ -4351,6 +4459,13 @@ export interface components {
              * @description The nearest visible ancestor; absent at the root.
              */
             parentId?: string | null;
+        };
+        UninstallAssistantRequest: {
+            /**
+             * @description Also delete the downloaded models, the Assistant's language model included, unless
+             *     Sourcebooks still uses them.
+             */
+            deleteModels: boolean;
         };
         UninstallRagModuleRequest: {
             /** @description Also delete the books and their index. A host folder (`RAG_PDF_DIR`) is never deleted. */
@@ -5743,6 +5858,291 @@ export interface operations {
             };
             /** @description No key is saved (`assistant_key_missing`). */
             409: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorEnvelope"];
+                };
+            };
+        };
+    };
+    installAssistant: {
+        parameters: {
+            query?: never;
+            header?: {
+                /** @description DMs only: the id of an active player to view the wiki as. Requests become read-only, except for the DM's own assistant chat (conversations, messages, stop and delete). */
+                "X-View-As"?: string;
+            };
+            path?: never;
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description The install has started. */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["RagInstallerView"];
+                };
+            };
+            /** @description `X-View-As` was sent by someone who isn't a DM, or doesn't name an active player. */
+            400: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorEnvelope"];
+                };
+            };
+            /** @description Not signed in. */
+            401: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorEnvelope"];
+                };
+            };
+            /** @description Only DMs set up the Assistant. Also: The request did not come from this site (its Origin doesn't match PUBLIC_URL), or a DM viewing as a player tried to change something (view-as is read-only). */
+            403: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorEnvelope"];
+                };
+            };
+            /** @description An install or uninstall is running (`busy`). */
+            409: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorEnvelope"];
+                };
+            };
+            /** @description This server has no module manager, or it doesn't answer. */
+            503: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorEnvelope"];
+                };
+            };
+        };
+    };
+    getAssistantInstallCheck: {
+        parameters: {
+            query?: never;
+            header?: {
+                /** @description DMs only: the id of an active player to view the wiki as. Requests become read-only, except for the DM's own assistant chat (conversations, messages, stop and delete). */
+                "X-View-As"?: string;
+            };
+            path?: never;
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description Docker, the GPU, the space, and what is there already. */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["RagPreflightView"];
+                };
+            };
+            /** @description `X-View-As` was sent by someone who isn't a DM, or doesn't name an active player. */
+            400: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorEnvelope"];
+                };
+            };
+            /** @description Not signed in. */
+            401: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorEnvelope"];
+                };
+            };
+            /** @description Only DMs set up the Assistant. */
+            403: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorEnvelope"];
+                };
+            };
+            /** @description This server has no module manager, or it doesn't answer. */
+            503: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorEnvelope"];
+                };
+            };
+        };
+    };
+    getAssistantInstaller: {
+        parameters: {
+            query?: never;
+            header?: {
+                /** @description DMs only: the id of an active player to view the wiki as. Requests become read-only, except for the DM's own assistant chat (conversations, messages, stop and delete). */
+                "X-View-As"?: string;
+            };
+            path?: never;
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description The install, its job and the shared model server. */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["RagInstallerView"];
+                };
+            };
+            /** @description `X-View-As` was sent by someone who isn't a DM, or doesn't name an active player. */
+            400: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorEnvelope"];
+                };
+            };
+            /** @description Not signed in. */
+            401: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorEnvelope"];
+                };
+            };
+            /** @description Only DMs set up the Assistant. */
+            403: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorEnvelope"];
+                };
+            };
+            /** @description This server has no module manager. */
+            503: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorEnvelope"];
+                };
+            };
+        };
+    };
+    uninstallAssistant: {
+        parameters: {
+            query?: never;
+            header?: {
+                /** @description DMs only: the id of an active player to view the wiki as. Requests become read-only, except for the DM's own assistant chat (conversations, messages, stop and delete). */
+                "X-View-As"?: string;
+            };
+            path?: never;
+            cookie?: never;
+        };
+        requestBody: {
+            content: {
+                "application/json": components["schemas"]["UninstallAssistantRequest"];
+            };
+        };
+        responses: {
+            /** @description The uninstall has started. */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["RagInstallerView"];
+                };
+            };
+            /** @description The request body is not valid JSON. Also: `X-View-As` was sent by someone who isn't a DM, or doesn't name an active player. */
+            400: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorEnvelope"];
+                };
+            };
+            /** @description Not signed in. */
+            401: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorEnvelope"];
+                };
+            };
+            /** @description Only DMs set up the Assistant. Also: The request did not come from this site (its Origin doesn't match PUBLIC_URL), or a DM viewing as a player tried to change something (view-as is read-only). */
+            403: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorEnvelope"];
+                };
+            };
+            /** @description An install or uninstall is running (`busy`). */
+            409: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorEnvelope"];
+                };
+            };
+            /** @description The request body is too large. */
+            413: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorEnvelope"];
+                };
+            };
+            /** @description The request body is not JSON. */
+            415: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorEnvelope"];
+                };
+            };
+            /** @description A field is missing, has the wrong type, or is invalid. */
+            422: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorEnvelope"];
+                };
+            };
+            /** @description This server has no module manager, or it doesn't answer. */
+            503: {
                 headers: {
                     [name: string]: unknown;
                 };
