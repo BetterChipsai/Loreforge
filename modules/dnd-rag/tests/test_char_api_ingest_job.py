@@ -1,6 +1,7 @@
-"""The ingest job when the run fails although the book is in the index: the PDF stays in the
-library and the job's error has no "moved" suffix. Two ways there: the run fails after the
-file was committed (the closing pass), or before it touched the rows of an earlier ingest."""
+"""The ingest job when the run fails although the index has a row for the book's name. The
+PDF stays in the library, and the job's error has no "moved" suffix, only when the row is of
+this very file (the run failed after the file was committed: the closing pass). A row an
+earlier ingest left for other bytes does not keep a failed upload in the library."""
 from __future__ import annotations
 
 import time
@@ -70,7 +71,7 @@ def test_a_run_that_fails_after_the_book_was_committed_leaves_it_in_the_library(
         assert again.status_code == 409 and again.json()["error"] == "exists"
 
 
-def test_a_run_that_fails_before_the_file_keeps_a_book_an_earlier_ingest_indexed(
+def test_a_run_that_fails_before_the_file_moves_it_aside_and_keeps_the_earlier_row(
         tmp_path, monkeypatch):
     from src.index import ingest
 
@@ -89,9 +90,10 @@ def test_a_run_that_fails_before_the_file_keeps_a_book_an_earlier_ingest_indexed
     with serve(make_app(lib)) as client:
         job = client.put("/api/books/Bell%20Wardens.pdf", content=data).json()
         failed = _finished(client, job["id"])
-        assert failed["status"] == "error" and failed["error"] == INDEX_FAILED
-        assert (lib.cfg.pdf_dir / "Bell Wardens.pdf").read_bytes() == data
-        assert not (lib.cfg.pdf_dir / ".failed").exists()
+        # the row is of another file's bytes, so this upload is not in the index
+        assert failed["status"] == "error" and failed["error"] == f"{INDEX_FAILED} {MOVED}"
+        assert not (lib.cfg.pdf_dir / "Bell Wardens.pdf").exists()
+        assert (lib.cfg.pdf_dir / ".failed" / job["id"] / "Bell Wardens.pdf").read_bytes() == data
         row = _file_row(lib.cfg, "Bell Wardens.pdf")
         assert row is not None and row["n_entities"] == 3       # the earlier row, untouched
 
