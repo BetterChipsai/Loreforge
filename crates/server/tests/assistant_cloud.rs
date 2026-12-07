@@ -856,7 +856,7 @@ async fn narrowing_the_settings_ends_running_answers_and_widening_does_not() {
 }
 
 #[tokio::test]
-async fn the_per_account_daily_cap_answers_429_before_anything_is_sent() {
+async fn the_per_account_daily_cap_answers_429_chat_cloud_daily_limit_before_anything_is_sent() {
     let (world, fake) = world_with_fake().await;
     all_on(&world).await;
     let conversation = world.app.new_conversation(&world.a, None).await;
@@ -873,6 +873,19 @@ async fn the_per_account_daily_cap_answers_429_before_anything_is_sent() {
         .send_chat(&world.a, None, conversation, "One more")
         .await;
     assert_eq!(blocked.status(), StatusCode::TOO_MANY_REQUESTS);
+    let wait: u64 = blocked
+        .headers()
+        .get("retry-after")
+        .expect("Retry-After")
+        .to_str()
+        .unwrap()
+        .parse()
+        .unwrap();
+    assert!((1..=86_400).contains(&wait), "{wait}");
+    assert_eq!(
+        body_json(blocked).await["error"]["code"],
+        "chat_cloud_daily_limit"
+    );
     assert!(fake.messages().is_empty());
     // The DM is a different account.
     let dm_conversation = world.app.new_conversation(&world.dm, None).await;
@@ -916,6 +929,57 @@ async fn the_players_share_of_the_ceiling_leaves_dm_chat_working() {
     assert_eq!(names(&events).last(), Some(&"done"), "{:?}", names(&events));
     assert_eq!(common::chat::answer(&events), "DM answer.");
     assert_eq!(fake.messages().len(), sent + 1, "the DM's turn reached the model");
+}
+
+#[tokio::test]
+async fn history_drops_turns_that_used_a_module_tool_in_every_build() {
+    use loreforge_server::repo::chat::{NewStep, insert_step};
+    let (world, claude) = world_with_fake().await;
+    all_on(&world).await;
+    claude.script(vec![
+        answer("RULEBOOK-ANSWER-SENTINEL: the wyrmling breathes ash."),
+        answer("A plain answer."),
+        answer("Another."),
+    ]);
+    let conversation = world.app.new_conversation(&world.dm, None).await;
+    world
+        .app
+        .say(&world.dm, None, conversation, "QUESTION-ABOUT-BOOKS")
+        .await;
+    // A rag build wrote a step row for ask_sourcebooks in that turn; this build has no module.
+    let mut conn = world.app.db.writer.acquire().await.unwrap();
+    insert_step(
+        &mut conn,
+        conversation,
+        &NewStep {
+            tool: "ask_sourcebooks".to_owned(),
+            label: None,
+            target: None,
+            card: None,
+        },
+        world.app.state.clock.now_ms(),
+    )
+    .await
+    .unwrap();
+    drop(conn);
+    world
+        .app
+        .say(&world.dm, None, conversation, "A wiki question")
+        .await;
+    let second = claude.messages()[1].raw.clone();
+    assert!(second.contains("A wiki question"));
+    assert!(
+        !second.contains("RULEBOOK-ANSWER-SENTINEL"),
+        "the earlier reply went out"
+    );
+    assert!(
+        !second.contains("QUESTION-ABOUT-BOOKS"),
+        "the earlier question went out"
+    );
+    ok(&world, json!({"includeSourcebooks": true, "acknowledge": true})).await;
+    world.app.say(&world.dm, None, conversation, "Once more").await;
+    let third = claude.messages()[2].raw.clone();
+    assert!(third.contains("RULEBOOK-ANSWER-SENTINEL"));
 }
 
 // ---- Sourcebooks results and the cloud (rag build) ---------------------------------------------

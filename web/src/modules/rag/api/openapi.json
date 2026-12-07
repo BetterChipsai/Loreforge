@@ -15061,7 +15061,8 @@
               "assistant_key_missing",
               "assistant_key_invalid",
               "assistant_model_invalid",
-              "assistant_insecure_transport"
+              "assistant_insecure_transport",
+              "chat_cloud_daily_limit"
             ]
           },
           "message": {

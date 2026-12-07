@@ -151,6 +151,7 @@ pub const ERROR_CODES: &[&str] = &[
     "assistant_key_invalid",
     "assistant_model_invalid",
     "assistant_insecure_transport",
+    "chat_cloud_daily_limit",
 ];
 
 #[derive(Debug)]
@@ -326,6 +327,18 @@ impl ApiError {
             "invalid_credentials",
             "That username and password don't match.",
         )
+    }
+
+    /// The account has used its cloud turns for the day; they come back at midnight UTC (ADR-155).
+    pub fn chat_cloud_daily_limit(retry_after_secs: u64) -> Self {
+        Self {
+            retry_after_secs: Some(retry_after_secs.max(1)),
+            ..Self::new(
+                StatusCode::TOO_MANY_REQUESTS,
+                "chat_cloud_daily_limit",
+                "You've reached today's limit for the cloud model. You can ask again after midnight UTC.",
+            )
+        }
     }
 
     pub fn rate_limited(retry_after_secs: u64) -> Self {

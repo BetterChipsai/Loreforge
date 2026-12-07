@@ -687,6 +687,7 @@
     "assistant_key_invalid": "Das ist kein API-Schlüssel. Er hat keine Leerzeichen und ist 20 bis 256 Zeichen lang.",
     "assistant_model_invalid": "Das ist keine Modell-ID. Verwende eine genaue ID wie claude-opus-5-5, ohne Datum.",
     "assistant_insecure_transport": "Melde dich über HTTPS an, um einen Schlüssel zu speichern.",
+    "chat_cloud_daily_limit": "Du hast das heutige Limit für das Cloud-Modell erreicht. Du kannst nach Mitternacht UTC wieder fragen.",
     "invalid_sheet": "Ein Teil des Datenblatts passt nicht zu dieser Seitenart. Prüfe das markierte Feld oder lade die Seite neu und versuche es noch einmal.",
     "invalid_text": "Dieser Text ist zu lang oder hat mehrere Zeilen. Kürze ihn.",
     "invalid_number": "Diese Zahl liegt außerhalb des erlaubten Bereichs.",

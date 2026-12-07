@@ -479,7 +479,7 @@ impl Chat {
     }
 
     /// Counts a turn against the account's cloud allowance for the day. Only a cloud model counts:
-    /// a local one is free. 429 `rate_limited` when the account has used its turns (ADR-155).
+    /// a local one is free. 429 `chat_cloud_daily_limit` (with `Retry-After`) when the account has used its turns (ADR-155).
     pub fn admit(&self, user: Uuid, now_ms: i64) -> Result<(), ApiError> {
         if self.active().source != ActiveSource::Cloud {
             return Ok(());
@@ -487,6 +487,6 @@ impl Chat {
         self.inner
             .spend
             .admit(user, now_ms)
-            .map_err(ApiError::rate_limited)
+            .map_err(ApiError::chat_cloud_daily_limit)
     }
 }
