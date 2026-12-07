@@ -1806,3 +1806,88 @@ A five-dimension review (leaks, uploads, domain, web, spec) with an adversarial 
 **Consequences.** The connected-apps lists name every host the client registered a redirect URI for, because a grant does not record which one its code went to. `/.well-known/*` no longer falls through to the SPA; `/.well-known/openid-configuration` is a 404, because the server issues no ID tokens and cannot serve valid OIDC discovery. A restore voids OAuth grants (with their refresh tokens) and pending codes, so a grant revoked after the backup was made does not come back; every `lf_` token ends too (a revoked token is a deleted row, so an older backup would bring it back with its write and publish scopes; people make new ones in Account); registered clients stay. Dynamic registration cannot be closed, so the consent screen treats every client as unverified and the person is the check. The grant rows are in the JSON export's excluded list (credentials), like tokens. Behind a proxy, `/.well-known/` and `/oauth/` must reach Loreforge as well as `/mcp`. Not done, on purpose: client secrets, `client_credentials`, JWT and JWKS, introspection, RFC 7592 management, client ID metadata documents, a 403 `insufficient_scope`, consent memory, a smaller tool set at consent, OAuth for REST or the chat.
 
 **Not verified here.** Behaviour of a live claude.ai connector could not be tested from this environment: the redirect URIs it registers, whether it sends `resource` and `scope`, whether its popup needs `window.opener`, how it copes with a lost rotated refresh token, and whether mobile returns to the app. The code is tolerant where that costs no security (an absent `resource` is bound to `/mcp`; every well-known form is served); check these with a live connector before a release.
+
+### ADR-152 The module manager: a sidecar that installs and removes modules with fixed Docker commands (modules, extends ADR-133 and ADR-147)
+**Context.** Phase 2 of the one-click install plan for Sourcebooks. Loreforge itself must never hold the Docker socket: the owner chose a separate manager with restricted access (2026-11-30). The service image is built on the owner's server, with no registry and no pull token (2026-12-06). Two images stay (ADR-147), so nothing here may change the base image or the signed update system. The Assistant (ADR-149) will share the language model server later.
+
+**Decision.**
+1. **Its own binary and image.** `crates/modman` builds `loreforge-modman`. `modules/manager/Dockerfile` (context: the repository root, through `Dockerfile.dockerignore`) builds `loreforge-modman:local`, and `docker-compose.yml` runs it as `module-manager` under the profile `modules`, built from the checkout as the rag service is. Loreforge's images and update variants don't contain it.
+2. **A closed set of commands.** The manager runs only the Docker CLI, with the commands in `docker::Op`:
+   - reads: `info`, its own container's labels, `compose ps`, `volume ls`, `image inspect`;
+   - for the services the manifest names: compose `build`, `pull`, `up --no-start`, `up --wait` and `rm --stop`;
+   - two `docker run --rm` downloads;
+   - removing the manifest's named volumes and its two images.
+
+   Every argument comes from the compiled-in manifest (`manifest::MANIFEST`) and the project name. A request names a module key and may pass the module's token (`[A-Za-z0-9._~-]`, 32 to 256 characters). The token goes only into the environment of `compose up`. It never appears in a command line, a log or a reply, and failure lines show `[token]` instead. Each command starts with a cleared environment. Only `PATH`, `HOME`, `DOCKER_CONFIG`, `DOCKER_HOST` and the compose file's `RAG_PDF_DIR`, `RAG_MODELS_DIR` and `RAG_MAX_UPLOAD_MB` go through. Host folders must be absolute paths without `,` or `=`.
+3. **Compose, in Loreforge's own project.** The image carries the compose file and `modules/dnd-rag` of its checkout. The manager runs them in the compose project its own container belongs to: the `com.docker.compose.project` label, which `MODMAN_PROJECT` overrides. The containers, volumes and networks it makes are the ones `docker compose --profile rag` makes. So an install made by hand is adopted as it is: the same volumes, so the library stays. The manual route keeps working.
+4. **State is read from Docker, never stored.** Each status runs `compose ps`:
+   - `not_installed`: no container of the module's own services;
+   - `installed`: its containers and those of its components run, and their health checks pass;
+   - `starting`: they run, but a health check hasn't passed yet;
+   - `failed`: anything else, such as a missing, stopped or unhealthy container;
+   - `installing` or `uninstalling` while its job runs.
+
+   Loreforge keeps the state the DM wants and reconciles (phase 3).
+5. **One job at a time, held in memory and polled.**
+   - Install steps: `check`, `build`, `pull`, `create`, `models`, `language_model`, `start`.
+   - Uninstall steps: `stop`, `library`, `models`, `images`.
+   - Progress: a percentage read from Docker's progress lines.
+   - A failure reports its step, a code (`build_failed`, `pull_failed`, `models_failed`, `language_model_failed`, `start_failed`, `remove_failed`, `insufficient_disk`, `docker_unavailable`) and the last 20 lines.
+   - A second request answers 409 `busy`.
+   - A restart loses the job but not the truth, which is Docker's. Every install step continues where Docker is: the build cache, models already downloaded, and `ollama pull` skipping the layers it has. So a failed install is simply run again.
+6. **Downloads run in temporary containers.** The service and its model server keep no route out. The search models (`python -m scripts.fetch_models`) and the language model (`ollama pull` with the image's own server, the model passed as an argument, not in the script) download in `docker run --rm` containers on Docker's default network. They are named `<project>-modman-<purpose>`, so a leftover one is removed before the next attempt and after a failure.
+7. **The pre-check.**
+   - `docker info` tells whether the daemon answers, and whether it has an NVIDIA runtime or a CDI GPU. `MODMAN_GPU=auto|on|off` overrides the GPU check. With a GPU, compose also gets `modules/dnd-rag/compose.gpu.yml`.
+   - The free space where Docker keeps images and volumes is the `statvfs` of the container's root, which lies in Docker's data root.
+   - It is weighed against estimates for what isn't there yet: 16 GiB for the service image and its build cache, 6 for the search models, 4 for the model server's image and 10 for the language model, plus a 2 GiB margin. Unknown space doesn't block.
+8. **Uninstall.**
+   - It removes the module's containers. It also removes a component's containers when no other present module needs that component (`Manifest::freed_by`). A module counts as present while any of its own containers exists.
+   - The library (`rag-pdfs`, `rag-state`) is deleted only when asked. So are the models: `rag-models`, and the language model of a freed component. Host folders are never deleted.
+   - It removes the module's image and those of freed components. An image still used elsewhere stays, with the note `image_kept`. The build cache stays too, so a reinstall is quicker.
+9. **An API for Loreforge only.** Plain JSON on port 8090, on the internal network `modman`, with no published port.
+   - Every request except `/v1/health` needs the bearer token. The manager makes it on its first start in `/run/modman/token` on the volume `modman-auth`: 64 hex characters, mode 0640, group 10001 (Loreforge's). It is compared in constant time.
+   - Bodies are at most 4 KiB, and unknown fields are refused.
+   - The command line in the container (`loreforge-modman status|preflight|install|uninstall`) uses the same API, so it shares the one-job rule.
+10. **The container.**
+    - It runs as root, because it needs the socket, with every capability dropped and `no-new-privileges`.
+    - Its root is read-only, with `/tmp` on tmpfs for the Docker CLI's settings. An init process reaps the CLI's children.
+    - Nothing from the host is mounted but the socket. The compose checks in xtask enforce all of this, and that no other service mounts the socket.
+    - The Docker CLI, Compose and Buildx come from Docker's apt repository at fixed versions, checked against the committed key `modules/manager/docker.asc`.
+
+**Consequences.**
+- The socket is root on the host. The fixed commands narrow what a caller with the token can do: install or remove the manifest's modules, and nothing else. A bug in the manager itself is still host-level.
+- The compose file the manager carries is the one it was built with. Rebuild it (`pull_policy: build`) after updating the checkout, so that it starts the services of the release that runs.
+- Podman and rootless Docker are not supported. Docker Desktop works with Linux containers.
+
+**Not yet (phase 3).** Loreforge doesn't talk to the manager yet. Still to come:
+- Loreforge joins `modman` and reads the token.
+- Migration 0017 for `desired_state`, `progress` and `error_code`.
+- The Install and Uninstall buttons.
+- `RAG_TOKEN` generated in `DATA_DIR`, and the gateway configured at runtime.
+
+The shared Ollama for the Assistant (`OLLAMA_URL`, C2) adds a module to the manifest and a network alias.
+
+**Tests.**
+- Unit tests:
+  - every command line;
+  - the token only in the environment of `create` and `up`;
+  - names, tokens and host folders validated;
+  - parsing of Docker's output;
+  - the manifest against `docker-compose.yml`, `config.yaml` and `fetch_models.py`.
+- Against a fake Docker that models the project:
+  - a running install adopted;
+  - the state rules;
+  - an install from nothing, in order;
+  - progress;
+  - the GPU choice;
+  - tokens;
+  - one job at a time;
+  - every failing step's code, with the token hidden;
+  - not enough space;
+  - uninstall keeping or deleting data;
+  - host folders;
+  - a shared component kept;
+  - Docker unreachable;
+  - the API: token, errors, body limit.
+- `cargo xtask rag-ci` builds the image and starts it from the compose file in a throwaway project. It checks that the manager finds its project, makes its token for group 10001 and reads Docker's state, read-only and without capabilities.
+- A real install needs the service image, which is several GB, and is left to the live check on the GPU machine.

@@ -130,6 +130,49 @@ services:
     networks:
       - rag-internal
 
+  # The module manager (ADR-152): installs and removes optional modules such as Sourcebooks, using
+  # this file's rag profile in this same compose project, so an existing install and its volumes
+  # are adopted as they are. It is the only container with the Docker socket, which is root on the
+  # host: it runs only its own fixed Docker commands, publishes no port and sits on an internal
+  # network, and every request needs the token it keeps in modman-auth. Built from this checkout.
+  #   docker compose --profile modules up -d --build
+  #   docker compose exec module-manager loreforge-modman status
+  module-manager:
+    profiles: ["modules"]
+    build:
+      context: .
+      dockerfile: modules/manager/Dockerfile
+    image: loreforge-modman:local
+    pull_policy: build
+    restart: unless-stopped
+    # Reaps the docker processes it starts, also those of a stopped install.
+    init: true
+    read_only: true
+    tmpfs:
+      - /tmp
+    cap_drop:
+      - ALL
+    security_opt:
+      - no-new-privileges:true
+    # Loreforge's group (uid and gid 10001 in its image) may read the token file.
+    group_add:
+      - "10001"
+    environment:
+      # auto | on | off: whether the module's containers get modules/dnd-rag/compose.gpu.yml.
+      MODMAN_GPU: ${MODMAN_GPU:-auto}
+      # The same values the rag profile reads, so the containers it starts match a hand-made
+      # install. RAG_TOKEN is used when the request brings none.
+      RAG_TOKEN: ${RAG_TOKEN:-}
+      RAG_PDF_DIR: ${RAG_PDF_DIR:-}
+      RAG_MODELS_DIR: ${RAG_MODELS_DIR:-}
+      RAG_MAX_UPLOAD_MB: ${RAG_MAX_UPLOAD_MB:-1536}
+      RUST_LOG: ${RUST_LOG:-info}
+    volumes:
+      - /var/run/docker.sock:/var/run/docker.sock
+      - modman-auth:/run/modman
+    networks:
+      - modman
+
 networks:
   default:
     ipam:
@@ -141,6 +184,9 @@ networks:
     internal: true
   rag-internal:
     internal: true
+  # The module manager's only network; Loreforge joins it once it talks to the manager.
+  modman:
+    internal: true
 
 volumes:
   loreforge-data:
@@ -150,3 +196,4 @@ volumes:
   rag-state:
   rag-models:
   rag-ollama:
+  modman-auth:

@@ -475,6 +475,24 @@ Players never see any of it. Sourcebooks is an optional module: the standard bui
    To avoid typing the flags each time, add `COMPOSE_PROFILES=rag` and `COMPOSE_FILE=docker-compose.yml;modules/dnd-rag/compose.gpu.yml` to `.env`. On Linux and macOS, use `:` instead of `;`.
 3. Sign in as a DM. **Sourcebooks** appears in the sidebar, with a status card that says what is missing. Under **Game master → Modules** a DM can switch the module off and on again at any time, without touching `.env` or the containers.
 
+**Or let the module manager do it (ADR-152).** A small helper container builds and starts the service, downloads its models with progress, and removes it again. It replaces the `--profile rag` command of step 2 and the two downloads below. Buttons for it under **Game master → Modules** come in a later version; until then, run it from a terminal next to `docker-compose.yml`. Do step 1 and the pull of step 2 first (`docker compose pull loreforge`, then `docker compose up -d`): Loreforge still needs `RAG_URL` and `RAG_TOKEN`, and the manager uses the same `RAG_TOKEN`.
+
+```sh
+docker compose --profile modules up -d --build                     # the manager, built from this checkout
+docker compose exec module-manager loreforge-modman preflight sourcebooks   # Docker, GPU, free space
+docker compose exec module-manager loreforge-modman install sourcebooks     # follows the progress
+docker compose exec module-manager loreforge-modman status sourcebooks
+docker compose exec module-manager loreforge-modman uninstall sourcebooks   # keeps the library and models
+```
+
+- It works in the same compose project as Loreforge, with the same settings, so an install made by hand is taken over as it is, with its library.
+- `uninstall` keeps the PDFs, the index and the models unless you add `--delete-library` or `--delete-models`. Folders set with `RAG_PDF_DIR` or `RAG_MODELS_DIR` are never deleted. It removes the service's image; Docker's build cache stays, so installing again is quicker.
+- A GPU is found from Docker (the NVIDIA runtime). Set `MODMAN_GPU=on` or `off` in `.env` to decide yourself. `RAG_PDF_DIR` and `RAG_MODELS_DIR` must be absolute paths on the host for it.
+- With nothing there yet, an install needs about 38 GB free where Docker keeps its data, and refuses to start with less.
+- It is the only container with the Docker socket, which gives full control of the host. It runs only its own fixed commands for the Sourcebooks services, publishes no port, sits on an internal network, has every capability dropped and a read-only file system, and answers only requests with the token it keeps in its own volume. Stop it when you don't need it: `docker compose stop module-manager`.
+- After updating your checkout, run the first command again, so the manager starts the services of that release.
+- Docker Desktop works. Podman and rootless Docker aren't supported.
+
 **Fill the library the first time.**
 The service and its model server have no internet access on purpose, so the two downloads below run in temporary containers. Volume names start with your compose project name, which is the folder name (`docker volume ls` shows them); the examples use `loreforge`.
 

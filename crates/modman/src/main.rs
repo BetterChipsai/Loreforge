@@ -1,0 +1,387 @@
+//! `loreforge-modman`: the module manager's server and its command line (ADR-152).
+//!
+//! In the container, `docker compose exec module-manager loreforge-modman <command>`:
+//! `status`, `preflight sourcebooks`, `install sourcebooks`, `uninstall sourcebooks
+//! [--delete-library] [--delete-models]`.
+
+use std::net::SocketAddr;
+use std::path::PathBuf;
+use std::process::ExitCode;
+use std::time::Duration;
+
+use clap::{Parser, Subcommand};
+use loreforge_modman::auth::Token;
+use loreforge_modman::docker::{Context, DockerCli, HostDir, Project, Secret};
+use loreforge_modman::manager::{Gpu, Manager, Settings};
+use loreforge_modman::manifest::MANIFEST;
+use loreforge_modman::{api, client};
+use serde_json::Value;
+
+#[derive(Parser)]
+#[command(
+    name = "loreforge-modman",
+    version,
+    about = "Installs and removes Loreforge's optional modules (ADR-152)"
+)]
+struct Cli {
+    #[command(subcommand)]
+    command: Option<Command>,
+}
+
+#[derive(Subcommand)]
+enum Command {
+    /// Run the manager (the default).
+    Serve,
+    /// The container's health check: whether the manager answers.
+    Health,
+    /// Print the state of every module, or of one.
+    Status { module: Option<String> },
+    /// Print what installing a module needs: Docker, a GPU, free space.
+    Preflight { module: String },
+    /// Install a module and follow its progress. The token comes from RAG_TOKEN here unless
+    /// --token-stdin is given.
+    Install {
+        module: String,
+        /// Read the module's token from standard input.
+        #[arg(long)]
+        token_stdin: bool,
+        /// Start it and return at once.
+        #[arg(long)]
+        no_wait: bool,
+    },
+    /// Uninstall a module. The library and the models stay unless asked for.
+    Uninstall {
+        module: String,
+        /// Also delete the PDFs and the index.
+        #[arg(long)]
+        delete_library: bool,
+        /// Also delete the downloaded models.
+        #[arg(long)]
+        delete_models: bool,
+        /// Start it and return at once.
+        #[arg(long)]
+        no_wait: bool,
+    },
+}
+
+/// The variables of `docker-compose.yml` the manager passes on to Compose.
+const COMPOSE_VARS: [&str; 3] = ["RAG_PDF_DIR", "RAG_MODELS_DIR", "RAG_MAX_UPLOAD_MB"];
+
+fn env(name: &str) -> Option<String> {
+    std::env::var(name).ok().filter(|value| !value.trim().is_empty())
+}
+
+fn bind_addr() -> Result<SocketAddr, String> {
+    let text = env("MODMAN_BIND").unwrap_or_else(|| "0.0.0.0:8090".to_owned());
+    text.parse()
+        .map_err(|err| format!("MODMAN_BIND {text:?} isn't an address: {err}"))
+}
+
+fn token_file() -> PathBuf {
+    PathBuf::from(env("MODMAN_TOKEN_FILE").unwrap_or_else(|| "/run/modman/token".to_owned()))
+}
+
+fn settings() -> Result<Settings, String> {
+    let project = match env("MODMAN_PROJECT") {
+        Some(name) => Some(Project::new(&name).ok_or_else(|| {
+            format!("MODMAN_PROJECT {name:?} isn't a compose project name (a-z, 0-9, '_', '-')")
+        })?),
+        None => None,
+    };
+    let gpu = match env("MODMAN_GPU").as_deref().unwrap_or("auto") {
+        "auto" => Gpu::Auto,
+        "on" => Gpu::On,
+        "off" => Gpu::Off,
+        other => return Err(format!("MODMAN_GPU must be auto, on or off, not {other:?}")),
+    };
+    let mut vars = Vec::new();
+    for name in COMPOSE_VARS {
+        let Some(value) = env(name) else { continue };
+        if name.ends_with("_DIR") {
+            HostDir::new(&value).map_err(|err| format!("{name}: {err}"))?;
+        } else if !value.bytes().all(|b| b.is_ascii_digit()) {
+            return Err(format!("{name} must be a whole number, not {value:?}"));
+        }
+        vars.push((name, value));
+    }
+    let mut tokens = Vec::new();
+    if let Some(value) = env("RAG_TOKEN") {
+        let secret = Secret::new(&value)
+            .ok_or("RAG_TOKEN must be 32 to 256 characters from A-Z, a-z, 0-9, '.', '_', '~' and '-'")?;
+        tokens.push(("RAG_TOKEN", secret));
+    }
+    Ok(Settings {
+        project,
+        hostname: env("HOSTNAME"),
+        gpu,
+        ctx: Context {
+            compose_dir: PathBuf::from(
+                env("MODMAN_COMPOSE_DIR").unwrap_or_else(|| "/opt/loreforge/compose".to_owned()),
+            ),
+            vars,
+        },
+        tokens,
+        free_space: Box::new(free_space),
+    })
+}
+
+/// The free space under this container's root, which lies in Docker's data directory: where
+/// images and named volumes go.
+fn free_space() -> Option<u64> {
+    #[cfg(unix)]
+    {
+        rustix::fs::statvfs("/")
+            .ok()
+            .map(|stat| stat.f_bavail.saturating_mul(stat.f_frsize))
+    }
+    #[cfg(not(unix))]
+    {
+        None
+    }
+}
+
+fn main() -> ExitCode {
+    let cli = Cli::parse();
+    let runtime = match tokio::runtime::Builder::new_multi_thread().enable_all().build() {
+        Ok(runtime) => runtime,
+        Err(err) => {
+            eprintln!("could not start: {err}");
+            return ExitCode::FAILURE;
+        }
+    };
+    match runtime.block_on(run(cli.command.unwrap_or(Command::Serve))) {
+        Ok(code) => code,
+        Err(message) => {
+            eprintln!("{message}");
+            ExitCode::from(2)
+        }
+    }
+}
+
+async fn run(command: Command) -> Result<ExitCode, String> {
+    let port = bind_addr()?.port();
+    match command {
+        Command::Serve => serve().await,
+        Command::Health => {
+            let healthy = client::request(port, "GET", "/v1/health", None, None)
+                .await
+                .is_ok_and(|(status, _)| status == 200);
+            Ok(if healthy {
+                ExitCode::SUCCESS
+            } else {
+                ExitCode::FAILURE
+            })
+        }
+        Command::Status { module } => {
+            let path = match &module {
+                Some(key) => format!("/v1/modules/{}", path_segment(key)?),
+                None => "/v1/modules".to_owned(),
+            };
+            print_reply(call(port, "GET", &path, None).await?)
+        }
+        Command::Preflight { module } => {
+            let path = format!("/v1/modules/{}/preflight", path_segment(&module)?);
+            print_reply(call(port, "GET", &path, None).await?)
+        }
+        Command::Install {
+            module,
+            token_stdin,
+            no_wait,
+        } => {
+            let body = if token_stdin {
+                let mut token = String::new();
+                std::io::stdin()
+                    .read_line(&mut token)
+                    .map_err(|err| format!("could not read the token: {err}"))?;
+                serde_json::json!({ "token": token.trim() }).to_string()
+            } else {
+                "{}".to_owned()
+            };
+            let key = path_segment(&module)?;
+            let reply = call(port, "POST", &format!("/v1/modules/{key}/install"), Some(&body)).await?;
+            start_and_follow(port, key, reply, no_wait).await
+        }
+        Command::Uninstall {
+            module,
+            delete_library,
+            delete_models,
+            no_wait,
+        } => {
+            let body = serde_json::json!({ "deleteLibrary": delete_library, "deleteModels": delete_models })
+                .to_string();
+            let key = path_segment(&module)?;
+            let reply = call(port, "POST", &format!("/v1/modules/{key}/uninstall"), Some(&body)).await?;
+            start_and_follow(port, key, reply, no_wait).await
+        }
+    }
+}
+
+fn path_segment(key: &str) -> Result<&str, String> {
+    if !key.is_empty()
+        && key
+            .bytes()
+            .all(|b| b.is_ascii_lowercase() || b == b'_' || b == b'-')
+    {
+        Ok(key)
+    } else {
+        Err(format!("{key:?} isn't a module key"))
+    }
+}
+
+async fn call(port: u16, method: &str, path: &str, body: Option<&str>) -> Result<(u16, String), String> {
+    let token = Token::read(&token_file()).map_err(|err| format!("could not read the token: {err}"))?;
+    client::request(port, method, path, Some(token.expose()), body)
+        .await
+        .map_err(|err| format!("the manager didn't answer on port {port}: {err}"))
+}
+
+fn print_reply((status, body): (u16, String)) -> Result<ExitCode, String> {
+    let pretty = serde_json::from_str::<Value>(&body)
+        .ok()
+        .and_then(|value| serde_json::to_string_pretty(&value).ok())
+        .unwrap_or(body);
+    println!("{pretty}");
+    Ok(if (200..300).contains(&status) {
+        ExitCode::SUCCESS
+    } else {
+        ExitCode::FAILURE
+    })
+}
+
+/// Prints each step as it changes until the job ends.
+async fn start_and_follow(
+    port: u16,
+    key: &str,
+    reply: (u16, String),
+    no_wait: bool,
+) -> Result<ExitCode, String> {
+    let (status, body) = reply;
+    if status != 202 {
+        return print_reply((status, body));
+    }
+    let job: Value = serde_json::from_str(&body).map_err(|err| format!("unexpected reply: {err}"))?;
+    let id = job["id"].as_u64();
+    if no_wait {
+        return print_reply((status, body));
+    }
+    let mut last = String::new();
+    loop {
+        tokio::time::sleep(Duration::from_secs(2)).await;
+        let (status, body) = call(port, "GET", &format!("/v1/modules/{key}"), None).await?;
+        if status != 200 {
+            eprintln!("status: {body}");
+            continue;
+        }
+        let module: Value = serde_json::from_str(&body).map_err(|err| format!("unexpected reply: {err}"))?;
+        let job = &module["job"];
+        if job["id"].as_u64() != id {
+            continue;
+        }
+        let line = progress_line(job);
+        if line != last {
+            println!("{line}");
+            last = line;
+        }
+        match job["state"].as_str() {
+            Some("succeeded") => {
+                println!("done: {key} is {}", module["state"].as_str().unwrap_or("?"));
+                return Ok(ExitCode::SUCCESS);
+            }
+            Some("failed") => {
+                let error = &job["error"];
+                eprintln!(
+                    "failed in {}: {}",
+                    error["step"].as_str().unwrap_or("?"),
+                    error["code"].as_str().unwrap_or("?")
+                );
+                for line in error["detail"].as_array().into_iter().flatten() {
+                    eprintln!("  {}", line.as_str().unwrap_or_default());
+                }
+                return Ok(ExitCode::FAILURE);
+            }
+            _ => {}
+        }
+    }
+}
+
+fn progress_line(job: &Value) -> String {
+    let steps: Vec<String> = job["steps"]
+        .as_array()
+        .into_iter()
+        .flatten()
+        .map(|step| {
+            let name = step["name"].as_str().unwrap_or("?");
+            let mark = match step["state"].as_str() {
+                Some("done") => "✓",
+                Some("running") => "…",
+                Some("failed") => "✗",
+                Some("skipped") => "-",
+                _ => " ",
+            };
+            match step["percent"].as_u64() {
+                Some(percent) => format!("{mark}{name} {percent}%"),
+                None => format!("{mark}{name}"),
+            }
+        })
+        .collect();
+    steps.join("  ")
+}
+
+async fn serve() -> Result<ExitCode, String> {
+    tracing_subscriber::fmt()
+        .with_env_filter(
+            tracing_subscriber::EnvFilter::try_from_default_env()
+                .unwrap_or_else(|_| tracing_subscriber::EnvFilter::new("info")),
+        )
+        .init();
+    let bind = bind_addr()?;
+    let settings = settings()?;
+    let group = match env("MODMAN_TOKEN_GID").as_deref().unwrap_or("10001") {
+        "none" => None,
+        gid => Some(
+            gid.parse::<u32>()
+                .map_err(|_| format!("MODMAN_TOKEN_GID must be a group number or none, not {gid:?}"))?,
+        ),
+    };
+    let token = Token::load_or_create(&token_file(), group)
+        .map_err(|err| format!("could not make or read {}: {err}", token_file().display()))?;
+    let manager = Manager::new(DockerCli::from_env(), &MANIFEST, settings);
+    {
+        let manager = std::sync::Arc::clone(&manager);
+        tokio::spawn(async move {
+            if let Err(err) = manager.project().await {
+                tracing::warn!(error = %err, "the compose project isn't known yet");
+            }
+        });
+    }
+    let listener = tokio::net::TcpListener::bind(bind)
+        .await
+        .map_err(|err| format!("could not listen on {bind}: {err}"))?;
+    tracing::info!(%bind, "module manager listening");
+    axum::serve(listener, api::router(manager, token))
+        .with_graceful_shutdown(shutdown())
+        .await
+        .map_err(|err| format!("the server stopped: {err}"))?;
+    Ok(ExitCode::SUCCESS)
+}
+
+async fn shutdown() {
+    let ctrl_c = async {
+        let _ = tokio::signal::ctrl_c().await;
+    };
+    #[cfg(unix)]
+    let terminate = async {
+        match tokio::signal::unix::signal(tokio::signal::unix::SignalKind::terminate()) {
+            Ok(mut signal) => {
+                signal.recv().await;
+            }
+            Err(_) => std::future::pending::<()>().await,
+        }
+    };
+    #[cfg(not(unix))]
+    let terminate = std::future::pending::<()>();
+    tokio::select! {
+        () = ctrl_c => {}
+        () = terminate => {}
+    }
+}
