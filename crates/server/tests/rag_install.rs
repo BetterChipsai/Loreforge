@@ -617,7 +617,6 @@ async fn the_follower_settles_the_row_without_anyone_looking() {
     let rag = setup(false).await;
     rag.app
         .state
-        .rag
         .installer()
         .unwrap()
         .set_follow_interval(Duration::from_millis(20));
@@ -1276,7 +1275,6 @@ async fn follower_settles_both_rows_after_restart() {
     let rag = setup(false).await;
     rag.app
         .state
-        .rag
         .installer()
         .unwrap()
         .set_follow_interval(Duration::from_millis(20));
@@ -1286,7 +1284,7 @@ async fn follower_settles_both_rows_after_restart() {
     rag.fake.set(status("installed", true, None));
     rag.fake
         .set_for("assistant", assistant_status("not_installed", None));
-    loreforge_server::rag::installer::follow(&rag.app.state);
+    loreforge_server::module_manager::follow(&rag.app.state);
     eventually("both rows settle", || async {
         rag.row().await.as_deref() == Some("installed")
             && rag.assistant_row().await.as_deref() == Some("not_installed")
@@ -1299,7 +1297,6 @@ async fn startup_asks_the_manager_whether_the_assistant_is_set_up() {
     let rag = setup(false).await;
     rag.app
         .state
-        .rag
         .installer()
         .unwrap()
         .set_follow_interval(Duration::from_millis(20));
@@ -1308,7 +1305,7 @@ async fn startup_asks_the_manager_whether_the_assistant_is_set_up() {
     rag.fake.set_for("assistant", assistant_status("installed", None));
     assert!(!rag.app.state.chat.managed_installed());
     assert_eq!(rag.source(), ActiveSource::None);
-    loreforge_server::rag::installer::follow(&rag.app.state);
+    loreforge_server::module_manager::follow(&rag.app.state);
     eventually("the chat uses the managed server", || async {
         rag.source() == ActiveSource::LocalManaged
     })
@@ -1465,14 +1462,13 @@ async fn a_hand_set_url_stops_the_follower_asking_about_the_model_server() {
     let rag = setup_with(false, &[("OLLAMA_URL", "http://127.0.0.1:9")]).await;
     rag.app
         .state
-        .rag
         .installer()
         .unwrap()
         .set_follow_interval(Duration::from_millis(20));
     // An earlier install: the row is on and the manager has not been asked yet. A hand-set URL
     // wins in the chat whatever the manager says, so nothing needs asking.
     rag.set_row_of("assistant", "installed").await;
-    loreforge_server::rag::installer::follow(&rag.app.state);
+    loreforge_server::module_manager::follow(&rag.app.state);
     tokio::time::sleep(Duration::from_millis(400)).await;
     assert!(rag.fake.calls_to(Method::GET, "/modules/assistant").is_empty());
     assert_eq!(rag.source(), ActiveSource::LocalEnv);
@@ -1483,7 +1479,6 @@ async fn an_unanswered_assistant_probe_does_not_delay_the_sourcebooks_row() {
     let rag = setup(false).await;
     rag.app
         .state
-        .rag
         .installer()
         .unwrap()
         .set_follow_interval(Duration::from_millis(20));
@@ -1491,7 +1486,7 @@ async fn an_unanswered_assistant_probe_does_not_delay_the_sourcebooks_row() {
     rag.set_row_of("assistant", "installed").await;
     *rag.fake.unknown.lock().unwrap() = Some("assistant".to_owned());
     assert_eq!(rag.install().await.status(), StatusCode::OK);
-    loreforge_server::rag::installer::follow(&rag.app.state);
+    loreforge_server::module_manager::follow(&rag.app.state);
     // Long enough for a backoff, which doubles each failed pass, to have grown past the check.
     tokio::time::sleep(Duration::from_millis(1700)).await;
     assert_eq!(rag.row().await.as_deref(), Some("installing"));
@@ -1518,13 +1513,12 @@ async fn an_unanswered_probe_with_no_job_is_asked_less_and_less_often() {
     let rag = setup(false).await;
     rag.app
         .state
-        .rag
         .installer()
         .unwrap()
         .set_follow_interval(Duration::from_millis(20));
     rag.set_row_of("assistant", "installed").await;
     *rag.fake.unknown.lock().unwrap() = Some("assistant".to_owned());
-    loreforge_server::rag::installer::follow(&rag.app.state);
+    loreforge_server::module_manager::follow(&rag.app.state);
     tokio::time::sleep(Duration::from_millis(1500)).await;
     // Asked every 20 ms it would be about 75 times; doubling from 20 ms it is about 7.
     let asked = probes(&rag);
@@ -1536,13 +1530,12 @@ async fn a_job_started_in_a_probe_pause_is_followed_at_once() {
     let rag = setup(false).await;
     rag.app
         .state
-        .rag
         .installer()
         .unwrap()
         .set_follow_interval(Duration::from_millis(300));
     rag.set_row_of("assistant", "installed").await;
     *rag.fake.unknown.lock().unwrap() = Some("assistant".to_owned());
-    loreforge_server::rag::installer::follow(&rag.app.state);
+    loreforge_server::module_manager::follow(&rag.app.state);
     // Asked at 0, 300 and 900 ms; the next ask is 1200 ms after the third.
     eventually("the third probe", || async { probes(&rag) >= 3 }).await;
     assert_eq!(rag.install().await.status(), StatusCode::OK);
