@@ -118,7 +118,7 @@ async fn request_has_the_required_headers_and_no_forbidden_fields() {
         assert_eq!(sent.headers["x-api-key"], SENTINEL_KEY);
         assert_eq!(sent.headers["anthropic-version"], "2026-10-21");
         assert_eq!(sent.headers["content-type"], "application/json");
-        assert_eq!(sent.headers.get("anthropic-beta").is_some(), opus, "{model}");
+        assert_eq!(sent.headers.contains_key("anthropic-beta"), opus, "{model}");
         if opus {
             assert_eq!(sent.headers["anthropic-beta"], "server-side-fallback-2026-07-01");
         }

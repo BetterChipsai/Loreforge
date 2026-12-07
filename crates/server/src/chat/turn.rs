@@ -260,6 +260,31 @@ pub async fn run_turn(input: TurnInput) {
     turn.emitter.send_last(terminal).await;
 }
 
+/// The rows without the turns that used a Sourcebooks tool. A turn runs from one `user` row to
+/// the next; it is dropped whole (the question, the answer, the cards and the notes).
+#[cfg(feature = "rag")]
+fn without_rulebook_turns(rows: Vec<repo::MessageRow>) -> Vec<repo::MessageRow> {
+    let mut turns: Vec<Vec<repo::MessageRow>> = Vec::new();
+    for row in rows {
+        if row.role == "user" || turns.is_empty() {
+            turns.push(Vec::new());
+        }
+        if let Some(turn) = turns.last_mut() {
+            turn.push(row);
+        }
+    }
+    turns
+        .into_iter()
+        .filter(|turn| {
+            !turn.iter().any(|row| {
+                matches!(row.role.as_str(), "step" | "action")
+                    && row.tool.as_deref().is_some_and(agent::is_module_tool)
+            })
+        })
+        .flatten()
+        .collect()
+}
+
 /// Runs `fut` unless the turn is cancelled or its deadline passes first.
 async fn guarded<T>(
     cancel: &CancellationToken,
@@ -296,8 +321,14 @@ impl Turn {
             self.viewer.role,
             self.session.token_hash,
         );
-        let offered: Vec<&'static ToolDef> =
-            offered_now(&self.state, capability, self.viewer.user_id, self.viewer.role).await;
+        let offered: Vec<&'static ToolDef> = offered_now(
+            &self.state,
+            capability,
+            self.viewer.user_id,
+            self.viewer.role,
+            active.rulebooks_withheld,
+        )
+        .await;
         let tools: Vec<ModelTool> = offered
             .iter()
             .map(|tool| match capability {
@@ -563,6 +594,14 @@ impl Turn {
                 tracing::error!(?err, "reading the chat history failed");
                 Stop::Internal
             })?;
+        // Rulebook text is not sent to a model that must not have it: a turn that asked
+        // Sourcebooks leaves the history whole (ADR-155).
+        #[cfg(feature = "rag")]
+        let rows = if self.active.rulebooks_withheld {
+            without_rulebook_turns(rows)
+        } else {
+            rows
+        };
         let now = now_ms();
         let history: Vec<HistoryMessage> = rows
             .into_iter()
@@ -756,6 +795,12 @@ impl Turn {
         let ctx = CallContext {
             conversation: Some(self.conversation),
         };
+        // A model may name a module tool it saw in an earlier round or made up: while the model
+        // may not have rulebook text, the name reads like any unknown tool (ADR-155).
+        #[cfg(feature = "rag")]
+        if self.active.rulebooks_withheld && agent::is_module_tool(name) {
+            return Ok(Err(ToolError::UnknownTool));
+        }
         #[cfg(feature = "rag")]
         if name == "ask_sourcebooks" {
             self.asked_sourcebooks = true;

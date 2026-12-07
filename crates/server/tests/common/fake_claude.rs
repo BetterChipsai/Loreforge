@@ -112,6 +112,7 @@ async fn messages(State(inner): State<Arc<Inner>>, headers: HeaderMap, body: Byt
             let stream = futures_util::stream::unfold(
                 (pieces.into_iter(), watch),
                 |(mut pieces, mut watch)| async move {
+                    #[allow(unused_assignments)]
                     loop {
                         match pieces.next() {
                             None => {

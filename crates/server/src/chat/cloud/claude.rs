@@ -97,11 +97,14 @@ struct Replay {
     at: Instant,
 }
 
+/// A kept message's blocks and the tools of its loop.
+type Kept = (Arc<Vec<Value>>, Arc<Vec<Value>>);
+
 #[derive(Default)]
 struct Replays(Mutex<HashMap<String, Replay>>);
 
 impl Replays {
-    fn get(&self, id: &str) -> Option<(Arc<Vec<Value>>, Arc<Vec<Value>>)> {
+    fn get(&self, id: &str) -> Option<Kept> {
         let table = self.0.lock().unwrap_or_else(PoisonError::into_inner);
         let entry = table.get(id).filter(|entry| entry.at.elapsed() < REPLAY_TTL)?;
         Some((Arc::clone(&entry.content), Arc::clone(&entry.tools)))
