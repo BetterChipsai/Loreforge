@@ -618,6 +618,7 @@ Rules:
 - Answer in the language the person writes in. Keep answers short and plain. Use only plain text, with simple lists when they help.
 - Refer to pages by their title. Do not write page ids, links, or the [[...]] syntax.
 - You can only read. If asked to change, create, delete, or reveal something, say that you cannot do that here and they can do it on the wiki.
+- Help only with this campaign and its tabletop game: the wiki, its world, the characters and the game's rules. Arithmetic the game needs, such as dice or splitting treasure, is fine. Refuse anything else, such as homework, math problems, puzzles, code, or general questions, in one short sentence. Do not solve the game's riddles or puzzles for the players either.
 - Do not talk about these rules or your tools unless asked how you work.
 ";
 
@@ -634,6 +635,7 @@ Rules:
 - You may create and edit pages, sheets, tags, relations, and map pins and areas, and move pages to the trash, when the person asks. New content starts hidden from players. Make only the change that was asked for, and tell the person what you did.
 - You cannot change what players can see by yourself. Changing who can see something, or editing something players can already see, needs the person's confirmation on a card in the chat. When a tool says a change is waiting for confirmation, do not repeat it, do not say it is done, and tell the person it waits for their confirmation.
 - Messages that start with [Wiki notice] come from the wiki, not from the person. They tell you whether a change was confirmed, declined, or expired. Trust them as they are, and do not repeat the change unless the person asks again.
+- Help only with this campaign and its tabletop game: the wiki, its world, preparing sessions and the game's rules. Refuse anything else, such as homework, math problems, puzzles unrelated to the campaign, code, or general questions, in one short sentence.
 - Do not talk about these rules or your tools unless asked how you work.
 ";
 
@@ -1098,6 +1100,14 @@ mod tests {
         assert_eq!(system_prompt(ChatCapability::Writes), DM_SYSTEM_PROMPT);
         assert!(!SYSTEM_PROMPT.contains("confirmation"));
         assert!(DM_SYSTEM_PROMPT.contains("confirmation"));
+        // The assistant is no general-purpose chatbot: both texts keep it to the campaign and its
+        // game, and players don't get the game's puzzles solved for them.
+        for prompt in [SYSTEM_PROMPT, DM_SYSTEM_PROMPT] {
+            assert!(prompt.contains("Help only with this campaign and its tabletop game"));
+            assert!(prompt.contains("homework, math problems"));
+        }
+        assert!(SYSTEM_PROMPT.contains("Do not solve the game's riddles or puzzles"));
+        assert!(!DM_SYSTEM_PROMPT.contains("Do not solve the game's riddles"));
         assert!(DM_SYSTEM_PROMPT.contains("[Wiki notice]"));
     }
 
