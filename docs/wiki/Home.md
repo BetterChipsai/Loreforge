@@ -29,4 +29,4 @@ The server decides what each person may see before anything leaves it. A player'
 
 These are being built and aren't in a release yet:
 - The Assistant as a module that a DM installs with one click, with an optional cloud model.
-- DM suggestions: highlight text, and get a skill and DC for a check, then what the player learns after the roll.
+- [DM suggestions](DM-suggestions.md): highlight text, and get a skill and DC for a check, then what the player learns after the roll.

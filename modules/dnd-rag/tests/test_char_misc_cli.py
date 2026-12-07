@@ -13,11 +13,11 @@ from typer.testing import CliRunner
 
 import src.cli as cli
 from src.config import Config
-from src.export.foundry import to_foundry_document
+from src.export.foundry import EXPORTABLE_KINDS, to_foundry_document
 from src.index import db
 from src.ingest.entities import Entity
 from src.ingest.ids import file_slug
-from tests._api import BESTIARY, ROADS, library
+from tests._api import BESTIARY, ROADS, library, make_app, serve
 
 WARDEN = "Glutwächter"       # a name outside ASCII: exports keep it as written
 
@@ -158,6 +158,53 @@ def test_export_json_reports_the_default_path(rag):
     assert res.out == _json_text({"exported": str(target), "name": "Ash Wyrmling",
                                   "type": doc["type"], "unmapped_fields": unmapped})
     assert target.read_text(encoding="utf-8") == json.dumps(doc, ensure_ascii=False, indent=2)
+
+
+@pytest.mark.parametrize("as_json", [False, True])
+@pytest.mark.parametrize("with_out", [False, True])
+def test_export_of_a_roll_table(rag, tmp_path, as_json, with_out):
+    ent = rag.ents["Road Encounters"]
+    doc, unmapped = to_foundry_document(ent)
+    assert "type" not in doc and unmapped == []     # a RollTable has no type of its own
+    target = tmp_path / "out" / "roads.json" if with_out \
+        else rag.cfg.reports_dir / "exports" / f"{ent.id}.foundry.json"
+    args = ["export", ent.id, *(["--out", str(target)] if with_out else []),
+            *(["--json"] if as_json else [])]
+    res = rag.run(*args)
+    assert res.exception is None
+    assert res.code == 0 and res.err == ""
+    if as_json:
+        assert res.out == _json_text({"exported": str(target), "name": "Road Encounters",
+                                      "type": "RollTable", "unmapped_fields": []})
+    else:
+        assert res.out == f"Exported Road Encounters (RollTable) → {target}\n"
+    assert target.read_bytes() == json.dumps(doc, ensure_ascii=False, indent=2).encode("utf-8")
+
+
+def test_export_writes_what_the_api_serves_for_every_exportable_kind(rag, tmp_path):
+    spell = Entity(id=f"{file_slug(BESTIARY)}-spell-ember-veil-p2", name="Ember Veil",
+                   kind="spell", source_pdf=BESTIARY, pages=[2], spell_level=1,
+                   raw_span="Ember Veil\nAn invented spell.")
+    item = Entity(id=f"{file_slug(BESTIARY)}-item-cinder-flask-p3", name="Cinder Flask",
+                  kind="item", source_pdf=BESTIARY, pages=[3], item_type="Potion",
+                  raw_span="Cinder Flask\nAn invented item.")
+    con = db.connect(rag.cfg.index_dir)
+    db.upsert_entity(con, spell)
+    db.upsert_entity(con, item)
+    con.commit()
+    con.close()
+    exported = [(rag.ents[WARDEN], "npc"), (spell, "spell"), (item, "consumable"),
+                (rag.ents["Night Road Encounters"], "RollTable")]
+    assert {ent.kind for ent, _ in exported} == EXPORTABLE_KINDS
+    with serve(make_app(SimpleNamespace(cfg=rag.cfg))) as client:
+        for ent, doc_type in exported:
+            target = tmp_path / f"{ent.kind}.json"
+            res = rag.run("export", ent.id, "--out", str(target), "--json")
+            assert res.exception is None and res.code == 0
+            assert json.loads(res.out)["type"] == doc_type
+            served = client.get(f"/api/entities/{ent.id}/foundry")
+            assert served.status_code == 200
+            assert served.content == target.read_bytes()
 
 
 def test_export_unknown_id(rag):

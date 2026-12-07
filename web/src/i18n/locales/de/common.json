@@ -622,7 +622,15 @@
     "update_stale": "Diese Version ist nicht mehr die neueste. Suche noch einmal nach Updates.",
     "update_restart_needed": "Der Server läuft nicht mit dem Update, das er zuletzt installiert hat. Starte ihn neu und versuche es dann noch einmal.",
     "update_needs_image": "Diese Version lässt sich nicht in der App installieren: Sie braucht ein neues Image. Aktualisiere stattdessen das Image.",
-    "update_no_space": "Für das Update ist nicht genug Speicherplatz frei. Schaffe Platz im Datenverzeichnis und versuche es noch einmal."
+    "update_no_space": "Für das Update ist nicht genug Speicherplatz frei. Schaffe Platz im Datenverzeichnis und versuche es noch einmal.",
+    "suggestions_unavailable": "Vorschläge brauchen ein Sprachmodell, und keins ist eingerichtet.",
+    "suggestion_timeout": "Der Vorschlag hat zu lange gedauert und wurde abgebrochen. Versuche es noch einmal.",
+    "suggestion_failed": "Das Modell konnte keinen Vorschlag machen. Versuche es noch einmal.",
+    "suggestion_page_hidden": "Dieser Spieler kann die Seite noch nicht sehen. Gib sie zuerst für ihn frei.",
+    "invalid_selection": "Markiere zwischen 1 und 4.000 Zeichen Text.",
+    "invalid_approach": "Beschreibe das Vorgehen in höchstens 1.000 Zeichen.",
+    "invalid_roll": "Gib eine ganze Zahl von −10 bis 60 ein.",
+    "invalid_knowledge": "Der Text muss 1 bis 4.000 Zeichen lang sein, die Beschriftung höchstens 100."
   },
   "universe": {
     "openHome": "Startseite öffnen: {{title}}",

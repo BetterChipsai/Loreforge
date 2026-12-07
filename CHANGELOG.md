@@ -30,6 +30,13 @@ Update: in-app
   the Assistant instead of its Ask tab while the Assistant is set up. After the Assistant reads
   rulebook text it makes no wiki change for the rest of that answer. The README's Sourcebooks and
   assistant sections have the details.
+- DM suggestions, an optional module under Game master → Modules (off by default; it needs the
+  Assistant's language model). Highlight text on a page and choose **Suggest skill and DC**: pick
+  the player and say how they try to find out, and it proposes skills with DC steps and what each
+  step reveals. After the roll, **Suggest knowledge after roll** proposes what the player learns;
+  edit it and **Reveal** it, and it appears right after the highlighted text, visible to that player
+  only. The model reads the highlighted text, your note and what that player can already see,
+  nothing else from your notes. The player must already see the page (ADR-156).
 - Install Sourcebooks with one click. With `LOREFORGE_FEATURES=rag` and the module manager running
   (`docker compose --profile modules up -d --build`), a DM chooses **Install Sourcebooks** under
   Game master → Modules: it checks the free space and the GPU, then builds the service, downloads its
@@ -96,6 +103,16 @@ Update: in-app
 ### Changed
 - A step in the Assistant's chat can carry a stored Sourcebooks card, so chats made after this
   update hold library text and their backups do too (deleting the conversation deletes it).
+- Sourcebooks reads books into the library faster, most of all in a large library, and lookups
+  and chat answers take less time.
+- Sourcebooks' `config.yaml` lists only settings that do something. Twenty that had no effect are
+  gone; a file that still has them works as before.
+
+### Fixed
+- Sourcebooks: an upload that fails to be read is moved out of the library also when an earlier
+  book of that name was still in the index, so the name is free for a new upload.
+- Sourcebooks: the same question shows the same excerpt and citations after a restart.
+- Sourcebooks: `rag export` of a roll table no longer ends in an error after writing the file.
 
 ### Security
 - A token stops when it expires, when its account is deactivated or demoted, and whenever its

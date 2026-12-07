@@ -42,4 +42,4 @@ If the new version doesn't start, the old one comes back by itself, with your da
 
 **Settings** shows how the server is set up, such as its address and whether HTTPS is on. It changes nothing; the host sets these.
 
-**Modules** switches the optional parts on and off: [AI agent access](AI-agents.md) and, where it's installed, [Sourcebooks](Sourcebooks.md).
+**Modules** switches the optional parts on and off: [AI agent access](AI-agents.md), [DM suggestions](DM-suggestions.md) and, where it's installed, [Sourcebooks](Sourcebooks.md).

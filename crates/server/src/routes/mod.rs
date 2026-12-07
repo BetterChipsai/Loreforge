@@ -20,6 +20,7 @@ pub mod oauth;
 pub mod pages;
 pub mod relations;
 pub mod search;
+pub mod suggestions;
 pub mod tags;
 pub mod universes;
 pub mod updates;
@@ -37,6 +38,7 @@ fn v1() -> OpenApiRouter<AppState> {
         .merge(account::router())
         .merge(agents::router())
         .merge(chat::router())
+        .merge(suggestions::router())
         .merge(oauth::router())
         .merge(users::router())
         .merge(invites::router())

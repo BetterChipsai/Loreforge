@@ -167,14 +167,29 @@ def _row(cfg: Config, key: str):
         con.close()
 
 
+def _indexed(cfg: Config, key: str, path: Path) -> bool:
+    """Whether the index holds this very file: a row for its path with the hash of its bytes."""
+    from src.index import db
+    from src.ingest.hashing import sha256_file
+
+    con = db.connect(cfg.index_dir)
+    try:
+        sha = db.file_sha(con, key)
+    finally:
+        con.close()
+    return sha is not None and sha == sha256_file(path)
+
+
 def _set_aside(cfg: Config, job: Job, key: str, sentence: str) -> str:
     """After a failed ingest: if the book is not in the index, move its PDF to
     `<pdf dir>/.failed/<job id>/<key>` (a dot-folder, which ingest discovery and the startup
     recovery skip), so its name is free for a new upload. Returns the job's error sentence."""
     try:
         # in the index all the same: the run failed after this file was committed (its
-        # closing pass), or before it touched the rows of an earlier ingest
-        if _row(cfg, key) is not None:
+        # closing pass), or before it touched the rows of an earlier ingest of the same
+        # bytes. A row for other bytes (a book whose PDF was removed by hand) is not this
+        # file: left in place it would block the name, and no restart would retry it
+        if _indexed(cfg, key, job.path):
             return sentence
         dest = cfg.pdf_dir / FAILED_DIR / job.id / key
         dest.parent.mkdir(parents=True, exist_ok=True)

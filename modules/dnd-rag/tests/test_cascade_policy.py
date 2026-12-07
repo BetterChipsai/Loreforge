@@ -14,7 +14,9 @@ from src.retrieve.cascade import Candidate, Resolver
 
 
 def _resolver(**conf_overrides) -> Resolver:
-    cfg = load_config()
+    # load_config caches one Config for the process: copy it, or an override here would
+    # still be set for every later caller
+    cfg = load_config().model_copy(deep=True)
     for k, v in conf_overrides.items():
         setattr(cfg.matching.confidence, k, v)
     return Resolver(cfg, types.SimpleNamespace(con=None))
@@ -57,3 +59,11 @@ def test_flag_off_restores_old_behavior():
     cands = [_cand("Gravecrawler", 0.55, "semantic")]
     res = r._apply_policy("Glimmerhulk", "Glimmerhulk", cands)
     assert res.decision == "disambiguate"
+
+
+def test_an_override_stays_with_its_own_resolver():
+    before = load_config().matching.confidence.disambig_requires_lexical
+    overridden = _resolver(disambig_requires_lexical=not before)
+    assert overridden.cfg.matching.confidence.disambig_requires_lexical is not before
+    assert load_config().matching.confidence.disambig_requires_lexical is before
+    assert _resolver().cfg.matching.confidence.disambig_requires_lexical is before

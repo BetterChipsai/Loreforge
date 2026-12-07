@@ -372,7 +372,7 @@ def export(
     out: str | None = typer.Option(None, "--out"),
     json: bool = typer.Option(False, "--json"),
 ) -> None:
-    """Export an entity (creature/spell/item) to a Foundry VTT dnd5e document JSON."""
+    """Export an entity (creature/spell/item/table) to a Foundry VTT dnd5e document JSON."""
     from src.export.foundry import to_foundry_document
     from src.index import db
 
@@ -394,12 +394,14 @@ def export(
     from pathlib import Path
     Path(out_path).parent.mkdir(parents=True, exist_ok=True)
     Path(out_path).write_text(_json.dumps(doc, ensure_ascii=False, indent=2), encoding="utf-8")
-    result = {"exported": out_path, "name": ent.name, "type": doc["type"],
+    # a RollTable is a core Foundry document without a `type`: it goes by its document name
+    doc_type = doc.get("type", "RollTable")
+    result = {"exported": out_path, "name": ent.name, "type": doc_type,
               "unmapped_fields": unmapped}
     if json:
         _emit(result, True)
     else:
-        console.print(f"[green]Exported[/] {ent.name} ({doc['type']}) → {out_path}")
+        console.print(f"[green]Exported[/] {ent.name} ({doc_type}) → {out_path}")
         if unmapped:
             console.print(f"[yellow]Unmapped (not fabricated):[/] {', '.join(unmapped)}")
 

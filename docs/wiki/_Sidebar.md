@@ -13,6 +13,7 @@
 - [Assistant](Assistant.md)
 - [AI agents](AI-agents.md)
 - [Sourcebooks](Sourcebooks.md)
+- [DM suggestions](DM-suggestions.md)
 
 **Hosting**
 - [Self-hosting](Self-hosting.md)

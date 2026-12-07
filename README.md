@@ -446,6 +446,16 @@ Loreforge can answer questions about your wiki in a chat, for players and DMs. T
 
 **One GPU, many people.** Answers line up in order and the chat says when it is waiting. By default one answer is written at a time (`ASSISTANT_CONCURRENCY`), each person can have one answer running, an answer may take five minutes and eight lookups, a message may have 2,000 characters, and each person can send about 20 messages a minute. A closed tab or sleeping phone doesn't cancel an answer; **Stop** does.
 
+## DM suggestions
+
+An optional module for the table (ADR-156). Turn it on under **Game master → Modules → DM suggestions**. It needs the Assistant's language model ([AI assistant](#ai-assistant)); without one the switch stays off.
+
+- **Suggest skill and DC.** Highlight the passage a player wants to learn, choose the player and say how they try to find out ("she studies the carvings by torchlight"). You get one to three fitting checks, such as Investigation or Arcana, each with DC steps and what the player would learn at each step.
+- **Suggest knowledge after roll.** Enter the skill and the total the player rolled. You get the text the player learns, which you can edit. **Reveal** puts it on the page right after the highlighted passage, in a secret block that only that player (and DMs) can see. The block's label ("Arcana check: 17") is for DMs only.
+- **What the model reads:** the highlighted text, your note, the roll, and what that player can already see: their view of the page and of their own character. Nothing else from your notes is sent, so a suggestion can only repeat what you highlighted. Each suggestion is one call to the same model and queue as the Assistant.
+- **The player must see the page.** If they can't, you still get suggestions, but Reveal waits until you share the page with them.
+- Highlighting works with a mouse or touch; the **DM suggestions** button in the page tools opens the same dialog with your last highlight, or empty to paste the text.
+
 ## Optional: Sourcebooks, the D&D library assistant
 
 Sourcebooks lets DMs search their own D&D PDF library from inside Loreforge:

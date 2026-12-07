@@ -276,14 +276,15 @@ def _resolve(marker: str, keys: list[tuple[str, int | None]]) -> set[int]:
     if page is None:
         return set()
     same_page = {i: f for i, (f, p) in enumerate(keys) if p == page}
-    files = set(same_page.values())
+    # in retrieval order, so that of two equally close names the better-ranked source wins
+    files = list(dict.fromkeys(same_page.values()))
     if file:
         hit = {f for f in files if f == file or f.endswith("/" + file)}
         if not hit:
             best = max(files, default="", key=lambda f: difflib.SequenceMatcher(None, f, file).ratio())
             hit = {best} if best and difflib.SequenceMatcher(None, best, file).ratio() >= 0.85 else set()
     else:
-        hit = files if len(files) == 1 else set()
+        hit = set(files) if len(files) == 1 else set()
     return {i for i, f in same_page.items() if f in hit}
 
 
@@ -291,8 +292,10 @@ def _bracket_bare_citations(text: str, sources: list[tuple[str, str]]) -> str:
     """'Dungeon Master's Guide.pdf p.272' (or '… on page 272') written without brackets ->
     '[… p.272]', for the retrieved files only (so the page number isn't mistaken for a claimed
     number)."""
-    files = {m.group(1) for m in (_CITE_PARTS.match(c) for c, _ in sources) if m}
-    names = sorted({n for f in files for n in (f, f.rsplit("/", 1)[-1])}, key=len, reverse=True)
+    files = [m.group(1) for m in (_CITE_PARTS.match(c) for c, _ in sources) if m]
+    # longest first; equally long names stay in retrieval order, the same in every run
+    names = sorted(dict.fromkeys(n for f in files for n in (f, f.rsplit("/", 1)[-1])),
+                   key=len, reverse=True)
 
     def repl(m: re.Match, name: str) -> str:
         # at the start of a line or sentence the reference names the book as a heading
@@ -408,9 +411,11 @@ def ground_qa(text: str, sources: list[tuple[str, str]]) -> str:
     for c, _ in sources:
         m = _CITE_PARTS.match(c)
         f = m.group(1) if m else ""
-        parts = {f, *f.split("/")}
-        src_files.append(sorted({n for x in parts for n in (x, re.sub(r"(?i)\.pdf$", "", x))
-                                 if len(n) > 3}, key=len, reverse=True))
+        # longest first; equally long names stay in path order (here and below), so which
+        # of two overlapping names is taken out of a sentence does not change between runs
+        src_files.append(sorted(dict.fromkeys(
+            n for x in (f, *f.split("/")) for n in (x, re.sub(r"(?i)\.pdf$", "", x))
+            if len(n) > 3), key=len, reverse=True))
 
     def has_num(n: str, ids) -> bool:
         """`n` is a whole number of a source: '12' is not in '112', nor '3' in '30' or '1.5'."""
@@ -438,7 +443,7 @@ def ground_qa(text: str, sources: list[tuple[str, str]]) -> str:
         return any({w.rstrip("'") for w in src_words[i]} & ws for i in ids) or \
             any(has_num(n, ids) for n in nums)
 
-    titles = sorted({n for fs in src_files for n in fs}, key=len, reverse=True)
+    titles = sorted(dict.fromkeys(n for fs in src_files for n in fs), key=len, reverse=True)
 
     def ground(s: str) -> tuple[str, list[str]] | None:
         resolved = {m: _resolve(m, keys) for m in _CITE.findall(s)}
@@ -475,7 +480,8 @@ def ground_qa(text: str, sources: list[tuple[str, str]]) -> str:
         content = s.replace("’", "'")
         if _DENIAL.search(content):
             return None                                   # 'No, there are no rules for …'
-        for name in sorted({n for i in ids for n in src_files[i]}, key=len, reverse=True):
+        for name in sorted(dict.fromkeys(n for i in sorted(ids) for n in src_files[i]),
+                           key=len, reverse=True):
             content = re.sub(rf"(?<!\w){re.escape(name)}(?!\w)", " ", content, flags=re.I)
         ws = {w.rstrip("'") for w in content_words(content)} - _ANSWER_WORDS   # horror's=horror
         nums = extract_numbers(content)

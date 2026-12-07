@@ -17,6 +17,7 @@ import deMaps from './locales/de/maps.json'
 import deMapViewer from './locales/de/mapViewer.json'
 import deRelations from './locales/de/relations.json'
 import deSearch from './locales/de/search.json'
+import deSuggestions from './locales/de/suggestions.json'
 import enAssets from './locales/en/assets.json'
 import enAssistant from './locales/en/assistant.json'
 import enCommon from './locales/en/common.json'
@@ -32,6 +33,7 @@ import enMaps from './locales/en/maps.json'
 import enMapViewer from './locales/en/mapViewer.json'
 import enRelations from './locales/en/relations.json'
 import enSearch from './locales/en/search.json'
+import enSuggestions from './locales/en/suggestions.json'
 
 export const defaultNS = 'common'
 export const supportedLanguages = ['en', 'de'] as const
@@ -42,7 +44,8 @@ export const LANGUAGE_STORAGE_KEY = 'lf-lang'
  * UI copy (`common`), plus one file per page kind (`kinds`, ADR-082), the relation catalogue
  * (`relations`), the page image with the image library (`assets`), the built-in assistant chat (`assistant`), and maps: what the viewer and
  * the editor share (`maps`), the viewer (`mapViewer`), the DM's editor (`mapEditor`) and its panels
- * (`mapSettings`), the search palette (`search`) and the home screen (`home`). Kind files are owned
+ * (`mapSettings`), the search palette (`search`), the home screen (`home`) and DM suggestions
+ * (`suggestions`). Kind files are owned
  * by their kind's module.
  */
 export const resources = {
@@ -64,6 +67,7 @@ export const resources = {
     mapSettings: enMapSettings,
     search: enSearch,
     home: enHome,
+    suggestions: enSuggestions,
   },
   de: {
     common: deCommon,
@@ -83,6 +87,7 @@ export const resources = {
     mapSettings: deMapSettings,
     search: deSearch,
     home: deHome,
+    suggestions: deSuggestions,
   },
 } as const
 
@@ -104,6 +109,7 @@ void i18n
       'mapSettings',
       'search',
       'home',
+      'suggestions',
     ],
     fallbackLng: 'en',
     supportedLngs: supportedLanguages,

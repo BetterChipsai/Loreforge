@@ -18,6 +18,10 @@ Environment overrides (applied by `load_config` after the YAML; see `apply_env`)
 | `RAG_MAX_UPLOAD_MB` | `server.max_upload_mb` (default 1536)                             |
 
 An empty variable counts as unset.
+
+A key the models below do not name is ignored when a file is loaded (pydantic's default), at
+every level. Files written for earlier versions rely on that: they may still carry keys that
+were never read and are no longer offered (`matching.normalize`, `answer.llm`, …).
 """
 from __future__ import annotations
 
@@ -55,11 +59,10 @@ class Router(BaseModel):
 
 class Ocr(BaseModel):
     languages: list[str] = Field(default_factory=lambda: ["eng", "deu"])
-    enabled: bool = True
 
 
 class FidelityGate(BaseModel):
-    enabled: bool = True
+    """Read by the parser bake-off (`rag bakeoff`) only; ingest has no fidelity switch."""
     numeric_fields_are_errors: bool = True
     proper_noun_check: bool = True
 
@@ -87,7 +90,6 @@ class EmbeddingModel(BaseModel):
     local_dir: str = "bge-m3"
     dim: int = 1024
     max_seq_len: int = 512
-    query_prefix: str = ""
 
 
 class RerankerModel(BaseModel):
@@ -95,13 +97,9 @@ class RerankerModel(BaseModel):
     local_dir: str = "bge-reranker-v2-m3"
 
 
-class VlmModel(BaseModel):
-    name: str = "granite_docling"
-
-
 class LlmModel(BaseModel):
+    # the only switch for the LLM: when false no request is sent to Ollama at all
     enabled: bool = False
-    backend: str = "ollama"
     base_url: str = "http://ollama:11434"
     model: str = "qwen2.5:14b-instruct-q4_K_M"
     num_ctx: int = 8192        # room for ~5 books of context (run Ollama with a q8_0 KV cache)
@@ -116,14 +114,10 @@ class LlmModel(BaseModel):
 class Models(BaseModel):
     embedding: EmbeddingModel = Field(default_factory=EmbeddingModel)
     reranker: RerankerModel = Field(default_factory=RerankerModel)
-    vlm: VlmModel = Field(default_factory=VlmModel)
     llm: LlmModel = Field(default_factory=LlmModel)
 
 
 class IndexCfg(BaseModel):
-    vector_store: str = "lancedb"
-    qdrant_url: str = "http://qdrant:6333"
-    vectors: list[str] = Field(default_factory=lambda: ["name", "body"])
     body_chunk_chars: int = 1800
     body_chunk_overlap: int = 200
 
@@ -140,30 +134,16 @@ class Retrieve(BaseModel):
     rerank: Rerank = Field(default_factory=Rerank)
 
 
-class Normalize(BaseModel):
-    casefold: bool = True
-    strip_punct: bool = True
-    nfkd: bool = True
-    umlaut_expand: bool = True
-    collapse_ws: bool = True
-
-
 class Fuzzy(BaseModel):
     token_set_weight: float = 0.6
     partial_weight: float = 0.4
     min_score: int = 70
 
 
-class Phonetic(BaseModel):
-    double_metaphone: bool = True
-    koelner: bool = True
-
-
 class Confidence(BaseModel):
     auto_answer_min: float = 0.85
     auto_answer_margin: float = 0.10
     not_found_max: float = 0.45
-    candidates_min: int = 3
     candidates_max: int = 5
     # A semantic-only match (dense cosine ~0.5 for anything thematically close) is not
     # evidence an entity is in the library. When true, auto-answer/disambiguation require a
@@ -172,22 +152,12 @@ class Confidence(BaseModel):
 
 
 class Matching(BaseModel):
-    normalize: Normalize = Field(default_factory=Normalize)
     fuzzy: Fuzzy = Field(default_factory=Fuzzy)
-    phonetic: Phonetic = Field(default_factory=Phonetic)
     confidence: Confidence = Field(default_factory=Confidence)
 
 
-class AnswerLlm(BaseModel):
-    enabled: bool = False
-    require_citations: bool = True
-    drop_unverified_sentences: bool = True
-
-
 class Answer(BaseModel):
-    mode: str = "verbatim"
     show_source_dpi: int = 150
-    llm: AnswerLlm = Field(default_factory=AnswerLlm)
 
 
 class Suggest(BaseModel):

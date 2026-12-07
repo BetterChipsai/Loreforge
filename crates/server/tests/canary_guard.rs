@@ -57,6 +57,9 @@ const CANARY_COVERED_OPERATIONS: &[&str] = &[
     "getChatStatus",
     "listConversations",
     "getConversation",
+    // DM suggestions (ADR-156): DM only (a player gets 403) and two booleans, the switch and
+    // whether a model is set up. What the model reads is scanned in tests/suggestions.rs.
+    "getSuggestionsModule",
 ];
 
 /// The Sourcebooks module's GET operations (feature `rag`): DM only, so a player gets 403 and no
@@ -240,6 +243,9 @@ const CHAT_LINK: &str = "a step's page or map id, sent only while the viewer can
 
 /// Response properties that can't hold hidden world content, with the reason.
 const NOT_HIDEABLE: &[(&str, &str)] = &[
+    // DM suggestions (ADR-156): the switch and whether a model is set up.
+    ("SuggestionsModuleView.enabled", DM_ONLY_OPERATION),
+    ("SuggestionsModuleView.modelAvailable", DM_ONLY_OPERATION),
     // The assistant chat (ADR-149).
     ("ChatStatusView.available", ENUM),
     ("ChatStatusView.maxMessageChars", ENUM),

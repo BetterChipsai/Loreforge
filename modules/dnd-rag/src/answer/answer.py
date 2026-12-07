@@ -17,6 +17,7 @@ import pyarrow as pa
 from src.answer.render import field_lookup, render_statblock
 from src.config import Config
 from src.index import db
+from src.index.vectors import id_filter
 from src.ingest.entities import Entity
 from src.logging_setup import get_logger
 from src.retrieve.cascade import Resolution, Resolver
@@ -321,9 +322,8 @@ def stored_body_vectors(index: Index, ids: list[str]) -> dict[str, np.ndarray]:
         return out
     for i in range(0, len(ids), 500):
         chunk = ids[i:i + 500]
-        where = ",".join("'" + x.replace("'", "''") + "'" for x in chunk)
         try:
-            rows = (table.search().where(f"entity_id IN ({where})")
+            rows = (table.search().where(id_filter(chunk))
                     .select(["entity_id", "vector"]).limit(2 * len(chunk)).to_arrow())
         except Exception as exc:  # noqa: BLE001 — the caller encodes what is missing
             log.warning("stored body vectors unavailable (%s); encoding instead", exc)
