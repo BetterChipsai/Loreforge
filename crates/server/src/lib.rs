@@ -27,6 +27,7 @@ pub mod seed;
 pub mod serve_lock;
 pub mod services;
 pub mod setup;
+pub mod suggestions;
 pub mod telemetry;
 pub mod update;
 pub mod version;

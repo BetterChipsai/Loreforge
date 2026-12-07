@@ -241,3 +241,13 @@ C1 of four steps (ADR-149). The server runs the chat and carries out the model's
 - [x] `docs/wiki/`: ten pages for players, DMs and hosts, with screenshots of the demo campaign
 - [x] `.github/workflows/wiki.yml` copies them to the GitHub wiki after a merge to main
 - [ ] The wiki's first page created on GitHub, so the workflow can push
+
+## After M8: DM suggestions (product owner request)
+ADR-156: from a highlighted passage, the checks and DCs that fit a player's attempt to learn it, or what their roll earns, revealed to that one player after the DM edits it.
+- [x] Domain (`domain::suggestions`): grant and views, skills, input limits, prompts, answer cleaning, the reveal block and where it goes
+- [x] Server: module row `dm_suggestions`, `/admin/modules/dm-suggestions`, `/suggestions/{checks,knowledge,reveal}`, one call to the Assistant's model on its queue
+- [x] Web: the selection menu and the page tools button, the dialog, the Modules card, en and de
+- [x] Tests: `tests/suggestions.rs` (prompt canary included), actor matrix and canary guard rows, domain unit tests, Vitest
+- [x] Docs: ADR-156, README, CLAUDE.md, changelog, and the user guide's `DM-suggestions.md` with two screenshots
+- [ ] CI green
+- [ ] Tried with a real Ollama model
