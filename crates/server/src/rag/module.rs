@@ -16,10 +16,7 @@ use crate::repo::modules;
 /// The module's key in the `modules` table.
 pub const KEY: &str = "sourcebooks";
 
-/// The row while the module manager installs Sourcebooks.
-pub const INSTALLING: &str = "installing";
-/// The row while the module manager removes it.
-pub const UNINSTALLING: &str = "uninstalling";
+pub use crate::module_manager::{INSTALLING, UNINSTALLING, waiting};
 
 /// Whether Sourcebooks is on. Read it for every use: the row changes by itself when an install or
 /// uninstall ends.
@@ -34,11 +31,6 @@ pub async fn enabled(exec: impl SqliteExecutor<'_>, gateway: &Gateway) -> Result
 pub async fn set_enabled(conn: &mut SqliteConnection, enabled: bool, now: i64) -> Result<(), sqlx::Error> {
     let state = if enabled { "installed" } else { "not_installed" };
     modules::set_state(conn, KEY, state, now).await
-}
-
-/// Whether the row says the module manager is at work.
-pub fn waiting(stored: Option<&str>) -> bool {
-    matches!(stored, Some(INSTALLING | UNINSTALLING))
 }
 
 fn decide(stored: Option<&str>, manual: bool) -> bool {

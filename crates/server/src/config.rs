@@ -34,6 +34,8 @@ pub const ENV_VARS: &[&str] = &[
     "ASSISTANT_MAX_TOOL_CALLS",
     "ASSISTANT_NUM_CTX",
     "ASSISTANT_CLOUD",
+    "MODMAN_URL",
+    "MODMAN_TOKEN_FILE",
 ];
 
 /// The environment variables of optional modules compiled in (feature `rag`).
@@ -69,8 +71,10 @@ pub struct Config {
     pub assistant_tuning: AssistantTuning,
     /// `ASSISTANT_CLOUD`: whether a DM may turn the Claude API on (ADR-155). `allowed` by default.
     pub assistant_cloud_allowed: bool,
-    /// Whether a module manager may install the Assistant's model: a build with the Sourcebooks
-    /// module and `MODMAN_URL` set.
+    /// The module manager (ADR-152): `None` unless `MODMAN_URL` is set. It installs the
+    /// Assistant's model server in every build and Sourcebooks in a build with the module.
+    pub modman: Option<crate::module_manager::config::InstallerSettings>,
+    /// Whether a module manager may install the Assistant's model: `MODMAN_URL` is set.
     pub assistant_managed_possible: bool,
     /// The Sourcebooks module: `None` unless `RAG_URL` and `RAG_TOKEN` are set.
     #[cfg(feature = "rag")]
@@ -155,7 +159,7 @@ pub struct ConfigError {
 }
 
 impl ConfigError {
-    fn new(var: &'static str, problem: impl Into<String>) -> Self {
+    pub(crate) fn new(var: &'static str, problem: impl Into<String>) -> Self {
         Self {
             var,
             problem: problem.into(),
@@ -255,7 +259,8 @@ impl Config {
             })?,
         };
 
-        let assistant_managed_possible = cfg!(feature = "rag") && var("MODMAN_URL").is_some();
+        let modman = crate::module_manager::config::from_lookup(&var)?;
+        let assistant_managed_possible = modman.is_some();
         let assistant_cloud_allowed = match var("ASSISTANT_CLOUD").as_deref() {
             None | Some("allowed") => true,
             Some("off") => false,
@@ -283,6 +288,7 @@ impl Config {
             assistant,
             assistant_tuning,
             assistant_cloud_allowed,
+            modman,
             assistant_managed_possible,
             #[cfg(feature = "rag")]
             rag: crate::rag::config::from_lookup(&var)?,
@@ -831,27 +837,21 @@ mod tests {
 
     #[test]
     fn assistant_tuning_is_parsed_without_ollama_url_when_a_manager_exists() {
-        // A build with the module manager accepts the tuning without a hand-set URL (compose
-        // always sets MODMAN_URL); the base build keeps refusing it.
-        let managed = config(&[
+        // A server with the module manager accepts the tuning without a hand-set URL (compose
+        // always sets MODMAN_URL), in every build.
+        let config = config(&[
             ("MODMAN_URL", "http://module-manager:8090"),
             ("ASSISTANT_NUM_CTX", "12288"),
-        ]);
-        if cfg!(feature = "rag") {
-            let config = managed.expect("accepted with a manager");
-            assert!(config.assistant.is_none());
-            assert!(config.assistant_managed_possible);
-            assert_eq!(config.assistant_tuning.num_ctx, 12_288);
-        } else {
-            assert_eq!(
-                managed.expect_err("no manager in this build").var,
-                "ASSISTANT_NUM_CTX"
-            );
-        }
+        ])
+        .expect("accepted with a manager");
+        assert!(config.assistant.is_none());
+        assert!(config.assistant_managed_possible);
+        assert!(config.modman.is_some());
+        assert_eq!(config.assistant_tuning.num_ctx, 12_288);
     }
 
     #[test]
-    fn assistant_vars_without_url_still_fail_in_base() {
+    fn assistant_vars_without_url_or_manager_fail() {
         let err = config(&[("ASSISTANT_MODEL", "qwen3:8b")]).expect_err("no URL, no manager");
         assert_eq!(err.var, "ASSISTANT_MODEL");
         // The tuning exists either way, and the hand-set endpoint is built from it.

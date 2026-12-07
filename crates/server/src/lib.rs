@@ -16,6 +16,7 @@ pub mod http;
 pub mod jobs;
 pub mod maps;
 pub mod mcp;
+pub mod module_manager;
 pub mod net;
 pub mod openapi;
 #[cfg(feature = "rag")]

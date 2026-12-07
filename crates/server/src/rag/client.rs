@@ -27,7 +27,6 @@ use tokio::sync::{Notify, OwnedSemaphorePermit, Semaphore, oneshot};
 use url::Url;
 
 use super::config::{RagSettings, RagToken};
-use super::installer::Installer;
 use super::upstream::{self, Malformed};
 use crate::http::ApiError;
 
@@ -104,8 +103,6 @@ struct Inner {
     token: RagToken,
     /// Whether `RAG_URL` and `RAG_TOKEN` were set by hand.
     manual: bool,
-    /// The module manager, when `MODMAN_URL` is set.
-    installer: Option<Installer>,
     max_upload_bytes: u64,
     chat_timeout: Duration,
     /// Status, jobs, the upload check and forgetting a conversation.
@@ -304,7 +301,6 @@ impl Gateway {
                 base: settings.url.clone(),
                 token,
                 manual,
-                installer: settings.installer.as_ref().map(Installer::new),
                 max_upload_bytes: settings.max_upload_bytes,
                 chat_timeout: settings.chat_timeout,
                 light: semaphore(4),
@@ -326,11 +322,6 @@ impl Gateway {
     /// Whether `RAG_URL` and `RAG_TOKEN` were set by hand (not by the module manager's install).
     pub fn is_manual(&self) -> bool {
         self.inner.as_ref().is_some_and(|inner| inner.manual)
-    }
-
-    /// The module manager, when this server has one (`MODMAN_URL`).
-    pub fn installer(&self) -> Option<&Installer> {
-        self.inner.as_ref().and_then(|inner| inner.installer.as_ref())
     }
 
     /// The token the service expects, which an install hands to the manager.
@@ -878,7 +869,6 @@ mod tests {
         let gateway = Gateway::new(Some(&settings), data_dir.path());
         assert!(gateway.is_configured());
         assert!(gateway.is_manual());
-        assert!(gateway.installer().is_none());
     }
 
     /// With only the module manager set, the service's token is made in the data directory and
@@ -893,7 +883,6 @@ mod tests {
         let gateway = Gateway::new(Some(&settings), data_dir.path());
         assert!(gateway.is_configured());
         assert!(!gateway.is_manual());
-        assert!(gateway.installer().is_some());
         let token = gateway.service_token().expect("token").clone();
         let again = Gateway::new(Some(&settings), data_dir.path());
         assert_eq!(again.service_token(), Some(&token));
