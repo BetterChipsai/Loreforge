@@ -24,6 +24,12 @@ line, which the Updates page wraps to its width.
 Update: in-app
 
 ### Added
+- Your AI agents and the Assistant can read your Sourcebooks library (ADR-154): `lookup_rules`,
+  `get_rules_entity` and `ask_sourcebooks`, for DMs, while Sourcebooks is on. The Assistant shows
+  statblocks, answers, suggestions and rolls as cards in the chat, and the Sourcebooks page points to
+  the Assistant instead of its Ask tab while the Assistant is set up. After the Assistant reads
+  rulebook text it makes no wiki change for the rest of that answer. The README's Sourcebooks and
+  assistant sections have the details.
 - A module manager installs and removes Sourcebooks for you (ADR-152). Start it with
   `docker compose --profile modules up -d --build`, then run
   `docker compose exec module-manager loreforge-modman install sourcebooks`: it builds the service,
@@ -75,6 +81,10 @@ Update: in-app
 - With Sourcebooks, a DM can switch the module off and on again under Admin → Modules, without
   changing `.env` or the containers. Off, its page and link are gone for every DM, and the
   library stays as it is.
+
+### Changed
+- A step in the Assistant's chat can carry a stored Sourcebooks card, so chats made after this
+  update hold library text and their backups do too (deleting the conversation deletes it).
 
 ### Security
 - A token stops when it expires, when its account is deactivated or demoted, and whenever its
