@@ -165,6 +165,181 @@ export interface paths {
         patch?: never;
         trace?: never;
     };
+    "/api/v1/admin/modules/assistant": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        /**
+         * Whether the Assistant is on, which model answers, and what a DM needs to set one up (DM only).
+         *     Probes the local model server for two seconds at most.
+         */
+        get: operations["getAssistantModule"];
+        /**
+         * Switches the Assistant on or off for everyone (DM only). Off, the chat link is gone and no
+         *     chat reaches any model (running cloud answers end; the model stays set up for modules that
+         *     use one). On, it needs a model: a server set with `OLLAMA_URL`, one the module
+         *     manager installed, or the cloud model switched on. The cloud model's own switch is never
+         *     touched here.
+         */
+        put: operations["setAssistantModule"];
+        post?: never;
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/api/v1/admin/modules/assistant/cloud": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get?: never;
+        /**
+         * Saves the cloud model's key and settings, and switches it on or off (DM only). Every field is
+         *     optional; what is left out stays as it is. The key is never returned, and saving one does not
+         *     switch the cloud on. Switching on, ticking the rulebook option and replacing the key while the
+         *     cloud is on each need `acknowledge: true` in the same request. The Assistant's own switch is
+         *     never changed here.
+         */
+        put: operations["setAssistantCloud"];
+        post?: never;
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/api/v1/admin/modules/assistant/cloud/key": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get?: never;
+        put?: never;
+        post?: never;
+        /**
+         * Removes the cloud model's key and switches the cloud model off (DM only). Running cloud answers
+         *     end at once. The Assistant's own switch is not changed.
+         */
+        delete: operations["deleteAssistantCloudKey"];
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/api/v1/admin/modules/assistant/cloud/test": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get?: never;
+        put?: never;
+        /** Asks the Claude API whether the saved key and model work, spending no tokens (DM only). */
+        post: operations["testAssistantCloud"];
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/api/v1/admin/modules/assistant/install": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get?: never;
+        put?: never;
+        /**
+         * Installs the Assistant's model server with the module manager (DM only): starts the shared
+         *     model server if it isn't running, and downloads the language model unless it is there. An
+         *     Assistant that is off stays off during the job, and is on once the install has succeeded (a
+         *     failed install leaves it off). One that is on, powered by the cloud model, stays on during the
+         *     job and after it, whatever the result; one that is on without the cloud model is off during the
+         *     job and after a failed one. The answer comes at once; the progress is in `job`.
+         */
+        post: operations["installAssistant"];
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/api/v1/admin/modules/assistant/install-check": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        /**
+         * What an install of the Assistant's model server needs, and what it would take over as it is: a
+         *     model server that runs already, with its version, network and GPU (DM only).
+         */
+        get: operations["getAssistantInstallCheck"];
+        put?: never;
+        post?: never;
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/api/v1/admin/modules/assistant/installer": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        /**
+         * What the module manager shows of the Assistant's model server, with its row settled if its job
+         *     has ended (DM only). `reachable` is false while the manager doesn't answer.
+         */
+        get: operations["getAssistantInstaller"];
+        put?: never;
+        post?: never;
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/api/v1/admin/modules/assistant/uninstall": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get?: never;
+        put?: never;
+        /**
+         * Uninstalls the Assistant's model server with the module manager (DM only): removes its marker,
+         *     and the shared model server too unless Sourcebooks still needs it. The downloaded models stay
+         *     unless asked for. An Assistant that is on with the cloud model on stays on during the job and
+         *     after it, whatever the result. One that is off stays off, and so does one that the cloud model
+         *     doesn't power (it ends off, even when the uninstall fails). The answer comes at once; the
+         *     progress is in `job`.
+         */
+        post: operations["uninstallAssistant"];
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
     "/api/v1/admin/modules/dm-suggestions": {
         parameters: {
             query?: never;
@@ -2028,6 +2203,77 @@ export interface components {
             /** Format: date-time */
             createdAt: string;
         };
+        /**
+         * @description The state the cloud section shows.
+         * @enum {string}
+         */
+        AssistantCloudState: "off" | "on" | "keyMissing" | "keyRejected" | "rateLimited" | "modelNotFound" | "overCeiling";
+        /** @description What a test of the stored key found. No tokens are spent. */
+        AssistantCloudTestView: {
+            ok: boolean;
+            state: components["schemas"]["AssistantCloudState"];
+            /** Format: int32 */
+            maxInputTokens?: number | null;
+        };
+        /** @description The cloud model's settings and state, without the key. */
+        AssistantCloudView: {
+            /** @description The host's switch (`ASSISTANT_CLOUD`): false means the cloud model cannot be turned on. */
+            allowed: boolean;
+            enabled: boolean;
+            keySet: boolean;
+            /** @description The key's last four characters (ADR-155: the one thing derived from the key). */
+            keyHint?: string | null;
+            model: string;
+            modelChoices: string[];
+            /** @description Whether Sourcebooks text may be sent to the cloud. */
+            includeSourcebooks: boolean;
+            /** Format: int32 */
+            dailyTokenCeiling: number;
+            state: components["schemas"]["AssistantCloudState"];
+            /**
+             * Format: int32
+             * @description The context budget of one cloud turn, in tokens.
+             */
+            budgetTokens: number;
+        };
+        /**
+         * @description What a probe of the local model server found. Fields are `None` while unknown (no server is
+         *     set up, or the probe was not made).
+         */
+        AssistantLocalView: {
+            source: components["schemas"]["LocalSource"];
+            /** @description `host:port` of the model server; never a path, credentials or a query. */
+            host?: string | null;
+            /** @description The model name asked of the server. */
+            model: string;
+            /**
+             * Format: int32
+             * @description The context size asked of the server, in tokens.
+             */
+            numCtx: number;
+            /** @description Whether the server answered. */
+            reachable?: boolean | null;
+            version?: string | null;
+            /** @description Whether the server is new enough for tool calls (Ollama 0.8.0 or later). */
+            toolsSupported?: boolean | null;
+            /** @description Whether the model is downloaded on the server. */
+            modelReady?: boolean | null;
+        };
+        /** @description The Assistant module as a DM sees it. */
+        AssistantModuleView: {
+            /** @description The master switch. */
+            enabled: boolean;
+            /** @description Whether chats can be answered now. */
+            available: boolean;
+            provider: components["schemas"]["AssistantProvider"];
+            local: components["schemas"]["AssistantLocalView"];
+            cloud: components["schemas"]["AssistantCloudView"];
+        };
+        /**
+         * @description Which model answers chats now.
+         * @enum {string}
+         */
+        AssistantProvider: "local" | "cloud" | "none";
         /** @description Attitudes relative to the viewed page (SPEC §5.3: −3…+3 each way). */
         AttitudeView: {
             /**
@@ -2246,6 +2492,16 @@ export interface components {
             available: boolean;
             /** Format: int32 */
             maxMessageChars: number;
+            /**
+             * @description Whether the cloud model answers: what people type, and the wiki text the Assistant looks
+             *     up for them, goes to Anthropic (ADR-155). Shown to everyone on the chat page.
+             */
+            cloud: boolean;
+            /**
+             * @description Whether Sourcebooks results are kept from the model because it is the cloud model. Only
+             *     ever true for a DM's own view (the Ask tab in Sourcebooks reads it).
+             */
+            rulebooksWithheld: boolean;
         };
         /** @description Checks that fit the player's attempt, best first. */
         CheckSuggestionsView: {
@@ -2541,7 +2797,7 @@ export interface components {
              * @description Stable machine-readable code, e.g. `not_found`. Clients localize by code.
              * @enum {string}
              */
-            code: "not_found" | "method_not_allowed" | "unauthenticated" | "forbidden" | "csrf_rejected" | "invalid_credentials" | "rate_limited" | "busy" | "internal" | "unavailable" | "unsupported_media_type" | "invalid_json" | "invalid_body" | "payload_too_large" | "invalid_username" | "invalid_display_name" | "invalid_password" | "invalid_setup_token" | "already_set_up" | "username_taken" | "wrong_password" | "last_dm" | "user_inactive" | "reset_invalid" | "invite_invalid" | "invalid_token_name" | "invalid_token_expiry" | "invalid_token_scope" | "needs_publish_scope" | "unknown_audience_name" | "ambiguous_audience_name" | "agent_access_disabled" | "agent_token_limit" | "oauth_request_invalid" | "oauth_unavailable" | "oauth_grant_limit" | "invalid_title" | "invalid_summary" | "invalid_tag" | "invalid_universe_name" | "rich_text_invalid" | "rich_text_unsafe_link" | "rich_text_too_large" | "version_conflict" | "invalid_parent" | "invalid_universe" | "invalid_home_page" | "unknown_player" | "universe_not_empty" | "restore_widens" | "tag_exists" | "invalid_query" | "invalid_sheet" | "invalid_text" | "invalid_number" | "unknown_option" | "invalid_list" | "invalid_date" | "invalid_relation_page" | "relation_to_self" | "relation_source_kind" | "relation_target_kind" | "relation_target_rule" | "relation_cardinality" | "relation_exists" | "invalid_relation_label" | "invalid_descriptor" | "invalid_attitude" | "invalid_note" | "invalid_image" | "unknown_asset" | "invalid_upload" | "upload_too_large" | "unsupported_image" | "image_too_large" | "image_needs_too_much_memory" | "invalid_map_name" | "invalid_pin_label" | "invalid_base_label" | "invalid_position" | "invalid_opacity" | "invalid_scale" | "invalid_view" | "invalid_shape" | "invalid_depicts" | "invalid_floor" | "invalid_group" | "invalid_link" | "invalid_order" | "invalid_pin_selection" | "invalid_area_selection" | "map_has_no_image" | "unknown_map" | "map_image_too_large" | "map_image_interrupted" | "download_in_progress" | "update_checks_off" | "update_unverified" | "update_not_supported" | "update_in_progress" | "update_stale" | "update_restart_needed" | "update_needs_image" | "update_no_space" | "view_as_not_allowed" | "view_as_invalid" | "view_as_read_only" | "chat_unavailable" | "chat_turn_in_progress" | "chat_message_too_long" | "chat_timeout" | "chat_model_failed" | "chat_action_not_pending" | "chat_action_expired" | "suggestions_unavailable" | "suggestion_timeout" | "suggestion_failed" | "suggestion_page_hidden" | "invalid_selection" | "invalid_approach" | "invalid_roll" | "invalid_knowledge";
+            code: "not_found" | "method_not_allowed" | "unauthenticated" | "forbidden" | "csrf_rejected" | "invalid_credentials" | "rate_limited" | "busy" | "internal" | "unavailable" | "unsupported_media_type" | "invalid_json" | "invalid_body" | "payload_too_large" | "invalid_username" | "invalid_display_name" | "invalid_password" | "invalid_setup_token" | "already_set_up" | "username_taken" | "wrong_password" | "last_dm" | "user_inactive" | "reset_invalid" | "invite_invalid" | "invalid_token_name" | "invalid_token_expiry" | "invalid_token_scope" | "needs_publish_scope" | "unknown_audience_name" | "ambiguous_audience_name" | "agent_access_disabled" | "agent_token_limit" | "oauth_request_invalid" | "oauth_unavailable" | "oauth_grant_limit" | "invalid_title" | "invalid_summary" | "invalid_tag" | "invalid_universe_name" | "rich_text_invalid" | "rich_text_unsafe_link" | "rich_text_too_large" | "version_conflict" | "invalid_parent" | "invalid_universe" | "invalid_home_page" | "unknown_player" | "universe_not_empty" | "restore_widens" | "tag_exists" | "invalid_query" | "invalid_sheet" | "invalid_text" | "invalid_number" | "unknown_option" | "invalid_list" | "invalid_date" | "invalid_relation_page" | "relation_to_self" | "relation_source_kind" | "relation_target_kind" | "relation_target_rule" | "relation_cardinality" | "relation_exists" | "invalid_relation_label" | "invalid_descriptor" | "invalid_attitude" | "invalid_note" | "invalid_image" | "unknown_asset" | "invalid_upload" | "upload_too_large" | "unsupported_image" | "image_too_large" | "image_needs_too_much_memory" | "invalid_map_name" | "invalid_pin_label" | "invalid_base_label" | "invalid_position" | "invalid_opacity" | "invalid_scale" | "invalid_view" | "invalid_shape" | "invalid_depicts" | "invalid_floor" | "invalid_group" | "invalid_link" | "invalid_order" | "invalid_pin_selection" | "invalid_area_selection" | "map_has_no_image" | "unknown_map" | "map_image_too_large" | "map_image_interrupted" | "download_in_progress" | "update_checks_off" | "update_unverified" | "update_not_supported" | "update_in_progress" | "update_stale" | "update_restart_needed" | "update_needs_image" | "update_no_space" | "view_as_not_allowed" | "view_as_invalid" | "view_as_read_only" | "chat_unavailable" | "chat_turn_in_progress" | "chat_message_too_long" | "chat_timeout" | "chat_model_failed" | "chat_action_not_pending" | "chat_action_expired" | "assistant_not_set_up" | "assistant_cloud_off" | "assistant_cloud_unconfirmed" | "assistant_key_missing" | "assistant_key_invalid" | "assistant_model_invalid" | "assistant_insecure_transport" | "chat_cloud_daily_limit" | "suggestions_unavailable" | "suggestion_timeout" | "suggestion_failed" | "suggestion_page_hidden" | "invalid_selection" | "invalid_approach" | "invalid_roll" | "invalid_knowledge";
             /** @description Short English description. Never contains internals. */
             message: string;
             /** @description For validation errors: the request field at fault (camelCase). */
@@ -2797,6 +3053,8 @@ export interface components {
             trustedProxies: number;
             /** @description `UPDATE_CHECK`: whether and when the server asks GitHub for a newer release (ADR-139). */
             updateCheck: components["schemas"]["UpdateCheckMode"];
+            /** @description Which model answers the Assistant now: this server's, the Claude API (ADR-155), or none. */
+            assistantProvider: components["schemas"]["AssistantProvider"];
             storage: components["schemas"]["StorageView"];
             counts: components["schemas"]["InstanceCounts"];
         };
@@ -2852,6 +3110,11 @@ export interface components {
             image?: null | components["schemas"]["MapImageView"];
             dm?: null | components["schemas"]["SlotDmView"];
         };
+        /**
+         * @description Where the local model's address comes from.
+         * @enum {string}
+         */
+        LocalSource: "env" | "manager" | "none";
         LoginRequest: {
             username: string;
             password: string;
@@ -3333,6 +3596,23 @@ export interface components {
             score: number;
             stage: string;
         };
+        /** @description A part several modules share, as Docker shows it: the language model server. */
+        RagComponentView: {
+            key: string;
+            /** @description Its container exists. */
+            present: boolean;
+            running: boolean;
+            /** @description The image it was created from. */
+            image?: string | null;
+            /** @description Its image is older than the Assistant accepts (0.8.0). */
+            outdated: boolean;
+            /** @description It was created with a GPU. */
+            gpu: boolean;
+            /** @description It is reachable by the alias `ollama` on the Assistant's network. */
+            onGateway: boolean;
+            /** @description The other installed modules that need it. */
+            usedBy: string[];
+        };
         /** @description One entity of the library: a creature, spell, item, table, …. */
         RagEntitySummary: {
             id: string;
@@ -3380,7 +3660,7 @@ export interface components {
         /** @enum {string} */
         RagInstallAction: "install" | "uninstall";
         /** @enum {string} */
-        RagInstallError: "buildFailed" | "pullFailed" | "modelsFailed" | "languageModelFailed" | "startFailed" | "removeFailed" | "insufficientDisk" | "dockerUnavailable" | "projectUnknown" | "other";
+        RagInstallError: "buildFailed" | "pullFailed" | "modelsFailed" | "languageModelFailed" | "startFailed" | "removeFailed" | "insufficientDisk" | "dockerUnavailable" | "projectUnknown" | "ollamaOutdated" | "ollamaNetwork" | "other";
         /** @description Why an install or uninstall failed, with the last lines Docker printed. */
         RagInstallErrorView: {
             code: components["schemas"]["RagInstallError"];
@@ -3401,7 +3681,7 @@ export interface components {
             error?: null | components["schemas"]["RagInstallErrorView"];
         };
         /** @enum {string} */
-        RagInstallNote: "notNeeded" | "kept" | "shared" | "imageKept" | "hostFolderKept" | "other";
+        RagInstallNote: "notNeeded" | "kept" | "shared" | "imageKept" | "hostFolderKept" | "imageUnverified" | "other";
         /**
          * @description The install as Docker shows it.
          * @enum {string}
@@ -3432,6 +3712,11 @@ export interface components {
             library?: null | components["schemas"]["RagStoredView"];
             models?: null | components["schemas"]["RagStoredView"];
             job?: null | components["schemas"]["RagInstallJobView"];
+            /**
+             * @description The shared parts the module needs, such as the language model server, and who else uses
+             *     them. Empty when the manager says nothing of them.
+             */
+            components?: components["schemas"]["RagComponentView"][];
         };
         /** @enum {string} */
         RagJobStatus: "queued" | "running" | "done" | "error" | "unknown";
@@ -3530,6 +3815,8 @@ export interface components {
             enoughSpace: boolean;
             /** @description What the install would take over as it is instead of fetching again. */
             existing: components["schemas"]["RagExistingView"];
+            /** @description The shared parts the module needs, and who else uses them. */
+            components?: components["schemas"]["RagComponentView"][];
         };
         /** @enum {string} */
         RagProvenance: "digital" | "ocrDerived" | "unknown";
@@ -4058,6 +4345,21 @@ export interface components {
         SetAgentAccessRequest: {
             enabled: boolean;
         };
+        /** @description Changes to the cloud model. Every field is optional; what is left out stays as it is. */
+        SetAssistantCloudRequest: {
+            enabled?: boolean | null;
+            /** @description A new API key. Write only: no response carries it. */
+            key?: string | null;
+            model?: string | null;
+            includeSourcebooks?: boolean | null;
+            /** Format: int32 */
+            dailyTokenCeiling?: number | null;
+            /** @description The DM's consent to what leaves the network, needed with every change that widens it. */
+            acknowledge?: boolean | null;
+        };
+        SetAssistantModuleRequest: {
+            enabled: boolean;
+        };
         SetRagModuleRequest: {
             enabled: boolean;
         };
@@ -4346,6 +4648,13 @@ export interface components {
              * @description The nearest visible ancestor; absent at the root.
              */
             parentId?: string | null;
+        };
+        UninstallAssistantRequest: {
+            /**
+             * @description Also delete the downloaded models, the Assistant's language model included, unless
+             *     Sourcebooks still uses them.
+             */
+            deleteModels: boolean;
         };
         UninstallRagModuleRequest: {
             /** @description Also delete the books and their index. A host folder (`RAG_PDF_DIR`) is never deleted. */
@@ -5399,6 +5708,630 @@ export interface operations {
             };
             /** @description Only DMs administer the instance. */
             403: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorEnvelope"];
+                };
+            };
+        };
+    };
+    getAssistantModule: {
+        parameters: {
+            query?: never;
+            header?: {
+                /** @description DMs only: the id of an active player to view the wiki as. Requests become read-only, except for the DM's own assistant chat (conversations, messages, stop and delete). */
+                "X-View-As"?: string;
+            };
+            path?: never;
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description The switch, the local model server and the cloud model. */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["AssistantModuleView"];
+                };
+            };
+            /** @description `X-View-As` was sent by someone who isn't a DM, or doesn't name an active player. */
+            400: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorEnvelope"];
+                };
+            };
+            /** @description Not signed in. */
+            401: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorEnvelope"];
+                };
+            };
+            /** @description Only DMs set up the Assistant. */
+            403: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorEnvelope"];
+                };
+            };
+        };
+    };
+    setAssistantModule: {
+        parameters: {
+            query?: never;
+            header?: {
+                /** @description DMs only: the id of an active player to view the wiki as. Requests become read-only, except for the DM's own assistant chat (conversations, messages, stop and delete). */
+                "X-View-As"?: string;
+            };
+            path?: never;
+            cookie?: never;
+        };
+        requestBody: {
+            content: {
+                "application/json": components["schemas"]["SetAssistantModuleRequest"];
+            };
+        };
+        responses: {
+            /** @description The module as it is now. */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["AssistantModuleView"];
+                };
+            };
+            /** @description The request body is not valid JSON. Also: `X-View-As` was sent by someone who isn't a DM, or doesn't name an active player. */
+            400: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorEnvelope"];
+                };
+            };
+            /** @description Not signed in. */
+            401: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorEnvelope"];
+                };
+            };
+            /** @description Only DMs set up the Assistant. Also: The request did not come from this site (its Origin doesn't match PUBLIC_URL), or a DM viewing as a player tried to change something (view-as is read-only). */
+            403: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorEnvelope"];
+                };
+            };
+            /** @description No model is set up to switch on (`assistant_not_set_up`), or the module manager is installing or removing it (`busy`). */
+            409: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorEnvelope"];
+                };
+            };
+            /** @description The request body is too large. */
+            413: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorEnvelope"];
+                };
+            };
+            /** @description The request body is not JSON. */
+            415: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorEnvelope"];
+                };
+            };
+            /** @description A field is missing, has the wrong type, or is invalid. */
+            422: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorEnvelope"];
+                };
+            };
+        };
+    };
+    setAssistantCloud: {
+        parameters: {
+            query?: never;
+            header?: {
+                /** @description DMs only: the id of an active player to view the wiki as. Requests become read-only, except for the DM's own assistant chat (conversations, messages, stop and delete). */
+                "X-View-As"?: string;
+            };
+            path?: never;
+            cookie?: never;
+        };
+        requestBody: {
+            content: {
+                "application/json": components["schemas"]["SetAssistantCloudRequest"];
+            };
+        };
+        responses: {
+            /** @description The module as it is now. */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["AssistantModuleView"];
+                };
+            };
+            /** @description The request body is not valid JSON. Also: `X-View-As` was sent by someone who isn't a DM, or doesn't name an active player. */
+            400: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorEnvelope"];
+                };
+            };
+            /** @description Not signed in. */
+            401: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorEnvelope"];
+                };
+            };
+            /** @description Only DMs set up the Assistant. Also: The request did not come from this site (its Origin doesn't match PUBLIC_URL), or a DM viewing as a player tried to change something (view-as is read-only). */
+            403: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorEnvelope"];
+                };
+            };
+            /** @description The host turned the cloud model off (`assistant_cloud_off`), or switching it on needs a saved key (`assistant_key_missing`). */
+            409: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorEnvelope"];
+                };
+            };
+            /** @description The request body is too large. */
+            413: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorEnvelope"];
+                };
+            };
+            /** @description The request body is not JSON. */
+            415: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorEnvelope"];
+                };
+            };
+            /** @description The consent is missing (`assistant_cloud_unconfirmed`), the key or model id is not valid (`assistant_key_invalid`, `assistant_model_invalid`), the ceiling is out of range (`invalid_number`), or the key would travel over plain http (`assistant_insecure_transport`). */
+            422: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorEnvelope"];
+                };
+            };
+        };
+    };
+    deleteAssistantCloudKey: {
+        parameters: {
+            query?: never;
+            header?: {
+                /** @description DMs only: the id of an active player to view the wiki as. Requests become read-only, except for the DM's own assistant chat (conversations, messages, stop and delete). */
+                "X-View-As"?: string;
+            };
+            path?: never;
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description The module as it is now. */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["AssistantModuleView"];
+                };
+            };
+            /** @description `X-View-As` was sent by someone who isn't a DM, or doesn't name an active player. */
+            400: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorEnvelope"];
+                };
+            };
+            /** @description Not signed in. */
+            401: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorEnvelope"];
+                };
+            };
+            /** @description Only DMs set up the Assistant. Also: The request did not come from this site (its Origin doesn't match PUBLIC_URL), or a DM viewing as a player tried to change something (view-as is read-only). */
+            403: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorEnvelope"];
+                };
+            };
+        };
+    };
+    testAssistantCloud: {
+        parameters: {
+            query?: never;
+            header?: {
+                /** @description DMs only: the id of an active player to view the wiki as. Requests become read-only, except for the DM's own assistant chat (conversations, messages, stop and delete). */
+                "X-View-As"?: string;
+            };
+            path?: never;
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description What the API said, as a state the card can show. */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["AssistantCloudTestView"];
+                };
+            };
+            /** @description `X-View-As` was sent by someone who isn't a DM, or doesn't name an active player. */
+            400: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorEnvelope"];
+                };
+            };
+            /** @description Not signed in. */
+            401: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorEnvelope"];
+                };
+            };
+            /** @description Only DMs set up the Assistant. Also: The request did not come from this site (its Origin doesn't match PUBLIC_URL), or a DM viewing as a player tried to change something (view-as is read-only). */
+            403: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorEnvelope"];
+                };
+            };
+            /** @description No key is saved (`assistant_key_missing`). */
+            409: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorEnvelope"];
+                };
+            };
+        };
+    };
+    installAssistant: {
+        parameters: {
+            query?: never;
+            header?: {
+                /** @description DMs only: the id of an active player to view the wiki as. Requests become read-only, except for the DM's own assistant chat (conversations, messages, stop and delete). */
+                "X-View-As"?: string;
+            };
+            path?: never;
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description The install has started. */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["RagInstallerView"];
+                };
+            };
+            /** @description `X-View-As` was sent by someone who isn't a DM, or doesn't name an active player. */
+            400: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorEnvelope"];
+                };
+            };
+            /** @description Not signed in. */
+            401: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorEnvelope"];
+                };
+            };
+            /** @description Only DMs set up the Assistant. Also: The request did not come from this site (its Origin doesn't match PUBLIC_URL), or a DM viewing as a player tried to change something (view-as is read-only). */
+            403: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorEnvelope"];
+                };
+            };
+            /** @description An install or uninstall is running (`busy`). */
+            409: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorEnvelope"];
+                };
+            };
+            /** @description This server has no module manager, or it doesn't answer. */
+            503: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorEnvelope"];
+                };
+            };
+        };
+    };
+    getAssistantInstallCheck: {
+        parameters: {
+            query?: never;
+            header?: {
+                /** @description DMs only: the id of an active player to view the wiki as. Requests become read-only, except for the DM's own assistant chat (conversations, messages, stop and delete). */
+                "X-View-As"?: string;
+            };
+            path?: never;
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description Docker, the GPU, the space, and what is there already. */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["RagPreflightView"];
+                };
+            };
+            /** @description `X-View-As` was sent by someone who isn't a DM, or doesn't name an active player. */
+            400: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorEnvelope"];
+                };
+            };
+            /** @description Not signed in. */
+            401: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorEnvelope"];
+                };
+            };
+            /** @description Only DMs set up the Assistant. */
+            403: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorEnvelope"];
+                };
+            };
+            /** @description This server has no module manager, or it doesn't answer. */
+            503: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorEnvelope"];
+                };
+            };
+        };
+    };
+    getAssistantInstaller: {
+        parameters: {
+            query?: never;
+            header?: {
+                /** @description DMs only: the id of an active player to view the wiki as. Requests become read-only, except for the DM's own assistant chat (conversations, messages, stop and delete). */
+                "X-View-As"?: string;
+            };
+            path?: never;
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description The install, its job and the shared model server. */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["RagInstallerView"];
+                };
+            };
+            /** @description `X-View-As` was sent by someone who isn't a DM, or doesn't name an active player. */
+            400: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorEnvelope"];
+                };
+            };
+            /** @description Not signed in. */
+            401: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorEnvelope"];
+                };
+            };
+            /** @description Only DMs set up the Assistant. */
+            403: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorEnvelope"];
+                };
+            };
+            /** @description This server has no module manager. */
+            503: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorEnvelope"];
+                };
+            };
+        };
+    };
+    uninstallAssistant: {
+        parameters: {
+            query?: never;
+            header?: {
+                /** @description DMs only: the id of an active player to view the wiki as. Requests become read-only, except for the DM's own assistant chat (conversations, messages, stop and delete). */
+                "X-View-As"?: string;
+            };
+            path?: never;
+            cookie?: never;
+        };
+        requestBody: {
+            content: {
+                "application/json": components["schemas"]["UninstallAssistantRequest"];
+            };
+        };
+        responses: {
+            /** @description The uninstall has started. */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["RagInstallerView"];
+                };
+            };
+            /** @description The request body is not valid JSON. Also: `X-View-As` was sent by someone who isn't a DM, or doesn't name an active player. */
+            400: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorEnvelope"];
+                };
+            };
+            /** @description Not signed in. */
+            401: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorEnvelope"];
+                };
+            };
+            /** @description Only DMs set up the Assistant. Also: The request did not come from this site (its Origin doesn't match PUBLIC_URL), or a DM viewing as a player tried to change something (view-as is read-only). */
+            403: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorEnvelope"];
+                };
+            };
+            /** @description An install or uninstall is running (`busy`). */
+            409: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorEnvelope"];
+                };
+            };
+            /** @description The request body is too large. */
+            413: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorEnvelope"];
+                };
+            };
+            /** @description The request body is not JSON. */
+            415: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorEnvelope"];
+                };
+            };
+            /** @description A field is missing, has the wrong type, or is invalid. */
+            422: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorEnvelope"];
+                };
+            };
+            /** @description This server has no module manager, or it doesn't answer. */
+            503: {
                 headers: {
                     [name: string]: unknown;
                 };

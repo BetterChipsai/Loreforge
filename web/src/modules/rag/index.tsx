@@ -7,6 +7,7 @@ import { lazy, type ReactNode, Suspense } from 'react'
 import { useTranslation } from 'react-i18next'
 
 import type { ChatStep } from '@/api/assistant'
+import type { AssistantLocal } from '@/api/assistantModule'
 import { useViewerScope } from '@/api/viewer'
 import { navLinkClass } from '@/components/nav/styles'
 
@@ -45,6 +46,7 @@ export function RagNavLink({ onNavigate }: RagNavLinkProps): ReactNode {
 // the main bundle.
 const LazyRagPage = lazy(() => import('./RagPage'))
 const LazyModuleCard = lazy(() => import('./ModuleCard'))
+const LazyAssistantInstaller = lazy(() => import('./AssistantInstaller'))
 
 const LazyStepCard = lazy(() => import('./StepCard'))
 
@@ -84,6 +86,19 @@ export function RagModuleCard(): ReactNode {
   return (
     <Suspense fallback={<p className="text-muted">{t('loading')}</p>}>
       <LazyModuleCard />
+    </Suspense>
+  )
+}
+
+/**
+ * The Assistant's model server on its card (ADR-155): install and remove it with the module
+ * manager. `source` says where the model server comes from now; with `env` the host set it and
+ * there is nothing to install. Inert in builds without the module (`disabled.tsx`).
+ */
+export function AssistantInstaller({ source }: { source: AssistantLocal['source'] }): ReactNode {
+  return (
+    <Suspense fallback={null}>
+      <LazyAssistantInstaller source={source} />
     </Suspense>
   )
 }

@@ -175,11 +175,12 @@ All settings are environment variables. In Docker, set them in `.env` or in `doc
 | `LOG_FORMAT` | `pretty` | `json` for machine-readable logs. |
 | `RUST_LOG` | `info` | Log level, e.g. `warn` or `info,loreforge_server=debug`. |
 | `UPDATE_CHECK` | `manual` | Whether the server may ask GitHub for a newer release: `manual` only when a DM chooses **Check for updates**, `daily` also once a day by itself, `off` never. GitHub then sees the server's address and nothing else (see [Upgrades](#upgrades)). |
-| `OLLAMA_URL` | (none) | The Ollama server the AI assistant uses, for example `http://host.docker.internal:11434`. Without it the assistant is off and its menu entry is hidden (see [AI assistant](#ai-assistant)). |
+| `OLLAMA_URL` | (none) | The Ollama server the AI assistant uses, for example `http://host.docker.internal:11434`. A value set here always wins. Unset (or empty), the Sourcebooks image can install one for you from Game master → Modules, which then answers at `http://ollama:11434`; otherwise the assistant is off unless a DM turns the cloud model on, and its menu entry is hidden (see [AI assistant](#ai-assistant)). If you set `http://ollama:11434` yourself, Sourcebooks' Uninstall refuses to delete the models, because the assistant uses them. |
 | `ASSISTANT_MODEL` | `qwen2.5:14b-instruct-q4_K_M` | The model the assistant asks for. It must support tool calling. |
 | `ASSISTANT_CONCURRENCY` | `1` | How many answers the model writes at once (1 to 8). Others wait in line. |
 | `ASSISTANT_TURN_TIMEOUT_SECS` | `300` | The most time one answer may take (10 to 1800). |
 | `ASSISTANT_MAX_TOOL_CALLS` | `8` | How many wiki lookups one answer may make (1 to 20). |
+| `ASSISTANT_CLOUD` | `allowed` | `off` stops a DM from turning on the cloud model (the Claude API) under Game master → Modules. The cloud model sends the assistant's chats to Anthropic (see [AI assistant](#ai-assistant)). |
 | `ASSISTANT_NUM_CTX` | `16384` | The context window requested from Ollama (12288 to 131072; a smaller value stops the server at start, because the DM's prompt and write tools need the room). The DM's own-view chat offers the write tools too, whose schemas need the room (ADR-150); this is also more memory than the Sourcebooks module's 8192, so one model shared by both may reload between them. |
 
 When the server is asked to stop (`SIGTERM` or Ctrl+C), requests in flight get up to 10 seconds to finish, and closing takes up to 10 seconds more. `docker-compose.yml` therefore gives the container 30 seconds (`stop_grace_period`) before Docker kills it. With plain `docker run`, add `--stop-timeout 30`.
@@ -380,6 +381,8 @@ Then run `docker compose up -d`. Compose reads that file by itself. If you name 
 
 The proxy must pass HTTPS through unchanged (`CONNECT`). **A proxy that inspects TLS isn't supported.** Loreforge trusts only the public root certificates built into it, and you can't add another, so a proxy that re-signs connections with its own certificate makes every check fail with "GitHub couldn't be reached". Let the four GitHub hosts above through without inspection, or set `UPDATE_CHECK=off` and update with new images.
 
+The cloud model of the assistant (below) uses the same proxy settings and reaches `api.anthropic.com`. Unlike the update check, that request carries your API key in a header, so whoever runs the proxy can read it unless the proxy only tunnels the connection. The same rule applies: a proxy that re-signs TLS makes the cloud model fail, and `api.anthropic.com` must be let through without inspection.
+
 ### Without internet access
 
 Set `UPDATE_CHECK=off`: Loreforge then never connects. Bring new images over by hand. On a machine with internet access, verify the release's files and take the digest it signed for the server's platform (see [Verifying a release by hand](#verifying-a-release-by-hand)). Pull the image by that digest, which Docker checks, name it, and save it to a file:
@@ -419,10 +422,15 @@ A reset ends all of that account's sessions. The first account created this way 
 
 ## AI assistant
 
-Loreforge can answer questions about your wiki in a chat, for players and DMs. The **Assistant** entry appears in the menu once an Ollama server is configured; until then it is hidden. For players it only reads (ADR-149). For a DM in their own view it can also write for you (ADR-150, below), and it can never show anything to players without your click.
+Loreforge can answer questions about your wiki in a chat, for players and DMs. The **Assistant** entry appears in the menu once a model is set up (a server of your own or the cloud model, both below) and a DM has it switched on under **Game master → Modules**; until then it is hidden. For players it only reads (ADR-149). For a DM in their own view it can also write for you (ADR-150, below), and it can never show anything to players without your click.
 
-**Turn it on**
-1. Run Ollama 0.8.0 or later on a machine your Loreforge container can reach, ideally one with a GPU. On the Docker host itself, install Ollama and give the container a route to it: add `extra_hosts: ["host.docker.internal:host-gateway"]` to the `loreforge` service (Docker Desktop has the name already), then set `OLLAMA_URL=http://host.docker.internal:11434` in `.env`. Another way is to put an Ollama container on a network Loreforge shares and use its service name. The Sourcebooks `rag-ollama` service is on the internal `rag-internal` network that Loreforge isn't on, and it is an older version, so using it needs changes to the compose file.
+**Turn it on.** A DM does this on the **Assistant** card under **Game master → Modules**: one switch for everyone (off, the link is gone and no chat reaches any model) and two ways to give it a model.
+- **A model on your server.** With the Sourcebooks image and the module manager running (see Sourcebooks below), choose **Install the model server**. It checks the disk and the GPU, uses the Ollama that Sourcebooks runs (the one `rag-ollama` service, shared by both, with the models it already has), downloads the assistant's model only if it is missing, and connects Loreforge to it at `http://ollama:11434` with no setting to type. **Uninstall** keeps the model server while Sourcebooks still uses it. This needs Ollama 0.8.0 or later: an Ollama made before this version has to be moved once with the command under "Moving an existing Sourcebooks install" below, and the card shows the command when it is needed. Without the module manager, or in the standard image, use the next way.
+- **A server you run yourself,** set up by hand with `OLLAMA_URL` (steps 1 to 3 below). A value set there always wins over the module manager's, and the card then has no install buttons.
+- **The Claude API in the cloud,** in either image: see "The cloud model" below. It is off until a DM turns it on.
+
+Steps for a server you run yourself:
+1. Run Ollama 0.8.0 or later on a machine your Loreforge container can reach, ideally one with a GPU. On the Docker host itself, install Ollama and give the container a route to it: add `extra_hosts: ["host.docker.internal:host-gateway"]` to the `loreforge` service (Docker Desktop has the name already), then set `OLLAMA_URL=http://host.docker.internal:11434` in `.env`. Another way is to put an Ollama container on a network Loreforge shares and use its service name. The Sourcebooks `rag-ollama` service is the one the module manager shares with the assistant: it is on the internal `ollama-gateway` network, as `ollama`, which Loreforge joins. A hand-made `docker compose --profile rag up` gets that alias but no assistant until you set `OLLAMA_URL=http://ollama:11434` yourself.
 2. Pull the model there: `ollama pull qwen2.5:14b-instruct-q4_K_M`, or pick another model that supports tools and set `ASSISTANT_MODEL`.
 3. Make sure `docker-compose.yml` passes the variables on: it names `OLLAMA_URL` and the `ASSISTANT_*` settings under `environment`, and Compose forwards nothing from `.env` that the file doesn't name. An install that was updated from the app keeps its old compose file, so `git pull` it first, or put those lines in a `docker-compose.override.yml`, as for the proxy variables. Then restart Loreforge (`docker compose up -d`). The variables are in [Configuration](#configuration).
 
@@ -430,7 +438,14 @@ Loreforge can answer questions about your wiki in a chat, for players and DMs. T
 
 **Only the campaign.** The assistant is told to help only with your campaign and its game: the wiki, the world, the characters, session prep and the rules (game arithmetic such as dice or splitting treasure included). It turns down anything else, such as homework, math problems, puzzles, code or general questions, in one sentence, and it doesn't solve the game's riddles or puzzles for players (a DM can still get help designing one). This is an instruction to the model, not a filter: a determined person may talk a model around it. What bounds use for certain are the limits: only your group's accounts, 20 messages a minute per person, one answer at a time, 2,000 characters per message and 5 minutes per answer, on your own model server.
 
-**It stays on your network.** The text goes to the Ollama server you named and nowhere else. Loreforge adds no cloud service.
+**Where it goes.** With a model on your server, the text goes to that Ollama server and nowhere else, and it stays on your network. With the cloud model turned on, it goes to Anthropic: see the next paragraphs. Loreforge itself adds no other service.
+
+**The cloud model (ADR-155).** A DM can have the assistant answer with Claude instead, under **Game master → Modules → Assistant → Cloud model**. It is off by default, and turning it on sends text outside your network to Anthropic: every assistant chat (what each person types, and the wiki text the assistant looks up for them, including what a DM can see), the assistant's earlier replies in that conversation, and the page suggestions a DM asks for. It does not send other people's chats, hidden pages the person cannot see, passwords or tokens. Your key needs a confirmation each time it is switched on, and everyone sees a line under the chat box while it is on. Anthropic's terms and your own Anthropic account apply; Loreforge says nothing about how long Anthropic keeps text. Rulebook text from Sourcebooks stays on your server unless a DM also ticks "Also send rulebook text from Sourcebooks to Anthropic" (check your books' licences first); until then the Sourcebooks page keeps its Ask tab. The settings:
+- **The key** is typed once into a field that never shows it again. It is stored in a file in Loreforge's data volume (`assistant-cloud.json`), not in the database, so it is not in Loreforge's backups or exports; a restore brings the cloud model back switched off. A copy of the whole data volume (a volume snapshot, a host backup) does contain it, so protect those like a password. **Test key** asks Anthropic whether the key and the model are accepted without spending tokens. A key is only accepted over HTTPS (or on the machine itself).
+- **The model** is `claude-opus-5-5` unless you choose another id; use the exact id without a date.
+- **Limits** keep a surprise bill small: up to 100 cloud answers per person and day, and a daily token limit for the whole server (2,000,000 by default, which you can change on the card; players may use half of it). The count is kept in memory, so a restart resets it.
+- **Switching it off** or **removing the key** stops running answers at once. Chats never move between the cloud and your own model by themselves.
+- A host can forbid it with `ASSISTANT_CLOUD=off`.
 
 **Privacy of chats.** A chat belongs to the person who started it. Nobody else, DMs included, can open it in Loreforge. Chats are in backups (a backup is the whole database, so a DM who downloads one can read them) and are not in the JSON export. A chat is deleted when its owner deletes it, and all of a DM's chats are deleted when that DM is demoted.
 
@@ -440,9 +455,9 @@ Loreforge can answer questions about your wiki in a chat, for players and DMs. T
 
 **The confirm rule.** Nothing the assistant does changes what players see until you click. Any change that would show something to players, hide something from them, or edit something they can already read (a live page), is not made. The chat shows a card instead that says what would change, from which audience to which, and who it reaches, with **Confirm** and **Decline**. Confirming makes that one change once; a card can't be used twice. A card expires after 15 minutes, or when you send your next message in that conversation, and then nothing happens. The card says which: "Replaced by a newer message" or "Not confirmed in time" (it also switches to that on screen when its time passes). If the server stops right after you click Confirm, the card says the result is unknown: check the page before asking again. Every `set_audience` that would change something shows a card, even when it only narrows; a call that changes nothing, or is invalid, gets a plain answer. The assistant is told afterwards whether you confirmed, declined or let it expire, and doesn't repeat it. Cards live only in your own chat; players never see them.
 
-**Memory cost.** The write tools take room in the model's context, so `ASSISTANT_NUM_CTX` now defaults to 16384 (was 8192). That needs more memory on the Ollama machine. Sourcebooks uses 8192, so if both share one Ollama they may make it reload the model when you alternate; the lowest allowed value is `ASSISTANT_NUM_CTX=12288` (smaller values are refused at start, the DM's tools need that room). Small models can be unreliable at tool calls, so read what the assistant says it did, and check the history.
+**Memory cost.** The write tools take room in the model's context, so `ASSISTANT_NUM_CTX` now defaults to 16384 (was 8192). That needs more memory on the Ollama machine. Sourcebooks uses 8192, and both share one Ollama when the module manager installs it, so the model may reload when you alternate between them (the first answer after a switch is slower); the lowest allowed value is `ASSISTANT_NUM_CTX=12288` (smaller values are refused at start, the DM's tools need that room). Small models can be unreliable at tool calls, so read what the assistant says it did, and check the history.
 
-**Sourcebooks in the Assistant (ADR-154).** With Sourcebooks on, a DM's Assistant (own view only, never for players) can also look things up in your library, ask its rulebook model, and roll on tables. The result shows as a card in the chat: a statblock, a cited answer, suggestions or a roll, with buttons such as **Roll again** that send that command as your next message. The Sourcebooks page then points to the Assistant instead of showing its own Ask tab, as long as the Assistant is set up. The cards are stored in the chat, so they hold text from your books and are in backups (not in the JSON export); deleting the conversation deletes them, and switching Sourcebooks off keeps them. After the Assistant has read rulebook text it cannot change the wiki for the rest of that answer: it tells you what it would change, and you ask for it in your next message. The model reads the result as data, and the card is only for you.
+**Sourcebooks in the Assistant (ADR-154).** With Sourcebooks on, a DM's Assistant (own view only, never for players) can also look things up in your library, ask its rulebook model, and roll on tables. The result shows as a card in the chat: a statblock, a cited answer, suggestions or a roll, with buttons such as **Roll again** that send that command as your next message. The Sourcebooks page then points to the Assistant instead of showing its own Ask tab, as long as the Assistant can answer and may read your books; it keeps the Ask tab while the Assistant is off, can't be reached, or (with the cloud model) is kept from the rulebook text. The cards are stored in the chat, so they hold text from your books and are in backups (not in the JSON export); deleting the conversation deletes them, and switching Sourcebooks off keeps them. After the Assistant has read rulebook text it cannot change the wiki for the rest of that answer: it tells you what it would change, and you ask for it in your next message. The model reads the result as data, and the card is only for you.
 
 **One GPU, many people.** Answers line up in order and the chat says when it is waiting. By default one answer is written at a time (`ASSISTANT_CONCURRENCY`), each person can have one answer running, an answer may take five minutes and eight lookups, a message may have 2,000 characters, and each person can send about 20 messages a minute. A closed tab or sleeping phone doesn't cancel an answer; **Stop** does.
 
@@ -500,6 +515,21 @@ About the module manager:
 - After an install from the app, don't start the service with `--profile rag` by hand: it would start without the token Loreforge made. If you restore a backup onto a server where the service still runs, uninstall and install it again (keeping the library), because the restored Loreforge makes a new token.
 - The same steps work from a terminal: `docker compose exec module-manager loreforge-modman preflight|install|status|uninstall sourcebooks` (`uninstall` takes `--delete-library` and `--delete-models`).
 - Docker Desktop works. Podman and rootless Docker aren't supported.
+- The manager also installs the Assistant's model server (`install assistant` from a terminal, or **Install the model server** on the Assistant's card). It shares Sourcebooks' Ollama instead of starting a second one. An existing Ollama is adopted as it is: its volume and models are never moved, and the install downloads the assistant's model only if it is missing. The card needs a manager built from this checkout (`docker compose up -d --build`), because an older manager does not know the Assistant.
+
+**Moving an existing Sourcebooks install onto the shared model server (once).** An install from before the Assistant module runs an older Ollama (0.5.4) that the assistant cannot use, and it has no `ollama` alias for Loreforge to reach. The manager does not recreate a model server that already exists (it can't know whether you started it with the GPU file), so you do it once by hand. After `git pull` (and `docker compose pull loreforge` for the new image), run, in the folder with your compose file:
+
+```sh
+docker compose --profile rag --profile modules up -d --build --no-deps module-manager rag-ollama loreforge
+```
+
+If you use the GPU file, name it first, or the model server comes back on the CPU:
+
+```sh
+docker compose -f docker-compose.yml -f modules/dnd-rag/compose.gpu.yml --profile rag --profile modules up -d --build --no-deps module-manager rag-ollama loreforge
+```
+
+This rebuilds the module manager, recreates `rag-ollama` (new image, the `ollama` alias, the new network; its volume and models are kept) and recreates Loreforge so it joins the network. Sourcebooks answers pause for the few minutes the model server takes to come back, and the new Ollama image needs about 4 GB of free disk space; the old image stays until you remove it (`docker image rm ollama/ollama:0.5.4`). The command names its services on purpose: **do not run a bare `docker compose up -d` for this.** It would recreate the `rag` service, and for an install made from the app its token is kept in Loreforge's data folder, not in `.env`, so the service would restart without it and refuse to start. `--no-deps` keeps compose from recreating `rag` as a dependent. After the command, ask Sourcebooks a question to check it still answers, then choose **Install the model server** on the Assistant's card. Going back to Ollama 0.5.4 is not supported: whether the old version can still read models a newer one downloaded into the same volume has not been checked.
 
 **Or set it up by hand.**
 1. Add to `.env` next to `docker-compose.yml`:
@@ -536,7 +566,7 @@ The service and its model server have no internet access on purpose, so the two 
 - **The language model** (once):
 
   ```sh
-  docker run -d --name rag-pull -v loreforge_rag-ollama:/root/.ollama ollama/ollama:0.5.4
+  docker run -d --name rag-pull -v loreforge_rag-ollama:/root/.ollama ollama/ollama:0.40.17
   docker exec rag-pull ollama pull qwen2.5:14b-instruct-q4_K_M
   docker rm -f rag-pull
   ```
@@ -561,7 +591,7 @@ The service and its model server have no internet access on purpose, so the two 
 
 **What it can and can't reach.**
 - Only DMs can use it. Players get 403, and while you view as a player the page is hidden.
-- The service publishes no port, and it and its model server sit on internal networks with no route out. Only Loreforge reaches the service, and it sends its token with every request (`RAG_TOKEN`, or the one it made in `sourcebooks.token` in its data directory). In a base install the `rag-gateway` and `modman` networks exist but stay empty.
+- The service publishes no port, and it and its model server sit on internal networks with no route out. Only Loreforge reaches the service, and it sends its token with every request (`RAG_TOKEN`, or the one it made in `sourcebooks.token` in its data directory). In a base install the `rag-gateway`, `modman` and `ollama-gateway` networks exist but stay empty. `ollama-gateway` is internal too: its only members are Loreforge and the model server, which the assistant shares (and the Assistant's marker service, which has no network at all).
 - The PDFs, the index and every exported file contain your books in full. Treat the volumes like the books themselves.
 
 **Backups.** `loreforge backup` covers the campaign, not Sourcebooks (nor the token Loreforge made for it). The PDFs are what matters: the index can be rebuilt from them with `rag ingest --rebuild`, which takes hours. To keep a copy of the PDFs:
@@ -573,12 +603,12 @@ docker run --rm -v loreforge_rag-pdfs:/v:ro -v "$PWD":/backup debian:trixie-slim
 **Switch it off for a while.** Under **Game master → Modules**, turn off **Use Sourcebooks**. The page and its link disappear for every DM and its API answers 404, as in a build without the module, while the service, the library and the settings stay as they are. Turning it on again brings everything back. It can be turned on while `RAG_URL` and `RAG_TOKEN` are set, or once the module manager has installed it.
 
 **Remove it.** Installed from the app, choose **Uninstall** under **Game master → Modules**, tick the library and the models if you want them gone too, then go on with step 2 here. Set up by hand:
-1. Run `docker compose --profile rag stop rag rag-ollama`.
+1. Run `docker compose --profile rag --profile assistant stop rag rag-ollama assistant`. This stops the model server the assistant shares too; if you use the assistant, switch it to another model first or leave `rag-ollama` running.
 2. Remove the lines you added to `.env`, including `COMPOSE_PROFILES` and `COMPOSE_FILE` if you added them. Otherwise the next `up` starts the service again, and without its token it restarts in a loop.
 3. Run `docker compose pull loreforge`, then `docker compose up -d`. The pull gets the image without Sourcebooks, which must also be at least as new as any update installed from the app. The campaign is untouched: the module keeps only its on/off switch in Loreforge's database. The Sourcebooks volumes stay until you delete them.
 
 **Good to know.**
-- Only one language model fits on an 8 GB GPU. Don't run another copy of the DnD RAG on the same GPU at the same time.
+- Only one language model fits on an 8 GB GPU. Don't run another copy of the DnD RAG on the same GPU at the same time. Sourcebooks and the assistant share one model server and one model (`qwen2.5:14b-instruct-q4_K_M`), but ask it with different context sizes (8192 and 16384), so Ollama may reload it when you switch between them.
 - On Windows, Docker Desktop's disk image doesn't shrink by itself when you delete volumes.
 
 ## Troubleshooting

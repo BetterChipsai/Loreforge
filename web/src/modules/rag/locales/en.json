@@ -71,7 +71,9 @@
       "deleteLibrary": "Also delete the library: every book and its index",
       "libraryOnHost": "The books are in a folder on the server, which is never deleted.",
       "deleteModels": "Also delete the downloaded models. The next install downloads them again.",
-      "confirm": "Uninstall"
+      "confirm": "Uninstall",
+      "assistantShares": "The Assistant uses the same model server, so the server and its language model stay.",
+      "assistantUsesIt": "The Assistant reaches this model server through OLLAMA_URL, so deleting the models would break it. Switch the Assistant off, or point OLLAMA_URL elsewhere, before you delete them."
     },
     "progress": {
       "install": "Installing Sourcebooks. You can leave this page: the install goes on.",
@@ -104,7 +106,8 @@
       "kept": "kept",
       "shared": "kept, another module uses it",
       "imageKept": "kept, still in use",
-      "hostFolderKept": "kept, a folder on the server"
+      "hostFolderKept": "kept, a folder on the server",
+      "imageUnverified": "used as it is, its version couldn’t be read"
     },
     "installFailed": "The last install failed.",
     "uninstallFailed": "The last uninstall failed.",
@@ -120,8 +123,39 @@
       "insufficientDisk": "There isn’t enough free disk space.",
       "dockerUnavailable": "Docker couldn’t be reached.",
       "projectUnknown": "The module manager can’t tell which Compose project it belongs to. Set MODMAN_PROJECT for it.",
-      "other": "Something went wrong."
+      "other": "Something went wrong.",
+      "ollamaOutdated": "The model server on this server is older than the Assistant needs (Ollama 0.8.0).",
+      "ollamaNetwork": "The model server isn’t on the Assistant’s network yet."
+    },
+    "outdated": {
+      "body": "The model server was made before the Assistant. Update it once by hand on the server, in the folder of Loreforge, after pulling the new version. This keeps its models and does not touch Sourcebooks itself:",
+      "gpu": "If the server uses the GPU file, name it with this form instead:"
     }
+  },
+  "assistant": {
+    "handSet": "The host set OLLAMA_URL, so the Assistant uses that server and the module manager does not install one.",
+    "unreachable": "The module manager isn’t running on this server, or it is older than this version, so the Assistant’s model server can’t be installed or removed here. Start or rebuild the manager on the server with:",
+    "install": "Install the model server",
+    "sharedWith": "The model server is shared with {{modules}}. It stays installed while they use it.",
+    "adopted": "A model server that runs on this server already is used as it is, with the models it has.",
+    "gpuMissing": "The model server runs without the GPU, so chat answers will be slow. Recreate it with the command below, using the form that names the GPU file.",
+    "cpuWarning": "Without an NVIDIA GPU the 14B model is far too slow for chat. Set a smaller model with ASSISTANT_MODEL and download it by hand first.",
+    "check": {
+      "title": "Install the Assistant’s model server?",
+      "intro": "This starts the model server that Sourcebooks can share and downloads the Assistant’s language model unless it is there already. The Assistant switches on once it has finished."
+    },
+    "uninstall": {
+      "title": "Uninstall the Assistant’s model server?",
+      "body": "This removes the Assistant’s part of the model server. The Assistant is off from now on, unless the cloud model is on. Your downloaded models stay unless you choose otherwise.",
+      "modelShared": "Sourcebooks still uses the model server, so the server and its models stay.",
+      "deleteModels": "Also delete the downloaded models. The next install downloads them again."
+    },
+    "progress": {
+      "install": "Installing the Assistant’s model server. You can leave this page: the install goes on.",
+      "uninstall": "Uninstalling the Assistant’s model server."
+    },
+    "installFailed": "The last install failed.",
+    "uninstallFailed": "The last uninstall failed."
   },
   "off": {
     "title": "Sourcebooks is switched off",

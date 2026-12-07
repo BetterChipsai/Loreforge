@@ -128,9 +128,16 @@ pub fn module_tool_defs() -> &'static [ToolDef] {
     SOURCEBOOKS_TOOLS
 }
 
-/// Whether `name` is one of the module's tools (whether or not it is offered now).
-pub fn is_module_tool(name: &str) -> bool {
-    SOURCEBOOKS_TOOLS.iter().any(|tool| tool.name == name)
+#[cfg(test)]
+mod name_list_tests {
+    #[test]
+    fn the_name_list_equals_the_tool_table() {
+        let mut table: Vec<&str> = super::SOURCEBOOKS_TOOLS.iter().map(|tool| tool.name).collect();
+        let mut list = crate::agent::MODULE_TOOL_NAMES.to_vec();
+        table.sort_unstable();
+        list.sort_unstable();
+        assert_eq!(table, list);
+    }
 }
 
 /// Whether Sourcebooks can answer now: the build has it, the DM switched it on and the service is

@@ -105,6 +105,8 @@ pub async fn serve(config: Config, lock: &Acquired) -> Result<Served, CommandErr
         is_launched(std::env::var_os(ENV_LAUNCHED).as_deref()),
     )?;
     warn_if_unlocked(lock, &config);
+    // A cloud key file left half written by a crash holds a key: it goes before anything is served.
+    crate::chat::cloud::remove_stale_partial(&config.data_dir);
     // Made by the server's user before any command could make it as another.
     if let Err(err) = command_lock::create(&config.data_dir) {
         tracing::warn!(error = %err, "could not create the lock commands hold while they use the database");

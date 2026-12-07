@@ -1,8 +1,9 @@
 //! The Ollama provider: `POST {OLLAMA_URL}api/chat` with `stream: true`, answered as NDJSON.
 //!
 //! Tool calling with streaming needs Ollama 0.8.0 or later (ADR-149). The request always carries
-//! the model name, a context size and `keep_alive`, so a model shared with the Sourcebooks module
-//! (same name and `num_ctx`) stays loaded. Tools are JSON-schema functions; a tool's result goes
+//! the model name, a context size and `keep_alive`. A model shared with the Sourcebooks module is
+//! the same file on disk, but Sourcebooks asks for a smaller `num_ctx` than the Assistant's
+//! (ADR-155): Ollama may reload the model when the two alternate. Tools are JSON-schema functions; a tool's result goes
 //! back as a `tool` message.
 //!
 //! The client is the same hardened one the other outbound calls use: no proxy, no redirects, no
@@ -22,6 +23,7 @@ use serde::Deserialize;
 use serde_json::{Map, Value, json};
 use url::Url;
 
+use super::prompt_chars;
 use super::provider::{
     ChatProvider, ModelError, ModelEvent, ModelMessage, ModelRequest, ModelStream, ModelToolCall, ModelUsage,
     Rejection,
@@ -173,6 +175,13 @@ impl OllamaProvider {
 impl ChatProvider for OllamaProvider {
     fn stream(&self, request: ModelRequest) -> BoxFuture<'_, Result<ModelStream, ModelError>> {
         Box::pin(async move {
+            // Fails closed: Ollama cuts the START of a prompt that does not fit (the safety rules),
+            // so a request bigger than this provider was set up for is never sent (ADR-155).
+            let limit = prompt_chars(self.num_ctx as usize) + self.num_ctx as usize;
+            if request_chars(&request) > limit {
+                tracing::error!("a chat request was larger than the model's context allows");
+                return Err(ModelError::Protocol);
+            }
             let body = serde_json::to_vec(&self.request_body(&request)).map_err(|_| ModelError::Protocol)?;
             let send = self
                 .http
@@ -205,6 +214,124 @@ impl ChatProvider for OllamaProvider {
 
     fn kind(&self) -> &'static str {
         "ollama"
+    }
+}
+
+/// How many characters a request carries: the prompt, the conversation and the tool schemas.
+pub(super) fn request_chars(request: &ModelRequest) -> usize {
+    let messages: usize = request
+        .messages
+        .iter()
+        .map(|message| match message {
+            ModelMessage::User(text) => text.chars().count(),
+            ModelMessage::Assistant { text, tool_calls } => {
+                text.chars().count()
+                    + tool_calls
+                        .iter()
+                        .map(|call| call.name.len() + call.arguments.to_string().len())
+                        .sum::<usize>()
+            }
+            ModelMessage::Tool { name, content, .. } => name.len() + content.chars().count(),
+        })
+        .sum();
+    let tools: usize = request
+        .tools
+        .iter()
+        .map(|tool| tool.name.len() + tool.description.len() + tool.parameters.to_string().len())
+        .sum();
+    request.system.chars().count() + messages + tools
+}
+
+// ---- probing the server -------------------------------------------------------------------------
+
+/// How long the module card waits for a model server.
+const PROBE_TIMEOUT: Duration = Duration::from_secs(2);
+/// The most of a probe's answer read.
+const MAX_PROBE_BODY: usize = 1024 * 1024;
+
+/// What the Assistant card learns of a model server: whether it answers, its version and whether
+/// the model is downloaded.
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub struct Probe {
+    pub reachable: bool,
+    pub version: Option<String>,
+    /// `None` when the server did not list its models.
+    pub model_ready: Option<bool>,
+}
+
+/// Asks the server for `api/version` and `api/tags` at once, within two seconds. Nothing from the
+/// answers is passed on except the version string and whether the model is listed.
+pub async fn probe(settings: &AssistantSettings) -> Probe {
+    let Ok(http) = crate::net::client_builder()
+        .no_proxy()
+        .redirect(reqwest::redirect::Policy::none())
+        .retry(reqwest::retry::never())
+        .referer(false)
+        .connect_timeout(PROBE_TIMEOUT)
+        .timeout(PROBE_TIMEOUT)
+        .user_agent(format!("loreforge-chat/{}", crate::version::current()))
+        .build()
+    else {
+        return Probe {
+            reachable: false,
+            version: None,
+            model_ready: None,
+        };
+    };
+    let get = |path: &'static str| {
+        let http = http.clone();
+        let url = settings.url.join(path);
+        async move {
+            let url = url.ok()?;
+            let mut response = http.get(url).send().await.ok()?;
+            if !response.status().is_success() {
+                return None;
+            }
+            let mut body = Vec::new();
+            while let Some(chunk) = response.chunk().await.ok()? {
+                body.extend_from_slice(&chunk);
+                if body.len() > MAX_PROBE_BODY {
+                    return None;
+                }
+            }
+            serde_json::from_slice::<Value>(&body).ok()
+        }
+    };
+    let (version, tags) = tokio::join!(get("api/version"), get("api/tags"));
+    let version_text = version
+        .as_ref()
+        .and_then(|value| value.get("version"))
+        .and_then(Value::as_str)
+        .filter(|text| {
+            text.len() <= 32
+                && text
+                    .chars()
+                    .all(|c| c.is_ascii_alphanumeric() || ".-+".contains(c))
+        })
+        .map(str::to_owned);
+    let model_ready = tags.as_ref().and_then(|value| {
+        let models = value.get("models")?.as_array()?;
+        let wanted = normalized_model(&settings.model);
+        Some(models.iter().any(|model| {
+            ["name", "model"]
+                .iter()
+                .filter_map(|key| model.get(*key).and_then(Value::as_str))
+                .any(|name| normalized_model(name) == wanted)
+        }))
+    });
+    Probe {
+        reachable: version.is_some() || tags.is_some(),
+        version: version_text,
+        model_ready,
+    }
+}
+
+/// A model name with its tag: `qwen2.5` is `qwen2.5:latest`.
+fn normalized_model(name: &str) -> String {
+    if name.contains(':') {
+        name.to_owned()
+    } else {
+        format!("{name}:latest")
     }
 }
 

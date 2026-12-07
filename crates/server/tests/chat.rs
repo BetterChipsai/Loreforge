@@ -204,7 +204,10 @@ async fn wiki_rows(app: &TestApp) -> Vec<String> {
 async fn without_a_model_the_chat_reports_itself_unavailable() {
     let world = World::new().await;
     let status = body_json(world.app.get_as("/api/v1/chat/status", &world.a.cookie).await).await;
-    assert_eq!(status, json!({"available": false, "maxMessageChars": 2000}));
+    assert_eq!(
+        status,
+        json!({"available": false, "maxMessageChars": 2000, "cloud": false, "rulebooksWithheld": false})
+    );
     let response = world
         .app
         .post("/api/v1/chat/conversations", Some(&world.a.cookie), json!({}))

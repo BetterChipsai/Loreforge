@@ -1,8 +1,8 @@
 import { useMutation, useQuery } from '@tanstack/react-query'
-import { Check, Circle, LoaderCircle, Minus, X } from 'lucide-react'
 import { useState } from 'react'
 import { useTranslation } from 'react-i18next'
 
+import { assistantModuleQuery } from '@/api/assistantModule'
 import { useViewerScope } from '@/api/viewer'
 import { Alert } from '@/components/ui/alert'
 import { Button } from '@/components/ui/button'
@@ -10,35 +10,16 @@ import { Dialog, DialogClose, DialogContent } from '@/components/ui/dialog'
 import { useBytes } from '@/lib/bytes'
 
 import {
-  ApiRequestError,
   installRagModule,
   installerWorking,
-  type RagInstallJob,
   type RagInstaller,
   ragInstallCheckQuery,
   type UninstallChoices,
   uninstallRagModule,
 } from './api/client'
-import { useRagErrorMessage } from './errors'
+import { START_MANAGER, useInstallErrorMessage } from './errors'
+import { Failure, Progress } from './InstallProgress'
 import { useApplyModule } from './useApplyModule'
-
-/** The command that starts the module manager (docker-compose.yml, profile `modules`). */
-const START_MANAGER = 'docker compose --profile modules up -d --build'
-
-type Step = RagInstallJob['steps'][number]
-
-/** Why starting an install or uninstall failed. */
-function useInstallErrorMessage(): (error: unknown) => string {
-  const { t } = useTranslation('rag')
-  const generic = useRagErrorMessage()
-  return (error) => {
-    if (error instanceof ApiRequestError) {
-      if (error.status === 409 && error.code === 'busy') return t('install.busy')
-      if (error.status === 503) return t('install.managerUnavailable')
-    }
-    return generic(error)
-  }
-}
 
 /**
  * Installing and uninstalling Sourcebooks with the module manager (ADR-153): what the manager shows,
@@ -129,6 +110,11 @@ export function RagInstallerPanel({ installer }: { installer: RagInstaller }) {
         <DialogContent title={t('install.remove.title')} description={t('install.remove.description')}>
           <UninstallForm
             libraryOnHost={installer.library?.hostFolder ?? false}
+            assistantShares={
+              installer.components?.some(
+                (part) => part.key === 'ollama' && part.usedBy.includes('assistant'),
+              ) ?? false
+            }
             onConfirm={(choices) => uninstall.mutate(choices)}
             pending={uninstall.isPending}
             error={uninstall.error ? toMessage(uninstall.error) : undefined}
@@ -194,17 +180,26 @@ function InstallCheck({
 /** What an uninstall deletes besides the service: nothing unless ticked. */
 function UninstallForm({
   libraryOnHost,
+  assistantShares,
   onConfirm,
   pending,
   error,
 }: {
   libraryOnHost: boolean
+  /** The Assistant is installed on the same model server, which therefore stays. */
+  assistantShares: boolean
   onConfirm: (choices: UninstallChoices) => void
   pending: boolean
   error: string | undefined
 }) {
   const { t } = useTranslation('rag')
   const { t: tc } = useTranslation()
+  const scope = useViewerScope()
+  const assistant = useQuery({ ...assistantModuleQuery(scope), enabled: scope.isDm })
+  // With OLLAMA_URL set by hand to this very model server, the manager can't know the Assistant
+  // uses it: deleting the models here would break it.
+  const assistantUsesIt =
+    assistant.data?.local.source === 'env' && assistant.data.local.host?.split(':')[0] === 'ollama'
   const [deleteLibrary, setDeleteLibrary] = useState(false)
   const [deleteModels, setDeleteModels] = useState(false)
   return (
@@ -226,11 +221,14 @@ function UninstallForm({
           <input
             type="checkbox"
             className="mt-1"
-            checked={deleteModels}
+            checked={deleteModels && !assistantUsesIt}
+            disabled={assistantUsesIt}
             onChange={(event) => setDeleteModels(event.target.checked)}
           />
           <span>{t('install.remove.deleteModels')}</span>
         </label>
+        {assistantUsesIt ? <p className="text-sm text-muted">{t('install.remove.assistantUsesIt')}</p> : null}
+        {assistantShares ? <p className="text-sm text-muted">{t('install.remove.assistantShares')}</p> : null}
       </fieldset>
       {error ? <Alert tone="error">{error}</Alert> : null}
       <div className="flex justify-end gap-2">
@@ -240,82 +238,16 @@ function UninstallForm({
         <Button
           variant="primary"
           disabled={pending}
-          onClick={() => onConfirm({ deleteLibrary: deleteLibrary && !libraryOnHost, deleteModels })}
+          onClick={() =>
+            onConfirm({
+              deleteLibrary: deleteLibrary && !libraryOnHost,
+              deleteModels: deleteModels && !assistantUsesIt,
+            })
+          }
         >
           {t('install.remove.confirm')}
         </Button>
       </div>
     </div>
-  )
-}
-
-const STEP_ICONS = {
-  pending: Circle,
-  running: LoaderCircle,
-  done: Check,
-  skipped: Minus,
-  failed: X,
-} as const
-
-/** A running install or uninstall, step by step. */
-function Progress({ job }: { job: RagInstallJob }) {
-  const { t } = useTranslation('rag')
-  return (
-    <div className="flex flex-col gap-2">
-      <p className="text-sm text-muted">
-        {job.action === 'install' ? t('install.progress.install') : t('install.progress.uninstall')}
-      </p>
-      <ol className="flex flex-col gap-1 text-sm" aria-label={t('install.progress.steps')}>
-        {job.steps.map((step, index) => (
-          <StepRow key={`${step.name}-${index}`} step={step} />
-        ))}
-      </ol>
-    </div>
-  )
-}
-
-function StepRow({ step }: { step: Step }) {
-  const { t } = useTranslation('rag')
-  const Icon = STEP_ICONS[step.state]
-  const note = step.note && step.note !== 'other' ? t(`install.notes.${step.note}`) : null
-  return (
-    <li className="flex items-center gap-2">
-      <Icon aria-hidden className={step.state === 'running' ? 'size-4 animate-spin' : 'size-4'} />
-      <span className={step.state === 'pending' ? 'text-muted' : undefined}>
-        {t(`install.steps.${step.name}`)}
-      </span>
-      <span className="text-muted">
-        {t(`install.stepStates.${step.state}`)}
-        {step.state === 'running' && step.percent != null
-          ? ` ${t('install.progress.percent', { percent: step.percent })}`
-          : null}
-        {note ? ` (${note})` : null}
-      </span>
-    </li>
-  )
-}
-
-/** Why the last install or uninstall failed, with what Docker printed. */
-function Failure({ job }: { job: RagInstallJob }) {
-  const { t } = useTranslation('rag')
-  const error = job.error ?? undefined
-  return (
-    <Alert tone="error">
-      <div className="flex min-w-0 flex-col gap-1">
-        <p>
-          {job.action === 'install' ? t('install.installFailed') : t('install.uninstallFailed')}{' '}
-          {error ? t(`install.errors.${error.code}`) : null}
-        </p>
-        {error ? <p>{t('install.failedAt', { step: t(`install.steps.${error.step}`) })}</p> : null}
-        {error && error.detail.length > 0 ? (
-          <details>
-            <summary className="cursor-pointer">{t('install.details')}</summary>
-            <pre className="mt-1 max-h-48 overflow-auto text-xs whitespace-pre-wrap">
-              {error.detail.join('\n')}
-            </pre>
-          </details>
-        ) : null}
-      </div>
-    </Alert>
   )
 }

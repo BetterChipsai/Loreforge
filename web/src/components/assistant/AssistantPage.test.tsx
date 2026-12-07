@@ -63,6 +63,7 @@ const fail = (status: number, code: string) => ({
 
 interface Backend {
   available: boolean
+  cloud?: boolean
   conversations: Array<{ id: string; title: string; updatedAt: number }>
   details: Record<string, ConversationDetail>
 }
@@ -72,7 +73,14 @@ let backend: Backend
 function serve() {
   GET.mockImplementation((path: string, options?: { params?: { path: { id: string } } }) => {
     if (path === '/api/v1/chat/status')
-      return Promise.resolve(ok({ available: backend.available, maxMessageChars: 100 }))
+      return Promise.resolve(
+        ok({
+          available: backend.available,
+          maxMessageChars: 100,
+          cloud: backend.cloud ?? false,
+          rulebooksWithheld: false,
+        }),
+      )
     if (path === '/api/v1/chat/conversations') return Promise.resolve(ok({ items: backend.conversations }))
     const detail = backend.details[options?.params?.path.id ?? '']
     return Promise.resolve(detail ? ok(detail) : fail(404, 'not_found'))
@@ -172,6 +180,37 @@ describe('the assistant page', () => {
     expect(await screen.findByText('The assistant is not available.')).toBeInTheDocument()
     expect(screen.queryByRole('textbox')).toBeNull()
     expect(GET).not.toHaveBeenCalledWith('/api/v1/chat/conversations', expect.anything())
+  })
+
+  it('points a DM to Modules when the assistant is not available, and nobody else', async () => {
+    backend.available = false
+    viewer.scope = DM
+    const { unmount } = renderPage()
+    expect(await screen.findByRole('link', { name: 'Open modules' })).toHaveAttribute(
+      'href',
+      '/admin/modules',
+    )
+    unmount()
+    viewer.scope = PLAYER
+    renderPage()
+    expect(await screen.findByText('The assistant is not available.')).toBeInTheDocument()
+    expect(screen.queryByRole('link', { name: 'Open modules' })).toBeNull()
+  })
+
+  it.each([
+    ['a player', PLAYER],
+    ['a DM', DM],
+  ])('tells %s that the cloud model gets what they type', async (_who, scope) => {
+    backend.cloud = true
+    viewer.scope = scope
+    renderPage()
+    expect(await screen.findByText(/Cloud model: what you type here/)).toHaveTextContent(/sent to Anthropic/)
+  })
+
+  it('has no cloud line while the model is on the server', async () => {
+    renderPage()
+    await screen.findByText('No chats yet.')
+    expect(screen.queryByText(/sent to Anthropic/)).toBeNull()
   })
 
   it('shows an empty list and a way to start', async () => {

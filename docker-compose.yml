@@ -64,14 +64,16 @@ services:
       # The module manager, which installs Sourcebooks (ADR-153). Read only by an image with
       # Sourcebooks, and used only while the modules profile runs.
       MODMAN_URL: ${MODMAN_URL:-http://module-manager:8090}
-      # The built-in AI assistant (ADR-149): off while OLLAMA_URL is empty. Needs an Ollama 0.8.0 or later
-      # that this container can reach; see the README's "AI assistant".
+      # The built-in AI assistant (ADR-149): off while OLLAMA_URL is empty and the module manager
+      # hasn't installed the Assistant (then it is http://ollama:11434); a value set here wins.
+      # Needs an Ollama 0.8.0 or later that this container can reach; see the README's "AI assistant".
       OLLAMA_URL: ${OLLAMA_URL:-}
       ASSISTANT_MODEL: ${ASSISTANT_MODEL:-}
       ASSISTANT_CONCURRENCY: ${ASSISTANT_CONCURRENCY:-}
       ASSISTANT_TURN_TIMEOUT_SECS: ${ASSISTANT_TURN_TIMEOUT_SECS:-}
       ASSISTANT_MAX_TOOL_CALLS: ${ASSISTANT_MAX_TOOL_CALLS:-}
       ASSISTANT_NUM_CTX: ${ASSISTANT_NUM_CTX:-}
+      ASSISTANT_CLOUD: ${ASSISTANT_CLOUD:-}
     volumes:
       - loreforge-data:/data
       # The module manager's token, which it makes on its first start (empty until then).
@@ -83,6 +85,8 @@ services:
       - rag-gateway
       # Empty unless the modules profile runs: the only way to the module manager.
       - modman
+      # Empty unless the rag or assistant profile runs: the only way to the shared model server.
+      - ollama-gateway
 
   caddy:
     profiles: ["tls"]
@@ -129,10 +133,13 @@ services:
       - rag-gateway
       - rag-internal
 
-  # The language model for Sourcebooks answers, reachable only from the rag service.
+  # The language model server shared by Sourcebooks and the Assistant (ADR-155). It publishes no
+  # port. The service name and the volume keep the names of the Sourcebooks-only days, so an
+  # existing install and its models are adopted as they are. Sourcebooks reaches it over
+  # rag-internal; Loreforge reaches it as `ollama` over ollama-gateway.
   rag-ollama:
-    profiles: ["rag"]
-    image: ollama/ollama:0.5.4
+    profiles: ["rag", "assistant"]
+    image: ollama/ollama:0.40.17
     restart: unless-stopped
     environment:
       # 8-bit attention cache and flash attention: more of the 14B model fits on an 8 GB GPU.
@@ -141,7 +148,32 @@ services:
     volumes:
       - rag-ollama:/root/.ollama
     networks:
-      - rag-internal
+      rag-internal: {}
+      ollama-gateway:
+        aliases: [ollama]
+
+  # Marks that the Assistant is installed (the module manager reads Docker, ADR-152) and keeps the
+  # shared model server from being removed while the Assistant needs it. It does nothing else and
+  # has no network at all.
+  assistant:
+    profiles: ["assistant"]
+    image: ollama/ollama:0.40.17
+    entrypoint: ["sleep", "infinity"]
+    network_mode: none
+    restart: unless-stopped
+    read_only: true
+    cap_drop:
+      - ALL
+    security_opt:
+      - no-new-privileges:true
+    init: true
+    depends_on:
+      - rag-ollama
+    healthcheck:
+      test: ["CMD", "true"]
+      interval: 30s
+      timeout: 5s
+      retries: 3
 
   # The module manager (ADR-152): installs and removes optional modules such as Sourcebooks, using
   # this file's rag profile in this same compose project, so an existing install and its volumes
@@ -199,6 +231,9 @@ networks:
     internal: true
   # The module manager's only network, which Loreforge joins to talk to it.
   modman:
+    internal: true
+  # Joins Loreforge and the shared model server (alias `ollama`) and nothing else.
+  ollama-gateway:
     internal: true
 
 volumes:

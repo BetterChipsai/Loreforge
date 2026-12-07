@@ -967,6 +967,454 @@
         ]
       }
     },
+    "/api/v1/admin/modules/assistant": {
+      "get": {
+        "tags": [
+          "assistant"
+        ],
+        "summary": "Whether the Assistant is on, which model answers, and what a DM needs to set one up (DM only).\nProbes the local model server for two seconds at most.",
+        "operationId": "getAssistantModule",
+        "parameters": [
+          {
+            "name": "X-View-As",
+            "in": "header",
+            "description": "DMs only: the id of an active player to view the wiki as. Requests become read-only, except for the DM's own assistant chat (conversations, messages, stop and delete).",
+            "required": false,
+            "schema": {
+              "type": "string",
+              "format": "uuid"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "description": "The switch, the local model server and the cloud model.",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/AssistantModuleView"
+                }
+              }
+            }
+          },
+          "400": {
+            "description": "`X-View-As` was sent by someone who isn't a DM, or doesn't name an active player.",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorEnvelope"
+                }
+              }
+            }
+          },
+          "401": {
+            "description": "Not signed in.",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorEnvelope"
+                }
+              }
+            }
+          },
+          "403": {
+            "description": "Only DMs set up the Assistant.",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorEnvelope"
+                }
+              }
+            }
+          }
+        },
+        "security": [
+          {
+            "session": []
+          }
+        ]
+      },
+      "put": {
+        "tags": [
+          "assistant"
+        ],
+        "summary": "Switches the Assistant on or off for everyone (DM only). Off, the chat link is gone and no\nchat reaches any model (running cloud answers end; the model stays set up for modules that\nuse one). On, it needs a model: a server set with `OLLAMA_URL`, one the module\nmanager installed, or the cloud model switched on. The cloud model's own switch is never\ntouched here.",
+        "operationId": "setAssistantModule",
+        "parameters": [
+          {
+            "name": "X-View-As",
+            "in": "header",
+            "description": "DMs only: the id of an active player to view the wiki as. Requests become read-only, except for the DM's own assistant chat (conversations, messages, stop and delete).",
+            "required": false,
+            "schema": {
+              "type": "string",
+              "format": "uuid"
+            }
+          }
+        ],
+        "requestBody": {
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/SetAssistantModuleRequest"
+              }
+            }
+          },
+          "required": true
+        },
+        "responses": {
+          "200": {
+            "description": "The module as it is now.",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/AssistantModuleView"
+                }
+              }
+            }
+          },
+          "400": {
+            "description": "The request body is not valid JSON. Also: `X-View-As` was sent by someone who isn't a DM, or doesn't name an active player.",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorEnvelope"
+                }
+              }
+            }
+          },
+          "401": {
+            "description": "Not signed in.",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorEnvelope"
+                }
+              }
+            }
+          },
+          "403": {
+            "description": "Only DMs set up the Assistant. Also: The request did not come from this site (its Origin doesn't match PUBLIC_URL), or a DM viewing as a player tried to change something (view-as is read-only).",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorEnvelope"
+                }
+              }
+            }
+          },
+          "409": {
+            "description": "No model is set up to switch on (`assistant_not_set_up`), or the module manager is installing or removing it (`busy`).",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorEnvelope"
+                }
+              }
+            }
+          },
+          "413": {
+            "description": "The request body is too large.",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorEnvelope"
+                }
+              }
+            }
+          },
+          "415": {
+            "description": "The request body is not JSON.",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorEnvelope"
+                }
+              }
+            }
+          },
+          "422": {
+            "description": "A field is missing, has the wrong type, or is invalid.",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorEnvelope"
+                }
+              }
+            }
+          }
+        },
+        "security": [
+          {
+            "session": []
+          }
+        ]
+      }
+    },
+    "/api/v1/admin/modules/assistant/cloud": {
+      "put": {
+        "tags": [
+          "assistant"
+        ],
+        "summary": "Saves the cloud model's key and settings, and switches it on or off (DM only). Every field is\noptional; what is left out stays as it is. The key is never returned, and saving one does not\nswitch the cloud on. Switching on, ticking the rulebook option and replacing the key while the\ncloud is on each need `acknowledge: true` in the same request. The Assistant's own switch is\nnever changed here.",
+        "operationId": "setAssistantCloud",
+        "parameters": [
+          {
+            "name": "X-View-As",
+            "in": "header",
+            "description": "DMs only: the id of an active player to view the wiki as. Requests become read-only, except for the DM's own assistant chat (conversations, messages, stop and delete).",
+            "required": false,
+            "schema": {
+              "type": "string",
+              "format": "uuid"
+            }
+          }
+        ],
+        "requestBody": {
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/SetAssistantCloudRequest"
+              }
+            }
+          },
+          "required": true
+        },
+        "responses": {
+          "200": {
+            "description": "The module as it is now.",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/AssistantModuleView"
+                }
+              }
+            }
+          },
+          "400": {
+            "description": "The request body is not valid JSON. Also: `X-View-As` was sent by someone who isn't a DM, or doesn't name an active player.",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorEnvelope"
+                }
+              }
+            }
+          },
+          "401": {
+            "description": "Not signed in.",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorEnvelope"
+                }
+              }
+            }
+          },
+          "403": {
+            "description": "Only DMs set up the Assistant. Also: The request did not come from this site (its Origin doesn't match PUBLIC_URL), or a DM viewing as a player tried to change something (view-as is read-only).",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorEnvelope"
+                }
+              }
+            }
+          },
+          "409": {
+            "description": "The host turned the cloud model off (`assistant_cloud_off`), or switching it on needs a saved key (`assistant_key_missing`).",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorEnvelope"
+                }
+              }
+            }
+          },
+          "413": {
+            "description": "The request body is too large.",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorEnvelope"
+                }
+              }
+            }
+          },
+          "415": {
+            "description": "The request body is not JSON.",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorEnvelope"
+                }
+              }
+            }
+          },
+          "422": {
+            "description": "The consent is missing (`assistant_cloud_unconfirmed`), the key or model id is not valid (`assistant_key_invalid`, `assistant_model_invalid`), the ceiling is out of range (`invalid_number`), or the key would travel over plain http (`assistant_insecure_transport`).",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorEnvelope"
+                }
+              }
+            }
+          }
+        },
+        "security": [
+          {
+            "session": []
+          }
+        ]
+      }
+    },
+    "/api/v1/admin/modules/assistant/cloud/key": {
+      "delete": {
+        "tags": [
+          "assistant"
+        ],
+        "summary": "Removes the cloud model's key and switches the cloud model off (DM only). Running cloud answers\nend at once. The Assistant's own switch is not changed.",
+        "operationId": "deleteAssistantCloudKey",
+        "parameters": [
+          {
+            "name": "X-View-As",
+            "in": "header",
+            "description": "DMs only: the id of an active player to view the wiki as. Requests become read-only, except for the DM's own assistant chat (conversations, messages, stop and delete).",
+            "required": false,
+            "schema": {
+              "type": "string",
+              "format": "uuid"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "description": "The module as it is now.",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/AssistantModuleView"
+                }
+              }
+            }
+          },
+          "400": {
+            "description": "`X-View-As` was sent by someone who isn't a DM, or doesn't name an active player.",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorEnvelope"
+                }
+              }
+            }
+          },
+          "401": {
+            "description": "Not signed in.",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorEnvelope"
+                }
+              }
+            }
+          },
+          "403": {
+            "description": "Only DMs set up the Assistant. Also: The request did not come from this site (its Origin doesn't match PUBLIC_URL), or a DM viewing as a player tried to change something (view-as is read-only).",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorEnvelope"
+                }
+              }
+            }
+          }
+        },
+        "security": [
+          {
+            "session": []
+          }
+        ]
+      }
+    },
+    "/api/v1/admin/modules/assistant/cloud/test": {
+      "post": {
+        "tags": [
+          "assistant"
+        ],
+        "summary": "Asks the Claude API whether the saved key and model work, spending no tokens (DM only).",
+        "operationId": "testAssistantCloud",
+        "parameters": [
+          {
+            "name": "X-View-As",
+            "in": "header",
+            "description": "DMs only: the id of an active player to view the wiki as. Requests become read-only, except for the DM's own assistant chat (conversations, messages, stop and delete).",
+            "required": false,
+            "schema": {
+              "type": "string",
+              "format": "uuid"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "description": "What the API said, as a state the card can show.",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/AssistantCloudTestView"
+                }
+              }
+            }
+          },
+          "400": {
+            "description": "`X-View-As` was sent by someone who isn't a DM, or doesn't name an active player.",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorEnvelope"
+                }
+              }
+            }
+          },
+          "401": {
+            "description": "Not signed in.",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorEnvelope"
+                }
+              }
+            }
+          },
+          "403": {
+            "description": "Only DMs set up the Assistant. Also: The request did not come from this site (its Origin doesn't match PUBLIC_URL), or a DM viewing as a player tried to change something (view-as is read-only).",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorEnvelope"
+                }
+              }
+            }
+          },
+          "409": {
+            "description": "No key is saved (`assistant_key_missing`).",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorEnvelope"
+                }
+              }
+            }
+          }
+        },
+        "security": [
+          {
+            "session": []
+          }
+        ]
+      }
+    },
     "/api/v1/admin/modules/dm-suggestions": {
       "get": {
         "tags": [
@@ -10908,6 +11356,201 @@
           }
         }
       },
+      "AssistantCloudState": {
+        "type": "string",
+        "description": "The state the cloud section shows.",
+        "enum": [
+          "off",
+          "on",
+          "keyMissing",
+          "keyRejected",
+          "rateLimited",
+          "modelNotFound",
+          "overCeiling"
+        ]
+      },
+      "AssistantCloudTestView": {
+        "type": "object",
+        "description": "What a test of the stored key found. No tokens are spent.",
+        "required": [
+          "ok",
+          "state"
+        ],
+        "properties": {
+          "ok": {
+            "type": "boolean"
+          },
+          "state": {
+            "$ref": "#/components/schemas/AssistantCloudState"
+          },
+          "maxInputTokens": {
+            "type": [
+              "integer",
+              "null"
+            ],
+            "format": "int32",
+            "minimum": 0
+          }
+        }
+      },
+      "AssistantCloudView": {
+        "type": "object",
+        "description": "The cloud model's settings and state, without the key.",
+        "required": [
+          "allowed",
+          "enabled",
+          "keySet",
+          "model",
+          "modelChoices",
+          "includeSourcebooks",
+          "dailyTokenCeiling",
+          "state",
+          "budgetTokens"
+        ],
+        "properties": {
+          "allowed": {
+            "type": "boolean",
+            "description": "The host's switch (`ASSISTANT_CLOUD`): false means the cloud model cannot be turned on."
+          },
+          "enabled": {
+            "type": "boolean"
+          },
+          "keySet": {
+            "type": "boolean"
+          },
+          "keyHint": {
+            "type": [
+              "string",
+              "null"
+            ],
+            "description": "The key's last four characters (ADR-155: the one thing derived from the key)."
+          },
+          "model": {
+            "type": "string"
+          },
+          "modelChoices": {
+            "type": "array",
+            "items": {
+              "type": "string"
+            }
+          },
+          "includeSourcebooks": {
+            "type": "boolean",
+            "description": "Whether Sourcebooks text may be sent to the cloud."
+          },
+          "dailyTokenCeiling": {
+            "type": "integer",
+            "format": "int32",
+            "minimum": 0
+          },
+          "state": {
+            "$ref": "#/components/schemas/AssistantCloudState"
+          },
+          "budgetTokens": {
+            "type": "integer",
+            "format": "int32",
+            "description": "The context budget of one cloud turn, in tokens.",
+            "minimum": 0
+          }
+        }
+      },
+      "AssistantLocalView": {
+        "type": "object",
+        "description": "What a probe of the local model server found. Fields are `None` while unknown (no server is\nset up, or the probe was not made).",
+        "required": [
+          "source",
+          "model",
+          "numCtx"
+        ],
+        "properties": {
+          "source": {
+            "$ref": "#/components/schemas/LocalSource"
+          },
+          "host": {
+            "type": [
+              "string",
+              "null"
+            ],
+            "description": "`host:port` of the model server; never a path, credentials or a query."
+          },
+          "model": {
+            "type": "string",
+            "description": "The model name asked of the server."
+          },
+          "numCtx": {
+            "type": "integer",
+            "format": "int32",
+            "description": "The context size asked of the server, in tokens.",
+            "minimum": 0
+          },
+          "reachable": {
+            "type": [
+              "boolean",
+              "null"
+            ],
+            "description": "Whether the server answered."
+          },
+          "version": {
+            "type": [
+              "string",
+              "null"
+            ]
+          },
+          "toolsSupported": {
+            "type": [
+              "boolean",
+              "null"
+            ],
+            "description": "Whether the server is new enough for tool calls (Ollama 0.8.0 or later)."
+          },
+          "modelReady": {
+            "type": [
+              "boolean",
+              "null"
+            ],
+            "description": "Whether the model is downloaded on the server."
+          }
+        }
+      },
+      "AssistantModuleView": {
+        "type": "object",
+        "description": "The Assistant module as a DM sees it.",
+        "required": [
+          "enabled",
+          "available",
+          "provider",
+          "local",
+          "cloud"
+        ],
+        "properties": {
+          "enabled": {
+            "type": "boolean",
+            "description": "The master switch."
+          },
+          "available": {
+            "type": "boolean",
+            "description": "Whether chats can be answered now."
+          },
+          "provider": {
+            "$ref": "#/components/schemas/AssistantProvider"
+          },
+          "local": {
+            "$ref": "#/components/schemas/AssistantLocalView"
+          },
+          "cloud": {
+            "$ref": "#/components/schemas/AssistantCloudView"
+          }
+        }
+      },
+      "AssistantProvider": {
+        "type": "string",
+        "description": "Which model answers chats now.",
+        "enum": [
+          "local",
+          "cloud",
+          "none"
+        ]
+      },
       "AttitudeView": {
         "type": "object",
         "description": "Attitudes relative to the viewed page (SPEC §5.3: −3…+3 each way).",
@@ -11525,7 +12168,9 @@
         "description": "Whether a model is set up. The UI hides the chat entry point when it is not.",
         "required": [
           "available",
-          "maxMessageChars"
+          "maxMessageChars",
+          "cloud",
+          "rulebooksWithheld"
         ],
         "properties": {
           "available": {
@@ -11535,6 +12180,14 @@
             "type": "integer",
             "format": "int32",
             "minimum": 0
+          },
+          "cloud": {
+            "type": "boolean",
+            "description": "Whether the cloud model answers: what people type, and the wiki text the Assistant looks\nup for them, goes to Anthropic (ADR-155). Shown to everyone on the chat page."
+          },
+          "rulebooksWithheld": {
+            "type": "boolean",
+            "description": "Whether Sourcebooks results are kept from the model because it is the cloud model. Only\never true for a DM's own view (the Ask tab in Sourcebooks reads it)."
           }
         }
       },
@@ -12678,6 +13331,14 @@
               "chat_model_failed",
               "chat_action_not_pending",
               "chat_action_expired",
+              "assistant_not_set_up",
+              "assistant_cloud_off",
+              "assistant_cloud_unconfirmed",
+              "assistant_key_missing",
+              "assistant_key_invalid",
+              "assistant_model_invalid",
+              "assistant_insecure_transport",
+              "chat_cloud_daily_limit",
               "suggestions_unavailable",
               "suggestion_timeout",
               "suggestion_failed",
@@ -13249,6 +13910,7 @@
           "sessionTtlDays",
           "trustedProxies",
           "updateCheck",
+          "assistantProvider",
           "storage",
           "counts"
         ],
@@ -13295,6 +13957,10 @@
           "updateCheck": {
             "$ref": "#/components/schemas/UpdateCheckMode",
             "description": "`UPDATE_CHECK`: whether and when the server asks GitHub for a newer release (ADR-139)."
+          },
+          "assistantProvider": {
+            "$ref": "#/components/schemas/AssistantProvider",
+            "description": "Which model answers the Assistant now: this server's, the Claude API (ADR-155), or none."
           },
           "storage": {
             "$ref": "#/components/schemas/StorageView"
@@ -13446,6 +14112,15 @@
             ]
           }
         }
+      },
+      "LocalSource": {
+        "type": "string",
+        "description": "Where the local model's address comes from.",
+        "enum": [
+          "env",
+          "manager",
+          "none"
+        ]
       },
       "LoginRequest": {
         "type": "object",
@@ -15922,6 +16597,65 @@
         },
         "additionalProperties": false
       },
+      "SetAssistantCloudRequest": {
+        "type": "object",
+        "description": "Changes to the cloud model. Every field is optional; what is left out stays as it is.",
+        "properties": {
+          "enabled": {
+            "type": [
+              "boolean",
+              "null"
+            ]
+          },
+          "key": {
+            "type": [
+              "string",
+              "null"
+            ],
+            "description": "A new API key. Write only: no response carries it."
+          },
+          "model": {
+            "type": [
+              "string",
+              "null"
+            ]
+          },
+          "includeSourcebooks": {
+            "type": [
+              "boolean",
+              "null"
+            ]
+          },
+          "dailyTokenCeiling": {
+            "type": [
+              "integer",
+              "null"
+            ],
+            "format": "int32",
+            "minimum": 0
+          },
+          "acknowledge": {
+            "type": [
+              "boolean",
+              "null"
+            ],
+            "description": "The DM's consent to what leaves the network, needed with every change that widens it."
+          }
+        },
+        "additionalProperties": false
+      },
+      "SetAssistantModuleRequest": {
+        "type": "object",
+        "required": [
+          "enabled"
+        ],
+        "properties": {
+          "enabled": {
+            "type": "boolean"
+          }
+        },
+        "additionalProperties": false
+      },
       "SetSuggestionsModuleRequest": {
         "type": "object",
         "required": [
@@ -17949,6 +18683,10 @@
     {
       "name": "chat",
       "description": "The built-in assistant chat: conversations, and the answer as a server-sent event stream."
+    },
+    {
+      "name": "assistant",
+      "description": "The Assistant module: its switch, the local model server and the cloud model (ADR-155)."
     },
     {
       "name": "agents",

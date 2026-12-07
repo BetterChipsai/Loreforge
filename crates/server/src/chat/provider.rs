@@ -101,6 +101,14 @@ pub enum Rejection {
     ModelMissing,
     /// The model, or the server's version, cannot do tool calling.
     NoToolSupport,
+    /// The cloud refused the key (401, 403).
+    Credentials,
+    /// The cloud's rate limit (429).
+    RateLimited,
+    /// The cloud model declined to answer.
+    Refused,
+    /// The day's token ceiling is used up (ADR-155).
+    Budget,
     Other,
 }
 

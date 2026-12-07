@@ -51,6 +51,8 @@ const CANARY_COVERED_OPERATIONS: &[&str] = &[
     "downloadBackup",
     "downloadExport",
     "getUpdateStatus",
+    // The Assistant module (ADR-155): DM only, what the host and the DM configured; no world content.
+    "getAssistantModule",
     // The assistant chat (ADR-149): the caller's own conversations. Nothing in them comes from a
     // hideable slot: tests/canary_chat.rs runs every read tool as every actor and scans the
     // model's input, the stream, the stored rows and these three GETs for sentinels.
@@ -68,6 +70,9 @@ const CANARY_COVERED_OPERATIONS: &[&str] = &[
 const RAG_OPERATIONS: &[&str] = &[
     "getRagModule",
     "getRagInstallCheck",
+    // The Assistant's model server (ADR-155): the same module manager views, DM only.
+    "getAssistantInstaller",
+    "getAssistantInstallCheck",
     "getRagStatus",
     "lookupRag",
     "getRagEntity",
@@ -249,6 +254,30 @@ const NOT_HIDEABLE: &[(&str, &str)] = &[
     // The assistant chat (ADR-149).
     ("ChatStatusView.available", ENUM),
     ("ChatStatusView.maxMessageChars", ENUM),
+    ("ChatStatusView.cloud", ENUM),
+    ("ChatStatusView.rulebooksWithheld", ENUM),
+    // The Assistant module (ADR-155): configuration the DM set, never world content.
+    ("AssistantModuleView.enabled", DM_ONLY_OPERATION),
+    ("AssistantModuleView.available", DM_ONLY_OPERATION),
+    ("AssistantModuleView.provider", ENUM),
+    ("AssistantLocalView.source", ENUM),
+    ("AssistantLocalView.host", DM_ONLY_OPERATION),
+    ("AssistantLocalView.model", DM_ONLY_OPERATION),
+    ("AssistantLocalView.numCtx", DM_ONLY_OPERATION),
+    ("AssistantLocalView.reachable", DM_ONLY_OPERATION),
+    ("AssistantLocalView.version", DM_ONLY_OPERATION),
+    ("AssistantLocalView.toolsSupported", DM_ONLY_OPERATION),
+    ("AssistantLocalView.modelReady", DM_ONLY_OPERATION),
+    ("AssistantCloudView.allowed", DM_ONLY_OPERATION),
+    ("AssistantCloudView.enabled", DM_ONLY_OPERATION),
+    ("AssistantCloudView.keySet", DM_ONLY_OPERATION),
+    ("AssistantCloudView.keyHint", DM_ONLY_OPERATION),
+    ("AssistantCloudView.model", DM_ONLY_OPERATION),
+    ("AssistantCloudView.modelChoices", DM_ONLY_OPERATION),
+    ("AssistantCloudView.includeSourcebooks", DM_ONLY_OPERATION),
+    ("AssistantCloudView.dailyTokenCeiling", DM_ONLY_OPERATION),
+    ("AssistantCloudView.state", ENUM),
+    ("AssistantCloudView.budgetTokens", DM_ONLY_OPERATION),
     ("ConversationDetailView.answering", CHAT_OWN),
     ("ConversationView.id", CHAT_OWN),
     ("ConversationView.title", CHAT_OWN),

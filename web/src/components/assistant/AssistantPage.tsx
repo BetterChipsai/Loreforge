@@ -1,4 +1,5 @@
 import { useQuery } from '@tanstack/react-query'
+import { Link } from '@tanstack/react-router'
 import { ArrowLeft } from 'lucide-react'
 import { useRef, useState } from 'react'
 import { useTranslation } from 'react-i18next'
@@ -72,6 +73,14 @@ export function AssistantPage({
       <div className="flex max-w-3xl flex-col gap-4">
         <h1 className="font-serif text-2xl font-semibold md:text-3xl">{t('title')}</h1>
         <p className="text-muted">{t('unavailable')}</p>
+        {scope.isDm ? (
+          <p className="text-sm text-muted">
+            {t('unavailableDm')}{' '}
+            <Link to="/admin/modules" className="underline underline-offset-2">
+              {t('unavailableDmLink')}
+            </Link>
+          </p>
+        ) : null}
       </div>
     )
   }
@@ -132,6 +141,7 @@ export function AssistantPage({
           {scope.viewingAs ? ` ${t('privacyViewAs')}` : ''}
           {scope.isDm ? ` ${t('privacyDm')}` : ''}
         </p>
+        {status.data.cloud ? <p className="max-w-[68ch] text-sm font-medium">{t('privacyCloud')}</p> : null}
       </div>
 
       <div className="grid gap-6 md:grid-cols-[16rem_minmax(0,1fr)]">

@@ -33,6 +33,7 @@ pub const ENV_VARS: &[&str] = &[
     "ASSISTANT_TURN_TIMEOUT_SECS",
     "ASSISTANT_MAX_TOOL_CALLS",
     "ASSISTANT_NUM_CTX",
+    "ASSISTANT_CLOUD",
 ];
 
 /// The environment variables of optional modules compiled in (feature `rag`).
@@ -60,8 +61,17 @@ pub struct Config {
     pub log_filter: String,
     /// `UPDATE_CHECK`: whether and when the server asks GitHub for a newer release (ADR-139).
     pub update_check: UpdateCheckMode,
-    /// The built-in assistant chat (ADR-149): `None` unless `OLLAMA_URL` is set.
+    /// The built-in assistant chat (ADR-149): the hand-set endpoint, `None` unless `OLLAMA_URL` is
+    /// set. Whether the Assistant is on, and which model answers, is `chat::module::select`.
     pub assistant: Option<AssistantSettings>,
+    /// The `ASSISTANT_*` limits and model name: always parsed, so a model the module manager
+    /// installs runs under them too (ADR-155).
+    pub assistant_tuning: AssistantTuning,
+    /// `ASSISTANT_CLOUD`: whether a DM may turn the Claude API on (ADR-155). `allowed` by default.
+    pub assistant_cloud_allowed: bool,
+    /// Whether a module manager may install the Assistant's model: a build with the Sourcebooks
+    /// module and `MODMAN_URL` set.
+    pub assistant_managed_possible: bool,
     /// The Sourcebooks module: `None` unless `RAG_URL` and `RAG_TOKEN` are set.
     #[cfg(feature = "rag")]
     pub rag: Option<crate::rag::config::RagSettings>,
@@ -83,6 +93,42 @@ pub struct AssistantSettings {
     pub max_tool_calls: usize,
     /// The context window asked of the model, in tokens.
     pub num_ctx: u32,
+}
+
+/// The `ASSISTANT_*` settings that do not depend on where the model runs (ADR-155).
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub struct AssistantTuning {
+    pub model: String,
+    pub concurrency: usize,
+    pub turn_timeout: Duration,
+    pub max_tool_calls: usize,
+    pub num_ctx: u32,
+}
+
+impl Default for AssistantTuning {
+    fn default() -> Self {
+        Self {
+            model: DEFAULT_ASSISTANT_MODEL.to_owned(),
+            concurrency: 1,
+            turn_timeout: Duration::from_secs(300),
+            max_tool_calls: 8,
+            num_ctx: DEFAULT_ASSISTANT_NUM_CTX,
+        }
+    }
+}
+
+impl AssistantTuning {
+    /// The settings for a model server at `url`.
+    pub fn with_url(&self, url: Url) -> AssistantSettings {
+        AssistantSettings {
+            url,
+            model: self.model.clone(),
+            concurrency: self.concurrency,
+            turn_timeout: self.turn_timeout,
+            max_tool_calls: self.max_tool_calls,
+            num_ctx: self.num_ctx,
+        }
+    }
 }
 
 /// The model when `ASSISTANT_MODEL` is unset: the Sourcebooks default, which supports tools. The
@@ -209,6 +255,19 @@ impl Config {
             })?,
         };
 
+        let assistant_managed_possible = cfg!(feature = "rag") && var("MODMAN_URL").is_some();
+        let assistant_cloud_allowed = match var("ASSISTANT_CLOUD").as_deref() {
+            None | Some("allowed") => true,
+            Some("off") => false,
+            Some(other) => {
+                return Err(ConfigError::new(
+                    "ASSISTANT_CLOUD",
+                    format!("expected \"allowed\" or \"off\", got {other:?}"),
+                ));
+            }
+        };
+        let (assistant, assistant_tuning) = assistant_from_lookup(&var, assistant_managed_possible)?;
+
         Ok(Self {
             data_dir,
             bind_addr,
@@ -221,7 +280,10 @@ impl Config {
             log_format,
             log_filter,
             update_check,
-            assistant: assistant_from_lookup(&var)?,
+            assistant,
+            assistant_tuning,
+            assistant_cloud_allowed,
+            assistant_managed_possible,
             #[cfg(feature = "rag")]
             rag: crate::rag::config::from_lookup(&var)?,
         })
@@ -266,11 +328,14 @@ impl Config {
     }
 }
 
-/// `OLLAMA_URL` and the `ASSISTANT_*` settings: `None` when `OLLAMA_URL` is unset. `var` yields
-/// trimmed, non-empty values.
+/// `OLLAMA_URL` and the `ASSISTANT_*` settings: the hand-set endpoint (`None` when `OLLAMA_URL` is
+/// unset) and the tuning, which is always read. Another `ASSISTANT_*` variable without a URL is a
+/// mistake, unless the module manager can install the model (`managed_possible`, ADR-155).
+/// `var` yields trimmed, non-empty values.
 fn assistant_from_lookup(
     var: &impl Fn(&str) -> Option<String>,
-) -> Result<Option<AssistantSettings>, ConfigError> {
+    managed_possible: bool,
+) -> Result<(Option<AssistantSettings>, AssistantTuning), ConfigError> {
     const OTHERS: &[&str] = &[
         "ASSISTANT_MODEL",
         "ASSISTANT_CONCURRENCY",
@@ -278,21 +343,24 @@ fn assistant_from_lookup(
         "ASSISTANT_MAX_TOOL_CALLS",
         "ASSISTANT_NUM_CTX",
     ];
-    let Some(raw_url) = var("OLLAMA_URL") else {
-        if let Some(&name) = OTHERS.iter().find(|name| var(name).is_some()) {
-            return Err(ConfigError::new(
-                name,
-                "is set but OLLAMA_URL is not; set OLLAMA_URL to turn the assistant on",
-            ));
-        }
-        return Ok(None);
-    };
-    let url = parse_service_url(
-        "OLLAMA_URL",
-        &raw_url,
-        "http://ollama:11434",
-        "the server needs none",
-    )?;
+    let raw_url = var("OLLAMA_URL");
+    if raw_url.is_none()
+        && !managed_possible
+        && let Some(&name) = OTHERS.iter().find(|name| var(name).is_some())
+    {
+        return Err(ConfigError::new(
+            name,
+            "is set but OLLAMA_URL is not; set OLLAMA_URL to turn the assistant on",
+        ));
+    }
+    let url = raw_url
+        .map(|raw| parse_service_url("OLLAMA_URL", &raw, "http://ollama:11434", "the server needs none"))
+        .transpose()?;
+    let tuning = tuning_from_lookup(var)?;
+    Ok((url.map(|url| tuning.with_url(url)), tuning))
+}
+
+fn tuning_from_lookup(var: &impl Fn(&str) -> Option<String>) -> Result<AssistantTuning, ConfigError> {
     let model = var("ASSISTANT_MODEL").unwrap_or_else(|| DEFAULT_ASSISTANT_MODEL.to_owned());
     if model.len() > 128 || model.chars().any(char::is_whitespace) {
         return Err(ConfigError::new(
@@ -327,14 +395,13 @@ fn assistant_from_lookup(
             ),
         ));
     }
-    Ok(Some(AssistantSettings {
-        url,
+    Ok(AssistantTuning {
         model,
         concurrency: concurrency as usize,
         turn_timeout: Duration::from_secs(turn_timeout),
         max_tool_calls: max_tool_calls as usize,
         num_ctx: num_ctx as u32,
-    }))
+    })
 }
 
 /// The base URL of a service reached on the internal network (`RAG_URL`, `OLLAMA_URL`): plain
@@ -758,6 +825,66 @@ mod tests {
                 config(&[base, (var, bad)]).expect_err(bad).var,
                 var,
                 "{var}={bad}"
+            );
+        }
+    }
+
+    #[test]
+    fn assistant_tuning_is_parsed_without_ollama_url_when_a_manager_exists() {
+        // A build with the module manager accepts the tuning without a hand-set URL (compose
+        // always sets MODMAN_URL); the base build keeps refusing it.
+        let managed = config(&[
+            ("MODMAN_URL", "http://module-manager:8090"),
+            ("ASSISTANT_NUM_CTX", "12288"),
+        ]);
+        if cfg!(feature = "rag") {
+            let config = managed.expect("accepted with a manager");
+            assert!(config.assistant.is_none());
+            assert!(config.assistant_managed_possible);
+            assert_eq!(config.assistant_tuning.num_ctx, 12_288);
+        } else {
+            assert_eq!(
+                managed.expect_err("no manager in this build").var,
+                "ASSISTANT_NUM_CTX"
+            );
+        }
+    }
+
+    #[test]
+    fn assistant_vars_without_url_still_fail_in_base() {
+        let err = config(&[("ASSISTANT_MODEL", "qwen3:8b")]).expect_err("no URL, no manager");
+        assert_eq!(err.var, "ASSISTANT_MODEL");
+        // The tuning exists either way, and the hand-set endpoint is built from it.
+        let configured = config(&[
+            ("OLLAMA_URL", "http://ollama:11434"),
+            ("ASSISTANT_MODEL", "qwen3:8b"),
+        ])
+        .expect("valid");
+        assert_eq!(configured.assistant_tuning.model, "qwen3:8b");
+        assert_eq!(configured.assistant.expect("set").model, "qwen3:8b");
+        assert_eq!(
+            config(&[]).expect("defaults").assistant_tuning,
+            AssistantTuning::default()
+        );
+    }
+
+    #[test]
+    fn assistant_cloud_env_is_allowed_or_off_and_strict() {
+        assert!(config(&[]).expect("default").assistant_cloud_allowed);
+        assert!(
+            config(&[("ASSISTANT_CLOUD", "allowed")])
+                .expect("allowed")
+                .assistant_cloud_allowed
+        );
+        assert!(
+            !config(&[("ASSISTANT_CLOUD", " off ")])
+                .expect("off")
+                .assistant_cloud_allowed
+        );
+        for bad in ["on", "Off", "true", "0"] {
+            assert_eq!(
+                config(&[("ASSISTANT_CLOUD", bad)]).expect_err(bad).var,
+                "ASSISTANT_CLOUD"
             );
         }
     }

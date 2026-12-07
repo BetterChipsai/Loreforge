@@ -503,6 +503,115 @@
         "revokeTitle": "{{name}} widerrufen?",
         "revokeBody": "Jeder Agent, der dieses Token für {{owner}} nutzt, funktioniert sofort nicht mehr. Das lässt sich nicht rückgängig machen.",
         "connectedApp": "Verbundene App"
+      },
+      "assistant": {
+        "title": "Assistent",
+        "switch": {
+          "label": "Assistenten verwenden",
+          "hint": "Ausgeschaltet verschwindet der Link zum Assistenten für alle, und kein Chat erreicht ein Modell. Die Chats bleiben erhalten."
+        },
+        "state": {
+          "on": "An",
+          "off": "Aus"
+        },
+        "provider": {
+          "label": "Die Antworten kommen von:",
+          "local": "Einem Modell auf deinem Server.",
+          "cloud": "Der Claude API in der Cloud.",
+          "none": "Noch nichts. Der Assistent hat kein Modell."
+        },
+        "notAvailable": "Der Assistent ist an, kann aber gerade nicht antworten. Prüfe das Modell weiter unten.",
+        "loadFailed": "Die Einstellungen des Assistenten konnten nicht geladen werden.",
+        "local": {
+          "title": "Ein Modell auf deinem Server",
+          "source": {
+            "env": "Der Host hat OLLAMA_URL gesetzt, der Assistent nutzt also {{host}}.",
+            "manager": "Der Modulmanager hat den Modellserver unter {{host}} installiert.",
+            "none": "Es ist kein Modellserver eingerichtet."
+          },
+          "none": "Um ein Modell auf deinem Server zu nutzen, setzt der Host OLLAMA_URL auf einen Ollama-Server (ab Version 0.8.0). Oder nutze unten das Cloud-Modell.",
+          "reachable": "Der Modellserver antwortet.",
+          "unreachable": "Der Modellserver antwortet nicht. Prüfe, ob er läuft und ob Loreforge ihn erreicht.",
+          "version": "Ollama-Version {{version}}.",
+          "versionOld": "Ollama {{version}} ist für den Assistenten zu alt. Er braucht Version 0.8.0 oder neuer.",
+          "modelReady": "Das Modell {{model}} ist heruntergeladen.",
+          "modelMissing": "Das Modell {{model}} ist noch nicht heruntergeladen. Führe auf dem Server aus:",
+          "restartHint": "Nach einer geänderten Einstellung startet der Host Loreforge neu."
+        },
+        "cloud": {
+          "title": "Cloud-Modell",
+          "switch": "Die Claude API verwenden",
+          "hint": "Die Antworten kommen von Claude statt von einem Modell auf deinem Server. Standardmäßig ist das aus.",
+          "blocked": "Der Host hat das Cloud-Modell ausgeschaltet (ASSISTANT_CLOUD), es lässt sich hier also nicht nutzen.",
+          "warning": "Wenn du das einschaltest, wird Text außerhalb deines Netzwerks an Anthropic gesendet. Jeder Chat mit dem Assistenten geht dorthin: was jede Person eintippt und der Wiki-Text, den der Assistent für sie nachschlägt, auch das, was ein DM sehen kann. DM-Vorschläge auf Seiten gehen ebenfalls dorthin. Spielende erfahren es auf der Chat-Seite. Es gelten die Bedingungen von Anthropic und dein eigenes Anthropic-Konto. Lass das ausgeschaltet, damit alles auf deinem Server bleibt.",
+          "badge": "Cloud: Chats gehen an Anthropic",
+          "assistantOff": "Der Assistent ist aus. Schalte ihn ein, um das Cloud-Modell zu nutzen.",
+          "localUnused": "Ein Modell auf deinem Server ist eingerichtet, wird aber nicht genutzt, solange das Cloud-Modell an ist.",
+          "confirm": {
+            "title": "Chats an Anthropic senden?",
+            "body": "Ab jetzt werden Chats mit dem Assistenten und DM-Vorschläge von Anthropic außerhalb dieses Servers verarbeitet.",
+            "assistantOn": "Der Assistent ist für alle Spielenden an, sie nutzen das Cloud-Modell also sofort.",
+            "assistantOff": "Der Assistent ist aus. Niemand kann chatten, bis du ihn einschaltest.",
+            "checkbox": "Ich verstehe, dass Chats mit dem Assistenten und DM-Vorschläge von Anthropic außerhalb dieses Servers verarbeitet werden.",
+            "button": "Chats an Anthropic senden",
+            "keyTitle": "Den Schlüssel ersetzen, während das Cloud-Modell an ist?",
+            "keyBody": "Der neue Schlüssel gehört zu einem Anthropic-Konto, das dann jeden Chat erhält.",
+            "keyButton": "Schlüssel ersetzen",
+            "rulebooksTitle": "Regeltext an Anthropic senden?",
+            "rulebooksBody": "Der Assistent sendet dann Textstellen aus deiner Quellenbücher-Bibliothek an Anthropic, wenn er Regeln nachschlägt.",
+            "rulebooksCheckbox": "Ich verstehe, dass Regeltext aus Quellenbücher an Anthropic gesendet wird.",
+            "rulebooksButton": "Regeltext senden"
+          },
+          "key": {
+            "label": "API-Schlüssel",
+            "helper": "Wird auf diesem Server in einer Datei gespeichert, nie wieder angezeigt und nicht in Backups aufgenommen. Nur die letzten vier Zeichen werden angezeigt.",
+            "save": "Schlüssel speichern",
+            "saved": "Schlüssel gespeichert, endet auf {{hint}}.",
+            "savedNoHint": "Schlüssel gespeichert.",
+            "none": "Noch kein Schlüssel gespeichert.",
+            "replace": "Schlüssel ersetzen",
+            "cancelReplace": "Gespeicherten Schlüssel behalten",
+            "remove": "Schlüssel entfernen",
+            "removeConfirm": {
+              "title": "Den API-Schlüssel entfernen?",
+              "body": "Das schaltet das Cloud-Modell sofort aus, und laufende Antworten brechen ab. Ist ein Modell auf deinem Server eingerichtet, nutzt der Assistent es ab jetzt.",
+              "button": "Schlüssel entfernen"
+            }
+          },
+          "model": {
+            "label": "Modell",
+            "hint": "Nutze eine genaue Modell-ID wie claude-opus-5-5, ohne Datum."
+          },
+          "ceiling": {
+            "label": "Tägliche Token-Grenze",
+            "hint": "Die meisten Tokens, die das Cloud-Modell an einem Tag (UTC) für den ganzen Server nutzen darf, zwischen 50.000 und 50.000.000. Ein Neustart setzt die Zählung zurück."
+          },
+          "rulebooks": {
+            "label": "Auch Regeltext aus Quellenbücher an Anthropic senden",
+            "hint": "Standardmäßig aus. Ohne das kann der Assistent keine Regeln in deinen Büchern nachschlagen, solange das Cloud-Modell an ist."
+          },
+          "settings": {
+            "save": "Einstellungen speichern",
+            "saved": "Einstellungen gespeichert."
+          },
+          "test": {
+            "button": "Schlüssel testen",
+            "ok": "Anthropic akzeptiert den Schlüssel und das Modell.",
+            "invalidKey": "Anthropic hat den Schlüssel nicht akzeptiert. Ersetze ihn.",
+            "unknownModel": "Anthropic kennt dieses Modell nicht. Prüfe die Modell-ID.",
+            "rateLimited": "Anthropic begrenzt gerade die Anfragen. Versuch es später noch einmal.",
+            "unreachable": "Anthropic ließ sich von diesem Server aus nicht erreichen."
+          },
+          "state": {
+            "off": "Aus",
+            "on": "An",
+            "keyMissing": "Es ist kein Schlüssel gespeichert, das Cloud-Modell ist also aus.",
+            "keyRejected": "Anthropic hat den Schlüssel abgelehnt. Ersetze ihn.",
+            "rateLimited": "Anthropic begrenzt die Anfragen. Antworten können eine Weile fehlschlagen.",
+            "modelNotFound": "Anthropic kennt das Modell nicht. Prüfe die Modell-ID.",
+            "overCeiling": "Die tägliche Token-Grenze ist erreicht. Das Cloud-Modell antwortet morgen (UTC) wieder oder sobald du die Grenze erhöhst."
+          }
+        }
       }
     }
   },
@@ -571,6 +680,14 @@
     "chat_model_failed": "Der Assistent konnte nicht antworten. Versuche es noch einmal.",
     "chat_action_not_pending": "Auf diese Änderung wurde schon geantwortet.",
     "chat_action_expired": "Diese Änderung lässt sich nicht mehr bestätigen: Eine neuere Nachricht hat sie ersetzt, oder die Zeit ist abgelaufen. Fordere sie erneut an.",
+    "assistant_not_set_up": "Der Assistent hat noch kein Modell. Richte ein Modell auf deinem Server ein oder schalte das Cloud-Modell ein und schalte den Assistenten dann ein.",
+    "assistant_cloud_off": "Der Host hat das Cloud-Modell ausgeschaltet, deshalb kannst du es hier nicht einschalten.",
+    "assistant_cloud_unconfirmed": "Bestätige, dass du verstehst, was an Anthropic gesendet wird.",
+    "assistant_key_missing": "Speichere zuerst einen API-Schlüssel.",
+    "assistant_key_invalid": "Das ist kein API-Schlüssel. Er hat keine Leerzeichen und ist 20 bis 256 Zeichen lang.",
+    "assistant_model_invalid": "Das ist keine Modell-ID. Verwende eine genaue ID wie claude-opus-5-5, ohne Datum.",
+    "assistant_insecure_transport": "Melde dich über HTTPS an, um einen Schlüssel zu speichern.",
+    "chat_cloud_daily_limit": "Du hast das heutige Limit für das Cloud-Modell erreicht. Du kannst nach Mitternacht UTC wieder fragen.",
     "invalid_sheet": "Ein Teil des Datenblatts passt nicht zu dieser Seitenart. Prüfe das markierte Feld oder lade die Seite neu und versuche es noch einmal.",
     "invalid_text": "Dieser Text ist zu lang oder hat mehrere Zeilen. Kürze ihn.",
     "invalid_number": "Diese Zahl liegt außerhalb des erlaubten Bereichs.",

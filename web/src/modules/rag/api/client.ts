@@ -39,6 +39,9 @@ export const ragKeys = {
   status: (scope: ViewerScope) => ['v', scope.key, 'rag', 'status'] as const,
   lookup: (scope: ViewerScope, q: string) => ['v', scope.key, 'rag', 'lookup', q] as const,
   entity: (scope: ViewerScope, id: string) => ['v', scope.key, 'rag', 'entity', id] as const,
+  /** The Assistant's model server as the module manager shows it (ADR-155). */
+  assistantInstaller: (scope: ViewerScope) => ['v', scope.key, 'rag', 'assistant', 'installer'] as const,
+  assistantInstallCheck: (scope: ViewerScope) => ['v', scope.key, 'rag', 'assistant', 'check'] as const,
   jobs: (scope: ViewerScope) => ['v', scope.key, 'rag', 'jobs'] as const,
   job: (scope: ViewerScope, id: string) => ['v', scope.key, 'rag', 'job', id] as const,
 }
@@ -94,6 +97,37 @@ export interface UninstallChoices {
 /** Starts removing Sourcebooks, deleting only what was chosen. */
 export const uninstallRagModule = (choices: UninstallChoices) =>
   unwrap(ragFetch.POST('/api/v1/admin/modules/sourcebooks/uninstall', { body: choices }))
+
+/** How often the Assistant's installer is asked again: every 2 s while a job runs, 5 s while it starts. */
+function assistantInterval(installer: RagInstaller | undefined): number | false {
+  if (installerWorking(installer)) return 2_000
+  if (installer?.state === 'starting') return 5_000
+  return false
+}
+
+/** What the module manager shows of the Assistant's model server, with its row settled (ADR-155). */
+export const assistantInstallerQuery = (scope: ViewerScope) =>
+  queryOptions({
+    queryKey: ragKeys.assistantInstaller(scope),
+    queryFn: () => unwrap(ragFetch.GET('/api/v1/admin/modules/assistant/installer')),
+    refetchInterval: (query) => assistantInterval(query.state.data),
+  })
+
+/** What an install of the Assistant's model server needs, and what it would take over. Asked each time it is shown. */
+export const assistantInstallCheckQuery = (scope: ViewerScope) =>
+  queryOptions({
+    queryKey: ragKeys.assistantInstallCheck(scope),
+    queryFn: () => unwrap(ragFetch.GET('/api/v1/admin/modules/assistant/install-check')),
+    staleTime: 0,
+    gcTime: 0,
+  })
+
+/** Starts installing the Assistant's model server; the reply is the installer with the first progress. */
+export const installAssistant = () => unwrap(ragFetch.POST('/api/v1/admin/modules/assistant/install'))
+
+/** Starts removing the Assistant's marker; the downloaded models go only when asked and when nothing else uses them. */
+export const uninstallAssistant = (choices: { deleteModels: boolean }) =>
+  unwrap(ragFetch.POST('/api/v1/admin/modules/assistant/uninstall', { body: choices }))
 
 /** How often the status is asked again: often while something is changing, otherwise not. */
 function statusInterval(status: RagStatus | undefined): number | false {

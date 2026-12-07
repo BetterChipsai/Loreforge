@@ -19,7 +19,7 @@ use utoipa_axum::router::OpenApiRouter;
 use uuid::Uuid;
 
 use super::client::{invalid_query, invalid_upload};
-use super::installer::{self, Installer};
+use super::installer::{self, Installer, Managed};
 use super::reply::{RagFile, RagFileKind};
 use super::{ids, input, module};
 use crate::api_routes;
@@ -44,6 +44,10 @@ pub fn router() -> OpenApiRouter<AppState> {
         .routes(api_routes!(get_rag_install_check))
         .routes(api_routes!(install_rag_module))
         .routes(api_routes!(uninstall_rag_module))
+        .routes(api_routes!(get_assistant_installer))
+        .routes(api_routes!(get_assistant_install_check))
+        .routes(api_routes!(install_assistant))
+        .routes(api_routes!(uninstall_assistant))
         .routes(api_routes!(get_rag_status))
         .routes(api_routes!(lookup_rag))
         .routes(api_routes!(get_rag_entity))
@@ -127,15 +131,19 @@ fn installer(state: &AppState) -> Result<&Installer, ApiError> {
 
 /// What the manager shows, with the row settled if its job has ended; `reachable: false` when it
 /// doesn't answer. A job still running gets a follower, should none run (after a restart).
-async fn observe(state: &AppState, installer: &Installer) -> Result<RagInstallerView, ApiError> {
-    let status = match installer.status().await {
+async fn observe(
+    state: &AppState,
+    installer: &Installer,
+    managed: Managed,
+) -> Result<RagInstallerView, ApiError> {
+    let status = match installer.status(managed).await {
         Ok(status) => status,
         Err(err) => {
             tracing::warn!(error = %err, "the module manager is unavailable");
             return Ok(RagInstallerView::unreachable());
         }
     };
-    if installer::settle(state, &status).await? {
+    if installer::settle(state, managed, &status).await? {
         installer::follow(state);
     }
     Ok(status.into_view().unwrap_or_else(|err| {
@@ -147,7 +155,7 @@ async fn observe(state: &AppState, installer: &Installer) -> Result<RagInstaller
 /// The module as it is now, for the DM holding `grant`.
 async fn module_reply(state: &AppState, grant: &RagGrant) -> Result<Reply<RagModuleView>, ApiError> {
     let installer = match state.rag.installer() {
-        Some(installer) => Some(observe(state, installer).await?),
+        Some(installer) => Some(observe(state, installer, Managed::Sourcebooks).await?),
         None => None,
     };
     let enabled = module::enabled(&state.db.reader, &state.rag).await?;
@@ -207,7 +215,10 @@ pub async fn set_rag_module(
                 ));
             }
             Some(installer) => {
-                let status = installer.status().await.map_err(installer::Failure::into_api)?;
+                let status = installer
+                    .status(Managed::Sourcebooks)
+                    .await
+                    .map_err(installer::Failure::into_api)?;
                 if !status.runs() {
                     return Err(ApiError::new(
                         StatusCode::SERVICE_UNAVAILABLE,
@@ -247,7 +258,7 @@ pub async fn get_rag_install_check(
 ) -> Result<Reply<RagPreflightView>, ApiError> {
     let grant = grant(&current)?;
     let preflight = installer(&state)?
-        .preflight()
+        .preflight(Managed::Sourcebooks)
         .await
         .map_err(installer::Failure::into_api)?;
     Ok(Reply::ok(project_rag(&grant, preflight.into_view())))
@@ -282,11 +293,11 @@ pub async fn install_rag_module(
     // The row and the job start together: under the write lock, and only once the manager has
     // accepted the job (it answers at once).
     let mut tx = begin_dm_write(&state, &auth).await?;
-    if module::waiting(modules::find_state(&mut *tx, module::KEY).await?.as_deref()) {
+    if any_waiting(&mut tx).await? {
         return Err(installer::busy());
     }
     let job = installer
-        .install(token)
+        .install(Managed::Sourcebooks, Some(token))
         .await
         .map_err(installer::Failure::into_api)?;
     modules::set_state(&mut tx, module::KEY, module::INSTALLING, crate::clock::now_ms()).await?;
@@ -323,11 +334,15 @@ pub async fn uninstall_rag_module(
     let grant = grant(&current)?;
     let installer = installer(&state)?;
     let mut tx = begin_dm_write(&state, &auth).await?;
-    if module::waiting(modules::find_state(&mut *tx, module::KEY).await?.as_deref()) {
+    if any_waiting(&mut tx).await? {
         return Err(installer::busy());
     }
     let job = installer
-        .uninstall(request.delete_library, request.delete_models)
+        .uninstall(
+            Managed::Sourcebooks,
+            request.delete_library,
+            request.delete_models,
+        )
         .await
         .map_err(installer::Failure::into_api)?;
     modules::set_state(&mut tx, module::KEY, module::UNINSTALLING, crate::clock::now_ms()).await?;
@@ -345,6 +360,16 @@ pub async fn uninstall_rag_module(
     )))
 }
 
+/// Whether the manager is at work on any module: it runs one job at a time.
+async fn any_waiting(conn: &mut sqlx::SqliteConnection) -> Result<bool, sqlx::Error> {
+    for managed in Managed::ALL {
+        if module::waiting(modules::find_state(&mut *conn, managed.row()).await?.as_deref()) {
+            return Ok(true);
+        }
+    }
+    Ok(false)
+}
+
 /// The installer as a job has just started.
 fn started(job: installer::Job, state: RagInstallState) -> RagInstallerView {
     match job.into_view() {
@@ -354,12 +379,191 @@ fn started(job: installer::Job, state: RagInstallState) -> RagInstallerView {
             library: None,
             models: None,
             job: Some(job),
+            components: Vec::new(),
         },
         Err(err) => {
             tracing::warn!(error = %err, "the module manager's job isn't understood");
             RagInstallerView::unreachable()
         }
     }
+}
+
+// ---- the Assistant's model server (Admin → Modules) --------------------------------------------
+
+#[derive(Debug, Deserialize, ToSchema)]
+#[serde(rename_all = "camelCase", deny_unknown_fields)]
+pub struct UninstallAssistantRequest {
+    /// Also delete the downloaded models, the Assistant's language model included, unless
+    /// Sourcebooks still uses them.
+    pub delete_models: bool,
+}
+
+/// What the module manager shows of the Assistant's model server, with its row settled if its job
+/// has ended (DM only). `reachable` is false while the manager doesn't answer.
+#[utoipa::path(
+    get, path = "/admin/modules/assistant/installer", tag = "rag", operation_id = "getAssistantInstaller",
+    security(("session" = [])),
+    responses(
+        (status = 200, description = "The install, its job and the shared model server.", body = RagInstallerView),
+        (status = 401, description = "Not signed in.", body = ErrorEnvelope),
+        (status = 403, description = "Only DMs set up the Assistant.", body = ErrorEnvelope),
+        (status = 503, description = "This server has no module manager.", body = ErrorEnvelope),
+    ),
+)]
+pub async fn get_assistant_installer(
+    State(state): State<AppState>,
+    _: SameOriginFetch,
+    _: RequireDm,
+    current: CurrentViewer,
+) -> Result<Reply<RagInstallerView>, ApiError> {
+    let grant = grant(&current)?;
+    let installer = installer(&state)?;
+    let view = observe(&state, installer, Managed::Assistant).await?;
+    Ok(Reply::ok(project_rag(&grant, view)))
+}
+
+/// What an install of the Assistant's model server needs, and what it would take over as it is: a
+/// model server that runs already, with its version, network and GPU (DM only).
+#[utoipa::path(
+    get, path = "/admin/modules/assistant/install-check", tag = "rag", operation_id = "getAssistantInstallCheck",
+    security(("session" = [])),
+    responses(
+        (status = 200, description = "Docker, the GPU, the space, and what is there already.", body = RagPreflightView),
+        (status = 401, description = "Not signed in.", body = ErrorEnvelope),
+        (status = 403, description = "Only DMs set up the Assistant.", body = ErrorEnvelope),
+        (status = 503, description = "This server has no module manager, or it doesn't answer.", body = ErrorEnvelope),
+    ),
+)]
+pub async fn get_assistant_install_check(
+    State(state): State<AppState>,
+    _: SameOriginFetch,
+    _: RequireDm,
+    current: CurrentViewer,
+) -> Result<Reply<RagPreflightView>, ApiError> {
+    let grant = grant(&current)?;
+    let preflight = installer(&state)?
+        .preflight(Managed::Assistant)
+        .await
+        .map_err(installer::Failure::into_api)?;
+    Ok(Reply::ok(project_rag(&grant, preflight.into_view())))
+}
+
+/// Installs the Assistant's model server with the module manager (DM only): starts the shared
+/// model server if it isn't running, and downloads the language model unless it is there. An
+/// Assistant that is off stays off during the job, and is on once the install has succeeded (a
+/// failed install leaves it off). One that is on, powered by the cloud model, stays on during the
+/// job and after it, whatever the result; one that is on without the cloud model is off during the
+/// job and after a failed one. The answer comes at once; the progress is in `job`.
+#[utoipa::path(
+    post, path = "/admin/modules/assistant/install", tag = "rag", operation_id = "installAssistant",
+    security(("session" = [])),
+    responses(
+        (status = 200, description = "The install has started.", body = RagInstallerView),
+        (status = 401, description = "Not signed in.", body = ErrorEnvelope),
+        (status = 403, description = "Only DMs set up the Assistant.", body = ErrorEnvelope),
+        (status = 409, description = "An install or uninstall is running (`busy`).", body = ErrorEnvelope),
+        (status = 503, description = "This server has no module manager, or it doesn't answer.", body = ErrorEnvelope),
+    ),
+)]
+pub async fn install_assistant(
+    State(state): State<AppState>,
+    _: SameOriginFetch,
+    RequireDm(auth): RequireDm,
+    current: CurrentViewer,
+) -> Result<Reply<RagInstallerView>, ApiError> {
+    let grant = grant(&current)?;
+    let installer = installer(&state)?;
+    // The row and the job start together: under the write lock, and only once the manager has
+    // accepted the job (it answers at once).
+    let mut tx = begin_dm_write(&state, &auth).await?;
+    if any_waiting(&mut tx).await? {
+        return Err(installer::busy());
+    }
+    let on_now = crate::chat::module::decide(
+        modules::find_state(&mut *tx, Managed::Assistant.row())
+            .await?
+            .as_deref(),
+        state.config.assistant.is_some(),
+    );
+    let job = installer
+        .install(Managed::Assistant, None)
+        .await
+        .map_err(installer::Failure::into_api)?;
+    modules::set_state(
+        &mut tx,
+        Managed::Assistant.row(),
+        module::INSTALLING,
+        crate::clock::now_ms(),
+    )
+    .await?;
+    state.chat.set_on_before_job(on_now);
+    tx.commit().await?;
+    installer::follow(&state);
+    crate::chat::module::refresh(&state).await;
+    tracing::info!(user = %auth.user_id, "the Assistant: install started");
+    Ok(Reply::ok(project_rag(
+        &grant,
+        started(job, RagInstallState::Installing),
+    )))
+}
+
+/// Uninstalls the Assistant's model server with the module manager (DM only): removes its marker,
+/// and the shared model server too unless Sourcebooks still needs it. The downloaded models stay
+/// unless asked for. An Assistant that is on with the cloud model on stays on during the job and
+/// after it, whatever the result. One that is off stays off, and so does one that the cloud model
+/// doesn't power (it ends off, even when the uninstall fails). The answer comes at once; the
+/// progress is in `job`.
+#[utoipa::path(
+    post, path = "/admin/modules/assistant/uninstall", tag = "rag", operation_id = "uninstallAssistant",
+    security(("session" = [])),
+    request_body = UninstallAssistantRequest,
+    responses(
+        (status = 200, description = "The uninstall has started.", body = RagInstallerView),
+        (status = 401, description = "Not signed in.", body = ErrorEnvelope),
+        (status = 403, description = "Only DMs set up the Assistant.", body = ErrorEnvelope),
+        (status = 409, description = "An install or uninstall is running (`busy`).", body = ErrorEnvelope),
+        (status = 503, description = "This server has no module manager, or it doesn't answer.", body = ErrorEnvelope),
+    ),
+)]
+pub async fn uninstall_assistant(
+    State(state): State<AppState>,
+    _: SameOriginFetch,
+    RequireDm(auth): RequireDm,
+    current: CurrentViewer,
+    ApiJson(request): ApiJson<UninstallAssistantRequest>,
+) -> Result<Reply<RagInstallerView>, ApiError> {
+    let grant = grant(&current)?;
+    let installer = installer(&state)?;
+    let mut tx = begin_dm_write(&state, &auth).await?;
+    if any_waiting(&mut tx).await? {
+        return Err(installer::busy());
+    }
+    let on_now = crate::chat::module::decide(
+        modules::find_state(&mut *tx, Managed::Assistant.row())
+            .await?
+            .as_deref(),
+        state.config.assistant.is_some(),
+    );
+    let job = installer
+        .uninstall(Managed::Assistant, false, request.delete_models)
+        .await
+        .map_err(installer::Failure::into_api)?;
+    modules::set_state(
+        &mut tx,
+        Managed::Assistant.row(),
+        module::UNINSTALLING,
+        crate::clock::now_ms(),
+    )
+    .await?;
+    state.chat.set_on_before_job(on_now);
+    tx.commit().await?;
+    installer::follow(&state);
+    crate::chat::module::refresh(&state).await;
+    tracing::info!(user = %auth.user_id, delete_models = request.delete_models, "the Assistant: uninstall started");
+    Ok(Reply::ok(project_rag(
+        &grant,
+        started(job, RagInstallState::Uninstalling),
+    )))
 }
 
 // ---- status -------------------------------------------------------------------------------------

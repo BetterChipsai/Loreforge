@@ -1194,10 +1194,14 @@ const COMPOSE_SETUPS: [&[&str]; 2] = [
 ///   ADR-141), stops gracefully, keeps its data volume and gets `UPDATE_CHECK`.
 /// - A base `up` starts only Loreforge. The rag profile's services publish no port and sit on
 ///   internal networks only, and the service is built from `modules/dnd-rag`; the GPU file adds on.
+/// - The Assistant (ADR-155): the assistant profile runs exactly Loreforge, the marker `assistant`
+///   (no network at all) and the shared model server `rag-ollama`. Loreforge reaches that server
+///   only over the internal `ollama-gateway`, whose members are exactly those two.
 ///
 /// A `.env` here and the shell's settings don't count: compose reads an empty env file instead,
 /// with only the variables each case sets.
 fn compose_checks() -> Result {
+    upgrade_command_check()?;
     let env_file = target_dir().join("compose-checks.env");
     fs::create_dir_all(target_dir())
         .and_then(|()| fs::write(&env_file, ""))
@@ -1361,6 +1365,13 @@ fn compose_checks() -> Result {
             {
                 return fail("it isn't on the internal network modman".to_owned());
             }
+            // The way to the shared model server (ADR-155): an internal network, empty until the
+            // rag or assistant profile runs.
+            if service["networks"].get("ollama-gateway").is_none()
+                || config["networks"]["ollama-gateway"]["internal"] != true
+            {
+                return fail("it isn't on the internal network ollama-gateway".to_owned());
+            }
             if service["environment"]["MODMAN_URL"] != "http://module-manager:8090" {
                 return fail(format!(
                     "MODMAN_URL is {}, not http://module-manager:8090",
@@ -1405,6 +1416,16 @@ fn compose_checks() -> Result {
             &[],
             &["--profile", "rag", "config", "--quiet"],
         )?;
+        compose(
+            &[files, &["modules/dnd-rag/compose.gpu.yml"]].concat(),
+            &[],
+            &["--profile", "assistant", "config", "--quiet"],
+        )?;
+        assistant_checks(
+            &setup,
+            &compose(files, &[], &["--profile", "assistant", "config", "--services"])?,
+            &config(files, &[], &["--profile", "assistant", "config"])?,
+        )?;
         module_manager_checks(
             &setup,
             &config(files, &[], &["--profile", "modules", "config", "module-manager"])?,
@@ -1416,6 +1437,8 @@ fn compose_checks() -> Result {
             &[
                 "--profile",
                 "rag",
+                "--profile",
+                "assistant",
                 "--profile",
                 "modules",
                 "--profile",
@@ -1432,9 +1455,115 @@ fn compose_checks() -> Result {
     println!(
         "Compose: Loreforge runs {IMAGE} (or a local build with docker-compose.build.yml) and restarts \
          by itself; the base runs only loreforge; Sourcebooks publishes no port and has no route out; \
-         only the module manager has the Docker socket, locked down and on an internal network that \
-         Loreforge joins with its token read-only."
+         the Assistant's marker has no network and the shared model server is reached only over the \
+         internal ollama-gateway (Loreforge and the server, nothing else); only the module manager \
+         has the Docker socket, locked down and on an internal network that Loreforge joins with its \
+         token read-only."
     );
+    Ok(())
+}
+
+/// The Assistant's part of the compose file (ADR-155), from `docker compose --profile assistant
+/// config`: the profile runs exactly Loreforge, the marker and the model server; the marker and the
+/// server publish no port; the marker has no network at all and the server only internal ones; and
+/// Loreforge and the server are the only members of `ollama-gateway`, which is internal.
+fn assistant_checks(setup: &str, services: &str, config: &serde_json::Value) -> Result {
+    let mut listed: Vec<&str> = services
+        .lines()
+        .map(str::trim)
+        .filter(|l| !l.is_empty())
+        .collect();
+    listed.sort_unstable();
+    if listed != ["assistant", "loreforge", "rag-ollama"] {
+        return Err(format!(
+            "{setup}: the assistant profile runs {listed:?}, not assistant, loreforge and rag-ollama"
+        ));
+    }
+    for name in ["assistant", "rag-ollama"] {
+        let service = &config["services"][name];
+        if service["ports"].as_array().is_some_and(|ports| !ports.is_empty()) {
+            return Err(format!("{setup}: {name} publishes a port"));
+        }
+    }
+    let marker = &config["services"]["assistant"];
+    if marker["network_mode"] != "none" || marker["networks"].as_object().is_some_and(|n| !n.is_empty()) {
+        return Err(format!(
+            "{setup}: the assistant marker must have no network (network_mode: none)"
+        ));
+    }
+    let ollama = &config["services"]["rag-ollama"];
+    let networks = ollama["networks"].as_object().cloned().unwrap_or_default();
+    if networks.is_empty()
+        || networks
+            .keys()
+            .any(|network| config["networks"][network]["internal"] != true)
+    {
+        return Err(format!(
+            "{setup}: rag-ollama must sit on internal networks only, not {:?}",
+            networks.keys().collect::<Vec<_>>()
+        ));
+    }
+    let alias_ok = ollama["networks"]["ollama-gateway"]["aliases"]
+        .as_array()
+        .is_some_and(|aliases| aliases.iter().any(|a| a == "ollama"));
+    if !alias_ok {
+        return Err(format!("{setup}: rag-ollama isn't on ollama-gateway as `ollama`"));
+    }
+    if config["networks"]["ollama-gateway"]["internal"] != true {
+        return Err(format!("{setup}: ollama-gateway isn't an internal network"));
+    }
+    let mut members: Vec<&str> = config["services"]
+        .as_object()
+        .into_iter()
+        .flatten()
+        .filter(|(_, service)| service["networks"].get("ollama-gateway").is_some())
+        .map(|(name, _)| name.as_str())
+        .collect();
+    members.sort_unstable();
+    if members != ["loreforge", "rag-ollama"] {
+        return Err(format!(
+            "{setup}: ollama-gateway has {members:?} as members, not exactly loreforge and rag-ollama"
+        ));
+    }
+    Ok(())
+}
+
+/// The one command an owner runs by hand to move to the shared model server (ADR-155) names the
+/// services and keeps `--no-deps`, so compose never recreates `rag` with an empty token. Wherever
+/// the docs, the changelog or the web app print that line, it must have both.
+fn upgrade_command_check() -> Result {
+    let mut files = vec![root().join("README.md"), root().join("CHANGELOG.md")];
+    let mut dirs = vec![root().join("web/src")];
+    while let Some(dir) = dirs.pop() {
+        for entry in fs::read_dir(&dir).into_iter().flatten().flatten() {
+            let path = entry.path();
+            if path.is_dir() {
+                dirs.push(path);
+            } else if path
+                .extension()
+                .is_some_and(|ext| matches!(ext.to_str(), Some("ts" | "tsx" | "json" | "md")))
+            {
+                files.push(path);
+            }
+        }
+    }
+    for file in files {
+        let Ok(text) = fs::read_to_string(&file) else {
+            continue;
+        };
+        for line in text
+            .lines()
+            .filter(|l| l.contains("module-manager rag-ollama loreforge"))
+        {
+            if !line.contains("--no-deps") || !line.contains("up -d") {
+                return Err(format!(
+                    "{}: the upgrade command must contain `up -d` and `--no-deps` before the services: {}",
+                    file.display(),
+                    line.trim()
+                ));
+            }
+        }
+    }
     Ok(())
 }
 
@@ -1571,6 +1700,16 @@ fn module_manager_smoke() -> Result {
                 .map_err(|err| format!("preflight printed no JSON: {err}"))?;
         if !preflight["dockerVersion"].is_string() || !preflight["freeBytes"].is_u64() {
             return Err(format!("unexpected preflight: {preflight}"));
+        }
+        // The Assistant is the second module: read only here too, and it needs no secret.
+        if status["modules"][1]["key"] != "assistant" || status["modules"][1]["state"] != "not_installed" {
+            return Err(format!("unexpected status of the assistant: {status}"));
+        }
+        let preflight: serde_json::Value =
+            serde_json::from_str(&exec(&["loreforge-modman", "preflight", "assistant"])?)
+                .map_err(|err| format!("preflight of the assistant printed no JSON: {err}"))?;
+        if !preflight["dockerVersion"].is_string() || preflight["components"][0]["key"] != "ollama" {
+            return Err(format!("unexpected preflight of the assistant: {preflight}"));
         }
         Ok(())
     };

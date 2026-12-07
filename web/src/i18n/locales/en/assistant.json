@@ -96,5 +96,8 @@
     "lookup_rules": "Looked something up in Sourcebooks",
     "get_rules_entity": "Opened a Sourcebooks entry",
     "ask_sourcebooks": "Asked Sourcebooks"
-  }
+  },
+  "privacyCloud": "Cloud model: what you type here and the wiki text it looks up for you is sent to Anthropic.",
+  "unavailableDm": "You can set up a model or switch the Assistant on under Modules.",
+  "unavailableDmLink": "Open modules"
 }
