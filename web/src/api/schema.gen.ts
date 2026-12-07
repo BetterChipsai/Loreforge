@@ -191,6 +191,66 @@ export interface paths {
         patch?: never;
         trace?: never;
     };
+    "/api/v1/admin/modules/assistant/cloud": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get?: never;
+        /**
+         * Saves the cloud model's key and settings, and switches it on or off (DM only). Every field is
+         *     optional; what is left out stays as it is. The key is never returned, and saving one does not
+         *     switch the cloud on. Switching on, ticking the rulebook option and replacing the key while the
+         *     cloud is on each need `acknowledge: true` in the same request. The Assistant's own switch is
+         *     never changed here.
+         */
+        put: operations["setAssistantCloud"];
+        post?: never;
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/api/v1/admin/modules/assistant/cloud/key": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get?: never;
+        put?: never;
+        post?: never;
+        /**
+         * Removes the cloud model's key and switches the cloud model off (DM only). Running cloud answers
+         *     end at once. The Assistant's own switch is not changed.
+         */
+        delete: operations["deleteAssistantCloudKey"];
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/api/v1/admin/modules/assistant/cloud/test": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get?: never;
+        put?: never;
+        /** Asks the Claude API whether the saved key and model work, spending no tokens (DM only). */
+        post: operations["testAssistantCloud"];
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
     "/api/v1/admin/updates": {
         parameters: {
             query?: never;
@@ -1667,6 +1727,13 @@ export interface components {
          * @enum {string}
          */
         AssistantCloudState: "off" | "on" | "keyMissing" | "keyRejected" | "rateLimited" | "modelNotFound" | "overCeiling";
+        /** @description What a test of the stored key found. No tokens are spent. */
+        AssistantCloudTestView: {
+            ok: boolean;
+            state: components["schemas"]["AssistantCloudState"];
+            /** Format: int32 */
+            maxInputTokens?: number | null;
+        };
         /** @description The cloud model's settings and state, without the key. */
         AssistantCloudView: {
             /** @description The host's switch (`ASSISTANT_CLOUD`): false means the cloud model cannot be turned on. */
@@ -2227,7 +2294,7 @@ export interface components {
              * @description Stable machine-readable code, e.g. `not_found`. Clients localize by code.
              * @enum {string}
              */
-            code: "not_found" | "method_not_allowed" | "unauthenticated" | "forbidden" | "csrf_rejected" | "invalid_credentials" | "rate_limited" | "busy" | "internal" | "unavailable" | "unsupported_media_type" | "invalid_json" | "invalid_body" | "payload_too_large" | "invalid_username" | "invalid_display_name" | "invalid_password" | "invalid_setup_token" | "already_set_up" | "username_taken" | "wrong_password" | "last_dm" | "user_inactive" | "reset_invalid" | "invite_invalid" | "invalid_token_name" | "invalid_token_expiry" | "invalid_token_scope" | "needs_publish_scope" | "unknown_audience_name" | "ambiguous_audience_name" | "agent_access_disabled" | "agent_token_limit" | "oauth_request_invalid" | "oauth_unavailable" | "oauth_grant_limit" | "invalid_title" | "invalid_summary" | "invalid_tag" | "invalid_universe_name" | "rich_text_invalid" | "rich_text_unsafe_link" | "rich_text_too_large" | "version_conflict" | "invalid_parent" | "invalid_universe" | "invalid_home_page" | "unknown_player" | "universe_not_empty" | "restore_widens" | "tag_exists" | "invalid_query" | "invalid_sheet" | "invalid_text" | "invalid_number" | "unknown_option" | "invalid_list" | "invalid_date" | "invalid_relation_page" | "relation_to_self" | "relation_source_kind" | "relation_target_kind" | "relation_target_rule" | "relation_cardinality" | "relation_exists" | "invalid_relation_label" | "invalid_descriptor" | "invalid_attitude" | "invalid_note" | "invalid_image" | "unknown_asset" | "invalid_upload" | "upload_too_large" | "unsupported_image" | "image_too_large" | "image_needs_too_much_memory" | "invalid_map_name" | "invalid_pin_label" | "invalid_base_label" | "invalid_position" | "invalid_opacity" | "invalid_scale" | "invalid_view" | "invalid_shape" | "invalid_depicts" | "invalid_floor" | "invalid_group" | "invalid_link" | "invalid_order" | "invalid_pin_selection" | "invalid_area_selection" | "map_has_no_image" | "unknown_map" | "map_image_too_large" | "map_image_interrupted" | "download_in_progress" | "update_checks_off" | "update_unverified" | "update_not_supported" | "update_in_progress" | "update_stale" | "update_restart_needed" | "update_needs_image" | "update_no_space" | "view_as_not_allowed" | "view_as_invalid" | "view_as_read_only" | "chat_unavailable" | "chat_turn_in_progress" | "chat_message_too_long" | "chat_timeout" | "chat_model_failed" | "chat_action_not_pending" | "chat_action_expired" | "assistant_not_set_up";
+            code: "not_found" | "method_not_allowed" | "unauthenticated" | "forbidden" | "csrf_rejected" | "invalid_credentials" | "rate_limited" | "busy" | "internal" | "unavailable" | "unsupported_media_type" | "invalid_json" | "invalid_body" | "payload_too_large" | "invalid_username" | "invalid_display_name" | "invalid_password" | "invalid_setup_token" | "already_set_up" | "username_taken" | "wrong_password" | "last_dm" | "user_inactive" | "reset_invalid" | "invite_invalid" | "invalid_token_name" | "invalid_token_expiry" | "invalid_token_scope" | "needs_publish_scope" | "unknown_audience_name" | "ambiguous_audience_name" | "agent_access_disabled" | "agent_token_limit" | "oauth_request_invalid" | "oauth_unavailable" | "oauth_grant_limit" | "invalid_title" | "invalid_summary" | "invalid_tag" | "invalid_universe_name" | "rich_text_invalid" | "rich_text_unsafe_link" | "rich_text_too_large" | "version_conflict" | "invalid_parent" | "invalid_universe" | "invalid_home_page" | "unknown_player" | "universe_not_empty" | "restore_widens" | "tag_exists" | "invalid_query" | "invalid_sheet" | "invalid_text" | "invalid_number" | "unknown_option" | "invalid_list" | "invalid_date" | "invalid_relation_page" | "relation_to_self" | "relation_source_kind" | "relation_target_kind" | "relation_target_rule" | "relation_cardinality" | "relation_exists" | "invalid_relation_label" | "invalid_descriptor" | "invalid_attitude" | "invalid_note" | "invalid_image" | "unknown_asset" | "invalid_upload" | "upload_too_large" | "unsupported_image" | "image_too_large" | "image_needs_too_much_memory" | "invalid_map_name" | "invalid_pin_label" | "invalid_base_label" | "invalid_position" | "invalid_opacity" | "invalid_scale" | "invalid_view" | "invalid_shape" | "invalid_depicts" | "invalid_floor" | "invalid_group" | "invalid_link" | "invalid_order" | "invalid_pin_selection" | "invalid_area_selection" | "map_has_no_image" | "unknown_map" | "map_image_too_large" | "map_image_interrupted" | "download_in_progress" | "update_checks_off" | "update_unverified" | "update_not_supported" | "update_in_progress" | "update_stale" | "update_restart_needed" | "update_needs_image" | "update_no_space" | "view_as_not_allowed" | "view_as_invalid" | "view_as_read_only" | "chat_unavailable" | "chat_turn_in_progress" | "chat_message_too_long" | "chat_timeout" | "chat_model_failed" | "chat_action_not_pending" | "chat_action_expired" | "assistant_not_set_up" | "assistant_cloud_off" | "assistant_cloud_unconfirmed" | "assistant_key_missing" | "assistant_key_invalid" | "assistant_model_invalid" | "assistant_insecure_transport";
             /** @description Short English description. Never contains internals. */
             message: string;
             /** @description For validation errors: the request field at fault (camelCase). */
@@ -3302,6 +3369,18 @@ export interface components {
         };
         SetAgentAccessRequest: {
             enabled: boolean;
+        };
+        /** @description Changes to the cloud model. Every field is optional; what is left out stays as it is. */
+        SetAssistantCloudRequest: {
+            enabled?: boolean | null;
+            /** @description A new API key. Write only: no response carries it. */
+            key?: string | null;
+            model?: string | null;
+            includeSourcebooks?: boolean | null;
+            /** Format: int32 */
+            dailyTokenCeiling?: number | null;
+            /** @description The DM's consent to what leaves the network, needed with every change that widens it. */
+            acknowledge?: boolean | null;
         };
         SetAssistantModuleRequest: {
             enabled: boolean;
@@ -4714,6 +4793,205 @@ export interface operations {
             };
             /** @description A field is missing, has the wrong type, or is invalid. */
             422: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorEnvelope"];
+                };
+            };
+        };
+    };
+    setAssistantCloud: {
+        parameters: {
+            query?: never;
+            header?: {
+                /** @description DMs only: the id of an active player to view the wiki as. Requests become read-only, except for the DM's own assistant chat (conversations, messages, stop and delete). */
+                "X-View-As"?: string;
+            };
+            path?: never;
+            cookie?: never;
+        };
+        requestBody: {
+            content: {
+                "application/json": components["schemas"]["SetAssistantCloudRequest"];
+            };
+        };
+        responses: {
+            /** @description The module as it is now. */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["AssistantModuleView"];
+                };
+            };
+            /** @description The request body is not valid JSON. Also: `X-View-As` was sent by someone who isn't a DM, or doesn't name an active player. */
+            400: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorEnvelope"];
+                };
+            };
+            /** @description Not signed in. */
+            401: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorEnvelope"];
+                };
+            };
+            /** @description Only DMs set up the Assistant. Also: The request did not come from this site (its Origin doesn't match PUBLIC_URL), or a DM viewing as a player tried to change something (view-as is read-only). */
+            403: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorEnvelope"];
+                };
+            };
+            /** @description The host turned the cloud model off (`assistant_cloud_off`), or switching it on needs a saved key (`assistant_key_missing`). */
+            409: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorEnvelope"];
+                };
+            };
+            /** @description The request body is too large. */
+            413: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorEnvelope"];
+                };
+            };
+            /** @description The request body is not JSON. */
+            415: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorEnvelope"];
+                };
+            };
+            /** @description The consent is missing (`assistant_cloud_unconfirmed`), the key or model id is not valid (`assistant_key_invalid`, `assistant_model_invalid`), the ceiling is out of range (`invalid_number`), or the key would travel over plain http (`assistant_insecure_transport`). */
+            422: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorEnvelope"];
+                };
+            };
+        };
+    };
+    deleteAssistantCloudKey: {
+        parameters: {
+            query?: never;
+            header?: {
+                /** @description DMs only: the id of an active player to view the wiki as. Requests become read-only, except for the DM's own assistant chat (conversations, messages, stop and delete). */
+                "X-View-As"?: string;
+            };
+            path?: never;
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description The module as it is now. */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["AssistantModuleView"];
+                };
+            };
+            /** @description `X-View-As` was sent by someone who isn't a DM, or doesn't name an active player. */
+            400: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorEnvelope"];
+                };
+            };
+            /** @description Not signed in. */
+            401: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorEnvelope"];
+                };
+            };
+            /** @description Only DMs set up the Assistant. Also: The request did not come from this site (its Origin doesn't match PUBLIC_URL), or a DM viewing as a player tried to change something (view-as is read-only). */
+            403: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorEnvelope"];
+                };
+            };
+        };
+    };
+    testAssistantCloud: {
+        parameters: {
+            query?: never;
+            header?: {
+                /** @description DMs only: the id of an active player to view the wiki as. Requests become read-only, except for the DM's own assistant chat (conversations, messages, stop and delete). */
+                "X-View-As"?: string;
+            };
+            path?: never;
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description What the API said, as a state the card can show. */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["AssistantCloudTestView"];
+                };
+            };
+            /** @description `X-View-As` was sent by someone who isn't a DM, or doesn't name an active player. */
+            400: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorEnvelope"];
+                };
+            };
+            /** @description Not signed in. */
+            401: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorEnvelope"];
+                };
+            };
+            /** @description Only DMs set up the Assistant. Also: The request did not come from this site (its Origin doesn't match PUBLIC_URL), or a DM viewing as a player tried to change something (view-as is read-only). */
+            403: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorEnvelope"];
+                };
+            };
+            /** @description No key is saved (`assistant_key_missing`). */
+            409: {
                 headers: {
                     [name: string]: unknown;
                 };

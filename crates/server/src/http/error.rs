@@ -145,6 +145,12 @@ pub const ERROR_CODES: &[&str] = &[
     "chat_action_expired",
     // The Assistant module (ADR-155).
     "assistant_not_set_up",
+    "assistant_cloud_off",
+    "assistant_cloud_unconfirmed",
+    "assistant_key_missing",
+    "assistant_key_invalid",
+    "assistant_model_invalid",
+    "assistant_insecure_transport",
 ];
 
 #[derive(Debug)]
@@ -202,6 +208,54 @@ impl ApiError {
         Self::conflict(
             "assistant_not_set_up",
             "The Assistant has no model yet. Set one up first.",
+        )
+    }
+
+    /// The host switched the cloud model off (`ASSISTANT_CLOUD=off`): it cannot be turned on.
+    pub const fn assistant_cloud_off() -> Self {
+        Self::conflict(
+            "assistant_cloud_off",
+            "The host has turned the cloud model off, so it can't be switched on here.",
+        )
+    }
+
+    /// The cloud model needs a saved key to be switched on (ADR-155).
+    pub const fn assistant_key_missing() -> Self {
+        Self::conflict("assistant_key_missing", "Save an API key first.")
+    }
+
+    /// A change that sends more to the cloud was made without the DM's consent in the same
+    /// request (ADR-155).
+    pub fn assistant_cloud_unconfirmed() -> Self {
+        Self::invalid_field(
+            "assistant_cloud_unconfirmed",
+            "Confirm that you understand what is sent to Anthropic.",
+            "acknowledge",
+        )
+    }
+
+    pub fn assistant_key_invalid() -> Self {
+        Self::invalid_field(
+            "assistant_key_invalid",
+            "That is not an API key. It has no spaces and is 20 to 256 characters long.",
+            "key",
+        )
+    }
+
+    pub fn assistant_model_invalid() -> Self {
+        Self::invalid_field(
+            "assistant_model_invalid",
+            "That is not a model id. Use an exact id such as claude-opus-5-5, without a date.",
+            "model",
+        )
+    }
+
+    /// A key would travel over plain http to a non-loopback host.
+    pub fn assistant_insecure_transport() -> Self {
+        Self::invalid_field(
+            "assistant_insecure_transport",
+            "Sign in over HTTPS to save a key.",
+            "key",
         )
     }
 

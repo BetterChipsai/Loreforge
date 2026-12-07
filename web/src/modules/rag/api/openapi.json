@@ -1151,6 +1151,270 @@
         ]
       }
     },
+    "/api/v1/admin/modules/assistant/cloud": {
+      "put": {
+        "tags": [
+          "assistant"
+        ],
+        "summary": "Saves the cloud model's key and settings, and switches it on or off (DM only). Every field is\noptional; what is left out stays as it is. The key is never returned, and saving one does not\nswitch the cloud on. Switching on, ticking the rulebook option and replacing the key while the\ncloud is on each need `acknowledge: true` in the same request. The Assistant's own switch is\nnever changed here.",
+        "operationId": "setAssistantCloud",
+        "parameters": [
+          {
+            "name": "X-View-As",
+            "in": "header",
+            "description": "DMs only: the id of an active player to view the wiki as. Requests become read-only, except for the DM's own assistant chat (conversations, messages, stop and delete).",
+            "required": false,
+            "schema": {
+              "type": "string",
+              "format": "uuid"
+            }
+          }
+        ],
+        "requestBody": {
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/SetAssistantCloudRequest"
+              }
+            }
+          },
+          "required": true
+        },
+        "responses": {
+          "200": {
+            "description": "The module as it is now.",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/AssistantModuleView"
+                }
+              }
+            }
+          },
+          "400": {
+            "description": "The request body is not valid JSON. Also: `X-View-As` was sent by someone who isn't a DM, or doesn't name an active player.",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorEnvelope"
+                }
+              }
+            }
+          },
+          "401": {
+            "description": "Not signed in.",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorEnvelope"
+                }
+              }
+            }
+          },
+          "403": {
+            "description": "Only DMs set up the Assistant. Also: The request did not come from this site (its Origin doesn't match PUBLIC_URL), or a DM viewing as a player tried to change something (view-as is read-only).",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorEnvelope"
+                }
+              }
+            }
+          },
+          "409": {
+            "description": "The host turned the cloud model off (`assistant_cloud_off`), or switching it on needs a saved key (`assistant_key_missing`).",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorEnvelope"
+                }
+              }
+            }
+          },
+          "413": {
+            "description": "The request body is too large.",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorEnvelope"
+                }
+              }
+            }
+          },
+          "415": {
+            "description": "The request body is not JSON.",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorEnvelope"
+                }
+              }
+            }
+          },
+          "422": {
+            "description": "The consent is missing (`assistant_cloud_unconfirmed`), the key or model id is not valid (`assistant_key_invalid`, `assistant_model_invalid`), the ceiling is out of range (`invalid_number`), or the key would travel over plain http (`assistant_insecure_transport`).",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorEnvelope"
+                }
+              }
+            }
+          }
+        },
+        "security": [
+          {
+            "session": []
+          }
+        ]
+      }
+    },
+    "/api/v1/admin/modules/assistant/cloud/key": {
+      "delete": {
+        "tags": [
+          "assistant"
+        ],
+        "summary": "Removes the cloud model's key and switches the cloud model off (DM only). Running cloud answers\nend at once. The Assistant's own switch is not changed.",
+        "operationId": "deleteAssistantCloudKey",
+        "parameters": [
+          {
+            "name": "X-View-As",
+            "in": "header",
+            "description": "DMs only: the id of an active player to view the wiki as. Requests become read-only, except for the DM's own assistant chat (conversations, messages, stop and delete).",
+            "required": false,
+            "schema": {
+              "type": "string",
+              "format": "uuid"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "description": "The module as it is now.",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/AssistantModuleView"
+                }
+              }
+            }
+          },
+          "400": {
+            "description": "`X-View-As` was sent by someone who isn't a DM, or doesn't name an active player.",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorEnvelope"
+                }
+              }
+            }
+          },
+          "401": {
+            "description": "Not signed in.",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorEnvelope"
+                }
+              }
+            }
+          },
+          "403": {
+            "description": "Only DMs set up the Assistant. Also: The request did not come from this site (its Origin doesn't match PUBLIC_URL), or a DM viewing as a player tried to change something (view-as is read-only).",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorEnvelope"
+                }
+              }
+            }
+          }
+        },
+        "security": [
+          {
+            "session": []
+          }
+        ]
+      }
+    },
+    "/api/v1/admin/modules/assistant/cloud/test": {
+      "post": {
+        "tags": [
+          "assistant"
+        ],
+        "summary": "Asks the Claude API whether the saved key and model work, spending no tokens (DM only).",
+        "operationId": "testAssistantCloud",
+        "parameters": [
+          {
+            "name": "X-View-As",
+            "in": "header",
+            "description": "DMs only: the id of an active player to view the wiki as. Requests become read-only, except for the DM's own assistant chat (conversations, messages, stop and delete).",
+            "required": false,
+            "schema": {
+              "type": "string",
+              "format": "uuid"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "description": "What the API said, as a state the card can show.",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/AssistantCloudTestView"
+                }
+              }
+            }
+          },
+          "400": {
+            "description": "`X-View-As` was sent by someone who isn't a DM, or doesn't name an active player.",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorEnvelope"
+                }
+              }
+            }
+          },
+          "401": {
+            "description": "Not signed in.",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorEnvelope"
+                }
+              }
+            }
+          },
+          "403": {
+            "description": "Only DMs set up the Assistant. Also: The request did not come from this site (its Origin doesn't match PUBLIC_URL), or a DM viewing as a player tried to change something (view-as is read-only).",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorEnvelope"
+                }
+              }
+            }
+          },
+          "409": {
+            "description": "No key is saved (`assistant_key_missing`).",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorEnvelope"
+                }
+              }
+            }
+          }
+        },
+        "security": [
+          {
+            "session": []
+          }
+        ]
+      }
+    },
     "/api/v1/admin/modules/sourcebooks": {
       "get": {
         "tags": [
@@ -12519,6 +12783,30 @@
           "overCeiling"
         ]
       },
+      "AssistantCloudTestView": {
+        "type": "object",
+        "description": "What a test of the stored key found. No tokens are spent.",
+        "required": [
+          "ok",
+          "state"
+        ],
+        "properties": {
+          "ok": {
+            "type": "boolean"
+          },
+          "state": {
+            "$ref": "#/components/schemas/AssistantCloudState"
+          },
+          "maxInputTokens": {
+            "type": [
+              "integer",
+              "null"
+            ],
+            "format": "int32",
+            "minimum": 0
+          }
+        }
+      },
       "AssistantCloudView": {
         "type": "object",
         "description": "The cloud model's settings and state, without the key.",
@@ -14395,7 +14683,13 @@
               "chat_model_failed",
               "chat_action_not_pending",
               "chat_action_expired",
-              "assistant_not_set_up"
+              "assistant_not_set_up",
+              "assistant_cloud_off",
+              "assistant_cloud_unconfirmed",
+              "assistant_key_missing",
+              "assistant_key_invalid",
+              "assistant_model_invalid",
+              "assistant_insecure_transport"
             ]
           },
           "message": {
@@ -18875,6 +19169,53 @@
         "properties": {
           "enabled": {
             "type": "boolean"
+          }
+        },
+        "additionalProperties": false
+      },
+      "SetAssistantCloudRequest": {
+        "type": "object",
+        "description": "Changes to the cloud model. Every field is optional; what is left out stays as it is.",
+        "properties": {
+          "enabled": {
+            "type": [
+              "boolean",
+              "null"
+            ]
+          },
+          "key": {
+            "type": [
+              "string",
+              "null"
+            ],
+            "description": "A new API key. Write only: no response carries it."
+          },
+          "model": {
+            "type": [
+              "string",
+              "null"
+            ]
+          },
+          "includeSourcebooks": {
+            "type": [
+              "boolean",
+              "null"
+            ]
+          },
+          "dailyTokenCeiling": {
+            "type": [
+              "integer",
+              "null"
+            ],
+            "format": "int32",
+            "minimum": 0
+          },
+          "acknowledge": {
+            "type": [
+              "boolean",
+              "null"
+            ],
+            "description": "The DM's consent to what leaves the network, needed with every change that widens it."
           }
         },
         "additionalProperties": false

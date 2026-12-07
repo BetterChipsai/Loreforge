@@ -57,6 +57,9 @@ const OPERATIONS: &[(&str, Access)] = &[
     // The Assistant module (ADR-155): DMs only, own view only.
     ("getAssistantModule", Access::Dm),
     ("setAssistantModule", Access::Dm),
+    ("setAssistantCloud", Access::Dm),
+    ("deleteAssistantCloudKey", Access::Dm),
+    ("testAssistantCloud", Access::Dm),
     ("getAgentAccess", Access::Dm),
     ("setAgentAccess", Access::Dm),
     ("revokeAnyAgentToken", Access::Dm),
