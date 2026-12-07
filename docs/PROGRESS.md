@@ -253,3 +253,11 @@ ADR-156: from a highlighted passage, the checks and DCs that fit a player's atte
 - [x] Docs: ADR-156, README, CLAUDE.md, changelog, and the user guide's `DM-suggestions.md` with two screenshots
 - [ ] CI green
 - [ ] Tried with a real Ollama model
+
+## After M8: DM recovery key (product owner request)
+ADR-157: a DM who forgot their password sets a new one with a key shown once at setup. DM reset links for any account and `loreforge reset-password` already existed (M2).
+- [x] Server: `recovery_keys` (migration 0017), the key in the setup answer, `GET`/`POST /account/recovery-key`, `POST /auth/recover` (one answer for every miss, shared sign-in rate limit, the key replaced on use); demotion and resets by link or CLI remove it; `create-user --role dm` prints one
+- [x] Web: the key step after setup, "Forgot your password?" on the sign-in page (`/forgot-password`), Account → Recovery key for DMs, en and de
+- [x] Tests: `tests/recovery_keys.rs`, actor matrix rows, unit tests, Vitest; the e2e setup uses the key
+- [x] Docs: ADR-157, README, changelog, the user guide (Self-hosting, Running your group, For players)
+- [ ] CI green (GitHub Actions is stopped by billing; `cargo xtask ci --quick` ran here)

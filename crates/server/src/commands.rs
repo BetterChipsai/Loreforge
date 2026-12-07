@@ -15,6 +15,7 @@ use tokio_util::sync::CancellationToken;
 use crate::app::{AppState, build_router};
 use crate::auth::limits::RateLimitConfig;
 use crate::auth::password::Passwords;
+use crate::auth::recovery::RecoveryKey;
 use crate::auth::tokens::Token;
 use crate::backup::{self, BackupError};
 use crate::cli::{BackupArgs, CreateUserArgs, PreflightArgs, ResetPasswordArgs, RestoreArgs, RoleArg};
@@ -22,7 +23,7 @@ use crate::clock::{DAY_MS, now_ms};
 use crate::config::Config;
 use crate::db::{Db, DbError};
 use crate::http::ApiError;
-use crate::repo::{api_tokens, resets, sessions, users};
+use crate::repo::{api_tokens, recovery_keys, resets, sessions, users};
 use crate::serve_lock::{self, Acquired, ServeLockError};
 use crate::services::accounts::{NewAccount, insert_account};
 use crate::update;
@@ -553,10 +554,25 @@ pub async fn create_account(
         },
     )
     .await?;
+    if role != Role::Dm {
+        tx.commit().await?;
+        return Ok(format!(
+            "Created the {} account \"{}\".",
+            role.as_str(),
+            user.username
+        ));
+    }
+    // A DM gets a recovery key, as at first-run setup (ADR-157).
+    let key = RecoveryKey::generate();
+    recovery_keys::replace(&mut tx, user.id, &key.hash(), now_ms()).await?;
     tx.commit().await?;
     Ok(format!(
-        "Created the {} account \"{}\".",
+        "Created the {} account \"{}\".\n\
+         Recovery key (shown only now; save it somewhere safe, e.g. a password manager):\n{}\n\
+         With it, \"{}\" can set a new password from the sign-in page (\"Forgot your password?\").",
         role.as_str(),
+        user.username,
+        key.display(),
         user.username
     ))
 }
@@ -599,11 +615,19 @@ pub async fn reset_account_password(
         resets::invalidate_for_user(&mut tx, user.id, now).await?;
         sessions::delete_for_user(&mut tx, user.id).await?;
         api_tokens::delete_for_user(&mut tx, user.id).await?;
+        // Whoever had the account before may have made a recovery key (ADR-157).
+        let had_key = recovery_keys::delete_for_user(&mut tx, user.id).await?;
         tx.commit().await?;
-        return Ok(format!(
+        let mut done = format!(
             "Password changed for \"{}\"; all of their sessions have ended.",
             user.username
-        ));
+        );
+        if had_key {
+            done.push_str(
+                "\nTheir recovery key no longer works; they can make a new one under Account, Recovery key.",
+            );
+        }
+        return Ok(done);
     }
 
     if !user.active {

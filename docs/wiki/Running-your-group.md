@@ -10,11 +10,19 @@ This page is for DMs. Everything here is under **Game master** in the sidebar.
 
 The **⋯** menu next to an account can:
 - **Rename** the account's display name.
-- **Create password reset link**, when someone forgot their password. It works once, for 24 hours.
+- **Create password reset link**, when someone forgot their password, a player or another DM. It works once, for 24 hours.
 - **Make DM** or **Make player**. A new DM sees every secret at once, and making them a player again can't undo what they saw.
 - **Deactivate** an account: they are signed out everywhere and can't sign in until you **Reactivate** them. Their pages and audiences stay as they are.
 
 Loreforge is made for a few DMs and up to about 12 players.
+
+## Your recovery key
+
+From the next release (see [Home](Home.md#coming-soon)). If you forget your password, your recovery key lets you set a new one yourself: choose **Forgot your password?** on the sign-in page and enter your username, the key and a new password. The key then stops working, and Loreforge shows you a new one to save.
+
+You get the key once, when you set up Loreforge. Keep it in a password manager, or on paper with your campaign notes. Under **Account → Recovery key** you see when yours was made, and you can replace it with a new one after entering your password. DMs added later, and DMs from before recovery keys existed, create theirs there.
+
+A reset link from another DM, or a reset on the server, removes your key, so create a new one afterwards. Players have no recovery key: they ask you for a reset link.
 
 ## Tags, universes and the trash
 

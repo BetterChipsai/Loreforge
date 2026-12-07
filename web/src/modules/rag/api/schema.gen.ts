@@ -73,6 +73,27 @@ export interface paths {
         patch?: never;
         trace?: never;
     };
+    "/api/v1/account/recovery-key": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        /** Whether the signed-in DM has a recovery key, and since when (ADR-157). */
+        get: operations["getRecoveryKeyStatus"];
+        put?: never;
+        /**
+         * Makes a new recovery key for the signed-in DM, after checking their password (ADR-157). The
+         *     old key stops working. The answer is the only time the key is shown.
+         */
+        post: operations["createRecoveryKey"];
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
     "/api/v1/admin/agent-access": {
         parameters: {
             query?: never;
@@ -504,6 +525,27 @@ export interface paths {
         patch?: never;
         trace?: never;
     };
+    "/api/v1/auth/recover": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get?: never;
+        put?: never;
+        /**
+         * A DM who forgot their password sets a new one with their recovery key (ADR-157). Like a reset
+         *     link, it ends every session and agent token of the account and signs in. The key works once:
+         *     the answer holds the account's new key, which is never shown again.
+         */
+        post: operations["recoverWithKey"];
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
     "/api/v1/auth/setup": {
         parameters: {
             query?: never;
@@ -513,7 +555,10 @@ export interface paths {
         };
         get?: never;
         put?: never;
-        /** Creates the first DM account with the one-time setup token and signs them in. */
+        /**
+         * Creates the first DM account with the one-time setup token and signs them in. The answer holds
+         *     the account's recovery key, which is never shown again (ADR-157).
+         */
         post: operations["completeSetup"];
         delete?: never;
         options?: never;
@@ -2431,6 +2476,9 @@ export interface components {
             groupId?: string | null;
             audience?: null | components["schemas"]["Audience"];
         };
+        CreateRecoveryKeyRequest: {
+            currentPassword: string;
+        };
         CreateRelationRequest: {
             /**
              * Format: uuid
@@ -2541,7 +2589,7 @@ export interface components {
              * @description Stable machine-readable code, e.g. `not_found`. Clients localize by code.
              * @enum {string}
              */
-            code: "not_found" | "method_not_allowed" | "unauthenticated" | "forbidden" | "csrf_rejected" | "invalid_credentials" | "rate_limited" | "busy" | "internal" | "unavailable" | "unsupported_media_type" | "invalid_json" | "invalid_body" | "payload_too_large" | "invalid_username" | "invalid_display_name" | "invalid_password" | "invalid_setup_token" | "already_set_up" | "username_taken" | "wrong_password" | "last_dm" | "user_inactive" | "reset_invalid" | "invite_invalid" | "invalid_token_name" | "invalid_token_expiry" | "invalid_token_scope" | "needs_publish_scope" | "unknown_audience_name" | "ambiguous_audience_name" | "agent_access_disabled" | "agent_token_limit" | "oauth_request_invalid" | "oauth_unavailable" | "oauth_grant_limit" | "invalid_title" | "invalid_summary" | "invalid_tag" | "invalid_universe_name" | "rich_text_invalid" | "rich_text_unsafe_link" | "rich_text_too_large" | "version_conflict" | "invalid_parent" | "invalid_universe" | "invalid_home_page" | "unknown_player" | "universe_not_empty" | "restore_widens" | "tag_exists" | "invalid_query" | "invalid_sheet" | "invalid_text" | "invalid_number" | "unknown_option" | "invalid_list" | "invalid_date" | "invalid_relation_page" | "relation_to_self" | "relation_source_kind" | "relation_target_kind" | "relation_target_rule" | "relation_cardinality" | "relation_exists" | "invalid_relation_label" | "invalid_descriptor" | "invalid_attitude" | "invalid_note" | "invalid_image" | "unknown_asset" | "invalid_upload" | "upload_too_large" | "unsupported_image" | "image_too_large" | "image_needs_too_much_memory" | "invalid_map_name" | "invalid_pin_label" | "invalid_base_label" | "invalid_position" | "invalid_opacity" | "invalid_scale" | "invalid_view" | "invalid_shape" | "invalid_depicts" | "invalid_floor" | "invalid_group" | "invalid_link" | "invalid_order" | "invalid_pin_selection" | "invalid_area_selection" | "map_has_no_image" | "unknown_map" | "map_image_too_large" | "map_image_interrupted" | "download_in_progress" | "update_checks_off" | "update_unverified" | "update_not_supported" | "update_in_progress" | "update_stale" | "update_restart_needed" | "update_needs_image" | "update_no_space" | "view_as_not_allowed" | "view_as_invalid" | "view_as_read_only" | "chat_unavailable" | "chat_turn_in_progress" | "chat_message_too_long" | "chat_timeout" | "chat_model_failed" | "chat_action_not_pending" | "chat_action_expired" | "suggestions_unavailable" | "suggestion_timeout" | "suggestion_failed" | "suggestion_page_hidden" | "invalid_selection" | "invalid_approach" | "invalid_roll" | "invalid_knowledge";
+            code: "not_found" | "method_not_allowed" | "unauthenticated" | "forbidden" | "csrf_rejected" | "invalid_credentials" | "rate_limited" | "busy" | "internal" | "unavailable" | "unsupported_media_type" | "invalid_json" | "invalid_body" | "payload_too_large" | "invalid_username" | "invalid_display_name" | "invalid_password" | "invalid_setup_token" | "already_set_up" | "username_taken" | "wrong_password" | "last_dm" | "user_inactive" | "reset_invalid" | "recovery_invalid" | "invite_invalid" | "invalid_token_name" | "invalid_token_expiry" | "invalid_token_scope" | "needs_publish_scope" | "unknown_audience_name" | "ambiguous_audience_name" | "agent_access_disabled" | "agent_token_limit" | "oauth_request_invalid" | "oauth_unavailable" | "oauth_grant_limit" | "invalid_title" | "invalid_summary" | "invalid_tag" | "invalid_universe_name" | "rich_text_invalid" | "rich_text_unsafe_link" | "rich_text_too_large" | "version_conflict" | "invalid_parent" | "invalid_universe" | "invalid_home_page" | "unknown_player" | "universe_not_empty" | "restore_widens" | "tag_exists" | "invalid_query" | "invalid_sheet" | "invalid_text" | "invalid_number" | "unknown_option" | "invalid_list" | "invalid_date" | "invalid_relation_page" | "relation_to_self" | "relation_source_kind" | "relation_target_kind" | "relation_target_rule" | "relation_cardinality" | "relation_exists" | "invalid_relation_label" | "invalid_descriptor" | "invalid_attitude" | "invalid_note" | "invalid_image" | "unknown_asset" | "invalid_upload" | "upload_too_large" | "unsupported_image" | "image_too_large" | "image_needs_too_much_memory" | "invalid_map_name" | "invalid_pin_label" | "invalid_base_label" | "invalid_position" | "invalid_opacity" | "invalid_scale" | "invalid_view" | "invalid_shape" | "invalid_depicts" | "invalid_floor" | "invalid_group" | "invalid_link" | "invalid_order" | "invalid_pin_selection" | "invalid_area_selection" | "map_has_no_image" | "unknown_map" | "map_image_too_large" | "map_image_interrupted" | "download_in_progress" | "update_checks_off" | "update_unverified" | "update_not_supported" | "update_in_progress" | "update_stale" | "update_restart_needed" | "update_needs_image" | "update_no_space" | "view_as_not_allowed" | "view_as_invalid" | "view_as_read_only" | "chat_unavailable" | "chat_turn_in_progress" | "chat_message_too_long" | "chat_timeout" | "chat_model_failed" | "chat_action_not_pending" | "chat_action_expired" | "suggestions_unavailable" | "suggestion_timeout" | "suggestion_failed" | "suggestion_page_hidden" | "invalid_selection" | "invalid_approach" | "invalid_roll" | "invalid_knowledge";
             /** @description Short English description. Never contains internals. */
             message: string;
             /** @description For validation errors: the request field at fault (camelCase). */
@@ -3741,6 +3789,28 @@ export interface components {
             /** @description The start of the recap as plain text (the page holds all of it). */
             excerpt: string;
         };
+        RecoverRequest: {
+            username: string;
+            /** @description The DM's recovery key. Case, spaces and hyphens don't matter. */
+            recoveryKey: string;
+            /** @description The new password. */
+            password: string;
+        };
+        /** @description Whether the signed-in DM has a recovery key, and since when (ADR-157). */
+        RecoveryKeyStatusView: {
+            /**
+             * Format: date-time
+             * @description When the current key was made; absent when the account has none.
+             */
+            createdAt?: string | null;
+        };
+        /** @description A new recovery key, shown once to the DM it belongs to (ADR-157). */
+        RecoveryKeyView: {
+            /** @description Six groups of five characters, e.g. `7QX2M-0B4KD-…`. It is never shown again. */
+            recoveryKey: string;
+            /** Format: date-time */
+            createdAt: string;
+        };
         /** @description At the table: what the party can hear and chase right now. */
         RegionAtTheTable: {
             /** @description Absent: inherits the page's audience. Only ever sent to DMs. */
@@ -4089,6 +4159,15 @@ export interface components {
             /** @enum {string} */
             kind: "sessionLog";
         });
+        /**
+         * @description Signed in, with a new recovery key to save: after first-run setup, and after a DM used their
+         *     key, which replaces it (ADR-157).
+         */
+        SignedInWithKeyView: {
+            account: components["schemas"]["MeView"];
+            /** @description The account's new recovery key. It is never shown again. */
+            recoveryKey: string;
+        };
         /** @description Adventure site prompts. */
         SiteAdventureSite: {
             /** @description Absent: inherits the page's audience. Only ever sent to DMs. */
@@ -5030,6 +5109,146 @@ export interface operations {
                 };
             };
             /** @description The current password is wrong or the new one is invalid. */
+            422: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorEnvelope"];
+                };
+            };
+            /** @description Too many attempts. */
+            429: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorEnvelope"];
+                };
+            };
+        };
+    };
+    getRecoveryKeyStatus: {
+        parameters: {
+            query?: never;
+            header?: {
+                /** @description DMs only: the id of an active player to view the wiki as. Requests become read-only, except for the DM's own assistant chat (conversations, messages, stop and delete). */
+                "X-View-As"?: string;
+            };
+            path?: never;
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description The key's age, or none. */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["RecoveryKeyStatusView"];
+                };
+            };
+            /** @description `X-View-As` was sent by someone who isn't a DM, or doesn't name an active player. */
+            400: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorEnvelope"];
+                };
+            };
+            /** @description Not signed in. */
+            401: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorEnvelope"];
+                };
+            };
+            /** @description Only DMs have recovery keys. */
+            403: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorEnvelope"];
+                };
+            };
+        };
+    };
+    createRecoveryKey: {
+        parameters: {
+            query?: never;
+            header?: {
+                /** @description DMs only: the id of an active player to view the wiki as. Requests become read-only, except for the DM's own assistant chat (conversations, messages, stop and delete). */
+                "X-View-As"?: string;
+            };
+            path?: never;
+            cookie?: never;
+        };
+        requestBody: {
+            content: {
+                "application/json": components["schemas"]["CreateRecoveryKeyRequest"];
+            };
+        };
+        responses: {
+            /** @description The new key, shown once. */
+            201: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["RecoveryKeyView"];
+                };
+            };
+            /** @description The request body is not valid JSON. Also: `X-View-As` was sent by someone who isn't a DM, or doesn't name an active player. */
+            400: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorEnvelope"];
+                };
+            };
+            /** @description Not signed in. */
+            401: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorEnvelope"];
+                };
+            };
+            /** @description Only DMs have recovery keys. Also: The request did not come from this site (its Origin doesn't match PUBLIC_URL), or a DM viewing as a player tried to change something (view-as is read-only). */
+            403: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorEnvelope"];
+                };
+            };
+            /** @description The request body is too large. */
+            413: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorEnvelope"];
+                };
+            };
+            /** @description The request body is not JSON. */
+            415: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorEnvelope"];
+                };
+            };
+            /** @description The current password is wrong. */
             422: {
                 headers: {
                     [name: string]: unknown;
@@ -6889,6 +7108,87 @@ export interface operations {
             };
         };
     };
+    recoverWithKey: {
+        parameters: {
+            query?: never;
+            header?: {
+                /** @description DMs only: the id of an active player to view the wiki as. Requests become read-only, except for the DM's own assistant chat (conversations, messages, stop and delete). */
+                "X-View-As"?: string;
+            };
+            path?: never;
+            cookie?: never;
+        };
+        requestBody: {
+            content: {
+                "application/json": components["schemas"]["RecoverRequest"];
+            };
+        };
+        responses: {
+            /** @description Password changed and signed in; the new recovery key. */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["SignedInWithKeyView"];
+                };
+            };
+            /** @description The username and recovery key don't match an active DM. Also: `X-View-As` was sent by someone who isn't a DM, or doesn't name an active player. */
+            400: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorEnvelope"];
+                };
+            };
+            /** @description The request did not come from this site (its Origin doesn't match PUBLIC_URL), or a DM viewing as a player tried to change something (view-as is read-only). */
+            403: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorEnvelope"];
+                };
+            };
+            /** @description The request body is too large. */
+            413: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorEnvelope"];
+                };
+            };
+            /** @description The request body is not JSON. */
+            415: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorEnvelope"];
+                };
+            };
+            /** @description The password is invalid. */
+            422: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorEnvelope"];
+                };
+            };
+            /** @description Too many attempts. */
+            429: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorEnvelope"];
+                };
+            };
+        };
+    };
     completeSetup: {
         parameters: {
             query?: never;
@@ -6905,13 +7205,13 @@ export interface operations {
             };
         };
         responses: {
-            /** @description The first DM account; the session cookie is set. */
+            /** @description The first DM account and its recovery key; the session cookie is set. */
             200: {
                 headers: {
                     [name: string]: unknown;
                 };
                 content: {
-                    "application/json": components["schemas"]["MeView"];
+                    "application/json": components["schemas"]["SignedInWithKeyView"];
                 };
             };
             /** @description The setup token is not valid. Also: `X-View-As` was sent by someone who isn't a DM, or doesn't name an active player. */

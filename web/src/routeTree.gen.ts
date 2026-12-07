@@ -17,6 +17,7 @@ import { Route as AppAccountRouteImport } from './routes/_app/account'
 import { Route as AppAdminRouteRouteImport } from './routes/_app/admin/route'
 import { Route as AppAssistantRouteImport } from './routes/_app/assistant'
 import { Route as AppSourcebooksRouteImport } from './routes/_app/sourcebooks'
+import { Route as AuthForgotPasswordRouteImport } from './routes/_auth/forgot-password'
 import { Route as AuthInviteRouteImport } from './routes/_auth/invite'
 import { Route as AuthLoginRouteImport } from './routes/_auth/login'
 import { Route as AuthResetPasswordRouteImport } from './routes/_auth/reset-password'
@@ -73,6 +74,11 @@ const AppSourcebooksRoute = AppSourcebooksRouteImport.update({
   id: '/sourcebooks',
   path: '/sourcebooks',
   getParentRoute: () => AppRoute,
+} as any)
+const AuthForgotPasswordRoute = AuthForgotPasswordRouteImport.update({
+  id: '/forgot-password',
+  path: '/forgot-password',
+  getParentRoute: () => AuthRoute,
 } as any)
 const AuthInviteRoute = AuthInviteRouteImport.update({
   id: '/invite',
@@ -177,6 +183,7 @@ export interface FileRoutesByFullPath {
   '/account': typeof AppAccountRoute
   '/assistant': typeof AppAssistantRoute
   '/sourcebooks': typeof AppSourcebooksRoute
+  '/forgot-password': typeof AuthForgotPasswordRoute
   '/invite': typeof AuthInviteRoute
   '/login': typeof AuthLoginRoute
   '/reset-password': typeof AuthResetPasswordRoute
@@ -203,6 +210,7 @@ export interface FileRoutesByTo {
   '/account': typeof AppAccountRoute
   '/assistant': typeof AppAssistantRoute
   '/sourcebooks': typeof AppSourcebooksRoute
+  '/forgot-password': typeof AuthForgotPasswordRoute
   '/invite': typeof AuthInviteRoute
   '/login': typeof AuthLoginRoute
   '/reset-password': typeof AuthResetPasswordRoute
@@ -232,6 +240,7 @@ export interface FileRoutesById {
   '/_app/account': typeof AppAccountRoute
   '/_app/assistant': typeof AppAssistantRoute
   '/_app/sourcebooks': typeof AppSourcebooksRoute
+  '/_auth/forgot-password': typeof AuthForgotPasswordRoute
   '/_auth/invite': typeof AuthInviteRoute
   '/_auth/login': typeof AuthLoginRoute
   '/_auth/reset-password': typeof AuthResetPasswordRoute
@@ -261,6 +270,7 @@ export interface FileRouteTypes {
     | '/account'
     | '/assistant'
     | '/sourcebooks'
+    | '/forgot-password'
     | '/invite'
     | '/login'
     | '/reset-password'
@@ -287,6 +297,7 @@ export interface FileRouteTypes {
     | '/account'
     | '/assistant'
     | '/sourcebooks'
+    | '/forgot-password'
     | '/invite'
     | '/login'
     | '/reset-password'
@@ -315,6 +326,7 @@ export interface FileRouteTypes {
     | '/_app/account'
     | '/_app/assistant'
     | '/_app/sourcebooks'
+    | '/_auth/forgot-password'
     | '/_auth/invite'
     | '/_auth/login'
     | '/_auth/reset-password'
@@ -400,6 +412,13 @@ declare module '@tanstack/react-router' {
       fullPath: '/sourcebooks'
       preLoaderRoute: typeof AppSourcebooksRouteImport
       parentRoute: typeof AppRoute
+    }
+    '/_auth/forgot-password': {
+      id: '/_auth/forgot-password'
+      path: '/forgot-password'
+      fullPath: '/forgot-password'
+      preLoaderRoute: typeof AuthForgotPasswordRouteImport
+      parentRoute: typeof AuthRoute
     }
     '/_auth/invite': {
       id: '/_auth/invite'
@@ -594,6 +613,7 @@ const AppRouteChildren: AppRouteChildren = {
 const AppRouteWithChildren = AppRoute._addFileChildren(AppRouteChildren)
 
 interface AuthRouteChildren {
+  AuthForgotPasswordRoute: typeof AuthForgotPasswordRoute
   AuthInviteRoute: typeof AuthInviteRoute
   AuthLoginRoute: typeof AuthLoginRoute
   AuthResetPasswordRoute: typeof AuthResetPasswordRoute
@@ -601,6 +621,7 @@ interface AuthRouteChildren {
 }
 
 const AuthRouteChildren: AuthRouteChildren = {
+  AuthForgotPasswordRoute: AuthForgotPasswordRoute,
   AuthInviteRoute: AuthInviteRoute,
   AuthLoginRoute: AuthLoginRoute,
   AuthResetPasswordRoute: AuthResetPasswordRoute,

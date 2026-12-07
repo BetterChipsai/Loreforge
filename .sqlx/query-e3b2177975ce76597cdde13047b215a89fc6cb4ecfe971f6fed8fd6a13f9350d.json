@@ -1,0 +1,12 @@
+{
+  "db_name": "SQLite",
+  "query": "INSERT INTO recovery_keys (user_id, key_hash, created_at) VALUES (?, ?, ?)\n           ON CONFLICT (user_id) DO UPDATE SET key_hash = excluded.key_hash, created_at = excluded.created_at",
+  "describe": {
+    "columns": [],
+    "parameters": {
+      "Right": 3
+    },
+    "nullable": []
+  },
+  "hash": "e3b2177975ce76597cdde13047b215a89fc6cb4ecfe971f6fed8fd6a13f9350d"
+}

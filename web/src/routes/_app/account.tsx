@@ -7,6 +7,7 @@ import { fetchClient, unwrap } from '@/api/client'
 import { endSession, meQueryOptions } from '@/api/session'
 import { passwordsMatch } from '@/lib/accountDraft'
 import { AgentTokensSection } from '@/components/account/AgentTokensSection'
+import { RecoveryKeySection } from '@/components/account/RecoveryKeySection'
 import { Alert } from '@/components/ui/alert'
 import { Button } from '@/components/ui/button'
 import { ConfirmDialog } from '@/components/ui/dialog'
@@ -45,6 +46,9 @@ function AccountPage() {
       </header>
       <ProfileForm initialName={me.displayName} />
       <PasswordForm />
+      {me.role === 'dm' ? (
+        <RecoveryKeySection id="recovery-key" title={t('account.recoveryKey.title')} />
+      ) : null}
       <SessionsSection />
       <AgentTokensSection id="agents" title={t('account.agents.title')} isDm={me.role === 'dm'} />
     </div>

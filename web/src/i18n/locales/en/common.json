@@ -113,13 +113,16 @@
       "title": "Sign in",
       "intro": "Sign in to your campaign.",
       "submit": "Sign in",
-      "needsSetup": "This instance has no accounts yet. Open the setup link printed in the server log to create the first DM account."
+      "needsSetup": "This instance has no accounts yet. Open the setup link printed in the server log to create the first DM account.",
+      "forgot": "Forgot your password?"
     },
     "setup": {
       "title": "Set up {{product}}",
       "intro": "Create the first DM account. You can invite your players afterwards.",
       "submit": "Create DM account",
-      "missingToken": "Open the setup link printed in the server log. It contains a one-time code that proves you run this server."
+      "missingToken": "Open the setup link printed in the server log. It contains a one-time code that proves you run this server.",
+      "keyTitle": "Save your recovery key",
+      "keyIntro": "Your DM account is ready. If you ever forget your password, this key lets you choose a new one from the sign-in page."
     },
     "invite": {
       "title": "Join the campaign",
@@ -134,6 +137,23 @@
       "submit": "Set new password",
       "checking": "Checking your link…",
       "missingToken": "This page needs the full reset link your DM sent you."
+    },
+    "recoveryKey": {
+      "label": "Recovery key",
+      "keep": "Keep it where you keep your passwords, such as a password manager, or write it down and keep it with your campaign notes. It is shown only now.",
+      "saved": "I saved my recovery key",
+      "continue": "Continue"
+    },
+    "forgot": {
+      "title": "Forgot your password?",
+      "players": "Players: ask your DM for a password reset link.",
+      "intro": "DMs: enter your username and the recovery key you saved, then choose a new password. Your other devices will be signed out.",
+      "key": "Recovery key",
+      "keyHint": "Six groups of five letters and digits. Upper or lower case both work.",
+      "submit": "Set new password",
+      "lost": "Lost your recovery key too? Whoever runs the server can reset any password from the command line.",
+      "doneTitle": "Save your new recovery key",
+      "doneIntro": "Your password is changed. The recovery key you used no longer works; this one replaces it."
     }
   },
   "account": {
@@ -149,6 +169,18 @@
       "new": "New password",
       "submit": "Change password",
       "saved": "Your password is changed. Your other devices were signed out."
+    },
+    "recoveryKey": {
+      "title": "Recovery key",
+      "intro": "If you forget your password, your recovery key lets you choose a new one from the sign-in page.",
+      "createdAt": "Your recovery key was created on {{date}}.",
+      "none": "You don't have a recovery key yet. Create one so you can reset your password yourself.",
+      "replaceHint": "A new key makes the old one stop working. Create one if you lost yours or someone else may have seen it.",
+      "create": "Create recovery key",
+      "createNew": "Create a new recovery key",
+      "passwordHint": "Enter your password to create a key.",
+      "created": "Your new recovery key. The old one no longer works.",
+      "done": "Done"
     },
     "sessions": {
       "title": "Signed-in devices",
@@ -534,6 +566,7 @@
     "oauth_unavailable": "Connecting apps needs this site to be served over HTTPS.",
     "oauth_grant_limit": "You already have 20 connected apps. Revoke one under Account, AI agents, then connect again.",
     "reset_invalid": "This reset link is no longer valid. Ask your DM for a new one.",
+    "recovery_invalid": "That username and recovery key don't match. Check both and try again.",
     "username_taken": "That username is already taken. Choose another one.",
     "last_dm": "This is the only active DM. Make another account a DM first.",
     "user_inactive": "Reactivate the account before creating a reset link.",

@@ -289,6 +289,7 @@ pub const EXCLUDED: &[&str] = &[
     "_sqlx_migrations",
     "instance_meta",
     "password_credentials",
+    "recovery_keys",
     "sessions",
     "invites",
     "api_tokens",
