@@ -52,3 +52,24 @@ test('the DM opens the Updates page from the sidebar', async ({ page, isMobile }
   await expect(page.getByRole('button', { name: 'Check for updates' })).toBeEnabled()
   await expectAccessible(page)
 })
+
+// ADR-155: the Assistant's card on Modules. This server has no OLLAMA_URL and no module manager, so
+// nothing is set up: the cloud model is off with its warning, and there is no install button.
+test('the Assistant card on Modules is off and has no installer', async ({ page }) => {
+  await page.goto('/admin/modules')
+  const card = page.getByRole('region', { name: 'Assistant', exact: true })
+  await expect(card.getByRole('switch', { name: 'Use the Assistant' })).toHaveAttribute(
+    'aria-checked',
+    'false',
+  )
+  await expect(card.getByText('No model server is set up.')).toBeVisible()
+  await expect(card.getByRole('button', { name: /Install/ })).toHaveCount(0)
+  const cloud = card.getByRole('region', { name: 'Cloud model' })
+  await expect(cloud.getByRole('switch', { name: 'Use the Claude API' })).toHaveAttribute(
+    'aria-checked',
+    'false',
+  )
+  await expect(cloud.getByRole('status')).toContainText('sends text outside your network to Anthropic')
+  await expect(cloud.getByLabel('API key')).toHaveAttribute('type', 'password')
+  await expectAccessible(page)
+})
