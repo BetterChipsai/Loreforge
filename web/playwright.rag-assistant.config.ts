@@ -13,9 +13,9 @@ import base, { serverLog } from './playwright.config'
  * Assistant set up the Sourcebooks page has no Ask tab, which the Sourcebooks suite's specs use.
  * Its own ports, so it never meets the other suites or a dev server.
  */
-const port = Number(process.env.E2E_RAG_ASSISTANT_PORT ?? 18282)
-const ragPort = Number(process.env.E2E_RAG_ASSISTANT_RAG_PORT ?? 18283)
-const ollamaPort = Number(process.env.E2E_RAG_ASSISTANT_OLLAMA_PORT ?? 18284)
+const port = Number(process.env.E2E_RAG_ASSISTANT_PORT ?? 18285)
+const ragPort = Number(process.env.E2E_RAG_ASSISTANT_RAG_PORT ?? 18286)
+const ollamaPort = Number(process.env.E2E_RAG_ASSISTANT_OLLAMA_PORT ?? 18287)
 const baseURL = `http://127.0.0.1:${port}`
 const binary =
   process.env.LOREFORGE_BIN ??

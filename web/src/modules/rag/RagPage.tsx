@@ -113,9 +113,13 @@ function Workbench({
   const { t } = useTranslation('rag')
   const scope = useViewerScope()
   const assistant = useQuery(chatStatusQuery(scope))
+  // Once the Ask tab has been drawn it stays for the page's life: a later refetch that finds the
+  // Assistant available must not unmount the panel and drop a running answer.
+  const [askShown, setAskShown] = useState(false)
   // Nothing is drawn until the answer is in, so the Ask tab never shows and then goes.
   if (assistant.isPending) return null
-  const askHidden = assistant.data?.available === true
+  const askHidden = assistant.data?.available === true && !askShown
+  if (!askHidden && !askShown) setAskShown(true)
   const tabs = askHidden ? HIDDEN_ASK_TABS : TABS
   const shown = tab === 'ask' && askHidden ? 'lookup' : tab
   return (

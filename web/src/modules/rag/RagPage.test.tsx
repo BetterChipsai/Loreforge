@@ -203,6 +203,16 @@ describe('the Sourcebooks page', () => {
       expect(screen.queryByRole('link', { name: 'Open the Assistant' })).not.toBeInTheDocument()
     })
 
+    it('keeps the Ask tab drawn when a later refetch finds the Assistant available', async () => {
+      const { client } = renderWithClient(<RagPage />)
+      expect(await tabNames()).toEqual(['Ask', 'Look up', 'Library'])
+      chatStatus.mockResolvedValue({ available: true })
+      await client.invalidateQueries()
+      await waitFor(() => expect(chatStatus).toHaveBeenCalledTimes(2))
+      expect(await tabNames()).toEqual(['Ask', 'Look up', 'Library'])
+      expect(screen.getByRole('textbox', { name: 'Your question' })).toBeInTheDocument()
+    })
+
     it('keeps the Ask tab when the status query fails', async () => {
       chatStatus.mockRejectedValue(new Error('down'))
       renderWithClient(<RagPage />)

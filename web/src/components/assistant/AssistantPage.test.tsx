@@ -697,6 +697,15 @@ describe('Sourcebooks cards (ADR-154)', () => {
     )
   })
 
+  it('focus lands in the composer when a card button starts a turn', async () => {
+    withCard()
+    send.mockReturnValue(controlled().run())
+    const { user } = renderPage({ c: 'c1' })
+    await user.click(await screen.findByRole('button', { name: 'Roll again' }))
+    await waitFor(() => expect(send).toHaveBeenCalled())
+    expect(document.activeElement).toBe(screen.getByRole('textbox'))
+  })
+
   it('the buttons wait while an answer is written', async () => {
     withCard()
     backend.details.c1 = { ...backend.details.c1!, answering: true }

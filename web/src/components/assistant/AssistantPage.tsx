@@ -170,7 +170,11 @@ export function AssistantPage({
                 stillAnswering={stillAnswering}
                 conversationId={conversationId ?? ''}
                 onAnswered={() => composer.current?.focus()}
-                onSay={(message) => void submit(message)}
+                onSay={(message) => {
+                  // The card's button is disabled once the turn starts: focus moves first.
+                  composer.current?.focus()
+                  void submit(message)
+                }}
                 busy={answering}
               />
               {errorMessage ? <Alert tone="error">{errorMessage}</Alert> : null}
