@@ -81,10 +81,15 @@ function currentJob(key) {
       const extra = noteFor(key, job, name)
       if (job.state !== 'running' || index < done) return { name, state: 'done', ...extra }
       if (index > done) return { name, state: 'pending' }
-      // The language model is the download that shows its progress.
-      return name === 'build' || (key === 'assistant' && name === 'language_model')
-        ? { name, state: 'running', percent: 50 }
-        : { name, state: 'running' }
+      // The Assistant's skipped steps are never running; its language model is the download that
+      // shows progress. Sourcebooks' build shows progress, as the real manager's does.
+      if (key === 'assistant') {
+        if (extra?.state === 'skipped') return { name, ...extra }
+        return name === 'language_model'
+          ? { name, state: 'running', percent: 50 }
+          : { name, state: 'running' }
+      }
+      return name === 'build' ? { name, state: 'running', percent: 50 } : { name, state: 'running' }
     }),
     startedAt: job.startedAt,
     ...(job.finishedAt ? { finishedAt: job.finishedAt } : {}),

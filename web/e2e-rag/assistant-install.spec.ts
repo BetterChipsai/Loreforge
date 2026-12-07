@@ -71,8 +71,8 @@ test('a DM installs the Assistant’s model server, which Sourcebooks shares, an
 
     // The steps, with the download's percent and the skipped build's note.
     const steps = card.getByRole('list', { name: 'Steps' })
-    await expect(steps).toContainText('Download the language model')
-    await expect(steps).toContainText('50%')
+    const download = steps.getByRole('listitem').filter({ hasText: 'Download the language model' })
+    await expect(download).toContainText('50%')
     await expect(steps).toContainText('not needed', { timeout: 15_000 })
     await expect(card.getByText('Installed.')).toBeVisible({ timeout: 15_000 })
 
