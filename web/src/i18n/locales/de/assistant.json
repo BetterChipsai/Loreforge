@@ -96,5 +96,8 @@
     "lookup_rules": "In den Quellenbüchern nachgeschlagen",
     "get_rules_entity": "Quellenbuch-Eintrag geöffnet",
     "ask_sourcebooks": "Quellenbücher gefragt"
-  }
+  },
+  "privacyCloud": "Cloud-Modell: Was du hier eintippst und der Wiki-Text, den es für dich nachschlägt, wird an Anthropic gesendet.",
+  "unavailableDm": "Unter Module kannst du ein Modell einrichten oder den Assistenten einschalten.",
+  "unavailableDmLink": "Module öffnen"
 }

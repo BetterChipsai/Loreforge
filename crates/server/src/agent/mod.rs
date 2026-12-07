@@ -27,10 +27,19 @@ use crate::http::ApiError;
 pub use publish::{pin_audience_players, preview_audience};
 #[cfg(feature = "rag")]
 pub use sourcebooks::{
-    forget_conversation, forget_conversations, is_module_tool, module_tool_defs,
-    offered as tools_offered_module,
+    forget_conversation, forget_conversations, module_tool_defs, offered as tools_offered_module,
 };
 pub use tools::{ToolDef, call_tool, call_tool_in, read_resource, tool_defs, tools_for, tools_offered};
+
+/// The names of the Sourcebooks module's tools. Every build knows them: a base build can run over
+/// data a rag build wrote, and its history must drop the turns that used them (ADR-155). The rag
+/// build's tool table is checked against this list.
+pub const MODULE_TOOL_NAMES: [&str; 3] = ["lookup_rules", "get_rules_entity", "ask_sourcebooks"];
+
+/// Whether `name` is one of the module's tools (whether or not it is offered now).
+pub fn is_module_tool(name: &str) -> bool {
+    MODULE_TOOL_NAMES.contains(&name)
+}
 
 /// Extra context for a call. The chat gives its conversation, so Sourcebooks keeps one session per
 /// conversation (ADR-154).

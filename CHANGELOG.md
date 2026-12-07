@@ -105,10 +105,40 @@ Update: in-app
 - With Sourcebooks, a DM can switch the module off and on again under Admin → Modules, without
   changing `.env` or the containers. Off, its page and link are gone for every DM, and the
   library stays as it is.
+- The Assistant is a module with a card under Game master → Modules (ADR-155). A DM switches it on
+  and off for everyone; off, its link is gone and no chat reaches any model. Two ways power it. With
+  the Sourcebooks image and the module manager running, **Install the model server** checks the disk
+  and the GPU, starts the one Ollama that Sourcebooks shares (an Ollama you already run for
+  Sourcebooks is used as it is, with its models), downloads the Assistant's model only if it is
+  missing, and connects Loreforge to it, with no setting to type. **Uninstall** keeps the model
+  server while Sourcebooks still uses it. A host that sets `OLLAMA_URL` by hand keeps that server and
+  gets no install buttons. The other way is the Claude API, in either image: off by default, with
+  your own API key, which is stored in a file on the server (never shown again, not in backups) and
+  is tested with **Test key**. Turning it on sends the Assistant's chats and DM suggestions, with the
+  wiki text each person may see, to Anthropic, so it asks for a confirmation with a checkbox, and
+  everyone sees a line on the chat page while it is on. Sourcebooks text stays on your server unless
+  a DM also ticks the box for it. A daily limit on tokens and cloud chats per person caps the cost.
+  `ASSISTANT_CLOUD=off` lets a host forbid the cloud model.
+  **Upgrading an install that already has Sourcebooks.** An in-app update changes Loreforge only, not
+  your compose file or the module manager. To use the one-click Assistant, run `git pull` and then
+  this command once, in the folder with your compose file:
+  `docker compose --profile rag --profile modules up -d --build --no-deps module-manager rag-ollama loreforge`
+  (with `-f docker-compose.yml -f modules/dnd-rag/compose.gpu.yml` in front if you use the GPU file;
+  the Assistant's card prints both forms). It rebuilds the module manager, recreates the Sourcebooks
+  model server once on a newer Ollama (0.8.0 or later, which the Assistant needs; its models and
+  your library are kept, and Sourcebooks answers pause for a few minutes), and recreates Loreforge
+  so it can reach it. It deliberately does not name the Sourcebooks service `rag`, and `--no-deps`
+  keeps compose from recreating it: a service installed from the app has its token in the data
+  folder, so a bare `docker compose up -d` would restart it without one. Then choose Install on the
+  Assistant's card.
 
 ### Changed
 - A step in the Assistant's chat can carry a stored Sourcebooks card, so chats made after this
   update hold library text and their backups do too (deleting the conversation deletes it).
+- The chat status says whether the cloud model answers (`cloud`) and whether rulebook text is kept
+  from it (`rulebooksWithheld`), and the Sourcebooks page keeps its Ask tab while the Assistant
+  cannot read the books. The Assistant's pages say where the model runs. The Ollama image is now
+  pinned to 0.40.17. The base API description gains the Assistant module and cloud operations.
 - Sourcebooks reads books into the library faster, most of all in a large library, and lookups
   and chat answers take less time.
 - Sourcebooks' `config.yaml` lists only settings that do something. Twenty that had no effect are

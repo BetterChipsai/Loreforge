@@ -8,6 +8,8 @@ A DM opens **Game master → Modules** and switches on **Allow AI agents**. It's
 
 ![Modules](images/modules.png)
 
+The same page also holds the cards for the [Assistant](Assistant.md#set-up-the-assistant) and, where it's installed, [Sourcebooks](Sourcebooks.md).
+
 ## Connect claude.ai or the Claude apps
 
 This needs Loreforge on HTTPS at an address the internet can reach.

@@ -4,6 +4,8 @@ Loreforge is a wiki for one tabletop group that you host yourself. The DM writes
 
 ![A site page as the DM sees it: secret blocks, hidden fields and the "Still hidden" list](images/page-dm.png)
 
+To read this guide without a connection, download [user-guide.html](https://github.com/BetterChipsai/Loreforge/blob/main/docs/user-guide.html) and open it in any browser. It holds every page and screenshot in one file.
+
 ## Find your way
 
 **I play in a campaign.** Read [For players](For-players.md).
@@ -15,7 +17,7 @@ Loreforge is a wiki for one tabletop group that you host yourself. The DM writes
 4. [Running your group](Running-your-group.md): invites, accounts, tags, the trash, backups and updates.
 
 **I want AI help.**
-- [Assistant](Assistant.md): a chat inside Loreforge that answers from your wiki.
+- [Assistant](Assistant.md): a chat inside Loreforge that answers from your wiki, with a model on your server or, if a DM turns it on, in the cloud.
 - [AI agents](AI-agents.md): connect Claude, Claude Code or another MCP client.
 - [Sourcebooks](Sourcebooks.md): ask your own D&D PDFs about rules, for DMs only.
 
@@ -28,6 +30,5 @@ The server decides what each person may see before anything leaves it. A player'
 ## Coming soon
 
 These are being built and aren't in a release yet:
-- The Assistant as a module that a DM installs with one click, with an optional cloud model.
 - [DM suggestions](DM-suggestions.md): highlight text, and get a skill and DC for a check, then what the player learns after the roll.
 - A [recovery key](Running-your-group.md#your-recovery-key) for DMs: set a new password yourself from the sign-in page.

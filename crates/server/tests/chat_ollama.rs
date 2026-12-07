@@ -674,3 +674,44 @@ async fn the_models_error_text_never_reaches_the_logs() {
     assert!(logs.contains("the language model refused"), "{logs}");
     assert!(!logs.contains("DMONLYSENTINELTEXT"), "{logs}");
 }
+
+#[tokio::test]
+async fn a_request_bigger_than_the_context_is_never_sent() {
+    let server = Server::start(Reply::Stream(vec![line(&done())])).await;
+    // The provider is set up for 4096 tokens: its prompt share plus the answer's is 13,312 characters.
+    let provider = server.provider();
+    let mut huge = request();
+    huge.messages = vec![ModelMessage::User("x".repeat(14_000))];
+    let (events, error) = run(&provider, huge).await;
+    assert!(events.is_empty());
+    assert_eq!(error, Some(ModelError::Protocol));
+    assert!(
+        server.requests().is_empty(),
+        "an oversize request reached the model server"
+    );
+    // One that fits goes through.
+    let mut fits = request();
+    fits.messages = vec![ModelMessage::User("x".repeat(9_000))];
+    let (_, error) = run(&provider, fits).await;
+    assert_eq!(error, None);
+    assert_eq!(server.requests().len(), 1);
+}
+
+#[tokio::test]
+async fn ollama_fails_closed_on_an_oversize_request() {
+    let server = Server::start(Reply::Stream(vec![line(&done())])).await;
+    // The provider is set up for num_ctx 4096: a request beyond the prompt budget plus the
+    // answer's share would have its START (the safety rules) cut by Ollama, so none is sent.
+    let limit = loreforge_server::chat::prompt_chars(4096) + 4096;
+    let mut big = request();
+    big.system = "x".repeat(limit + 1);
+    assert_eq!(run(&server.provider(), big).await.1, Some(ModelError::Protocol));
+    assert!(
+        server.requests().is_empty(),
+        "an oversize request reached the model server"
+    );
+    let mut fits = request();
+    fits.system = "x".repeat(limit - 100);
+    assert_eq!(run(&server.provider(), fits).await.1, None);
+    assert_eq!(server.requests().len(), 1);
+}

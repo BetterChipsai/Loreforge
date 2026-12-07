@@ -120,7 +120,7 @@ fn module_view(state: &AppState, grant: &SuggestionsGrant, enabled: bool) -> Rep
         grant,
         SuggestionsModuleView {
             enabled,
-            model_available: state.chat.available(),
+            model_available: state.chat.model_available(),
         },
     ))
 }
@@ -181,7 +181,7 @@ async fn prepare(
     require_enabled(state).await?;
     let selection = parse_selection(selection)?;
     let approach = parse_approach(approach)?;
-    if !state.chat.available() {
+    if !state.chat.model_available() {
         return Err(ApiError::suggestions_unavailable());
     }
     // The chat's quota: both spend the same model.

@@ -145,6 +145,15 @@ pub const ERROR_CODES: &[&str] = &[
     "chat_model_failed",
     "chat_action_not_pending",
     "chat_action_expired",
+    // The Assistant module (ADR-155).
+    "assistant_not_set_up",
+    "assistant_cloud_off",
+    "assistant_cloud_unconfirmed",
+    "assistant_key_missing",
+    "assistant_key_invalid",
+    "assistant_model_invalid",
+    "assistant_insecure_transport",
+    "chat_cloud_daily_limit",
     // DM suggestions (ADR-156).
     "suggestions_unavailable",
     "suggestion_timeout",
@@ -241,6 +250,63 @@ impl ApiError {
         )
     }
 
+    /// The Assistant is switched on with no model to answer: no hand-set server, no installed
+    /// one and no cloud key (ADR-155).
+    pub const fn assistant_not_set_up() -> Self {
+        Self::conflict(
+            "assistant_not_set_up",
+            "The Assistant has no model yet. Set one up first.",
+        )
+    }
+
+    /// The host switched the cloud model off (`ASSISTANT_CLOUD=off`): it cannot be turned on.
+    pub const fn assistant_cloud_off() -> Self {
+        Self::conflict(
+            "assistant_cloud_off",
+            "The host has turned the cloud model off, so it can't be switched on here.",
+        )
+    }
+
+    /// The cloud model needs a saved key to be switched on (ADR-155).
+    pub const fn assistant_key_missing() -> Self {
+        Self::conflict("assistant_key_missing", "Save an API key first.")
+    }
+
+    /// A change that sends more to the cloud was made without the DM's consent in the same
+    /// request (ADR-155).
+    pub fn assistant_cloud_unconfirmed() -> Self {
+        Self::invalid_field(
+            "assistant_cloud_unconfirmed",
+            "Confirm that you understand what is sent to Anthropic.",
+            "acknowledge",
+        )
+    }
+
+    pub fn assistant_key_invalid() -> Self {
+        Self::invalid_field(
+            "assistant_key_invalid",
+            "That is not an API key. It has no spaces and is 20 to 256 characters long.",
+            "key",
+        )
+    }
+
+    pub fn assistant_model_invalid() -> Self {
+        Self::invalid_field(
+            "assistant_model_invalid",
+            "That is not a model id. Use an exact id such as claude-opus-5-5, without a date.",
+            "model",
+        )
+    }
+
+    /// A key would travel over plain http to a non-loopback host.
+    pub fn assistant_insecure_transport() -> Self {
+        Self::invalid_field(
+            "assistant_insecure_transport",
+            "Sign in over HTTPS to save a key.",
+            "key",
+        )
+    }
+
     pub fn chat_message_too_long() -> Self {
         Self::invalid_field("chat_message_too_long", "That message is too long.", "message")
     }
@@ -308,6 +374,18 @@ impl ApiError {
             "invalid_credentials",
             "That username and password don't match.",
         )
+    }
+
+    /// The account has used its cloud turns for the day; they come back at midnight UTC (ADR-155).
+    pub fn chat_cloud_daily_limit(retry_after_secs: u64) -> Self {
+        Self {
+            retry_after_secs: Some(retry_after_secs.max(1)),
+            ..Self::new(
+                StatusCode::TOO_MANY_REQUESTS,
+                "chat_cloud_daily_limit",
+                "You've reached today's limit for the cloud model. You can ask again after midnight UTC.",
+            )
+        }
     }
 
     pub fn rate_limited(retry_after_secs: u64) -> Self {

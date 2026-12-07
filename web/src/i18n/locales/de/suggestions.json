@@ -4,8 +4,9 @@
     "switch": "Proben und Wissen vorschlagen",
     "on": "An",
     "off": "Aus",
-    "hint": "Markiere Text auf einer Seite, um die Fertigkeit und die SG für den Versuch eines Spielers zu bekommen, das herauszufinden, oder um zu sehen, was er nach seinem Wurf erfährt. Der markierte Text, deine Notiz und was dieser Spieler schon sehen kann, gehen an das Sprachmodell des Assistenten. Kein Spieler sieht etwas, bevor du es zeigst.",
-    "noModel": "Dafür braucht es ein Sprachmodell, und noch keins ist eingerichtet. Es nutzt das Modell des Assistenten (OLLAMA_URL)."
+    "hint": "Markiere Text auf einer Seite, um die Fertigkeit und die SG für den Versuch eines Spielers zu bekommen, das herauszufinden, oder um zu sehen, was er nach seinem Wurf erfährt. Der markierte Text, deine Notiz und was dieser Spieler schon sehen kann, gehen an das Sprachmodell des Assistenten (oder an das Cloud-Modell, wenn du es eingeschaltet hast). Kein Spieler sieht etwas, bevor du es zeigst.",
+    "noModel": "Dafür braucht es ein Sprachmodell, und noch keins ist eingerichtet. Richte das Modell des Assistenten unter Module ein.",
+    "cloudBadge": "Cloud: Vorschläge gehen an Anthropic"
   },
   "menu": {
     "label": "SL-Vorschläge zum markierten Text",

@@ -10,6 +10,7 @@ pub mod canary_maps;
 pub mod canary_mcp;
 pub mod canary_sheets;
 pub mod chat;
+pub mod fake_claude;
 pub mod mcp;
 pub mod oauth;
 pub mod process;

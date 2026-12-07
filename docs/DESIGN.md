@@ -41,6 +41,10 @@ Lines and borders:
 
 Errors use Wax's shape with a distinct warning icon and text, never colour alone.
 
+Warnings (the `warning` tone of `Alert`) are for something that isn't broken but that the reader must know before going on, above all data leaving the network. They use Wax's border, a heavier left edge and the triangle icon, and stay on the page while the control they warn about is there: never a tooltip, never colour alone. Switching such a thing on asks for a confirmation with a required checkbox, and switching it off asks for nothing.
+
+Secrets are write-only fields: `type="password"`, `autocomplete="off"`, no value shown after saving (at most the last four characters, as text), the field empty again after every save, also after an error, and the secret never in the query cache, the URL or storage.
+
 Contrast (WCAG AA, checked by `web/src/styles/contrast.test.ts`):
 - Ink on Fog/Chalk ≥ 12:1.
 - Pewter on Fog/Chalk ≥ 4.5:1.

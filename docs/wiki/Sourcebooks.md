@@ -9,7 +9,7 @@ Sourcebooks lets DMs search their own D&D PDF library from inside Loreforge. Pla
 
 ![Asking the library a rules question](images/sourcebooks.png)
 
-It's an optional module. You need the Loreforge image with Sourcebooks, and a server with room for it (below).
+It's an optional module. You need the Loreforge image with Sourcebooks, and a server with room for it (below). Sourcebooks shares its model server (and its language model) with the [Assistant](Assistant.md), so installing one after the other doesn't download the model twice. Uninstalling one keeps the shared server while the other uses it.
 
 ## Install it
 

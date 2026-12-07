@@ -11,6 +11,7 @@ import {
   setAgentAccess,
 } from '@/api/agents'
 import { useViewerScope } from '@/api/viewer'
+import { AssistantCard } from '@/components/admin/AssistantCard'
 import { ModuleCard, ModuleSwitch } from '@/components/admin/ModuleCard'
 import { SuggestionsCard } from '@/components/suggestions/SuggestionsCard'
 import { Alert } from '@/components/ui/alert'
@@ -32,6 +33,9 @@ export function ModulesPage() {
       <ul className="flex flex-col gap-6">
         <li>
           <AgentAccessCard />
+        </li>
+        <li>
+          <AssistantCard />
         </li>
         <li>
           <SuggestionsCard />

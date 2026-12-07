@@ -58,6 +58,12 @@ const OPERATIONS: &[(&str, Access)] = &[
     // A click on a card runs a change as the DM (ADR-150): DMs only, own view only.
     ("confirmChatAction", Access::Dm),
     ("declineChatAction", Access::Dm),
+    // The Assistant module (ADR-155): DMs only, own view only.
+    ("getAssistantModule", Access::Dm),
+    ("setAssistantModule", Access::Dm),
+    ("setAssistantCloud", Access::Dm),
+    ("deleteAssistantCloudKey", Access::Dm),
+    ("testAssistantCloud", Access::Dm),
     ("getAgentAccess", Access::Dm),
     ("setAgentAccess", Access::Dm),
     ("revokeAnyAgentToken", Access::Dm),
@@ -156,6 +162,10 @@ const RAG_OPERATIONS: &[(&str, Access)] = &[
     ("getRagInstallCheck", Access::Dm),
     ("installRagModule", Access::Dm),
     ("uninstallRagModule", Access::Dm),
+    ("getAssistantInstaller", Access::Dm),
+    ("getAssistantInstallCheck", Access::Dm),
+    ("installAssistant", Access::Dm),
+    ("uninstallAssistant", Access::Dm),
     ("getRagStatus", Access::Dm),
     ("lookupRag", Access::Dm),
     ("getRagEntity", Access::Dm),

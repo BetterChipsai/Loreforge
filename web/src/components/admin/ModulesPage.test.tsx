@@ -5,12 +5,18 @@ import { render, screen, waitFor, within } from '@testing-library/react'
 import userEvent from '@testing-library/user-event'
 import { beforeEach, describe, expect, it, vi } from 'vitest'
 
+import { assistantModule } from './assistantFixtures'
 import { ModulesPage } from './ModulesPage'
 
-const { GET, PUT, DELETE } = vi.hoisted(() => ({ GET: vi.fn(), PUT: vi.fn(), DELETE: vi.fn() }))
+const { GET, PUT, POST, DELETE } = vi.hoisted(() => ({
+  GET: vi.fn(),
+  PUT: vi.fn(),
+  POST: vi.fn(),
+  DELETE: vi.fn(),
+}))
 vi.mock('@/api/client', async (original) => ({
   ...(await original<typeof import('@/api/client')>()),
-  fetchClient: { GET, PUT, DELETE },
+  fetchClient: { GET, PUT, POST, DELETE },
 }))
 vi.mock('@/api/viewer', () => ({
   useViewerScope: () => ({ key: 'dm', headers: {}, isDm: true, viewingAs: null }),
@@ -29,6 +35,13 @@ const tokenRow = {
   owner: { id: '0190c0de-0000-7000-8000-0000000000aa', username: 'mira', displayName: 'Mira' },
 }
 
+/** Each card reads its own path: the agents card and the Assistant's card. */
+function serve(agents: unknown) {
+  GET.mockImplementation((path: string) =>
+    Promise.resolve(ok(path === '/api/v1/admin/modules/assistant' ? assistantModule() : agents)),
+  )
+}
+
 function renderPage() {
   const client = new QueryClient({ defaultOptions: { queries: { retry: false } } })
   return render(
@@ -45,7 +58,7 @@ describe('ModulesPage', () => {
 
   it('has a labelled switch that sends the toggled value', async () => {
     const user = userEvent.setup()
-    GET.mockResolvedValue(ok({ enabled: false, tokens: [] }))
+    serve({ enabled: false, tokens: [] })
     PUT.mockResolvedValue(ok({ enabled: true, tokens: [] }))
     renderPage()
     expect(screen.getByRole('heading', { level: 1, name: 'Modules' })).toBeInTheDocument()
@@ -61,7 +74,7 @@ describe('ModulesPage', () => {
 
   it('lists every token with its owner and revokes by id', async () => {
     const user = userEvent.setup()
-    GET.mockResolvedValue(ok({ enabled: true, tokens: [tokenRow] }))
+    serve({ enabled: true, tokens: [tokenRow] })
     DELETE.mockResolvedValue(ok(undefined))
     renderPage()
     expect(await screen.findByText('Desk')).toBeInTheDocument()
@@ -77,5 +90,14 @@ describe('ModulesPage', () => {
         params: { path: { id: tokenRow.id } },
       }),
     )
+  })
+
+  it('shows the Assistant between the agents and Sourcebooks', async () => {
+    serve({ enabled: false, tokens: [] })
+    renderPage()
+    await screen.findByRole('switch', { name: 'Use the Assistant' })
+    const cards = screen.getAllByRole('region').map((card) => card.getAttribute('aria-labelledby'))
+    const headings = cards.map((id) => (id ? document.getElementById(id)?.textContent : null))
+    expect(headings.slice(0, 2)).toEqual(['AI agent access', 'Assistant'])
   })
 })

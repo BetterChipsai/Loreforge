@@ -15,7 +15,9 @@ use common::{
 use loreforge_domain::suggestions::{Ask, system_prompt};
 use loreforge_server::chat::fake::{Beat, ScriptedModel};
 use loreforge_server::chat::provider::{ModelError, ModelMessage, ModelRequest};
+use loreforge_server::chat::{Active, ActiveSource, ChatLimits};
 use serde_json::{Value, json};
+use tokio::sync::Semaphore;
 use uuid::Uuid;
 
 /// A model that answers every request with `beats`.
@@ -67,7 +69,10 @@ struct Table {
 const PASSAGE: &str = "zqthecultzq built it to bind a demon.";
 
 async fn table(model: Option<ScriptedModel>, enabled: bool) -> Table {
-    let world = World::new().await;
+    table_on(World::new().await, model, enabled).await
+}
+
+async fn table_on(world: World, model: Option<ScriptedModel>, enabled: bool) -> Table {
     let model = model.map(Arc::new);
     if let Some(model) = &model {
         world.app.state.chat.use_provider(model.clone());
@@ -273,6 +278,45 @@ async fn without_a_model_suggestions_are_unavailable() {
         "suggestions_unavailable",
     )
     .await;
+}
+
+#[tokio::test]
+async fn the_assistant_switch_gates_only_the_chat() {
+    let model = Arc::new(answers(vec![checks_call()]));
+    let t = table_on(World::new().await, None, true).await;
+    // The Assistant is switched off; a model is still set up (the scripted one stands in for it).
+    let response = t
+        .app()
+        .call(
+            Method::PUT,
+            "/api/v1/admin/modules/assistant",
+            Some(&t.world.dm.cookie),
+            Some(json!({"enabled": false})),
+        )
+        .await;
+    assert_eq!(response.status(), StatusCode::OK);
+    let limits = ChatLimits::default();
+    t.app().state.chat.install(Active {
+        id: 0,
+        provider: model.clone(),
+        limits,
+        slots: Arc::new(Semaphore::new(limits.concurrent_turns)),
+        available: false,
+        source: ActiveSource::LocalEnv,
+        cloud: None,
+        rulebooks_withheld: false,
+    });
+    assert!(!t.app().state.chat.available());
+    let view = body_json(
+        t.app()
+            .get_as("/api/v1/admin/modules/dm-suggestions", &t.world.dm.cookie)
+            .await,
+    )
+    .await;
+    assert_eq!(view, json!({"enabled": true, "modelAvailable": true}));
+    let response = t.checks(&t.world.dm, t.ask(t.temple, &t.world.a)).await;
+    assert_eq!(response.status(), StatusCode::OK);
+    assert_eq!(model.requests().len(), 1);
 }
 
 #[tokio::test]

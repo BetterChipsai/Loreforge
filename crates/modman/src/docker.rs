@@ -36,6 +36,11 @@ impl Project {
         format!("{}_{}", self.0, volume.name)
     }
 
+    /// A project network, as Compose names it.
+    pub fn network(&self, name: &str) -> String {
+        format!("{}_{name}", self.0)
+    }
+
     /// The temporary container for one download, so a leftover one can be removed by name.
     pub fn helper(&self, purpose: &str) -> String {
         format!("{}-modman-{purpose}", self.0)
@@ -96,6 +101,12 @@ impl HostDir {
     }
 }
 
+/// The one command an owner runs by hand once, to move an existing Sourcebooks install onto the
+/// shared model server (ADR-155): it names the services and `--no-deps` keeps compose from
+/// recreating `rag` (whose token isn't in `.env` for an install made in the app). The web card,
+/// the README and the changelog print exactly this text, with `-f` flags in front for a GPU.
+pub const UPGRADE_COMMAND: &str = "docker compose --profile rag --profile modules up -d --build --no-deps module-manager rag-ollama loreforge";
+
 /// Everything the commands need besides the [`Op`]: where the compose files are, and the settings
 /// the compose file reads.
 #[derive(Debug, Clone)]
@@ -127,6 +138,10 @@ impl Context {
     }
 }
 
+/// The template of `docker inspect` for [`Op::Inspect`]: the image, whether the container asked
+/// for a GPU, and its networks with their aliases. Fixed text, never built from a request.
+pub const INSPECT_FORMAT: &str = "{\"image\":{{json .Config.Image}},\"gpu\":{{if .HostConfig.DeviceRequests}}true{{else}}false{{end}},\"networks\":{{json .NetworkSettings.Networks}}}";
+
 /// The closed set of commands.
 #[derive(Debug, Clone)]
 pub enum Op {
@@ -142,6 +157,11 @@ pub enum Op {
     },
     /// The names of the project's volumes.
     Volumes,
+    /// `docker inspect` of an existing container of a component, with a fixed template. Read only;
+    /// the name comes from `compose ps`, never from a request.
+    Inspect {
+        container: String,
+    },
     ImageExists {
         image: &'static str,
     },
@@ -157,21 +177,25 @@ pub enum Op {
         module: &'static Module,
         services: Vec<&'static str>,
         gpu: bool,
-        token: Secret,
+        /// The module's secret, for a module with a `token_env`.
+        token: Option<Secret>,
     },
     /// The module's downloads in a temporary container that can reach the internet.
     FetchModels {
         module: &'static Module,
     },
-    /// The component's model, pulled by a temporary model server on the default network.
+    /// The model of a module ([`Module::language_model`]), pulled into the component's model
+    /// volume by a temporary model server on the default network. The pull is skipped when the
+    /// model is there.
     PullModel {
         component: &'static Component,
+        model: &'static str,
     },
     Up {
         module: &'static Module,
         services: Vec<&'static str>,
         gpu: bool,
-        token: Secret,
+        token: Option<Secret>,
     },
     Remove {
         module: &'static Module,
@@ -196,6 +220,7 @@ impl Op {
             Self::Labels { .. } => "labels",
             Self::Ps { .. } => "ps",
             Self::Volumes => "volumes",
+            Self::Inspect { .. } => "inspect",
             Self::ImageExists { .. } => "image_exists",
             Self::Build { .. } => "build",
             Self::Pull { .. } => "pull",
@@ -218,6 +243,7 @@ impl Op {
             | Self::Labels { .. }
             | Self::Ps { .. }
             | Self::Volumes
+            | Self::Inspect { .. }
             | Self::ImageExists { .. }
             | Self::RemoveHelper { .. }
             | Self::RemoveVolume { .. } => minutes(1),
@@ -233,7 +259,12 @@ impl Op {
     pub fn captures(&self) -> bool {
         matches!(
             self,
-            Self::Info | Self::Labels { .. } | Self::Ps { .. } | Self::Volumes | Self::ImageExists { .. }
+            Self::Info
+                | Self::Labels { .. }
+                | Self::Ps { .. }
+                | Self::Volumes
+                | Self::Inspect { .. }
+                | Self::ImageExists { .. }
         )
     }
 
@@ -281,6 +312,9 @@ impl Op {
                 "--filter",
                 &format!("label=com.docker.compose.project={project}"),
             ]),
+            Self::Inspect { container } => {
+                strs(&["container", "inspect", "--format", INSPECT_FORMAT, container])
+            }
             Self::ImageExists { image } => strs(&["image", "inspect", "--format", "{{.Id}}", image]),
             Self::Build { module } => {
                 let mut args = compose(&[module.profile], false);
@@ -307,6 +341,7 @@ impl Op {
                     "up",
                     "--no-start",
                     "--no-build",
+                    "--no-recreate",
                     "--pull",
                     "never",
                 ]));
@@ -314,7 +349,7 @@ impl Op {
                 args
             }
             Self::FetchModels { module } => {
-                let Some(fetch) = &module.fetch else {
+                let (Some(fetch), Some(image)) = (&module.fetch, module.image) else {
                     return Vec::new();
                 };
                 let mut args = strs(&["run", "--rm", "--name"]);
@@ -325,19 +360,22 @@ impl Op {
                 }
                 args.push("--mount".into());
                 args.push(mount(project, ctx, fetch.volume, fetch.target));
-                args.push(module.image.into());
+                args.push(image.into());
                 args.extend(strs(fetch.command));
                 args
             }
-            Self::PullModel { component } => {
-                let (Some((model, target)), Some(volume)) = (component.model, component.models.first())
-                else {
+            Self::PullModel { component, model } => {
+                let (Some(target), Some(volume)) = (component.model_target, component.models.first()) else {
                     return Vec::new();
                 };
-                // The image's own server, started for the pull and stopped with the container.
+                // The image's own server, started to list and to pull, and stopped with the
+                // container. A model that is listed already is not pulled, so a host that has it
+                // needs no registry. The model is the script's `$0`, never part of its text.
                 let script = "ollama serve >/dev/null 2>&1 & \
                               i=0; until ollama list >/dev/null 2>&1; do \
                               i=$((i+1)); [ \"$i\" -ge 60 ] && exit 1; sleep 1; done; \
+                              if ollama list | awk -v m=\"$0\" 'NR>1 && $1==m {f=1} END {exit !f}'; \
+                              then exit 0; fi; \
                               exec ollama pull \"$0\"";
                 let mut args = strs(&["run", "--rm", "--name"]);
                 args.push(project.helper(&format!("{}-model", component.key)));
@@ -367,6 +405,7 @@ impl Op {
                     "up",
                     "--detach",
                     "--no-build",
+                    "--no-recreate",
                     "--pull",
                     "never",
                     "--wait",
@@ -408,8 +447,10 @@ impl Op {
                     .map(|(name, value)| ((*name).to_owned(), value.clone())),
             );
         }
-        if let Self::Create { module, token, .. } | Self::Up { module, token, .. } = self {
-            env.push((module.token_env.to_owned(), token.expose().to_owned()));
+        if let Self::Create { module, token, .. } | Self::Up { module, token, .. } = self
+            && let (Some(var), Some(token)) = (module.token_env, token)
+        {
+            env.push((var.to_owned(), token.expose().to_owned()));
         }
         env
     }
@@ -635,7 +676,7 @@ pub fn clean_line(raw: &str) -> String {
 #[cfg(test)]
 mod tests {
     use super::*;
-    use crate::manifest::MANIFEST;
+    use crate::manifest::{ASSISTANT_MODEL, LANGUAGE_MODEL, MANIFEST, OLLAMA_IMAGE};
 
     fn ctx(vars: &[(&'static str, &str)]) -> Context {
         Context {
@@ -722,11 +763,11 @@ mod tests {
                 module: sourcebooks,
                 services: services.clone(),
                 gpu: true,
-                token: token()
+                token: Some(token())
             }),
             format!(
                 "{COMPOSE} --file /opt/loreforge/compose/modules/dnd-rag/compose.gpu.yml --profile rag \
-                 --progress plain up --no-start --no-build --pull never rag rag-ollama"
+                 --progress plain up --no-start --no-build --no-recreate --pull never rag rag-ollama"
             )
         );
         assert_eq!(
@@ -736,28 +777,34 @@ mod tests {
              --mount type=volume,src=loreforge_rag-models,dst=/models loreforge-rag:local \
              python -m scripts.fetch_models"
         );
-        let pull = Op::PullModel { component: ollama }.argv(&project(), &ctx);
+        let pull = Op::PullModel {
+            component: ollama,
+            model: LANGUAGE_MODEL,
+        }
+        .argv(&project(), &ctx);
         assert_eq!(
             pull[..9].join(" "),
             "run --rm --name loreforge-modman-ollama-model --label loreforge.module=ollama --mount \
              type=volume,src=loreforge_rag-ollama,dst=/root/.ollama --entrypoint"
         );
-        assert_eq!(pull[9..11], ["/bin/sh", "ollama/ollama:0.5.4"]);
+        assert_eq!(pull[9..11], ["/bin/sh", OLLAMA_IMAGE]);
         assert_eq!(pull[11], "-c");
         // The model is an argument of the script, never part of it.
         assert!(!pull[12].contains("qwen"));
-        assert_eq!(pull[13], "qwen2.5:14b-instruct-q4_K_M");
+        // The script lists first and pulls only what isn't there.
+        assert!(pull[12].contains("ollama list | awk") && pull[12].contains("exit 0"));
+        assert_eq!(pull[13], LANGUAGE_MODEL);
         assert_eq!(pull.len(), 14);
         assert_eq!(
             line(Op::Up {
                 module: sourcebooks,
                 services: services.clone(),
                 gpu: false,
-                token: token()
+                token: Some(token())
             }),
             format!(
-                "{COMPOSE} --profile rag --progress plain up --detach --no-build --pull never --wait \
-                 --wait-timeout 600 rag rag-ollama"
+                "{COMPOSE} --profile rag --progress plain up --detach --no-build --no-recreate --pull never \
+                 --wait --wait-timeout 600 rag rag-ollama"
             )
         );
         assert_eq!(
@@ -803,7 +850,7 @@ mod tests {
             module: sourcebooks,
             services: vec!["rag"],
             gpu: false,
-            token: token(),
+            token: Some(token()),
         };
         assert!(!up.argv(&project(), &ctx).join(" ").contains(token().expose()));
         assert_eq!(
@@ -822,6 +869,182 @@ mod tests {
         );
         assert!(Op::Info.env(&ctx).is_empty());
         assert!(Op::FetchModels { module: sourcebooks }.env(&ctx).is_empty());
+    }
+
+    #[test]
+    fn a_module_without_a_token_env_takes_no_token() {
+        let assistant = MANIFEST.module("assistant").expect("in the manifest");
+        let ctx = ctx(&[]);
+        let up = Op::Up {
+            module: assistant,
+            services: vec!["assistant", "rag-ollama"],
+            gpu: false,
+            token: Some(token()),
+        };
+        // Even a token that is passed never reaches the environment of a module without one.
+        assert!(up.env(&ctx).is_empty());
+        let create = Op::Create {
+            module: assistant,
+            services: vec!["assistant", "rag-ollama"],
+            gpu: false,
+            token: None,
+        };
+        assert!(create.env(&ctx).is_empty());
+        let line = create.argv(&project(), &ctx).join(" ");
+        assert_eq!(
+            line,
+            format!(
+                "{COMPOSE} --profile assistant --progress plain up --no-start --no-build --no-recreate \
+                 --pull never assistant rag-ollama"
+            )
+        );
+    }
+
+    /// An existing model server is never recreated (its GPU settings would be lost), and no
+    /// command stops compose from starting what a service needs.
+    #[test]
+    fn up_and_create_never_recreate_and_never_skip_dependencies() {
+        let ctx = ctx(&[]);
+        for module in MANIFEST.modules {
+            for op in [
+                Op::Create {
+                    module,
+                    services: vec![],
+                    gpu: true,
+                    token: Some(token()),
+                },
+                Op::Up {
+                    module,
+                    services: vec![],
+                    gpu: true,
+                    token: Some(token()),
+                },
+            ] {
+                let argv = op.argv(&project(), &ctx);
+                assert!(argv.contains(&"--no-recreate".to_owned()), "{}", op.kind());
+                assert!(!argv.contains(&"--no-deps".to_owned()), "{}", op.kind());
+                assert!(!argv.contains(&"--force-recreate".to_owned()), "{}", op.kind());
+            }
+        }
+    }
+
+    #[test]
+    fn docker_op_argv_have_no_request_text() {
+        // The only text that varies is a container name taken from `compose ps`, and it is the
+        // last word; the template is a constant.
+        let ctx = ctx(&[]);
+        let argv = Op::Inspect {
+            container: "wiki-rag-ollama-1".into(),
+        }
+        .argv(&project(), &ctx);
+        assert_eq!(
+            argv,
+            [
+                "container",
+                "inspect",
+                "--format",
+                INSPECT_FORMAT,
+                "wiki-rag-ollama-1"
+            ]
+        );
+        assert!(
+            INSPECT_FORMAT.contains(".Config.Image") && INSPECT_FORMAT.contains(".NetworkSettings.Networks")
+        );
+        assert!(
+            Op::Inspect {
+                container: String::new()
+            }
+            .captures()
+        );
+        assert!(
+            Op::Inspect {
+                container: String::new()
+            }
+            .env(&ctx)
+            .is_empty()
+        );
+        assert_eq!(
+            Op::Inspect {
+                container: String::new()
+            }
+            .kind(),
+            "inspect"
+        );
+    }
+
+    #[test]
+    fn the_assistant_pulls_its_own_model_into_the_shared_volume() {
+        let ollama = MANIFEST.component("ollama").expect("in the manifest");
+        let argv = Op::PullModel {
+            component: ollama,
+            model: ASSISTANT_MODEL,
+        }
+        .argv(&project(), &ctx(&[]));
+        assert_eq!(argv.last().map(String::as_str), Some(ASSISTANT_MODEL));
+        assert!(argv.contains(&"type=volume,src=loreforge_rag-ollama,dst=/root/.ollama".to_owned()));
+    }
+
+    /// The helper's script against a stand-in `ollama`: a model that is listed isn't pulled, so
+    /// a host with the model needs no registry; one that is missing is pulled.
+    #[cfg(unix)]
+    #[test]
+    fn pull_is_skipped_when_the_model_is_present_and_the_registry_is_down() {
+        let ollama = MANIFEST.component("ollama").expect("in the manifest");
+        let argv = Op::PullModel {
+            component: ollama,
+            model: ASSISTANT_MODEL,
+        }
+        .argv(&project(), &ctx(&[]));
+        let script = &argv[argv.len() - 2];
+        let run = |listed: &str| {
+            let dir = tempfile::tempdir().expect("temp dir");
+            let bin = dir.path().join("ollama");
+            // `pull` fails like a registry that can't be reached, and leaves a mark.
+            std::fs::write(
+                &bin,
+                format!(
+                    "#!/bin/sh\ncase \"$1\" in\n serve) exec sleep 30;;\n \
+                     list) printf 'NAME ID SIZE MODIFIED\\n{listed}\\n';;\n \
+                     pull) touch '{}/pulled'; echo 'registry unreachable' >&2; exit 1;;\nesac\n",
+                    dir.path().display()
+                ),
+            )
+            .expect("a stand-in");
+            {
+                use std::os::unix::fs::PermissionsExt;
+                std::fs::set_permissions(&bin, std::fs::Permissions::from_mode(0o755)).expect("mode");
+            }
+            let status = std::process::Command::new("/bin/sh")
+                .args(["-c", script, ASSISTANT_MODEL])
+                .env_clear()
+                .env("PATH", format!("{}:/usr/bin:/bin", dir.path().display()))
+                .status()
+                .expect("runs");
+            (status.code(), dir.path().join("pulled").exists())
+        };
+        assert_eq!(run(&format!("{ASSISTANT_MODEL} abc 9GB now")), (Some(0), false));
+        // Another model, or the same name as a prefix, is not the model.
+        assert_eq!(run("other:1b abc 1GB now"), (Some(1), true));
+        assert_eq!(run(&format!("{ASSISTANT_MODEL}-x abc 9GB now")), (Some(1), true));
+    }
+
+    #[test]
+    fn upgrade_command_names_services_and_never_a_bare_up() {
+        assert!(UPGRADE_COMMAND.contains("--no-deps"));
+        assert!(UPGRADE_COMMAND.ends_with("module-manager rag-ollama loreforge"));
+        // `up -d` is never the end of the line, and `rag` isn't named.
+        assert!(!UPGRADE_COMMAND.ends_with("up -d"));
+        let services = UPGRADE_COMMAND
+            .split("--no-deps")
+            .nth(1)
+            .expect("services follow");
+        assert!(!services.split_whitespace().any(|word| word == "rag"));
+        assert!(UPGRADE_COMMAND.find("--no-deps") > UPGRADE_COMMAND.find("up -d"));
+    }
+
+    #[test]
+    fn the_network_has_the_projects_name() {
+        assert_eq!(project().network("ollama-gateway"), "loreforge_ollama-gateway");
     }
 
     #[test]

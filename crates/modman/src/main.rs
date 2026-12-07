@@ -2,7 +2,8 @@
 //!
 //! In the container, `docker compose exec module-manager loreforge-modman <command>`:
 //! `status`, `preflight sourcebooks`, `install sourcebooks`, `uninstall sourcebooks
-//! [--delete-library] [--delete-models]`.
+//! [--delete-library] [--delete-models]`; the modules are `sourcebooks` and `assistant` (the
+//! Assistant's model server, shared with Sourcebooks, ADR-155).
 
 use std::net::SocketAddr;
 use std::path::PathBuf;
@@ -38,8 +39,8 @@ enum Command {
     Status { module: Option<String> },
     /// Print what installing a module needs: Docker, a GPU, free space.
     Preflight { module: String },
-    /// Install a module and follow its progress. The token comes from RAG_TOKEN here unless
-    /// --token-stdin is given.
+    /// Install a module (sourcebooks, assistant) and follow its progress. A module with a token
+    /// takes it from RAG_TOKEN here unless --token-stdin is given; the assistant has none.
     Install {
         module: String,
         /// Read the module's token from standard input.
@@ -49,7 +50,8 @@ enum Command {
         #[arg(long)]
         no_wait: bool,
     },
-    /// Uninstall a module. The library and the models stay unless asked for.
+    /// Uninstall a module. The library and the models stay unless asked for, and so does the
+    /// model server while another module still uses it.
     Uninstall {
         module: String,
         /// Also delete the PDFs and the index.

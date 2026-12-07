@@ -73,17 +73,20 @@ pub fn offered(capability: ChatCapability, user_id: Uuid, role: Role) -> Vec<&'s
 
 /// The tools offered now: [`offered`] plus, in the DM's own view while Sourcebooks is usable, its
 /// three read tools (ADR-154). Read-only chats (players, a DM viewing as one) never get them.
+/// `withhold_modules` leaves them out whatever the capability: the cloud model is not sent
+/// rulebook text unless a DM allowed it (ADR-155).
 #[cfg_attr(not(feature = "rag"), allow(unused_variables))]
 pub async fn offered_now(
     state: &AppState,
     capability: ChatCapability,
     user_id: Uuid,
     role: Role,
+    withhold_modules: bool,
 ) -> Vec<&'static ToolDef> {
     #[cfg_attr(not(feature = "rag"), allow(unused_mut))]
     let mut tools = offered(capability, user_id, role);
     #[cfg(feature = "rag")]
-    if capability == ChatCapability::Writes {
+    if capability == ChatCapability::Writes && !withhold_modules {
         tools.extend(agent::tools_offered_module(state, &publish_actor(user_id, [0; 32])).await);
     }
     tools

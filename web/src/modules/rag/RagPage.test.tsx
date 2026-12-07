@@ -197,6 +197,19 @@ describe('the Sourcebooks page', () => {
       expect(screen.getByRole('tab', { name: 'Look up' })).toHaveAttribute('aria-selected', 'true')
     })
 
+    it('keeps the Ask tab when the Assistant is available but kept from the books (the cloud model)', async () => {
+      chatStatus.mockResolvedValue({ available: true, cloud: true, rulebooksWithheld: true })
+      renderWithClient(<RagPage />)
+      expect(await tabNames()).toEqual(['Ask', 'Look up', 'Library'])
+      expect(screen.queryByRole('link', { name: 'Open the Assistant' })).not.toBeInTheDocument()
+    })
+
+    it('hides the Ask tab with the cloud model on once rulebook text may be sent', async () => {
+      chatStatus.mockResolvedValue({ available: true, cloud: true, rulebooksWithheld: false })
+      renderWithClient(<RagPage />)
+      expect(await tabNames()).toEqual(['Look up', 'Library'])
+    })
+
     it('keeps the Ask tab when the Assistant is not available', async () => {
       renderWithClient(<RagPage />)
       expect(await tabNames()).toEqual(['Ask', 'Look up', 'Library'])

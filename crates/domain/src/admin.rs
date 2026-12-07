@@ -47,6 +47,8 @@ pub struct InstanceView {
     pub trusted_proxies: usize,
     /// `UPDATE_CHECK`: whether and when the server asks GitHub for a newer release (ADR-139).
     pub update_check: UpdateCheckMode,
+    /// Which model answers the Assistant now: this server's, the Claude API (ADR-155), or none.
+    pub assistant_provider: crate::assistant::AssistantProvider,
     pub storage: StorageView,
     pub counts: InstanceCounts,
 }
