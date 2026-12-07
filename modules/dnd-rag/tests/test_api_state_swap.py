@@ -218,3 +218,26 @@ def test_until_the_index_is_loaded_only_what_needs_it_is_503(tmp_path):
                            ).status_code == 204
         gate.set()
 
+
+
+def test_a_load_that_fails_late_is_logged_inside_its_own_test(tmp_path, caplog):
+    import logging
+
+    from src.api.app import create_app
+    from tests._api import api_config
+
+    gate = threading.Event()
+
+    def late():
+        gate.wait(10)
+        time.sleep(0.05)               # still in the factory when the server shuts down
+        raise RuntimeError("no index")
+
+    app = create_app(api_config(tmp_path), snapshot_factory=late, job_runner=lambda job: {},
+                     llm_probe=lambda: False)
+    with caplog.at_level(logging.ERROR, logger="src.api.state"), serve(app, wait=False):
+        gate.set()
+    # the record is here already, not in whichever test runs next
+    assert [r.getMessage() for r in caplog.records if r.name == "src.api.state"] == [
+        "loading the index failed; retrying in 30s"]
+    assert not [t for t in threading.enumerate() if t.name == "rag-index-loader"]
