@@ -164,7 +164,10 @@ def _best_window(text: str, query: str, width: int) -> str:
     text = re.sub(r"\s+", " ", text).strip()
     if len(text) <= width:
         return text
-    qs = {topic.stem(w) for w in topic.query_words(query)}
+    # in the question's order, not a set: a text word that matches several question words
+    # ('grappled' for 'grapple' and 'grappling') counts for the one asked first, so the
+    # excerpt is the same in every run of the service
+    qs = list(dict.fromkeys(topic.stem(w) for w in topic.query_words(query)))
     starts = [0] + [m.end() for m in re.finditer(r"[.!?]\s+", text)]
     asked: dict[str, str | None] = {}                # word -> the question word it matches
 
