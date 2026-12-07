@@ -222,7 +222,7 @@ pub(super) async fn call(
                 None => (ids::session_id(actor.user_id, Uuid::now_v7()), true),
             };
             // MCP only: one in flight and six a minute per token. Held until the call ends.
-            let _slot = match actor.channel {
+            let slot = match actor.channel {
                 Channel::Token => Some(ASK_LIMITER.try_start(actor.token_id, Instant::now())?),
                 Channel::Assistant { .. } => None,
             };
@@ -231,6 +231,8 @@ pub(super) async fn call(
             // One detached task does the call and the forget, so a dropped handler future (a client
             // that hung up) cannot skip the forget.
             let task = tokio::spawn(async move {
+                // The limiter's slot lives as long as the gateway call, even if the caller hung up.
+                let _slot = slot;
                 let result = gateway.chat(&session, &message).await;
                 if one_shot {
                     forget_with_retry(&gateway, &session).await;
