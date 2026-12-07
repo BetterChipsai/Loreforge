@@ -1257,7 +1257,7 @@ fn compose_checks() -> Result {
             "rag-models",
             "rag-ollama",
             "rag-internal",
-            "modman",
+            "loreforge-modman",
             "docker.sock",
         ] {
             if base.contains(module_only) {
@@ -1349,6 +1349,24 @@ fn compose_checks() -> Result {
                     service["environment"]["UPDATE_CHECK"]
                 ));
             }
+            // The way to the module manager (ADR-153): its token read-only, its internal network.
+            if !volumes.iter().any(|volume| {
+                volume["source"] == "modman-auth"
+                    && volume["target"] == "/run/modman"
+                    && volume["read_only"] == true
+            }) {
+                return fail("modman-auth isn't mounted read-only at /run/modman".to_owned());
+            }
+            if service["networks"].get("modman").is_none() || config["networks"]["modman"]["internal"] != true
+            {
+                return fail("it isn't on the internal network modman".to_owned());
+            }
+            if service["environment"]["MODMAN_URL"] != "http://module-manager:8090" {
+                return fail(format!(
+                    "MODMAN_URL is {}, not http://module-manager:8090",
+                    service["environment"]["MODMAN_URL"]
+                ));
+            }
         }
 
         let rag_services = compose(files, &[], &["--profile", "rag", "config", "--services"])?;
@@ -1414,7 +1432,8 @@ fn compose_checks() -> Result {
     println!(
         "Compose: Loreforge runs {IMAGE} (or a local build with docker-compose.build.yml) and restarts \
          by itself; the base runs only loreforge; Sourcebooks publishes no port and has no route out; \
-         only the module manager has the Docker socket, locked down and on an internal network."
+         only the module manager has the Docker socket, locked down and on an internal network that \
+         Loreforge joins with its token read-only."
     );
     Ok(())
 }

@@ -30,13 +30,22 @@ Update: in-app
   the Assistant instead of its Ask tab while the Assistant is set up. After the Assistant reads
   rulebook text it makes no wiki change for the rest of that answer. The README's Sourcebooks and
   assistant sections have the details.
+- Install Sourcebooks with one click. With `LOREFORGE_FEATURES=rag` and the module manager running
+  (`docker compose --profile modules up -d --build`), a DM chooses **Install Sourcebooks** under
+  Game master → Modules: it checks the free space and the GPU, then builds the service, downloads its
+  models and starts it, showing each step, and switches the module on when it is done. A failed step
+  says why, with what Docker printed. **Uninstall** removes it again and deletes your books or the
+  models only if you tick them. Loreforge makes the service's token itself, so `RAG_URL` and
+  `RAG_TOKEN` are no longer needed; a setup made by hand keeps working and is taken over as it is.
+  After updating, run `docker compose up -d` once so Loreforge joins the manager's network
+  (ADR-153).
 - A module manager installs and removes Sourcebooks for you (ADR-152). Start it with
-  `docker compose --profile modules up -d --build`, then run
-  `docker compose exec module-manager loreforge-modman install sourcebooks`: it builds the service,
-  downloads its models and starts it, with progress, and `uninstall sourcebooks` removes it again,
-  keeping your library unless you ask. An existing install is taken over as it is. It is the only
-  container with the Docker socket and runs only its own fixed commands. Buttons in Game master →
-  Modules come next. The README's Sourcebooks section has the details.
+  `docker compose --profile modules up -d --build`; besides the buttons above, it runs from a
+  terminal too: `docker compose exec module-manager loreforge-modman install sourcebooks` builds the
+  service, downloads its models and starts it, with progress, and `uninstall sourcebooks` removes it
+  again, keeping your library unless you ask. An existing install is taken over as it is. It is the
+  only container with the Docker socket and runs only its own fixed commands. The README's
+  Sourcebooks section has the details.
 - claude.ai and the Claude mobile apps can connect to Loreforge as a custom connector. Loreforge now
   signs people in for `/mcp` itself (OAuth 2.1): add `https://<your host>/mcp` as a connector, sign in,
   and approve on a Loreforge screen that names the app and where it returns to. Players grant read
@@ -60,6 +69,8 @@ Update: in-app
   not in the JSON export, and a DM's are deleted when they are demoted. It needs an Ollama server
   (0.8.0 or later): set `OLLAMA_URL` (and `ASSISTANT_MODEL`, default `qwen2.5:14b-instruct-q4_K_M`);
   without it the Assistant is hidden. Questions queue for one GPU, one answer at a time per person.
+  It helps only with the campaign and its game, and turns down homework, math problems, puzzles,
+  code and general questions; players don't get the game's own riddles solved for them.
   The README's "AI assistant" has the steps. An install that updated from the app needs the new
   `docker-compose.yml` (or the variables in an override file) before `OLLAMA_URL` reaches the container.
 - DM agents with the publish scope can show or hide content: `set_audience` changes who can see a

@@ -6,6 +6,7 @@ pub mod client;
 pub mod config;
 pub mod ids;
 pub mod input;
+pub mod installer;
 pub mod module;
 pub mod reply;
 pub mod routes;

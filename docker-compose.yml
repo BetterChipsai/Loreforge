@@ -17,8 +17,13 @@
 #   TRUSTED_PROXIES=172.28.0.10            # trust X-Forwarded-For only from the Caddy container
 #   LOREFORGE_PORT=127.0.0.1:8080          # keep the plain-http port off the network
 #
-# Optional Sourcebooks module (DM-only D&D library assistant, ADR-133; see the README). In .env:
-#   LOREFORGE_FEATURES=rag                 # the Loreforge image with the module (the -rag tags)
+# Optional Sourcebooks module (DM-only D&D library assistant, ADR-133; see the README). With one
+# click (ADR-153): set LOREFORGE_FEATURES=rag in .env (the Loreforge image with the module, the
+# -rag tags) and run from a checkout of the release you run:
+#   docker compose --profile modules up -d --build
+# then install it under Admin -> Modules. The module manager builds and starts the service below
+# for you; Loreforge makes its token. Or set it up by hand instead, in .env:
+#   LOREFORGE_FEATURES=rag
 #   RAG_URL=http://rag:8000
 #   RAG_TOKEN=<64 random hex characters>   # the same secret for Loreforge and the service
 #   LOREFORGE_TAG=X.Y.Z                    # the release you check out below, not `latest`
@@ -56,6 +61,9 @@ services:
       RAG_TOKEN: ${RAG_TOKEN:-}
       RAG_MAX_UPLOAD_MB: ${RAG_MAX_UPLOAD_MB:-1536}
       RAG_CHAT_TIMEOUT_SECS: ${RAG_CHAT_TIMEOUT_SECS:-330}
+      # The module manager, which installs Sourcebooks (ADR-153). Read only by an image with
+      # Sourcebooks, and used only while the modules profile runs.
+      MODMAN_URL: ${MODMAN_URL:-http://module-manager:8090}
       # The built-in AI assistant (ADR-149): off while OLLAMA_URL is empty. Needs an Ollama 0.8.0 or later
       # that this container can reach; see the README's "AI assistant".
       OLLAMA_URL: ${OLLAMA_URL:-}
@@ -66,10 +74,15 @@ services:
       ASSISTANT_NUM_CTX: ${ASSISTANT_NUM_CTX:-}
     volumes:
       - loreforge-data:/data
+      # The module manager's token, which it makes on its first start (empty until then).
+      - modman-auth:/run/modman:ro
     networks:
       - default
-      # Empty unless the rag profile runs: the only way to the Sourcebooks service.
+      # Empty unless the rag profile runs (or the module manager installed Sourcebooks): the only
+      # way to the Sourcebooks service.
       - rag-gateway
+      # Empty unless the modules profile runs: the only way to the module manager.
+      - modman
 
   caddy:
     profiles: ["tls"]
@@ -184,7 +197,7 @@ networks:
     internal: true
   rag-internal:
     internal: true
-  # The module manager's only network; Loreforge joins it once it talks to the manager.
+  # The module manager's only network, which Loreforge joins to talk to it.
   modman:
     internal: true
 

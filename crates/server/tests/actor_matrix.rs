@@ -144,6 +144,9 @@ const VIEW_AS_WRITES: &[&str] = &[
 const RAG_OPERATIONS: &[(&str, Access)] = &[
     ("getRagModule", Access::Dm),
     ("setRagModule", Access::Dm),
+    ("getRagInstallCheck", Access::Dm),
+    ("installRagModule", Access::Dm),
+    ("uninstallRagModule", Access::Dm),
     ("getRagStatus", Access::Dm),
     ("lookupRag", Access::Dm),
     ("getRagEntity", Access::Dm),

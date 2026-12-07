@@ -48,6 +48,7 @@ macro_rules! rag_views {
 
 rag_views!(
     RagModuleView,
+    RagPreflightView,
     RagStatusView,
     RagLookupView,
     RagEntityView,
@@ -61,18 +62,237 @@ pub fn project_rag<T: RagView>(_grant: &RagGrant, view: T) -> Projected<T> {
     Projected::new(view)
 }
 
-// ---- the module switch ---------------------------------------------------------------------------
+// ---- the module switch and its install ---------------------------------------------------------
 
-/// Whether Sourcebooks is switched on (Admin → Modules, ADR-147). While it is off, every
-/// `/api/v1/rag` route answers 404, as in a build without the module.
-#[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize)]
+/// Whether Sourcebooks is switched on (Admin → Modules, ADR-147), and what the module manager shows
+/// of its install where this server has one (ADR-153). While it is off, every `/api/v1/rag` route
+/// answers 404, as in a build without the module.
+#[derive(Debug, Clone, PartialEq, Eq, Serialize)]
 #[cfg_attr(feature = "openapi", derive(utoipa::ToSchema))]
 #[serde(rename_all = "camelCase")]
 pub struct RagModuleView {
     /// Whether the module is on.
     pub enabled: bool,
-    /// Whether `RAG_URL` and `RAG_TOKEN` are set. The module can only be switched on when they are.
+    /// Whether `RAG_URL` and `RAG_TOKEN` are set by hand. Then the module can always be switched
+    /// on; otherwise only once the module manager has installed it.
     pub configured: bool,
+    /// The module manager, where this server has one (`MODMAN_URL`).
+    #[serde(skip_serializing_if = "Option::is_none")]
+    pub installer: Option<RagInstallerView>,
+}
+
+/// What the module manager shows of the Sourcebooks install.
+#[derive(Debug, Clone, PartialEq, Eq, Serialize)]
+#[cfg_attr(feature = "openapi", derive(utoipa::ToSchema))]
+#[serde(rename_all = "camelCase")]
+pub struct RagInstallerView {
+    /// Whether the manager answered. When it didn't, nothing below is known.
+    pub reachable: bool,
+    #[serde(skip_serializing_if = "Option::is_none")]
+    pub state: Option<RagInstallState>,
+    /// The books and their index.
+    #[serde(skip_serializing_if = "Option::is_none")]
+    pub library: Option<RagStoredView>,
+    /// The downloaded models, the language model included.
+    #[serde(skip_serializing_if = "Option::is_none")]
+    pub models: Option<RagStoredView>,
+    /// The install or uninstall running now, or the last one since the manager started.
+    #[serde(skip_serializing_if = "Option::is_none")]
+    pub job: Option<RagInstallJobView>,
+}
+
+impl RagInstallerView {
+    /// The manager didn't answer.
+    pub fn unreachable() -> Self {
+        Self {
+            reachable: false,
+            state: None,
+            library: None,
+            models: None,
+            job: None,
+        }
+    }
+}
+
+/// The install as Docker shows it.
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize)]
+#[cfg_attr(feature = "openapi", derive(utoipa::ToSchema))]
+#[serde(rename_all = "camelCase")]
+pub enum RagInstallState {
+    NotInstalled,
+    Installing,
+    Uninstalling,
+    /// Running, while its health check hasn't passed yet.
+    Starting,
+    Installed,
+    /// Some of its containers are missing, stopped or unhealthy.
+    Failed,
+}
+
+/// Data the module keeps on the server.
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize)]
+#[cfg_attr(feature = "openapi", derive(utoipa::ToSchema))]
+#[serde(rename_all = "camelCase")]
+pub struct RagStoredView {
+    /// Whether it is there.
+    pub present: bool,
+    /// Whether it is a folder on the host (`RAG_PDF_DIR`, `RAG_MODELS_DIR`), which an uninstall
+    /// never deletes.
+    pub host_folder: bool,
+}
+
+/// An install or uninstall, with its steps.
+#[derive(Debug, Clone, PartialEq, Eq, Serialize)]
+#[cfg_attr(feature = "openapi", derive(utoipa::ToSchema))]
+#[serde(rename_all = "camelCase")]
+pub struct RagInstallJobView {
+    pub action: RagInstallAction,
+    pub state: RagInstallJobState,
+    pub steps: Vec<RagInstallStepView>,
+    #[serde(with = "time::serde::rfc3339")]
+    pub started_at: OffsetDateTime,
+    #[serde(
+        skip_serializing_if = "Option::is_none",
+        with = "time::serde::rfc3339::option"
+    )]
+    pub finished_at: Option<OffsetDateTime>,
+    #[serde(skip_serializing_if = "Option::is_none")]
+    pub error: Option<RagInstallErrorView>,
+}
+
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize)]
+#[cfg_attr(feature = "openapi", derive(utoipa::ToSchema))]
+#[serde(rename_all = "camelCase")]
+pub enum RagInstallAction {
+    Install,
+    Uninstall,
+}
+
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize)]
+#[cfg_attr(feature = "openapi", derive(utoipa::ToSchema))]
+#[serde(rename_all = "camelCase")]
+pub enum RagInstallJobState {
+    Running,
+    Succeeded,
+    Failed,
+}
+
+#[derive(Debug, Clone, PartialEq, Eq, Serialize)]
+#[cfg_attr(feature = "openapi", derive(utoipa::ToSchema))]
+#[serde(rename_all = "camelCase")]
+pub struct RagInstallStepView {
+    pub name: RagInstallStep,
+    pub state: RagInstallStepState,
+    /// How far a download or build is, where Docker says.
+    #[serde(skip_serializing_if = "Option::is_none")]
+    pub percent: Option<u8>,
+    /// Why it was skipped, or what it left in place.
+    #[serde(skip_serializing_if = "Option::is_none")]
+    pub note: Option<RagInstallNote>,
+}
+
+/// The steps of an install (`check` … `start`) and of an uninstall (`stop` … `images`).
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize)]
+#[cfg_attr(feature = "openapi", derive(utoipa::ToSchema))]
+#[serde(rename_all = "camelCase")]
+pub enum RagInstallStep {
+    Check,
+    Build,
+    Pull,
+    Create,
+    Models,
+    LanguageModel,
+    Start,
+    Stop,
+    Library,
+    Images,
+    /// A step this version doesn't know.
+    Other,
+}
+
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize)]
+#[cfg_attr(feature = "openapi", derive(utoipa::ToSchema))]
+#[serde(rename_all = "camelCase")]
+pub enum RagInstallStepState {
+    Pending,
+    Running,
+    Done,
+    Skipped,
+    Failed,
+}
+
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize)]
+#[cfg_attr(feature = "openapi", derive(utoipa::ToSchema))]
+#[serde(rename_all = "camelCase")]
+pub enum RagInstallNote {
+    /// Nothing to do.
+    NotNeeded,
+    /// Kept, as asked.
+    Kept,
+    /// Kept, because another module still uses it.
+    Shared,
+    /// The image stays: other containers use it.
+    ImageKept,
+    /// A folder on the host, which is never deleted.
+    HostFolderKept,
+    Other,
+}
+
+/// Why an install or uninstall failed, with the last lines Docker printed.
+#[derive(Debug, Clone, PartialEq, Eq, Serialize)]
+#[cfg_attr(feature = "openapi", derive(utoipa::ToSchema))]
+#[serde(rename_all = "camelCase")]
+pub struct RagInstallErrorView {
+    pub code: RagInstallError,
+    pub step: RagInstallStep,
+    pub detail: Vec<String>,
+}
+
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize)]
+#[cfg_attr(feature = "openapi", derive(utoipa::ToSchema))]
+#[serde(rename_all = "camelCase")]
+pub enum RagInstallError {
+    BuildFailed,
+    PullFailed,
+    ModelsFailed,
+    LanguageModelFailed,
+    StartFailed,
+    RemoveFailed,
+    InsufficientDisk,
+    DockerUnavailable,
+    /// The manager can't tell its Compose project (`MODMAN_PROJECT`).
+    ProjectUnknown,
+    Other,
+}
+
+/// What an install needs, checked before it starts.
+#[derive(Debug, Clone, PartialEq, Eq, Serialize)]
+#[cfg_attr(feature = "openapi", derive(utoipa::ToSchema))]
+#[serde(rename_all = "camelCase")]
+pub struct RagPreflightView {
+    #[serde(skip_serializing_if = "Option::is_none")]
+    pub docker_version: Option<String>,
+    /// Whether the module's containers get the NVIDIA GPU.
+    pub gpu: bool,
+    /// Free space where Docker keeps images and volumes, where it can be told.
+    #[serde(skip_serializing_if = "Option::is_none")]
+    pub free_bytes: Option<u64>,
+    /// About how much the install downloads and builds.
+    pub needed_bytes: u64,
+    /// Whether that fits; also true when the free space can't be told.
+    pub enough_space: bool,
+    /// What the install would take over as it is instead of fetching again.
+    pub existing: RagExistingView,
+}
+
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize)]
+#[cfg_attr(feature = "openapi", derive(utoipa::ToSchema))]
+#[serde(rename_all = "camelCase")]
+pub struct RagExistingView {
+    pub containers: bool,
+    pub image: bool,
+    pub library: bool,
+    pub models: bool,
 }
 
 // ---- status -------------------------------------------------------------------------------------
