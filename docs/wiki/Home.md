@@ -28,4 +28,4 @@ The server decides what each person may see before anything leaves it. A player'
 ## Coming soon
 
 These are being built and aren't in a release yet:
-- DM suggestions: highlight text, and get a skill and DC for a check, then what the player learns after the roll.
+- [DM suggestions](DM-suggestions.md): highlight text, and get a skill and DC for a check, then what the player learns after the roll.

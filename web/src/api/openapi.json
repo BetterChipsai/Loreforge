@@ -1415,6 +1415,180 @@
         ]
       }
     },
+    "/api/v1/admin/modules/dm-suggestions": {
+      "get": {
+        "tags": [
+          "suggestions"
+        ],
+        "summary": "Whether DM suggestions are switched on, and whether a language model is set up (DM only).",
+        "operationId": "getSuggestionsModule",
+        "parameters": [
+          {
+            "name": "X-View-As",
+            "in": "header",
+            "description": "DMs only: the id of an active player to view the wiki as. Requests become read-only, except for the DM's own assistant chat (conversations, messages, stop and delete).",
+            "required": false,
+            "schema": {
+              "type": "string",
+              "format": "uuid"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "description": "The switch.",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/SuggestionsModuleView"
+                }
+              }
+            }
+          },
+          "400": {
+            "description": "`X-View-As` was sent by someone who isn't a DM, or doesn't name an active player.",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorEnvelope"
+                }
+              }
+            }
+          },
+          "401": {
+            "description": "Not signed in.",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorEnvelope"
+                }
+              }
+            }
+          },
+          "403": {
+            "description": "Only DMs use suggestions.",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorEnvelope"
+                }
+              }
+            }
+          }
+        },
+        "security": [
+          {
+            "session": []
+          }
+        ]
+      },
+      "put": {
+        "tags": [
+          "suggestions"
+        ],
+        "summary": "Switches DM suggestions on or off (DM only).",
+        "operationId": "setSuggestionsModule",
+        "parameters": [
+          {
+            "name": "X-View-As",
+            "in": "header",
+            "description": "DMs only: the id of an active player to view the wiki as. Requests become read-only, except for the DM's own assistant chat (conversations, messages, stop and delete).",
+            "required": false,
+            "schema": {
+              "type": "string",
+              "format": "uuid"
+            }
+          }
+        ],
+        "requestBody": {
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/SetSuggestionsModuleRequest"
+              }
+            }
+          },
+          "required": true
+        },
+        "responses": {
+          "200": {
+            "description": "The switch.",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/SuggestionsModuleView"
+                }
+              }
+            }
+          },
+          "400": {
+            "description": "The request body is not valid JSON. Also: `X-View-As` was sent by someone who isn't a DM, or doesn't name an active player.",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorEnvelope"
+                }
+              }
+            }
+          },
+          "401": {
+            "description": "Not signed in.",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorEnvelope"
+                }
+              }
+            }
+          },
+          "403": {
+            "description": "Only DMs use suggestions. Also: The request did not come from this site (its Origin doesn't match PUBLIC_URL), or a DM viewing as a player tried to change something (view-as is read-only).",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorEnvelope"
+                }
+              }
+            }
+          },
+          "413": {
+            "description": "The request body is too large.",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorEnvelope"
+                }
+              }
+            }
+          },
+          "415": {
+            "description": "The request body is not JSON.",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorEnvelope"
+                }
+              }
+            }
+          },
+          "422": {
+            "description": "A field is missing, has the wrong type, or is invalid.",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorEnvelope"
+                }
+              }
+            }
+          }
+        },
+        "security": [
+          {
+            "session": []
+          }
+        ]
+      }
+    },
     "/api/v1/admin/updates": {
       "get": {
         "tags": [
@@ -8342,6 +8516,450 @@
         ]
       }
     },
+    "/api/v1/suggestions/checks": {
+      "post": {
+        "tags": [
+          "suggestions"
+        ],
+        "summary": "Suggests the checks that fit a player's attempt to learn a passage, each with DC steps (DM only).",
+        "operationId": "suggestChecks",
+        "parameters": [
+          {
+            "name": "X-View-As",
+            "in": "header",
+            "description": "DMs only: the id of an active player to view the wiki as. Requests become read-only, except for the DM's own assistant chat (conversations, messages, stop and delete).",
+            "required": false,
+            "schema": {
+              "type": "string",
+              "format": "uuid"
+            }
+          }
+        ],
+        "requestBody": {
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/SuggestChecksRequest"
+              }
+            }
+          },
+          "required": true
+        },
+        "responses": {
+          "200": {
+            "description": "The checks, best first.",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/CheckSuggestionsView"
+                }
+              }
+            }
+          },
+          "400": {
+            "description": "The request body is not valid JSON. Also: `X-View-As` was sent by someone who isn't a DM, or doesn't name an active player.",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorEnvelope"
+                }
+              }
+            }
+          },
+          "401": {
+            "description": "Not signed in.",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorEnvelope"
+                }
+              }
+            }
+          },
+          "403": {
+            "description": "Only DMs use suggestions. Also: The request did not come from this site (its Origin doesn't match PUBLIC_URL), or a DM viewing as a player tried to change something (view-as is read-only).",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorEnvelope"
+                }
+              }
+            }
+          },
+          "404": {
+            "description": "No such page, or the module is off.",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorEnvelope"
+                }
+              }
+            }
+          },
+          "413": {
+            "description": "The request body is too large.",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorEnvelope"
+                }
+              }
+            }
+          },
+          "415": {
+            "description": "The request body is not JSON.",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorEnvelope"
+                }
+              }
+            }
+          },
+          "422": {
+            "description": "The passage, the approach or the player is invalid.",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorEnvelope"
+                }
+              }
+            }
+          },
+          "429": {
+            "description": "Too many requests, or the model is busy.",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorEnvelope"
+                }
+              }
+            }
+          },
+          "502": {
+            "description": "The model failed or gave nothing usable.",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorEnvelope"
+                }
+              }
+            }
+          },
+          "503": {
+            "description": "No language model is set up.",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorEnvelope"
+                }
+              }
+            }
+          },
+          "504": {
+            "description": "The model took too long.",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorEnvelope"
+                }
+              }
+            }
+          }
+        },
+        "security": [
+          {
+            "session": []
+          }
+        ]
+      }
+    },
+    "/api/v1/suggestions/knowledge": {
+      "post": {
+        "tags": [
+          "suggestions"
+        ],
+        "summary": "Suggests what a player learns from a roll, for the DM to edit and reveal (DM only).",
+        "operationId": "suggestKnowledge",
+        "parameters": [
+          {
+            "name": "X-View-As",
+            "in": "header",
+            "description": "DMs only: the id of an active player to view the wiki as. Requests become read-only, except for the DM's own assistant chat (conversations, messages, stop and delete).",
+            "required": false,
+            "schema": {
+              "type": "string",
+              "format": "uuid"
+            }
+          }
+        ],
+        "requestBody": {
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/SuggestKnowledgeRequest"
+              }
+            }
+          },
+          "required": true
+        },
+        "responses": {
+          "200": {
+            "description": "The suggested text.",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/KnowledgeSuggestionView"
+                }
+              }
+            }
+          },
+          "400": {
+            "description": "The request body is not valid JSON. Also: `X-View-As` was sent by someone who isn't a DM, or doesn't name an active player.",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorEnvelope"
+                }
+              }
+            }
+          },
+          "401": {
+            "description": "Not signed in.",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorEnvelope"
+                }
+              }
+            }
+          },
+          "403": {
+            "description": "Only DMs use suggestions. Also: The request did not come from this site (its Origin doesn't match PUBLIC_URL), or a DM viewing as a player tried to change something (view-as is read-only).",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorEnvelope"
+                }
+              }
+            }
+          },
+          "404": {
+            "description": "No such page, or the module is off.",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorEnvelope"
+                }
+              }
+            }
+          },
+          "413": {
+            "description": "The request body is too large.",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorEnvelope"
+                }
+              }
+            }
+          },
+          "415": {
+            "description": "The request body is not JSON.",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorEnvelope"
+                }
+              }
+            }
+          },
+          "422": {
+            "description": "The passage, the approach, the roll or the player is invalid.",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorEnvelope"
+                }
+              }
+            }
+          },
+          "429": {
+            "description": "Too many requests, or the model is busy.",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorEnvelope"
+                }
+              }
+            }
+          },
+          "502": {
+            "description": "The model failed or gave nothing usable.",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorEnvelope"
+                }
+              }
+            }
+          },
+          "503": {
+            "description": "No language model is set up.",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorEnvelope"
+                }
+              }
+            }
+          },
+          "504": {
+            "description": "The model took too long.",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorEnvelope"
+                }
+              }
+            }
+          }
+        },
+        "security": [
+          {
+            "session": []
+          }
+        ]
+      }
+    },
+    "/api/v1/suggestions/reveal": {
+      "post": {
+        "tags": [
+          "suggestions"
+        ],
+        "summary": "Reveals a text to one player: a secret block only they (and DMs) see, right after the passage it\ncame from. The player must already see the page (DM only).",
+        "operationId": "revealKnowledge",
+        "parameters": [
+          {
+            "name": "X-View-As",
+            "in": "header",
+            "description": "DMs only: the id of an active player to view the wiki as. Requests become read-only, except for the DM's own assistant chat (conversations, messages, stop and delete).",
+            "required": false,
+            "schema": {
+              "type": "string",
+              "format": "uuid"
+            }
+          }
+        ],
+        "requestBody": {
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/RevealKnowledgeRequest"
+              }
+            }
+          },
+          "required": true
+        },
+        "responses": {
+          "200": {
+            "description": "The page with the new block.",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/PageView"
+                }
+              }
+            }
+          },
+          "400": {
+            "description": "The request body is not valid JSON. Also: `X-View-As` was sent by someone who isn't a DM, or doesn't name an active player.",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorEnvelope"
+                }
+              }
+            }
+          },
+          "401": {
+            "description": "Not signed in.",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorEnvelope"
+                }
+              }
+            }
+          },
+          "403": {
+            "description": "Only DMs use suggestions. Also: The request did not come from this site (its Origin doesn't match PUBLIC_URL), or a DM viewing as a player tried to change something (view-as is read-only).",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorEnvelope"
+                }
+              }
+            }
+          },
+          "404": {
+            "description": "No such page, or the module is off.",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorEnvelope"
+                }
+              }
+            }
+          },
+          "409": {
+            "description": "The player can't see the page.",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorEnvelope"
+                }
+              }
+            }
+          },
+          "413": {
+            "description": "The request body is too large.",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorEnvelope"
+                }
+              }
+            }
+          },
+          "415": {
+            "description": "The request body is not JSON.",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorEnvelope"
+                }
+              }
+            }
+          },
+          "422": {
+            "description": "The text, the label or the player is invalid, or the page's text would grow too large.",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorEnvelope"
+                }
+              }
+            }
+          }
+        },
+        "security": [
+          {
+            "session": []
+          }
+        ]
+      }
+    },
     "/api/v1/tags": {
       "get": {
         "tags": [
@@ -11573,6 +12191,50 @@
           }
         }
       },
+      "CheckSuggestionsView": {
+        "type": "object",
+        "description": "Checks that fit the player's attempt, best first.",
+        "required": [
+          "checks",
+          "playerCanSeePage"
+        ],
+        "properties": {
+          "checks": {
+            "type": "array",
+            "items": {
+              "$ref": "#/components/schemas/CheckView"
+            }
+          },
+          "playerCanSeePage": {
+            "type": "boolean",
+            "description": "Whether the player can see the page. When not, a result can't be revealed there until the\nDM shares the page with them."
+          }
+        }
+      },
+      "CheckView": {
+        "type": "object",
+        "required": [
+          "skill",
+          "why",
+          "steps"
+        ],
+        "properties": {
+          "skill": {
+            "$ref": "#/components/schemas/Skill"
+          },
+          "why": {
+            "type": "string",
+            "description": "Why this check fits the approach, in one or two sentences."
+          },
+          "steps": {
+            "type": "array",
+            "items": {
+              "$ref": "#/components/schemas/DcStepView"
+            },
+            "description": "The DC steps, lowest first."
+          }
+        }
+      },
       "Choice": {
         "oneOf": [
           {
@@ -12454,6 +13116,24 @@
         },
         "additionalProperties": false
       },
+      "DcStepView": {
+        "type": "object",
+        "required": [
+          "dc",
+          "learns"
+        ],
+        "properties": {
+          "dc": {
+            "type": "integer",
+            "format": "int32",
+            "minimum": 0
+          },
+          "learns": {
+            "type": "string",
+            "description": "What the player learns on reaching this DC."
+          }
+        }
+      },
       "DerivedView": {
         "type": "object",
         "description": "Lists derived from what the viewer can see (SPEC §6: family, sessions, characters here…).\nFamily is read from `relations` directly.",
@@ -12658,7 +13338,15 @@
               "assistant_key_invalid",
               "assistant_model_invalid",
               "assistant_insecure_transport",
-              "chat_cloud_daily_limit"
+              "chat_cloud_daily_limit",
+              "suggestions_unavailable",
+              "suggestion_timeout",
+              "suggestion_failed",
+              "suggestion_page_hidden",
+              "invalid_selection",
+              "invalid_approach",
+              "invalid_roll",
+              "invalid_knowledge"
             ]
           },
           "message": {
@@ -13336,6 +14024,31 @@
           "expiresAt": {
             "type": "string",
             "format": "date-time"
+          }
+        }
+      },
+      "KnowledgeSuggestionView": {
+        "type": "object",
+        "description": "What the player learns from their roll, for the DM to edit and reveal.",
+        "required": [
+          "text",
+          "playerCanSeePage"
+        ],
+        "properties": {
+          "text": {
+            "type": "string",
+            "description": "The text as the player would read it."
+          },
+          "note": {
+            "type": [
+              "string",
+              "null"
+            ],
+            "description": "For the DM only: why the roll earns this much."
+          },
+          "playerCanSeePage": {
+            "type": "boolean",
+            "description": "Whether the player can see the page (see [`CheckSuggestionsView`])."
           }
         }
       },
@@ -15525,6 +16238,54 @@
         },
         "additionalProperties": false
       },
+      "RevealKnowledgeRequest": {
+        "type": "object",
+        "description": "The text to reveal, as the DM edited it.",
+        "required": [
+          "pageId",
+          "playerId",
+          "text"
+        ],
+        "properties": {
+          "pageId": {
+            "type": "string",
+            "format": "uuid"
+          },
+          "playerId": {
+            "type": "string",
+            "format": "uuid",
+            "description": "The one player who sees it."
+          },
+          "text": {
+            "type": "string",
+            "description": "The text, 1 to 4000 characters. A blank line starts a new paragraph."
+          },
+          "label": {
+            "type": [
+              "string",
+              "null"
+            ],
+            "description": "A caption only DMs see, at most 100 characters."
+          },
+          "selection": {
+            "type": [
+              "string",
+              "null"
+            ],
+            "description": "The highlighted passage: the block goes right after the block it ends in, or at the end of\nthe page's text when it isn't found there."
+          },
+          "blockIndex": {
+            "type": [
+              "integer",
+              "null"
+            ],
+            "format": "int32",
+            "description": "The index of the top-level block the passage ends in, as the client saw it; used only when\nthat block holds the passage.",
+            "minimum": 0
+          }
+        },
+        "additionalProperties": false
+      },
       "RevisionDetailView": {
         "type": "object",
         "required": [
@@ -15884,6 +16645,18 @@
         "additionalProperties": false
       },
       "SetAssistantModuleRequest": {
+        "type": "object",
+        "required": [
+          "enabled"
+        ],
+        "properties": {
+          "enabled": {
+            "type": "boolean"
+          }
+        },
+        "additionalProperties": false
+      },
+      "SetSuggestionsModuleRequest": {
         "type": "object",
         "required": [
           "enabled"
@@ -16255,6 +17028,36 @@
         },
         "additionalProperties": false
       },
+      "Skill": {
+        "type": "string",
+        "description": "A D&D 5e skill, or a plain ability check.",
+        "enum": [
+          "acrobatics",
+          "animalHandling",
+          "arcana",
+          "athletics",
+          "deception",
+          "history",
+          "insight",
+          "intimidation",
+          "investigation",
+          "medicine",
+          "nature",
+          "perception",
+          "performance",
+          "persuasion",
+          "religion",
+          "sleightOfHand",
+          "stealth",
+          "survival",
+          "strength",
+          "dexterity",
+          "constitution",
+          "intelligence",
+          "wisdom",
+          "charisma"
+        ]
+      },
       "SlotDmView": {
         "type": "object",
         "description": "The audiences of a layer, group or summary, for the DM's editor.",
@@ -16430,6 +17233,112 @@
             "format": "int64",
             "description": "Map images, tiles and uploads waiting to be processed.",
             "minimum": 0
+          }
+        }
+      },
+      "SuggestChecksRequest": {
+        "type": "object",
+        "description": "What the player wants to learn and how they try.",
+        "required": [
+          "pageId",
+          "playerId",
+          "selection"
+        ],
+        "properties": {
+          "pageId": {
+            "type": "string",
+            "format": "uuid",
+            "description": "The page the passage is on."
+          },
+          "playerId": {
+            "type": "string",
+            "format": "uuid",
+            "description": "The player who wants to learn it."
+          },
+          "selection": {
+            "type": "string",
+            "description": "The highlighted passage, 1 to 4000 characters."
+          },
+          "approach": {
+            "type": [
+              "string",
+              "null"
+            ],
+            "description": "How the player tries to find out, at most 1000 characters."
+          },
+          "language": {
+            "$ref": "#/components/schemas/SuggestionLanguage",
+            "description": "The language to write in (the DM's)."
+          }
+        },
+        "additionalProperties": false
+      },
+      "SuggestKnowledgeRequest": {
+        "type": "object",
+        "description": "The same, with the roll the player made.",
+        "required": [
+          "pageId",
+          "playerId",
+          "selection",
+          "skill",
+          "roll"
+        ],
+        "properties": {
+          "pageId": {
+            "type": "string",
+            "format": "uuid"
+          },
+          "playerId": {
+            "type": "string",
+            "format": "uuid"
+          },
+          "selection": {
+            "type": "string"
+          },
+          "approach": {
+            "type": [
+              "string",
+              "null"
+            ]
+          },
+          "language": {
+            "$ref": "#/components/schemas/SuggestionLanguage"
+          },
+          "skill": {
+            "$ref": "#/components/schemas/Skill",
+            "description": "The skill or ability rolled."
+          },
+          "roll": {
+            "type": "integer",
+            "format": "int64",
+            "description": "The roll's total, -10 to 60."
+          }
+        },
+        "additionalProperties": false
+      },
+      "SuggestionLanguage": {
+        "type": "string",
+        "description": "The language the DM reads the suggestion in (the UI's).",
+        "enum": [
+          "en",
+          "de"
+        ]
+      },
+      "SuggestionsModuleView": {
+        "type": "object",
+        "description": "The module switch (Admin → Modules).",
+        "required": [
+          "enabled",
+          "modelAvailable"
+        ],
+        "properties": {
+          "enabled": {
+            "type": "boolean",
+            "description": "Whether the DM switched the module on."
+          },
+          "modelAvailable": {
+            "type": "boolean",
+            "description": "Whether a language model is set up (the Assistant's). Without one, suggestions can't run."
           }
         }
       },
@@ -17782,6 +18691,10 @@
     {
       "name": "agents",
       "description": "AI agent tokens and the agent-access switch."
+    },
+    {
+      "name": "suggestions",
+      "description": "DM suggestions: checks and knowledge from a highlighted passage, and its reveal to one player (ADR-156)."
     },
     {
       "name": "oauth",

@@ -12,6 +12,7 @@ use loreforge_domain::maps::MapInputError;
 use loreforge_domain::pages::ContentInputError;
 use loreforge_domain::relations::RelationError;
 use loreforge_domain::richtext::RichTextError;
+use loreforge_domain::suggestions::SuggestionInputError;
 use loreforge_server::http::error::ERROR_CODES;
 use loreforge_server::{maps, openapi};
 
@@ -68,6 +69,11 @@ fn the_published_codes_are_exactly_the_ones_in_use() {
     used.extend(FieldError::ALL.iter().map(|error| error.code().to_owned()));
     used.extend(RelationError::ALL.iter().map(|error| error.code().to_owned()));
     used.extend(MapInputError::ALL.iter().map(|error| error.code().to_owned()));
+    used.extend(
+        SuggestionInputError::ALL
+            .iter()
+            .map(|error| error.code().to_owned()),
+    );
     // A failed map image carries its code too, and the web localizes it the same way.
     used.extend(maps::FAILURE_CODES.iter().map(|code| (*code).to_owned()));
     let listed: BTreeSet<String> = ERROR_CODES.iter().map(|code| (*code).to_owned()).collect();

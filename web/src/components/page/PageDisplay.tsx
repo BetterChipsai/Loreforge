@@ -1,8 +1,8 @@
 import type { JSONContent } from '@tiptap/core'
 import { useMutation, useQuery, useQueryClient } from '@tanstack/react-query'
 import { Link, useRouter } from '@tanstack/react-router'
-import { Eye, History, Lock, Pencil, Trash2, UsersRound } from 'lucide-react'
-import { useRef, useState } from 'react'
+import { Eye, History, Lightbulb, Lock, Pencil, Trash2, UsersRound } from 'lucide-react'
+import { type ReactNode, type RefObject, useCallback, useRef, useState } from 'react'
 import { useTranslation } from 'react-i18next'
 
 import { fetchClient, unwrap } from '@/api/client'
@@ -17,6 +17,7 @@ import {
   updatePage,
 } from '@/api/content'
 import { type UpdateRelationRequest, updateRelation } from '@/api/relations'
+import { suggestionsModuleQuery } from '@/api/suggestions'
 import { usePlayers } from '@/api/users'
 import type { ViewerScope } from '@/api/viewer'
 import { AssetImage } from '@/components/assets/AssetImage'
@@ -24,6 +25,9 @@ import { SealLabel } from '@/components/audience'
 import { NewPageButton } from '@/components/NewPageButton'
 import { RevealActions } from '@/components/RevealActions'
 import { RichText, type RichTextContext } from '@/components/RichText'
+import type { CapturedSelection, SuggestionMode } from '@/components/suggestions/selection'
+import { SelectionMenu } from '@/components/suggestions/SelectionMenu'
+import { SuggestionDialog } from '@/components/suggestions/SuggestionDialog'
 import { Alert } from '@/components/ui/alert'
 import { Button } from '@/components/ui/button'
 import { ConfirmDialog } from '@/components/ui/dialog'
@@ -51,6 +55,28 @@ export function PageDisplay({ page, scope }: { page: PageView; scope: ViewerScop
   const toMessage = useErrorMessage()
   const dm = scope.isDm ? page.dm : undefined
   const { players, names } = usePlayers(Boolean(dm))
+
+  // DM suggestions (ADR-156): only in the DM's own view, while the module is on and has a model.
+  const suggestionsModule = useQuery({ ...suggestionsModuleQuery, enabled: Boolean(dm) })
+  const suggestionsOn = Boolean(
+    dm && suggestionsModule.data?.enabled && suggestionsModule.data.modelAvailable,
+  )
+  const article = useRef<HTMLElement>(null)
+  const bodyText = useRef<HTMLDivElement>(null)
+  const suggestButton = useRef<HTMLButtonElement>(null)
+  const lastSelection = useRef<CapturedSelection | null>(null)
+  const [lastPlayer, setLastPlayer] = useState<string | undefined>(undefined)
+  const [suggesting, setSuggesting] = useState<{ mode: SuggestionMode; selection: CapturedSelection } | null>(
+    null,
+  )
+  const [revealedTo, setRevealedTo] = useState<string | null>(null)
+  const capture = useCallback((selection: CapturedSelection) => {
+    lastSelection.current = selection
+  }, [])
+  const suggest = useCallback((mode: SuggestionMode, selection: CapturedSelection) => {
+    setRevealedTo(null)
+    setSuggesting({ mode, selection })
+  }, [])
 
   const save = useMutation({
     mutationFn: (change: { audience?: Audience; body?: JSONContent; sheet?: SheetData }) => {
@@ -154,7 +180,7 @@ export function PageDisplay({ page, scope }: { page: PageView; scope: ViewerScop
 
   return (
     <div className="flex flex-col gap-10 xl:flex-row xl:items-start">
-      <article className="min-w-0 flex-1">
+      <article ref={article} className="min-w-0 flex-1">
         <nav aria-label={t('page.breadcrumbs')} className="mb-3 text-sm text-muted">
           <ol className="flex flex-wrap items-center gap-x-1.5">
             <li>
@@ -207,7 +233,22 @@ export function PageDisplay({ page, scope }: { page: PageView; scope: ViewerScop
             dm={dm}
             names={names}
             onPublish={() => save.mutate({ audience: ALL_PLAYERS })}
+            extra={
+              suggestionsOn ? (
+                <SuggestButton
+                  buttonRef={suggestButton}
+                  onClick={() =>
+                    suggest('checks', lastSelection.current ?? { text: '', blockIndex: undefined })
+                  }
+                />
+              ) : null
+            }
           />
+        ) : null}
+        {revealedTo !== null ? (
+          <Alert tone="success" className="mt-4">
+            {t('dialog.revealed', { ns: 'suggestions', name: revealedTo })}
+          </Alert>
         ) : null}
         {save.error ? (
           <Alert tone="error" className="mt-4">
@@ -232,7 +273,9 @@ export function PageDisplay({ page, scope }: { page: PageView; scope: ViewerScop
           />
         ) : null}
         {page.body ? (
-          <RichText doc={page.body} context={context} className="mt-8" />
+          <div ref={bodyText}>
+            <RichText doc={page.body} context={context} className="mt-8" />
+          </div>
         ) : page.sheet ? null : (
           <p className="mt-8 text-muted">{dm ? t('page.emptyDm') : t('page.empty')}</p>
         )}
@@ -292,7 +335,57 @@ export function PageDisplay({ page, scope }: { page: PageView; scope: ViewerScop
           onRevealRelationNote={revealRelationNote}
         />
       ) : null}
+      {suggestionsOn ? (
+        <SelectionMenu
+          region={article}
+          body={bodyText}
+          hidden={suggesting !== null}
+          onCapture={capture}
+          onPick={suggest}
+        />
+      ) : null}
+      {suggestionsOn && suggesting ? (
+        <SuggestionDialog
+          page={page}
+          scope={scope}
+          start={suggesting.selection}
+          mode={suggesting.mode}
+          players={players}
+          playerId={lastPlayer}
+          onPlayer={setLastPlayer}
+          returnFocusTo={suggestButton}
+          onClose={() => setSuggesting(null)}
+          onRevealed={(name) => {
+            setSuggesting(null)
+            setRevealedTo(name)
+          }}
+        />
+      ) : null}
     </div>
+  )
+}
+
+/** Opens DM suggestions with the text highlighted last, or none (to type or paste it). */
+function SuggestButton({
+  buttonRef,
+  onClick,
+}: {
+  buttonRef: RefObject<HTMLButtonElement | null>
+  onClick: () => void
+}) {
+  const { t } = useTranslation('suggestions')
+  return (
+    <Button
+      ref={buttonRef}
+      variant="secondary"
+      size="sm"
+      // Keep the highlighted text selected while the button is pressed.
+      onMouseDown={(event) => event.preventDefault()}
+      onClick={onClick}
+    >
+      <Lightbulb aria-hidden />
+      {t('menu.open')}
+    </Button>
   )
 }
 
@@ -301,11 +394,14 @@ function DmTools({
   dm,
   names,
   onPublish,
+  extra,
 }: {
   page: PageView
   dm: NonNullable<PageView['dm']>
   names: Map<string, string>
   onPublish: () => void
+  /** More page tools for DMs (DM suggestions). */
+  extra?: ReactNode
 }) {
   const { t } = useTranslation()
   const router = useRouter()
@@ -366,6 +462,7 @@ function DmTools({
           <Trash2 aria-hidden />
           {t('page.trash')}
         </Button>
+        {extra}
       </div>
       <NotMarkedHint page={page} />
       <ConfirmDialog

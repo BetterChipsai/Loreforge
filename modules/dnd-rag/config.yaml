@@ -1,6 +1,8 @@
 # ============================================================================
 # D&D 5e Homebrew RAG — central configuration.
 # Every threshold and model is here so you can tune without touching code.
+# Every key below is read by the code. A key that is not listed here does nothing:
+# it is ignored, also in a file written for an earlier version.
 # Paths are POSIX / container-relative (this project runs on Linux only).
 # ============================================================================
 
@@ -44,13 +46,14 @@ ingest:
     min_dict_word_ratio: 0.55     # fraction of tokens that are real words; below -> corrupt text layer
     dict_sample_tokens: 400       # tokens sampled per page for the ratio
 
+  # OCR runs only for pages whose parser (image_page_parser / image_page_fallback above, or a
+  # per_file entry) is `ocr`; there is no separate on/off switch.
   ocr:
     languages: [eng, deu]         # Tesseract language packs
-    enabled: true
 
-  # Anti-hallucination fidelity gate (LLM/VLM output vs PyMuPDF reference)
+  # Fidelity check of a parser's output against the PyMuPDF reference. Only the parser
+  # bake-off (`rag bakeoff`) runs it; ingest itself has no such gate.
   fidelity_gate:
-    enabled: true
     numeric_fields_are_errors: true   # AC/HP/CR/abilities/speeds/damage mismatch = error, not warning
     proper_noun_check: true
 
@@ -62,20 +65,18 @@ models:
     repo: BAAI/bge-m3           # multilingual dense, strong on short names
     local_dir: bge-m3
     dim: 1024
-    max_seq_len: 512
-    query_prefix: ""            # bge-m3 needs no instruction prefix
+    max_seq_len: 512            # queries are embedded as typed (bge-m3 needs no instruction prefix)
   reranker:
     repo: BAAI/bge-reranker-v2-m3
     local_dir: bge-reranker-v2-m3
-  vlm:
-    # docling VLM pipeline model (reads in-image content)
-    name: granite_docling
+  # The docling_vlm parser always uses Docling's granite-docling model; it is not configurable.
   llm:
     # Guarded text LLM (local Ollama; Loreforge's compose runs it as `rag-ollama` in the `rag`
     # profile). When the server is unreachable every feature degrades to retrieval-only, so
-    # enabling it is always safe.
+    # enabling it is always safe. Only Ollama's HTTP API is implemented.
+    # `enabled` is the ONLY switch for the LLM, for suggestions and Q&A alike:
+    # false = no request is ever sent to Ollama (chat answers with retrieval only).
     enabled: true
-    backend: ollama            # not read: only Ollama's HTTP API is implemented (in-network only)
     base_url: http://ollama:11434  # OLLAMA_BASE_URL overrides it
     model: qwen2.5:14b-instruct-q4_K_M   # 14B config path (needs CPU offload on 8GB GPU)
     num_ctx: 8192              # ~5 books of context; with Ollama's q8_0 KV cache + flash attention
@@ -89,11 +90,9 @@ models:
 # ---------------------------------------------------------------------------
 # Index / embeddings
 # ---------------------------------------------------------------------------
+# The vector store is always LanceDB (under paths.index_dir), with two vectors per entity
+# (name+aliases, body text) and one per page-text passage.
 index:
-  vector_store: lancedb        # not read: the vector store is always LanceDB
-  qdrant_url: http://qdrant:6333   # not read
-  # Two vectors per entity: one for name+aliases, one for body text.
-  vectors: [name, body]
   body_chunk_chars: 1800
   body_chunk_overlap: 200
 
@@ -111,40 +110,32 @@ retrieve:
 # ---------------------------------------------------------------------------
 # Matching cascade + confidence policy
 # ---------------------------------------------------------------------------
+# Names are always normalised before exact/alias/fuzzy matching (umlauts expanded: ä->ae
+# ö->oe ü->ue ß->ss; accents stripped, case folded, punctuation and extra spaces removed),
+# and the phonetic stage always uses both Double Metaphone (English) and Kölner Phonetik
+# (German). Neither is configurable: the index stores names in that form.
 matching:
-  # normalization applied before exact/alias/fuzzy
-  normalize:
-    casefold: true
-    strip_punct: true
-    nfkd: true
-    umlaut_expand: true        # ä->ae ö->oe ü->ue ß->ss
-    collapse_ws: true
   fuzzy:
     token_set_weight: 0.6
     partial_weight: 0.4
     min_score: 70              # RapidFuzz 0-100 floor to consider a fuzzy hit
-  phonetic:
-    double_metaphone: true     # English
-    koelner: true              # German (Koelner Phonetik, implemented locally)
   # Confidence policy (scores normalized 0-1). See docs/DECISIONS.md for rationale.
   confidence:
     auto_answer_min: 0.85      # auto-answer if top >= this ...
     auto_answer_margin: 0.10   # ... AND top - second >= this
     not_found_max: 0.45        # below this -> "not found", offer nearest (labelled NOT a match)
-    candidates_min: 3
-    candidates_max: 5
+    candidates_max: 5          # most candidates offered in a disambiguation / "nearest" list
     disambig_requires_lexical: true  # semantic-only match (no exact/alias/fuzzy/phonetic) -> refuse
 
 # ---------------------------------------------------------------------------
 # Answer layer
 # ---------------------------------------------------------------------------
+# A lookup always answers verbatim from the index (no generation; --llm has no effect).
+# Whether chat answers use the LLM is decided by models.llm.enabled alone. What the LLM
+# writes is always checked against the retrieved text: a sentence the sources do not support
+# is dropped. That check cannot be switched off.
 answer:
-  mode: verbatim               # default path does NO generation
   show_source_dpi: 150         # PNG crop resolution for --show-source
-  llm:
-    enabled: true              # not read: models.llm.enabled is the switch; --llm has no effect
-    require_citations: true
-    drop_unverified_sentences: true   # post-gen validator
 
 # ---------------------------------------------------------------------------
 # Suggestion chatbot (grounded, multi-turn). Uses models.llm when reachable;

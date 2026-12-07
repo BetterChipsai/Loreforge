@@ -47,6 +47,11 @@ on top of it (`src/config.py`):
 | `OLLAMA_BASE_URL` | `models.llm.base_url` | `http://ollama:11434` |
 | `RAG_MAX_UPLOAD_MB` | `server.max_upload_mb` | `1536` |
 
+Every key in `config.yaml` is read by the code; a key it does not list is ignored, so a file
+written for an earlier version still loads. The language model has one switch,
+`models.llm.enabled`: when it is `false` the service never contacts Ollama, and chat answers
+come from retrieval alone. The checks on what the model writes are always on.
+
 The image also sets `HF_HUB_OFFLINE=1`, `TRANSFORMERS_OFFLINE=1`, `HF_HOME=/models/hf`,
 `TORCH_HOME=/models/torch`, and keeps the Triton/Inductor kernel caches under
 `/data/state/.triton` and `/data/state/.inductor`.

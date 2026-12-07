@@ -13,6 +13,7 @@ import {
 import { useViewerScope } from '@/api/viewer'
 import { AssistantCard } from '@/components/admin/AssistantCard'
 import { ModuleCard, ModuleSwitch } from '@/components/admin/ModuleCard'
+import { SuggestionsCard } from '@/components/suggestions/SuggestionsCard'
 import { Alert } from '@/components/ui/alert'
 import { Button } from '@/components/ui/button'
 import { ConfirmDialog } from '@/components/ui/dialog'
@@ -35,6 +36,9 @@ export function ModulesPage() {
         </li>
         <li>
           <AssistantCard />
+        </li>
+        <li>
+          <SuggestionsCard />
         </li>
         {ragEnabled ? (
           <li>

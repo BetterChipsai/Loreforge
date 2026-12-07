@@ -8,6 +8,7 @@ use axum::response::{IntoResponse, Response};
 use loreforge_domain::accounts::AccountInputError;
 use loreforge_domain::maps::MapInputError;
 use loreforge_domain::pages::ContentInputError;
+use loreforge_domain::suggestions::SuggestionInputError;
 use loreforge_domain::views::{ErrorBody, ErrorEnvelope};
 use loreforge_domain::visibility::Projected;
 
@@ -152,6 +153,15 @@ pub const ERROR_CODES: &[&str] = &[
     "assistant_model_invalid",
     "assistant_insecure_transport",
     "chat_cloud_daily_limit",
+    // DM suggestions (ADR-156).
+    "suggestions_unavailable",
+    "suggestion_timeout",
+    "suggestion_failed",
+    "suggestion_page_hidden",
+    "invalid_selection",
+    "invalid_approach",
+    "invalid_roll",
+    "invalid_knowledge",
 ];
 
 #[derive(Debug)]
@@ -182,6 +192,42 @@ impl ApiError {
             StatusCode::SERVICE_UNAVAILABLE,
             "chat_unavailable",
             "The assistant is not available right now.",
+        )
+    }
+
+    /// DM suggestions need a language model (the Assistant's), and none is set up.
+    pub const fn suggestions_unavailable() -> Self {
+        Self::new(
+            StatusCode::SERVICE_UNAVAILABLE,
+            "suggestions_unavailable",
+            "Suggestions need a language model, and none is set up.",
+        )
+    }
+
+    /// The model took longer than a suggestion may.
+    pub const fn suggestion_timeout() -> Self {
+        Self::new(
+            StatusCode::GATEWAY_TIMEOUT,
+            "suggestion_timeout",
+            "The suggestion took too long and was stopped.",
+        )
+    }
+
+    /// The model failed, or answered with nothing usable.
+    pub const fn suggestion_failed() -> Self {
+        Self::new(
+            StatusCode::BAD_GATEWAY,
+            "suggestion_failed",
+            "The model couldn't make a suggestion. Try again.",
+        )
+    }
+
+    /// The player can't see the page, so nothing can be revealed to them there.
+    pub const fn suggestion_page_hidden() -> Self {
+        Self::new(
+            StatusCode::CONFLICT,
+            "suggestion_page_hidden",
+            "That player can't see this page yet. Share the page with them first.",
         )
     }
 
@@ -446,6 +492,12 @@ impl From<AccountInputError> for ApiError {
             AccountInputError::InvalidPassword => "Passwords are 10–256 characters.",
         };
         Self::invalid_field(err.code(), message, err.field())
+    }
+}
+
+impl From<SuggestionInputError> for ApiError {
+    fn from(err: SuggestionInputError) -> Self {
+        Self::invalid_field(err.code(), err.message(), err.field())
     }
 }
 
