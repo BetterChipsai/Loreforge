@@ -731,10 +731,9 @@ async fn read_capped(mut response: reqwest::Response) -> Result<Bytes, Failure> 
 
 /// Sets the module's row to what the manager's `status` says, if it waits for a job that has
 /// ended. Returns whether it still waits. For the Assistant it also records whether the manager
-/// has the model server set up, and has the chat choose its model again when either changed.
+/// has the model server set up, and has the chat choose its model again.
 pub async fn settle(state: &AppState, managed: Managed, status: &Status) -> Result<bool, sqlx::Error> {
     let row = modules::find_state(&state.db.reader, managed.row()).await?;
-    let mut changed = false;
     let mut waits = super::module::waiting(row.as_deref());
     let mut removed = false;
     if let Some(row) = row.as_deref()
@@ -752,7 +751,6 @@ pub async fn settle(state: &AppState, managed: Managed, status: &Status) -> Resu
                 modules::set_state(&mut tx, managed.row(), next, crate::clock::now_ms()).await?;
                 tx.commit().await?;
                 tracing::info!(module = managed.key(), from = %row, to = next, "the module manager's job ended");
-                changed = true;
                 removed = row == UNINSTALLING && next != "failed";
             }
             waits = false;
@@ -763,14 +761,14 @@ pub async fn settle(state: &AppState, managed: Managed, status: &Status) -> Resu
         let installed = status.runs() && !removed;
         if state.chat.managed_installed() != installed {
             state.chat.set_managed_installed(installed);
-            changed = true;
         }
         if let Some(installer) = state.rag.installer() {
             installer.managed_known.store(true, Ordering::Release);
         }
-        if changed {
-            crate::chat::module::refresh(state).await;
-        }
+        // Always, not only on a change: another caller (the follower) may have made the change
+        // and still be waiting for its turn, and an answer must not outrun the chat's choice.
+        // It is one read; the refresh gate orders the callers.
+        crate::chat::module::refresh(state).await;
     }
     Ok(waits)
 }
