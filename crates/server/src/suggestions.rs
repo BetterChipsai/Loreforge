@@ -6,6 +6,7 @@
 //! characters as that player sees them, rendered by the same Lore Markdown renderer agents read.
 //! The passage and the approach come from the DM, who is the only one who reads the answer.
 
+use std::sync::Arc;
 use std::time::Duration;
 
 use futures_util::StreamExt;
@@ -127,10 +128,12 @@ pub async fn ask(
     approach: &str,
     context: &Context,
 ) -> Result<Value, ApiError> {
-    if !state.chat.available() {
+    // One read: a refresh between here and the model call never mixes two models.
+    let active = state.chat.active();
+    if !active.has_model() {
         return Err(ApiError::suggestions_unavailable());
     }
-    let limits = state.chat.limits();
+    let limits = active.limits;
     let system = system_prompt(ask);
     let (name, description, parameters) = answer_tool(ask);
     let tool = ModelTool {
@@ -161,7 +164,7 @@ pub async fn ask(
     };
 
     // The same slots as the chat: one GPU serves both, first come first served.
-    let slots = state.chat.model_slots();
+    let slots = Arc::clone(&active.slots);
     let _permit = tokio::select! {
         () = state.shutdown.cancelled() => return Err(ApiError::suggestions_unavailable()),
         permit = tokio::time::timeout(QUEUE_WAIT, slots.acquire_owned()) => match permit {
@@ -171,7 +174,7 @@ pub async fn ask(
         },
     };
     let deadline = Instant::now() + limits.turn_budget.min(MAX_BUDGET);
-    let provider = state.chat.provider();
+    let provider = Arc::clone(&active.provider);
     let collect = async {
         let mut stream = provider.stream(request).await.map_err(|err| {
             tracing::warn!(provider = provider.kind(), error = ?err, "the suggestion model failed");

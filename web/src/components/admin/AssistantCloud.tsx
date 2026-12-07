@@ -9,6 +9,7 @@ import {
   useSetAssistantCloud,
   useTestAssistantCloud,
 } from '@/api/assistantModule'
+import { CloudBadge } from '@/components/admin/CloudBadge'
 import { ModuleSwitch } from '@/components/admin/ModuleCard'
 import { Alert } from '@/components/ui/alert'
 import { Button } from '@/components/ui/button'
@@ -115,11 +116,7 @@ export function AssistantCloud({ module }: { module: AssistantModule }) {
         <h3 id={`${modelListId}-title`} className="font-serif text-lg font-semibold">
           {t('admin.modules.assistant.cloud.title')}
         </h3>
-        {cloud.enabled ? (
-          <span className="rounded-sm border border-wax/50 px-1.5 py-0.5 text-xs font-medium">
-            {t('admin.modules.assistant.cloud.badge')}
-          </span>
-        ) : null}
+        {cloud.enabled ? <CloudBadge /> : null}
       </div>
 
       <Alert tone="warning">{t('admin.modules.assistant.cloud.warning')}</Alert>

@@ -6,7 +6,7 @@ It comes with the next release (see [Home](Home.md#coming-soon)).
 
 ## Turn it on
 
-Open **Game master → Modules** and switch on **DM suggestions**. It uses the [Assistant](Assistant.md)'s model, so the host connects one first (see [Self-hosting](Self-hosting.md#optional-parts)). Until then the switch stays off, and the card says why.
+Open **Game master → Modules** and switch on **DM suggestions**. It uses the [Assistant](Assistant.md)'s model, so the host connects one first (see [Self-hosting](Self-hosting.md#optional-parts)). Until then the switch stays off, and the card says why. It needs only that model: it keeps working when you switch the Assistant's chat off.
 
 ## Suggest a skill and DC
 
@@ -34,11 +34,12 @@ The player has to be able to see the page. If they can't, you still get suggesti
 
 ## What the model reads
 
-The model reads three things: the passage you highlighted, what you wrote about the attempt, and what that player can see. What the player can see means their view of this page and of their own characters. It reads nothing else you wrote for DMs only, and no other player's secrets. Your text goes to the same model as the Assistant's.
+The model reads three things: the passage you highlighted, what you wrote about the attempt, and what that player can see. What the player can see means their view of this page and of their own characters. It reads nothing else you wrote for DMs only, and no other player's secrets. Your text goes to the same model as the Assistant's. If you switched on the cloud model, it goes to Anthropic, and the card shows a cloud badge.
 
 ## Good to know
 
 - Treat suggestions as a starting point. Small models can misjudge a DC or invent a detail, so read the draft before you reveal it.
 - A suggestion waits for the model like an Assistant answer does. If the model stays busy for a minute, try again.
 - Suggestions count toward the same limit as Assistant messages, about 20 a minute per person.
+- With the cloud model on, suggestions also count toward its daily limit, the same one the Assistant's chats use (set on the Assistant card).
 - A highlighted passage and a revealed text can each be up to 4,000 characters.

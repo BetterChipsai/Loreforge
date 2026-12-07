@@ -171,6 +171,12 @@ impl Active {
         }
     }
 
+    /// Whether a model is set up, whatever the Assistant's switch says (a provider a test pinned
+    /// counts too).
+    pub fn has_model(&self) -> bool {
+        self.available || self.source != ActiveSource::None
+    }
+
     /// No model: every call fails as unreachable.
     pub fn none(limits: ChatLimits) -> Self {
         Self {
@@ -312,8 +318,7 @@ impl Chat {
     /// model but not the chat (DM suggestions). The switch gates only the chat. A provider a test
     /// pinned with [`Chat::use_provider`] counts too.
     pub fn model_available(&self) -> bool {
-        let active = self.active();
-        active.available || active.source != ActiveSource::None
+        self.active().has_model()
     }
 
     /// The provider to call. A clone: callers hold no lock while they wait on the model.
