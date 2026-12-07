@@ -30,8 +30,98 @@
     "on": "An",
     "off": "Aus",
     "hint": "Ausgeschaltet verschwinden die Sourcebooks-Seite und ihr Link für alle DMs. Die Bibliothek und ihre Bücher bleiben erhalten, und beim Wiedereinschalten ist alles wie vorher.",
-    "notConfigured": "Der Sourcebooks-Dienst ist auf diesem Server nicht eingerichtet, daher lässt sich das Modul noch nicht einschalten. Starte den Dienst und setze RAG_URL und RAG_TOKEN.",
+    "notConfigured": "Quellenbücher sind auf diesem Server nicht eingerichtet, daher lässt sich das Modul noch nicht einschalten. Setze MODMAN_URL, um sie mit dem Modulmanager zu installieren, oder RAG_URL und RAG_TOKEN für einen Dienst, den du selbst betreibst.",
     "loadFailed": "Ob Sourcebooks eingeschaltet ist, konnte nicht geladen werden."
+  },
+  "install": {
+    "label": "Installation:",
+    "state": {
+      "notInstalled": "Auf diesem Server nicht installiert.",
+      "installing": "Wird installiert …",
+      "uninstalling": "Wird deinstalliert …",
+      "starting": "Installiert. Der Dienst startet.",
+      "installed": "Installiert.",
+      "failed": "Installiert, läuft aber nicht richtig. Installiere es noch einmal, um es zu reparieren, oder deinstalliere es."
+    },
+    "unreachable": "Der Modulmanager läuft auf diesem Server nicht, daher lassen sich Quellenbücher hier nicht installieren oder entfernen. Starte ihn auf dem Server mit:",
+    "managerUnavailable": "Der Modulmanager läuft auf diesem Server nicht. Starte ihn und versuch es dann noch einmal.",
+    "busy": "Quellenbücher werden gerade installiert oder entfernt. Warte, bis das fertig ist.",
+    "install": "Quellenbücher installieren",
+    "installAgain": "Noch einmal installieren",
+    "uninstall": "Deinstallieren",
+    "intro": "Das baut den Quellenbücher-Dienst auf diesem Server, lädt seine Suchmodelle und ein Sprachmodell herunter und startet ihn. Die erste Installation dauert eine Weile. Danach sind Quellenbücher eingeschaltet.",
+    "check": {
+      "title": "Quellenbücher installieren?",
+      "loading": "Server wird geprüft …",
+      "failed": "Der Server konnte nicht geprüft werden.",
+      "space": "Braucht etwa {{needed}} Speicherplatz; {{free}} sind frei.",
+      "spaceUnknown": "Braucht etwa {{needed}} Speicherplatz. Wie viel frei ist, lässt sich nicht feststellen.",
+      "notEnoughSpace": "Es ist nicht genug Speicherplatz frei. Mach auf dem Server Platz und versuch es dann noch einmal.",
+      "gpu": "Eine NVIDIA-GPU wurde gefunden, Antworten im Chat kommen also schnell.",
+      "noGpu": "Es wurde keine NVIDIA-GPU gefunden, Antworten im Chat werden also langsam. Nachschlagen bleibt genauso schnell.",
+      "existingService": "Der Quellenbücher-Dienst, der schon auf diesem Server läuft, wird übernommen.",
+      "existingLibrary": "Die Bibliothek auf diesem Server bleibt, wie sie ist.",
+      "existingModels": "Schon heruntergeladene Modelle werden wieder verwendet.",
+      "confirm": "Installieren"
+    },
+    "remove": {
+      "title": "Quellenbücher deinstallieren?",
+      "description": "Das hält den Quellenbücher-Dienst an und entfernt ihn. Das Modul ist für alle DMs aus, bis es wieder installiert wird. Deine Bücher bleiben, wenn du nichts anderes wählst.",
+      "legend": "Was außerdem gelöscht wird",
+      "deleteLibrary": "Auch die Bibliothek löschen: alle Bücher und ihren Index",
+      "libraryOnHost": "Die Bücher liegen in einem Ordner auf dem Server, der nie gelöscht wird.",
+      "deleteModels": "Auch die heruntergeladenen Modelle löschen. Die nächste Installation lädt sie neu herunter.",
+      "confirm": "Deinstallieren"
+    },
+    "progress": {
+      "install": "Quellenbücher werden installiert. Du kannst diese Seite verlassen, die Installation läuft weiter.",
+      "uninstall": "Quellenbücher werden deinstalliert.",
+      "steps": "Schritte",
+      "percent": "{{percent}} %"
+    },
+    "steps": {
+      "check": "Docker und Speicherplatz prüfen",
+      "build": "Den Dienst bauen",
+      "pull": "Den Modellserver herunterladen",
+      "create": "Die Container anlegen",
+      "models": "Die Suchmodelle herunterladen",
+      "languageModel": "Das Sprachmodell herunterladen",
+      "start": "Den Dienst starten",
+      "stop": "Den Dienst anhalten und entfernen",
+      "library": "Die Bibliothek löschen",
+      "images": "Das Image des Dienstes entfernen",
+      "other": "Ein weiterer Schritt"
+    },
+    "stepStates": {
+      "pending": "wartet",
+      "running": "läuft",
+      "done": "fertig",
+      "skipped": "übersprungen",
+      "failed": "fehlgeschlagen"
+    },
+    "notes": {
+      "notNeeded": "nicht nötig",
+      "kept": "behalten",
+      "shared": "behalten, ein anderes Modul nutzt es",
+      "imageKept": "behalten, wird noch verwendet",
+      "hostFolderKept": "behalten, ein Ordner auf dem Server"
+    },
+    "installFailed": "Die letzte Installation ist fehlgeschlagen.",
+    "uninstallFailed": "Die letzte Deinstallation ist fehlgeschlagen.",
+    "failedAt": "Abgebrochen bei: {{step}}.",
+    "details": "Was Docker ausgegeben hat",
+    "errors": {
+      "buildFailed": "Der Dienst konnte nicht gebaut werden.",
+      "pullFailed": "Der Modellserver konnte nicht heruntergeladen werden.",
+      "modelsFailed": "Die Suchmodelle konnten nicht heruntergeladen werden.",
+      "languageModelFailed": "Das Sprachmodell konnte nicht heruntergeladen werden.",
+      "startFailed": "Der Dienst konnte nicht gestartet werden.",
+      "removeFailed": "Der Dienst konnte nicht vollständig entfernt werden.",
+      "insufficientDisk": "Es ist nicht genug Speicherplatz frei.",
+      "dockerUnavailable": "Docker ist nicht erreichbar.",
+      "projectUnknown": "Der Modulmanager kann nicht feststellen, zu welchem Compose-Projekt er gehört. Setze für ihn MODMAN_PROJECT.",
+      "other": "Etwas ist schiefgegangen."
+    }
   },
   "off": {
     "title": "Sourcebooks ist ausgeschaltet",

@@ -1865,6 +1865,8 @@ A five-dimension review (leaks, uploads, domain, web, spec) with an adversarial 
 - The Install and Uninstall buttons.
 - `RAG_TOKEN` generated in `DATA_DIR`, and the gateway configured at runtime.
 
+*Note (ADR-153): done without migration 0017. The `modules` row's own states carry what the DM asked for.*
+
 The shared Ollama for the Assistant (`OLLAMA_URL`, C2) adds a module to the manifest and a network alias.
 
 **Tests.**
@@ -1891,3 +1893,43 @@ The shared Ollama for the Assistant (`OLLAMA_URL`, C2) adds a module to the mani
   - the API: token, errors, body limit.
 - `cargo xtask rag-ci` builds the image and starts it from the compose file in a throwaway project. It checks that the manager finds its project, makes its token for group 10001 and reads Docker's state, read-only and without capabilities.
 - A real install needs the service image, which is several GB, and is left to the live check on the GPU machine.
+
+### ADR-153 Sourcebooks: Install and Uninstall in Admin → Modules (modules, extends ADR-147 and ADR-152)
+**Context.** Phase 3 of the one-click install plan. The module manager (ADR-152) can install and remove Sourcebooks, but nothing in Loreforge talks to it yet: the module is still set up by hand with `RAG_URL` and `RAG_TOKEN`. The DM should install it with one click and see the progress, without Loreforge ever holding the Docker socket, and the owner's install made by hand (372 books) must keep working.
+
+**Decision.**
+1. **Two ways to set the module up, chosen by the environment** (`rag::config`).
+   - By hand: `RAG_URL` and `RAG_TOKEN`, as before. The module counts as *configured* (`RagModuleView.configured`).
+   - By the manager: `MODMAN_URL` set and the two above unset. The service is then the compose service at `http://rag:8000`, and Loreforge makes its token itself: 64 hex characters in `DATA_DIR/sourcebooks.token`, mode 0600, made on the first start and never replaced (a damaged file is an error that leaves the module off, since the installed service still expects the old token). The file isn't in backups (ADR-128 lists what is), so a restore makes a new token. Where the service from before still runs, an uninstall and install (keeping the library) brings it in line.
+   - Both: the hand-set service, with the manager beside it. An install then hands the manager `RAG_TOKEN`.
+   - `MODMAN_TOKEN_FILE` (default `/run/modman/token`) is the manager's token file. It is read for every call, since the manager makes it on its own first start, so the two containers can start in any order. `docker-compose.yml` sets `MODMAN_URL=http://module-manager:8090` and mounts `modman-auth` read-only, and Loreforge joins the internal network `modman`. The base image ignores all three. While the `modules` profile doesn't run, the network is empty and the token file is missing, so the card says how to start the manager.
+2. **No migration: the row's states carry the wish** (`rag::module`). ADR-152 planned `desired_state`, `progress` and `error_code` columns. They aren't needed:
+   - The manager's job holds the progress and the error, and Docker holds the truth (ADR-152, 4). Loreforge asks for both whenever the DM looks.
+   - The `sourcebooks` row says what the DM asked for: `installing` while an install runs, `uninstalling` while an uninstall runs. Both are off, like every state but `installed`.
+   - Without a row the module is on only when set up by hand (ADR-147's rule, now `manual` instead of "configured"). One the manager installs always has a row.
+3. **The row and the job start together.** Install and uninstall open the DM's write transaction (`begin_dm_write`), refuse with 409 `busy` while the row is `installing` or `uninstalling`, ask the manager to start the job (it answers at once, within 10 s), and only then set the row and commit. The manager refusing (409 `busy`, unreachable, a wrong token) leaves the row as it was. The switch refuses with 409 `busy` while a job runs, too.
+4. **The row is settled when the job ends** (`rag::installer`): `installing` becomes `installed` or `failed`, and `uninstalling` becomes `not_installed` or `failed`.
+   - The manager's last job decides: an install that succeeded is `installed`, one that failed is `failed`, and likewise for uninstall.
+   - A job the manager no longer knows (it was restarted) is judged by Docker: running containers are `installed`, none after an uninstall is `not_installed`, anything else `failed`.
+   - Settling compares the row under the write lock first, so a DM's own change wins.
+   - It happens on every read of the module, and in a follower task: one per server, started with each job, at startup and when a read finds a job running. It asks every 2 s, backs off to a minute while the manager doesn't answer, and stops at shutdown.
+5. **The switch stays.** Set up by hand, it works as in ADR-147. With the manager it can be switched on only while the manager shows the module installed or starting (one call, 503 otherwise). A DM can switch an installed module off and on again without uninstalling it.
+6. **Endpoints, DM only and never under view-as** (`authorize_rag` as everywhere in the module):
+   - `GET /admin/modules/sourcebooks` adds `installer` where `MODMAN_URL` is set: `reachable`, and once the manager answers its `state`, `library` and `models` (`present`, `hostFolder`) and the running or last `job` with its steps, percentages, notes and error.
+   - `GET /admin/modules/sourcebooks/install-check`: the manager's pre-check (Docker version, GPU, free and needed space, what an install would adopt).
+   - `POST /admin/modules/sourcebooks/install` (no body) and `POST /admin/modules/sourcebooks/uninstall` (`deleteLibrary`, `deleteModels`, both required) answer with the module at once.
+   - No new error code: 409 `busy` and 503 `unavailable` ("The module manager isn't running on this server.") with the reason in the log.
+7. **The manager's answers are converted field by field.** Steps, notes and error codes become enums, with `other` for anything new. A state or job state this version doesn't know makes the answer malformed, shown as unreachable. Docker's last lines pass to the DM, at most 20 of 500 characters each: the DM is the server's admin and needs them to fix a failed build. Answers are read up to 1 MiB, with a 3 s connect timeout and no proxy or redirects.
+8. **The card.** Without a manager it is ADR-147's switch. With one it shows the install's state; Install opens the pre-check (space, GPU, what is kept) and starts; a running job shows its steps and is asked for every 2 s; a failed one says why, at which step, with what Docker printed folded away, and offers Install again and Uninstall; Uninstall asks whether to delete the library (never offered for a host folder) and the models, both unticked.
+
+**Consequences.**
+- One click needs `LOREFORGE_FEATURES=rag` and `docker compose --profile modules up -d --build` once; after that the DM installs, removes and repairs Sourcebooks in the app.
+- After a one-click install, the containers carry Loreforge's made token. `docker compose --profile rag up` by hand would start them with `.env`'s `RAG_TOKEN` (empty): use the manager, or set both by hand.
+- After a restore, a service from before that still runs needs an uninstall and install (keeping the library) for the new token.
+- The shared Ollama alias for the Assistant (C2) is still to come.
+
+**Tests.**
+- Unit: the settings (hand-set, manager, both, refused combinations), the made token (kept, mode 0600, a damaged file refused), the gateway with each, the settling rules, the conversion of the manager's answers.
+- Against a fake manager (`tests/rag_install.rs`): install and uninstall end to end with the token handed over, the row's states and `busy` while a job runs, a failed install, the follower without a reader, a job the manager forgot, a hand-made setup, a busy, wrong-token or missing manager, no manager at all, access (players, view-as, signed out), the uninstall body. The actor matrix and the canary guard list the three new operations.
+- Vitest for the card, and `e2e-rag/install.spec.ts` against a fake manager (`e2e-rag/fake-modman.mjs`): uninstall and install again in the browser.
+- A real install is left to the live check on the GPU machine (phase 4).

@@ -972,7 +972,7 @@
         "tags": [
           "rag"
         ],
-        "summary": "Whether Sourcebooks is switched on (DM only). Answers whether the module is on or off.",
+        "summary": "Whether Sourcebooks is on and, where this server has the module manager, what it shows of the\ninstall (DM only).",
         "operationId": "getRagModule",
         "parameters": [
           {
@@ -988,7 +988,7 @@
         ],
         "responses": {
           "200": {
-            "description": "Whether the module is on, and whether its service is configured.",
+            "description": "Whether the module is on, how its service is set up, and the install.",
             "content": {
               "application/json": {
                 "schema": {
@@ -1038,7 +1038,7 @@
         "tags": [
           "rag"
         ],
-        "summary": "Switches Sourcebooks on or off (DM only). Off, its routes answer 404 and the library stays\nwhere it is; on again, everything is as before.",
+        "summary": "Switches Sourcebooks on or off (DM only). Off, its routes answer 404 and the library stays\nwhere it is; on again, everything is as before. It can be switched on when `RAG_URL` and\n`RAG_TOKEN` are set by hand, or once the module manager has installed it.",
         "operationId": "setRagModule",
         "parameters": [
           {
@@ -1064,7 +1064,7 @@
         },
         "responses": {
           "200": {
-            "description": "The switch as it is now.",
+            "description": "The module as it is now.",
             "content": {
               "application/json": {
                 "schema": {
@@ -1095,6 +1095,16 @@
           },
           "403": {
             "description": "Only DMs use Sourcebooks. Also: The request did not come from this site (its Origin doesn't match PUBLIC_URL), or a DM viewing as a player tried to change something (view-as is read-only).",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorEnvelope"
+                }
+              }
+            }
+          },
+          "409": {
+            "description": "It is being installed or removed (`busy`).",
             "content": {
               "application/json": {
                 "schema": {
@@ -1134,7 +1144,301 @@
             }
           },
           "503": {
-            "description": "Switching on while `RAG_URL` and `RAG_TOKEN` aren't set.",
+            "description": "Switching on while it isn't set up or installed, or while the module manager doesn't answer.",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorEnvelope"
+                }
+              }
+            }
+          }
+        },
+        "security": [
+          {
+            "session": []
+          }
+        ]
+      }
+    },
+    "/api/v1/admin/modules/sourcebooks/install": {
+      "post": {
+        "tags": [
+          "rag"
+        ],
+        "summary": "Installs Sourcebooks with the module manager (DM only): builds the service, fetches its models\nand starts it, taking over what is there already. The module is off until the install has\nsucceeded; then it is on. The answer comes at once; the install's progress is in the module's\n`installer.job`.",
+        "operationId": "installRagModule",
+        "parameters": [
+          {
+            "name": "X-View-As",
+            "in": "header",
+            "description": "DMs only: the id of an active player to view the wiki as. Requests become read-only, except for the DM's own assistant chat (conversations, messages, stop and delete).",
+            "required": false,
+            "schema": {
+              "type": "string",
+              "format": "uuid"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "description": "The install has started.",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/RagModuleView"
+                }
+              }
+            }
+          },
+          "400": {
+            "description": "`X-View-As` was sent by someone who isn't a DM, or doesn't name an active player.",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorEnvelope"
+                }
+              }
+            }
+          },
+          "401": {
+            "description": "Not signed in, or the session has ended.",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorEnvelope"
+                }
+              }
+            }
+          },
+          "403": {
+            "description": "Only DMs use Sourcebooks. Also: The request did not come from this site (its Origin doesn't match PUBLIC_URL), or a DM viewing as a player tried to change something (view-as is read-only).",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorEnvelope"
+                }
+              }
+            }
+          },
+          "409": {
+            "description": "An install or uninstall is running (`busy`).",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorEnvelope"
+                }
+              }
+            }
+          },
+          "503": {
+            "description": "This server has no module manager, or it doesn't answer.",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorEnvelope"
+                }
+              }
+            }
+          }
+        },
+        "security": [
+          {
+            "session": []
+          }
+        ]
+      }
+    },
+    "/api/v1/admin/modules/sourcebooks/install-check": {
+      "get": {
+        "tags": [
+          "rag"
+        ],
+        "summary": "What an install of Sourcebooks needs, and what it would take over as it is: an install made by\nhand, its library and models (DM only).",
+        "operationId": "getRagInstallCheck",
+        "parameters": [
+          {
+            "name": "X-View-As",
+            "in": "header",
+            "description": "DMs only: the id of an active player to view the wiki as. Requests become read-only, except for the DM's own assistant chat (conversations, messages, stop and delete).",
+            "required": false,
+            "schema": {
+              "type": "string",
+              "format": "uuid"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "description": "Docker, the GPU, the space, and what is there already.",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/RagPreflightView"
+                }
+              }
+            }
+          },
+          "400": {
+            "description": "`X-View-As` was sent by someone who isn't a DM, or doesn't name an active player.",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorEnvelope"
+                }
+              }
+            }
+          },
+          "401": {
+            "description": "Not signed in, or the session has ended.",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorEnvelope"
+                }
+              }
+            }
+          },
+          "403": {
+            "description": "Only DMs use Sourcebooks.",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorEnvelope"
+                }
+              }
+            }
+          },
+          "503": {
+            "description": "This server has no module manager, or it doesn't answer.",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorEnvelope"
+                }
+              }
+            }
+          }
+        },
+        "security": [
+          {
+            "session": []
+          }
+        ]
+      }
+    },
+    "/api/v1/admin/modules/sourcebooks/uninstall": {
+      "post": {
+        "tags": [
+          "rag"
+        ],
+        "summary": "Uninstalls Sourcebooks with the module manager (DM only): stops and removes its containers,\nand deletes the library or the models only when asked. The module is off from now on. The\nanswer comes at once; the progress is in the module's `installer.job`.",
+        "operationId": "uninstallRagModule",
+        "parameters": [
+          {
+            "name": "X-View-As",
+            "in": "header",
+            "description": "DMs only: the id of an active player to view the wiki as. Requests become read-only, except for the DM's own assistant chat (conversations, messages, stop and delete).",
+            "required": false,
+            "schema": {
+              "type": "string",
+              "format": "uuid"
+            }
+          }
+        ],
+        "requestBody": {
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/UninstallRagModuleRequest"
+              }
+            }
+          },
+          "required": true
+        },
+        "responses": {
+          "200": {
+            "description": "The uninstall has started.",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/RagModuleView"
+                }
+              }
+            }
+          },
+          "400": {
+            "description": "The request body is not valid JSON. Also: `X-View-As` was sent by someone who isn't a DM, or doesn't name an active player.",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorEnvelope"
+                }
+              }
+            }
+          },
+          "401": {
+            "description": "Not signed in, or the session has ended.",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorEnvelope"
+                }
+              }
+            }
+          },
+          "403": {
+            "description": "Only DMs use Sourcebooks. Also: The request did not come from this site (its Origin doesn't match PUBLIC_URL), or a DM viewing as a player tried to change something (view-as is read-only).",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorEnvelope"
+                }
+              }
+            }
+          },
+          "409": {
+            "description": "An install or uninstall is running (`busy`).",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorEnvelope"
+                }
+              }
+            }
+          },
+          "413": {
+            "description": "The request body is too large.",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorEnvelope"
+                }
+              }
+            }
+          },
+          "415": {
+            "description": "The request body is not JSON.",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorEnvelope"
+                }
+              }
+            }
+          },
+          "422": {
+            "description": "A field is missing, has the wrong type, or is invalid.",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorEnvelope"
+                }
+              }
+            }
+          },
+          "503": {
+            "description": "This server has no module manager, or it doesn't answer.",
             "content": {
               "application/json": {
                 "schema": {
@@ -16154,6 +16458,29 @@
           }
         }
       },
+      "RagExistingView": {
+        "type": "object",
+        "required": [
+          "containers",
+          "image",
+          "library",
+          "models"
+        ],
+        "properties": {
+          "containers": {
+            "type": "boolean"
+          },
+          "image": {
+            "type": "boolean"
+          },
+          "library": {
+            "type": "boolean"
+          },
+          "models": {
+            "type": "boolean"
+          }
+        }
+      },
       "RagIngestView": {
         "type": "object",
         "required": [
@@ -16172,6 +16499,245 @@
             "format": "int64",
             "description": "Jobs waiting.",
             "minimum": 0
+          }
+        }
+      },
+      "RagInstallAction": {
+        "type": "string",
+        "enum": [
+          "install",
+          "uninstall"
+        ]
+      },
+      "RagInstallError": {
+        "type": "string",
+        "enum": [
+          "buildFailed",
+          "pullFailed",
+          "modelsFailed",
+          "languageModelFailed",
+          "startFailed",
+          "removeFailed",
+          "insufficientDisk",
+          "dockerUnavailable",
+          "projectUnknown",
+          "other"
+        ]
+      },
+      "RagInstallErrorView": {
+        "type": "object",
+        "description": "Why an install or uninstall failed, with the last lines Docker printed.",
+        "required": [
+          "code",
+          "step",
+          "detail"
+        ],
+        "properties": {
+          "code": {
+            "$ref": "#/components/schemas/RagInstallError"
+          },
+          "step": {
+            "$ref": "#/components/schemas/RagInstallStep"
+          },
+          "detail": {
+            "type": "array",
+            "items": {
+              "type": "string"
+            }
+          }
+        }
+      },
+      "RagInstallJobState": {
+        "type": "string",
+        "enum": [
+          "running",
+          "succeeded",
+          "failed"
+        ]
+      },
+      "RagInstallJobView": {
+        "type": "object",
+        "description": "An install or uninstall, with its steps.",
+        "required": [
+          "action",
+          "state",
+          "steps",
+          "startedAt"
+        ],
+        "properties": {
+          "action": {
+            "$ref": "#/components/schemas/RagInstallAction"
+          },
+          "state": {
+            "$ref": "#/components/schemas/RagInstallJobState"
+          },
+          "steps": {
+            "type": "array",
+            "items": {
+              "$ref": "#/components/schemas/RagInstallStepView"
+            }
+          },
+          "startedAt": {
+            "type": "string",
+            "format": "date-time"
+          },
+          "finishedAt": {
+            "type": [
+              "string",
+              "null"
+            ],
+            "format": "date-time"
+          },
+          "error": {
+            "oneOf": [
+              {
+                "type": "null"
+              },
+              {
+                "$ref": "#/components/schemas/RagInstallErrorView"
+              }
+            ]
+          }
+        }
+      },
+      "RagInstallNote": {
+        "type": "string",
+        "enum": [
+          "notNeeded",
+          "kept",
+          "shared",
+          "imageKept",
+          "hostFolderKept",
+          "other"
+        ]
+      },
+      "RagInstallState": {
+        "type": "string",
+        "description": "The install as Docker shows it.",
+        "enum": [
+          "notInstalled",
+          "installing",
+          "uninstalling",
+          "starting",
+          "installed",
+          "failed"
+        ]
+      },
+      "RagInstallStep": {
+        "type": "string",
+        "description": "The steps of an install (`check` … `start`) and of an uninstall (`stop` … `images`).",
+        "enum": [
+          "check",
+          "build",
+          "pull",
+          "create",
+          "models",
+          "languageModel",
+          "start",
+          "stop",
+          "library",
+          "images",
+          "other"
+        ]
+      },
+      "RagInstallStepState": {
+        "type": "string",
+        "enum": [
+          "pending",
+          "running",
+          "done",
+          "skipped",
+          "failed"
+        ]
+      },
+      "RagInstallStepView": {
+        "type": "object",
+        "required": [
+          "name",
+          "state"
+        ],
+        "properties": {
+          "name": {
+            "$ref": "#/components/schemas/RagInstallStep"
+          },
+          "state": {
+            "$ref": "#/components/schemas/RagInstallStepState"
+          },
+          "percent": {
+            "type": [
+              "integer",
+              "null"
+            ],
+            "format": "int32",
+            "description": "How far a download or build is, where Docker says.",
+            "minimum": 0
+          },
+          "note": {
+            "oneOf": [
+              {
+                "type": "null"
+              },
+              {
+                "$ref": "#/components/schemas/RagInstallNote",
+                "description": "Why it was skipped, or what it left in place."
+              }
+            ]
+          }
+        }
+      },
+      "RagInstallerView": {
+        "type": "object",
+        "description": "What the module manager shows of the Sourcebooks install.",
+        "required": [
+          "reachable"
+        ],
+        "properties": {
+          "reachable": {
+            "type": "boolean",
+            "description": "Whether the manager answered. When it didn't, nothing below is known."
+          },
+          "state": {
+            "oneOf": [
+              {
+                "type": "null"
+              },
+              {
+                "$ref": "#/components/schemas/RagInstallState"
+              }
+            ]
+          },
+          "library": {
+            "oneOf": [
+              {
+                "type": "null"
+              },
+              {
+                "$ref": "#/components/schemas/RagStoredView",
+                "description": "The books and their index."
+              }
+            ]
+          },
+          "models": {
+            "oneOf": [
+              {
+                "type": "null"
+              },
+              {
+                "$ref": "#/components/schemas/RagStoredView",
+                "description": "The downloaded models, the language model included."
+              }
+            ]
+          },
+          "job": {
+            "oneOf": [
+              {
+                "type": "null"
+              },
+              {
+                "$ref": "#/components/schemas/RagInstallJobView",
+                "description": "The install or uninstall running now, or the last one since the manager started."
+              }
+            ]
           }
         }
       },
@@ -16353,7 +16919,7 @@
       },
       "RagModuleView": {
         "type": "object",
-        "description": "Whether Sourcebooks is switched on (Admin → Modules, ADR-147). While it is off, every\n`/api/v1/rag` route answers 404, as in a build without the module.",
+        "description": "Whether Sourcebooks is switched on (Admin → Modules, ADR-147), and what the module manager shows\nof its install where this server has one (ADR-153). While it is off, every `/api/v1/rag` route\nanswers 404, as in a build without the module.",
         "required": [
           "enabled",
           "configured"
@@ -16365,7 +16931,18 @@
           },
           "configured": {
             "type": "boolean",
-            "description": "Whether `RAG_URL` and `RAG_TOKEN` are set. The module can only be switched on when they are."
+            "description": "Whether `RAG_URL` and `RAG_TOKEN` are set by hand. Then the module can always be switched\non; otherwise only once the module manager has installed it."
+          },
+          "installer": {
+            "oneOf": [
+              {
+                "type": "null"
+              },
+              {
+                "$ref": "#/components/schemas/RagInstallerView",
+                "description": "The module manager, where this server has one (`MODMAN_URL`)."
+              }
+            ]
           }
         }
       },
@@ -16373,6 +16950,51 @@
         "type": "string",
         "format": "binary",
         "description": "The PDF's bytes."
+      },
+      "RagPreflightView": {
+        "type": "object",
+        "description": "What an install needs, checked before it starts.",
+        "required": [
+          "gpu",
+          "neededBytes",
+          "enoughSpace",
+          "existing"
+        ],
+        "properties": {
+          "dockerVersion": {
+            "type": [
+              "string",
+              "null"
+            ]
+          },
+          "gpu": {
+            "type": "boolean",
+            "description": "Whether the module's containers get the NVIDIA GPU."
+          },
+          "freeBytes": {
+            "type": [
+              "integer",
+              "null"
+            ],
+            "format": "int64",
+            "description": "Free space where Docker keeps images and volumes, where it can be told.",
+            "minimum": 0
+          },
+          "neededBytes": {
+            "type": "integer",
+            "format": "int64",
+            "description": "About how much the install downloads and builds.",
+            "minimum": 0
+          },
+          "enoughSpace": {
+            "type": "boolean",
+            "description": "Whether that fits; also true when the free space can't be told."
+          },
+          "existing": {
+            "$ref": "#/components/schemas/RagExistingView",
+            "description": "What the install would take over as it is instead of fetching again."
+          }
+        }
       },
       "RagProvenance": {
         "type": "string",
@@ -16797,6 +17419,24 @@
             "format": "int64",
             "description": "The largest book upload accepted, in MiB: the smaller of `RAG_MAX_UPLOAD_MB` and the\nservice's own limit. 0 while the module isn't configured.",
             "minimum": 0
+          }
+        }
+      },
+      "RagStoredView": {
+        "type": "object",
+        "description": "Data the module keeps on the server.",
+        "required": [
+          "present",
+          "hostFolder"
+        ],
+        "properties": {
+          "present": {
+            "type": "boolean",
+            "description": "Whether it is there."
+          },
+          "hostFolder": {
+            "type": "boolean",
+            "description": "Whether it is a folder on the host (`RAG_PDF_DIR`, `RAG_MODELS_DIR`), which an uninstall\nnever deletes."
           }
         }
       },
@@ -18533,6 +19173,24 @@
             "description": "The nearest visible ancestor; absent at the root."
           }
         }
+      },
+      "UninstallRagModuleRequest": {
+        "type": "object",
+        "required": [
+          "deleteLibrary",
+          "deleteModels"
+        ],
+        "properties": {
+          "deleteLibrary": {
+            "type": "boolean",
+            "description": "Also delete the books and their index. A host folder (`RAG_PDF_DIR`) is never deleted."
+          },
+          "deleteModels": {
+            "type": "boolean",
+            "description": "Also delete the downloaded models, the language model included, unless another module\nstill uses them."
+          }
+        },
+        "additionalProperties": false
       },
       "UniverseDmView": {
         "type": "object",

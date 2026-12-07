@@ -27,6 +27,7 @@ use tokio::sync::{Notify, OwnedSemaphorePermit, Semaphore, oneshot};
 use url::Url;
 
 use super::config::{RagSettings, RagToken};
+use super::installer::Installer;
 use super::upstream::{self, Malformed};
 use crate::http::ApiError;
 
@@ -91,7 +92,7 @@ struct PreflightRequest<'a> {
 }
 
 /// The gateway, shared by every request. Off (every call `503`, the status says so) unless
-/// `RAG_URL` and `RAG_TOKEN` are set.
+/// `RAG_URL` and `RAG_TOKEN` are set, or `MODMAN_URL` (the module manager installs the service).
 #[derive(Clone, Default)]
 pub struct Gateway {
     inner: Option<Arc<Inner>>,
@@ -101,6 +102,10 @@ struct Inner {
     http: reqwest::Client,
     base: Url,
     token: RagToken,
+    /// Whether `RAG_URL` and `RAG_TOKEN` were set by hand.
+    manual: bool,
+    /// The module manager, when `MODMAN_URL` is set.
+    installer: Option<Installer>,
     max_upload_bytes: u64,
     chat_timeout: Duration,
     /// Status, jobs, the upload check and forgetting a conversation.
@@ -263,9 +268,24 @@ fn body_stream(response: Response, idle: Duration) -> BoxStream<'static, io::Res
 }
 
 impl Gateway {
-    pub fn new(settings: Option<&RagSettings>) -> Self {
+    /// The gateway for `settings`. When the module manager installs the service, its token is
+    /// read from `data_dir`, or made there on first start; if that fails, the module stays off.
+    pub fn new(settings: Option<&RagSettings>, data_dir: &std::path::Path) -> Self {
         let Some(settings) = settings else {
             return Self { inner: None };
+        };
+        let (token, manual) = match &settings.token {
+            Some(token) => (token.clone(), true),
+            None => match super::config::token_in(data_dir) {
+                Ok(token) => (token, false),
+                Err(err) => {
+                    tracing::error!(
+                        error = %err,
+                        "Sourcebooks stays off: its token in DATA_DIR can't be read or made"
+                    );
+                    return Self { inner: None };
+                }
+            },
         };
         let http = crate::net::client_builder()
             .no_proxy()
@@ -282,7 +302,9 @@ impl Gateway {
             inner: Some(Arc::new(Inner {
                 http,
                 base: settings.url.clone(),
-                token: settings.token.clone(),
+                token,
+                manual,
+                installer: settings.installer.as_ref().map(Installer::new),
                 max_upload_bytes: settings.max_upload_bytes,
                 chat_timeout: settings.chat_timeout,
                 light: semaphore(4),
@@ -299,6 +321,21 @@ impl Gateway {
 
     pub fn is_configured(&self) -> bool {
         self.inner.is_some()
+    }
+
+    /// Whether `RAG_URL` and `RAG_TOKEN` were set by hand (not by the module manager's install).
+    pub fn is_manual(&self) -> bool {
+        self.inner.as_ref().is_some_and(|inner| inner.manual)
+    }
+
+    /// The module manager, when this server has one (`MODMAN_URL`).
+    pub fn installer(&self) -> Option<&Installer> {
+        self.inner.as_ref().and_then(|inner| inner.installer.as_ref())
+    }
+
+    /// The token the service expects, which an install hands to the manager.
+    pub fn service_token(&self) -> Option<&RagToken> {
+        self.inner.as_ref().map(|inner| &inner.token)
     }
 
     /// Changes the upload time limits (tests: a service that stops reading or never answers).
@@ -837,7 +874,33 @@ mod tests {
         let settings = crate::rag::config::from_lookup(&lookup)
             .expect("valid settings")
             .expect("configured");
-        assert!(Gateway::new(Some(&settings)).is_configured());
+        let data_dir = tempfile::tempdir().expect("temp dir");
+        let gateway = Gateway::new(Some(&settings), data_dir.path());
+        assert!(gateway.is_configured());
+        assert!(gateway.is_manual());
+        assert!(gateway.installer().is_none());
+    }
+
+    /// With only the module manager set, the service's token is made in the data directory and
+    /// kept there, and the module isn't one set up by hand.
+    #[test]
+    fn a_managed_gateway_makes_its_token_once() {
+        let lookup = |key: &str| (key == "MODMAN_URL").then(|| "http://module-manager:8090".to_owned());
+        let settings = crate::rag::config::from_lookup(&lookup)
+            .expect("valid settings")
+            .expect("set up");
+        let data_dir = tempfile::tempdir().expect("temp dir");
+        let gateway = Gateway::new(Some(&settings), data_dir.path());
+        assert!(gateway.is_configured());
+        assert!(!gateway.is_manual());
+        assert!(gateway.installer().is_some());
+        let token = gateway.service_token().expect("token").clone();
+        let again = Gateway::new(Some(&settings), data_dir.path());
+        assert_eq!(again.service_token(), Some(&token));
+
+        // A data directory it can't write to leaves the module off.
+        let missing = data_dir.path().join("missing");
+        assert!(!Gateway::new(Some(&settings), &missing).is_configured());
     }
 
     #[test]

@@ -453,7 +453,37 @@ Players never see any of it. Sourcebooks is an optional module: the standard bui
 - **Memory:** 16 GB of RAM is a good start.
 - **GPU (optional):** an NVIDIA GPU with 8 GB or more brings answers down to one or two minutes. On a CPU they take much longer, while lookups and rolls stay quick. The GPU needs the NVIDIA Container Toolkit; Docker Desktop on Windows with WSL2 includes it.
 
-**Turn it on.**
+**Turn it on with one click (ADR-153).** A small helper container, the module manager, builds and starts the service, downloads its models with progress, and removes it again, all from **Game master → Modules**.
+1. Add to `.env` next to `docker-compose.yml`:
+
+   ```sh
+   LOREFORGE_FEATURES=rag          # run the Loreforge image with the module
+   LOREFORGE_TAG=0.2.1             # the release you check out in step 2
+   COMPOSE_PROFILES=modules        # start the module manager with every `up`
+   ```
+
+2. Check out the release you run (for example `git checkout v0.2.1`), the same one `LOREFORGE_TAG` names. No image of the service is published, so the manager builds it from this checkout, and the service and Loreforge must speak the same version of their contract. Then pull Loreforge with Sourcebooks (at least as new as any update installed from the app) and start the manager:
+
+   ```sh
+   docker compose pull loreforge
+   docker compose up -d --build
+   ```
+
+3. Sign in as a DM, open **Game master → Modules** and choose **Install Sourcebooks**. It first checks the server: the free space, whether there is a GPU, and what is already there to keep. Then it builds the service, downloads its search models and the language model, and starts it. The first install takes a while, and you can leave the page meanwhile. Sourcebooks switches on when it has finished, and **Sourcebooks** appears in the sidebar. If a step fails, the card says which one and why, with what Docker printed, and installing again carries on where it stopped.
+
+About the module manager:
+- It works in the same compose project as Loreforge, with the same settings, so an install made by hand (below) is taken over as it is, with its library.
+- Loreforge talks to it over an internal network, with a token the manager keeps in its own volume (`MODMAN_URL`, `MODMAN_TOKEN_FILE`). Loreforge makes the service's token itself and keeps it in its data directory, so you don't set `RAG_URL` or `RAG_TOKEN`. If you have set them, Loreforge keeps using them and hands `RAG_TOKEN` to the manager.
+- **Uninstall** keeps the PDFs, the index and the models unless you tick them. Folders set with `RAG_PDF_DIR` or `RAG_MODELS_DIR` are never deleted. It removes the service's image; Docker's build cache stays, so installing again is quicker.
+- A GPU is found from Docker (the NVIDIA runtime). Set `MODMAN_GPU=on` or `off` in `.env` to decide yourself. `RAG_PDF_DIR` and `RAG_MODELS_DIR` must be absolute paths on the host for it.
+- With nothing there yet, an install needs about 38 GB free where Docker keeps its data, and refuses to start with less.
+- It is the only container with the Docker socket, which gives full control of the host. It runs only its own fixed commands for the Sourcebooks services, publishes no port, sits on an internal network, has every capability dropped and a read-only file system, and answers only requests with its token. Stop it when you don't need it: `docker compose stop module-manager`. Sourcebooks keeps running; only installing and removing need the manager.
+- After updating your checkout, run `docker compose up -d --build` again, so the manager starts the services of that release.
+- After an install from the app, don't start the service with `--profile rag` by hand: it would start without the token Loreforge made. If you restore a backup onto a server where the service still runs, uninstall and install it again (keeping the library), because the restored Loreforge makes a new token.
+- The same steps work from a terminal: `docker compose exec module-manager loreforge-modman preflight|install|status|uninstall sourcebooks` (`uninstall` takes `--delete-library` and `--delete-models`).
+- Docker Desktop works. Podman and rootless Docker aren't supported.
+
+**Or set it up by hand.**
 1. Add to `.env` next to `docker-compose.yml`:
 
    ```sh
@@ -463,7 +493,7 @@ Players never see any of it. Sourcebooks is an optional module: the standard bui
    RAG_TOKEN=<64 random hex characters, e.g. from: openssl rand -hex 32>
    ```
 
-2. Build and start both. No image of the service is published, so it is built from your checkout: check out the release you run first (for example `git checkout v0.2.1`), the same one `LOREFORGE_TAG` names. The service and Loreforge must speak the same version of their contract, and `latest-rag` would move on without the service. The pull gets the Loreforge image with Sourcebooks, which must be at least as new as any update installed from the app:
+2. Build and start both, from a checkout of the release you run (as above):
 
    ```sh
    docker compose pull loreforge
@@ -473,28 +503,10 @@ Players never see any of it. Sourcebooks is an optional module: the standard bui
    ```
 
    To avoid typing the flags each time, add `COMPOSE_PROFILES=rag` and `COMPOSE_FILE=docker-compose.yml;modules/dnd-rag/compose.gpu.yml` to `.env`. On Linux and macOS, use `:` instead of `;`.
-3. Sign in as a DM. **Sourcebooks** appears in the sidebar, with a status card that says what is missing. Under **Game master → Modules** a DM can switch the module off and on again at any time, without touching `.env` or the containers.
-
-**Or let the module manager do it (ADR-152).** A small helper container builds and starts the service, downloads its models with progress, and removes it again. It replaces the `--profile rag` command of step 2 and the two downloads below. Buttons for it under **Game master → Modules** come in a later version; until then, run it from a terminal next to `docker-compose.yml`. Do step 1 and the pull of step 2 first (`docker compose pull loreforge`, then `docker compose up -d`): Loreforge still needs `RAG_URL` and `RAG_TOKEN`, and the manager uses the same `RAG_TOKEN`.
-
-```sh
-docker compose --profile modules up -d --build                     # the manager, built from this checkout
-docker compose exec module-manager loreforge-modman preflight sourcebooks   # Docker, GPU, free space
-docker compose exec module-manager loreforge-modman install sourcebooks     # follows the progress
-docker compose exec module-manager loreforge-modman status sourcebooks
-docker compose exec module-manager loreforge-modman uninstall sourcebooks   # keeps the library and models
-```
-
-- It works in the same compose project as Loreforge, with the same settings, so an install made by hand is taken over as it is, with its library.
-- `uninstall` keeps the PDFs, the index and the models unless you add `--delete-library` or `--delete-models`. Folders set with `RAG_PDF_DIR` or `RAG_MODELS_DIR` are never deleted. It removes the service's image; Docker's build cache stays, so installing again is quicker.
-- A GPU is found from Docker (the NVIDIA runtime). Set `MODMAN_GPU=on` or `off` in `.env` to decide yourself. `RAG_PDF_DIR` and `RAG_MODELS_DIR` must be absolute paths on the host for it.
-- With nothing there yet, an install needs about 38 GB free where Docker keeps its data, and refuses to start with less.
-- It is the only container with the Docker socket, which gives full control of the host. It runs only its own fixed commands for the Sourcebooks services, publishes no port, sits on an internal network, has every capability dropped and a read-only file system, and answers only requests with the token it keeps in its own volume. Stop it when you don't need it: `docker compose stop module-manager`.
-- After updating your checkout, run the first command again, so the manager starts the services of that release.
-- Docker Desktop works. Podman and rootless Docker aren't supported.
+3. Fill the library the first time (below), then sign in as a DM. **Sourcebooks** appears in the sidebar, with a status card that says what is missing. Under **Game master → Modules** a DM can switch the module off and on again at any time, without touching `.env` or the containers.
 
 **Fill the library the first time.**
-The service and its model server have no internet access on purpose, so the two downloads below run in temporary containers. Volume names start with your compose project name, which is the folder name (`docker volume ls` shows them); the examples use `loreforge`.
+The service and its model server have no internet access on purpose, so the two downloads below run in temporary containers. The module manager does both for you; set up by hand, run them yourself. Volume names start with your compose project name, which is the folder name (`docker volume ls` shows them); the examples use `loreforge`.
 
 - **The search models** (once):
 
@@ -520,28 +532,31 @@ The service and its model server have no internet access on purpose, so the two 
 | Variable | Default | Meaning |
 |---|---|---|
 | `LOREFORGE_FEATURES` | (empty) | `rag` runs Loreforge with Sourcebooks: the image tagged `-rag`. |
-| `RAG_URL` | (none) | Where Loreforge reaches the service: `http://rag:8000` in this compose file. |
-| `RAG_TOKEN` | (none) | The shared secret, at least 32 characters. Loreforge sends it, and the service refuses to start without it. |
+| `RAG_URL` | (none) | Set up by hand: where Loreforge reaches the service, `http://rag:8000` in this compose file. |
+| `RAG_TOKEN` | (none) | Set up by hand: the shared secret, at least 32 characters. Loreforge sends it, and the service refuses to start without it. |
+| `MODMAN_URL` | `http://module-manager:8090` in this compose file | Where Loreforge reaches the module manager. Without it (and without `RAG_URL`), Sourcebooks isn't set up. |
+| `MODMAN_TOKEN_FILE` | `/run/modman/token` | The manager's token, on the `modman-auth` volume both containers mount. |
+| `MODMAN_GPU` | `auto` | `on` or `off` decides whether the manager gives the service the GPU. |
 | `RAG_MAX_UPLOAD_MB` | `1536` | Largest PDF upload. A reverse proxy in front needs a body limit at least this big. |
 | `RAG_CHAT_TIMEOUT_SECS` | `330` | How long Loreforge waits for an answer. |
 | `RAG_PDF_DIR`, `RAG_MODELS_DIR` | named volumes | Host folders to use instead of the `rag-pdfs` and `rag-models` volumes. |
 
 **What it can and can't reach.**
 - Only DMs can use it. Players get 403, and while you view as a player the page is hidden.
-- The service publishes no port, and it and its model server sit on internal networks with no route out. Only Loreforge reaches the service, and it sends `RAG_TOKEN` with every request. In a base install the `rag-gateway` network exists but stays empty.
+- The service publishes no port, and it and its model server sit on internal networks with no route out. Only Loreforge reaches the service, and it sends its token with every request (`RAG_TOKEN`, or the one it made in `sourcebooks.token` in its data directory). In a base install the `rag-gateway` and `modman` networks exist but stay empty.
 - The PDFs, the index and every exported file contain your books in full. Treat the volumes like the books themselves.
 
-**Backups.** `loreforge backup` covers the campaign, not Sourcebooks. The PDFs are what matters: the index can be rebuilt from them with `rag ingest --rebuild`, which takes hours. To keep a copy of the PDFs:
+**Backups.** `loreforge backup` covers the campaign, not Sourcebooks (nor the token Loreforge made for it). The PDFs are what matters: the index can be rebuilt from them with `rag ingest --rebuild`, which takes hours. To keep a copy of the PDFs:
 
 ```sh
 docker run --rm -v loreforge_rag-pdfs:/v:ro -v "$PWD":/backup debian:trixie-slim tar -cf /backup/rag-pdfs.tar -C /v .
 ```
 
-**Switch it off for a while.** Under **Game master → Modules**, turn off **Use Sourcebooks**. The page and its link disappear for every DM and its API answers 404, as in a build without the module, while the service, the library and the settings stay as they are. Turning it on again brings everything back. It can only be turned on while `RAG_URL` and `RAG_TOKEN` are set.
+**Switch it off for a while.** Under **Game master → Modules**, turn off **Use Sourcebooks**. The page and its link disappear for every DM and its API answers 404, as in a build without the module, while the service, the library and the settings stay as they are. Turning it on again brings everything back. It can be turned on while `RAG_URL` and `RAG_TOKEN` are set, or once the module manager has installed it.
 
-**Remove it.**
+**Remove it.** Installed from the app, choose **Uninstall** under **Game master → Modules**, tick the library and the models if you want them gone too, then go on with step 2 here. Set up by hand:
 1. Run `docker compose --profile rag stop rag rag-ollama`.
-2. Remove the three lines from `.env`, and `COMPOSE_PROFILES` and `COMPOSE_FILE` if you added them. Otherwise the next `up` starts the service again, and without its token it restarts in a loop.
+2. Remove the lines you added to `.env`, including `COMPOSE_PROFILES` and `COMPOSE_FILE` if you added them. Otherwise the next `up` starts the service again, and without its token it restarts in a loop.
 3. Run `docker compose pull loreforge`, then `docker compose up -d`. The pull gets the image without Sourcebooks, which must also be at least as new as any update installed from the app. The campaign is untouched: the module keeps only its on/off switch in Loreforge's database. The Sourcebooks volumes stay until you delete them.
 
 **Good to know.**

@@ -58,7 +58,8 @@ pub struct AppState {
     pub updates: Updates,
     /// The assistant chat: its model and limits (off unless `OLLAMA_URL` is set, ADR-149).
     pub chat: crate::chat::Chat,
-    /// The Sourcebooks module's client for the RAG service (off unless `RAG_URL` is set).
+    /// The Sourcebooks module's client for the RAG service and the module manager (off unless
+    /// `RAG_URL` or `MODMAN_URL` is set).
     #[cfg(feature = "rag")]
     pub rag: crate::rag::Gateway,
 }
@@ -79,7 +80,7 @@ impl AppState {
         let updates = Updates::new(&config);
         let chat = crate::chat::Chat::new(&config);
         #[cfg(feature = "rag")]
-        let rag = crate::rag::Gateway::new(config.rag.as_ref());
+        let rag = crate::rag::Gateway::new(config.rag.as_ref(), &config.data_dir);
         let state = Self {
             assets,
             images: Arc::new(Semaphore::new(1)),
@@ -103,6 +104,9 @@ impl AppState {
         // The workers for map uploads and derived data; they stop with the server.
         MapJobs::start(&state);
         DeriveJobs::start(&state);
+        // An install or uninstall of Sourcebooks that was running when the server stopped.
+        #[cfg(feature = "rag")]
+        crate::rag::installer::follow(&state);
         state
     }
 }

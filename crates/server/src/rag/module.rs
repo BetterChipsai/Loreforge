@@ -1,10 +1,12 @@
-//! The Sourcebooks switch (ADR-147): whether the module is on, kept in the shared `modules` table
-//! (ADR-144) under [`KEY`]. While it is off, every `/api/v1/rag` route answers 404, as in a build
-//! without the module.
+//! The Sourcebooks switch (ADR-147, ADR-153): whether the module is on, kept in the shared `modules`
+//! table (ADR-144) under [`KEY`]. While it is off, every `/api/v1/rag` route answers 404, as in a
+//! build without the module.
 //!
-//! - A row decides: `installed` is on, any other state is off.
-//! - Without a row, the module is on exactly when `RAG_URL` and `RAG_TOKEN` are set, so an install
-//!   set up by hand before the switch existed keeps its module.
+//! - A row decides: `installed` is on, any other state is off. `installing` and `uninstalling` say
+//!   that the module manager is at work; the installer settles them when its job ends.
+//! - Without a row, the module is on exactly when `RAG_URL` and `RAG_TOKEN` are set by hand, so an
+//!   install set up by hand before the switch existed keeps its module. One the manager installs
+//!   always has a row.
 
 use sqlx::{SqliteConnection, SqliteExecutor};
 
@@ -14,11 +16,17 @@ use crate::repo::modules;
 /// The module's key in the `modules` table.
 pub const KEY: &str = "sourcebooks";
 
-/// Whether Sourcebooks is on.
+/// The row while the module manager installs Sourcebooks.
+pub const INSTALLING: &str = "installing";
+/// The row while the module manager removes it.
+pub const UNINSTALLING: &str = "uninstalling";
+
+/// Whether Sourcebooks is on. Read it for every use: the row changes by itself when an install or
+/// uninstall ends.
 pub async fn enabled(exec: impl SqliteExecutor<'_>, gateway: &Gateway) -> Result<bool, sqlx::Error> {
     Ok(decide(
         modules::find_state(exec, KEY).await?.as_deref(),
-        gateway.is_configured(),
+        gateway.is_manual(),
     ))
 }
 
@@ -28,25 +36,42 @@ pub async fn set_enabled(conn: &mut SqliteConnection, enabled: bool, now: i64) -
     modules::set_state(conn, KEY, state, now).await
 }
 
-fn decide(stored: Option<&str>, configured: bool) -> bool {
+/// Whether the row says the module manager is at work.
+pub fn waiting(stored: Option<&str>) -> bool {
+    matches!(stored, Some(INSTALLING | UNINSTALLING))
+}
+
+fn decide(stored: Option<&str>, manual: bool) -> bool {
     match stored {
         Some(state) => state == "installed",
-        None => configured,
+        None => manual,
     }
 }
 
 #[cfg(test)]
 mod tests {
-    use super::decide;
+    use super::{decide, waiting};
     use crate::repo::modules::STATES;
 
     #[test]
     fn a_row_decides_and_without_one_the_configuration_does() {
-        for configured in [false, true] {
-            assert_eq!(decide(None, configured), configured);
+        for manual in [false, true] {
+            assert_eq!(decide(None, manual), manual);
             for state in STATES {
-                assert_eq!(decide(Some(state), configured), state == "installed", "{state}");
+                assert_eq!(decide(Some(state), manual), state == "installed", "{state}");
             }
+        }
+    }
+
+    #[test]
+    fn only_installing_and_uninstalling_wait_for_the_manager() {
+        assert!(!waiting(None));
+        for state in STATES {
+            assert_eq!(
+                waiting(Some(state)),
+                matches!(state, "installing" | "uninstalling"),
+                "{state}"
+            );
         }
     }
 }

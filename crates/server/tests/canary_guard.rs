@@ -64,6 +64,7 @@ const CANARY_COVERED_OPERATIONS: &[&str] = &[
 #[cfg(feature = "rag")]
 const RAG_OPERATIONS: &[&str] = &[
     "getRagModule",
+    "getRagInstallCheck",
     "getRagStatus",
     "lookupRag",
     "getRagEntity",

@@ -30,8 +30,98 @@
     "on": "On",
     "off": "Off",
     "hint": "Off, the Sourcebooks page and its link are gone for every DM. The library and its books stay where they are, and switching it on again brings everything back.",
-    "notConfigured": "The Sourcebooks service isn’t set up on this server, so the module can’t be switched on yet. Start the service and set RAG_URL and RAG_TOKEN.",
+    "notConfigured": "Sourcebooks isn’t set up on this server, so the module can’t be switched on yet. Set MODMAN_URL to install it with the module manager, or RAG_URL and RAG_TOKEN for a service you run yourself.",
     "loadFailed": "Whether Sourcebooks is on couldn’t be loaded."
+  },
+  "install": {
+    "label": "Install:",
+    "state": {
+      "notInstalled": "Not installed on this server.",
+      "installing": "Installing …",
+      "uninstalling": "Uninstalling …",
+      "starting": "Installed. The service is starting.",
+      "installed": "Installed.",
+      "failed": "Installed, but not running properly. Install it again to repair it, or uninstall it."
+    },
+    "unreachable": "The module manager isn’t running on this server, so Sourcebooks can’t be installed or removed here. Start it on the server with:",
+    "managerUnavailable": "The module manager isn’t running on this server. Start it, then try again.",
+    "busy": "Sourcebooks is being installed or removed. Wait until that has finished.",
+    "install": "Install Sourcebooks",
+    "installAgain": "Install again",
+    "uninstall": "Uninstall",
+    "intro": "This builds the Sourcebooks service on this server, downloads its search models and a language model, and starts it. The first install takes a while. Sourcebooks switches on once it has finished.",
+    "check": {
+      "title": "Install Sourcebooks?",
+      "loading": "Checking the server …",
+      "failed": "The server couldn’t be checked.",
+      "space": "Needs about {{needed}} of disk space; {{free}} is free.",
+      "spaceUnknown": "Needs about {{needed}} of disk space. How much is free can’t be told.",
+      "notEnoughSpace": "There isn’t enough free disk space. Free up space on the server, then try again.",
+      "gpu": "An NVIDIA GPU was found, so chat answers come quickly.",
+      "noGpu": "No NVIDIA GPU was found, so chat answers will be slow. Lookups are just as fast.",
+      "existingService": "The Sourcebooks service already on this server is taken over.",
+      "existingLibrary": "The library already on this server is kept as it is.",
+      "existingModels": "Models already downloaded are used again.",
+      "confirm": "Install"
+    },
+    "remove": {
+      "title": "Uninstall Sourcebooks?",
+      "description": "This stops and removes the Sourcebooks service. The module is off for every DM until it is installed again. Your books stay unless you choose otherwise.",
+      "legend": "What else to delete",
+      "deleteLibrary": "Also delete the library: every book and its index",
+      "libraryOnHost": "The books are in a folder on the server, which is never deleted.",
+      "deleteModels": "Also delete the downloaded models. The next install downloads them again.",
+      "confirm": "Uninstall"
+    },
+    "progress": {
+      "install": "Installing Sourcebooks. You can leave this page: the install goes on.",
+      "uninstall": "Uninstalling Sourcebooks.",
+      "steps": "Steps",
+      "percent": "{{percent}}%"
+    },
+    "steps": {
+      "check": "Check Docker and disk space",
+      "build": "Build the service",
+      "pull": "Download the model server",
+      "create": "Create the containers",
+      "models": "Download the search models",
+      "languageModel": "Download the language model",
+      "start": "Start the service",
+      "stop": "Stop and remove the service",
+      "library": "Delete the library",
+      "images": "Remove the service’s image",
+      "other": "Another step"
+    },
+    "stepStates": {
+      "pending": "waiting",
+      "running": "running",
+      "done": "done",
+      "skipped": "skipped",
+      "failed": "failed"
+    },
+    "notes": {
+      "notNeeded": "not needed",
+      "kept": "kept",
+      "shared": "kept, another module uses it",
+      "imageKept": "kept, still in use",
+      "hostFolderKept": "kept, a folder on the server"
+    },
+    "installFailed": "The last install failed.",
+    "uninstallFailed": "The last uninstall failed.",
+    "failedAt": "It stopped at: {{step}}.",
+    "details": "What Docker printed",
+    "errors": {
+      "buildFailed": "The service couldn’t be built.",
+      "pullFailed": "The model server couldn’t be downloaded.",
+      "modelsFailed": "The search models couldn’t be downloaded.",
+      "languageModelFailed": "The language model couldn’t be downloaded.",
+      "startFailed": "The service couldn’t be started.",
+      "removeFailed": "The service couldn’t be removed completely.",
+      "insufficientDisk": "There isn’t enough free disk space.",
+      "dockerUnavailable": "Docker couldn’t be reached.",
+      "projectUnknown": "The module manager can’t tell which Compose project it belongs to. Set MODMAN_PROJECT for it.",
+      "other": "Something went wrong."
+    }
   },
   "off": {
     "title": "Sourcebooks is switched off",
