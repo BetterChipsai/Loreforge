@@ -175,7 +175,7 @@ describe('installing the Assistant’s model server with the module manager', ()
     // The card shows it before anyone clicks.
     const alert = await screen.findByText(/The model server was made before the Assistant/)
     expect(alert).toBeInTheDocument()
-    const commands = screen.getAllByText(/module-manager rag-ollama loreforge/)
+    const commands = screen.getAllByText(/up -d --build --no-deps module-manager rag-ollama loreforge/)
     expect(commands).toHaveLength(2)
     for (const command of commands) {
       expect(command.textContent).toContain('up -d')

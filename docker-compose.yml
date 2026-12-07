@@ -40,7 +40,7 @@ services:
     # `latest-rag`, `0.2.0-rag` (the default: Sourcebooks compiled in, off until a DM installs it),
     # or `latest`, `0.2.0` with LOREFORGE_FEATURES= set empty (the base image). Any other value
     # names a tag that doesn't exist, so nothing starts.
-    image: ghcr.io/betterchipsai/loreforge:${LOREFORGE_TAG:-latest}${LOREFORGE_FEATURES:+-}${LOREFORGE_FEATURES-${LOREFORGE_FEATURES:--}rag}
+    image: ghcr.io/betterchipsai/loreforge:${LOREFORGE_TAG:-latest}${LOREFORGE_FEATURES:+-}${LOREFORGE_FEATURES--rag}
     # Updates installed in the app need it too: a new version that fails exits, Docker starts the
     # container again, and the launcher tries it again or, out of attempts, rolls it back (ADR-141).
     restart: unless-stopped
