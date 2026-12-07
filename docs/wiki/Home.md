@@ -1,0 +1,33 @@
+# Loreforge
+
+Loreforge is a wiki for one tabletop group that you host yourself. The DM writes the world. Each player sees only what the DM has revealed to them, down to a single paragraph.
+
+![A site page as the DM sees it: secret blocks, hidden fields and the "Still hidden" list](images/page-dm.png)
+
+## Find your way
+
+**I play in a campaign.** Read [For players](For-players.md).
+
+**I run the game.**
+1. [Writing pages](Writing-pages.md): universes, pages, the editor, links and history.
+2. [Secrets and reveals](Secrets-and-reveals.md): who sees what, and how to show it to them.
+3. [Maps](Maps.md): pins, areas, floors and overlays.
+4. [Running your group](Running-your-group.md): invites, accounts, tags, the trash, backups and updates.
+
+**I want AI help.**
+- [Assistant](Assistant.md): a chat inside Loreforge that answers from your wiki.
+- [AI agents](AI-agents.md): connect Claude, Claude Code or another MCP client.
+- [Sourcebooks](Sourcebooks.md): ask your own D&D PDFs about rules, for DMs only.
+
+**I host it.** Read [Self-hosting](Self-hosting.md).
+
+## The one rule
+
+The server decides what each person may see before anything leaves it. A player's browser never receives text that player isn't allowed to read, so a secret can't leak through the page source, search, links or a map.
+
+## Coming soon
+
+These are being built and aren't in a release yet:
+- The Assistant as a module that a DM installs with one click, with an optional cloud model.
+- Sourcebooks answers inside the Assistant chat.
+- DM suggestions: highlight text, and get a skill and DC for a check, then what the player learns after the roll.
