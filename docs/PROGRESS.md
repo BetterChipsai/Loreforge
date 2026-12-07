@@ -236,3 +236,13 @@ C1 of four steps (ADR-149). The server runs the chat and carries out the model's
   - [x] Docs: ADR-150, README "AI assistant", CLAUDE.md and the changelog
   - [x] Review follow-ups: confirm outcome survives shutdown and restart (`unknown`), notice order, `MIN_ASSISTANT_NUM_CTX` 12288, card labels, schema guidance, wider write and leak sweeps; cards say `superseded` vs `timeout` (en, de), valid-until in the interface language, expiry on screen, focus kept after a failed answer and when the stored card replaces the streamed one
   - [ ] CI green: only targeted tests ran on this machine
+
+## After M8: DM suggestions (product owner request)
+ADR-156: from a highlighted passage, the checks and DCs that fit a player's attempt to learn it, or what their roll earns, revealed to that one player after the DM edits it.
+- [x] Domain (`domain::suggestions`): grant and views, skills, input limits, prompts, answer cleaning, the reveal block and where it goes
+- [x] Server: module row `dm_suggestions`, `/admin/modules/dm-suggestions`, `/suggestions/{checks,knowledge,reveal}`, one call to the Assistant's model on its queue
+- [x] Web: the selection menu and the page tools button, the dialog, the Modules card, en and de
+- [x] Tests: `tests/suggestions.rs` (prompt canary included), actor matrix and canary guard rows, domain unit tests, Vitest
+- [x] Docs: ADR-156, README, CLAUDE.md, changelog
+- [ ] CI green
+- [ ] Tried with a real Ollama model

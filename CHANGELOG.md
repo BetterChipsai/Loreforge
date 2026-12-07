@@ -24,6 +24,13 @@ line, which the Updates page wraps to its width.
 Update: in-app
 
 ### Added
+- DM suggestions, an optional module under Game master → Modules (off by default; it needs the
+  Assistant's language model). Highlight text on a page and choose **Suggest skill and DC**: pick
+  the player and say how they try to find out, and it proposes skills with DC steps and what each
+  step reveals. After the roll, **Suggest knowledge after roll** proposes what the player learns;
+  edit it and **Reveal** it, and it appears right after the highlighted text, visible to that player
+  only. The model reads the highlighted text, your note and what that player can already see,
+  nothing else from your notes. The player must already see the page (ADR-156).
 - Install Sourcebooks with one click. With `LOREFORGE_FEATURES=rag` and the module manager running
   (`docker compose --profile modules up -d --build`), a DM chooses **Install Sourcebooks** under
   Game master → Modules: it checks the free space and the GPU, then builds the service, downloads its
