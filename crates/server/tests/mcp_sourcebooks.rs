@@ -261,22 +261,32 @@ async fn lookup_rules_not_found_is_text_not_an_error() {
 #[tokio::test]
 async fn lookup_rules_refuses_bad_arguments_before_the_service_is_asked() {
     let (w, fake) = McpWorld::with_rag().await;
-    for args in [
-        json!({"q": ""}),
-        json!({"q": "   "}),
-        json!({"q": "a".repeat(201)}),
-        json!({"q": "ash", "pick": 0}),
-        json!({"q": "ash", "pick": 11}),
-        json!({"q": "ash", "extra": 1}),
-        json!({"q": "ash", "viewAs": "x"}),
-        json!({}),
+    // Out-of-range values get the input check's own text; unknown or missing fields the parser's.
+    for (args, parsed) in [
+        (json!({"q": ""}), false),
+        (json!({"q": "   "}), false),
+        (json!({"q": "a".repeat(201)}), false),
+        (json!({"q": "ash", "pick": 0}), false),
+        (json!({"q": "ash", "pick": 11}), false),
+        (json!({"q": "ash", "extra": 1}), true),
+        (json!({"q": "ash", "viewAs": "x"}), true),
+        (json!({}), true),
     ] {
         let result = call(&w, &w.dm, "lookup_rules", args.clone()).await;
         assert!(result.is_error, "{args}");
-        assert!(
-            result.text.starts_with("Invalid arguments") || !result.text.is_empty(),
-            "{args}"
-        );
+        assert!(!result.text.is_empty(), "{args}");
+        if parsed {
+            assert!(result.text.starts_with("Invalid arguments"), "{args}: {}", result.text);
+        }
+        for other in [
+            ToolError::Busy,
+            ToolError::Unavailable,
+            ToolError::Internal,
+            ToolError::UnknownTool,
+            ToolError::NotFound,
+        ] {
+            assert_ne!(result.text, other.to_string(), "{args}");
+        }
     }
     assert!(fake.calls().is_empty());
 }
@@ -405,18 +415,19 @@ async fn ask_sourcebooks_is_one_shot_and_forgets() {
 #[tokio::test]
 async fn a_cancelled_ask_still_forgets() {
     let (w, fake) = McpWorld::with_rag().await;
-    *fake.slow_chat.lock().unwrap() = Some(Duration::from_millis(400));
-    let result = tokio::time::timeout(
-        Duration::from_millis(50),
-        call_tool(
-            w.app(),
-            Some(&w.dm),
-            "ask_sourcebooks",
-            json!({"message": "hello"}),
-        ),
-    )
-    .await;
-    assert!(result.is_err(), "the call was dropped");
+    let hold = Arc::new(Notify::new());
+    *fake.hold_chat.lock().unwrap() = Some(hold.clone());
+    let router = w.app().router.clone();
+    let body = rpc_body(
+        "tools/call",
+        json!({"name": "ask_sourcebooks", "arguments": {"message": "hello"}}),
+    );
+    let call = tokio::spawn(router.oneshot(request(Some(&w.dm), &body)));
+    // The gateway has the chat, so the detached task exists; now the handler future is dropped.
+    fake.wait_for_chats(1).await;
+    call.abort();
+    assert!(call.await.unwrap_err().is_cancelled(), "the call was dropped");
+    hold.notify_one();
     assert!(
         fake.wait_for(
             |calls| calls.iter().any(|c| c.method == Method::DELETE),
