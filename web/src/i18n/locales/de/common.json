@@ -529,7 +529,7 @@
             "manager": "Der Modulmanager hat den Modellserver unter {{host}} installiert.",
             "none": "Es ist kein Modellserver eingerichtet."
           },
-          "none": "Um ein Modell auf deinem Server zu nutzen, setzt der Host OLLAMA_URL auf einen Ollama-Server (ab Version 0.8.0). Oder nutze unten das Cloud-Modell.",
+          "none": "Installiere ihn unten mit einem Klick. Oder der Host setzt OLLAMA_URL auf einen Ollama-Server, den er betreibt (ab Version 0.8.0), oder du nutzt das Cloud-Modell.",
           "reachable": "Der Modellserver antwortet.",
           "unreachable": "Der Modellserver antwortet nicht. Prüfe, ob er läuft und ob Loreforge ihn erreicht.",
           "version": "Ollama-Version {{version}}.",

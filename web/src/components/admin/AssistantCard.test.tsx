@@ -69,7 +69,7 @@ describe('the Assistant card on Admin → Modules', () => {
     GET.mockResolvedValue(ok(assistantModule()))
     renderCard()
     expect(await screen.findByText('No model server is set up.')).toBeInTheDocument()
-    expect(screen.getByText(/the host sets OLLAMA_URL to an Ollama server/)).toBeInTheDocument()
+    expect(screen.getByText(/Install one below with one click. Or the host points OLLAMA_URL at an Ollama server/)).toBeInTheDocument()
     expect(screen.getByRole('switch', { name: 'Use the Assistant' })).toBeDisabled()
     expect(screen.queryByRole('button', { name: /Install/ })).not.toBeInTheDocument()
     // The module's installer (a stub here) is told there is no source.
