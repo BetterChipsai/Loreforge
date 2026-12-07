@@ -266,6 +266,15 @@ pub enum SuggestionInputError {
 }
 
 impl SuggestionInputError {
+    /// Every variant, so the server's error-code test can list their codes.
+    pub const ALL: [Self; 5] = [
+        Self::Selection,
+        Self::Approach,
+        Self::Roll,
+        Self::Knowledge,
+        Self::Label,
+    ];
+
     /// The stable error code.
     pub const fn code(self) -> &'static str {
         match self {
