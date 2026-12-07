@@ -262,7 +262,6 @@ pub async fn run_turn(input: TurnInput) {
 
 /// The rows without the turns that used a Sourcebooks tool. A turn runs from one `user` row to
 /// the next; it is dropped whole (the question, the answer, the cards and the notes).
-#[cfg(feature = "rag")]
 fn without_rulebook_turns(rows: Vec<repo::MessageRow>) -> Vec<repo::MessageRow> {
     let mut turns: Vec<Vec<repo::MessageRow>> = Vec::new();
     for row in rows {
@@ -596,7 +595,6 @@ impl Turn {
             })?;
         // Rulebook text is not sent to a model that must not have it: a turn that asked
         // Sourcebooks leaves the history whole (ADR-155).
-        #[cfg(feature = "rag")]
         let rows = if self.active.rulebooks_withheld {
             without_rulebook_turns(rows)
         } else {

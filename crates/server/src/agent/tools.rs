@@ -463,7 +463,7 @@ pub async fn call_tool_in(
 ) -> Result<ToolOutput, ToolError> {
     let Some(tool) = TOOLS.iter().find(|tool| tool.name == name) else {
         #[cfg(feature = "rag")]
-        if super::sourcebooks::is_module_tool(name) {
+        if super::is_module_tool(name) {
             return super::sourcebooks::call(
                 state,
                 actor,
