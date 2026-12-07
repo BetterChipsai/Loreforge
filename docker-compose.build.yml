@@ -4,14 +4,15 @@
 #
 # or set COMPOSE_FILE=docker-compose.yml;docker-compose.build.yml in .env (use ':' instead of ';'
 # on Linux and macOS), adding modules/dnd-rag/compose.gpu.yml the same way for the GPU. Profiles
-# work as without this file. LOREFORGE_FEATURES=rag compiles Sourcebooks in (the Dockerfile
-# accepts nothing else); LOREFORGE_TAG plays no part.
+# work as without this file. Sourcebooks is compiled in by default (ADR-158); LOREFORGE_FEATURES=
+# (empty) in .env builds the base image instead. The Dockerfile accepts nothing but `rag` and
+# empty; LOREFORGE_TAG plays no part.
 services:
   loreforge:
     build:
       context: .
       args:
-        LOREFORGE_FEATURES: ${LOREFORGE_FEATURES:-}
+        LOREFORGE_FEATURES: ${LOREFORGE_FEATURES-rag}
     # A local name, never the published one: a build of this checkout is never taken for a
     # release, and `docker compose pull` never replaces it.
     image: loreforge:local

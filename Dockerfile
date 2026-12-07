@@ -4,7 +4,9 @@
 #
 # LOREFORGE_FEATURES compiles optional modules into the image (ADR-133). Empty (the default) is
 # the base build; "rag" adds Sourcebooks, the DM-only gateway to the RAG service in
-# modules/dnd-rag. Only those two values are accepted, so dev-tools never reach a release image.
+# modules/dnd-rag. docker-compose.yml and docker-compose.build.yml default to "rag" (ADR-158);
+# the Dockerfile itself stays base. Only those two values are accepted, so dev-tools never reach
+# a release image.
 #
 # The `artifact` stage holds only the release binary, which releases also publish for in-app
 # updates (ADR-142). The `runtime` stage is pinned by version::RUNTIME_STAGE_SHA256: changing it

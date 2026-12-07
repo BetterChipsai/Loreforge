@@ -1187,12 +1187,14 @@ const COMPOSE_SETUPS: [&[&str]; 2] = [
 
 /// The compose files as `docker compose config` reads them (the Docker CLI with Compose is enough,
 /// no daemon), in both setups:
-/// - Loreforge runs `IMAGE:<LOREFORGE_TAG or latest>`, `-rag` added for `LOREFORGE_FEATURES=rag`,
-///   and nothing builds it; or, with the override, it is built from this checkout with those
-///   features under a local name and never pulled.
+/// - Loreforge runs `IMAGE:<LOREFORGE_TAG or latest>-rag` by default (ADR-158); an empty
+///   `LOREFORGE_FEATURES` picks the base image without the suffix. Nothing builds it; or, with the
+///   override, it is built from this checkout with those features under a local name and never
+///   pulled.
 /// - Either way it restarts by itself (an update that fails relies on that to be rolled back,
 ///   ADR-141), stops gracefully, keeps its data volume and gets `UPDATE_CHECK`.
-/// - A base `up` starts only Loreforge. The rag profile's services publish no port and sit on
+/// - A plain `up` starts Loreforge and the module manager (scale 1, `MODULE_MANAGER_SCALE=0`
+///   keeps it from running). The rag profile's services publish no port and sit on
 ///   internal networks only, and the service is built from `modules/dnd-rag`; the GPU file adds on.
 /// - The Assistant (ADR-155): the assistant profile runs exactly Loreforge, the marker `assistant`
 ///   (no network at all) and the shared model server `rag-ollama`. Loreforge reaches that server
@@ -1217,6 +1219,7 @@ fn compose_checks() -> Result {
             "COMPOSE_PROFILES",
             "LOREFORGE_TAG",
             "LOREFORGE_FEATURES",
+            "MODULE_MANAGER_SCALE",
             "UPDATE_CHECK",
         ] {
             command.env_remove(name);
@@ -1248,9 +1251,11 @@ fn compose_checks() -> Result {
             .map(str::trim)
             .filter(|l| !l.is_empty())
             .collect();
-        if services != ["loreforge"] {
+        let mut sorted = services.clone();
+        sorted.sort_unstable();
+        if sorted != ["loreforge", "module-manager"] {
             return Err(format!(
-                "{setup}: without a profile, compose would run {services:?}, not just loreforge"
+                "{setup}: without a profile, compose would run {services:?}, not loreforge and module-manager"
             ));
         }
         let base = compose(files, &[], &["config"])?;
@@ -1261,8 +1266,6 @@ fn compose_checks() -> Result {
             "rag-models",
             "rag-ollama",
             "rag-internal",
-            "loreforge-modman",
-            "docker.sock",
         ] {
             if base.contains(module_only) {
                 return Err(format!("{setup}: the base configuration mentions {module_only}"));
@@ -1270,7 +1273,8 @@ fn compose_checks() -> Result {
         }
 
         for (vars, tag, features, update_check) in [
-            (&[][..], "latest", "", "manual"),
+            (&[][..], "latest-rag", "rag", "manual"),
+            (&[("LOREFORGE_FEATURES", "")][..], "latest", "", "manual"),
             (
                 &[("LOREFORGE_FEATURES", "rag")][..],
                 "latest-rag",
@@ -1288,7 +1292,11 @@ fn compose_checks() -> Result {
                 "daily",
             ),
             (
-                &[("LOREFORGE_TAG", "1.2.3"), ("UPDATE_CHECK", "off")][..],
+                &[
+                    ("LOREFORGE_TAG", "1.2.3"),
+                    ("LOREFORGE_FEATURES", ""),
+                    ("UPDATE_CHECK", "off"),
+                ][..],
                 "1.2.3",
                 "",
                 "off",
@@ -1428,33 +1436,34 @@ fn compose_checks() -> Result {
         )?;
         module_manager_checks(
             &setup,
-            &config(files, &[], &["--profile", "modules", "config", "module-manager"])?,
+            &config(files, &[], &["config", "module-manager"])?,
+            &config(
+                files,
+                &[("MODULE_MANAGER_SCALE", "0")],
+                &["config", "module-manager"],
+            )?,
             builds,
         )?;
-        let everything = config(
-            files,
-            &[],
-            &[
-                "--profile",
-                "rag",
-                "--profile",
-                "assistant",
-                "--profile",
-                "modules",
-                "--profile",
-                "tls",
-                "config",
-            ],
-        )?;
-        for (name, service) in everything["services"].as_object().into_iter().flatten() {
-            if name != "module-manager" && mounts_docker_socket(service) {
-                return Err(format!("{setup}: {name} mounts the Docker socket"));
+        // Only the module manager mounts the Docker socket, whatever profiles run.
+        for profiles in [
+            &[][..],
+            &["--profile", "rag"][..],
+            &["--profile", "assistant"][..],
+            &["--profile", "tls"][..],
+            &["--profile", "rag", "--profile", "assistant", "--profile", "tls"][..],
+        ] {
+            let everything = config(files, &[], &[profiles, &["config"]].concat())?;
+            for (name, service) in everything["services"].as_object().into_iter().flatten() {
+                if name != "module-manager" && mounts_docker_socket(service) {
+                    return Err(format!("{setup}: {name} mounts the Docker socket"));
+                }
             }
         }
     }
     println!(
         "Compose: Loreforge runs {IMAGE} (or a local build with docker-compose.build.yml) and restarts \
-         by itself; the base runs only loreforge; Sourcebooks publishes no port and has no route out; \
+         by itself, with Sourcebooks compiled in by default (an empty LOREFORGE_FEATURES picks the base \
+         image); a plain up runs loreforge and the module manager (MODULE_MANAGER_SCALE=0 stops it); Sourcebooks publishes no port and has no route out; \
          the Assistant's marker has no network and the shared model server is reached only over the \
          internal ollama-gateway (Loreforge and the server, nothing else); only the module manager \
          has the Docker socket, locked down and on an internal network that Loreforge joins with its \
@@ -1464,7 +1473,7 @@ fn compose_checks() -> Result {
 }
 
 /// The Assistant's part of the compose file (ADR-155), from `docker compose --profile assistant
-/// config`: the profile runs exactly Loreforge, the marker and the model server; the marker and the
+/// config`: the profile runs exactly Loreforge, the module manager, the marker and the model server; the marker and the
 /// server publish no port; the marker has no network at all and the server only internal ones; and
 /// Loreforge and the server are the only members of `ollama-gateway`, which is internal.
 fn assistant_checks(setup: &str, services: &str, config: &serde_json::Value) -> Result {
@@ -1474,9 +1483,9 @@ fn assistant_checks(setup: &str, services: &str, config: &serde_json::Value) -> 
         .filter(|l| !l.is_empty())
         .collect();
     listed.sort_unstable();
-    if listed != ["assistant", "loreforge", "rag-ollama"] {
+    if listed != ["assistant", "loreforge", "module-manager", "rag-ollama"] {
         return Err(format!(
-            "{setup}: the assistant profile runs {listed:?}, not assistant, loreforge and rag-ollama"
+            "{setup}: the assistant profile runs {listed:?}, not assistant, loreforge, module-manager and rag-ollama"
         ));
     }
     for name in ["assistant", "rag-ollama"] {
@@ -1581,12 +1590,22 @@ fn mounts_docker_socket(service: &serde_json::Value) -> bool {
 fn module_manager_checks(
     setup: &str,
     config: &serde_json::Value,
+    switched_off: &serde_json::Value,
     builds: impl Fn(&serde_json::Value, &str) -> bool,
 ) -> Result {
     let service = &config["services"]["module-manager"];
     let fail = |problem: &str| Err(format!("{setup}: the module manager {problem}"));
     if service.is_null() {
-        return fail("is missing from the modules profile");
+        return fail("is missing from the default services");
+    }
+    if !service["profiles"].is_null() {
+        return fail("is in a profile, so a plain `up` wouldn't start it");
+    }
+    if service["scale"] != 1 {
+        return fail("doesn't run once by default (scale isn't 1)");
+    }
+    if switched_off["services"]["module-manager"]["scale"] != 0 {
+        return fail("keeps running with MODULE_MANAGER_SCALE=0");
     }
     if service["image"] != "loreforge-modman:local"
         || service["pull_policy"] != "build"
@@ -1658,8 +1677,6 @@ fn module_manager_smoke() -> Result {
             PROJECT,
             "--file",
             "docker-compose.yml",
-            "--profile",
-            "modules",
         ]);
         for name in [
             "COMPOSE_FILE",

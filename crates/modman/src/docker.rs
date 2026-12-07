@@ -104,8 +104,11 @@ impl HostDir {
 /// The one command an owner runs by hand once, to move an existing Sourcebooks install onto the
 /// shared model server (ADR-155): it names the services and `--no-deps` keeps compose from
 /// recreating `rag` (whose token isn't in `.env` for an install made in the app). The web card,
-/// the README and the changelog print exactly this text, with `-f` flags in front for a GPU.
-pub const UPGRADE_COMMAND: &str = "docker compose --profile rag --profile modules up -d --build --no-deps module-manager rag-ollama loreforge";
+/// the README and the changelog print exactly this text; the GPU form puts `-f docker-compose.yml
+/// -f modules/dnd-rag/compose.gpu.yml` after `docker compose`. `module-manager` starts without a
+/// profile (ADR-158), so only `rag` is named.
+pub const UPGRADE_COMMAND: &str =
+    "docker compose --profile rag up -d --build --no-deps module-manager rag-ollama loreforge";
 
 /// Everything the commands need besides the [`Op`]: where the compose files are, and the settings
 /// the compose file reads.
