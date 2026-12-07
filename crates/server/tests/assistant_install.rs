@@ -11,7 +11,7 @@ use std::time::Duration;
 
 use axum::http::{Method, StatusCode};
 use common::manager_fake::{
-    ASSISTANT, MANAGER_TOKEN, Setup, assistant_status, eventually, ollama, probes, setup, setup_with,
+    ASSISTANT, MANAGER_TOKEN, Setup, assistant_status, eventually, job, ollama, probes, setup, setup_with,
 };
 use common::{TestApp, assert_error, body_json};
 use loreforge_server::chat::ActiveSource;
@@ -205,11 +205,13 @@ async fn a_failed_uninstall_with_the_cloud_on_keeps_the_assistant_on_and_shows_t
     cloud_on(&rag).await;
     loreforge_server::chat::module::refresh(&rag.app.state).await;
     assert_eq!(rag.source(), ActiveSource::Cloud);
+    // Checked before the uninstall starts: while its job runs the follower rightly records that
+    // the model server doesn't run (the status is `uninstalling`), so a check then would race.
+    assert!(rag.app.state.chat.managed_installed());
     assert_eq!(rag.uninstall_assistant(false).await.status(), StatusCode::OK);
     assert_eq!(rag.assistant_row().await.as_deref(), Some("uninstalling"));
     assert_eq!(rag.source(), ActiveSource::Cloud);
     assert!(chat_available(&rag).await);
-    assert!(rag.app.state.chat.managed_installed());
     // The uninstall failed and the model server still runs.
     rag.fake.finish_for(
         "assistant",
@@ -229,6 +231,53 @@ async fn a_failed_uninstall_with_the_cloud_on_keeps_the_assistant_on_and_shows_t
     rag.set_row_of("assistant_cloud", "not_installed").await;
     loreforge_server::chat::module::refresh(&rag.app.state).await;
     assert_eq!(rag.source(), ActiveSource::LocalManaged);
+}
+
+#[tokio::test]
+async fn an_older_answer_is_never_applied_after_a_newer_one() {
+    let rag = setup(false).await;
+    // Nothing but the two looks below asks the manager: the follower waits a long time.
+    rag.app
+        .state
+        .installer()
+        .unwrap()
+        .set_follow_interval(Duration::from_secs(3600));
+    rag.app.state.chat.set_managed_installed(true);
+    // An uninstall is running, as if it had been started a moment ago.
+    rag.set_row_of("assistant", "uninstalling").await;
+    rag.fake.set_for(
+        "assistant",
+        assistant_status("uninstalling", Some(job("assistant", "uninstall"))),
+    );
+    let gate = rag.fake.hold_next_status("assistant");
+    let first = async {
+        // Takes the manager's answer while the uninstall runs, and is slow to apply it.
+        let view = rag.installer().await;
+        assert_eq!(view["state"], "uninstalling");
+    };
+    let second = async {
+        gate.entered.notified().await;
+        // The uninstall fails meanwhile; a second look gets the newer answer.
+        rag.fake.finish_for(
+            "assistant",
+            "installed",
+            Some(json!({"code": "ollama_network", "step": "stop"})),
+        );
+        let look = async {
+            let view = rag.installer().await;
+            assert_eq!(view["state"], "installed");
+        };
+        let release = async {
+            // Long enough for an unserialised second look to be done first.
+            tokio::time::sleep(Duration::from_millis(300)).await;
+            gate.release.notify_one();
+        };
+        tokio::join!(look, release);
+    };
+    tokio::join!(first, second);
+    // The newer answer was applied last: the model server runs and the row says so.
+    assert_eq!(rag.assistant_row().await.as_deref(), Some("failed"));
+    assert!(rag.app.state.chat.managed_installed());
 }
 
 /// The Assistant is off: its row says so, and the cloud model is on.

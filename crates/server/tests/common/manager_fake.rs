@@ -52,6 +52,14 @@ pub struct Fake {
     pub unknown: Mutex<Option<String>>,
     /// The shared parts the assistant's status and preflight show.
     pub components: Mutex<Value>,
+    /// Holds the next status request about a module until released (see [`Fake::hold_next_status`]).
+    gate: Mutex<Option<(String, Arc<Gate>)>>,
+}
+
+/// One held status request: it says when it has its answer and waits to be let go.
+pub struct Gate {
+    pub entered: tokio::sync::Notify,
+    pub release: tokio::sync::Notify,
 }
 
 impl Fake {
@@ -65,7 +73,19 @@ impl Fake {
             busy: Mutex::new(false),
             unknown: Mutex::new(None),
             components: Mutex::new(json!([])),
+            gate: Mutex::new(None),
         }
+    }
+
+    /// The next status request about `key` takes its answer as it is now, then waits for
+    /// `release`; `entered` fires when it waits. Later requests aren't held.
+    pub fn hold_next_status(&self, key: &str) -> Arc<Gate> {
+        let gate = Arc::new(Gate {
+            entered: tokio::sync::Notify::new(),
+            release: tokio::sync::Notify::new(),
+        });
+        *self.gate.lock().unwrap() = Some((key.to_owned(), gate.clone()));
+        gate
     }
 
     pub fn calls(&self) -> Vec<Call> {
@@ -210,7 +230,20 @@ pub async fn get_status(
     if fake.unknown.lock().unwrap().as_deref() == Some(key.as_str()) {
         return refused(StatusCode::NOT_FOUND, "unknown_module");
     }
-    Json(fake.status_of(&key)).into_response()
+    let answer = fake.status_of(&key);
+    let gate = {
+        let mut held = fake.gate.lock().unwrap();
+        if held.as_ref().is_some_and(|(held_key, _)| *held_key == key) {
+            held.take().map(|(_, gate)| gate)
+        } else {
+            None
+        }
+    };
+    if let Some(gate) = gate {
+        gate.entered.notify_one();
+        gate.release.notified().await;
+    }
+    Json(answer).into_response()
 }
 
 pub async fn get_preflight(

@@ -108,12 +108,15 @@ async fn follow_once(state: &AppState, installer: &Installer) -> Result<Pass, St
                 .map_err(|err| err.to_string())?
                 .as_deref(),
         );
+        // Asking and settling are one turn (see `Installer::turn`).
+        let turn = installer.turn().await;
         let outcome = match installer.status(managed).await {
             Ok(status) => settle(state, managed, &status)
                 .await
                 .map_err(|err| err.to_string()),
             Err(err) => Err(err.to_string()),
         };
+        drop(turn);
         match outcome {
             Ok(waits) => pass.job_waits |= waits,
             Err(err) if job => {

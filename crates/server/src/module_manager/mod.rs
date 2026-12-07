@@ -187,14 +187,19 @@ pub async fn observe(
     installer: &Installer,
     managed: Managed,
 ) -> Result<ModuleInstallerView, ApiError> {
+    // Asking and settling are one turn, so an answer is never applied after a newer one.
+    let turn = installer.turn().await;
     let status = match installer.status(managed).await {
         Ok(status) => status,
         Err(err) => {
+            drop(turn);
             tracing::warn!(error = %err, "the module manager is unavailable");
             return Ok(ModuleInstallerView::unreachable());
         }
     };
-    if settle(state, managed, &status).await? {
+    let waits = settle(state, managed, &status).await;
+    drop(turn);
+    if waits? {
         follow(state);
     }
     Ok(status.into_view().unwrap_or_else(|err| {
@@ -643,6 +648,8 @@ pub struct Installer {
     follow_every: std::sync::Mutex<Duration>,
     /// Wakes a follower that sleeps, so a job that starts meanwhile is followed at once.
     wake: tokio::sync::Notify,
+    /// Held while one answer is fetched and settled (see [`Installer::turn`]).
+    turn: tokio::sync::Mutex<()>,
 }
 
 impl fmt::Debug for Installer {
@@ -674,7 +681,17 @@ impl Installer {
             probe_logged: AtomicBool::new(false),
             follow_every: std::sync::Mutex::new(follow::FOLLOW_EVERY),
             wake: tokio::sync::Notify::new(),
+            turn: tokio::sync::Mutex::new(()),
         }
+    }
+
+    /// The turn to ask the manager about a module and settle the row from the answer. Without it
+    /// two callers (the follower and a DM's view) could apply their answers in the other order
+    /// than the manager gave them, and an older one (`uninstalling`) would overwrite a newer one.
+    /// Held across the manager's answer (which has its own timeout) and the settling, never
+    /// across anything else: take no database write lock before it.
+    async fn turn(&self) -> tokio::sync::MutexGuard<'_, ()> {
+        self.turn.lock().await
     }
 
     /// How often the follower asks while a job runs (tests: shorter).
