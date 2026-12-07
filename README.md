@@ -13,6 +13,8 @@ A self-hosted, open-source campaign wiki for one tabletop group. The DM document
 
 The server checks every visibility rule before anything leaves it. A player's browser never receives text that player isn't allowed to read.
 
+**User guide:** how to play, run a campaign and host Loreforge, with screenshots, is in the [wiki](https://github.com/BetterChipsai/Loreforge/wiki). Its pages live in [`docs/wiki`](docs/wiki/Home.md).
+
 ## What you need
 
 - A machine with Docker and Docker Compose. A small VPS or a home server is enough.

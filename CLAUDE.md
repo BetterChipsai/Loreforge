@@ -6,6 +6,7 @@ Loreforge is a self-hosted campaign wiki for one tabletop group: DMs document th
 - **Source of truth:** `docs/SPEC.md`, the product brief, verbatim.
 - **Decisions:** `docs/DECISIONS.md` (ADRs). **Status:** `docs/PROGRESS.md`. **UI design:** `docs/DESIGN.md`.
 - **Product name:** lives only in `brand.json`.
+- **User guide:** `docs/wiki/` (for players, DMs and hosts, with screenshots from `seed-demo`), copied to the GitHub wiki by `.github/workflows/wiki.yml` on merge. Update it in the same change when something users see changes; link pages as `Page.md`.
 
 ## Commands
 
