@@ -8,6 +8,7 @@ pub mod accounts;
 pub mod admin;
 pub mod agents;
 pub mod assets;
+pub mod assistant;
 pub mod audience;
 pub mod audience_change;
 pub mod brand;

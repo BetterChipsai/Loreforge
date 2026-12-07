@@ -102,6 +102,21 @@ chat_views!(
 pub struct ChatStatusView {
     pub available: bool,
     pub max_message_chars: u32,
+    /// Whether the cloud model answers: what people type, and the wiki text the Assistant looks
+    /// up for them, goes to Anthropic (ADR-155). Shown to everyone on the chat page.
+    pub cloud: bool,
+    /// Whether Sourcebooks results are kept from the model because it is the cloud model. Only
+    /// ever true for a DM's own view (the Ask tab in Sourcebooks reads it).
+    pub rulebooks_withheld: bool,
+}
+
+/// What the chat status is made of: facts the server knows about the active model.
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub struct ChatStatusFacts {
+    pub available: bool,
+    pub cloud: bool,
+    /// Already narrowed by the caller to the viewer: false for players and under view-as.
+    pub rulebooks_withheld: bool,
 }
 
 /// A conversation in the owner's list. The title is empty until the first message.
@@ -372,10 +387,12 @@ pub struct MessageRecord {
 
 // ---- projectors ---------------------------------------------------------------------------------
 
-pub fn project_status(_grant: &ChatGrant, available: bool) -> Projected<ChatStatusView> {
+pub fn project_status(_grant: &ChatGrant, facts: ChatStatusFacts) -> Projected<ChatStatusView> {
     Projected::new(ChatStatusView {
-        available,
+        available: facts.available,
         max_message_chars: MAX_MESSAGE_CHARS as u32,
+        cloud: facts.cloud && facts.available,
+        rulebooks_withheld: facts.rulebooks_withheld && facts.cloud && facts.available,
     })
 }
 
@@ -1534,8 +1551,32 @@ mod tests {
         assert_eq!(value["messages"][0]["step"]["link"]["kind"], json!("map"));
         assert_eq!(value["messages"][1]["status"], json!("interrupted"));
         assert!(value["messages"][1].get("step").is_none());
-        let status = serde_json::to_value(project_status(&grant(), true).get()).expect("serializes");
-        assert_eq!(status, json!({"available": true, "maxMessageChars": 2000}));
+        let facts = ChatStatusFacts {
+            available: true,
+            cloud: false,
+            rulebooks_withheld: false,
+        };
+        let status = serde_json::to_value(project_status(&grant(), facts).get()).expect("serializes");
+        assert_eq!(
+            status,
+            json!({"available": true, "maxMessageChars": 2000, "cloud": false, "rulebooksWithheld": false})
+        );
+        // The cloud flags only count while the chat is available and the cloud is the model.
+        let cloud = ChatStatusFacts {
+            available: true,
+            cloud: true,
+            rulebooks_withheld: true,
+        };
+        let status = serde_json::to_value(project_status(&grant(), cloud).get()).expect("serializes");
+        assert_eq!(status["cloud"], json!(true));
+        assert_eq!(status["rulebooksWithheld"], json!(true));
+        let off = ChatStatusFacts {
+            available: false,
+            ..cloud
+        };
+        let status = serde_json::to_value(project_status(&grant(), off).get()).expect("serializes");
+        assert_eq!(status["cloud"], json!(false));
+        assert_eq!(status["rulebooksWithheld"], json!(false));
     }
 
     #[test]

@@ -16,6 +16,7 @@
 //! then stores what it has as `interrupted`.
 
 use std::future::Future;
+use std::sync::Arc;
 use std::time::Duration;
 
 use futures_util::{FutureExt, StreamExt};
@@ -41,7 +42,7 @@ use super::card::{restore_facts, target_of};
 use super::provider::{ModelEvent, ModelMessage, ModelRequest, ModelTool, ModelToolCall};
 use super::queue::InFlightGuard;
 use super::tools::{SET_AUDIENCE, chat_description, chat_schema, model_actor, offered_now, publish_actor};
-use super::{MAX_PENDING_PER_TURN, prompt_chars};
+use super::{Active, MAX_PENDING_PER_TURN, prompt_chars};
 use crate::agent::{self, AgentActor, CallContext, SubjectKind, ToolDef, ToolError};
 use crate::app::AppState;
 use crate::auth::AuthSession;
@@ -118,9 +119,14 @@ enum Stop {
     QueueFull,
     /// The model failed or answered nothing.
     Model,
+    /// The Assistant was switched off, or its model taken away, while the turn waited.
+    Unavailable,
     /// The server failed (a read from the database).
     Internal,
 }
+
+/// How many times a turn that waited for a slot starts the wait again because the model changed.
+const MAX_SLOT_RETRIES: usize = 3;
 
 /// How long the last event of a cancelled turn may wait for a stalled client.
 const CANCELLED_PATIENCE: Duration = Duration::from_secs(2);
@@ -185,6 +191,9 @@ struct Turn {
     grant: ChatGrant,
     emitter: Emitter,
     cancel: CancellationToken,
+    /// The model, its limits and its slots, as one set (ADR-155). Replaced once, when the turn has
+    /// won a slot; every later read of the model or its limits uses this one.
+    active: Arc<Active>,
     /// The steps of this turn, in order.
     steps: Vec<repo::NewStep>,
     /// How many of `steps` are stored already (a card stores the ones before it).
@@ -219,6 +228,7 @@ pub async fn run_turn(input: TurnInput) {
         slot,
     } = input;
     let writes = authorize_chat_writes(&viewer, viewer.user_id == session.user_id);
+    let state_active = state.chat.active();
     let mut turn = Turn {
         state,
         session,
@@ -231,6 +241,7 @@ pub async fn run_turn(input: TurnInput) {
             deadline: None,
         },
         cancel,
+        active: state_active,
         steps: Vec::new(),
         flushed: 0,
         answer: String::new(),
@@ -264,8 +275,12 @@ async fn guarded<T>(
 
 impl Turn {
     async fn run(&mut self) -> Result<(), Stop> {
-        let limits = self.state.chat.limits();
-        let _permit = self.wait_for_a_slot(limits.queue_wait).await?;
+        let _permit = self.take_a_slot().await?;
+        let active = Arc::clone(&self.active);
+        if !active.available {
+            return Err(Stop::Unavailable);
+        }
+        let limits = active.limits;
         let deadline = Instant::now() + limits.turn_budget;
         self.emitter.deadline = Some(deadline);
         // The turn may have waited a long time in line: who it runs as is read again.
@@ -324,7 +339,7 @@ impl Turn {
         let room = prompt_chars(num_ctx).saturating_sub(fixed_chars).max(num_ctx);
         let history_budget = room / 3;
         let mut messages = self.history(history_budget).await?;
-        let provider = self.state.chat.provider();
+        let provider = Arc::clone(&active.provider);
         let mut tool_text_left = room - history_budget;
         let per_call_cap = tool_text_left / 2;
         let mut calls_used = 0usize;
@@ -462,9 +477,39 @@ impl Turn {
         Ok(())
     }
 
-    /// Waits for a model slot, telling the client where it stands in line.
-    async fn wait_for_a_slot(&mut self, queue_wait: Duration) -> Result<OwnedSemaphorePermit, Stop> {
-        let slots = self.state.chat.model_slots();
+    /// Waits for a model slot of the chat's model as it is now. When the model was replaced while
+    /// the turn waited (the Assistant's provider changed), the permit is of a semaphore nobody
+    /// uses any more: it is dropped and the turn waits for the new model's slot, within the one
+    /// deadline it started with, so the provider and the limits it runs with are always a pair.
+    async fn take_a_slot(&mut self) -> Result<OwnedSemaphorePermit, Stop> {
+        let mut active = self.state.chat.active();
+        let give_up = Instant::now() + active.limits.queue_wait;
+        let mut changes = 0;
+        loop {
+            let permit = self.wait_for_a_slot(Arc::clone(&active.slots), give_up).await?;
+            let latest = self.state.chat.active();
+            if Arc::ptr_eq(&latest.slots, &active.slots) {
+                // The same model (or the same slots, kept across a refresh): run on the newest.
+                self.active = latest;
+                return Ok(permit);
+            }
+            changes += 1;
+            if changes > MAX_SLOT_RETRIES {
+                // It keeps changing: run on what was waited for.
+                self.active = active;
+                return Ok(permit);
+            }
+            drop(permit);
+            active = latest;
+        }
+    }
+
+    /// Waits for a slot of `slots`, telling the client where it stands in line.
+    async fn wait_for_a_slot(
+        &mut self,
+        slots: Arc<tokio::sync::Semaphore>,
+        give_up_at: Instant,
+    ) -> Result<OwnedSemaphorePermit, Stop> {
         // A player's turn passes a one-at-a-time gate first, so the DM's turn waits behind at most
         // one player's, however many accounts line up. The gate is held until the slot is won.
         let is_dm = self.viewer.is_dm();
@@ -485,7 +530,7 @@ impl Turn {
             None => {}
         }
         let ticket = self.state.chat.line().enter();
-        let give_up = tokio::time::sleep(queue_wait);
+        let give_up = tokio::time::sleep_until(give_up_at);
         tokio::pin!(give_up);
         let mut check = tokio::time::interval(LINE_CHECK);
         let mut told: Option<u32> = None;
@@ -714,7 +759,7 @@ impl Turn {
         #[cfg(feature = "rag")]
         if name == "ask_sourcebooks" {
             self.asked_sourcebooks = true;
-            let limits = self.state.chat.limits();
+            let limits = self.active.limits;
             let left = deadline.saturating_duration_since(Instant::now());
             if left < limits.sourcebooks_answer_reserve + limits.sourcebooks_min_wait {
                 return Ok(Ok(Done::Text(SOURCEBOOKS_NO_TIME_TEXT)));
@@ -812,7 +857,7 @@ impl Turn {
             .as_ref()
             .and_then(|change| change.label.as_deref().and_then(clean_label))
             .or(label);
-        let ttl = self.state.chat.limits().confirm_ttl;
+        let ttl = self.active.limits.confirm_ttl;
         let now = now_ms();
         let expires_at = now.saturating_add(i64::try_from(ttl.as_millis()).unwrap_or(i64::MAX));
         let content = serde_json::json!({"v": 1, "tool": tool, "arguments": arguments});
@@ -908,6 +953,7 @@ impl Turn {
             (Err(Stop::Budget), _) => Some(self.error_event(&ApiError::chat_timeout())),
             (Err(Stop::QueueFull), _) => Some(self.error_event(&ApiError::busy())),
             (Err(Stop::Model), _) => Some(self.error_event(&ApiError::chat_model_failed())),
+            (Err(Stop::Unavailable), _) => Some(self.error_event(&ApiError::chat_unavailable())),
             (Err(Stop::Internal | Stop::Revoked), _) => {
                 Some(self.error_event(&ApiError::internal("chat turn")))
             }

@@ -11,10 +11,10 @@ use std::collections::HashSet;
 use axum::extract::State;
 use loreforge_domain::chat::ChatStatusView;
 use loreforge_domain::chat::{
-    ChatEventView, ConfirmOutcome, ConfirmState, ConversationDetailView, ConversationListView,
-    ConversationRecord, ConversationView, MAX_MESSAGE_CHARS, MessageRecord, MessageView, StepTarget,
-    authorize_chat, authorize_chat_writes, clean_label, project_conversation, project_conversation_detail,
-    project_conversations, project_message, project_status,
+    ChatEventView, ChatStatusFacts, ConfirmOutcome, ConfirmState, ConversationDetailView,
+    ConversationListView, ConversationRecord, ConversationView, MAX_MESSAGE_CHARS, MessageRecord,
+    MessageView, StepTarget, authorize_chat, authorize_chat_writes, clean_label, project_conversation,
+    project_conversation_detail, project_conversations, project_message, project_status,
 };
 use loreforge_domain::views::ErrorEnvelope;
 use serde::Deserialize;
@@ -26,6 +26,7 @@ use uuid::Uuid;
 use crate::agent::{self, ToolError};
 use crate::api_routes;
 use crate::app::AppState;
+use crate::chat::ActiveSource;
 use crate::chat::tools::publish_actor;
 use crate::chat::turn::{TurnInput, run_turn};
 use crate::clock::now_ms;
@@ -84,7 +85,15 @@ pub async fn get_chat_status(
     current: CurrentViewer,
 ) -> Result<Reply<ChatStatusView>, ApiError> {
     let grant = authorize_chat(&current.viewer);
-    Ok(Reply::ok(project_status(&grant, state.chat.available())))
+    let active = state.chat.active();
+    // Only a DM in their own view is told that Sourcebooks text is kept from the model: the
+    // effective viewer is a player under view-as.
+    let facts = ChatStatusFacts {
+        available: active.available,
+        cloud: active.source == ActiveSource::Cloud,
+        rulebooks_withheld: active.rulebooks_withheld && current.viewer.is_dm(),
+    };
+    Ok(Reply::ok(project_status(&grant, facts)))
 }
 
 /// The signed-in person's conversations under the current view, newest first.
@@ -288,6 +297,9 @@ pub async fn send_message(
         .in_flight()
         .try_begin(owner, id, bound, cancel.clone())
         .ok_or_else(ApiError::chat_turn_in_progress)?;
+    // A cloud turn counts against the account's allowance for the day (ADR-155); the claim above
+    // is released when the request ends here.
+    state.chat.admit(owner, state.clock.now_ms())?;
 
     let mut tx = begin_account_write(&state, &current.session).await?;
     require_bound_player(&mut tx, bound).await?;

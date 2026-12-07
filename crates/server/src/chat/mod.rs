@@ -7,10 +7,13 @@
 //! answers in the conversation and tool results produced for the effective viewer in this turn.
 
 pub mod card;
+pub mod cloud;
 pub mod fake;
+pub mod module;
 pub mod ollama;
 pub mod provider;
 pub mod queue;
+pub mod spend;
 pub mod tools;
 pub mod turn;
 
@@ -22,11 +25,14 @@ use std::time::Duration;
 
 use tokio::sync::Semaphore;
 use tokio_util::task::TaskTracker;
+use uuid::Uuid;
 
 pub use provider::{ChatProvider, ModelError};
 use queue::{InFlight, Line};
+pub use spend::{CLOUD_TURNS_PER_ACCOUNT_PER_DAY, CloudError, CloudSpend};
 
 use crate::config::{AssistantSettings, Config};
+use crate::http::ApiError;
 
 /// The limits a turn runs under. Defaults match the configuration's defaults; tests shorten them
 /// with [`Chat::set_limits`].
@@ -40,7 +46,7 @@ pub struct ChatLimits {
     pub max_tool_calls: usize,
     /// How long a turn waits for a model slot before giving up.
     pub queue_wait: Duration,
-    /// The model's context size in tokens; the history sent is a fraction of it.
+    /// The prompt budget in tokens (the model's context size); the history sent is a fraction of it.
     pub num_ctx: u32,
     /// How long a confirmation card waits for the DM's click (ADR-150).
     pub confirm_ttl: Duration,
@@ -63,6 +69,12 @@ pub fn prompt_chars(num_ctx: usize) -> usize {
     num_ctx * PROMPT_SHARE_PERCENT / 100 * CHARS_PER_TOKEN
 }
 
+/// The prompt budget of a cloud turn, in tokens. A budget, not the model's window: every round of a
+/// turn sends the prompt again and input is billed.
+pub const CLOUD_NUM_CTX: u32 = 32_768;
+/// Cloud turns running at once: a cloud call does not need one at a time.
+pub const CLOUD_CONCURRENCY: usize = 4;
+
 /// The most confirmation cards one turn may make (ADR-150).
 pub const MAX_PENDING_PER_TURN: usize = 3;
 
@@ -82,13 +94,82 @@ impl Default for ChatLimits {
 }
 
 impl ChatLimits {
-    fn from_settings(settings: &AssistantSettings) -> Self {
+    pub(crate) fn from_settings(settings: &AssistantSettings) -> Self {
         Self {
             concurrent_turns: settings.concurrency,
             turn_budget: settings.turn_timeout,
             max_tool_calls: settings.max_tool_calls,
             num_ctx: settings.num_ctx,
             ..Self::default()
+        }
+    }
+
+    pub(crate) fn from_tuning(tuning: &crate::config::AssistantTuning) -> Self {
+        Self {
+            concurrent_turns: tuning.concurrency,
+            turn_budget: tuning.turn_timeout,
+            max_tool_calls: tuning.max_tool_calls,
+            num_ctx: tuning.num_ctx,
+            ..Self::default()
+        }
+    }
+}
+
+/// Where the model that answers comes from.
+#[derive(Clone, Copy, PartialEq, Eq, Debug)]
+pub enum ActiveSource {
+    /// No model: the Assistant is off or not set up (or a test provider stands in).
+    None,
+    /// A model server the host named with `OLLAMA_URL`.
+    LocalEnv,
+    /// The model server the module manager installed.
+    LocalManaged,
+    /// The Claude API.
+    Cloud,
+}
+
+/// Everything a turn needs from the chat's model, as one consistent set: a turn reads it once, so
+/// it never pairs one model's limits with another model's provider (ADR-155).
+pub struct Active {
+    /// Changes whenever the chat is given a new set.
+    pub id: u64,
+    pub provider: Arc<dyn ChatProvider>,
+    pub limits: ChatLimits,
+    /// One permit per concurrent model turn. Tokio's semaphore queues waiters first in, first
+    /// out, which is the fair queue.
+    pub slots: Arc<Semaphore>,
+    /// Whether a model is set up and the Assistant is on.
+    pub available: bool,
+    pub source: ActiveSource,
+    /// The cloud provider, when `source` is [`ActiveSource::Cloud`] (the same object as `provider`).
+    pub cloud: Option<Arc<cloud::ClaudeProvider>>,
+    /// Whether Sourcebooks results are kept from this model (the cloud, unless a DM allowed it).
+    pub rulebooks_withheld: bool,
+}
+
+impl fmt::Debug for Active {
+    fn fmt(&self, f: &mut fmt::Formatter<'_>) -> fmt::Result {
+        f.debug_struct("Active")
+            .field("id", &self.id)
+            .field("provider", &self.provider.kind())
+            .field("available", &self.available)
+            .field("source", &self.source)
+            .finish_non_exhaustive()
+    }
+}
+
+impl Active {
+    /// No model: every call fails as unreachable.
+    pub fn none(limits: ChatLimits) -> Self {
+        Self {
+            id: 0,
+            provider: Arc::new(fake::Unscripted),
+            limits,
+            slots: Arc::new(Semaphore::new(limits.concurrent_turns)),
+            available: false,
+            source: ActiveSource::None,
+            cloud: None,
+            rulebooks_withheld: false,
         }
     }
 }
@@ -100,16 +181,20 @@ pub struct Chat {
 }
 
 struct Inner {
-    /// Cloned out before every call: no lock is held across an await.
-    provider: Mutex<Arc<dyn ChatProvider>>,
-    /// Whether a model is set up: `OLLAMA_URL`, or a test provider installed.
-    available: AtomicBool,
-    /// Bumped whenever the provider or the limits are replaced (tests).
-    generation: AtomicU64,
-    limits: Mutex<ChatLimits>,
-    /// One permit per concurrent model turn. Tokio's semaphore queues waiters first in, first
-    /// out, which is the fair queue.
-    model_slots: Mutex<Arc<Semaphore>>,
+    /// Replaced as a whole and cloned out before every use: no lock is held across an await.
+    active: Mutex<Arc<Active>>,
+    /// The last id given to an [`Active`].
+    last_id: AtomicU64,
+    /// Set by a test that installs its own provider or limits: [`module::refresh`] then leaves the
+    /// chat alone until [`Chat::unpin`].
+    pinned: AtomicBool,
+    /// Whether the module manager reported the Assistant's model as installed. False until it
+    /// first answers: "set up" without proof is never assumed (ADR-155).
+    managed_installed: AtomicBool,
+    /// One refresh at a time.
+    refresh_gate: tokio::sync::Mutex<()>,
+    /// What the cloud has cost today, shared by every cloud provider this chat makes.
+    spend: Arc<CloudSpend>,
     /// Lets one player's turn at a time stand in the model queue, so the DM's turn never waits
     /// behind more than one player (ADR-149).
     player_gate: Arc<Semaphore>,
@@ -134,24 +219,21 @@ impl fmt::Debug for Chat {
 }
 
 impl Chat {
-    /// The Ollama provider when `OLLAMA_URL` is set, otherwise a chat that is unavailable.
+    /// The Ollama provider when `OLLAMA_URL` is set, otherwise a chat that is unavailable. It never
+    /// starts as the cloud: [`module::refresh`] settles the rest from the module rows.
     pub fn new(config: &Config) -> Self {
-        let (provider, available, limits): (Arc<dyn ChatProvider>, bool, ChatLimits) = match &config.assistant
-        {
-            Some(settings) => (
-                Arc::new(ollama::OllamaProvider::new(settings)),
-                true,
-                ChatLimits::from_settings(settings),
-            ),
-            None => (Arc::new(fake::Unscripted), false, ChatLimits::default()),
-        };
+        let spend = Arc::new(CloudSpend::default());
+        let inputs = module::Inputs::from_config(config, spend.clone());
+        let mut first = module::select(&inputs, None);
+        first.id = 1;
         Self {
             inner: Arc::new(Inner {
-                provider: Mutex::new(provider),
-                available: AtomicBool::new(available),
-                generation: AtomicU64::new(0),
-                model_slots: Mutex::new(Arc::new(Semaphore::new(limits.concurrent_turns))),
-                limits: Mutex::new(limits),
+                active: Mutex::new(Arc::new(first)),
+                last_id: AtomicU64::new(1),
+                pinned: AtomicBool::new(false),
+                managed_installed: AtomicBool::new(false),
+                refresh_gate: tokio::sync::Mutex::new(()),
+                spend,
                 player_gate: Arc::new(Semaphore::new(1)),
                 in_flight: Arc::default(),
                 line: Arc::default(),
@@ -161,30 +243,29 @@ impl Chat {
         }
     }
 
-    /// Whether a model is set up. When not, the chat endpoints report unavailable and the UI hides
-    /// the chat.
+    /// The model, its limits and its slots, as one set. A turn takes this once.
+    pub fn active(&self) -> Arc<Active> {
+        Arc::clone(&self.inner.active.lock().unwrap_or_else(PoisonError::into_inner))
+    }
+
+    /// Whether a model is set up and the Assistant is on. When not, the chat endpoints report
+    /// unavailable and the UI hides the chat.
     pub fn available(&self) -> bool {
-        self.inner.available.load(Ordering::SeqCst)
+        self.active().available
     }
 
     /// The provider to call. A clone: callers hold no lock while they wait on the model.
     pub fn provider(&self) -> Arc<dyn ChatProvider> {
-        Arc::clone(&self.inner.provider.lock().unwrap_or_else(PoisonError::into_inner))
+        Arc::clone(&self.active().provider)
     }
 
     pub fn limits(&self) -> ChatLimits {
-        *self.inner.limits.lock().unwrap_or_else(PoisonError::into_inner)
+        self.active().limits
     }
 
     /// The semaphore of model slots; a turn holds one permit while it talks to the model.
     pub fn model_slots(&self) -> Arc<Semaphore> {
-        Arc::clone(
-            &self
-                .inner
-                .model_slots
-                .lock()
-                .unwrap_or_else(PoisonError::into_inner),
-        )
+        Arc::clone(&self.active().slots)
     }
 
     /// The gate a player's turn passes before it joins the model queue.
@@ -195,6 +276,11 @@ impl Chat {
     /// The turns running now.
     pub fn in_flight(&self) -> &Arc<InFlight> {
         &self.inner.in_flight
+    }
+
+    /// What the cloud has cost today.
+    pub fn spend(&self) -> &Arc<CloudSpend> {
+        &self.inner.spend
     }
 
     /// Runs a turn as a task the shutdown waits for ([`Chat::finish_turns`]).
@@ -241,27 +327,109 @@ impl Chat {
         &self.inner.line
     }
 
-    /// Changes whenever the provider or limits are replaced (tests).
+    /// Changes whenever the model or limits are replaced.
     pub fn generation(&self) -> u64 {
-        self.inner.generation.load(Ordering::SeqCst)
+        self.active().id
     }
 
-    /// Uses `provider` from now on and makes the chat available (tests).
+    /// Makes `active` the chat's model from now on, under a new id. A cloud provider the new set no
+    /// longer holds is revoked: running answers stop at once.
+    pub fn install(&self, active: Active) -> Arc<Active> {
+        self.install_with(active, false)
+            .expect("an install that ignores the pin is always made")
+    }
+
+    /// As [`Chat::install`], unless a test pinned the chat (checked under the same lock, so a pin
+    /// that is set before this takes the lock is never overwritten). `None` when pinned.
+    pub fn install_unless_pinned(&self, active: Active) -> Option<Arc<Active>> {
+        self.install_with(active, true)
+    }
+
+    fn install_with(&self, mut active: Active, unless_pinned: bool) -> Option<Arc<Active>> {
+        let mut slot = self.inner.active.lock().unwrap_or_else(PoisonError::into_inner);
+        if unless_pinned && self.is_pinned() {
+            return None;
+        }
+        let previous = Arc::clone(&slot);
+        active.id = self.inner.last_id.fetch_add(1, Ordering::SeqCst) + 1;
+        let installed = Arc::new(active);
+        *slot = Arc::clone(&installed);
+        drop(slot);
+        if let Some(old) = &previous.cloud
+            && installed.cloud.is_none()
+        {
+            old.revoke();
+        }
+        Some(installed)
+    }
+
+    /// Uses `provider` from now on, makes the chat available and stops [`module::refresh`] from
+    /// replacing it until [`Chat::unpin`] (tests).
     pub fn use_provider(&self, provider: Arc<dyn ChatProvider>) {
-        *self.inner.provider.lock().unwrap_or_else(PoisonError::into_inner) = provider;
-        self.inner.available.store(true, Ordering::SeqCst);
-        self.inner.generation.fetch_add(1, Ordering::SeqCst);
+        self.inner.pinned.store(true, Ordering::SeqCst);
+        let current = self.active();
+        self.install(Active {
+            id: 0,
+            provider,
+            limits: current.limits,
+            slots: Arc::clone(&current.slots),
+            available: true,
+            source: ActiveSource::None,
+            cloud: None,
+            rulebooks_withheld: false,
+        });
     }
 
-    /// Replaces the limits, and with them the model slots (tests). Turns already holding a permit
-    /// of the old semaphore finish under the old count.
+    /// Replaces the limits, and with them the model slots, and stops [`module::refresh`] from
+    /// replacing them until [`Chat::unpin`] (tests). Turns already holding a permit of the old
+    /// semaphore finish under the old count.
     pub fn set_limits(&self, limits: ChatLimits) {
-        *self
-            .inner
-            .model_slots
-            .lock()
-            .unwrap_or_else(PoisonError::into_inner) = Arc::new(Semaphore::new(limits.concurrent_turns));
-        *self.inner.limits.lock().unwrap_or_else(PoisonError::into_inner) = limits;
-        self.inner.generation.fetch_add(1, Ordering::SeqCst);
+        self.inner.pinned.store(true, Ordering::SeqCst);
+        let current = self.active();
+        self.install(Active {
+            id: 0,
+            provider: Arc::clone(&current.provider),
+            limits,
+            slots: Arc::new(Semaphore::new(limits.concurrent_turns)),
+            available: current.available,
+            source: current.source,
+            cloud: current.cloud.clone(),
+            rulebooks_withheld: current.rulebooks_withheld,
+        });
+    }
+
+    /// Lets [`module::refresh`] settle the chat from the module rows again (tests).
+    pub fn unpin(&self) {
+        self.inner.pinned.store(false, Ordering::SeqCst);
+    }
+
+    pub fn is_pinned(&self) -> bool {
+        self.inner.pinned.load(Ordering::SeqCst)
+    }
+
+    /// Whether the module manager reported the Assistant's model as installed.
+    pub fn managed_installed(&self) -> bool {
+        self.inner.managed_installed.load(Ordering::SeqCst)
+    }
+
+    /// Records what the module manager last reported about the Assistant's model.
+    pub fn set_managed_installed(&self, installed: bool) {
+        self.inner.managed_installed.store(installed, Ordering::SeqCst);
+    }
+
+    pub(crate) fn refresh_gate(&self) -> &tokio::sync::Mutex<()> {
+        &self.inner.refresh_gate
+    }
+
+    /// Counts a turn against the account's cloud allowance for the day. Only a cloud model counts:
+    /// a local one is free. 429 `rate_limited` when the account has used its turns (ADR-155).
+    pub fn admit(&self, user: Uuid, now_ms: i64) -> Result<(), ApiError> {
+        if self.active().source != ActiveSource::Cloud {
+            return Ok(());
+        }
+        self.inner
+            .spend
+            .admit(user, now_ms)
+            .map_err(ApiError::rate_limited)
     }
 }

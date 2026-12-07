@@ -107,6 +107,12 @@ impl AppState {
         // An install or uninstall of Sourcebooks that was running when the server stopped.
         #[cfg(feature = "rag")]
         crate::rag::installer::follow(&state);
+        // The Assistant's switch and cloud model are rows: the chat is settled from them once the
+        // server is up (until then it is what the configuration says, ADR-155).
+        {
+            let state = state.clone();
+            tokio::spawn(async move { crate::chat::module::refresh(&state).await });
+        }
         state
     }
 }
