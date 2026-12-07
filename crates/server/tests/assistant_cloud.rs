@@ -120,6 +120,19 @@ async fn saving_a_key_does_not_turn_it_on_and_the_view_never_shows_it() {
 }
 
 #[tokio::test]
+async fn the_instance_view_names_the_provider_and_nothing_else_about_the_cloud() {
+    let (world, _fake) = world_with_fake().await;
+    let instance = async |world: &World| {
+        body_json(world.app.get_as("/api/v1/admin/instance", &world.dm.cookie).await).await
+    };
+    assert_eq!(instance(&world).await["assistantProvider"], "none");
+    all_on(&world).await;
+    let seen = instance(&world).await;
+    assert_eq!(seen["assistantProvider"], "cloud");
+    assert!(!seen.to_string().contains("SENTINEL"));
+}
+
+#[tokio::test]
 async fn the_host_can_switch_the_cloud_model_off() {
     let (world, _fake) = world_with_env(&[("ASSISTANT_CLOUD", "off")]).await;
     assert_error(
@@ -920,6 +933,38 @@ mod sourcebooks {
         let result = second["messages"][2]["content"][0]["content"].as_str().unwrap();
         assert!(result.to_lowercase().contains("unknown"), "{result}");
         assert!(rag.calls().is_empty(), "Sourcebooks was never asked");
+    }
+
+    #[tokio::test]
+    async fn the_taint_after_rulebook_text_still_holds_with_the_claude_provider() {
+        let (world, claude, _rag) = rag_world().await;
+        ok(
+            &world,
+            json!({"key": SENTINEL_KEY, "enabled": true, "acknowledge": true, "includeSourcebooks": true}),
+        )
+        .await;
+        switch_assistant(&world, true).await;
+        claude.script(vec![
+            tools(&[("t1", "lookup_rules", json!({"q": "ash wyrmling"}))], None),
+            tools(
+                &[(
+                    "t2",
+                    "trash_page",
+                    json!({"pageId": uuid::Uuid::now_v7().to_string()}),
+                )],
+                None,
+            ),
+            answer("Done."),
+        ]);
+        let conversation = world.app.new_conversation(&world.dm, None).await;
+        let events = world.app.say(&world.dm, None, conversation, "Go").await;
+        assert_eq!(names(&events).last(), Some(&"done"));
+        let third = &claude.messages()[2].body;
+        let result = third["messages"][4]["content"][0]["content"].as_str().unwrap();
+        assert!(
+            result.starts_with("Not allowed after reading rulebook text"),
+            "{result}"
+        );
     }
 
     #[tokio::test]

@@ -1,7 +1,9 @@
 //! Instance administration (SPEC §10 admin → settings, backup/export; ADR-128..130): DM only.
 
+use crate::chat::ActiveSource;
 use axum::extract::State;
 use loreforge_domain::admin::{InstanceView, authorize_admin, project_instance};
+use loreforge_domain::assistant::AssistantProvider;
 use loreforge_domain::views::ErrorEnvelope;
 use utoipa_axum::router::OpenApiRouter;
 
@@ -74,6 +76,11 @@ pub async fn instance(
         session_ttl_days: config.session_ttl.as_secs() / 86_400,
         trusted_proxies: config.trusted_proxies.len(),
         update_check: config.update_check,
+        assistant_provider: match state.chat.active().source {
+            ActiveSource::LocalEnv | ActiveSource::LocalManaged => AssistantProvider::Local,
+            ActiveSource::Cloud => AssistantProvider::Cloud,
+            ActiveSource::None => AssistantProvider::None,
+        },
         storage,
         counts,
     };

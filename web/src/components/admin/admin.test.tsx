@@ -30,6 +30,7 @@ const instance: Instance = {
   sessionTtlDays: 30,
   trustedProxies: 1,
   updateCheck: 'manual',
+  assistantProvider: 'none',
   storage: { databaseBytes: 5 * 1024 * 1024, assetsBytes: 1536, mapsBytes: 3 * 1024 ** 3 },
   counts: { dms: 1, players: 4, deactivated: 1, universes: 2, pages: 120, maps: 3, assets: 40 },
 }

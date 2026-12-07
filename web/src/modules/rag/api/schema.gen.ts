@@ -2870,6 +2870,8 @@ export interface components {
             trustedProxies: number;
             /** @description `UPDATE_CHECK`: whether and when the server asks GitHub for a newer release (ADR-139). */
             updateCheck: components["schemas"]["UpdateCheckMode"];
+            /** @description Which model answers the Assistant now: this server's, the Claude API (ADR-155), or none. */
+            assistantProvider: components["schemas"]["AssistantProvider"];
             storage: components["schemas"]["StorageView"];
             counts: components["schemas"]["InstanceCounts"];
         };
