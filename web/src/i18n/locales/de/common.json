@@ -574,7 +574,7 @@
             "remove": "Schlüssel entfernen",
             "removeConfirm": {
               "title": "Den API-Schlüssel entfernen?",
-              "body": "Das schaltet das Cloud-Modell sofort aus, und laufende Antworten brechen ab. Chats gehen nur dann wieder an dein eigenes Modell, wenn du den Assistenten mit einem solchen einschaltest.",
+              "body": "Das schaltet das Cloud-Modell sofort aus, und laufende Antworten brechen ab. Ist ein Modell auf deinem Server eingerichtet, nutzt der Assistent es ab jetzt.",
               "button": "Schlüssel entfernen"
             }
           },

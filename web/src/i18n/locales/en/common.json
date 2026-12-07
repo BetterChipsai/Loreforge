@@ -574,7 +574,7 @@
             "remove": "Remove key",
             "removeConfirm": {
               "title": "Remove the API key?",
-              "body": "This turns the cloud model off at once and running answers stop. Chats go to your own model server again only if you switch the Assistant on with one.",
+              "body": "This turns the cloud model off at once and running answers stop. If a model on your server is set up, the Assistant uses it from now on.",
               "button": "Remove key"
             }
           },
