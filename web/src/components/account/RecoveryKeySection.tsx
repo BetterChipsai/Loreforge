@@ -25,7 +25,8 @@ export function RecoveryKeySection({ id, title }: { id: string; title: string })
   const toMessage = useErrorMessage()
   const [asking, setAsking] = useState(false)
   const [password, setPassword] = useState('')
-  const [shown, setShown] = useState<string | null>(null)
+  // The key just made, and whether it replaced one (so the old one stopped working).
+  const [shown, setShown] = useState<{ key: string; replaced: boolean } | null>(null)
 
   const status = useQuery({
     queryKey: statusKey,
@@ -36,7 +37,7 @@ export function RecoveryKeySection({ id, title }: { id: string; title: string })
     mutationFn: () =>
       unwrap(fetchClient.POST('/api/v1/account/recovery-key', { body: { currentPassword: password } })),
     onSuccess: (created) => {
-      setShown(created.recoveryKey)
+      setShown({ key: created.recoveryKey, replaced: Boolean(status.data?.createdAt) })
       setAsking(false)
       setPassword('')
       queryClient.setQueryData(statusKey, { createdAt: created.createdAt })
@@ -61,9 +62,11 @@ export function RecoveryKeySection({ id, title }: { id: string; title: string })
         <p className="max-w-[68ch] text-sm text-muted">{t('account.recoveryKey.intro')}</p>
         {shown ? (
           <>
-            <Alert tone="success">{t('account.recoveryKey.created')}</Alert>
+            <Alert tone="success">
+              {shown.replaced ? t('account.recoveryKey.replaced') : t('account.recoveryKey.created')}
+            </Alert>
             <RecoveryKeyNotice
-              recoveryKey={shown}
+              recoveryKey={shown.key}
               continueLabel={t('account.recoveryKey.done')}
               onContinue={() => setShown(null)}
             />

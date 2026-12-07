@@ -259,5 +259,5 @@ ADR-157: a DM who forgot their password sets a new one with a key shown once at 
 - [x] Server: `recovery_keys` (migration 0017), the key in the setup answer, `GET`/`POST /account/recovery-key`, `POST /auth/recover` (one answer for every miss, shared sign-in rate limit, the key replaced on use); demotion and resets by link or CLI remove it; `create-user --role dm` prints one
 - [x] Web: the key step after setup, "Forgot your password?" on the sign-in page (`/forgot-password`), Account → Recovery key for DMs, en and de
 - [x] Tests: `tests/recovery_keys.rs`, actor matrix rows, unit tests, Vitest; the e2e setup uses the key
-- [x] Docs: ADR-157, README, changelog, the user guide (Self-hosting, Running your group, For players)
+- [x] Docs: ADR-157, README, changelog, the user guide (Self-hosting, Running your group, Home) with three new screenshots
 - [ ] CI green (GitHub Actions is stopped by billing; `cargo xtask ci --quick` ran here)

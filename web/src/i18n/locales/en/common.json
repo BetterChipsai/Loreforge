@@ -179,7 +179,8 @@
       "create": "Create recovery key",
       "createNew": "Create a new recovery key",
       "passwordHint": "Enter your password to create a key.",
-      "created": "Your new recovery key. The old one no longer works.",
+      "created": "Your recovery key is ready.",
+      "replaced": "Your new recovery key. The old one no longer works.",
       "done": "Done"
     },
     "sessions": {

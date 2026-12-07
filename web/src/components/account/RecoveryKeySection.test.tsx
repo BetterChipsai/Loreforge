@@ -53,6 +53,7 @@ describe('RecoveryKeySection', () => {
       body: { currentPassword: 'correct horse battery staple' },
     })
     expect(await screen.findByRole('textbox', { name: 'Recovery key' })).toHaveValue(KEY)
+    expect(screen.getByText('Your recovery key is ready.')).toBeInTheDocument()
     expect(screen.getByRole('button', { name: 'Done' })).toBeDisabled()
     await user.click(screen.getByRole('checkbox', { name: 'I saved my recovery key' }))
     await user.click(screen.getByRole('button', { name: 'Done' }))
@@ -60,6 +61,18 @@ describe('RecoveryKeySection', () => {
     expect(screen.queryByDisplayValue(KEY)).not.toBeInTheDocument()
     expect(screen.getByText(/Your recovery key was created on/)).toBeInTheDocument()
     expect(screen.getByRole('button', { name: 'Create a new recovery key' })).toBeInTheDocument()
+  })
+
+  it('says that a new key replaced the old one', async () => {
+    const user = userEvent.setup()
+    GET.mockResolvedValue(ok({ createdAt: '2026-12-01T10:00:00Z' }))
+    POST.mockResolvedValue(ok({ recoveryKey: KEY, createdAt: '2026-12-07T22:00:00Z' }))
+    renderSection()
+
+    await user.click(await screen.findByRole('button', { name: 'Create a new recovery key' }))
+    await user.type(screen.getByLabelText('Current password'), 'correct horse battery staple')
+    await user.click(screen.getByRole('button', { name: 'Create recovery key' }))
+    expect(await screen.findByText('Your new recovery key. The old one no longer works.')).toBeInTheDocument()
   })
 
   it('shows a wrong password at the field and keeps the old key', async () => {

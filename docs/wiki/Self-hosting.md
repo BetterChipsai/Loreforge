@@ -18,6 +18,8 @@ docker compose logs loreforge
 
 The log shows a one-time setup link, such as `http://localhost:8080/setup#token=…`. Open it and create the first DM account. From the next release, Loreforge then shows your recovery key once: save it (see [Your recovery key](Running-your-group.md#your-recovery-key)). Then invite your players from **Game master → Players & invites** (see [Running your group](Running-your-group.md)).
 
+![The recovery key, shown once after setup](images/recovery-key-setup.png)
+
 ## Put it online with HTTPS
 
 The bundled Caddy gets and renews a certificate for you.

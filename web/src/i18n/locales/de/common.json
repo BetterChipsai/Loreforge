@@ -179,7 +179,8 @@
       "create": "Wiederherstellungsschlüssel erstellen",
       "createNew": "Neuen Wiederherstellungsschlüssel erstellen",
       "passwordHint": "Gib dein Passwort ein, um einen Schlüssel zu erstellen.",
-      "created": "Dein neuer Wiederherstellungsschlüssel. Der alte gilt nicht mehr.",
+      "created": "Dein Wiederherstellungsschlüssel ist bereit.",
+      "replaced": "Dein neuer Wiederherstellungsschlüssel. Der alte gilt nicht mehr.",
       "done": "Fertig"
     },
     "sessions": {
