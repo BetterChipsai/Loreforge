@@ -9,8 +9,8 @@ use axum::extract::{DefaultBodyLimit, Query, Request, State};
 use axum::http::{StatusCode, header};
 use loreforge_domain::accounts::NotPermitted;
 use loreforge_domain::rag::{
-    RagEntityView, RagGrant, RagJobView, RagLookupView, RagModuleView, RagStatusView, RagTurnView,
-    authorize_rag, project_rag,
+    RagEntityView, RagGrant, RagInstallState, RagInstallerView, RagJobView, RagLookupView, RagModuleView,
+    RagPreflightView, RagStatusView, RagTurnView, authorize_rag, project_rag,
 };
 use loreforge_domain::views::ErrorEnvelope;
 use serde::Deserialize;
@@ -19,6 +19,7 @@ use utoipa_axum::router::OpenApiRouter;
 use uuid::Uuid;
 
 use super::client::{invalid_message, invalid_query, invalid_upload};
+use super::installer::{self, Installer};
 use super::reply::{RagFile, RagFileKind};
 use super::{ids, module};
 use crate::api_routes;
@@ -27,6 +28,7 @@ use crate::auth::RequireDm;
 use crate::http::csrf::SameOriginFetch;
 use crate::http::view_as::CurrentViewer;
 use crate::http::{ApiError, ApiJson, ApiPath, NoContent, Reply};
+use crate::repo::modules;
 use crate::services::accounts::begin_dm_write;
 
 #[derive(OpenApi)]
@@ -39,6 +41,9 @@ pub fn router() -> OpenApiRouter<AppState> {
         .routes(api_routes!(upload_rag_book))
         .layer(DefaultBodyLimit::disable())
         .routes(api_routes!(get_rag_module, set_rag_module))
+        .routes(api_routes!(get_rag_install_check))
+        .routes(api_routes!(install_rag_module))
+        .routes(api_routes!(uninstall_rag_module))
         .routes(api_routes!(get_rag_status))
         .routes(api_routes!(lookup_rag))
         .routes(api_routes!(get_rag_entity))
@@ -92,7 +97,7 @@ fn entity_id(id: String) -> Result<String, ApiError> {
     }
 }
 
-// ---- the switch (Admin → Modules) ----------------------------------------------------------------
+// ---- the switch and the install (Admin → Modules) -----------------------------------------------
 
 #[derive(Debug, Deserialize, ToSchema)]
 #[serde(rename_all = "camelCase", deny_unknown_fields)]
@@ -100,19 +105,68 @@ pub struct SetRagModuleRequest {
     pub enabled: bool,
 }
 
-fn module_view(state: &AppState, enabled: bool) -> RagModuleView {
+#[derive(Debug, Deserialize, ToSchema)]
+#[serde(rename_all = "camelCase", deny_unknown_fields)]
+pub struct UninstallRagModuleRequest {
+    /// Also delete the books and their index. A host folder (`RAG_PDF_DIR`) is never deleted.
+    pub delete_library: bool,
+    /// Also delete the downloaded models, the language model included, unless another module
+    /// still uses them.
+    pub delete_models: bool,
+}
+
+fn module_view(state: &AppState, enabled: bool, installer: Option<RagInstallerView>) -> RagModuleView {
     RagModuleView {
         enabled,
-        configured: state.rag.is_configured(),
+        configured: state.rag.is_manual(),
+        installer,
     }
 }
 
-/// Whether Sourcebooks is switched on (DM only). Answers whether the module is on or off.
+/// The module manager, or 503 when this server has none.
+fn installer(state: &AppState) -> Result<&Installer, ApiError> {
+    state.rag.installer().ok_or_else(installer::manager_unavailable)
+}
+
+/// What the manager shows, with the row settled if its job has ended; `reachable: false` when it
+/// doesn't answer. A job still running gets a follower, should none run (after a restart).
+async fn observe(state: &AppState, installer: &Installer) -> Result<RagInstallerView, ApiError> {
+    let status = match installer.status().await {
+        Ok(status) => status,
+        Err(err) => {
+            tracing::warn!(error = %err, "the module manager is unavailable");
+            return Ok(RagInstallerView::unreachable());
+        }
+    };
+    if installer::settle(state, &status).await? {
+        installer::follow(state);
+    }
+    Ok(status.into_view().unwrap_or_else(|err| {
+        tracing::warn!(error = %err, "the module manager's status isn't understood");
+        RagInstallerView::unreachable()
+    }))
+}
+
+/// The module as it is now, for the DM holding `grant`.
+async fn module_reply(state: &AppState, grant: &RagGrant) -> Result<Reply<RagModuleView>, ApiError> {
+    let installer = match state.rag.installer() {
+        Some(installer) => Some(observe(state, installer).await?),
+        None => None,
+    };
+    let enabled = module::enabled(&state.db.reader, &state.rag).await?;
+    Ok(Reply::ok(project_rag(
+        grant,
+        module_view(state, enabled, installer),
+    )))
+}
+
+/// Whether Sourcebooks is on and, where this server has the module manager, what it shows of the
+/// install (DM only).
 #[utoipa::path(
     get, path = "/admin/modules/sourcebooks", tag = "rag", operation_id = "getRagModule",
     security(("session" = [])),
     responses(
-        (status = 200, description = "Whether the module is on, and whether its service is configured.", body = RagModuleView),
+        (status = 200, description = "Whether the module is on, how its service is set up, and the install.", body = RagModuleView),
         (status = 403, description = "Only DMs use Sourcebooks.", body = ErrorEnvelope),
     ),
 )]
@@ -123,20 +177,21 @@ pub async fn get_rag_module(
     current: CurrentViewer,
 ) -> Result<Reply<RagModuleView>, ApiError> {
     let grant = grant(&current)?;
-    let enabled = module::enabled(&state.db.reader, &state.rag).await?;
-    Ok(Reply::ok(project_rag(&grant, module_view(&state, enabled))))
+    module_reply(&state, &grant).await
 }
 
 /// Switches Sourcebooks on or off (DM only). Off, its routes answer 404 and the library stays
-/// where it is; on again, everything is as before.
+/// where it is; on again, everything is as before. It can be switched on when `RAG_URL` and
+/// `RAG_TOKEN` are set by hand, or once the module manager has installed it.
 #[utoipa::path(
     put, path = "/admin/modules/sourcebooks", tag = "rag", operation_id = "setRagModule",
     security(("session" = [])),
     request_body = SetRagModuleRequest,
     responses(
-        (status = 200, description = "The switch as it is now.", body = RagModuleView),
+        (status = 200, description = "The module as it is now.", body = RagModuleView),
         (status = 403, description = "Only DMs use Sourcebooks.", body = ErrorEnvelope),
-        (status = 503, description = "Switching on while `RAG_URL` and `RAG_TOKEN` aren't set.", body = ErrorEnvelope),
+        (status = 409, description = "It is being installed or removed (`busy`).", body = ErrorEnvelope),
+        (status = 503, description = "Switching on while it isn't set up or installed, or while the module manager doesn't answer.", body = ErrorEnvelope),
     ),
 )]
 pub async fn set_rag_module(
@@ -147,19 +202,167 @@ pub async fn set_rag_module(
     ApiJson(request): ApiJson<SetRagModuleRequest>,
 ) -> Result<Reply<RagModuleView>, ApiError> {
     let grant = grant(&current)?;
-    if request.enabled && !state.rag.is_configured() {
-        return Err(ApiError::unavailable(
-            "Sourcebooks can't be switched on: RAG_URL and RAG_TOKEN aren't set",
-        ));
+    if request.enabled && !state.rag.is_manual() {
+        match state.rag.installer() {
+            None => {
+                return Err(ApiError::unavailable(
+                    "Sourcebooks can't be switched on: RAG_URL and RAG_TOKEN aren't set",
+                ));
+            }
+            Some(installer) => {
+                let status = installer.status().await.map_err(installer::Failure::into_api)?;
+                if !status.runs() {
+                    return Err(ApiError::new(
+                        StatusCode::SERVICE_UNAVAILABLE,
+                        "unavailable",
+                        "Install Sourcebooks before switching it on.",
+                    ));
+                }
+            }
+        }
     }
     let mut tx = begin_dm_write(&state, &auth).await?;
+    if module::waiting(modules::find_state(&mut *tx, module::KEY).await?.as_deref()) {
+        return Err(installer::busy());
+    }
     module::set_enabled(&mut tx, request.enabled, crate::clock::now_ms()).await?;
     tx.commit().await?;
     tracing::info!(user = %auth.user_id, enabled = request.enabled, "Sourcebooks switched");
+    module_reply(&state, &grant).await
+}
+
+/// What an install of Sourcebooks needs, and what it would take over as it is: an install made by
+/// hand, its library and models (DM only).
+#[utoipa::path(
+    get, path = "/admin/modules/sourcebooks/install-check", tag = "rag", operation_id = "getRagInstallCheck",
+    security(("session" = [])),
+    responses(
+        (status = 200, description = "Docker, the GPU, the space, and what is there already.", body = RagPreflightView),
+        (status = 403, description = "Only DMs use Sourcebooks.", body = ErrorEnvelope),
+        (status = 503, description = "This server has no module manager, or it doesn't answer.", body = ErrorEnvelope),
+    ),
+)]
+pub async fn get_rag_install_check(
+    State(state): State<AppState>,
+    _: SameOriginFetch,
+    _: RequireDm,
+    current: CurrentViewer,
+) -> Result<Reply<RagPreflightView>, ApiError> {
+    let grant = grant(&current)?;
+    let preflight = installer(&state)?
+        .preflight()
+        .await
+        .map_err(installer::Failure::into_api)?;
+    Ok(Reply::ok(project_rag(&grant, preflight.into_view())))
+}
+
+/// Installs Sourcebooks with the module manager (DM only): builds the service, fetches its models
+/// and starts it, taking over what is there already. The module is off until the install has
+/// succeeded; then it is on. The answer comes at once; the install's progress is in the module's
+/// `installer.job`.
+#[utoipa::path(
+    post, path = "/admin/modules/sourcebooks/install", tag = "rag", operation_id = "installRagModule",
+    security(("session" = [])),
+    responses(
+        (status = 200, description = "The install has started.", body = RagModuleView),
+        (status = 403, description = "Only DMs use Sourcebooks.", body = ErrorEnvelope),
+        (status = 409, description = "An install or uninstall is running (`busy`).", body = ErrorEnvelope),
+        (status = 503, description = "This server has no module manager, or it doesn't answer.", body = ErrorEnvelope),
+    ),
+)]
+pub async fn install_rag_module(
+    State(state): State<AppState>,
+    _: SameOriginFetch,
+    RequireDm(auth): RequireDm,
+    current: CurrentViewer,
+) -> Result<Reply<RagModuleView>, ApiError> {
+    let grant = grant(&current)?;
+    let installer = installer(&state)?;
+    let token = state
+        .rag
+        .service_token()
+        .ok_or_else(installer::manager_unavailable)?;
+    // The row and the job start together: under the write lock, and only once the manager has
+    // accepted the job (it answers at once).
+    let mut tx = begin_dm_write(&state, &auth).await?;
+    if module::waiting(modules::find_state(&mut *tx, module::KEY).await?.as_deref()) {
+        return Err(installer::busy());
+    }
+    let job = installer
+        .install(token)
+        .await
+        .map_err(installer::Failure::into_api)?;
+    modules::set_state(&mut tx, module::KEY, module::INSTALLING, crate::clock::now_ms()).await?;
+    tx.commit().await?;
+    installer::follow(&state);
+    tracing::info!(user = %auth.user_id, "Sourcebooks: install started");
     Ok(Reply::ok(project_rag(
         &grant,
-        module_view(&state, request.enabled),
+        module_view(&state, false, Some(started(job, RagInstallState::Installing))),
     )))
+}
+
+/// Uninstalls Sourcebooks with the module manager (DM only): stops and removes its containers,
+/// and deletes the library or the models only when asked. The module is off from now on. The
+/// answer comes at once; the progress is in the module's `installer.job`.
+#[utoipa::path(
+    post, path = "/admin/modules/sourcebooks/uninstall", tag = "rag", operation_id = "uninstallRagModule",
+    security(("session" = [])),
+    request_body = UninstallRagModuleRequest,
+    responses(
+        (status = 200, description = "The uninstall has started.", body = RagModuleView),
+        (status = 403, description = "Only DMs use Sourcebooks.", body = ErrorEnvelope),
+        (status = 409, description = "An install or uninstall is running (`busy`).", body = ErrorEnvelope),
+        (status = 503, description = "This server has no module manager, or it doesn't answer.", body = ErrorEnvelope),
+    ),
+)]
+pub async fn uninstall_rag_module(
+    State(state): State<AppState>,
+    _: SameOriginFetch,
+    RequireDm(auth): RequireDm,
+    current: CurrentViewer,
+    ApiJson(request): ApiJson<UninstallRagModuleRequest>,
+) -> Result<Reply<RagModuleView>, ApiError> {
+    let grant = grant(&current)?;
+    let installer = installer(&state)?;
+    let mut tx = begin_dm_write(&state, &auth).await?;
+    if module::waiting(modules::find_state(&mut *tx, module::KEY).await?.as_deref()) {
+        return Err(installer::busy());
+    }
+    let job = installer
+        .uninstall(request.delete_library, request.delete_models)
+        .await
+        .map_err(installer::Failure::into_api)?;
+    modules::set_state(&mut tx, module::KEY, module::UNINSTALLING, crate::clock::now_ms()).await?;
+    tx.commit().await?;
+    installer::follow(&state);
+    tracing::info!(
+        user = %auth.user_id,
+        delete_library = request.delete_library,
+        delete_models = request.delete_models,
+        "Sourcebooks: uninstall started"
+    );
+    Ok(Reply::ok(project_rag(
+        &grant,
+        module_view(&state, false, Some(started(job, RagInstallState::Uninstalling))),
+    )))
+}
+
+/// The installer as a job has just started.
+fn started(job: installer::Job, state: RagInstallState) -> RagInstallerView {
+    match job.into_view() {
+        Ok(job) => RagInstallerView {
+            reachable: true,
+            state: Some(state),
+            library: None,
+            models: None,
+            job: Some(job),
+        },
+        Err(err) => {
+            tracing::warn!(error = %err, "the module manager's job isn't understood");
+            RagInstallerView::unreachable()
+        }
+    }
 }
 
 // ---- status -------------------------------------------------------------------------------------

@@ -172,14 +172,81 @@ export interface paths {
             path?: never;
             cookie?: never;
         };
-        /** Whether Sourcebooks is switched on (DM only). Answers whether the module is on or off. */
+        /**
+         * Whether Sourcebooks is on and, where this server has the module manager, what it shows of the
+         *     install (DM only).
+         */
         get: operations["getRagModule"];
         /**
          * Switches Sourcebooks on or off (DM only). Off, its routes answer 404 and the library stays
-         *     where it is; on again, everything is as before.
+         *     where it is; on again, everything is as before. It can be switched on when `RAG_URL` and
+         *     `RAG_TOKEN` are set by hand, or once the module manager has installed it.
          */
         put: operations["setRagModule"];
         post?: never;
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/api/v1/admin/modules/sourcebooks/install": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get?: never;
+        put?: never;
+        /**
+         * Installs Sourcebooks with the module manager (DM only): builds the service, fetches its models
+         *     and starts it, taking over what is there already. The module is off until the install has
+         *     succeeded; then it is on. The answer comes at once; the install's progress is in the module's
+         *     `installer.job`.
+         */
+        post: operations["installRagModule"];
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/api/v1/admin/modules/sourcebooks/install-check": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        /**
+         * What an install of Sourcebooks needs, and what it would take over as it is: an install made by
+         *     hand, its library and models (DM only).
+         */
+        get: operations["getRagInstallCheck"];
+        put?: never;
+        post?: never;
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/api/v1/admin/modules/sourcebooks/uninstall": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get?: never;
+        put?: never;
+        /**
+         * Uninstalls Sourcebooks with the module manager (DM only): stops and removes its containers,
+         *     and deletes the library or the models only when asked. The module is off from now on. The
+         *     answer comes at once; the progress is in the module's `installer.job`.
+         */
+        post: operations["uninstallRagModule"];
         delete?: never;
         options?: never;
         head?: never;
@@ -3192,6 +3259,12 @@ export interface components {
             text: string;
             citation: string;
         };
+        RagExistingView: {
+            containers: boolean;
+            image: boolean;
+            library: boolean;
+            models: boolean;
+        };
         RagIngestView: {
             /** @description The id of the job being processed, if any. */
             running?: string | null;
@@ -3200,6 +3273,62 @@ export interface components {
              * @description Jobs waiting.
              */
             queued: number;
+        };
+        /** @enum {string} */
+        RagInstallAction: "install" | "uninstall";
+        /** @enum {string} */
+        RagInstallError: "buildFailed" | "pullFailed" | "modelsFailed" | "languageModelFailed" | "startFailed" | "removeFailed" | "insufficientDisk" | "dockerUnavailable" | "projectUnknown" | "other";
+        /** @description Why an install or uninstall failed, with the last lines Docker printed. */
+        RagInstallErrorView: {
+            code: components["schemas"]["RagInstallError"];
+            step: components["schemas"]["RagInstallStep"];
+            detail: string[];
+        };
+        /** @enum {string} */
+        RagInstallJobState: "running" | "succeeded" | "failed";
+        /** @description An install or uninstall, with its steps. */
+        RagInstallJobView: {
+            action: components["schemas"]["RagInstallAction"];
+            state: components["schemas"]["RagInstallJobState"];
+            steps: components["schemas"]["RagInstallStepView"][];
+            /** Format: date-time */
+            startedAt: string;
+            /** Format: date-time */
+            finishedAt?: string | null;
+            error?: null | components["schemas"]["RagInstallErrorView"];
+        };
+        /** @enum {string} */
+        RagInstallNote: "notNeeded" | "kept" | "shared" | "imageKept" | "hostFolderKept" | "other";
+        /**
+         * @description The install as Docker shows it.
+         * @enum {string}
+         */
+        RagInstallState: "notInstalled" | "installing" | "uninstalling" | "starting" | "installed" | "failed";
+        /**
+         * @description The steps of an install (`check` … `start`) and of an uninstall (`stop` … `images`).
+         * @enum {string}
+         */
+        RagInstallStep: "check" | "build" | "pull" | "create" | "models" | "languageModel" | "start" | "stop" | "library" | "images" | "other";
+        /** @enum {string} */
+        RagInstallStepState: "pending" | "running" | "done" | "skipped" | "failed";
+        RagInstallStepView: {
+            name: components["schemas"]["RagInstallStep"];
+            state: components["schemas"]["RagInstallStepState"];
+            /**
+             * Format: int32
+             * @description How far a download or build is, where Docker says.
+             */
+            percent?: number | null;
+            note?: null | components["schemas"]["RagInstallNote"];
+        };
+        /** @description What the module manager shows of the Sourcebooks install. */
+        RagInstallerView: {
+            /** @description Whether the manager answered. When it didn't, nothing below is known. */
+            reachable: boolean;
+            state?: null | components["schemas"]["RagInstallState"];
+            library?: null | components["schemas"]["RagStoredView"];
+            models?: null | components["schemas"]["RagStoredView"];
+            job?: null | components["schemas"]["RagInstallJobView"];
         };
         /** @enum {string} */
         RagJobStatus: "queued" | "running" | "done" | "error" | "unknown";
@@ -3260,20 +3389,45 @@ export interface components {
             message: string;
         };
         /**
-         * @description Whether Sourcebooks is switched on (Admin → Modules, ADR-147). While it is off, every
-         *     `/api/v1/rag` route answers 404, as in a build without the module.
+         * @description Whether Sourcebooks is switched on (Admin → Modules, ADR-147), and what the module manager shows
+         *     of its install where this server has one (ADR-153). While it is off, every `/api/v1/rag` route
+         *     answers 404, as in a build without the module.
          */
         RagModuleView: {
             /** @description Whether the module is on. */
             enabled: boolean;
-            /** @description Whether `RAG_URL` and `RAG_TOKEN` are set. The module can only be switched on when they are. */
+            /**
+             * @description Whether `RAG_URL` and `RAG_TOKEN` are set by hand. Then the module can always be switched
+             *     on; otherwise only once the module manager has installed it.
+             */
             configured: boolean;
+            installer?: null | components["schemas"]["RagInstallerView"];
         };
         /**
          * Format: binary
          * @description The PDF's bytes.
          */
         RagPdf: string;
+        /** @description What an install needs, checked before it starts. */
+        RagPreflightView: {
+            dockerVersion?: string | null;
+            /** @description Whether the module's containers get the NVIDIA GPU. */
+            gpu: boolean;
+            /**
+             * Format: int64
+             * @description Free space where Docker keeps images and volumes, where it can be told.
+             */
+            freeBytes?: number | null;
+            /**
+             * Format: int64
+             * @description About how much the install downloads and builds.
+             */
+            neededBytes: number;
+            /** @description Whether that fits; also true when the free space can't be told. */
+            enoughSpace: boolean;
+            /** @description What the install would take over as it is instead of fetching again. */
+            existing: components["schemas"]["RagExistingView"];
+        };
         /** @enum {string} */
         RagProvenance: "digital" | "ocrDerived" | "unknown";
         /** @description A roll on a table, or a question back about which table. */
@@ -3407,6 +3561,16 @@ export interface components {
              *     service's own limit. 0 while the module isn't configured.
              */
             maxUploadMb: number;
+        };
+        /** @description Data the module keeps on the server. */
+        RagStoredView: {
+            /** @description Whether it is there. */
+            present: boolean;
+            /**
+             * @description Whether it is a folder on the host (`RAG_PDF_DIR`, `RAG_MODELS_DIR`), which an uninstall
+             *     never deletes.
+             */
+            hostFolder: boolean;
         };
         RagSuggestion: {
             id: string;
@@ -3993,6 +4157,15 @@ export interface components {
              * @description The nearest visible ancestor; absent at the root.
              */
             parentId?: string | null;
+        };
+        UninstallRagModuleRequest: {
+            /** @description Also delete the books and their index. A host folder (`RAG_PDF_DIR`) is never deleted. */
+            deleteLibrary: boolean;
+            /**
+             * @description Also delete the downloaded models, the language model included, unless another module
+             *     still uses them.
+             */
+            deleteModels: boolean;
         };
         /** @description What only DMs see about a universe. */
         UniverseDmView: {
@@ -5058,7 +5231,7 @@ export interface operations {
         };
         requestBody?: never;
         responses: {
-            /** @description Whether the module is on, and whether its service is configured. */
+            /** @description Whether the module is on, how its service is set up, and the install. */
             200: {
                 headers: {
                     [name: string]: unknown;
@@ -5112,7 +5285,7 @@ export interface operations {
             };
         };
         responses: {
-            /** @description The switch as it is now. */
+            /** @description The module as it is now. */
             200: {
                 headers: {
                     [name: string]: unknown;
@@ -5148,6 +5321,15 @@ export interface operations {
                     "application/json": components["schemas"]["ErrorEnvelope"];
                 };
             };
+            /** @description It is being installed or removed (`busy`). */
+            409: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorEnvelope"];
+                };
+            };
             /** @description The request body is too large. */
             413: {
                 headers: {
@@ -5175,7 +5357,233 @@ export interface operations {
                     "application/json": components["schemas"]["ErrorEnvelope"];
                 };
             };
-            /** @description Switching on while `RAG_URL` and `RAG_TOKEN` aren't set. */
+            /** @description Switching on while it isn't set up or installed, or while the module manager doesn't answer. */
+            503: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorEnvelope"];
+                };
+            };
+        };
+    };
+    installRagModule: {
+        parameters: {
+            query?: never;
+            header?: {
+                /** @description DMs only: the id of an active player to view the wiki as. Requests become read-only, except for the DM's own assistant chat (conversations, messages, stop and delete). */
+                "X-View-As"?: string;
+            };
+            path?: never;
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description The install has started. */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["RagModuleView"];
+                };
+            };
+            /** @description `X-View-As` was sent by someone who isn't a DM, or doesn't name an active player. */
+            400: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorEnvelope"];
+                };
+            };
+            /** @description Not signed in, or the session has ended. */
+            401: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorEnvelope"];
+                };
+            };
+            /** @description Only DMs use Sourcebooks. Also: The request did not come from this site (its Origin doesn't match PUBLIC_URL), or a DM viewing as a player tried to change something (view-as is read-only). */
+            403: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorEnvelope"];
+                };
+            };
+            /** @description An install or uninstall is running (`busy`). */
+            409: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorEnvelope"];
+                };
+            };
+            /** @description This server has no module manager, or it doesn't answer. */
+            503: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorEnvelope"];
+                };
+            };
+        };
+    };
+    getRagInstallCheck: {
+        parameters: {
+            query?: never;
+            header?: {
+                /** @description DMs only: the id of an active player to view the wiki as. Requests become read-only, except for the DM's own assistant chat (conversations, messages, stop and delete). */
+                "X-View-As"?: string;
+            };
+            path?: never;
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description Docker, the GPU, the space, and what is there already. */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["RagPreflightView"];
+                };
+            };
+            /** @description `X-View-As` was sent by someone who isn't a DM, or doesn't name an active player. */
+            400: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorEnvelope"];
+                };
+            };
+            /** @description Not signed in, or the session has ended. */
+            401: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorEnvelope"];
+                };
+            };
+            /** @description Only DMs use Sourcebooks. */
+            403: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorEnvelope"];
+                };
+            };
+            /** @description This server has no module manager, or it doesn't answer. */
+            503: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorEnvelope"];
+                };
+            };
+        };
+    };
+    uninstallRagModule: {
+        parameters: {
+            query?: never;
+            header?: {
+                /** @description DMs only: the id of an active player to view the wiki as. Requests become read-only, except for the DM's own assistant chat (conversations, messages, stop and delete). */
+                "X-View-As"?: string;
+            };
+            path?: never;
+            cookie?: never;
+        };
+        requestBody: {
+            content: {
+                "application/json": components["schemas"]["UninstallRagModuleRequest"];
+            };
+        };
+        responses: {
+            /** @description The uninstall has started. */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["RagModuleView"];
+                };
+            };
+            /** @description The request body is not valid JSON. Also: `X-View-As` was sent by someone who isn't a DM, or doesn't name an active player. */
+            400: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorEnvelope"];
+                };
+            };
+            /** @description Not signed in, or the session has ended. */
+            401: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorEnvelope"];
+                };
+            };
+            /** @description Only DMs use Sourcebooks. Also: The request did not come from this site (its Origin doesn't match PUBLIC_URL), or a DM viewing as a player tried to change something (view-as is read-only). */
+            403: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorEnvelope"];
+                };
+            };
+            /** @description An install or uninstall is running (`busy`). */
+            409: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorEnvelope"];
+                };
+            };
+            /** @description The request body is too large. */
+            413: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorEnvelope"];
+                };
+            };
+            /** @description The request body is not JSON. */
+            415: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorEnvelope"];
+                };
+            };
+            /** @description A field is missing, has the wrong type, or is invalid. */
+            422: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorEnvelope"];
+                };
+            };
+            /** @description This server has no module manager, or it doesn't answer. */
             503: {
                 headers: {
                     [name: string]: unknown;
