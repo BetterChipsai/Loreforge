@@ -114,7 +114,11 @@ impl ServerHandler for LoreforgeMcp {
     ) -> Result<ListToolsResult, ErrorData> {
         let actor = actor(&context)?;
         Ok(ListToolsResult::with_all_items(
-            agent::tools_for(&actor).map(|def| tool(def, &actor)).collect(),
+            agent::tools_offered(&self.state, &actor)
+                .await
+                .into_iter()
+                .map(|def| tool(def, &actor))
+                .collect(),
         ))
     }
 
@@ -244,6 +248,10 @@ impl ServerHandler for LoreforgeMcp {
                     ToolError::UnknownTool.to_string(),
                     None,
                 ));
+            }
+            #[cfg(feature = "rag")]
+            Err(err @ (ToolError::Busy | ToolError::Unavailable)) => {
+                CallToolResult::error(vec![ContentBlock::text(err.to_string())])
             }
             // What the model can act on: a fixed text, never an echo of anything it asked for.
             Err(

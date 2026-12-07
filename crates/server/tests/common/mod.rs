@@ -13,6 +13,8 @@ pub mod chat;
 pub mod mcp;
 pub mod oauth;
 pub mod process;
+#[cfg(feature = "rag")]
+pub mod rag_fake;
 
 use std::collections::HashMap;
 use std::net::SocketAddr;
@@ -380,6 +382,11 @@ impl World {
     /// A world on an app with the given `PUBLIC_URL`.
     pub async fn with_public_url(url: &str) -> Self {
         Self::on(TestApp::with_public_url(url).await).await
+    }
+
+    /// A world on an app with extra environment (`RAG_URL`, ...).
+    pub async fn with_env(env: &[(&str, &str)]) -> Self {
+        Self::on(TestApp::with_env(env).await).await
     }
 
     async fn on(app: TestApp) -> Self {

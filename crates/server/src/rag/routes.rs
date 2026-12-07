@@ -18,9 +18,9 @@ use utoipa::{IntoParams, OpenApi, ToSchema};
 use utoipa_axum::router::OpenApiRouter;
 use uuid::Uuid;
 
-use super::client::{invalid_message, invalid_query, invalid_upload};
+use super::client::{invalid_query, invalid_upload};
 use super::reply::{RagFile, RagFileKind};
-use super::{ids, module};
+use super::{ids, input, module};
 use crate::api_routes;
 use crate::app::AppState;
 use crate::auth::RequireDm;
@@ -85,11 +85,8 @@ fn page(page: Option<u32>) -> Result<Option<u32>, ApiError> {
 }
 
 fn entity_id(id: String) -> Result<String, ApiError> {
-    if ids::is_entity_id(&id) {
-        Ok(id)
-    } else {
-        Err(ApiError::not_found())
-    }
+    input::entity(&id)?;
+    Ok(id)
 }
 
 // ---- the switch (Admin → Modules) ----------------------------------------------------------------
@@ -221,11 +218,8 @@ pub async fn lookup_rag(
 ) -> Result<Reply<RagLookupView>, ApiError> {
     let grant = open(&state, &current).await?;
     let Query(query) = query.map_err(|_| invalid_query())?;
-    let q = query.q.trim();
-    if !(1..=200).contains(&q.chars().count()) || query.pick.is_some_and(|pick| !(1..=10).contains(&pick)) {
-        return Err(invalid_query());
-    }
-    let view = state.rag.lookup(q, query.pick).await?;
+    let (q, pick) = input::lookup(&query.q, query.pick)?;
+    let view = state.rag.lookup(q, pick).await?;
     Ok(Reply::ok(project_rag(&grant, view)))
 }
 
@@ -442,10 +436,7 @@ pub async fn send_rag_message(
     ApiJson(request): ApiJson<RagMessageRequest>,
 ) -> Result<Reply<RagTurnView>, ApiError> {
     let grant = open(&state, &current).await?;
-    let message = request.message.trim();
-    if !(1..=2000).contains(&message.chars().count()) {
-        return Err(invalid_message());
-    }
+    let message = input::message(&request.message)?;
     let session = ids::session_id(auth.user_id, conversation);
     let turn = state.rag.chat(&session, message).await?;
     Ok(Reply::ok(project_rag(&grant, turn)))

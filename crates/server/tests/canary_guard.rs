@@ -719,3 +719,62 @@ fn every_mcp_tool_argument_and_option_is_swept() {
     assert!(known.len() >= 12, "the registry shrank: {known:?}");
     assert!(problems.is_empty(), "{problems:#?}");
 }
+
+/// Every Sourcebooks tool (ADR-154) is called by the hand-written table in `tests/common/rag_fake.rs`
+/// with every property it takes and with both bounds of every length and range its schema declares.
+/// These tools are not in `tool_defs()`, so the guard above never sees them.
+#[cfg(feature = "rag")]
+#[test]
+fn every_sourcebooks_tool_argument_and_option_is_swept() {
+    let calls = common::rag_fake::sourcebooks_calls();
+    let mut problems = Vec::new();
+    let defs = agent::module_tool_defs();
+    assert_eq!(
+        defs.len(),
+        3,
+        "a new Sourcebooks tool needs a row in sourcebooks_calls()"
+    );
+    for def in defs {
+        let rows: Vec<&Value> = calls
+            .iter()
+            .filter(|(name, _)| *name == def.name)
+            .map(|(_, args)| args)
+            .collect();
+        if rows.is_empty() {
+            problems.push(format!("the sweep never calls {}", def.name));
+            continue;
+        }
+        let schema = def.input_schema(Role::Dm);
+        for (name, property) in schema["properties"].as_object().unwrap() {
+            let used: Vec<&Value> = rows.iter().filter_map(|row| row.get(name)).collect();
+            if used.is_empty() {
+                problems.push(format!("{}: the sweep never passes {name}", def.name));
+                continue;
+            }
+            let size = |value: &Value| -> Option<i64> {
+                value
+                    .as_str()
+                    .map(|s| i64::try_from(s.chars().count()).unwrap())
+                    .or_else(|| value.as_i64())
+            };
+            let (low, high) = if property["type"] == "string" {
+                (&property["minLength"], &property["maxLength"])
+            } else {
+                (&property["minimum"], &property["maximum"])
+            };
+            for (label, bound) in [("lower", low), ("upper", high)] {
+                if let Some(bound) = bound.as_i64()
+                    && !used.iter().any(|value| size(value) == Some(bound))
+                {
+                    problems.push(format!("{}: {name} never at its {label} bound {bound}", def.name));
+                }
+            }
+            for option in property["enum"].as_array().into_iter().flatten() {
+                if !used.contains(&option) {
+                    problems.push(format!("{}: {name} never {option}", def.name));
+                }
+            }
+        }
+    }
+    assert!(problems.is_empty(), "{problems:#?}");
+}

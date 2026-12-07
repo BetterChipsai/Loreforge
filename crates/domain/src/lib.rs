@@ -25,6 +25,8 @@ pub mod pages;
 pub mod policy;
 #[cfg(feature = "rag")]
 pub mod rag;
+#[cfg(feature = "rag")]
+pub mod rag_text;
 pub mod relations;
 pub mod richtext;
 pub mod sheets;

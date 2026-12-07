@@ -435,6 +435,9 @@ fn outcome_of(err: &ToolError) -> ConfirmOutcome {
         ToolError::VersionConflict { .. } => ConfirmOutcome::Conflict,
         ToolError::UnknownTool => ConfirmOutcome::NotAllowed,
         ToolError::InvalidArgs(_) | ToolError::NotFound => ConfirmOutcome::Invalid,
+        // Sourcebooks tools never write, so they cannot occur on a confirm.
+        #[cfg(feature = "rag")]
+        ToolError::Busy | ToolError::Unavailable => ConfirmOutcome::Internal,
         // A publish refusal cannot happen with a publish actor; it counts as a server fault.
         ToolError::NeedsPublishScope { .. } | ToolError::PublishRefusal { .. } | ToolError::Internal => {
             ConfirmOutcome::Internal
