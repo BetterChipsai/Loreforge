@@ -6,6 +6,9 @@ use sqlx::{SqliteConnection, SqliteExecutor};
 /// The module key for AI agent access: `installed` is on, anything else is off.
 pub const AGENT_ACCESS: &str = "agent_access";
 
+/// The module key for DM suggestions (ADR-156): `installed` is on, anything else is off.
+pub const DM_SUGGESTIONS: &str = "dm_suggestions";
+
 /// The module states the table allows.
 pub const STATES: [&str; 5] = [
     "not_installed",
@@ -61,6 +64,21 @@ pub async fn set_agent_access(
     set_state(
         conn,
         AGENT_ACCESS,
+        if enabled { "installed" } else { "not_installed" },
+        now,
+    )
+    .await
+}
+
+/// Whether DM suggestions are switched on (ADR-156). Off by default.
+pub async fn suggestions_enabled(exec: impl SqliteExecutor<'_>) -> Result<bool, sqlx::Error> {
+    Ok(get_state(exec, DM_SUGGESTIONS).await? == "installed")
+}
+
+pub async fn set_suggestions(conn: &mut SqliteConnection, enabled: bool, now: i64) -> Result<(), sqlx::Error> {
+    set_state(
+        conn,
+        DM_SUGGESTIONS,
         if enabled { "installed" } else { "not_installed" },
         now,
     )
