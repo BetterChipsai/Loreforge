@@ -75,7 +75,11 @@ pub async fn suggestions_enabled(exec: impl SqliteExecutor<'_>) -> Result<bool, 
     Ok(get_state(exec, DM_SUGGESTIONS).await? == "installed")
 }
 
-pub async fn set_suggestions(conn: &mut SqliteConnection, enabled: bool, now: i64) -> Result<(), sqlx::Error> {
+pub async fn set_suggestions(
+    conn: &mut SqliteConnection,
+    enabled: bool,
+    now: i64,
+) -> Result<(), sqlx::Error> {
     set_state(
         conn,
         DM_SUGGESTIONS,

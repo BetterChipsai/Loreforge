@@ -9,7 +9,9 @@ mod common;
 use std::sync::Arc;
 
 use axum::http::{Method, StatusCode};
-use common::{Actor, TestApp, World, assert_error, body_json, dm_only, doc, everyone, only, paragraph, secret};
+use common::{
+    Actor, TestApp, World, assert_error, body_json, dm_only, doc, everyone, only, paragraph, secret,
+};
 use loreforge_domain::suggestions::{Ask, system_prompt};
 use loreforge_server::chat::fake::{Beat, ScriptedModel};
 use loreforge_server::chat::provider::{ModelError, ModelMessage, ModelRequest};
@@ -35,7 +37,10 @@ fn checks_call() -> Beat {
 }
 
 fn knowledge_call(text: &str) -> Beat {
-    Beat::call("suggest_knowledge", json!({"text": text, "note": "15 beats DC 10, not 20."}))
+    Beat::call(
+        "suggest_knowledge",
+        json!({"text": text, "note": "15 beats DC 10, not 20."}),
+    )
 }
 
 /// The user message of a request.
@@ -84,7 +89,13 @@ async fn table(model: Option<ScriptedModel>, enabled: bool) -> Table {
         )
         .await;
     let vault = world
-        .page(open, "The Vault", dm_only(), doc(vec![paragraph("zqvaultzq Gold.")]), None)
+        .page(
+            open,
+            "The Vault",
+            dm_only(),
+            doc(vec![paragraph("zqvaultzq Gold.")]),
+            None,
+        )
         .await;
     world
         .typed_page(
@@ -159,15 +170,21 @@ impl Table {
     }
 
     async fn checks(&self, who: &Actor, body: Value) -> axum::http::Response<axum::body::Body> {
-        self.app().post("/api/v1/suggestions/checks", Some(&who.cookie), body).await
+        self.app()
+            .post("/api/v1/suggestions/checks", Some(&who.cookie), body)
+            .await
     }
 
     async fn knowledge(&self, who: &Actor, body: Value) -> axum::http::Response<axum::body::Body> {
-        self.app().post("/api/v1/suggestions/knowledge", Some(&who.cookie), body).await
+        self.app()
+            .post("/api/v1/suggestions/knowledge", Some(&who.cookie), body)
+            .await
     }
 
     async fn reveal(&self, who: &Actor, body: Value) -> axum::http::Response<axum::body::Body> {
-        self.app().post("/api/v1/suggestions/reveal", Some(&who.cookie), body).await
+        self.app()
+            .post("/api/v1/suggestions/reveal", Some(&who.cookie), body)
+            .await
     }
 }
 
@@ -175,12 +192,19 @@ impl Table {
 async fn the_module_is_off_until_a_dm_switches_it_on() {
     let t = table(None, false).await;
     let dm = &t.world.dm;
-    let view = body_json(t.app().get_as("/api/v1/admin/modules/dm-suggestions", &dm.cookie).await).await;
+    let view = body_json(
+        t.app()
+            .get_as("/api/v1/admin/modules/dm-suggestions", &dm.cookie)
+            .await,
+    )
+    .await;
     assert_eq!(view, json!({"enabled": false, "modelAvailable": false}));
 
     for player in [&t.world.a, &t.world.b] {
         assert_error(
-            t.app().get_as("/api/v1/admin/modules/dm-suggestions", &player.cookie).await,
+            t.app()
+                .get_as("/api/v1/admin/modules/dm-suggestions", &player.cookie)
+                .await,
             StatusCode::FORBIDDEN,
             "forbidden",
         )
@@ -198,9 +222,17 @@ async fn the_module_is_off_until_a_dm_switches_it_on() {
     }
 
     let on = t.switch(true).await;
-    assert_eq!(body_json(on).await, json!({"enabled": true, "modelAvailable": false}));
+    assert_eq!(
+        body_json(on).await,
+        json!({"enabled": true, "modelAvailable": false})
+    );
     t.app().state.chat.use_provider(Arc::new(answers(vec![])));
-    let view = body_json(t.app().get_as("/api/v1/admin/modules/dm-suggestions", &dm.cookie).await).await;
+    let view = body_json(
+        t.app()
+            .get_as("/api/v1/admin/modules/dm-suggestions", &dm.cookie)
+            .await,
+    )
+    .await;
     assert_eq!(view, json!({"enabled": true, "modelAvailable": true}));
     assert_eq!(
         body_json(t.switch(false).await).await,
@@ -212,11 +244,21 @@ async fn the_module_is_off_until_a_dm_switches_it_on() {
 async fn while_the_module_is_off_its_endpoints_do_not_exist() {
     let t = table(Some(answers(vec![checks_call()])), false).await;
     let dm = &t.world.dm;
-    assert_error(t.checks(dm, t.ask(t.temple, &t.world.a)).await, StatusCode::NOT_FOUND, "not_found").await;
+    assert_error(
+        t.checks(dm, t.ask(t.temple, &t.world.a)).await,
+        StatusCode::NOT_FOUND,
+        "not_found",
+    )
+    .await;
     let mut knowledge = t.ask(t.temple, &t.world.a);
     knowledge["skill"] = json!("arcana");
     knowledge["roll"] = json!(15);
-    assert_error(t.knowledge(dm, knowledge).await, StatusCode::NOT_FOUND, "not_found").await;
+    assert_error(
+        t.knowledge(dm, knowledge).await,
+        StatusCode::NOT_FOUND,
+        "not_found",
+    )
+    .await;
     let reveal = json!({"pageId": t.temple, "playerId": t.world.a.id, "text": "You see."});
     assert_error(t.reveal(dm, reveal).await, StatusCode::NOT_FOUND, "not_found").await;
     assert!(t.model.requests().is_empty());
@@ -237,7 +279,12 @@ async fn without_a_model_suggestions_are_unavailable() {
 async fn players_and_a_dm_viewing_as_a_player_get_nothing() {
     let t = table(Some(answers(vec![checks_call()])), true).await;
     for player in [&t.world.a, &t.world.b] {
-        assert_error(t.checks(player, t.ask(t.temple, player)).await, StatusCode::FORBIDDEN, "forbidden").await;
+        assert_error(
+            t.checks(player, t.ask(t.temple, player)).await,
+            StatusCode::FORBIDDEN,
+            "forbidden",
+        )
+        .await;
         let reveal = json!({"pageId": t.temple, "playerId": player.id, "text": "You see."});
         assert_error(t.reveal(player, reveal).await, StatusCode::FORBIDDEN, "forbidden").await;
     }
@@ -257,7 +304,11 @@ async fn players_and_a_dm_viewing_as_a_player_get_nothing() {
 
 #[tokio::test]
 async fn checks_come_back_best_first_with_their_steps_in_order() {
-    let t = table(Some(answers(vec![Beat::text("Let me think. "), checks_call()])), true).await;
+    let t = table(
+        Some(answers(vec![Beat::text("Let me think. "), checks_call()])),
+        true,
+    )
+    .await;
     let response = t.checks(&t.world.dm, t.ask(t.temple, &t.world.a)).await;
     assert_eq!(response.status(), StatusCode::OK);
     let view = body_json(response).await;
@@ -304,7 +355,13 @@ async fn the_model_reads_the_passage_and_only_what_the_player_can_see() {
     }
     // The DM's text reaches the model only as the highlighted passage: never the rest of the DM's
     // block, another player's block, the character's DM group, another character or a hidden page.
-    for leak in ["zqdmonlyzq", "zqbknowszq", "zqpcsecretzq", "zqtobinzq", "zqvaultzq"] {
+    for leak in [
+        "zqdmonlyzq",
+        "zqbknowszq",
+        "zqpcsecretzq",
+        "zqtobinzq",
+        "zqvaultzq",
+    ] {
         assert!(!text.contains(leak), "{leak} leaked into:\n{text}");
     }
 
@@ -330,7 +387,10 @@ async fn a_page_the_player_cannot_see_is_nothing_they_know_and_cannot_take_a_rev
     assert_eq!(view["playerCanSeePage"], false);
     let text = prompt(&t.model.requests()[0]);
     assert!(text.contains("they can't see this page"));
-    assert!(!text.contains("zqvaultzq"), "the page's own text stays out: {text}");
+    assert!(
+        !text.contains("zqvaultzq"),
+        "the page's own text stays out: {text}"
+    );
 
     let before = t.world.version(t.vault).await;
     let reveal = json!({"pageId": t.vault, "playerId": t.world.a.id, "text": "You find gold."});
@@ -378,21 +438,46 @@ async fn bad_input_is_refused_before_the_model_is_asked() {
     let dm = &t.world.dm;
     let mut ask = t.ask(t.temple, &t.world.a);
     ask["selection"] = json!("   ");
-    assert_error(t.checks(dm, ask).await, StatusCode::UNPROCESSABLE_ENTITY, "invalid_selection").await;
+    assert_error(
+        t.checks(dm, ask).await,
+        StatusCode::UNPROCESSABLE_ENTITY,
+        "invalid_selection",
+    )
+    .await;
     let mut ask = t.ask(t.temple, &t.world.a);
     ask["approach"] = json!("a".repeat(1001));
-    assert_error(t.checks(dm, ask).await, StatusCode::UNPROCESSABLE_ENTITY, "invalid_approach").await;
+    assert_error(
+        t.checks(dm, ask).await,
+        StatusCode::UNPROCESSABLE_ENTITY,
+        "invalid_approach",
+    )
+    .await;
     let mut ask = t.ask(t.temple, &t.world.a);
     ask["playerId"] = json!(dm.id);
-    assert_error(t.checks(dm, ask).await, StatusCode::UNPROCESSABLE_ENTITY, "unknown_player").await;
+    assert_error(
+        t.checks(dm, ask).await,
+        StatusCode::UNPROCESSABLE_ENTITY,
+        "unknown_player",
+    )
+    .await;
     let mut ask = t.ask(t.temple, &t.world.a);
     ask["skill"] = json!("arcana");
     ask["roll"] = json!(99);
-    assert_error(t.knowledge(dm, ask).await, StatusCode::UNPROCESSABLE_ENTITY, "invalid_roll").await;
+    assert_error(
+        t.knowledge(dm, ask).await,
+        StatusCode::UNPROCESSABLE_ENTITY,
+        "invalid_roll",
+    )
+    .await;
     let mut ask = t.ask(t.temple, &t.world.a);
     ask["skill"] = json!("cooking");
     ask["roll"] = json!(9);
-    assert_error(t.knowledge(dm, ask).await, StatusCode::UNPROCESSABLE_ENTITY, "invalid_body").await;
+    assert_error(
+        t.knowledge(dm, ask).await,
+        StatusCode::UNPROCESSABLE_ENTITY,
+        "invalid_body",
+    )
+    .await;
     assert_error(
         t.checks(dm, t.ask(Uuid::now_v7(), &t.world.a)).await,
         StatusCode::NOT_FOUND,
@@ -414,9 +499,14 @@ async fn a_failing_or_useless_model_is_a_502() {
     .await;
     for beats in [
         vec![Beat::text("Roll Arcana, DC 15.")],
-        vec![Beat::call("suggest_checks", json!({"checks": [{"skill": "Cooking", "steps": [{"dc": 5, "learns": "x"}]}]}))],
+        vec![Beat::call(
+            "suggest_checks",
+            json!({"checks": [{"skill": "Cooking", "steps": [{"dc": 5, "learns": "x"}]}]}),
+        )],
         vec![Beat::Truncate],
-        vec![Beat::Finish { prompt_tokens: 16_384 }],
+        vec![Beat::Finish {
+            prompt_tokens: 16_384,
+        }],
     ] {
         t.app().state.chat.use_provider(Arc::new(answers(beats.clone())));
         assert_error(
@@ -431,7 +521,10 @@ async fn a_failing_or_useless_model_is_a_502() {
 async fn search_hits(t: &Table, who: &Actor, query: &str) -> usize {
     let response = t
         .app()
-        .get_as(&format!("/api/v1/search?mode=full&limit=50&q={query}"), &who.cookie)
+        .get_as(
+            &format!("/api/v1/search?mode=full&limit=50&q={query}"),
+            &who.cookie,
+        )
         .await;
     assert_eq!(response.status(), StatusCode::OK);
     body_json(response).await.as_array().unwrap().len()
@@ -473,7 +566,10 @@ async fn a_reveal_is_a_block_for_that_one_player_right_after_the_passage() {
     assert_eq!(revealed["attrs"]["audience"], only(&[a.id]));
     assert_eq!(revealed["attrs"]["label"], "zqlabelzq Arcana 17");
     assert_eq!(revealed["content"].as_array().unwrap().len(), 2);
-    assert_eq!(blocks[3]["content"][0]["content"][0]["text"], "zqaknowszq A heard the bell.");
+    assert_eq!(
+        blocks[3]["content"][0]["content"][0]["text"],
+        "zqaknowszq A heard the bell."
+    );
 
     let for_a = t.world.view(t.temple, &a.cookie).await.unwrap().to_string();
     assert!(for_a.contains("zqrevealedzq"));
@@ -502,9 +598,7 @@ async fn a_reveal_is_a_block_for_that_one_player_right_after_the_passage() {
 async fn a_reveal_checks_its_text_and_its_player() {
     let t = table(Some(answers(vec![])), true).await;
     let dm = &t.world.dm;
-    let reveal = |text: Value, label: Value, player: Uuid| {
-        json!({"pageId": t.temple, "playerId": player, "text": text, "label": label})
-    };
+    let reveal = |text: Value, label: Value, player: Uuid| json!({"pageId": t.temple, "playerId": player, "text": text, "label": label});
     assert_error(
         t.reveal(dm, reveal(json!(" "), Value::Null, t.world.a.id)).await,
         StatusCode::UNPROCESSABLE_ENTITY,
@@ -512,13 +606,15 @@ async fn a_reveal_checks_its_text_and_its_player() {
     )
     .await;
     assert_error(
-        t.reveal(dm, reveal(json!("x".repeat(4001)), Value::Null, t.world.a.id)).await,
+        t.reveal(dm, reveal(json!("x".repeat(4001)), Value::Null, t.world.a.id))
+            .await,
         StatusCode::UNPROCESSABLE_ENTITY,
         "invalid_knowledge",
     )
     .await;
     assert_error(
-        t.reveal(dm, reveal(json!("ok"), json!("l".repeat(101)), t.world.a.id)).await,
+        t.reveal(dm, reveal(json!("ok"), json!("l".repeat(101)), t.world.a.id))
+            .await,
         StatusCode::UNPROCESSABLE_ENTITY,
         "invalid_knowledge",
     )

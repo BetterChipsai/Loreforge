@@ -11,7 +11,9 @@ use std::time::Duration;
 use futures_util::StreamExt;
 use loreforge_domain::accounts::Role;
 use loreforge_domain::pages::page_markdown;
-use loreforge_domain::suggestions::{Ask, PromptInput, SuggestionLanguage, answer_tool, system_prompt, user_prompt};
+use loreforge_domain::suggestions::{
+    Ask, PromptInput, SuggestionLanguage, answer_tool, system_prompt, user_prompt,
+};
 use loreforge_domain::viewer::Viewer;
 use serde_json::Value;
 use tokio::time::Instant;
@@ -71,7 +73,12 @@ pub async fn player_sees(state: &AppState, player: &Viewer, page: Uuid) -> Resul
 
 /// The page as the DM sees it (404 when missing or trashed) and what the player sees of it and of
 /// their own characters.
-pub async fn context(state: &AppState, dm: &Viewer, player: &Viewer, page: Uuid) -> Result<Context, ApiError> {
+pub async fn context(
+    state: &AppState,
+    dm: &Viewer,
+    player: &Viewer,
+    page: Uuid,
+) -> Result<Context, ApiError> {
     let mut tx = state.db.reader.begin().await?;
     let page_title = page_view(&mut tx, dm, page).await?.get().title.clone();
     let player_name = users::display_names_of(&mut *tx, &[player.user_id])
@@ -200,7 +207,10 @@ pub async fn ask(
                 }
             }
         }
-        tracing::warn!(provider = provider.kind(), "the suggestion model's stream ended without done");
+        tracing::warn!(
+            provider = provider.kind(),
+            "the suggestion model's stream ended without done"
+        );
         Err(ApiError::suggestion_failed())
     };
     let (answer, text) = tokio::select! {
@@ -213,7 +223,10 @@ pub async fn ask(
     match answer.or_else(|| loreforge_domain::suggestions::parse_text_answer(ask, &text)) {
         Some(answer) => Ok(answer),
         None => {
-            tracing::warn!(provider = provider.kind(), "the suggestion model gave no usable answer");
+            tracing::warn!(
+                provider = provider.kind(),
+                "the suggestion model gave no usable answer"
+            );
             Err(ApiError::suggestion_failed())
         }
     }

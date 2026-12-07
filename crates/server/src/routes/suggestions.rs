@@ -10,8 +10,9 @@ use loreforge_domain::pages::PageView;
 use loreforge_domain::richtext::Doc;
 use loreforge_domain::suggestions::{
     Ask, CheckSuggestionsView, KnowledgeSuggestionView, Skill, SuggestionLanguage, SuggestionsGrant,
-    SuggestionsModuleView, authorize_suggestions, insert_knowledge, knowledge_block, parse_approach, parse_checks,
-    parse_knowledge, parse_knowledge_input, parse_label, parse_roll, parse_selection, project_suggestion,
+    SuggestionsModuleView, authorize_suggestions, insert_knowledge, knowledge_block, parse_approach,
+    parse_checks, parse_knowledge, parse_knowledge_input, parse_label, parse_roll, parse_selection,
+    project_suggestion,
 };
 use loreforge_domain::views::ErrorEnvelope;
 use serde::Deserialize;
