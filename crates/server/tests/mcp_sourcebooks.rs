@@ -439,6 +439,29 @@ async fn a_cancelled_ask_still_forgets() {
 }
 
 #[tokio::test]
+async fn a_failed_forget_is_retried_once() {
+    let (w, fake) = McpWorld::with_rag().await;
+    fake.fail_once.lock().unwrap().push((
+        Method::DELETE,
+        "/api/chat/sessions".to_owned(),
+        StatusCode::SERVICE_UNAVAILABLE,
+    ));
+    let result = call(&w, &w.dm, "ask_sourcebooks", json!({"message": "hello"})).await;
+    assert!(!result.is_error, "{}", result.text);
+    // The retry waits about two seconds.
+    assert!(
+        fake.wait_for(
+            |calls| calls.iter().filter(|c| c.method == Method::DELETE).count() >= 2,
+            Duration::from_secs(6)
+        )
+        .await,
+        "the forget was tried again"
+    );
+    tokio::time::sleep(Duration::from_millis(300)).await;
+    assert_eq!(fake.forgotten().len(), 2, "and only once more");
+}
+
+#[tokio::test]
 async fn one_token_cannot_monopolise_the_chat_permit() {
     let (w, fake) = McpWorld::with_rag().await;
     let hold = Arc::new(Notify::new());

@@ -351,3 +351,43 @@ impl From<sqlx::Error> for ToolError {
         ApiError::from(err).into()
     }
 }
+
+#[cfg(all(test, feature = "rag"))]
+mod rag_output_tests {
+    use loreforge_domain::accounts::Role;
+    use loreforge_domain::rag::{RagEntitySummary, RagEntityView, RagProvenance, authorize_rag};
+    use loreforge_domain::rag_text::entity_text;
+    use loreforge_domain::viewer::Viewer;
+    use uuid::Uuid;
+
+    use super::ToolOutput;
+
+    fn entity(text_len: usize) -> RagEntityView {
+        RagEntityView {
+            entity: RagEntitySummary {
+                id: "e".to_owned(),
+                name: "Ash".to_owned(),
+                kind: "creature".to_owned(),
+                cr: None,
+                provenance: RagProvenance::Digital,
+                needs_review: false,
+                pages: vec![1],
+                source_pdf: "b.pdf".to_owned(),
+                book_id: "b".to_owned(),
+                exportable: false,
+            },
+            text: "x".repeat(text_len),
+            citation: "[b.pdf p.1]".to_owned(),
+        }
+    }
+
+    #[test]
+    fn structured_content_over_the_bound_is_left_out_but_the_text_stays_capped() {
+        let grant = authorize_rag(&Viewer::new(Uuid::now_v7(), Role::Dm)).unwrap();
+        let big = ToolOutput::from_rag(&grant, entity(250_000), "entity", |v, _| entity_text(v, 20_000), false).unwrap();
+        assert!(big.structured.is_none());
+        assert!(big.text.chars().count() < 20_600);
+        let small = ToolOutput::from_rag(&grant, entity(1_000), "entity", |v, _| entity_text(v, 20_000), false).unwrap();
+        assert!(small.structured.is_some());
+    }
+}

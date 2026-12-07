@@ -60,6 +60,8 @@ pub struct Fake {
     pub chats_answered: Mutex<usize>,
     /// Answer requests whose path starts with the prefix with this status.
     pub fail: Mutex<Vec<(String, StatusCode)>>,
+    /// Answer the next request with this method and path prefix with this status, once.
+    pub fail_once: Mutex<Vec<(Method, String, StatusCode)>>,
     /// Sleep this long before answering a chat.
     pub slow_chat: Mutex<Option<Duration>>,
     /// Make the entity's text this long.
@@ -176,6 +178,15 @@ async fn serve(State(fake): State<Arc<Fake>>, request: Request) -> Response {
             != Some(bearer.as_str())
     {
         return error(StatusCode::UNAUTHORIZED, "unauthorized");
+    }
+    let once = {
+        let mut once = fake.fail_once.lock().unwrap();
+        once.iter()
+            .position(|(m, prefix, _)| *m == parts.method && path.starts_with(prefix.as_str()))
+            .map(|i| once.remove(i).2)
+    };
+    if let Some(status) = once {
+        return error(status, "unavailable");
     }
     let failing = fake
         .fail
