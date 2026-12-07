@@ -101,6 +101,14 @@ impl Inputs {
         self.cloud_file.as_ref().ok().and_then(Option::as_ref)
     }
 
+    /// Whether the Assistant is on: the switch decides, and while the manager installs or removes
+    /// the local model (the row is `installing` or `uninstalling`) a cloud-powered Assistant stays
+    /// on. The local model is never chosen during a job; without the cloud it is off.
+    pub fn on(&self) -> bool {
+        decide(self.row.as_deref(), self.manual.is_some())
+            || (waiting(self.row.as_deref()) && self.cloud_on().is_some())
+    }
+
     /// The local model server, if one is set up, and who set it up. A hand-set URL wins over the
     /// module manager's.
     pub fn local(&self) -> Option<(ActiveSource, AssistantSettings)> {
@@ -130,7 +138,8 @@ fn cloud_limits(tuning: &AssistantTuning) -> ChatLimits {
 
 /// The model that answers, from what is stored (ADR-155):
 ///
-/// 1. The master switch is off: none.
+/// 1. The Assistant is off ([`Inputs::on`]): none (while the row is `installing` or `uninstalling` and the
+///    cloud is on, the cloud answers: a local job never switches a cloud Assistant off).
 /// 2. The cloud is on: the cloud. A DM's explicit choice beats the local model, and neither falls
 ///    back to the other on its own (that would send data out, or change quality, unannounced).
 /// 3. A hand-set `OLLAMA_URL`: that server.
@@ -141,7 +150,7 @@ fn cloud_limits(tuning: &AssistantTuning) -> ChatLimits {
 /// The id is set by [`super::Chat::install`]. Slots are those of `previous` when it has the same
 /// source and number of turns, so turns running or waiting keep their place.
 pub fn select(inputs: &Inputs, previous: Option<&Active>) -> Active {
-    let on = decide(inputs.row.as_deref(), inputs.manual.is_some());
+    let on = inputs.on();
     let mut active = if !on {
         Active::none(ChatLimits::from_tuning(&inputs.tuning))
     } else if let Some(file) = inputs.cloud_on() {
@@ -291,7 +300,8 @@ mod tests {
         let mut inputs = inputs();
         inputs.manual = Some(manual());
         assert_eq!(source(&inputs), (ActiveSource::LocalEnv, true));
-        // The row can still switch it off, and `installing` and `uninstalling` count as off.
+        // The row can still switch it off, and `installing` and `uninstalling` count as off
+        // (without the cloud).
         for state in ["not_installed", "installing", "failed", "uninstalling"] {
             inputs.row = Some(state.to_owned());
             assert_eq!(source(&inputs), (ActiveSource::None, false), "{state}");
@@ -399,6 +409,55 @@ mod tests {
         // Turning the cloud off then leaves no model, not a local one that was removed.
         inputs.cloud_row = Some("not_installed".to_owned());
         assert_eq!(source(&inputs), (ActiveSource::None, false));
+    }
+
+    #[test]
+    fn a_local_job_leaves_a_cloud_assistant_on_and_never_picks_the_local_model() {
+        let mut inputs = inputs();
+        inputs.managed = true;
+        inputs.managed_installed = true;
+        inputs.manual = Some(manual());
+        for state in ["installing", "uninstalling"] {
+            inputs.row = Some(state.to_owned());
+            // Without the cloud: off, as before.
+            inputs.cloud_row = None;
+            inputs.cloud_file = Ok(None);
+            assert_eq!(
+                source(&inputs),
+                (ActiveSource::None, false),
+                "{state} without cloud"
+            );
+            // A cloud row without a key, or a key without the row: still off.
+            inputs.cloud_row = Some("installed".to_owned());
+            assert_eq!(
+                source(&inputs),
+                (ActiveSource::None, false),
+                "{state} without key"
+            );
+            inputs.cloud_row = Some("not_installed".to_owned());
+            inputs.cloud_file = Ok(Some(file()));
+            assert_eq!(
+                source(&inputs),
+                (ActiveSource::None, false),
+                "{state} cloud row off"
+            );
+            // With the cloud on: the cloud answers.
+            inputs.cloud_row = Some("installed".to_owned());
+            assert_eq!(source(&inputs), (ActiveSource::Cloud, true), "{state} with cloud");
+            // The host's switch still wins.
+            inputs.cloud_allowed = false;
+            assert_eq!(
+                source(&inputs),
+                (ActiveSource::None, false),
+                "{state} cloud not allowed"
+            );
+            inputs.cloud_allowed = true;
+        }
+        // A failed or switched-off row is not a job: the cloud stays off with it.
+        for state in ["failed", "not_installed"] {
+            inputs.row = Some(state.to_owned());
+            assert_eq!(source(&inputs), (ActiveSource::None, false), "{state}");
+        }
     }
 
     #[test]

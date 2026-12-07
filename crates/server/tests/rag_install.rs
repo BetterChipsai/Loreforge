@@ -999,8 +999,8 @@ async fn uninstall_assistant_with_cloud_on_keeps_the_assistant_on() {
         Some(json!({"deleteLibrary": false, "deleteModels": true}))
     );
     assert_eq!(rag.assistant_row().await.as_deref(), Some("uninstalling"));
-    // The cloud model is on, so the Assistant is off only while the manager works.
-    assert_eq!(rag.source(), ActiveSource::None);
+    // The cloud model is on, so the Assistant stays on the cloud while the manager works.
+    assert_eq!(rag.source(), ActiveSource::Cloud);
     rag.fake.finish_for("assistant", "not_installed", None);
     assert_eq!(rag.installer().await["state"], "notInstalled");
     assert_eq!(rag.assistant_row().await.as_deref(), Some("installed"));
@@ -1012,6 +1012,73 @@ async fn uninstall_assistant_with_cloud_on_keeps_the_assistant_on() {
     loreforge_server::chat::module::refresh(&rag.app.state).await;
     assert_eq!(rag.source(), ActiveSource::None);
     assert!(!rag.app.state.chat.available());
+}
+
+async fn chat_available(rag: &Setup) -> bool {
+    let status = body_json(rag.app.get_as("/api/v1/chat/status", &rag.dm.cookie).await).await;
+    status["available"] == true
+}
+
+#[tokio::test]
+async fn a_failed_install_with_the_cloud_on_keeps_the_assistant_on_and_shows_the_failure() {
+    let rag = setup(false).await;
+    cloud_on(&rag).await;
+    loreforge_server::chat::module::refresh(&rag.app.state).await;
+    // Nothing is switched on yet: the cloud alone needs the master switch.
+    assert_eq!(rag.source(), ActiveSource::None);
+    rag.set_row_of("assistant", "installed").await;
+    loreforge_server::chat::module::refresh(&rag.app.state).await;
+    assert_eq!(rag.source(), ActiveSource::Cloud);
+    rag.set_row_of("assistant", "not_installed").await;
+    assert_eq!(rag.install_assistant().await.status(), StatusCode::OK);
+    // During the job the cloud still answers; the local model is never chosen.
+    assert_eq!(rag.assistant_row().await.as_deref(), Some("installing"));
+    assert_eq!(rag.source(), ActiveSource::Cloud);
+    assert!(chat_available(&rag).await);
+    rag.fake.finish_for(
+        "assistant",
+        "failed",
+        Some(json!({"code": "language_model_failed", "step": "language_model", "detail": ["no space"]})),
+    );
+    let view = rag.installer().await;
+    assert_eq!(view["state"], "failed");
+    assert_eq!(view["job"]["state"], "failed");
+    assert_eq!(view["job"]["error"]["code"], "languageModelFailed");
+    assert_eq!(rag.assistant_row().await.as_deref(), Some("installed"));
+    assert_eq!(rag.source(), ActiveSource::Cloud);
+    assert!(chat_available(&rag).await);
+    // The card's data still carries the job and its error.
+    let module = body_json(rag.app.get_as(ASSISTANT, &rag.dm.cookie).await).await;
+    assert_eq!(module["enabled"], true);
+    assert_eq!(module["provider"], "cloud");
+}
+
+#[tokio::test]
+async fn a_failed_uninstall_with_the_cloud_on_keeps_the_assistant_on_and_shows_the_failure() {
+    let rag = setup(false).await;
+    assert_eq!(rag.install_assistant().await.status(), StatusCode::OK);
+    rag.fake.finish_for("assistant", "installed", None);
+    rag.installer().await;
+    cloud_on(&rag).await;
+    loreforge_server::chat::module::refresh(&rag.app.state).await;
+    assert_eq!(rag.source(), ActiveSource::Cloud);
+    assert_eq!(rag.uninstall_assistant(false).await.status(), StatusCode::OK);
+    assert_eq!(rag.assistant_row().await.as_deref(), Some("uninstalling"));
+    assert_eq!(rag.source(), ActiveSource::Cloud);
+    assert!(chat_available(&rag).await);
+    rag.fake.finish_for(
+        "assistant",
+        "failed",
+        Some(json!({"code": "ollama_network", "step": "stop"})),
+    );
+    let view = rag.installer().await;
+    assert_eq!(view["state"], "failed");
+    assert_eq!(view["job"]["state"], "failed");
+    assert_eq!(view["job"]["action"], "uninstall");
+    assert!(view["job"]["error"].is_object(), "{view}");
+    assert_eq!(rag.assistant_row().await.as_deref(), Some("installed"));
+    assert_eq!(rag.source(), ActiveSource::Cloud);
+    assert!(chat_available(&rag).await);
 }
 
 #[tokio::test]
@@ -1323,4 +1390,52 @@ async fn without_a_module_manager_the_assistant_installer_is_unavailable() {
         )
         .await;
     assert_error(install, StatusCode::SERVICE_UNAVAILABLE, "unavailable").await;
+}
+
+#[tokio::test]
+async fn a_hand_set_url_stops_the_follower_asking_about_the_model_server() {
+    let rag = setup_with(false, &[("OLLAMA_URL", "http://127.0.0.1:9")]).await;
+    rag.app
+        .state
+        .rag
+        .installer()
+        .unwrap()
+        .set_follow_interval(Duration::from_millis(20));
+    // An earlier install: the row is on and the manager has not been asked yet. A hand-set URL
+    // wins in the chat whatever the manager says, so nothing needs asking.
+    rag.set_row_of("assistant", "installed").await;
+    loreforge_server::rag::installer::follow(&rag.app.state);
+    tokio::time::sleep(Duration::from_millis(400)).await;
+    assert!(rag.fake.calls_to(Method::GET, "/modules/assistant").is_empty());
+    assert_eq!(rag.source(), ActiveSource::LocalEnv);
+}
+
+#[tokio::test]
+async fn an_unanswered_assistant_probe_does_not_delay_the_sourcebooks_row() {
+    let rag = setup(false).await;
+    rag.app
+        .state
+        .rag
+        .installer()
+        .unwrap()
+        .set_follow_interval(Duration::from_millis(20));
+    // The Assistant's row is on and the manager can't answer about it; Sourcebooks' job runs.
+    rag.set_row_of("assistant", "installed").await;
+    *rag.fake.unknown.lock().unwrap() = Some("assistant".to_owned());
+    assert_eq!(rag.install().await.status(), StatusCode::OK);
+    loreforge_server::rag::installer::follow(&rag.app.state);
+    // Long enough for a backoff, which doubles each failed pass, to have grown past the check.
+    tokio::time::sleep(Duration::from_millis(1700)).await;
+    assert_eq!(rag.row().await.as_deref(), Some("installing"));
+    rag.fake.finish("installed", None);
+    let started = std::time::Instant::now();
+    eventually("the Sourcebooks row settles", || async {
+        rag.row().await.as_deref() == Some("installed")
+    })
+    .await;
+    assert!(
+        started.elapsed() < Duration::from_millis(400),
+        "{:?}",
+        started.elapsed()
+    );
 }

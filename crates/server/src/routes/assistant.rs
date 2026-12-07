@@ -48,7 +48,7 @@ pub async fn module_view(
 ) -> Result<Reply<AssistantModuleView>, ApiError> {
     let inputs = module::load_inputs(state).await?;
     let active = state.chat.active();
-    let enabled = module::decide(inputs.row.as_deref(), inputs.manual.is_some());
+    let enabled = inputs.on();
 
     let local = match inputs.local() {
         Some((source, settings)) => {

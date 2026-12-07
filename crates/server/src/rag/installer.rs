@@ -496,7 +496,8 @@ pub fn settled(row: &str, status: &Status) -> Option<&'static str> {
 
 /// As [`settled`], for either module. An Assistant uninstall that succeeded leaves the Assistant on
 /// when the cloud model is on (`cloud_on`): removing the local model must not switch off an
-/// Assistant that the cloud model powers.
+/// Assistant that the cloud model powers, and neither does a failed install or uninstall: the row
+/// stays `installed` and the failure shows in the installer view's job.
 pub fn settled_for(managed: Managed, row: &str, status: &Status, cloud_on: bool) -> Option<&'static str> {
     if status.job_running() {
         return None;
@@ -508,17 +509,26 @@ pub fn settled_for(managed: Managed, row: &str, status: &Status, cloud_on: bool)
     match row {
         INSTALLING => Some(match last {
             Some((RagInstallAction::Install, RagInstallJobState::Succeeded)) => "installed",
-            Some((RagInstallAction::Install, RagInstallJobState::Failed)) => "failed",
+            Some((RagInstallAction::Install, RagInstallJobState::Failed)) => failed(managed, cloud_on),
             _ if status.runs() => "installed",
-            _ => "failed",
+            _ => failed(managed, cloud_on),
         }),
         UNINSTALLING => Some(match last {
             Some((RagInstallAction::Uninstall, RagInstallJobState::Succeeded)) => removed(managed, cloud_on),
-            Some((RagInstallAction::Uninstall, RagInstallJobState::Failed)) => "failed",
+            Some((RagInstallAction::Uninstall, RagInstallJobState::Failed)) => failed(managed, cloud_on),
             _ if status.state == "not_installed" => removed(managed, cloud_on),
-            _ => "failed",
+            _ => failed(managed, cloud_on),
         }),
         _ => None,
+    }
+}
+
+/// The row after a job that failed: the Assistant stays on when the cloud model powers it.
+fn failed(managed: Managed, cloud_on: bool) -> &'static str {
+    if managed == Managed::Assistant && cloud_on {
+        "installed"
+    } else {
+        "failed"
     }
 }
 
@@ -542,6 +552,8 @@ pub struct Installer {
     following: Arc<AtomicBool>,
     /// Whether the manager has answered about the Assistant's model server since the start.
     managed_known: AtomicBool,
+    /// Whether an unanswered passive probe was logged already.
+    probe_logged: AtomicBool,
     follow_every: std::sync::Mutex<Duration>,
 }
 
@@ -571,6 +583,7 @@ impl Installer {
             token_file: settings.token_file.clone(),
             following: Arc::new(AtomicBool::new(false)),
             managed_known: AtomicBool::new(false),
+            probe_logged: AtomicBool::new(false),
             follow_every: std::sync::Mutex::new(FOLLOW_EVERY),
         }
     }
@@ -780,8 +793,10 @@ async fn wanted(state: &AppState, managed: Managed) -> Result<bool, sqlx::Error>
     if super::module::waiting(row.as_deref()) {
         return Ok(true);
     }
+    // A hand-set `OLLAMA_URL` always wins in the chat, so the manager's word is not needed.
     Ok(managed == Managed::Assistant
         && row.as_deref() == Some("installed")
+        && state.config.assistant.is_none()
         && state.config.assistant_managed_possible
         && state
             .rag
@@ -806,12 +821,32 @@ async fn follow_once(state: &AppState, installer: &Installer) -> Result<bool, St
         if !wanted(state, managed).await.map_err(|err| err.to_string())? {
             continue;
         }
-        match installer.status(managed).await {
-            Ok(status) => match settle(state, managed, &status).await {
-                Ok(waits) => still |= waits,
-                Err(err) => failure = Some(err.to_string()),
-            },
-            Err(err) => failure = Some(err.to_string()),
+        // Whether a job is what the row waits for, or only the passive question about the
+        // Assistant's model server.
+        let job = super::module::waiting(
+            modules::find_state(&state.db.reader, managed.row())
+                .await
+                .map_err(|err| err.to_string())?
+                .as_deref(),
+        );
+        let outcome = match installer.status(managed).await {
+            Ok(status) => settle(state, managed, &status)
+                .await
+                .map_err(|err| err.to_string()),
+            Err(err) => Err(err.to_string()),
+        };
+        match outcome {
+            Ok(waits) => still |= waits,
+            Err(err) if job => {
+                // The row still waits: keep it followed, and back off.
+                still = true;
+                failure = Some(err);
+            }
+            Err(err) => {
+                if !installer.probe_logged.swap(true, Ordering::AcqRel) {
+                    tracing::debug!(module = managed.key(), error = %err, "the module manager doesn't answer about the model server yet");
+                }
+            }
         }
     }
     failure.map_or(Ok(still), Err)
@@ -955,6 +990,46 @@ mod tests {
             Some("not_installed")
         );
         assert_eq!(settled(row, &status("installed", None)), Some("failed"));
+    }
+
+    #[test]
+    fn a_failed_assistant_job_leaves_a_cloud_assistant_installed() {
+        let install = status("failed", Some(("install", "failed")));
+        let uninstall = status("failed", Some(("uninstall", "failed")));
+        for (cloud_on, wanted) in [(true, "installed"), (false, "failed")] {
+            assert_eq!(
+                settled_for(Managed::Assistant, "installing", &install, cloud_on),
+                Some(wanted)
+            );
+            assert_eq!(
+                settled_for(Managed::Assistant, "uninstalling", &uninstall, cloud_on),
+                Some(wanted)
+            );
+            // A job the manager forgot, and Docker shows nothing running.
+            assert_eq!(
+                settled_for(
+                    Managed::Assistant,
+                    "installing",
+                    &status("failed", None),
+                    cloud_on
+                ),
+                Some(wanted)
+            );
+            assert_eq!(
+                settled_for(
+                    Managed::Assistant,
+                    "uninstalling",
+                    &status("installed", None),
+                    cloud_on
+                ),
+                Some(wanted)
+            );
+        }
+        // Sourcebooks has no cloud: a failure is a failure.
+        assert_eq!(
+            settled_for(Managed::Sourcebooks, "installing", &install, true),
+            Some("failed")
+        );
     }
 
     #[test]
