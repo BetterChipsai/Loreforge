@@ -622,7 +622,15 @@
     "update_stale": "This version is no longer the latest release. Check for updates again.",
     "update_restart_needed": "The server isn’t running the update it installed last. Restart it, then try again.",
     "update_needs_image": "This release can’t be installed in the app: it needs a new image. Update the image instead.",
-    "update_no_space": "There isn’t enough free disk space for the update. Free some space in the data directory and try again."
+    "update_no_space": "There isn’t enough free disk space for the update. Free some space in the data directory and try again.",
+    "suggestions_unavailable": "Suggestions need a language model, and none is set up.",
+    "suggestion_timeout": "The suggestion took too long and was stopped. Try again.",
+    "suggestion_failed": "The model couldn’t make a suggestion. Try again.",
+    "suggestion_page_hidden": "That player can’t see this page yet. Share the page with them first.",
+    "invalid_selection": "Highlight between 1 and 4,000 characters of text.",
+    "invalid_approach": "Describe the approach in at most 1,000 characters.",
+    "invalid_roll": "Enter a whole number from −10 to 60.",
+    "invalid_knowledge": "The text must be 1 to 4,000 characters, and the label at most 100."
   },
   "universe": {
     "openHome": "Open the home page: {{title}}",

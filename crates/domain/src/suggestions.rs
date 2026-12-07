@@ -16,7 +16,9 @@ use uuid::Uuid;
 
 use crate::accounts::NotPermitted;
 use crate::audience::Audience;
-use crate::richtext::{Block, Doc, Inline, Marks, Profile, RichTextError, SecretBlock, extract_text_units, validate};
+use crate::richtext::{
+    Block, Doc, Inline, Marks, Profile, RichTextError, SecretBlock, extract_text_units, validate,
+};
 use crate::viewer::Viewer;
 use crate::visibility::Projected;
 
@@ -137,8 +139,9 @@ macro_rules! skills {
         /// A D&D 5e skill, or a plain ability check.
         #[derive(Debug, Clone, Copy, PartialEq, Eq, Hash, Serialize, Deserialize)]
         #[cfg_attr(feature = "openapi", derive(utoipa::ToSchema))]
+        #[serde(rename_all = "camelCase")]
         pub enum Skill {
-            $(#[serde(rename = $key)] $variant,)*
+            $($variant,)*
         }
 
         impl Skill {
@@ -211,7 +214,12 @@ impl Skill {
     pub const fn is_ability(self) -> bool {
         matches!(
             self,
-            Self::Strength | Self::Dexterity | Self::Constitution | Self::Intelligence | Self::Wisdom | Self::Charisma
+            Self::Strength
+                | Self::Dexterity
+                | Self::Constitution
+                | Self::Intelligence
+                | Self::Wisdom
+                | Self::Charisma
         )
     }
 
@@ -508,14 +516,19 @@ pub fn user_prompt(input: &PromptInput<'_>, budget: usize) -> String {
     );
 
     let room = budget.saturating_sub(head.chars().count() + tail.chars().count() + 400);
-    let page_room = if input.characters.is_empty() { room } else { room * 3 / 5 };
+    let page_room = if input.characters.is_empty() {
+        room
+    } else {
+        room * 3 / 5
+    };
     let page = match input.known_page {
         Some(page) => format!(
             "What the player can already read on this page:\n{}\n\n",
             quoted(&fit(page, page_room))
         ),
-        None => "What the player can already read on this page: nothing, they can't see this page.\n\n"
-            .to_owned(),
+        None => {
+            "What the player can already read on this page: nothing, they can't see this page.\n\n".to_owned()
+        }
     };
     let character_room = room.saturating_sub(page.chars().count());
     let characters = if input.characters.is_empty() {
@@ -557,7 +570,11 @@ pub fn parse_checks(arguments: &Value) -> Option<Vec<CheckView>> {
     let list = arguments.get("checks").and_then(Value::as_array)?;
     let mut checks: Vec<CheckView> = Vec::new();
     for item in list {
-        let Some(skill) = item.get("skill").and_then(Value::as_str).and_then(Skill::parse_loose) else {
+        let Some(skill) = item
+            .get("skill")
+            .and_then(Value::as_str)
+            .and_then(Skill::parse_loose)
+        else {
             continue;
         };
         if checks.iter().any(|check| check.skill == skill) {
@@ -579,7 +596,9 @@ pub fn parse_checks(arguments: &Value) -> Option<Vec<CheckView>> {
                         .or_else(|| dc.as_f64().map(|f| f.round() as i64))
                         .or_else(|| dc.as_str().and_then(|s| s.trim().parse().ok()))
                 })?;
-                let dc = u8::try_from(dc).ok().filter(|dc| DC_RANGE.contains(&i64::from(*dc)))?;
+                let dc = u8::try_from(dc)
+                    .ok()
+                    .filter(|dc| DC_RANGE.contains(&i64::from(*dc)))?;
                 let learns = step.get("learns").and_then(Value::as_str).and_then(model_text)?;
                 Some(DcStepView { dc, learns })
             })
@@ -600,7 +619,10 @@ pub fn parse_checks(arguments: &Value) -> Option<Vec<CheckView>> {
 
 /// The suggested knowledge out of the tool's arguments.
 pub fn parse_knowledge(arguments: &Value) -> Option<(String, Option<String>)> {
-    let text = arguments.get("text").and_then(Value::as_str).and_then(knowledge_text)?;
+    let text = arguments
+        .get("text")
+        .and_then(Value::as_str)
+        .and_then(knowledge_text)?;
     let note = arguments.get("note").and_then(Value::as_str).and_then(model_text);
     Some((text, note))
 }
@@ -675,7 +697,9 @@ pub fn knowledge_block(id: Uuid, player: Uuid, label: Option<String>, text: &str
             let mut inlines = Vec::new();
             for (index, line) in paragraph.lines().enumerate() {
                 if index > 0 {
-                    inlines.push(Inline::HardBreak { marks: Marks::default() });
+                    inlines.push(Inline::HardBreak {
+                        marks: Marks::default(),
+                    });
                 }
                 let line = line.trim();
                 if !line.is_empty() {
@@ -706,9 +730,17 @@ fn squash(text: &str) -> String {
 
 /// The end of the selection's last line, which lies in the block the selection ends in.
 fn anchor_tail(selection: &str) -> Option<String> {
-    let line = selection.lines().rev().map(squash).find(|line| !line.is_empty())?;
+    let line = selection
+        .lines()
+        .rev()
+        .map(squash)
+        .find(|line| !line.is_empty())?;
     let count = line.chars().count();
-    Some(line.chars().skip(count.saturating_sub(ANCHOR_TAIL_CHARS)).collect())
+    Some(
+        line.chars()
+            .skip(count.saturating_sub(ANCHOR_TAIL_CHARS))
+            .collect(),
+    )
 }
 
 /// The top-level block a selection ends in: `hint` when its text holds the end of the selection,
@@ -777,15 +809,23 @@ mod tests {
     fn skills_parse_the_way_models_write_them() {
         assert_eq!(Skill::parse_loose("Arcana"), Some(Skill::Arcana));
         assert_eq!(Skill::parse_loose("sleight of hand"), Some(Skill::SleightOfHand));
-        assert_eq!(Skill::parse_loose("Animal Handling (Wis)"), Some(Skill::AnimalHandling));
+        assert_eq!(
+            Skill::parse_loose("Animal Handling (Wis)"),
+            Some(Skill::AnimalHandling)
+        );
         assert_eq!(Skill::parse_loose("animalHandling"), Some(Skill::AnimalHandling));
-        assert_eq!(Skill::parse_loose("Investigation check"), Some(Skill::Investigation));
+        assert_eq!(
+            Skill::parse_loose("Investigation check"),
+            Some(Skill::Investigation)
+        );
         assert_eq!(Skill::parse_loose("INTELLIGENCE"), Some(Skill::Intelligence));
         assert_eq!(Skill::parse_loose("Cooking"), None);
         assert_eq!(Skill::parse_loose(""), None);
         for skill in Skill::ALL {
             assert_eq!(Skill::parse_loose(skill.name()), Some(*skill));
             assert_eq!(Skill::parse_loose(skill.key()), Some(*skill));
+            // The key is the JSON form.
+            assert_eq!(serde_json::to_value(skill).unwrap(), json!(skill.key()));
         }
         assert_eq!(Skill::ALL.iter().filter(|skill| skill.is_ability()).count(), 6);
     }
@@ -803,7 +843,10 @@ mod tests {
         assert!(parse_roll(61).is_err());
         assert!(parse_roll(i64::MAX).is_err());
         assert_eq!(parse_label(Some("  ")), Ok(None));
-        assert_eq!(parse_label(Some("History\ncheck")), Ok(Some("History check".to_owned())));
+        assert_eq!(
+            parse_label(Some("History\ncheck")),
+            Ok(Some("History check".to_owned()))
+        );
         assert!(parse_label(Some(&"a".repeat(101))).is_err());
         assert!(parse_knowledge_input("").is_err());
         assert_eq!(parse_knowledge_input("a\u{0}b"), Ok("ab".to_owned()));
@@ -829,7 +872,10 @@ mod tests {
             skill: Skill::Arcana,
             roll: 17,
         };
-        let prompt = user_prompt(&input(ask, Some("# The Sunken Temple\n\nAn old ruin."), &characters), 20_000);
+        let prompt = user_prompt(
+            &input(ask, Some("# The Sunken Temple\n\nAn old ruin."), &characters),
+            20_000,
+        );
         assert!(prompt.contains("Built by the Cult of Ash"));
         assert!(prompt.contains("She studies the carvings."));
         assert!(prompt.contains("Arcana check, total 17"));
@@ -909,7 +955,9 @@ mod tests {
 
     #[test]
     fn knowledge_comes_from_the_tool_or_from_plain_text() {
-        let (text, note) = parse_knowledge(&json!({"text": "## You recall\nThe temple is old.", "note": "15 beats 10."})).unwrap();
+        let (text, note) =
+            parse_knowledge(&json!({"text": "## You recall\nThe temple is old.", "note": "15 beats 10."}))
+                .unwrap();
         assert_eq!(text, "You recall\nThe temple is old.");
         assert_eq!(note.as_deref(), Some("15 beats 10."));
         assert!(parse_knowledge(&json!({"text": "  "})).is_none());
@@ -951,7 +999,12 @@ mod tests {
             }),
             para("Frogs live there."),
         ]);
-        let block = knowledge_block(Uuid::from_u128(7), MIRA, Some("Arcana 17".to_owned()), "You see a binding.\n\nIt is old.");
+        let block = knowledge_block(
+            Uuid::from_u128(7),
+            MIRA,
+            Some("Arcana 17".to_owned()),
+            "You see a binding.\n\nIt is old.",
+        );
         let selection = "the marsh.\n\nIt was built by the Cult of Ash\nto bind a demon.";
         let updated = insert_knowledge(&body, block.clone(), Some(selection), None).unwrap();
         assert_eq!(updated.blocks.len(), 4);
@@ -960,7 +1013,10 @@ mod tests {
         };
         assert_eq!(secret.audience, Audience::players([MIRA]));
         assert_eq!(secret.label.as_deref(), Some("Arcana 17"));
-        assert_eq!(secret.content, vec![para("You see a binding."), para("It is old.")]);
+        assert_eq!(
+            secret.content,
+            vec![para("You see a binding."), para("It is old.")]
+        );
         assert_eq!(updated.blocks[3], para("Frogs live there."));
 
         // A hint that holds the passage wins; one that doesn't is ignored.
@@ -991,7 +1047,9 @@ mod tests {
                     text: "One".to_owned(),
                     marks: Marks::default()
                 },
-                Inline::HardBreak { marks: Marks::default() },
+                Inline::HardBreak {
+                    marks: Marks::default()
+                },
                 Inline::Text {
                     text: "two".to_owned(),
                     marks: Marks::default()

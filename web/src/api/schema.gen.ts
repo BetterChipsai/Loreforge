@@ -3450,7 +3450,7 @@ export interface components {
          * @description A D&D 5e skill, or a plain ability check.
          * @enum {string}
          */
-        Skill: "Acrobatics" | "AnimalHandling" | "Arcana" | "Athletics" | "Deception" | "History" | "Insight" | "Intimidation" | "Investigation" | "Medicine" | "Nature" | "Perception" | "Performance" | "Persuasion" | "Religion" | "SleightOfHand" | "Stealth" | "Survival" | "Strength" | "Dexterity" | "Constitution" | "Intelligence" | "Wisdom" | "Charisma";
+        Skill: "acrobatics" | "animalHandling" | "arcana" | "athletics" | "deception" | "history" | "insight" | "intimidation" | "investigation" | "medicine" | "nature" | "perception" | "performance" | "persuasion" | "religion" | "sleightOfHand" | "stealth" | "survival" | "strength" | "dexterity" | "constitution" | "intelligence" | "wisdom" | "charisma";
         /** @description The audiences of a layer, group or summary, for the DM's editor. */
         SlotDmView: {
             audience: components["schemas"]["Audience"];
