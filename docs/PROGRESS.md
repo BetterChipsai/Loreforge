@@ -248,6 +248,6 @@ ADR-156: from a highlighted passage, the checks and DCs that fit a player's atte
 - [x] Server: module row `dm_suggestions`, `/admin/modules/dm-suggestions`, `/suggestions/{checks,knowledge,reveal}`, one call to the Assistant's model on its queue
 - [x] Web: the selection menu and the page tools button, the dialog, the Modules card, en and de
 - [x] Tests: `tests/suggestions.rs` (prompt canary included), actor matrix and canary guard rows, domain unit tests, Vitest
-- [x] Docs: ADR-156, README, CLAUDE.md, changelog
+- [x] Docs: ADR-156, README, CLAUDE.md, changelog, and the user guide's `DM-suggestions.md` with two screenshots
 - [ ] CI green
 - [ ] Tried with a real Ollama model

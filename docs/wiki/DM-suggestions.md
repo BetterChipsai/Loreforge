@@ -1,0 +1,44 @@
+# DM suggestions
+
+DM suggestions helps you run checks at the table. Highlight a passage on a page, then say which player wants to learn it and how. You get a skill to roll and DCs for how much the player learns. After the roll, it drafts what the player learns. You edit the draft and reveal it to that player with one click. Only DMs see any of this.
+
+It comes with the next release (see [Home](Home.md#coming-soon)).
+
+## Turn it on
+
+Open **Game master → Modules** and switch on **DM suggestions**. It uses the [Assistant](Assistant.md)'s model, so the host connects one first (see [Self-hosting](Self-hosting.md#optional-parts)). Until then the switch stays off, and the card says why.
+
+## Suggest a skill and DC
+
+1. Open a page in your own view, not while viewing as a player. Highlight the passage the player wants to learn about. A small menu appears above it.
+2. Click **Suggest skill and DC**.
+3. Choose the player. Say how they try to find out, for example "she studies the carvings by torchlight".
+4. Click **Suggest**. You get up to three checks. Each check lists DCs and what the player learns at that DC or higher.
+
+The **DM suggestions** button next to **Edit** opens the same dialog. It uses the text you highlighted last, or you type or paste the passage yourself.
+
+![Suggested checks for Mira at the cellar door](images/suggestions-checks.png)
+
+## Reveal what they learn after the roll
+
+1. Click **Enter the roll** on a check and type the player's total. You can also pick **Suggest knowledge after roll** from the menu and choose the skill yourself.
+2. Click **Suggest**. You get a draft of what the player learns, and a short note for you on why that total earns this much.
+3. Edit the draft as you like. A blank line starts a new paragraph. The label is for you, and players never see it.
+4. Click **Reveal to** and the player's name. The text goes onto the page as a secret block that only that player can see, right after the passage you highlighted. If that passage has changed in the meantime, it goes at the end of the page.
+
+![What Mira learns from an Investigation check of 16, ready to reveal](images/suggestions-reveal.png)
+
+The new block is an ordinary [secret block](Secrets-and-reveals.md#secret-blocks). It shows in the page's history and in the **Still hidden** list. You can edit it later, or show it to more players with **Reveal to…**.
+
+The player has to be able to see the page. If they can't, you still get suggestions, but the reveal button stays off until you share the page with them.
+
+## What the model reads
+
+The model reads three things: the passage you highlighted, what you wrote about the attempt, and what that player can see. What the player can see means their view of this page and of their own characters. It reads nothing else you wrote for DMs only, and no other player's secrets. Your text goes to the same model as the Assistant's.
+
+## Good to know
+
+- Treat suggestions as a starting point. Small models can misjudge a DC or invent a detail, so read the draft before you reveal it.
+- A suggestion waits for the model like an Assistant answer does. If the model stays busy for a minute, try again.
+- Suggestions count toward the same limit as Assistant messages, about 20 a minute per person.
+- A highlighted passage and a revealed text can each be up to 4,000 characters.
