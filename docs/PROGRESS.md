@@ -236,3 +236,8 @@ C1 of four steps (ADR-149). The server runs the chat and carries out the model's
   - [x] Docs: ADR-150, README "AI assistant", CLAUDE.md and the changelog
   - [x] Review follow-ups: confirm outcome survives shutdown and restart (`unknown`), notice order, `MIN_ASSISTANT_NUM_CTX` 12288, card labels, schema guidance, wider write and leak sweeps; cards say `superseded` vs `timeout` (en, de), valid-until in the interface language, expiry on screen, focus kept after a failed answer and when the stored card replaces the streamed one
   - [ ] CI green: only targeted tests ran on this machine
+
+## After M8: user guide (product owner request)
+- [x] `docs/wiki/`: ten pages for players, DMs and hosts, with screenshots of the demo campaign
+- [x] `.github/workflows/wiki.yml` copies them to the GitHub wiki after a merge to main
+- [ ] The wiki's first page created on GitHub, so the workflow can push

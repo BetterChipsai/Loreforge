@@ -1,0 +1,96 @@
+# Self-hosting
+
+This page is for whoever runs the server. Every detail and setting is in the [README](https://github.com/BetterChipsai/Loreforge#readme); this is the short path.
+
+## What you need
+
+- A machine with Docker and Docker Compose. A small VPS or a home server is enough, with about 1 GB of RAM and disk space for your images and maps.
+- For access over the internet, a domain name pointing at the machine.
+
+## Try it
+
+```sh
+git clone https://github.com/BetterChipsai/Loreforge.git loreforge
+cd loreforge
+docker compose up -d
+docker compose logs loreforge
+```
+
+The log shows a one-time setup link, such as `http://localhost:8080/setup#token=…`. Open it and create the first DM account. Then invite your players from **Game master → Players & invites** (see [Running your group](Running-your-group.md)).
+
+## Put it online with HTTPS
+
+The bundled Caddy gets and renews a certificate for you.
+
+1. Point your domain's DNS at the server, and open ports 80 and 443.
+2. Next to `docker-compose.yml`, create `.env`:
+
+   ```sh
+   LOREFORGE_DOMAIN=wiki.example.com
+   PUBLIC_URL=https://wiki.example.com
+   TRUSTED_PROXIES=172.28.0.10
+   LOREFORGE_PORT=127.0.0.1:8080
+   ```
+
+3. Start it with `docker compose --profile tls up -d`.
+
+`PUBLIC_URL` must be exactly the address people type. If saving fails with "The request was blocked because it didn't come from this site", check it first. Using your own reverse proxy instead? See [the README](https://github.com/BetterChipsai/Loreforge#run-it-on-a-server-with-https).
+
+## Updates
+
+Most releases install from the browser: a DM opens **Game master → Updates** and clicks **Install update**. Loreforge checks the release's signature, tests it on a copy of the database, makes a backup and restarts. If the new version fails to start, the old one comes back by itself. This needs the restart policy in `docker-compose.yml` (`restart: unless-stopped`).
+
+When the Updates page says a release needs a new image, make a backup, then:
+
+```sh
+docker compose pull
+docker compose up -d        # add --profile tls if you use it
+```
+
+`UPDATE_CHECK` decides whether Loreforge looks for releases by itself (`daily`), only when a DM asks (`manual`, the default) or never (`off`).
+
+## Backups
+
+A DM downloads one under **Game master → Backup & export**. From the command line, for a nightly job:
+
+```sh
+docker compose exec -T loreforge loreforge backup --output - > loreforge-backup-$(date +%F).tar
+```
+
+A backup holds the whole campaign, every secret and the password hashes. Keep it off the server, and treat it like the server. To restore one, follow [Restore](https://github.com/BetterChipsai/Loreforge#restore): it needs an empty data volume.
+
+## Locked out
+
+If the only DM forgot their password, print a one-time reset link:
+
+```sh
+docker compose exec loreforge loreforge reset-password --username <name>
+```
+
+## Optional parts
+
+**Assistant.** Run [Ollama](https://ollama.com) 0.8 or newer where the container can reach it, ideally on a machine with a GPU, and pull a model that can call tools (the default is `qwen2.5:14b-instruct-q4_K_M`). Then set `OLLAMA_URL` in `.env`, for example `http://host.docker.internal:11434`, and run `docker compose up -d`. On Linux the container also needs `extra_hosts: ["host.docker.internal:host-gateway"]` to reach the host. Details: [AI assistant](https://github.com/BetterChipsai/Loreforge#ai-assistant).
+
+**Sourcebooks.** Check out the release you run (`git checkout v<version>`), and add to `.env`:
+
+```sh
+LOREFORGE_FEATURES=rag
+LOREFORGE_TAG=<version>
+COMPOSE_PROFILES=modules
+```
+
+Then run `docker compose pull loreforge` and `docker compose up -d --build`. This starts the module manager, a small helper that installs Sourcebooks when a DM clicks **Install Sourcebooks** (see [Sourcebooks](Sourcebooks.md)). It's the only container with access to Docker, and it runs only its own fixed commands. Stop it with `docker compose stop module-manager` when you don't need it.
+
+**AI agents** need nothing installed. For claude.ai, Loreforge must be on HTTPS and reachable from the internet. A reverse proxy must pass `/mcp`, `/.well-known/` and `/oauth/` through, with the `Authorization` header; the bundled Caddy does.
+
+## Settings
+
+Everything is an environment variable in `.env`; **Game master → Settings** shows the values in use. The ones you're most likely to change are `PUBLIC_URL`, `MAX_UPLOAD_MB` (images, 20 by default) and `MAX_MAP_UPLOAD_MB` (maps, 200). The full list is in [Configuration](https://github.com/BetterChipsai/Loreforge#configuration). Run `docker compose up -d` after a change; `docker compose restart` keeps the old values.
+
+## When something goes wrong
+
+- **The setup link is gone from the log:** `docker compose restart loreforge` prints a new one, as long as no account exists.
+- **A big map upload fails:** raise `MAX_MAP_UPLOAD_MB` and your proxy's body limit, and make sure the server has about 1 GB of free memory.
+- **The wiki doesn't come back after an update:** read `docker compose logs --tail 100 loreforge`. Lines starting with `Loreforge updates:` say what happened.
+
+More in [Troubleshooting](https://github.com/BetterChipsai/Loreforge#troubleshooting).
