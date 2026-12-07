@@ -3,7 +3,7 @@
 // modules, `sourcebooks` and `assistant` (ADR-155, which share the model server), behind its bearer
 // token, which it writes to a file at start as the real manager does. Sourcebooks adopts the
 // hand-made setup the suite runs (installed), the Assistant starts uninstalled, and every install
-// or uninstall moves one step every STEP_MS and succeeds.
+// or uninstall moves through its steps in a few seconds (see durations) and succeeds.
 //
 //   FAKE_MODMAN_PORT        the port on 127.0.0.1 (default 18282)
 //   FAKE_MODMAN_TOKEN_FILE  where it writes its token (Loreforge's MODMAN_TOKEN_FILE)
@@ -21,8 +21,18 @@ mkdirSync(dirname(tokenFile), { recursive: true })
 writeFileSync(tokenFile, `${token}\n`, { mode: 0o640 })
 
 const STEP_MS = 500
-/** The Assistant's uninstall is slow enough for the page's 2 s poll to see the shared note on the first step. */
-const stepMs = (key, action) => (key === 'assistant' && action === 'uninstall' ? 1500 : STEP_MS)
+/**
+ * How long each step of a job takes. The page asks every 2 s while a job runs, so what a spec must
+ * see lasts longer than that: the Assistant's language model download (its percent), and every step
+ * of its uninstall (the shared note on the first step).
+ */
+function durations(key, action) {
+  return STEPS[key][action].map((name) => {
+    if (key !== 'assistant') return STEP_MS
+    if (action === 'uninstall') return 1500
+    return name === 'language_model' ? 2500 : STEP_MS
+  })
+}
 const STEPS = {
   sourcebooks: {
     install: ['check', 'build', 'pull', 'create', 'models', 'language_model', 'start'],
@@ -63,10 +73,17 @@ function currentJob(key) {
   const job = module.job
   if (!job) return null
   const names = STEPS[key][job.action]
-  const done = Math.floor((Date.now() - job.startedAt) / stepMs(key, job.action))
+  // The steps whose time is over.
+  const elapsed = Date.now() - job.startedAt
+  let done = 0
+  let total = 0
+  for (const ms of durations(key, job.action)) {
+    total += ms
+    if (total <= elapsed) done += 1
+  }
   if (job.state === 'running' && done >= names.length) {
     job.state = 'succeeded'
-    job.finishedAt = job.startedAt + names.length * stepMs(key, job.action)
+    job.finishedAt = job.startedAt + total
     module.installed = job.action === 'install'
     if (job.action === 'install') module.models = true
     if (job.deleteLibrary) module.library = false

@@ -265,7 +265,8 @@ export interface paths {
          *     model server if it isn't running, and downloads the language model unless it is there. An
          *     Assistant that is off stays off during the job, and is on once the install has succeeded (a
          *     failed install leaves it off). One that is on, powered by the cloud model, stays on during the
-         *     job and after it, whatever the result. The answer comes at once; the progress is in `job`.
+         *     job and after it, whatever the result; one that is on without the cloud model is off during the
+         *     job and after a failed one. The answer comes at once; the progress is in `job`.
          */
         post: operations["installAssistant"];
         delete?: never;

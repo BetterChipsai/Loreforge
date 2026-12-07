@@ -1420,7 +1420,7 @@
         "tags": [
           "rag"
         ],
-        "summary": "Installs the Assistant's model server with the module manager (DM only): starts the shared\nmodel server if it isn't running, and downloads the language model unless it is there. An\nAssistant that is off stays off during the job, and is on once the install has succeeded (a\nfailed install leaves it off). One that is on, powered by the cloud model, stays on during the\njob and after it, whatever the result. The answer comes at once; the progress is in `job`.",
+        "summary": "Installs the Assistant's model server with the module manager (DM only): starts the shared\nmodel server if it isn't running, and downloads the language model unless it is there. An\nAssistant that is off stays off during the job, and is on once the install has succeeded (a\nfailed install leaves it off). One that is on, powered by the cloud model, stays on during the\njob and after it, whatever the result; one that is on without the cloud model is off during the\njob and after a failed one. The answer comes at once; the progress is in `job`.",
         "operationId": "installAssistant",
         "parameters": [
           {
