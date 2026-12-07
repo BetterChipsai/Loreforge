@@ -5,7 +5,8 @@
     "on": "On",
     "off": "Off",
     "hint": "Highlight text on a page to get the skill and DCs for a player’s attempt to learn it, or what they learn from their roll. The highlighted text, your note and what that player can already see go to the Assistant’s language model (or the cloud model, if you switched it on). Nothing reaches a player until you reveal it.",
-    "noModel": "This needs a language model, and none is set up yet. Set up the Assistant’s model under Modules."
+    "noModel": "This needs a language model, and none is set up yet. Set up the Assistant’s model under Modules.",
+    "cloudBadge": "Cloud: suggestions go to Anthropic"
   },
   "menu": {
     "label": "DM suggestions for the highlighted text",

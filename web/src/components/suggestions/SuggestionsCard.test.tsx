@@ -49,7 +49,7 @@ describe('SuggestionsCard', () => {
   it('shows the cloud badge only while the cloud model is on, allowed and has a key', async () => {
     serve({ enabled: true, modelAvailable: true }, { enabled: true, keySet: true })
     const first = renderCard()
-    expect(await screen.findByText('Cloud: chats go to Anthropic')).toBeInTheDocument()
+    expect(await screen.findByText('Cloud: suggestions go to Anthropic')).toBeInTheDocument()
     first.unmount()
 
     for (const cloud of [
@@ -61,7 +61,7 @@ describe('SuggestionsCard', () => {
       const view = renderCard()
       await screen.findByRole('switch', { name: 'Suggest checks and knowledge' })
       await waitFor(() => expect(GET).toHaveBeenCalledWith('/api/v1/admin/modules/assistant'))
-      expect(screen.queryByText('Cloud: chats go to Anthropic')).not.toBeInTheDocument()
+      expect(screen.queryByText('Cloud: suggestions go to Anthropic')).not.toBeInTheDocument()
       view.unmount()
       GET.mockReset()
     }

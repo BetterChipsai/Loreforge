@@ -34,7 +34,7 @@ export function SuggestionsCard() {
     <ModuleCard title={t('module.title')}>
       {toCloud ? (
         <div>
-          <CloudBadge />
+          <CloudBadge label={t('module.cloudBadge')} />
         </div>
       ) : null}
       {status.error ? <Alert tone="error">{toMessage(status.error).message}</Alert> : null}
