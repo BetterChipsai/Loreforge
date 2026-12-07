@@ -54,6 +54,9 @@ const OPERATIONS: &[(&str, Access)] = &[
     // A click on a card runs a change as the DM (ADR-150): DMs only, own view only.
     ("confirmChatAction", Access::Dm),
     ("declineChatAction", Access::Dm),
+    // The Assistant module (ADR-155): DMs only, own view only.
+    ("getAssistantModule", Access::Dm),
+    ("setAssistantModule", Access::Dm),
     ("getAgentAccess", Access::Dm),
     ("setAgentAccess", Access::Dm),
     ("revokeAnyAgentToken", Access::Dm),

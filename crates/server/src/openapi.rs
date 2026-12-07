@@ -35,6 +35,7 @@ pub const SESSION_SCHEME: &str = "session";
         (name = "assets", description = "Uploaded images and their files."),
         (name = "maps", description = "Maps, their floors, overlays, pin groups, pins and areas, and their image files."),
         (name = "chat", description = "The built-in assistant chat: conversations, and the answer as a server-sent event stream."),
+        (name = "assistant", description = "The Assistant module: its switch, the local model server and the cloud model (ADR-155)."),
         (name = "agents", description = "AI agent tokens and the agent-access switch."),
         (name = "oauth", description = "The consent screen of OAuth connections for /mcp (ADR-151)."),
         (name = "admin", description = "Instance settings, backups, the full export and updates, for DMs."),

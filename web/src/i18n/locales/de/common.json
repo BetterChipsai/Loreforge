@@ -571,6 +571,7 @@
     "chat_model_failed": "Der Assistent konnte nicht antworten. Versuche es noch einmal.",
     "chat_action_not_pending": "Auf diese Änderung wurde schon geantwortet.",
     "chat_action_expired": "Diese Änderung lässt sich nicht mehr bestätigen: Eine neuere Nachricht hat sie ersetzt, oder die Zeit ist abgelaufen. Fordere sie erneut an.",
+    "assistant_not_set_up": "Der Assistent hat noch kein Modell. Richte ein Modell auf deinem Server ein oder schalte das Cloud-Modell ein und schalte den Assistenten dann ein.",
     "invalid_sheet": "Ein Teil des Datenblatts passt nicht zu dieser Seitenart. Prüfe das markierte Feld oder lade die Seite neu und versuche es noch einmal.",
     "invalid_text": "Dieser Text ist zu lang oder hat mehrere Zeilen. Kürze ihn.",
     "invalid_number": "Diese Zahl liegt außerhalb des erlaubten Bereichs.",

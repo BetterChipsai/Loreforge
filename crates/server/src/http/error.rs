@@ -143,6 +143,8 @@ pub const ERROR_CODES: &[&str] = &[
     "chat_model_failed",
     "chat_action_not_pending",
     "chat_action_expired",
+    // The Assistant module (ADR-155).
+    "assistant_not_set_up",
 ];
 
 #[derive(Debug)]
@@ -191,6 +193,15 @@ impl ApiError {
         Self::conflict(
             "chat_action_expired",
             "This change can no longer be confirmed: a newer message replaced it, or time ran out. Ask for it again.",
+        )
+    }
+
+    /// The Assistant is switched on with no model to answer: no hand-set server, no installed
+    /// one and no cloud key (ADR-155).
+    pub const fn assistant_not_set_up() -> Self {
+        Self::conflict(
+            "assistant_not_set_up",
+            "The Assistant has no model yet. Set one up first.",
         )
     }
 
