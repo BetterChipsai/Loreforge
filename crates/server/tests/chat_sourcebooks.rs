@@ -19,6 +19,7 @@ use loreforge_server::chat::ChatLimits;
 use loreforge_server::chat::fake::{Beat, ScriptedModel};
 use loreforge_server::chat::provider::{ModelMessage, ModelRequest};
 use loreforge_server::rag::ids::session_id;
+use loreforge_server::repo::modules as chat_modules;
 use loreforge_server::repo::chat::{self, NewStep};
 use serde_json::{Value, json};
 use uuid::Uuid;
@@ -142,6 +143,22 @@ async fn the_dm_chat_offers_the_tools_only_while_sourcebooks_is_usable() {
 }
 
 #[tokio::test]
+async fn the_chat_offers_nothing_while_the_row_installs_or_uninstalls() {
+    let w = world().await;
+    let c = w.conversation().await;
+    for state in ["installing", "uninstalling"] {
+        let mut conn = w.app().db.writer.acquire().await.unwrap();
+        chat_modules::set_state(&mut conn, "sourcebooks", state, 1).await.unwrap();
+        drop(conn);
+        w.say(c, "hello").await;
+        let last = w.requests().pop().unwrap();
+        assert_eq!(tool_names(&last).len(), 28, "{state}");
+        assert_eq!(last.system, DM_SYSTEM_PROMPT, "{state}");
+    }
+    assert!(w.fake.calls().is_empty());
+}
+
+#[tokio::test]
 async fn players_and_view_as_never_get_them() {
     let w = world().await;
     let world = &w.cw.world;
@@ -241,6 +258,10 @@ async fn a_stored_card_reaches_only_the_dm_own_view() {
     tx.commit().await.unwrap();
     let dm = w.app().transcript(w.dm(), None, c).await;
     assert_eq!(dm["messages"][0]["step"]["card"]["text"], "SENTINEL-CARD");
+    // Switching the module off erases no history: the stored card stays readable.
+    w.switch(false).await;
+    let off = w.app().transcript(w.dm(), None, c).await;
+    assert_eq!(off["messages"][0]["step"]["card"]["text"], "SENTINEL-CARD");
     // Viewing as a player, the conversation is not there at all; nor is it for the player.
     for (who, view) in [(w.dm(), Some(w.a().id)), (w.a(), None)] {
         let response = w.app().chat_get(who, view, c).await;

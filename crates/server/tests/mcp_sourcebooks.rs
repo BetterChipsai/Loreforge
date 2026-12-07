@@ -129,6 +129,22 @@ async fn an_installed_row_without_configuration_offers_nothing() {
 }
 
 #[tokio::test]
+async fn an_installing_or_uninstalling_row_offers_nothing() {
+    let (w, fake) = McpWorld::with_rag().await;
+    for state in ["installing", "uninstalling"] {
+        let mut conn = w.app().db.writer.acquire().await.unwrap();
+        repo::modules::set_state(&mut conn, "sourcebooks", state, now_ms())
+            .await
+            .unwrap();
+        drop(conn);
+        assert!(has_none(&names(w.app(), &w.dm).await), "{state}");
+        let result = call(&w, &w.dm, "lookup_rules", json!({"q": "ash"})).await;
+        assert_eq!(result.protocol_error.unwrap()["message"], "Unknown tool.", "{state}");
+    }
+    assert!(fake.calls().is_empty());
+}
+
+#[tokio::test]
 async fn players_and_demoted_owners_never_see_or_run_them() {
     let (w, fake) = McpWorld::with_rag().await;
     for token in [&w.a, &w.b] {
