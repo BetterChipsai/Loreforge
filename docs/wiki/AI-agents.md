@@ -34,6 +34,8 @@ For Claude Code, the page shows the command to run. Other clients need the **Ser
 - **Create and edit** (DMs only): pages, fields, tags, relationships, and pins and areas on maps. New content starts DM only. Without the next option it can't change anything players can already read.
 - **Also show content to players** (DMs only): it can reveal and hide things too. Give this only to an agent you trust, and leave your client's confirmation prompts on: an agent set to approve its own tool calls will reveal things without asking you.
 
+**Sourcebooks.** While [Sourcebooks](Sourcebooks.md) is installed and on, a DM's agent can also read the rulebooks: look up an entry, fetch one by its id, and ask the books a question. Players' agents never get these. An agent that connected before you switched Sourcebooks on sees them once it lists its tools again; reconnecting does that. Rulebook text isn't yours, and an agent can be steered by what it reads, so an agent that may also create and edit is safest with your client's confirmation prompts on.
+
 Every change an agent makes appears in the page's **Revisions** as "via" its name, so you can restore the version before it. It can move pages to the trash, but it can't delete a page, pin or area for good, manage accounts, change settings or upload images. A relationship it deletes doesn't come back, though.
 
 ## Stop an agent

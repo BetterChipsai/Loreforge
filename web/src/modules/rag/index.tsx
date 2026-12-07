@@ -6,6 +6,7 @@ import { BookMarked } from 'lucide-react'
 import { lazy, type ReactNode, Suspense } from 'react'
 import { useTranslation } from 'react-i18next'
 
+import type { ChatStep } from '@/api/assistant'
 import { useViewerScope } from '@/api/viewer'
 import { navLinkClass } from '@/components/nav/styles'
 
@@ -45,12 +46,34 @@ export function RagNavLink({ onNavigate }: RagNavLinkProps): ReactNode {
 const LazyRagPage = lazy(() => import('./RagPage'))
 const LazyModuleCard = lazy(() => import('./ModuleCard'))
 
-/** The module's page, loaded on first use. */
-export function RagPage(): ReactNode {
+const LazyStepCard = lazy(() => import('./StepCard'))
+
+/** The module's page, loaded on first use. `entity` and `q` open Look up on an entry or a name. */
+export function RagPage({ entity, q }: { entity?: string | undefined; q?: string | undefined }): ReactNode {
   const { t } = useTranslation('rag')
   return (
     <Suspense fallback={<p className="text-muted">{t('loading')}</p>}>
-      <LazyRagPage />
+      <LazyRagPage entity={entity} q={q} />
+    </Suspense>
+  )
+}
+
+export interface RagStepCardProps {
+  /** The step of the Assistant's thread; the module reads its `card` itself. */
+  step: ChatStep
+  /** Sends a protocol command (roll again, roll #2) as the DM's next chat message. Absent: the buttons are disabled. */
+  onSay?: ((message: string) => void) | undefined
+  /** An answer is being written: the roll buttons wait. */
+  busy?: boolean | undefined
+}
+
+/** The card of a Sourcebooks tool call in the Assistant, loaded on first use; nothing for any other step. */
+export function RagStepCard(props: RagStepCardProps): ReactNode {
+  // `card` exists only on the module's own build of the step type (ADR-154); the base type has none.
+  if (!(props.step as { card?: unknown }).card) return null
+  return (
+    <Suspense fallback={null}>
+      <LazyStepCard {...props} />
     </Suspense>
   )
 }

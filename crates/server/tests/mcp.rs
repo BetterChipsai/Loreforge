@@ -6097,3 +6097,27 @@ async fn deleting_a_relation_players_can_see_needs_the_publish_scope() {
         .await;
     assert!(!deleted.is_error, "{}", deleted.text);
 }
+
+/// A build without the Sourcebooks module offers no such tool, and says nothing of it.
+#[cfg(not(feature = "rag"))]
+#[tokio::test]
+async fn a_base_build_has_no_sourcebooks_tools() {
+    let w = McpWorld::new().await;
+    let (_, list) = rpc(w.app(), Some(&w.dm), "tools/list", json!({})).await;
+    let listed = names(&list);
+    let (_, init) = rpc(
+        w.app(),
+        Some(&w.dm),
+        "initialize",
+        json!({"protocolVersion": "2025-03-26", "capabilities": {}, "clientInfo": {"name": "t", "version": "1"}}),
+    )
+    .await;
+    assert!(!init.to_string().contains("lookup_rules"));
+    for tool in ["lookup_rules", "get_rules_entity", "ask_sourcebooks"] {
+        assert!(!listed.iter().any(|name| name == tool));
+        let result = w
+            .tool(&w.dm, tool, json!({"q": "ash", "id": "x", "message": "x"}))
+            .await;
+        assert_eq!(result.protocol_error.unwrap()["message"], "Unknown tool.");
+    }
+}

@@ -24,6 +24,12 @@ line, which the Updates page wraps to its width.
 Update: in-app
 
 ### Added
+- Your AI agents and the Assistant can read your Sourcebooks library (ADR-154): `lookup_rules`,
+  `get_rules_entity` and `ask_sourcebooks`, for DMs, while Sourcebooks is on. The Assistant shows
+  statblocks, answers, suggestions and rolls as cards in the chat, and the Sourcebooks page points to
+  the Assistant instead of its Ask tab while the Assistant is set up. After the Assistant reads
+  rulebook text it makes no wiki change for the rest of that answer. The README's Sourcebooks and
+  assistant sections have the details.
 - DM suggestions, an optional module under Game master → Modules (off by default; it needs the
   Assistant's language model). Highlight text on a page and choose **Suggest skill and DC**: pick
   the player and say how they try to find out, and it proposes skills with DC steps and what each
@@ -95,6 +101,8 @@ Update: in-app
   library stays as it is.
 
 ### Changed
+- A step in the Assistant's chat can carry a stored Sourcebooks card, so chats made after this
+  update hold library text and their backups do too (deleting the conversation deletes it).
 - Sourcebooks reads books into the library faster, most of all in a large library, and lookups
   and chat answers take less time.
 - Sourcebooks' `config.yaml` lists only settings that do something. Twenty that had no effect are

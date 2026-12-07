@@ -2054,3 +2054,18 @@ async fn the_prompt_budget_counts_the_system_prompt_and_the_tool_schemas() {
         "the prompt can overflow the context: {sent} + {fixed} characters"
     );
 }
+
+#[cfg(not(feature = "rag"))]
+#[tokio::test]
+async fn a_base_build_chat_never_offers_sourcebooks() {
+    let w = wiki(says("ok")).await;
+    let c = w.app().new_conversation(w.dm(), None).await;
+    w.app().say(w.dm(), None, c, "hello").await;
+    let request = w.cw.model.requests().remove(0);
+    let names: Vec<String> = request.tools.iter().map(|t| t.name.clone()).collect();
+    assert_eq!(names.len(), 28);
+    for tool in ["lookup_rules", "get_rules_entity", "ask_sourcebooks"] {
+        assert!(!names.iter().any(|n| n == tool));
+    }
+    assert_eq!(request.system, loreforge_domain::chat::DM_SYSTEM_PROMPT);
+}

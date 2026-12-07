@@ -87,24 +87,25 @@ export function AssistantPage({
   const answering = Boolean(turn.live) || detail.data?.answering === true
   const stillAnswering = !liveHere && detail.data?.answering === true
 
-  const submit = async () => {
-    const message = draft.trim()
+  // `said` is a command from a Sourcebooks card (roll again); the composer's own text stays as typed.
+  const submit = async (said?: string) => {
+    const message = (said ?? draft).trim()
     if (!message || answering) return
-    setDraft('')
+    if (said === undefined) setDraft('')
     let id = conversationId
     if (!id || missing) {
       try {
         id = (await create.mutateAsync()).id
       } catch (error) {
         turn.fail(error)
-        setDraft(message)
+        if (said === undefined) setDraft(message)
         return
       }
       onNavigate({ c: id })
     }
     const stored = id === conversationId ? detail.data?.messages : undefined
     const accepted = await turn.send(id, message, stored?.[stored.length - 1]?.id ?? null)
-    if (!accepted) setDraft((current) => current || message)
+    if (!accepted && said === undefined) setDraft((current) => current || message)
   }
 
   const confirmDelete = () => {
@@ -169,6 +170,12 @@ export function AssistantPage({
                 stillAnswering={stillAnswering}
                 conversationId={conversationId ?? ''}
                 onAnswered={() => composer.current?.focus()}
+                onSay={(message) => {
+                  // The card's button is disabled once the turn starts: focus moves first.
+                  composer.current?.focus()
+                  void submit(message)
+                }}
+                busy={answering}
               />
               {errorMessage ? <Alert tone="error">{errorMessage}</Alert> : null}
               <div className="sticky bottom-0 -mx-4 bg-bg px-4 pt-2 pb-[max(1rem,env(safe-area-inset-bottom))] md:static md:mx-0 md:px-0">

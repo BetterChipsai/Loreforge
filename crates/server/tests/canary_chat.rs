@@ -653,3 +653,48 @@ fn the_chat_canary_calls_every_read_tool() {
     }
     assert!(problems.is_empty(), "{problems:#?}");
 }
+
+/// A stored step card (ADR-154) is for the DM's own view only. A step row holding a card sentinel
+/// must not reach a player or a DM viewing as one, in any build, through the transcript or the
+/// list. A future change to `project_step` that drops its write grant fails here.
+#[tokio::test]
+async fn a_stored_card_sentinel_never_reaches_a_player_or_a_dm_viewing_as_one() {
+    use loreforge_server::repo::chat::{self as store, NewStep};
+    let world = common::World::new().await;
+    world
+        .app
+        .state
+        .chat
+        .use_provider(Arc::new(ScriptedModel::new(|_, _| vec![Beat::text("ok")])));
+    let sentinel = "CARD-SENTINEL-4f1e";
+    let mut conversations = Vec::new();
+    for (who, view) in [(&world.a, None), (&world.dm, Some(world.a.id)), (&world.dm, None)] {
+        let id = world.app.new_conversation(who, view).await;
+        let mut tx = world.app.db.write().await.unwrap();
+        let step = NewStep {
+            tool: "lookup_rules".to_owned(),
+            label: None,
+            target: None,
+            card: Some(format!(r#"{{"v":1,"text":"{sentinel}"}}"#)),
+        };
+        store::insert_step(&mut tx, id, &step, 5).await.unwrap();
+        tx.commit().await.unwrap();
+        conversations.push((who, view, id));
+    }
+    for (who, view, id) in &conversations {
+        let mut seen = String::from_utf8_lossy(&body_bytes(world.app.chat_get(who, *view, *id).await).await)
+            .into_owned();
+        let events = world.app.say(who, *view, *id, "hello").await;
+        seen.push_str(&events.iter().map(|e| e.raw.clone()).collect::<String>());
+        seen.push_str(&String::from_utf8_lossy(
+            &body_bytes(world.app.chat_list(who, *view).await).await,
+        ));
+        let own_dm_view = view.is_none() && who.id == world.dm.id;
+        assert_eq!(
+            seen.contains(sentinel),
+            own_dm_view && cfg!(feature = "rag"),
+            "{} {view:?}: {seen}",
+            who.id
+        );
+    }
+}

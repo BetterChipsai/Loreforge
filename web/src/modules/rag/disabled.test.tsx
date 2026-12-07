@@ -16,6 +16,7 @@ describe('the stand-in for builds without Sourcebooks', () => {
       <>
         <disabled.RagNavLink onNavigate={() => undefined} />
         <disabled.RagPage />
+        <disabled.RagStepCard step={{ tool: 'lookup_rules' }} />
         <disabled.RagModuleCard />
       </>,
     )

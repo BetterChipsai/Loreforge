@@ -306,5 +306,12 @@
     "invalid_upload": "This file can’t be added. Use a PDF whose name ends in .pdf.",
     "upload_too_large": "This book is larger than this server accepts.",
     "unsupported_media_type": "Only PDF files can be added."
+  },
+  "askInAssistant": {
+    "text": "Ask questions in the Assistant. It reads your books and shows the answer in the chat.",
+    "link": "Open the Assistant"
+  },
+  "chatCard": {
+    "label": "Sourcebooks result"
   }
 }

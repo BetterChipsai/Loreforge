@@ -19774,6 +19774,13 @@
                 "description": "Present only while the viewer can see the target (INV-5): a hidden or deleted page leaves\nthe plain label."
               }
             ]
+          },
+          "card": {
+            "type": [
+              "object",
+              "null"
+            ],
+            "description": "A Sourcebooks result, for the DM in their own view only (ADR-154). Opaque here: its shape\nis the Sourcebooks module's. The field exists only in a build with the module."
           }
         }
       },

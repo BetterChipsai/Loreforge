@@ -9,6 +9,8 @@
 mod map_tools;
 pub mod prompts;
 mod publish;
+#[cfg(feature = "rag")]
+mod sourcebooks;
 mod tools;
 mod writes;
 
@@ -23,7 +25,23 @@ use uuid::Uuid;
 use crate::http::ApiError;
 
 pub use publish::{pin_audience_players, preview_audience};
-pub use tools::{ToolDef, call_tool, read_resource, tool_defs, tools_for};
+#[cfg(feature = "rag")]
+pub use sourcebooks::{
+    forget_conversation, forget_conversations, is_module_tool, module_tool_defs,
+    offered as tools_offered_module,
+};
+pub use tools::{ToolDef, call_tool, call_tool_in, read_resource, tool_defs, tools_for, tools_offered};
+
+/// Extra context for a call. The chat gives its conversation, so Sourcebooks keeps one session per
+/// conversation (ADR-154).
+#[derive(Debug, Clone, Copy, Default)]
+pub struct CallContext {
+    pub conversation: Option<Uuid>,
+}
+
+/// Structured content beyond this many bytes is left out of a Sourcebooks result.
+#[cfg(feature = "rag")]
+const MAX_STRUCTURED_BYTES: usize = 200_000;
 
 /// Who is calling: a token's owner, with the role they have right now (it is read on every request,
 /// so a demotion applies to the next call).
@@ -67,6 +85,8 @@ pub struct ToolOutput {
     text: String,
     structured: Option<Value>,
     subject: Option<ToolSubject>,
+    /// A Sourcebooks result for the chat's card (ADR-154); always `None` in a build without the module.
+    card: Option<Value>,
 }
 
 /// What a tool looked up: the one page or map a result is about (ADR-149). The built-in chat shows
@@ -121,6 +141,11 @@ impl ToolOutput {
         self.subject.as_ref()
     }
 
+    /// The Sourcebooks result as the chat stores it on a card. Only the chat asks for it.
+    pub fn card(&self) -> Option<&Value> {
+        self.card.as_ref()
+    }
+
     /// Marks the result as about one page or map, taken from the projected view it was built from.
     pub(super) fn with_subject(mut self, subject: ToolSubject) -> Self {
         self.subject = Some(subject);
@@ -139,6 +164,7 @@ impl ToolOutput {
             text: text.to_owned(),
             structured: None,
             subject: None,
+            card: None,
         }
     }
 
@@ -149,6 +175,7 @@ impl ToolOutput {
             text: value.to_string(),
             structured: Some(wrap_object("items", value)),
             subject: None,
+            card: None,
         })
     }
 
@@ -163,6 +190,7 @@ impl ToolOutput {
             text: wrapped.to_string(),
             structured: Some(wrapped),
             subject: None,
+            card: None,
         })
     }
 
@@ -172,6 +200,7 @@ impl ToolOutput {
             text: render(projected),
             structured: None,
             subject: None,
+            card: None,
         }
     }
 
@@ -186,6 +215,7 @@ impl ToolOutput {
             text: render(projected),
             structured: Some(wrap_object(key, value)),
             subject: None,
+            card: None,
         })
     }
 
@@ -194,6 +224,41 @@ impl ToolOutput {
         if let Some(Value::Object(map)) = &mut self.structured {
             map.insert(key.to_owned(), value);
         }
+        self
+    }
+}
+
+#[cfg(feature = "rag")]
+impl ToolOutput {
+    /// A Sourcebooks result. The grant proves a DM's own session and the sealed `RagView` bound
+    /// proves the type, so this is the only way the module's content reaches a tool result.
+    pub(super) fn from_rag<T: Serialize + loreforge_domain::rag::RagView>(
+        grant: &loreforge_domain::rag::RagGrant,
+        view: T,
+        key: &str,
+        render: impl FnOnce(&T, bool) -> String,
+        with_card: bool,
+    ) -> Result<Self, ToolError> {
+        let projected = loreforge_domain::rag::project_rag(grant, view);
+        let value = serde_json::to_value(projected.get()).map_err(|_| ToolError::Internal)?;
+        // A card the chat cannot store (over its size cap) is not a card: the model then gets the
+        // longer text and no "the DM sees it on a card" note.
+        let with_card = with_card && crate::repo::chat::card_json(&value).is_some();
+        let text = render(projected.get(), with_card);
+        let structured =
+            (value.to_string().len() <= MAX_STRUCTURED_BYTES).then(|| wrap_object(key, value.clone()));
+        Ok(Self {
+            text,
+            structured,
+            subject: None,
+            card: with_card.then_some(value),
+        })
+    }
+
+    /// Adds fixed text the server wrote (not from the library) to the end of the model's text.
+    pub(super) fn with_note(mut self, note: &str) -> Self {
+        self.text.push('\n');
+        self.text.push_str(note);
         self
     }
 }
@@ -237,6 +302,16 @@ pub enum ToolError {
     /// confirmation card (ADR-150). The message is the same text `InvalidArgs` used to carry.
     #[error("{message}")]
     PublishRefusal { message: String },
+    /// The Sourcebooks service is writing another answer.
+    #[cfg(feature = "rag")]
+    #[error("Sourcebooks is busy with another request. Wait a moment and try again.")]
+    Busy,
+    /// The Sourcebooks service is not answering.
+    #[cfg(feature = "rag")]
+    #[error(
+        "Sourcebooks is not available right now: its service is not answering. Try again later; do not retry in a loop."
+    )]
+    Unavailable,
     /// Something broke on the server; the details are logged, never sent.
     #[error("Something went wrong on the server. Try again later.")]
     Internal,
@@ -274,5 +349,60 @@ impl From<ApiError> for ToolError {
 impl From<sqlx::Error> for ToolError {
     fn from(err: sqlx::Error) -> Self {
         ApiError::from(err).into()
+    }
+}
+
+#[cfg(all(test, feature = "rag"))]
+#[allow(clippy::unwrap_used)]
+mod rag_output_tests {
+    use loreforge_domain::accounts::Role;
+    use loreforge_domain::rag::{RagEntitySummary, RagEntityView, RagProvenance, authorize_rag};
+    use loreforge_domain::rag_text::entity_text;
+    use loreforge_domain::viewer::Viewer;
+    use uuid::Uuid;
+
+    use super::ToolOutput;
+
+    fn entity(text_len: usize) -> RagEntityView {
+        RagEntityView {
+            entity: RagEntitySummary {
+                id: "e".to_owned(),
+                name: "Ash".to_owned(),
+                kind: "creature".to_owned(),
+                cr: None,
+                provenance: RagProvenance::Digital,
+                needs_review: false,
+                pages: vec![1],
+                source_pdf: "b.pdf".to_owned(),
+                book_id: "b".to_owned(),
+                exportable: false,
+            },
+            text: "x".repeat(text_len),
+            citation: "[b.pdf p.1]".to_owned(),
+        }
+    }
+
+    #[test]
+    fn structured_content_over_the_bound_is_left_out_but_the_text_stays_capped() {
+        let grant = authorize_rag(&Viewer::new(Uuid::now_v7(), Role::Dm)).unwrap();
+        let big = ToolOutput::from_rag(
+            &grant,
+            entity(250_000),
+            "entity",
+            |v, _| entity_text(v, 20_000),
+            false,
+        )
+        .unwrap();
+        assert!(big.structured.is_none());
+        assert!(big.text.chars().count() < 20_600);
+        let small = ToolOutput::from_rag(
+            &grant,
+            entity(1_000),
+            "entity",
+            |v, _| entity_text(v, 20_000),
+            false,
+        )
+        .unwrap();
+        assert!(small.structured.is_some());
     }
 }

@@ -6,13 +6,10 @@ import { Alert } from '@/components/ui/alert'
 import { Button } from '@/components/ui/button'
 import { Field } from '@/components/ui/field'
 
-import { ApiRequestError, type RagTurn } from './api/client'
-import { CitedText } from './CitedText'
+import { ApiRequestError } from './api/client'
 import type { Say } from './commands'
 import { useRagErrorMessage } from './errors'
-import { NotInLibrary } from './NotInLibrary'
-import { RollCard } from './RollCard'
-import { SuggestionCard } from './SuggestionCard'
+import { TurnView } from './TurnView'
 import { type ChatEntry, useChat } from './useChat'
 
 /** The longest message the server takes. */
@@ -168,7 +165,7 @@ const Entry = memo(function Entry({
       return (
         <div className="flex flex-col gap-2">
           <p className="text-xs font-medium text-muted">{t('chat.assistant')}</p>
-          <Turn turn={entry.turn} onSay={onSay} onViewEntry={onViewEntry} busy={busy} />
+          <TurnView turn={entry.turn} onSay={onSay} onViewEntry={onViewEntry} busy={busy} />
         </div>
       )
     case 'error':
@@ -183,51 +180,3 @@ const Entry = memo(function Entry({
       return <p className="text-sm text-muted">{t('chat.cancelled')}</p>
   }
 })
-
-function Turn({
-  turn,
-  onSay,
-  onViewEntry,
-  busy,
-}: {
-  turn: RagTurn
-  onSay: Say
-  onViewEntry: (entityId: string) => void
-  busy: boolean
-}) {
-  const { t } = useTranslation('rag')
-  switch (turn.mode) {
-    case 'answer':
-      return turn.kind === 'notFound' ? (
-        <NotInLibrary>
-          <CitedText text={turn.text} sources={turn.sources} className="text-muted" />
-        </NotInLibrary>
-      ) : (
-        <CitedText text={turn.text} sources={turn.sources} />
-      )
-    case 'suggestion':
-      return (
-        <div className="flex flex-col gap-3">
-          {turn.kind === 'notFound' ? (
-            <NotInLibrary>
-              <p className="whitespace-pre-wrap text-muted">{turn.reply}</p>
-            </NotInLibrary>
-          ) : (
-            <p className="whitespace-pre-wrap">{turn.reply}</p>
-          )}
-          {turn.suggestions.length > 0 ? (
-            <ul aria-label={t('suggestion.list')} className="flex flex-col gap-2">
-              {turn.suggestions.map((suggestion) => (
-                <li key={suggestion.id}>
-                  <SuggestionCard suggestion={suggestion} onView={onViewEntry} />
-                </li>
-              ))}
-            </ul>
-          ) : null}
-          {turn.roll ? <RollCard roll={turn.roll} onSay={onSay} disabled={busy} /> : null}
-        </div>
-      )
-    case 'roll':
-      return <RollCard roll={turn} onSay={onSay} disabled={busy} />
-  }
-}

@@ -423,11 +423,22 @@ pub fn tools_for(actor: &AgentActor) -> impl Iterator<Item = &'static ToolDef> {
 
 /// Whether `tool` exists for `actor`: the same answer for the tool list and for a call, so a tool a
 /// token may not use is indistinguishable from one that does not exist.
-fn offered(tool: &ToolDef, actor: &AgentActor) -> bool {
+pub(super) fn offered(tool: &ToolDef, actor: &AgentActor) -> bool {
     (!tool.dm_only || actor.is_dm())
         && actor.scopes.has(tool.scope)
         && (tool.scope == AgentScope::Read || actor.is_dm())
         && (actor.tool_set == loreforge_domain::agents::AgentToolSet::Full || tool.minimal)
+}
+
+/// Every tool this actor is offered right now: the core tools, then (DMs, while Sourcebooks is
+/// usable) the module's. Read on every request (ADR-154).
+#[cfg_attr(not(feature = "rag"), allow(unused_variables))]
+pub async fn tools_offered(state: &AppState, actor: &AgentActor) -> Vec<&'static ToolDef> {
+    #[cfg_attr(not(feature = "rag"), allow(unused_mut))]
+    let mut tools: Vec<&'static ToolDef> = tools_for(actor).collect();
+    #[cfg(feature = "rag")]
+    tools.extend(super::sourcebooks::offered(state, actor).await);
+    tools
 }
 
 /// Runs a tool as `actor`. A tool the actor is not offered is indistinguishable from one that does
@@ -438,11 +449,35 @@ pub async fn call_tool(
     name: &str,
     arguments: Option<Map<String, Value>>,
 ) -> Result<ToolOutput, ToolError> {
-    let tool = TOOLS
-        .iter()
-        .find(|tool| tool.name == name)
-        .filter(|tool| offered(tool, actor))
-        .ok_or(ToolError::UnknownTool)?;
+    call_tool_in(state, actor, &super::CallContext::default(), name, arguments).await
+}
+
+/// [`call_tool`] with extra context (the chat's conversation).
+#[cfg_attr(not(feature = "rag"), allow(unused_variables))]
+pub async fn call_tool_in(
+    state: &AppState,
+    actor: &AgentActor,
+    ctx: &super::CallContext,
+    name: &str,
+    arguments: Option<Map<String, Value>>,
+) -> Result<ToolOutput, ToolError> {
+    let Some(tool) = TOOLS.iter().find(|tool| tool.name == name) else {
+        #[cfg(feature = "rag")]
+        if super::sourcebooks::is_module_tool(name) {
+            return super::sourcebooks::call(
+                state,
+                actor,
+                ctx,
+                name,
+                Value::Object(arguments.unwrap_or_default()),
+            )
+            .await;
+        }
+        return Err(ToolError::UnknownTool);
+    };
+    if !offered(tool, actor) {
+        return Err(ToolError::UnknownTool);
+    }
     let arguments = Value::Object(arguments.unwrap_or_default());
     match tool.name {
         "whoami" => {

@@ -57,6 +57,9 @@ pub struct MessageRow {
     pub state: Option<String>,
     pub expires_at: Option<i64>,
     pub outcome: Option<String>,
+    /// A step's stored Sourcebooks card (ADR-154). Read for `step` rows only: an action row's
+    /// `content_json` is the exact validated call, which no view ever shows.
+    pub content_json: Option<String>,
 }
 
 impl MessageRow {
@@ -83,6 +86,11 @@ impl MessageRow {
         };
         let step = match (role, self.tool.clone()) {
             (MessageRole::Step, Some(tool)) => Some(StepRecord {
+                #[cfg(feature = "rag")]
+                card: self
+                    .content_json
+                    .as_deref()
+                    .and_then(|json| parse_card(&tool, json)),
                 tool,
                 label: self.label.clone(),
                 target,
@@ -144,6 +152,38 @@ pub struct NewStep {
     pub tool: String,
     pub label: Option<String>,
     pub target: Option<(StepTarget, Uuid)>,
+    /// A Sourcebooks card, already serialized by [`card_json`] (ADR-154).
+    pub card: Option<String>,
+}
+
+/// The most a stored card may take: it is read on every poll of a running conversation.
+#[cfg(feature = "rag")]
+const MAX_CARD_BYTES: usize = 65_536;
+
+/// A card as stored: the object with `"v":1` added. `None` when it is not an object or is too large
+/// (the step then stays a plain line).
+#[cfg(feature = "rag")]
+pub fn card_json(payload: &serde_json::Value) -> Option<String> {
+    let object = payload.as_object()?;
+    let mut card = object.clone();
+    card.insert("v".to_owned(), serde_json::Value::from(1));
+    let text = serde_json::Value::Object(card).to_string();
+    (text.len() <= MAX_CARD_BYTES).then_some(text)
+}
+
+/// A stored card: only for a Sourcebooks tool, only an object with `"v":1`; the rest reads as no card.
+#[cfg(feature = "rag")]
+fn parse_card(tool: &str, text: &str) -> Option<serde_json::Value> {
+    if !crate::agent::is_module_tool(tool) {
+        return None;
+    }
+    let mut card = serde_json::from_str::<serde_json::Value>(text).ok()?;
+    let object = card.as_object_mut()?;
+    if object.get("v") != Some(&serde_json::Value::from(1)) {
+        return None;
+    }
+    object.remove("v");
+    Some(card)
 }
 
 /// What a turn stored.
@@ -207,7 +247,8 @@ pub async fn list_messages(
     let mut rows = sqlx::query_as!(
         MessageRow,
         r#"SELECT id AS "id: Uuid", seq, role, text, status, tool, label, target_kind,
-                  target_id AS "target_id?: Uuid", created_at, state, expires_at, outcome
+                  target_id AS "target_id?: Uuid", created_at, state, expires_at, outcome,
+                  CASE WHEN role = 'step' THEN content_json END AS "content_json?"
            FROM messages WHERE conversation_id = ? ORDER BY seq DESC LIMIT ?"#,
         conversation,
         MAX_MESSAGES
@@ -344,6 +385,7 @@ pub async fn insert_user_message(
         state: None,
         expires_at: None,
         outcome: None,
+        content_json: None,
     })
 }
 
@@ -371,8 +413,8 @@ pub async fn insert_turn_rows(
         let id = Uuid::now_v7();
         let (kind, target) = target_parts(step.target);
         sqlx::query!(
-            r#"INSERT INTO messages (id, conversation_id, seq, role, tool, label, target_kind, target_id, created_at)
-               VALUES (?, ?, ?, 'step', ?, ?, ?, ?, ?)"#,
+            r#"INSERT INTO messages (id, conversation_id, seq, role, tool, label, target_kind, target_id, content_json, created_at)
+               VALUES (?, ?, ?, 'step', ?, ?, ?, ?, ?, ?)"#,
             id,
             conversation,
             seq,
@@ -380,6 +422,7 @@ pub async fn insert_turn_rows(
             step.label,
             kind,
             target,
+            step.card,
             now
         )
         .execute(&mut *conn)
@@ -420,6 +463,7 @@ pub async fn insert_turn_rows(
             state: None,
             expires_at: None,
             outcome: None,
+            content_json: None,
         })
     };
     touch(conn, conversation, now).await?;
@@ -496,6 +540,7 @@ pub async fn insert_card(
         state: Some("pending".to_owned()),
         expires_at: Some(card.expires_at),
         outcome: None,
+        content_json: None,
     }))
 }
 
@@ -510,8 +555,8 @@ pub async fn insert_step(
     let id = Uuid::now_v7();
     let (kind, target) = target_parts(step.target);
     sqlx::query!(
-        r#"INSERT INTO messages (id, conversation_id, seq, role, tool, label, target_kind, target_id, created_at)
-           VALUES (?, ?, ?, 'step', ?, ?, ?, ?, ?)"#,
+        r#"INSERT INTO messages (id, conversation_id, seq, role, tool, label, target_kind, target_id, content_json, created_at)
+           VALUES (?, ?, ?, 'step', ?, ?, ?, ?, ?, ?)"#,
         id,
         conversation,
         seq,
@@ -519,6 +564,7 @@ pub async fn insert_step(
         step.label,
         kind,
         target,
+        step.card,
         now
     )
     .execute(conn)
@@ -669,7 +715,8 @@ pub async fn find_message(
     sqlx::query_as!(
         MessageRow,
         r#"SELECT id AS "id: Uuid", seq, role, text, status, tool, label, target_kind,
-                  target_id AS "target_id?: Uuid", created_at, state, expires_at, outcome
+                  target_id AS "target_id?: Uuid", created_at, state, expires_at, outcome,
+                  CASE WHEN role = 'step' THEN content_json END AS "content_json?"
            FROM messages WHERE conversation_id = ? AND id = ?"#,
         conversation,
         id
@@ -694,6 +741,21 @@ pub async fn delete_conversation(
     .execute(conn)
     .await?;
     Ok(done.rows_affected() > 0)
+}
+
+/// The ids of a user's own-view conversations: only those can hold a Sourcebooks session (ADR-154).
+#[cfg(feature = "rag")]
+pub async fn own_view_conversation_ids(
+    conn: &mut SqliteConnection,
+    user_id: Uuid,
+) -> Result<Vec<Uuid>, sqlx::Error> {
+    let rows = sqlx::query!(
+        r#"SELECT id AS "id: Uuid" FROM conversations WHERE user_id = ? AND bound_viewer IS NULL"#,
+        user_id
+    )
+    .fetch_all(conn)
+    .await?;
+    Ok(rows.into_iter().map(|row| row.id).collect())
 }
 
 /// Deletes every conversation of a user: a DM who stops being one (their chats may hold DM-only
@@ -760,4 +822,33 @@ pub async fn visible_map_ids(
     .fetch_all(exec)
     .await?;
     Ok(found.into_iter().collect())
+}
+
+#[cfg(all(test, feature = "rag"))]
+#[allow(clippy::unwrap_used)]
+mod card_tests {
+    use serde_json::json;
+
+    use super::*;
+
+    #[test]
+    fn card_json_adds_the_version_and_caps_the_size() {
+        let text = card_json(&json!({"text": "x"})).unwrap();
+        assert!(text.contains(r#""v":1"#), "{text}");
+        assert!(card_json(&json!("string")).is_none());
+        assert!(card_json(&json!({"text": "x".repeat(MAX_CARD_BYTES)})).is_none());
+    }
+
+    #[test]
+    fn parse_card_rejects_other_versions_non_objects_and_other_tools() {
+        assert_eq!(
+            parse_card("lookup_rules", r#"{"v":1,"text":"x"}"#),
+            Some(json!({"text": "x"}))
+        );
+        assert!(parse_card("lookup_rules", r#"{"v":2,"text":"x"}"#).is_none());
+        assert!(parse_card("lookup_rules", r#"{"text":"x"}"#).is_none());
+        assert!(parse_card("lookup_rules", "[1]").is_none());
+        assert!(parse_card("lookup_rules", "not json").is_none());
+        assert!(parse_card("get_page", r#"{"v":1,"text":"x"}"#).is_none());
+    }
 }

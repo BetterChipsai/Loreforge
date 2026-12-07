@@ -3,6 +3,7 @@ import { createFileRoute, notFound, redirect } from '@tanstack/react-router'
 
 import { useViewerScope } from '@/api/viewer'
 import { ViewingAsNotice } from '@/components/ViewingAsNotice'
+import { sourcebooksSearch } from '@/lib/sourcebooksSearch'
 
 /**
  * Sourcebooks, the optional DM-only rulebook library. Only in builds with the module
@@ -14,10 +15,12 @@ export const Route = createFileRoute('/_app/sourcebooks')({
     if (!ragEnabled) throw notFound()
     if (context.me.role !== 'dm') throw redirect({ to: '/' })
   },
+  validateSearch: sourcebooksSearch,
   component: SourcebooksRoute,
 })
 
 function SourcebooksRoute() {
   const scope = useViewerScope()
-  return scope.viewingAs ? <ViewingAsNotice /> : <RagPage />
+  const { entity, q } = Route.useSearch()
+  return scope.viewingAs ? <ViewingAsNotice /> : <RagPage entity={entity} q={q} />
 }

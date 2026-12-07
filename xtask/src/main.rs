@@ -562,6 +562,16 @@ fn e2e_rag_steps() -> Result {
     run(cmd("npx", &web()).args(["playwright", "install", "chromium"]))?;
     run(cmd("npx", &web())
         .args(["playwright", "test", "--config", "playwright.rag.config.ts"])
+        .env("LOREFORGE_BIN", &binary))?;
+    // Sourcebooks in the Assistant (ADR-154) needs both fakes and its own server: with the
+    // Assistant set up the Sourcebooks page has no Ask tab, which the suite above uses.
+    run(cmd("npx", &web())
+        .args([
+            "playwright",
+            "test",
+            "--config",
+            "playwright.rag-assistant.config.ts",
+        ])
         .env("LOREFORGE_BIN", &binary))
 }
 

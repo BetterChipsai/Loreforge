@@ -2,7 +2,7 @@
 
 Sourcebooks lets DMs search their own D&D PDF library from inside Loreforge. Players never see it.
 
-- **Ask** answers rules questions and names the book and page for each point. It also suggests monsters or items that fit a scene, and rolls on the books' random tables.
+- **Ask** answers rules questions and names the book and page for each point. It also suggests monsters or items that fit a scene, and rolls on the books' random tables. When your group has the [Assistant](Assistant.md), you ask there instead, in the same chat that edits your wiki, and this page links to it.
 - **Look up** shows a creature, spell, item or table, with a picture of the page it came from.
 - **Library** is where you upload PDFs and watch them being read in.
 - **Download for Foundry** exports one entry, or the whole library, as Foundry VTT (dnd5e) documents.

@@ -2,7 +2,8 @@ import '@/i18n'
 import './i18n'
 
 import type { UseQueryResult } from '@tanstack/react-query'
-import { render, screen, within } from '@testing-library/react'
+import { QueryClientProvider } from '@tanstack/react-query'
+import { render, screen, waitFor, within } from '@testing-library/react'
 import type { ReactNode } from 'react'
 import userEvent from '@testing-library/user-event'
 import { beforeEach, describe, expect, it, vi } from 'vitest'
@@ -12,7 +13,18 @@ import RagPage from './RagPage'
 import { StatusCard } from './StatusCard'
 import { entity, fail, ok, renderWithClient, status, suggestionTurn } from './testing'
 
-const { GET, POST } = vi.hoisted(() => ({ GET: vi.fn(), POST: vi.fn() }))
+const { GET, POST, chatStatus } = vi.hoisted(() => ({
+  GET: vi.fn(),
+  POST: vi.fn(),
+  chatStatus: vi.fn(),
+}))
+vi.mock('@/api/assistant', () => ({
+  chatStatusQuery: () => ({
+    queryKey: ['chat-status'],
+    queryFn: () => chatStatus() as Promise<unknown>,
+    retry: false,
+  }),
+}))
 vi.mock('./api/fetch', () => ({ ragFetch: { GET, POST, DELETE: vi.fn() } }))
 vi.mock('@/api/viewer', () => ({
   useViewerScope: () => ({ key: 'dm', headers: {}, isDm: true, viewingAs: null }),
@@ -94,6 +106,9 @@ describe('the Sourcebooks page', () => {
     sessionStorage.clear()
     GET.mockReset()
     POST.mockReset()
+    // The Assistant isn't set up unless a test says so: the Ask tab stays.
+    chatStatus.mockReset()
+    chatStatus.mockResolvedValue({ available: false })
   })
 
   it('says when the module is switched off, and asks nothing else', async () => {
@@ -106,6 +121,7 @@ describe('the Sourcebooks page', () => {
     expect(screen.queryByRole('tablist')).not.toBeInTheDocument()
     expect(GET).toHaveBeenCalledTimes(1)
     expect(GET).toHaveBeenCalledWith(MODULE)
+    expect(chatStatus).not.toHaveBeenCalled()
   })
 
   it('shows the tabs only when the service can be used', async () => {
@@ -120,6 +136,7 @@ describe('the Sourcebooks page', () => {
     expect(await screen.findByText(/isn’t set up on this server/)).toBeInTheDocument()
     expect(screen.getByRole('heading', { level: 1, name: 'Sourcebooks' })).toBeInTheDocument()
     expect(screen.queryByRole('tablist')).not.toBeInTheDocument()
+    expect(chatStatus).not.toHaveBeenCalled()
   })
 
   it('switches tabs, keeping the conversation; View entry opens Look up', async () => {
@@ -152,5 +169,92 @@ describe('the Sourcebooks page', () => {
     expect(within(tabs).getByRole('tab', { name: 'Look up' })).toHaveAttribute('aria-selected', 'true')
     const panel = screen.getByRole('tabpanel', { name: 'Look up' })
     expect(await within(panel).findByRole('article', { name: 'Ash Wyrmling' })).toBeInTheDocument()
+  })
+
+  describe('with the library ready', () => {
+    beforeEach(() => {
+      GET.mockImplementation((path: string) => {
+        if (path === MODULE) return Promise.resolve(ok(on))
+        if (path === '/api/v1/rag/status') return Promise.resolve(ok(status))
+        if (path === '/api/v1/rag/entities/{id}') return Promise.resolve(ok(entity))
+        if (path === '/api/v1/rag/lookup') return Promise.resolve(fail(404, 'not_found'))
+        if (path === '/api/v1/rag/jobs') return Promise.resolve(ok([]))
+        return Promise.resolve(fail(404, 'not_found'))
+      })
+    })
+
+    const tabNames = async () =>
+      within(await screen.findByRole('tablist', { name: 'Sourcebooks' }))
+        .getAllByRole('tab')
+        .map((tab) => tab.textContent)
+
+    it('hides the Ask tab and points to the Assistant when the Assistant is available', async () => {
+      chatStatus.mockResolvedValue({ available: true })
+      renderWithClient(<RagPage />)
+      expect(await tabNames()).toEqual(['Look up', 'Library'])
+      expect(screen.getByRole('link', { name: 'Open the Assistant' })).toHaveAttribute('href', '/assistant')
+      expect(screen.queryByRole('textbox', { name: 'Your question' })).not.toBeInTheDocument()
+      expect(screen.getByRole('tab', { name: 'Look up' })).toHaveAttribute('aria-selected', 'true')
+    })
+
+    it('keeps the Ask tab when the Assistant is not available', async () => {
+      renderWithClient(<RagPage />)
+      expect(await tabNames()).toEqual(['Ask', 'Look up', 'Library'])
+      expect(screen.queryByRole('link', { name: 'Open the Assistant' })).not.toBeInTheDocument()
+    })
+
+    it('keeps the Ask tab drawn when a later refetch finds the Assistant available', async () => {
+      const { client } = renderWithClient(<RagPage />)
+      expect(await tabNames()).toEqual(['Ask', 'Look up', 'Library'])
+      chatStatus.mockResolvedValue({ available: true })
+      await client.invalidateQueries()
+      await waitFor(() => expect(chatStatus).toHaveBeenCalledTimes(2))
+      expect(await tabNames()).toEqual(['Ask', 'Look up', 'Library'])
+      expect(screen.getByRole('textbox', { name: 'Your question' })).toBeInTheDocument()
+    })
+
+    it('keeps the Ask tab when the status query fails', async () => {
+      chatStatus.mockRejectedValue(new Error('down'))
+      renderWithClient(<RagPage />)
+      expect(await tabNames()).toEqual(['Ask', 'Look up', 'Library'])
+    })
+
+    it('opens Look up on the entity from the route', async () => {
+      renderWithClient(<RagPage entity="ash-wyrmling" />)
+      await tabNames()
+      expect(screen.getByRole('tab', { name: 'Look up' })).toHaveAttribute('aria-selected', 'true')
+      const panel = screen.getByRole('tabpanel', { name: 'Look up' })
+      expect(await within(panel).findByRole('article', { name: 'Ash Wyrmling' })).toBeInTheDocument()
+      expect(GET).toHaveBeenCalledWith('/api/v1/rag/entities/{id}', {
+        params: { path: { id: 'ash-wyrmling' } },
+      })
+    })
+
+    it('a changed entity opens Look up again', async () => {
+      const user = userEvent.setup()
+      const { rerender, client } = renderWithClient(<RagPage entity="ash-wyrmling" />)
+      await tabNames()
+      await user.click(screen.getByRole('tab', { name: 'Library' }))
+      rerender(
+        <QueryClientProvider client={client}>
+          <RagPage entity="other-entry" />
+        </QueryClientProvider>,
+      )
+      expect(screen.getByRole('tab', { name: 'Look up' })).toHaveAttribute('aria-selected', 'true')
+      await waitFor(() =>
+        expect(GET).toHaveBeenCalledWith('/api/v1/rag/entities/{id}', {
+          params: { path: { id: 'other-entry' } },
+        }),
+      )
+    })
+
+    it('opens Look up on a name from the route', async () => {
+      renderWithClient(<RagPage q="ash wyrmling" />)
+      await tabNames()
+      expect(screen.getByRole('tab', { name: 'Look up' })).toHaveAttribute('aria-selected', 'true')
+      await waitFor(() =>
+        expect(GET).toHaveBeenCalledWith('/api/v1/rag/lookup', { params: { query: { q: 'ash wyrmling' } } }),
+      )
+    })
   })
 })

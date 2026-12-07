@@ -74,6 +74,20 @@ impl McpWorld {
         &self.world.app
     }
 
+    /// The same, with Sourcebooks configured against a fake service (ADR-154).
+    #[cfg(feature = "rag")]
+    pub async fn with_rag() -> (Self, std::sync::Arc<super::rag_fake::Fake>) {
+        let (fake, env) = super::rag_fake::fake_env().await;
+        let pairs: Vec<(&str, &str)> = env.iter().map(|(k, v)| (*k, v.as_str())).collect();
+        let world = World::with_env(&pairs).await;
+        enable(&world).await;
+        let dm = mint(&world.app, &world.dm, "full").await;
+        let a = mint(&world.app, &world.a, "full").await;
+        let b = mint(&world.app, &world.b, "full").await;
+        fake.clear();
+        (Self { world, dm, a, b }, fake)
+    }
+
     /// A new full-set token for the DM that may read and write (never publish).
     pub async fn dm_write(&self) -> String {
         mint_scoped(self.app(), &self.world.dm, "full", &["read", "write"]).await

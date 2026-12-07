@@ -1,6 +1,6 @@
 {
   "db_name": "SQLite",
-  "query": "SELECT id AS \"id: Uuid\", seq, role, text, status, tool, label, target_kind,\n                  target_id AS \"target_id?: Uuid\", created_at, state, expires_at, outcome\n           FROM messages WHERE conversation_id = ? ORDER BY seq DESC LIMIT ?",
+  "query": "SELECT id AS \"id: Uuid\", seq, role, text, status, tool, label, target_kind,\n                  target_id AS \"target_id?: Uuid\", created_at, state, expires_at, outcome,\n                  CASE WHEN role = 'step' THEN content_json END AS \"content_json?\"\n           FROM messages WHERE conversation_id = ? ORDER BY seq DESC LIMIT ?",
   "describe": {
     "columns": [
       {
@@ -145,6 +145,12 @@
             "name": "outcome"
           }
         }
+      },
+      {
+        "name": "content_json?",
+        "ordinal": 13,
+        "type_info": "Text",
+        "origin": "Expression"
       }
     ],
     "parameters": {
@@ -163,8 +169,9 @@
       false,
       true,
       true,
+      true,
       true
     ]
   },
-  "hash": "a9e3a6eb820677c5525347dd6074d756ba92051a521e0aa5be09b4f0a9ff1639"
+  "hash": "68d497f5e5bc31be7e60cebe45fbd1b16658f3a4f62350cb70304d830e80a5c3"
 }

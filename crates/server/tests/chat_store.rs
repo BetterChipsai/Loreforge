@@ -139,11 +139,13 @@ async fn messages_get_ordered_rows_a_title_and_a_turn_stores_steps_then_the_answ
                 tool: "get_page".to_owned(),
                 label: Some("Aldric".to_owned()),
                 target: Some((StepTarget::Page, page)),
+                card: None,
             },
             NewStep {
                 tool: "search".to_owned(),
                 label: None,
                 target: None,
+                card: None,
             },
         ],
         "The baron.",
@@ -740,4 +742,67 @@ async fn a_conversation_keeps_only_the_messages_that_can_be_read_back() {
         rows.last().unwrap().text,
         format!("m{}", chat::MAX_MESSAGES + 119)
     );
+}
+
+#[cfg(feature = "rag")]
+#[tokio::test]
+async fn own_view_conversation_ids_skips_view_as_chats() {
+    let world = World::new().await;
+    let own = Uuid::now_v7();
+    let viewed = Uuid::now_v7();
+    let mut tx = world.app.db.write().await.unwrap();
+    chat::insert_conversation(&mut tx, own, world.dm.id, None, 1)
+        .await
+        .unwrap();
+    chat::insert_conversation(&mut tx, viewed, world.dm.id, Some(world.a.id), 1)
+        .await
+        .unwrap();
+    let ids = chat::own_view_conversation_ids(&mut tx, world.dm.id)
+        .await
+        .unwrap();
+    assert_eq!(ids, vec![own]);
+    assert!(
+        chat::own_view_conversation_ids(&mut tx, world.a.id)
+            .await
+            .unwrap()
+            .is_empty()
+    );
+}
+
+#[cfg(feature = "rag")]
+#[tokio::test]
+async fn an_action_row_never_loads_its_call_into_a_message() {
+    let world = World::new().await;
+    let conversation = Uuid::now_v7();
+    let mut tx = world.app.db.write().await.unwrap();
+    chat::insert_conversation(&mut tx, conversation, world.dm.id, None, 1)
+        .await
+        .unwrap();
+    let card = chat::NewCard {
+        tool: "trash_page".to_owned(),
+        description: "Trash".to_owned(),
+        label: None,
+        target: None,
+        content_json: r#"{"v":1,"tool":"trash_page","arguments":{"SENTINEL":1}}"#.to_owned(),
+        expires_at: 10_000,
+    };
+    chat::insert_card(&mut tx, conversation, &[], &card, 5)
+        .await
+        .unwrap()
+        .unwrap();
+    let step = NewStep {
+        tool: "lookup_rules".to_owned(),
+        label: None,
+        target: None,
+        card: chat::card_json(&json!({"kind": "statblock", "text": "x"})),
+    };
+    chat::insert_step(&mut tx, conversation, &step, 6).await.unwrap();
+    tx.commit().await.unwrap();
+    let rows = chat::list_messages(&world.app.db.reader, conversation)
+        .await
+        .unwrap();
+    let action = rows.iter().find(|row| row.role == "action").unwrap();
+    assert!(action.content_json.is_none());
+    let step = rows.iter().find(|row| row.role == "step").unwrap();
+    assert!(step.content_json.as_deref().unwrap().contains(r#""v":1"#));
 }
