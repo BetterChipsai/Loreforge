@@ -1,5 +1,4 @@
 import '@/i18n'
-import './i18n'
 
 import { QueryClient, QueryClientProvider } from '@tanstack/react-query'
 import { render, screen, waitFor, within } from '@testing-library/react'
@@ -7,21 +6,29 @@ import userEvent from '@testing-library/user-event'
 import { beforeEach, describe, expect, it, vi } from 'vitest'
 
 import { assistantKeys } from '@/api/assistant'
+import type { ModuleInstaller } from '@/api/assistantInstaller'
 
-import type { RagInstaller } from './api/client'
-import AssistantInstaller from './AssistantInstaller'
-import { fail, ok } from './testing'
+import { AssistantInstaller } from './AssistantInstaller'
 
 const { GET, POST } = vi.hoisted(() => ({ GET: vi.fn(), POST: vi.fn() }))
-vi.mock('./api/fetch', () => ({ ragFetch: { GET, POST, PUT: vi.fn(), DELETE: vi.fn() } }))
+vi.mock('@/api/client', async (original) => ({
+  ...(await original<typeof import('@/api/client')>()),
+  fetchClient: { GET, POST, PUT: vi.fn(), DELETE: vi.fn() },
+}))
 vi.mock('@/api/viewer', () => ({
   useViewerScope: () => ({ key: 'dm', headers: {}, isDm: true, viewingAs: null }),
 }))
 
+const ok = (data: unknown) => ({ data, response: { ok: true, status: 200 } as Response })
+const fail = (status: number, code: string) => ({
+  error: { error: { code, message: code } },
+  response: { ok: false, status, statusText: code, headers: new Headers() } as Response,
+})
+
 const BASE = '/api/v1/admin/modules/assistant'
 const CHECK = `${BASE}/install-check`
 
-const ollama = (overrides: Partial<NonNullable<RagInstaller['components']>[number]> = {}) => ({
+const ollama = (overrides: Partial<NonNullable<ModuleInstaller['components']>[number]> = {}) => ({
   key: 'ollama',
   present: true,
   running: true,
@@ -33,11 +40,11 @@ const ollama = (overrides: Partial<NonNullable<RagInstaller['components']>[numbe
   ...overrides,
 })
 
-function installer(state: RagInstaller['state'], extra: Partial<RagInstaller> = {}): RagInstaller {
+function installer(state: ModuleInstaller['state'], extra: Partial<ModuleInstaller> = {}): ModuleInstaller {
   return { reachable: true, state, ...extra }
 }
 
-const runningInstall: RagInstaller['job'] = {
+const runningInstall: ModuleInstaller['job'] = {
   action: 'install',
   state: 'running',
   startedAt: '2026-12-07T10:00:00Z',
@@ -63,7 +70,7 @@ const check = (extra: Record<string, unknown> = {}) => ({
   ...extra,
 })
 
-function serve(answer: RagInstaller, preflight: unknown = check()) {
+function serve(answer: ModuleInstaller, preflight: unknown = check()) {
   GET.mockImplementation((path: string) => Promise.resolve(path === CHECK ? ok(preflight) : ok(answer)))
 }
 
@@ -94,7 +101,7 @@ describe('installing the Assistant’s model server with the module manager', ()
     GET.mockResolvedValue(ok(installer(null, { reachable: false })))
     renderInstaller()
     expect(await screen.findByText(/The module manager isn’t running on this server/)).toBeInTheDocument()
-    expect(screen.getByText('docker compose --profile modules up -d --build')).toBeInTheDocument()
+    expect(screen.getByText('docker compose up -d --build')).toBeInTheDocument()
     expect(screen.queryByRole('button', { name: 'Install the model server' })).not.toBeInTheDocument()
   })
 
@@ -173,7 +180,8 @@ describe('installing the Assistant’s model server with the module manager', ()
     for (const command of commands) {
       expect(command.textContent).toContain('up -d')
       expect(command.textContent).toContain('--no-deps')
-      expect(command.textContent).toContain('--profile rag --profile modules')
+      expect(command.textContent).toContain('--profile rag up -d --build --no-deps')
+      expect(command.textContent).not.toContain('--profile modules')
     }
     expect(commands[1]?.textContent).toContain('-f docker-compose.yml -f modules/dnd-rag/compose.gpu.yml')
 
@@ -263,7 +271,7 @@ describe('installing the Assistant’s model server with the module manager', ()
     await screen.findByRole('list', { name: 'Steps' })
     const invalidate = vi.spyOn(client, 'invalidateQueries')
     serve(installer('installed', { components: [ollama()] }))
-    await client.invalidateQueries({ queryKey: ['v', 'dm', 'rag', 'assistant', 'installer'] })
+    await client.invalidateQueries({ queryKey: assistantKeys.installer({ key: 'dm' }) })
     await waitFor(() =>
       expect(invalidate).toHaveBeenCalledWith({ queryKey: assistantKeys.all({ key: 'dm' }) }),
     )

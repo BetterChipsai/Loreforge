@@ -1,10 +1,10 @@
-import { AssistantInstaller } from '@rag-module'
 import { useQuery } from '@tanstack/react-query'
 import { useTranslation } from 'react-i18next'
 
 import { type AssistantModule, assistantModuleQuery, useSetAssistantModule } from '@/api/assistantModule'
 import { useViewerScope } from '@/api/viewer'
 import { AssistantCloud } from '@/components/admin/AssistantCloud'
+import { AssistantInstaller } from '@/components/admin/AssistantInstaller'
 import { ModuleCard, ModuleSwitch } from '@/components/admin/ModuleCard'
 import { Alert } from '@/components/ui/alert'
 import { useErrorMessage } from '@/lib/errors'

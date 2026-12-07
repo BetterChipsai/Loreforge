@@ -243,7 +243,7 @@ describe('installing Sourcebooks with the module manager', () => {
     serve({ enabled: false, configured: false, installer: { reachable: false } })
     renderWithClient(<RagModuleCard />)
     expect(await screen.findByText(/The module manager isn’t running on this server/)).toBeInTheDocument()
-    expect(screen.getByText('docker compose --profile modules up -d --build')).toBeInTheDocument()
+    expect(screen.getByText('docker compose up -d --build')).toBeInTheDocument()
     expect(screen.queryByRole('button')).not.toBeInTheDocument()
   })
 })

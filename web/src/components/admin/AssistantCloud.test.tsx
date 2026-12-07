@@ -21,7 +21,7 @@ vi.mock('@/api/client', async (original) => ({
 vi.mock('@/api/viewer', () => ({
   useViewerScope: () => ({ key: 'dm', headers: {}, isDm: true, viewingAs: null }),
 }))
-vi.mock('@rag-module', () => ({ AssistantInstaller: () => null }))
+vi.mock('./AssistantInstaller', () => ({ AssistantInstaller: () => null }))
 
 const CLOUD = '/api/v1/admin/modules/assistant/cloud'
 const ok = (data: unknown) => ({ data, response: { ok: true, status: 200 } as Response })

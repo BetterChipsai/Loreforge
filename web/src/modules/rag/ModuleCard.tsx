@@ -1,11 +1,12 @@
 import { useMutation, useQuery } from '@tanstack/react-query'
 import { useTranslation } from 'react-i18next'
 
+import { installerWorking } from '@/api/assistantInstaller'
 import { useViewerScope } from '@/api/viewer'
 import { ModuleCard, ModuleSwitch } from '@/components/admin/ModuleCard'
 import { Alert } from '@/components/ui/alert'
 
-import { installerWorking, ragModuleQuery, setRagModule } from './api/client'
+import { ragModuleQuery, setRagModule } from './api/client'
 import { useRagErrorMessage } from './errors'
 import { RagInstallerPanel } from './Installer'
 import { useApplyModule } from './useApplyModule'

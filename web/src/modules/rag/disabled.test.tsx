@@ -18,7 +18,6 @@ describe('the stand-in for builds without Sourcebooks', () => {
         <disabled.RagPage />
         <disabled.RagStepCard step={{ tool: 'lookup_rules' }} />
         <disabled.RagModuleCard />
-        <disabled.AssistantInstaller source="none" />
       </>,
     )
     expect(container).toBeEmptyDOMElement()

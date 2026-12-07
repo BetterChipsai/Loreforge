@@ -21,8 +21,8 @@ vi.mock('@/api/client', async (original) => ({
 vi.mock('@/api/viewer', () => ({
   useViewerScope: () => ({ key: 'dm', headers: {}, isDm: true, viewingAs: null }),
 }))
-// Vitest resolves `@rag-module` to the inert stand-in; a stub shows what the card hands the installer.
-vi.mock('@rag-module', () => ({
+// A stub shows what the card hands the installer.
+vi.mock('./AssistantInstaller', () => ({
   AssistantInstaller: ({ source }: { source: string }) => <div>Installer for source {source}</div>,
 }))
 
