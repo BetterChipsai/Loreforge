@@ -43,8 +43,10 @@ const runningInstall: RagInstaller['job'] = {
   startedAt: '2026-12-07T10:00:00Z',
   steps: [
     { name: 'check', state: 'done' },
-    { name: 'pull', state: 'skipped', note: 'shared' },
+    { name: 'build', state: 'skipped', note: 'notNeeded' },
+    { name: 'pull', state: 'done' },
     { name: 'create', state: 'done' },
+    { name: 'models', state: 'skipped', note: 'notNeeded' },
     { name: 'languageModel', state: 'running', percent: 42 },
     { name: 'start', state: 'pending' },
   ],
@@ -140,9 +142,9 @@ describe('installing the Assistant’s model server with the module manager', ()
     ).toHaveTextContent('42%')
     expect(
       within(steps)
-        .getByText(/Download the model server/)
+        .getByText(/Build the service/)
         .closest('li'),
-    ).toHaveTextContent('kept, another module uses it')
+    ).toHaveTextContent('not needed')
     expect(screen.getByText(/Installing the Assistant’s model server/)).toBeInTheDocument()
     expect(screen.queryByRole('button', { name: 'Uninstall' })).not.toBeInTheDocument()
   })

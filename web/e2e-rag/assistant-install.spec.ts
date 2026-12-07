@@ -69,11 +69,11 @@ test('a DM installs the Assistant’s model server, which Sourcebooks shares, an
     await install.getByRole('button', { name: 'Install' }).click()
     await expect(install).toBeHidden()
 
-    // The steps, with the download's percent and the shared server's note.
+    // The steps, with the download's percent and the skipped build's note.
     const steps = card.getByRole('list', { name: 'Steps' })
     await expect(steps).toContainText('Download the language model')
     await expect(steps).toContainText('50%')
-    await expect(steps).toContainText('kept, another module uses it', { timeout: 15_000 })
+    await expect(steps).toContainText('not needed', { timeout: 15_000 })
     await expect(card.getByText('Installed.')).toBeVisible({ timeout: 15_000 })
 
     // Done: the Assistant is on, available, and says who shares the server.

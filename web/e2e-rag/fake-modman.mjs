@@ -28,10 +28,11 @@ const STEPS = {
     install: ['check', 'build', 'pull', 'create', 'models', 'language_model', 'start'],
     uninstall: ['stop', 'library', 'models', 'images'],
   },
-  // The Assistant (ADR-155) shares the model server with Sourcebooks: it builds nothing, and
-  // downloads only its language model.
+  // The Assistant (ADR-155) shares the model server with Sourcebooks: it builds nothing (the
+  // step is skipped), fetches no model files and downloads only its language model. Every install
+  // has the manager's seven steps.
   assistant: {
-    install: ['check', 'pull', 'create', 'models', 'language_model', 'start'],
+    install: ['check', 'build', 'pull', 'create', 'models', 'language_model', 'start'],
     uninstall: ['stop', 'library', 'models', 'images'],
   },
 }
@@ -48,10 +49,10 @@ const modules = {
 function noteFor(key, job, name) {
   if (key !== 'assistant') return undefined
   if (job.action === 'install') {
-    if (name === 'pull') return { state: 'skipped', note: 'shared' }
-    if (name === 'models') return { state: 'skipped', note: 'not_needed' }
-  } else if (name === 'stop' && modules.sourcebooks.installed) {
-    return { note: 'shared' }
+    if (name === 'build' || name === 'models') return { state: 'skipped', note: 'not_needed' }
+  } else if (modules.sourcebooks.installed) {
+    // The model server stays for Sourcebooks: the stop step, and the models step if asked to delete them.
+    if (name === 'stop' || (name === 'models' && job.deleteModels)) return { note: 'shared' }
   }
   return undefined
 }
