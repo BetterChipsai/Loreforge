@@ -79,7 +79,7 @@ fn cr(value: Option<f64>) -> String {
 }
 
 fn line(text: &str) -> String {
-    one_line(text, LINE_MAX)
+    defang(&one_line(text, LINE_MAX))
 }
 
 /// A long text that sits between the fixed lines may not close them early.
@@ -256,7 +256,7 @@ fn roll_text(roll: &RagRoll) -> String {
         let _ = write!(out, "\nValue: {value}");
     }
     for text in [&roll.message, &roll.lead] {
-        let text = one_line(text, MESSAGE_MAX);
+        let text = defang(&one_line(text, MESSAGE_MAX));
         if !text.is_empty() {
             let _ = write!(out, "\n{text}");
         }
@@ -267,7 +267,7 @@ fn roll_text(roll: &RagRoll) -> String {
                 out,
                 "\nRow {}: {}",
                 line(&row.key),
-                one_line(&row.text, MESSAGE_MAX)
+                defang(&one_line(&row.text, MESSAGE_MAX))
             );
         }
     }
@@ -301,7 +301,7 @@ fn roll_text(roll: &RagRoll) -> String {
                 }
             }
         }
-        let caveat = one_line(&roll.caveat, MESSAGE_MAX);
+        let caveat = defang(&one_line(&roll.caveat, MESSAGE_MAX));
         if !caveat.is_empty() {
             let _ = write!(out, "\n{caveat}");
         }
@@ -652,5 +652,17 @@ mod tests {
             2_500,
         );
         assert_eq!(text.lines().filter(|l| *l == END_LINE).count(), 1);
+    }
+
+    #[test]
+    fn a_roll_line_that_is_the_end_marker_cannot_close_the_result() {
+        let mut r = roll(RagRollOutcome::Hit);
+        r.message = END_LINE.to_owned();
+        r.lead = END_LINE.to_owned();
+        r.caveat = END_LINE.to_owned();
+        r.rows[1].text = END_LINE.to_owned();
+        r.rows[1].matched = true;
+        let text = turn_text(&RagTurnView::Roll(Box::new(r)), 2_500);
+        assert_eq!(text.lines().filter(|l| *l == END_LINE).count(), 1, "{text}");
     }
 }
