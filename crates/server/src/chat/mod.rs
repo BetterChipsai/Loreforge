@@ -138,8 +138,10 @@ pub struct Active {
     /// One permit per concurrent model turn. Tokio's semaphore queues waiters first in, first
     /// out, which is the fair queue.
     pub slots: Arc<Semaphore>,
-    /// Whether a model is set up and the Assistant is on.
+    /// Whether a model is set up and the Assistant's switch is on: the chat can answer. `source`
+    /// and the rest describe the model even while the switch is off.
     pub available: bool,
+    /// The model that is set up, whatever the switch says.
     pub source: ActiveSource,
     /// The cloud provider, when `source` is [`ActiveSource::Cloud`] (the same object as `provider`).
     pub cloud: Option<Arc<cloud::ClaudeProvider>>,
@@ -159,6 +161,16 @@ impl fmt::Debug for Active {
 }
 
 impl Active {
+    /// The source of the model that answers chats now: `None` unless the chat is [`Active::available`].
+    /// What the chat, its status and the admin views report.
+    pub fn answering_source(&self) -> ActiveSource {
+        if self.available {
+            self.source
+        } else {
+            ActiveSource::None
+        }
+    }
+
     /// No model: every call fails as unreachable.
     pub fn none(limits: ChatLimits) -> Self {
         Self {
@@ -290,10 +302,16 @@ impl Chat {
         Arc::clone(&self.inner.active.lock().unwrap_or_else(PoisonError::into_inner))
     }
 
-    /// Whether a model is set up and the Assistant is on. When not, the chat endpoints report
-    /// unavailable and the UI hides the chat.
+    /// Whether a model is set up and the Assistant's switch is on. When not, the chat endpoints
+    /// report unavailable and the UI hides the chat.
     pub fn available(&self) -> bool {
         self.active().available
+    }
+
+    /// Whether a model is set up, whatever the Assistant's switch says: for modules that need a
+    /// model but not the chat (DM suggestions). The switch gates only the chat.
+    pub fn model_available(&self) -> bool {
+        self.active().source != ActiveSource::None
     }
 
     /// The provider to call. A clone: callers hold no lock while they wait on the model.
@@ -495,7 +513,7 @@ impl Chat {
     /// Counts a turn against the account's cloud allowance for the day. Only a cloud model counts:
     /// a local one is free. 429 `chat_cloud_daily_limit` (with `Retry-After`) when the account has used its turns (ADR-155).
     pub fn admit(&self, user: Uuid, now_ms: i64) -> Result<(), ApiError> {
-        if self.active().source != ActiveSource::Cloud {
+        if self.active().answering_source() != ActiveSource::Cloud {
             return Ok(());
         }
         self.inner

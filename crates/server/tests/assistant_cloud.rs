@@ -430,6 +430,56 @@ async fn switching_the_cloud_off_ends_running_answers_too() {
 }
 
 #[tokio::test]
+async fn switching_the_assistant_off_ends_running_answers_and_keeps_a_live_model() {
+    let (world, fake) = world_with_fake().await;
+    all_on(&world).await;
+    let before = world
+        .app
+        .state
+        .chat
+        .active()
+        .cloud
+        .clone()
+        .expect("a cloud provider");
+    let mut pieces = vec![start(10, 0, 0)];
+    pieces.extend(text_block(0, &["Begin"]));
+    pieces.push(Piece::Hang);
+    fake.script(vec![Reply::Stream(pieces)]);
+    let conversation = world.app.new_conversation(&world.dm, None).await;
+    let mut reader = EventReader::new(
+        world
+            .app
+            .send_chat(&world.dm, None, conversation, "Tell me")
+            .await,
+    );
+    while !reader.next().await.unwrap().is("delta") {}
+    assert_eq!(switch_assistant(&world, false).await.status(), StatusCode::OK);
+    let rest = reader.rest().await;
+    assert_eq!(names(&rest).last(), Some(&"error"), "the answer ended");
+    assert!(!before.is_live(), "the running provider was revoked");
+    // The model stays set up for modules that need one, on a fresh provider; the chat is off.
+    let chat = &world.app.state.chat;
+    assert!(chat.model_available());
+    assert!(!chat.available());
+    let after = chat.active().cloud.clone().expect("a cloud provider");
+    assert!(after.is_live());
+    assert!(!Arc::ptr_eq(&before, &after));
+    for who in [&world.dm, &world.a] {
+        let status = body_json(world.app.get_as("/api/v1/chat/status", &who.cookie).await).await;
+        assert_eq!(status["available"], false);
+        assert_eq!(status["cloud"], false);
+        assert_eq!(status["rulebooksWithheld"], false);
+    }
+    let seen = view(&world).await;
+    assert_eq!(seen["available"], false);
+    assert_eq!(seen["provider"], "none");
+    // Switching on revokes nothing.
+    assert_eq!(switch_assistant(&world, true).await.status(), StatusCode::OK);
+    assert!(chat.available());
+    assert!(chat.active().cloud.clone().unwrap().is_live());
+}
+
+#[tokio::test]
 async fn a_row_without_a_key_file_is_off_like_a_restored_backup() {
     let (world, fake) = world_with_fake().await;
     all_on(&world).await;

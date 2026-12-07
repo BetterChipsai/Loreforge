@@ -148,6 +148,9 @@ async fn switching_off_is_a_real_off() {
             .await;
         assert_error(response, StatusCode::SERVICE_UNAVAILABLE, "chat_unavailable").await;
     }
+    // The switch gates the chat, not the model.
+    assert!(world.app.state.chat.model_available());
+    assert!(!world.app.state.chat.available());
     // On again: a hand-set URL is a model.
     let on = body_json(put(&world, true).await).await;
     assert_eq!(on["enabled"], true);

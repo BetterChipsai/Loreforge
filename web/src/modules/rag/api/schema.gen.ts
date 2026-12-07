@@ -179,7 +179,8 @@ export interface paths {
         get: operations["getAssistantModule"];
         /**
          * Switches the Assistant on or off for everyone (DM only). Off, the chat link is gone and no
-         *     chat reaches any model. On, it needs a model: a server set with `OLLAMA_URL`, one the module
+         *     chat reaches any model (running cloud answers end; the model stays set up for modules that
+         *     use one). On, it needs a model: a server set with `OLLAMA_URL`, one the module
          *     manager installed, or the cloud model switched on. The cloud model's own switch is never
          *     touched here.
          */

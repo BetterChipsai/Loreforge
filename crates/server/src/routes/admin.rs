@@ -76,7 +76,7 @@ pub async fn instance(
         session_ttl_days: config.session_ttl.as_secs() / 86_400,
         trusted_proxies: config.trusted_proxies.len(),
         update_check: config.update_check,
-        assistant_provider: match state.chat.active().source {
+        assistant_provider: match state.chat.active().answering_source() {
             ActiveSource::LocalEnv | ActiveSource::LocalManaged => AssistantProvider::Local,
             ActiveSource::Cloud => AssistantProvider::Cloud,
             ActiveSource::None => AssistantProvider::None,

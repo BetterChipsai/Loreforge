@@ -140,24 +140,25 @@ fn cloud_limits(tuning: &AssistantTuning) -> ChatLimits {
     }
 }
 
-/// The model that answers, from what is stored (ADR-155):
+/// The model that is set up, from what is stored (ADR-155). The switch gates the chat, not the
+/// model: the model is resolved whatever the switch says, so a module that needs a model but not
+/// the chat (DM suggestions) keeps it ([`super::Chat::model_available`]).
 ///
-/// 1. The Assistant is off ([`Inputs::on`]): none (while the row is `installing` or `uninstalling` and the
-///    cloud is on, the cloud answers: a local job never switches a cloud Assistant off).
-/// 2. The cloud is on: the cloud. A DM's explicit choice beats the local model, and neither falls
+/// 1. The cloud is on: the cloud. A DM's explicit choice beats the local model, and neither falls
 ///    back to the other on its own (that would send data out, or change quality, unannounced).
-/// 3. A hand-set `OLLAMA_URL`: that server.
-/// 4. The module manager installed the model (the row is `installed` and the manager said so):
-///    the managed server.
-/// 5. Otherwise none.
+/// 2. Unless the row is `installing` or `uninstalling` (the local model is never chosen during a
+///    job), a hand-set `OLLAMA_URL`: that server.
+/// 3. Likewise the module manager's model (the manager said it is installed): the managed server.
+/// 4. Otherwise none.
+///
+/// `available` (the chat can answer) is [`Inputs::on`] and a model: with the switch off the model
+/// is described but `available` is false, so no chat, status or cloud note shows it.
 ///
 /// The id is set by [`super::Chat::install`]. Slots are those of `previous` when it has the same
 /// source and number of turns, so turns running or waiting keep their place.
 pub fn select(inputs: &Inputs, previous: Option<&Active>) -> Active {
     let on = inputs.on();
-    let mut active = if !on {
-        Active::none(ChatLimits::from_tuning(&inputs.tuning))
-    } else if let Some(file) = inputs.cloud_on() {
+    let mut active = if let Some(file) = inputs.cloud_on() {
         let provider = match &inputs.cloud_base {
             Some(base) => ClaudeProvider::serving(file, base.clone()),
             None => ClaudeProvider::new(file),
@@ -169,19 +170,19 @@ pub fn select(inputs: &Inputs, previous: Option<&Active>) -> Active {
             provider: Arc::clone(&provider) as Arc<dyn ChatProvider>,
             limits,
             slots: Arc::new(tokio::sync::Semaphore::new(limits.concurrent_turns)),
-            available: true,
+            available: on,
             source: ActiveSource::Cloud,
             cloud: Some(provider),
             rulebooks_withheld: !file.include_sourcebooks,
         }
-    } else if let Some((source, settings)) = inputs.local() {
+    } else if let Some((source, settings)) = inputs.local().filter(|_| !waiting(inputs.row.as_deref())) {
         let limits = ChatLimits::from_settings(&settings);
         Active {
             id: 0,
             provider: Arc::new(ollama::OllamaProvider::new(&settings)),
             limits,
             slots: Arc::new(tokio::sync::Semaphore::new(limits.concurrent_turns)),
-            available: true,
+            available: on,
             source,
             cloud: None,
             rulebooks_withheld: false,
@@ -306,9 +307,13 @@ mod tests {
         let mut inputs = inputs();
         inputs.manual = Some(manual());
         assert_eq!(source(&inputs), (ActiveSource::LocalEnv, true));
-        // The row can still switch it off, and `installing` and `uninstalling` count as off
-        // (without the cloud).
-        for state in ["not_installed", "installing", "failed", "uninstalling"] {
+        // The row can still switch the chat off, but the model stays set up; during a job the
+        // local model is not chosen at all.
+        for state in ["not_installed", "failed"] {
+            inputs.row = Some(state.to_owned());
+            assert_eq!(source(&inputs), (ActiveSource::LocalEnv, false), "{state}");
+        }
+        for state in ["installing", "uninstalling"] {
             inputs.row = Some(state.to_owned());
             assert_eq!(source(&inputs), (ActiveSource::None, false), "{state}");
         }
@@ -346,14 +351,17 @@ mod tests {
     }
 
     #[test]
-    fn the_cloud_is_never_a_fallback_and_never_on_when_the_assistant_is_off() {
+    fn the_cloud_is_never_a_fallback_and_the_switch_gates_only_the_chat() {
         let mut inputs = inputs();
         inputs.cloud_row = Some("installed".to_owned());
         inputs.cloud_file = Ok(Some(file()));
-        // No row and no hand-set URL: the Assistant is off, the cloud included.
-        assert_eq!(source(&inputs), (ActiveSource::None, false));
+        // No row and no hand-set URL: the chat is off, but the cloud model is still resolved.
+        assert_eq!(source(&inputs), (ActiveSource::Cloud, false));
         inputs.row = Some("not_installed".to_owned());
-        assert_eq!(source(&inputs), (ActiveSource::None, false));
+        assert_eq!(source(&inputs), (ActiveSource::Cloud, false));
+        let off = select(&inputs, None);
+        assert!(off.cloud.is_some());
+        assert!(off.rulebooks_withheld);
         inputs.row = Some("installed".to_owned());
         assert_eq!(source(&inputs), (ActiveSource::Cloud, true));
         // Sourcebooks text goes only when a DM allowed it.
@@ -388,15 +396,19 @@ mod tests {
         // Until the manager has answered, "set up" is not assumed.
         inputs.managed_installed = false;
         assert_eq!(source(&inputs), (ActiveSource::None, false));
-        // The row switches it off.
+        // The row switches the chat off, not the model; a job leaves no local model.
         inputs.managed_installed = true;
-        for state in ["not_installed", "installing", "failed", "uninstalling"] {
+        for state in ["not_installed", "failed"] {
+            inputs.row = Some(state.to_owned());
+            assert_eq!(source(&inputs), (ActiveSource::LocalManaged, false), "{state}");
+        }
+        for state in ["installing", "uninstalling"] {
             inputs.row = Some(state.to_owned());
             assert_eq!(source(&inputs), (ActiveSource::None, false), "{state}");
         }
-        // No row at all is off too: the manager's model is switched on by its row.
+        // No row at all: the chat is off, the model is there.
         inputs.row = None;
-        assert_eq!(source(&inputs), (ActiveSource::None, false));
+        assert_eq!(source(&inputs), (ActiveSource::LocalManaged, false));
     }
 
     #[test]
@@ -460,11 +472,48 @@ mod tests {
             );
             inputs.cloud_allowed = true;
         }
-        // A failed or switched-off row is not a job: the cloud stays off with it.
+        // A failed or switched-off row is not a job: the cloud is still the model, the chat off.
         for state in ["failed", "not_installed"] {
             inputs.row = Some(state.to_owned());
-            assert_eq!(source(&inputs), (ActiveSource::None, false), "{state}");
+            assert_eq!(source(&inputs), (ActiveSource::Cloud, false), "{state}");
         }
+    }
+
+    #[test]
+    fn the_model_is_resolved_whatever_the_switch_says() {
+        let model_available = |inputs: &Inputs| select(inputs, None).source != ActiveSource::None;
+        // Switch off, cloud on.
+        let mut cloud = inputs();
+        cloud.row = Some("not_installed".to_owned());
+        cloud.cloud_row = Some("installed".to_owned());
+        cloud.cloud_file = Ok(Some(file()));
+        assert_eq!(source(&cloud), (ActiveSource::Cloud, false));
+        assert!(model_available(&cloud));
+        // Switch off, hand-set URL.
+        let mut env = inputs();
+        env.row = Some("not_installed".to_owned());
+        env.manual = Some(manual());
+        assert_eq!(source(&env), (ActiveSource::LocalEnv, false));
+        assert!(model_available(&env));
+        // Switch off, managed model installed.
+        let mut managed = inputs();
+        managed.row = Some("not_installed".to_owned());
+        managed.managed = true;
+        managed.managed_installed = true;
+        assert_eq!(source(&managed), (ActiveSource::LocalManaged, false));
+        assert!(model_available(&managed));
+        // Waiting, cloud off: no model.
+        managed.row = Some("installing".to_owned());
+        assert_eq!(source(&managed), (ActiveSource::None, false));
+        assert!(!model_available(&managed));
+        // Waiting, cloud on, not on before the job: the cloud is the model, the chat is off.
+        managed.cloud_row = Some("installed".to_owned());
+        managed.cloud_file = Ok(Some(file()));
+        managed.on_before_job = false;
+        assert_eq!(source(&managed), (ActiveSource::Cloud, false));
+        assert!(model_available(&managed));
+        managed.on_before_job = true;
+        assert_eq!(source(&managed), (ActiveSource::Cloud, true));
     }
 
     #[test]

@@ -57,7 +57,7 @@ fn stored(state: &AppState) -> Result<Option<CloudFile>, ApiError> {
 }
 
 /// Ends the running cloud answers now (before the change that makes them wrong is committed).
-fn revoke_running(state: &AppState) {
+pub(super) fn revoke_running(state: &AppState) {
     if let Some(provider) = &state.chat.active().cloud {
         provider.revoke();
     }

@@ -1025,7 +1025,8 @@ async fn a_failed_install_with_the_cloud_on_keeps_the_assistant_on_and_shows_the
     cloud_on(&rag).await;
     loreforge_server::chat::module::refresh(&rag.app.state).await;
     // Nothing is switched on yet: the cloud alone needs the master switch.
-    assert_eq!(rag.source(), ActiveSource::None);
+    assert_eq!(rag.source(), ActiveSource::Cloud);
+    assert!(!rag.app.state.chat.available());
     rag.set_row_of("assistant", "installed").await;
     loreforge_server::chat::module::refresh(&rag.app.state).await;
     assert_eq!(rag.source(), ActiveSource::Cloud);
@@ -1093,7 +1094,7 @@ async fn off_with_the_cloud_on(rag: &Setup) {
     cloud_on(rag).await;
     rag.set_row_of("assistant", "not_installed").await;
     loreforge_server::chat::module::refresh(&rag.app.state).await;
-    assert_eq!(rag.source(), ActiveSource::None);
+    assert_eq!(rag.source(), ActiveSource::Cloud);
     assert!(!chat_available(rag).await);
 }
 
@@ -1102,9 +1103,9 @@ async fn an_install_started_while_the_assistant_is_off_keeps_it_off_until_it_wor
     let rag = setup(false).await;
     off_with_the_cloud_on(&rag).await;
     assert_eq!(rag.install_assistant().await.status(), StatusCode::OK);
-    // Nothing goes to the cloud during the pull.
+    // No chat reaches the cloud during the pull (the model is set up, the chat is off).
     assert_eq!(rag.assistant_row().await.as_deref(), Some("installing"));
-    assert_eq!(rag.source(), ActiveSource::None);
+    assert_eq!(rag.source(), ActiveSource::Cloud);
     assert!(!chat_available(&rag).await);
     let module = body_json(rag.app.get_as(ASSISTANT, &rag.dm.cookie).await).await;
     assert_eq!(module["enabled"], false);
@@ -1116,7 +1117,7 @@ async fn an_install_started_while_the_assistant_is_off_keeps_it_off_until_it_wor
     );
     assert_eq!(rag.installer().await["job"]["state"], "failed");
     assert_eq!(rag.assistant_row().await.as_deref(), Some("failed"));
-    assert_eq!(rag.source(), ActiveSource::None);
+    assert_eq!(rag.source(), ActiveSource::Cloud);
     assert!(!chat_available(&rag).await);
 }
 
@@ -1144,7 +1145,7 @@ async fn an_uninstall_started_while_the_assistant_is_off_leaves_it_off() {
     rag.fake.finish_for("assistant", "not_installed", None);
     rag.installer().await;
     assert_eq!(rag.assistant_row().await.as_deref(), Some("not_installed"));
-    assert_eq!(rag.source(), ActiveSource::None);
+    assert_eq!(rag.source(), ActiveSource::Cloud);
     assert!(!chat_available(&rag).await);
 }
 

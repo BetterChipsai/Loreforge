@@ -111,7 +111,7 @@ pub async fn module_view(
         state: state_now,
         budget_tokens: crate::chat::CLOUD_NUM_CTX,
     };
-    let provider = match active.source {
+    let provider = match active.answering_source() {
         ActiveSource::LocalEnv | ActiveSource::LocalManaged => AssistantProvider::Local,
         ActiveSource::Cloud => AssistantProvider::Cloud,
         ActiveSource::None => AssistantProvider::None,
@@ -158,7 +158,8 @@ pub async fn get_assistant_module(
 }
 
 /// Switches the Assistant on or off for everyone (DM only). Off, the chat link is gone and no
-/// chat reaches any model. On, it needs a model: a server set with `OLLAMA_URL`, one the module
+/// chat reaches any model (running cloud answers end; the model stays set up for modules that
+/// use one). On, it needs a model: a server set with `OLLAMA_URL`, one the module
 /// manager installed, or the cloud model switched on. The cloud model's own switch is never
 /// touched here.
 #[utoipa::path(
@@ -195,6 +196,11 @@ pub async fn set_assistant_module(
         && !state.chat.managed_installed()
     {
         return Err(ApiError::assistant_not_set_up());
+    }
+    if !request.enabled {
+        // The model stays set up for modules that need one, so the switch no longer drops the
+        // cloud provider: running cloud chat answers end here, and refresh builds a fresh one.
+        super::assistant_cloud::revoke_running(&state);
     }
     module::set_enabled(&mut tx, request.enabled, state.clock.now_ms()).await?;
     tx.commit().await?;

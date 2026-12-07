@@ -90,8 +90,8 @@ pub async fn get_chat_status(
     // effective viewer is a player under view-as.
     let facts = ChatStatusFacts {
         available: active.available,
-        cloud: active.source == ActiveSource::Cloud,
-        rulebooks_withheld: active.rulebooks_withheld && current.viewer.is_dm(),
+        cloud: active.answering_source() == ActiveSource::Cloud,
+        rulebooks_withheld: active.available && active.rulebooks_withheld && current.viewer.is_dm(),
     };
     Ok(Reply::ok(project_status(&grant, facts)))
 }
