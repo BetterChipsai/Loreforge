@@ -51,6 +51,8 @@ base64 = "0.23.1"
 argon2 = "0.6.0"
 governor = "0.10.4"
 rpassword = "7.5.4"
+# The offline user guide (`cargo xtask wiki-html`): CommonMark with tables, to HTML.
+pulldown-cmark = { version = "0.13.6", default-features = false, features = ["html"] }
 
 # Only the formats SPEC §9 accepts; no SVG.
 image = { version = "0.25.10", default-features = false, features = ["png", "jpeg", "gif", "webp"] }

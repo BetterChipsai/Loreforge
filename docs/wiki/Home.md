@@ -4,6 +4,8 @@ Loreforge is a wiki for one tabletop group that you host yourself. The DM writes
 
 ![A site page as the DM sees it: secret blocks, hidden fields and the "Still hidden" list](images/page-dm.png)
 
+To read this guide without a connection, download [user-guide.html](https://github.com/BetterChipsai/Loreforge/blob/main/docs/user-guide.html) and open it in any browser. It holds every page and screenshot in one file.
+
 ## Find your way
 
 **I play in a campaign.** Read [For players](For-players.md).
