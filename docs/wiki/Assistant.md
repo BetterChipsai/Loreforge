@@ -26,6 +26,12 @@ It can never show players anything by itself. When a change would reveal somethi
 
 **Confirm** makes that one change; **Decline** drops it. The card expires after 15 minutes, or when you send your next message.
 
+## With Sourcebooks
+
+When [Sourcebooks](Sourcebooks.md) is installed and on, your own Assistant can also use your rulebooks: look up a creature, spell, item or table, and ask the books a rules question. What it finds shows as a card in the chat: the statblock, the answer with its book and page, suggestions, or a roll. **Roll again** and the table buttons on a roll card send your next message for you, and **View entry** opens it in Sourcebooks. Cards are kept with the chat. Players and view-as never get any of this.
+
+Rulebook text is someone else's writing, so after the Assistant has read some, it makes no change to the wiki in that same answer. It tells you what it would change instead; say so in your next message and it does it.
+
 While you view as a player, the Assistant answers as that player and changes nothing. Those chats show up only while you view as that player.
 
 ## Good to know
