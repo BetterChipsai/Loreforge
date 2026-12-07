@@ -1,6 +1,6 @@
 # Assistant
 
-The Assistant is a chat that answers questions about your wiki: who someone is, what happened last session, how places connect. Players and DMs both can use it. It appears as **Assistant** in the sidebar once the host has connected a model (see [Self-hosting](Self-hosting.md#optional-parts)).
+The Assistant is a chat that answers questions about your wiki: who someone is, what happened last session, how places connect. Players and DMs both can use it. It appears as **Assistant** in the sidebar once a model is set up and a DM has switched the Assistant on (see [Set up the Assistant](#set-up-the-assistant)).
 
 ![A player asks the Assistant about an NPC](images/assistant-player.png)
 
@@ -14,7 +14,25 @@ It sticks to your campaign and its game, rules and dice included. It turns down 
 
 A chat belongs to the person who started it. Nobody else can open it, DMs included. **New chat** starts a fresh one, and the bin icon deletes one. Chats are kept in server backups.
 
-The model runs on a server your group controls; Loreforge sends your text nowhere else.
+Where your text goes depends on where the model runs: see [Where the model runs](#where-the-model-runs). By default it is a server your group controls, and Loreforge sends your text nowhere else. If a DM turns on the cloud model, the chat page says so in a line under the message box.
+
+## Where the model runs
+
+The Assistant needs a language model. There are two kinds, and a DM picks them under **Game master → Modules → Assistant**.
+
+- **A model on your server.** Your text stays on your network. Either the host points Loreforge at an Ollama server it runs (`OLLAMA_URL`), or, where the module manager is running (the Sourcebooks image), a DM installs one with a click. That one is shared with [Sourcebooks](Sourcebooks.md): one model server, one model.
+- **The Claude API (cloud).** Off until a DM turns it on, with the DM's own API key. Then every Assistant chat goes to Anthropic outside your network: what each person types, and the wiki text the Assistant looks up for them, including what a DM can see. DM suggestions on pages go there too. Players are told on the chat page. Anthropic's terms and your own Anthropic account apply. Rulebook text from Sourcebooks stays on your server unless the DM also ticks a separate box for it.
+
+## Set up the Assistant
+
+This is for DMs. Open **Game master → Modules** and find the **Assistant** card.
+
+1. **A model on your server, installed for you.** If the card shows **Install the model server**, click it. Loreforge checks the disk space and the GPU first, uses the model server Sourcebooks already runs if there is one (with the models it has), downloads the Assistant's model only if it is missing, and shows each step. When it is done the Assistant is on. **Uninstall** keeps the model server while Sourcebooks still uses it. If the card shows a command instead, your server's model server is too old for the Assistant, and the host runs that command once ([Self-hosting](Self-hosting.md#optional-parts) says how).
+2. **A model server the host set up.** If the host set `OLLAMA_URL`, the card says so and shows whether the server answers, its version and whether the model is downloaded. There are no install buttons then. If the model is missing, the card shows the command to download it.
+3. **The cloud model.** In **Cloud model**, read the warning, paste your API key and save it. The key is stored on the server in a file, shown only as its last four characters, and is not in backups. **Test key** checks that Anthropic accepts the key and the model without spending anything. Then turn on **Use the Claude API**: you tick a box to confirm that chats and DM suggestions are processed by Anthropic, and only then does anything go out. You can also set the model, a daily limit of tokens for the whole server, and whether rulebook text may go. Turning it off, or removing the key, stops running answers at once.
+4. **The switch.** **Use the Assistant** turns the whole Assistant on or off for everyone. Off, the link is gone and no chat reaches any model; chats are kept. Turning on the cloud model does not turn the Assistant on by itself, and the confirm window says whether it is on now.
+
+The cloud model never takes over by itself. The Assistant does not fall back from your own server to the cloud, or the other way round, when one fails: the card says what is wrong.
 
 ## What it can do for a DM
 
@@ -31,6 +49,8 @@ It can never show players anything by itself. When a change would reveal somethi
 When [Sourcebooks](Sourcebooks.md) is installed and on, your own Assistant can also use your rulebooks: look up a creature, spell, item or table, and ask the books a rules question. What it finds shows as a card in the chat: the statblock, the answer with its book and page, suggestions, or a roll. **Roll again** and the table buttons on a roll card send your next message for you, and **View entry** opens it in Sourcebooks. Cards are kept with the chat. Players and view-as never get any of this.
 
 Rulebook text is someone else's writing, so after the Assistant has read some, it makes no change to the wiki in that same answer. It tells you what it would change instead; say so in your next message and it does it.
+
+With the cloud model on, rulebook text stays on your server by default, so the Assistant can't use your books then, and the Sourcebooks page keeps its own Ask tab. A DM can tick **Also send rulebook text from Sourcebooks to Anthropic** to change that; check your books' licences first.
 
 While you view as a player, the Assistant answers as that player and changes nothing. Those chats show up only while you view as that player.
 

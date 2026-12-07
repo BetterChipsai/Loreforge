@@ -69,7 +69,18 @@ docker compose exec loreforge loreforge reset-password --username <name>
 
 ## Optional parts
 
-**Assistant.** Run [Ollama](https://ollama.com) 0.8 or newer where the container can reach it, ideally on a machine with a GPU, and pull a model that can call tools (the default is `qwen2.5:14b-instruct-q4_K_M`). Then set `OLLAMA_URL` in `.env`, for example `http://host.docker.internal:11434`, and run `docker compose up -d`. On Linux the container also needs `extra_hosts: ["host.docker.internal:host-gateway"]` to reach the host. Details: [AI assistant](https://github.com/BetterChipsai/Loreforge#ai-assistant).
+**Assistant.** A DM sets it up under **Game master → Modules → Assistant** (see [Assistant](Assistant.md#set-up-the-assistant)). Three ways to give it a model:
+- **One click, with the Sourcebooks image.** Once the module manager runs (below), a DM clicks **Install the model server**. It uses the Ollama that Sourcebooks shares and needs no setting. If you installed Sourcebooks before the Assistant existed, its model server is older than the Assistant needs (Ollama 0.8 or newer) and has no `ollama` name for Loreforge to reach. After `git pull`, run this once in the folder with your compose file (put `-f docker-compose.yml -f modules/dnd-rag/compose.gpu.yml` in front if you use the GPU file):
+
+  ```sh
+  docker compose --profile rag --profile modules up -d --build --no-deps module-manager rag-ollama loreforge
+  ```
+
+  Never use a bare `docker compose up -d` for this: it would restart the Sourcebooks service without the token Loreforge made for it. The command keeps your library and models, and Sourcebooks pauses for a few minutes while the model server is recreated.
+- **Your own Ollama.** Run [Ollama](https://ollama.com) 0.8 or newer where the container can reach it, ideally on a machine with a GPU, and pull a model that can call tools (the default is `qwen2.5:14b-instruct-q4_K_M`). Then set `OLLAMA_URL` in `.env`, for example `http://host.docker.internal:11434`, and run `docker compose up -d`. On Linux the container also needs `extra_hosts: ["host.docker.internal:host-gateway"]` to reach the host. A value set here always wins over the one-click install.
+- **The Claude API.** Nothing to install: a DM adds an API key on the card. It sends chats to Anthropic, so it is off until a DM confirms it, and you can forbid it with `ASSISTANT_CLOUD=off` in `.env`. Behind a proxy, `api.anthropic.com` must be let through without TLS inspection, and the proxy's operator could read the key. The key is kept in a file in the data volume, so a snapshot of the volume contains it.
+
+Details: [AI assistant](https://github.com/BetterChipsai/Loreforge#ai-assistant).
 
 **Sourcebooks.** Check out the release you run (`git checkout v<version>`), and add to `.env`:
 

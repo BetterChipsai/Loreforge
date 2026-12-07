@@ -15,7 +15,7 @@ Loreforge is a wiki for one tabletop group that you host yourself. The DM writes
 4. [Running your group](Running-your-group.md): invites, accounts, tags, the trash, backups and updates.
 
 **I want AI help.**
-- [Assistant](Assistant.md): a chat inside Loreforge that answers from your wiki.
+- [Assistant](Assistant.md): a chat inside Loreforge that answers from your wiki, with a model on your server or, if a DM turns it on, in the cloud.
 - [AI agents](AI-agents.md): connect Claude, Claude Code or another MCP client.
 - [Sourcebooks](Sourcebooks.md): ask your own D&D PDFs about rules, for DMs only.
 
@@ -28,5 +28,4 @@ The server decides what each person may see before anything leaves it. A player'
 ## Coming soon
 
 These are being built and aren't in a release yet:
-- The Assistant as a module that a DM installs with one click, with an optional cloud model.
 - DM suggestions: highlight text, and get a skill and DC for a check, then what the player learns after the roll.
