@@ -30,6 +30,7 @@ pub fn loreforge(data_dir: &Path) -> Command {
         "LOREFORGE_DEV_VERSION",
         "LOREFORGE_DEV_UPDATE_KEY",
         "LOREFORGE_DEV_UPDATE_SOURCE",
+        "LOREFORGE_DEV_CLOUD_URL",
         "LOREFORGE_DEV_LAUNCHER_VERSION",
         "UPDATE_CHECK",
         "LOREFORGE_LAUNCHED",

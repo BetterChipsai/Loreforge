@@ -1,19 +1,18 @@
 //! The cloud model (ADR-155): the Claude API as a [`ChatProvider`], and the file that holds its key.
 //!
-//! This is the stub of the interface the chat core builds on (the final signatures, minimal
-//! bodies, no network code). The cloud work package fills in the file store, the request builder,
-//! the stream reader and the error mapping behind exactly these items.
+//! - [`file`]: the key and its settings, in a file of mode 0600 that no backup carries.
+//! - [`sse`]: the server-sent event reader.
+//! - [`claude`]: the provider, the request it builds and the answer it reads.
+
+mod claude;
+mod file;
+pub mod sse;
 
 use std::fmt;
-use std::path::Path;
-use std::sync::Arc;
-use std::sync::atomic::{AtomicBool, Ordering};
 
-use futures_util::future::BoxFuture;
-use tokio_util::sync::CancellationToken;
-use url::Url;
+pub use claude::{CheckResult, ClaudeProvider, Timeouts};
+pub use file::{read, remove, write};
 
-use super::provider::{ChatProvider, ModelError, ModelRequest, ModelStream};
 pub use super::spend::{CloudError, CloudSpend};
 
 /// The API's address. Never configurable: a configurable URL would receive the key.
@@ -72,108 +71,89 @@ pub enum FileError {
     Io,
 }
 
-/// The file's content, or `None` when there is none.
-pub fn read(_data_dir: &Path) -> Result<Option<CloudFile>, FileError> {
-    Ok(None)
+/// The key's last four characters, for the DM's view.
+pub fn key_hint(key: &str) -> String {
+    let count = key.chars().count();
+    key.chars().skip(count.saturating_sub(4)).collect()
 }
 
-/// Stores the file (not built yet: always fails).
-pub fn write(_data_dir: &Path, _file: &CloudFile) -> Result<(), FileError> {
-    Err(FileError::Io)
+/// Whether `key` can be an API key: visible ASCII, no spaces, 20 to 256 characters.
+pub fn valid_key(key: &str) -> bool {
+    (20..=256).contains(&key.len()) && key.bytes().all(|byte| byte.is_ascii_graphic())
 }
 
-/// Removes the file; no file is fine.
-pub fn remove(_data_dir: &Path) -> Result<(), FileError> {
-    Ok(())
+/// Whether `id` is a model id as the API names them: `claude-` and lower-case words joined by
+/// dashes, 6 to 64 characters, and no date suffix (`-20250101`): only exact ids are sent.
+pub fn valid_model(id: &str) -> bool {
+    if !(6..=64).contains(&id.len()) || !id.starts_with("claude-") {
+        return false;
+    }
+    let words: Vec<&str> = id.split('-').collect();
+    let well_formed = words
+        .iter()
+        .all(|word| !word.is_empty() && word.bytes().all(|b| b.is_ascii_lowercase() || b.is_ascii_digit()));
+    let dated = words
+        .last()
+        .is_some_and(|word| word.len() == 8 && word.bytes().all(|b| b.is_ascii_digit()));
+    well_formed && words.len() > 1 && !dated
 }
 
-/// What a check of the stored key found.
-#[derive(Debug, Clone, Copy, PartialEq, Eq)]
-pub struct CheckResult {
-    pub ok: bool,
-    pub state: loreforge_domain::assistant::AssistantCloudState,
-    pub max_input_tokens: Option<u32>,
+/// Whether a model takes the Opus 5 request options (`output_config`, the fallback beta).
+pub(crate) fn takes_opus_options(model: &str) -> bool {
+    model.starts_with("claude-opus-5")
 }
 
-/// The Claude API as a chat provider (not built yet: every call fails as unreachable).
-pub struct ClaudeProvider {
-    model: String,
-    live: Arc<AtomicBool>,
-    revoked: CancellationToken,
-    spend: std::sync::Mutex<Option<Arc<CloudSpend>>>,
-}
+#[cfg(test)]
+mod tests {
+    #![allow(clippy::unwrap_used)]
 
-impl ClaudeProvider {
-    pub fn new(file: &CloudFile) -> Self {
-        Self {
-            model: file.model.clone(),
-            live: Arc::new(AtomicBool::new(true)),
-            revoked: CancellationToken::new(),
-            spend: std::sync::Mutex::new(None),
+    use super::*;
+
+    #[test]
+    fn model_ids_are_exact_and_undated() {
+        for good in [
+            "claude-opus-5-5",
+            "claude-sonnet-5-5",
+            "claude-haiku-5-5",
+            "claude-x1",
+        ] {
+            assert!(valid_model(good), "{good}");
+        }
+        for bad in [
+            "",
+            "claude-",
+            "gpt-4",
+            "Claude-Opus-5-5",
+            "claude-opus-5-5 ",
+            "claude--opus",
+            "claude-opus-5-5-20260101",
+            "claude-opus_5",
+            "claude-opus-5-5/../x",
+            &format!("claude-{}", "a".repeat(60)),
+        ] {
+            assert!(!valid_model(bad), "{bad:?}");
         }
     }
 
-    /// A provider that talks to `base` instead of the API (tests and dev builds only).
-    pub fn serving(file: &CloudFile, _base: Url) -> Self {
-        Self::new(file)
+    #[test]
+    fn keys_are_visible_ascii_of_a_sane_length() {
+        assert!(valid_key("sk-ant-0123456789abcdefghij"));
+        assert!(!valid_key("short"));
+        assert!(!valid_key("sk-ant-0123456789 abcdefghij"));
+        assert!(!valid_key("sk-ant-0123456789abcdefghij\n"));
+        assert!(!valid_key("sk-ant-0123456789abcdefghijé"));
+        assert!(!valid_key(&"a".repeat(257)));
     }
 
-    /// Hands the provider the chat's shared spend counters.
-    #[must_use]
-    pub fn with_spend(self, spend: Arc<CloudSpend>) -> Self {
-        *self
-            .spend
-            .lock()
-            .unwrap_or_else(std::sync::PoisonError::into_inner) = Some(spend);
-        self
+    #[test]
+    fn the_hint_is_the_last_four_characters() {
+        assert_eq!(key_hint("sk-ant-0123456789abcdefghij"), "ghij");
+        assert_eq!(key_hint("ab"), "ab");
     }
 
-    /// Ends every call at once: the key was removed or replaced, or the cloud was switched off.
-    pub fn revoke(&self) {
-        self.live.store(false, Ordering::SeqCst);
-        self.revoked.cancel();
-    }
-
-    pub fn is_live(&self) -> bool {
-        self.live.load(Ordering::SeqCst)
-    }
-
-    /// The model id this provider asks for.
-    pub fn model(&self) -> &str {
-        &self.model
-    }
-
-    /// Why the last call failed, if the reason is one a DM can act on.
-    pub fn last_error(&self) -> Option<CloudError> {
-        self.spend
-            .lock()
-            .unwrap_or_else(std::sync::PoisonError::into_inner)
-            .as_ref()
-            .and_then(|spend| spend.last_error())
-    }
-
-    /// Asks the API whether the key and model are good, spending no tokens.
-    pub async fn check(&self) -> CheckResult {
-        CheckResult {
-            ok: false,
-            state: loreforge_domain::assistant::AssistantCloudState::Off,
-            max_input_tokens: None,
-        }
-    }
-}
-
-impl fmt::Debug for ClaudeProvider {
-    fn fmt(&self, f: &mut fmt::Formatter<'_>) -> fmt::Result {
-        f.debug_struct("ClaudeProvider").finish_non_exhaustive()
-    }
-}
-
-impl ChatProvider for ClaudeProvider {
-    fn stream(&self, _request: ModelRequest) -> BoxFuture<'_, Result<ModelStream, ModelError>> {
-        Box::pin(async { Err(ModelError::Unreachable) })
-    }
-
-    fn kind(&self) -> &'static str {
-        "claude"
+    #[test]
+    fn the_key_prints_as_redacted() {
+        let key = CloudKey::new("sk-ant-SENTINEL-0123456789");
+        assert_eq!(format!("{key:?}"), "[redacted]");
     }
 }

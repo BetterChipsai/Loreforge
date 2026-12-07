@@ -218,7 +218,7 @@ impl ChatProvider for OllamaProvider {
 }
 
 /// How many characters a request carries: the prompt, the conversation and the tool schemas.
-fn request_chars(request: &ModelRequest) -> usize {
+pub(super) fn request_chars(request: &ModelRequest) -> usize {
     let messages: usize = request
         .messages
         .iter()

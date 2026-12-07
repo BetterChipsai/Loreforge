@@ -174,6 +174,40 @@ impl Active {
     }
 }
 
+/// `LOREFORGE_DEV_CLOUD_URL`, in `dev-tools` builds only (development and end-to-end tests, never
+/// the release image): an `http` or `https` base URL that answers like the Claude API. A release
+/// build has no code that reads it, so no setting can send the key anywhere else (ADR-155).
+#[cfg(feature = "dev-tools")]
+fn dev_cloud_base() -> Option<url::Url> {
+    const ENV: &str = "LOREFORGE_DEV_CLOUD_URL";
+    let raw = std::env::var_os(ENV)?;
+    let parsed = raw
+        .to_str()
+        .and_then(|text| url::Url::parse(text.trim()).ok())
+        .filter(|url| {
+            matches!(url.scheme(), "http" | "https")
+                && url.host_str().is_some()
+                && url.username().is_empty()
+                && url.password().is_none()
+        });
+    match parsed {
+        Some(url) => {
+            tracing::warn!("the cloud model connects to a development address, not the Claude API ({ENV})");
+            Some(url)
+        }
+        None => {
+            tracing::warn!("{ENV} can't be used, so the cloud model is not reachable");
+            // A closed port on this machine: the key goes nowhere.
+            url::Url::parse("http://127.0.0.1:1/").ok()
+        }
+    }
+}
+
+#[cfg(not(feature = "dev-tools"))]
+fn dev_cloud_base() -> Option<url::Url> {
+    None
+}
+
 /// The chat on the application state. Cheap to clone; every clone shares the same state.
 #[derive(Clone)]
 pub struct Chat {
@@ -195,6 +229,9 @@ struct Inner {
     refresh_gate: tokio::sync::Mutex<()>,
     /// What the cloud has cost today, shared by every cloud provider this chat makes.
     spend: Arc<CloudSpend>,
+    /// Where the cloud provider connects instead of the API (tests; `LOREFORGE_DEV_CLOUD_URL` in
+    /// `dev-tools` builds).
+    cloud_base: Mutex<Option<url::Url>>,
     /// Lets one player's turn at a time stand in the model queue, so the DM's turn never waits
     /// behind more than one player (ADR-149).
     player_gate: Arc<Semaphore>,
@@ -234,6 +271,7 @@ impl Chat {
                 managed_installed: AtomicBool::new(false),
                 refresh_gate: tokio::sync::Mutex::new(()),
                 spend,
+                cloud_base: Mutex::new(dev_cloud_base()),
                 player_gate: Arc::new(Semaphore::new(1)),
                 in_flight: Arc::default(),
                 line: Arc::default(),
@@ -276,6 +314,25 @@ impl Chat {
     /// The turns running now.
     pub fn in_flight(&self) -> &Arc<InFlight> {
         &self.inner.in_flight
+    }
+
+    /// Points the cloud model at `base` instead of the Claude API, from the next
+    /// [`module::refresh`] on (tests; plain http to a fake is allowed through this only).
+    pub fn use_cloud_endpoint(&self, base: url::Url) {
+        *self
+            .inner
+            .cloud_base
+            .lock()
+            .unwrap_or_else(PoisonError::into_inner) = Some(base);
+    }
+
+    /// The address the cloud model is pointed at instead of the API, if any.
+    pub fn cloud_base(&self) -> Option<url::Url> {
+        self.inner
+            .cloud_base
+            .lock()
+            .unwrap_or_else(PoisonError::into_inner)
+            .clone()
     }
 
     /// What the cloud has cost today.

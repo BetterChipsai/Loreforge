@@ -70,6 +70,9 @@ pub struct Inputs {
     pub cloud_allowed: bool,
     /// The counters the cloud provider reports to.
     pub spend: Arc<CloudSpend>,
+    /// Where the cloud provider connects instead of the API: tests, and `LOREFORGE_DEV_CLOUD_URL`
+    /// in `dev-tools` builds. Never set in a release.
+    pub cloud_base: Option<url::Url>,
 }
 
 impl Inputs {
@@ -85,6 +88,7 @@ impl Inputs {
             tuning: config.assistant_tuning.clone(),
             cloud_allowed: config.assistant_cloud_allowed,
             spend,
+            cloud_base: None,
         }
     }
 
@@ -141,7 +145,11 @@ pub fn select(inputs: &Inputs, previous: Option<&Active>) -> Active {
     let mut active = if !on {
         Active::none(ChatLimits::from_tuning(&inputs.tuning))
     } else if let Some(file) = inputs.cloud_on() {
-        let provider = Arc::new(ClaudeProvider::new(file).with_spend(Arc::clone(&inputs.spend)));
+        let provider = match &inputs.cloud_base {
+            Some(base) => ClaudeProvider::serving(file, base.clone()),
+            None => ClaudeProvider::new(file),
+        };
+        let provider = Arc::new(provider.with_spend(Arc::clone(&inputs.spend)));
         let limits = cloud_limits(&inputs.tuning);
         Active {
             id: 0,
@@ -191,6 +199,7 @@ pub async fn load_inputs(state: &AppState) -> Result<Inputs, sqlx::Error> {
     inputs.cloud_row = modules::find_state(&state.db.reader, CLOUD_KEY).await?;
     inputs.managed_installed = chat.managed_installed();
     inputs.cloud_file = cloud::read(&state.config.data_dir);
+    inputs.cloud_base = chat.cloud_base();
     Ok(inputs)
 }
 
@@ -253,6 +262,7 @@ mod tests {
             tuning: AssistantTuning::default(),
             cloud_allowed: true,
             spend: Arc::default(),
+            cloud_base: None,
         }
     }
 
