@@ -24,6 +24,26 @@ vi.mock('@/api/client', async (original) => ({
   ...(await original<typeof import('@/api/client')>()),
   fetchClient: { GET, POST, DELETE },
 }))
+// Vitest resolves `@rag-module` to the inert stand-in, so a stub plays the module's card.
+vi.mock('@rag-module', () => ({
+  RagStepCard: ({
+    step,
+    onSay,
+    busy,
+  }: {
+    step: { card?: { text?: string } }
+    onSay?: (message: string) => void
+    busy?: boolean
+  }) =>
+    step.card ? (
+      <section aria-label="Sourcebooks result">
+        {step.card.text}
+        <button type="button" disabled={busy} onClick={() => onSay?.('roll again')}>
+          Roll again
+        </button>
+      </section>
+    ) : null,
+}))
 vi.mock('@/api/assistantStream', () => ({ sendMessage: send }))
 vi.mock('@/api/viewer', async (original) => ({
   ...(await original<typeof import('@/api/viewer')>()),
@@ -651,5 +671,39 @@ describe('confirm cards (ADR-150)', () => {
     })
     await screen.findByRole('button', { name: 'Send' })
     expect(screen.getAllByRole('article')).toHaveLength(1)
+  })
+})
+
+describe('Sourcebooks cards (ADR-154)', () => {
+  function withCard() {
+    viewer.scope = DM
+    backend.conversations = [{ id: 'c1', title: 'T', updatedAt: 1 }]
+    backend.details.c1 = detail('c1', [
+      message('1', 'user', 'Roll on the road table'),
+      message('2', 'step', '', { step: { tool: 'ask_sourcebooks', card: { text: 'A roll' } } as never }),
+      message('3', 'assistant', 'Rolled.'),
+    ])
+  }
+
+  it('a roll button of a card sends its command as the next message', async () => {
+    withCard()
+    send.mockReturnValue(controlled().run())
+    const { user } = renderPage({ c: 'c1' })
+    await user.click(await screen.findByRole('button', { name: 'Roll again' }))
+    await waitFor(() =>
+      expect(send).toHaveBeenCalledWith(
+        expect.objectContaining({ conversationId: 'c1', message: 'roll again' }),
+      ),
+    )
+  })
+
+  it('the buttons wait while an answer is written', async () => {
+    withCard()
+    backend.details.c1 = { ...backend.details.c1!, answering: true }
+    const { user } = renderPage({ c: 'c1' })
+    const roll = await screen.findByRole('button', { name: 'Roll again' })
+    expect(roll).toBeDisabled()
+    await user.click(roll)
+    expect(send).not.toHaveBeenCalled()
   })
 })

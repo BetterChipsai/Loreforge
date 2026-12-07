@@ -92,6 +92,9 @@
     "create_area": "Ein Kartengebiet hinzugefügt",
     "update_area": "Ein Kartengebiet geändert",
     "list_still_hidden": "Aufgelistet, was noch verborgen ist",
-    "unknown": "Etwas nachgeschlagen"
+    "unknown": "Etwas nachgeschlagen",
+    "lookup_rules": "In den Quellenbüchern nachgeschlagen",
+    "get_rules_entity": "Quellenbuch-Eintrag geöffnet",
+    "ask_sourcebooks": "Quellenbücher gefragt"
   }
 }

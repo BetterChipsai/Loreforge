@@ -216,5 +216,12 @@
     "invalid_upload": "Diese Datei kann nicht hinzugefügt werden. Nimm ein PDF, dessen Name auf .pdf endet.",
     "upload_too_large": "Dieses Buch ist größer, als dieser Server annimmt.",
     "unsupported_media_type": "Nur PDF-Dateien können hinzugefügt werden."
+  },
+  "askInAssistant": {
+    "text": "Stell Fragen im Assistenten. Er liest deine Bücher und zeigt die Antwort im Chat.",
+    "link": "Assistenten öffnen"
+  },
+  "chatCard": {
+    "label": "Ergebnis aus den Quellenbüchern"
   }
 }

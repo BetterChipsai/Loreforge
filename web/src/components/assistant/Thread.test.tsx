@@ -11,6 +11,25 @@ import { scopeFor } from '@/api/viewer'
 import { Thread } from './Thread'
 import type { LiveTurn } from './useTurn'
 
+vi.mock('@rag-module', () => ({
+  RagStepCard: ({
+    step,
+    onSay,
+    busy,
+  }: {
+    step: { tool: string; card?: { text?: string } }
+    onSay?: (message: string) => void
+    busy?: boolean
+  }) =>
+    step.card ? (
+      <section aria-label="Sourcebooks result">
+        {step.card.text}
+        <button type="button" disabled={busy} onClick={() => onSay?.('roll again')}>
+          Roll again
+        </button>
+      </section>
+    ) : null,
+}))
 vi.mock('@/api/viewer', async (original) => ({
   ...(await original<typeof import('@/api/viewer')>()),
   useViewerScope: () => scopeFor({ id: 'dm1', role: 'dm' }, null),
@@ -71,5 +90,45 @@ describe('Thread focus', () => {
     const { rerender } = render(view([], live))
     rerender(view(stored('pending'), live))
     expect(screen.getByRole('button', { name: 'Confirm' })).not.toHaveFocus()
+  })
+})
+
+describe('Sourcebooks cards', () => {
+  const stepMessage = (card?: Record<string, unknown>): ChatMessage => ({
+    id: 's1',
+    role: 'step',
+    text: '',
+    status: 'complete',
+    createdAt: 2,
+    step: { tool: 'lookup_rules', ...(card ? { card } : {}) },
+  })
+
+  it('shows a Sourcebooks card under its step', () => {
+    render(view([stepMessage({ text: 'Ash Wyrmling card' })], null))
+    expect(screen.getByText('Looked something up in Sourcebooks')).toBeInTheDocument()
+    expect(screen.getByRole('region', { name: 'Sourcebooks result' })).toHaveTextContent('Ash Wyrmling card')
+  })
+
+  it('shows nothing for a step without a card', () => {
+    render(view([stepMessage()], null))
+    expect(screen.getByText('Looked something up in Sourcebooks')).toBeInTheDocument()
+    expect(screen.queryByRole('region', { name: 'Sourcebooks result' })).not.toBeInTheDocument()
+  })
+
+  it('shows the card of a streamed step and sends its commands', async () => {
+    const onSay = vi.fn()
+    const turn: LiveTurn = {
+      ...live,
+      confirms: [],
+      steps: [{ tool: 'ask_sourcebooks', card: { text: 'A roll' } } as LiveTurn['steps'][number]],
+    }
+    render(
+      <QueryClientProvider client={new QueryClient()}>
+        <Thread conversationId="c1" messages={[]} live={turn} stillAnswering={false} onSay={onSay} />
+      </QueryClientProvider>,
+    )
+    expect(screen.getByText('Asked Sourcebooks')).toBeInTheDocument()
+    await userEvent.setup().click(screen.getByRole('button', { name: 'Roll again' }))
+    expect(onSay).toHaveBeenCalledWith('roll again')
   })
 })

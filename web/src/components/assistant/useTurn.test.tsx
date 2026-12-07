@@ -6,6 +6,7 @@ import { beforeEach, describe, expect, it, vi } from 'vitest'
 type ChatEvent =
   | { type: 'error'; error: { code: string; message: string } }
   | { type: 'confirm'; id: string; confirm: Record<string, unknown> }
+  | { type: 'step'; step: Record<string, unknown> }
 
 const hoisted = vi.hoisted(() => ({
   sendMessage: vi.fn(),
@@ -95,6 +96,29 @@ describe('useTurn', () => {
       await sent
     })
     expect(result.current.live).toBeNull()
+  })
+
+  it('a step event keeps its card', async () => {
+    let finish!: () => void
+    const gate = new Promise<void>((resolve) => {
+      finish = resolve
+    })
+    const card = { kind: 'statblock', text: 'Ash Wyrmling' }
+    hoisted.sendMessage.mockImplementation(async function* (): AsyncGenerator<ChatEvent> {
+      yield { type: 'step', step: { tool: 'lookup_rules', card } }
+      await gate
+    })
+    const { result } = renderHook(() => useTurn(), { wrapper })
+    let sent!: Promise<boolean>
+    act(() => {
+      sent = result.current.send('c1', 'ash wyrmling?')
+    })
+    await vi.waitFor(() => expect(result.current.live?.steps).toHaveLength(1))
+    expect(result.current.live?.steps[0]).toEqual({ tool: 'lookup_rules', card })
+    await act(async () => {
+      finish()
+      await sent
+    })
   })
 
   it('aborts the stream on a view switch and refreshes the scope the turn was sent as', async () => {

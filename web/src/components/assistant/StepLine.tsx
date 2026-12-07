@@ -24,6 +24,9 @@ const FIXED = [
   'create_area',
   'update_area',
   'list_still_hidden',
+  'lookup_rules',
+  'get_rules_entity',
+  'ask_sourcebooks',
 ] as const
 
 /** Tools whose line names the page, map or item they changed. */

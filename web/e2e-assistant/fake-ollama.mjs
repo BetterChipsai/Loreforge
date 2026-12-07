@@ -10,6 +10,10 @@
 //                                      tool result that says the change waits for the DM, "Waiting for your confirmation."
 //   - `edit <word>`                 -> search, get_page, then `update_page` (a new summary); same waiting answer
 //   - `make <word> in <universeId>` -> `create_page` (starts DM-only, runs at once), then "Created <word>."
+// With the Sourcebooks module on (ADR-154, e2e-rag-assistant):
+//   - `rules <name>`                -> `lookup_rules {q: <name>}`, then "Sourcebooks answered."
+//   - `rollrules`                   -> `ask_sourcebooks {message: "Roll on road encounters"}`, then the same answer
+//   - `roll again` / `roll #N`      -> `ask_sourcebooks` with exactly that message (a card's button), then the same answer
 // `GET /__requests` bodies keep the `tools` the server offered, so a spec can prove a player's chat got no write tool.
 // A question that is exactly `slow` waits 4 s before the first chunk (so a second asker queues);
 // `broken` sends an error line in the middle of an answer. `GET /__requests` returns every request
@@ -70,6 +74,17 @@ async function answer(response, body) {
     await sleep(50)
     response.write(`${JSON.stringify({ error: 'boom' })}\n`)
     return response.end()
+  }
+  const rules = /^rules\s+(.+)$/i.exec(question.trim())
+  const rolling = /^(rollrules|roll again|roll #\d+)$/i.exec(question.trim())
+  if (rules || rolling) {
+    const sawResult = [...after].some((message) => message.role === 'tool')
+    if (sawResult) return say(response, 'Sourcebooks answered.')
+    return rules
+      ? toolCall(response, 'lookup_rules', { q: rules[1] })
+      : toolCall(response, 'ask_sourcebooks', {
+          message: rolling[1].toLowerCase() === 'rollrules' ? 'Roll on road encounters' : question.trim(),
+        })
   }
   const make = /^make (\S+) in ([0-9a-f-]{36})\s*$/.exec(question.trim())
   const word = /^(reveal|edit) (\S+)/.exec(question.trim())

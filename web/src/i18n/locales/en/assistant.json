@@ -92,6 +92,9 @@
     "create_area": "Added a map area",
     "update_area": "Changed a map area",
     "list_still_hidden": "Listed what is still hidden",
-    "unknown": "Looked something up"
+    "unknown": "Looked something up",
+    "lookup_rules": "Looked something up in Sourcebooks",
+    "get_rules_entity": "Opened a Sourcebooks entry",
+    "ask_sourcebooks": "Asked Sourcebooks"
   }
 }

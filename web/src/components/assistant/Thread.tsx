@@ -1,5 +1,6 @@
+import { RagStepCard } from '@rag-module'
 import { Loader } from 'lucide-react'
-import { type ReactNode, useEffect, useLayoutEffect, useRef } from 'react'
+import { Fragment, type ReactNode, useEffect, useLayoutEffect, useRef } from 'react'
 import { useTranslation } from 'react-i18next'
 
 import type { ChatMessage } from '@/api/assistant'
@@ -16,10 +17,16 @@ export function Thread({
   stillAnswering,
   conversationId,
   onAnswered,
+  onSay,
+  busy = false,
 }: {
   conversationId: string
   /** Focus goes back to the message box after a card was answered. */
   onAnswered?: () => void
+  /** Sends a protocol command from a Sourcebooks card (roll again) as the next message. */
+  onSay?: ((message: string) => void) | undefined
+  /** An answer is being written: a card's buttons wait. */
+  busy?: boolean
   messages: ChatMessage[]
   live: LiveTurn | null
   /** An answer runs on the server that this tab isn't streaming. */
@@ -107,11 +114,16 @@ export function Thread({
             (overlay !== null && questionAt < 0)
           }
           onAnswered={onAnswered}
+          onSay={onSay}
+          busy={busy}
         />
       ))}
       {showQuestion ? <Question text={overlay.userText} /> : null}
       {overlay?.steps.map((step, index) => (
-        <StepLine key={index} step={step} />
+        <Fragment key={index}>
+          <StepLine step={step} />
+          <RagStepCard step={step} onSay={onSay} busy={busy} />
+        </Fragment>
       ))}
       {overlay?.confirms
         .filter((card) => !messages.some((message) => message.id === card.id))
@@ -151,11 +163,15 @@ function Line({
   conversationId,
   superseded,
   onAnswered,
+  onSay,
+  busy,
 }: {
   message: ChatMessage
   conversationId: string
   superseded: boolean
   onAnswered: (() => void) | undefined
+  onSay: ((message: string) => void) | undefined
+  busy: boolean
 }) {
   const { t } = useTranslation('assistant')
   if (message.role === 'action')
@@ -168,7 +184,13 @@ function Line({
         onAnswered={onAnswered}
       />
     ) : null
-  if (message.role === 'step') return message.step ? <StepLine step={message.step} /> : null
+  if (message.role === 'step')
+    return message.step ? (
+      <>
+        <StepLine step={message.step} />
+        <RagStepCard step={message.step} onSay={onSay} busy={busy} />
+      </>
+    ) : null
   if (message.role === 'user') return <Question text={message.text} />
   return (
     <>
