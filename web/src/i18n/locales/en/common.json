@@ -503,6 +503,115 @@
         "revokeTitle": "Revoke {{name}}?",
         "revokeBody": "Any agent that uses this token for {{owner}} stops working at once. You cannot undo this.",
         "connectedApp": "Connected app"
+      },
+      "assistant": {
+        "title": "Assistant",
+        "switch": {
+          "label": "Use the Assistant",
+          "hint": "Off, the Assistant link is gone for everyone and no chat reaches any model. Chats are kept."
+        },
+        "state": {
+          "on": "On",
+          "off": "Off"
+        },
+        "provider": {
+          "label": "Answers come from:",
+          "local": "A model on your server.",
+          "cloud": "The Claude API in the cloud.",
+          "none": "Nothing yet. The Assistant has no model."
+        },
+        "notAvailable": "The Assistant is on but cannot answer right now. Check the model below.",
+        "loadFailed": "The Assistant’s settings could not be loaded.",
+        "local": {
+          "title": "A model on your server",
+          "source": {
+            "env": "The host set OLLAMA_URL, so the Assistant uses {{host}}.",
+            "manager": "The module manager installed the model server at {{host}}.",
+            "none": "No model server is set up."
+          },
+          "none": "To use a model on your server, the host sets OLLAMA_URL to an Ollama server (version 0.8.0 or later). Or use the cloud model below.",
+          "reachable": "The model server answers.",
+          "unreachable": "The model server does not answer. Check that it is running and that Loreforge can reach it.",
+          "version": "Ollama version {{version}}.",
+          "versionOld": "Ollama {{version}} is too old for the Assistant. It needs version 0.8.0 or later.",
+          "modelReady": "The model {{model}} is downloaded.",
+          "modelMissing": "The model {{model}} is not downloaded yet. On the server, run:",
+          "restartHint": "After changing a setting, the host restarts Loreforge."
+        },
+        "cloud": {
+          "title": "Cloud model",
+          "switch": "Use the Claude API",
+          "hint": "Answers come from Claude instead of a model on your server. This is off by default.",
+          "blocked": "The host turned the cloud model off (ASSISTANT_CLOUD), so it cannot be used here.",
+          "warning": "Turning this on sends text outside your network to Anthropic. Every Assistant chat goes there: what each person types, and the wiki text the Assistant looks up for them, including what a DM can see. DM suggestions on pages go there too. Players are told on the chat page. Anthropic’s terms and your own Anthropic account apply. Leave this off to keep everything on your server.",
+          "badge": "Cloud: chats go to Anthropic",
+          "assistantOff": "The Assistant is off. Turn it on to use the cloud model.",
+          "localUnused": "A model on your server is set up but not used while the cloud model is on.",
+          "confirm": {
+            "title": "Send chats to Anthropic?",
+            "body": "From now on, Assistant chats and DM suggestions are processed by Anthropic outside this server.",
+            "assistantOn": "The Assistant is on for all players, so they use the cloud model at once.",
+            "assistantOff": "The Assistant is off. Nobody can chat until you turn it on.",
+            "checkbox": "I understand that the Assistant’s chats and DM suggestions are processed by Anthropic outside this server.",
+            "button": "Send chats to Anthropic",
+            "keyTitle": "Replace the key while the cloud model is on?",
+            "keyBody": "The new key belongs to an Anthropic account that then receives every chat.",
+            "keyButton": "Replace the key",
+            "rulebooksTitle": "Send rulebook text to Anthropic?",
+            "rulebooksBody": "The Assistant then sends passages from your Sourcebooks library to Anthropic when it looks up rules.",
+            "rulebooksCheckbox": "I understand that rulebook text from Sourcebooks is sent to Anthropic.",
+            "rulebooksButton": "Send rulebook text"
+          },
+          "key": {
+            "label": "API key",
+            "helper": "Stored on this server in a file, never shown again and not included in backups. Only the last four characters are shown.",
+            "save": "Save key",
+            "saved": "Key saved, ends in {{hint}}.",
+            "savedNoHint": "Key saved.",
+            "none": "No key saved yet.",
+            "replace": "Replace key",
+            "cancelReplace": "Keep the saved key",
+            "remove": "Remove key",
+            "removeConfirm": {
+              "title": "Remove the API key?",
+              "body": "This turns the cloud model off at once and running answers stop. Chats go to your own model server again only if you switch the Assistant on with one.",
+              "button": "Remove key"
+            }
+          },
+          "model": {
+            "label": "Model",
+            "hint": "Use an exact model id, such as claude-opus-5-5, without a date."
+          },
+          "ceiling": {
+            "label": "Daily token limit",
+            "hint": "The most tokens the cloud model may use in one day (UTC) for the whole server, between 50,000 and 50,000,000. A restart resets the count."
+          },
+          "rulebooks": {
+            "label": "Also send rulebook text from Sourcebooks to Anthropic",
+            "hint": "Off by default. Without it, the Assistant cannot look up rules in your books while the cloud model is on."
+          },
+          "settings": {
+            "save": "Save settings",
+            "saved": "Settings saved."
+          },
+          "test": {
+            "button": "Test key",
+            "ok": "Anthropic accepts the key and the model.",
+            "invalidKey": "Anthropic did not accept the key. Replace it.",
+            "unknownModel": "Anthropic does not know this model. Check the model id.",
+            "rateLimited": "Anthropic is limiting requests right now. Try again later.",
+            "unreachable": "Anthropic could not be reached from this server."
+          },
+          "state": {
+            "off": "Off",
+            "on": "On",
+            "keyMissing": "No key is saved, so the cloud model is off.",
+            "keyRejected": "Anthropic rejected the key. Replace it.",
+            "rateLimited": "Anthropic is limiting requests. Answers may fail for a while.",
+            "modelNotFound": "Anthropic does not know the model. Check the model id.",
+            "overCeiling": "The daily token limit is reached. The cloud model answers again tomorrow (UTC), or after you raise the limit."
+          }
+        }
       }
     }
   },

@@ -71,7 +71,9 @@
       "deleteLibrary": "Auch die Bibliothek löschen: alle Bücher und ihren Index",
       "libraryOnHost": "Die Bücher liegen in einem Ordner auf dem Server, der nie gelöscht wird.",
       "deleteModels": "Auch die heruntergeladenen Modelle löschen. Die nächste Installation lädt sie neu herunter.",
-      "confirm": "Deinstallieren"
+      "confirm": "Deinstallieren",
+      "assistantShares": "Der Assistent nutzt denselben Modellserver, daher bleiben der Server und sein Sprachmodell.",
+      "assistantUsesIt": "Der Assistent erreicht diesen Modellserver über OLLAMA_URL, das Löschen der Modelle würde ihn also lahmlegen. Schalte den Assistenten aus oder richte OLLAMA_URL woanders hin, bevor du sie löschst."
     },
     "progress": {
       "install": "Quellenbücher werden installiert. Du kannst diese Seite verlassen, die Installation läuft weiter.",
@@ -104,7 +106,8 @@
       "kept": "behalten",
       "shared": "behalten, ein anderes Modul nutzt es",
       "imageKept": "behalten, wird noch verwendet",
-      "hostFolderKept": "behalten, ein Ordner auf dem Server"
+      "hostFolderKept": "behalten, ein Ordner auf dem Server",
+      "imageUnverified": "wird übernommen, seine Version ließ sich nicht lesen"
     },
     "installFailed": "Die letzte Installation ist fehlgeschlagen.",
     "uninstallFailed": "Die letzte Deinstallation ist fehlgeschlagen.",
@@ -120,8 +123,39 @@
       "insufficientDisk": "Es ist nicht genug Speicherplatz frei.",
       "dockerUnavailable": "Docker ist nicht erreichbar.",
       "projectUnknown": "Der Modulmanager kann nicht feststellen, zu welchem Compose-Projekt er gehört. Setze für ihn MODMAN_PROJECT.",
-      "other": "Etwas ist schiefgegangen."
+      "other": "Etwas ist schiefgegangen.",
+      "ollamaOutdated": "Der Modellserver auf diesem Server ist älter, als der Assistent braucht (Ollama 0.8.0).",
+      "ollamaNetwork": "Der Modellserver ist noch nicht im Netzwerk des Assistenten."
+    },
+    "outdated": {
+      "body": "Der Modellserver wurde vor dem Assistenten angelegt. Aktualisiere ihn einmal von Hand auf dem Server, im Ordner von Loreforge, nachdem du die neue Version geholt hast. Das behält seine Modelle und rührt Quellenbücher selbst nicht an:",
+      "gpu": "Nutzt der Server die GPU-Datei, nimm stattdessen diese Form, die sie nennt:"
     }
+  },
+  "assistant": {
+    "handSet": "Der Host hat OLLAMA_URL gesetzt, der Assistent nutzt also diesen Server, und der Modulmanager installiert keinen.",
+    "unreachable": "Der Modulmanager läuft auf diesem Server nicht oder ist älter als diese Version, daher lässt sich der Modellserver des Assistenten hier nicht installieren oder entfernen. Starte oder baue den Manager auf dem Server neu mit:",
+    "install": "Den Modellserver installieren",
+    "sharedWith": "Der Modellserver wird mit {{modules}} geteilt. Er bleibt installiert, solange sie ihn nutzen.",
+    "adopted": "Ein Modellserver, der auf diesem Server schon läuft, wird so übernommen, wie er ist, mit seinen Modellen.",
+    "gpuMissing": "Der Modellserver läuft ohne die GPU, Antworten im Chat werden also langsam. Leg ihn mit dem Befehl unten neu an, in der Form, die die GPU-Datei nennt.",
+    "cpuWarning": "Ohne NVIDIA-GPU ist das 14B-Modell für den Chat viel zu langsam. Setze mit ASSISTANT_MODEL ein kleineres Modell und lade es vorher von Hand herunter.",
+    "check": {
+      "title": "Den Modellserver des Assistenten installieren?",
+      "intro": "Das startet den Modellserver, den Quellenbücher mitnutzen können, und lädt das Sprachmodell des Assistenten herunter, sofern es nicht schon da ist. Danach ist der Assistent eingeschaltet."
+    },
+    "uninstall": {
+      "title": "Den Modellserver des Assistenten deinstallieren?",
+      "body": "Das entfernt den Teil des Assistenten am Modellserver. Der Assistent ist danach aus, außer das Cloud-Modell ist an. Deine heruntergeladenen Modelle bleiben, wenn du nichts anderes wählst.",
+      "modelShared": "Quellenbücher nutzen den Modellserver noch, daher bleiben der Server und seine Modelle.",
+      "deleteModels": "Auch die heruntergeladenen Modelle löschen. Die nächste Installation lädt sie neu herunter."
+    },
+    "progress": {
+      "install": "Der Modellserver des Assistenten wird installiert. Du kannst diese Seite verlassen, die Installation läuft weiter.",
+      "uninstall": "Der Modellserver des Assistenten wird deinstalliert."
+    },
+    "installFailed": "Die letzte Installation ist fehlgeschlagen.",
+    "uninstallFailed": "Die letzte Deinstallation ist fehlgeschlagen."
   },
   "off": {
     "title": "Sourcebooks ist ausgeschaltet",

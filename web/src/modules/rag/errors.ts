@@ -27,6 +27,22 @@ export function useRagErrorMessage(): (error: unknown) => string {
   }
 }
 
+/** The command that starts the module manager (docker-compose.yml, profile `modules`). */
+export const START_MANAGER = 'docker compose --profile modules up -d --build'
+
+/** Why starting an install or uninstall failed. */
+export function useInstallErrorMessage(): (error: unknown) => string {
+  const { t } = useTranslation('rag')
+  const generic = useRagErrorMessage()
+  return (error) => {
+    if (error instanceof ApiRequestError) {
+      if (error.status === 409 && error.code === 'busy') return t('install.busy')
+      if (error.status === 503) return t('install.managerUnavailable')
+    }
+    return generic(error)
+  }
+}
+
 /** Why a book upload (its check or the upload itself) was refused, by the server's answer. */
 export function useUploadErrorMessage(): (error: unknown) => string {
   const { t } = useTranslation('rag')

@@ -23,6 +23,8 @@ type Scoped = Pick<ViewerScope, 'key' | 'headers'>
 export const assistantKeys = {
   all: (scope: Pick<ViewerScope, 'key'>) => ['v', scope.key, 'assistant'] as const,
   status: (scope: Pick<ViewerScope, 'key'>) => [...assistantKeys.all(scope), 'status'] as const,
+  /** The Assistant module on Admin → Modules (DM only, ADR-155). */
+  module: (scope: Pick<ViewerScope, 'key'>) => [...assistantKeys.all(scope), 'module'] as const,
   conversations: (scope: Pick<ViewerScope, 'key'>) => [...assistantKeys.all(scope), 'conversations'] as const,
   conversation: (scope: Pick<ViewerScope, 'key'>, id: string) =>
     [...assistantKeys.all(scope), 'conversation', id] as const,

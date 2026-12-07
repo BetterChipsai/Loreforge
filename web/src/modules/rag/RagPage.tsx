@@ -91,7 +91,8 @@ export default function RagPage({ entity, q }: { entity?: string | undefined; q?
 /**
  * The tabs. While the Assistant is available to the DM it answers rules questions in its own chat
  * (ADR-154), so the Ask tab goes and a line points there; the tab stays until the status is known
- * and whenever the Assistant isn't set up or can't be asked.
+ * and whenever the Assistant isn't set up, can't be asked, or (the cloud model, ADR-155) is kept from
+ * the books: `rulebooksWithheld`.
  */
 function Workbench({
   status,
@@ -118,7 +119,8 @@ function Workbench({
   const [askShown, setAskShown] = useState(false)
   // Nothing is drawn until the answer is in, so the Ask tab never shows and then goes.
   if (assistant.isPending) return null
-  const askHidden = assistant.data?.available === true && !askShown
+  // With the cloud model on and rulebook text withheld, the Assistant can't read the books: the tab stays.
+  const askHidden = assistant.data?.available === true && !assistant.data.rulebooksWithheld && !askShown
   if (!askHidden && !askShown) setAskShown(true)
   const tabs = askHidden ? HIDDEN_ASK_TABS : TABS
   const shown = tab === 'ask' && askHidden ? 'lookup' : tab
