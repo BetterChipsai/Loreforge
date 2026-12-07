@@ -3310,6 +3310,122 @@ export interface components {
             step?: null | components["schemas"]["StepView"];
             confirm?: null | components["schemas"]["ConfirmView"];
         };
+        /** @description A part several modules share, as Docker shows it: the language model server. */
+        ModuleComponentView: {
+            key: string;
+            /** @description Its container exists. */
+            present: boolean;
+            running: boolean;
+            /** @description The image it was created from. */
+            image?: string | null;
+            /** @description Its image is older than the Assistant accepts (0.8.0). */
+            outdated: boolean;
+            /** @description It was created with a GPU. */
+            gpu: boolean;
+            /** @description It is reachable by the alias `ollama` on the Assistant's network. */
+            onGateway: boolean;
+            /** @description The other installed modules that need it. */
+            usedBy: string[];
+        };
+        ModuleExistingView: {
+            containers: boolean;
+            image: boolean;
+            library: boolean;
+            models: boolean;
+        };
+        /** @enum {string} */
+        ModuleInstallAction: "install" | "uninstall";
+        /** @enum {string} */
+        ModuleInstallError: "buildFailed" | "pullFailed" | "modelsFailed" | "languageModelFailed" | "startFailed" | "removeFailed" | "insufficientDisk" | "dockerUnavailable" | "projectUnknown" | "ollamaOutdated" | "ollamaNetwork" | "other";
+        /** @description Why an install or uninstall failed, with the last lines Docker printed. */
+        ModuleInstallErrorView: {
+            code: components["schemas"]["ModuleInstallError"];
+            step: components["schemas"]["ModuleInstallStep"];
+            detail: string[];
+        };
+        /** @enum {string} */
+        ModuleInstallJobState: "running" | "succeeded" | "failed";
+        /** @description An install or uninstall, with its steps. */
+        ModuleInstallJobView: {
+            action: components["schemas"]["ModuleInstallAction"];
+            state: components["schemas"]["ModuleInstallJobState"];
+            steps: components["schemas"]["ModuleInstallStepView"][];
+            /** Format: date-time */
+            startedAt: string;
+            /** Format: date-time */
+            finishedAt?: string | null;
+            error?: null | components["schemas"]["ModuleInstallErrorView"];
+        };
+        /** @enum {string} */
+        ModuleInstallNote: "notNeeded" | "kept" | "shared" | "imageKept" | "hostFolderKept" | "imageUnverified" | "other";
+        /**
+         * @description The install as Docker shows it.
+         * @enum {string}
+         */
+        ModuleInstallState: "notInstalled" | "installing" | "uninstalling" | "starting" | "installed" | "failed";
+        /**
+         * @description The steps of an install (`check` … `start`) and of an uninstall (`stop` … `images`).
+         * @enum {string}
+         */
+        ModuleInstallStep: "check" | "build" | "pull" | "create" | "models" | "languageModel" | "start" | "stop" | "library" | "images" | "other";
+        /** @enum {string} */
+        ModuleInstallStepState: "pending" | "running" | "done" | "skipped" | "failed";
+        ModuleInstallStepView: {
+            name: components["schemas"]["ModuleInstallStep"];
+            state: components["schemas"]["ModuleInstallStepState"];
+            /**
+             * Format: int32
+             * @description How far a download or build is, where Docker says.
+             */
+            percent?: number | null;
+            note?: null | components["schemas"]["ModuleInstallNote"];
+        };
+        /** @description What the module manager shows of a module's install: Sourcebooks's or the Assistant's model server. */
+        ModuleInstallerView: {
+            /** @description Whether the manager answered. When it didn't, nothing below is known. */
+            reachable: boolean;
+            state?: null | components["schemas"]["ModuleInstallState"];
+            library?: null | components["schemas"]["ModuleStoredView"];
+            models?: null | components["schemas"]["ModuleStoredView"];
+            job?: null | components["schemas"]["ModuleInstallJobView"];
+            /**
+             * @description The shared parts the module needs, such as the language model server, and who else uses
+             *     them. Empty when the manager says nothing of them.
+             */
+            components?: components["schemas"]["ModuleComponentView"][];
+        };
+        /** @description What an install needs, checked before it starts. */
+        ModulePreflightView: {
+            dockerVersion?: string | null;
+            /** @description Whether the module's containers get the NVIDIA GPU. */
+            gpu: boolean;
+            /**
+             * Format: int64
+             * @description Free space where Docker keeps images and volumes, where it can be told.
+             */
+            freeBytes?: number | null;
+            /**
+             * Format: int64
+             * @description About how much the install downloads and builds.
+             */
+            neededBytes: number;
+            /** @description Whether that fits; also true when the free space can't be told. */
+            enoughSpace: boolean;
+            /** @description What the install would take over as it is instead of fetching again. */
+            existing: components["schemas"]["ModuleExistingView"];
+            /** @description The shared parts the module needs, and who else uses them. */
+            components?: components["schemas"]["ModuleComponentView"][];
+        };
+        /** @description Data the module keeps on the server. */
+        ModuleStoredView: {
+            /** @description Whether it is there. */
+            present: boolean;
+            /**
+             * @description Whether it is a folder on the host (`RAG_PDF_DIR`, `RAG_MODELS_DIR`), which an uninstall
+             *     never deletes.
+             */
+            hostFolder: boolean;
+        };
         OAuthConsentDecisionRequest: {
             /** @description The raw query string of the `/oauth/authorize` page, as in the preview. */
             query: string;
@@ -3596,23 +3712,6 @@ export interface components {
             score: number;
             stage: string;
         };
-        /** @description A part several modules share, as Docker shows it: the language model server. */
-        RagComponentView: {
-            key: string;
-            /** @description Its container exists. */
-            present: boolean;
-            running: boolean;
-            /** @description The image it was created from. */
-            image?: string | null;
-            /** @description Its image is older than the Assistant accepts (0.8.0). */
-            outdated: boolean;
-            /** @description It was created with a GPU. */
-            gpu: boolean;
-            /** @description It is reachable by the alias `ollama` on the Assistant's network. */
-            onGateway: boolean;
-            /** @description The other installed modules that need it. */
-            usedBy: string[];
-        };
         /** @description One entity of the library: a creature, spell, item, table, …. */
         RagEntitySummary: {
             id: string;
@@ -3642,12 +3741,6 @@ export interface components {
             text: string;
             citation: string;
         };
-        RagExistingView: {
-            containers: boolean;
-            image: boolean;
-            library: boolean;
-            models: boolean;
-        };
         RagIngestView: {
             /** @description The id of the job being processed, if any. */
             running?: string | null;
@@ -3656,67 +3749,6 @@ export interface components {
              * @description Jobs waiting.
              */
             queued: number;
-        };
-        /** @enum {string} */
-        RagInstallAction: "install" | "uninstall";
-        /** @enum {string} */
-        RagInstallError: "buildFailed" | "pullFailed" | "modelsFailed" | "languageModelFailed" | "startFailed" | "removeFailed" | "insufficientDisk" | "dockerUnavailable" | "projectUnknown" | "ollamaOutdated" | "ollamaNetwork" | "other";
-        /** @description Why an install or uninstall failed, with the last lines Docker printed. */
-        RagInstallErrorView: {
-            code: components["schemas"]["RagInstallError"];
-            step: components["schemas"]["RagInstallStep"];
-            detail: string[];
-        };
-        /** @enum {string} */
-        RagInstallJobState: "running" | "succeeded" | "failed";
-        /** @description An install or uninstall, with its steps. */
-        RagInstallJobView: {
-            action: components["schemas"]["RagInstallAction"];
-            state: components["schemas"]["RagInstallJobState"];
-            steps: components["schemas"]["RagInstallStepView"][];
-            /** Format: date-time */
-            startedAt: string;
-            /** Format: date-time */
-            finishedAt?: string | null;
-            error?: null | components["schemas"]["RagInstallErrorView"];
-        };
-        /** @enum {string} */
-        RagInstallNote: "notNeeded" | "kept" | "shared" | "imageKept" | "hostFolderKept" | "imageUnverified" | "other";
-        /**
-         * @description The install as Docker shows it.
-         * @enum {string}
-         */
-        RagInstallState: "notInstalled" | "installing" | "uninstalling" | "starting" | "installed" | "failed";
-        /**
-         * @description The steps of an install (`check` … `start`) and of an uninstall (`stop` … `images`).
-         * @enum {string}
-         */
-        RagInstallStep: "check" | "build" | "pull" | "create" | "models" | "languageModel" | "start" | "stop" | "library" | "images" | "other";
-        /** @enum {string} */
-        RagInstallStepState: "pending" | "running" | "done" | "skipped" | "failed";
-        RagInstallStepView: {
-            name: components["schemas"]["RagInstallStep"];
-            state: components["schemas"]["RagInstallStepState"];
-            /**
-             * Format: int32
-             * @description How far a download or build is, where Docker says.
-             */
-            percent?: number | null;
-            note?: null | components["schemas"]["RagInstallNote"];
-        };
-        /** @description What the module manager shows of the Sourcebooks install. */
-        RagInstallerView: {
-            /** @description Whether the manager answered. When it didn't, nothing below is known. */
-            reachable: boolean;
-            state?: null | components["schemas"]["RagInstallState"];
-            library?: null | components["schemas"]["RagStoredView"];
-            models?: null | components["schemas"]["RagStoredView"];
-            job?: null | components["schemas"]["RagInstallJobView"];
-            /**
-             * @description The shared parts the module needs, such as the language model server, and who else uses
-             *     them. Empty when the manager says nothing of them.
-             */
-            components?: components["schemas"]["RagComponentView"][];
         };
         /** @enum {string} */
         RagJobStatus: "queued" | "running" | "done" | "error" | "unknown";
@@ -3789,35 +3821,13 @@ export interface components {
              *     on; otherwise only once the module manager has installed it.
              */
             configured: boolean;
-            installer?: null | components["schemas"]["RagInstallerView"];
+            installer?: null | components["schemas"]["ModuleInstallerView"];
         };
         /**
          * Format: binary
          * @description The PDF's bytes.
          */
         RagPdf: string;
-        /** @description What an install needs, checked before it starts. */
-        RagPreflightView: {
-            dockerVersion?: string | null;
-            /** @description Whether the module's containers get the NVIDIA GPU. */
-            gpu: boolean;
-            /**
-             * Format: int64
-             * @description Free space where Docker keeps images and volumes, where it can be told.
-             */
-            freeBytes?: number | null;
-            /**
-             * Format: int64
-             * @description About how much the install downloads and builds.
-             */
-            neededBytes: number;
-            /** @description Whether that fits; also true when the free space can't be told. */
-            enoughSpace: boolean;
-            /** @description What the install would take over as it is instead of fetching again. */
-            existing: components["schemas"]["RagExistingView"];
-            /** @description The shared parts the module needs, and who else uses them. */
-            components?: components["schemas"]["RagComponentView"][];
-        };
         /** @enum {string} */
         RagProvenance: "digital" | "ocrDerived" | "unknown";
         /** @description A roll on a table, or a question back about which table. */
@@ -3951,16 +3961,6 @@ export interface components {
              *     service's own limit. 0 while the module isn't configured.
              */
             maxUploadMb: number;
-        };
-        /** @description Data the module keeps on the server. */
-        RagStoredView: {
-            /** @description Whether it is there. */
-            present: boolean;
-            /**
-             * @description Whether it is a folder on the host (`RAG_PDF_DIR`, `RAG_MODELS_DIR`), which an uninstall
-             *     never deletes.
-             */
-            hostFolder: boolean;
         };
         RagSuggestion: {
             id: string;
@@ -6074,7 +6074,7 @@ export interface operations {
                     [name: string]: unknown;
                 };
                 content: {
-                    "application/json": components["schemas"]["RagInstallerView"];
+                    "application/json": components["schemas"]["ModuleInstallerView"];
                 };
             };
             /** @description `X-View-As` was sent by someone who isn't a DM, or doesn't name an active player. */
@@ -6142,7 +6142,7 @@ export interface operations {
                     [name: string]: unknown;
                 };
                 content: {
-                    "application/json": components["schemas"]["RagPreflightView"];
+                    "application/json": components["schemas"]["ModulePreflightView"];
                 };
             };
             /** @description `X-View-As` was sent by someone who isn't a DM, or doesn't name an active player. */
@@ -6201,7 +6201,7 @@ export interface operations {
                     [name: string]: unknown;
                 };
                 content: {
-                    "application/json": components["schemas"]["RagInstallerView"];
+                    "application/json": components["schemas"]["ModuleInstallerView"];
                 };
             };
             /** @description `X-View-As` was sent by someone who isn't a DM, or doesn't name an active player. */
@@ -6264,7 +6264,7 @@ export interface operations {
                     [name: string]: unknown;
                 };
                 content: {
-                    "application/json": components["schemas"]["RagInstallerView"];
+                    "application/json": components["schemas"]["ModuleInstallerView"];
                 };
             };
             /** @description The request body is not valid JSON. Also: `X-View-As` was sent by someone who isn't a DM, or doesn't name an active player. */
@@ -6707,7 +6707,7 @@ export interface operations {
                     [name: string]: unknown;
                 };
                 content: {
-                    "application/json": components["schemas"]["RagPreflightView"];
+                    "application/json": components["schemas"]["ModulePreflightView"];
                 };
             };
             /** @description `X-View-As` was sent by someone who isn't a DM, or doesn't name an active player. */
