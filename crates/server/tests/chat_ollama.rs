@@ -696,3 +696,22 @@ async fn a_request_bigger_than_the_context_is_never_sent() {
     assert_eq!(error, None);
     assert_eq!(server.requests().len(), 1);
 }
+
+#[tokio::test]
+async fn ollama_fails_closed_on_an_oversize_request() {
+    let server = Server::start(Reply::Stream(vec![line(&done())])).await;
+    // The provider is set up for num_ctx 4096: a request beyond the prompt budget plus the
+    // answer's share would have its START (the safety rules) cut by Ollama, so none is sent.
+    let limit = loreforge_server::chat::prompt_chars(4096) + 4096;
+    let mut big = request();
+    big.system = "x".repeat(limit + 1);
+    assert_eq!(run(&server.provider(), big).await.1, Some(ModelError::Protocol));
+    assert!(
+        server.requests().is_empty(),
+        "an oversize request reached the model server"
+    );
+    let mut fits = request();
+    fits.system = "x".repeat(limit - 100);
+    assert_eq!(run(&server.provider(), fits).await.1, None);
+    assert_eq!(server.requests().len(), 1);
+}
