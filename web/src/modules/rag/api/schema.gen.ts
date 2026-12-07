@@ -3910,6 +3910,11 @@ export interface components {
             tool: string;
             label?: string | null;
             link?: null | components["schemas"]["StepLink"];
+            /**
+             * @description A Sourcebooks result, for the DM in their own view only (ADR-154). Opaque here: its shape
+             *     is the Sourcebooks module's. The field exists only in a build with the module.
+             */
+            card?: Record<string, never> | null;
         };
         /** @description An element of the page that not every player can see yet (the DM's "Still hidden" list). */
         StillHiddenView: {

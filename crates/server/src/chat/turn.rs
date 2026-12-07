@@ -20,13 +20,15 @@ use std::time::Duration;
 
 use futures_util::{FutureExt, StreamExt};
 use loreforge_domain::accounts::Role;
+#[cfg(feature = "rag")]
+use loreforge_domain::agents::AgentScope;
 use loreforge_domain::audience_change::{AudienceChange, audience_card_text};
 use loreforge_domain::chat::{
     AUDIENCE_UNCHANGED_TEXT, ChatCapability, ChatEvent, ChatGrant, ConfirmRecord, ConfirmState,
     HistoryMessage, HistoryRole, MessageStatus, StepRecord, StepTarget, TOO_MANY_CARDS_TEXT, WAITING_TEXT,
     WriteGrant, authorize_chat_writes, card_text, clean_label, confirm_note, excerpts, history_window,
-    order_history, project_confirm, project_message, project_step, refusal_description, system_prompt,
-    touched_words, truncate_tool_text,
+    order_history, project_confirm, project_message, project_step, refusal_description, touched_words,
+    truncate_tool_text,
 };
 use loreforge_domain::viewer::Viewer;
 use serde_json::{Map, Value};
@@ -38,9 +40,9 @@ use uuid::Uuid;
 use super::card::{restore_facts, target_of};
 use super::provider::{ModelEvent, ModelMessage, ModelRequest, ModelTool, ModelToolCall};
 use super::queue::InFlightGuard;
-use super::tools::{SET_AUDIENCE, chat_description, chat_schema, model_actor, offered, publish_actor};
+use super::tools::{SET_AUDIENCE, chat_description, chat_schema, model_actor, offered_now, publish_actor};
 use super::{MAX_PENDING_PER_TURN, prompt_chars};
-use crate::agent::{self, AgentActor, SubjectKind, ToolDef, ToolError};
+use crate::agent::{self, AgentActor, CallContext, SubjectKind, ToolDef, ToolError};
 use crate::app::AppState;
 use crate::auth::AuthSession;
 use crate::clock::now_ms;
@@ -49,6 +51,14 @@ use crate::repo::chat as repo;
 use crate::repo::{sessions, users};
 use crate::services::accounts::{begin_account_write, begin_dm_write};
 
+/// The result of a call after rulebook text was read in this turn: nothing that is not a read runs.
+#[cfg(feature = "rag")]
+const SOURCEBOOKS_TAINTED_TEXT: &str = "Not allowed after reading rulebook text in this turn. Tell the DM what you would change and ask them to say so in their next message.";
+#[cfg(feature = "rag")]
+const SOURCEBOOKS_NO_TIME_TEXT: &str = "Not enough time is left in this turn to ask Sourcebooks. Answer with what you have, and tell the DM they can ask again.";
+#[cfg(feature = "rag")]
+const SOURCEBOOKS_TOO_SLOW_TEXT: &str =
+    "Sourcebooks took too long and may still be busy. Tell the DM to try again in a minute.";
 /// The result a call gets when the model has used up its tool calls.
 const TOOL_LIMIT_TEXT: &str = "Tool limit reached. Answer with what you already have.";
 const INVALID_ARGUMENTS_TEXT: &str = "Invalid arguments.";
@@ -185,6 +195,13 @@ struct Turn {
     writes: Option<WriteGrant>,
     /// The calls that became cards in this turn, to answer a repeat with the same text.
     proposed: Vec<(String, Map<String, Value>)>,
+    /// A Sourcebooks tool returned text in this turn: nothing but reads runs for the rest of it
+    /// (ADR-154), because the model has read text the DM did not write.
+    #[cfg(feature = "rag")]
+    sourcebooks_read: bool,
+    /// An `ask_sourcebooks` was started in this turn (its session is forgotten if the turn is revoked).
+    #[cfg(feature = "rag")]
+    asked_sourcebooks: bool,
 }
 
 /// Runs one turn to its end. Always releases the person's slot and the model slot, and ends the
@@ -219,6 +236,10 @@ pub async fn run_turn(input: TurnInput) {
         answer: String::new(),
         writes,
         proposed: Vec::new(),
+        #[cfg(feature = "rag")]
+        sourcebooks_read: false,
+        #[cfg(feature = "rag")]
+        asked_sourcebooks: false,
     };
     let outcome = turn.run().await;
     let terminal = turn.finish(outcome).await;
@@ -260,7 +281,8 @@ impl Turn {
             self.viewer.role,
             self.session.token_hash,
         );
-        let offered: Vec<&'static ToolDef> = offered(capability, self.viewer.user_id, self.viewer.role);
+        let offered: Vec<&'static ToolDef> =
+            offered_now(&self.state, capability, self.viewer.user_id, self.viewer.role).await;
         let tools: Vec<ModelTool> = offered
             .iter()
             .map(|tool| match capability {
@@ -278,7 +300,17 @@ impl Turn {
                 },
             })
             .collect();
-        let system = system_prompt(capability);
+        let system: std::borrow::Cow<'static, str> = {
+            #[cfg(feature = "rag")]
+            {
+                let sourcebooks = offered.iter().any(|tool| agent::is_module_tool(tool.name));
+                loreforge_domain::chat::system_prompt_with(capability, sourcebooks)
+            }
+            #[cfg(not(feature = "rag"))]
+            {
+                std::borrow::Cow::Borrowed(loreforge_domain::chat::system_prompt(capability))
+            }
+        };
 
         // What the prompt may hold, in characters (the context is counted in tokens): a share of the
         // context, with room left for the answer, less the system prompt and tool schemas that go
@@ -300,7 +332,7 @@ impl Turn {
         for _round in 0..limits.max_tool_calls + 2 {
             self.still_allowed().await?;
             let request = ModelRequest {
-                system: system.to_owned(),
+                system: system.to_string(),
                 messages: messages.clone(),
                 tools: if calls_used >= limits.max_tool_calls {
                     Vec::new()
@@ -543,6 +575,8 @@ impl Turn {
         let mut label = None;
         let mut target = None;
         let mut card = false;
+        #[cfg(feature = "rag")]
+        let mut stored_card: Option<(String, Value)> = None;
         let content = match &call.arguments {
             // Only what the model was offered runs: a name outside the list (a DM-only read tool,
             // a write tool) reads like any unknown tool, whatever the actor could call otherwise.
@@ -552,7 +586,9 @@ impl Turn {
                 // A model never steers a call into another view.
                 arguments.remove("viewAs");
                 // Never run: `set_audience` always asks the DM first, narrowing included.
-                let result = if self.writes.is_some() && call.name == SET_AUDIENCE {
+                let result = if let Some(text) = self.taint_text(known.copied()) {
+                    Ok(Done::Text(text))
+                } else if self.writes.is_some() && call.name == SET_AUDIENCE {
                     guarded(
                         &self.cancel,
                         deadline,
@@ -560,23 +596,29 @@ impl Turn {
                     )
                     .await?
                 } else {
-                    guarded(
-                        &self.cancel,
-                        deadline,
-                        agent::call_tool(&self.state, actor, &call.name, Some(arguments.clone())),
-                    )
-                    .await?
-                    .map(Done::Output)
-                    .or_else(|err| {
-                        if self.writes.is_some() && err.is_publish_refusal() {
-                            Ok(Done::Refused(arguments))
-                        } else {
-                            Err(err)
-                        }
-                    })
+                    self.call_one(actor, &call.name, &arguments, deadline)
+                        .await?
+                        .or_else(|err| {
+                            if self.writes.is_some() && err.is_publish_refusal() {
+                                Ok(Done::Refused(arguments))
+                            } else {
+                                Err(err)
+                            }
+                        })
                 };
                 match result {
                     Ok(Done::Output(output)) => {
+                        // Rulebook text now lies in the model's context: no write runs after it.
+                        #[cfg(feature = "rag")]
+                        if agent::is_module_tool(&call.name) {
+                            self.sourcebooks_read = true;
+                            if self.writes.is_some()
+                                && let Some(value) = output.card()
+                                && let Some(json) = repo::card_json(value)
+                            {
+                                stored_card = Some((json, value.clone()));
+                            }
+                        }
                         if let Some(subject) = output.subject() {
                             label = clean_label(subject.label());
                             target = Some((
@@ -617,20 +659,88 @@ impl Turn {
             // The card is the line for this call.
             return Ok(content);
         }
+        #[cfg(feature = "rag")]
+        let (card_text, card_value) = match stored_card {
+            Some((json, value)) => (Some(json), Some(value)),
+            None => (None, None),
+        };
+        #[cfg(not(feature = "rag"))]
+        let card_text: Option<String> = None;
         let record = StepRecord {
             tool: known.map_or(UNKNOWN_TOOL, |tool| tool.name).to_owned(),
             label,
             target,
+            #[cfg(feature = "rag")]
+            card: card_value,
         };
-        let projected = project_step(&self.grant, &record, |_, _| true);
+        let projected = project_step(&self.grant, &record, |_, _| true, self.writes.as_ref());
         self.steps.push(repo::NewStep {
             tool: record.tool,
             label: record.label,
             target: record.target,
+            card: card_text,
         });
         let event = ChatEvent::step(&self.grant, projected);
         self.emitter.send(Some(event)).await;
         Ok(content)
+    }
+
+    /// The fixed text a call gets instead of running, when rulebook text was read earlier in this
+    /// turn and the tool is not a read (ADR-154).
+    #[cfg(feature = "rag")]
+    fn taint_text(&self, tool: Option<&ToolDef>) -> Option<&'static str> {
+        (self.sourcebooks_read && tool.is_some_and(|tool| tool.scope != AgentScope::Read))
+            .then_some(SOURCEBOOKS_TAINTED_TEXT)
+    }
+
+    #[cfg(not(feature = "rag"))]
+    #[allow(clippy::unused_self)]
+    fn taint_text(&self, _tool: Option<&ToolDef>) -> Option<&'static str> {
+        None
+    }
+
+    /// Runs one tool through the tool layer. `ask_sourcebooks` gets its own deadline, which leaves
+    /// room for the final answer (ADR-154).
+    async fn call_one(
+        &mut self,
+        actor: &AgentActor,
+        name: &str,
+        arguments: &Map<String, Value>,
+        deadline: Instant,
+    ) -> Result<Result<Done, ToolError>, Stop> {
+        let ctx = CallContext {
+            conversation: Some(self.conversation),
+        };
+        #[cfg(feature = "rag")]
+        if name == "ask_sourcebooks" {
+            self.asked_sourcebooks = true;
+            let limits = self.state.chat.limits();
+            let left = deadline.saturating_duration_since(Instant::now());
+            if left < limits.sourcebooks_answer_reserve + limits.sourcebooks_min_wait {
+                return Ok(Ok(Done::Text(SOURCEBOOKS_NO_TIME_TEXT)));
+            }
+            let ask_deadline = deadline - limits.sourcebooks_answer_reserve;
+            let call = agent::call_tool_in(&self.state, actor, &ctx, name, Some(arguments.clone()));
+            return Ok(
+                match guarded(
+                    &self.cancel,
+                    deadline,
+                    tokio::time::timeout_at(ask_deadline, call),
+                )
+                .await?
+                {
+                    Ok(result) => result.map(Done::Output),
+                    Err(_elapsed) => Ok(Done::Text(SOURCEBOOKS_TOO_SLOW_TEXT)),
+                },
+            );
+        }
+        Ok(guarded(
+            &self.cancel,
+            deadline,
+            agent::call_tool_in(&self.state, actor, &ctx, name, Some(arguments.clone())),
+        )
+        .await?
+        .map(Done::Output))
     }
 
     /// Describes a `set_audience` call without making it: a dry run that is rolled back. `Done::Text`
@@ -761,6 +871,11 @@ impl Turn {
     async fn finish(&mut self, outcome: Result<(), Stop>) -> Option<ChatEvent> {
         // Whoever lost their access gets nothing more: no rows, no last event.
         if outcome == Err(Stop::Revoked) || self.still_allowed().await == Err(Stop::Revoked) {
+            // A demotion races the forget of a conversation's Sourcebooks session: do it again here.
+            #[cfg(feature = "rag")]
+            if self.asked_sourcebooks {
+                agent::forget_conversation(&self.state, self.session.user_id, self.conversation);
+            }
             self.emitter.hang_up();
             return None;
         }

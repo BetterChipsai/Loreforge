@@ -368,3 +368,17 @@ pub async fn stored_rows(
         .await
         .unwrap()
 }
+
+#[cfg(feature = "rag")]
+impl ChatWorld {
+    /// The same, with Sourcebooks configured against a fake service (ADR-154).
+    pub async fn with_rag(model: ScriptedModel) -> (Self, Arc<super::rag_fake::Fake>) {
+        let (fake, env) = super::rag_fake::fake_env().await;
+        let pairs: Vec<(&str, &str)> = env.iter().map(|(k, v)| (*k, v.as_str())).collect();
+        let world = World::with_env(&pairs).await;
+        let model = Arc::new(model);
+        world.app.state.chat.use_provider(model.clone());
+        fake.clear();
+        (Self { world, model }, fake)
+    }
+}

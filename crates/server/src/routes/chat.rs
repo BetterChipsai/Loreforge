@@ -133,8 +133,13 @@ pub async fn create_conversation(
         repo::insert_conversation(&mut tx, Uuid::now_v7(), current.session.user_id, bound, now_ms()).await?;
     tx.commit().await?;
     // A conversation that made room is deleted like any other: its running answer stops.
-    for gone in dropped {
-        state.chat.in_flight().cancel(current.session.user_id, gone);
+    for gone in &dropped {
+        state.chat.in_flight().cancel(current.session.user_id, *gone);
+    }
+    // Their Sourcebooks sessions go too (best effort, ADR-154): only the DM's own view has any.
+    #[cfg(feature = "rag")]
+    if bound.is_none() && current.session.role == loreforge_domain::accounts::Role::Dm {
+        agent::forget_conversations(&state, current.session.user_id, &dropped);
     }
     Ok(Reply::created(project_conversation(&grant, &row.record())))
 }
@@ -226,6 +231,10 @@ pub async fn delete_conversation(
     }
     tx.commit().await?;
     state.chat.in_flight().cancel(owner, id);
+    #[cfg(feature = "rag")]
+    if bound_view(&current).is_none() && current.session.role == loreforge_domain::accounts::Role::Dm {
+        agent::forget_conversation(&state, owner, id);
+    }
     Ok(NoContent::new())
 }
 
@@ -600,6 +609,7 @@ async fn run_confirmed(
                 tool: tool.to_owned(),
                 label,
                 target,
+                card: None,
             };
             (Ok(()), Some(step))
         }

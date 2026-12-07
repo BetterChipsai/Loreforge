@@ -256,6 +256,8 @@ pub async fn demote_user(
 ) -> Result<Reply<UserAdminView>, ApiError> {
     let mut tx = begin_dm_write(&state, &auth).await?;
     let user = find_user(&mut tx, id).await?;
+    #[cfg(feature = "rag")]
+    let mut gone_chats: Vec<Uuid> = Vec::new();
     if user.role == Role::Dm {
         let now = now_ms();
         guard_last_dm(&mut tx, &user).await?;
@@ -265,6 +267,10 @@ pub async fn demote_user(
         // A token minted as a DM must not outlive the DM rights.
         api_tokens::delete_for_user(&mut tx, id).await?;
         // Their chats may hold DM-only text, and what the assistant said as other players (ADR-149).
+        #[cfg(feature = "rag")]
+        {
+            gone_chats = chat::own_view_conversation_ids(&mut tx, id).await?;
+        }
         chat::delete_for_user(&mut tx, id).await?;
         revoke_issued_links(&mut tx, id, now).await?;
         // Anything left from an earlier time as a player goes now; the job builds their rows anew.
@@ -277,6 +283,9 @@ pub async fn demote_user(
     tx.commit().await?;
     // A turn of theirs still running read as a DM: it ends without another word (ADR-149).
     state.chat.in_flight().cancel_owner(id);
+    // Their Sourcebooks sessions go with their chats (best effort, ADR-154).
+    #[cfg(feature = "rag")]
+    crate::agent::forget_conversations(&state, id, &gone_chats);
     state.derive.wake();
     admin_reply(&auth, &user)
 }

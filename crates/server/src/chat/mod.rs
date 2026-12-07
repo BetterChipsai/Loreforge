@@ -44,6 +44,10 @@ pub struct ChatLimits {
     pub num_ctx: u32,
     /// How long a confirmation card waits for the DM's click (ADR-150).
     pub confirm_ttl: Duration,
+    /// What a turn keeps for its final answer when it asks Sourcebooks (ADR-154).
+    pub sourcebooks_answer_reserve: Duration,
+    /// A Sourcebooks question is not started with less than the reserve plus this left.
+    pub sourcebooks_min_wait: Duration,
 }
 
 /// The share of the context the prompt may take, in percent; the rest is for the answer.
@@ -71,6 +75,8 @@ impl Default for ChatLimits {
             queue_wait: Duration::from_secs(300),
             num_ctx: crate::config::DEFAULT_ASSISTANT_NUM_CTX,
             confirm_ttl: Duration::from_secs(15 * 60),
+            sourcebooks_answer_reserve: Duration::from_secs(60),
+            sourcebooks_min_wait: Duration::from_secs(20),
         }
     }
 }

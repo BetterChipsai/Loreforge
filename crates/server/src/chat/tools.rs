@@ -15,6 +15,7 @@ use serde_json::Value;
 use uuid::Uuid;
 
 use crate::agent::{self, AgentActor, Channel, ToolDef};
+use crate::app::AppState;
 
 /// The tool whose every call becomes a confirmation card.
 pub const SET_AUDIENCE: &str = "set_audience";
@@ -70,6 +71,24 @@ pub fn offered(capability: ChatCapability, user_id: Uuid, role: Role) -> Vec<&'s
     }
 }
 
+/// The tools offered now: [`offered`] plus, in the DM's own view while Sourcebooks is usable, its
+/// three read tools (ADR-154). Read-only chats (players, a DM viewing as one) never get them.
+#[cfg_attr(not(feature = "rag"), allow(unused_variables))]
+pub async fn offered_now(
+    state: &AppState,
+    capability: ChatCapability,
+    user_id: Uuid,
+    role: Role,
+) -> Vec<&'static ToolDef> {
+    #[cfg_attr(not(feature = "rag"), allow(unused_mut))]
+    let mut tools = offered(capability, user_id, role);
+    #[cfg(feature = "rag")]
+    if capability == ChatCapability::Writes {
+        tools.extend(agent::tools_offered_module(state, &publish_actor(user_id, [0; 32])).await);
+    }
+    tools
+}
+
 /// What the model is told a tool does: short, because 28 full descriptions would crowd the small
 /// context of a local model. The MCP descriptions are unchanged; this is chat only. A tool with no
 /// entry keeps its full description.
@@ -105,6 +124,9 @@ pub fn chat_description(tool: &ToolDef) -> &'static str {
         "update_area" => "Changes a map area.",
         "list_still_hidden" => "Lists what players still cannot see on a page or map.",
         "set_audience" => "Changes who can see something. The DM must confirm it on a card.",
+        "lookup_rules" => "Looks up a rules entry by name.",
+        "get_rules_entity" => "Reads a rules entry by id.",
+        "ask_sourcebooks" => "Asks the rulebook model; slow, use when lookup_rules is not enough.",
         _ => tool.description,
     }
 }
@@ -166,6 +188,7 @@ fn guidance(tool: &str) -> &'static [(&'static str, &'static str)] {
             ("pinIds", "Pins of one map."),
             ("areaIds", "Areas of one map."),
         ],
+        "lookup_rules" => &[("q", "Name, or name and field."), ("pick", "Candidate number.")],
         "update_page" => &[
             ("version", "The page version you read."),
             (
@@ -236,6 +259,13 @@ pub fn tool_chars(tools: &[&'static ToolDef]) -> usize {
 pub fn dm_prompt_chars() -> usize {
     let tools = offered(ChatCapability::Writes, Uuid::nil(), Role::Dm);
     loreforge_domain::chat::DM_SYSTEM_PROMPT.chars().count() + tool_chars(&tools)
+}
+
+/// The characters Sourcebooks adds to every round: its prompt paragraph and its three tools.
+#[cfg(feature = "rag")]
+pub fn sourcebooks_prompt_chars() -> usize {
+    let tools: Vec<&'static ToolDef> = agent::module_tool_defs().iter().collect();
+    loreforge_domain::chat::SOURCEBOOKS_PROMPT.chars().count() + tool_chars(&tools)
 }
 
 #[cfg(test)]
@@ -392,5 +422,42 @@ mod tests {
              history and tool results need {} more. Shorten the tools or raise MIN_ASSISTANT_NUM_CTX.",
             crate::chat::MIN_ROOM_CHARS
         );
+    }
+
+    #[cfg(feature = "rag")]
+    #[test]
+    fn the_smallest_context_holds_the_dm_prompt_and_sourcebooks() {
+        let min = crate::config::MIN_ASSISTANT_NUM_CTX as usize;
+        let fixed = dm_prompt_chars();
+        let extra = sourcebooks_prompt_chars();
+        let allowed = crate::chat::prompt_chars(min);
+        assert!(extra <= 1200, "Sourcebooks adds {extra} characters, at most 1200");
+        assert!(
+            fixed + extra + crate::chat::MIN_ROOM_CHARS <= allowed,
+            "the DM prompt takes {fixed} and Sourcebooks {extra} of the {allowed} characters a context of \
+             {min} tokens allows; history and tool results need {} more.",
+            crate::chat::MIN_ROOM_CHARS
+        );
+    }
+
+    #[cfg(feature = "rag")]
+    #[test]
+    fn the_tool_list_with_sourcebooks_fits_the_context() {
+        let tools = offered(ChatCapability::Writes, Uuid::nil(), Role::Dm);
+        let chars = tool_chars(&tools) + {
+            let module: Vec<&'static ToolDef> = agent::module_tool_defs().iter().collect();
+            tool_chars(&module)
+        };
+        let budget = crate::config::DEFAULT_ASSISTANT_NUM_CTX as usize * 3 * 30 / 100;
+        assert!(chars <= budget, "{chars} characters of tools, at most {budget}");
+    }
+
+    #[cfg(feature = "rag")]
+    #[test]
+    fn module_tools_have_chat_descriptions_and_no_view_as() {
+        for tool in agent::module_tool_defs() {
+            assert_ne!(chat_description(tool), tool.description, "{}", tool.name);
+            assert!(!chat_schema(tool).to_string().contains("viewAs"));
+        }
     }
 }
