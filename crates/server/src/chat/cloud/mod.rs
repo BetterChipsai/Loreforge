@@ -11,7 +11,7 @@ pub mod sse;
 use std::fmt;
 
 pub use claude::{CheckResult, ClaudeProvider, Timeouts};
-pub use file::{read, remove, write};
+pub use file::{read, remove, remove_stale_partial, write};
 
 pub use super::spend::{CloudError, CloudSpend};
 

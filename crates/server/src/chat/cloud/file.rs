@@ -2,7 +2,9 @@
 //!
 //! Written like the Sourcebooks token: a `*.partial` file made with `create_new`, synced, then
 //! renamed over the real one, so a crash leaves either the old file or the new, never half of
-//! one, and a leftover partial (which holds a key too) is removed by the next read or write. The
+//! one. A leftover partial (which holds a key too) is removed at startup, before anything is served,
+//! and by the next write or remove (both run under the DM write lock); a read never touches it, since
+//! it may be a write's partial in flight. The
 //! file is in no backup and no export: those carry the database and the assets only. A copy of the
 //! whole data directory does carry it.
 //!
@@ -39,6 +41,12 @@ fn path_in(data_dir: &Path) -> PathBuf {
     data_dir.join(FILE)
 }
 
+/// Removes a partial file left by a crash. Call it only before the server serves, or under the
+/// write lock: a read never does, since the partial may belong to a write in flight.
+pub fn remove_stale_partial(data_dir: &Path) {
+    remove_partial(data_dir);
+}
+
 fn remove_partial(data_dir: &Path) {
     // A partial left by a crash holds a key: it goes. Nothing to say if there is none.
     if let Err(err) = fs::remove_file(data_dir.join(PARTIAL))
@@ -48,9 +56,8 @@ fn remove_partial(data_dir: &Path) {
     }
 }
 
-/// The file's content, or `None` when there is none. Removes a leftover partial file first.
+/// The file's content, or `None` when there is none. Leaves any partial file alone.
 pub fn read(data_dir: &Path) -> Result<Option<CloudFile>, FileError> {
-    remove_partial(data_dir);
     let path = path_in(data_dir);
     let meta = match fs::metadata(&path) {
         Ok(meta) => meta,
@@ -187,14 +194,25 @@ mod tests {
     }
 
     #[test]
-    fn a_leftover_partial_file_is_removed_by_read_and_write() {
+    fn a_read_leaves_a_partial_file_alone() {
         let dir = tempfile::tempdir().unwrap();
-        for action in 0..2 {
+        fs::write(dir.path().join(PARTIAL), "sk-ant-in-flight").unwrap();
+        assert_eq!(read(dir.path()), Ok(None));
+        assert_eq!(
+            fs::read_to_string(dir.path().join(PARTIAL)).unwrap(),
+            "sk-ant-in-flight"
+        );
+    }
+
+    #[test]
+    fn a_leftover_partial_file_is_removed_at_startup_and_by_write_and_remove() {
+        let dir = tempfile::tempdir().unwrap();
+        for action in 0..3 {
             fs::write(dir.path().join(PARTIAL), "sk-ant-leftover").unwrap();
-            if action == 0 {
-                assert_eq!(read(dir.path()), Ok(None));
-            } else {
-                write(dir.path(), &file()).unwrap();
+            match action {
+                0 => remove_stale_partial(dir.path()),
+                1 => write(dir.path(), &file()).unwrap(),
+                _ => remove(dir.path()).unwrap(),
             }
             assert!(!dir.path().join(PARTIAL).exists());
         }
