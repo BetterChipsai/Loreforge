@@ -25,6 +25,14 @@ def _schema(dim: int) -> pa.Schema:
     ])
 
 
+def id_filter(ids: list[str]) -> str:
+    """The filter that matches exactly the rows with these ids. An id is data: its apostrophes
+    are doubled, so none of them can end the quoted value early or add a condition. Every
+    filter built from ids comes from here."""
+    quoted = ",".join("'" + i.replace("'", "''") + "'" for i in ids)
+    return f"entity_id IN ({quoted})"
+
+
 class VectorStore:
     """`fresh_reads=True` (the API server's long-lived store) makes every read check for a newer
     table version, so a store opened before an ingest sees its rows, and never reads a version
@@ -50,17 +58,16 @@ class VectorStore:
     def delete_entities(self, entity_ids: list[str]) -> None:
         if not entity_ids:
             return
-        ids = ",".join(f"'{i}'" for i in entity_ids)
+        where = id_filter(entity_ids)
         for name, tbl in self.tables.items():
             if name == "passage":            # passages keyed by their own ids; cleared separately
                 continue
-            tbl.delete(f"entity_id IN ({ids})")
+            tbl.delete(where)
 
     def delete_passages(self, passage_ids: list[str]) -> None:
         if not passage_ids:
             return
-        ids = ",".join(f"'{i}'" for i in passage_ids)
-        self.tables["passage"].delete(f"entity_id IN ({ids})")
+        self.tables["passage"].delete(id_filter(passage_ids))
 
     def add(self, table: str, rows: list[tuple[str, str, np.ndarray]]) -> None:
         """rows = [(entity_id, text, vector), ...]"""
@@ -93,10 +100,10 @@ class VectorStore:
         out: dict[str, np.ndarray] = {}
         for k in range(0, len(ids), 500):                # bounded IN-lists
             part = ids[k:k + 500]
-            quoted = ",".join("'" + i.replace("'", "''") + "'" for i in part)
+            where = id_filter(part)
             limit = 4 * len(part)
-            res = self._read(table, lambda tbl, q=quoted, n=limit: (
-                tbl.search().where(f"entity_id IN ({q})")
+            res = self._read(table, lambda tbl, w=where, n=limit: (
+                tbl.search().where(w)
                 .select(["entity_id", "vector"]).limit(n).to_arrow()))
             if res.num_rows:
                 vecs = res.column("vector").combine_chunks().flatten().to_numpy()

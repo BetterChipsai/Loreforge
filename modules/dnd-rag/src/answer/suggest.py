@@ -816,7 +816,9 @@ def _request_terms(text: str) -> list[tuple[str, str]]:
     for w in re.findall(r"[a-z][a-z'’-]{2,}", (text or "").lower()):
         if w in _FILLER_WORDS or w in _KIND_WORDS:
             continue
-        for stem in _words(w) - _FIT_WORDS:
+        # sorted: a word of several stems ('vael’thorn') would otherwise list them, and so
+        # the reasons built from them, in an order that changes with every start
+        for stem in sorted(_words(w) - _FIT_WORDS):
             if stem not in {s for _, s in out}:
                 out.append((_POSSESSIVE.sub("", w), stem))
     return out

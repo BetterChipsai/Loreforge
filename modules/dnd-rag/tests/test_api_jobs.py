@@ -3,6 +3,7 @@ the real job — an incremental ingest of the uploaded file followed by a snapsh
 PDF drawn in the test (fake embedder, no models)."""
 from __future__ import annotations
 
+import hashlib
 import threading
 import time
 
@@ -295,3 +296,83 @@ def test_an_indexed_book_whose_reload_failed_stays_in_the_library(tmp_path, monk
     assert failed["error"] == "The book was ingested, but reloading the index failed."
     assert (lib.cfg.pdf_dir / "Lantern Keepers.pdf").is_file()      # indexed: never moved
     assert not (lib.cfg.pdf_dir / ".failed").exists()
+
+
+_OTHER_PROSE = "\n".join([
+    "The reed cutters of the low fen work from flat boats.",
+    "They bundle the reeds at dusk and float them to the",
+    "thatchers, who pay in salt fish and lamp oil.",
+])
+
+
+def _fails(*_a, **_kw):
+    raise RuntimeError("the model could not be loaded")
+
+
+@pytest.mark.parametrize("where", ["embedder", "VectorStore"])       # both before the file
+def test_a_failed_upload_under_the_name_of_a_removed_book_is_moved_aside(tmp_path, monkeypatch,
+                                                                         where):
+    """The index still holds a book whose PDF was removed by hand. Another PDF uploaded under
+    its name is not that book: when its ingest fails before reaching the file, it moves aside
+    like any failed upload instead of blocking the name for good."""
+    from src.index import ingest
+
+    lib = _real_ingest(tmp_path, monkeypatch)
+    pdfs, name = lib.cfg.pdf_dir, "Lantern Keepers.pdf"
+    old, new = pdf_bytes(pages=2, text=_PROSE), pdf_bytes(pages=3, text=_OTHER_PROSE)
+
+    def indexed_sha() -> str | None:
+        con = db.connect(lib.cfg.index_dir)
+        try:
+            return db.file_sha(con, name)
+        finally:
+            con.close()
+
+    with serve(make_app(lib)) as client:
+        first = client.put("/api/books/Lantern%20Keepers.pdf", content=old).json()
+        assert _finished(client, first["id"])["status"] == "done"
+        (pdfs / name).unlink()                       # removed by hand, the index not pruned
+        assert indexed_sha() == hashlib.sha256(old).hexdigest()
+
+        with monkeypatch.context() as broken:
+            broken.setattr(ingest, where, _fails)
+            job = client.put("/api/books/Lantern%20Keepers.pdf", content=new).json()
+            failed = _finished(client, job["id"])
+        assert failed["status"] == "error"
+        assert failed["error"] == f"Indexing the book failed. {MOVED}"
+        assert not (pdfs / name).exists()
+        assert (pdfs / ".failed" / job["id"] / name).read_bytes() == new
+        assert indexed_sha() == hashlib.sha256(old).hexdigest()     # the index is as it was
+
+        # the name is free: the upload can be repeated, and now replaces the removed book
+        again = client.put("/api/books/Lantern%20Keepers.pdf", content=new)
+        assert again.status_code == 202, again.text
+        assert _finished(client, again.json()["id"])["status"] == "done"
+        assert indexed_sha() == hashlib.sha256(new).hexdigest()
+        assert (pdfs / name).read_bytes() == new
+
+
+def test_a_failed_upload_of_the_very_file_the_index_holds_stays_in_the_library(tmp_path,
+                                                                               monkeypatch):
+    """The same bytes as the removed book's: the index describes this PDF, so it stays."""
+    from src.index import ingest
+    from src.ingest.ids import file_slug
+
+    lib = _real_ingest(tmp_path, monkeypatch)
+    pdfs, name = lib.cfg.pdf_dir, "Lantern Keepers.pdf"
+    data = pdf_bytes(pages=2, text=_PROSE)
+    with serve(make_app(lib)) as client:
+        first = client.put("/api/books/Lantern%20Keepers.pdf", content=data).json()
+        assert _finished(client, first["id"])["status"] == "done"
+        (pdfs / name).unlink()
+
+        with monkeypatch.context() as broken:
+            broken.setattr(ingest, "embedder", _fails)
+            job = client.put("/api/books/Lantern%20Keepers.pdf", content=data).json()
+            failed = _finished(client, job["id"])
+        assert failed["status"] == "error" and failed["error"] == "Indexing the book failed."
+        assert (pdfs / name).read_bytes() == data
+        assert not (pdfs / ".failed").exists()
+        # the book the index holds has its PDF back: its pages render again
+        page = client.get(f"/api/books/{file_slug(name)}/pages/2")
+        assert page.status_code == 200 and page.headers["content-type"] == "image/png"

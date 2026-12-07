@@ -87,6 +87,18 @@ Update: in-app
   changing `.env` or the containers. Off, its page and link are gone for every DM, and the
   library stays as it is.
 
+### Changed
+- Sourcebooks reads books into the library faster, most of all in a large library, and lookups
+  and chat answers take less time.
+- Sourcebooks' `config.yaml` lists only settings that do something. Twenty that had no effect are
+  gone; a file that still has them works as before.
+
+### Fixed
+- Sourcebooks: an upload that fails to be read is moved out of the library also when an earlier
+  book of that name was still in the index, so the name is free for a new upload.
+- Sourcebooks: the same question shows the same excerpt and citations after a restart.
+- Sourcebooks: `rag export` of a roll table no longer ends in an error after writing the file.
+
 ### Security
 - A token stops when it expires, when its account is deactivated or demoted, and whenever its
   password is reset or changed.

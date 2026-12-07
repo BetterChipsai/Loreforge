@@ -3,6 +3,7 @@ LanceDB index in a temp dir, the bag-of-words FakeEmb from _library, tiny PDFs d
 PyMuPDF, no LLM. Every name and text here is made up."""
 from __future__ import annotations
 
+import threading
 from collections.abc import Iterator
 from contextlib import contextmanager
 from pathlib import Path
@@ -186,9 +187,17 @@ def serve(app, *, auth: bool = True, raise_server_exceptions: bool = True,
           wait: bool = True) -> Iterator[TestClient]:
     """A TestClient with the lifespan running (worker, index loader), the token set and —
     unless `wait` is False — the index loaded."""
-    with TestClient(app, raise_server_exceptions=raise_server_exceptions) as client:
-        if auth:
-            client.headers.update(AUTH)
-        if wait:
-            assert app.state.rag.holder.wait_ready(20), "the index did not load"
-        yield client
+    earlier = set(threading.enumerate())
+    try:
+        with TestClient(app, raise_server_exceptions=raise_server_exceptions) as client:
+            if auth:
+                client.headers.update(AUTH)
+            if wait:
+                assert app.state.rag.holder.wait_ready(20), "the index did not load"
+            yield client
+    finally:
+        # the server does not wait for a loader still inside its factory: let it finish here,
+        # or the failure it logs lands in whichever test runs next
+        for thread in threading.enumerate():
+            if thread.name == "rag-index-loader" and thread not in earlier:
+                thread.join(15)
