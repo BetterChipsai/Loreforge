@@ -225,6 +225,9 @@ struct Inner {
     /// Whether the module manager reported the Assistant's model as installed. False until it
     /// first answers: "set up" without proof is never assumed (ADR-155).
     managed_installed: AtomicBool,
+    /// Whether the Assistant was on when the running module-manager job started (ADR-155). Only
+    /// read while the row waits; false after a restart, which keeps the Assistant off (fail closed).
+    on_before_job: AtomicBool,
     /// One refresh at a time.
     refresh_gate: tokio::sync::Mutex<()>,
     /// What the cloud has cost today, shared by every cloud provider this chat makes.
@@ -269,6 +272,7 @@ impl Chat {
                 last_id: AtomicU64::new(1),
                 pinned: AtomicBool::new(false),
                 managed_installed: AtomicBool::new(false),
+                on_before_job: AtomicBool::new(false),
                 refresh_gate: tokio::sync::Mutex::new(()),
                 spend,
                 cloud_base: Mutex::new(dev_cloud_base()),
@@ -472,6 +476,16 @@ impl Chat {
     /// Records what the module manager last reported about the Assistant's model.
     pub fn set_managed_installed(&self, installed: bool) {
         self.inner.managed_installed.store(installed, Ordering::SeqCst);
+    }
+
+    /// Whether the Assistant was on when the running job started.
+    pub fn on_before_job(&self) -> bool {
+        self.inner.on_before_job.load(Ordering::SeqCst)
+    }
+
+    /// Records whether the Assistant is on as a job starts.
+    pub fn set_on_before_job(&self, on: bool) {
+        self.inner.on_before_job.store(on, Ordering::SeqCst);
     }
 
     pub(crate) fn refresh_gate(&self) -> &tokio::sync::Mutex<()> {

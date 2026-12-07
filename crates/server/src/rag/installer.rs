@@ -494,11 +494,12 @@ pub fn settled(row: &str, status: &Status) -> Option<&'static str> {
     settled_for(Managed::Sourcebooks, row, status, false)
 }
 
-/// As [`settled`], for either module. An Assistant uninstall that succeeded leaves the Assistant on
-/// when the cloud model is on (`cloud_on`): removing the local model must not switch off an
-/// Assistant that the cloud model powers, and neither does a failed install or uninstall: the row
-/// stays `installed` and the failure shows in the installer view's job.
-pub fn settled_for(managed: Managed, row: &str, status: &Status, cloud_on: bool) -> Option<&'static str> {
+/// As [`settled`], for either module. `keep_on` (the Assistant was on when the job started, and the
+/// cloud model powers it) leaves the Assistant on after a removal that worked and after a failed
+/// install or uninstall: the row stays `installed` and the failure shows in the installer view's
+/// job. Started while off, a failure ends `failed` and a removal `not_installed`; an install that
+/// worked ends `installed` either way.
+pub fn settled_for(managed: Managed, row: &str, status: &Status, keep_on: bool) -> Option<&'static str> {
     if status.job_running() {
         return None;
     }
@@ -509,23 +510,36 @@ pub fn settled_for(managed: Managed, row: &str, status: &Status, cloud_on: bool)
     match row {
         INSTALLING => Some(match last {
             Some((RagInstallAction::Install, RagInstallJobState::Succeeded)) => "installed",
-            Some((RagInstallAction::Install, RagInstallJobState::Failed)) => failed(managed, cloud_on),
+            Some((RagInstallAction::Install, RagInstallJobState::Failed)) => failed(managed, keep_on),
             _ if status.runs() => "installed",
-            _ => failed(managed, cloud_on),
+            _ => failed(managed, keep_on),
         }),
-        UNINSTALLING => Some(match last {
-            Some((RagInstallAction::Uninstall, RagInstallJobState::Succeeded)) => removed(managed, cloud_on),
-            Some((RagInstallAction::Uninstall, RagInstallJobState::Failed)) => failed(managed, cloud_on),
-            _ if status.state == "not_installed" => removed(managed, cloud_on),
-            _ => failed(managed, cloud_on),
+        UNINSTALLING => Some(if removal_worked(status) {
+            removed(managed, keep_on)
+        } else {
+            failed(managed, keep_on)
         }),
         _ => None,
     }
 }
 
-/// The row after a job that failed: the Assistant stays on when the cloud model powers it.
-fn failed(managed: Managed, cloud_on: bool) -> &'static str {
-    if managed == Managed::Assistant && cloud_on {
+/// Whether the uninstall that the row waits for removed the model server: the last job is an
+/// uninstall that succeeded, or (no such job, say the manager was restarted) Docker shows nothing.
+pub fn removal_worked(status: &Status) -> bool {
+    match status
+        .job
+        .as_ref()
+        .and_then(|job| Some((job.action()?, job.job_state()?)))
+    {
+        Some((RagInstallAction::Uninstall, RagInstallJobState::Succeeded)) => true,
+        Some((RagInstallAction::Uninstall, RagInstallJobState::Failed)) => false,
+        _ => status.state == "not_installed",
+    }
+}
+
+/// The row after a job that failed: the Assistant stays on when `keep_on`.
+fn failed(managed: Managed, keep_on: bool) -> &'static str {
+    if managed == Managed::Assistant && keep_on {
         "installed"
     } else {
         "failed"
@@ -533,8 +547,8 @@ fn failed(managed: Managed, cloud_on: bool) -> &'static str {
 }
 
 /// The row after a removal that worked.
-fn removed(managed: Managed, cloud_on: bool) -> &'static str {
-    if managed == Managed::Assistant && cloud_on {
+fn removed(managed: Managed, keep_on: bool) -> &'static str {
+    if managed == Managed::Assistant && keep_on {
         "installed"
     } else {
         "not_installed"
@@ -555,6 +569,8 @@ pub struct Installer {
     /// Whether an unanswered passive probe was logged already.
     probe_logged: AtomicBool,
     follow_every: std::sync::Mutex<Duration>,
+    /// Wakes a follower that sleeps, so a job that starts meanwhile is followed at once.
+    wake: tokio::sync::Notify,
 }
 
 impl fmt::Debug for Installer {
@@ -585,6 +601,7 @@ impl Installer {
             managed_known: AtomicBool::new(false),
             probe_logged: AtomicBool::new(false),
             follow_every: std::sync::Mutex::new(FOLLOW_EVERY),
+            wake: tokio::sync::Notify::new(),
         }
     }
 
@@ -752,19 +769,18 @@ pub async fn settle(state: &AppState, managed: Managed, status: &Status) -> Resu
     if let Some(row) = row.as_deref()
         && waits
     {
-        let cloud_on = managed == Managed::Assistant
-            && crate::chat::module::load_inputs(state)
-                .await?
-                .cloud_on()
-                .is_some();
-        if let Some(next) = settled_for(managed, row, status, cloud_on) {
+        let keep_on = managed == Managed::Assistant && {
+            let inputs = crate::chat::module::load_inputs(state).await?;
+            inputs.on_before_job && inputs.cloud_on().is_some()
+        };
+        if let Some(next) = settled_for(managed, row, status, keep_on) {
             let mut tx = state.db.write().await?;
             // Unless a DM changed it meanwhile.
             if modules::find_state(&mut *tx, managed.row()).await?.as_deref() == Some(row) {
                 modules::set_state(&mut tx, managed.row(), next, crate::clock::now_ms()).await?;
                 tx.commit().await?;
                 tracing::info!(module = managed.key(), from = %row, to = next, "the module manager's job ended");
-                removed = row == UNINSTALLING && next != "failed";
+                removed = row == UNINSTALLING && removal_worked(status);
             }
             waits = false;
         }
@@ -813,10 +829,20 @@ async fn wanted_any(state: &AppState) -> Result<bool, sqlx::Error> {
     Ok(false)
 }
 
-/// One look at the manager for every module that needs it. Returns whether any still waits.
-async fn follow_once(state: &AppState, installer: &Installer) -> Result<bool, String> {
-    let mut still = false;
-    let mut failure = None;
+/// What one look at the manager found.
+#[derive(Debug, Default)]
+struct Pass {
+    /// A module's row still waits for a job.
+    job_waits: bool,
+    /// The manager didn't answer for a module whose row waits for a job.
+    job_failure: Option<String>,
+    /// Only the passive question about the Assistant's model server went unanswered.
+    probe_failed: bool,
+}
+
+/// One look at the manager for every module that needs it.
+async fn follow_once(state: &AppState, installer: &Installer) -> Result<Pass, String> {
+    let mut pass = Pass::default();
     for managed in Managed::ALL {
         if !wanted(state, managed).await.map_err(|err| err.to_string())? {
             continue;
@@ -836,20 +862,21 @@ async fn follow_once(state: &AppState, installer: &Installer) -> Result<bool, St
             Err(err) => Err(err.to_string()),
         };
         match outcome {
-            Ok(waits) => still |= waits,
+            Ok(waits) => pass.job_waits |= waits,
             Err(err) if job => {
                 // The row still waits: keep it followed, and back off.
-                still = true;
-                failure = Some(err);
+                pass.job_waits = true;
+                pass.job_failure = Some(err);
             }
             Err(err) => {
+                pass.probe_failed = true;
                 if !installer.probe_logged.swap(true, Ordering::AcqRel) {
                     tracing::debug!(module = managed.key(), error = %err, "the module manager doesn't answer about the model server yet");
                 }
             }
         }
     }
-    failure.map_or(Ok(still), Err)
+    Ok(pass)
 }
 
 /// Starts following the manager's jobs until the rows are settled, unless a follower runs already.
@@ -860,6 +887,8 @@ pub fn follow(state: &AppState) {
         return;
     };
     if installer.following.swap(true, Ordering::AcqRel) {
+        // A follower runs, maybe in a long pause: have it look now.
+        installer.wake.notify_one();
         return;
     }
     let following = Arc::clone(&installer.following);
@@ -879,37 +908,55 @@ pub fn follow(state: &AppState) {
             running.0.store(false, Ordering::Release);
             !(wanted_any(&state).await.unwrap_or(false) && !running.0.swap(true, Ordering::AcqRel))
         };
+        // The pause after failed job lookups, and the one after an unanswered passive probe.
         let mut backoff = None::<Duration>;
+        let mut probe_backoff = None::<Duration>;
         loop {
             let Some(installer) = state.rag.installer() else {
                 return;
             };
             let every = installer.follow_every();
-            let still = match wanted_any(&state).await {
-                Ok(false) => Ok(false),
+            let pass = match wanted_any(&state).await {
+                Ok(false) => Ok(Pass::default()),
                 Ok(true) => follow_once(&state, installer).await,
                 Err(err) => Err(err.to_string()),
             };
-            let pause = match still {
-                Ok(false) => {
-                    if stop().await {
-                        return;
-                    }
-                    every
-                }
-                Ok(true) => {
-                    backoff = None;
-                    every
-                }
-                Err(err) => {
+            let pause = match pass {
+                Ok(Pass {
+                    job_failure: Some(err),
+                    ..
+                })
+                | Err(err) => {
                     let next = backoff.map_or(every, |last| (last * 2).min(FOLLOW_BACKOFF_MAX));
                     tracing::warn!(error = %err, "can't follow the module manager's job yet");
                     backoff = Some(next);
                     next
                 }
+                Ok(pass) if pass.job_waits => {
+                    backoff = None;
+                    probe_backoff = None;
+                    every
+                }
+                Ok(pass) if pass.probe_failed => {
+                    // Nothing waits for a job, and the manager doesn't answer: ask less and less
+                    // often (a job started meanwhile wakes this follower).
+                    backoff = None;
+                    let next = probe_backoff.map_or(every, |last| (last * 2).min(FOLLOW_BACKOFF_MAX));
+                    probe_backoff = Some(next);
+                    next
+                }
+                Ok(_) => {
+                    backoff = None;
+                    probe_backoff = None;
+                    if stop().await {
+                        return;
+                    }
+                    every
+                }
             };
             tokio::select! {
                 () = state.shutdown.cancelled() => return,
+                () = installer.wake.notified() => {}
                 () = tokio::time::sleep(pause) => {}
             }
         }
@@ -996,23 +1043,18 @@ mod tests {
     fn a_failed_assistant_job_leaves_a_cloud_assistant_installed() {
         let install = status("failed", Some(("install", "failed")));
         let uninstall = status("failed", Some(("uninstall", "failed")));
-        for (cloud_on, wanted) in [(true, "installed"), (false, "failed")] {
+        for (keep_on, wanted) in [(true, "installed"), (false, "failed")] {
             assert_eq!(
-                settled_for(Managed::Assistant, "installing", &install, cloud_on),
+                settled_for(Managed::Assistant, "installing", &install, keep_on),
                 Some(wanted)
             );
             assert_eq!(
-                settled_for(Managed::Assistant, "uninstalling", &uninstall, cloud_on),
+                settled_for(Managed::Assistant, "uninstalling", &uninstall, keep_on),
                 Some(wanted)
             );
             // A job the manager forgot, and Docker shows nothing running.
             assert_eq!(
-                settled_for(
-                    Managed::Assistant,
-                    "installing",
-                    &status("failed", None),
-                    cloud_on
-                ),
+                settled_for(Managed::Assistant, "installing", &status("failed", None), keep_on),
                 Some(wanted)
             );
             assert_eq!(
@@ -1020,7 +1062,7 @@ mod tests {
                     Managed::Assistant,
                     "uninstalling",
                     &status("installed", None),
-                    cloud_on
+                    keep_on
                 ),
                 Some(wanted)
             );
@@ -1030,6 +1072,34 @@ mod tests {
             settled_for(Managed::Sourcebooks, "installing", &install, true),
             Some("failed")
         );
+    }
+
+    #[test]
+    fn a_removal_that_worked_ends_not_installed_unless_the_assistant_stays_on() {
+        let done = status("not_installed", Some(("uninstall", "succeeded")));
+        let forgotten = status("not_installed", None);
+        for status in [&done, &forgotten] {
+            assert!(removal_worked(status));
+            assert_eq!(
+                settled_for(Managed::Assistant, "uninstalling", status, false),
+                Some("not_installed")
+            );
+            assert_eq!(
+                settled_for(Managed::Assistant, "uninstalling", status, true),
+                Some("installed")
+            );
+        }
+        let failed = status("installed", Some(("uninstall", "failed")));
+        assert!(!removal_worked(&failed));
+        assert!(!removal_worked(&status("installed", None)));
+        // An install that worked is on whatever was before.
+        let install = status("installed", Some(("install", "succeeded")));
+        for keep_on in [true, false] {
+            assert_eq!(
+                settled_for(Managed::Assistant, "installing", &install, keep_on),
+                Some("installed")
+            );
+        }
     }
 
     #[test]

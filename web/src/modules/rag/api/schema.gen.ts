@@ -262,9 +262,10 @@ export interface paths {
         put?: never;
         /**
          * Installs the Assistant's model server with the module manager (DM only): starts the shared
-         *     model server if it isn't running, and downloads the language model unless it is there. The
-         *     Assistant is off until the install has succeeded; then it is on. The answer comes at once; the
-         *     progress is in `job`.
+         *     model server if it isn't running, and downloads the language model unless it is there. An
+         *     Assistant that is off stays off during the job, and is on once the install has succeeded (a
+         *     failed install leaves it off). One that is on, powered by the cloud model, stays on during the
+         *     job and after it, whatever the result. The answer comes at once; the progress is in `job`.
          */
         post: operations["installAssistant"];
         delete?: never;
@@ -325,8 +326,10 @@ export interface paths {
         /**
          * Uninstalls the Assistant's model server with the module manager (DM only): removes its marker,
          *     and the shared model server too unless Sourcebooks still needs it. The downloaded models stay
-         *     unless asked for. The Assistant is off from now on unless the cloud model is on, which keeps
-         *     it going. The answer comes at once; the progress is in `job`.
+         *     unless asked for. An Assistant that is on with the cloud model on stays on during the job and
+         *     after it, whatever the result. One that is off stays off, and so does one that the cloud model
+         *     doesn't power (it ends off, even when the uninstall fails). The answer comes at once; the
+         *     progress is in `job`.
          */
         post: operations["uninstallAssistant"];
         delete?: never;

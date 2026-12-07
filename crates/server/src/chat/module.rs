@@ -59,6 +59,8 @@ pub struct Inputs {
     pub cloud_row: Option<String>,
     /// Whether the module manager reported the Assistant's model as installed.
     pub managed_installed: bool,
+    /// Whether the Assistant was on when the running job started; read only while the row waits.
+    pub on_before_job: bool,
     /// The cloud key file: read, absent, or damaged.
     pub cloud_file: Result<Option<CloudFile>, FileError>,
     /// The hand-set endpoint (`OLLAMA_URL`).
@@ -82,6 +84,7 @@ impl Inputs {
             row: None,
             cloud_row: None,
             managed_installed: false,
+            on_before_job: false,
             cloud_file: Ok(None),
             manual: config.assistant.clone(),
             managed: config.assistant_managed_possible,
@@ -103,10 +106,11 @@ impl Inputs {
 
     /// Whether the Assistant is on: the switch decides, and while the manager installs or removes
     /// the local model (the row is `installing` or `uninstalling`) a cloud-powered Assistant stays
-    /// on. The local model is never chosen during a job; without the cloud it is off.
+    /// on only if it was on when the job started. The local model is never chosen during a job;
+    /// without the cloud it is off.
     pub fn on(&self) -> bool {
         decide(self.row.as_deref(), self.manual.is_some())
-            || (waiting(self.row.as_deref()) && self.cloud_on().is_some())
+            || (waiting(self.row.as_deref()) && self.on_before_job && self.cloud_on().is_some())
     }
 
     /// The local model server, if one is set up, and who set it up. A hand-set URL wins over the
@@ -207,6 +211,7 @@ pub async fn load_inputs(state: &AppState) -> Result<Inputs, sqlx::Error> {
     inputs.row = modules::find_state(&state.db.reader, KEY).await?;
     inputs.cloud_row = modules::find_state(&state.db.reader, CLOUD_KEY).await?;
     inputs.managed_installed = chat.managed_installed();
+    inputs.on_before_job = chat.on_before_job();
     inputs.cloud_file = cloud::read(&state.config.data_dir);
     inputs.cloud_base = chat.cloud_base();
     Ok(inputs)
@@ -265,6 +270,7 @@ mod tests {
             row: None,
             cloud_row: None,
             managed_installed: false,
+            on_before_job: false,
             cloud_file: Ok(None),
             manual: None,
             managed: false,
@@ -417,6 +423,7 @@ mod tests {
         inputs.managed = true;
         inputs.managed_installed = true;
         inputs.manual = Some(manual());
+        inputs.on_before_job = true;
         for state in ["installing", "uninstalling"] {
             inputs.row = Some(state.to_owned());
             // Without the cloud: off, as before.
@@ -457,6 +464,35 @@ mod tests {
         for state in ["failed", "not_installed"] {
             inputs.row = Some(state.to_owned());
             assert_eq!(source(&inputs), (ActiveSource::None, false), "{state}");
+        }
+    }
+
+    #[test]
+    fn a_job_keeps_the_cloud_assistant_on_only_if_it_was_on_when_the_job_started() {
+        let mut inputs = inputs();
+        inputs.managed = true;
+        inputs.row = Some("installing".to_owned());
+        for state in ["installing", "uninstalling"] {
+            inputs.row = Some(state.to_owned());
+            for (before, cloud, on) in [
+                (true, true, true),
+                (true, false, false),
+                (false, true, false),
+                (false, false, false),
+            ] {
+                inputs.on_before_job = before;
+                inputs.cloud_row = cloud.then(|| "installed".to_owned());
+                inputs.cloud_file = Ok(cloud.then(file));
+                assert_eq!(inputs.on(), on, "{state} before={before} cloud={cloud}");
+            }
+        }
+        // The flag means nothing once the row is not waiting.
+        inputs.on_before_job = true;
+        inputs.cloud_row = Some("installed".to_owned());
+        inputs.cloud_file = Ok(Some(file()));
+        for state in ["not_installed", "failed"] {
+            inputs.row = Some(state.to_owned());
+            assert!(!inputs.on(), "{state}");
         }
     }
 

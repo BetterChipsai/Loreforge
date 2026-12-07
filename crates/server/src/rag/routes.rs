@@ -449,9 +449,10 @@ pub async fn get_assistant_install_check(
 }
 
 /// Installs the Assistant's model server with the module manager (DM only): starts the shared
-/// model server if it isn't running, and downloads the language model unless it is there. The
-/// Assistant is off until the install has succeeded; then it is on. The answer comes at once; the
-/// progress is in `job`.
+/// model server if it isn't running, and downloads the language model unless it is there. An
+/// Assistant that is off stays off during the job, and is on once the install has succeeded (a
+/// failed install leaves it off). One that is on, powered by the cloud model, stays on during the
+/// job and after it, whatever the result. The answer comes at once; the progress is in `job`.
 #[utoipa::path(
     post, path = "/admin/modules/assistant/install", tag = "rag", operation_id = "installAssistant",
     security(("session" = [])),
@@ -477,6 +478,12 @@ pub async fn install_assistant(
     if any_waiting(&mut tx).await? {
         return Err(installer::busy());
     }
+    let on_now = crate::chat::module::decide(
+        modules::find_state(&mut *tx, Managed::Assistant.row())
+            .await?
+            .as_deref(),
+        state.config.assistant.is_some(),
+    );
     let job = installer
         .install(Managed::Assistant, None)
         .await
@@ -488,6 +495,7 @@ pub async fn install_assistant(
         crate::clock::now_ms(),
     )
     .await?;
+    state.chat.set_on_before_job(on_now);
     tx.commit().await?;
     installer::follow(&state);
     crate::chat::module::refresh(&state).await;
@@ -500,8 +508,10 @@ pub async fn install_assistant(
 
 /// Uninstalls the Assistant's model server with the module manager (DM only): removes its marker,
 /// and the shared model server too unless Sourcebooks still needs it. The downloaded models stay
-/// unless asked for. The Assistant is off from now on unless the cloud model is on, which keeps
-/// it going. The answer comes at once; the progress is in `job`.
+/// unless asked for. An Assistant that is on with the cloud model on stays on during the job and
+/// after it, whatever the result. One that is off stays off, and so does one that the cloud model
+/// doesn't power (it ends off, even when the uninstall fails). The answer comes at once; the
+/// progress is in `job`.
 #[utoipa::path(
     post, path = "/admin/modules/assistant/uninstall", tag = "rag", operation_id = "uninstallAssistant",
     security(("session" = [])),
@@ -527,6 +537,12 @@ pub async fn uninstall_assistant(
     if any_waiting(&mut tx).await? {
         return Err(installer::busy());
     }
+    let on_now = crate::chat::module::decide(
+        modules::find_state(&mut *tx, Managed::Assistant.row())
+            .await?
+            .as_deref(),
+        state.config.assistant.is_some(),
+    );
     let job = installer
         .uninstall(Managed::Assistant, false, request.delete_models)
         .await
@@ -538,6 +554,7 @@ pub async fn uninstall_assistant(
         crate::clock::now_ms(),
     )
     .await?;
+    state.chat.set_on_before_job(on_now);
     tx.commit().await?;
     installer::follow(&state);
     crate::chat::module::refresh(&state).await;
