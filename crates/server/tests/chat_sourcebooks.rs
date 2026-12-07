@@ -268,6 +268,20 @@ async fn a_card_over_64_kib_is_dropped_but_the_step_stays() {
             .await
             .unwrap();
     assert!(stored.is_none());
+    // No card, so the model is not told the DM sees one, and it gets the longer text.
+    let seen = format!("{:?}", w.requests().pop().unwrap().messages);
+    assert!(!seen.contains("The DM sees the full result"));
+    assert!(seen.len() > 5_000, "the longer text, not the 2,500-character one");
+}
+
+#[tokio::test]
+async fn a_card_that_fits_tells_the_model_the_dm_sees_it() {
+    let w = world().await;
+    let c = w.conversation().await;
+    w.plan(vec![vec![("lookup_rules", json!({"q": "ash wyrmling"}))]]);
+    w.say(c, "show it").await;
+    let seen = format!("{:?}", w.requests().pop().unwrap().messages);
+    assert!(seen.contains("The DM sees the full result"));
 }
 
 #[tokio::test]
@@ -332,6 +346,55 @@ async fn rulebook_text_in_a_turn_blocks_writes_for_the_rest_of_it() {
         .await
         .unwrap();
     assert!(trashed.is_some());
+}
+
+#[tokio::test]
+async fn rulebook_text_blocks_set_audience_and_publish_refusals_and_makes_no_card() {
+    let w = world().await;
+    let universe = w.cw.world.universe("Realm", everyone()).await;
+    let hidden =
+        w.cw.world
+            .page(universe, "Old Mill", dm_only(), doc(vec![paragraph("x")]), None)
+            .await;
+    let live =
+        w.cw.world
+            .page(universe, "Open Mill", everyone(), doc(vec![paragraph("y")]), None)
+            .await;
+    let c = w.conversation().await;
+    // Separate rounds, and the same round: the taint holds in both.
+    w.plan(vec![
+        vec![("lookup_rules", json!({"q": "ash wyrmling"}))],
+        vec![(
+            "set_audience",
+            json!({"target": "page", "pageId": hidden, "version": 1, "audience": {"kind": "allPlayers"}}),
+        )],
+        vec![("update_page", json!({"pageId": live, "version": 1, "title": "Renamed"}))],
+        vec![("get_page", json!({"pageId": hidden}))],
+    ]);
+    let events = w.say(c, "go").await;
+    assert_eq!(names(&events).last(), Some(&"done"));
+    assert!(!names(&events).contains(&"confirm"), "{:?}", names(&events));
+    let results = tool_results(&w.requests().pop().unwrap());
+    assert!(results[1].starts_with("Not allowed after reading rulebook text"), "{results:?}");
+    assert!(results[2].starts_with("Not allowed after reading rulebook text"), "{results:?}");
+    assert!(!results[3].starts_with("Not allowed"));
+    assert!(stored_rows(w.app(), c).await.iter().all(|r| r.0 != "action"));
+
+    let c = w.conversation().await;
+    w.plan(vec![vec![
+        ("lookup_rules", json!({"q": "ash wyrmling"})),
+        (
+            "set_audience",
+            json!({"target": "page", "pageId": hidden, "version": 1, "audience": {"kind": "allPlayers"}}),
+        ),
+        ("update_page", json!({"pageId": live, "version": 1, "title": "Renamed"})),
+    ]]);
+    let events = w.say(c, "go").await;
+    assert!(!names(&events).contains(&"confirm"), "{:?}", names(&events));
+    let results = tool_results(&w.requests().pop().unwrap());
+    assert!(results[1].starts_with("Not allowed after reading rulebook text"), "{results:?}");
+    assert!(results[2].starts_with("Not allowed after reading rulebook text"), "{results:?}");
+    assert!(stored_rows(w.app(), c).await.iter().all(|r| r.0 != "action"));
 }
 
 #[tokio::test]

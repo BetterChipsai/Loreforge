@@ -192,13 +192,10 @@ pub(super) async fn call(
     }
     let grant = authorize_rag(&actor.viewer()).map_err(|_| ToolError::UnknownTool)?;
     let with_card = matches!(actor.channel, Channel::Assistant { .. });
-    let limit = if with_card {
-        CHAT_TEXT_LIMIT
-    } else {
-        TOOL_TEXT_LIMIT
-    };
+    // Short text and the note only when the chat really stores the card (`from_rag` says so).
+    let limit = |card: bool| if card { CHAT_TEXT_LIMIT } else { TOOL_TEXT_LIMIT };
     let note = |output: ToolOutput| {
-        if with_card {
+        if output.card().is_some() {
             output.with_note(CARD_NOTE)
         } else {
             output
@@ -210,14 +207,14 @@ pub(super) async fn call(
             let (q, pick) = input::lookup(&args.q, args.pick).map_err(map)?;
             let view = state.rag.lookup(q, pick).await.map_err(map)?;
             still_allowed(state, actor).await?;
-            ToolOutput::from_rag(&grant, view, "lookup", |v| lookup_text(v, limit), with_card).map(note)
+            ToolOutput::from_rag(&grant, view, "lookup", |v, card| lookup_text(v, limit(card)), with_card).map(note)
         }
         "get_rules_entity" => {
             let args: EntityArgs = parse(arguments)?;
             let id = input::entity(&args.id).map_err(|_| ToolError::InvalidArgs(NO_SUCH_ENTRY.to_owned()))?;
             let view = state.rag.entity(id).await.map_err(map)?;
             still_allowed(state, actor).await?;
-            ToolOutput::from_rag(&grant, view, "entity", |v| entity_text(v, limit), with_card).map(note)
+            ToolOutput::from_rag(&grant, view, "entity", |v, card| entity_text(v, limit(card)), with_card).map(note)
         }
         "ask_sourcebooks" => {
             let args: AskArgs = parse(arguments)?;
@@ -246,7 +243,7 @@ pub(super) async fn call(
             });
             let turn = task.await.map_err(|_| ToolError::Internal)?.map_err(map)?;
             still_allowed(state, actor).await?;
-            ToolOutput::from_rag(&grant, turn, "turn", |v| turn_text(v, limit), with_card).map(note)
+            ToolOutput::from_rag(&grant, turn, "turn", |v, card| turn_text(v, limit(card)), with_card).map(note)
         }
         _ => Err(ToolError::UnknownTool),
     }

@@ -236,12 +236,15 @@ impl ToolOutput {
         grant: &loreforge_domain::rag::RagGrant,
         view: T,
         key: &str,
-        render: impl FnOnce(&T) -> String,
+        render: impl FnOnce(&T, bool) -> String,
         with_card: bool,
     ) -> Result<Self, ToolError> {
         let projected = loreforge_domain::rag::project_rag(grant, view);
         let value = serde_json::to_value(projected.get()).map_err(|_| ToolError::Internal)?;
-        let text = render(projected.get());
+        // A card the chat cannot store (over its size cap) is not a card: the model then gets the
+        // longer text and no "the DM sees it on a card" note.
+        let with_card = with_card && crate::repo::chat::card_json(&value).is_some();
+        let text = render(projected.get(), with_card);
         let structured =
             (value.to_string().len() <= MAX_STRUCTURED_BYTES).then(|| wrap_object(key, value.clone()));
         Ok(Self {
