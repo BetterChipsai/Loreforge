@@ -259,6 +259,7 @@ C1 of four steps (ADR-149). The server runs the chat and carries out the model's
 ## After M8: user guide (product owner request)
 - [x] `docs/wiki/`: ten pages for players, DMs and hosts, with screenshots of the demo campaign
 - [x] `.github/workflows/wiki.yml` copies them to the GitHub wiki after a merge to main
+- [x] `docs/user-guide.html`: the same guide as one file for offline reading, from `cargo xtask wiki-html`, checked by ci
 - [ ] The wiki's first page created on GitHub, so the workflow can push
 
 ## After M8: DM suggestions (product owner request)

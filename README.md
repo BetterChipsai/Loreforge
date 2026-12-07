@@ -13,7 +13,7 @@ A self-hosted, open-source campaign wiki for one tabletop group. The DM document
 
 The server checks every visibility rule before anything leaves it. A player's browser never receives text that player isn't allowed to read.
 
-**User guide:** how to play, run a campaign and host Loreforge, with screenshots, is in the [wiki](https://github.com/BetterChipsai/Loreforge/wiki). Its pages live in [`docs/wiki`](docs/wiki/Home.md).
+**User guide:** how to play, run a campaign and host Loreforge, with screenshots, is in the [wiki](https://github.com/BetterChipsai/Loreforge/wiki). Its pages live in [`docs/wiki`](docs/wiki/Home.md), and [`docs/user-guide.html`](docs/user-guide.html) is the same guide as one file to read offline.
 
 ## What you need
 

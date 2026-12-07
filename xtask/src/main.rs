@@ -19,6 +19,8 @@
 //!                                the compose files and the module manager's image (--full: the
 //!                                service's runtime image too)
 //! cargo xtask prune             remove stale build artifacts (ci runs it first)
+//! cargo xtask wiki-html [--check] write docs/user-guide.html, the user guide in docs/wiki as one
+//!                                file that opens offline (--check: fail if it is out of date)
 //! cargo xtask perf [--reuse]     the performance check on a `seed-demo --perf` world (--reuse keeps
 //!                                the last seeded data directory)
 //! cargo xtask update-smoke --docker
@@ -68,11 +70,13 @@ use xtask::source::{self, Tree, parse_release_version};
 use xtask::{authors, release, release_check, root};
 
 mod update_smoke;
+mod wiki;
 
 type Result<T = ()> = std::result::Result<T, String>;
 
 const USAGE: &str = "usage: cargo xtask <command>
   openapi | sqlx-prepare | ci [--quick] | e2e | e2e-rag | rag-ci [--full] | prune | perf [--reuse]
+  wiki-html [--check]
   update-smoke --docker
   check-authors [<rev>]
   release-check <tag> [--since <tag>] | --consistency
@@ -93,6 +97,13 @@ fn main() -> ExitCode {
         Some("e2e-rag") => e2e_rag(),
         Some("rag-ci") => rag_ci(flag("--full")),
         Some("prune") => prune(),
+        Some("wiki-html") => parse(rest, &[], &["--check"], 0).and_then(|args| {
+            wiki_html(if args.flag("--check") {
+                Mode::Check
+            } else {
+                Mode::Write
+            })
+        }),
         Some("perf") => web_build().and_then(|()| perf(flag("--reuse"))),
         Some("update-smoke") => parse(rest, &[], &["--docker"], 0).and_then(|args| {
             if args.flag("--docker") {
@@ -934,6 +945,38 @@ fn release_verify(args: &Args) -> Result {
 }
 
 // ---------------------------------------------------------------------------------------------
+// wiki-html
+
+/// Writes the offline user guide, or checks that the committed one matches `docs/wiki`.
+fn wiki_html(mode: Mode) -> Result {
+    let brand: serde_json::Value = serde_json::from_str(
+        &fs::read_to_string(root().join(source::BRAND))
+            .map_err(|e| format!("reading {}: {e}", source::BRAND))?,
+    )
+    .map_err(|e| format!("{} is not JSON: {e}", source::BRAND))?;
+    let product = brand["productName"]
+        .as_str()
+        .ok_or_else(|| format!("{} has no productName", source::BRAND))?;
+    let html = wiki::render(&root(), product)?;
+    let path = root().join(wiki::OUT);
+    match mode {
+        Mode::Write => {
+            fs::write(&path, html).map_err(|e| format!("writing {}: {e}", path.display()))?;
+            println!("wrote {}", wiki::OUT);
+            Ok(())
+        }
+        Mode::Check => match fs::read_to_string(&path) {
+            Ok(current) if current == html => Ok(()),
+            _ => Err(format!(
+                "{} doesn't match {}: run `cargo xtask wiki-html` and commit it",
+                wiki::OUT,
+                wiki::WIKI_DIR
+            )),
+        },
+    }
+}
+
+// ---------------------------------------------------------------------------------------------
 // ci
 
 type Step = (&'static str, Box<dyn Fn() -> Result>);
@@ -992,6 +1035,10 @@ fn ci(quick: bool) -> Result {
         ),
         ("web dependencies", Box::new(ensure_node_modules)),
         ("OpenAPI client up to date", Box::new(|| openapi(Mode::Check))),
+        (
+            "offline user guide up to date",
+            Box::new(|| wiki_html(Mode::Check)),
+        ),
         ("no paid TipTap", Box::new(tiptap_pro_guard)),
         (
             "web lint",
