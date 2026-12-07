@@ -27,29 +27,15 @@ def expand_umlauts(s: str) -> str:
     return "".join(_UMLAUT_MAP.get(ch, ch) for ch in s)
 
 
-def normalize_name(
-    s: str,
-    *,
-    casefold: bool = True,
-    strip_punct: bool = True,
-    nfkd: bool = True,
-    umlaut_expand: bool = True,
-    collapse_ws: bool = True,
-) -> str:
+def normalize_name(s: str) -> str:
     """Normalize a name for matching. Order matters: expand umlauts before NFKD
-    so 'ä' -> 'ae' (not 'a')."""
-    if umlaut_expand:
-        s = expand_umlauts(s)
-    if nfkd:
-        s = unicodedata.normalize("NFKD", s)
-        s = "".join(ch for ch in s if not unicodedata.combining(ch))
-    if casefold:
-        s = s.casefold()
-    if strip_punct:
-        s = _PUNCT_RE.sub(" ", s)
-    if collapse_ws:
-        s = _WS_RE.sub(" ", s).strip()
-    return s
+    so 'ä' -> 'ae' (not 'a'). The steps are fixed: the index stores names in this form."""
+    s = expand_umlauts(s)
+    s = unicodedata.normalize("NFKD", s)
+    s = "".join(ch for ch in s if not unicodedata.combining(ch))
+    s = s.casefold()
+    s = _PUNCT_RE.sub(" ", s)
+    return _WS_RE.sub(" ", s).strip()
 
 
 def _token_plausible(tok: str, max_len: int = 25) -> bool:
