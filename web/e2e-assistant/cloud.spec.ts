@@ -160,6 +160,23 @@ test('a DM turns the cloud model on, a player chats with it, and the key stays o
     // Nothing went to the local model while the cloud one answered.
     expect(await modelRequests(page.request)).toEqual([])
 
+    // A question the secret page would answer if visibility were ignored: the fake searches for the
+    // secret page's own token, the search finds nothing for the player, and nothing of the page leaves.
+    await page.request.delete(`${claude}/__requests`)
+    await playerPage
+      .getByRole('textbox', { name: 'Your message' })
+      .fill(`${world.secretToken}: what is in it?`)
+    await playerPage.getByRole('textbox', { name: 'Your message' }).press('Enter')
+    await expect(playerPage.getByText('I found nothing.')).toBeVisible({ timeout: 30_000 })
+    const secretReceived = (await claudeRequests(page.request)).filter(
+      (request) => request.path === '/v1/messages',
+    )
+    expect(secretReceived.length).toBeGreaterThanOrEqual(2)
+    const secretSent = JSON.stringify(secretReceived.map((request) => request.body))
+    expect(secretSent).not.toContain(world.secretWord)
+    expect(secretSent).not.toContain(world.secret.title)
+    expect(secretSent).not.toContain(world.secret.id)
+
     // A rejected key: the player sees the fixed message and the DM the fixed state, never upstream's words.
     await reject(page.request, true)
     await playerPage.getByRole('textbox', { name: 'Your message' }).fill(`${world.visibleToken}: and again?`)
