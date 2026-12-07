@@ -343,6 +343,8 @@ async fn a_pinned_provider_survives_the_module_rows_until_unpinned() {
     let fake = Arc::new(ScriptedModel::new(|_, _| vec![Beat::text("fake")]));
     world.app.state.chat.use_provider(fake);
     assert_eq!(world.app.state.chat.provider().kind(), "scripted");
+    // A pinned provider is a model for modules that need one, as it is for the chat.
+    assert!(world.app.state.chat.model_available());
     assert_eq!(put(&world, false).await.status(), StatusCode::OK);
     assert_eq!(world.app.state.chat.provider().kind(), "scripted");
     assert!(world.app.state.chat.available());

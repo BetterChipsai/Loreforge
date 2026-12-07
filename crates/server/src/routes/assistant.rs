@@ -197,13 +197,24 @@ pub async fn set_assistant_module(
     {
         return Err(ApiError::assistant_not_set_up());
     }
-    if !request.enabled {
-        // The model stays set up for modules that need one, so the switch no longer drops the
-        // cloud provider: running cloud chat answers end here, and refresh builds a fresh one.
+    // The model stays set up for modules that need one, so the switch no longer drops the cloud
+    // provider: switching an Assistant that is on off ends running cloud chat answers here, and
+    // refresh builds a fresh provider. Switching off one that is off already ends nothing.
+    let revoked = !request.enabled && inputs.on();
+    if revoked {
         super::assistant_cloud::revoke_running(&state);
     }
-    module::set_enabled(&mut tx, request.enabled, state.clock.now_ms()).await?;
-    tx.commit().await?;
+    let written = match module::set_enabled(&mut tx, request.enabled, state.clock.now_ms()).await {
+        Ok(()) => tx.commit().await,
+        Err(err) => Err(err),
+    };
+    if let Err(err) = written {
+        // The revoked provider must not stay installed while the row still says on.
+        if revoked {
+            module::refresh(&state).await;
+        }
+        return Err(err.into());
+    }
     tracing::info!(user = %auth.user_id, enabled = request.enabled, "the Assistant was switched");
     module::refresh(&state).await;
     module_view(&state, &grant).await

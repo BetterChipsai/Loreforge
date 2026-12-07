@@ -473,6 +473,24 @@ async fn switching_the_assistant_off_ends_running_answers_and_keeps_a_live_model
     let seen = view(&world).await;
     assert_eq!(seen["available"], false);
     assert_eq!(seen["provider"], "none");
+    // The live cloud provider is not the chat's: no one can chat, and nothing reaches Anthropic.
+    let sent = fake.messages().len();
+    for who in [&world.dm, &world.a] {
+        let response = world
+            .app
+            .post("/api/v1/chat/conversations", Some(&who.cookie), json!({}))
+            .await;
+        assert_error(response, StatusCode::SERVICE_UNAVAILABLE, "chat_unavailable").await;
+    }
+    let response = world
+        .app
+        .send_chat(&world.dm, None, conversation, "Still there?")
+        .await;
+    assert_error(response, StatusCode::SERVICE_UNAVAILABLE, "chat_unavailable").await;
+    assert_eq!(fake.messages().len(), sent);
+    // Switching off an Assistant that is off already leaves the model alone.
+    assert_eq!(switch_assistant(&world, false).await.status(), StatusCode::OK);
+    assert!(after.is_live(), "a second switch-off revokes nothing");
     // Switching on revokes nothing.
     assert_eq!(switch_assistant(&world, true).await.status(), StatusCode::OK);
     assert!(chat.available());

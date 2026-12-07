@@ -309,9 +309,11 @@ impl Chat {
     }
 
     /// Whether a model is set up, whatever the Assistant's switch says: for modules that need a
-    /// model but not the chat (DM suggestions). The switch gates only the chat.
+    /// model but not the chat (DM suggestions). The switch gates only the chat. A provider a test
+    /// pinned with [`Chat::use_provider`] counts too.
     pub fn model_available(&self) -> bool {
-        self.active().source != ActiveSource::None
+        let active = self.active();
+        active.available || active.source != ActiveSource::None
     }
 
     /// The provider to call. A clone: callers hold no lock while they wait on the model.
