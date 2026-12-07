@@ -164,6 +164,34 @@ async fn a_demoted_dm_token_loses_the_tools_on_the_same_token() {
 }
 
 #[tokio::test]
+async fn an_ask_in_flight_is_not_answered_after_the_owner_is_demoted() {
+    let (w, fake) = McpWorld::with_rag().await;
+    let hold = Arc::new(Notify::new());
+    *fake.hold_chat.lock().unwrap() = Some(hold.clone());
+    let router = w.app().router.clone();
+    let body = rpc_body(
+        "tools/call",
+        json!({"name": "ask_sourcebooks", "arguments": {"message": "first"}}),
+    );
+    let first = tokio::spawn(router.oneshot(request(Some(&w.dm), &body)));
+    fake.wait_for_chats(1).await;
+    let owner = common::rag_fake::owner_id(w.app(), "gamemaster").await;
+    let mut conn = w.app().db.writer.acquire().await.unwrap();
+    repo::users::set_role(&mut conn, owner, Role::Player, now_ms())
+        .await
+        .unwrap();
+    drop(conn);
+    hold.notify_one();
+    let response = first.await.unwrap().unwrap();
+    let text = String::from_utf8_lossy(
+        &axum::body::to_bytes(response.into_body(), usize::MAX).await.unwrap(),
+    )
+    .into_owned();
+    assert!(text.contains("Unknown tool"), "{text}");
+    assert!(!text.contains(DATA_LINE), "{text}");
+}
+
+#[tokio::test]
 async fn a_minimal_token_does_not_get_them() {
     let (w, _fake) = McpWorld::with_rag().await;
     let minimal = mint(w.app(), &w.world.dm, "minimal").await;

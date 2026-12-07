@@ -10,6 +10,7 @@ use std::collections::{HashMap, VecDeque};
 use std::sync::{LazyLock, Mutex};
 use std::time::{Duration, Instant};
 
+use loreforge_domain::accounts::Role;
 use loreforge_domain::agents::AgentScope;
 use loreforge_domain::rag::authorize_rag;
 use loreforge_domain::rag_text::{entity_text, lookup_text, turn_text};
@@ -20,7 +21,9 @@ use uuid::Uuid;
 use super::tools::{ToolAnnotations, ToolDef, offered as tool_offered, parse};
 use super::{AgentActor, CallContext, Channel, ToolError, ToolOutput};
 use crate::app::AppState;
+use crate::clock::now_ms;
 use crate::http::ApiError;
+use crate::repo::api_tokens;
 use crate::rag::{Gateway, ids, input, module};
 
 /// A Sourcebooks result in the chat: the card shows it in full, so the model's text is short.
@@ -206,12 +209,14 @@ pub(super) async fn call(
             let args: LookupArgs = parse(arguments)?;
             let (q, pick) = input::lookup(&args.q, args.pick).map_err(map)?;
             let view = state.rag.lookup(q, pick).await.map_err(map)?;
+            still_allowed(state, actor).await?;
             ToolOutput::from_rag(&grant, view, "lookup", |v| lookup_text(v, limit), with_card).map(note)
         }
         "get_rules_entity" => {
             let args: EntityArgs = parse(arguments)?;
             let id = input::entity(&args.id).map_err(|_| ToolError::InvalidArgs(NO_SUCH_ENTRY.to_owned()))?;
             let view = state.rag.entity(id).await.map_err(map)?;
+            still_allowed(state, actor).await?;
             ToolOutput::from_rag(&grant, view, "entity", |v| entity_text(v, limit), with_card).map(note)
         }
         "ask_sourcebooks" => {
@@ -240,8 +245,28 @@ pub(super) async fn call(
                 result
             });
             let turn = task.await.map_err(|_| ToolError::Internal)?.map_err(map)?;
+            still_allowed(state, actor).await?;
             ToolOutput::from_rag(&grant, turn, "turn", |v| turn_text(v, limit), with_card).map(note)
         }
+        _ => Err(ToolError::UnknownTool),
+    }
+}
+
+/// A token call can wait on the gateway for minutes: the token and its owner's role are read again
+/// before the answer leaves, so a revocation or demotion that happened meanwhile wins (the chat does
+/// the same in `still_allowed`).
+async fn still_allowed(state: &AppState, actor: &AgentActor) -> Result<(), ToolError> {
+    if !matches!(actor.channel, Channel::Token) {
+        return Ok(());
+    }
+    let live = api_tokens::find_live_by_id(&state.db.reader, actor.token_id, now_ms())
+        .await
+        .map_err(|err| {
+            tracing::error!(?err, "re-checking the token failed");
+            ToolError::Internal
+        })?;
+    match live {
+        Some(row) if Role::parse(&row.role) == Some(Role::Dm) => Ok(()),
         _ => Err(ToolError::UnknownTool),
     }
 }
