@@ -1,6 +1,7 @@
 //! The Assistant module under Admin → Modules (ADR-155): the master switch, and what a DM needs
 //! to see to set a model up. DM only, never under view-as. The cloud model's routes
-//! (`routes/assistant_cloud.rs`) and the module manager's (`rag::routes`) sit beside these.
+//! (`routes/assistant_cloud.rs`) and the module manager's (`routes/assistant_install.rs`) sit
+//! beside these.
 //!
 //! The switch is the `assistant` row of the `modules` table; the view reads the rows, the key
 //! file's non-secret fields and a two-second probe of the local model server.

@@ -279,3 +279,14 @@ ADR-157: a DM who forgot their password sets a new one with a key shown once at 
 - [x] Tests: `tests/recovery_keys.rs`, actor matrix rows, unit tests, Vitest; the e2e setup uses the key
 - [x] Docs: ADR-157, README, changelog, the user guide (Self-hosting, Running your group, Home) with three new screenshots
 - [ ] CI green (GitHub Actions is stopped by billing; `cargo xtask ci --quick` ran here)
+
+## After M8: modules out of the box (product owner request)
+ADR-158: `docker compose up -d` starts the module manager and runs the `-rag` image by default, and the Assistant's model server installs in every build. Nothing to set in `.env`.
+- [x] Compose: `module-manager` without a profile, `scale: ${MODULE_MANAGER_SCALE:-1}`, the `-rag` default and the `LOREFORGE_FEATURES=` opt-out, in `docker-compose.yml` and `docker-compose.build.yml`; xtask compose checks; `UPGRADE_COMMAND` and `START_MANAGER` without `--profile modules`
+- [x] Server: `module_manager/` in every build, `routes/assistant_install.rs`, the `Module*` views in `domain/src/module_install.rs`, `state.installer()`, `Config.modman`, OpenAPI regenerated
+- [x] Web: `AssistantInstaller`, `InstallProgress`, `assistantInstaller.ts` and `installErrors.ts` in base, translations in `common.json`, en and de
+- [x] Tests: `assistant_install.rs` and `common/manager_fake.rs` (ungated), `rag_install.rs`, `rag_base_build.rs`, actor matrix, Vitest, e2e
+- [x] Docs: ADR-158, README, CLAUDE.md, changelog, the user guide's Self-hosting, Assistant and Sourcebooks pages
+- [x] The wiki's Modules screenshot is retaken and the Assistant page shows the install check
+- [ ] CI green
+- [ ] A live try of the manager on a real Docker host (the module manager smoke test in CI is blocked by GitHub billing)

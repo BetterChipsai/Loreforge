@@ -1,9 +1,9 @@
 # syntax=docker/dockerfile:1.7@sha256:a57df69d0ea827fb7266491f2813635de6f17269be881f696fbfdf2d83dda33e
 # The module manager (ADR-152): installs and removes optional modules such as Sourcebooks when a DM
-# asks for it. Built from this checkout by docker-compose.yml's `modules` profile, from the
+# asks for it. Built from this checkout by docker-compose.yml (it starts with every `up`), from the
 # repository root (`Dockerfile.dockerignore` beside this file picks the context):
 #
-#   docker compose --profile modules up -d --build
+#   docker compose up -d --build
 #
 # It holds the Docker socket, so it runs nothing but its own fixed commands: the Docker CLI with
 # the Compose and Buildx plugins, on the compose file and module sources it was built with (in

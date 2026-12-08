@@ -200,10 +200,7 @@ pub fn select(inputs: &Inputs, previous: Option<&Active>) -> Active {
     active
 }
 
-/// Whether the master switch's row says the module manager is at work.
-pub fn waiting(stored: Option<&str>) -> bool {
-    matches!(stored, Some("installing" | "uninstalling"))
-}
+pub use crate::module_manager::waiting;
 
 /// What the configuration, the rows, the key file and the manager's last word say now.
 pub async fn load_inputs(state: &AppState) -> Result<Inputs, sqlx::Error> {

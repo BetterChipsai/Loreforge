@@ -27,7 +27,12 @@ test('switched off, the Assistant is gone and Sourcebooks keeps its Ask tab', as
     const toggle = card.getByRole('switch', { name: 'Use the Assistant' })
     await expect(toggle).toHaveAttribute('aria-checked', 'true')
     // The host set OLLAMA_URL: the card says so, and offers no install.
-    await expect(card.getByText(/The host set OLLAMA_URL, so the Assistant uses/)).toBeVisible()
+    await expect(card.getByText(/The host set OLLAMA_URL, so the Assistant uses 127\.0\.0\.1/)).toBeVisible()
+    await expect(
+      card.getByText(
+        'The host set OLLAMA_URL, so the Assistant uses that server and the module manager does not install one.',
+      ),
+    ).toBeVisible()
     await expect(card.getByRole('button', { name: 'Install the model server' })).toHaveCount(0)
     await expect(card.getByRole('switch', { name: 'Use the Claude API' })).toHaveAttribute(
       'aria-checked',

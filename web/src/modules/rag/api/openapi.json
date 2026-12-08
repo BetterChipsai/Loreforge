@@ -1602,7 +1602,7 @@
     "/api/v1/admin/modules/assistant/install": {
       "post": {
         "tags": [
-          "rag"
+          "assistant"
         ],
         "summary": "Installs the Assistant's model server with the module manager (DM only): starts the shared\nmodel server if it isn't running, and downloads the language model unless it is there. An\nAssistant that is off stays off during the job, and is on once the install has succeeded (a\nfailed install leaves it off). One that is on, powered by the cloud model, stays on during the\njob and after it, whatever the result; one that is on without the cloud model is off during the\njob and after a failed one. The answer comes at once; the progress is in `job`.",
         "operationId": "installAssistant",
@@ -1624,7 +1624,7 @@
             "content": {
               "application/json": {
                 "schema": {
-                  "$ref": "#/components/schemas/RagInstallerView"
+                  "$ref": "#/components/schemas/ModuleInstallerView"
                 }
               }
             }
@@ -1690,7 +1690,7 @@
     "/api/v1/admin/modules/assistant/install-check": {
       "get": {
         "tags": [
-          "rag"
+          "assistant"
         ],
         "summary": "What an install of the Assistant's model server needs, and what it would take over as it is: a\nmodel server that runs already, with its version, network and GPU (DM only).",
         "operationId": "getAssistantInstallCheck",
@@ -1712,7 +1712,7 @@
             "content": {
               "application/json": {
                 "schema": {
-                  "$ref": "#/components/schemas/RagPreflightView"
+                  "$ref": "#/components/schemas/ModulePreflightView"
                 }
               }
             }
@@ -1768,7 +1768,7 @@
     "/api/v1/admin/modules/assistant/installer": {
       "get": {
         "tags": [
-          "rag"
+          "assistant"
         ],
         "summary": "What the module manager shows of the Assistant's model server, with its row settled if its job\nhas ended (DM only). `reachable` is false while the manager doesn't answer.",
         "operationId": "getAssistantInstaller",
@@ -1790,7 +1790,7 @@
             "content": {
               "application/json": {
                 "schema": {
-                  "$ref": "#/components/schemas/RagInstallerView"
+                  "$ref": "#/components/schemas/ModuleInstallerView"
                 }
               }
             }
@@ -1846,7 +1846,7 @@
     "/api/v1/admin/modules/assistant/uninstall": {
       "post": {
         "tags": [
-          "rag"
+          "assistant"
         ],
         "summary": "Uninstalls the Assistant's model server with the module manager (DM only): removes its marker,\nand the shared model server too unless Sourcebooks still needs it. The downloaded models stay\nunless asked for. An Assistant that is on with the cloud model on stays on during the job and\nafter it, whatever the result. One that is off stays off, and so does one that the cloud model\ndoesn't power (it ends off, even when the uninstall fails). The answer comes at once; the\nprogress is in `job`.",
         "operationId": "uninstallAssistant",
@@ -1878,7 +1878,7 @@
             "content": {
               "application/json": {
                 "schema": {
-                  "$ref": "#/components/schemas/RagInstallerView"
+                  "$ref": "#/components/schemas/ModuleInstallerView"
                 }
               }
             }
@@ -2452,7 +2452,7 @@
             "content": {
               "application/json": {
                 "schema": {
-                  "$ref": "#/components/schemas/RagPreflightView"
+                  "$ref": "#/components/schemas/ModulePreflightView"
                 }
               }
             }
@@ -17445,6 +17445,399 @@
           }
         }
       },
+      "ModuleComponentView": {
+        "type": "object",
+        "description": "A part several modules share, as Docker shows it: the language model server.",
+        "required": [
+          "key",
+          "present",
+          "running",
+          "outdated",
+          "gpu",
+          "onGateway",
+          "usedBy"
+        ],
+        "properties": {
+          "key": {
+            "type": "string"
+          },
+          "present": {
+            "type": "boolean",
+            "description": "Its container exists."
+          },
+          "running": {
+            "type": "boolean"
+          },
+          "image": {
+            "type": [
+              "string",
+              "null"
+            ],
+            "description": "The image it was created from."
+          },
+          "outdated": {
+            "type": "boolean",
+            "description": "Its image is older than the Assistant accepts (0.8.0)."
+          },
+          "gpu": {
+            "type": "boolean",
+            "description": "It was created with a GPU."
+          },
+          "onGateway": {
+            "type": "boolean",
+            "description": "It is reachable by the alias `ollama` on the Assistant's network."
+          },
+          "usedBy": {
+            "type": "array",
+            "items": {
+              "type": "string"
+            },
+            "description": "The other installed modules that need it."
+          }
+        }
+      },
+      "ModuleExistingView": {
+        "type": "object",
+        "required": [
+          "containers",
+          "image",
+          "library",
+          "models"
+        ],
+        "properties": {
+          "containers": {
+            "type": "boolean"
+          },
+          "image": {
+            "type": "boolean"
+          },
+          "library": {
+            "type": "boolean"
+          },
+          "models": {
+            "type": "boolean"
+          }
+        }
+      },
+      "ModuleInstallAction": {
+        "type": "string",
+        "enum": [
+          "install",
+          "uninstall"
+        ]
+      },
+      "ModuleInstallError": {
+        "type": "string",
+        "enum": [
+          "buildFailed",
+          "pullFailed",
+          "modelsFailed",
+          "languageModelFailed",
+          "startFailed",
+          "removeFailed",
+          "insufficientDisk",
+          "dockerUnavailable",
+          "projectUnknown",
+          "ollamaOutdated",
+          "ollamaNetwork",
+          "other"
+        ]
+      },
+      "ModuleInstallErrorView": {
+        "type": "object",
+        "description": "Why an install or uninstall failed, with the last lines Docker printed.",
+        "required": [
+          "code",
+          "step",
+          "detail"
+        ],
+        "properties": {
+          "code": {
+            "$ref": "#/components/schemas/ModuleInstallError"
+          },
+          "step": {
+            "$ref": "#/components/schemas/ModuleInstallStep"
+          },
+          "detail": {
+            "type": "array",
+            "items": {
+              "type": "string"
+            }
+          }
+        }
+      },
+      "ModuleInstallJobState": {
+        "type": "string",
+        "enum": [
+          "running",
+          "succeeded",
+          "failed"
+        ]
+      },
+      "ModuleInstallJobView": {
+        "type": "object",
+        "description": "An install or uninstall, with its steps.",
+        "required": [
+          "action",
+          "state",
+          "steps",
+          "startedAt"
+        ],
+        "properties": {
+          "action": {
+            "$ref": "#/components/schemas/ModuleInstallAction"
+          },
+          "state": {
+            "$ref": "#/components/schemas/ModuleInstallJobState"
+          },
+          "steps": {
+            "type": "array",
+            "items": {
+              "$ref": "#/components/schemas/ModuleInstallStepView"
+            }
+          },
+          "startedAt": {
+            "type": "string",
+            "format": "date-time"
+          },
+          "finishedAt": {
+            "type": [
+              "string",
+              "null"
+            ],
+            "format": "date-time"
+          },
+          "error": {
+            "oneOf": [
+              {
+                "type": "null"
+              },
+              {
+                "$ref": "#/components/schemas/ModuleInstallErrorView"
+              }
+            ]
+          }
+        }
+      },
+      "ModuleInstallNote": {
+        "type": "string",
+        "enum": [
+          "notNeeded",
+          "kept",
+          "shared",
+          "imageKept",
+          "hostFolderKept",
+          "imageUnverified",
+          "other"
+        ]
+      },
+      "ModuleInstallState": {
+        "type": "string",
+        "description": "The install as Docker shows it.",
+        "enum": [
+          "notInstalled",
+          "installing",
+          "uninstalling",
+          "starting",
+          "installed",
+          "failed"
+        ]
+      },
+      "ModuleInstallStep": {
+        "type": "string",
+        "description": "The steps of an install (`check` … `start`) and of an uninstall (`stop` … `images`).",
+        "enum": [
+          "check",
+          "build",
+          "pull",
+          "create",
+          "models",
+          "languageModel",
+          "start",
+          "stop",
+          "library",
+          "images",
+          "other"
+        ]
+      },
+      "ModuleInstallStepState": {
+        "type": "string",
+        "enum": [
+          "pending",
+          "running",
+          "done",
+          "skipped",
+          "failed"
+        ]
+      },
+      "ModuleInstallStepView": {
+        "type": "object",
+        "required": [
+          "name",
+          "state"
+        ],
+        "properties": {
+          "name": {
+            "$ref": "#/components/schemas/ModuleInstallStep"
+          },
+          "state": {
+            "$ref": "#/components/schemas/ModuleInstallStepState"
+          },
+          "percent": {
+            "type": [
+              "integer",
+              "null"
+            ],
+            "format": "int32",
+            "description": "How far a download or build is, where Docker says.",
+            "minimum": 0
+          },
+          "note": {
+            "oneOf": [
+              {
+                "type": "null"
+              },
+              {
+                "$ref": "#/components/schemas/ModuleInstallNote",
+                "description": "Why it was skipped, or what it left in place."
+              }
+            ]
+          }
+        }
+      },
+      "ModuleInstallerView": {
+        "type": "object",
+        "description": "What the module manager shows of a module's install: Sourcebooks's or the Assistant's model server.",
+        "required": [
+          "reachable"
+        ],
+        "properties": {
+          "reachable": {
+            "type": "boolean",
+            "description": "Whether the manager answered. When it didn't, nothing below is known."
+          },
+          "state": {
+            "oneOf": [
+              {
+                "type": "null"
+              },
+              {
+                "$ref": "#/components/schemas/ModuleInstallState"
+              }
+            ]
+          },
+          "library": {
+            "oneOf": [
+              {
+                "type": "null"
+              },
+              {
+                "$ref": "#/components/schemas/ModuleStoredView",
+                "description": "The books and their index."
+              }
+            ]
+          },
+          "models": {
+            "oneOf": [
+              {
+                "type": "null"
+              },
+              {
+                "$ref": "#/components/schemas/ModuleStoredView",
+                "description": "The downloaded models, the language model included."
+              }
+            ]
+          },
+          "job": {
+            "oneOf": [
+              {
+                "type": "null"
+              },
+              {
+                "$ref": "#/components/schemas/ModuleInstallJobView",
+                "description": "The install or uninstall running now, or the last one since the manager started."
+              }
+            ]
+          },
+          "components": {
+            "type": "array",
+            "items": {
+              "$ref": "#/components/schemas/ModuleComponentView"
+            },
+            "description": "The shared parts the module needs, such as the language model server, and who else uses\nthem. Empty when the manager says nothing of them."
+          }
+        }
+      },
+      "ModulePreflightView": {
+        "type": "object",
+        "description": "What an install needs, checked before it starts.",
+        "required": [
+          "gpu",
+          "neededBytes",
+          "enoughSpace",
+          "existing"
+        ],
+        "properties": {
+          "dockerVersion": {
+            "type": [
+              "string",
+              "null"
+            ]
+          },
+          "gpu": {
+            "type": "boolean",
+            "description": "Whether the module's containers get the NVIDIA GPU."
+          },
+          "freeBytes": {
+            "type": [
+              "integer",
+              "null"
+            ],
+            "format": "int64",
+            "description": "Free space where Docker keeps images and volumes, where it can be told.",
+            "minimum": 0
+          },
+          "neededBytes": {
+            "type": "integer",
+            "format": "int64",
+            "description": "About how much the install downloads and builds.",
+            "minimum": 0
+          },
+          "enoughSpace": {
+            "type": "boolean",
+            "description": "Whether that fits; also true when the free space can't be told."
+          },
+          "existing": {
+            "$ref": "#/components/schemas/ModuleExistingView",
+            "description": "What the install would take over as it is instead of fetching again."
+          },
+          "components": {
+            "type": "array",
+            "items": {
+              "$ref": "#/components/schemas/ModuleComponentView"
+            },
+            "description": "The shared parts the module needs, and who else uses them."
+          }
+        }
+      },
+      "ModuleStoredView": {
+        "type": "object",
+        "description": "Data the module keeps on the server.",
+        "required": [
+          "present",
+          "hostFolder"
+        ],
+        "properties": {
+          "present": {
+            "type": "boolean",
+            "description": "Whether it is there."
+          },
+          "hostFolder": {
+            "type": "boolean",
+            "description": "Whether it is a folder on the host (`RAG_PDF_DIR`, `RAG_MODELS_DIR`), which an uninstall\nnever deletes."
+          }
+        }
+      },
       "OAuthConsentDecisionRequest": {
         "type": "object",
         "required": [
@@ -18435,57 +18828,6 @@
           }
         }
       },
-      "RagComponentView": {
-        "type": "object",
-        "description": "A part several modules share, as Docker shows it: the language model server.",
-        "required": [
-          "key",
-          "present",
-          "running",
-          "outdated",
-          "gpu",
-          "onGateway",
-          "usedBy"
-        ],
-        "properties": {
-          "key": {
-            "type": "string"
-          },
-          "present": {
-            "type": "boolean",
-            "description": "Its container exists."
-          },
-          "running": {
-            "type": "boolean"
-          },
-          "image": {
-            "type": [
-              "string",
-              "null"
-            ],
-            "description": "The image it was created from."
-          },
-          "outdated": {
-            "type": "boolean",
-            "description": "Its image is older than the Assistant accepts (0.8.0)."
-          },
-          "gpu": {
-            "type": "boolean",
-            "description": "It was created with a GPU."
-          },
-          "onGateway": {
-            "type": "boolean",
-            "description": "It is reachable by the alias `ollama` on the Assistant's network."
-          },
-          "usedBy": {
-            "type": "array",
-            "items": {
-              "type": "string"
-            },
-            "description": "The other installed modules that need it."
-          }
-        }
-      },
       "RagEntitySummary": {
         "type": "object",
         "description": "One entity of the library: a creature, spell, item, table, ….",
@@ -18569,29 +18911,6 @@
           }
         }
       },
-      "RagExistingView": {
-        "type": "object",
-        "required": [
-          "containers",
-          "image",
-          "library",
-          "models"
-        ],
-        "properties": {
-          "containers": {
-            "type": "boolean"
-          },
-          "image": {
-            "type": "boolean"
-          },
-          "library": {
-            "type": "boolean"
-          },
-          "models": {
-            "type": "boolean"
-          }
-        }
-      },
       "RagIngestView": {
         "type": "object",
         "required": [
@@ -18610,255 +18929,6 @@
             "format": "int64",
             "description": "Jobs waiting.",
             "minimum": 0
-          }
-        }
-      },
-      "RagInstallAction": {
-        "type": "string",
-        "enum": [
-          "install",
-          "uninstall"
-        ]
-      },
-      "RagInstallError": {
-        "type": "string",
-        "enum": [
-          "buildFailed",
-          "pullFailed",
-          "modelsFailed",
-          "languageModelFailed",
-          "startFailed",
-          "removeFailed",
-          "insufficientDisk",
-          "dockerUnavailable",
-          "projectUnknown",
-          "ollamaOutdated",
-          "ollamaNetwork",
-          "other"
-        ]
-      },
-      "RagInstallErrorView": {
-        "type": "object",
-        "description": "Why an install or uninstall failed, with the last lines Docker printed.",
-        "required": [
-          "code",
-          "step",
-          "detail"
-        ],
-        "properties": {
-          "code": {
-            "$ref": "#/components/schemas/RagInstallError"
-          },
-          "step": {
-            "$ref": "#/components/schemas/RagInstallStep"
-          },
-          "detail": {
-            "type": "array",
-            "items": {
-              "type": "string"
-            }
-          }
-        }
-      },
-      "RagInstallJobState": {
-        "type": "string",
-        "enum": [
-          "running",
-          "succeeded",
-          "failed"
-        ]
-      },
-      "RagInstallJobView": {
-        "type": "object",
-        "description": "An install or uninstall, with its steps.",
-        "required": [
-          "action",
-          "state",
-          "steps",
-          "startedAt"
-        ],
-        "properties": {
-          "action": {
-            "$ref": "#/components/schemas/RagInstallAction"
-          },
-          "state": {
-            "$ref": "#/components/schemas/RagInstallJobState"
-          },
-          "steps": {
-            "type": "array",
-            "items": {
-              "$ref": "#/components/schemas/RagInstallStepView"
-            }
-          },
-          "startedAt": {
-            "type": "string",
-            "format": "date-time"
-          },
-          "finishedAt": {
-            "type": [
-              "string",
-              "null"
-            ],
-            "format": "date-time"
-          },
-          "error": {
-            "oneOf": [
-              {
-                "type": "null"
-              },
-              {
-                "$ref": "#/components/schemas/RagInstallErrorView"
-              }
-            ]
-          }
-        }
-      },
-      "RagInstallNote": {
-        "type": "string",
-        "enum": [
-          "notNeeded",
-          "kept",
-          "shared",
-          "imageKept",
-          "hostFolderKept",
-          "imageUnverified",
-          "other"
-        ]
-      },
-      "RagInstallState": {
-        "type": "string",
-        "description": "The install as Docker shows it.",
-        "enum": [
-          "notInstalled",
-          "installing",
-          "uninstalling",
-          "starting",
-          "installed",
-          "failed"
-        ]
-      },
-      "RagInstallStep": {
-        "type": "string",
-        "description": "The steps of an install (`check` … `start`) and of an uninstall (`stop` … `images`).",
-        "enum": [
-          "check",
-          "build",
-          "pull",
-          "create",
-          "models",
-          "languageModel",
-          "start",
-          "stop",
-          "library",
-          "images",
-          "other"
-        ]
-      },
-      "RagInstallStepState": {
-        "type": "string",
-        "enum": [
-          "pending",
-          "running",
-          "done",
-          "skipped",
-          "failed"
-        ]
-      },
-      "RagInstallStepView": {
-        "type": "object",
-        "required": [
-          "name",
-          "state"
-        ],
-        "properties": {
-          "name": {
-            "$ref": "#/components/schemas/RagInstallStep"
-          },
-          "state": {
-            "$ref": "#/components/schemas/RagInstallStepState"
-          },
-          "percent": {
-            "type": [
-              "integer",
-              "null"
-            ],
-            "format": "int32",
-            "description": "How far a download or build is, where Docker says.",
-            "minimum": 0
-          },
-          "note": {
-            "oneOf": [
-              {
-                "type": "null"
-              },
-              {
-                "$ref": "#/components/schemas/RagInstallNote",
-                "description": "Why it was skipped, or what it left in place."
-              }
-            ]
-          }
-        }
-      },
-      "RagInstallerView": {
-        "type": "object",
-        "description": "What the module manager shows of the Sourcebooks install.",
-        "required": [
-          "reachable"
-        ],
-        "properties": {
-          "reachable": {
-            "type": "boolean",
-            "description": "Whether the manager answered. When it didn't, nothing below is known."
-          },
-          "state": {
-            "oneOf": [
-              {
-                "type": "null"
-              },
-              {
-                "$ref": "#/components/schemas/RagInstallState"
-              }
-            ]
-          },
-          "library": {
-            "oneOf": [
-              {
-                "type": "null"
-              },
-              {
-                "$ref": "#/components/schemas/RagStoredView",
-                "description": "The books and their index."
-              }
-            ]
-          },
-          "models": {
-            "oneOf": [
-              {
-                "type": "null"
-              },
-              {
-                "$ref": "#/components/schemas/RagStoredView",
-                "description": "The downloaded models, the language model included."
-              }
-            ]
-          },
-          "job": {
-            "oneOf": [
-              {
-                "type": "null"
-              },
-              {
-                "$ref": "#/components/schemas/RagInstallJobView",
-                "description": "The install or uninstall running now, or the last one since the manager started."
-              }
-            ]
-          },
-          "components": {
-            "type": "array",
-            "items": {
-              "$ref": "#/components/schemas/RagComponentView"
-            },
-            "description": "The shared parts the module needs, such as the language model server, and who else uses\nthem. Empty when the manager says nothing of them."
           }
         }
       },
@@ -19060,7 +19130,7 @@
                 "type": "null"
               },
               {
-                "$ref": "#/components/schemas/RagInstallerView",
+                "$ref": "#/components/schemas/ModuleInstallerView",
                 "description": "The module manager, where this server has one (`MODMAN_URL`)."
               }
             ]
@@ -19071,58 +19141,6 @@
         "type": "string",
         "format": "binary",
         "description": "The PDF's bytes."
-      },
-      "RagPreflightView": {
-        "type": "object",
-        "description": "What an install needs, checked before it starts.",
-        "required": [
-          "gpu",
-          "neededBytes",
-          "enoughSpace",
-          "existing"
-        ],
-        "properties": {
-          "dockerVersion": {
-            "type": [
-              "string",
-              "null"
-            ]
-          },
-          "gpu": {
-            "type": "boolean",
-            "description": "Whether the module's containers get the NVIDIA GPU."
-          },
-          "freeBytes": {
-            "type": [
-              "integer",
-              "null"
-            ],
-            "format": "int64",
-            "description": "Free space where Docker keeps images and volumes, where it can be told.",
-            "minimum": 0
-          },
-          "neededBytes": {
-            "type": "integer",
-            "format": "int64",
-            "description": "About how much the install downloads and builds.",
-            "minimum": 0
-          },
-          "enoughSpace": {
-            "type": "boolean",
-            "description": "Whether that fits; also true when the free space can't be told."
-          },
-          "existing": {
-            "$ref": "#/components/schemas/RagExistingView",
-            "description": "What the install would take over as it is instead of fetching again."
-          },
-          "components": {
-            "type": "array",
-            "items": {
-              "$ref": "#/components/schemas/RagComponentView"
-            },
-            "description": "The shared parts the module needs, and who else uses them."
-          }
-        }
       },
       "RagProvenance": {
         "type": "string",
@@ -19547,24 +19565,6 @@
             "format": "int64",
             "description": "The largest book upload accepted, in MiB: the smaller of `RAG_MAX_UPLOAD_MB` and the\nservice's own limit. 0 while the module isn't configured.",
             "minimum": 0
-          }
-        }
-      },
-      "RagStoredView": {
-        "type": "object",
-        "description": "Data the module keeps on the server.",
-        "required": [
-          "present",
-          "hostFolder"
-        ],
-        "properties": {
-          "present": {
-            "type": "boolean",
-            "description": "Whether it is there."
-          },
-          "hostFolder": {
-            "type": "boolean",
-            "description": "Whether it is a folder on the host (`RAG_PDF_DIR`, `RAG_MODELS_DIR`), which an uninstall\nnever deletes."
           }
         }
       },

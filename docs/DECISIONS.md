@@ -580,6 +580,8 @@ The independent review behind `docs/SECURITY_REVIEW.md` found 16 issues and conf
 - **Build context.** `.dockerignore` excludes `.env` files, `*.tar` and `backups/`.
 
 ### ADR-133 Sourcebooks: an optional, DM-only module for the DnD RAG (after M8)
+
+*Amended by ADR-158: compose runs the `-rag` image by default (`LOREFORGE_FEATURES=` empty is the base image); the code is still off until a DM installs it.*
 **Context.** The product owner built a standalone DnD RAG: a FastAPI service with an Ollama LLM that answers questions from their own D&D PDFs with citations, looks up statblocks, suggests and rolls on tables, and exports to Foundry VTT. They asked for it inside Loreforge, with these conditions:
 - for DMs only;
 - as an optional module the base installation doesn't contain;
@@ -1808,6 +1810,8 @@ A five-dimension review (leaks, uploads, domain, web, spec) with an adversarial 
 **Not verified here.** Behaviour of a live claude.ai connector could not be tested from this environment: the redirect URIs it registers, whether it sends `resource` and `scope`, whether its popup needs `window.opener`, how it copes with a lost rotated refresh token, and whether mobile returns to the app. The code is tolerant where that costs no security (an absent `resource` is bound to `/mcp`; every well-known form is served); check these with a live connector before a release.
 
 ### ADR-152 The module manager: a sidecar that installs and removes modules with fixed Docker commands (modules, extends ADR-133 and ADR-147)
+
+*Amended by ADR-158: `module-manager` has no `modules` profile and starts with every `up` (`MODULE_MANAGER_SCALE=0` stops it).*
 **Context.** Phase 2 of the one-click install plan for Sourcebooks. Loreforge itself must never hold the Docker socket: the owner chose a separate manager with restricted access (2026-11-30). The service image is built on the owner's server, with no registry and no pull token (2026-12-06). Two images stay (ADR-147), so nothing here may change the base image or the signed update system. The Assistant (ADR-149) will share the language model server later.
 
 **Decision.**
@@ -1895,6 +1899,8 @@ The shared Ollama for the Assistant (`OLLAMA_URL`, C2) adds a module to the mani
 - A real install needs the service image, which is several GB, and is left to the live check on the GPU machine.
 
 ### ADR-153 Sourcebooks: Install and Uninstall in Admin → Modules (modules, extends ADR-147 and ADR-152)
+
+*Amended by ADR-158: one click no longer needs `LOREFORGE_FEATURES=rag` or `--profile modules`, and the client moved from `rag/` to `module_manager/`.*
 **Context.** Phase 3 of the one-click install plan. The module manager (ADR-152) can install and remove Sourcebooks, but nothing in Loreforge talks to it yet: the module is still set up by hand with `RAG_URL` and `RAG_TOKEN`. The DM should install it with one click and see the progress, without Loreforge ever holding the Docker socket, and the owner's install made by hand (372 books) must keep working.
 
 **Decision.**
@@ -1974,6 +1980,8 @@ The shared Ollama for the Assistant (`OLLAMA_URL`, C2) adds a module to the mani
 
 
 ### ADR-155 The Assistant module: a shared model server and an optional cloud model (assistant and modules, extends ADR-133, ADR-147, ADR-149, ADR-152, ADR-153 and ADR-154)
+
+*Amended by ADR-158: the module manager's client, the installer routes and views and the Assistant's install are in every build, not only the rag build, and the upgrade command no longer names `--profile modules`.*
 
 **Context.** Until now the Assistant (ADR-149) had a model only if the host set `OLLAMA_URL` by hand and restarted Loreforge; ADR-149 left a cloud provider, an Admin switch and the model server to "C2". Two things were asked for: a DM who has no Ollama should be able to install one from Admin → Modules (the owner's Sourcebooks install already runs one), and a DM may want a stronger model than their GPU can run, by giving the server their own Claude API key. SPEC §1 promises "one container … no external services, no telemetry". SPEC.md stays verbatim; this ADR records the deviation, as ADR-133 and ADR-139 did: the cloud model is off by default, says so where it is switched on, and sends nothing until a DM confirms. It supersedes ADR-149 point 6 ("none is built"), amends ADR-133's outbound sentence ("the base install connects out only for the update check" now ends "and, when a DM switches the cloud model on, to `api.anthropic.com`") and makes one exception to ADR-130 (settings are environment variables the UI does not edit): the API key and its consent are edited in the UI.
 
@@ -2074,3 +2082,23 @@ The shared Ollama for the Assistant (`OLLAMA_URL`, C2) adds a module to the mani
 - `completeSetup`'s answer changed shape; the web and the e2e setups follow.
 
 **Tests.** `tests/recovery_keys.rs`: setup's key resets once and is replaced; forgiving input; every miss alike and nothing changed by one; the new password checked first; deactivation, demotion and promotion; players, view-as and anonymous refused; a new key needs the password and voids the old; a password change keeps the key, a reset link removes it; using a key voids open reset links; the shared rate limit; the CLI prints a key for DMs only and a direct reset removes it. Unit tests for the key format and the projectors; actor matrix rows; Vitest for the notice, the form and the Account section; the e2e setup saves the key, then uses it from a second browser.
+
+### ADR-158 Modules out of the box: the manager with every `up`, the `-rag` image by default, the Assistant's install in every build (modules, amends ADR-133, ADR-152, ADR-153 and ADR-155)
+**Context.** One-click installs (ADR-153, ADR-155) still asked the owner to edit `.env`: `LOREFORGE_FEATURES=rag`, `COMPOSE_PROFILES=modules` and a pinned tag. The owner asked (2026-12-07) whether the Assistant's model server should be installable without Sourcebooks, since it doesn't depend on it, and whether, now that installs are one click, the `.env` editing could go. ADR-155 had kept everything that talks to the module manager behind the `rag` feature, so a base build could not install the Assistant's model server at all.
+
+**Decision.**
+1. **The manager starts with every `up`.** `module-manager` loses `profiles: ["modules"]` and gets `scale: ${MODULE_MANAGER_SCALE:-1}`. `MODULE_MANAGER_SCALE=0` in `.env` keeps it from running; only 0 or 1 is valid, because compose refuses the file with anything else. Its build, the socket, the read-only file system, the dropped capabilities, the internal `modman` network and its token volume stay. `--profile modules` and `COMPOSE_PROFILES=modules` are harmless no-ops (compose tolerates a profile no service uses). The `rag` and `assistant` profiles are unchanged: the manager starts those services itself.
+2. **The default image has Sourcebooks.** Compose names `ghcr.io/betterchipsai/loreforge:${LOREFORGE_TAG:-latest}${LOREFORGE_FEATURES:+-}${LOREFORGE_FEATURES--rag}`: unset gives `latest-rag`, `rag` gives `latest-rag`, and an empty `LOREFORGE_FEATURES=` gives `latest`. `docker-compose.build.yml` passes `${LOREFORGE_FEATURES-rag}` as the build argument the same way. The base image stays published; it is the opt-out. The root Dockerfile's default stays empty (base), so the release workflow, ci, the update smoke test and the artifact stage still build base; only its comment changes, and its runtime stage is untouched.
+3. **Every build can install the Assistant's model server.** The manager client moves from `rag/` to `crates/server/src/module_manager/`: the `Installer`, `Managed` (`Sourcebooks` only with `rag`), the settle step and one follower task for both modules, with one manager job at a time. `Config.modman` (`MODMAN_URL`, `MODMAN_TOKEN_FILE`) and `state.installer()` exist in every build. The four installer operations (`/api/v1/admin/modules/assistant/{installer,install-check,install,uninstall}`) move to `routes/assistant_install.rs`, with the same ids, statuses and rules (DM, own session, same-origin). The views move to `domain/src/module_install.rs` as `Module*` (they were `Rag*`) behind an `AdminGrant`. No new error codes, no migration. The web installer, its progress view, the error messages and `START_MANAGER` move to base, and `@rag-module` no longer exports `AssistantInstaller`.
+4. **Printed commands follow.** `UPGRADE_COMMAND` is `docker compose --profile rag up -d --build --no-deps module-manager rag-ollama loreforge` (the GPU form puts `-f docker-compose.yml -f modules/dnd-rag/compose.gpu.yml` first). `START_MANAGER` is `docker compose up -d --build`. The xtask compose checks expect: no profile on `loreforge` and `module-manager`, only the manager mounting the Docker socket in every profile combination, `latest-rag` by default, `latest` with an empty `LOREFORGE_FEATURES`, and `scale` 1 or 0.
+5. **Existing installs.** `git pull`, then `docker compose up -d --build` once. Old `LOREFORGE_FEATURES=rag` and `COMPOSE_PROFILES=modules` lines keep working and can go. An install that moves an existing Sourcebooks model server onto the new Ollama still runs `UPGRADE_COMMAND` once (ADR-155). Hand setups (`OLLAMA_URL`, which wins, and `RAG_URL` with `RAG_TOKEN` and `--profile rag`) are unchanged.
+
+**Consequences.**
+- The Docker socket is now on every install unless `MODULE_MANAGER_SCALE=0`. The manager runs only its fixed operations on the services in its manifest, so if Loreforge were taken over, an attacker could ask it to install or remove those modules, not to run other Docker commands. This is a wider default for convenience, and the opt-out is one line.
+- The first `up` builds the manager from the checkout (a few minutes once), and every `up` rebuilds it from cache (`pull_policy: build`). A checkout is required, as the README's install already says.
+- The default image is larger, since the Sourcebooks code is compiled in. Sourcebooks stays off (its API answers 404) until a DM installs it.
+- An install that ran the base image moves to the `-rag` image on its next `docker compose pull` and `up`. The launcher handles a base release installed in the app (ADR-143 `OtherVariant`): an older one is dropped, and a newer one makes the rag image refuse to start until a rag image of that version is pulled. No release is published yet, so nobody has such a release today.
+- The manager has never run on a real Docker host, and CI's module manager smoke test is blocked by GitHub billing. It needs a live try before a release.
+- Without a manager (`MODULE_MANAGER_SCALE=0`, or `MODMAN_URL` unset) the base build answers 503 `unavailable` on the installer operations and the card shows the command to start it, as the rag build already did.
+
+**Tests.** `tests/assistant_install.rs` (Assistant installs against the fake manager in `tests/common/manager_fake.rs`, in base and with `--all-features`); `tests/rag_install.rs` keeps the Sourcebooks and mixed cases; `rag_base_build.rs` asserts the base has no Sourcebooks operations and does have the four installer operations (503 without a manager); the actor matrix lists them as base operations; xtask's compose checks for the images and the manager's profile and scale; Vitest and the e2e for the moved web parts.

@@ -2,23 +2,24 @@ import { useMutation, useQuery } from '@tanstack/react-query'
 import { useState } from 'react'
 import { useTranslation } from 'react-i18next'
 
+import { installerWorking } from '@/api/assistantInstaller'
 import { assistantModuleQuery } from '@/api/assistantModule'
 import { useViewerScope } from '@/api/viewer'
+import { Failure, Progress } from '@/components/admin/InstallProgress'
 import { Alert } from '@/components/ui/alert'
 import { Button } from '@/components/ui/button'
 import { Dialog, DialogClose, DialogContent } from '@/components/ui/dialog'
 import { useBytes } from '@/lib/bytes'
+import { START_MANAGER, useInstallErrorMessage } from '@/lib/installErrors'
 
 import {
   installRagModule,
-  installerWorking,
   type RagInstaller,
   ragInstallCheckQuery,
   type UninstallChoices,
   uninstallRagModule,
 } from './api/client'
-import { START_MANAGER, useInstallErrorMessage } from './errors'
-import { Failure, Progress } from './InstallProgress'
+import { useRagErrorMessage } from './errors'
 import { useApplyModule } from './useApplyModule'
 
 /**
@@ -27,9 +28,10 @@ import { useApplyModule } from './useApplyModule'
  */
 export function RagInstallerPanel({ installer }: { installer: RagInstaller }) {
   const { t } = useTranslation('rag')
+  const { t: tc } = useTranslation()
   const scope = useViewerScope()
   const apply = useApplyModule()
-  const toMessage = useInstallErrorMessage()
+  const toMessage = useInstallErrorMessage(useRagErrorMessage())
   const [installing, setInstalling] = useState(false)
   const [removing, setRemoving] = useState(false)
   const install = useMutation({
@@ -60,13 +62,16 @@ export function RagInstallerPanel({ installer }: { installer: RagInstaller }) {
   const job = installer.job ?? undefined
   const working = installerWorking(installer)
   const state = installer.state ?? 'notInstalled'
+  const progress = { install: t('install.progress.install'), uninstall: t('install.progress.uninstall') }
+  const failure = { install: t('install.installFailed'), uninstall: t('install.uninstallFailed') }
   return (
     <div className="flex flex-col gap-3">
       <p className="text-sm">
-        <span className="font-medium">{t('install.label')}</span> {t(`install.state.${state}`)}
+        <span className="font-medium">{tc('admin.modules.install.label')}</span>{' '}
+        {tc(`admin.modules.install.state.${state}`)}
       </p>
-      {working && job ? <Progress job={job} /> : null}
-      {!working && job?.state === 'failed' ? <Failure job={job} /> : null}
+      {working && job ? <Progress job={job} texts={progress} /> : null}
+      {!working && job?.state === 'failed' ? <Failure job={job} texts={failure} /> : null}
       {install.error && !installing ? <Alert tone="error">{toMessage(install.error)}</Alert> : null}
       {!working ? (
         <div className="flex flex-wrap gap-2">
@@ -77,11 +82,11 @@ export function RagInstallerPanel({ installer }: { installer: RagInstaller }) {
           ) : null}
           {state === 'failed' ? (
             <Button onClick={() => install.mutate()} disabled={install.isPending}>
-              {t('install.installAgain')}
+              {tc('admin.modules.install.installAgain')}
             </Button>
           ) : null}
           {state !== 'notInstalled' ? (
-            <Button onClick={() => setRemoving(true)}>{t('install.uninstall')}</Button>
+            <Button onClick={() => setRemoving(true)}>{tc('admin.modules.install.uninstall')}</Button>
           ) : null}
         </div>
       ) : null}
@@ -139,38 +144,47 @@ function InstallCheck({
   const { t: tc } = useTranslation()
   const scope = useViewerScope()
   const bytes = useBytes()
-  const toMessage = useInstallErrorMessage()
+  const toMessage = useInstallErrorMessage(useRagErrorMessage())
   const check = useQuery(ragInstallCheckQuery(scope))
   const data = check.data
   return (
     <div className="flex flex-col gap-3">
-      {check.isPending ? <p className="text-sm text-muted">{t('install.check.loading')}</p> : null}
+      {check.isPending ? (
+        <p className="text-sm text-muted">{tc('admin.modules.install.check.loading')}</p>
+      ) : null}
       {check.error ? (
         <Alert tone="error">
-          {t('install.check.failed')} {toMessage(check.error)}
+          {tc('admin.modules.install.check.failed')} {toMessage(check.error)}
         </Alert>
       ) : null}
       {data ? (
         <ul className="flex list-disc flex-col gap-1 pl-5 text-sm">
           <li>
             {data.freeBytes == null
-              ? t('install.check.spaceUnknown', { needed: bytes(data.neededBytes) })
-              : t('install.check.space', { needed: bytes(data.neededBytes), free: bytes(data.freeBytes) })}
+              ? tc('admin.modules.install.check.spaceUnknown', { needed: bytes(data.neededBytes) })
+              : tc('admin.modules.install.check.space', {
+                  needed: bytes(data.neededBytes),
+                  free: bytes(data.freeBytes),
+                })}
           </li>
-          <li>{data.gpu ? t('install.check.gpu') : t('install.check.noGpu')}</li>
+          <li>
+            {data.gpu ? tc('admin.modules.install.check.gpu') : tc('admin.modules.install.check.noGpu')}
+          </li>
           {data.existing.containers ? <li>{t('install.check.existingService')}</li> : null}
           {data.existing.library ? <li>{t('install.check.existingLibrary')}</li> : null}
-          {data.existing.models ? <li>{t('install.check.existingModels')}</li> : null}
+          {data.existing.models ? <li>{tc('admin.modules.install.check.existingModels')}</li> : null}
         </ul>
       ) : null}
-      {data && !data.enoughSpace ? <Alert tone="error">{t('install.check.notEnoughSpace')}</Alert> : null}
+      {data && !data.enoughSpace ? (
+        <Alert tone="error">{tc('admin.modules.install.check.notEnoughSpace')}</Alert>
+      ) : null}
       {error ? <Alert tone="error">{error}</Alert> : null}
       <div className="flex justify-end gap-2">
         <DialogClose asChild>
           <Button variant="secondary">{tc('common.cancel')}</Button>
         </DialogClose>
         <Button variant="primary" onClick={onConfirm} disabled={pending || !data?.enoughSpace}>
-          {t('install.check.confirm')}
+          {tc('admin.modules.install.check.confirm')}
         </Button>
       </div>
     </div>
@@ -205,7 +219,7 @@ function UninstallForm({
   return (
     <div className="flex flex-col gap-3">
       <fieldset className="flex flex-col gap-2">
-        <legend className="sr-only">{t('install.remove.legend')}</legend>
+        <legend className="sr-only">{tc('admin.modules.install.remove.legend')}</legend>
         <label className="flex items-start gap-2 text-sm">
           <input
             type="checkbox"
@@ -225,7 +239,7 @@ function UninstallForm({
             disabled={assistantUsesIt}
             onChange={(event) => setDeleteModels(event.target.checked)}
           />
-          <span>{t('install.remove.deleteModels')}</span>
+          <span>{tc('admin.modules.install.remove.deleteModels')}</span>
         </label>
         {assistantUsesIt ? <p className="text-sm text-muted">{t('install.remove.assistantUsesIt')}</p> : null}
         {assistantShares ? <p className="text-sm text-muted">{t('install.remove.assistantShares')}</p> : null}
@@ -245,7 +259,7 @@ function UninstallForm({
             })
           }
         >
-          {t('install.remove.confirm')}
+          {tc('admin.modules.install.remove.confirm')}
         </Button>
       </div>
     </div>

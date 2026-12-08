@@ -34,6 +34,8 @@ docker compose logs loreforge
 
 Docker pulls the published image for your machine, x86-64 or ARM64 (see [Images and versions](#images-and-versions)). If it answers "denied" or "manifest unknown", no release is published yet: build from your checkout instead, with `docker compose -f docker-compose.yml -f docker-compose.build.yml up -d --build`. The logs show a one-time setup link like `http://localhost:8080/setup#token=…`. Open it, then create the first DM account. Only that link can create the first account, and a restart prints a new one until an account exists.
 
+The first `up` also builds the module manager from your checkout, which takes a few minutes once. It is a small helper that lets a DM install Sourcebooks and the Assistant's model server with one click each, under **Game master → Modules** (see [AI assistant](#ai-assistant) and [Sourcebooks](#optional-sourcebooks-the-dd-library-assistant)). There is nothing to add to `.env` for either, and nothing else runs until a DM clicks. To not run the manager, set `MODULE_MANAGER_SCALE=0` in `.env`.
+
 Then go to **Admin → Players & invites**, create an invite and send the link to a player. They open it, choose a username and password, and they're in. New pages start out visible only to DMs; publish them with the audience control or **Reveal to all players**.
 
 ## Run it on a server with HTTPS
@@ -142,15 +144,15 @@ The connector sees exactly what you see, like a token does, and its changes appe
 
 | Image | What it is |
 |---|---|
-| `ghcr.io/betterchipsai/loreforge:latest` | The newest release. This is the default. |
-| `ghcr.io/betterchipsai/loreforge:0.2.0` | One release. |
-| `…:latest-rag`, `…:0.2.0-rag` | The same with Sourcebooks (see below). |
+| `ghcr.io/betterchipsai/loreforge:latest-rag` | The newest release, with the code for Sourcebooks. This is what `docker-compose.yml` runs by default. Sourcebooks stays off until a DM installs it. |
+| `…:0.2.0-rag` | One release, the same way. |
+| `…:latest`, `…:0.2.0` | The image without Sourcebooks. |
 
-To stay on one release, set `LOREFORGE_TAG=0.2.0` in `.env`. `LOREFORGE_FEATURES=rag` adds the `-rag`. The tag only picks the image: a DM can still install a newer release from the app (see [Upgrades](#upgrades)).
+To stay on one release, set `LOREFORGE_TAG=0.2.0` in `.env`. Compose adds the `-rag` for you. For the image without Sourcebooks, put `LOREFORGE_FEATURES=` (empty) in `.env`; the Assistant's model server can still be installed from the app with it. The tag only picks the image: a DM can still install a newer release from the app (see [Upgrades](#upgrades)).
 
 A tag is only the registry's name for an image, and whoever can push to the registry can move it. Each release's signed files name its images by digest, which nobody can move: to run only an image the release key signed, pin it by that digest (see [Verifying a release by hand](#verifying-a-release-by-hand)).
 
-**Build from source instead.** `docker-compose.build.yml` builds Loreforge from your checkout. It compiles the server and the web app inside Docker, which takes a while the first time:
+**Build from source instead.** `docker-compose.build.yml` builds Loreforge from your checkout. It compiles the server and the web app inside Docker, which takes a while the first time. The build compiles Sourcebooks in by default; put `LOREFORGE_FEATURES=` (empty) in `.env` to build the base image instead.
 
 ```sh
 git checkout v0.2.0          # a release; stay on main for the newest code
@@ -175,7 +177,10 @@ All settings are environment variables. In Docker, set them in `.env` or in `doc
 | `LOG_FORMAT` | `pretty` | `json` for machine-readable logs. |
 | `RUST_LOG` | `info` | Log level, e.g. `warn` or `info,loreforge_server=debug`. |
 | `UPDATE_CHECK` | `manual` | Whether the server may ask GitHub for a newer release: `manual` only when a DM chooses **Check for updates**, `daily` also once a day by itself, `off` never. GitHub then sees the server's address and nothing else (see [Upgrades](#upgrades)). |
-| `OLLAMA_URL` | (none) | The Ollama server the AI assistant uses, for example `http://host.docker.internal:11434`. A value set here always wins. Unset (or empty), the Sourcebooks image can install one for you from Game master → Modules, which then answers at `http://ollama:11434`; otherwise the assistant is off unless a DM turns the cloud model on, and its menu entry is hidden (see [AI assistant](#ai-assistant)). If you set `http://ollama:11434` yourself, Sourcebooks' Uninstall refuses to delete the models, because the assistant uses them. |
+| `LOREFORGE_FEATURES` | `rag` in `docker-compose.yml` | Which image compose runs: `rag` (the default) is the `-rag` image with the code for Sourcebooks, which stays off until a DM installs it. Empty (`LOREFORGE_FEATURES=`) runs the image without it. See [Images and versions](#images-and-versions). |
+| `MODMAN_URL` | `http://module-manager:8090` in this compose file | Where Loreforge reaches the module manager, which installs Sourcebooks and the Assistant's model server. Without it, the Modules cards say the manager isn't running. |
+| `MODULE_MANAGER_SCALE` | `1` | `0` keeps the module manager from running; `1` runs it. Use only 0 or 1: compose refuses the file with any other value. Without the manager, DMs can't install modules from the app. |
+| `OLLAMA_URL` | (none) | The Ollama server the AI assistant uses, for example `http://host.docker.internal:11434`. A value set here always wins. Unset (or empty), a DM can install one from Game master → Modules, which then answers at `http://ollama:11434`; otherwise the assistant is off unless a DM turns the cloud model on, and its menu entry is hidden (see [AI assistant](#ai-assistant)). If you set `http://ollama:11434` yourself, Sourcebooks' Uninstall refuses to delete the models, because the assistant uses them. |
 | `ASSISTANT_MODEL` | `qwen2.5:14b-instruct-q4_K_M` | The model the assistant asks for. It must support tool calling. |
 | `ASSISTANT_CONCURRENCY` | `1` | How many answers the model writes at once (1 to 8). Others wait in line. |
 | `ASSISTANT_TURN_TIMEOUT_SECS` | `300` | The most time one answer may take (10 to 1800). |
@@ -293,7 +298,7 @@ The database is migrated automatically on start. `docker compose pull` trusts th
 
 You can pull a new image at any time, also after updates from the app. An image at least as new as the version the app installed takes over, and the app's copy is removed as it starts. An older image doesn't undo an update from the app: while that version is newer than the image, it keeps running.
 
-**With Sourcebooks**, the service is built from your checkout, since no image of it is published, and `LOREFORGE_TAG` pins Loreforge to the same release (see below). When a release says that Sourcebooks needs the new image, move both to that release, then pull and rebuild:
+**With Sourcebooks installed**, the service is built from your checkout, since no image of it is published, and `LOREFORGE_TAG` pins Loreforge to the same release (see below). When a release says that Sourcebooks needs the new image, move both to that release, then pull and rebuild:
 
 ```sh
 git fetch --tags
@@ -302,6 +307,8 @@ git checkout v0.2.1
 docker compose pull loreforge
 docker compose --profile rag up -d --build
 ```
+
+**An install from before modules came with `up`.** If you set `LOREFORGE_FEATURES=rag` or `COMPOSE_PROFILES=modules` in `.env`, or ran `--profile modules`, run `git pull` and then `docker compose up -d --build` once. The module manager now starts with every `up` and the `-rag` image is the default, so you can remove those two lines; they do no harm. An install that ran the image without Sourcebooks moves to the `-rag` image on its next `docker compose pull`, then `docker compose up -d` (put `LOREFORGE_FEATURES=` in `.env` to stay on the other one).
 
 **A source build** is updated the same way it was built: `git pull` (or `git checkout` the new release's tag), then `docker compose -f docker-compose.yml -f docker-compose.build.yml up -d --build`. Updates from the app work for it too.
 
@@ -350,11 +357,11 @@ Both signatures must verify, and their trusted comments must name the version yo
 **Images.** Each release's signed manifest names the image of every platform and build by its digest: `image`, beside the program's `binarySha256`. The signature covers that digest, not a tag such as `0.2.1` or `latest`, which whoever can push to the registry can move. Comparing only the program inside an image with `binarySha256` isn't enough: the image holds more than the program, such as the system libraries it runs with and its settings. Compare the image's digest instead:
 
 ```sh
-docker buildx imagetools inspect ghcr.io/betterchipsai/loreforge:0.2.1
-jq -r '.assets[] | select(.target == "x86_64-linux-gnu" and .variant == "base") | .image' loreforge-release.json
+docker buildx imagetools inspect ghcr.io/betterchipsai/loreforge:0.2.1-rag
+jq -r '.assets[] | select(.target == "x86_64-linux-gnu" and .variant == "rag") | .image' loreforge-release.json
 ```
 
-The first command lists one `Name: …@sha256:…` for each `Platform:`. The one for `linux/amd64` must end in the digest the second prints. On ARM64, use `aarch64-linux-gnu` and `linux/arm64`; for a `-rag` image, use `rag`.
+The first command lists one `Name: …@sha256:…` for each `Platform:`. The one for `linux/amd64` must end in the digest the second prints. On ARM64, use `aarch64-linux-gnu` and `linux/arm64`. This is the image with Sourcebooks, which compose runs by default. If you set `LOREFORGE_FEATURES=` (empty) in `.env`, check the base image instead: use the tag `0.2.1` and `.variant == "base"`.
 
 **To run only the signed image**, pin it by that digest in a file named `docker-compose.override.yml` next to `docker-compose.yml`:
 
@@ -388,18 +395,18 @@ The cloud model of the assistant (below) uses the same proxy settings and reache
 Set `UPDATE_CHECK=off`: Loreforge then never connects. Bring new images over by hand. On a machine with internet access, verify the release's files and take the digest it signed for the server's platform (see [Verifying a release by hand](#verifying-a-release-by-hand)). Pull the image by that digest, which Docker checks, name it, and save it to a file:
 
 ```sh
-docker pull --platform linux/amd64 ghcr.io/betterchipsai/loreforge@sha256:<the digest from the manifest>
-docker tag ghcr.io/betterchipsai/loreforge@sha256:<the digest from the manifest> ghcr.io/betterchipsai/loreforge:0.2.1
-docker save -o loreforge-0.2.1.tar ghcr.io/betterchipsai/loreforge:0.2.1
+docker pull --platform linux/amd64 ghcr.io/betterchipsai/loreforge@sha256:<the digest of the rag image>
+docker tag ghcr.io/betterchipsai/loreforge@sha256:<the digest of the rag image> ghcr.io/betterchipsai/loreforge:0.2.1-rag
+docker save -o loreforge-0.2.1-rag.tar ghcr.io/betterchipsai/loreforge:0.2.1-rag
 ```
 
-For an ARM64 server, use the `aarch64-linux-gnu` digest and `linux/arm64`. With Sourcebooks, use the `rag` digest and the name `0.2.1-rag`. On the server, make a backup, then load the image and start it:
+For an ARM64 server, use the `aarch64-linux-gnu` digest and `linux/arm64`. If you set `LOREFORGE_FEATURES=` (empty) in `.env`, use the `base` digest and the name `0.2.1` instead. On the server, make a backup, then load the image and start it:
 
 ```sh
-docker load -i loreforge-0.2.1.tar
+docker load -i loreforge-0.2.1-rag.tar
 ```
 
-Set `LOREFORGE_TAG=0.2.1` in `.env`, then run `docker compose up -d`. Don't run `docker compose pull` there.
+Set `LOREFORGE_TAG=0.2.1` in `.env` (compose adds the `-rag`), then run `docker compose up -d`. Don't run `docker compose pull` there.
 
 ### Docker Desktop on Windows
 
@@ -427,9 +434,9 @@ docker compose exec loreforge loreforge create-user --username <name> --role dm
 Loreforge can answer questions about your wiki in a chat, for players and DMs. The **Assistant** entry appears in the menu once a model is set up (a server of your own or the cloud model, both below) and a DM has it switched on under **Game master → Modules**; until then it is hidden. For players it only reads (ADR-149). For a DM in their own view it can also write for you (ADR-150, below), and it can never show anything to players without your click.
 
 **Turn it on.** A DM does this on the **Assistant** card under **Game master → Modules**: one switch for everyone (off, the link is gone and no chat reaches any model) and two ways to give it a model.
-- **A model on your server.** With the Sourcebooks image and the module manager running (see Sourcebooks below), choose **Install the model server**. It checks the disk and the GPU, uses the Ollama that Sourcebooks runs (the one `rag-ollama` service, shared by both, with the models it already has), downloads the assistant's model only if it is missing, and connects Loreforge to it at `http://ollama:11434` with no setting to type. **Uninstall** keeps the model server while Sourcebooks still uses it. This needs Ollama 0.8.0 or later: an Ollama made before this version has to be moved once with the command under "Moving an existing Sourcebooks install" below, and the card shows the command when it is needed. Without the module manager, or in the standard image, use the next way.
+- **A model on your server.** With the module manager running (it starts with `docker compose up -d`; see Sourcebooks below for what it is), choose **Install the model server**. It checks the disk and the GPU, uses the one Ollama (the `rag-ollama` service, shared with Sourcebooks, with the models it already has), downloads the assistant's model only if it is missing, and connects Loreforge to it at `http://ollama:11434` with no setting to type. **Uninstall** keeps the model server while Sourcebooks still uses it. This needs Ollama 0.8.0 or later: an Ollama made before this version has to be moved once with the command under "Moving an existing Sourcebooks install" below, and the card shows the command when it is needed. Without the module manager (`MODULE_MANAGER_SCALE=0`), use the next way.
 - **A server you run yourself,** set up by hand with `OLLAMA_URL` (steps 1 to 3 below). A value set there always wins over the module manager's, and the card then has no install buttons.
-- **The Claude API in the cloud,** in either image: see "The cloud model" below. It is off until a DM turns it on.
+- **The Claude API in the cloud:** see "The cloud model" below. It is off until a DM turns it on.
 
 Steps for a server you run yourself:
 1. Run Ollama 0.8.0 or later on a machine your Loreforge container can reach, ideally one with a GPU. On the Docker host itself, install Ollama and give the container a route to it: add `extra_hosts: ["host.docker.internal:host-gateway"]` to the `loreforge` service (Docker Desktop has the name already), then set `OLLAMA_URL=http://host.docker.internal:11434` in `.env`. Another way is to put an Ollama container on a network Loreforge shares and use its service name. The Sourcebooks `rag-ollama` service is the one the module manager shares with the assistant: it is on the internal `ollama-gateway` network, as `ollama`, which Loreforge joins. A hand-made `docker compose --profile rag up` gets that alias but no assistant until you set `OLLAMA_URL=http://ollama:11434` yourself.
@@ -481,30 +488,18 @@ Sourcebooks lets DMs search their own D&D PDF library from inside Loreforge:
 - **Suggest and roll** picks monsters or items that fit a scene, and rolls on the books' random tables.
 - **Foundry VTT export** downloads one entry or the whole library.
 
-Players never see any of it. Sourcebooks is an optional module: the standard build above doesn't contain it, and nothing extra runs until you turn it on (ADR-133). The service behind it lives in [`modules/dnd-rag`](modules/dnd-rag/README.md).
+Players never see any of it. Sourcebooks is an optional module. The default image holds its code, but it is off (its API answers 404) and nothing extra runs until a DM installs it (ADR-133, ADR-158). The service behind it lives in [`modules/dnd-rag`](modules/dnd-rag/README.md).
 
 **What it needs** is far more than Loreforge alone:
 - **Disk:** about 26 GB for the service image and its models, plus your PDFs and an index of about 5 % of their size.
 - **Memory:** 16 GB of RAM is a good start.
 - **GPU (optional):** an NVIDIA GPU with 8 GB or more brings answers down to one or two minutes. On a CPU they take much longer, while lookups and rolls stay quick. The GPU needs the NVIDIA Container Toolkit; Docker Desktop on Windows with WSL2 includes it.
 
-**Turn it on with one click (ADR-153).** A small helper container, the module manager, builds and starts the service, downloads its models with progress, and removes it again, all from **Game master → Modules**.
-1. Add to `.env` next to `docker-compose.yml`:
+**Turn it on with one click (ADR-153, ADR-158).** A small helper container, the module manager, builds and starts the service, downloads its models with progress, and removes it again, all from **Game master → Modules**. It starts with `docker compose up -d`, so there is nothing to add to `.env`.
+1. Start Loreforge from a checkout, as under "Try it on your computer". After you update your checkout, run `docker compose up -d --build` again. No image of the service is published, so the manager builds it from this checkout, and the service and Loreforge must speak the same version of their contract.
+2. Sign in as a DM, open **Game master → Modules** and choose **Install Sourcebooks**. It first checks the server: the free space, whether there is a GPU, and what is already there to keep. Then it builds the service, downloads its search models and the language model, and starts it. The first install takes a while, and you can leave the page meanwhile. Sourcebooks switches on when it has finished, and **Sourcebooks** appears in the sidebar. If a step fails, the card says which one and why, with what Docker printed, and installing again carries on where it stopped.
 
-   ```sh
-   LOREFORGE_FEATURES=rag          # run the Loreforge image with the module
-   LOREFORGE_TAG=0.2.1             # the release you check out in step 2
-   COMPOSE_PROFILES=modules        # start the module manager with every `up`
-   ```
-
-2. Check out the release you run (for example `git checkout v0.2.1`), the same one `LOREFORGE_TAG` names. No image of the service is published, so the manager builds it from this checkout, and the service and Loreforge must speak the same version of their contract. Then pull Loreforge with Sourcebooks (at least as new as any update installed from the app) and start the manager:
-
-   ```sh
-   docker compose pull loreforge
-   docker compose up -d --build
-   ```
-
-3. Sign in as a DM, open **Game master → Modules** and choose **Install Sourcebooks**. It first checks the server: the free space, whether there is a GPU, and what is already there to keep. Then it builds the service, downloads its search models and the language model, and starts it. The first install takes a while, and you can leave the page meanwhile. Sourcebooks switches on when it has finished, and **Sourcebooks** appears in the sidebar. If a step fails, the card says which one and why, with what Docker printed, and installing again carries on where it stopped.
+With the image without Sourcebooks (`LOREFORGE_FEATURES=` in `.env`) there is no Sourcebooks card; the Assistant's model server can still be installed.
 
 About the module manager:
 - It works in the same compose project as Loreforge, with the same settings, so an install made by hand (below) is taken over as it is, with its library.
@@ -512,32 +507,31 @@ About the module manager:
 - **Uninstall** keeps the PDFs, the index and the models unless you tick them. Folders set with `RAG_PDF_DIR` or `RAG_MODELS_DIR` are never deleted. It removes the service's image; Docker's build cache stays, so installing again is quicker.
 - A GPU is found from Docker (the NVIDIA runtime). Set `MODMAN_GPU=on` or `off` in `.env` to decide yourself. `RAG_PDF_DIR` and `RAG_MODELS_DIR` must be absolute paths on the host for it.
 - With nothing there yet, an install needs about 38 GB free where Docker keeps its data, and refuses to start with less.
-- It is the only container with the Docker socket, which gives full control of the host. It runs only its own fixed commands for the Sourcebooks services, publishes no port, sits on an internal network, has every capability dropped and a read-only file system, and answers only requests with its token. Stop it when you don't need it: `docker compose stop module-manager`. Sourcebooks keeps running; only installing and removing need the manager.
-- After updating your checkout, run `docker compose up -d --build` again, so the manager starts the services of that release.
+- It is the only container with the Docker socket, which gives full control of the host. It runs only its own fixed commands for the Sourcebooks and Assistant services, publishes no port, sits on an internal network, has every capability dropped and a read-only file system, and answers only requests with its token. If Loreforge were taken over, an attacker could ask it to install or remove those modules, not to run other Docker commands. It runs on every install. To not run it, set `MODULE_MANAGER_SCALE=0` in `.env` and run `docker compose up -d`, or stop it for a while with `docker compose stop module-manager`. Sourcebooks keeps running; only installing and removing need the manager.
+- After updating your checkout, run `docker compose up -d --build` again, so the manager starts the services of that release. Every `up` rebuilds the manager from Docker's cache.
 - After an install from the app, don't start the service with `--profile rag` by hand: it would start without the token Loreforge made. If you restore a backup onto a server where the service still runs, uninstall and install it again (keeping the library), because the restored Loreforge makes a new token.
 - The same steps work from a terminal: `docker compose exec module-manager loreforge-modman preflight|install|status|uninstall sourcebooks` (`uninstall` takes `--delete-library` and `--delete-models`).
 - Docker Desktop works. Podman and rootless Docker aren't supported.
-- The manager also installs the Assistant's model server (`install assistant` from a terminal, or **Install the model server** on the Assistant's card). It shares Sourcebooks' Ollama instead of starting a second one. An existing Ollama is adopted as it is: its volume and models are never moved, and the install downloads the assistant's model only if it is missing. The card needs a manager built from this checkout (`docker compose up -d --build`), because an older manager does not know the Assistant.
+- The manager also installs the Assistant's model server (`install assistant` from a terminal, or **Install the model server** on the Assistant's card), in every image. It shares Sourcebooks' Ollama instead of starting a second one. An existing Ollama is adopted as it is: its volume and models are never moved, and the install downloads the assistant's model only if it is missing. The card needs a manager built from this checkout (`docker compose up -d --build`), because an older manager does not know the Assistant.
 
 **Moving an existing Sourcebooks install onto the shared model server (once).** An install from before the Assistant module runs an older Ollama (0.5.4) that the assistant cannot use, and it has no `ollama` alias for Loreforge to reach. The manager does not recreate a model server that already exists (it can't know whether you started it with the GPU file), so you do it once by hand. After `git pull` (and `docker compose pull loreforge` for the new image), run, in the folder with your compose file:
 
 ```sh
-docker compose --profile rag --profile modules up -d --build --no-deps module-manager rag-ollama loreforge
+docker compose --profile rag up -d --build --no-deps module-manager rag-ollama loreforge
 ```
 
 If you use the GPU file, name it first, or the model server comes back on the CPU:
 
 ```sh
-docker compose -f docker-compose.yml -f modules/dnd-rag/compose.gpu.yml --profile rag --profile modules up -d --build --no-deps module-manager rag-ollama loreforge
+docker compose -f docker-compose.yml -f modules/dnd-rag/compose.gpu.yml --profile rag up -d --build --no-deps module-manager rag-ollama loreforge
 ```
 
 This rebuilds the module manager, recreates `rag-ollama` (new image, the `ollama` alias, the new network; its volume and models are kept) and recreates Loreforge so it joins the network. Sourcebooks answers pause for the few minutes the model server takes to come back, and the new Ollama image needs about 4 GB of free disk space; the old image stays until you remove it (`docker image rm ollama/ollama:0.5.4`). The command names its services on purpose: **do not run a bare `docker compose up -d` for this.** It would recreate the `rag` service, and for an install made from the app its token is kept in Loreforge's data folder, not in `.env`, so the service would restart without it and refuse to start. `--no-deps` keeps compose from recreating `rag` as a dependent. After the command, ask Sourcebooks a question to check it still answers, then choose **Install the model server** on the Assistant's card. Going back to Ollama 0.5.4 is not supported: whether the old version can still read models a newer one downloaded into the same volume has not been checked.
 
 **Or set it up by hand.**
-1. Add to `.env` next to `docker-compose.yml`:
+1. Add to `.env` next to `docker-compose.yml` (the default image already has the module):
 
    ```sh
-   LOREFORGE_FEATURES=rag          # run the Loreforge image with the module
    LOREFORGE_TAG=0.2.1             # the release you check out in step 2
    RAG_URL=http://rag:8000
    RAG_TOKEN=<64 random hex characters, e.g. from: openssl rand -hex 32>
@@ -581,7 +575,8 @@ The service and its model server have no internet access on purpose, so the two 
 
 | Variable | Default | Meaning |
 |---|---|---|
-| `LOREFORGE_FEATURES` | (empty) | `rag` runs Loreforge with Sourcebooks: the image tagged `-rag`. |
+| `LOREFORGE_FEATURES` | `rag` | The default runs the image tagged `-rag`, which holds the code for Sourcebooks. Empty runs the image without it. |
+| `MODULE_MANAGER_SCALE` | `1` | `0` keeps the module manager from running (0 or 1 only). |
 | `RAG_URL` | (none) | Set up by hand: where Loreforge reaches the service, `http://rag:8000` in this compose file. |
 | `RAG_TOKEN` | (none) | Set up by hand: the shared secret, at least 32 characters. Loreforge sends it, and the service refuses to start without it. |
 | `MODMAN_URL` | `http://module-manager:8090` in this compose file | Where Loreforge reaches the module manager. Without it (and without `RAG_URL`), Sourcebooks isn't set up. |
@@ -593,7 +588,7 @@ The service and its model server have no internet access on purpose, so the two 
 
 **What it can and can't reach.**
 - Only DMs can use it. Players get 403, and while you view as a player the page is hidden.
-- The service publishes no port, and it and its model server sit on internal networks with no route out. Only Loreforge reaches the service, and it sends its token with every request (`RAG_TOKEN`, or the one it made in `sourcebooks.token` in its data directory). In a base install the `rag-gateway`, `modman` and `ollama-gateway` networks exist but stay empty. `ollama-gateway` is internal too: its only members are Loreforge and the model server, which the assistant shares (and the Assistant's marker service, which has no network at all).
+- The service publishes no port, and it and its model server sit on internal networks with no route out. Only Loreforge reaches the service, and it sends its token with every request (`RAG_TOKEN`, or the one it made in `sourcebooks.token` in its data directory). The `rag-gateway` and `ollama-gateway` networks stay empty until a module is installed (or the `rag` or `assistant` profile runs). The `modman` network holds Loreforge and the module manager; it is empty only with `MODULE_MANAGER_SCALE=0`. `ollama-gateway` is internal too: its only members are Loreforge and the model server, which the assistant shares (and the Assistant's marker service, which has no network at all).
 - The PDFs, the index and every exported file contain your books in full. Treat the volumes like the books themselves.
 
 **Backups.** `loreforge backup` covers the campaign, not Sourcebooks (nor the token Loreforge made for it). The PDFs are what matters: the index can be rebuilt from them with `rag ingest --rebuild`, which takes hours. To keep a copy of the PDFs:
@@ -604,10 +599,10 @@ docker run --rm -v loreforge_rag-pdfs:/v:ro -v "$PWD":/backup debian:trixie-slim
 
 **Switch it off for a while.** Under **Game master → Modules**, turn off **Use Sourcebooks**. The page and its link disappear for every DM and its API answers 404, as in a build without the module, while the service, the library and the settings stay as they are. Turning it on again brings everything back. It can be turned on while `RAG_URL` and `RAG_TOKEN` are set, or once the module manager has installed it.
 
-**Remove it.** Installed from the app, choose **Uninstall** under **Game master → Modules**, tick the library and the models if you want them gone too, then go on with step 2 here. Set up by hand:
+**Remove it.** Installed from the app, choose **Uninstall** under **Game master → Modules** and tick the library and the models if you want them gone too. Nothing in `.env` has to change. Set up by hand:
 1. Run `docker compose --profile rag --profile assistant stop rag rag-ollama assistant`. This stops the model server the assistant shares too; if you use the assistant, switch it to another model first or leave `rag-ollama` running.
-2. Remove the lines you added to `.env`, including `COMPOSE_PROFILES` and `COMPOSE_FILE` if you added them. Otherwise the next `up` starts the service again, and without its token it restarts in a loop.
-3. Run `docker compose pull loreforge`, then `docker compose up -d`. The pull gets the image without Sourcebooks, which must also be at least as new as any update installed from the app. The campaign is untouched: the module keeps only its on/off switch in Loreforge's database. The Sourcebooks volumes stay until you delete them.
+2. Remove the Sourcebooks lines you added to `.env` (`RAG_URL`, `RAG_TOKEN`), including `COMPOSE_PROFILES` and `COMPOSE_FILE` if you added them. Otherwise the next `up` starts the service again, and without its token it restarts in a loop.
+3. To also leave out the Sourcebooks code, put `LOREFORGE_FEATURES=` (empty) in `.env`, run `docker compose pull loreforge`, then `docker compose up -d`. The pull gets the image without Sourcebooks, which must also be at least as new as any update installed from the app. Without that line the `-rag` image stays, and Sourcebooks is only off. The campaign is untouched: the module keeps only its on/off switch in Loreforge's database. The Sourcebooks volumes stay until you delete them.
 
 **Good to know.**
 - Only one language model fits on an 8 GB GPU. Don't run another copy of the DnD RAG on the same GPU at the same time. Sourcebooks and the assistant share one model server and one model (`qwen2.5:14b-instruct-q4_K_M`), but ask it with different context sizes (8192 and 16384), so Ollama may reload it when you switch between them.

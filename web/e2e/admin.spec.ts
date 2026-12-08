@@ -53,9 +53,10 @@ test('the DM opens the Updates page from the sidebar', async ({ page, isMobile }
   await expectAccessible(page)
 })
 
-// ADR-155: the Assistant's card on Modules. This server has no OLLAMA_URL and no module manager, so
-// nothing is set up: the cloud model is off with its warning, and there is no install button.
-test('the Assistant card on Modules is off and has no installer', async ({ page }) => {
+// ADR-155, ADR-158: the Assistant's card on Modules. This server has no OLLAMA_URL and no module
+// manager (no MODMAN_URL), so nothing is set up: the card says how to start the manager and has no
+// install button, and the cloud model is off with its warning.
+test('the Assistant card on Modules is off and says the module manager is not running', async ({ page }) => {
   await page.goto('/admin/modules')
   const card = page.getByRole('region', { name: 'Assistant', exact: true })
   await expect(card.getByRole('switch', { name: 'Use the Assistant' })).toHaveAttribute(
@@ -63,6 +64,8 @@ test('the Assistant card on Modules is off and has no installer', async ({ page 
     'false',
   )
   await expect(card.getByText('No model server is set up.')).toBeVisible()
+  await expect(card.getByText(/The module manager isn’t running on this server/)).toBeVisible()
+  await expect(card.getByText('docker compose up -d --build', { exact: true })).toBeVisible()
   await expect(card.getByRole('button', { name: /Install/ })).toHaveCount(0)
   const cloud = card.getByRole('region', { name: 'Cloud model' })
   await expect(cloud.getByRole('switch', { name: 'Use the Claude API' })).toHaveAttribute(

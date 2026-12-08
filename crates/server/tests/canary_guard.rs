@@ -53,6 +53,10 @@ const CANARY_COVERED_OPERATIONS: &[&str] = &[
     "getUpdateStatus",
     // The Assistant module (ADR-155): DM only, what the host and the DM configured; no world content.
     "getAssistantModule",
+    // The Assistant's model server (ADR-155, ADR-158): the module manager's views, DM only, in
+    // every build.
+    "getAssistantInstaller",
+    "getAssistantInstallCheck",
     // The assistant chat (ADR-149): the caller's own conversations. Nothing in them comes from a
     // hideable slot: tests/canary_chat.rs runs every read tool as every actor and scans the
     // model's input, the stream, the stored rows and these three GETs for sentinels.
@@ -73,9 +77,6 @@ const CANARY_COVERED_OPERATIONS: &[&str] = &[
 const RAG_OPERATIONS: &[&str] = &[
     "getRagModule",
     "getRagInstallCheck",
-    // The Assistant's model server (ADR-155): the same module manager views, DM only.
-    "getAssistantInstaller",
-    "getAssistantInstallCheck",
     "getRagStatus",
     "lookupRag",
     "getRagEntity",
@@ -514,6 +515,16 @@ fn by_rule(property: &str, sections: &BTreeSet<String>) -> Option<&'static str> 
     }
     // The Sourcebooks module's views (feature `rag`): only its DM-only operations return them.
     if owner.starts_with("Rag") {
+        return Some(DM_ONLY_OPERATION);
+    }
+    // What the module manager shows of an install (ADR-155, ADR-158), in every build: only the
+    // DM-only installer operations (and the Sourcebooks module's, with the module) return it.
+    if owner.starts_with("ModuleInstall")
+        || matches!(
+            owner,
+            "ModulePreflightView" | "ModuleComponentView" | "ModuleExistingView" | "ModuleStoredView"
+        )
+    {
         return Some(DM_ONLY_OPERATION);
     }
     if rest == "audience" && (sections.contains(owner) || owner.starts_with("Gated")) {

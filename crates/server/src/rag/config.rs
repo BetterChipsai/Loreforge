@@ -2,16 +2,17 @@
 //!
 //! - By hand: `RAG_URL` and `RAG_TOKEN` name a service someone started (ADR-133). Setting only one
 //!   is a mistake and fails startup, naming the missing variable.
-//! - By the module manager (ADR-152, ADR-153): `MODMAN_URL` names the manager, which installs the
-//!   service as `http://rag:8000`; Loreforge makes the service's token itself and keeps it in
-//!   `DATA_DIR` ([`TOKEN_FILE`]).
+//! - By the module manager (ADR-152, ADR-153): `MODMAN_URL` (read by
+//!   [`crate::module_manager::config`]) names the manager, which installs the service as
+//!   `http://rag:8000`; Loreforge makes the service's token itself and keeps it in `DATA_DIR`
+//!   ([`TOKEN_FILE`]).
 //!
 //! With neither, the rest of the server runs exactly as without the module.
 
 use std::fmt;
 use std::fs::{self, OpenOptions};
 use std::io::{self, Write};
-use std::path::{Path, PathBuf};
+use std::path::Path;
 use std::time::Duration;
 
 use url::Url;
@@ -24,16 +25,12 @@ pub const ENV_VARS: &[&str] = &[
     "RAG_TOKEN",
     "RAG_MAX_UPLOAD_MB",
     "RAG_CHAT_TIMEOUT_SECS",
-    "MODMAN_URL",
-    "MODMAN_TOKEN_FILE",
 ];
 
 /// Where the module manager installs the service: its compose service on `rag-gateway`.
 pub const MANAGED_URL: &str = "http://rag:8000";
 /// The service's token when the manager installs it, made on first start, inside `DATA_DIR`.
 pub const TOKEN_FILE: &str = "sourcebooks.token";
-/// The manager's own token, on the volume it shares with Loreforge (`modman-auth`).
-const MANAGER_TOKEN_FILE: &str = "/run/modman/token";
 
 const MB: u64 = 1024 * 1024;
 
@@ -52,18 +49,9 @@ pub struct RagSettings {
     pub max_upload_bytes: u64,
     /// How long one chat turn may take, the language model included.
     pub chat_timeout: Duration,
-    /// The module manager, when `MODMAN_URL` is set.
-    pub installer: Option<InstallerSettings>,
-}
-
-/// Where the module manager is, and its token.
-#[derive(Debug, Clone, PartialEq, Eq)]
-pub struct InstallerSettings {
-    /// `MODMAN_URL`, e.g. `http://module-manager:8090`.
-    pub url: Url,
-    /// `MODMAN_TOKEN_FILE`: the file the manager keeps its token in. Read for every call, since
-    /// the manager makes it on its own first start.
-    pub token_file: PathBuf,
+    /// Whether the module manager installs the service (`MODMAN_URL` is set). Its client is not
+    /// here: it serves every module ([`crate::module_manager`]).
+    pub managed: bool,
 }
 
 /// The bearer token the service expects. Never printed: `Debug` shows `[redacted]`.
@@ -92,9 +80,9 @@ fn error(var: &'static str, problem: impl Into<String>) -> ConfigError {
 /// Reads the module's settings: `None` when it isn't set up (neither `RAG_URL` and `RAG_TOKEN`
 /// nor `MODMAN_URL`). `var` yields trimmed, non-empty values.
 pub fn from_lookup(var: &impl Fn(&str) -> Option<String>) -> Result<Option<RagSettings>, ConfigError> {
-    let installer = installer_from_lookup(var)?;
+    let managed = var("MODMAN_URL").is_some();
     let (url, token) = match (var("RAG_URL"), var("RAG_TOKEN")) {
-        (None, None) if installer.is_none() => return Ok(None),
+        (None, None) if !managed => return Ok(None),
         (None, None) => (MANAGED_URL.to_owned(), None),
         (Some(_), None) => return Err(error("RAG_TOKEN", "must be set when RAG_URL is set")),
         (None, Some(_)) => return Err(error("RAG_URL", "must be set when RAG_TOKEN is set")),
@@ -113,27 +101,8 @@ pub fn from_lookup(var: &impl Fn(&str) -> Option<String>) -> Result<Option<RagSe
         token,
         max_upload_bytes: max_upload_mb * MB,
         chat_timeout: Duration::from_secs(chat_timeout_secs),
-        installer,
+        managed,
     }))
-}
-
-fn installer_from_lookup(
-    var: &impl Fn(&str) -> Option<String>,
-) -> Result<Option<InstallerSettings>, ConfigError> {
-    let Some(raw) = var("MODMAN_URL") else {
-        if var("MODMAN_TOKEN_FILE").is_some() {
-            return Err(error("MODMAN_URL", "must be set when MODMAN_TOKEN_FILE is set"));
-        }
-        return Ok(None);
-    };
-    let url = crate::config::parse_service_url(
-        "MODMAN_URL",
-        &raw,
-        "http://module-manager:8090",
-        "its token is read from MODMAN_TOKEN_FILE",
-    )?;
-    let token_file = PathBuf::from(var("MODMAN_TOKEN_FILE").unwrap_or_else(|| MANAGER_TOKEN_FILE.to_owned()));
-    Ok(Some(InstallerSettings { url, token_file }))
 }
 
 /// 64 hexadecimal characters, as Loreforge makes them.
@@ -268,7 +237,7 @@ mod tests {
         assert_eq!(rag.chat_timeout, Duration::from_secs(330));
         assert_eq!(format!("{:?}", rag.token), "Some([redacted])");
         assert!(!format!("{rag:?}").contains(TOKEN));
-        assert_eq!(rag.installer, None);
+        assert!(!rag.managed);
     }
 
     #[test]
@@ -278,38 +247,19 @@ mod tests {
             .expect("set up");
         assert_eq!(rag.url.as_str(), "http://rag:8000/");
         assert_eq!(rag.token, None);
-        let installer = rag.installer.expect("installer");
-        assert_eq!(installer.url.as_str(), "http://module-manager:8090/");
-        assert_eq!(installer.token_file, PathBuf::from("/run/modman/token"));
+        assert!(rag.managed);
 
         // By hand and with the manager: the hand-set service, with the manager beside it.
         let both = settings(&[
             ("RAG_URL", "http://10.0.0.5:9000"),
             ("RAG_TOKEN", TOKEN),
             ("MODMAN_URL", "http://module-manager:8090"),
-            ("MODMAN_TOKEN_FILE", "/elsewhere/token"),
         ])
         .expect("valid")
         .expect("set up");
         assert_eq!(both.url.as_str(), "http://10.0.0.5:9000/");
         assert!(both.token.is_some());
-        assert_eq!(
-            both.installer.expect("installer").token_file,
-            PathBuf::from("/elsewhere/token")
-        );
-
-        assert_eq!(
-            settings(&[("MODMAN_TOKEN_FILE", "/run/modman/token")])
-                .expect_err("no url")
-                .var,
-            "MODMAN_URL"
-        );
-        assert_eq!(
-            settings(&[("MODMAN_URL", "https://module-manager:8090")])
-                .expect_err("https")
-                .var,
-            "MODMAN_URL"
-        );
+        assert!(both.managed);
     }
 
     #[test]

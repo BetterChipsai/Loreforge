@@ -82,10 +82,10 @@ Either way the account is signed out everywhere, and a DM's recovery key stops w
 ## Optional parts
 
 **Assistant.** A DM sets it up under **Game master → Modules → Assistant** (see [Assistant](Assistant.md#set-up-the-assistant)). Three ways to give it a model:
-- **One click, with the Sourcebooks image.** Once the module manager runs (below), a DM clicks **Install the model server**. It uses the Ollama that Sourcebooks shares and needs no setting. If you installed Sourcebooks before the Assistant existed, its model server is older than the Assistant needs (Ollama 0.8 or newer) and has no `ollama` name for Loreforge to reach. After `git pull`, run this once in the folder with your compose file (put `-f docker-compose.yml -f modules/dnd-rag/compose.gpu.yml` in front if you use the GPU file):
+- **One click.** The module manager (below) starts with `docker compose up -d`, so a DM can click **Install the model server**. It uses the Ollama that Sourcebooks shares and needs no setting. If you installed Sourcebooks before the Assistant existed, its model server is older than the Assistant needs (Ollama 0.8 or newer) and has no `ollama` name for Loreforge to reach. After `git pull`, run this once in the folder with your compose file (put `-f docker-compose.yml -f modules/dnd-rag/compose.gpu.yml` in front if you use the GPU file):
 
   ```sh
-  docker compose --profile rag --profile modules up -d --build --no-deps module-manager rag-ollama loreforge
+  docker compose --profile rag up -d --build --no-deps module-manager rag-ollama loreforge
   ```
 
   Never use a bare `docker compose up -d` for this: it would restart the Sourcebooks service without the token Loreforge made for it. The command keeps your library and models, and Sourcebooks pauses for a few minutes while the model server is recreated.
@@ -94,15 +94,16 @@ Either way the account is signed out everywhere, and a DM's recovery key stops w
 
 Details: [AI assistant](https://github.com/BetterChipsai/Loreforge#ai-assistant).
 
-**Sourcebooks.** Check out the release you run (`git checkout v<version>`), and add to `.env`:
+**Sourcebooks and the module manager.** There is nothing to set up in `.env`. `docker compose up -d` runs the image with the Sourcebooks code (Sourcebooks stays off) and starts the module manager, a small helper that installs Sourcebooks when a DM clicks **Install Sourcebooks** (see [Sourcebooks](Sourcebooks.md)) and the Assistant's model server when a DM clicks **Install the model server**. The first `up` builds the manager from your checkout, which takes a few minutes; run `docker compose up -d --build` again after each `git pull`. No image of the Sourcebooks service is published, so it is built from your checkout too.
+
+The manager is the only container with access to Docker, and it runs only its own fixed commands. If Loreforge were taken over, an attacker could ask it to install or remove those two modules, not to run other Docker commands. You can change two things in `.env`:
 
 ```sh
-LOREFORGE_FEATURES=rag
-LOREFORGE_TAG=<version>
-COMPOSE_PROFILES=modules
+MODULE_MANAGER_SCALE=0   # don't run the module manager (0 or 1 only)
+LOREFORGE_FEATURES=      # empty: run the image without Sourcebooks
 ```
 
-Then run `docker compose pull loreforge` and `docker compose up -d --build`. This starts the module manager, a small helper that installs Sourcebooks when a DM clicks **Install Sourcebooks** (see [Sourcebooks](Sourcebooks.md)). It's the only container with access to Docker, and it runs only its own fixed commands. Stop it with `docker compose stop module-manager` when you don't need it.
+An install that has `LOREFORGE_FEATURES=rag` or `COMPOSE_PROFILES=modules` from earlier can remove those lines. To update such an install, run `git pull` and `docker compose up -d --build` once.
 
 **AI agents** need nothing installed. For claude.ai, Loreforge must be on HTTPS and reachable from the internet. A reverse proxy must pass `/mcp`, `/.well-known/` and `/oauth/` through, with the `Authorization` header; the bundled Caddy does.
 

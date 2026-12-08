@@ -562,7 +562,7 @@
             "manager": "Der Modulmanager hat den Modellserver unter {{host}} installiert.",
             "none": "Es ist kein Modellserver eingerichtet."
           },
-          "none": "Um ein Modell auf deinem Server zu nutzen, setzt der Host OLLAMA_URL auf einen Ollama-Server (ab Version 0.8.0). Oder nutze unten das Cloud-Modell.",
+          "none": "Installiere ihn unten mit einem Klick. Oder der Host setzt OLLAMA_URL auf einen Ollama-Server, den er betreibt (ab Version 0.8.0), oder du nutzt das Cloud-Modell.",
           "reachable": "Der Modellserver antwortet.",
           "unreachable": "Der Modellserver antwortet nicht. Prüfe, ob er läuft und ob Loreforge ihn erreicht.",
           "version": "Ollama-Version {{version}}.",
@@ -644,6 +644,114 @@
             "modelNotFound": "Anthropic kennt das Modell nicht. Prüfe die Modell-ID.",
             "overCeiling": "Die tägliche Token-Grenze ist erreicht. Das Cloud-Modell antwortet morgen (UTC) wieder oder sobald du die Grenze erhöhst."
           }
+        },
+        "installer": {
+          "handSet": "Der Host hat OLLAMA_URL gesetzt, der Assistent nutzt also diesen Server, und der Modulmanager installiert keinen.",
+          "unreachable": "Der Modulmanager läuft auf diesem Server nicht oder ist älter als diese Version, daher lässt sich der Modellserver des Assistenten hier nicht installieren oder entfernen. Starte oder baue den Manager auf dem Server neu mit:",
+          "install": "Den Modellserver installieren",
+          "sharedWith": "Der Modellserver wird mit {{modules}} geteilt. Er bleibt installiert, solange sie ihn nutzen.",
+          "adopted": "Ein Modellserver, der auf diesem Server schon läuft, wird so übernommen, wie er ist, mit seinen Modellen.",
+          "gpuMissing": "Der Modellserver läuft ohne die GPU, Antworten im Chat werden also langsam. Leg ihn mit dem Befehl unten neu an, in der Form, die die GPU-Datei nennt.",
+          "cpuWarning": "Ohne NVIDIA-GPU ist das 14B-Modell für den Chat viel zu langsam. Setze mit ASSISTANT_MODEL ein kleineres Modell und lade es vorher von Hand herunter.",
+          "sourcebooks": "Quellenbücher",
+          "check": {
+            "title": "Den Modellserver des Assistenten installieren?",
+            "intro": "Das startet den Modellserver, den Quellenbücher mitnutzen können, und lädt das Sprachmodell des Assistenten herunter, sofern es nicht schon da ist. Danach ist der Assistent eingeschaltet."
+          },
+          "uninstall": {
+            "title": "Den Modellserver des Assistenten deinstallieren?",
+            "body": "Das entfernt den Teil des Assistenten am Modellserver. Der Assistent ist danach aus, außer das Cloud-Modell ist an. Deine heruntergeladenen Modelle bleiben, wenn du nichts anderes wählst.",
+            "modelShared": "Quellenbücher nutzen den Modellserver noch, daher bleiben der Server und seine Modelle."
+          },
+          "progress": {
+            "install": "Der Modellserver des Assistenten wird installiert. Du kannst diese Seite verlassen, die Installation läuft weiter.",
+            "uninstall": "Der Modellserver des Assistenten wird deinstalliert."
+          },
+          "installFailed": "Die letzte Installation ist fehlgeschlagen.",
+          "uninstallFailed": "Die letzte Deinstallation ist fehlgeschlagen."
+        }
+      },
+      "install": {
+        "label": "Installation:",
+        "state": {
+          "notInstalled": "Auf diesem Server nicht installiert.",
+          "installing": "Wird installiert …",
+          "uninstalling": "Wird deinstalliert …",
+          "starting": "Installiert. Der Dienst startet.",
+          "installed": "Installiert.",
+          "failed": "Installiert, läuft aber nicht richtig. Installiere es noch einmal, um es zu reparieren, oder deinstalliere es."
+        },
+        "managerUnavailable": "Der Modulmanager läuft auf diesem Server nicht. Starte ihn und versuch es dann noch einmal.",
+        "busy": "Ein Modul wird gerade installiert oder entfernt. Warte, bis das fertig ist.",
+        "installAgain": "Noch einmal installieren",
+        "uninstall": "Deinstallieren",
+        "check": {
+          "loading": "Server wird geprüft …",
+          "failed": "Der Server konnte nicht geprüft werden.",
+          "space": "Braucht etwa {{needed}} Speicherplatz; {{free}} sind frei.",
+          "spaceUnknown": "Braucht etwa {{needed}} Speicherplatz. Wie viel frei ist, lässt sich nicht feststellen.",
+          "notEnoughSpace": "Es ist nicht genug Speicherplatz frei. Mach auf dem Server Platz und versuch es dann noch einmal.",
+          "gpu": "Eine NVIDIA-GPU wurde gefunden, Antworten im Chat kommen also schnell.",
+          "noGpu": "Es wurde keine NVIDIA-GPU gefunden, Antworten im Chat werden also langsam. Nachschlagen bleibt genauso schnell.",
+          "existingModels": "Schon heruntergeladene Modelle werden wieder verwendet.",
+          "confirm": "Installieren"
+        },
+        "remove": {
+          "legend": "Was außerdem gelöscht wird",
+          "deleteModels": "Auch die heruntergeladenen Modelle löschen. Die nächste Installation lädt sie neu herunter.",
+          "confirm": "Deinstallieren"
+        },
+        "progress": {
+          "steps": "Schritte",
+          "percent": "{{percent}} %"
+        },
+        "steps": {
+          "check": "Docker und Speicherplatz prüfen",
+          "build": "Den Dienst bauen",
+          "pull": "Den Modellserver herunterladen",
+          "create": "Die Container anlegen",
+          "models": "Die Suchmodelle herunterladen",
+          "languageModel": "Das Sprachmodell herunterladen",
+          "start": "Den Dienst starten",
+          "stop": "Den Dienst anhalten und entfernen",
+          "library": "Die Bibliothek löschen",
+          "images": "Das Image des Dienstes entfernen",
+          "other": "Ein weiterer Schritt"
+        },
+        "stepStates": {
+          "pending": "wartet",
+          "running": "läuft",
+          "done": "fertig",
+          "skipped": "übersprungen",
+          "failed": "fehlgeschlagen"
+        },
+        "notes": {
+          "notNeeded": "nicht nötig",
+          "kept": "behalten",
+          "shared": "behalten, ein anderes Modul nutzt es",
+          "imageKept": "behalten, wird noch verwendet",
+          "hostFolderKept": "behalten, ein Ordner auf dem Server",
+          "imageUnverified": "wird übernommen, seine Version ließ sich nicht lesen"
+        },
+        "failedAt": "Abgebrochen bei: {{step}}.",
+        "details": "Was Docker ausgegeben hat",
+        "errors": {
+          "buildFailed": "Der Dienst konnte nicht gebaut werden.",
+          "pullFailed": "Der Modellserver konnte nicht heruntergeladen werden.",
+          "modelsFailed": "Die Suchmodelle konnten nicht heruntergeladen werden.",
+          "languageModelFailed": "Das Sprachmodell konnte nicht heruntergeladen werden.",
+          "startFailed": "Der Dienst konnte nicht gestartet werden.",
+          "removeFailed": "Der Dienst konnte nicht vollständig entfernt werden.",
+          "insufficientDisk": "Es ist nicht genug Speicherplatz frei.",
+          "dockerUnavailable": "Docker ist nicht erreichbar.",
+          "projectUnknown": "Der Modulmanager kann nicht feststellen, zu welchem Compose-Projekt er gehört. Setze für ihn MODMAN_PROJECT.",
+          "other": "Etwas ist schiefgegangen.",
+          "ollamaOutdated": "Der Modellserver auf diesem Server ist älter, als der Assistent braucht (Ollama 0.8.0).",
+          "ollamaNetwork": "Der Modellserver ist noch nicht im Netzwerk des Assistenten."
+        },
+        "outdated": {
+          "body": "Der Modellserver wurde vor dem Assistenten angelegt. Aktualisiere ihn einmal von Hand auf dem Server, im Ordner von Loreforge, nachdem du die neue Version geholt hast. Das behält seine Modelle und rührt Quellenbücher selbst nicht an:",
+          "gpu": "Nutzt der Server die GPU-Datei, nimm stattdessen diese Form, die sie nennt:"
         }
       }
     }

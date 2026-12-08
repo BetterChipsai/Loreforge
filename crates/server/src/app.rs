@@ -58,8 +58,11 @@ pub struct AppState {
     pub updates: Updates,
     /// The assistant chat: its model and limits (off unless `OLLAMA_URL` is set, ADR-149).
     pub chat: crate::chat::Chat,
-    /// The Sourcebooks module's client for the RAG service and the module manager (off unless
-    /// `RAG_URL` or `MODMAN_URL` is set).
+    /// The client for the module manager, which installs the Assistant's model server and
+    /// Sourcebooks (`MODMAN_URL`, ADR-158). Read it with [`AppState::installer`].
+    modman: Option<Arc<crate::module_manager::Installer>>,
+    /// The Sourcebooks module's client for the RAG service (off unless `RAG_URL` or `MODMAN_URL`
+    /// is set).
     #[cfg(feature = "rag")]
     pub rag: crate::rag::Gateway,
 }
@@ -79,6 +82,10 @@ impl AppState {
         let map_store = MapStore::new(&config.data_dir);
         let updates = Updates::new(&config);
         let chat = crate::chat::Chat::new(&config);
+        let modman = config
+            .modman
+            .as_ref()
+            .map(|settings| Arc::new(crate::module_manager::Installer::new(settings)));
         #[cfg(feature = "rag")]
         let rag = crate::rag::Gateway::new(config.rag.as_ref(), &config.data_dir);
         let state = Self {
@@ -98,15 +105,15 @@ impl AppState {
             setup: Arc::new(SetupGate::default()),
             limits: Arc::new(RateLimits::new(rate_limits)),
             passwords: Passwords::new(),
+            modman,
             #[cfg(feature = "rag")]
             rag,
         };
         // The workers for map uploads and derived data; they stop with the server.
         MapJobs::start(&state);
         DeriveJobs::start(&state);
-        // An install or uninstall of Sourcebooks that was running when the server stopped.
-        #[cfg(feature = "rag")]
-        crate::rag::installer::follow(&state);
+        // An install or uninstall that was running when the server stopped.
+        crate::module_manager::follow(&state);
         // The Assistant's switch and cloud model are rows: the chat is settled from them once the
         // server is up (until then it is what the configuration says, ADR-155).
         {
@@ -118,6 +125,11 @@ impl AppState {
 }
 
 impl AppState {
+    /// The module manager's client, when this server has one (`MODMAN_URL`).
+    pub fn installer(&self) -> Option<&crate::module_manager::Installer> {
+        self.modman.as_deref()
+    }
+
     /// Whether OAuth for `/mcp` is on (ADR-151): the instance is on HTTPS (or loopback) and a DM
     /// has switched agent access on. The one predicate every OAuth surface uses.
     pub async fn oauth_enabled(&self) -> Result<bool, sqlx::Error> {

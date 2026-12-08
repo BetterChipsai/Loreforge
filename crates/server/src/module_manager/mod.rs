@@ -1,44 +1,61 @@
-//! The one-click install of Sourcebooks (ADR-153) and of the Assistant's model server (ADR-155):
-//! Loreforge's client for the module manager (ADR-152, `crates/modman`), and the follower that
-//! settles the `sourcebooks` and `assistant` rows when the manager's install or uninstall ends.
+//! The module manager's client (ADR-152) and the one-click installs it serves (ADR-153,
+//! ADR-155, ADR-158): the Assistant's model server in every build, and Sourcebooks in a build
+//! with the module (feature `rag`). [`follow`] settles the `assistant` and `sourcebooks` rows when
+//! the manager's install or uninstall ends.
 //!
 //! The manager answers on the internal network `modman` with a bearer token it keeps in a file on
 //! the volume both containers mount (`MODMAN_TOKEN_FILE`). The file is read for every call, since
 //! the manager makes it on its own first start. Its answers are read up to 1 MiB and converted
 //! field by field into the module's views; anything unknown becomes `other`.
 //!
-//! The row is the module's switch ([`super::module`], [`crate::chat::module`]): an install sets it
-//! to `installing` and an uninstall to `uninstalling` (both off), in the same write as the manager
+//! The row is the module's switch ([`crate::chat::module`], `rag::module`): an install sets it to
+//! `installing` and an uninstall to `uninstalling` (both off), in the same write as the manager
 //! accepts the job. The follower then asks the manager until the job has ended and sets
 //! `installed`, `failed` or `not_installed`. It runs once per server, starts with the job and
-//! again at startup, and gives way to a DM's own change of the row.
+//! again at startup, and gives way to a DM's own change of the row. The manager runs one job at a
+//! time, so one follower serves every module.
 //!
 //! For the Assistant the follower also tells the chat whether the manager has the model server
 //! set up (`Chat::set_managed_installed`) and has the chat choose its model again. That is false
 //! until the manager has answered once: "set up" is never assumed.
 
+pub mod config;
+mod follow;
+
+pub use follow::{follow, settle};
+
 use std::fmt;
 use std::sync::Arc;
-use std::sync::atomic::{AtomicBool, Ordering};
+use std::sync::atomic::AtomicBool;
 use std::time::Duration;
 
 use axum::body::Bytes;
 use axum::http::StatusCode;
-use loreforge_domain::rag::{
-    RagComponentView, RagExistingView, RagInstallAction, RagInstallError, RagInstallErrorView,
-    RagInstallJobState, RagInstallJobView, RagInstallNote, RagInstallState, RagInstallStep,
-    RagInstallStepState, RagInstallStepView, RagInstallerView, RagPreflightView, RagStoredView,
+use loreforge_domain::module_install::{
+    ModuleComponentView, ModuleExistingView, ModuleInstallAction, ModuleInstallError, ModuleInstallErrorView,
+    ModuleInstallJobState, ModuleInstallJobView, ModuleInstallNote, ModuleInstallState, ModuleInstallStep,
+    ModuleInstallStepState, ModuleInstallStepView, ModuleInstallerView, ModulePreflightView,
+    ModuleStoredView,
 };
 use reqwest::{Method, RequestBuilder};
 use serde::{Deserialize, Serialize};
 use time::OffsetDateTime;
 use url::Url;
 
-use super::config::{InstallerSettings, RagToken};
-use super::module::{INSTALLING, UNINSTALLING};
+use self::config::InstallerSettings;
 use crate::app::AppState;
 use crate::http::ApiError;
 use crate::repo::modules;
+
+/// A module's row while the manager installs it.
+pub const INSTALLING: &str = "installing";
+/// A module's row while the manager removes it.
+pub const UNINSTALLING: &str = "uninstalling";
+
+/// Whether a module's row says the manager is at work.
+pub fn waiting(stored: Option<&str>) -> bool {
+    matches!(stored, Some(INSTALLING | UNINSTALLING))
+}
 
 const MIB: u64 = 1024 * 1024;
 const CONNECT_TIMEOUT: Duration = Duration::from_secs(3);
@@ -50,9 +67,6 @@ const START_TIMEOUT: Duration = Duration::from_secs(10);
 /// The most lines of Docker's output passed on with a failure, and their longest.
 const MAX_DETAIL_LINES: usize = 20;
 const MAX_DETAIL_CHARS: usize = 500;
-/// How often the follower asks while a job runs, and at most while the manager doesn't answer.
-const FOLLOW_EVERY: Duration = Duration::from_secs(2);
-const FOLLOW_BACKOFF_MAX: Duration = Duration::from_secs(60);
 
 /// Why a call to the module manager failed. Logged, never sent.
 #[derive(Debug, thiserror::Error)]
@@ -120,20 +134,26 @@ fn manager_too_old() -> ApiError {
     )
 }
 
-/// The modules the manager installs for Loreforge.
+/// The modules the manager installs for Loreforge: the Assistant's model server in every build,
+/// Sourcebooks in a build with the module.
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
 pub enum Managed {
+    #[cfg(feature = "rag")]
     Sourcebooks,
     Assistant,
 }
 
 impl Managed {
+    #[cfg(feature = "rag")]
     pub const ALL: [Self; 2] = [Self::Sourcebooks, Self::Assistant];
+    #[cfg(not(feature = "rag"))]
+    pub const ALL: [Self; 1] = [Self::Assistant];
 
     /// The module's key at the manager.
     pub const fn key(self) -> &'static str {
         match self {
-            Self::Sourcebooks => super::module::KEY,
+            #[cfg(feature = "rag")]
+            Self::Sourcebooks => crate::rag::module::KEY,
             Self::Assistant => crate::chat::module::KEY,
         }
     }
@@ -141,6 +161,68 @@ impl Managed {
     /// The row of the `modules` table that is its switch. The same word as the key.
     pub const fn row(self) -> &'static str {
         self.key()
+    }
+}
+
+/// Whether the manager is at work on any module: it runs one job at a time.
+pub async fn any_waiting(conn: &mut sqlx::SqliteConnection) -> Result<bool, sqlx::Error> {
+    for managed in Managed::ALL {
+        if waiting(modules::find_state(&mut *conn, managed.row()).await?.as_deref()) {
+            return Ok(true);
+        }
+    }
+    Ok(false)
+}
+
+/// The module manager, or 503 when this server has none.
+pub fn installer(state: &AppState) -> Result<&Installer, ApiError> {
+    state.installer().ok_or_else(manager_unavailable)
+}
+
+/// What the manager shows of a module, with its row settled if its job has ended;
+/// `reachable: false` when it doesn't answer. A job still running gets a follower, should none
+/// run (after a restart).
+pub async fn observe(
+    state: &AppState,
+    installer: &Installer,
+    managed: Managed,
+) -> Result<ModuleInstallerView, ApiError> {
+    // Asking and settling are one turn, so an answer is never applied after a newer one.
+    let turn = installer.turn().await;
+    let status = match installer.status(managed).await {
+        Ok(status) => status,
+        Err(err) => {
+            drop(turn);
+            tracing::warn!(error = %err, "the module manager is unavailable");
+            return Ok(ModuleInstallerView::unreachable());
+        }
+    };
+    let waits = settle(state, managed, &status).await;
+    drop(turn);
+    if waits? {
+        follow(state);
+    }
+    Ok(status.into_view().unwrap_or_else(|err| {
+        tracing::warn!(error = %err, "the module manager's status isn't understood");
+        ModuleInstallerView::unreachable()
+    }))
+}
+
+/// The installer as a job has just started.
+pub fn started(job: Job, state: ModuleInstallState) -> ModuleInstallerView {
+    match job.into_view() {
+        Ok(job) => ModuleInstallerView {
+            reachable: true,
+            state: Some(state),
+            library: None,
+            models: None,
+            job: Some(job),
+            components: Vec::new(),
+        },
+        Err(err) => {
+            tracing::warn!(error = %err, "the module manager's job isn't understood");
+            ModuleInstallerView::unreachable()
+        }
     }
 }
 
@@ -188,11 +270,11 @@ struct Component {
 
 const MAX_COMPONENTS: usize = 8;
 
-fn components(components: Vec<Component>) -> Vec<RagComponentView> {
+fn components(components: Vec<Component>) -> Vec<ModuleComponentView> {
     components
         .into_iter()
         .take(MAX_COMPONENTS)
-        .map(|part| RagComponentView {
+        .map(|part| ModuleComponentView {
             key: part.key.chars().take(40).collect(),
             present: part.present,
             running: part.running,
@@ -302,71 +384,71 @@ fn malformed(what: &str, value: &str) -> Failure {
     ))
 }
 
-fn install_state(state: &str) -> Result<RagInstallState, Failure> {
+fn install_state(state: &str) -> Result<ModuleInstallState, Failure> {
     Ok(match state {
-        "not_installed" => RagInstallState::NotInstalled,
-        "installing" => RagInstallState::Installing,
-        "uninstalling" => RagInstallState::Uninstalling,
-        "starting" => RagInstallState::Starting,
-        "installed" => RagInstallState::Installed,
-        "failed" => RagInstallState::Failed,
+        "not_installed" => ModuleInstallState::NotInstalled,
+        "installing" => ModuleInstallState::Installing,
+        "uninstalling" => ModuleInstallState::Uninstalling,
+        "starting" => ModuleInstallState::Starting,
+        "installed" => ModuleInstallState::Installed,
+        "failed" => ModuleInstallState::Failed,
         other => return Err(malformed("state", other)),
     })
 }
 
-fn step_name(name: &str) -> RagInstallStep {
+fn step_name(name: &str) -> ModuleInstallStep {
     match name {
-        "check" => RagInstallStep::Check,
-        "build" => RagInstallStep::Build,
-        "pull" => RagInstallStep::Pull,
-        "create" => RagInstallStep::Create,
-        "models" => RagInstallStep::Models,
-        "language_model" => RagInstallStep::LanguageModel,
-        "start" => RagInstallStep::Start,
-        "stop" => RagInstallStep::Stop,
-        "library" => RagInstallStep::Library,
-        "images" => RagInstallStep::Images,
-        _ => RagInstallStep::Other,
+        "check" => ModuleInstallStep::Check,
+        "build" => ModuleInstallStep::Build,
+        "pull" => ModuleInstallStep::Pull,
+        "create" => ModuleInstallStep::Create,
+        "models" => ModuleInstallStep::Models,
+        "language_model" => ModuleInstallStep::LanguageModel,
+        "start" => ModuleInstallStep::Start,
+        "stop" => ModuleInstallStep::Stop,
+        "library" => ModuleInstallStep::Library,
+        "images" => ModuleInstallStep::Images,
+        _ => ModuleInstallStep::Other,
     }
 }
 
-fn step_state(state: &str) -> Result<RagInstallStepState, Failure> {
+fn step_state(state: &str) -> Result<ModuleInstallStepState, Failure> {
     Ok(match state {
-        "pending" => RagInstallStepState::Pending,
-        "running" => RagInstallStepState::Running,
-        "done" => RagInstallStepState::Done,
-        "skipped" => RagInstallStepState::Skipped,
-        "failed" => RagInstallStepState::Failed,
+        "pending" => ModuleInstallStepState::Pending,
+        "running" => ModuleInstallStepState::Running,
+        "done" => ModuleInstallStepState::Done,
+        "skipped" => ModuleInstallStepState::Skipped,
+        "failed" => ModuleInstallStepState::Failed,
         other => return Err(malformed("step state", other)),
     })
 }
 
-fn note(note: &str) -> RagInstallNote {
+fn note(note: &str) -> ModuleInstallNote {
     match note {
-        "not_needed" => RagInstallNote::NotNeeded,
-        "kept" => RagInstallNote::Kept,
-        "shared" => RagInstallNote::Shared,
-        "image_unverified" => RagInstallNote::ImageUnverified,
-        "image_kept" => RagInstallNote::ImageKept,
-        "host_folder_kept" => RagInstallNote::HostFolderKept,
-        _ => RagInstallNote::Other,
+        "not_needed" => ModuleInstallNote::NotNeeded,
+        "kept" => ModuleInstallNote::Kept,
+        "shared" => ModuleInstallNote::Shared,
+        "image_unverified" => ModuleInstallNote::ImageUnverified,
+        "image_kept" => ModuleInstallNote::ImageKept,
+        "host_folder_kept" => ModuleInstallNote::HostFolderKept,
+        _ => ModuleInstallNote::Other,
     }
 }
 
-fn error_code(code: &str) -> RagInstallError {
+fn error_code(code: &str) -> ModuleInstallError {
     match code {
-        "build_failed" => RagInstallError::BuildFailed,
-        "pull_failed" => RagInstallError::PullFailed,
-        "models_failed" => RagInstallError::ModelsFailed,
-        "language_model_failed" => RagInstallError::LanguageModelFailed,
-        "start_failed" => RagInstallError::StartFailed,
-        "remove_failed" => RagInstallError::RemoveFailed,
-        "insufficient_disk" => RagInstallError::InsufficientDisk,
-        "docker_unavailable" => RagInstallError::DockerUnavailable,
-        "project_unknown" => RagInstallError::ProjectUnknown,
-        "ollama_outdated" => RagInstallError::OllamaOutdated,
-        "ollama_network" => RagInstallError::OllamaNetwork,
-        _ => RagInstallError::Other,
+        "build_failed" => ModuleInstallError::BuildFailed,
+        "pull_failed" => ModuleInstallError::PullFailed,
+        "models_failed" => ModuleInstallError::ModelsFailed,
+        "language_model_failed" => ModuleInstallError::LanguageModelFailed,
+        "start_failed" => ModuleInstallError::StartFailed,
+        "remove_failed" => ModuleInstallError::RemoveFailed,
+        "insufficient_disk" => ModuleInstallError::InsufficientDisk,
+        "docker_unavailable" => ModuleInstallError::DockerUnavailable,
+        "project_unknown" => ModuleInstallError::ProjectUnknown,
+        "ollama_outdated" => ModuleInstallError::OllamaOutdated,
+        "ollama_network" => ModuleInstallError::OllamaNetwork,
+        _ => ModuleInstallError::Other,
     }
 }
 
@@ -378,24 +460,24 @@ fn instant(ms: u64) -> Result<OffsetDateTime, Failure> {
 }
 
 impl Job {
-    fn action(&self) -> Option<RagInstallAction> {
+    fn action(&self) -> Option<ModuleInstallAction> {
         match self.action.as_str() {
-            "install" => Some(RagInstallAction::Install),
-            "uninstall" => Some(RagInstallAction::Uninstall),
+            "install" => Some(ModuleInstallAction::Install),
+            "uninstall" => Some(ModuleInstallAction::Uninstall),
             _ => None,
         }
     }
 
-    fn job_state(&self) -> Option<RagInstallJobState> {
+    fn job_state(&self) -> Option<ModuleInstallJobState> {
         match self.state.as_str() {
-            "running" => Some(RagInstallJobState::Running),
-            "succeeded" => Some(RagInstallJobState::Succeeded),
-            "failed" => Some(RagInstallJobState::Failed),
+            "running" => Some(ModuleInstallJobState::Running),
+            "succeeded" => Some(ModuleInstallJobState::Succeeded),
+            "failed" => Some(ModuleInstallJobState::Failed),
             _ => None,
         }
     }
 
-    pub fn into_view(self) -> Result<RagInstallJobView, Failure> {
+    pub fn into_view(self) -> Result<ModuleInstallJobView, Failure> {
         let action = self.action().ok_or_else(|| malformed("action", &self.action))?;
         let state = self
             .job_state()
@@ -404,7 +486,7 @@ impl Job {
             .steps
             .iter()
             .map(|step| {
-                Ok(RagInstallStepView {
+                Ok(ModuleInstallStepView {
                     name: step_name(&step.name),
                     state: step_state(&step.state)?,
                     percent: step.percent.map(|percent| percent.min(100)),
@@ -412,7 +494,7 @@ impl Job {
                 })
             })
             .collect::<Result<_, Failure>>()?;
-        let error = self.error.map(|error| RagInstallErrorView {
+        let error = self.error.map(|error| ModuleInstallErrorView {
             code: error_code(&error.code),
             step: step_name(&error.step),
             detail: error
@@ -424,7 +506,7 @@ impl Job {
                 .map(|line| line.chars().take(MAX_DETAIL_CHARS).collect())
                 .collect(),
         });
-        Ok(RagInstallJobView {
+        Ok(ModuleInstallJobView {
             action,
             state,
             steps,
@@ -436,8 +518,8 @@ impl Job {
 }
 
 impl Stored {
-    fn view(self) -> RagStoredView {
-        RagStoredView {
+    fn view(self) -> ModuleStoredView {
+        ModuleStoredView {
             present: self.present,
             host_folder: self.host_folder,
         }
@@ -445,8 +527,8 @@ impl Stored {
 }
 
 impl Status {
-    pub fn into_view(self) -> Result<RagInstallerView, Failure> {
-        Ok(RagInstallerView {
+    pub fn into_view(self) -> Result<ModuleInstallerView, Failure> {
+        Ok(ModuleInstallerView {
             reachable: true,
             state: Some(install_state(&self.state)?),
             library: Some(self.library.view()),
@@ -467,8 +549,8 @@ impl Status {
 }
 
 impl Preflight {
-    pub fn into_view(self) -> RagPreflightView {
-        RagPreflightView {
+    pub fn into_view(self) -> ModulePreflightView {
+        ModulePreflightView {
             docker_version: self
                 .docker_version
                 .map(|version| version.chars().take(40).collect()),
@@ -476,7 +558,7 @@ impl Preflight {
             free_bytes: self.free_bytes,
             needed_bytes: self.needed_bytes,
             enough_space: self.enough_space,
-            existing: RagExistingView {
+            existing: ModuleExistingView {
                 containers: self.existing.containers,
                 image: self.existing.image,
                 library: self.existing.library,
@@ -489,12 +571,7 @@ impl Preflight {
 
 /// What the row becomes once the manager's job has ended: `None` while it runs, and for a row
 /// that isn't waiting for one. A job the manager no longer knows (it was restarted) is judged by
-/// what Docker shows.
-pub fn settled(row: &str, status: &Status) -> Option<&'static str> {
-    settled_for(Managed::Sourcebooks, row, status, false)
-}
-
-/// As [`settled`], for either module. `keep_on` (the Assistant was on when the job started, and the
+/// what Docker shows. `keep_on` (the Assistant was on when the job started, and the
 /// cloud model powers it) leaves the Assistant on after a removal that worked and after a failed
 /// install or uninstall: the row stays `installed` and the failure shows in the installer view's
 /// job. Started while off, a failure ends `failed` and a removal `not_installed`; an install that
@@ -509,8 +586,8 @@ pub fn settled_for(managed: Managed, row: &str, status: &Status, keep_on: bool) 
         .and_then(|job| Some((job.action()?, job.job_state()?)));
     match row {
         INSTALLING => Some(match last {
-            Some((RagInstallAction::Install, RagInstallJobState::Succeeded)) => "installed",
-            Some((RagInstallAction::Install, RagInstallJobState::Failed)) => failed(managed, keep_on),
+            Some((ModuleInstallAction::Install, ModuleInstallJobState::Succeeded)) => "installed",
+            Some((ModuleInstallAction::Install, ModuleInstallJobState::Failed)) => failed(managed, keep_on),
             _ if status.runs() => "installed",
             _ => failed(managed, keep_on),
         }),
@@ -531,8 +608,8 @@ pub fn removal_worked(status: &Status) -> bool {
         .as_ref()
         .and_then(|job| Some((job.action()?, job.job_state()?)))
     {
-        Some((RagInstallAction::Uninstall, RagInstallJobState::Succeeded)) => true,
-        Some((RagInstallAction::Uninstall, RagInstallJobState::Failed)) => false,
+        Some((ModuleInstallAction::Uninstall, ModuleInstallJobState::Succeeded)) => true,
+        Some((ModuleInstallAction::Uninstall, ModuleInstallJobState::Failed)) => false,
         _ => status.state == "not_installed",
     }
 }
@@ -571,6 +648,8 @@ pub struct Installer {
     follow_every: std::sync::Mutex<Duration>,
     /// Wakes a follower that sleeps, so a job that starts meanwhile is followed at once.
     wake: tokio::sync::Notify,
+    /// Held while one answer is fetched and settled (see [`Installer::turn`]).
+    turn: tokio::sync::Mutex<()>,
 }
 
 impl fmt::Debug for Installer {
@@ -600,9 +679,19 @@ impl Installer {
             following: Arc::new(AtomicBool::new(false)),
             managed_known: AtomicBool::new(false),
             probe_logged: AtomicBool::new(false),
-            follow_every: std::sync::Mutex::new(FOLLOW_EVERY),
+            follow_every: std::sync::Mutex::new(follow::FOLLOW_EVERY),
             wake: tokio::sync::Notify::new(),
+            turn: tokio::sync::Mutex::new(()),
         }
+    }
+
+    /// The turn to ask the manager about a module and settle the row from the answer. Without it
+    /// two callers (the follower and a DM's view) could apply their answers in the other order
+    /// than the manager gave them, and an older one (`uninstalling`) would overwrite a newer one.
+    /// Held across the manager's answer (which has its own timeout) and the settling, never
+    /// across anything else: take no database write lock before it.
+    async fn turn(&self) -> tokio::sync::MutexGuard<'_, ()> {
+        self.turn.lock().await
     }
 
     /// How often the follower asks while a job runs (tests: shorter).
@@ -710,10 +799,8 @@ impl Installer {
     }
 
     /// Starts an install. Sourcebooks gets the service's token; the Assistant has none.
-    pub async fn install(&self, managed: Managed, token: Option<&RagToken>) -> Result<Job, Failure> {
-        let body = InstallRequest {
-            token: token.map(RagToken::expose),
-        };
+    pub async fn install(&self, managed: Managed, token: Option<&str>) -> Result<Job, Failure> {
+        let body = InstallRequest { token };
         let request = self.request(Method::POST, managed, &["install"]).await?;
         self.call(with_json(request, &body)?, START_TIMEOUT).await
     }
@@ -757,217 +844,16 @@ async fn read_capped(mut response: reqwest::Response) -> Result<Bytes, Failure> 
     Ok(Bytes::from(body))
 }
 
-// ---- settling the row ---------------------------------------------------------------------------
-
-/// Sets the module's row to what the manager's `status` says, if it waits for a job that has
-/// ended. Returns whether it still waits. For the Assistant it also records whether the manager
-/// has the model server set up, and has the chat choose its model again.
-pub async fn settle(state: &AppState, managed: Managed, status: &Status) -> Result<bool, sqlx::Error> {
-    let row = modules::find_state(&state.db.reader, managed.row()).await?;
-    let mut waits = super::module::waiting(row.as_deref());
-    let mut removed = false;
-    if let Some(row) = row.as_deref()
-        && waits
-    {
-        let keep_on = managed == Managed::Assistant && {
-            let inputs = crate::chat::module::load_inputs(state).await?;
-            inputs.on_before_job && inputs.cloud_on().is_some()
-        };
-        if let Some(next) = settled_for(managed, row, status, keep_on) {
-            let mut tx = state.db.write().await?;
-            // Unless a DM changed it meanwhile.
-            if modules::find_state(&mut *tx, managed.row()).await?.as_deref() == Some(row) {
-                modules::set_state(&mut tx, managed.row(), next, crate::clock::now_ms()).await?;
-                tx.commit().await?;
-                tracing::info!(module = managed.key(), from = %row, to = next, "the module manager's job ended");
-                removed = row == UNINSTALLING && removal_worked(status);
-            }
-            waits = false;
-        }
-    }
-    if managed == Managed::Assistant {
-        // A removal that worked leaves nothing, whatever a stale answer shows.
-        let installed = status.runs() && !removed;
-        if state.chat.managed_installed() != installed {
-            state.chat.set_managed_installed(installed);
-        }
-        if let Some(installer) = state.rag.installer() {
-            installer.managed_known.store(true, Ordering::Release);
-        }
-        // Always, not only on a change: another caller (the follower) may have made the change
-        // and still be waiting for its turn, and an answer must not outrun the chat's choice.
-        // It is one read; the refresh gate orders the callers.
-        crate::chat::module::refresh(state).await;
-    }
-    Ok(waits)
-}
-
-/// Whether a module's row waits for the manager, or (the Assistant's) the manager's word on the
-/// model server is still needed to decide whether it is set up.
-async fn wanted(state: &AppState, managed: Managed) -> Result<bool, sqlx::Error> {
-    let row = modules::find_state(&state.db.reader, managed.row()).await?;
-    if super::module::waiting(row.as_deref()) {
-        return Ok(true);
-    }
-    // A hand-set `OLLAMA_URL` always wins in the chat, so the manager's word is not needed.
-    Ok(managed == Managed::Assistant
-        && row.as_deref() == Some("installed")
-        && state.config.assistant.is_none()
-        && state.config.assistant_managed_possible
-        && state
-            .rag
-            .installer()
-            .is_some_and(|installer| !installer.managed_known.load(Ordering::Acquire)))
-}
-
-async fn wanted_any(state: &AppState) -> Result<bool, sqlx::Error> {
-    for managed in Managed::ALL {
-        if wanted(state, managed).await? {
-            return Ok(true);
-        }
-    }
-    Ok(false)
-}
-
-/// What one look at the manager found.
-#[derive(Debug, Default)]
-struct Pass {
-    /// A module's row still waits for a job.
-    job_waits: bool,
-    /// The manager didn't answer for a module whose row waits for a job.
-    job_failure: Option<String>,
-    /// Only the passive question about the Assistant's model server went unanswered.
-    probe_failed: bool,
-}
-
-/// One look at the manager for every module that needs it.
-async fn follow_once(state: &AppState, installer: &Installer) -> Result<Pass, String> {
-    let mut pass = Pass::default();
-    for managed in Managed::ALL {
-        if !wanted(state, managed).await.map_err(|err| err.to_string())? {
-            continue;
-        }
-        // Whether a job is what the row waits for, or only the passive question about the
-        // Assistant's model server.
-        let job = super::module::waiting(
-            modules::find_state(&state.db.reader, managed.row())
-                .await
-                .map_err(|err| err.to_string())?
-                .as_deref(),
-        );
-        let outcome = match installer.status(managed).await {
-            Ok(status) => settle(state, managed, &status)
-                .await
-                .map_err(|err| err.to_string()),
-            Err(err) => Err(err.to_string()),
-        };
-        match outcome {
-            Ok(waits) => pass.job_waits |= waits,
-            Err(err) if job => {
-                // The row still waits: keep it followed, and back off.
-                pass.job_waits = true;
-                pass.job_failure = Some(err);
-            }
-            Err(err) => {
-                pass.probe_failed = true;
-                if !installer.probe_logged.swap(true, Ordering::AcqRel) {
-                    tracing::debug!(module = managed.key(), error = %err, "the module manager doesn't answer about the model server yet");
-                }
-            }
-        }
-    }
-    Ok(pass)
-}
-
-/// Starts following the manager's jobs until the rows are settled, unless a follower runs already.
-/// Called when a job starts, at startup, and whenever a DM sees a job running. At startup it also
-/// asks once whether the Assistant's model server is set up.
-pub fn follow(state: &AppState) {
-    let Some(installer) = state.rag.installer() else {
-        return;
-    };
-    if installer.following.swap(true, Ordering::AcqRel) {
-        // A follower runs, maybe in a long pause: have it look now.
-        installer.wake.notify_one();
-        return;
-    }
-    let following = Arc::clone(&installer.following);
-    let state = state.clone();
-    tokio::spawn(async move {
-        // Clears the flag however the task ends.
-        struct Running(Arc<AtomicBool>);
-        impl Drop for Running {
-            fn drop(&mut self) {
-                self.0.store(false, Ordering::Release);
-            }
-        }
-        let running = Running(following);
-        // Whether to stop: a job that started while this one was finishing found the flag set and
-        // left its following to this one.
-        let stop = async || {
-            running.0.store(false, Ordering::Release);
-            !(wanted_any(&state).await.unwrap_or(false) && !running.0.swap(true, Ordering::AcqRel))
-        };
-        // The pause after failed job lookups, and the one after an unanswered passive probe.
-        let mut backoff = None::<Duration>;
-        let mut probe_backoff = None::<Duration>;
-        loop {
-            let Some(installer) = state.rag.installer() else {
-                return;
-            };
-            let every = installer.follow_every();
-            let pass = match wanted_any(&state).await {
-                Ok(false) => Ok(Pass::default()),
-                Ok(true) => follow_once(&state, installer).await,
-                Err(err) => Err(err.to_string()),
-            };
-            let pause = match pass {
-                Ok(Pass {
-                    job_failure: Some(err),
-                    ..
-                })
-                | Err(err) => {
-                    let next = backoff.map_or(every, |last| (last * 2).min(FOLLOW_BACKOFF_MAX));
-                    tracing::warn!(error = %err, "can't follow the module manager's job yet");
-                    backoff = Some(next);
-                    next
-                }
-                Ok(pass) if pass.job_waits => {
-                    backoff = None;
-                    probe_backoff = None;
-                    every
-                }
-                Ok(pass) if pass.probe_failed => {
-                    // Nothing waits for a job, and the manager doesn't answer: ask less and less
-                    // often (a job started meanwhile wakes this follower).
-                    backoff = None;
-                    let next = probe_backoff.map_or(every, |last| (last * 2).min(FOLLOW_BACKOFF_MAX));
-                    probe_backoff = Some(next);
-                    next
-                }
-                Ok(_) => {
-                    backoff = None;
-                    probe_backoff = None;
-                    if stop().await {
-                        return;
-                    }
-                    every
-                }
-            };
-            tokio::select! {
-                () = state.shutdown.cancelled() => return,
-                () = installer.wake.notified() => {}
-                () = tokio::time::sleep(pause) => {}
-            }
-        }
-    });
-}
-
 #[cfg(test)]
 mod tests {
     use serde_json::json;
 
     use super::*;
+
+    /// Settles for a module without the cloud (what Sourcebooks always is).
+    fn settled(row: &str, status: &Status) -> Option<&'static str> {
+        settled_for(Managed::Assistant, row, status, false)
+    }
 
     fn status(state: &str, job: Option<(&str, &str)>) -> Status {
         let job = job.map(|(action, state)| {
@@ -1068,6 +954,7 @@ mod tests {
             );
         }
         // Sourcebooks has no cloud: a failure is a failure.
+        #[cfg(feature = "rag")]
         assert_eq!(
             settled_for(Managed::Sourcebooks, "installing", &install, true),
             Some("failed")
@@ -1141,21 +1028,21 @@ mod tests {
             !sent.contains("never passed on") && !sent.contains("exited"),
             "{sent}"
         );
-        assert_eq!(view.state, Some(RagInstallState::Failed));
+        assert_eq!(view.state, Some(ModuleInstallState::Failed));
         assert_eq!(
             view.library,
-            Some(RagStoredView {
+            Some(ModuleStoredView {
                 present: true,
                 host_folder: true
             })
         );
         let job = view.job.expect("a job");
-        assert_eq!(job.action, RagInstallAction::Install);
+        assert_eq!(job.action, ModuleInstallAction::Install);
         assert_eq!(job.steps[1].percent, Some(100));
-        assert_eq!(job.steps[2].name, RagInstallStep::Other);
-        assert_eq!(job.steps[2].note, Some(RagInstallNote::Other));
+        assert_eq!(job.steps[2].name, ModuleInstallStep::Other);
+        assert_eq!(job.steps[2].note, Some(ModuleInstallNote::Other));
         let error = job.error.expect("an error");
-        assert_eq!(error.code, RagInstallError::BuildFailed);
+        assert_eq!(error.code, ModuleInstallError::BuildFailed);
         assert_eq!(error.detail.len(), MAX_DETAIL_LINES);
         assert_eq!(error.detail.last().map(String::as_str), Some("line 29"));
 

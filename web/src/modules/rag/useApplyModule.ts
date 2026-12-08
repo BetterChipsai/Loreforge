@@ -21,5 +21,6 @@ export function useApplyModule(): (scope: ViewerScope, module: RagModule) => voi
     // The model server is shared with the Assistant, whose card and status read it again.
     void queryClient.invalidateQueries({ queryKey: assistantKeys.status(scope) })
     void queryClient.invalidateQueries({ queryKey: assistantKeys.module(scope) })
+    void queryClient.invalidateQueries({ queryKey: assistantKeys.installer(scope) })
   }
 }
