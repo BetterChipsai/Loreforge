@@ -23,9 +23,9 @@ use base64::prelude::*;
 /// The minisign public keys (base64, as `minisign -P` takes them) that sign releases. Mirrored in
 /// `docs/release-key.pub`.
 ///
-/// Empty until the owner creates the release key: then nothing verifies, and an install is refused
-/// with "no release key configured".
-pub const TRUSTED_KEYS: &[&str] = &[];
+/// While this is empty nothing verifies, and an install is refused with "no release key
+/// configured". It holds the owner's release key, `37C864C95631481F`.
+pub const TRUSTED_KEYS: &[&str] = &["RWQfSDFWyWTIN2Lzhr5Cfhonhj+witeH+fM3jihg+jjWSg0kIBNDWlbO"];
 
 /// The IDs of keys that may neither sign a release nor endorse another key, as minisign prints them
 /// (16 upper-case hex digits). Mirrored in `docs/release-key.pub`.

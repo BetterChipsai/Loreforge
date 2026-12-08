@@ -6,9 +6,6 @@
 # manifest. This file mirrors TRUSTED_KEYS and REVOKED_KEY_IDS for people who verify a release by
 # hand, and a test checks that the two agree.
 #
-# There is no release key yet. Until the owner creates one, every Loreforge refuses in-app updates
-# with "no release key configured", and installs are upgraded by pulling the image.
-#
 # Lines, besides these comments:
 #   key <KEY ID> <public key>   a trusted key, as `minisign -P` takes it
 #   revoked <KEY ID>            a key that may neither sign nor endorse
@@ -17,3 +14,5 @@
 # Verifying a release by hand, with a key from this file:
 #   minisign -Vm loreforge-release.json -P <public key>
 # The trusted comment it prints must be "loreforge-release <version>".
+
+key 37C864C95631481F RWQfSDFWyWTIN2Lzhr5Cfhonhj+witeH+fM3jihg+jjWSg0kIBNDWlbO
