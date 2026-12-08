@@ -211,6 +211,38 @@ pub struct ResetInfoView {
     pub username: String,
 }
 
+/// A new recovery key, shown once to the DM it belongs to (ADR-157).
+#[derive(Debug, Clone, Serialize)]
+#[cfg_attr(feature = "openapi", derive(utoipa::ToSchema))]
+#[serde(rename_all = "camelCase")]
+pub struct RecoveryKeyView {
+    /// Six groups of five characters, e.g. `7QX2M-0B4KD-…`. It is never shown again.
+    pub recovery_key: String,
+    #[serde(with = "time::serde::rfc3339")]
+    pub created_at: OffsetDateTime,
+}
+
+/// Whether the signed-in DM has a recovery key, and since when (ADR-157).
+#[derive(Debug, Clone, Serialize)]
+#[cfg_attr(feature = "openapi", derive(utoipa::ToSchema))]
+#[serde(rename_all = "camelCase")]
+pub struct RecoveryKeyStatusView {
+    /// When the current key was made; absent when the account has none.
+    #[serde(with = "time::serde::rfc3339::option")]
+    pub created_at: Option<OffsetDateTime>,
+}
+
+/// Signed in, with a new recovery key to save: after first-run setup, and after a DM used their
+/// key, which replaces it (ADR-157).
+#[derive(Debug, Clone, Serialize)]
+#[cfg_attr(feature = "openapi", derive(utoipa::ToSchema))]
+#[serde(rename_all = "camelCase")]
+pub struct SignedInWithKeyView {
+    pub account: MeView,
+    /// The account's new recovery key. It is never shown again.
+    pub recovery_key: String,
+}
+
 /// Returned when a viewer may not see an account-management view.
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
 pub struct NotPermitted;
@@ -278,6 +310,46 @@ pub fn project_reset_link(
 ) -> Result<Projected<ResetLinkView>, NotPermitted> {
     viewer.require_dm()?;
     Ok(Projected::new(link))
+}
+
+/// A DM's own new recovery key. Only for the DM it belongs to.
+pub fn project_recovery_key(
+    viewer: &Viewer,
+    owner: Uuid,
+    key: RecoveryKeyView,
+) -> Result<Projected<RecoveryKeyView>, NotPermitted> {
+    viewer.require_dm()?;
+    if viewer.user_id != owner {
+        return Err(NotPermitted);
+    }
+    Ok(Projected::new(key))
+}
+
+/// Whether a DM has a recovery key. Only for the DM it belongs to.
+pub fn project_recovery_key_status(
+    viewer: &Viewer,
+    owner: Uuid,
+    created_at: Option<OffsetDateTime>,
+) -> Result<Projected<RecoveryKeyStatusView>, NotPermitted> {
+    viewer.require_dm()?;
+    if viewer.user_id != owner {
+        return Err(NotPermitted);
+    }
+    Ok(Projected::new(RecoveryKeyStatusView { created_at }))
+}
+
+/// The viewer's own account with their new recovery key, right after signing in as a DM.
+pub fn project_signed_in_with_key(
+    viewer: &Viewer,
+    user: &UserRecord,
+    recovery_key: String,
+) -> Result<Projected<SignedInWithKeyView>, NotPermitted> {
+    viewer.require_dm()?;
+    let account = project_me(viewer, user)?.into_inner();
+    Ok(Projected::new(SignedInWithKeyView {
+        account,
+        recovery_key,
+    }))
 }
 
 /// For the holder of a valid invite token (proven by the server before calling this).
@@ -355,5 +427,32 @@ mod tests {
         assert!(project_users_for_dm(&player_viewer, std::slice::from_ref(&dm)).is_err());
         assert!(project_me(&player_viewer, &player).is_ok());
         assert!(project_me(&player_viewer, &dm).is_err());
+    }
+
+    #[test]
+    fn recovery_keys_reach_only_their_own_dm() {
+        let dm = user(Role::Dm);
+        let other_dm = user(Role::Dm);
+        let player = user(Role::Player);
+        let dm_viewer = Viewer::new(dm.id, Role::Dm);
+        let other_viewer = Viewer::new(other_dm.id, Role::Dm);
+        let player_viewer = Viewer::new(player.id, Role::Player);
+        let key = || RecoveryKeyView {
+            recovery_key: "KEY".into(),
+            created_at: OffsetDateTime::UNIX_EPOCH,
+        };
+
+        assert!(project_recovery_key(&dm_viewer, dm.id, key()).is_ok());
+        assert!(project_recovery_key(&other_viewer, dm.id, key()).is_err());
+        assert!(project_recovery_key(&player_viewer, player.id, key()).is_err());
+
+        assert!(project_recovery_key_status(&dm_viewer, dm.id, None).is_ok());
+        assert!(project_recovery_key_status(&other_viewer, dm.id, None).is_err());
+        assert!(project_recovery_key_status(&player_viewer, player.id, None).is_err());
+
+        let signed_in = project_signed_in_with_key(&dm_viewer, &dm, "KEY".into()).expect("own DM account");
+        assert_eq!(signed_in.get().account.id, dm.id);
+        assert!(project_signed_in_with_key(&other_viewer, &dm, "KEY".into()).is_err());
+        assert!(project_signed_in_with_key(&player_viewer, &player, "KEY".into()).is_err());
     }
 }

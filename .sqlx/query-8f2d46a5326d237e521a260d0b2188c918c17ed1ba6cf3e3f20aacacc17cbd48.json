@@ -1,0 +1,26 @@
+{
+  "db_name": "SQLite",
+  "query": "SELECT u.id AS \"id: Uuid\"\n           FROM recovery_keys k JOIN users u ON u.id = k.user_id\n           WHERE u.username = ? AND k.key_hash = ? AND u.active = 1 AND u.role = 'dm'",
+  "describe": {
+    "columns": [
+      {
+        "name": "id: Uuid",
+        "ordinal": 0,
+        "type_info": "Blob",
+        "origin": {
+          "Table": {
+            "table": "users",
+            "name": "id"
+          }
+        }
+      }
+    ],
+    "parameters": {
+      "Right": 2
+    },
+    "nullable": [
+      false
+    ]
+  },
+  "hash": "8f2d46a5326d237e521a260d0b2188c918c17ed1ba6cf3e3f20aacacc17cbd48"
+}

@@ -66,6 +66,9 @@ const CANARY_COVERED_OPERATIONS: &[&str] = &[
     // DM suggestions (ADR-156): DM only (a player gets 403) and two booleans, the switch and
     // whether a model is set up. What the model reads is scanned in tests/suggestions.rs.
     "getSuggestionsModule",
+    // A DM's own recovery key (ADR-157): DM only (a player gets 403), and only when their key was
+    // made, never the key. tests/recovery_keys.rs covers players, view-as and anonymous callers.
+    "getRecoveryKeyStatus",
 ];
 
 /// The Sourcebooks module's GET operations (feature `rag`): DM only, so a player gets 403 and no
@@ -252,6 +255,8 @@ const NOT_HIDEABLE: &[(&str, &str)] = &[
     // DM suggestions (ADR-156): the switch and whether a model is set up.
     ("SuggestionsModuleView.enabled", DM_ONLY_OPERATION),
     ("SuggestionsModuleView.modelAvailable", DM_ONLY_OPERATION),
+    // A DM's own recovery key status (ADR-157): when their key was made, never the key.
+    ("RecoveryKeyStatusView.createdAt", DM_ONLY_OPERATION),
     // The assistant chat (ADR-149).
     ("ChatStatusView.available", ENUM),
     ("ChatStatusView.maxMessageChars", ENUM),

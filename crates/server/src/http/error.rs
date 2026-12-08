@@ -44,6 +44,7 @@ pub const ERROR_CODES: &[&str] = &[
     "last_dm",
     "user_inactive",
     "reset_invalid",
+    "recovery_invalid",
     "invite_invalid",
     // AI agent access (ADR-144).
     "invalid_token_name",

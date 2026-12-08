@@ -24,6 +24,12 @@ line, which the Updates page wraps to its width.
 Update: in-app
 
 ### Added
+- A recovery key for DMs (ADR-157). First-run setup shows the new DM a recovery key once. A DM
+  who forgets their password chooses **Forgot your password?** on the sign-in page and sets a new
+  one with the key, without another DM or a terminal; the key then works no more, and a new one is
+  shown. DMs of existing installs, and DMs added later, create one under Account → Recovery key,
+  and `create-user --role dm` prints one. A reset by link or from the command line removes the
+  account's key.
 - Your AI agents and the Assistant can read your Sourcebooks library (ADR-154): `lookup_rules`,
   `get_rules_entity` and `ask_sourcebooks`, for DMs, while Sourcebooks is on. The Assistant shows
   statblocks, answers, suggestions and rolls as cards in the chat, and the Sourcebooks page points to

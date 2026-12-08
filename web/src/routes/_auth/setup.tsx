@@ -4,8 +4,9 @@ import { type FormEvent, useState } from 'react'
 import { useTranslation } from 'react-i18next'
 
 import { fetchClient, unwrap } from '@/api/client'
-import { startSession, useFragmentToken } from '@/api/session'
+import { type SignedInWithKey, startSession, useFragmentToken } from '@/api/session'
 import { AccountFields } from '@/components/AccountFields'
+import { RecoveryKeyNotice } from '@/components/RecoveryKeyNotice'
 import { type AccountDraft, emptyDraft, passwordsMatch } from '@/lib/accountDraft'
 import { Alert } from '@/components/ui/alert'
 import { Button } from '@/components/ui/button'
@@ -27,6 +28,8 @@ function SetupPage() {
   const toMessage = useErrorMessage()
   const [draft, setDraft] = useState<AccountDraft>(emptyDraft)
   const [mismatch, setMismatch] = useState<object | null>(null)
+  // The answer holds the DM's recovery key, shown once before the app opens (ADR-157).
+  const [created, setCreated] = useState<SignedInWithKey | null>(null)
 
   const setup = useMutation({
     mutationFn: () =>
@@ -40,10 +43,7 @@ function SetupPage() {
           },
         }),
       ),
-    onSuccess: (me) => {
-      startSession(queryClient, me)
-      void router.navigate({ to: '/' })
-    },
+    onSuccess: setCreated,
   })
   const error = setup.error ? toMessage(setup.error) : undefined
   const formRef = useFocusOnError(mismatch ?? setup.error)
@@ -53,6 +53,25 @@ function SetupPage() {
     const matches = passwordsMatch(draft)
     setMismatch(matches ? null : {})
     if (matches) setup.mutate()
+  }
+
+  if (created) {
+    return (
+      <>
+        <h1 className="font-serif text-2xl font-semibold md:text-3xl">{t('auth.setup.keyTitle')}</h1>
+        <p className="mt-2 text-muted">{t('auth.setup.keyIntro')}</p>
+        <div className="mt-6">
+          <RecoveryKeyNotice
+            recoveryKey={created.recoveryKey}
+            continueLabel={t('auth.recoveryKey.continue')}
+            onContinue={() => {
+              startSession(queryClient, created.account)
+              void router.navigate({ to: '/' })
+            }}
+          />
+        </div>
+      </>
+    )
   }
 
   return (

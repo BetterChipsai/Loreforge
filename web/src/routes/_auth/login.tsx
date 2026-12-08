@@ -1,5 +1,5 @@
 import { useMutation, useQueryClient, useSuspenseQuery } from '@tanstack/react-query'
-import { createFileRoute, redirect, useRouter } from '@tanstack/react-router'
+import { createFileRoute, Link, redirect, useRouter } from '@tanstack/react-router'
 import { type FormEvent, useState } from 'react'
 import { useTranslation } from 'react-i18next'
 
@@ -80,6 +80,12 @@ function LoginPage() {
           {t('auth.login.submit')}
         </Button>
       </form>
+      <Link
+        to="/forgot-password"
+        className="mt-4 inline-block text-sm text-verdigris underline underline-offset-4"
+      >
+        {t('auth.login.forgot')}
+      </Link>
     </>
   )
 }

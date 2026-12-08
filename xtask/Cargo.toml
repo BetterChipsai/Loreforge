@@ -21,6 +21,7 @@ path = "src/main.rs"
 base64.workspace = true
 flate2.workspace = true
 minisign.workspace = true
+pulldown-cmark.workspace = true
 rpassword.workspace = true
 semver.workspace = true
 serde.workspace = true

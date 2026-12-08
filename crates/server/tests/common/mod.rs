@@ -319,7 +319,13 @@ impl Actor {
             panic!("sign-in for {username} failed with {status}: {body}");
         }
         let cookie = session_cookie(&response).expect("sign-in sets the session cookie");
-        let me = body_json(response).await;
+        let body = body_json(response).await;
+        // Setup and a recovery answer with the account next to the new recovery key (ADR-157).
+        let me = if body["account"].is_object() {
+            &body["account"]
+        } else {
+            &body
+        };
         Self {
             id: me["id"].as_str().unwrap().parse().unwrap(),
             username: username.to_owned(),

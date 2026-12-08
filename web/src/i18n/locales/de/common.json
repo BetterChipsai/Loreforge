@@ -113,13 +113,16 @@
       "title": "Anmelden",
       "intro": "Melde dich bei deiner Kampagne an.",
       "submit": "Anmelden",
-      "needsSetup": "Diese Instanz hat noch keine Konten. Öffne den Einrichtungslink aus dem Server-Log, um das erste SL-Konto anzulegen."
+      "needsSetup": "Diese Instanz hat noch keine Konten. Öffne den Einrichtungslink aus dem Server-Log, um das erste SL-Konto anzulegen.",
+      "forgot": "Passwort vergessen?"
     },
     "setup": {
       "title": "{{product}} einrichten",
       "intro": "Lege das erste SL-Konto an. Deine Spieler kannst du danach einladen.",
       "submit": "SL-Konto anlegen",
-      "missingToken": "Öffne den Einrichtungslink aus dem Server-Log. Er enthält einen Einmalcode, der zeigt, dass du diesen Server betreibst."
+      "missingToken": "Öffne den Einrichtungslink aus dem Server-Log. Er enthält einen Einmalcode, der zeigt, dass du diesen Server betreibst.",
+      "keyTitle": "Speichere deinen Wiederherstellungsschlüssel",
+      "keyIntro": "Dein SL-Konto ist bereit. Falls du dein Passwort einmal vergisst, kannst du mit diesem Schlüssel auf der Anmeldeseite ein neues wählen."
     },
     "invite": {
       "title": "Der Kampagne beitreten",
@@ -134,6 +137,23 @@
       "submit": "Neues Passwort speichern",
       "checking": "Link wird geprüft …",
       "missingToken": "Diese Seite braucht den vollständigen Link, den dir deine Spielleitung geschickt hat."
+    },
+    "recoveryKey": {
+      "label": "Wiederherstellungsschlüssel",
+      "keep": "Bewahre ihn dort auf, wo du deine Passwörter aufbewahrst, etwa in einem Passwort-Manager, oder schreib ihn auf und leg ihn zu deinen Kampagnennotizen. Er wird nur jetzt angezeigt.",
+      "saved": "Ich habe meinen Wiederherstellungsschlüssel gespeichert",
+      "continue": "Weiter"
+    },
+    "forgot": {
+      "title": "Passwort vergessen?",
+      "players": "Spieler: Bitte deine Spielleitung um einen Link zum Zurücksetzen des Passworts.",
+      "intro": "Spielleitung: Gib deinen Benutzernamen und den Wiederherstellungsschlüssel ein, den du gespeichert hast, und wähle ein neues Passwort. Deine anderen Geräte werden abgemeldet.",
+      "key": "Wiederherstellungsschlüssel",
+      "keyHint": "Sechs Gruppen aus je fünf Buchstaben und Ziffern. Groß- oder Kleinschreibung ist egal.",
+      "submit": "Neues Passwort speichern",
+      "lost": "Auch den Wiederherstellungsschlüssel verloren? Wer den Server betreibt, kann jedes Passwort über die Kommandozeile zurücksetzen.",
+      "doneTitle": "Speichere deinen neuen Wiederherstellungsschlüssel",
+      "doneIntro": "Dein Passwort ist geändert. Der verwendete Wiederherstellungsschlüssel gilt nicht mehr; dieser ersetzt ihn."
     }
   },
   "account": {
@@ -149,6 +169,19 @@
       "new": "Neues Passwort",
       "submit": "Passwort ändern",
       "saved": "Dein Passwort ist geändert. Deine anderen Geräte wurden abgemeldet."
+    },
+    "recoveryKey": {
+      "title": "Wiederherstellungsschlüssel",
+      "intro": "Falls du dein Passwort vergisst, kannst du mit deinem Wiederherstellungsschlüssel auf der Anmeldeseite ein neues wählen.",
+      "createdAt": "Dein Wiederherstellungsschlüssel wurde am {{date}} erstellt.",
+      "none": "Du hast noch keinen Wiederherstellungsschlüssel. Erstelle einen, damit du dein Passwort selbst zurücksetzen kannst.",
+      "replaceHint": "Ein neuer Schlüssel macht den alten ungültig. Erstelle einen, wenn du deinen verloren hast oder jemand anderes ihn gesehen haben könnte.",
+      "create": "Wiederherstellungsschlüssel erstellen",
+      "createNew": "Neuen Wiederherstellungsschlüssel erstellen",
+      "passwordHint": "Gib dein Passwort ein, um einen Schlüssel zu erstellen.",
+      "created": "Dein Wiederherstellungsschlüssel ist bereit.",
+      "replaced": "Dein neuer Wiederherstellungsschlüssel. Der alte gilt nicht mehr.",
+      "done": "Fertig"
     },
     "sessions": {
       "title": "Angemeldete Geräte",
@@ -751,6 +784,7 @@
     "oauth_unavailable": "Zum Verbinden von Apps muss diese Seite über HTTPS ausgeliefert werden.",
     "oauth_grant_limit": "Du hast bereits 20 verbundene Apps. Widerrufe eine unter Konto, KI-Agenten, und verbinde dann erneut.",
     "reset_invalid": "Dieser Link ist nicht mehr gültig. Bitte deine Spielleitung um einen neuen.",
+    "recovery_invalid": "Benutzername und Wiederherstellungsschlüssel passen nicht zusammen. Prüfe beides und versuche es noch einmal.",
     "username_taken": "Dieser Benutzername ist schon vergeben. Wähle einen anderen.",
     "last_dm": "Das ist die einzige aktive Spielleitung. Mache zuerst ein anderes Konto zur SL.",
     "user_inactive": "Reaktiviere das Konto, bevor du einen Link zum Zurücksetzen erstellst.",

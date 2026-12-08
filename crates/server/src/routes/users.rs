@@ -19,7 +19,7 @@ use crate::auth::RequireDm;
 use crate::auth::tokens::Token;
 use crate::clock::{DAY_MS, datetime, now_ms};
 use crate::http::{ApiError, ApiJson, ApiPath, Reply};
-use crate::repo::{api_tokens, chat, invites, resets, sessions, users};
+use crate::repo::{api_tokens, chat, invites, recovery_keys, resets, sessions, users};
 use crate::services::accounts::{begin_dm_write, load_user, username_taken};
 use crate::services::derive;
 
@@ -266,6 +266,8 @@ pub async fn demote_user(
         sessions::delete_for_user(&mut tx, id).await?;
         // A token minted as a DM must not outlive the DM rights.
         api_tokens::delete_for_user(&mut tx, id).await?;
+        // Recovery keys are for DMs only (ADR-157); made a DM again, they make a new one.
+        recovery_keys::delete_for_user(&mut tx, id).await?;
         // Their chats may hold DM-only text, and what the assistant said as other players (ADR-149).
         #[cfg(feature = "rag")]
         {
