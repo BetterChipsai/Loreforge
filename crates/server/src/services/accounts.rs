@@ -1,7 +1,10 @@
 //! Account use cases: creating accounts and signing people in.
 
 use axum::http::header;
-use loreforge_domain::accounts::{DisplayName, MeView, Role, UserRecord, Username, project_me};
+use loreforge_domain::accounts::{
+    DisplayName, MeView, Role, SignedInWithKeyView, UserRecord, Username, project_me,
+    project_signed_in_with_key,
+};
 use loreforge_domain::agents::{AgentScope, AgentScopes};
 use loreforge_domain::viewer::Viewer;
 use sqlx::SqliteConnection;
@@ -9,6 +12,7 @@ use uuid::Uuid;
 
 use crate::agent::AgentActor;
 use crate::app::AppState;
+use crate::auth::recovery::RecoveryKey;
 use crate::auth::tokens::Token;
 use crate::auth::{AuthSession, session};
 use crate::clock::{datetime, now_ms};
@@ -196,6 +200,23 @@ pub fn signed_in(state: &AppState, token: &Token, user: &UserRecord) -> Result<R
     let viewer = Viewer::new(user.id, user.role);
     let me = project_me(&viewer, user).map_err(|_| ApiError::internal("projecting own account"))?;
     Ok(Reply::ok(me).with_header(
+        header::SET_COOKIE,
+        session::set_cookie(&state.config, token.raw()),
+    ))
+}
+
+/// The response after signing in as a DM who has just been given a recovery key (first-run setup,
+/// or a reset with the old key): their account, the key to save, and the session cookie.
+pub fn signed_in_with_key(
+    state: &AppState,
+    token: &Token,
+    user: &UserRecord,
+    key: &RecoveryKey,
+) -> Result<Reply<SignedInWithKeyView>, ApiError> {
+    let viewer = Viewer::new(user.id, user.role);
+    let view = project_signed_in_with_key(&viewer, user, key.display().to_owned())
+        .map_err(|_| ApiError::internal("projecting own account"))?;
+    Ok(Reply::ok(view).no_store().with_header(
         header::SET_COOKIE,
         session::set_cookie(&state.config, token.raw()),
     ))

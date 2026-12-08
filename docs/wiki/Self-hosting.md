@@ -16,7 +16,9 @@ docker compose up -d
 docker compose logs loreforge
 ```
 
-The log shows a one-time setup link, such as `http://localhost:8080/setup#token=…`. Open it and create the first DM account. Then invite your players from **Game master → Players & invites** (see [Running your group](Running-your-group.md)).
+The log shows a one-time setup link, such as `http://localhost:8080/setup#token=…`. Open it and create the first DM account. From the next release, Loreforge then shows your recovery key once: save it (see [Your recovery key](Running-your-group.md#your-recovery-key)). Then invite your players from **Game master → Players & invites** (see [Running your group](Running-your-group.md)).
+
+![The recovery key, shown once after setup](images/recovery-key-setup.png)
 
 ## Put it online with HTTPS
 
@@ -61,11 +63,21 @@ A backup holds the whole campaign, every secret and the password hashes. Keep it
 
 ## Locked out
 
-If the only DM forgot their password, print a one-time reset link:
+A DM who saved their [recovery key](Running-your-group.md#your-recovery-key) needs no terminal: **Forgot your password?** on the sign-in page. Another DM can also create a reset link for anyone.
+
+On the server you can reset any account's password, a DM's or a player's. Print a one-time reset link (it works once, for 24 hours, for an active account):
 
 ```sh
 docker compose exec loreforge loreforge reset-password --username <name>
 ```
+
+Or set the new password directly, from a file:
+
+```sh
+docker compose exec -T loreforge loreforge reset-password --username <name> --password-stdin < password.txt
+```
+
+Either way the account is signed out everywhere, and a DM's recovery key stops working; they create a new one under **Account**.
 
 ## Optional parts
 

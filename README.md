@@ -418,7 +418,9 @@ docker compose exec -T loreforge loreforge reset-password --username <name> --pa
 docker compose exec loreforge loreforge create-user --username <name> --role dm
 ```
 
-A reset ends all of that account's sessions. The first account created this way must be a DM. `loreforge --help` lists every command, including `reindex`, which rebuilds search and the "New for you" feed.
+`reset-password` works for every account, DMs and players, active or not; the link needs an active account, `--password-stdin` doesn't. A reset ends all of that account's sessions and agent tokens, and removes a DM's recovery key. The first account created this way must be a DM, and `create-user --role dm` prints the new DM's recovery key. `loreforge --help` lists every command, including `reindex`, which rebuilds search and the "New for you" feed.
+
+**Recovery keys** (ADR-157). Every DM can have a recovery key: first-run setup shows it once, and a DM can create a new one under Account → Recovery key (the old one stops working). A DM who forgot their password chooses **Forgot your password?** on the sign-in page and sets a new one with the key; the key then works no more and a new one is shown. Players ask a DM for a reset link (Admin → Players).
 
 ## AI assistant
 

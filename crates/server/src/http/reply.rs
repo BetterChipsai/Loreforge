@@ -16,6 +16,7 @@ pub struct Reply<T> {
     status: StatusCode,
     body: Projected<T>,
     headers: HeaderMap,
+    no_store: bool,
 }
 
 impl<T: Serialize> Reply<T> {
@@ -24,6 +25,7 @@ impl<T: Serialize> Reply<T> {
             status: StatusCode::OK,
             body,
             headers: HeaderMap::new(),
+            no_store: false,
         }
     }
 
@@ -32,6 +34,7 @@ impl<T: Serialize> Reply<T> {
             status: StatusCode::CREATED,
             body,
             headers: HeaderMap::new(),
+            no_store: false,
         }
     }
 
@@ -41,7 +44,15 @@ impl<T: Serialize> Reply<T> {
             status: StatusCode::ACCEPTED,
             body,
             headers: HeaderMap::new(),
+            no_store: false,
         }
+    }
+
+    /// For a body that holds a secret shown only once (a recovery key, ADR-157): no cache may
+    /// keep it, not even the browser's.
+    pub fn no_store(mut self) -> Self {
+        self.no_store = true;
+        self
     }
 
     /// Adds a response header (used for `Set-Cookie`). May be called repeatedly.
@@ -58,14 +69,16 @@ impl<T: Serialize> IntoResponse for Reply<T> {
             Err(err) => return ApiError::internal(err).into_response(),
         };
         let etag = weak_etag(&bytes);
+        let cache_control = if self.no_store {
+            "no-store"
+        } else {
+            "private, no-cache"
+        };
         let mut response = (
             self.status,
             [
                 (header::CONTENT_TYPE, HeaderValue::from_static("application/json")),
-                (
-                    header::CACHE_CONTROL,
-                    HeaderValue::from_static("private, no-cache"),
-                ),
+                (header::CACHE_CONTROL, HeaderValue::from_static(cache_control)),
                 (header::VARY, HeaderValue::from_static("Cookie, X-View-As")),
                 (header::ETAG, etag),
             ],

@@ -54,6 +54,9 @@ async function setUpTheDm(page: Page): Promise<void> {
   await page.getByLabel('Password', { exact: true }).fill(PASSWORD)
   await page.getByLabel('Repeat the password').fill(PASSWORD)
   await page.getByRole('button', { name: 'Create DM account' }).click()
+  // The recovery key is shown once before the app opens (ADR-157).
+  await page.getByLabel('I saved my recovery key').check()
+  await page.getByRole('button', { name: 'Continue' }).click()
   await expect(page.getByRole('heading', { level: 1, name: 'Dashboard' })).toBeVisible()
 }
 

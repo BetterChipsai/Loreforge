@@ -1,9 +1,11 @@
-//! Sign-in, first-run setup, sessions and password-reset links (SPEC §3, §11).
+//! Sign-in, first-run setup, sessions, password-reset links and DM recovery keys (SPEC §3, §11,
+//! ADR-157).
 
 use axum::extract::State;
 use axum::http::{HeaderName, header};
 use loreforge_domain::accounts::{
-    DisplayName, MeView, ResetInfoView, Role, Username, project_me, project_reset_info, validate_password,
+    DisplayName, MeView, ResetInfoView, Role, SignedInWithKeyView, Username, project_me, project_reset_info,
+    validate_password,
 };
 use loreforge_domain::views::{ErrorEnvelope, SetupStatusView};
 use loreforge_domain::visibility::Projected;
@@ -15,12 +17,13 @@ use crate::api_routes;
 use crate::app::AppState;
 use crate::auth::AuthSession;
 use crate::auth::limits::ClientIp;
+use crate::auth::recovery::{RecoveryKey, parse_recovery_key};
 use crate::auth::session;
 use crate::auth::tokens::parse_token;
 use crate::clock::now_ms;
 use crate::http::{ApiError, ApiJson, NoContent, Reply};
-use crate::repo::{api_tokens, resets, sessions, users};
-use crate::services::accounts::{NewAccount, insert_account, load_user, signed_in};
+use crate::repo::{api_tokens, recovery_keys, resets, sessions, users};
+use crate::services::accounts::{NewAccount, insert_account, load_user, signed_in, signed_in_with_key};
 
 pub fn router() -> OpenApiRouter<AppState> {
     OpenApiRouter::new()
@@ -32,6 +35,7 @@ pub fn router() -> OpenApiRouter<AppState> {
         .routes(api_routes!(get_me))
         .routes(api_routes!(inspect_password_reset))
         .routes(api_routes!(complete_password_reset))
+        .routes(api_routes!(recover_with_key))
 }
 
 #[derive(Debug, Deserialize, ToSchema)]
@@ -64,6 +68,23 @@ pub struct ResetPasswordRequest {
     pub password: String,
 }
 
+#[derive(Debug, Deserialize, ToSchema)]
+#[serde(rename_all = "camelCase", deny_unknown_fields)]
+pub struct RecoverRequest {
+    pub username: String,
+    /// The DM's recovery key. Case, spaces and hyphens don't matter.
+    pub recovery_key: String,
+    /// The new password.
+    pub password: String,
+}
+
+fn recovery_invalid() -> ApiError {
+    ApiError::bad_request(
+        "recovery_invalid",
+        "That username and recovery key don't match. Check both and try again.",
+    )
+}
+
 fn reset_invalid() -> ApiError {
     ApiError::bad_request(
         "reset_invalid",
@@ -81,12 +102,13 @@ pub async fn get_setup_status(State(state): State<AppState>) -> Result<Reply<Set
     Ok(Reply::ok(Projected::non_content(SetupStatusView { needs_setup })))
 }
 
-/// Creates the first DM account with the one-time setup token and signs them in.
+/// Creates the first DM account with the one-time setup token and signs them in. The answer holds
+/// the account's recovery key, which is never shown again (ADR-157).
 #[utoipa::path(
     post, path = "/auth/setup", tag = "auth", operation_id = "completeSetup",
     request_body = SetupRequest,
     responses(
-        (status = 200, description = "The first DM account; the session cookie is set.", body = MeView),
+        (status = 200, description = "The first DM account and its recovery key; the session cookie is set.", body = SignedInWithKeyView),
         (status = 400, description = "The setup token is not valid.", body = ErrorEnvelope),
         (status = 409, description = "An account already exists.", body = ErrorEnvelope),
         (status = 422, description = "A field is invalid.", body = ErrorEnvelope),
@@ -97,7 +119,7 @@ pub async fn complete_setup(
     State(state): State<AppState>,
     ClientIp(ip): ClientIp,
     ApiJson(request): ApiJson<SetupRequest>,
-) -> Result<Reply<MeView>, ApiError> {
+) -> Result<Reply<SignedInWithKeyView>, ApiError> {
     state.limits.check_ip(ip)?;
     let token_ok = parse_token(&request.token).is_some_and(|hash| state.setup.matches(&hash));
     if !token_ok {
@@ -128,11 +150,13 @@ pub async fn complete_setup(
         },
     )
     .await?;
+    let key = RecoveryKey::generate();
+    recovery_keys::replace(&mut tx, user.id, &key.hash(), now_ms()).await?;
     let token = session::start(&mut tx, &state.config, user.id).await?;
     tx.commit().await?;
     state.setup.disarm();
     tracing::info!(username = %user.username, "first DM account created");
-    signed_in(&state, &token, &user)
+    signed_in_with_key(&state, &token, &user, &key)
 }
 
 /// Signs in with username and password.
@@ -296,10 +320,69 @@ pub async fn complete_password_reset(
     users::set_password(&mut tx, reset.user_id, &password_hash, now).await?;
     sessions::delete_for_user(&mut tx, reset.user_id).await?;
     api_tokens::delete_for_user(&mut tx, reset.user_id).await?;
+    // Whoever had the account before may have made a recovery key; a DM makes a new one (ADR-157).
+    recovery_keys::delete_for_user(&mut tx, reset.user_id).await?;
     let user = load_user(&mut *tx, reset.user_id)
         .await?
         .ok_or_else(reset_invalid)?;
     let token = session::start(&mut tx, &state.config, user.id).await?;
     tx.commit().await?;
     signed_in(&state, &token, &user)
+}
+
+/// A DM who forgot their password sets a new one with their recovery key (ADR-157). Like a reset
+/// link, it ends every session and agent token of the account and signs in. The key works once:
+/// the answer holds the account's new key, which is never shown again.
+#[utoipa::path(
+    post, path = "/auth/recover", tag = "auth", operation_id = "recoverWithKey",
+    request_body = RecoverRequest,
+    responses(
+        (status = 200, description = "Password changed and signed in; the new recovery key.", body = SignedInWithKeyView),
+        (status = 400, description = "The username and recovery key don't match an active DM.", body = ErrorEnvelope),
+        (status = 422, description = "The password is invalid.", body = ErrorEnvelope),
+        (status = 429, description = "Too many attempts.", body = ErrorEnvelope),
+    ),
+)]
+pub async fn recover_with_key(
+    State(state): State<AppState>,
+    ClientIp(ip): ClientIp,
+    ApiJson(request): ApiJson<RecoverRequest>,
+) -> Result<Reply<SignedInWithKeyView>, ApiError> {
+    state.limits.check_ip(ip)?;
+    // A name that can't exist has no key, and must not become a rate-limiter key.
+    let Ok(username) = Username::parse(&request.username) else {
+        return Err(recovery_invalid());
+    };
+    // Guesses share the account's sign-in allowance.
+    state.limits.check_account(username.as_str(), ip)?;
+    let key_hash = parse_recovery_key(&request.recovery_key).ok_or_else(recovery_invalid)?;
+    validate_password(&request.password)?;
+    // Every miss (no such account, a wrong key, no key, a player, a deactivated account) looks
+    // the same, and comes before the slow password hash.
+    if recovery_keys::find_dm(&state.db.reader, username.as_str(), &key_hash)
+        .await?
+        .is_none()
+    {
+        return Err(recovery_invalid());
+    }
+    let password_hash = state.passwords.hash(request.password).await?;
+
+    let now = now_ms();
+    let mut tx = state.db.write().await?;
+    // Again under the write lock: the key may have been used or replaced, or the account demoted
+    // or deactivated, while the hash ran.
+    let user_id = recovery_keys::find_dm(&mut *tx, username.as_str(), &key_hash)
+        .await?
+        .ok_or_else(recovery_invalid)?;
+    let key = RecoveryKey::generate();
+    recovery_keys::replace(&mut tx, user_id, &key.hash(), now).await?;
+    users::set_password(&mut tx, user_id, &password_hash, now).await?;
+    sessions::delete_for_user(&mut tx, user_id).await?;
+    api_tokens::delete_for_user(&mut tx, user_id).await?;
+    resets::invalidate_for_user(&mut tx, user_id, now).await?;
+    let user = load_user(&mut *tx, user_id).await?.ok_or_else(recovery_invalid)?;
+    let token = session::start(&mut tx, &state.config, user.id).await?;
+    tx.commit().await?;
+    tracing::info!(username = %user.username, "a DM set a new password with their recovery key");
+    signed_in_with_key(&state, &token, &user, &key)
 }

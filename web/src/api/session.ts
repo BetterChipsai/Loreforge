@@ -10,6 +10,8 @@ import type { components } from './schema.gen'
 
 export type Me = components['schemas']['MeView']
 export type Role = components['schemas']['Role']
+/** Signed in with a new recovery key to save: after setup, or after using the old key (ADR-157). */
+export type SignedInWithKey = components['schemas']['SignedInWithKeyView']
 
 /** The signed-in account, or `null` when there is no session. */
 export const meQueryOptions = queryOptions({

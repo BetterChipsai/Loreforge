@@ -483,6 +483,190 @@
         ]
       }
     },
+    "/api/v1/account/recovery-key": {
+      "get": {
+        "tags": [
+          "account"
+        ],
+        "summary": "Whether the signed-in DM has a recovery key, and since when (ADR-157).",
+        "operationId": "getRecoveryKeyStatus",
+        "parameters": [
+          {
+            "name": "X-View-As",
+            "in": "header",
+            "description": "DMs only: the id of an active player to view the wiki as. Requests become read-only, except for the DM's own assistant chat (conversations, messages, stop and delete).",
+            "required": false,
+            "schema": {
+              "type": "string",
+              "format": "uuid"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "description": "The key's age, or none.",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/RecoveryKeyStatusView"
+                }
+              }
+            }
+          },
+          "400": {
+            "description": "`X-View-As` was sent by someone who isn't a DM, or doesn't name an active player.",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorEnvelope"
+                }
+              }
+            }
+          },
+          "401": {
+            "description": "Not signed in.",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorEnvelope"
+                }
+              }
+            }
+          },
+          "403": {
+            "description": "Only DMs have recovery keys.",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorEnvelope"
+                }
+              }
+            }
+          }
+        },
+        "security": [
+          {
+            "session": []
+          }
+        ]
+      },
+      "post": {
+        "tags": [
+          "account"
+        ],
+        "summary": "Makes a new recovery key for the signed-in DM, after checking their password (ADR-157). The\nold key stops working. The answer is the only time the key is shown.",
+        "operationId": "createRecoveryKey",
+        "parameters": [
+          {
+            "name": "X-View-As",
+            "in": "header",
+            "description": "DMs only: the id of an active player to view the wiki as. Requests become read-only, except for the DM's own assistant chat (conversations, messages, stop and delete).",
+            "required": false,
+            "schema": {
+              "type": "string",
+              "format": "uuid"
+            }
+          }
+        ],
+        "requestBody": {
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/CreateRecoveryKeyRequest"
+              }
+            }
+          },
+          "required": true
+        },
+        "responses": {
+          "201": {
+            "description": "The new key, shown once.",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/RecoveryKeyView"
+                }
+              }
+            }
+          },
+          "400": {
+            "description": "The request body is not valid JSON. Also: `X-View-As` was sent by someone who isn't a DM, or doesn't name an active player.",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorEnvelope"
+                }
+              }
+            }
+          },
+          "401": {
+            "description": "Not signed in.",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorEnvelope"
+                }
+              }
+            }
+          },
+          "403": {
+            "description": "Only DMs have recovery keys. Also: The request did not come from this site (its Origin doesn't match PUBLIC_URL), or a DM viewing as a player tried to change something (view-as is read-only).",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorEnvelope"
+                }
+              }
+            }
+          },
+          "413": {
+            "description": "The request body is too large.",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorEnvelope"
+                }
+              }
+            }
+          },
+          "415": {
+            "description": "The request body is not JSON.",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorEnvelope"
+                }
+              }
+            }
+          },
+          "422": {
+            "description": "The current password is wrong.",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorEnvelope"
+                }
+              }
+            }
+          },
+          "429": {
+            "description": "Too many attempts.",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorEnvelope"
+                }
+              }
+            }
+          }
+        },
+        "security": [
+          {
+            "session": []
+          }
+        ]
+      }
+    },
     "/api/v1/admin/agent-access": {
       "get": {
         "tags": [
@@ -2880,12 +3064,115 @@
         }
       }
     },
+    "/api/v1/auth/recover": {
+      "post": {
+        "tags": [
+          "auth"
+        ],
+        "summary": "A DM who forgot their password sets a new one with their recovery key (ADR-157). Like a reset\nlink, it ends every session and agent token of the account and signs in. The key works once:\nthe answer holds the account's new key, which is never shown again.",
+        "operationId": "recoverWithKey",
+        "parameters": [
+          {
+            "name": "X-View-As",
+            "in": "header",
+            "description": "DMs only: the id of an active player to view the wiki as. Requests become read-only, except for the DM's own assistant chat (conversations, messages, stop and delete).",
+            "required": false,
+            "schema": {
+              "type": "string",
+              "format": "uuid"
+            }
+          }
+        ],
+        "requestBody": {
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/RecoverRequest"
+              }
+            }
+          },
+          "required": true
+        },
+        "responses": {
+          "200": {
+            "description": "Password changed and signed in; the new recovery key.",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/SignedInWithKeyView"
+                }
+              }
+            }
+          },
+          "400": {
+            "description": "The username and recovery key don't match an active DM. Also: `X-View-As` was sent by someone who isn't a DM, or doesn't name an active player.",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorEnvelope"
+                }
+              }
+            }
+          },
+          "403": {
+            "description": "The request did not come from this site (its Origin doesn't match PUBLIC_URL), or a DM viewing as a player tried to change something (view-as is read-only).",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorEnvelope"
+                }
+              }
+            }
+          },
+          "413": {
+            "description": "The request body is too large.",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorEnvelope"
+                }
+              }
+            }
+          },
+          "415": {
+            "description": "The request body is not JSON.",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorEnvelope"
+                }
+              }
+            }
+          },
+          "422": {
+            "description": "The password is invalid.",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorEnvelope"
+                }
+              }
+            }
+          },
+          "429": {
+            "description": "Too many attempts.",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorEnvelope"
+                }
+              }
+            }
+          }
+        }
+      }
+    },
     "/api/v1/auth/setup": {
       "post": {
         "tags": [
           "auth"
         ],
-        "summary": "Creates the first DM account with the one-time setup token and signs them in.",
+        "summary": "Creates the first DM account with the one-time setup token and signs them in. The answer holds\nthe account's recovery key, which is never shown again (ADR-157).",
         "operationId": "completeSetup",
         "parameters": [
           {
@@ -2911,11 +3198,11 @@
         },
         "responses": {
           "200": {
-            "description": "The first DM account; the session cookie is set.",
+            "description": "The first DM account and its recovery key; the session cookie is set.",
             "content": {
               "application/json": {
                 "schema": {
-                  "$ref": "#/components/schemas/MeView"
+                  "$ref": "#/components/schemas/SignedInWithKeyView"
                 }
               }
             }
@@ -12881,6 +13168,18 @@
         },
         "additionalProperties": false
       },
+      "CreateRecoveryKeyRequest": {
+        "type": "object",
+        "required": [
+          "currentPassword"
+        ],
+        "properties": {
+          "currentPassword": {
+            "type": "string"
+          }
+        },
+        "additionalProperties": false
+      },
       "CreateRelationRequest": {
         "type": "object",
         "required": [
@@ -13241,6 +13540,7 @@
               "last_dm",
               "user_inactive",
               "reset_invalid",
+              "recovery_invalid",
               "invite_invalid",
               "invalid_token_name",
               "invalid_token_expiry",
@@ -15693,6 +15993,60 @@
           }
         }
       },
+      "RecoverRequest": {
+        "type": "object",
+        "required": [
+          "username",
+          "recoveryKey",
+          "password"
+        ],
+        "properties": {
+          "username": {
+            "type": "string"
+          },
+          "recoveryKey": {
+            "type": "string",
+            "description": "The DM's recovery key. Case, spaces and hyphens don't matter."
+          },
+          "password": {
+            "type": "string",
+            "description": "The new password."
+          }
+        },
+        "additionalProperties": false
+      },
+      "RecoveryKeyStatusView": {
+        "type": "object",
+        "description": "Whether the signed-in DM has a recovery key, and since when (ADR-157).",
+        "properties": {
+          "createdAt": {
+            "type": [
+              "string",
+              "null"
+            ],
+            "format": "date-time",
+            "description": "When the current key was made; absent when the account has none."
+          }
+        }
+      },
+      "RecoveryKeyView": {
+        "type": "object",
+        "description": "A new recovery key, shown once to the DM it belongs to (ADR-157).",
+        "required": [
+          "recoveryKey",
+          "createdAt"
+        ],
+        "properties": {
+          "recoveryKey": {
+            "type": "string",
+            "description": "Six groups of five characters, e.g. `7QX2M-0B4KD-…`. It is never shown again."
+          },
+          "createdAt": {
+            "type": "string",
+            "format": "date-time"
+          }
+        }
+      },
       "RegionAtTheTable": {
         "type": "object",
         "description": "At the table: what the party can hear and chase right now.",
@@ -16793,6 +17147,23 @@
           }
         ],
         "description": "A page's sheet, tagged with its kind. Generic articles have none."
+      },
+      "SignedInWithKeyView": {
+        "type": "object",
+        "description": "Signed in, with a new recovery key to save: after first-run setup, and after a DM used their\nkey, which replaces it (ADR-157).",
+        "required": [
+          "account",
+          "recoveryKey"
+        ],
+        "properties": {
+          "account": {
+            "$ref": "#/components/schemas/MeView"
+          },
+          "recoveryKey": {
+            "type": "string",
+            "description": "The account's new recovery key. It is never shown again."
+          }
+        }
       },
       "SiteAdventureSite": {
         "type": "object",
