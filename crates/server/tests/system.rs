@@ -394,16 +394,19 @@ fn only_a_development_build_reads_the_development_update_source() {
 }
 
 /// A release build trusts no key from the environment: an update installed and signed with the key
-/// in `LOREFORGE_DEV_UPDATE_KEY` is never started, and the launcher says why (no release key is
-/// configured). A `dev-tools` build would start it.
+/// in `LOREFORGE_DEV_UPDATE_KEY` is never started, and the launcher says why: the release is not
+/// signed by a trusted key, or, while `TRUSTED_KEYS` is empty, no release key is configured. A
+/// `dev-tools` build would start it.
 #[cfg(all(unix, not(feature = "dev-tools")))]
 #[test]
 fn a_release_build_never_starts_an_update_signed_with_a_key_from_the_environment() {
     use std::os::unix::fs::PermissionsExt;
 
     use common::process::loreforge;
+    use loreforge_server::update::keys::TrustRoots;
     use loreforge_server::update::launch_state::{self, LaunchState};
     use loreforge_server::update::layout::{Layout, ReleaseVersion};
+    use loreforge_server::update::manifest::ManifestError;
     use loreforge_server::version::{RUNTIME, TARGET, VARIANT};
     use sha2::{Digest, Sha256};
 
@@ -463,5 +466,12 @@ fn a_release_build_never_starts_an_update_signed_with_a_key_from_the_environment
     let stderr = String::from_utf8_lossy(&output.stderr);
     assert!(!stdout.contains("STARTED-THE-UNTRUSTED-UPDATE"), "{stdout}");
     assert!(stdout.trim_end().ends_with(env!("CARGO_PKG_VERSION")), "{stdout}");
-    assert!(stderr.contains("no release key configured"), "{stderr}");
+    // The throwaway key is never one of the compiled-in keys, so the refusal names the keys this
+    // build has: none yet, or the owner's release key (ADR-140).
+    let refusal = if TrustRoots::embedded().is_empty() {
+        ManifestError::NoReleaseKey
+    } else {
+        ManifestError::UntrustedKey
+    };
+    assert!(stderr.contains(&refusal.to_string()), "{stderr}");
 }
