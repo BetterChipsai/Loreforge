@@ -30,8 +30,9 @@ use crate::services::home::home_view;
 
 /// How long a suggestion waits for the model, behind chat turns and other suggestions.
 pub const QUEUE_WAIT: Duration = Duration::from_secs(60);
-/// The longest a suggestion may take once it holds the model, whatever the chat's budget.
-pub const MAX_BUDGET: Duration = Duration::from_secs(180);
+/// The longest a suggestion may take once it holds the model, whatever the chat's budget: the
+/// chat's default turn budget, because the model thinks before it answers (ADR-159).
+pub const MAX_BUDGET: Duration = Duration::from_secs(300);
 /// A prompt within this share of the context (1/16) may have been cut at its start by the model
 /// server (as in the chat).
 const CONTEXT_MARGIN_DIVISOR: usize = 16;

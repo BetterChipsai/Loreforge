@@ -254,8 +254,8 @@ async fn the_request_has_the_shape_ollama_expects() {
     assert_eq!(sent["keep_alive"], "30m");
     assert_eq!(sent["options"]["num_ctx"], 4096);
     assert_eq!(sent["options"]["num_predict"], 1024);
-    // Thinking is off unless the host asks (ADR-159).
-    assert_eq!(sent["think"], false);
+    // The default model thinks unless the host says otherwise (ADR-159).
+    assert_eq!(sent["think"], true);
     let messages = sent["messages"].as_array().expect("messages");
     assert_eq!(messages[0], json!({"role": "system", "content": "System text."}));
     assert_eq!(

@@ -78,8 +78,9 @@ _ENTITY_CHARS = 1500
 # invented names (tests/test_context_budget.py). Measured at 1.3: no prompt over num_ctx -
 # num_predict (max 2838 of 3296 tokens), prose keeps the full char budget.
 # The fit is Qwen2.5's; Inkling 2 Mini (the default model since Loreforge's ADR-159) has its own
-# tokenizer, not refitted. At its num_ctx of 16384 the token budget (~11k) sits far above what
-# ask.max_context_chars fills (~4-5k tokens), so the estimate decides only for a smaller num_ctx.
+# tokenizer, not refitted. At its num_ctx of 16384 with num_predict 4096 (room for thinking) the
+# token budget (~9k) sits above what ask.max_context_chars fills with prose (~4-5k tokens); only
+# dense tables reach it.
 _TOKEN_SAFETY = 1.3
 _FRAME_TOKENS = 60       # chat template, "Sources:", the question line, the answer instruction
 _MIN_TOKENS = 300

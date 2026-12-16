@@ -30,9 +30,9 @@ line, which the Updates page wraps to its width.
 - Sourcebooks, the Assistant and DM suggestions now use Inkling 2 Mini
   (`inkling-2-mini:26b-a5b`, about 19 GB) instead of Qwen 2.5 14B. It needs Ollama 0.40.18 or
   later and about 20 GB of memory (GPU memory, or RAM for what doesn't fit), so Sourcebooks now
-  asks for 50 GB of free disk and 32 GB of RAM. The model thinks before it answers only when
-  the host sets `ASSISTANT_THINK` (off by default, because thinking makes answers much slower on
-  a processor). Sourcebooks asks for the same context size as the Assistant (16384), so the
+  asks for 50 GB of free disk and 32 GB of RAM. The model thinks before it answers, which makes
+  answers better but slower (much slower on a processor); `ASSISTANT_THINK=low` or `false` makes
+  it think less, and DM suggestions may now take up to five minutes. Sourcebooks asks for the same context size as the Assistant (16384), so the
   shared model stays loaded. An existing install moves once by hand: see "Moving to Inkling 2
   Mini" in the README. To keep Qwen for the Assistant, set
   `ASSISTANT_MODEL=qwen2.5:14b-instruct-q4_K_M`.

@@ -12,9 +12,10 @@ None and their caller falls back to retrieval only.
 
 Backend: Ollama's HTTP API (`/api/tags`, `/api/chat`) at `models.llm.base_url`, on
 localhost/LAN only. Every call sends `models.llm.think` as Ollama's `think` (unless it is null):
-a model that thinks writes its thinking apart from the answer, but the thinking still takes time
-and counts against `num_predict`, so it is off by default. `/api/chat` honours `think` for every
-model; `/api/generate` ignored it for some.
+a model that thinks writes its thinking apart from the answer, and only the answer is read. It is
+on by default (the owner's choice, ADR-159): the thinking takes time and counts against
+`num_predict`, which leaves room for it. `/api/chat` honours `think` for every model;
+`/api/generate` ignored it for some.
 
 Turn budget: a chat turn may call the LLM more than once (a suggestion turn condenses the
 follow-up, then selects). `turn_budget(seconds)` gives every call inside it one shared deadline:

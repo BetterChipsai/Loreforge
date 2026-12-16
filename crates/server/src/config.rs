@@ -108,10 +108,12 @@ pub struct AssistantSettings {
 #[derive(Debug, Clone, PartialEq, Eq, Default)]
 pub enum Thinking {
     /// `think: false`: no thinking, or the least a model that always thinks can do (Inkling 2 Mini
-    /// then still writes a short hidden plan). Harmless for a model that can't think. The default.
-    #[default]
+    /// then still writes a short hidden plan). Harmless for a model that can't think.
     Off,
-    /// `think: true`: the model's own default amount (Inkling 2 Mini's is `high`).
+    /// `think: true`: the model's own default amount (Inkling 2 Mini's is `high`). The default for
+    /// the default model (the owner's choice, 2026-12-16). Ollama refuses it for a model that
+    /// can't think, so another model gets [`Thinking::ModelDefault`] unless the host says.
+    #[default]
     On,
     /// A level the model names in `ollama show`, such as `low` or `medium`.
     Level(String),
@@ -438,7 +440,7 @@ fn tuning_from_lookup(var: &impl Fn(&str) -> Option<String>) -> Result<Assistant
             ),
         ));
     }
-    let think = parse_thinking(var("ASSISTANT_THINK"))?;
+    let think = parse_thinking(var("ASSISTANT_THINK"), &model)?;
     Ok(AssistantTuning {
         model,
         concurrency: concurrency as usize,
@@ -449,10 +451,16 @@ fn tuning_from_lookup(var: &impl Fn(&str) -> Option<String>) -> Result<Assistant
     })
 }
 
-/// `ASSISTANT_THINK`: `false` (the default), `true`, `default` (send nothing) or a level name.
-fn parse_thinking(raw: Option<String>) -> Result<Thinking, ConfigError> {
+/// `ASSISTANT_THINK`: `false`, `true`, `default` (send nothing) or a level name. Unset, the default
+/// model thinks (`true`) and any other model is left to decide, because Ollama refuses `think:
+/// true` for a model that can't think.
+fn parse_thinking(raw: Option<String>, model: &str) -> Result<Thinking, ConfigError> {
     let Some(raw) = raw else {
-        return Ok(Thinking::default());
+        return Ok(if model == DEFAULT_ASSISTANT_MODEL {
+            Thinking::On
+        } else {
+            Thinking::ModelDefault
+        });
     };
     let value = raw.to_ascii_lowercase();
     match value.as_str() {
@@ -826,7 +834,7 @@ mod tests {
         assert_eq!(settings.turn_timeout, Duration::from_secs(300));
         assert_eq!(settings.max_tool_calls, 8);
         assert_eq!(settings.num_ctx, DEFAULT_ASSISTANT_NUM_CTX);
-        assert_eq!(settings.think, Thinking::Off);
+        assert_eq!(settings.think, Thinking::On);
         let custom = config(&[
             ("OLLAMA_URL", "http://10.0.0.5:11434/ollama"),
             ("ASSISTANT_MODEL", "qwen3:8b"),
@@ -844,15 +852,32 @@ mod tests {
             (custom.concurrency, custom.max_tool_calls, custom.num_ctx),
             (2, 20, 12_288)
         );
+        // Another model may not think at all, and Ollama refuses `think: true` for it.
+        assert_eq!(custom.think, Thinking::ModelDefault);
     }
 
     #[test]
-    fn thinking_is_off_unless_the_host_asks() {
+    fn the_default_model_thinks_unless_the_host_says_otherwise() {
         let think = |value: &str| {
             config(&[("OLLAMA_URL", "http://ollama:11434"), ("ASSISTANT_THINK", value)])
                 .map(|config| config.assistant_tuning.think)
         };
         assert_eq!(think("false").expect("valid"), Thinking::Off);
+        assert_eq!(
+            config(&[("OLLAMA_URL", "http://ollama:11434")])
+                .expect("valid")
+                .assistant_tuning
+                .think,
+            Thinking::On
+        );
+        let other = config(&[
+            ("OLLAMA_URL", "http://ollama:11434"),
+            ("ASSISTANT_MODEL", "qwen2.5:14b-instruct-q4_K_M"),
+            ("ASSISTANT_THINK", "low"),
+        ])
+        .expect("valid");
+        assert_eq!(other.assistant_tuning.think, Thinking::Level("low".to_owned()));
+        assert_eq!(Thinking::On.request_value(), Some(serde_json::json!(true)));
         assert_eq!(think("TRUE").expect("valid"), Thinking::On);
         assert_eq!(think("default").expect("valid"), Thinking::ModelDefault);
         assert_eq!(think("low").expect("valid"), Thinking::Level("low".to_owned()));

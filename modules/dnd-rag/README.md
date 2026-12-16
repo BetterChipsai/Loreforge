@@ -54,10 +54,11 @@ come from retrieval alone. The checks on what the model writes are always on.
 
 The model is Inkling 2 Mini (`models.llm.model: inkling-2-mini:26b-a5b`, Ollama 0.40.18 or
 later), asked through `/api/chat` with `num_ctx` 16384, the same as Loreforge's Assistant, so
-the one model they share stays loaded. `models.llm.think` is sent as Ollama's `think`: `false`
-(the default) keeps a model that always thinks to its shortest plan, `true` or a level such as
-`low` lets it think (slower, and the thinking counts against `num_predict`), and `null` sends
-nothing.
+the one model they share stays loaded. `models.llm.think` is sent as Ollama's `think`: `true`
+(the default) lets the model think its own amount before it answers (slower, and the thinking
+counts against `num_predict`, 4096, which leaves room for it), a level such as `low` thinks
+less, `false` keeps a model that always thinks to its shortest plan, and `null` sends nothing.
+Ollama refuses `true` for a model that can't think: set `false` or `null` for one.
 
 The image also sets `HF_HUB_OFFLINE=1`, `TRANSFORMERS_OFFLINE=1`, `HF_HOME=/models/hf`,
 `TORCH_HOME=/models/torch`, and keeps the Triton/Inductor kernel caches under

@@ -39,7 +39,7 @@ The model reads three things: the passage you highlighted, what you wrote about 
 ## Good to know
 
 - Treat suggestions as a starting point. A model can misjudge a DC or invent a detail, so read the draft before you reveal it.
-- A suggestion waits for the model like an Assistant answer does. If the model stays busy for a minute, try again.
+- A suggestion waits for the model like an Assistant answer does. If the model stays busy for a minute, try again. The model thinks before it answers, so a suggestion can take a minute or more, and up to five minutes without a GPU.
 - Suggestions count toward the same limit as Assistant messages, about 20 a minute per person.
 - With the cloud model on, suggestions also count toward its daily limit, the same one the Assistant's chats use (set on the Assistant card).
 - A highlighted passage and a revealed text can each be up to 4,000 characters.

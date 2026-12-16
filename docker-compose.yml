@@ -70,7 +70,8 @@ services:
       # hasn't installed the Assistant (then it is http://ollama:11434); a value set here wins.
       # Needs an Ollama that this container can reach: 0.40.18 or later for the default model
       # (Inkling 2 Mini), 0.8.0 or later for another one that calls tools; see the README's
-      # "AI assistant". ASSISTANT_THINK: false (the default), true, default or a level such as low.
+      # "AI assistant". ASSISTANT_THINK: true (the default for the default model), false, default
+      # or a level such as low.
       OLLAMA_URL: ${OLLAMA_URL:-}
       ASSISTANT_MODEL: ${ASSISTANT_MODEL:-}
       ASSISTANT_CONCURRENCY: ${ASSISTANT_CONCURRENCY:-}

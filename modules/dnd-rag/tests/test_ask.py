@@ -58,7 +58,7 @@ def test_call_ollama_keeps_model_loaded_and_uses_configured_timeout(monkeypatch)
     assert seen["payload"]["keep_alive"] == cfg.models.llm.keep_alive     # no 5-min unload
     assert seen["timeout"] == cfg.models.llm.timeout_s                   # covers a cold load
     assert seen["payload"]["options"]["num_predict"] == cfg.models.llm.num_predict  # fits num_ctx
-    assert seen["payload"]["think"] is False                              # thinking off by default
+    assert seen["payload"]["think"] is True                               # thinking on by default
 
     cfg.models.llm.think = "low"
     llm._call_ollama(cfg, "hi")

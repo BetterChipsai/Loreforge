@@ -1,10 +1,10 @@
 //! The Ollama provider: `POST {OLLAMA_URL}api/chat` with `stream: true`, answered as NDJSON.
 //!
 //! Tool calling with streaming needs Ollama 0.8.0 or later (ADR-149). The request always carries
-//! the model name, a context size and `keep_alive`. A model shared with the Sourcebooks module is
-//! the same file on disk, but Sourcebooks asks for a smaller `num_ctx` than the Assistant's
-//! (ADR-155): Ollama may reload the model when the two alternate. Tools are JSON-schema functions; a tool's result goes
-//! back as a `tool` message.
+//! the model name, a context size and `keep_alive`, and `think` unless the host chose `default`
+//! (ADR-159). A model shared with the Sourcebooks module is the same file on disk; both ask for
+//! the same `num_ctx`, so Ollama keeps one copy loaded. Tools are JSON-schema functions; a tool's
+//! result goes back as a `tool` message.
 //!
 //! The client is the same hardened one the other outbound calls use: no proxy, no redirects, no
 //! retries, a 3 s connect timeout. Body timeouts are applied here, on the stream: a generous
