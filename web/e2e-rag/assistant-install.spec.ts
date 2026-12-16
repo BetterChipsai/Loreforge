@@ -64,7 +64,7 @@ test('a DM installs the Assistant’s model server, which Sourcebooks shares, an
     const install = page.getByRole('dialog', { name: 'Install the Assistant’s model server?' })
     await expect(install).toContainText('Needs about 28 GB of disk space; 120 GB is free.')
     await expect(install).toContainText('A model server that runs on this server already is used as it is')
-    await expect(install).toContainText('far too slow for chat')
+    await expect(install).toContainText('chat answers can take minutes')
     await expectAccessible(page)
     await install.getByRole('button', { name: 'Install' }).click()
     await expect(install).toBeHidden()
