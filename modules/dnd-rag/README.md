@@ -52,6 +52,13 @@ written for an earlier version still loads. The language model has one switch,
 `models.llm.enabled`: when it is `false` the service never contacts Ollama, and chat answers
 come from retrieval alone. The checks on what the model writes are always on.
 
+The model is Inkling 2 Mini (`models.llm.model: inkling-2-mini:26b-a5b`, Ollama 0.40.18 or
+later), asked through `/api/chat` with `num_ctx` 16384, the same as Loreforge's Assistant, so
+the one model they share stays loaded. `models.llm.think` is sent as Ollama's `think`: `false`
+(the default) keeps a model that always thinks to its shortest plan, `true` or a level such as
+`low` lets it think (slower, and the thinking counts against `num_predict`), and `null` sends
+nothing.
+
 The image also sets `HF_HUB_OFFLINE=1`, `TRANSFORMERS_OFFLINE=1`, `HF_HOME=/models/hf`,
 `TORCH_HOME=/models/torch`, and keeps the Triton/Inductor kernel caches under
 `/data/state/.triton` and `/data/state/.inductor`.

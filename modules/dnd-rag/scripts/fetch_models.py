@@ -13,7 +13,7 @@ Weights fetched:
   - BAAI/bge-m3                (dense multilingual embeddings)
   - BAAI/bge-reranker-v2-m3    (cross-encoder rerank)
   - granite-docling            (docling VLM pipeline; cached under HF_HOME=models/hf)
-  - (optional) Qwen2.5-14B GGUF via Ollama is pulled separately by the ollama service.
+  - (optional) the language model (Inkling 2 Mini) is pulled separately into the ollama volume.
 
 Tesseract language packs (eng+deu) are installed at image build (apt), not here.
 """

@@ -18,7 +18,7 @@ test('the DM opens Sourcebooks from the sidebar and sees the library’s status'
   await openSourcebooks(page, isMobile)
   const status = page.getByRole('region', { name: 'Library status' })
   await expect(status).toContainText('5 entries · 2 books · 24 passages')
-  await expect(status).toContainText('Model: qwen2.5:14b-instruct-q4_K_M')
+  await expect(status).toContainText('Model: inkling-2-mini:26b-a5b')
   await expect(page.getByRole('tab', { name: 'Ask' })).toHaveAttribute('aria-selected', 'true')
   await expectAccessible(page)
 })

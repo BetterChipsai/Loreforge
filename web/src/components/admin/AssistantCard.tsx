@@ -66,6 +66,7 @@ export function AssistantCard() {
 function LocalModel({ module }: { module: AssistantModule }) {
   const { t } = useTranslation()
   const local = module.local
+  const modelMissing = local.reachable === true && local.modelReady === false
   return (
     <section
       aria-label={t('admin.modules.assistant.local.title')}
@@ -100,7 +101,11 @@ function LocalModel({ module }: { module: AssistantModule }) {
               {local.source === 'env' ? ` ${t('admin.modules.assistant.local.restartHint')}` : ''}
             </Alert>
           ) : null}
-          {local.reachable === true && local.modelReady === false ? (
+          {modelMissing && local.source === 'manager' ? (
+            <p className="text-sm">
+              {t('admin.modules.assistant.local.modelMissingManaged', { model: local.model })}
+            </p>
+          ) : modelMissing ? (
             <div className="flex flex-col gap-1">
               <p className="text-sm">
                 {t('admin.modules.assistant.local.modelMissing', { model: local.model })}
@@ -112,7 +117,7 @@ function LocalModel({ module }: { module: AssistantModule }) {
           ) : null}
         </>
       )}
-      <AssistantInstaller source={local.source} />
+      <AssistantInstaller source={local.source} modelMissing={modelMissing} />
     </section>
   )
 }

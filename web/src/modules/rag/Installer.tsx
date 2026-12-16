@@ -6,11 +6,12 @@ import { installerWorking } from '@/api/assistantInstaller'
 import { assistantModuleQuery } from '@/api/assistantModule'
 import { useViewerScope } from '@/api/viewer'
 import { Failure, Progress } from '@/components/admin/InstallProgress'
+import { UpgradeCommand } from '@/components/admin/UpgradeCommand'
 import { Alert } from '@/components/ui/alert'
 import { Button } from '@/components/ui/button'
 import { Dialog, DialogClose, DialogContent } from '@/components/ui/dialog'
 import { useBytes } from '@/lib/bytes'
-import { START_MANAGER, useInstallErrorMessage } from '@/lib/installErrors'
+import { needsUpgrade, START_MANAGER, useInstallErrorMessage } from '@/lib/installErrors'
 
 import {
   installRagModule,
@@ -72,6 +73,7 @@ export function RagInstallerPanel({ installer }: { installer: RagInstaller }) {
       </p>
       {working && job ? <Progress job={job} texts={progress} /> : null}
       {!working && job?.state === 'failed' ? <Failure job={job} texts={failure} /> : null}
+      {!working && job?.state === 'failed' && needsUpgrade(job.error?.code) ? <UpgradeCommand /> : null}
       {install.error && !installing ? <Alert tone="error">{toMessage(install.error)}</Alert> : null}
       {!working ? (
         <div className="flex flex-wrap gap-2">

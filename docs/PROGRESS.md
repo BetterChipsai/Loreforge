@@ -273,6 +273,16 @@ ADR-156: from a highlighted passage, the checks and DCs that fit a player's atte
 - [ ] CI green
 - [ ] Tried with a real Ollama model
 
+## After M8: Inkling 2 Mini as the language model (product owner request)
+ADR-159: Sourcebooks, the Assistant and DM suggestions move from Qwen 2.5 14B to Inkling 2 Mini, with thinking off by default.
+- [x] Server: `DEFAULT_ASSISTANT_MODEL`, `ASSISTANT_THINK` (`Thinking`) sent as Ollama's `think`
+- [x] Sourcebooks: the model, `/api/chat` instead of `/api/generate`, `think`, `num_ctx` 16384, `num_predict` 1024
+- [x] Module manager: both models, Ollama 0.40.22, `MIN_OLLAMA` 0.40.18, Sourcebooks checks the model server too, 22 GiB for models
+- [x] Web: the upgrade command on both cards (`UpgradeCommand.tsx`), **Install again** when the managed model is missing, texts in en and de
+- [x] Docs: ADR-159, README (settings, memory, disk, "Moving to Inkling 2 Mini"), changelog, the user guide's Self-hosting, Sourcebooks, Assistant and DM suggestions pages, the Assistant install screenshot
+- [ ] CI green
+- [ ] Live on the owner's GPU box: the upgrade command and the move steps; a Sourcebooks answer; an Assistant turn with a write and a confirm card; DM suggestions in English and German; how long each takes, and whether thinking `low` is worth its time
+
 ## After M8: DM recovery key (product owner request)
 ADR-157: a DM who forgot their password sets a new one with a key shown once at setup. DM reset links for any account and `loreforge reset-password` already existed (M2).
 - [x] Server: `recovery_keys` (migration 0017), the key in the setup answer, `GET`/`POST /account/recovery-key`, `POST /auth/recover` (one answer for every miss, shared sign-in rate limit, the key replaced on use); demotion and resets by link or CLI remove it; `create-user --role dm` prints one

@@ -101,12 +101,18 @@ class LlmModel(BaseModel):
     # the only switch for the LLM: when false no request is sent to Ollama at all
     enabled: bool = False
     base_url: str = "http://ollama:11434"
-    model: str = "qwen2.5:14b-instruct-q4_K_M"
-    num_ctx: int = 8192        # room for ~5 books of context (run Ollama with a q8_0 KV cache)
-    num_predict: int = 800     # answer-length cap: stays well inside timeout_s and num_ctx
+    model: str = "inkling-2-mini:26b-a5b"
+    # Loreforge's Assistant asks the shared model for the same context, so Ollama never reloads
+    # it between the two (run Ollama with a q8_0 KV cache)
+    num_ctx: int = 16384
+    num_predict: int = 1024    # answer-length cap, thinking included: inside timeout_s and num_ctx
     temperature: float = 0.0
+    # Ollama's `think`: false (the least thinking the model allows), true (its default amount),
+    # a level such as "low", or None to send nothing
+    think: bool | str | None = False
     # Keep the model resident between chat turns (Ollama's default unloads after 5m idle,
-    # so the next question pays a cold 14B load). Timeout covers a cold load + generation.
+    # so the next question pays a cold load of a 19 GB model). Timeout covers a cold load +
+    # generation.
     keep_alive: str = "30m"
     timeout_s: float = 300.0
 

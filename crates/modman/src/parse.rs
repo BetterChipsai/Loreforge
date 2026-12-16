@@ -236,12 +236,15 @@ mod tests {
     fn inspect_tag_parsing() {
         use OllamaTag::*;
         for (image, expected) in [
-            ("ollama/ollama:0.9.1", Current),
-            ("docker.io/ollama/ollama:0.9.1", Current),
-            ("ollama/ollama:0.8.0", Current),
-            ("ollama/ollama:0.40.17", Current),
+            ("ollama/ollama:0.40.22", Current),
+            ("docker.io/ollama/ollama:0.40.22", Current),
+            ("ollama/ollama:0.40.18", Current),
+            ("ollama/ollama:0.41", Current),
             ("ollama/ollama:1.0", Current),
-            ("ollama/ollama:0.9.1-rocm", Current),
+            ("ollama/ollama:0.40.22-rocm", Current),
+            // Older than Inkling 2 Mini needs (ADR-159), though new enough for tool calls.
+            ("ollama/ollama:0.40.17", Outdated),
+            ("ollama/ollama:0.9.1", Outdated),
             ("ollama/ollama:0.5.4", Outdated),
             ("ollama/ollama:0.7.99", Outdated),
             ("registry:5000/ollama/ollama:0.5.4", Outdated),

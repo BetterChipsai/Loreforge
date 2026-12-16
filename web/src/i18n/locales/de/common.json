@@ -562,13 +562,14 @@
             "manager": "Der Modulmanager hat den Modellserver unter {{host}} installiert.",
             "none": "Es ist kein Modellserver eingerichtet."
           },
-          "none": "Installiere ihn unten mit einem Klick. Oder der Host setzt OLLAMA_URL auf einen Ollama-Server, den er betreibt (ab Version 0.8.0), oder du nutzt das Cloud-Modell.",
+          "none": "Installiere ihn unten mit einem Klick. Oder der Host setzt OLLAMA_URL auf einen Ollama-Server, den er betreibt (für das Standardmodell ab Version 0.40.18), oder du nutzt das Cloud-Modell.",
           "reachable": "Der Modellserver antwortet.",
           "unreachable": "Der Modellserver antwortet nicht. Prüfe, ob er läuft und ob Loreforge ihn erreicht.",
           "version": "Ollama-Version {{version}}.",
           "versionOld": "Ollama {{version}} ist für den Assistenten zu alt. Er braucht Version 0.8.0 oder neuer.",
           "modelReady": "Das Modell {{model}} ist heruntergeladen.",
           "modelMissing": "Das Modell {{model}} ist noch nicht heruntergeladen. Führe auf dem Server aus:",
+          "modelMissingManaged": "Das Modell {{model}} ist noch nicht heruntergeladen. Wähle unten „Noch einmal installieren“, um es zu laden; die vorhandenen Modelle bleiben.",
           "restartHint": "Nach einer geänderten Einstellung startet der Host Loreforge neu."
         },
         "cloud": {
@@ -652,7 +653,7 @@
           "sharedWith": "Der Modellserver wird mit {{modules}} geteilt. Er bleibt installiert, solange sie ihn nutzen.",
           "adopted": "Ein Modellserver, der auf diesem Server schon läuft, wird so übernommen, wie er ist, mit seinen Modellen.",
           "gpuMissing": "Der Modellserver läuft ohne die GPU, Antworten im Chat werden also langsam. Leg ihn mit dem Befehl unten neu an, in der Form, die die GPU-Datei nennt.",
-          "cpuWarning": "Ohne NVIDIA-GPU ist das 14B-Modell für den Chat viel zu langsam. Setze mit ASSISTANT_MODEL ein kleineres Modell und lade es vorher von Hand herunter.",
+          "cpuWarning": "Ohne NVIDIA-GPU läuft Inkling 2 Mini auf dem Prozessor. Es braucht etwa 20 GB freien Arbeitsspeicher, und Antworten im Chat können Minuten dauern. Für schnellere Antworten setze mit ASSISTANT_MODEL ein kleineres Modell und lade es vorher von Hand herunter.",
           "sourcebooks": "Quellenbücher",
           "check": {
             "title": "Den Modellserver des Assistenten installieren?",
@@ -746,11 +747,11 @@
           "dockerUnavailable": "Docker ist nicht erreichbar.",
           "projectUnknown": "Der Modulmanager kann nicht feststellen, zu welchem Compose-Projekt er gehört. Setze für ihn MODMAN_PROJECT.",
           "other": "Etwas ist schiefgegangen.",
-          "ollamaOutdated": "Der Modellserver auf diesem Server ist älter, als der Assistent braucht (Ollama 0.8.0).",
+          "ollamaOutdated": "Der Modellserver auf diesem Server ist älter, als das Sprachmodell braucht (Ollama 0.40.18).",
           "ollamaNetwork": "Der Modellserver ist noch nicht im Netzwerk des Assistenten."
         },
         "outdated": {
-          "body": "Der Modellserver wurde vor dem Assistenten angelegt. Aktualisiere ihn einmal von Hand auf dem Server, im Ordner von Loreforge, nachdem du die neue Version geholt hast. Das behält seine Modelle und rührt Quellenbücher selbst nicht an:",
+          "body": "Der Modellserver wurde vor dem Assistenten angelegt, oder sein Ollama ist zu alt für das Sprachmodell. Aktualisiere ihn einmal von Hand auf dem Server, im Ordner von Loreforge, nachdem du die neue Version geholt hast. Das behält seine Modelle und rührt Quellenbücher selbst nicht an:",
           "gpu": "Nutzt der Server die GPU-Datei, nimm stattdessen diese Form, die sie nennt:"
         }
       }

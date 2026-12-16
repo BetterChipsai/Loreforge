@@ -3373,7 +3373,7 @@ export interface components {
             running: boolean;
             /** @description The image it was created from. */
             image?: string | null;
-            /** @description Its image is older than the Assistant accepts (0.8.0). */
+            /** @description Its image is older than the default language model needs (Ollama 0.40.18, ADR-159). */
             outdated: boolean;
             /** @description It was created with a GPU. */
             gpu: boolean;

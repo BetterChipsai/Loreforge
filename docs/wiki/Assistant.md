@@ -61,4 +61,5 @@ While you view as a player, the Assistant answers as that player and changes not
 
 - One answer is written at a time by default; others wait in line, and the chat says so. **Stop** ends an answer early.
 - A message can be up to 2,000 characters.
-- Small models can get tool calls wrong. Read what it says it did, and check the page history.
+- Models can get tool calls wrong. Read what it says it did, and check the page history.
+- The model on your server is Inkling 2 Mini unless the host chose another one. It writes English best; answers in German are weaker. Without a GPU an answer can take a few minutes.

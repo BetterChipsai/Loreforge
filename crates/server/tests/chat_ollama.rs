@@ -22,7 +22,7 @@ use loreforge_server::chat::provider::{
     ChatProvider, ModelError, ModelEvent, ModelMessage, ModelRequest, ModelTool, ModelToolCall, ModelUsage,
     Rejection,
 };
-use loreforge_server::config::AssistantSettings;
+use loreforge_server::config::{AssistantSettings, Thinking};
 use serde_json::{Value, json};
 use tokio::net::TcpListener;
 use uuid::Uuid;
@@ -142,6 +142,7 @@ impl Server {
             turn_timeout: Duration::from_secs(60),
             max_tool_calls: 8,
             num_ctx: 4096,
+            think: Thinking::default(),
         })
     }
 
@@ -253,6 +254,8 @@ async fn the_request_has_the_shape_ollama_expects() {
     assert_eq!(sent["keep_alive"], "30m");
     assert_eq!(sent["options"]["num_ctx"], 4096);
     assert_eq!(sent["options"]["num_predict"], 1024);
+    // Thinking is off unless the host asks (ADR-159).
+    assert_eq!(sent["think"], false);
     let messages = sent["messages"].as_array().expect("messages");
     assert_eq!(messages[0], json!({"role": "system", "content": "System text."}));
     assert_eq!(
@@ -570,6 +573,7 @@ async fn a_server_that_is_not_there_is_unreachable() {
         turn_timeout: Duration::from_secs(60),
         max_tool_calls: 8,
         num_ctx: 4096,
+        think: Thinking::default(),
     });
     let (_, error) = run(&provider, request()).await;
     assert_eq!(error, Some(ModelError::Unreachable));

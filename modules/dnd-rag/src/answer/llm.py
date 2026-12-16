@@ -10,8 +10,11 @@ The LLM only ever works on retrieved text:
 With `models.llm.enabled` off, the server unreachable or a call failing, the three calls return
 None and their caller falls back to retrieval only.
 
-Backend: Ollama's HTTP API (`/api/tags`, `/api/generate`) at `models.llm.base_url`, on
-localhost/LAN only.
+Backend: Ollama's HTTP API (`/api/tags`, `/api/chat`) at `models.llm.base_url`, on
+localhost/LAN only. Every call sends `models.llm.think` as Ollama's `think` (unless it is null):
+a model that thinks writes its thinking apart from the answer, but the thinking still takes time
+and counts against `num_predict`, so it is off by default. `/api/chat` honours `think` for every
+model; `/api/generate` ignored it for some.
 
 Turn budget: a chat turn may call the LLM more than once (a suggestion turn condenses the
 follow-up, then selects). `turn_budget(seconds)` gives every call inside it one shared deadline:
@@ -120,17 +123,19 @@ def guarded_answer(cfg: Config, query: str, spans: list[str]) -> str:
 
 def _call_ollama(cfg: Config, prompt: str, system: str | None = None,
                  fmt: str | None = None) -> str:
-    url = cfg.models.llm.base_url.rstrip("/") + "/api/generate"
+    url = cfg.models.llm.base_url.rstrip("/") + "/api/chat"
     payload = {
         "model": cfg.models.llm.model,
-        "system": system or _SYSTEM,
-        "prompt": prompt,
+        "messages": [{"role": "system", "content": system or _SYSTEM},
+                     {"role": "user", "content": prompt}],
         "stream": False,
         "keep_alive": cfg.models.llm.keep_alive,
         "options": {"temperature": cfg.models.llm.temperature,
                     "num_ctx": cfg.models.llm.num_ctx,
                     "num_predict": cfg.models.llm.num_predict},
     }
+    if cfg.models.llm.think is not None:
+        payload["think"] = cfg.models.llm.think
     if fmt:
         payload["format"] = fmt          # e.g. "json" -> Ollama constrains output to JSON
     r = httpx.post(url, json=payload, timeout=_timeout(cfg.models.llm.timeout_s))
@@ -140,7 +145,11 @@ def _call_ollama(cfg: Config, prompt: str, system: str | None = None,
     if used >= cfg.models.llm.num_ctx - 8:   # Ollama silently drops the prompt's start
         log.warning("LLM context full (%d/%d tokens) — sources may have been cut; raise "
                     "models.llm.num_ctx", used, cfg.models.llm.num_ctx)
-    return data.get("response", "")
+    if data.get("done_reason") == "length":   # thinking counts against num_predict too
+        log.warning("LLM answer cut at num_predict (%d tokens); raise models.llm.num_predict",
+                    cfg.models.llm.num_predict)
+    message = data.get("message") or {}
+    return message.get("content", "") if isinstance(message, dict) else ""
 
 
 def complete_json(cfg: Config, system: str, prompt: str):

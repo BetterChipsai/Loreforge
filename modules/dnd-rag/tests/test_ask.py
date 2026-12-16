@@ -42,18 +42,30 @@ def test_call_ollama_keeps_model_loaded_and_uses_configured_timeout(monkeypatch)
             pass
 
         def json(self):
-            return {"response": "ok", "prompt_eval_count": 100, "eval_count": 5}
+            return {"message": {"role": "assistant", "content": "ok", "thinking": "hmm"},
+                    "prompt_eval_count": 100, "eval_count": 5}
 
     def fake_post(url, json=None, timeout=None):
-        seen.update(payload=json, timeout=timeout)
+        seen.update(url=url, payload=json, timeout=timeout)
         return _Resp()
 
     monkeypatch.setattr(llm.httpx, "post", fake_post)
     cfg = _cfg()
-    assert llm._call_ollama(cfg, "hi") == "ok"
+    assert llm._call_ollama(cfg, "hi", system="sys") == "ok"            # never the thinking
+    assert seen["url"].endswith("/api/chat")
+    assert seen["payload"]["messages"] == [{"role": "system", "content": "sys"},
+                                           {"role": "user", "content": "hi"}]
     assert seen["payload"]["keep_alive"] == cfg.models.llm.keep_alive     # no 5-min unload
     assert seen["timeout"] == cfg.models.llm.timeout_s                   # covers a cold load
     assert seen["payload"]["options"]["num_predict"] == cfg.models.llm.num_predict  # fits num_ctx
+    assert seen["payload"]["think"] is False                              # thinking off by default
+
+    cfg.models.llm.think = "low"
+    llm._call_ollama(cfg, "hi")
+    assert seen["payload"]["think"] == "low"
+    cfg.models.llm.think = None                                           # the model decides
+    llm._call_ollama(cfg, "hi")
+    assert "think" not in seen["payload"]
 
 
 # --- prose grounding ------------------------------------------------------

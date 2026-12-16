@@ -71,7 +71,7 @@ pub struct ModuleComponentView {
     /// The image it was created from.
     #[serde(skip_serializing_if = "Option::is_none")]
     pub image: Option<String>,
-    /// Its image is older than the Assistant accepts (0.8.0).
+    /// Its image is older than the default language model needs (Ollama 0.40.18, ADR-159).
     pub outdated: bool,
     /// It was created with a GPU.
     pub gpu: bool,

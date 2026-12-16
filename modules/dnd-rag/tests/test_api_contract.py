@@ -238,7 +238,7 @@ def test_health_and_status(api):
     assert client.get("/health").json() == {"status": "ok"}
     body = check(client.get("/api/status"), "status.json")
     assert body["ready"] is True and body["stats"]["entities"] == 6
-    assert body["llm"] == {"enabled": False, "model": "qwen2.5:14b-instruct-q4_K_M",
+    assert body["llm"] == {"enabled": False, "model": "inkling-2-mini:26b-a5b",
                            "available": False}
     assert body["ingest"] == {"running": None, "queued": 0} and body["max_upload_mb"] == 1536
 

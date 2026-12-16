@@ -60,7 +60,10 @@ def test_budget_leaves_the_answer_room_in_the_llm_window():
     assert prompt <= m.num_ctx - m.num_predict + 1e-6
     prose = (PROSE * 10)[:chars]                       # the default char budget of prose fits
     assert _tokens(prose) + 12 * _header_tokens("[A Long Book Title.pdf p.123]", 12) < tokens
-    assert _tokens((PRICES * 14)[:chars]) > tokens     # ... a price table that long does not
+    # at the default window of 16384 even a price table that long fits ...
+    assert _tokens((PRICES * 14)[:chars]) < tokens
+    cfg.models.llm.num_ctx = 8192                      # ... in a smaller one it does not
+    assert _tokens((PRICES * 14)[:chars]) > context._budget(cfg, q)[1]
     base = context._budget(cfg, "q")[1]
     cfg.models.llm.num_predict = 1536                  # a longer answer cap: fewer tokens
     longer = context._budget(cfg, "q")[1]

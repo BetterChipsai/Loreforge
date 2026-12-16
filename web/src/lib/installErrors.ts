@@ -25,3 +25,11 @@ export function useInstallErrorMessage(fallback?: (error: unknown) => string): (
     return fallback ? fallback(error) : generic(error).message
   }
 }
+
+/**
+ * The install stopped because the shared model server is too old or off the Assistant's network:
+ * the card then shows the command that moves it (`UpgradeCommand`).
+ */
+export function needsUpgrade(code: string | undefined): boolean {
+  return code === 'ollamaOutdated' || code === 'ollamaNetwork'
+}

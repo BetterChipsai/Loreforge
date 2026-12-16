@@ -28,7 +28,7 @@ use super::provider::{
     ChatProvider, ModelError, ModelEvent, ModelMessage, ModelRequest, ModelStream, ModelToolCall, ModelUsage,
     Rejection,
 };
-use crate::config::AssistantSettings;
+use crate::config::{AssistantSettings, Thinking};
 
 const CONNECT_TIMEOUT: Duration = Duration::from_secs(3);
 /// How long the model stays loaded after a call.
@@ -64,6 +64,7 @@ pub struct OllamaProvider {
     endpoint: Url,
     model: String,
     num_ctx: u32,
+    think: Thinking,
     timeouts: Timeouts,
 }
 
@@ -94,6 +95,7 @@ impl OllamaProvider {
             endpoint,
             model: settings.model.clone(),
             num_ctx: settings.num_ctx,
+            think: settings.think.clone(),
             timeouts: Timeouts::default(),
         }
     }
@@ -132,6 +134,11 @@ impl OllamaProvider {
             "options": {"num_ctx": self.num_ctx, "num_predict": self.num_ctx / 4, "temperature": TEMPERATURE},
             "messages": messages,
         });
+        // Thinking is never shown or kept (the stream's `thinking` is not read), but it takes time
+        // and counts against `num_predict` (ADR-159).
+        if let Some(think) = self.think.request_value() {
+            body["think"] = think;
+        }
         if !request.tools.is_empty() {
             body["tools"] = request
                 .tools

@@ -16,7 +16,7 @@ class Clock:
 
 
 class FakeOllama:
-    """httpx stand-in: /api/tags answers 200; each generate call takes `durations[i]` seconds
+    """httpx stand-in: /api/tags answers 200; each chat call takes `durations[i]` seconds
     of the fake clock and records the timeout it was given."""
 
     def __init__(self, clock: Clock, durations: list[float]):
@@ -41,7 +41,7 @@ class FakeOllama:
                 pass
 
             def json(self):
-                return {"response": '{"picks": []}'}
+                return {"message": {"role": "assistant", "content": '{"picks": []}'}}
 
         return _Resp()
 
