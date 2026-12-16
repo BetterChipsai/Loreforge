@@ -239,6 +239,34 @@ describe('installing Sourcebooks with the module manager', () => {
     expect(screen.queryByRole('switch')).not.toBeInTheDocument()
   })
 
+  it('shows the update command when the model server is too old for the language model', async () => {
+    serve({
+      enabled: false,
+      configured: false,
+      installer: installer('failed', {
+        action: 'install',
+        state: 'failed',
+        startedAt: '2026-12-07T10:00:00Z',
+        finishedAt: '2026-12-07T10:00:05Z',
+        steps: [],
+        error: {
+          code: 'ollamaOutdated',
+          step: 'check',
+          detail: ['rag-ollama runs ollama/ollama:0.40.17, which is older than Ollama 0.40.18'],
+        },
+      }),
+    })
+    renderWithClient(<RagModuleCard />)
+    expect(
+      await screen.findByText(/older than the language model needs \(Ollama 0.40.18\)/),
+    ).toBeInTheDocument()
+    expect(
+      screen.getByText(
+        'docker compose --profile rag up -d --build --no-deps module-manager rag-ollama loreforge',
+      ),
+    ).toBeInTheDocument()
+  })
+
   it('tells how to start a module manager that doesn’t answer', async () => {
     serve({ enabled: false, configured: false, installer: { reachable: false } })
     renderWithClient(<RagModuleCard />)

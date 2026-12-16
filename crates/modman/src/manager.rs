@@ -12,7 +12,9 @@ use serde::Serialize;
 use tokio::sync::OnceCell;
 
 use crate::docker::{Context, Invocation, LineSink, Op, Output, Project, RunError, Runner, Secret};
-use crate::manifest::{Component, DISK_MARGIN, Manifest, Module, OLLAMA_ALIAS, OLLAMA_NETWORK, Volume};
+use crate::manifest::{
+    Component, DISK_MARGIN, MIN_OLLAMA, Manifest, Module, OLLAMA_ALIAS, OLLAMA_NETWORK, Volume,
+};
 use crate::parse::{self, Container, OllamaTag};
 
 /// Whether containers get the GPU override (`modules/dnd-rag/compose.gpu.yml`).
@@ -827,8 +829,8 @@ impl<R: Runner> Manager<R> {
                     return Err(StepFailure {
                         code: "ollama_outdated",
                         detail: vec![format!(
-                            "{} runs {}, which is older than Ollama 0.8.0",
-                            component.service, inspected.image
+                            "{} runs {}, which is older than Ollama {}.{}.{}",
+                            component.service, inspected.image, MIN_OLLAMA.0, MIN_OLLAMA.1, MIN_OLLAMA.2
                         )],
                     });
                 }

@@ -78,11 +78,16 @@ models:
     # false = no request is ever sent to Ollama (chat answers with retrieval only).
     enabled: true
     base_url: http://ollama:11434  # OLLAMA_BASE_URL overrides it
-    model: qwen2.5:14b-instruct-q4_K_M   # 14B config path (needs CPU offload on 8GB GPU)
-    num_ctx: 8192              # ~5 books of context; with Ollama's q8_0 KV cache + flash attention
+    model: inkling-2-mini:26b-a5b   # Inkling 2 Mini, ~19 GB; needs Ollama 0.40.18 or later
+    num_ctx: 16384             # what Loreforge's Assistant asks of the same model, so Ollama never
+                               # reloads it between the two; the q8_0 KV cache + flash attention
                                # (OLLAMA_KV_CACHE_TYPE=q8_0, OLLAMA_FLASH_ATTENTION=1 on the
-                               # Ollama service) it costs ~17% vs 4096 on an 8 GB GPU
-    num_predict: 800           # answer-length cap (~160 s worst case at ~5 tok/s); answers run ~650
+                               # Ollama service) keep that cache small
+    num_predict: 4096          # answer-length cap, thinking included; answers run ~650 tokens
+                               # after up to a few thousand of thinking
+    think: true                # Ollama's think: true (the model's default amount; slow on a CPU),
+                               # a level such as low, false (least thinking), or null (send nothing;
+                               # use false or null for a model that can't think)
     temperature: 0.0
     keep_alive: 30m            # keep the model loaded between chat turns (Ollama default: 5m)
     timeout_s: 300             # covers a cold model load + generation

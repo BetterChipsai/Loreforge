@@ -2807,6 +2807,13 @@ export interface components {
             /** Format: int64 */
             day?: number | null;
         };
+        /** @description One DC step as the checks suggestion gave it. */
+        DcStepRequest: {
+            /** Format: int64 */
+            dc: number;
+            /** @description What the player learns on reaching this DC. */
+            learns: string;
+        };
         DcStepView: {
             /** Format: int32 */
             dc: number;
@@ -3366,7 +3373,7 @@ export interface components {
             running: boolean;
             /** @description The image it was created from. */
             image?: string | null;
-            /** @description Its image is older than the Assistant accepts (0.8.0). */
+            /** @description Its image is older than the default language model needs (Ollama 0.40.18, ADR-159). */
             outdated: boolean;
             /** @description It was created with a GPU. */
             gpu: boolean;
@@ -4669,6 +4676,12 @@ export interface components {
              * @description The roll's total, -10 to 60.
              */
             roll: number;
+            /**
+             * @description The DC steps the DM was shown for this skill, when the roll follows suggested checks for the
+             *     same passage, player and approach: they decide what the total earns. At most 4, each a DC
+             *     from 1 to 40 with 1 to 1200 characters of text.
+             */
+            steps?: components["schemas"]["DcStepRequest"][] | null;
         };
         /**
          * @description The language the DM reads the suggestion in (the UI's).

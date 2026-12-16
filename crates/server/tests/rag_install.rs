@@ -177,14 +177,14 @@ async fn a_failed_install_leaves_the_module_off_and_says_why() {
     assert_eq!(rag.install().await.status(), StatusCode::OK);
     rag.fake.finish(
         "failed",
-        Some(json!({"code": "insufficient_disk", "step": "check", "detail": ["needs about 38 GiB, 12 GiB free"]})),
+        Some(json!({"code": "insufficient_disk", "step": "check", "detail": ["needs about 50 GiB, 12 GiB free"]})),
     );
     let module = rag.module().await;
     assert_eq!(module["enabled"], false);
     assert_eq!(module["installer"]["state"], "failed");
     assert_eq!(
         module["installer"]["job"]["error"],
-        json!({"code": "insufficientDisk", "step": "check", "detail": ["needs about 38 GiB, 12 GiB free"]})
+        json!({"code": "insufficientDisk", "step": "check", "detail": ["needs about 50 GiB, 12 GiB free"]})
     );
     assert_eq!(rag.row().await.as_deref(), Some("failed"));
     // It can't be switched on, but installed again.
@@ -467,7 +467,7 @@ async fn uninstall_with_sourcebooks_keeps_ollama() {
     let rag = setup(false).await;
     rag.set_row("installed").await;
     rag.set_row_of("assistant", "installed").await;
-    *rag.fake.components.lock().unwrap() = ollama("ollama/ollama:0.40.17", false, &["sourcebooks"]);
+    *rag.fake.components.lock().unwrap() = ollama("ollama/ollama:0.40.22", false, &["sourcebooks"]);
     // Uninstalling the Assistant leaves the model server to Sourcebooks: the manager says so.
     assert_eq!(rag.uninstall_assistant(true).await.status(), StatusCode::OK);
     let mut done = assistant_status("not_installed", Some(job("assistant", "uninstall")));
@@ -485,7 +485,7 @@ async fn uninstall_with_sourcebooks_keeps_ollama() {
     assert_eq!(
         view["components"],
         json!([{
-            "key": "ollama", "present": true, "running": true, "image": "ollama/ollama:0.40.17",
+            "key": "ollama", "present": true, "running": true, "image": "ollama/ollama:0.40.22",
             "outdated": false, "gpu": true, "onGateway": true, "usedBy": ["sourcebooks"],
         }])
     );

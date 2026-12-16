@@ -676,7 +676,7 @@ async fn the_status_reports_the_service() {
     assert_eq!(status["reachable"], true);
     assert_eq!(status["ready"], true);
     assert_eq!(status["version"], "0.1.0");
-    assert_eq!(status["llm"]["model"], "qwen2.5:14b-instruct-q4_K_M");
+    assert_eq!(status["llm"]["model"], "inkling-2-mini:26b-a5b");
     assert_eq!(status["stats"]["byKind"]["creature"], 3);
     assert_eq!(status["stats"]["needsReview"], 1);
     assert_eq!(status["ingest"]["queued"], 0);

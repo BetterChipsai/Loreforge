@@ -32,7 +32,7 @@ const ollama = (overrides: Partial<NonNullable<ModuleInstaller['components']>[nu
   key: 'ollama',
   present: true,
   running: true,
-  image: 'ollama/ollama:0.40.17',
+  image: 'ollama/ollama:0.40.22',
   outdated: false,
   gpu: true,
   onGateway: true,
@@ -74,11 +74,11 @@ function serve(answer: ModuleInstaller, preflight: unknown = check()) {
   GET.mockImplementation((path: string) => Promise.resolve(path === CHECK ? ok(preflight) : ok(answer)))
 }
 
-function renderInstaller(source: 'env' | 'manager' | 'none' = 'none') {
+function renderInstaller(source: 'env' | 'manager' | 'none' = 'none', modelMissing = false) {
   const client = new QueryClient({ defaultOptions: { queries: { retry: false } } })
   const view = render(
     <QueryClientProvider client={client}>
-      <AssistantInstaller source={source} />
+      <AssistantInstaller source={source} modelMissing={modelMissing} />
     </QueryClientProvider>,
   )
   return { client, ...view }
@@ -162,7 +162,7 @@ describe('installing the Assistant’s model server with the module manager', ()
     renderInstaller()
     await user.click(await screen.findByRole('button', { name: 'Install the model server' }))
     const dialog = await screen.findByRole('dialog')
-    expect(await within(dialog).findByText(/far too slow for chat/)).toBeInTheDocument()
+    expect(await within(dialog).findByText(/chat answers can take minutes/)).toBeInTheDocument()
     expect(within(dialog).getByText(/ASSISTANT_MODEL/)).toBeInTheDocument()
     expect(within(dialog).getByRole('button', { name: 'Install' })).toBeEnabled()
   })
@@ -205,13 +205,13 @@ describe('installing the Assistant’s model server with the module manager', ()
           state: 'failed',
           startedAt: '2026-12-07T10:00:00Z',
           steps: [{ name: 'check', state: 'failed' }],
-          error: { code: 'ollamaOutdated', step: 'check', detail: ['ollama/ollama:0.5.4'] },
+          error: { code: 'ollamaOutdated', step: 'check', detail: ['ollama/ollama:0.40.17'] },
         },
       }),
     )
     renderInstaller()
     expect(await screen.findByText(/The last install failed/)).toBeInTheDocument()
-    expect(screen.getByText(/older than the Assistant needs \(Ollama 0.8.0\)/)).toBeInTheDocument()
+    expect(screen.getByText(/older than the language model needs \(Ollama 0.40.18\)/)).toBeInTheDocument()
     expect(screen.getByText(/The model server was made before the Assistant/)).toBeInTheDocument()
   })
 
@@ -254,6 +254,19 @@ describe('installing the Assistant’s model server with the module manager', ()
     serve(installer('failed'))
     POST.mockResolvedValue(ok(installer('installing', { job: runningInstall })))
     renderInstaller()
+    await user.click(await screen.findByRole('button', { name: 'Install again' }))
+    expect(POST).toHaveBeenCalledWith(`${BASE}/install`)
+  })
+
+  it('offers to install again when the model is missing, and not when it is there', async () => {
+    const user = userEvent.setup()
+    serve(installer('installed', { components: [ollama()] }))
+    POST.mockResolvedValue(ok(installer('installing', { job: runningInstall })))
+    const { unmount } = renderInstaller('manager')
+    expect(await screen.findByRole('button', { name: 'Uninstall' })).toBeInTheDocument()
+    expect(screen.queryByRole('button', { name: 'Install again' })).not.toBeInTheDocument()
+    unmount()
+    renderInstaller('manager', true)
     await user.click(await screen.findByRole('button', { name: 'Install again' }))
     expect(POST).toHaveBeenCalledWith(`${BASE}/install`)
   })

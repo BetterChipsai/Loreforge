@@ -263,16 +263,19 @@ pub enum SuggestionInputError {
     Knowledge,
     #[error("The label is at most 100 characters.")]
     Label,
+    #[error("Send at most 4 DC steps, each a DC from 1 to 40 with 1 to 1200 characters of text.")]
+    Steps,
 }
 
 impl SuggestionInputError {
     /// Every variant, so the server's error-code test can list their codes.
-    pub const ALL: [Self; 5] = [
+    pub const ALL: [Self; 6] = [
         Self::Selection,
         Self::Approach,
         Self::Roll,
         Self::Knowledge,
         Self::Label,
+        Self::Steps,
     ];
 
     /// The stable error code.
@@ -282,6 +285,8 @@ impl SuggestionInputError {
             Self::Approach => "invalid_approach",
             Self::Roll => "invalid_roll",
             Self::Knowledge | Self::Label => "invalid_knowledge",
+            // The client sends the steps it was given, never steps a DM typed: a bad list is a bug.
+            Self::Steps => "invalid_body",
         }
     }
 
@@ -293,6 +298,9 @@ impl SuggestionInputError {
             Self::Roll => "The roll must be a whole number from -10 to 60.",
             Self::Knowledge => "The revealed text must be 1 to 4000 characters.",
             Self::Label => "The label is at most 100 characters.",
+            Self::Steps => {
+                "Send at most 4 DC steps, each a DC from 1 to 40 with 1 to 1200 characters of text."
+            }
         }
     }
 
@@ -304,6 +312,7 @@ impl SuggestionInputError {
             Self::Roll => "roll",
             Self::Knowledge => "text",
             Self::Label => "label",
+            Self::Steps => "steps",
         }
     }
 }
@@ -335,6 +344,34 @@ pub fn parse_approach(raw: Option<&str>) -> Result<String, SuggestionInputError>
         return Err(SuggestionInputError::Approach);
     }
     Ok(text)
+}
+
+/// The DC steps the DM was shown for the rolled check, as `(dc, learns)` pairs: at most
+/// [`MAX_STEPS`], each DC within [`DC_RANGE`] and each text 1 to 1,200 characters (what a model field
+/// may hold) after cleaning. Sorted by DC; a DC given twice is refused.
+pub fn parse_steps<'a>(
+    raw: impl IntoIterator<Item = (i64, &'a str)>,
+) -> Result<Vec<DcStepView>, SuggestionInputError> {
+    let mut steps = Vec::new();
+    for (dc, learns) in raw {
+        let dc = u8::try_from(dc)
+            .ok()
+            .filter(|dc| DC_RANGE.contains(&i64::from(*dc)))
+            .ok_or(SuggestionInputError::Steps)?;
+        let learns = clean(learns);
+        if learns.is_empty() || learns.chars().count() > MAX_MODEL_FIELD_CHARS {
+            return Err(SuggestionInputError::Steps);
+        }
+        steps.push(DcStepView { dc, learns });
+        if steps.len() > MAX_STEPS {
+            return Err(SuggestionInputError::Steps);
+        }
+    }
+    steps.sort_by_key(|step| step.dc);
+    if steps.windows(2).any(|pair| pair[0].dc == pair[1].dc) {
+        return Err(SuggestionInputError::Steps);
+    }
+    Ok(steps)
 }
 
 /// A roll total within [`ROLL_RANGE`].
@@ -388,8 +425,9 @@ check only when no skill fits. Answer only by calling the tool {CHECKS_TOOL}."
         ),
         Ask::Knowledge { .. } => format!(
             "{SHARED_RULES}\n\
-Your task: the player has rolled. Decide how much of the passage the total earns, given the 5e DCs, \
-the approach and what the player already knows, then write what the player learns, addressed to \
+Your task: the player has rolled. Decide how much of the passage the total earns, given the 5e DCs \
+(or the DM's DC steps for this check, when they are given: then follow them), the approach and \
+what the player already knows, then write what the player learns, addressed to \
 the player (\"you\"), as they would read it in their notes: two to six sentences, no game terms such \
 as DC or roll. A low total gives something partial or vague; a very low one may give nothing new, \
 and then say so in one sentence. Never give a false fact. Also give the DM a one-sentence note on why \
@@ -472,6 +510,9 @@ pub struct PromptInput<'a> {
     pub known_page: Option<&'a str>,
     /// The player's own characters as the player sees them (Lore Markdown).
     pub characters: &'a [String],
+    /// For [`Ask::Knowledge`]: the DC steps the DM was shown for the rolled check, lowest first
+    /// (from [`parse_steps`]); empty when the DM rolled without asking for checks first.
+    pub steps: &'a [DcStepView],
 }
 
 /// Keeps `text` within `max` characters, cutting at a line or word end and saying it was cut.
@@ -494,6 +535,35 @@ fn quoted(text: &str) -> String {
     format!("<<<\n{}\n>>>", text.replace(">>>", "> > >"))
 }
 
+/// The DC steps the DM was shown, and which of them the total reaches, so the knowledge agrees with
+/// the ladder the DM saw. Empty without steps.
+fn steps_text(steps: &[DcStepView], roll: i32) -> String {
+    let Some(lowest) = steps.first() else {
+        return String::new();
+    };
+    let ladder = steps
+        .iter()
+        .map(|step| format!("DC {}: {}", step.dc, step.learns.replace('\n', " ")))
+        .collect::<Vec<_>>()
+        .join("\n");
+    let verdict = match steps.iter().rev().find(|step| i32::from(step.dc) <= roll) {
+        Some(step) => format!(
+            "The total {roll} reaches DC {}: write what that step and the steps below it give, in \
+your own words, and nothing that only a higher step gives.",
+            step.dc
+        ),
+        None => format!(
+            "The total {roll} is below the lowest step (DC {}): give nothing new, or only a vague \
+hint that tells less than that step.",
+            lowest.dc
+        ),
+    };
+    format!(
+        "The DC steps the DM was shown for this check (they decide what the total earns):\n{}\n{verdict}\n\n",
+        quoted(&ladder)
+    )
+}
+
 /// The user message: the passage, the approach, the roll and what the player knows, within
 /// `budget` characters. The passage and the approach always go in whole (both are bounded); the
 /// page and the characters share what is left, the page first.
@@ -514,6 +584,7 @@ pub fn user_prompt(input: &PromptInput<'_>, budget: usize) -> String {
     }
     if let Ask::Knowledge { skill, roll } = input.ask {
         head.push_str(&format!("The roll: {}, total {roll}.\n\n", skill.check_name()));
+        head.push_str(&steps_text(input.steps, roll));
     }
     let tail = format!(
         "Write every text in {}. Answer by calling the tool {}.",
@@ -861,6 +932,73 @@ mod tests {
         assert_eq!(parse_knowledge_input("a\u{0}b"), Ok("ab".to_owned()));
     }
 
+    #[test]
+    fn steps_are_bounded_and_sorted() {
+        let steps = parse_steps([(20, " All of it. "), (10, "A little.")]).unwrap();
+        assert_eq!(
+            steps,
+            vec![
+                DcStepView {
+                    dc: 10,
+                    learns: "A little.".to_owned()
+                },
+                DcStepView {
+                    dc: 20,
+                    learns: "All of it.".to_owned()
+                },
+            ]
+        );
+        assert_eq!(parse_steps([]), Ok(vec![]));
+        let long = "a".repeat(MAX_MODEL_FIELD_CHARS + 1);
+        for bad in [
+            vec![(0, "x")],
+            vec![(41, "x")],
+            vec![(10, "  ")],
+            vec![(10, long.as_str())],
+            vec![(10, "x"), (10, "y")],
+            vec![(5, "a"), (10, "b"), (15, "c"), (20, "d"), (25, "e")],
+        ] {
+            assert_eq!(
+                parse_steps(bad.clone()),
+                Err(SuggestionInputError::Steps),
+                "{bad:?}"
+            );
+        }
+    }
+
+    #[test]
+    fn the_dms_steps_decide_what_the_total_earns() {
+        let steps = parse_steps([
+            (10, "The carvings are a binding."),
+            (15, "The Cult of Ash\nmade them."),
+            (20, "A demon sleeps below."),
+        ])
+        .unwrap();
+        let ask = |roll| Ask::Knowledge {
+            skill: Skill::Arcana,
+            roll,
+        };
+        let prompt_for = |roll| {
+            let mut input = input(ask(roll), None, &[]);
+            input.steps = &steps;
+            user_prompt(&input, 20_000)
+        };
+        let prompt = prompt_for(17);
+        assert!(prompt.contains("<<<\nDC 10: The carvings are a binding.\nDC 15: The Cult of Ash made them.\nDC 20: A demon sleeps below.\n>>>"), "{prompt}");
+        assert!(prompt.contains("The total 17 reaches DC 15"), "{prompt}");
+        assert!(prompt_for(20).contains("The total 20 reaches DC 20"));
+        assert!(prompt_for(4).contains("The total 4 is below the lowest step (DC 10)"));
+        // Without steps, and for checks, there is no ladder.
+        let prompt = user_prompt(&input(ask(17), None, &[]), 20_000);
+        assert!(
+            !prompt.contains("DC steps") && !prompt.contains("reaches"),
+            "{prompt}"
+        );
+        let mut checks = input(Ask::Checks, None, &[]);
+        checks.steps = &steps;
+        assert!(!user_prompt(&checks, 20_000).contains("DC steps"));
+    }
+
     fn input<'a>(ask: Ask, known: Option<&'a str>, characters: &'a [String]) -> PromptInput<'a> {
         PromptInput {
             ask,
@@ -871,6 +1009,7 @@ mod tests {
             approach: "She studies the carvings.",
             known_page: known,
             characters,
+            steps: &[],
         }
     }
 

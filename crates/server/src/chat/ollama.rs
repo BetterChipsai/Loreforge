@@ -1,10 +1,10 @@
 //! The Ollama provider: `POST {OLLAMA_URL}api/chat` with `stream: true`, answered as NDJSON.
 //!
 //! Tool calling with streaming needs Ollama 0.8.0 or later (ADR-149). The request always carries
-//! the model name, a context size and `keep_alive`. A model shared with the Sourcebooks module is
-//! the same file on disk, but Sourcebooks asks for a smaller `num_ctx` than the Assistant's
-//! (ADR-155): Ollama may reload the model when the two alternate. Tools are JSON-schema functions; a tool's result goes
-//! back as a `tool` message.
+//! the model name, a context size and `keep_alive`, and `think` unless the host chose `default`
+//! (ADR-159). A model shared with the Sourcebooks module is the same file on disk; both ask for
+//! the same `num_ctx`, so Ollama keeps one copy loaded. Tools are JSON-schema functions; a tool's
+//! result goes back as a `tool` message.
 //!
 //! The client is the same hardened one the other outbound calls use: no proxy, no redirects, no
 //! retries, a 3 s connect timeout. Body timeouts are applied here, on the stream: a generous
@@ -28,7 +28,7 @@ use super::provider::{
     ChatProvider, ModelError, ModelEvent, ModelMessage, ModelRequest, ModelStream, ModelToolCall, ModelUsage,
     Rejection,
 };
-use crate::config::AssistantSettings;
+use crate::config::{AssistantSettings, Thinking};
 
 const CONNECT_TIMEOUT: Duration = Duration::from_secs(3);
 /// How long the model stays loaded after a call.
@@ -64,6 +64,7 @@ pub struct OllamaProvider {
     endpoint: Url,
     model: String,
     num_ctx: u32,
+    think: Thinking,
     timeouts: Timeouts,
 }
 
@@ -94,6 +95,7 @@ impl OllamaProvider {
             endpoint,
             model: settings.model.clone(),
             num_ctx: settings.num_ctx,
+            think: settings.think.clone(),
             timeouts: Timeouts::default(),
         }
     }
@@ -132,6 +134,11 @@ impl OllamaProvider {
             "options": {"num_ctx": self.num_ctx, "num_predict": self.num_ctx / 4, "temperature": TEMPERATURE},
             "messages": messages,
         });
+        // Thinking is never shown or kept (the stream's `thinking` is not read), but it takes time
+        // and counts against `num_predict` (ADR-159).
+        if let Some(think) = self.think.request_value() {
+            body["think"] = think;
+        }
         if !request.tools.is_empty() {
             body["tools"] = request
                 .tools

@@ -68,13 +68,17 @@ services:
       MODMAN_URL: ${MODMAN_URL:-http://module-manager:8090}
       # The built-in AI assistant (ADR-149): off while OLLAMA_URL is empty and the module manager
       # hasn't installed the Assistant (then it is http://ollama:11434); a value set here wins.
-      # Needs an Ollama 0.8.0 or later that this container can reach; see the README's "AI assistant".
+      # Needs an Ollama that this container can reach: 0.40.18 or later for the default model
+      # (Inkling 2 Mini), 0.8.0 or later for another one that calls tools; see the README's
+      # "AI assistant". ASSISTANT_THINK: true (the default for the default model), false, default
+      # or a level such as low.
       OLLAMA_URL: ${OLLAMA_URL:-}
       ASSISTANT_MODEL: ${ASSISTANT_MODEL:-}
       ASSISTANT_CONCURRENCY: ${ASSISTANT_CONCURRENCY:-}
       ASSISTANT_TURN_TIMEOUT_SECS: ${ASSISTANT_TURN_TIMEOUT_SECS:-}
       ASSISTANT_MAX_TOOL_CALLS: ${ASSISTANT_MAX_TOOL_CALLS:-}
       ASSISTANT_NUM_CTX: ${ASSISTANT_NUM_CTX:-}
+      ASSISTANT_THINK: ${ASSISTANT_THINK:-}
       ASSISTANT_CLOUD: ${ASSISTANT_CLOUD:-}
     volumes:
       - loreforge-data:/data
@@ -141,10 +145,11 @@ services:
   # rag-internal; Loreforge reaches it as `ollama` over ollama-gateway.
   rag-ollama:
     profiles: ["rag", "assistant"]
-    image: ollama/ollama:0.40.17
+    image: ollama/ollama:0.40.22
     restart: unless-stopped
     environment:
-      # 8-bit attention cache and flash attention: more of the 14B model fits on an 8 GB GPU.
+      # 8-bit attention cache and flash attention: the cache of Inkling 2 Mini (about 19 GB of
+      # weights) takes less of the GPU's or the host's memory.
       OLLAMA_FLASH_ATTENTION: "1"
       OLLAMA_KV_CACHE_TYPE: q8_0
     volumes:
@@ -159,7 +164,7 @@ services:
   # has no network at all.
   assistant:
     profiles: ["assistant"]
-    image: ollama/ollama:0.40.17
+    image: ollama/ollama:0.40.22
     entrypoint: ["sleep", "infinity"]
     network_mode: none
     restart: unless-stopped

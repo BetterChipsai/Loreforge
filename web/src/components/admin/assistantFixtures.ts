@@ -17,7 +17,7 @@ export function assistantModule(
     enabled: overrides.enabled ?? false,
     available: overrides.available ?? false,
     provider: overrides.provider ?? 'none',
-    local: { source: 'none', model: 'qwen2.5:14b-instruct-q4_K_M', numCtx: 16384, ...overrides.local },
+    local: { source: 'none', model: 'inkling-2-mini:26b-a5b', numCtx: 16384, ...overrides.local },
     cloud: {
       allowed: true,
       enabled: false,
@@ -38,7 +38,7 @@ export const handSetLocal: Partial<AssistantModule['local']> = {
   source: 'env',
   host: 'ollama.lan:11434',
   reachable: true,
-  version: '0.40.17',
+  version: '0.40.22',
   toolsSupported: true,
   modelReady: true,
 }

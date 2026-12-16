@@ -33,6 +33,7 @@ pub const ENV_VARS: &[&str] = &[
     "ASSISTANT_TURN_TIMEOUT_SECS",
     "ASSISTANT_MAX_TOOL_CALLS",
     "ASSISTANT_NUM_CTX",
+    "ASSISTANT_THINK",
     "ASSISTANT_CLOUD",
     "MODMAN_URL",
     "MODMAN_TOKEN_FILE",
@@ -97,6 +98,39 @@ pub struct AssistantSettings {
     pub max_tool_calls: usize,
     /// The context window asked of the model, in tokens.
     pub num_ctx: u32,
+    /// How much the model thinks before it answers (Ollama's `think`).
+    pub think: Thinking,
+}
+
+/// What the model is asked about thinking before it answers (`ASSISTANT_THINK`, Ollama's `think`,
+/// ADR-159). Thinking happens before the first word of the answer and counts against the answer's
+/// length limit, so on a CPU it is the slowest part of a reply.
+#[derive(Debug, Clone, PartialEq, Eq, Default)]
+pub enum Thinking {
+    /// `think: false`: no thinking, or the least a model that always thinks can do (Inkling 2 Mini
+    /// then still writes a short hidden plan). Harmless for a model that can't think.
+    Off,
+    /// `think: true`: the model's own default amount (Inkling 2 Mini's is `high`). The default for
+    /// the default model (the owner's choice, 2026-12-16). Ollama refuses it for a model that
+    /// can't think, so another model gets [`Thinking::ModelDefault`] unless the host says.
+    #[default]
+    On,
+    /// A level the model names in `ollama show`, such as `low` or `medium`.
+    Level(String),
+    /// Send nothing: the model decides, as before ADR-159.
+    ModelDefault,
+}
+
+impl Thinking {
+    /// The value of the request's `think` field, `None` to leave it out.
+    pub fn request_value(&self) -> Option<serde_json::Value> {
+        match self {
+            Self::Off => Some(false.into()),
+            Self::On => Some(true.into()),
+            Self::Level(level) => Some(level.as_str().into()),
+            Self::ModelDefault => None,
+        }
+    }
 }
 
 /// The `ASSISTANT_*` settings that do not depend on where the model runs (ADR-155).
@@ -107,6 +141,7 @@ pub struct AssistantTuning {
     pub turn_timeout: Duration,
     pub max_tool_calls: usize,
     pub num_ctx: u32,
+    pub think: Thinking,
 }
 
 impl Default for AssistantTuning {
@@ -117,6 +152,7 @@ impl Default for AssistantTuning {
             turn_timeout: Duration::from_secs(300),
             max_tool_calls: 8,
             num_ctx: DEFAULT_ASSISTANT_NUM_CTX,
+            think: Thinking::default(),
         }
     }
 }
@@ -131,13 +167,15 @@ impl AssistantTuning {
             turn_timeout: self.turn_timeout,
             max_tool_calls: self.max_tool_calls,
             num_ctx: self.num_ctx,
+            think: self.think.clone(),
         }
     }
 }
 
-/// The model when `ASSISTANT_MODEL` is unset: the Sourcebooks default, which supports tools. The
-/// same model and context size on a shared Ollama avoid a reload.
-pub const DEFAULT_ASSISTANT_MODEL: &str = "qwen2.5:14b-instruct-q4_K_M";
+/// The model when `ASSISTANT_MODEL` is unset: Inkling 2 Mini (ADR-159), the Sourcebooks default,
+/// which calls tools and needs Ollama 0.40.18 or later. The same model and context size on a shared
+/// Ollama avoid a reload.
+pub const DEFAULT_ASSISTANT_MODEL: &str = "inkling-2-mini:26b-a5b";
 /// The default context window requested from Ollama, in tokens. The DM chat's tool schemas take
 /// up to 30% of it (ADR-150); see `chat::tools::tests`.
 pub const DEFAULT_ASSISTANT_NUM_CTX: u32 = 16_384;
@@ -348,6 +386,7 @@ fn assistant_from_lookup(
         "ASSISTANT_TURN_TIMEOUT_SECS",
         "ASSISTANT_MAX_TOOL_CALLS",
         "ASSISTANT_NUM_CTX",
+        "ASSISTANT_THINK",
     ];
     let raw_url = var("OLLAMA_URL");
     if raw_url.is_none()
@@ -401,13 +440,44 @@ fn tuning_from_lookup(var: &impl Fn(&str) -> Option<String>) -> Result<Assistant
             ),
         ));
     }
+    let think = parse_thinking(var("ASSISTANT_THINK"), &model)?;
     Ok(AssistantTuning {
         model,
         concurrency: concurrency as usize,
         turn_timeout: Duration::from_secs(turn_timeout),
         max_tool_calls: max_tool_calls as usize,
         num_ctx: num_ctx as u32,
+        think,
     })
+}
+
+/// `ASSISTANT_THINK`: `false`, `true`, `default` (send nothing) or a level name. Unset, the default
+/// model thinks (`true`) and any other model is left to decide, because Ollama refuses `think:
+/// true` for a model that can't think.
+fn parse_thinking(raw: Option<String>, model: &str) -> Result<Thinking, ConfigError> {
+    let Some(raw) = raw else {
+        return Ok(if model == DEFAULT_ASSISTANT_MODEL {
+            Thinking::On
+        } else {
+            Thinking::ModelDefault
+        });
+    };
+    let value = raw.to_ascii_lowercase();
+    match value.as_str() {
+        "false" => Ok(Thinking::Off),
+        "true" => Ok(Thinking::On),
+        "default" => Ok(Thinking::ModelDefault),
+        level
+            if (1..=16).contains(&level.len())
+                && level.chars().all(|c| c.is_ascii_lowercase() || c == '-') =>
+        {
+            Ok(Thinking::Level(level.to_owned()))
+        }
+        _ => Err(ConfigError::new(
+            "ASSISTANT_THINK",
+            format!("must be false, true, default or a level name such as low, got {raw:?}"),
+        )),
+    }
 }
 
 /// The base URL of a service reached on the internal network (`RAG_URL`, `OLLAMA_URL`): plain
@@ -744,6 +814,7 @@ mod tests {
             "ASSISTANT_TURN_TIMEOUT_SECS",
             "ASSISTANT_MAX_TOOL_CALLS",
             "ASSISTANT_NUM_CTX",
+            "ASSISTANT_THINK",
         ] {
             let err = config(&[(var, "2")]).expect_err(var);
             assert_eq!(err.var, var);
@@ -763,6 +834,7 @@ mod tests {
         assert_eq!(settings.turn_timeout, Duration::from_secs(300));
         assert_eq!(settings.max_tool_calls, 8);
         assert_eq!(settings.num_ctx, DEFAULT_ASSISTANT_NUM_CTX);
+        assert_eq!(settings.think, Thinking::On);
         let custom = config(&[
             ("OLLAMA_URL", "http://10.0.0.5:11434/ollama"),
             ("ASSISTANT_MODEL", "qwen3:8b"),
@@ -780,6 +852,44 @@ mod tests {
             (custom.concurrency, custom.max_tool_calls, custom.num_ctx),
             (2, 20, 12_288)
         );
+        // Another model may not think at all, and Ollama refuses `think: true` for it.
+        assert_eq!(custom.think, Thinking::ModelDefault);
+    }
+
+    #[test]
+    fn the_default_model_thinks_unless_the_host_says_otherwise() {
+        let think = |value: &str| {
+            config(&[("OLLAMA_URL", "http://ollama:11434"), ("ASSISTANT_THINK", value)])
+                .map(|config| config.assistant_tuning.think)
+        };
+        assert_eq!(think("false").expect("valid"), Thinking::Off);
+        assert_eq!(
+            config(&[("OLLAMA_URL", "http://ollama:11434")])
+                .expect("valid")
+                .assistant_tuning
+                .think,
+            Thinking::On
+        );
+        let other = config(&[
+            ("OLLAMA_URL", "http://ollama:11434"),
+            ("ASSISTANT_MODEL", "qwen2.5:14b-instruct-q4_K_M"),
+            ("ASSISTANT_THINK", "low"),
+        ])
+        .expect("valid");
+        assert_eq!(other.assistant_tuning.think, Thinking::Level("low".to_owned()));
+        assert_eq!(Thinking::On.request_value(), Some(serde_json::json!(true)));
+        assert_eq!(think("TRUE").expect("valid"), Thinking::On);
+        assert_eq!(think("default").expect("valid"), Thinking::ModelDefault);
+        assert_eq!(think("low").expect("valid"), Thinking::Level("low".to_owned()));
+        for bad in ["0.5", "very high", &"x".repeat(17)] {
+            assert_eq!(think(bad).expect_err(bad).var, "ASSISTANT_THINK");
+        }
+        assert_eq!(Thinking::Off.request_value(), Some(serde_json::json!(false)));
+        assert_eq!(
+            Thinking::Level("low".to_owned()).request_value(),
+            Some(serde_json::json!("low"))
+        );
+        assert_eq!(Thinking::ModelDefault.request_value(), None);
     }
 
     #[test]

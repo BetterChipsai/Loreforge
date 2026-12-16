@@ -562,13 +562,14 @@
             "manager": "The module manager installed the model server at {{host}}.",
             "none": "No model server is set up."
           },
-          "none": "Install one below with one click. Or the host points OLLAMA_URL at an Ollama server it runs (version 0.8.0 or later), or you use the cloud model.",
+          "none": "Install one below with one click. Or the host points OLLAMA_URL at an Ollama server it runs (version 0.40.18 or later for the default model), or you use the cloud model.",
           "reachable": "The model server answers.",
           "unreachable": "The model server does not answer. Check that it is running and that Loreforge can reach it.",
           "version": "Ollama version {{version}}.",
           "versionOld": "Ollama {{version}} is too old for the Assistant. It needs version 0.8.0 or later.",
           "modelReady": "The model {{model}} is downloaded.",
           "modelMissing": "The model {{model}} is not downloaded yet. On the server, run:",
+          "modelMissingManaged": "The model {{model}} is not downloaded yet. Choose “Install again” below to download it; the models already there stay.",
           "restartHint": "After changing a setting, the host restarts Loreforge."
         },
         "cloud": {
@@ -652,7 +653,7 @@
           "sharedWith": "The model server is shared with {{modules}}. It stays installed while they use it.",
           "adopted": "A model server that runs on this server already is used as it is, with the models it has.",
           "gpuMissing": "The model server runs without the GPU, so chat answers will be slow. Recreate it with the command below, using the form that names the GPU file.",
-          "cpuWarning": "Without an NVIDIA GPU the 14B model is far too slow for chat. Set a smaller model with ASSISTANT_MODEL and download it by hand first.",
+          "cpuWarning": "Without an NVIDIA GPU, Inkling 2 Mini runs on the processor. It needs about 20 GB of free memory, and chat answers can take minutes. For faster answers, set a smaller model with ASSISTANT_MODEL and download it by hand first.",
           "sourcebooks": "Sourcebooks",
           "check": {
             "title": "Install the Assistant’s model server?",
@@ -746,11 +747,11 @@
           "dockerUnavailable": "Docker couldn’t be reached.",
           "projectUnknown": "The module manager can’t tell which Compose project it belongs to. Set MODMAN_PROJECT for it.",
           "other": "Something went wrong.",
-          "ollamaOutdated": "The model server on this server is older than the Assistant needs (Ollama 0.8.0).",
+          "ollamaOutdated": "The model server on this server is older than the language model needs (Ollama 0.40.18).",
           "ollamaNetwork": "The model server isn’t on the Assistant’s network yet."
         },
         "outdated": {
-          "body": "The model server was made before the Assistant. Update it once by hand on the server, in the folder of Loreforge, after pulling the new version. This keeps its models and does not touch Sourcebooks itself:",
+          "body": "The model server was made before the Assistant, or its Ollama is too old for the language model. Update it once by hand on the server, in the folder of Loreforge, after pulling the new version. This keeps its models and does not touch Sourcebooks itself:",
           "gpu": "If the server uses the GPU file, name it with this form instead:"
         }
       }

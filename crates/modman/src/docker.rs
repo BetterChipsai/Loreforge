@@ -793,7 +793,7 @@ mod tests {
         assert_eq!(pull[9..11], ["/bin/sh", OLLAMA_IMAGE]);
         assert_eq!(pull[11], "-c");
         // The model is an argument of the script, never part of it.
-        assert!(!pull[12].contains("qwen"));
+        assert!(!pull[12].contains("inkling"));
         // The script lists first and pulls only what isn't there.
         assert!(pull[12].contains("ollama list | awk") && pull[12].contains("exit 0"));
         assert_eq!(pull[13], LANGUAGE_MODEL);

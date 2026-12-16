@@ -616,7 +616,7 @@ async fn not_enough_space_stops_before_anything_changes() {
     let fake = FakeDocker::default();
     let manager = manager_with(&fake, &MANIFEST, settings(Some(20 * GIB)));
     let preflight = manager.preflight("sourcebooks").await.expect("preflight");
-    assert_eq!(preflight.needed_bytes, (16 + 6 + 4 + 10 + 2) * GIB);
+    assert_eq!(preflight.needed_bytes, (16 + 6 + 4 + 22 + 2) * GIB);
     assert!(!preflight.enough_space);
     assert!(!preflight.existing.containers && !preflight.existing.image);
     manager
@@ -625,7 +625,7 @@ async fn not_enough_space_stops_before_anything_changes() {
     let job = finished(&manager).await;
     let error = job.error.expect("an error");
     assert_eq!((error.step, error.code), ("check", "insufficient_disk"));
-    assert_eq!(error.detail, ["needs about 38 GiB, 20 GiB free"]);
+    assert_eq!(error.detail, ["needs about 50 GiB, 20 GiB free"]);
     assert!(fake.changes().is_empty());
 
     // What is there already counts: an adopted install needs only the margin.
@@ -963,7 +963,7 @@ async fn assistant_install_starts_a_stopped_ollama_without_recreating_it() {
 }
 
 #[tokio::test]
-async fn assistant_install_refuses_an_outdated_ollama() {
+async fn installs_refuse_an_outdated_ollama() {
     let fake = FakeDocker::installed().with(|w| w.ollama_image = Some("ollama/ollama:0.5.4".into()));
     let manager = manage(&fake);
     let component = manager
@@ -980,18 +980,20 @@ async fn assistant_install_refuses_an_outdated_ollama() {
     assert!(error.detail[0].contains("0.5.4"));
     // Nothing was created, pulled or removed.
     assert!(fake.changes().is_empty());
-    // Sourcebooks doesn't care which version it has.
+    // Sourcebooks' model needs the newer Ollama too (ADR-159): refused the same way.
     manager
         .install("sourcebooks", Some(&module_token()))
         .expect("started");
-    assert_eq!(finished(&manager).await.state, JobState::Succeeded);
+    let error = finished(&manager).await.error.expect("an error");
+    assert_eq!((error.step, error.code), ("check", "ollama_outdated"));
+    assert!(fake.changes().is_empty());
 }
 
 #[tokio::test]
 async fn inspect_tag_parsing_decides_what_blocks_an_install() {
     for (image, outcome) in [
-        ("docker.io/ollama/ollama:0.9.1", None),
-        ("ollama/ollama:0.8.0", None),
+        ("docker.io/ollama/ollama:0.40.22", None),
+        ("ollama/ollama:0.40.18", None),
         ("ollama/ollama@sha256:0123456789abcdef", Some("image_unverified")),
         ("ollama/ollama:latest", Some("image_unverified")),
     ] {

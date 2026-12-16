@@ -21,6 +21,26 @@ line, which the Updates page wraps to its width.
 
 ## [Unreleased]
 
+### Changed
+- DM suggestions read more of the player's character: its quick facts (languages, species,
+  occupation, level), personality and appearance, besides its story, history, social ties and
+  possessions. A long character sheet loses its least telling parts first.
+- After **Enter the roll** on a suggested check, the drafted knowledge follows that check's DCs:
+  the player gets what the highest DC they reached promises, and nothing from a higher one.
+- Sourcebooks, the Assistant and DM suggestions now use Inkling 2 Mini
+  (`inkling-2-mini:26b-a5b`, about 19 GB) instead of Qwen 2.5 14B. It needs Ollama 0.40.18 or
+  later and about 20 GB of memory (GPU memory, or RAM for what doesn't fit), so Sourcebooks now
+  asks for 50 GB of free disk and 32 GB of RAM. The model thinks before it answers, which makes
+  answers better but slower (much slower on a processor); `ASSISTANT_THINK=low` or `false` makes
+  it think less, and DM suggestions may now take up to five minutes. Sourcebooks asks for the same context size as the Assistant (16384), so the
+  shared model stays loaded. An existing install moves once by hand: see "Moving to Inkling 2
+  Mini" in the README. To keep Qwen for the Assistant, set
+  `ASSISTANT_MODEL=qwen2.5:14b-instruct-q4_K_M`.
+- The model server moves to Ollama 0.40.22. Installing Sourcebooks over an older model server
+  now stops at the check and shows the command that updates it, as the Assistant's card does.
+- When the Assistant's model isn't downloaded on a model server the app installed, its card
+  says so and offers **Install again**, which downloads it and keeps everything else.
+
 ## [0.2.0] - 2026-12-08
 
 Update: image: 0.1.0 can't install updates from the app. Move to 0.2.0 once: git pull, then docker compose pull and docker compose up -d (the README's Upgrades section). From 0.2.0 on, DMs install updates in Admin → Updates.
