@@ -21,6 +21,13 @@ line, which the Updates page wraps to its width.
 
 ## [Unreleased]
 
+### Changed
+- DM suggestions read more of the player's character: its quick facts (languages, species,
+  occupation, level), personality and appearance, besides its story, history, social ties and
+  possessions. A long character sheet loses its least telling parts first.
+- After **Enter the roll** on a suggested check, the drafted knowledge follows that check's DCs:
+  the player gets what the highest DC they reached promises, and nothing from a higher one.
+
 ## [0.2.0] - 2026-12-08
 
 Update: image: 0.1.0 can't install updates from the app. Move to 0.2.0 once: git pull, then docker compose pull and docker compose up -d (the README's Upgrades section). From 0.2.0 on, DMs install updates in Admin → Updates.

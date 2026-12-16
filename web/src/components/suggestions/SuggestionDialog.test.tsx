@@ -135,7 +135,13 @@ describe('SuggestionDialog', () => {
       expect(POST).toHaveBeenCalledWith(
         '/api/v1/suggestions/knowledge',
         expect.objectContaining({
-          body: expect.objectContaining({ skill: 'arcana', roll: 17, playerId: MIRA }) as unknown,
+          body: expect.objectContaining({
+            skill: 'arcana',
+            roll: 17,
+            playerId: MIRA,
+            // The steps the DM was shown for Arcana decide what 17 earns.
+            steps: CHECKS.checks[0]?.steps,
+          }) as unknown,
         }),
       ),
     )
@@ -162,6 +168,35 @@ describe('SuggestionDialog', () => {
       }),
     )
     await waitFor(() => expect(onRevealed).toHaveBeenCalledWith('Mira'))
+  })
+
+  it('sends no steps for another skill, or once the passage changed', async () => {
+    const user = userEvent.setup()
+    POST.mockImplementation((path: string) =>
+      Promise.resolve(
+        path === '/api/v1/suggestions/checks'
+          ? ok(CHECKS)
+          : ok({ text: 'You recall little.', playerCanSeePage: true }),
+      ),
+    )
+    renderDialog()
+    const dialog = screen.getByRole('dialog')
+    await user.click(within(dialog).getByRole('button', { name: 'Suggest' }))
+    await user.click(await within(dialog).findByRole('button', { name: 'Enter the roll for Arcana' }))
+    await user.selectOptions(within(dialog).getByRole('combobox', { name: 'Skill rolled' }), 'nature')
+    await user.type(within(dialog).getByRole('spinbutton', { name: 'Roll total' }), '12')
+    await user.click(within(dialog).getByRole('button', { name: 'Suggest' }))
+    await waitFor(() => expect(POST).toHaveBeenCalledTimes(2))
+    const bodyOf = (call: number) =>
+      (POST.mock.calls[call] as [string, { body: Record<string, unknown> }])[1].body
+    expect(bodyOf(1)).not.toHaveProperty('steps')
+
+    await user.selectOptions(within(dialog).getByRole('combobox', { name: 'Skill rolled' }), 'arcana')
+    await user.type(within(dialog).getByLabelText(/What the player wants to know/), ' Also the door.')
+    await user.click(within(dialog).getByRole('button', { name: /Suggest/ }))
+    await waitFor(() => expect(POST).toHaveBeenCalledTimes(3))
+    expect(bodyOf(2)).toMatchObject({ skill: 'arcana' })
+    expect(bodyOf(2)).not.toHaveProperty('steps')
   })
 
   it('says when the player cannot see the page, and does not offer the reveal', async () => {

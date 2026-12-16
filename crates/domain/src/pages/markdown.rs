@@ -57,6 +57,48 @@ pub fn page_markdown_with(
     options: &MarkdownOptions,
 ) -> String {
     let page = view.get();
+    let mut out = page_head(page);
+    let wanted: Option<Vec<String>> =
+        sections.map(|names| names.iter().map(|name| name.trim().to_lowercase()).collect());
+    for section in page_sections(page, names, options) {
+        if section.body.trim().is_empty() {
+            continue;
+        }
+        if let Some(wanted) = &wanted
+            && !wanted.iter().any(|name| section.is_named(name))
+        {
+            continue;
+        }
+        write_section(&mut out, &section);
+    }
+    out.push('\n');
+    out
+}
+
+/// [`page_markdown`] limited to `sections`, written in the order given rather than the page's, so
+/// a reader that keeps only the start of the text keeps the sections named first. Names match as
+/// in [`page_markdown`]; a section named twice is written once.
+pub fn page_markdown_in_order(view: &Projected<PageView>, names: Names<'_>, sections: &[&str]) -> String {
+    let page = view.get();
+    let mut out = page_head(page);
+    let mut all = page_sections(page, names, &MarkdownOptions::default());
+    all.retain(|section| !section.body.trim().is_empty());
+    let mut written = vec![false; all.len()];
+    for name in sections {
+        let name = name.trim().to_lowercase();
+        for (index, section) in all.iter().enumerate() {
+            if !written[index] && section.is_named(&name) {
+                written[index] = true;
+                write_section(&mut out, section);
+            }
+        }
+    }
+    out.push('\n');
+    out
+}
+
+/// The title, the facts line, the summary and the image: what every rendering starts with.
+fn page_head(page: &PageView) -> String {
     let mut out = format!("# {}\n\n", escape_text(&page.title));
     let _ = write!(
         out,
@@ -72,25 +114,18 @@ pub fn page_markdown_with(
         let alt = image.alt.as_deref().unwrap_or(&page.title);
         let _ = write!(out, "\n\n![{}](asset:{})", escape_alt(alt), image.asset_id);
     }
-    let wanted: Option<Vec<String>> =
-        sections.map(|names| names.iter().map(|name| name.trim().to_lowercase()).collect());
-    for section in page_sections(page, names, options) {
-        if section.body.trim().is_empty() {
-            continue;
-        }
-        if let Some(wanted) = &wanted {
-            let heading = section.heading.to_lowercase();
-            if !wanted
-                .iter()
-                .any(|name| *name == heading || section.keys.contains(name))
-            {
-                continue;
-            }
-        }
-        let _ = write!(out, "\n\n## {}\n\n{}", section.heading, section.body.trim_end());
-    }
-    out.push('\n');
     out
+}
+
+fn write_section(out: &mut String, section: &Section) {
+    let _ = write!(out, "\n\n## {}\n\n{}", section.heading, section.body.trim_end());
+}
+
+impl Section {
+    /// Whether a lower-cased `sections` name means this section.
+    fn is_named(&self, name: &str) -> bool {
+        self.heading.to_lowercase() == name || self.keys.iter().any(|key| key == name)
+    }
 }
 
 fn section(heading: &str, key: &str, body: String) -> Section {

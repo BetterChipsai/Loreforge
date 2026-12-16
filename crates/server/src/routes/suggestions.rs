@@ -12,7 +12,7 @@ use loreforge_domain::suggestions::{
     Ask, CheckSuggestionsView, KnowledgeSuggestionView, Skill, SuggestionLanguage, SuggestionsGrant,
     SuggestionsModuleView, authorize_suggestions, insert_knowledge, knowledge_block, parse_approach,
     parse_checks, parse_knowledge, parse_knowledge_input, parse_label, parse_roll, parse_selection,
-    project_suggestion,
+    parse_steps, project_suggestion,
 };
 use loreforge_domain::views::ErrorEnvelope;
 use serde::Deserialize;
@@ -78,6 +78,20 @@ pub struct SuggestKnowledgeRequest {
     pub skill: Skill,
     /// The roll's total, -10 to 60.
     pub roll: i64,
+    /// The DC steps the DM was shown for this skill, when the roll follows suggested checks for the
+    /// same passage, player and approach: they decide what the total earns. At most 4, each a DC
+    /// from 1 to 40 with 1 to 1200 characters of text.
+    #[serde(default)]
+    pub steps: Option<Vec<DcStepRequest>>,
+}
+
+/// One DC step as the checks suggestion gave it.
+#[derive(Debug, Deserialize, ToSchema)]
+#[serde(rename_all = "camelCase", deny_unknown_fields)]
+pub struct DcStepRequest {
+    pub dc: i64,
+    /// What the player learns on reaching this DC.
+    pub learns: String,
 }
 
 /// The text to reveal, as the DM edited it.
@@ -228,6 +242,7 @@ pub async fn suggest_checks(
         request.language,
         &selection,
         &approach,
+        &[],
         &context,
     )
     .await?;
@@ -267,6 +282,13 @@ pub async fn suggest_knowledge(
     ApiJson(request): ApiJson<SuggestKnowledgeRequest>,
 ) -> Result<Reply<KnowledgeSuggestionView>, ApiError> {
     let roll = parse_roll(request.roll)?;
+    let steps = parse_steps(
+        request
+            .steps
+            .iter()
+            .flatten()
+            .map(|step| (step.dc, step.learns.as_str())),
+    )?;
     let (grant, selection, approach, context) = prepare(
         &state,
         &auth,
@@ -280,7 +302,16 @@ pub async fn suggest_knowledge(
         skill: request.skill,
         roll,
     };
-    let answer = suggestions::ask(&state, ask, request.language, &selection, &approach, &context).await?;
+    let answer = suggestions::ask(
+        &state,
+        ask,
+        request.language,
+        &selection,
+        &approach,
+        &steps,
+        &context,
+    )
+    .await?;
     let (text, note) = parse_knowledge(&answer).ok_or_else(|| {
         tracing::warn!("the suggestion model's knowledge was unusable");
         ApiError::suggestion_failed()

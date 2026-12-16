@@ -22,7 +22,7 @@ The **DM suggestions** button next to **Edit** opens the same dialog. It uses th
 ## Reveal what they learn after the roll
 
 1. Click **Enter the roll** on a check and type the player's total. You can also pick **Suggest knowledge after roll** from the menu and choose the skill yourself.
-2. Click **Suggest**. You get a draft of what the player learns, and a short note for you on why that total earns this much.
+2. Click **Suggest**. You get a draft of what the player learns, and a short note for you on why that total earns this much. If you came from **Enter the roll**, the draft follows the DCs that check listed: the player gets what the highest DC they reached promises, and nothing more.
 3. Edit the draft as you like. A blank line starts a new paragraph. The label is for you, and players never see it.
 4. Click **Reveal to** and the player's name. The text goes onto the page as a secret block that only that player can see, right after the passage you highlighted. If that passage has changed in the meantime, it goes at the end of the page.
 
@@ -34,7 +34,7 @@ The player has to be able to see the page. If they can't, you still get suggesti
 
 ## What the model reads
 
-The model reads three things: the passage you highlighted, what you wrote about the attempt, and what that player can see. What the player can see means their view of this page and of their own characters. It reads nothing else you wrote for DMs only, and no other player's secrets. Your text goes to the same model as the Assistant's. If you switched on the cloud model, it goes to Anthropic, and the card shows a cloud badge.
+The model reads three things: the passage you highlighted, what you wrote about the attempt, and what that player can see. What the player can see means their view of this page and of their own characters: quick facts such as languages and level, skills and possessions, history, personality and appearance. After **Enter the roll**, it also reads the DCs that check listed. It reads nothing else you wrote for DMs only, and no other player's secrets. Your text goes to the same model as the Assistant's. If you switched on the cloud model, it goes to Anthropic, and the card shows a cloud badge.
 
 ## Good to know
 

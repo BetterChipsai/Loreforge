@@ -269,6 +269,7 @@ ADR-156: from a highlighted passage, the checks and DCs that fit a player's atte
 - [x] Web: the selection menu and the page tools button, the dialog, the Modules card, en and de
 - [x] Tests: `tests/suggestions.rs` (prompt canary included), actor matrix and canary guard rows, domain unit tests, Vitest
 - [x] Docs: ADR-156, README, CLAUDE.md, changelog, and the user guide's `DM-suggestions.md` with two screenshots
+- [x] Prompt review (2026-12-16, ADR-156 amendment): the character's quick facts, personality and appearance go in, most telling first (`page_markdown_in_order`); a roll after "Enter the roll" sends that check's DC steps, and the prompt says which step the total reaches
 - [ ] CI green
 - [ ] Tried with a real Ollama model
 
