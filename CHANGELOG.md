@@ -22,6 +22,11 @@ line, which the Updates page wraps to its width.
 ## [Unreleased]
 
 ### Fixed
+- The Assistant no longer shows the words its model writes before it looks something up. A local
+  model sometimes wrote that line in another language, such as Thai above an English answer. Only
+  the answer after the last lookup is kept (ADR-160).
+- Pages and maps named in an Assistant answer are now links you can open, and only while you can
+  see them. Before, the model could write a made-up web address that showed as raw text.
 - The install buttons under Admin → Modules never appeared: both cards said the module manager
   wasn't running, even while it ran. Loreforge wasn't in the group of the manager's token file, so
   it couldn't read it. The compose file now adds it to that group. To get the fix, run `git pull`,

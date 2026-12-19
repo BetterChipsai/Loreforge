@@ -13,8 +13,9 @@ use loreforge_domain::chat::ChatStatusView;
 use loreforge_domain::chat::{
     ChatEventView, ChatStatusFacts, ConfirmOutcome, ConfirmState, ConversationDetailView,
     ConversationListView, ConversationRecord, ConversationView, MAX_MESSAGE_CHARS, MessageRecord,
-    MessageView, StepTarget, authorize_chat, authorize_chat_writes, clean_label, project_conversation,
-    project_conversation_detail, project_conversations, project_message, project_status,
+    MessageRole, MessageView, StepTarget, answer_refs, authorize_chat, authorize_chat_writes, clean_label,
+    project_conversation, project_conversation_detail, project_conversations, project_message,
+    project_status,
 };
 use loreforge_domain::views::ErrorEnvelope;
 use serde::Deserialize;
@@ -184,16 +185,24 @@ pub async fn get_conversation(
     // Cards exist only in the DM's own view (ADR-150).
     let writes = authorize_chat_writes(&current.viewer, bound_view(&current).is_none());
 
-    // One batched check each for the pages and maps the steps and cards point to, as this viewer,
-    // now.
+    // One batched check each for the pages and maps the steps, cards and answers point to, as this
+    // viewer, now.
     let mut pages = Vec::new();
     let mut maps = Vec::new();
-    let targets = messages.iter().filter_map(|m| {
-        m.step
-            .as_ref()
-            .and_then(|step| step.target)
-            .or_else(|| m.confirm.as_ref()?.target)
-    });
+    let targets = messages
+        .iter()
+        .filter_map(|m| {
+            m.step
+                .as_ref()
+                .and_then(|step| step.target)
+                .or_else(|| m.confirm.as_ref()?.target)
+        })
+        .chain(
+            messages
+                .iter()
+                .filter(|m| m.role == MessageRole::Assistant)
+                .flat_map(|m| answer_refs(&m.text)),
+        );
     for (kind, target) in targets {
         match kind {
             StepTarget::Page => pages.push(target),

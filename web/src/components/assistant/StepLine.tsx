@@ -1,8 +1,9 @@
-import { Link } from '@tanstack/react-router'
 import { Search } from 'lucide-react'
 import { useTranslation } from 'react-i18next'
 
 import type { ChatStep } from '@/api/assistant'
+
+import { TargetLink } from './TargetLink'
 
 const FIXED = [
   'search',
@@ -63,14 +64,8 @@ export function StepLine({ step }: { step: ChatStep }) {
   return (
     <p className="flex items-center gap-2 text-sm text-muted [&_svg]:size-4 [&_svg]:shrink-0">
       <Search aria-hidden />
-      {link?.kind === 'page' ? (
-        <Link to="/p/$pageId/{-$slug}" params={{ pageId: link.id }} className="underline">
-          {text}
-        </Link>
-      ) : link?.kind === 'map' ? (
-        <Link to="/maps/$mapId" params={{ mapId: link.id }} className="underline">
-          {text}
-        </Link>
+      {link ? (
+        <TargetLink link={link}>{text}</TargetLink>
       ) : (
         <span className="min-w-0 break-words">{text}</span>
       )}

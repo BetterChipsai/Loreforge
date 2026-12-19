@@ -298,6 +298,133 @@ async fn a_player_asks_the_model_looks_a_page_up_and_the_answer_streams() {
     );
 }
 
+/// The parts of the stored assistant message of a transcript, as (type, text, link id).
+fn answer_parts(detail: &Value) -> Vec<(String, String, Option<String>)> {
+    let message = detail["messages"]
+        .as_array()
+        .unwrap()
+        .iter()
+        .find(|m| m["role"] == "assistant")
+        .unwrap();
+    message["parts"]
+        .as_array()
+        .unwrap()
+        .iter()
+        .map(|part| {
+            (
+                part["type"].as_str().unwrap().to_owned(),
+                part["text"].as_str().unwrap().to_owned(),
+                part["link"]["id"].as_str().map(str::to_owned),
+            )
+        })
+        .collect()
+}
+
+#[tokio::test]
+async fn words_before_a_lookup_are_not_the_answer_and_named_pages_link_while_visible() {
+    let w = wiki(says("x")).await;
+    let (goose, vault, b_only, map) = (w.goose, w.vault, w.b_only, w.map);
+    // What the owner saw (ADR-160): a line in another language before the lookup, then an answer
+    // with a made-up web address for the page.
+    let model = Arc::new(ScriptedModel::new(move |_, round| match round {
+        0 => vec![
+            Beat::text("คณะกรรมการทำความค้นหาในวิกิ"),
+            Beat::call("get_page", json!({"pageId": goose})),
+        ],
+        _ => vec![Beat::text(format!(
+            "Ask at [[The Gilded Goose|page:{goose}]] ([more](https://example.com/page/{goose})), not \
+             [[Vault|page:{vault}]] or [B](/p/{b_only}). See [The Coast](map:{map}) and \
+             [the rules](https://rules.example.org/x)."
+        ))],
+    }));
+    w.app().state.chat.use_provider(model.clone());
+    let conversation = w.app().new_conversation(w.a(), None).await;
+    let events = w.app().say(w.a(), None, conversation, "Where is it?").await;
+    // The words before the lookup streamed, then the step, then the answer.
+    assert_eq!(names(&events)[..2], ["delta", "step"], "{:?}", names(&events));
+    let done = &events.last().unwrap().data["message"];
+    let plain = "Ask at The Gilded Goose (more), not Vault or B. See The Coast and the rules \
+                 (https://rules.example.org/x).";
+    assert_eq!(done["text"], plain);
+    assert!(
+        !done.to_string().contains(&goose.to_string()),
+        "the done event links nothing"
+    );
+    // They went back to the model with its call, but they are not stored.
+    assert!(model.requests()[1].messages.iter().any(|m| matches!(
+        m,
+        ModelMessage::Assistant { text, .. } if text.contains("คณะ")
+    )));
+    let rows = messages_of(w.app(), conversation).await;
+    assert!(rows.iter().all(|(_, _, text)| !text.contains("คณะ")), "{rows:?}");
+
+    // Read back: what A can see links, the rest is words with no id and no made-up address.
+    let detail = w.app().transcript(w.a(), None, conversation).await;
+    let goose_id = Some(goose.to_string());
+    let link = |text: &str, id: &Option<String>| ("link".to_owned(), text.to_owned(), id.clone());
+    let words = |text: &str| ("text".to_owned(), text.to_owned(), None);
+    assert_eq!(
+        answer_parts(&detail),
+        vec![
+            words("Ask at "),
+            link("The Gilded Goose", &goose_id),
+            words(" ("),
+            link("more", &goose_id),
+            words("), not Vault or B. See "),
+            link("The Coast", &Some(map.to_string())),
+            words(" and the rules (https://rules.example.org/x)."),
+        ]
+    );
+    let answer = detail["messages"].as_array().unwrap().last().unwrap();
+    assert_eq!(answer["text"], plain);
+    let json = detail.to_string();
+    for hidden in [vault, b_only] {
+        assert!(!json.contains(&hidden.to_string()), "{json}");
+    }
+    assert!(!json.contains("example.com"), "{json}");
+    assert!(!json.contains("คณะ"), "{json}");
+
+    // Hidden later, the page is words again in the old answer.
+    let response =
+        w.cw.world
+            .update_page(goose, json!({"audience": dm_only()}))
+            .await;
+    assert_eq!(response.status(), StatusCode::OK);
+    let detail = w.app().transcript(w.a(), None, conversation).await;
+    assert!(!detail.to_string().contains(&goose.to_string()));
+    assert_eq!(
+        answer_parts(&detail)
+            .iter()
+            .filter(|(kind, ..)| kind == "link")
+            .count(),
+        1,
+        "only the map still links"
+    );
+}
+
+#[tokio::test]
+async fn an_answer_written_before_the_last_lookup_is_kept() {
+    let w = wiki(says("x")).await;
+    let goose = w.goose;
+    w.app()
+        .state
+        .chat
+        .use_provider(Arc::new(ScriptedModel::new(move |_, round| match round {
+            0 => vec![
+                Beat::text("The Goose is a tavern."),
+                Beat::call("get_page", json!({"pageId": goose})),
+            ],
+            _ => vec![],
+        })));
+    let conversation = w.app().new_conversation(w.a(), None).await;
+    let events = w.app().say(w.a(), None, conversation, "What is the Goose?").await;
+    assert_eq!(names(&events).last(), Some(&"done"), "{:?}", names(&events));
+    assert_eq!(
+        events.last().unwrap().data["message"]["text"],
+        "The Goose is a tavern."
+    );
+}
+
 #[tokio::test]
 async fn a_map_lookup_makes_a_map_step() {
     let w = wiki(says("x")).await;

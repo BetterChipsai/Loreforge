@@ -297,3 +297,14 @@ The first live run (0.2.0) showed both install cards saying the manager wasn't r
 - [x] Log line names the likely cause of an unreadable token; the cards say "can't reach" and show the logs command beside the start command
 - [x] Docs: ADR-152/153 amendments, README troubleshooting, the user guide's Self-hosting and Assistant pages, changelog
 - [ ] CI green, then the owner's live install of both modules
+
+## Fix: stray words and dead links in Assistant answers
+ADR-160, from the owner's first live chat (2026-12-19): a Thai line above an English answer, and a made-up `example.com` link shown as raw text.
+- [x] Server: a turn keeps only the last round's words (the words before tool calls go back to the model, not into the answer); the conversation read checks the pages and maps an answer names
+- [x] Domain: `chat::answer` reads `[[Title|page:<id>]]`, `[Title](map:<id>)` and made-up page addresses; `MessageView.parts` links only what the viewer can see now, `text` carries no id; both prompts ask for the link forms and the language of the last message
+- [x] Web: stored answers render their parts as links; live text clears at each step and shows references as words; OpenAPI regenerated
+- [x] Tests: domain unit tests and proptests, `tests/chat.rs`, Vitest, e2e `chat.spec.ts` (the fake model narrates and links)
+- [x] Docs: ADR-160 and ADR-149 notes, changelog, the user guide's Assistant page and screenshot
+- [ ] CI green
+- [ ] Tried with the real model on the owner's server
+

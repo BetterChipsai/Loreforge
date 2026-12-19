@@ -54,6 +54,12 @@ test('a player asks, the model looks a page up, the answer streams and the step 
   await expect(step).toBeVisible({ timeout: 20_000 })
   await expect(playerPage.getByText(`Here is what the wiki says about ${world.visible.title}.`)).toBeVisible()
   await expect(playerPage.getByRole('button', { name: 'Send' })).toBeVisible()
+  // ADR-160: the page the answer names is a link, and the model's words before each lookup are gone.
+  const log = playerPage.getByRole('log', { name: 'Conversation' })
+  const named = log.getByRole('link', { name: world.visible.title, exact: true })
+  await expect(named).toBeVisible()
+  await expect(named).toHaveAttribute('href', new RegExp(world.visible.id))
+  await expect(playerPage.getByText('Let me look in the wiki.')).toHaveCount(0)
   await expectAccessible(playerPage)
   await expectNoHorizontalScroll(playerPage)
   const id = chatId(playerPage)
@@ -93,6 +99,13 @@ test('a player asks, the model looks a page up, the answer streams and the step 
   await playerPage.reload()
   await expect(playerPage.getByText(`Looked up: ${world.visible.title}`)).toBeVisible()
   await expect(playerPage.getByRole('link', { name: `Looked up: ${world.visible.title}` })).toHaveCount(0)
+  // So does the answer's link: the title stays as words.
+  await expect(playerPage.getByText(`Here is what the wiki says about ${world.visible.title}.`)).toBeVisible()
+  await expect(
+    playerPage
+      .getByRole('log', { name: 'Conversation' })
+      .getByRole('link', { name: world.visible.title, exact: true }),
+  ).toHaveCount(0)
 
   // What only the DM can see never reaches the model: the search finds nothing.
   await forgetModelRequests(page.request)
