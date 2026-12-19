@@ -71,8 +71,12 @@ const MAX_DETAIL_CHARS: usize = 500;
 /// Why a call to the module manager failed. Logged, never sent.
 #[derive(Debug, thiserror::Error)]
 pub enum Failure {
-    #[error("the module manager's token can't be read from {path}: {reason} (is the manager running?)")]
-    NoToken { path: String, reason: String },
+    #[error("the module manager's token can't be read from {path}: {reason} ({hint})")]
+    NoToken {
+        path: String,
+        reason: String,
+        hint: &'static str,
+    },
     #[error("could not reach the module manager: {0}")]
     Transport(reqwest::Error),
     #[error("the module manager did not answer in time")]
@@ -89,6 +93,18 @@ pub enum Failure {
     },
     #[error("the module manager's answer isn't understood: {0}")]
     Malformed(String),
+}
+
+/// What to look at when the token file can't be read, for the log.
+fn token_hint(kind: std::io::ErrorKind) -> &'static str {
+    match kind {
+        std::io::ErrorKind::NotFound => "the manager makes it on its first start: is it running?",
+        // The file is mode 0640 for group 10001, which the compose file's loreforge service joins.
+        std::io::ErrorKind::PermissionDenied => {
+            "Loreforge must be in the file's group: group_add 10001 on the loreforge service"
+        }
+        _ => "is the manager running?",
+    }
 }
 
 impl Failure {
@@ -231,7 +247,7 @@ pub fn manager_unavailable() -> ApiError {
     ApiError::new(
         StatusCode::SERVICE_UNAVAILABLE,
         "unavailable",
-        "The module manager isn't running on this server.",
+        "Loreforge can't reach the module manager on this server.",
     )
 }
 
@@ -720,18 +736,22 @@ impl Installer {
     }
 
     async fn token(&self) -> Result<String, Failure> {
-        let no_token = |reason: String| Failure::NoToken {
+        let no_token = |reason: String, hint: &'static str| Failure::NoToken {
             path: self.token_file.display().to_string(),
             reason,
+            hint,
         };
         let text = tokio::fs::read_to_string(&self.token_file)
             .await
-            .map_err(|err| no_token(err.to_string()))?;
+            .map_err(|err| no_token(err.to_string(), token_hint(err.kind())))?;
         let token = text.trim();
         if token.len() == 64 && token.bytes().all(|b| b.is_ascii_hexdigit()) {
             Ok(token.to_owned())
         } else {
-            Err(no_token("it doesn't hold a token".to_owned()))
+            Err(no_token(
+                "it doesn't hold a token".to_owned(),
+                "the manager makes it on its first start",
+            ))
         }
     }
 
@@ -849,6 +869,20 @@ mod tests {
     use serde_json::json;
 
     use super::*;
+
+    /// The log says what to fix: a missing file means no manager yet, an unreadable one the group.
+    #[test]
+    fn a_token_that_cannot_be_read_names_the_likely_cause() {
+        assert!(token_hint(std::io::ErrorKind::NotFound).contains("is it running"));
+        let denied = Failure::NoToken {
+            path: "/run/modman/token".to_owned(),
+            reason: "Permission denied (os error 13)".to_owned(),
+            hint: token_hint(std::io::ErrorKind::PermissionDenied),
+        }
+        .to_string();
+        assert!(denied.contains("group_add 10001"), "{denied}");
+        assert!(!denied.contains("is the manager running"), "{denied}");
+    }
 
     /// Settles for a module without the cloud (what Sourcebooks always is).
     fn settled(row: &str, status: &Status) -> Option<&'static str> {
