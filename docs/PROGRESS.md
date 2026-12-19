@@ -290,3 +290,10 @@ ADR-158: `docker compose up -d` starts the module manager and runs the `-rag` im
 - [x] The wiki's Modules screenshot is retaken and the Assistant page shows the install check
 - [ ] CI green
 - [ ] A live try of the manager on a real Docker host (the module manager smoke test in CI is blocked by GitHub billing)
+
+## Fix: Loreforge couldn't read the module manager's token
+The first live run (0.2.0) showed both install cards saying the manager wasn't running while it was healthy: Loreforge runs as uid 10001, but its image's group is a system group, and the token file is 0640 for group 10001.
+- [x] Compose: the `loreforge` service joins group 10001 (`group_add`); xtask's compose checks require it for both services; `rag-ci`'s smoke test reads the token as Loreforge's own image (reproduced in Docker: denied before, read after)
+- [x] Log line names the likely cause of an unreadable token; the cards say "can't reach" and show the logs command beside the start command
+- [x] Docs: ADR-152/153 amendments, README troubleshooting, the user guide's Self-hosting and Assistant pages, changelog
+- [ ] CI green, then the owner's live install of both modules

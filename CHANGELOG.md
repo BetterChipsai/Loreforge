@@ -21,6 +21,13 @@ line, which the Updates page wraps to its width.
 
 ## [Unreleased]
 
+### Fixed
+- The install buttons under Admin → Modules never appeared: both cards said the module manager
+  wasn't running, even while it ran. Loreforge wasn't in the group of the manager's token file, so
+  it couldn't read it. The compose file now adds it to that group. To get the fix, run `git pull`,
+  then `docker compose up -d`. The cards now say Loreforge can't reach the manager, and also show
+  the command for the logs that say why.
+
 ## [0.2.0] - 2026-12-08
 
 Update: image: 0.1.0 can't install updates from the app. Move to 0.2.0 once: git pull, then docker compose pull and docker compose up -d (the README's Upgrades section). From 0.2.0 on, DMs install updates in Admin → Updates.
