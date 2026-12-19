@@ -6,7 +6,7 @@ The Assistant is a chat that answers questions about your wiki: who someone is, 
 
 ## What it knows
 
-The Assistant looks things up in the wiki as the person asking. A player's Assistant knows only what that player can see, and a hidden page doesn't exist for it. It looks things up again for every answer, so hiding a page takes effect at once. The lines above the answer show what it looked up.
+The Assistant looks things up in the wiki as the person asking. A player's Assistant knows only what that player can see, and a hidden page doesn't exist for it. It looks things up again for every answer, so hiding a page takes effect at once. The lines above the answer show what it looked up, and the pages and maps it names in its answer are links. A page you can't see, or one hidden later, shows as plain words.
 
 It sticks to your campaign and its game, rules and dice included. It turns down homework, code and general questions, and it won't solve your riddles for players.
 
@@ -61,4 +61,5 @@ While you view as a player, the Assistant answers as that player and changes not
 
 - One answer is written at a time by default; others wait in line, and the chat says so. **Stop** ends an answer early.
 - A message can be up to 2,000 characters.
+- It answers in the language you write in. Small models sometimes slip into another one; ask again, or write in the language you want.
 - Small models can get tool calls wrong. Read what it says it did, and check the page history.

@@ -334,64 +334,72 @@ async fn nothing_the_viewer_may_not_see_reaches_the_model_the_stream_or_the_tran
         }
 
         // Step lines in history: a link only to something the actor can open, labelled with its
-        // title, and a label only when there is a link (nothing was narrowed since).
+        // title, and a label only when there is a link (nothing was narrowed since). The answers
+        // (which echo every tool result, page links included) link only what the actor can open
+        // too (ADR-160).
         let mut checked = 0;
+        let mut answer_links = 0;
         for detail in &found.early_details {
             for message in detail["messages"].as_array().unwrap() {
-                let step = &message["step"];
-                if !message["step"].is_object() {
-                    continue;
-                }
-                let link = &step["link"];
-                assert_eq!(
-                    link.is_null(),
-                    step["label"].is_null(),
-                    "{}: {step}",
-                    chatter.label
-                );
-                if let Some(id) = link["id"].as_str() {
-                    let kind = link["kind"].as_str().unwrap();
-                    let path = if kind == "page" { "pages" } else { "maps" };
-                    let response = world
-                        .app
-                        .call(
-                            axum::http::Method::GET,
-                            &format!("/api/v1/{path}/{id}"),
-                            Some(&chatter.actor.cookie),
-                            None,
-                        )
-                        .await;
-                    let response = if let Some(view) = chatter.view_as {
-                        world
+                let parts = message["parts"].as_array().into_iter().flatten();
+                let links: Vec<(&Value, Option<&Value>)> = parts
+                    .filter(|part| part["type"] == "link")
+                    .map(|part| (&part["link"], None))
+                    .chain(
+                        message["step"]
+                            .is_object()
+                            .then(|| (&message["step"]["link"], Some(&message["step"]["label"]))),
+                    )
+                    .collect();
+                for (link, label) in links {
+                    if let Some(label) = label {
+                        assert_eq!(link.is_null(), label.is_null(), "{}: {message}", chatter.label);
+                    } else {
+                        answer_links += 1;
+                    }
+                    if let Some(id) = link["id"].as_str() {
+                        let kind = link["kind"].as_str().unwrap();
+                        let path = if kind == "page" { "pages" } else { "maps" };
+                        let response = world
                             .app
-                            .call_viewing_as(
+                            .call(
                                 axum::http::Method::GET,
                                 &format!("/api/v1/{path}/{id}"),
                                 Some(&chatter.actor.cookie),
-                                &view.to_string(),
                                 None,
                             )
-                            .await
-                    } else {
-                        response
-                    };
-                    assert_eq!(
-                        response.status(),
-                        StatusCode::OK,
-                        "{}: link {id} is not readable",
-                        chatter.label
-                    );
-                    let view = body_json(response).await;
-                    assert_eq!(
-                        view["title"], step["label"],
-                        "{}: label is the title",
-                        chatter.label
-                    );
-                    checked += 1;
+                            .await;
+                        let response = if let Some(view) = chatter.view_as {
+                            world
+                                .app
+                                .call_viewing_as(
+                                    axum::http::Method::GET,
+                                    &format!("/api/v1/{path}/{id}"),
+                                    Some(&chatter.actor.cookie),
+                                    &view.to_string(),
+                                    None,
+                                )
+                                .await
+                        } else {
+                            response
+                        };
+                        assert_eq!(
+                            response.status(),
+                            StatusCode::OK,
+                            "{}: link {id} is not readable",
+                            chatter.label
+                        );
+                        let view = body_json(response).await;
+                        if let Some(label) = label {
+                            assert_eq!(&view["title"], label, "{}: label is the title", chatter.label);
+                        }
+                        checked += 1;
+                    }
                 }
             }
         }
         assert!(checked > 0, "{}: no linked step was checked", chatter.label);
+        assert!(answer_links > 0, "{}: no answer linked a page", chatter.label);
         owned.push((
             chatter.label,
             chatter.actor.id,

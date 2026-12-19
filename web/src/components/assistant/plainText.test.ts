@@ -26,4 +26,26 @@ describe('plainText', () => {
     // A stored answer is shown as it is.
     expect(plainText('See [[Mira|page:0190', false)).toBe('See [[Mira|page:0190')
   })
+
+  it('reads a mention written in a table cell, with an escaped separator', () => {
+    expect(plainText('[[The Old Tower\\|page:1]]')).toBe('The Old Tower')
+  })
+
+  it('shows a made-up web address for a page as the label alone', () => {
+    const id = '01a252a7-1411-76ba-8532-d0477c66f2a7'
+    expect(plainText(`See [The Pale King](https://example.com/page/${id}).`)).toBe('See The Pale King.')
+    expect(plainText(`[The Vale](map:${id}) and [Mira](/p/${id}/mira)`)).toBe('The Vale and Mira')
+  })
+
+  it('shows another web link as its label and address, never as markup', () => {
+    expect(plainText('See [the rules](https://rules.example.org/grapple).')).toBe(
+      'See the rules (https://rules.example.org/grapple).',
+    )
+    expect(plainText('[x](javascript:alert)')).toBe('[x](javascript:alert)')
+  })
+
+  it('leaves out a Markdown link that is still being written', () => {
+    expect(plainText('See [The Pale King](https://example.com/pa', true)).toBe('See ')
+    expect(plainText('Roll [1d20] now', true)).toBe('Roll [1d20] now')
+  })
 })

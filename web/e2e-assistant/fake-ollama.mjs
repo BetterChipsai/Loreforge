@@ -4,7 +4,10 @@
 //   - no tool result yet            -> call `search` with the first word of the question longer than 3 letters
 //   - after a `search` result       -> call `get_page` with the first `page:<uuid>` of that result
 //                                      (none: answer "I found nothing.")
-//   - after a `get_page` result     -> stream "Here is what the wiki says about " + the page's title
+//   - after a `get_page` result     -> stream "Here is what the wiki says about [[<title>|page:<id>]]." (ADR-160:
+//                                      the server makes the mention a link while the viewer can see the page)
+// Every tool call comes after a few words of its own ("Let me look in the wiki."), which the chat
+// must not keep (ADR-160).
 // The DM's chat also offers write tools (ADR-150), driven by keywords:
 //   - `reveal <word>`               -> search, get_page, then `set_audience` (all players) for that page; after the
 //                                      tool result that says the change waits for the DM, "Waiting for your confirmation."
@@ -41,7 +44,11 @@ function done(response) {
   response.end()
 }
 
+/** The words a model writes before a call. */
+const NARRATION = 'Let me look in the wiki.'
+
 function toolCall(response, name, args) {
+  chunk(response, { message: { role: 'assistant', content: NARRATION }, done: false })
   chunk(response, {
     message: { role: 'assistant', content: '', tool_calls: [{ function: { name, arguments: args } }] },
     done: false,
@@ -125,7 +132,9 @@ async function answer(response, body) {
     return toolCall(response, 'get_page', { pageId: id })
   }
   const title = /^#\s+(.+)$/m.exec(lastTool.content)?.[1]?.trim() ?? 'that page'
-  return say(response, `Here is what the wiki says about ${title}.`)
+  const call = [...after].reverse().find((message) => message.tool_calls?.length)
+  const pageId = call?.tool_calls?.[0]?.function?.arguments?.pageId
+  return say(response, `Here is what the wiki says about ${pageId ? `[[${title}|page:${pageId}]]` : title}.`)
 }
 
 createServer((request, response) => {

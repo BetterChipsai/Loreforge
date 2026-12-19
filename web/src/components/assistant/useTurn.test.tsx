@@ -5,6 +5,7 @@ import { beforeEach, describe, expect, it, vi } from 'vitest'
 
 type ChatEvent =
   | { type: 'error'; error: { code: string; message: string } }
+  | { type: 'delta'; text: string }
   | { type: 'confirm'; id: string; confirm: Record<string, unknown> }
   | { type: 'step'; step: Record<string, unknown> }
 
@@ -115,6 +116,37 @@ describe('useTurn', () => {
     })
     await vi.waitFor(() => expect(result.current.live?.steps).toHaveLength(1))
     expect(result.current.live?.steps[0]).toEqual({ tool: 'lookup_rules', card })
+    await act(async () => {
+      finish()
+      await sent
+    })
+  })
+
+  it('drops the words written before a lookup, as the stored answer does', async () => {
+    let finish!: () => void
+    const gate = new Promise<void>((resolve) => {
+      finish = resolve
+    })
+    let looked!: () => void
+    const lookedUp = new Promise<void>((resolve) => {
+      looked = resolve
+    })
+    hoisted.sendMessage.mockImplementation(async function* (): AsyncGenerator<ChatEvent> {
+      yield { type: 'delta', text: 'Searching the wiki…' }
+      await lookedUp
+      yield { type: 'step', step: { tool: 'search' } }
+      yield { type: 'delta', text: 'He is in the drowned hall.' }
+      await gate
+    })
+    const { result } = renderHook(() => useTurn(), { wrapper })
+    let sent!: Promise<boolean>
+    act(() => {
+      sent = result.current.send('c1', 'where is the king?')
+    })
+    await vi.waitFor(() => expect(result.current.live?.text).toBe('Searching the wiki…'))
+    act(() => looked())
+    await vi.waitFor(() => expect(result.current.live?.steps).toHaveLength(1))
+    await vi.waitFor(() => expect(result.current.live?.text).toBe('He is in the drowned hall.'))
     await act(async () => {
       finish()
       await sent
