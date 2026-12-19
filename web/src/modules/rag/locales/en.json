@@ -34,7 +34,7 @@
     "loadFailed": "Whether Sourcebooks is on couldn’t be loaded."
   },
   "install": {
-    "unreachable": "The module manager isn’t running on this server, so Sourcebooks can’t be installed or removed here. Start it on the server with:",
+    "unreachable": "Loreforge can’t reach the module manager on this server, so Sourcebooks can’t be installed or removed here. Start it on the server with:",
     "install": "Install Sourcebooks",
     "intro": "This builds the Sourcebooks service on this server, downloads its search models and a language model, and starts it. The first install takes a while. Sourcebooks switches on once it has finished.",
     "check": {

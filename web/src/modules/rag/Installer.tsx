@@ -6,11 +6,12 @@ import { installerWorking } from '@/api/assistantInstaller'
 import { assistantModuleQuery } from '@/api/assistantModule'
 import { useViewerScope } from '@/api/viewer'
 import { Failure, Progress } from '@/components/admin/InstallProgress'
+import { ManagerUnreachable } from '@/components/admin/ManagerUnreachable'
 import { Alert } from '@/components/ui/alert'
 import { Button } from '@/components/ui/button'
 import { Dialog, DialogClose, DialogContent } from '@/components/ui/dialog'
 import { useBytes } from '@/lib/bytes'
-import { START_MANAGER, useInstallErrorMessage } from '@/lib/installErrors'
+import { useInstallErrorMessage } from '@/lib/installErrors'
 
 import {
   installRagModule,
@@ -51,14 +52,7 @@ export function RagInstallerPanel({ installer }: { installer: RagInstaller }) {
     },
   })
 
-  if (!installer.reachable) {
-    return (
-      <div className="flex flex-col gap-2">
-        <Alert>{t('install.unreachable')}</Alert>
-        <code className="w-fit rounded-sm bg-bg px-2 py-1 text-sm">{START_MANAGER}</code>
-      </div>
-    )
-  }
+  if (!installer.reachable) return <ManagerUnreachable message={t('install.unreachable')} />
   const job = installer.job ?? undefined
   const working = installerWorking(installer)
   const state = installer.state ?? 'notInstalled'

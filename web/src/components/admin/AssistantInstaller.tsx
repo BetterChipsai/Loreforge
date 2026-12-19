@@ -17,9 +17,10 @@ import { Alert } from '@/components/ui/alert'
 import { Button } from '@/components/ui/button'
 import { Dialog, DialogClose, DialogContent } from '@/components/ui/dialog'
 import { useBytes } from '@/lib/bytes'
-import { START_MANAGER, useInstallErrorMessage } from '@/lib/installErrors'
+import { useInstallErrorMessage } from '@/lib/installErrors'
 
 import { Failure, Progress } from './InstallProgress'
+import { ManagerUnreachable } from './ManagerUnreachable'
 
 /**
  * The one command an owner runs by hand to move an existing Sourcebooks install onto the shared model
@@ -66,17 +67,10 @@ export function AssistantInstaller({ source }: { source: AssistantLocal['source'
 
   if (query.error || !installer || !installer.reachable) {
     const unreachable = !query.error || (query.error instanceof ApiRequestError && query.error.status === 503)
-    return (
-      <div className="flex flex-col gap-2">
-        <Alert>
-          {unreachable ? t('admin.modules.assistant.installer.unreachable') : toMessage(query.error)}
-        </Alert>
-        {unreachable ? (
-          <code className="w-fit max-w-full rounded-sm bg-bg px-2 py-1 text-sm break-all">
-            {START_MANAGER}
-          </code>
-        ) : null}
-      </div>
+    return unreachable ? (
+      <ManagerUnreachable message={t('admin.modules.assistant.installer.unreachable')} />
+    ) : (
+      <Alert>{toMessage(query.error)}</Alert>
     )
   }
 

@@ -34,7 +34,7 @@
     "loadFailed": "Ob Sourcebooks eingeschaltet ist, konnte nicht geladen werden."
   },
   "install": {
-    "unreachable": "Der Modulmanager läuft auf diesem Server nicht, daher lassen sich Quellenbücher hier nicht installieren oder entfernen. Starte ihn auf dem Server mit:",
+    "unreachable": "Loreforge erreicht den Modulmanager auf diesem Server nicht, daher lassen sich Quellenbücher hier nicht installieren oder entfernen. Starte ihn auf dem Server mit:",
     "install": "Quellenbücher installieren",
     "intro": "Das baut den Quellenbücher-Dienst auf diesem Server, lädt seine Suchmodelle und ein Sprachmodell herunter und startet ihn. Die erste Installation dauert eine Weile. Danach sind Quellenbücher eingeschaltet.",
     "check": {
