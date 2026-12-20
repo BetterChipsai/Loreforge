@@ -831,6 +831,8 @@
     "assistant_key_invalid": "That isn’t an API key. It has no spaces and is 20 to 256 characters long.",
     "assistant_model_invalid": "That isn’t a model id. Use an exact id such as claude-opus-5-5, without a date.",
     "assistant_insecure_transport": "Sign in over HTTPS to save a key.",
+    "assistant_local_model_invalid": "Pick a model from the list.",
+    "assistant_server_invalid": "That isn’t an address. Enter an IP address or host name, such as 192.168.1.50 or 192.168.1.50:11434.",
     "chat_cloud_daily_limit": "You’ve reached today’s limit for the cloud model. You can ask again after midnight UTC.",
     "invalid_sheet": "Part of the sheet doesn’t fit this kind of page. Check the marked field, or reload the page and try again.",
     "invalid_text": "This text is too long or spans several lines. Shorten it.",

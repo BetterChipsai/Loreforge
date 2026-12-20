@@ -18,7 +18,7 @@ use std::time::Duration;
 use futures_util::future::BoxFuture;
 use futures_util::stream::StreamExt;
 use reqwest::header::CONTENT_TYPE;
-use reqwest::{Response, StatusCode};
+use reqwest::{Client, Response, StatusCode};
 use serde::Deserialize;
 use serde_json::{Map, Value, json};
 use url::Url;
@@ -331,6 +331,77 @@ pub async fn probe(settings: &AssistantSettings) -> Probe {
         version: version_text,
         model_ready,
     }
+}
+
+/// How long deleting one model may take: Ollama removes the files it alone uses.
+const DELETE_TIMEOUT: Duration = Duration::from_secs(60);
+
+fn admin_client(timeout: Duration) -> Option<Client> {
+    crate::net::client_builder()
+        .no_proxy()
+        .redirect(reqwest::redirect::Policy::none())
+        .retry(reqwest::retry::never())
+        .referer(false)
+        .connect_timeout(PROBE_TIMEOUT)
+        .timeout(timeout)
+        .user_agent(format!("loreforge-chat/{}", crate::version::current()))
+        .build()
+        .ok()
+}
+
+/// The models a server lists (`api/tags`), with their tags (`qwen2.5` is `qwen2.5:latest`);
+/// `None` when it doesn't answer with a list.
+pub async fn list_models(base: &Url) -> Option<Vec<String>> {
+    let http = admin_client(PROBE_TIMEOUT)?;
+    let mut response = http.get(base.join("api/tags").ok()?).send().await.ok()?;
+    if !response.status().is_success() {
+        return None;
+    }
+    let mut body = Vec::new();
+    while let Some(chunk) = response.chunk().await.ok()? {
+        body.extend_from_slice(&chunk);
+        if body.len() > MAX_PROBE_BODY {
+            return None;
+        }
+    }
+    let value: Value = serde_json::from_slice(&body).ok()?;
+    let mut names: Vec<String> = value
+        .get("models")?
+        .as_array()?
+        .iter()
+        .filter_map(|model| {
+            ["name", "model"]
+                .iter()
+                .find_map(|key| model.get(*key).and_then(Value::as_str))
+        })
+        .filter(|name| name.len() <= 200)
+        .map(normalized_model)
+        .collect();
+    names.sort_unstable();
+    names.dedup();
+    Some(names)
+}
+
+/// Deletes a model from a server (`DELETE api/delete`, ADR-161). Whether the server said it did.
+pub async fn delete_model(base: &Url, model: &str) -> bool {
+    let Some(http) = admin_client(DELETE_TIMEOUT) else {
+        return false;
+    };
+    let Ok(url) = base.join("api/delete") else {
+        return false;
+    };
+    let body = json!({ "model": model }).to_string();
+    http.delete(url)
+        .header(CONTENT_TYPE, "application/json")
+        .body(body)
+        .send()
+        .await
+        .is_ok_and(|response| response.status().is_success())
+}
+
+/// Whether two model names are the same model (`qwen2.5` and `qwen2.5:latest` are).
+pub fn same_model(a: &str, b: &str) -> bool {
+    normalized_model(a) == normalized_model(b)
 }
 
 /// A model name with its tag: `qwen2.5` is `qwen2.5:latest`.

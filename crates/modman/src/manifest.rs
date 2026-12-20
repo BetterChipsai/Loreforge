@@ -50,9 +50,12 @@ pub struct Module {
     /// "Also delete the models": downloads that can be fetched again.
     pub models: &'static [&'static Volume],
     pub fetch: Option<ModelFetch>,
-    /// The model it pulls into its components' model volumes, compiled in: nothing from a request
-    /// names it.
+    /// The model it pulls into its components' model volumes when a request names none.
     pub language_model: Option<&'static str>,
+    /// Whether an install request may name another model (ADR-161): the Assistant's model is the
+    /// DM's choice from the list compiled into Loreforge, so a Loreforge update can offer a new
+    /// model without a new manager. The name is checked by [`crate::parse::model_name`].
+    pub model_choice: bool,
     /// Components (keys) that an install checks when their container already exists: the image
     /// must not be older than [`MIN_OLLAMA`] and the container must be on `ollama-gateway`.
     pub requires_current: &'static [&'static str],
@@ -95,7 +98,8 @@ pub const OLLAMA_ALIAS: &str = "ollama";
 /// The model Sourcebooks answers with (`modules/dnd-rag/config.yaml`): Inkling 2 Mini, IQ4_NL,
 /// about 19 GB with its vision and draft parts (ADR-159).
 pub const LANGUAGE_MODEL: &str = "inkling-2-mini:26b-a5b";
-/// The model the Assistant chats with (`DEFAULT_ASSISTANT_MODEL` of the server).
+/// The model the Assistant chats with when an install names none (`DEFAULT_ASSISTANT_MODEL` of the
+/// server). Loreforge names the DM's choice in every install since ADR-161.
 pub const ASSISTANT_MODEL: &str = "inkling-2-mini:26b-a5b";
 
 static RAG_PDFS: Volume = Volume {
@@ -139,6 +143,8 @@ pub static MANIFEST: Manifest = Manifest {
                 command: &["python", "-m", "scripts.fetch_models"],
             }),
             language_model: Some(LANGUAGE_MODEL),
+            // Sourcebooks' service asks for this one model (`config.yaml`).
+            model_choice: false,
             // Its model needs a newer Ollama too since ADR-159, so an install over an old model
             // server stops at the check instead of failing the download after the build.
             requires_current: &["ollama"],
@@ -161,6 +167,7 @@ pub static MANIFEST: Manifest = Manifest {
             models: &[],
             fetch: None,
             language_model: Some(ASSISTANT_MODEL),
+            model_choice: true,
             requires_current: &["ollama"],
             disk: Disk { image: 0, models: 0 },
         },

@@ -8,6 +8,7 @@ use std::time::Duration;
 
 use ipnet::IpNet;
 use loreforge_domain::admin::UpdateCheckMode;
+use loreforge_domain::local_models::{self, LocalModel};
 use tracing_subscriber::EnvFilter;
 use url::Url;
 
@@ -142,6 +143,10 @@ pub struct AssistantTuning {
     pub max_tool_calls: usize,
     pub num_ctx: u32,
     pub think: Thinking,
+    /// The host set `ASSISTANT_MODEL`: it wins over the model a DM picks (ADR-161).
+    pub model_set_by_host: bool,
+    /// The host set `ASSISTANT_THINK`: it wins over what the picked model's entry says.
+    pub think_set_by_host: bool,
 }
 
 impl Default for AssistantTuning {
@@ -153,11 +158,31 @@ impl Default for AssistantTuning {
             max_tool_calls: 8,
             num_ctx: DEFAULT_ASSISTANT_NUM_CTX,
             think: Thinking::default(),
+            model_set_by_host: false,
+            think_set_by_host: false,
         }
     }
 }
 
 impl AssistantTuning {
+    /// The settings with the model a DM picked (ADR-161), unless the host named one: its tag, and
+    /// thinking as its entry says unless the host set `ASSISTANT_THINK`.
+    #[must_use]
+    pub fn for_model(&self, model: &LocalModel) -> Self {
+        if self.model_set_by_host {
+            return self.clone();
+        }
+        Self {
+            model: model.tag.to_owned(),
+            think: if self.think_set_by_host {
+                self.think.clone()
+            } else {
+                thinking_of(model.tag)
+            },
+            ..self.clone()
+        }
+    }
+
     /// The settings for a model server at `url`.
     pub fn with_url(&self, url: Url) -> AssistantSettings {
         AssistantSettings {
@@ -448,19 +473,27 @@ fn tuning_from_lookup(var: &impl Fn(&str) -> Option<String>) -> Result<Assistant
         max_tool_calls: max_tool_calls as usize,
         num_ctx: num_ctx as u32,
         think,
+        model_set_by_host: var("ASSISTANT_MODEL").is_some(),
+        think_set_by_host: var("ASSISTANT_THINK").is_some(),
     })
 }
 
-/// `ASSISTANT_THINK`: `false`, `true`, `default` (send nothing) or a level name. Unset, the default
-/// model thinks (`true`) and any other model is left to decide, because Ollama refuses `think:
-/// true` for a model that can't think.
+/// What a model is asked about thinking when the host set nothing: `true` for a model whose entry
+/// in the model list says it thinks (ADR-161; the default model among them, ADR-159), and nothing
+/// for any other, because Ollama refuses `think: true` for a model that can't think.
+fn thinking_of(model: &str) -> Thinking {
+    if local_models::by_tag(model).is_some_and(|entry| entry.thinks) {
+        Thinking::On
+    } else {
+        Thinking::ModelDefault
+    }
+}
+
+/// `ASSISTANT_THINK`: `false`, `true`, `default` (send nothing) or a level name. Unset, see
+/// [`thinking_of`].
 fn parse_thinking(raw: Option<String>, model: &str) -> Result<Thinking, ConfigError> {
     let Some(raw) = raw else {
-        return Ok(if model == DEFAULT_ASSISTANT_MODEL {
-            Thinking::On
-        } else {
-            Thinking::ModelDefault
-        });
+        return Ok(thinking_of(model));
     };
     let value = raw.to_ascii_lowercase();
     match value.as_str() {
@@ -854,6 +887,32 @@ mod tests {
         );
         // Another model may not think at all, and Ollama refuses `think: true` for it.
         assert_eq!(custom.think, Thinking::ModelDefault);
+    }
+
+    /// The DM's pick (ADR-161) sets the model and its thinking, unless the host set them.
+    #[test]
+    fn a_picked_model_applies_unless_the_host_named_one() {
+        let gemma = local_models::find("gemma-4-12b").expect("listed");
+        let tuning = AssistantTuning::default();
+        let picked = tuning.for_model(gemma);
+        assert_eq!(
+            (picked.model.as_str(), &picked.think),
+            ("gemma4:12b-it-q4_K_M", &Thinking::On)
+        );
+        let host = config(&[("ASSISTANT_MODEL", "qwen3:8b"), ("MODMAN_URL", "http://m:8090")])
+            .expect("valid")
+            .assistant_tuning;
+        assert!(host.model_set_by_host && !host.think_set_by_host);
+        assert_eq!(host.for_model(gemma).model, "qwen3:8b");
+        assert_eq!(host.for_model(gemma).think, Thinking::ModelDefault);
+        let think_low = config(&[("ASSISTANT_THINK", "low"), ("MODMAN_URL", "http://m:8090")])
+            .expect("valid")
+            .assistant_tuning;
+        let picked = think_low.for_model(gemma);
+        assert_eq!(picked.model, gemma.tag);
+        assert_eq!(picked.think, Thinking::Level("low".to_owned()));
+        // The default model's tag is the list's default.
+        assert_eq!(local_models::default_model().tag, DEFAULT_ASSISTANT_MODEL);
     }
 
     #[test]

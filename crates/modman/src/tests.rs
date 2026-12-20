@@ -16,7 +16,9 @@ use tower::ServiceExt;
 use crate::api;
 use crate::auth::Token;
 use crate::docker::{Context, Invocation, LineSink, Output, RunError, Runner, Secret};
-use crate::manager::{Error, Gpu, JobState, Manager, ModuleState, Settings, StepState};
+use crate::manager::{
+    Error, Gpu, JobState, MAX_MODEL_BYTES, Manager, ModelRequest, ModuleState, Settings, StepState,
+};
 use crate::manifest::{MANIFEST, Manifest, OLLAMA_IMAGE};
 
 const GIB: u64 = 1024 * 1024 * 1024;
@@ -914,6 +916,62 @@ async fn assistant_install_from_nothing() {
     );
 }
 
+/// The model the DM picked in Loreforge (ADR-161): the install pulls it instead of the default,
+/// as an argument of the script, and its size counts toward the space even with the volume there.
+#[tokio::test]
+async fn assistant_install_pulls_the_model_loreforge_names() {
+    let fake = FakeDocker::installed();
+    let manager = manage(&fake);
+    let gemma = ModelRequest::new("gemma4:12b-it-q4_K_M", Some(8 * GIB)).expect("a library name");
+    manager
+        .install_with("assistant", None, Some(gemma))
+        .expect("started");
+    let job = finished(&manager).await;
+    assert_eq!(job.state, JobState::Succeeded, "{job:?}");
+    let pull = fake.call("pull_model").argv;
+    assert_eq!(pull.last().map(String::as_str), Some("gemma4:12b-it-q4_K_M"));
+    assert!(!pull[pull.len() - 2].contains("gemma"));
+    // The volume is there, but the new model isn't: its size is counted.
+    let preflight = manager
+        .preflight_for("assistant", Some(8 * GIB))
+        .await
+        .expect("preflight");
+    assert_eq!(preflight.needed_bytes, 10 * GIB);
+    // Without a size the old rule holds: a volume that is there needs nothing more.
+    assert_eq!(
+        manager
+            .preflight("assistant")
+            .await
+            .expect("preflight")
+            .needed_bytes,
+        2 * GIB
+    );
+}
+
+#[tokio::test]
+async fn a_model_is_refused_where_the_module_has_its_own() {
+    let fake = FakeDocker::default();
+    let manager = manage(&fake);
+    let named = || ModelRequest::new("gemma4:12b-it-q4_K_M", None).expect("a library name");
+    assert!(matches!(
+        manager.install_with("sourcebooks", Some(&module_token()), Some(named())),
+        Err(Error::ModelNotAllowed)
+    ));
+    assert!(matches!(
+        manager.preflight_for("sourcebooks", Some(GIB)).await,
+        Err(Error::ModelNotAllowed)
+    ));
+    assert!(matches!(
+        ModelRequest::new("hf.co/someone/model:q4", None),
+        Err(Error::InvalidModel)
+    ));
+    assert!(matches!(
+        ModelRequest::new("gemma4:12b", Some(MAX_MODEL_BYTES + 1)),
+        Err(Error::InvalidModel)
+    ));
+    assert!(fake.changes().is_empty());
+}
+
 #[tokio::test]
 async fn assistant_install_leaves_a_running_ollama_alone() {
     let fake = FakeDocker::installed();
@@ -1236,6 +1294,40 @@ async fn the_api_starts_jobs() {
     }
     let (status, _) = send(&app, "POST", install, Some(&secret), &" ".repeat(5000)).await;
     assert_eq!(status, StatusCode::PAYLOAD_TOO_LARGE);
+    // A model only for the Assistant, and only a library name (ADR-161).
+    let assistant = "/v1/modules/assistant/install";
+    for (path, body, code) in [
+        (
+            install,
+            r#"{"token":"x","model":"gemma4:12b"}"#,
+            "model_not_allowed",
+        ),
+        (assistant, r#"{"model":"hf.co/a/b:q4"}"#, "invalid_model"),
+        (
+            assistant,
+            r#"{"model":"gemma4:12b","modelBytes":2199023255553}"#,
+            "invalid_model",
+        ),
+        (assistant, r#"{"modelBytes":5}"#, "bad_request"),
+        (assistant, r#"{"model":7}"#, "bad_request"),
+    ] {
+        let (status, reply) = send(&app, "POST", path, Some(&secret), body).await;
+        assert_eq!(status, StatusCode::BAD_REQUEST, "{body}");
+        assert_eq!(reply["error"]["code"], code, "{body}");
+    }
+    for (query, status) in [
+        ("?modelBytes=1024", StatusCode::OK),
+        ("?modelBytes=lots", StatusCode::BAD_REQUEST),
+        ("?other=1", StatusCode::BAD_REQUEST),
+    ] {
+        let path = format!("/v1/modules/assistant/preflight{query}");
+        assert_eq!(
+            send(&app, "GET", &path, Some(&secret), "").await.0,
+            status,
+            "{query}"
+        );
+    }
+    assert!(fake.changes().is_empty());
     let (status, _) = send(&app, "POST", "/v1/modules/nope/install", Some(&secret), "").await;
     assert_eq!(status, StatusCode::NOT_FOUND);
 

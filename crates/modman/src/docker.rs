@@ -187,12 +187,12 @@ pub enum Op {
     FetchModels {
         module: &'static Module,
     },
-    /// The model of a module ([`Module::language_model`]), pulled into the component's model
-    /// volume by a temporary model server on the default network. The pull is skipped when the
-    /// model is there.
+    /// The model of a module ([`Module::language_model`], or the one its install named, checked
+    /// by [`crate::parse::model_name`]), pulled into the component's model volume by a temporary
+    /// model server on the default network. The pull is skipped when the model is there.
     PullModel {
         component: &'static Component,
-        model: &'static str,
+        model: String,
     },
     Up {
         module: &'static Module,
@@ -385,14 +385,8 @@ impl Op {
                 args.extend(strs(&["--label", &format!("loreforge.module={}", component.key)]));
                 args.push("--mount".into());
                 args.push(mount(project, ctx, volume, target));
-                args.extend(strs(&[
-                    "--entrypoint",
-                    "/bin/sh",
-                    component.image,
-                    "-c",
-                    script,
-                    model,
-                ]));
+                args.extend(strs(&["--entrypoint", "/bin/sh", component.image, "-c", script]));
+                args.push(model.clone());
                 args
             }
             Self::Up {
@@ -782,7 +776,7 @@ mod tests {
         );
         let pull = Op::PullModel {
             component: ollama,
-            model: LANGUAGE_MODEL,
+            model: LANGUAGE_MODEL.to_owned(),
         }
         .argv(&project(), &ctx);
         assert_eq!(
@@ -980,7 +974,7 @@ mod tests {
         let ollama = MANIFEST.component("ollama").expect("in the manifest");
         let argv = Op::PullModel {
             component: ollama,
-            model: ASSISTANT_MODEL,
+            model: ASSISTANT_MODEL.to_owned(),
         }
         .argv(&project(), &ctx(&[]));
         assert_eq!(argv.last().map(String::as_str), Some(ASSISTANT_MODEL));
@@ -995,7 +989,7 @@ mod tests {
         let ollama = MANIFEST.component("ollama").expect("in the manifest");
         let argv = Op::PullModel {
             component: ollama,
-            model: ASSISTANT_MODEL,
+            model: ASSISTANT_MODEL.to_owned(),
         }
         .argv(&project(), &ctx(&[]));
         let script = &argv[argv.len() - 2];

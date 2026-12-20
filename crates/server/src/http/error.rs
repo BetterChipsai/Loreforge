@@ -153,6 +153,9 @@ pub const ERROR_CODES: &[&str] = &[
     "assistant_key_invalid",
     "assistant_model_invalid",
     "assistant_insecure_transport",
+    // The Assistant's local model (ADR-161).
+    "assistant_local_model_invalid",
+    "assistant_server_invalid",
     "chat_cloud_daily_limit",
     // DM suggestions (ADR-156).
     "suggestions_unavailable",
@@ -304,6 +307,24 @@ impl ApiError {
             "assistant_insecure_transport",
             "Sign in over HTTPS to save a key.",
             "key",
+        )
+    }
+
+    /// A model key that isn't in the list, or one that is retired (ADR-161).
+    pub fn assistant_local_model_invalid() -> Self {
+        Self::invalid_field(
+            "assistant_local_model_invalid",
+            "Pick a model from the list.",
+            "model",
+        )
+    }
+
+    /// An address for a model server on another computer that isn't one (ADR-161).
+    pub fn assistant_server_invalid() -> Self {
+        Self::invalid_field(
+            "assistant_server_invalid",
+            "That is not an address. Enter an IP address or host name, such as 192.168.1.50 or 192.168.1.50:11434.",
+            "remoteUrl",
         )
     }
 

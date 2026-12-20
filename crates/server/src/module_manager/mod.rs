@@ -125,6 +125,17 @@ impl Failure {
                 tracing::error!("the module manager doesn't know this module: is it older than Loreforge?");
                 manager_too_old()
             }
+            // A manager from before ADR-161 refuses the field that names the model.
+            Self::Refused { code, message, .. }
+                if code == "bad_request" && message.contains("unknown field") =>
+            {
+                tracing::error!(%message, "the module manager can't download a chosen model: is it older than Loreforge?");
+                manager_too_old()
+            }
+            Self::Refused { code, message, .. } if code == "invalid_model" => {
+                tracing::error!(%message, "the module manager refused the model's name");
+                ApiError::assistant_local_model_invalid()
+            }
             other => {
                 tracing::error!(error = %other, "the module manager is unavailable");
                 manager_unavailable()
@@ -380,10 +391,25 @@ struct ErrorDetail {
 }
 
 #[derive(Serialize)]
+#[serde(rename_all = "camelCase")]
 struct InstallRequest<'a> {
     /// The Assistant's install has none.
     #[serde(skip_serializing_if = "Option::is_none")]
     token: Option<&'a str>,
+    /// The language model to download instead of the module's own (the Assistant's, ADR-161).
+    #[serde(skip_serializing_if = "Option::is_none")]
+    model: Option<&'a str>,
+    /// Its size, when it isn't on the model server yet.
+    #[serde(skip_serializing_if = "Option::is_none")]
+    model_bytes: Option<u64>,
+}
+
+/// The model an install of the Assistant downloads (ADR-161): the DM's pick or the host's
+/// `ASSISTANT_MODEL`, and its size when Loreforge knows it is missing.
+#[derive(Debug, Clone, Copy)]
+pub struct ModelDownload<'a> {
+    pub name: &'a str,
+    pub bytes: Option<u64>,
 }
 
 #[derive(Serialize)]
@@ -543,6 +569,13 @@ impl Stored {
 }
 
 impl Status {
+    /// Whether `module` also uses the language model server (ADR-161: its models stay).
+    pub fn shares_model_server_with(&self, module: &str) -> bool {
+        self.components
+            .iter()
+            .any(|component| component.key == "ollama" && component.used_by.iter().any(|m| m == module))
+    }
+
     pub fn into_view(self) -> Result<ModuleInstallerView, Failure> {
         Ok(ModuleInstallerView {
             reachable: true,
@@ -814,13 +847,42 @@ impl Installer {
 
     /// What an install needs and would take over.
     pub async fn preflight(&self, managed: Managed) -> Result<Preflight, Failure> {
-        let request = self.request(Method::GET, managed, &["preflight"]).await?;
+        self.preflight_for(managed, None).await
+    }
+
+    /// What an install needs when the model it downloads takes `model_bytes` (ADR-161).
+    pub async fn preflight_for(
+        &self,
+        managed: Managed,
+        model_bytes: Option<u64>,
+    ) -> Result<Preflight, Failure> {
+        let mut url = self.url(managed, &["preflight"]);
+        if let Some(bytes) = model_bytes {
+            url.query_pairs_mut()
+                .append_pair("modelBytes", &bytes.to_string());
+        }
+        let token = self.token().await?;
+        let request = self.http.request(Method::GET, url).bearer_auth(token);
         self.call(request, PREFLIGHT_TIMEOUT).await
     }
 
     /// Starts an install. Sourcebooks gets the service's token; the Assistant has none.
     pub async fn install(&self, managed: Managed, token: Option<&str>) -> Result<Job, Failure> {
-        let body = InstallRequest { token };
+        self.install_with(managed, token, None).await
+    }
+
+    /// Starts an install that downloads `model` (the Assistant's, ADR-161).
+    pub async fn install_with(
+        &self,
+        managed: Managed,
+        token: Option<&str>,
+        model: Option<ModelDownload<'_>>,
+    ) -> Result<Job, Failure> {
+        let body = InstallRequest {
+            token,
+            model: model.map(|model| model.name),
+            model_bytes: model.and_then(|model| model.bytes),
+        };
         let request = self.request(Method::POST, managed, &["install"]).await?;
         self.call(with_json(request, &body)?, START_TIMEOUT).await
     }

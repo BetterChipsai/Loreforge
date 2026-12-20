@@ -5,7 +5,7 @@ use std::sync::Arc;
 use std::sync::atomic::{AtomicBool, Ordering};
 use std::time::Duration;
 
-use super::{Installer, Managed, Status, UNINSTALLING, removal_worked, settled_for, waiting};
+use super::{INSTALLING, Installer, Managed, Status, UNINSTALLING, removal_worked, settled_for, waiting};
 use crate::app::AppState;
 use crate::repo::modules;
 
@@ -20,6 +20,7 @@ pub async fn settle(state: &AppState, managed: Managed, status: &Status) -> Resu
     let row = modules::find_state(&state.db.reader, managed.row()).await?;
     let mut waits = waiting(row.as_deref());
     let mut removed = false;
+    let mut installed_now = false;
     if let Some(row) = row.as_deref()
         && waits
     {
@@ -35,6 +36,7 @@ pub async fn settle(state: &AppState, managed: Managed, status: &Status) -> Resu
                 tx.commit().await?;
                 tracing::info!(module = managed.key(), from = %row, to = next, "the module manager's job ended");
                 removed = row == UNINSTALLING && removal_worked(status);
+                installed_now = row == INSTALLING && next == "installed";
             }
             waits = false;
         }
@@ -52,6 +54,10 @@ pub async fn settle(state: &AppState, managed: Managed, status: &Status) -> Resu
         // and still be waiting for its turn, and an answer must not outrun the chat's choice.
         // It is one read; the refresh gate orders the callers.
         crate::chat::module::refresh(state).await;
+        // A download that ended may have replaced a model: the old one goes (ADR-161).
+        if installed_now {
+            crate::chat::cleanup::start(state);
+        }
     }
     Ok(waits)
 }
