@@ -301,3 +301,21 @@ ADR-158: `docker compose up -d` starts the module manager and runs the `-rag` im
 - [x] The wiki's Modules screenshot is retaken and the Assistant page shows the install check
 - [ ] CI green
 - [ ] A live try of the manager on a real Docker host (the module manager smoke test in CI is blocked by GitHub billing)
+
+## Fix: Loreforge couldn't read the module manager's token
+The first live run (0.2.0) showed both install cards saying the manager wasn't running while it was healthy: Loreforge runs as uid 10001, but its image's group is a system group, and the token file is 0640 for group 10001.
+- [x] Compose: the `loreforge` service joins group 10001 (`group_add`); xtask's compose checks require it for both services; `rag-ci`'s smoke test reads the token as Loreforge's own image (reproduced in Docker: denied before, read after)
+- [x] Log line names the likely cause of an unreadable token; the cards say "can't reach" and show the logs command beside the start command
+- [x] Docs: ADR-152/153 amendments, README troubleshooting, the user guide's Self-hosting and Assistant pages, changelog
+- [ ] CI green, then the owner's live install of both modules
+
+## Fix: stray words and dead links in Assistant answers
+ADR-160, from the owner's first live chat (2026-12-19): a Thai line above an English answer, and a made-up `example.com` link shown as raw text.
+- [x] Server: a turn keeps only the last round's words (the words before tool calls go back to the model, not into the answer); the conversation read checks the pages and maps an answer names
+- [x] Domain: `chat::answer` reads `[[Title|page:<id>]]`, `[Title](map:<id>)` and made-up page addresses; `MessageView.parts` links only what the viewer can see now, `text` carries no id; both prompts ask for the link forms and the language of the last message
+- [x] Web: stored answers render their parts as links; live text clears at each step and shows references as words; OpenAPI regenerated
+- [x] Tests: domain unit tests and proptests, `tests/chat.rs`, Vitest, e2e `chat.spec.ts` (the fake model narrates and links)
+- [x] Docs: ADR-160 and ADR-149 notes, changelog, the user guide's Assistant page and screenshot
+- [ ] CI green
+- [ ] Tried with the real model on the owner's server
+

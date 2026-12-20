@@ -8,6 +8,7 @@ import type { ChatMessage } from '@/api/assistant'
 import { ConfirmCard } from './ConfirmCard'
 import { plainText } from './plainText'
 import { StepLine } from './StepLine'
+import { TargetLink } from './TargetLink'
 import type { LiveTurn } from './useTurn'
 
 /** What shows in the thread: the stored messages, then the turn being streamed. */
@@ -194,7 +195,7 @@ function Line({
   if (message.role === 'user') return <Question text={message.text} />
   return (
     <>
-      {message.text ? <Answer text={message.text} /> : null}
+      {message.text ? <Answer text={message.text} parts={message.parts} /> : null}
       {message.status === 'interrupted' ? <p className="text-sm text-muted">{t('interrupted')}</p> : null}
     </>
   )
@@ -210,13 +211,36 @@ function Question({ text }: { text: string }) {
   )
 }
 
-/** The model's words, as plain text. */
-function Answer({ text, streaming = false }: { text: string; streaming?: boolean }) {
+/**
+ * The model's words. A stored answer comes in parts from the server, which links a page or map only
+ * while the viewer can see it (ADR-160); a live one is plain text until it is stored.
+ */
+function Answer({
+  text,
+  parts,
+  streaming = false,
+}: {
+  text: string
+  parts?: ChatMessage['parts']
+  streaming?: boolean
+}) {
   const { t } = useTranslation('assistant')
   return (
     <div className="flex max-w-[85%] flex-col gap-1">
       <p className="text-xs font-medium text-muted">{t('assistant')}</p>
-      <p className="break-words whitespace-pre-wrap">{plainText(text, streaming)}</p>
+      <p className="break-words whitespace-pre-wrap">
+        {parts
+          ? parts.map((part, index) =>
+              part.type === 'link' ? (
+                <TargetLink key={index} link={part.link}>
+                  {part.text}
+                </TargetLink>
+              ) : (
+                <Fragment key={index}>{part.text}</Fragment>
+              ),
+            )
+          : plainText(text, streaming)}
+      </p>
     </div>
   )
 }

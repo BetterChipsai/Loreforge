@@ -41,6 +41,18 @@ line, which the Updates page wraps to its width.
 - When the Assistant's model isn't downloaded on a model server the app installed, its card
   says so and offers **Install again**, which downloads it and keeps everything else.
 
+### Fixed
+- The Assistant no longer shows the words its model writes before it looks something up. A local
+  model sometimes wrote that line in another language, such as Thai above an English answer. Only
+  the answer after the last lookup is kept (ADR-160).
+- Pages and maps named in an Assistant answer are now links you can open, and only while you can
+  see them. Before, the model could write a made-up web address that showed as raw text.
+- The install buttons under Admin → Modules never appeared: both cards said the module manager
+  wasn't running, even while it ran. Loreforge wasn't in the group of the manager's token file, so
+  it couldn't read it. The compose file now adds it to that group. To get the fix, run `git pull`,
+  then `docker compose up -d`. The cards now say Loreforge can't reach the manager, and also show
+  the command for the logs that say why.
+
 ## [0.2.0] - 2026-12-08
 
 Update: image: 0.1.0 can't install updates from the app. Move to 0.2.0 once: git pull, then docker compose pull and docker compose up -d (the README's Upgrades section). From 0.2.0 on, DMs install updates in Admin → Updates.

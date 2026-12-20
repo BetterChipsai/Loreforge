@@ -17,9 +17,10 @@ import { Alert } from '@/components/ui/alert'
 import { Button } from '@/components/ui/button'
 import { Dialog, DialogClose, DialogContent } from '@/components/ui/dialog'
 import { useBytes } from '@/lib/bytes'
-import { needsUpgrade, START_MANAGER, useInstallErrorMessage } from '@/lib/installErrors'
+import { needsUpgrade, useInstallErrorMessage } from '@/lib/installErrors'
 
 import { Failure, Progress } from './InstallProgress'
+import { ManagerUnreachable } from './ManagerUnreachable'
 import { UpgradeCommand } from './UpgradeCommand'
 
 /**
@@ -66,17 +67,10 @@ export function AssistantInstaller({
 
   if (query.error || !installer || !installer.reachable) {
     const unreachable = !query.error || (query.error instanceof ApiRequestError && query.error.status === 503)
-    return (
-      <div className="flex flex-col gap-2">
-        <Alert>
-          {unreachable ? t('admin.modules.assistant.installer.unreachable') : toMessage(query.error)}
-        </Alert>
-        {unreachable ? (
-          <code className="w-fit max-w-full rounded-sm bg-bg px-2 py-1 text-sm break-all">
-            {START_MANAGER}
-          </code>
-        ) : null}
-      </div>
+    return unreachable ? (
+      <ManagerUnreachable message={t('admin.modules.assistant.installer.unreachable')} />
+    ) : (
+      <Alert>{toMessage(query.error)}</Alert>
     )
   }
 

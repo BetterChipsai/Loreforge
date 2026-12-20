@@ -1420,6 +1420,12 @@ fn compose_checks() -> Result {
             {
                 return fail("it isn't on the internal network modman".to_owned());
             }
+            // The token file is mode 0640 for group 10001, which isn't the image's own group.
+            if !joins_token_group(service) {
+                return fail(format!(
+                    "it doesn't join group {TOKEN_GROUP}, so it can't read the module manager's token"
+                ));
+            }
             // The way to the shared model server (ADR-155): an internal network, empty until the
             // rag or assistant profile runs.
             if service["networks"].get("ollama-gateway").is_none()
@@ -1689,6 +1695,9 @@ fn module_manager_checks(
     {
         return fail("must set no-new-privileges");
     }
+    if !joins_token_group(service) {
+        return fail("doesn't join the token's group, so it can't give the token file to it");
+    }
     let mut socket = false;
     for volume in service["volumes"].as_array().into_iter().flatten() {
         match volume["type"].as_str() {
@@ -1707,12 +1716,28 @@ fn module_manager_checks(
     Ok(())
 }
 
+/// The group the module manager gives its token file to (mode 0640), and that Loreforge joins to
+/// read it: Loreforge's image user is uid 10001, but its own group is a system group.
+const TOKEN_GROUP: &str = "10001";
+
+/// Whether a compose service joins [`TOKEN_GROUP`].
+fn joins_token_group(service: &serde_json::Value) -> bool {
+    service["group_add"]
+        .as_array()
+        .is_some_and(|groups| groups.iter().any(|group| group == TOKEN_GROUP))
+}
+
 /// The module manager's image, started from the compose file in a throwaway project: it finds its
 /// project from its own labels, makes its token for Loreforge's group, and reads Docker's state
 /// with a read-only root and no capabilities. Installing a module is left to the live check: the
 /// service image alone is several GB.
 fn module_manager_smoke() -> Result {
     const PROJECT: &str = "loreforge-modman-ci";
+    /// Built by the step before (`docker build with Sourcebooks`).
+    const LOREFORGE_IMAGE: &str = "loreforge:rag-ci";
+    /// The tag the compose file's `loreforge` image takes for this check, with the `-rag` it adds.
+    const SMOKE_TAG: &str = "modman-ci";
+    let smoke_image = format!("ghcr.io/betterchipsai/loreforge:{SMOKE_TAG}-rag");
     let env_file = target_dir().join("compose-checks.env");
     fs::create_dir_all(target_dir())
         .and_then(|()| fs::write(&env_file, ""))
@@ -1748,11 +1773,33 @@ fn module_manager_smoke() -> Result {
             "module-manager",
         ]))?;
         let token = exec(&["stat", "-c", "%a %g", "/run/modman/token"])?;
-        if token.trim() != "640 10001" {
+        if token.trim() != format!("640 {TOKEN_GROUP}") {
             return Err(format!(
-                "the token file is {}, not mode 640 for group 10001",
+                "the token file is {}, not mode 640 for group {TOKEN_GROUP}",
                 token.trim()
             ));
+        }
+        // Loreforge's own image, as compose runs it, must be able to read the file. The step
+        // before built the image; compose names it by LOREFORGE_TAG.
+        run(cmd("docker", &root()).args(["tag", LOREFORGE_IMAGE, &smoke_image]))?;
+        let read = output(
+            compose()
+                .env("LOREFORGE_TAG", SMOKE_TAG)
+                .env_remove("LOREFORGE_FEATURES")
+                .args([
+                    "run",
+                    "--rm",
+                    "--no-deps",
+                    "-T",
+                    "--entrypoint",
+                    "cat",
+                    "loreforge",
+                ])
+                .arg("/run/modman/token"),
+        )
+        .map_err(|err| format!("Loreforge can't read the module manager's token: {err}"))?;
+        if read.trim().len() != 64 || !read.trim().bytes().all(|b| b.is_ascii_hexdigit()) {
+            return Err("Loreforge read something other than a token from /run/modman/token".to_owned());
         }
         let status: serde_json::Value = serde_json::from_str(&exec(&["loreforge-modman", "status"])?)
             .map_err(|err| format!("status printed no JSON: {err}"))?;
@@ -1782,6 +1829,12 @@ fn module_manager_smoke() -> Result {
         let _ = run(compose().args(["logs", "module-manager"]));
     }
     let down = run(compose().args(["down", "--volumes"]));
+    // Removes only the extra tag: the image stays as loreforge:rag-ci.
+    let _ = cmd("docker", &root())
+        .args(["image", "rm", &smoke_image])
+        .stdout(Stdio::null())
+        .stderr(Stdio::null())
+        .status();
     result.and(down)
 }
 

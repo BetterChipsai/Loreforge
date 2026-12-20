@@ -648,7 +648,7 @@
         },
         "installer": {
           "handSet": "The host set OLLAMA_URL, so the Assistant uses that server and the module manager does not install one.",
-          "unreachable": "The module manager isn’t running on this server, or it is older than this version, so the Assistant’s model server can’t be installed or removed here. Start or rebuild the manager on the server with:",
+          "unreachable": "Loreforge can’t reach the module manager on this server, or the manager is older than this version, so the Assistant’s model server can’t be installed or removed here. Start or rebuild the manager on the server with:",
           "install": "Install the model server",
           "sharedWith": "The model server is shared with {{modules}}. It stays installed while they use it.",
           "adopted": "A model server that runs on this server already is used as it is, with the models it has.",
@@ -682,7 +682,8 @@
           "installed": "Installed.",
           "failed": "Installed, but not running properly. Install it again to repair it, or uninstall it."
         },
-        "managerUnavailable": "The module manager isn’t running on this server. Start it, then try again.",
+        "managerUnavailable": "Loreforge can’t reach the module manager on this server. Start it, then try again.",
+        "stillUnreachable": "If this message stays after that, the logs say why:",
         "busy": "A module is being installed or removed. Wait until that has finished.",
         "installAgain": "Install again",
         "uninstall": "Uninstall",

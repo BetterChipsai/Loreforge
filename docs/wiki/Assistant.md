@@ -6,7 +6,7 @@ The Assistant is a chat that answers questions about your wiki: who someone is, 
 
 ## What it knows
 
-The Assistant looks things up in the wiki as the person asking. A player's Assistant knows only what that player can see, and a hidden page doesn't exist for it. It looks things up again for every answer, so hiding a page takes effect at once. The lines above the answer show what it looked up.
+The Assistant looks things up in the wiki as the person asking. A player's Assistant knows only what that player can see, and a hidden page doesn't exist for it. It looks things up again for every answer, so hiding a page takes effect at once. The lines above the answer show what it looked up, and the pages and maps it names in its answer are links. A page you can't see, or one hidden later, shows as plain words.
 
 It sticks to your campaign and its game, rules and dice included. It turns down homework, code and general questions, and it won't solve your riddles for players.
 
@@ -27,7 +27,7 @@ The Assistant needs a language model. There are two kinds, and a DM picks them u
 
 This is for DMs. Open **Game master → Modules** and find the **Assistant** card.
 
-1. **A model on your server, installed for you.** If the card shows **Install the model server**, click it. If it says the module manager isn't running, the host has to run `docker compose up -d --build` once (or has turned the manager off with `MODULE_MANAGER_SCALE=0`). Loreforge checks the disk space and the GPU first, uses the model server Sourcebooks already runs if there is one (with the models it has), downloads the Assistant's model only if it is missing, and shows each step. When it is done the Assistant is on. **Uninstall** keeps the model server while Sourcebooks still uses it. The job leaves the Assistant as it was when you started it, except that a working install switches it on. If the Assistant was on, powered by the cloud model, it keeps answering on the cloud during the job and after it, whatever the result; the card still shows what went wrong. If it was off, nothing goes to the cloud during the job, and it stays off after a failed install or an uninstall. If the server restarts during a job, the Assistant stays off until the job ends. If the card shows a command instead, your server's model server is too old for the Assistant, and the host runs that command once ([Self-hosting](Self-hosting.md#optional-parts) says how).
+1. **A model on your server, installed for you.** If the card shows **Install the model server**, click it. If it says Loreforge can't reach the module manager, the host has to run `docker compose up -d --build` once (or has turned the manager off with `MODULE_MANAGER_SCALE=0`). If the message stays after that, the card's second command shows the logs that say why. Loreforge checks the disk space and the GPU first, uses the model server Sourcebooks already runs if there is one (with the models it has), downloads the Assistant's model only if it is missing, and shows each step. When it is done the Assistant is on. **Uninstall** keeps the model server while Sourcebooks still uses it. The job leaves the Assistant as it was when you started it, except that a working install switches it on. If the Assistant was on, powered by the cloud model, it keeps answering on the cloud during the job and after it, whatever the result; the card still shows what went wrong. If it was off, nothing goes to the cloud during the job, and it stays off after a failed install or an uninstall. If the server restarts during a job, the Assistant stays off until the job ends. If the card shows a command instead, your server's model server is too old for the Assistant, and the host runs that command once ([Self-hosting](Self-hosting.md#optional-parts) says how).
 
    ![The check before installing the model server](images/assistant-install.png)
 
@@ -61,5 +61,6 @@ While you view as a player, the Assistant answers as that player and changes not
 
 - One answer is written at a time by default; others wait in line, and the chat says so. **Stop** ends an answer early.
 - A message can be up to 2,000 characters.
+- It answers in the language you write in. Small models sometimes slip into another one; ask again, or write in the language you want.
 - Models can get tool calls wrong. Read what it says it did, and check the page history.
 - The model on your server is Inkling 2 Mini unless the host chose another one. It thinks before it answers, so the first words can take a while to appear. It writes English best; answers in German are weaker. Without a GPU an answer can take a few minutes.

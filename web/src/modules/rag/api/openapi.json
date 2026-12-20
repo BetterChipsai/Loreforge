@@ -13745,6 +13745,53 @@
           "minimal"
         ]
       },
+      "AnswerPart": {
+        "oneOf": [
+          {
+            "type": "object",
+            "description": "Plain words.",
+            "required": [
+              "text",
+              "type"
+            ],
+            "properties": {
+              "text": {
+                "type": "string"
+              },
+              "type": {
+                "type": "string",
+                "enum": [
+                  "text"
+                ]
+              }
+            }
+          },
+          {
+            "type": "object",
+            "description": "A page or map the viewer can open now, named as the model wrote it.",
+            "required": [
+              "text",
+              "link",
+              "type"
+            ],
+            "properties": {
+              "text": {
+                "type": "string"
+              },
+              "link": {
+                "$ref": "#/components/schemas/StepLink"
+              },
+              "type": {
+                "type": "string",
+                "enum": [
+                  "link"
+                ]
+              }
+            }
+          }
+        ],
+        "description": "One piece of an assistant answer, as the viewer gets it."
+      },
       "AreaDmView": {
         "type": "object",
         "description": "What only DMs see about an area: the same as for a pin.",
@@ -17431,7 +17478,18 @@
             "$ref": "#/components/schemas/MessageRole"
           },
           "text": {
-            "type": "string"
+            "type": "string",
+            "description": "For the role `assistant`, every page or map it names as its label only (ADR-160)."
+          },
+          "parts": {
+            "type": [
+              "array",
+              "null"
+            ],
+            "items": {
+              "$ref": "#/components/schemas/AnswerPart"
+            },
+            "description": "The answer in pieces, present exactly for the role `assistant`: a page or map the viewer can\nsee now is a link, anything else plain words (ADR-160)."
           },
           "status": {
             "$ref": "#/components/schemas/MessageStatus"

@@ -116,5 +116,6 @@ Everything is an environment variable in `.env`; **Game master → Settings** sh
 - **The setup link is gone from the log:** `docker compose restart loreforge` prints a new one, as long as no account exists.
 - **A big map upload fails:** raise `MAX_MAP_UPLOAD_MB` and your proxy's body limit, and make sure the server has about 1 GB of free memory.
 - **The wiki doesn't come back after an update:** read `docker compose logs --tail 100 loreforge`. Lines starting with `Loreforge updates:` say what happened.
+- **The Modules page says Loreforge can't reach the module manager, though you started it:** read `docker compose logs --tail 40 module-manager loreforge`. If Loreforge's lines say the manager's token can't be read ("Permission denied"), your compose file is from 0.2.0 or earlier: run `git pull`, then `docker compose up -d`.
 
 More in [Troubleshooting](https://github.com/BetterChipsai/Loreforge#troubleshooting).

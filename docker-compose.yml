@@ -84,6 +84,10 @@ services:
       - loreforge-data:/data
       # The module manager's token, which it makes on its first start (empty until then).
       - modman-auth:/run/modman:ro
+    # The token file belongs to group 10001 (mode 0640). Loreforge runs as uid 10001, but its
+    # image's own group has another number, so it joins 10001 here to read the file.
+    group_add:
+      - "10001"
     networks:
       - default
       # Empty unless the rag profile runs (or the module manager installed Sourcebooks): the only
@@ -208,7 +212,7 @@ services:
       - ALL
     security_opt:
       - no-new-privileges:true
-    # Loreforge's group (uid and gid 10001 in its image) may read the token file.
+    # Group 10001, which the loreforge service joins, may read the token file.
     group_add:
       - "10001"
     environment:

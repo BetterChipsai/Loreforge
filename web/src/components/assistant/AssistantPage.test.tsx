@@ -243,6 +243,26 @@ describe('the assistant page', () => {
     expect(screen.getByRole('log', { name: 'Conversation' })).toBeInTheDocument()
   })
 
+  it('links the pages an answer names when the server sends them as links', async () => {
+    backend.conversations = [{ id: 'c1', title: 'The King', updatedAt: 1 }]
+    backend.details.c1 = detail('c1', [
+      message('1', 'user', 'Where is the Pale King?'),
+      message('2', 'assistant', 'Ask The Pale King or Tobin.', {
+        parts: [
+          { type: 'text', text: 'Ask ' },
+          { type: 'link', text: 'The Pale King', link: { kind: 'page', id: PAGE_ID } },
+          { type: 'text', text: ' or Tobin.' },
+        ],
+      }),
+    ])
+    renderPage({ c: 'c1' })
+
+    const link = await screen.findByRole('link', { name: 'The Pale King' })
+    expect(link).toHaveAttribute('href', expect.stringContaining(PAGE_ID))
+    expect(screen.queryByRole('link', { name: 'Tobin' })).toBeNull()
+    expect(link.closest('p')).toHaveTextContent('Ask The Pale King or Tobin.')
+  })
+
   it('sends: waiting, steps, deltas, then the stored answer replaces the live one', async () => {
     const stream = controlled()
     send.mockReturnValue(stream.run())

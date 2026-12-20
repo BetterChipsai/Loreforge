@@ -11,6 +11,12 @@ import { useErrorMessage } from './errors'
 export const START_MANAGER = 'docker compose up -d --build'
 
 /**
+ * The logs that say why Loreforge can't use the manager when starting it changes nothing: the
+ * manager's own, and Loreforge's line on what failed (such as a token it can't read).
+ */
+export const MANAGER_LOGS = 'docker compose logs --tail 40 module-manager loreforge'
+
+/**
  * Why starting an install or uninstall failed (shared by the Assistant's model server and
  * Sourcebooks). `fallback` words every other error; without it the app's own messages are used.
  */

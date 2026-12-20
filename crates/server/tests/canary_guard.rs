@@ -247,8 +247,8 @@ const CHAT_OWN: &str = "the caller's own chat (ADR-149): text they typed or the 
 const CHAT_CARD: &str = "a confirmation card of the DM's own-view chat (ADR-150): built from fixed templates and the DM's own \
      titles, stored and served in the DM's own-view conversation only (a player or a view-as DM holds no write grant, so \
      the card is left out of their projection); chat_writes.rs scans every player surface for the sentinels it carries";
-const CHAT_LINK: &str = "a step's page or map id, sent only while the viewer can see the target (checked per read); \
-     canary_chat.rs asserts each link against the REST-visible set";
+const CHAT_LINK: &str = "a step's or an answer's page or map id, sent only while the viewer can see the target \
+     (checked per read, ADR-160 for answers); canary_chat.rs asserts each link against the REST-visible set";
 
 /// Response properties that can't hold hidden world content, with the reason.
 const NOT_HIDEABLE: &[(&str, &str)] = &[
@@ -292,6 +292,8 @@ const NOT_HIDEABLE: &[(&str, &str)] = &[
     ("MessageView.role", ENUM),
     ("MessageView.status", ENUM),
     ("MessageView.text", CHAT_OWN),
+    ("MessageView.parts.text", CHAT_OWN),
+    ("MessageView.parts.type", ENUM),
     ("MessageView.createdAt", CHAT_OWN),
     ("StepView.tool", ENUM),
     ("StepView.label", CHAT_OWN),

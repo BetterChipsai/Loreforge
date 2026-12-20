@@ -198,8 +198,12 @@ struct Turn {
     steps: Vec<repo::NewStep>,
     /// How many of `steps` are stored already (a card stores the ones before it).
     flushed: usize,
-    /// The assistant's text so far, all rounds.
+    /// The words of the round being written. A round that ends in tool calls moves them to
+    /// `aside`: only the last round's words are the answer (ADR-160).
     answer: String,
+    /// The words the model wrote before its latest tool calls, kept only for an answer that ends
+    /// with no words of its own.
+    aside: String,
     /// Set in the DM's own view only (ADR-150): the assistant may write there, and cards exist.
     writes: Option<WriteGrant>,
     /// The calls that became cards in this turn, to answer a repeat with the same text.
@@ -245,6 +249,7 @@ pub async fn run_turn(input: TurnInput) {
         steps: Vec::new(),
         flushed: 0,
         answer: String::new(),
+        aside: String::new(),
         writes,
         proposed: Vec::new(),
         #[cfg(feature = "rag")]
@@ -392,18 +397,11 @@ impl Turn {
                     return Err(Stop::Model);
                 }
             };
-            let mut round_text = String::new();
             let mut calls: Vec<ModelToolCall> = Vec::new();
             let mut finished = false;
             while let Some(item) = guarded(&self.cancel, deadline, stream.next()).await? {
                 match item {
                     Ok(ModelEvent::Text(text)) => {
-                        if round_text.is_empty() && !self.answer.is_empty() {
-                            self.answer.push_str("\n\n");
-                            let event = ChatEvent::delta(&self.grant, "\n\n");
-                            self.emitter.send(event).await;
-                        }
-                        round_text.push_str(&text);
                         self.answer.push_str(&text);
                         let event = ChatEvent::delta(&self.grant, &text);
                         self.emitter.send(event).await;
@@ -441,17 +439,25 @@ impl Turn {
                 return Err(Stop::Model);
             }
             if calls.is_empty() {
-                return if self.answer.trim().is_empty() {
+                return if self.answer().trim().is_empty() {
                     tracing::warn!(provider = provider.kind(), "the chat model answered with no text");
                     Err(Stop::Model)
                 } else {
                     Ok(())
                 };
             }
+            // What the model writes before a tool call ("let me look that up") is not the answer:
+            // the step line already says what it did, and a small model often writes it in another
+            // language. It goes back to the model but not into the answer (ADR-160); the client
+            // clears its live text at the step that follows.
+            let words = std::mem::take(&mut self.answer);
             messages.push(ModelMessage::Assistant {
-                text: round_text,
+                text: words.clone(),
                 tool_calls: calls.clone(),
             });
+            if !words.trim().is_empty() {
+                self.aside = words;
+            }
             for call in calls {
                 calls_used += 1;
                 let content = if calls_used > limits.max_tool_calls {
@@ -1003,6 +1009,16 @@ impl Turn {
         }
     }
 
+    /// The answer to keep: the last round's words, or, when it has none, the words written before
+    /// the last tool calls (a model that answered first and then called a tool).
+    fn answer(&self) -> &str {
+        if self.answer.trim().is_empty() && !self.aside.trim().is_empty() {
+            &self.aside
+        } else {
+            &self.answer
+        }
+    }
+
     fn done_event(&self, record: &loreforge_domain::chat::MessageRecord) -> Option<ChatEvent> {
         project_message(&self.grant, self.writes.as_ref(), record, |_, _| false)
             .map(|message| ChatEvent::done(&self.grant, message))
@@ -1015,7 +1031,8 @@ impl Turn {
     /// Writes the steps and the answer in one transaction. `None` when there is nothing to keep
     /// (no conversation any more, or no text).
     async fn store(&self, status: MessageStatus) -> Result<Option<repo::MessageRow>, ApiError> {
-        if self.steps[self.flushed..].is_empty() && self.answer.is_empty() {
+        let answer = self.answer();
+        if self.steps[self.flushed..].is_empty() && answer.is_empty() {
             return Ok(None);
         }
         let mut tx = begin_account_write(&self.state, &self.session).await?;
@@ -1023,7 +1040,7 @@ impl Turn {
             &mut tx,
             self.conversation,
             &self.steps[self.flushed..],
-            &self.answer,
+            answer,
             status,
             now_ms(),
         )

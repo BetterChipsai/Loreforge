@@ -84,8 +84,12 @@ export function useTurn() {
             case 'waiting':
               setLive((turn) => turn && { ...turn, position: event.position })
               break
+            // The words before a lookup or a change are not the answer: the server keeps only the
+            // words after the last one (ADR-160), and so does the live text.
             case 'step':
-              setLive((turn) => turn && { ...turn, position: null, steps: [...turn.steps, event.step] })
+              setLive(
+                (turn) => turn && { ...turn, position: null, steps: [...turn.steps, event.step], text: '' },
+              )
               break
             case 'confirm':
               setLive(
@@ -94,6 +98,7 @@ export function useTurn() {
                     ...turn,
                     position: null,
                     confirms: [...turn.confirms, { id: event.id, confirm: event.confirm }],
+                    text: '',
                   },
               )
               break

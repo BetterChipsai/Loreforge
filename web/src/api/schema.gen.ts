@@ -1835,6 +1835,17 @@ export interface components {
          * @enum {string}
          */
         AgentToolSet: "full" | "minimal";
+        /** @description One piece of an assistant answer, as the viewer gets it. */
+        AnswerPart: {
+            text: string;
+            /** @enum {string} */
+            type: "text";
+        } | {
+            text: string;
+            link: components["schemas"]["StepLink"];
+            /** @enum {string} */
+            type: "link";
+        };
         /** @description What only DMs see about an area: the same as for a pin. */
         AreaDmView: {
             audience: components["schemas"]["Audience"];
@@ -3035,7 +3046,13 @@ export interface components {
             /** Format: uuid */
             id: string;
             role: components["schemas"]["MessageRole"];
+            /** @description For the role `assistant`, every page or map it names as its label only (ADR-160). */
             text: string;
+            /**
+             * @description The answer in pieces, present exactly for the role `assistant`: a page or map the viewer can
+             *     see now is a link, anything else plain words (ADR-160).
+             */
+            parts?: components["schemas"]["AnswerPart"][] | null;
             status: components["schemas"]["MessageStatus"];
             /**
              * Format: int64

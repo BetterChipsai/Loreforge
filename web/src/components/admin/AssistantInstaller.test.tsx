@@ -97,18 +97,24 @@ describe('installing the Assistant’s model server with the module manager', ()
     expect(GET).not.toHaveBeenCalled()
   })
 
-  it('shows the command that starts the manager when it does not answer', async () => {
+  it('shows the command that starts the manager, and the logs, when it does not answer', async () => {
     GET.mockResolvedValue(ok(installer(null, { reachable: false })))
     renderInstaller()
-    expect(await screen.findByText(/The module manager isn’t running on this server/)).toBeInTheDocument()
+    expect(
+      await screen.findByText(/Loreforge can’t reach the module manager on this server/),
+    ).toBeInTheDocument()
     expect(screen.getByText('docker compose up -d --build')).toBeInTheDocument()
+    expect(screen.getByText('If this message stays after that, the logs say why:')).toBeInTheDocument()
+    expect(screen.getByText('docker compose logs --tail 40 module-manager loreforge')).toBeInTheDocument()
     expect(screen.queryByRole('button', { name: 'Install the model server' })).not.toBeInTheDocument()
   })
 
   it('shows that command too when this server has no manager (503)', async () => {
     GET.mockResolvedValue(fail(503, 'unavailable'))
     renderInstaller()
-    expect(await screen.findByText(/The module manager isn’t running on this server/)).toBeInTheDocument()
+    expect(
+      await screen.findByText(/Loreforge can’t reach the module manager on this server/),
+    ).toBeInTheDocument()
   })
 
   it('checks the server, installs, and shows the steps with their percent and notes', async () => {
