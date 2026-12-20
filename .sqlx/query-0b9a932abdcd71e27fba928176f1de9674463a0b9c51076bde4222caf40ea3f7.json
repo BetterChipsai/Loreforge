@@ -1,0 +1,21 @@
+{
+  "db_name": "SQLite",
+  "query": "SELECT max(started_at) AS \"started_at?: i64\" FROM plot_hole_checks\n           WHERE universe_id = ? AND status = 'done'",
+  "describe": {
+    "columns": [
+      {
+        "name": "started_at?: i64",
+        "ordinal": 0,
+        "type_info": "Integer",
+        "origin": "Expression"
+      }
+    ],
+    "parameters": {
+      "Right": 1
+    },
+    "nullable": [
+      true
+    ]
+  },
+  "hash": "0b9a932abdcd71e27fba928176f1de9674463a0b9c51076bde4222caf40ea3f7"
+}

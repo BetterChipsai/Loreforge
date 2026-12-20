@@ -21,6 +21,14 @@ line, which the Updates page wraps to its width.
 
 ## [Unreleased]
 
+### Added
+- The Assistant has a Plothole finder for DMs. Press "Plothole finder" on the Assistant page, pick
+  the pages to check (those changed since the last check, or every page), and the Assistant reads
+  them one by one, each with the pages connected to it. It lists contradictions, impossible
+  timelines, characters who know what they couldn't, and loose ends, with links to the pages. The
+  check keeps running on the server, so you can leave the page; dismissed plot holes aren't
+  reported again (ADR-162).
+
 ### Fixed
 - The Assistant no longer shows the words its model writes before it looks something up. A local
   model sometimes wrote that line in another language, such as Thai above an English answer. Only

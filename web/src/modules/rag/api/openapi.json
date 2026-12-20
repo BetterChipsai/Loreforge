@@ -9208,6 +9208,615 @@
         ]
       }
     },
+    "/api/v1/plot-holes": {
+      "get": {
+        "tags": [
+          "plotHoles"
+        ],
+        "summary": "Whether a check can start, the one running, and the latest checks (DM only).",
+        "operationId": "getPlotHoles",
+        "parameters": [
+          {
+            "name": "X-View-As",
+            "in": "header",
+            "description": "DMs only: the id of an active player to view the wiki as. Requests become read-only, except for the DM's own assistant chat (conversations, messages, stop and delete).",
+            "required": false,
+            "schema": {
+              "type": "string",
+              "format": "uuid"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "description": "The finder's state and the latest checks, newest first.",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/PlotHolesView"
+                }
+              }
+            }
+          },
+          "400": {
+            "description": "`X-View-As` was sent by someone who isn't a DM, or doesn't name an active player.",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorEnvelope"
+                }
+              }
+            }
+          },
+          "401": {
+            "description": "Not signed in.",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorEnvelope"
+                }
+              }
+            }
+          },
+          "403": {
+            "description": "Only DMs use the Plothole finder.",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorEnvelope"
+                }
+              }
+            }
+          }
+        },
+        "security": [
+          {
+            "session": []
+          }
+        ]
+      }
+    },
+    "/api/v1/plot-holes/checks": {
+      "post": {
+        "tags": [
+          "plotHoles"
+        ],
+        "summary": "Starts a check: the pages are read in the background, one at a time (DM only).",
+        "operationId": "startPlotHoleCheck",
+        "parameters": [
+          {
+            "name": "X-View-As",
+            "in": "header",
+            "description": "DMs only: the id of an active player to view the wiki as. Requests become read-only, except for the DM's own assistant chat (conversations, messages, stop and delete).",
+            "required": false,
+            "schema": {
+              "type": "string",
+              "format": "uuid"
+            }
+          }
+        ],
+        "requestBody": {
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/StartPlotHoleCheckRequest"
+              }
+            }
+          },
+          "required": true
+        },
+        "responses": {
+          "201": {
+            "description": "The check, running.",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/PlotHoleCheckView"
+                }
+              }
+            }
+          },
+          "400": {
+            "description": "The request body is not valid JSON. Also: `X-View-As` was sent by someone who isn't a DM, or doesn't name an active player.",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorEnvelope"
+                }
+              }
+            }
+          },
+          "401": {
+            "description": "Not signed in.",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorEnvelope"
+                }
+              }
+            }
+          },
+          "403": {
+            "description": "Only DMs use the Plothole finder. Also: The request did not come from this site (its Origin doesn't match PUBLIC_URL), or a DM viewing as a player tried to change something (view-as is read-only).",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorEnvelope"
+                }
+              }
+            }
+          },
+          "404": {
+            "description": "No such universe.",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorEnvelope"
+                }
+              }
+            }
+          },
+          "409": {
+            "description": "A check is running already.",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorEnvelope"
+                }
+              }
+            }
+          },
+          "413": {
+            "description": "The request body is too large.",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorEnvelope"
+                }
+              }
+            }
+          },
+          "415": {
+            "description": "The request body is not JSON.",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorEnvelope"
+                }
+              }
+            }
+          },
+          "422": {
+            "description": "The request is invalid, or no page is to be checked.",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorEnvelope"
+                }
+              }
+            }
+          },
+          "429": {
+            "description": "Too many requests.",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorEnvelope"
+                }
+              }
+            }
+          },
+          "503": {
+            "description": "The Assistant is not available.",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorEnvelope"
+                }
+              }
+            }
+          }
+        },
+        "security": [
+          {
+            "session": []
+          }
+        ]
+      }
+    },
+    "/api/v1/plot-holes/checks/{id}": {
+      "get": {
+        "tags": [
+          "plotHoles"
+        ],
+        "summary": "One check, with the plot holes found so far (DM only).",
+        "operationId": "getPlotHoleCheck",
+        "parameters": [
+          {
+            "name": "id",
+            "in": "path",
+            "description": "Check id",
+            "required": true,
+            "schema": {
+              "type": "string",
+              "format": "uuid"
+            }
+          },
+          {
+            "name": "X-View-As",
+            "in": "header",
+            "description": "DMs only: the id of an active player to view the wiki as. Requests become read-only, except for the DM's own assistant chat (conversations, messages, stop and delete).",
+            "required": false,
+            "schema": {
+              "type": "string",
+              "format": "uuid"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "description": "The check and its plot holes, in the order they were found.",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/PlotHoleCheckView"
+                }
+              }
+            }
+          },
+          "400": {
+            "description": "`X-View-As` was sent by someone who isn't a DM, or doesn't name an active player.",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorEnvelope"
+                }
+              }
+            }
+          },
+          "401": {
+            "description": "Not signed in.",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorEnvelope"
+                }
+              }
+            }
+          },
+          "403": {
+            "description": "Only DMs use the Plothole finder.",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorEnvelope"
+                }
+              }
+            }
+          },
+          "404": {
+            "description": "No such check.",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorEnvelope"
+                }
+              }
+            }
+          }
+        },
+        "security": [
+          {
+            "session": []
+          }
+        ]
+      },
+      "delete": {
+        "tags": [
+          "plotHoles"
+        ],
+        "summary": "Deletes a check that isn't running, with its plot holes (DM only).",
+        "operationId": "deletePlotHoleCheck",
+        "parameters": [
+          {
+            "name": "id",
+            "in": "path",
+            "description": "Check id",
+            "required": true,
+            "schema": {
+              "type": "string",
+              "format": "uuid"
+            }
+          },
+          {
+            "name": "X-View-As",
+            "in": "header",
+            "description": "DMs only: the id of an active player to view the wiki as. Requests become read-only, except for the DM's own assistant chat (conversations, messages, stop and delete).",
+            "required": false,
+            "schema": {
+              "type": "string",
+              "format": "uuid"
+            }
+          }
+        ],
+        "responses": {
+          "204": {
+            "description": "Deleted."
+          },
+          "400": {
+            "description": "`X-View-As` was sent by someone who isn't a DM, or doesn't name an active player.",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorEnvelope"
+                }
+              }
+            }
+          },
+          "401": {
+            "description": "Not signed in.",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorEnvelope"
+                }
+              }
+            }
+          },
+          "403": {
+            "description": "Only DMs use the Plothole finder. Also: The request did not come from this site (its Origin doesn't match PUBLIC_URL), or a DM viewing as a player tried to change something (view-as is read-only).",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorEnvelope"
+                }
+              }
+            }
+          },
+          "404": {
+            "description": "No such check.",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorEnvelope"
+                }
+              }
+            }
+          },
+          "409": {
+            "description": "The check is running: stop it first.",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorEnvelope"
+                }
+              }
+            }
+          }
+        },
+        "security": [
+          {
+            "session": []
+          }
+        ]
+      }
+    },
+    "/api/v1/plot-holes/checks/{id}/stop": {
+      "post": {
+        "tags": [
+          "plotHoles"
+        ],
+        "summary": "Stops a running check after the page it is reading; what it found so far is kept. A check that\nalready ended is returned as it is (DM only).",
+        "operationId": "stopPlotHoleCheck",
+        "parameters": [
+          {
+            "name": "id",
+            "in": "path",
+            "description": "Check id",
+            "required": true,
+            "schema": {
+              "type": "string",
+              "format": "uuid"
+            }
+          },
+          {
+            "name": "X-View-As",
+            "in": "header",
+            "description": "DMs only: the id of an active player to view the wiki as. Requests become read-only, except for the DM's own assistant chat (conversations, messages, stop and delete).",
+            "required": false,
+            "schema": {
+              "type": "string",
+              "format": "uuid"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "description": "The check; it reads as stopped once its last write is done.",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/PlotHoleCheckView"
+                }
+              }
+            }
+          },
+          "400": {
+            "description": "`X-View-As` was sent by someone who isn't a DM, or doesn't name an active player.",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorEnvelope"
+                }
+              }
+            }
+          },
+          "401": {
+            "description": "Not signed in.",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorEnvelope"
+                }
+              }
+            }
+          },
+          "403": {
+            "description": "Only DMs use the Plothole finder. Also: The request did not come from this site (its Origin doesn't match PUBLIC_URL), or a DM viewing as a player tried to change something (view-as is read-only).",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorEnvelope"
+                }
+              }
+            }
+          },
+          "404": {
+            "description": "No such check.",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorEnvelope"
+                }
+              }
+            }
+          }
+        },
+        "security": [
+          {
+            "session": []
+          }
+        ]
+      }
+    },
+    "/api/v1/plot-holes/findings/{id}": {
+      "put": {
+        "tags": [
+          "plotHoles"
+        ],
+        "summary": "Dismisses a plot hole, or brings it back. A dismissed plot hole is not reported again by later\nchecks of the universe (DM only).",
+        "operationId": "updatePlotHole",
+        "parameters": [
+          {
+            "name": "id",
+            "in": "path",
+            "description": "Plot hole id",
+            "required": true,
+            "schema": {
+              "type": "string",
+              "format": "uuid"
+            }
+          },
+          {
+            "name": "X-View-As",
+            "in": "header",
+            "description": "DMs only: the id of an active player to view the wiki as. Requests become read-only, except for the DM's own assistant chat (conversations, messages, stop and delete).",
+            "required": false,
+            "schema": {
+              "type": "string",
+              "format": "uuid"
+            }
+          }
+        ],
+        "requestBody": {
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/UpdatePlotHoleRequest"
+              }
+            }
+          },
+          "required": true
+        },
+        "responses": {
+          "200": {
+            "description": "The plot hole.",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/PlotHoleView"
+                }
+              }
+            }
+          },
+          "400": {
+            "description": "The request body is not valid JSON. Also: `X-View-As` was sent by someone who isn't a DM, or doesn't name an active player.",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorEnvelope"
+                }
+              }
+            }
+          },
+          "401": {
+            "description": "Not signed in.",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorEnvelope"
+                }
+              }
+            }
+          },
+          "403": {
+            "description": "Only DMs use the Plothole finder. Also: The request did not come from this site (its Origin doesn't match PUBLIC_URL), or a DM viewing as a player tried to change something (view-as is read-only).",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorEnvelope"
+                }
+              }
+            }
+          },
+          "404": {
+            "description": "No such plot hole.",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorEnvelope"
+                }
+              }
+            }
+          },
+          "413": {
+            "description": "The request body is too large.",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorEnvelope"
+                }
+              }
+            }
+          },
+          "415": {
+            "description": "The request body is not JSON.",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorEnvelope"
+                }
+              }
+            }
+          },
+          "422": {
+            "description": "The request is invalid.",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorEnvelope"
+                }
+              }
+            }
+          }
+        },
+        "security": [
+          {
+            "session": []
+          }
+        ]
+      }
+    },
     "/api/v1/rag/books": {
       "post": {
         "tags": [
@@ -14929,6 +15538,26 @@
           }
         }
       },
+      "CheckReason": {
+        "type": "string",
+        "description": "Why a check ended early. Fixed codes: nothing from the model or its server.",
+        "enum": [
+          "assistantOff",
+          "modelFailed",
+          "cloudLimit"
+        ]
+      },
+      "CheckStatus": {
+        "type": "string",
+        "description": "Where a check is.",
+        "enum": [
+          "running",
+          "done",
+          "stopped",
+          "failed",
+          "interrupted"
+        ]
+      },
       "CheckSuggestionsView": {
         "type": "object",
         "description": "Checks that fit the player's attempt, best first.",
@@ -16097,7 +16726,10 @@
               "invalid_selection",
               "invalid_approach",
               "invalid_roll",
-              "invalid_knowledge"
+              "invalid_knowledge",
+              "plot_holes_unavailable",
+              "plot_holes_running",
+              "plot_holes_nothing_to_check"
             ]
           },
           "message": {
@@ -18818,6 +19450,237 @@
           }
         }
       },
+      "PlotHoleCheckSummaryView": {
+        "type": "object",
+        "description": "A check without its plot holes.",
+        "required": [
+          "id",
+          "universe",
+          "scope",
+          "status",
+          "pagesTotal",
+          "pagesDone",
+          "pagesFailed",
+          "pagesLeftOut",
+          "startedAt",
+          "found",
+          "open"
+        ],
+        "properties": {
+          "id": {
+            "type": "string",
+            "format": "uuid"
+          },
+          "universe": {
+            "$ref": "#/components/schemas/UniverseLinkView"
+          },
+          "startedBy": {
+            "type": [
+              "string",
+              "null"
+            ]
+          },
+          "scope": {
+            "$ref": "#/components/schemas/PlotHoleScope"
+          },
+          "since": {
+            "type": [
+              "integer",
+              "null"
+            ],
+            "format": "int64",
+            "description": "For scope `changed`: pages changed after this time were read; none means every page."
+          },
+          "status": {
+            "$ref": "#/components/schemas/CheckStatus"
+          },
+          "reason": {
+            "oneOf": [
+              {
+                "type": "null"
+              },
+              {
+                "$ref": "#/components/schemas/CheckReason"
+              }
+            ]
+          },
+          "pagesTotal": {
+            "type": "integer",
+            "format": "int32",
+            "minimum": 0
+          },
+          "pagesDone": {
+            "type": "integer",
+            "format": "int32",
+            "minimum": 0
+          },
+          "pagesFailed": {
+            "type": "integer",
+            "format": "int32",
+            "minimum": 0
+          },
+          "pagesLeftOut": {
+            "type": "integer",
+            "format": "int32",
+            "description": "Pages not read because a check reads at most [`MAX_PAGES_PER_CHECK`].",
+            "minimum": 0
+          },
+          "startedAt": {
+            "type": "integer",
+            "format": "int64"
+          },
+          "finishedAt": {
+            "type": [
+              "integer",
+              "null"
+            ],
+            "format": "int64"
+          },
+          "found": {
+            "type": "integer",
+            "format": "int32",
+            "minimum": 0
+          },
+          "open": {
+            "type": "integer",
+            "format": "int32",
+            "minimum": 0
+          }
+        }
+      },
+      "PlotHoleCheckView": {
+        "type": "object",
+        "description": "A check and its plot holes, in the order they were found.",
+        "required": [
+          "check",
+          "plotHoles"
+        ],
+        "properties": {
+          "check": {
+            "$ref": "#/components/schemas/PlotHoleCheckSummaryView"
+          },
+          "plotHoles": {
+            "type": "array",
+            "items": {
+              "$ref": "#/components/schemas/PlotHoleView"
+            }
+          }
+        }
+      },
+      "PlotHoleKind": {
+        "type": "string",
+        "description": "What kind of problem a plot hole is.",
+        "enum": [
+          "contradiction",
+          "timeline",
+          "knowledge",
+          "looseEnd"
+        ]
+      },
+      "PlotHolePageView": {
+        "type": "object",
+        "description": "A page a plot hole names: a link while it can be opened, else its title then.",
+        "required": [
+          "title"
+        ],
+        "properties": {
+          "title": {
+            "type": "string"
+          },
+          "link": {
+            "oneOf": [
+              {
+                "type": "null"
+              },
+              {
+                "$ref": "#/components/schemas/StepLink"
+              }
+            ]
+          }
+        }
+      },
+      "PlotHoleScope": {
+        "type": "string",
+        "description": "Which pages a check reads as its focus.",
+        "enum": [
+          "changed",
+          "all"
+        ]
+      },
+      "PlotHoleView": {
+        "type": "object",
+        "description": "One plot hole.",
+        "required": [
+          "id",
+          "kind",
+          "title",
+          "parts",
+          "pages",
+          "dismissed"
+        ],
+        "properties": {
+          "id": {
+            "type": "string",
+            "format": "uuid"
+          },
+          "kind": {
+            "$ref": "#/components/schemas/PlotHoleKind"
+          },
+          "title": {
+            "type": "string"
+          },
+          "parts": {
+            "type": "array",
+            "items": {
+              "$ref": "#/components/schemas/AnswerPart"
+            },
+            "description": "The explanation; a page or map in it is a link while the DM can open it."
+          },
+          "pages": {
+            "type": "array",
+            "items": {
+              "$ref": "#/components/schemas/PlotHolePageView"
+            }
+          },
+          "dismissed": {
+            "type": "boolean"
+          }
+        }
+      },
+      "PlotHolesView": {
+        "type": "object",
+        "description": "The Plothole finder's state: whether it can run, and the checks so far.",
+        "required": [
+          "available",
+          "cloud",
+          "checks"
+        ],
+        "properties": {
+          "available": {
+            "type": "boolean",
+            "description": "Whether the Assistant is on with a model, so a check can start."
+          },
+          "cloud": {
+            "type": "boolean",
+            "description": "Whether the cloud model would read the pages (they go to Anthropic)."
+          },
+          "running": {
+            "type": [
+              "string",
+              "null"
+            ],
+            "format": "uuid",
+            "description": "The check running now, if any: one at a time on the server."
+          },
+          "checks": {
+            "type": "array",
+            "items": {
+              "$ref": "#/components/schemas/PlotHoleCheckSummaryView"
+            },
+            "description": "The latest checks, newest first."
+          }
+        }
+      },
       "RagAnswerKind": {
         "type": "string",
         "enum": [
@@ -21327,6 +22190,29 @@
           }
         }
       },
+      "StartPlotHoleCheckRequest": {
+        "type": "object",
+        "description": "What to check.",
+        "required": [
+          "universeId"
+        ],
+        "properties": {
+          "universeId": {
+            "type": "string",
+            "format": "uuid",
+            "description": "The universe whose pages are read."
+          },
+          "scope": {
+            "$ref": "#/components/schemas/PlotHoleScope",
+            "description": "The pages changed since the universe's last finished check (the default), or every page."
+          },
+          "language": {
+            "$ref": "#/components/schemas/SuggestionLanguage",
+            "description": "The language the plot holes are written in (the DM's)."
+          }
+        },
+        "additionalProperties": false
+      },
       "StepLink": {
         "type": "object",
         "description": "Where a step line leads.",
@@ -22511,6 +23397,19 @@
         },
         "additionalProperties": false
       },
+      "UpdatePlotHoleRequest": {
+        "type": "object",
+        "description": "A plot hole dismissed, or brought back.",
+        "required": [
+          "dismissed"
+        ],
+        "properties": {
+          "dismissed": {
+            "type": "boolean"
+          }
+        },
+        "additionalProperties": false
+      },
       "UpdateRelationRequest": {
         "type": "object",
         "required": [
@@ -22957,6 +23856,10 @@
     {
       "name": "suggestions",
       "description": "DM suggestions: checks and knowledge from a highlighted passage, and its reveal to one player (ADR-156)."
+    },
+    {
+      "name": "plotHoles",
+      "description": "The Plothole finder: checks of a universe's pages for plot holes, run in the background, and what they found (ADR-162)."
     },
     {
       "name": "oauth",

@@ -1,0 +1,12 @@
+{
+  "db_name": "SQLite",
+  "query": "DELETE FROM plot_hole_checks WHERE id = ?",
+  "describe": {
+    "columns": [],
+    "parameters": {
+      "Right": 1
+    },
+    "nullable": []
+  },
+  "hash": "174323b271cb47a859c3ac5c1d5a418a38c52c516c19f8df6ac177d35a88b4de"
+}

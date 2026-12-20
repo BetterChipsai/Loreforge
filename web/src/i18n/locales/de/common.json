@@ -576,16 +576,16 @@
           "switch": "Die Claude API verwenden",
           "hint": "Die Antworten kommen von Claude statt von einem Modell auf deinem Server. Standardmäßig ist das aus.",
           "blocked": "Der Host hat das Cloud-Modell ausgeschaltet (ASSISTANT_CLOUD), es lässt sich hier also nicht nutzen.",
-          "warning": "Wenn du das einschaltest, wird Text außerhalb deines Netzwerks an Anthropic gesendet. Jeder Chat mit dem Assistenten geht dorthin: was jede Person eintippt und der Wiki-Text, den der Assistent für sie nachschlägt, auch das, was ein DM sehen kann. DM-Vorschläge auf Seiten gehen ebenfalls dorthin. Spielende erfahren es auf der Chat-Seite. Es gelten die Bedingungen von Anthropic und dein eigenes Anthropic-Konto. Lass das ausgeschaltet, damit alles auf deinem Server bleibt.",
+          "warning": "Wenn du das einschaltest, wird Text außerhalb deines Netzwerks an Anthropic gesendet. Jeder Chat mit dem Assistenten geht dorthin: was jede Person eintippt und der Wiki-Text, den der Assistent für sie nachschlägt, auch das, was ein DM sehen kann. DM-Vorschläge auf Seiten und die Seiten, die der Plothole-Finder prüft, gehen ebenfalls dorthin. Spielende erfahren es auf der Chat-Seite. Es gelten die Bedingungen von Anthropic und dein eigenes Anthropic-Konto. Lass das ausgeschaltet, damit alles auf deinem Server bleibt.",
           "badge": "Cloud: Chats gehen an Anthropic",
           "assistantOff": "Der Assistent ist aus. Schalte ihn ein, um das Cloud-Modell zu nutzen.",
           "localUnused": "Ein Modell auf deinem Server ist eingerichtet, wird aber nicht genutzt, solange das Cloud-Modell an ist.",
           "confirm": {
             "title": "Chats an Anthropic senden?",
-            "body": "Ab jetzt werden Chats mit dem Assistenten und DM-Vorschläge von Anthropic außerhalb dieses Servers verarbeitet.",
+            "body": "Ab jetzt werden Chats mit dem Assistenten, DM-Vorschläge und Prüfungen des Plothole-Finders von Anthropic außerhalb dieses Servers verarbeitet.",
             "assistantOn": "Der Assistent ist für alle Spielenden an, sie nutzen das Cloud-Modell also sofort.",
             "assistantOff": "Der Assistent ist aus. Niemand kann chatten, bis du ihn einschaltest.",
-            "checkbox": "Ich verstehe, dass Chats mit dem Assistenten und DM-Vorschläge von Anthropic außerhalb dieses Servers verarbeitet werden.",
+            "checkbox": "Ich verstehe, dass Chats mit dem Assistenten, DM-Vorschläge und Prüfungen des Plothole-Finders von Anthropic außerhalb dieses Servers verarbeitet werden.",
             "button": "Chats an Anthropic senden",
             "keyTitle": "Den Schlüssel ersetzen, während das Cloud-Modell an ist?",
             "keyBody": "Der neue Schlüssel gehört zu einem Anthropic-Konto, das dann jeden Chat erhält.",
@@ -890,7 +890,10 @@
     "invalid_selection": "Markiere zwischen 1 und 4.000 Zeichen Text.",
     "invalid_approach": "Beschreibe das Vorgehen in höchstens 1.000 Zeichen.",
     "invalid_roll": "Gib eine ganze Zahl von −10 bis 60 ein.",
-    "invalid_knowledge": "Der Text muss 1 bis 4.000 Zeichen lang sein, die Beschriftung höchstens 100."
+    "invalid_knowledge": "Der Text muss 1 bis 4.000 Zeichen lang sein, die Beschriftung höchstens 100.",
+    "plot_holes_unavailable": "Der Plothole-Finder braucht den Assistenten, und der ist gerade nicht verfügbar.",
+    "plot_holes_running": "Eine Prüfung auf Logiklöcher läuft schon. Warte, bis sie fertig ist, oder stoppe sie.",
+    "plot_holes_nothing_to_check": "Nichts zu prüfen: Seit der letzten Prüfung hat sich keine Seite geändert, oder das Universum hat noch keine Seiten."
   },
   "universe": {
     "openHome": "Startseite öffnen: {{title}}",

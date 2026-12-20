@@ -17,7 +17,7 @@ To read this guide without a connection, download [user-guide.html](https://gith
 4. [Running your group](Running-your-group.md): invites, accounts, tags, the trash, backups and updates.
 
 **I want AI help.**
-- [Assistant](Assistant.md): a chat inside Loreforge that answers from your wiki, with a model on your server or, if a DM turns it on, in the cloud.
+- [Assistant](Assistant.md): a chat inside Loreforge that answers from your wiki, with a model on your server or, if a DM turns it on, in the cloud. DMs also get a Plothole finder that checks the campaign after a session.
 - [AI agents](AI-agents.md): connect Claude, Claude Code or another MCP client.
 - [Sourcebooks](Sourcebooks.md): ask your own D&D PDFs about rules, for DMs only.
 

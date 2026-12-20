@@ -38,6 +38,7 @@ pub const SESSION_SCHEME: &str = "session";
         (name = "assistant", description = "The Assistant module: its switch, the local model server and the cloud model (ADR-155)."),
         (name = "agents", description = "AI agent tokens and the agent-access switch."),
         (name = "suggestions", description = "DM suggestions: checks and knowledge from a highlighted passage, and its reveal to one player (ADR-156)."),
+        (name = "plotHoles", description = "The Plothole finder: checks of a universe's pages for plot holes, run in the background, and what they found (ADR-162)."),
         (name = "oauth", description = "The consent screen of OAuth connections for /mcp (ADR-151)."),
         (name = "admin", description = "Instance settings, backups, the full export and updates, for DMs."),
     ),

@@ -21,7 +21,7 @@ Where your text goes depends on where the model runs: see [Where the model runs]
 The Assistant needs a language model. There are two kinds, and a DM picks them under **Game master → Modules → Assistant**.
 
 - **A model on your server.** Your text stays on your network. Either the host points Loreforge at an Ollama server it runs (`OLLAMA_URL`), or, where the module manager is running (it is by default), a DM installs one with a click. That one is shared with [Sourcebooks](Sourcebooks.md): one model server, one model.
-- **The Claude API (cloud).** Off until a DM turns it on, with the DM's own API key. Then every Assistant chat goes to Anthropic outside your network: what each person types, and the wiki text the Assistant looks up for them, including what a DM can see. DM suggestions on pages go there too. Players are told on the chat page. Anthropic's terms and your own Anthropic account apply. Rulebook text from Sourcebooks stays on your server unless the DM also ticks a separate box for it.
+- **The Claude API (cloud).** Off until a DM turns it on, with the DM's own API key. Then every Assistant chat goes to Anthropic outside your network: what each person types, and the wiki text the Assistant looks up for them, including what a DM can see. DM suggestions on pages and the pages the [Plothole finder](#plothole-finder) reads go there too. Players are told on the chat page. Anthropic's terms and your own Anthropic account apply. Rulebook text from Sourcebooks stays on your server unless the DM also ticks a separate box for it.
 
 ## Set up the Assistant
 
@@ -32,7 +32,7 @@ This is for DMs. Open **Game master → Modules** and find the **Assistant** car
    ![The check before installing the model server](images/assistant-install.png)
 
 2. **A model server the host set up.** If the host set `OLLAMA_URL`, the card says so and shows whether the server answers, its version and whether the model is downloaded. There are no install buttons then. If the model is missing, the card shows the command to download it.
-3. **The cloud model.** In **Cloud model**, read the warning, paste your API key and save it. The key is stored on the server in a file, shown only as its last four characters, and is not in backups. **Test key** checks that Anthropic accepts the key and the model without spending anything. Then turn on **Use the Claude API**: you tick a box to confirm that chats and DM suggestions are processed by Anthropic, and only then does anything go out. You can also set the model, a daily limit of tokens for the whole server, and whether rulebook text may go. Turning it off, or removing the key, stops running answers at once; so does unticking the rulebook box or lowering the daily limit. Changing the model does not.
+3. **The cloud model.** In **Cloud model**, read the warning, paste your API key and save it. The key is stored on the server in a file, shown only as its last four characters, and is not in backups. **Test key** checks that Anthropic accepts the key and the model without spending anything. Then turn on **Use the Claude API**: you tick a box to confirm that chats, DM suggestions and Plothole finder checks are processed by Anthropic, and only then does anything go out. You can also set the model, a daily limit of tokens for the whole server, and whether rulebook text may go. Turning it off, or removing the key, stops running answers at once; so does unticking the rulebook box or lowering the daily limit. Changing the model does not.
 4. **The switch.** **Use the Assistant** turns the whole Assistant on or off for everyone. Off, the link is gone and no chat reaches any model; chats are kept, and a cloud answer that is running ends. The model stays set up for parts of Loreforge that use one without the chat, such as DM suggestions. Turning on the cloud model does not turn the Assistant on by itself, and the confirm window says whether it is on now.
 
 The cloud model never takes over by itself. The Assistant does not fall back from your own server to the cloud, or the other way round, when one fails: the card says what is wrong.
@@ -46,6 +46,21 @@ It can never show players anything by itself. When a change would reveal somethi
 ![The Assistant asks before revealing a page](images/assistant-confirm.png)
 
 **Confirm** makes that one change; **Decline** drops it. The card expires after 15 minutes, or when you send your next message.
+
+## Plothole finder
+
+For DMs, in your own view. After a session, press **Plothole finder** next to **New chat**, pick the universe and which pages to check, and press **Find plot holes**.
+
+![The Plothole finder after a check](images/assistant-plot-holes.png)
+
+- **Pages changed since the last check** (the default) reads only what changed since the last check that finished. **Every page** reads the whole universe, up to 100 pages, newest changes first.
+- The Assistant reads one page at a time, together with the pages it links to, its relationships, the pages that link to it and its parent, as you see them, secrets included. It looks for facts that contradict each other, impossible timelines, characters who know what they couldn't, and loose ends that no longer fit.
+- It takes a while: a few seconds to a minute a page, depending on the model. The check runs on the server, so you can leave the page or close the browser. Plot holes show up as they are found, and **Stop** ends the check after the page it is reading.
+- Each plot hole names the pages to compare, as links. **Dismiss** the ones that aren't real or that you fixed: a later check doesn't report a dismissed one again. **Show dismissed** brings them back.
+- Every DM sees the same checks; players never see them. The last 20 checks are kept, and the bin icon deletes one.
+- One check runs at a time. Chats wait a little while it runs, because they share the model.
+
+The model only reports what it finds in your notes, but a small model can be wrong both ways: it reports things that are fine and misses real problems. Treat the list as a second reader, not a verdict.
 
 ## With Sourcebooks
 

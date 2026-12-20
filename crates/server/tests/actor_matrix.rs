@@ -76,6 +76,13 @@ const OPERATIONS: &[(&str, Access)] = &[
     ("suggestChecks", Access::Dm),
     ("suggestKnowledge", Access::Dm),
     ("revealKnowledge", Access::Dm),
+    // The Plothole finder (ADR-162): DMs only, own view only.
+    ("getPlotHoles", Access::Dm),
+    ("startPlotHoleCheck", Access::Dm),
+    ("getPlotHoleCheck", Access::Dm),
+    ("deletePlotHoleCheck", Access::Dm),
+    ("stopPlotHoleCheck", Access::Dm),
+    ("updatePlotHole", Access::Dm),
     ("listUsers", Access::Dm),
     ("updateUser", Access::Dm),
     ("deactivateUser", Access::Dm),

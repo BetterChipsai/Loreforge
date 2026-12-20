@@ -69,6 +69,10 @@ const CANARY_COVERED_OPERATIONS: &[&str] = &[
     // A DM's own recovery key (ADR-157): DM only (a player gets 403), and only when their key was
     // made, never the key. tests/recovery_keys.rs covers players, view-as and anonymous callers.
     "getRecoveryKeyStatus",
+    // The Plothole finder (ADR-162): DM only (a player and view-as get 403). What the model reads
+    // is a DM's view of one universe, scanned in tests/plot_holes.rs; links follow the DM's view.
+    "getPlotHoles",
+    "getPlotHoleCheck",
 ];
 
 /// The Sourcebooks module's GET operations (feature `rag`): DM only, so a player gets 403 and no
@@ -513,6 +517,10 @@ fn by_rule(property: &str, sections: &BTreeSet<String>) -> Option<&'static str> 
             | "UpdateJobView"
             | "UpdateResultView"
     ) {
+        return Some(DM_ONLY_OPERATION);
+    }
+    // The Plothole finder's views (ADR-162): only its DM-only operations return them.
+    if owner.starts_with("PlotHole") {
         return Some(DM_ONLY_OPERATION);
     }
     // The Sourcebooks module's views (feature `rag`): only its DM-only operations return them.

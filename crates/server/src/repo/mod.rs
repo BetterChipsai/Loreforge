@@ -13,6 +13,7 @@ pub mod maps;
 pub mod modules;
 pub mod oauth;
 pub mod pages;
+pub mod plot_holes;
 pub mod recovery_keys;
 pub mod relations;
 pub mod resets;

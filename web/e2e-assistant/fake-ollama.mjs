@@ -18,6 +18,8 @@
 //   - `rollrules`                   -> `ask_sourcebooks {message: "Roll on road encounters"}`, then the same answer
 //   - `roll again` / `roll #N`      -> `ask_sourcebooks` with exactly that message (a card's button), then the same answer
 // `GET /__requests` bodies keep the `tools` the server offered, so a spec can prove a player's chat got no write tool.
+// A Plothole finder check (ADR-162: the request offers only `report_plot_holes`) gets one call of that tool: a
+// contradiction on the focus page when its text holds the word `clashes`, otherwise an empty list.
 // A question that is exactly `slow` waits 4 s before the first chunk (so a second asker queues);
 // `broken` sends an error line in the middle of an answer. `GET /__requests` returns every request
 // body received, so a spec can prove what the model was (and wasn't) given; `DELETE /__requests`
@@ -69,9 +71,39 @@ async function say(response, text) {
   done(response)
 }
 
+/** The Plothole finder's answer: one contradiction when the focus page says it clashes. */
+function reportPlotHoles(response, prompt) {
+  const focus = prompt.split('Pages connected to it')[0] ?? ''
+  const title = /^#\s+(.+)$/m.exec(focus)?.[1]?.trim() ?? 'the page'
+  const id = /\*\*Id:\*\*\s*`([0-9a-f-]{36})`/.exec(focus)?.[1]
+  const plotHoles =
+    id && /\bclashes\b/i.test(focus)
+      ? [
+          {
+            kind: 'contradiction',
+            title: `Two ages for ${title}`,
+            explanation: `[[${title}|page:${id}]] gives two different ages.`,
+            pageIds: [id],
+          },
+        ]
+      : []
+  chunk(response, {
+    message: {
+      role: 'assistant',
+      content: '',
+      tool_calls: [{ function: { name: 'report_plot_holes', arguments: { plotHoles } } }],
+    },
+    done: false,
+  })
+  done(response)
+}
+
 async function answer(response, body) {
   const { question, after } = lastTurn(body.messages ?? [])
   response.writeHead(200, { 'Content-Type': 'application/x-ndjson' })
+  if ((body.tools ?? []).some((tool) => tool.function?.name === 'report_plot_holes')) {
+    return reportPlotHoles(response, question)
+  }
   if (question.trim() === 'slow') {
     await sleep(SLOW_MS)
     return say(response, 'That took a while.')

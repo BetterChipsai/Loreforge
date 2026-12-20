@@ -242,7 +242,7 @@ pub enum SuggestionLanguage {
 }
 
 impl SuggestionLanguage {
-    const fn name(self) -> &'static str {
+    pub(crate) const fn name(self) -> &'static str {
         match self {
             Self::En => "English",
             Self::De => "German (Deutsch)",
@@ -309,7 +309,7 @@ impl SuggestionInputError {
 }
 
 /// Removes control characters other than line breaks and tabs, normalizes line ends and trims.
-fn clean(raw: &str) -> String {
+pub(crate) fn clean(raw: &str) -> String {
     raw.replace("\r\n", "\n")
         .replace('\r', "\n")
         .chars()
@@ -475,7 +475,7 @@ pub struct PromptInput<'a> {
 }
 
 /// Keeps `text` within `max` characters, cutting at a line or word end and saying it was cut.
-fn fit(text: &str, max: usize) -> String {
+pub(crate) fn fit(text: &str, max: usize) -> String {
     if text.chars().count() <= max {
         return text.to_owned();
     }
@@ -490,7 +490,7 @@ fn fit(text: &str, max: usize) -> String {
 }
 
 /// Wraps data so the model can tell it from instructions; a stray `>>>` inside is broken up.
-fn quoted(text: &str) -> String {
+pub(crate) fn quoted(text: &str) -> String {
     format!("<<<\n{}\n>>>", text.replace(">>>", "> > >"))
 }
 

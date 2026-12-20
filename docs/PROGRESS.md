@@ -308,3 +308,13 @@ ADR-160, from the owner's first live chat (2026-12-19): a Thai line above an Eng
 - [ ] CI green
 - [ ] Tried with the real model on the owner's server
 
+## After M8: the Plothole finder (product owner request)
+ADR-162, asked 2026-12-20: a DM presses "Plothole finder" on the Assistant page, and the Assistant checks the changed pages of a universe in the background and lists what doesn't fit.
+- [x] Migration 0019 (`plot_hole_checks`, `plot_hole_findings`), `repo/plot_holes.rs`, `.sqlx/`
+- [x] Domain: `plot_holes.rs` (prompt, the `report_plot_holes` tool, answer cleaning, repeats, views and projection)
+- [x] Server: the check job (`plot_holes.rs`: one at a time, stop, restart, three failures, the Assistant switch and the cloud ceiling) and six DM-only routes; OpenAPI regenerated
+- [x] Web: the button beside New chat, the finder (start form, progress, cards with links, dismiss, earlier checks), en and de
+- [x] Tests: domain unit tests, `tests/plot_holes.rs`, actor matrix, canary guard, Vitest, e2e `plot-holes.spec.ts`
+- [x] Docs: ADR-162, CLAUDE.md, changelog, the user guide's Assistant page and a screenshot
+- [ ] CI green
+- [ ] Tried with the real model on the owner's server (expect false positives from a small model)

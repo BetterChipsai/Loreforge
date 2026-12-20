@@ -1,0 +1,26 @@
+{
+  "db_name": "SQLite",
+  "query": "SELECT n.id AS \"id!: Uuid\"\n           FROM (\n               SELECT target_page_id AS id, 0 AS rank FROM page_refs WHERE source_page_id = ?1\n               UNION ALL SELECT target_page_id, 1 FROM relations WHERE source_page_id = ?1\n               UNION ALL SELECT source_page_id, 1 FROM relations WHERE target_page_id = ?1\n               UNION ALL SELECT source_page_id, 2 FROM page_refs WHERE target_page_id = ?1\n               UNION ALL SELECT parent_id, 3 FROM pages WHERE id = ?1 AND parent_id IS NOT NULL\n           ) n\n           JOIN pages p ON p.id = n.id\n           WHERE p.deleted_at IS NULL AND p.universe_id = ?2 AND p.id <> ?1\n           GROUP BY n.id\n           ORDER BY min(n.rank), max(p.updated_at) DESC, n.id\n           LIMIT ?3",
+  "describe": {
+    "columns": [
+      {
+        "name": "id!: Uuid",
+        "ordinal": 0,
+        "type_info": "Blob",
+        "origin": {
+          "Table": {
+            "table": "pages",
+            "name": "parent_id"
+          }
+        }
+      }
+    ],
+    "parameters": {
+      "Right": 3
+    },
+    "nullable": [
+      true
+    ]
+  },
+  "hash": "fd49f989c60e8033cf252fa6beb9cbb82b6d6107cbd36195347c4c650f68def4"
+}

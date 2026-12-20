@@ -24,6 +24,7 @@ pub mod maps;
 pub mod module_install;
 pub mod oauth;
 pub mod pages;
+pub mod plot_holes;
 pub mod policy;
 #[cfg(feature = "rag")]
 pub mod rag;

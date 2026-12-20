@@ -1,0 +1,26 @@
+{
+  "db_name": "SQLite",
+  "query": "SELECT id AS \"id: Uuid\" FROM pages\n           WHERE universe_id = ?1 AND deleted_at IS NULL AND (?2 IS NULL OR updated_at > ?2)\n           ORDER BY updated_at DESC, id",
+  "describe": {
+    "columns": [
+      {
+        "name": "id: Uuid",
+        "ordinal": 0,
+        "type_info": "Blob",
+        "origin": {
+          "Table": {
+            "table": "pages",
+            "name": "id"
+          }
+        }
+      }
+    ],
+    "parameters": {
+      "Right": 2
+    },
+    "nullable": [
+      false
+    ]
+  },
+  "hash": "08c3df74ba546577a7456606124ecff81ac141693d900ea40ba7ed5de68f23d0"
+}
