@@ -70,7 +70,7 @@ async fn assistant_install_end_to_end() {
     assert_eq!(installs.len(), 1);
     assert_eq!(
         installs[0].body,
-        Some(json!({"model": "inkling-2-mini:26b-a5b", "modelBytes": 19_000_000_000_u64}))
+        Some(json!({"model": "inkling-2-mini:26b-a5b", "modelBytes": 19_u64 << 30}))
     );
     assert_eq!(installs[0].bearer.as_deref(), Some(MANAGER_TOKEN));
     assert_eq!(rag.row().await, None);

@@ -21,6 +21,21 @@ line, which the Updates page wraps to its width.
 
 ## [Unreleased]
 
+### Added
+- DMs pick the Assistant's local model on its card under Admin → Modules: Inkling 2 Mini (the
+  recommended one, about 19 GB), Gemma 4 12B (about 8 GB, the smallest and fastest) or Qwen 4
+  35B-A3B (about 37 GB, needs about 40 GB of memory). **Install again** downloads the new one.
+  DM suggestions use the same model. The list comes with Loreforge, so later updates can add
+  models and retire old ones.
+- The model server can run on another computer in your network: enter its IP address or host
+  name on the Assistant card. Ollama must run there and accept connections from the network
+  (`OLLAMA_HOST=0.0.0.0`), and you download the model there yourself.
+- When you change the model, Loreforge deletes the one it replaced from the model server it
+  installed, once the new one is downloaded, so old models don't fill the disk. It keeps the
+  model Sourcebooks uses and anything you pulled by hand, and never deletes on another computer.
+  The module manager needs one rebuild for this (`docker compose up -d --build`, which this
+  release asks for anyway).
+
 ### Changed
 - DM suggestions read more of the player's character: its quick facts (languages, species,
   occupation, level), personality and appearance, besides its story, history, social ties and

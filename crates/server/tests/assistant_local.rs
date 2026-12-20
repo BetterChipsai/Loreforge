@@ -128,7 +128,7 @@ async fn a_dm_picks_a_model_from_the_list() {
     assert_eq!(tags, [INKLING, GEMMA, QWEN4]);
     assert_eq!(local["models"][0]["recommended"], true);
     assert_eq!(local["models"][1]["name"], "Gemma 4 12B");
-    assert_eq!(local["models"][2]["downloadBytes"], 37_000_000_000_u64);
+    assert_eq!(local["models"][2]["downloadBytes"], 37_u64 << 30);
 
     let response = pick(&world, json!({"model": "gemma-4-12b", "remoteUrl": null})).await;
     assert_eq!(response.status(), StatusCode::OK);
@@ -290,7 +290,7 @@ async fn an_install_downloads_the_picked_model() {
     let install = rag.fake.calls_to(Method::POST, "/assistant/install");
     assert_eq!(
         install[0].body,
-        Some(json!({"model": QWEN4, "modelBytes": 37_000_000_000_u64}))
+        Some(json!({"model": QWEN4, "modelBytes": 37_u64 << 30}))
     );
     // While the job runs, the pick waits.
     assert_error(

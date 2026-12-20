@@ -319,3 +319,13 @@ ADR-160, from the owner's first live chat (2026-12-19): a Thai line above an Eng
 - [ ] CI green
 - [ ] Tried with the real model on the owner's server
 
+## Local model picker, a model server on another computer, and clean-up
+ADR-161, the owner's request (2026-12-20, built into PR 27): a dropdown of local models (Inkling 2 Mini, Gemma 4 12B, Qwen 4 35B-A3B) that updates can extend or retire, an Ollama server on another computer by IP address, and replaced models deleted.
+- [x] Domain: `local_models` (the list, retiring, `may_pick`, the option view), the Assistant's view and request
+- [x] Server: migration 0018 `assistant_local`, `PUT /admin/modules/assistant/local`, `LocalRemote` in the source order, the picked model's tuning, the install naming the model, `chat::cleanup` after a pick and after an install; OpenAPI and `.sqlx` regenerated
+- [x] Module manager: a checked model name and size in the Assistant's install and check
+- [x] Web: model list, where it runs, the address, warnings, **Install again** after saving; en and de
+- [x] Tests: `tests/assistant_local.rs`, the manager's tests, actor matrix, canary guard, domain and config unit tests, Vitest
+- [x] Docs: ADR-161 and the ADR-152 note, README, CONTRIBUTING, changelog, the user guide's Assistant and Self-hosting pages
+- [ ] CI green
+- [ ] Tried on the owner's server: each model installed and chatting, the clean-up after a change, a model server on another computer

@@ -526,7 +526,11 @@ async fn install_sends_no_token_for_the_assistant() {
     assert_eq!(rag.install_assistant().await.status(), StatusCode::OK);
     let sent = rag.fake.calls_to(Method::POST, "/install");
     assert_eq!(sent[0].body, Some(json!({"token": RAG_TOKEN})));
-    assert_eq!(sent[1].body, Some(json!({})));
+    // The Assistant's install names only the model to download (ADR-161).
+    assert_eq!(
+        sent[1].body,
+        Some(json!({"model": "inkling-2-mini:26b-a5b", "modelBytes": 19_u64 << 30}))
+    );
     assert!(!format!("{:?}", sent[1]).contains(RAG_TOKEN));
 }
 

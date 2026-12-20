@@ -6,7 +6,7 @@ It comes with the next release (see [Home](Home.md#coming-soon)).
 
 ## Turn it on
 
-Open **Game master → Modules** and switch on **DM suggestions**. It uses the [Assistant](Assistant.md)'s model, so the host connects one first (see [Self-hosting](Self-hosting.md#optional-parts)). Until then the switch stays off, and the card says why. It needs only that model: it keeps working when you switch the Assistant's chat off.
+Open **Game master → Modules** and switch on **DM suggestions**. It uses the model picked for the [Assistant](Assistant.md), so one has to be set up first (see [Self-hosting](Self-hosting.md#optional-parts)). Until then the switch stays off, and the card says why. It needs only that model: it keeps working when you switch the Assistant's chat off.
 
 ## Suggest a skill and DC
 

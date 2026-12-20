@@ -196,7 +196,7 @@ describe('installing the Assistant’s model server with the module manager', ()
     ).toBeInTheDocument()
     expect(
       await within(dialog).findByText(
-        'Qwen 4 35B-A3B: about 34.5 GB to download, and about 40 GB of memory to run.',
+        'Qwen 4 35B-A3B: about 37 GB to download, and about 40 GB of memory to run.',
       ),
     ).toBeInTheDocument()
   })

@@ -53,9 +53,9 @@ pub struct LocalModel {
     pub status: Status,
 }
 
-/// Downloads as Ollama's library lists them (decimal gigabytes).
-const GB: u64 = 1_000_000_000;
-/// Memory as a round figure in the units the app shows.
+/// Sizes in the units the app shows, so the figure Ollama's library lists (19GB) shows as it is.
+/// For a download that overstates the size by about 7 %, which errs on the safe side in the disk
+/// check.
 const GIB: u64 = 1024 * 1024 * 1024;
 
 /// Every model, recommended first.
@@ -64,7 +64,7 @@ pub static LOCAL_MODELS: &[LocalModel] = &[
         key: DEFAULT_KEY,
         tag: "inkling-2-mini:26b-a5b",
         name: "Inkling 2 Mini",
-        download_bytes: 19 * GB,
+        download_bytes: 19 * GIB,
         memory_bytes: 20 * GIB,
         thinks: true,
         // The first Ollama with its architecture on Linux.
@@ -75,7 +75,7 @@ pub static LOCAL_MODELS: &[LocalModel] = &[
         key: "gemma-4-12b",
         tag: "gemma4:12b-it-q4_K_M",
         name: "Gemma 4 12B",
-        download_bytes: 8 * GB,
+        download_bytes: 8 * GIB,
         memory_bytes: 10 * GIB,
         thinks: true,
         min_ollama: (0, 40, 18),
@@ -85,7 +85,7 @@ pub static LOCAL_MODELS: &[LocalModel] = &[
         key: "qwen-4-35b",
         tag: "qwen4:35b-a3b-q4_K_M",
         name: "Qwen 4 35B-A3B",
-        download_bytes: 37 * GB,
+        download_bytes: 37 * GIB,
         memory_bytes: 40 * GIB,
         thinks: true,
         // The first release that names Qwen 4.

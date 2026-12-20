@@ -9,7 +9,7 @@ Sourcebooks lets DMs search their own D&D PDF library from inside Loreforge. Pla
 
 ![Asking the library a rules question](images/sourcebooks.png)
 
-It's an optional module. It is off until a DM installs it, and you need a server with room for it (below). Sourcebooks shares its model server (and its language model) with the [Assistant](Assistant.md), so installing one after the other doesn't download the model twice. Uninstalling one keeps the shared server while the other uses it.
+It's an optional module. It is off until a DM installs it, and you need a server with room for it (below). Sourcebooks shares its model server (and its language model) with the [Assistant](Assistant.md), so installing one after the other doesn't download the model twice. Sourcebooks always uses Inkling 2 Mini; if a DM picks another model for the Assistant, the server keeps both. Uninstalling one keeps the shared server while the other uses it.
 
 ## Install it
 

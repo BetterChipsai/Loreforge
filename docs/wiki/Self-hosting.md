@@ -81,7 +81,7 @@ Either way the account is signed out everywhere, and a DM's recovery key stops w
 
 ## Optional parts
 
-**Assistant.** A DM sets it up under **Game master → Modules → Assistant** (see [Assistant](Assistant.md#set-up-the-assistant)). Three ways to give it a model:
+**Assistant.** A DM sets it up under **Game master → Modules → Assistant** (see [Assistant](Assistant.md#set-up-the-assistant)), and picks the model there. Four ways to give it a model:
 - **One click.** The module manager (below) starts with `docker compose up -d`, so a DM can click **Install the model server**. It uses the Ollama that Sourcebooks shares and needs no setting. If you installed Sourcebooks before the Assistant existed, or before the move to Inkling 2 Mini, its model server is older than the model needs (Ollama 0.40.18 or newer), and the oldest ones have no `ollama` name for Loreforge to reach. After `git pull`, run this once in the folder with your compose file (put `-f docker-compose.yml -f modules/dnd-rag/compose.gpu.yml` in front if you use the GPU file):
 
   ```sh
@@ -89,6 +89,7 @@ Either way the account is signed out everywhere, and a DM's recovery key stops w
   ```
 
   Never use a bare `docker compose up -d` for this: it would restart the Sourcebooks service without the token Loreforge made for it. The command keeps your library and models, and Sourcebooks pauses for a few minutes while the model server is recreated. Then, if Sourcebooks is installed, uninstall it (keeping the library and models) and install it again, so it uses the new model; if the Assistant's card says the model isn't downloaded yet, click **Install again** there. The README's "Moving to Inkling 2 Mini" has the details, and how to keep Qwen instead.
+- **Ollama on another computer.** A computer in your network with a big GPU can run the model. Install [Ollama](https://ollama.com) 0.40.18 or newer there and make it listen on the network: set `OLLAMA_HOST=0.0.0.0` for the Ollama service (Ollama's FAQ shows how on each system) and allow port 11434 in its firewall. Pull the model the DM picked (the card shows the command), for example `ollama pull inkling-2-mini:26b-a5b`. The DM then enters that computer's IP address on the card. Ollama has no password, so keep that port inside your network.
 - **Your own Ollama.** Run [Ollama](https://ollama.com) where the container can reach it, ideally on a machine with a GPU, and pull a model that can call tools. The default is Inkling 2 Mini (`ollama pull inkling-2-mini:26b-a5b`, about 19 GB, needs Ollama 0.40.18 or newer and about 20 GB of memory); for another model, set `ASSISTANT_MODEL` in `.env` (Ollama 0.8 or newer). Then set `OLLAMA_URL` in `.env`, for example `http://host.docker.internal:11434`, and run `docker compose up -d`. On Linux the container also needs `extra_hosts: ["host.docker.internal:host-gateway"]` to reach the host. A value set here always wins over the one-click install.
 - **The Claude API.** Nothing to install: a DM adds an API key on the card. It sends chats to Anthropic, so it is off until a DM confirms it, and you can forbid it with `ASSISTANT_CLOUD=off` in `.env`. Behind a proxy, `api.anthropic.com` must be let through without TLS inspection, and the proxy's operator could read the key. The key is kept in a file in the data volume, so a snapshot of the volume contains it.
 
