@@ -10,7 +10,7 @@ import {
   useInstallAssistant,
   useUninstallAssistant,
 } from '@/api/assistantInstaller'
-import type { AssistantLocal } from '@/api/assistantModule'
+import type { AssistantLocal, LocalModelOption } from '@/api/assistantModule'
 import { ApiRequestError } from '@/api/client'
 import { useViewerScope } from '@/api/viewer'
 import { Alert } from '@/components/ui/alert'
@@ -28,16 +28,26 @@ import { UpgradeCommand } from './UpgradeCommand'
  * the Assistant's card. The model server is shared with Sourcebooks, so the card says who else uses
  * it and an uninstall keeps it while another module needs it. With `OLLAMA_URL` set by the host
  * there is nothing to install: the host's server is used as it is. Installing again over an
- * install downloads a model that is missing (after the default model changed, ADR-159) and keeps
- * everything else.
+ * install downloads a model that is missing (after the default model changed, ADR-159, or the DM
+ * picked another, ADR-161) and keeps everything else; once it is there, Loreforge deletes the
+ * model it replaced.
  */
 export function AssistantInstaller({
   source,
   modelMissing = false,
+  model,
+  unsaved = false,
+  remote = false,
 }: {
   source: AssistantLocal['source']
   /** The model server answers without the Assistant's model: installing again downloads it. */
   modelMissing?: boolean
+  /** The picked model, from the list; `undefined` for a model the host named. */
+  model?: LocalModelOption | undefined
+  /** The DM changed the model or the server without saving: an install waits for the save. */
+  unsaved?: boolean
+  /** The Assistant uses a model server on another computer: nothing to install here. */
+  remote?: boolean
 }) {
   const { t } = useTranslation()
   const scope = useViewerScope()
@@ -64,6 +74,14 @@ export function AssistantInstaller({
 
   if (handSet) return <Alert>{t('admin.modules.assistant.installer.handSet')}</Alert>
   if (query.isPending) return null
+  // On another computer the Assistant needs nothing installed here; an install that is here
+  // already still shows, so it can be removed.
+  if (
+    remote &&
+    (query.error || !installer?.reachable || (installer.state ?? 'notInstalled') === 'notInstalled')
+  ) {
+    return null
+  }
 
   if (query.error || !installer || !installer.reachable) {
     const unreachable = !query.error || (query.error instanceof ApiRequestError && query.error.status === 503)
@@ -108,15 +126,18 @@ export function AssistantInstaller({
       {working && job ? <Progress job={job} texts={progress} /> : null}
       {!working && job?.state === 'failed' ? <Failure job={job} texts={failure} /> : null}
       {install.error && !installing ? <Alert tone="error">{toMessage(install.error)}</Alert> : null}
+      {!working && unsaved ? (
+        <p className="text-sm text-muted">{t('admin.modules.assistant.installer.saveFirst')}</p>
+      ) : null}
       {!working ? (
         <div className="flex flex-wrap gap-2">
-          {state === 'notInstalled' ? (
-            <Button variant="primary" onClick={() => setInstalling(true)}>
+          {state === 'notInstalled' && !remote ? (
+            <Button variant="primary" onClick={() => setInstalling(true)} disabled={unsaved}>
               {t('admin.modules.assistant.installer.install')}
             </Button>
           ) : null}
-          {state === 'failed' || (state === 'installed' && modelMissing) ? (
-            <Button onClick={() => install.mutate()} disabled={install.isPending}>
+          {!remote && (state === 'failed' || (state === 'installed' && modelMissing)) ? (
+            <Button onClick={() => install.mutate()} disabled={install.isPending || unsaved}>
               {t('admin.modules.install.installAgain')}
             </Button>
           ) : null}
@@ -134,9 +155,12 @@ export function AssistantInstaller({
       >
         <DialogContent
           title={t('admin.modules.assistant.installer.check.title')}
-          description={t('admin.modules.assistant.installer.check.intro')}
+          description={t('admin.modules.assistant.installer.check.intro', {
+            model: model?.name ?? t('admin.modules.assistant.installer.check.hostModel'),
+          })}
         >
           <InstallCheck
+            model={model}
             onConfirm={() => install.mutate(undefined, { onSuccess: () => setInstalling(false) })}
             pending={install.isPending}
             error={install.error ? toMessage(install.error) : undefined}
@@ -170,10 +194,12 @@ export function AssistantInstaller({
 
 /** The pre-check before an install: space, GPU and what is there already. */
 function InstallCheck({
+  model,
   onConfirm,
   pending,
   error,
 }: {
+  model: LocalModelOption | undefined
   onConfirm: () => void
   pending: boolean
   error: string | undefined
@@ -206,13 +232,29 @@ function InstallCheck({
                   free: bytes(data.freeBytes),
                 })}
           </li>
+          {model ? (
+            <li>
+              {t('admin.modules.assistant.installer.check.model', {
+                name: model.name,
+                download: bytes(model.downloadBytes),
+                memory: bytes(model.memoryBytes),
+              })}
+            </li>
+          ) : null}
           <li>{data.gpu ? t('admin.modules.install.check.gpu') : t('admin.modules.install.check.noGpu')}</li>
           {ollama?.present ? <li>{t('admin.modules.assistant.installer.adopted')}</li> : null}
           {data.existing.models ? <li>{t('admin.modules.install.check.existingModels')}</li> : null}
         </ul>
       ) : null}
       {data && !data.gpu ? (
-        <Alert tone="warning">{t('admin.modules.assistant.installer.cpuWarning')}</Alert>
+        <Alert tone="warning">
+          {model
+            ? t('admin.modules.assistant.installer.cpuWarning', {
+                model: model.name,
+                memory: bytes(model.memoryBytes),
+              })
+            : t('admin.modules.assistant.installer.cpuWarningHostModel')}
+        </Alert>
       ) : null}
       {data && data.gpu && ollama?.present && !ollama.gpu ? (
         <Alert tone="warning">{t('admin.modules.assistant.installer.gpuMissing')}</Alert>

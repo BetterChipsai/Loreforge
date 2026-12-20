@@ -559,18 +559,39 @@
           "title": "A model on your server",
           "source": {
             "env": "The host set OLLAMA_URL, so the Assistant uses {{host}}.",
+            "remote": "The Assistant uses the model server at {{host}} on another computer.",
             "manager": "The module manager installed the model server at {{host}}.",
             "none": "No model server is set up."
           },
-          "none": "Install one below with one click. Or the host points OLLAMA_URL at an Ollama server it runs (version 0.40.18 or later for the default model), or you use the cloud model.",
+          "none": "Install one below with one click, or pick another computer in your network that runs Ollama. The host can also point OLLAMA_URL at an Ollama server, or you use the cloud model.",
           "reachable": "The model server answers.",
           "unreachable": "The model server does not answer. Check that it is running and that Loreforge can reach it.",
           "version": "Ollama version {{version}}.",
           "versionOld": "Ollama {{version}} is too old for the Assistant. It needs version 0.8.0 or later.",
           "modelReady": "The model {{model}} is downloaded.",
           "modelMissing": "The model {{model}} is not downloaded yet. On the server, run:",
-          "modelMissingManaged": "The model {{model}} is not downloaded yet. Choose “Install again” below to download it; the models already there stay.",
+          "modelMissingRemote": "The model {{model}} isn’t downloaded on that computer yet. Run this there:",
+          "modelMissingManaged": "The model {{model}} isn’t downloaded yet. Choose “Install again” below to download it. Once it is there, Loreforge deletes the model it replaced, except the one Sourcebooks uses.",
           "restartHint": "After changing a setting, the host restarts Loreforge."
+        },
+        "setup": {
+          "model": "Model",
+          "modelHint": "Bigger models answer better, but need more memory and are slower without a GPU.",
+          "modelOption": "{{name}}: {{download}} download, needs about {{memory}} of memory",
+          "recommended": "(recommended)",
+          "retired": "(retired)",
+          "hostModel": "The host set ASSISTANT_MODEL, so the Assistant uses {{model}}.",
+          "choiceRemoved": "The model you picked isn’t offered in this version any more, so the Assistant uses {{model}}. Pick a model and save.",
+          "retiredInUse": "{{name}} is retired in this version. Pick another model, such as {{instead}}, and save.",
+          "needsNewer": "{{name}} needs Ollama {{version}} or later. The model server runs {{current}}.",
+          "where": "Where the model runs",
+          "here": "On this server",
+          "remote": "On another computer in your network",
+          "address": "Address of that computer",
+          "addressHint": "Its IP address or host name, such as 192.168.1.50. Add :port if Ollama doesn’t use port 11434.",
+          "remoteNote": "Ollama must run on that computer and accept connections from your network (start it with OLLAMA_HOST=0.0.0.0). What people ask the Assistant, and the wiki text it reads for them, goes to that computer. Download the model there yourself.",
+          "cleanup": "When you change the model, “Install again” downloads the new one. Once it is there, Loreforge deletes the model it replaced from this server, except the one Sourcebooks uses.",
+          "save": "Save"
         },
         "cloud": {
           "title": "Cloud model",
@@ -650,14 +671,18 @@
           "handSet": "The host set OLLAMA_URL, so the Assistant uses that server and the module manager does not install one.",
           "unreachable": "Loreforge can’t reach the module manager on this server, or the manager is older than this version, so the Assistant’s model server can’t be installed or removed here. Start or rebuild the manager on the server with:",
           "install": "Install the model server",
+          "saveFirst": "Save your choice of model first.",
           "sharedWith": "The model server is shared with {{modules}}. It stays installed while they use it.",
           "adopted": "A model server that runs on this server already is used as it is, with the models it has.",
           "gpuMissing": "The model server runs without the GPU, so chat answers will be slow. Recreate it with the command below, using the form that names the GPU file.",
-          "cpuWarning": "Without an NVIDIA GPU, Inkling 2 Mini runs on the processor. It needs about 20 GB of free memory, and chat answers can take minutes. For faster answers, set a smaller model with ASSISTANT_MODEL and download it by hand first.",
+          "cpuWarning": "Without an NVIDIA GPU, the model runs on the processor. {{model}} needs about {{memory}} of free memory, and chat answers can take minutes. A smaller model, such as Gemma 4 12B, answers faster.",
+          "cpuWarningHostModel": "Without an NVIDIA GPU, the model runs on the processor, and chat answers can take minutes.",
           "sourcebooks": "Sourcebooks",
           "check": {
             "title": "Install the Assistant’s model server?",
-            "intro": "This starts the model server that Sourcebooks can share and downloads the Assistant’s language model unless it is there already. The Assistant switches on once it has finished."
+            "intro": "This starts the model server that Sourcebooks can share and downloads {{model}} unless it is there already. The Assistant switches on once it has finished.",
+            "hostModel": "the model the host set",
+            "model": "{{name}}: about {{download}} to download, and about {{memory}} of memory to run."
           },
           "uninstall": {
             "title": "Uninstall the Assistant’s model server?",

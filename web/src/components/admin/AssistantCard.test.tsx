@@ -75,7 +75,7 @@ describe('the Assistant card on Admin → Modules', () => {
     renderCard()
     expect(await screen.findByText('No model server is set up.')).toBeInTheDocument()
     expect(
-      screen.getByText(/Install one below with one click. Or the host points OLLAMA_URL at an Ollama server/),
+      screen.getByText(/Install one below with one click, or pick another computer in your network/),
     ).toBeInTheDocument()
     expect(screen.getByRole('switch', { name: 'Use the Assistant' })).toBeDisabled()
     expect(screen.queryByRole('button', { name: /Install/ })).not.toBeInTheDocument()
@@ -110,7 +110,7 @@ describe('the Assistant card on Admin → Modules', () => {
     expect(screen.getByText('Installer for source env, model missing')).toBeInTheDocument()
     expect(screen.getByText('The model server answers.')).toBeInTheDocument()
     expect(screen.getByText('Ollama version 0.40.22.')).toBeInTheDocument()
-    expect(screen.getByText(/The model inkling-2-mini:26b-a5b is not downloaded yet/)).toBeInTheDocument()
+    expect(screen.getByText(/The model Inkling 2 Mini is not downloaded yet/)).toBeInTheDocument()
     expect(screen.getByText('ollama pull inkling-2-mini:26b-a5b')).toBeInTheDocument()
   })
 
@@ -125,7 +125,7 @@ describe('the Assistant card on Admin → Modules', () => {
     renderCard()
     expect(
       await screen.findByText(
-        'The model inkling-2-mini:26b-a5b is not downloaded yet. Choose “Install again” below to download it; the models already there stay.',
+        'The model Inkling 2 Mini isn’t downloaded yet. Choose “Install again” below to download it. Once it is there, Loreforge deletes the model it replaced, except the one Sourcebooks uses.',
       ),
     ).toBeInTheDocument()
     expect(screen.queryByText(/^ollama pull/)).not.toBeInTheDocument()

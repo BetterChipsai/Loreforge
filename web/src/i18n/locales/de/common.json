@@ -559,18 +559,39 @@
           "title": "Ein Modell auf deinem Server",
           "source": {
             "env": "Der Host hat OLLAMA_URL gesetzt, der Assistent nutzt also {{host}}.",
+            "remote": "Der Assistent nutzt den Modellserver unter {{host}} auf einem anderen Computer.",
             "manager": "Der Modulmanager hat den Modellserver unter {{host}} installiert.",
             "none": "Es ist kein Modellserver eingerichtet."
           },
-          "none": "Installiere ihn unten mit einem Klick. Oder der Host setzt OLLAMA_URL auf einen Ollama-Server, den er betreibt (für das Standardmodell ab Version 0.40.18), oder du nutzt das Cloud-Modell.",
+          "none": "Installiere ihn unten mit einem Klick, oder wähle einen anderen Computer in deinem Netzwerk, auf dem Ollama läuft. Der Host kann auch OLLAMA_URL auf einen Ollama-Server setzen, oder du nutzt das Cloud-Modell.",
           "reachable": "Der Modellserver antwortet.",
           "unreachable": "Der Modellserver antwortet nicht. Prüfe, ob er läuft und ob Loreforge ihn erreicht.",
           "version": "Ollama-Version {{version}}.",
           "versionOld": "Ollama {{version}} ist für den Assistenten zu alt. Er braucht Version 0.8.0 oder neuer.",
           "modelReady": "Das Modell {{model}} ist heruntergeladen.",
           "modelMissing": "Das Modell {{model}} ist noch nicht heruntergeladen. Führe auf dem Server aus:",
-          "modelMissingManaged": "Das Modell {{model}} ist noch nicht heruntergeladen. Wähle unten „Noch einmal installieren“, um es zu laden; die vorhandenen Modelle bleiben.",
+          "modelMissingRemote": "Das Modell {{model}} ist auf diesem Computer noch nicht heruntergeladen. Führe dort aus:",
+          "modelMissingManaged": "Das Modell {{model}} ist noch nicht heruntergeladen. Wähle unten „Noch einmal installieren“, um es zu laden. Sobald es da ist, löscht Loreforge das ersetzte Modell, außer dem, das Quellenbücher nutzt.",
           "restartHint": "Nach einer geänderten Einstellung startet der Host Loreforge neu."
+        },
+        "setup": {
+          "model": "Modell",
+          "modelHint": "Größere Modelle antworten besser, brauchen aber mehr Speicher und sind ohne GPU langsamer.",
+          "modelOption": "{{name}}: {{download}} Download, braucht etwa {{memory}} Speicher",
+          "recommended": "(empfohlen)",
+          "retired": "(eingestellt)",
+          "hostModel": "Der Host hat ASSISTANT_MODEL gesetzt, der Assistent nutzt also {{model}}.",
+          "choiceRemoved": "Das Modell, das du gewählt hast, gibt es in dieser Version nicht mehr, der Assistent nutzt also {{model}}. Wähle ein Modell und speichere.",
+          "retiredInUse": "{{name}} ist in dieser Version eingestellt. Wähle ein anderes Modell, etwa {{instead}}, und speichere.",
+          "needsNewer": "{{name}} braucht Ollama {{version}} oder neuer. Auf dem Modellserver läuft {{current}}.",
+          "where": "Wo das Modell läuft",
+          "here": "Auf diesem Server",
+          "remote": "Auf einem anderen Computer in deinem Netzwerk",
+          "address": "Adresse dieses Computers",
+          "addressHint": "Seine IP-Adresse oder sein Hostname, etwa 192.168.1.50. Hänge :Port an, wenn Ollama nicht Port 11434 nutzt.",
+          "remoteNote": "Auf diesem Computer muss Ollama laufen und Verbindungen aus deinem Netzwerk annehmen (starte es mit OLLAMA_HOST=0.0.0.0). Was Leute den Assistenten fragen und der Wiki-Text, den er für sie liest, gehen an diesen Computer. Lade das Modell dort selbst herunter.",
+          "cleanup": "Wenn du das Modell wechselst, lädt „Noch einmal installieren“ das neue herunter. Sobald es da ist, löscht Loreforge das ersetzte Modell von diesem Server, außer dem, das Quellenbücher nutzt.",
+          "save": "Speichern"
         },
         "cloud": {
           "title": "Cloud-Modell",
@@ -650,14 +671,18 @@
           "handSet": "Der Host hat OLLAMA_URL gesetzt, der Assistent nutzt also diesen Server, und der Modulmanager installiert keinen.",
           "unreachable": "Loreforge erreicht den Modulmanager auf diesem Server nicht, oder der Manager ist älter als diese Version, daher lässt sich der Modellserver des Assistenten hier nicht installieren oder entfernen. Starte oder baue den Manager auf dem Server neu mit:",
           "install": "Den Modellserver installieren",
+          "saveFirst": "Speichere zuerst deine Wahl des Modells.",
           "sharedWith": "Der Modellserver wird mit {{modules}} geteilt. Er bleibt installiert, solange sie ihn nutzen.",
           "adopted": "Ein Modellserver, der auf diesem Server schon läuft, wird so übernommen, wie er ist, mit seinen Modellen.",
           "gpuMissing": "Der Modellserver läuft ohne die GPU, Antworten im Chat werden also langsam. Leg ihn mit dem Befehl unten neu an, in der Form, die die GPU-Datei nennt.",
-          "cpuWarning": "Ohne NVIDIA-GPU läuft Inkling 2 Mini auf dem Prozessor. Es braucht etwa 20 GB freien Arbeitsspeicher, und Antworten im Chat können Minuten dauern. Für schnellere Antworten setze mit ASSISTANT_MODEL ein kleineres Modell und lade es vorher von Hand herunter.",
+          "cpuWarning": "Ohne NVIDIA-GPU läuft das Modell auf dem Prozessor. {{model}} braucht etwa {{memory}} freien Arbeitsspeicher, und Antworten im Chat können Minuten dauern. Ein kleineres Modell wie Gemma 4 12B antwortet schneller.",
+          "cpuWarningHostModel": "Ohne NVIDIA-GPU läuft das Modell auf dem Prozessor, und Antworten im Chat können Minuten dauern.",
           "sourcebooks": "Quellenbücher",
           "check": {
             "title": "Den Modellserver des Assistenten installieren?",
-            "intro": "Das startet den Modellserver, den Quellenbücher mitnutzen können, und lädt das Sprachmodell des Assistenten herunter, sofern es nicht schon da ist. Danach ist der Assistent eingeschaltet."
+            "intro": "Das startet den Modellserver, den Quellenbücher mitnutzen können, und lädt {{model}} herunter, sofern es nicht schon da ist. Danach ist der Assistent eingeschaltet.",
+            "hostModel": "das Modell, das der Host gesetzt hat",
+            "model": "{{name}}: etwa {{download}} zum Herunterladen und etwa {{memory}} Speicher zum Ausführen."
           },
           "uninstall": {
             "title": "Den Modellserver des Assistenten deinstallieren?",

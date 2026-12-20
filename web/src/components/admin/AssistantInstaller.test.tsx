@@ -9,6 +9,7 @@ import { assistantKeys } from '@/api/assistant'
 import type { ModuleInstaller } from '@/api/assistantInstaller'
 
 import { AssistantInstaller } from './AssistantInstaller'
+import { LOCAL_MODELS } from './assistantFixtures'
 
 const { GET, POST } = vi.hoisted(() => ({ GET: vi.fn(), POST: vi.fn() }))
 vi.mock('@/api/client', async (original) => ({
@@ -74,11 +75,21 @@ function serve(answer: ModuleInstaller, preflight: unknown = check()) {
   GET.mockImplementation((path: string) => Promise.resolve(path === CHECK ? ok(preflight) : ok(answer)))
 }
 
-function renderInstaller(source: 'env' | 'manager' | 'none' = 'none', modelMissing = false) {
+function renderInstaller(
+  source: 'env' | 'manager' | 'remote' | 'none' = 'none',
+  modelMissing = false,
+  more: { unsaved?: boolean; remote?: boolean; model?: (typeof LOCAL_MODELS)[number] } = {},
+) {
   const client = new QueryClient({ defaultOptions: { queries: { retry: false } } })
   const view = render(
     <QueryClientProvider client={client}>
-      <AssistantInstaller source={source} modelMissing={modelMissing} />
+      <AssistantInstaller
+        source={source}
+        modelMissing={modelMissing}
+        model={'model' in more ? more.model : LOCAL_MODELS[0]}
+        unsaved={more.unsaved ?? false}
+        remote={more.remote ?? false}
+      />
     </QueryClientProvider>,
   )
   return { client, ...view }
@@ -169,8 +180,40 @@ describe('installing the Assistant’s model server with the module manager', ()
     await user.click(await screen.findByRole('button', { name: 'Install the model server' }))
     const dialog = await screen.findByRole('dialog')
     expect(await within(dialog).findByText(/chat answers can take minutes/)).toBeInTheDocument()
-    expect(within(dialog).getByText(/ASSISTANT_MODEL/)).toBeInTheDocument()
+    expect(within(dialog).getByText(/Inkling 2 Mini needs about 20 GB of free memory/)).toBeInTheDocument()
+    expect(within(dialog).getByText(/A smaller model, such as Gemma 4 12B/)).toBeInTheDocument()
     expect(within(dialog).getByRole('button', { name: 'Install' })).toBeEnabled()
+  })
+
+  it('names the picked model, its download and its memory in the check', async () => {
+    const user = userEvent.setup()
+    serve(installer('notInstalled'), check())
+    renderInstaller('none', false, { model: LOCAL_MODELS[2] })
+    await user.click(await screen.findByRole('button', { name: 'Install the model server' }))
+    const dialog = await screen.findByRole('dialog')
+    expect(
+      within(dialog).getByText(/downloads Qwen 4 35B-A3B unless it is there already/),
+    ).toBeInTheDocument()
+    expect(
+      await within(dialog).findByText(
+        'Qwen 4 35B-A3B: about 34.5 GB to download, and about 40 GB of memory to run.',
+      ),
+    ).toBeInTheDocument()
+  })
+
+  it('waits for a changed choice to be saved before it installs', async () => {
+    serve(installer('installed'))
+    renderInstaller('manager', true, { unsaved: true })
+    expect(await screen.findByText('Save your choice of model first.')).toBeInTheDocument()
+    expect(screen.getByRole('button', { name: 'Install again' })).toBeDisabled()
+  })
+
+  it('offers nothing to install while the model runs on another computer', async () => {
+    serve(installer('notInstalled'))
+    const { container } = renderInstaller('remote', false, { remote: true })
+    await waitFor(() => expect(GET).toHaveBeenCalled())
+    expect(screen.queryByRole('button', { name: 'Install the model server' })).not.toBeInTheDocument()
+    expect(container).toBeEmptyDOMElement()
   })
 
   it('stops the install and shows the one-time command when the model server is outdated', async () => {

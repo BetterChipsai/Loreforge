@@ -3,6 +3,40 @@ import type { AssistantModule } from '@/api/assistantModule'
 
 export const SENTINEL_KEY = 'sk-ant-SENTINEL-4f9c2e71d8b3a605'
 
+/** The model list as the server sends it (ADR-161). */
+export const LOCAL_MODELS: AssistantModule['local']['models'] = [
+  {
+    id: 'inkling-2-mini',
+    name: 'Inkling 2 Mini',
+    tag: 'inkling-2-mini:26b-a5b',
+    downloadBytes: 19_000_000_000,
+    memoryBytes: 20 * 1024 ** 3,
+    recommended: true,
+    retired: false,
+    minOllama: '0.40.18',
+  },
+  {
+    id: 'gemma-4-12b',
+    name: 'Gemma 4 12B',
+    tag: 'gemma4:12b-it-q4_K_M',
+    downloadBytes: 8_000_000_000,
+    memoryBytes: 10 * 1024 ** 3,
+    recommended: false,
+    retired: false,
+    minOllama: '0.40.18',
+  },
+  {
+    id: 'qwen-4-35b',
+    name: 'Qwen 4 35B-A3B',
+    tag: 'qwen4:35b-a3b-q4_K_M',
+    downloadBytes: 37_000_000_000,
+    memoryBytes: 40 * 1024 ** 3,
+    recommended: false,
+    retired: false,
+    minOllama: '0.40.22',
+  },
+]
+
 /** The module as a base install with no model server and no cloud key: nothing is set up. */
 export function assistantModule(
   overrides: {
@@ -17,7 +51,16 @@ export function assistantModule(
     enabled: overrides.enabled ?? false,
     available: overrides.available ?? false,
     provider: overrides.provider ?? 'none',
-    local: { source: 'none', model: 'inkling-2-mini:26b-a5b', numCtx: 16384, ...overrides.local },
+    local: {
+      source: 'none',
+      model: 'inkling-2-mini:26b-a5b',
+      numCtx: 16384,
+      modelId: 'inkling-2-mini',
+      modelSetByHost: false,
+      choiceRemoved: false,
+      models: LOCAL_MODELS,
+      ...overrides.local,
+    },
     cloud: {
       allowed: true,
       enabled: false,

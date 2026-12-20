@@ -1,10 +1,12 @@
 import { useQuery } from '@tanstack/react-query'
+import { useState } from 'react'
 import { useTranslation } from 'react-i18next'
 
 import { type AssistantModule, assistantModuleQuery, useSetAssistantModule } from '@/api/assistantModule'
 import { useViewerScope } from '@/api/viewer'
 import { AssistantCloud } from '@/components/admin/AssistantCloud'
 import { AssistantInstaller } from '@/components/admin/AssistantInstaller'
+import { AssistantLocalSetup } from '@/components/admin/AssistantLocalSetup'
 import { ModuleCard, ModuleSwitch } from '@/components/admin/ModuleCard'
 import { Alert } from '@/components/ui/alert'
 import { useErrorMessage } from '@/lib/errors'
@@ -62,17 +64,27 @@ export function AssistantCard() {
   )
 }
 
-/** The model on the DM's own server: where it comes from and what the probe found. */
+/**
+ * The model on a server of the DM's own: which model, where it runs (this server or another
+ * computer, ADR-161), what the probe found, and the module manager's install.
+ */
 function LocalModel({ module }: { module: AssistantModule }) {
   const { t } = useTranslation()
   const local = module.local
+  const [dirty, setDirty] = useState(false)
   const modelMissing = local.reachable === true && local.modelReady === false
+  const modelName = local.models.find((option) => option.id === local.modelId)?.name ?? local.model
   return (
     <section
       aria-label={t('admin.modules.assistant.local.title')}
       className="flex flex-col gap-3 border-t border-line pt-4"
     >
       <h3 className="font-serif text-lg font-semibold">{t('admin.modules.assistant.local.title')}</h3>
+      <AssistantLocalSetup
+        key={`${local.modelId ?? ''}|${local.remoteUrl ?? ''}`}
+        local={local}
+        onDirtyChange={setDirty}
+      />
       {local.source === 'none' ? (
         <>
           <p className="text-sm">{t('admin.modules.assistant.local.source.none')}</p>
@@ -92,7 +104,7 @@ function LocalModel({ module }: { module: AssistantModule }) {
               <li>{t('admin.modules.assistant.local.versionOld', { version: local.version ?? '' })}</li>
             ) : null}
             {local.modelReady === true ? (
-              <li>{t('admin.modules.assistant.local.modelReady', { model: local.model })}</li>
+              <li>{t('admin.modules.assistant.local.modelReady', { model: modelName })}</li>
             ) : null}
           </ul>
           {local.reachable === false ? (
@@ -103,12 +115,17 @@ function LocalModel({ module }: { module: AssistantModule }) {
           ) : null}
           {modelMissing && local.source === 'manager' ? (
             <p className="text-sm">
-              {t('admin.modules.assistant.local.modelMissingManaged', { model: local.model })}
+              {t('admin.modules.assistant.local.modelMissingManaged', { model: modelName })}
             </p>
           ) : modelMissing ? (
             <div className="flex flex-col gap-1">
               <p className="text-sm">
-                {t('admin.modules.assistant.local.modelMissing', { model: local.model })}
+                {t(
+                  local.source === 'remote'
+                    ? 'admin.modules.assistant.local.modelMissingRemote'
+                    : 'admin.modules.assistant.local.modelMissing',
+                  { model: modelName },
+                )}
               </p>
               <code className="w-fit max-w-full rounded-sm bg-bg px-2 py-1 text-sm break-all">
                 {`ollama pull ${local.model}`}
@@ -117,7 +134,13 @@ function LocalModel({ module }: { module: AssistantModule }) {
           ) : null}
         </>
       )}
-      <AssistantInstaller source={local.source} modelMissing={modelMissing} />
+      <AssistantInstaller
+        source={local.source}
+        modelMissing={modelMissing}
+        model={local.models.find((option) => option.id === local.modelId)}
+        unsaved={dirty}
+        remote={Boolean(local.remoteUrl)}
+      />
     </section>
   )
 }
