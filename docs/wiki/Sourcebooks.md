@@ -9,7 +9,7 @@ Sourcebooks lets DMs search their own D&D PDF library from inside Loreforge. Pla
 
 ![Asking the library a rules question](images/sourcebooks.png)
 
-It's an optional module. It is off until a DM installs it, and you need a server with room for it (below). Sourcebooks shares its model server (and its language model) with the [Assistant](Assistant.md), so installing one after the other doesn't download the model twice. Sourcebooks always uses Inkling 2 Mini; if a DM picks another model for the Assistant, the server keeps both. Uninstalling one keeps the shared server while the other uses it.
+It's an optional module. It is off until a DM installs it, and you need a server with room for it (below). Sourcebooks shares its model server (and its language model) with the [Assistant](Assistant.md), so installing one after the other doesn't download the model twice. Sourcebooks always uses the model picked on the Assistant's card (Inkling 2 Mini unless a DM picked another), so the server holds one model. Uninstalling one keeps the shared server while the other uses it.
 
 ## Install it
 
@@ -26,9 +26,13 @@ When it's done, **Sourcebooks** appears in the sidebar. Upload your PDFs under *
 
 ## What it needs
 
-- About 50 GB of free disk space for the service and its models, plus room for your PDFs. The language model, Inkling 2 Mini, is about 19 GB of that.
+- About 50 GB of free disk space for the service and its models, plus room for your PDFs. The language model, Inkling 2 Mini, is about 19 GB of that (Gemma 4 12B about 8 GB, Qwen 4 about 37 GB).
 - 32 GB of RAM, because the language model takes about 20 GB when it doesn't fit on a GPU.
 - An NVIDIA GPU is optional. With 24 GB the whole model fits on it and answers come quickly; a smaller one (8 GB or more) still helps. Without a GPU, answers can take several minutes. Lookups and rolls are quick either way.
+
+## When the model changes
+
+Sourcebooks asks its model server for the Assistant's model. After a DM picks another model, the Sourcebooks page says when that server doesn't have it yet, and answers come straight from the books until it does. Click **Install again** on the Sourcebooks card (or on the Assistant's card, when the Assistant uses the same server) to download it. Once it is there, Loreforge deletes the model it replaced.
 
 ## Switch it off, or remove it
 

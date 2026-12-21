@@ -30,11 +30,16 @@ line, which the Updates page wraps to its width.
 - The model server can run on another computer in your network: enter its IP address or host
   name on the Assistant card. Ollama must run there and accept connections from the network
   (`OLLAMA_HOST=0.0.0.0`), and you download the model there yourself.
+- Sourcebooks always uses the Assistant's model, so the model server holds one model. Its service
+  no longer names a model of its own: Loreforge sends it with every question. When its model
+  server doesn't have that model yet, the Sourcebooks page says so and its card offers **Install
+  again**. This changes the service's contract with Loreforge (v2), so Sourcebooks has to be
+  installed again after this update (Uninstall with both boxes unticked, then Install), and the
+  image with Sourcebooks can't be installed from the app.
 - When you change the model, Loreforge deletes the one it replaced from the model server it
-  installed, once the new one is downloaded, so old models don't fill the disk. It keeps the
-  model Sourcebooks uses and anything you pulled by hand, and never deletes on another computer.
-  The module manager needs one rebuild for this (`docker compose up -d --build`, which this
-  release asks for anyway).
+  installed, once the new one is downloaded, so old models don't fill the disk. It keeps anything
+  you pulled by hand, and never deletes on another computer. The module manager needs one rebuild
+  for this (`docker compose up -d --build`, which this release asks for anyway).
 
 ### Changed
 - DM suggestions read more of the player's character: its quick facts (languages, species,

@@ -327,5 +327,6 @@ ADR-161, the owner's request (2026-12-20, built into PR 27): a dropdown of local
 - [x] Web: model list, where it runs, the address, warnings, **Install again** after saving; en and de
 - [x] Tests: `tests/assistant_local.rs`, the manager's tests, actor matrix, canary guard, domain and config unit tests, Vitest
 - [x] Docs: ADR-161 and the ADR-152 note, README, CONTRIBUTING, changelog, the user guide's Assistant and Self-hosting pages
+- [x] Sourcebooks uses the same model (owner, 2026-12-21; ADR-161 point 6): service contract v2 (`llm` in the chat, `?model=` and `model_ready` in the status), no model in `config.yaml`, the gateway names the Assistant's model, a Sourcebooks install downloads it, the clean-up on the manager's server whichever module installed it, the Sourcebooks page and card say when its server lacks the model; Python, Rust and web tests, the e2e fake, the user guide
 - [ ] CI green
-- [ ] Tried on the owner's server: each model installed and chatting, the clean-up after a change, a model server on another computer
+- [ ] Tried on the owner's server: each model installed and chatting, a Sourcebooks question with each, the clean-up after a change, a model server on another computer
