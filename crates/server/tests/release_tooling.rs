@@ -1,8 +1,9 @@
 //! The release tooling (`xtask`, ADR-142) and the server agree: a release made by
 //! `release-manifest` and signed by `release-sign` with a throwaway key verifies with
 //! `update::manifest::verify` and installs on every host it was built for, a key endorsement means
-//! the same to both, and the constants and caps the tooling reads from the sources or keeps a copy
-//! of are the ones this server compiles.
+//! the same to both, and the constants the tooling reads from the sources are the ones this server
+//! compiles. What a manifest must look like is one piece of code for both (`loreforge_release`,
+//! ADR-163).
 
 #![allow(clippy::unwrap_used)]
 
@@ -177,29 +178,6 @@ fn the_tooling_reads_what_the_server_compiles() {
         .replace("\r\n", "\n");
     let stage = xtask::source::runtime_stage(&dockerfile).unwrap();
     assert_eq!(sha256_hex(stage.as_bytes()), version::RUNTIME_STAGE_SHA256);
-}
-
-#[test]
-fn the_tooling_s_caps_and_names_are_the_server_s() {
-    assert_eq!(release::FORMAT, manifest::FORMAT);
-    assert_eq!(release::FORMAT_VERSION, manifest::FORMAT_VERSION);
-    assert_eq!(release::FORMAT, manifest::TRUSTED_COMMENT_PREFIX);
-    assert_eq!(release::ENDORSEMENT_CONTEXT, manifest::ENDORSEMENT_CONTEXT);
-    assert_eq!(release::MAX_MANIFEST_BYTES, manifest::MAX_MANIFEST_BYTES);
-    assert_eq!(release::MAX_SIGNATURE_BYTES, manifest::MAX_SIGNATURE_BYTES as u64);
-    assert_eq!(release::MAX_ENDORSEMENTS, manifest::MAX_ENDORSEMENTS);
-    assert_eq!(release::MAX_ASSET_BYTES, manifest::MAX_ASSET_BYTES);
-    assert_eq!(release::MAX_BINARY_BYTES, manifest::MAX_BINARY_BYTES);
-    assert_eq!(xtask::changelog::MAX_NOTES_BYTES, manifest::MAX_NOTES_BYTES);
-    assert_eq!(
-        xtask::changelog::MAX_REASON_BYTES,
-        manifest::MAX_IMAGE_REASON_BYTES
-    );
-    assert_eq!(release::TARGETS.to_vec(), Target::ALL.map(Target::name).to_vec());
-    assert_eq!(
-        release::VARIANTS.to_vec(),
-        Variant::ALL.map(Variant::name).to_vec()
-    );
 }
 
 /// Every release entry of the committed `CHANGELOG.md` (none before the first release) makes

@@ -46,6 +46,7 @@ This Windows machine's shells don't inherit PATH. Start every PowerShell command
 **Releases** (ADR-142; `CHANGELOG.md` entries carry an `Update: in-app` or `Update: image: <why>` line; the steps and the owner's setup are in CONTRIBUTING.md, "Making a release": a version bump also runs `cargo xtask openapi`, and release tags are lightweight; operators read the README's "Upgrades")
 - `cargo xtask release-check <tag> [--since <tag>]`: versions agree and equal the tag, the tag is newer than every `v*` tag and its commit is on origin/main, `TRUSTED_KEYS` isn't empty and new keys are endorsed, the CHANGELOG entry and its marker (`in-app` is refused after a change to the Dockerfile's runtime stage, `LAUNCHER_FORMAT` or `rag::CONTRACT_VERSION` since the previous release; a changed runtime stage needs a higher `RUNTIME`), commit and tag emails. `--consistency`: only what holds at any commit.
 - `cargo xtask release-manifest --version <x.y.z> --artifacts <dir> --images <dir> --notes-from CHANGELOG.md --out <dir>` gzips `loreforge-<target>-<variant>` (targets `x86_64-linux-gnu`, `aarch64-linux-gnu`; variants `base`, `rag`; the Dockerfile's `artifact` stage) and writes `loreforge-release.json` (each asset carries its image's digest, read from the file `<target>-<variant>` in `--images`; ADR-143), `notes.txt` and `SHA256SUMS`. `release-sign --dir <dir> --key <file>` (password in `RELEASE_KEY_PASSWORD`, else stdin) signs the manifest and `SHA256SUMS`; `release-verify --dir <dir> [--since <tag>]` checks both with the committed `TRUSTED_KEYS`, and with the previous release's, and every hash.
+- The check of a signed release is `crates/release` (`cargo test -p loreforge-release`), one piece of code for the server, `xtask` and the module manager (ADR-163). Change it there, never beside it; the development key stays in `crates/server/src/update/keys.rs`.
 - `cargo xtask release-keygen [--out <dir>]` creates the owner's key pair, outside the repository. Only the owner runs it; never commit a secret key (`*.key` is ignored), and tests make throwaway keys.
 
 **AI agents (MCP, ADR-144/145)**
@@ -69,6 +70,8 @@ crates/domain   pure logic (never axum/sqlx/tokio: enforced by crates/domain/den
                 audience, viewer, richtext/, visibility (Projected<T>), views (account DTOs), pages/ (tree, revisions,
                 search, views), universes, policy; later gated, dates, kinds/, relations/, maps,
                 agents, graph/ (from Projected views), Lore Markdown renderers
+crates/release  the signed release (ADR-140/163): release keys, signature check, manifest; shared by the server, the release
+                tooling and the module manager; pure, reads nothing from the environment
 crates/server   Axum: http/ (Reply, route builder, extractors, view-as, CSRF, oauth.rs, mcp.rs), auth/ (sessions, passwords, tokens,
                 rate limits), routes/, repo/ (SQLx),
                 services/ (incl. the derive service; catalog.rs, graph.rs shared with MCP), jobs/, assets/, cli,

@@ -2,7 +2,7 @@
 #
 # Every Loreforge release is described by a manifest, loreforge-release.json, signed with minisign.
 # Loreforge installs an update only when that signature verifies with one of the keys compiled into
-# it: TRUSTED_KEYS in crates/server/src/update/keys.rs, or a key one of them endorses in the
+# it: TRUSTED_KEYS in crates/release/src/keys.rs, or a key one of them endorses in the
 # manifest. This file mirrors TRUSTED_KEYS and REVOKED_KEY_IDS for people who verify a release by
 # hand, and a test checks that the two agree.
 #

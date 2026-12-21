@@ -813,7 +813,7 @@ Created the release key {id}.
   secret key: {secret}  (encrypted with your password{mode})
   public key: {public}
 
-1. Commit the public key, nothing else. In crates/server/src/update/keys.rs:
+1. Commit the public key, nothing else. In {keys_rs}:
 
        pub const TRUSTED_KEYS: &[&str] = &[\"{pk}\"];
 
@@ -835,6 +835,7 @@ Created the release key {id}.
         mode = if cfg!(unix) { "; mode 0600" } else { "" },
         public = key.public_key_file.display(),
         pk = key.public_key,
+        keys_rs = source::KEYS_RS,
         key_secret = release::SECRET_KEY_SECRET,
         password_secret = release::PASSWORD_SECRET,
     );
