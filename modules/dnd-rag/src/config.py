@@ -101,7 +101,8 @@ class LlmModel(BaseModel):
     # the only switch for the LLM: when false no request is sent to Ollama at all
     enabled: bool = False
     base_url: str = "http://ollama:11434"
-    model: str = "inkling-2-mini:26b-a5b"
+    # No model here (ADR-161): Loreforge names the model, and its `think`, with every chat turn,
+    # the one its DM picked for the Assistant. Older files' `model` and `think` keys are ignored.
     # Loreforge's Assistant asks the shared model for the same context, so Ollama never reloads
     # it between the two (run Ollama with a q8_0 KV cache)
     num_ctx: int = 16384
@@ -109,10 +110,6 @@ class LlmModel(BaseModel):
     # thousand tokens): inside timeout_s and num_ctx
     num_predict: int = 4096
     temperature: float = 0.0
-    # Ollama's `think`: true (the model's default amount, the default), false (the least thinking
-    # the model allows), a level such as "low", or None to send nothing. Ollama refuses true for a
-    # model that can't think: set false or None for one.
-    think: bool | str | None = True
     # Keep the model resident between chat turns (Ollama's default unloads after 5m idle,
     # so the next question pays a cold load of a 19 GB model). Timeout covers a cold load +
     # generation.

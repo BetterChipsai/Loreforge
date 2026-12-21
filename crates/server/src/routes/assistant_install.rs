@@ -21,12 +21,12 @@ use utoipa_axum::router::OpenApiRouter;
 use crate::api_routes;
 use crate::app::AppState;
 use crate::auth::RequireDm;
-use crate::chat::ollama;
 use crate::http::csrf::SameOriginFetch;
 use crate::http::view_as::CurrentViewer;
 use crate::http::{ApiError, ApiJson, Reply};
 use crate::module_manager::{
-    self, Failure, INSTALLING, Managed, ModelDownload, UNINSTALLING, any_waiting, installer, observe, started,
+    self, Failure, INSTALLING, Managed, ModelDownload, UNINSTALLING, any_waiting, installer, model_download,
+    observe, started,
 };
 use crate::repo::modules;
 use crate::services::accounts::begin_dm_write;
@@ -49,17 +49,6 @@ pub struct UninstallAssistantRequest {
 
 fn forbidden(_: NotPermitted) -> ApiError {
     ApiError::forbidden()
-}
-
-/// The model an install downloads (ADR-161): the DM's pick, or the host's `ASSISTANT_MODEL`, and
-/// its size from the model list while the module manager's model server doesn't list it yet.
-async fn model_download(state: &AppState) -> Result<(String, Option<u64>), ApiError> {
-    let model = crate::chat::module::load_inputs(state).await?.tuning_now().model;
-    let size = loreforge_domain::local_models::by_tag(&model).map(|entry| entry.download_bytes);
-    let there = ollama::list_models(&state.chat.managed_url())
-        .await
-        .is_some_and(|names| names.iter().any(|name| ollama::same_model(name, &model)));
-    Ok((model, size.filter(|_| !there)))
 }
 
 /// The grant, for the viewer the request is projected for: under view-as that is the player, who

@@ -28,6 +28,11 @@ fn made_token(app: &TestApp) -> String {
 
 // ---- install and uninstall ----------------------------------------------------------------------
 
+/// The model every install names until a DM picks another (ADR-161), and its listed size, sent
+/// while the model server doesn't have it.
+const INKLING: &str = "inkling-2-mini:26b-a5b";
+const INKLING_BYTES: u64 = 19 << 30;
+
 #[tokio::test]
 async fn a_dm_installs_and_uninstalls_sourcebooks_with_one_click() {
     let rag = setup(false).await;
@@ -86,7 +91,11 @@ async fn a_dm_installs_and_uninstalls_sourcebooks_with_one_click() {
     assert_eq!(installs.len(), 1);
     let token = made_token(&rag.app);
     assert_eq!(token.len(), 64);
-    assert_eq!(installs[0].body, Some(json!({"token": token})));
+    // With the model the Assistant uses, which Sourcebooks shares (ADR-161).
+    assert_eq!(
+        installs[0].body,
+        Some(json!({"token": token, "model": INKLING, "modelBytes": INKLING_BYTES}))
+    );
     assert_eq!(installs[0].bearer.as_deref(), Some(MANAGER_TOKEN));
     assert_eq!(rag.row().await.as_deref(), Some("installing"));
 
@@ -168,7 +177,7 @@ async fn a_dm_installs_and_uninstalls_sourcebooks_with_one_click() {
     // An install again hands over the same token.
     rag.install().await;
     let installs = rag.fake.calls_to(Method::POST, "/install");
-    assert_eq!(installs[1].body, Some(json!({"token": token})));
+    assert_eq!(installs[1].body.as_ref().unwrap()["token"], token.as_str());
 }
 
 #[tokio::test]
@@ -252,7 +261,10 @@ async fn a_hand_made_setup_hands_over_its_own_token() {
     rag.fake.set(status("not_installed", true, None));
     assert_eq!(rag.install().await.status(), StatusCode::OK);
     let installs = rag.fake.calls_to(Method::POST, "/install");
-    assert_eq!(installs[0].body, Some(json!({"token": RAG_TOKEN})));
+    assert_eq!(
+        installs[0].body,
+        Some(json!({"token": RAG_TOKEN, "model": INKLING, "modelBytes": INKLING_BYTES}))
+    );
     assert!(!rag.app.state.config.data_dir.join("sourcebooks.token").exists());
     // Set up by hand, it can be switched on whatever the manager shows, once the install ended.
     rag.fake
@@ -525,11 +537,14 @@ async fn install_sends_no_token_for_the_assistant() {
     rag.module().await;
     assert_eq!(rag.install_assistant().await.status(), StatusCode::OK);
     let sent = rag.fake.calls_to(Method::POST, "/install");
-    assert_eq!(sent[0].body, Some(json!({"token": RAG_TOKEN})));
+    assert_eq!(
+        sent[0].body,
+        Some(json!({"token": RAG_TOKEN, "model": INKLING, "modelBytes": INKLING_BYTES}))
+    );
     // The Assistant's install names only the model to download (ADR-161).
     assert_eq!(
         sent[1].body,
-        Some(json!({"model": "inkling-2-mini:26b-a5b", "modelBytes": 19_u64 << 30}))
+        Some(json!({"model": INKLING, "modelBytes": INKLING_BYTES}))
     );
     assert!(!format!("{:?}", sent[1]).contains(RAG_TOKEN));
 }

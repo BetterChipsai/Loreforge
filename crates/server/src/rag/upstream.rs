@@ -210,8 +210,13 @@ pub struct Status {
 #[serde(default)]
 struct Llm {
     enabled: bool,
+    /// The model a service from before ADR-161 asks for, whatever the gateway names; a newer one
+    /// has none of its own and leaves this out.
     model: Option<String>,
     available: bool,
+    /// Whether the model the gateway named is downloaded (ADR-161); a service from before it
+    /// leaves this out.
+    model_ready: Option<bool>,
 }
 
 #[derive(Debug, Default, Deserialize)]
@@ -232,8 +237,10 @@ struct Ingest {
 }
 
 impl Status {
-    /// The status view of a reachable service. `max_upload_mb` is the gateway's own limit.
-    pub fn into_view(self, max_upload_mb: u64) -> RagStatusView {
+    /// The status view of a reachable service. `max_upload_mb` is the gateway's own limit, and
+    /// `asked` the model the gateway names in its chat requests: the one the service answers with,
+    /// unless it reports one of its own (a service from before ADR-161, which ignores the name).
+    pub fn into_view(self, max_upload_mb: u64, asked: Option<&str>) -> RagStatusView {
         let max_upload_mb = match self.max_upload_mb {
             0 => max_upload_mb,
             theirs => theirs.min(max_upload_mb),
@@ -243,10 +250,20 @@ impl Status {
             reachable: true,
             ready: self.ready,
             version: capped_opt(self.version),
-            llm: RagLlmView {
-                enabled: self.llm.enabled,
-                model: capped_opt(self.llm.model),
-                available: self.llm.available,
+            llm: match capped_opt(self.llm.model) {
+                // Its own model: it can't say whether the named one is there, nor use it.
+                Some(own) => RagLlmView {
+                    enabled: self.llm.enabled,
+                    model: Some(own),
+                    available: self.llm.available,
+                    model_ready: None,
+                },
+                None => RagLlmView {
+                    enabled: self.llm.enabled,
+                    model: capped_opt(asked.map(str::to_owned)),
+                    available: self.llm.available,
+                    model_ready: self.llm.model_ready.filter(|_| asked.is_some()),
+                },
             },
             stats: self.stats.map(|stats| RagStatsView {
                 entities: stats.entities,
@@ -799,6 +816,29 @@ mod tests {
     use super::*;
 
     #[test]
+    fn the_status_names_the_model_sourcebooks_answers_with() {
+        // A current service has no model of its own (ADR-161): it answers with the one named.
+        let current: Status =
+            parse(br#"{"ready":true,"llm":{"enabled":true,"available":true,"model_ready":false}}"#)
+                .expect("a status");
+        let view = current.into_view(100, Some("qwen4:35b-a3b-q4_K_M"));
+        assert_eq!(view.llm.model.as_deref(), Some("qwen4:35b-a3b-q4_K_M"));
+        assert_eq!(view.llm.model_ready, Some(false));
+        // One from before asks for its own, whatever is named, and can't say about another.
+        let older: Status = parse(
+            br#"{"ready":true,"llm":{"enabled":true,"model":"inkling-2-mini:26b-a5b","available":true}}"#,
+        )
+        .expect("a status");
+        let view = older.into_view(100, Some("qwen4:35b-a3b-q4_K_M"));
+        assert_eq!(view.llm.model.as_deref(), Some("inkling-2-mini:26b-a5b"));
+        assert_eq!(view.llm.model_ready, None);
+        // Nothing named: nothing to tell.
+        let unnamed: Status = parse(br#"{"llm":{"enabled":true,"model_ready":true}}"#).expect("a status");
+        let view = unnamed.into_view(100, None);
+        assert_eq!((view.llm.model, view.llm.model_ready), (None, None));
+    }
+
+    #[test]
     fn strings_are_capped_at_a_character_boundary() {
         let long = "ä".repeat(MAX_STRING);
         let cut = capped(long);
@@ -871,11 +911,11 @@ mod tests {
     #[test]
     fn the_upload_limit_is_the_smaller_one() {
         let status: Status = parse(br#"{"ready":true,"max_upload_mb":100}"#).expect("parses");
-        assert_eq!(status.into_view(1536).max_upload_mb, 100);
+        assert_eq!(status.into_view(1536, None).max_upload_mb, 100);
         let status: Status = parse(br#"{"ready":true,"max_upload_mb":4096}"#).expect("parses");
-        assert_eq!(status.into_view(1536).max_upload_mb, 1536);
+        assert_eq!(status.into_view(1536, None).max_upload_mb, 1536);
         let status: Status = parse(br#"{"ready":false}"#).expect("parses");
-        assert_eq!(status.into_view(1536).max_upload_mb, 1536);
+        assert_eq!(status.into_view(1536, None).max_upload_mb, 1536);
     }
 
     fn fixture(name: &str) -> serde_json::Value {
@@ -907,7 +947,7 @@ mod tests {
     fn convert(name: &str, value: &serde_json::Value) -> Result<(), Malformed> {
         let bytes = serde_json::to_vec(value).expect("serializes");
         match name {
-            "status.json" => parse::<Status>(&bytes).map(|status| drop(status.into_view(1536))),
+            "status.json" => parse::<Status>(&bytes).map(|status| drop(status.into_view(1536, None))),
             "entity.json" => parse::<Entity>(&bytes).and_then(Entity::into_view).map(drop),
             "jobs.json" => {
                 let jobs = parse::<Jobs>(&bytes)?.into_view();
@@ -1047,10 +1087,10 @@ mod tests {
             kinds.join(",")
         );
         let status: Status = parse(body.as_bytes()).expect("parses");
-        let stats = status.into_view(1).stats.expect("stats");
+        let stats = status.into_view(1, None).stats.expect("stats");
         assert_eq!(stats.by_kind.len(), MAX_ITEMS);
         let status: Status = parse(br#"{"ready":true,"stats":{"by_kind":null}}"#).expect("parses");
-        assert!(status.into_view(1).stats.expect("stats").by_kind.is_empty());
+        assert!(status.into_view(1, None).stats.expect("stats").by_kind.is_empty());
 
         let files: Vec<String> = (0..MAX_JOB_FILES + 1).map(|n| format!(r#""{n}.pdf""#)).collect();
         let body = format!(

@@ -3918,6 +3918,11 @@ export interface components {
             model?: string | null;
             /** @description Whether the model answered recently. */
             available: boolean;
+            /**
+             * @description Whether the model is downloaded on Sourcebooks' model server (ADR-161); absent while it
+             *     can't be told.
+             */
+            modelReady?: boolean | null;
         };
         /** @enum {string} */
         RagLookupKind: "statblock" | "field" | "faceted" | "disambiguation" | "notFound" | "unknown";

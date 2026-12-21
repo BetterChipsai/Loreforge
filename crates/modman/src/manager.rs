@@ -54,7 +54,7 @@ pub enum Error {
     Docker(String),
     #[error("the compose project of this container can't be told; set MODMAN_PROJECT")]
     ProjectUnknown,
-    #[error("this module downloads one model of its own and takes no other")]
+    #[error("this module downloads no language model")]
     ModelNotAllowed,
     #[error(
         "the model must be a name from the Ollama library, such as gemma4:12b-it-q4_K_M, and its size at most 1 TiB"
@@ -634,10 +634,10 @@ impl<R: Runner> Manager<R> {
 
     /// What an install of `key` needs, when the model to download takes `model_bytes` (ADR-161):
     /// a size Loreforge sends only for a model it found missing, so it is counted even when the
-    /// model volume exists. Only a module with a model choice takes one.
+    /// model volume exists. Only a module with a language model takes one.
     pub async fn preflight_for(&self, key: &str, model_bytes: Option<u64>) -> Result<Preflight, Error> {
         let module = self.module(key)?;
-        if model_bytes.is_some() && !module.model_choice {
+        if model_bytes.is_some() && module.language_model.is_none() {
             return Err(Error::ModelNotAllowed);
         }
         if model_bytes.is_some_and(|bytes| bytes > MAX_MODEL_BYTES) {
@@ -838,7 +838,7 @@ impl<R: Runner> Manager<R> {
         model: Option<ModelRequest>,
     ) -> Result<Job, Error> {
         let module = self.module(key)?;
-        if model.is_some() && !module.model_choice {
+        if model.is_some() && module.language_model.is_none() {
             return Err(Error::ModelNotAllowed);
         }
         let token = match module.token_env {

@@ -4,9 +4,9 @@
 //! - `GET /v1/modules`, `GET /v1/modules/{key}`: state, containers, data, the current or last job.
 //! - `GET /v1/modules/{key}/preflight[?modelBytes=n]`: Docker, GPU, the space an install needs.
 //! - `POST /v1/modules/{key}/install` `{ "token"?: string, "model"?: string, "modelBytes"?: n }`:
-//!   202 with the job. `model` names the language model to download instead of the module's own
-//!   (the Assistant only, ADR-161); `modelBytes` is its size, sent when Loreforge knows it is
-//!   missing.
+//!   202 with the job. `model` names the language model to download instead of the module's
+//!   default (ADR-161: the one the Assistant and Sourcebooks share); `modelBytes` is its size, sent
+//!   when Loreforge knows it is missing.
 //! - `POST /v1/modules/{key}/uninstall` `{ "deleteLibrary": bool, "deleteModels": bool }`: 202.
 //!
 //! Errors are `{ "error": { "code", "message" } }`.

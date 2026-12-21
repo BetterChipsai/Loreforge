@@ -26,7 +26,7 @@ class FakeOllama:
 
     def get(self, url, timeout=None):
         self.gets.append(timeout)
-        return type("R", (), {"status_code": 200})()
+        return type("R", (), {"status_code": 200, "json": lambda self: {"models": []}})()
 
     def post(self, url, json=None, timeout=None):
         self.posts.append(timeout)
@@ -57,7 +57,8 @@ def ollama(monkeypatch):
         monkeypatch.setattr(llm.httpx, "post", fake.post)
         return fake
 
-    return clock, make
+    with llm.use_model("inkling-2-mini:26b-a5b", True):    # as an API chat turn names it
+        yield clock, make
 
 
 def _cfg() -> Config:

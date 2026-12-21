@@ -949,24 +949,37 @@ async fn assistant_install_pulls_the_model_loreforge_names() {
 }
 
 #[tokio::test]
-async fn a_model_is_refused_where_the_module_has_its_own() {
+async fn sourcebooks_install_pulls_the_model_loreforge_names_too() {
+    // Sourcebooks asks for the Assistant's model since ADR-161, so its install downloads that one.
     let fake = FakeDocker::default();
     let manager = manage(&fake);
-    let named = || ModelRequest::new("gemma4:12b-it-q4_K_M", None).expect("a library name");
-    assert!(matches!(
-        manager.install_with("sourcebooks", Some(&module_token()), Some(named())),
-        Err(Error::ModelNotAllowed)
-    ));
-    assert!(matches!(
-        manager.preflight_for("sourcebooks", Some(GIB)).await,
-        Err(Error::ModelNotAllowed)
-    ));
+    let qwen = ModelRequest::new("qwen4:35b-a3b-q4_K_M", Some(37 * GIB)).expect("a library name");
+    assert!(manager.preflight_for("sourcebooks", Some(37 * GIB)).await.is_ok());
+    manager
+        .install_with("sourcebooks", Some(&module_token()), Some(qwen))
+        .expect("started");
+    let job = finished(&manager).await;
+    assert_eq!(job.state, JobState::Succeeded, "{job:?}");
+    let pull = fake.call("pull_model").argv;
+    assert_eq!(pull.last().map(String::as_str), Some("qwen4:35b-a3b-q4_K_M"));
+}
+
+#[tokio::test]
+async fn a_model_name_or_size_out_of_bounds_is_refused() {
     assert!(matches!(
         ModelRequest::new("hf.co/someone/model:q4", None),
         Err(Error::InvalidModel)
     ));
     assert!(matches!(
         ModelRequest::new("gemma4:12b", Some(MAX_MODEL_BYTES + 1)),
+        Err(Error::InvalidModel)
+    ));
+    let fake = FakeDocker::default();
+    let manager = manage(&fake);
+    assert!(matches!(
+        manager
+            .preflight_for("sourcebooks", Some(MAX_MODEL_BYTES + 1))
+            .await,
         Err(Error::InvalidModel)
     ));
     assert!(fake.changes().is_empty());
@@ -1294,13 +1307,13 @@ async fn the_api_starts_jobs() {
     }
     let (status, _) = send(&app, "POST", install, Some(&secret), &" ".repeat(5000)).await;
     assert_eq!(status, StatusCode::PAYLOAD_TOO_LARGE);
-    // A model only for the Assistant, and only a library name (ADR-161).
+    // Only a library name, for either module (ADR-161).
     let assistant = "/v1/modules/assistant/install";
     for (path, body, code) in [
         (
             install,
-            r#"{"token":"x","model":"gemma4:12b"}"#,
-            "model_not_allowed",
+            r#"{"token":"x","model":"hf.co/a/b:q4"}"#,
+            "invalid_model",
         ),
         (assistant, r#"{"model":"hf.co/a/b:q4"}"#, "invalid_model"),
         (

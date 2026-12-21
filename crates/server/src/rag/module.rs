@@ -27,6 +27,16 @@ pub async fn enabled(exec: impl SqliteExecutor<'_>, gateway: &Gateway) -> Result
     ))
 }
 
+/// The model Sourcebooks answers with: the one the Assistant uses (the DM's pick, or the host's
+/// `ASSISTANT_MODEL`), with its thinking (ADR-161). The service has none of its own.
+pub async fn model(state: &crate::app::AppState) -> Result<super::client::RagModel, sqlx::Error> {
+    let tuning = crate::chat::module::load_inputs(state).await?.tuning_now();
+    Ok(super::client::RagModel {
+        think: tuning.think.request_value(),
+        name: tuning.model,
+    })
+}
+
 /// Switches Sourcebooks on or off: the row decides from now on.
 pub async fn set_enabled(conn: &mut SqliteConnection, enabled: bool, now: i64) -> Result<(), sqlx::Error> {
     let state = if enabled { "installed" } else { "not_installed" };

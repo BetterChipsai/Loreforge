@@ -25,7 +25,7 @@ import pytest
 from src.api.app import OPEN_FAILED
 from src.api.jobs import JobFailed
 from src.ingest.ids import file_slug
-from tests._api import BESTIARY, SID, library, make_app, pdf_bytes, serve
+from tests._api import BESTIARY, LLM, SID, library, make_app, pdf_bytes, serve
 
 CONTRACT = Path(__file__).resolve().parent.parent / "contract"
 PNG_MAGIC = b"\x89PNG\r\n\x1a\n"
@@ -47,7 +47,8 @@ _ROLL = {"$.table": _ROLL_HIT["table"], "$.value": "number", "$.source": _ROLL_H
 _JOB = {"entities": "number", "error": "string", "finished_at": "number",
         "duplicate_of": "string"}
 NULLABLE: dict[str, dict] = {
-    "status.json": {"$.stats": "object", "$.ingest.running": "string"},
+    "status.json": {"$.stats": "object", "$.ingest.running": "string",
+                    "$.llm.model_ready": "boolean"},
     "lookup.statblock.json": _LOOKUP, "lookup.disambiguation.json": _LOOKUP,
     "lookup.not_found.json": _LOOKUP, "lookup.field.json": _LOOKUP,
     "entity.json": {"$.entity.cr": "number"},
@@ -238,8 +239,7 @@ def test_health_and_status(api):
     assert client.get("/health").json() == {"status": "ok"}
     body = check(client.get("/api/status"), "status.json")
     assert body["ready"] is True and body["stats"]["entities"] == 6
-    assert body["llm"] == {"enabled": False, "model": "inkling-2-mini:26b-a5b",
-                           "available": False}
+    assert body["llm"] == {"enabled": False, "available": False, "model_ready": None}
     assert body["ingest"] == {"running": None, "queued": 0} and body["max_upload_mb"] == 1536
 
 
@@ -290,7 +290,7 @@ def test_chat_turns(api):
     client, _lib, _release = api
 
     def say(message: str, sid: str = SID):
-        return client.post("/api/chat", json={"session_id": sid, "message": message})
+        return client.post("/api/chat", json={"session_id": sid, "message": message, "llm": LLM})
 
     body = check(say("how does the ash wyrmling's cinder breath recharge?"), "chat.answer.json")
     assert body["mode"] == "answer" and body["sources"][0]["book_id"] == file_slug(BESTIARY)

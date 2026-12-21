@@ -1,4 +1,4 @@
-# Service contract v1 (Loreforge gateway ↔ RAG service)
+# Service contract v2 (Loreforge gateway ↔ RAG service)
 
 Loreforge's gateway (`crates/server/src/rag/`, built with `--features rag`) is the only client of this service. Browsers never reach it: it listens on the internal compose network only, and Loreforge publishes its data to DMs through `/api/v1/rag/*`.
 
@@ -57,9 +57,10 @@ A message never contains a path, an exception's text or anything else from insid
 ### `GET /health`, `HEAD /health` (no token)
 `{"status":"ok"}` (HEAD: the same status, no body). It answers as soon as the process runs, before the index is loaded; readiness is `/api/status`.
 
-### `GET /api/status` → `status.json`
+### `GET /api/status[?model=<name>]` → `status.json`
 - `ready`: whether the index is loaded. While it's `false`, the endpoints that need the index return 503 `unavailable`.
 - `llm.available`: whether Ollama answered within 2 s, cached for 30 s.
+- `llm.model_ready`: whether Ollama has the model named in `model` downloaded (a name without a tag is `:latest`), or null when no model was named or Ollama didn't answer. The service has no model of its own (ADR-161): `model` is the one the gateway names in `POST /api/chat`. A `model` that isn't an Ollama name (`^[A-Za-z0-9][A-Za-z0-9._:/+-]{0,199}$`) is 400 `invalid`.
 - `ingest.running`: the running job's id, or null. `ingest.queued`: how many jobs wait.
 - `stats` (an object, or null while not ready).
 
@@ -97,7 +98,7 @@ The Foundry VTT dnd5e document. Unknown id: 404 `not_found`. Kind without a Foun
 One JSON per book. Built in a temporary directory, then streamed from a temporary file, which is deleted afterwards. Only one export runs at a time; a second gets 409 `export_running`.
 
 ### `POST /api/chat`
-Body: `{"session_id": "<hex>", "message": "<1–2000 chars>"}`. The answer is a turn, discriminated by `mode`:
+Body: `{"session_id": "<hex>", "message": "<1–2000 chars>", "llm": {"model": "<name>", "think": <think>}}`. `llm` is required: the service has no model of its own, and every call to the language model in this turn asks for `llm.model` (an Ollama name as for `/api/status`), sending `think` as Ollama's `think` (`true`, `false`, a level such as `low`, or `null` to send nothing). The gateway sends the model its DM picked for the Assistant, so both use the same one (ADR-161). The answer is a turn, discriminated by `mode`:
 - `chat.answer.json`: `mode: "answer"`, `kind: answer | not_found`, `text`, `sources[]`.
   - Each source has `citation`, `source_pdf`, `book_id`, `page` (number or null).
   - `text` contains citation markers like `[Example Bestiary.pdf p.12]` or `[Example Bestiary.pdf p.12–13, 15]`.

@@ -78,16 +78,14 @@ models:
     # false = no request is ever sent to Ollama (chat answers with retrieval only).
     enabled: true
     base_url: http://ollama:11434  # OLLAMA_BASE_URL overrides it
-    model: inkling-2-mini:26b-a5b   # Inkling 2 Mini, ~19 GB; needs Ollama 0.40.18 or later
+    # No model here: Loreforge names the model and its thinking with every question, the one a DM
+    # picked for the Assistant (Admin -> Modules), so Sourcebooks and the Assistant share it.
     num_ctx: 16384             # what Loreforge's Assistant asks of the same model, so Ollama never
                                # reloads it between the two; the q8_0 KV cache + flash attention
                                # (OLLAMA_KV_CACHE_TYPE=q8_0, OLLAMA_FLASH_ATTENTION=1 on the
                                # Ollama service) keep that cache small
     num_predict: 4096          # answer-length cap, thinking included; answers run ~650 tokens
                                # after up to a few thousand of thinking
-    think: true                # Ollama's think: true (the model's default amount; slow on a CPU),
-                               # a level such as low, false (least thinking), or null (send nothing;
-                               # use false or null for a model that can't think)
     temperature: 0.0
     keep_alive: 30m            # keep the model loaded between chat turns (Ollama default: 5m)
     timeout_s: 300             # covers a cold model load + generation

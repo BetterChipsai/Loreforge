@@ -2,6 +2,8 @@
 dir, bag-of-words embedder), LLM monkeypatched."""
 from __future__ import annotations
 
+import pytest
+
 from src.answer import llm
 from src.answer.ask import answer_question
 from src.answer.suggest import route_intent
@@ -51,21 +53,49 @@ def test_call_ollama_keeps_model_loaded_and_uses_configured_timeout(monkeypatch)
 
     monkeypatch.setattr(llm.httpx, "post", fake_post)
     cfg = _cfg()
-    assert llm._call_ollama(cfg, "hi", system="sys") == "ok"            # never the thinking
+    with pytest.raises(llm.NoModel):                                      # no model of its own
+        llm._call_ollama(cfg, "hi")
+    assert seen == {}
+    with llm.use_model("gemma4:12b-it-q4_K_M", True):
+        assert llm._call_ollama(cfg, "hi", system="sys") == "ok"        # never the thinking
+    assert seen["payload"]["model"] == "gemma4:12b-it-q4_K_M"            # the caller's model
     assert seen["url"].endswith("/api/chat")
     assert seen["payload"]["messages"] == [{"role": "system", "content": "sys"},
                                            {"role": "user", "content": "hi"}]
     assert seen["payload"]["keep_alive"] == cfg.models.llm.keep_alive     # no 5-min unload
     assert seen["timeout"] == cfg.models.llm.timeout_s                   # covers a cold load
     assert seen["payload"]["options"]["num_predict"] == cfg.models.llm.num_predict  # fits num_ctx
-    assert seen["payload"]["think"] is True                               # thinking on by default
+    assert seen["payload"]["think"] is True                               # the caller's think
 
-    cfg.models.llm.think = "low"
-    llm._call_ollama(cfg, "hi")
+    with llm.use_model("inkling-2-mini:26b-a5b", "low"):
+        llm._call_ollama(cfg, "hi")
     assert seen["payload"]["think"] == "low"
-    cfg.models.llm.think = None                                           # the model decides
-    llm._call_ollama(cfg, "hi")
+    with llm.use_model("qwen2.5:14b-instruct-q4_K_M", None):              # the model decides
+        llm._call_ollama(cfg, "hi")
     assert "think" not in seen["payload"]
+
+
+def test_model_names_and_installed_models(monkeypatch):
+    assert llm.same_model("gemma4", "gemma4:latest")
+    assert llm.same_model("hf.co/someone/model:q4", "hf.co/someone/model:q4")
+    assert not llm.same_model("gemma4:12b", "gemma4:26b")
+    for good in ("inkling-2-mini:26b-a5b", "hf.co/someone/model:Q4_K_M", "qwen4"):
+        assert llm.MODEL_NAME.fullmatch(good)
+    for bad in ("", " qwen4", "qwen4 ", "a;rm", "-x", "x" * 201, "a\nb"):
+        assert not llm.MODEL_NAME.fullmatch(bad)
+
+    class _Tags:
+        status_code = 200
+
+        def json(self):
+            return {"models": [{"name": "inkling-2-mini:26b-a5b"}, {"bad": 1}, "x"]}
+
+    monkeypatch.setattr(llm.httpx, "get", lambda url, timeout=None: _Tags())
+    cfg = _cfg()
+    cfg.models.llm.enabled = True
+    assert llm.installed_models(cfg) == ["inkling-2-mini:26b-a5b"]
+    cfg.models.llm.enabled = False
+    assert llm.installed_models(cfg) is None
 
 
 # --- prose grounding ------------------------------------------------------

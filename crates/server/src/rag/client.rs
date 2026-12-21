@@ -81,6 +81,24 @@ pub fn upload_cap(length: u64) -> Duration {
 struct ChatRequest<'a> {
     session_id: &'a str,
     message: &'a str,
+    llm: ChatLlm<'a>,
+}
+
+/// The language model for a turn: the service has none of its own (ADR-161).
+#[derive(Serialize)]
+struct ChatLlm<'a> {
+    model: &'a str,
+    /// Ollama's `think`; `null` sends nothing.
+    think: &'a Option<serde_json::Value>,
+}
+
+/// The model Sourcebooks asks for: the one the Assistant uses (ADR-161), with its thinking.
+#[derive(Debug, Clone, PartialEq)]
+pub struct RagModel {
+    /// The Ollama name, as the Assistant asks for it.
+    pub name: String,
+    /// Ollama's `think` for it; `None` sends nothing.
+    pub think: Option<serde_json::Value>,
 }
 
 /// The upload preflight's body.
@@ -347,19 +365,25 @@ impl Gateway {
 
     /// The module's status. Never fails: an unconfigured module answers without a network call,
     /// and a service that doesn't answer properly is `reachable: false`.
-    pub async fn status(&self) -> RagStatusView {
+    pub async fn status(&self, model: Option<&RagModel>) -> RagStatusView {
         let Some(inner) = self.inner.as_deref() else {
             return upstream::unconfigured_status();
         };
         let max_upload_mb = inner.max_upload_bytes / MIB;
+        let mut url = inner.url(&["api", "status"]);
+        if let Some(model) = model {
+            url.query_pairs_mut().append_pair("model", &model.name);
+        }
         let fetched = tokio::time::timeout(STATUS_TIMEOUT, async {
             let _permit = inner.light.acquire().await;
-            let bytes = inner.json(inner.get(&["api", "status"]), STATUS_TIMEOUT).await?;
+            let bytes = inner
+                .json(inner.request(Method::GET, url), STATUS_TIMEOUT)
+                .await?;
             Ok::<_, Failure>(upstream::parse::<upstream::Status>(&bytes)?)
         })
         .await;
         match fetched {
-            Ok(Ok(status)) => status.into_view(max_upload_mb),
+            Ok(Ok(status)) => status.into_view(max_upload_mb, model.map(|model| model.name.as_str())),
             Ok(Err(Failure::Unauthorized)) => {
                 tracing::error!("the RAG service refused RAG_TOKEN: set the same token on both sides");
                 upstream::unreachable_status(max_upload_mb)
@@ -477,18 +501,27 @@ impl Gateway {
         Ok((body, permit))
     }
 
-    /// One chat turn in the service's session `session`.
+    /// One chat turn in the service's session `session`, answered by `model`.
     ///
     /// The exchange with the service runs as a task of its own, which holds the chat permit until
     /// the service has answered or the chat timeout passed. A DM who goes away (a reload, another
     /// page) only stops waiting for it: the service still writes that answer, so the next chat
     /// waits its turn (`429 busy`) instead of running a second language-model turn beside it.
-    pub async fn chat(&self, session: &str, message: &str) -> Result<RagTurnView, ApiError> {
+    pub async fn chat(
+        &self,
+        session: &str,
+        message: &str,
+        model: &RagModel,
+    ) -> Result<RagTurnView, ApiError> {
         let inner = self.inner.clone().ok_or_else(not_configured)?;
         let permit = try_owned_permit(&inner.chat)?;
         let body = serde_json::to_vec(&ChatRequest {
             session_id: session,
             message,
+            llm: ChatLlm {
+                model: &model.name,
+                think: &model.think,
+            },
         })
         .map_err(ApiError::internal)?;
         let request = inner

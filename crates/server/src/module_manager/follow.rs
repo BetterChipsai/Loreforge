@@ -54,10 +54,11 @@ pub async fn settle(state: &AppState, managed: Managed, status: &Status) -> Resu
         // and still be waiting for its turn, and an answer must not outrun the chat's choice.
         // It is one read; the refresh gate orders the callers.
         crate::chat::module::refresh(state).await;
-        // A download that ended may have replaced a model: the old one goes (ADR-161).
-        if installed_now {
-            crate::chat::cleanup::start(state);
-        }
+    }
+    // A download that ended may have replaced a model, for either module: the old one goes
+    // (ADR-161).
+    if installed_now {
+        crate::chat::cleanup::start(state);
     }
     Ok(waits)
 }

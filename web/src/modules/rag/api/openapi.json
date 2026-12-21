@@ -19313,6 +19313,13 @@
           "available": {
             "type": "boolean",
             "description": "Whether the model answered recently."
+          },
+          "modelReady": {
+            "type": [
+              "boolean",
+              "null"
+            ],
+            "description": "Whether the model is downloaded on Sourcebooks' model server (ADR-161); absent while it\ncan't be told."
           }
         }
       },

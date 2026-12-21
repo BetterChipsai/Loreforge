@@ -249,6 +249,10 @@ pub(super) async fn call(
                 Channel::Token => Some(ASK_LIMITER.try_start(actor.token_id, Instant::now())?),
                 Channel::Assistant { .. } => None,
             };
+            let model = crate::rag::module::model(state).await.map_err(|err| {
+                tracing::error!(?err, "reading the Assistant's model failed");
+                ToolError::Internal
+            })?;
             let gateway = state.rag.clone();
             let message = message.to_owned();
             // One detached task does the call and the forget, so a dropped handler future (a client
@@ -256,7 +260,7 @@ pub(super) async fn call(
             let task = tokio::spawn(async move {
                 // The limiter's slot lives as long as the gateway call, even if the caller hung up.
                 let _slot = slot;
-                let result = gateway.chat(&session, &message).await;
+                let result = gateway.chat(&session, &message, &model).await;
                 if one_shot {
                     forget_with_retry(&gateway, &session).await;
                 }

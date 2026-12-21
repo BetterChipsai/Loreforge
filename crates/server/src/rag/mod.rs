@@ -13,7 +13,7 @@ pub mod upstream;
 
 pub use client::Gateway;
 
-/// The version of the service contract this gateway speaks: "Service contract v1" in
+/// The version of the service contract this gateway speaks: "Service contract v2" in
 /// `modules/dnd-rag/contract/README.md`.
 ///
 /// An in-app update replaces only Loreforge's binary, never the Sourcebooks service, so a release
@@ -22,7 +22,7 @@ pub use client::Gateway;
 /// service and gateway must both have: an endpoint, parameter or field the gateway sends or reads
 /// that is added, changed or removed, or a changed meaning. Fields the gateway ignores (unknown
 /// keys) don't count.
-pub const CONTRACT_VERSION: u32 = 1;
+pub const CONTRACT_VERSION: u32 = 2;
 
 #[cfg(test)]
 mod tests {

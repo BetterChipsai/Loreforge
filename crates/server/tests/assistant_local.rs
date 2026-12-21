@@ -371,3 +371,48 @@ async fn a_change_of_model_deletes_the_ones_it_replaced() {
     assert!(ollama.models().contains(&INKLING.to_owned()));
     assert!(ollama.models().contains(&QWEN25.to_owned()));
 }
+
+/// Sourcebooks asks the manager's model server for the DM's model too (ADR-161), so that server is
+/// cleaned whatever the Assistant uses; a model server on another computer never is.
+#[tokio::test]
+async fn the_managers_server_is_cleaned_while_the_assistant_uses_another_computer() {
+    let managed = Ollama::start(&[INKLING, GEMMA, QWEN4]).await;
+    let remote = Ollama::start(&[INKLING, GEMMA, QWEN4]).await;
+    let rag = setup(false).await;
+    rag.app
+        .state
+        .chat
+        .use_managed_endpoint(format!("{}/", managed.url).parse().unwrap());
+    rag.fake
+        .set_for("assistant", assistant_status("not_installed", None));
+    *rag.fake.components.lock().unwrap() = model_server("ollama/ollama:0.40.22", false, &["sourcebooks"]);
+    rag.installer().await;
+    let response = rag
+        .app
+        .call(
+            Method::PUT,
+            LOCAL,
+            Some(&rag.dm.cookie),
+            Some(json!({"model": "gemma-4-12b", "remoteUrl": remote.url})),
+        )
+        .await;
+    assert_eq!(response.status(), StatusCode::OK);
+    assert_eq!(rag.source(), ActiveSource::LocalRemote);
+
+    // Sourcebooks' service can't be read here, so every model it may ask for stays; Qwen 4 goes.
+    eventually("the replaced model is deleted", || async {
+        managed.deleted().len() == 1
+    })
+    .await;
+    assert_eq!(managed.deleted(), [QWEN4]);
+    assert!(remote.deleted().is_empty());
+
+    // Without the manager's model server, nothing is asked.
+    *rag.fake.components.lock().unwrap() = json!([]);
+    managed.fake.models.lock().unwrap().push(QWEN4.to_owned());
+    assert!(
+        loreforge_server::chat::cleanup::run(&rag.app.state)
+            .await
+            .is_empty()
+    );
+}

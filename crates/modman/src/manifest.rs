@@ -50,12 +50,12 @@ pub struct Module {
     /// "Also delete the models": downloads that can be fetched again.
     pub models: &'static [&'static Volume],
     pub fetch: Option<ModelFetch>,
-    /// The model it pulls into its components' model volumes when a request names none.
+    /// The model it pulls into its components' model volumes when a request names none. A module
+    /// with one also takes the model an install request names (ADR-161): the DM's choice from the
+    /// list compiled into Loreforge, which the Assistant and Sourcebooks share, so a Loreforge
+    /// update can offer a new model without a new manager. The name is checked by
+    /// [`crate::parse::model_name`].
     pub language_model: Option<&'static str>,
-    /// Whether an install request may name another model (ADR-161): the Assistant's model is the
-    /// DM's choice from the list compiled into Loreforge, so a Loreforge update can offer a new
-    /// model without a new manager. The name is checked by [`crate::parse::model_name`].
-    pub model_choice: bool,
     /// Components (keys) that an install checks when their container already exists: the image
     /// must not be older than [`MIN_OLLAMA`] and the container must be on `ollama-gateway`.
     pub requires_current: &'static [&'static str],
@@ -95,8 +95,9 @@ pub const MIN_OLLAMA: (u32, u32, u32) = (0, 40, 18);
 /// server has on it.
 pub const OLLAMA_NETWORK: &str = "ollama-gateway";
 pub const OLLAMA_ALIAS: &str = "ollama";
-/// The model Sourcebooks answers with (`modules/dnd-rag/config.yaml`): Inkling 2 Mini, IQ4_NL,
-/// about 19 GB with its vision and draft parts (ADR-159).
+/// The model a Sourcebooks install downloads when the request names none: Inkling 2 Mini, IQ4_NL,
+/// about 19 GB with its vision and draft parts (ADR-159). Since ADR-161 Loreforge names the model
+/// the Assistant uses, which Sourcebooks' service is asked for with every question.
 pub const LANGUAGE_MODEL: &str = "inkling-2-mini:26b-a5b";
 /// The model the Assistant chats with when an install names none (`DEFAULT_ASSISTANT_MODEL` of the
 /// server). Loreforge names the DM's choice in every install since ADR-161.
@@ -143,8 +144,6 @@ pub static MANIFEST: Manifest = Manifest {
                 command: &["python", "-m", "scripts.fetch_models"],
             }),
             language_model: Some(LANGUAGE_MODEL),
-            // Sourcebooks' service asks for this one model (`config.yaml`).
-            model_choice: false,
             // Its model needs a newer Ollama too since ADR-159, so an install over an old model
             // server stops at the check instead of failing the download after the build.
             requires_current: &["ollama"],
@@ -167,7 +166,6 @@ pub static MANIFEST: Manifest = Manifest {
             models: &[],
             fetch: None,
             language_model: Some(ASSISTANT_MODEL),
-            model_choice: true,
             requires_current: &["ollama"],
             disk: Disk { image: 0, models: 0 },
         },
@@ -365,9 +363,12 @@ pub(crate) mod tests {
     }
 
     #[test]
-    fn the_language_model_is_the_one_the_service_asks_for() {
+    fn sourcebooks_has_no_model_of_its_own() {
+        // Its service asks for the model Loreforge names, the Assistant's (ADR-161), so both
+        // download the same one when a request names none.
         let config = include_str!("../../../modules/dnd-rag/config.yaml");
-        assert!(config.contains(&format!("model: {LANGUAGE_MODEL} ")));
+        assert!(!config.contains("\n    model:"));
+        assert_eq!(LANGUAGE_MODEL, ASSISTANT_MODEL);
         let fetch = include_str!("../../../modules/dnd-rag/scripts/fetch_models.py");
         assert!(fetch.contains("ALLOW_NETWORK=1 HF_HUB_OFFLINE=0 TRANSFORMERS_OFFLINE=0"));
     }

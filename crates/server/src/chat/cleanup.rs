@@ -1,25 +1,26 @@
 //! Deleting the models a change of model leaves on the module manager's model server (ADR-161),
 //! so a DM who tries several models doesn't fill the disk.
 //!
-//! It runs after a DM picks a model and after an install of the Assistant's model server ends, in
-//! the background, one at a time. It deletes only when all of these hold:
+//! It runs after a DM picks a model and after an install of either module ends, in the
+//! background, one at a time. It deletes only when all of these hold:
 //!
-//! - The Assistant uses the module manager's model server: never a server the host named with
-//!   `OLLAMA_URL`, and never one on another computer (Loreforge didn't download its models).
+//! - The models are on the module manager's model server, whichever module it was installed for.
+//!   Never a server the host named with `OLLAMA_URL`, and never one on another computer: Loreforge
+//!   didn't download their models.
 //! - No install or uninstall is running.
-//! - The model the Assistant asks for is downloaded: the old one goes only once the new one is
-//!   there.
+//! - The model both modules ask for (the DM's pick, or the host's `ASSISTANT_MODEL`) is downloaded
+//!   there: the old one goes only once the new one is there.
 //! - The model is one Loreforge may have downloaded: from the list, or a former one. A model the
 //!   host pulled by hand stays.
-//! - Sourcebooks doesn't use it. While Sourcebooks shares the server, the model its service reports
-//!   stays; when the service doesn't answer, every model it may ask for stays.
+//! - Sourcebooks doesn't use it. Sourcebooks asks for the Assistant's model, so nothing more stays,
+//!   except while its service is from before that (ADR-161): the model it reports stays then, and
+//!   while it doesn't answer, every model it may ask for stays.
 
 use std::collections::BTreeSet;
 
 use loreforge_domain::local_models::{self, FORMER_TAGS};
 use tokio::sync::Mutex;
 
-use super::ActiveSource;
 use super::module::{self, waiting};
 use super::ollama;
 use crate::app::AppState;
@@ -73,46 +74,63 @@ async fn doomed(state: &AppState) -> Result<Option<(url::Url, Vec<String>)>, sql
         }
     }
     let inputs = module::load_inputs(state).await?;
-    let Some((ActiveSource::LocalManaged, settings)) = inputs.local() else {
-        return Ok(None);
-    };
-    let Some(listed) = ollama::list_models(&settings.url).await else {
-        return Ok(None);
-    };
-    if !listed
-        .iter()
-        .any(|name| ollama::same_model(name, &settings.model))
-    {
+    if !inputs.managed {
         return Ok(None);
     }
-    let Some(mut keep) = sourcebooks_keeps(state).await else {
+    let Some(status) = server_status(state).await else {
         return Ok(None);
     };
-    keep.insert(settings.model.clone());
+    if !status.model_server_present() {
+        return Ok(None);
+    }
+    let model = inputs.tuning_now().model;
+    let url = inputs.managed_url.clone();
+    let Some(listed) = ollama::list_models(&url).await else {
+        return Ok(None);
+    };
+    if !listed.iter().any(|name| ollama::same_model(name, &model)) {
+        return Ok(None);
+    }
+    let shared = status.shares_model_server_with("sourcebooks");
+    let Some(mut keep) = sourcebooks_keeps(state, &model, shared).await else {
+        return Ok(None);
+    };
+    keep.insert(model);
     let names = listed
         .into_iter()
         .filter(|name| local_models::known_tag(name))
         .filter(|name| !keep.iter().any(|kept| ollama::same_model(kept, name)))
         .collect();
-    Ok(Some((settings.url, names)))
+    Ok(Some((url, names)))
 }
 
-/// The models Sourcebooks may ask the shared server for: none when it doesn't share it, `None`
-/// when the module manager can't say.
-async fn sourcebooks_keeps(state: &AppState) -> Option<BTreeSet<String>> {
-    let status = state.installer()?.status(Managed::Assistant).await.ok()?;
-    if !status.shares_model_server_with("sourcebooks") {
+/// The module manager's answer about its model server; `None` when it can't be asked.
+async fn server_status(state: &AppState) -> Option<crate::module_manager::Status> {
+    state.installer()?.status(Managed::Assistant).await.ok()
+}
+
+/// The models Sourcebooks may ask the manager's model server for besides `in_use`: none when it
+/// doesn't use that server (`shared` is false), `None` when that can't be told.
+async fn sourcebooks_keeps(state: &AppState, in_use: &str, shared: bool) -> Option<BTreeSet<String>> {
+    if !shared {
         return Some(BTreeSet::new());
     }
     #[cfg(feature = "rag")]
     {
-        let rag = state.rag.status().await;
+        // A current service answers with `in_use`; one from before ADR-161 names its own.
+        let asked = crate::rag::client::RagModel {
+            name: in_use.to_owned(),
+            think: None,
+        };
+        let rag = state.rag.status(Some(&asked)).await;
         if rag.reachable
             && let Some(model) = rag.llm.model
         {
             return Some(BTreeSet::from([model]));
         }
     }
+    #[cfg(not(feature = "rag"))]
+    let _ = (state, in_use);
     // Sourcebooks is there, but its model can't be read: keep every model it may ask for.
     Some(
         std::iter::once(local_models::default_model().tag)

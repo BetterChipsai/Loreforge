@@ -404,12 +404,28 @@ struct InstallRequest<'a> {
     model_bytes: Option<u64>,
 }
 
-/// The model an install of the Assistant downloads (ADR-161): the DM's pick or the host's
-/// `ASSISTANT_MODEL`, and its size when Loreforge knows it is missing.
+/// The model an install downloads (ADR-161): the DM's pick or the host's `ASSISTANT_MODEL`, which
+/// the Assistant and Sourcebooks share, and its size when Loreforge knows it is missing.
 #[derive(Debug, Clone, Copy)]
 pub struct ModelDownload<'a> {
     pub name: &'a str,
     pub bytes: Option<u64>,
+}
+
+/// The model an install downloads (ADR-161): the DM's pick, or the host's `ASSISTANT_MODEL`, and
+/// its size from the model list while the module manager's model server doesn't list it yet.
+pub async fn model_download(state: &AppState) -> Result<(String, Option<u64>), ApiError> {
+    let model = crate::chat::module::load_inputs(state).await?.tuning_now().model;
+    let size = loreforge_domain::local_models::by_tag(&model).map(|entry| entry.download_bytes);
+    let managed = state.chat.managed_url();
+    let there = crate::chat::ollama::list_models(&managed)
+        .await
+        .is_some_and(|names| {
+            names
+                .iter()
+                .any(|name| crate::chat::ollama::same_model(name, &model))
+        });
+    Ok((model, size.filter(|_| !there)))
 }
 
 #[derive(Serialize)]
@@ -570,6 +586,13 @@ impl Stored {
 
 impl Status {
     /// Whether `module` also uses the language model server (ADR-161: its models stay).
+    /// Whether the module manager's model server is there, whichever module it was installed for.
+    pub fn model_server_present(&self) -> bool {
+        self.components
+            .iter()
+            .any(|component| component.key == "ollama" && component.present)
+    }
+
     pub fn shares_model_server_with(&self, module: &str) -> bool {
         self.components
             .iter()

@@ -153,10 +153,26 @@ def bakeoff(
             err_console.print(f"[yellow]Missing files:[/] {', '.join(report['missing'])}")
 
 
+def _named_model(model: str | None, think: str):
+    """`llm.use_model` for a model given on the command line (or nothing without one)."""
+    from contextlib import nullcontext
+
+    from src.answer import llm
+
+    if not model:
+        return nullcontext()
+    value: bool | str | None = {"true": True, "false": False, "none": None}.get(think, think)
+    return llm.use_model(model, value)
+
+
 @app.command()
 def ask(
     query: str = typer.Argument(..., help='e.g. "I want an Apple Dragon"'),
     llm: bool = typer.Option(False, "--llm", help="Enable the guarded LLM layer (off by default)"),
+    model: str | None = typer.Option(None, "--model",
+                                     help="The Ollama model for --llm, e.g. inkling-2-mini:26b-a5b"),
+    think: str = typer.Option("true", "--think",
+                              help="Ollama's think for --llm: true, false, none or a level"),
     show_source: bool = typer.Option(False, "--show-source", help="Render a PNG crop of the source"),
     pick: int | None = typer.Option(None, "--pick", help="Select a candidate by number"),
     json: bool = typer.Option(False, "--json"),
@@ -170,7 +186,11 @@ def ask(
     setup_logging(cfg.logging.level, cfg.logging.as_json)
     idx = Index(cfg)
     resolver = Resolver(cfg, idx)
-    ans = answer_query(cfg, idx, resolver, query, llm=llm, pick=pick)
+    if llm and not model:
+        err_console.print("[red]--llm needs --model[/] (the service has no model of its own).")
+        raise typer.Exit(2)
+    with _named_model(model, think):
+        ans = answer_query(cfg, idx, resolver, query, llm=llm, pick=pick)
 
     source_png = None
     if show_source and ans.entity is not None and ans.entity.pages:
