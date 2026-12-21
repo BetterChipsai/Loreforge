@@ -28,7 +28,14 @@ import { useApplyModule } from './useApplyModule'
  * Installing and uninstalling Sourcebooks with the module manager (ADR-153): what the manager shows,
  * the progress of a running job step by step, why the last one failed, and the buttons.
  */
-export function RagInstallerPanel({ installer }: { installer: RagInstaller }) {
+export function RagInstallerPanel({
+  installer,
+  missingModel,
+}: {
+  installer: RagInstaller
+  /** The Assistant's model, when Sourcebooks' model server doesn't have it yet (ADR-161). */
+  missingModel?: string | undefined
+}) {
   const { t } = useTranslation('rag')
   const { t: tc } = useTranslation()
   const scope = useViewerScope()
@@ -69,6 +76,9 @@ export function RagInstallerPanel({ installer }: { installer: RagInstaller }) {
       {!working && job?.state === 'failed' ? <Failure job={job} texts={failure} /> : null}
       {!working && job?.state === 'failed' && needsUpgrade(job.error?.code) ? <UpgradeCommand /> : null}
       {install.error && !installing ? <Alert tone="error">{toMessage(install.error)}</Alert> : null}
+      {!working && state === 'installed' && missingModel ? (
+        <Alert>{t('install.modelMissing', { model: missingModel })}</Alert>
+      ) : null}
       {!working ? (
         <div className="flex flex-wrap gap-2">
           {state === 'notInstalled' ? (
@@ -76,7 +86,7 @@ export function RagInstallerPanel({ installer }: { installer: RagInstaller }) {
               {t('install.install')}
             </Button>
           ) : null}
-          {state === 'failed' ? (
+          {state === 'failed' || (state === 'installed' && missingModel) ? (
             <Button onClick={() => install.mutate()} disabled={install.isPending}>
               {tc('admin.modules.install.installAgain')}
             </Button>

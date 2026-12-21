@@ -9,7 +9,8 @@ import { useRagErrorMessage } from './errors'
 
 /**
  * Whether Sourcebooks can be used now: not set up, its service away, its index still loading, or
- * ready (then with what the library holds, and whether the language model answers).
+ * ready (then with what the library holds, and whether the language model answers). The model is
+ * the Assistant's (ADR-161): when Sourcebooks' model server doesn't have it yet, the card says so.
  */
 export function StatusCard({ status }: { status: UseQueryResult<RagStatus> }) {
   const { t } = useTranslation('rag')
@@ -55,6 +56,8 @@ export function StatusCard({ status }: { status: UseQueryResult<RagStatus> }) {
         <p>{t('status.llmOff')}</p>
       ) : !llm.available ? (
         <p>{t('status.llmUnavailable')}</p>
+      ) : llm.modelReady === false && llm.model ? (
+        <p>{t('status.modelMissing', { model: llm.model })}</p>
       ) : null}
       {ingest.running ? <p>{t('status.reading')}</p> : null}
       {ingest.queued > 0 ? <p>{t('status.waiting', { count: ingest.queued })}</p> : null}

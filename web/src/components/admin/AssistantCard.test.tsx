@@ -125,7 +125,7 @@ describe('the Assistant card on Admin → Modules', () => {
     renderCard()
     expect(
       await screen.findByText(
-        'The model Inkling 2 Mini isn’t downloaded yet. Choose “Install again” below to download it. Once it is there, Loreforge deletes the model it replaced, except the one Sourcebooks uses.',
+        'The model Inkling 2 Mini isn’t downloaded yet. Choose “Install again” below to download it. Once it is there, Loreforge deletes the model it replaced. Sourcebooks uses the same model.',
       ),
     ).toBeInTheDocument()
     expect(screen.queryByText(/^ollama pull/)).not.toBeInTheDocument()

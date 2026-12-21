@@ -81,6 +81,19 @@ describe('the status card', () => {
     expect(screen.getByText(/Answers come straight from the books, without the model\./)).toBeInTheDocument()
   })
 
+  it('says when its model server doesn’t have the Assistant’s model yet', () => {
+    card({
+      data: {
+        ...status,
+        llm: { enabled: true, model: 'gemma4:12b-it-q4_K_M', available: true, modelReady: false },
+      },
+    })
+    expect(
+      screen.getByText(/model server doesn’t have gemma4:12b-it-q4_K_M, the Assistant’s model, yet\./),
+    ).toBeInTheDocument()
+    expect(screen.getByText(/installs Sourcebooks again under Game master → Modules/)).toBeInTheDocument()
+  })
+
   it('says when there is no language model at all', () => {
     card({ data: { ...status, llm: { enabled: false, available: false } } })
     expect(

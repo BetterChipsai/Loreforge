@@ -200,6 +200,36 @@ describe('installing Sourcebooks with the module manager', () => {
     })
   })
 
+  it('offers to install again when its model server lacks the Assistant’s model', async () => {
+    const user = userEvent.setup()
+    const module = { enabled: true, configured: false, installer: installer('installed') }
+    GET.mockImplementation((path: string) =>
+      Promise.resolve(
+        path === '/api/v1/rag/status'
+          ? ok({
+              configured: true,
+              reachable: true,
+              ready: true,
+              llm: { enabled: true, model: 'qwen4:35b-a3b-q4_K_M', available: true, modelReady: false },
+              ingest: { running: null, queued: 0 },
+              maxUploadMb: 1536,
+            })
+          : ok(module),
+      ),
+    )
+    POST.mockResolvedValue(
+      ok({ enabled: false, configured: false, installer: installer('installing', runningInstall) }),
+    )
+    renderWithClient(<RagModuleCard />)
+    expect(
+      await screen.findByText(
+        'Sourcebooks’ model server doesn’t have qwen4:35b-a3b-q4_K_M, the Assistant’s model, yet. Choose “Install again” to download it.',
+      ),
+    ).toBeInTheDocument()
+    await user.click(screen.getByRole('button', { name: 'Install again' }))
+    expect(POST).toHaveBeenCalledWith(`${MODULE}/install`)
+  })
+
   it('never offers to delete a library kept in a folder on the server', async () => {
     const user = userEvent.setup()
     serve({ enabled: true, configured: false, installer: installer('installed', undefined, true) })

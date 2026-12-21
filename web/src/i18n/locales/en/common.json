@@ -571,7 +571,7 @@
           "modelReady": "The model {{model}} is downloaded.",
           "modelMissing": "The model {{model}} is not downloaded yet. On the server, run:",
           "modelMissingRemote": "The model {{model}} isn’t downloaded on that computer yet. Run this there:",
-          "modelMissingManaged": "The model {{model}} isn’t downloaded yet. Choose “Install again” below to download it. Once it is there, Loreforge deletes the model it replaced, except the one Sourcebooks uses.",
+          "modelMissingManaged": "The model {{model}} isn’t downloaded yet. Choose “Install again” below to download it. Once it is there, Loreforge deletes the model it replaced. Sourcebooks uses the same model.",
           "restartHint": "After changing a setting, the host restarts Loreforge."
         },
         "setup": {
@@ -589,8 +589,8 @@
           "remote": "On another computer in your network",
           "address": "Address of that computer",
           "addressHint": "Its IP address or host name, such as 192.168.1.50. Add :port if Ollama doesn’t use port 11434.",
-          "remoteNote": "Ollama must run on that computer and accept connections from your network (start it with OLLAMA_HOST=0.0.0.0). What people ask the Assistant, and the wiki text it reads for them, goes to that computer. Download the model there yourself.",
-          "cleanup": "When you change the model, “Install again” downloads the new one. Once it is there, Loreforge deletes the model it replaced from this server, except the one Sourcebooks uses.",
+          "remoteNote": "Ollama must run on that computer and accept connections from your network (start it with OLLAMA_HOST=0.0.0.0). What people ask the Assistant, and the wiki text it reads for them, goes to that computer. Download the model there yourself. Sourcebooks stays on this server and uses the same model here.",
+          "cleanup": "When you change the model, “Install again” downloads the new one. Once it is there, Loreforge deletes the model it replaced from this server. Sourcebooks uses the same model as the Assistant.",
           "save": "Save"
         },
         "cloud": {

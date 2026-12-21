@@ -571,7 +571,7 @@
           "modelReady": "Das Modell {{model}} ist heruntergeladen.",
           "modelMissing": "Das Modell {{model}} ist noch nicht heruntergeladen. Führe auf dem Server aus:",
           "modelMissingRemote": "Das Modell {{model}} ist auf diesem Computer noch nicht heruntergeladen. Führe dort aus:",
-          "modelMissingManaged": "Das Modell {{model}} ist noch nicht heruntergeladen. Wähle unten „Noch einmal installieren“, um es zu laden. Sobald es da ist, löscht Loreforge das ersetzte Modell, außer dem, das Quellenbücher nutzt.",
+          "modelMissingManaged": "Das Modell {{model}} ist noch nicht heruntergeladen. Wähle unten „Noch einmal installieren“, um es zu laden. Sobald es da ist, löscht Loreforge das ersetzte Modell. Quellenbücher nutzen dasselbe Modell.",
           "restartHint": "Nach einer geänderten Einstellung startet der Host Loreforge neu."
         },
         "setup": {
@@ -589,8 +589,8 @@
           "remote": "Auf einem anderen Computer in deinem Netzwerk",
           "address": "Adresse dieses Computers",
           "addressHint": "Seine IP-Adresse oder sein Hostname, etwa 192.168.1.50. Hänge :Port an, wenn Ollama nicht Port 11434 nutzt.",
-          "remoteNote": "Auf diesem Computer muss Ollama laufen und Verbindungen aus deinem Netzwerk annehmen (starte es mit OLLAMA_HOST=0.0.0.0). Was Leute den Assistenten fragen und der Wiki-Text, den er für sie liest, gehen an diesen Computer. Lade das Modell dort selbst herunter.",
-          "cleanup": "Wenn du das Modell wechselst, lädt „Noch einmal installieren“ das neue herunter. Sobald es da ist, löscht Loreforge das ersetzte Modell von diesem Server, außer dem, das Quellenbücher nutzt.",
+          "remoteNote": "Auf diesem Computer muss Ollama laufen und Verbindungen aus deinem Netzwerk annehmen (starte es mit OLLAMA_HOST=0.0.0.0). Was Leute den Assistenten fragen und der Wiki-Text, den er für sie liest, gehen an diesen Computer. Lade das Modell dort selbst herunter. Quellenbücher bleiben auf diesem Server und nutzen hier dasselbe Modell.",
+          "cleanup": "Wenn du das Modell wechselst, lädt „Noch einmal installieren“ das neue herunter. Sobald es da ist, löscht Loreforge das ersetzte Modell von diesem Server. Quellenbücher nutzen dasselbe Modell wie der Assistent.",
           "save": "Speichern"
         },
         "cloud": {
