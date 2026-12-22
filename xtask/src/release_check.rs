@@ -18,8 +18,9 @@
 //! The previous release is `--since <tag>` when given (the release workflow passes GitHub's latest
 //! published release), else the newest `vX.Y.Z` tag below this one: pre-release tags never count.
 //!
-//! `release-check --consistency` checks what holds at any commit: the versions agree, and
-//! `CHANGELOG.md` parses. `cargo xtask ci --quick` runs it.
+//! `release-check --consistency` checks what holds at any commit: the versions agree,
+//! `CHANGELOG.md` parses, and so does the list of modules (`modules/release.json`), when there is
+//! one. `cargo xtask ci --quick` runs it.
 
 use std::cmp::Ordering;
 use std::path::Path;
@@ -40,6 +41,7 @@ pub const MAIN: &str = "refs/remotes/origin/main";
 pub fn consistency(tree: &Tree) -> Result<Version> {
     let version = source::agreed_version(tree)?;
     changelog::parse(&tree.require(source::CHANGELOG)?)?;
+    release::read_modules(tree)?;
     Ok(version)
 }
 

@@ -29,6 +29,9 @@ pub const RAG_RS: &str = "crates/server/src/rag/mod.rs";
 /// Key endorsements every release carries (ADR-140), when the owner has rotated the key: a JSON
 /// array of `{"publicKey", "signature"}`. Missing until then.
 pub const ENDORSEMENTS: &str = "docs/release-key-endorsements.json";
+/// The modules every release lists (ADR-163), as [`crate::release::parse_modules`] reads them.
+/// Missing until the first module moves to the list.
+pub const MODULES: &str = "modules/release.json";
 
 /// The repository's files in the working tree, or as a revision has them.
 pub struct Tree<'a> {

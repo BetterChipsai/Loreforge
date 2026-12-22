@@ -311,7 +311,7 @@ ADR-160, from the owner's first live chat (2026-12-19): a Thai line above an Eng
 ## New modules without a rebuild
 ADR-163: later releases list their modules in the signed release file, and the module manager runs them after checking the signature itself. Seven steps, each its own pull request; the speech-to-text module follows once they are done.
 - [x] Step 1, with no change for users: `crates/release` holds the release keys and the check of a signed release for the server and the release tooling (and the manager from step 3)
-- [ ] Step 2: the module list in the signed release file
+- [x] Step 2, with no change for users: the release file can list modules (`modules`, read by `crates/release/src/modules.rs`), and the release tooling fills the list from `modules/release.json`, which comes with the first module in step 5
 - [ ] Step 3: the manager checks the file and runs listed modules
 - [ ] Step 4: Loreforge hands the file over, and the cards under Modules work for any listed module
 - [ ] Step 5: Sourcebooks, the Assistant and the model server move to the list
