@@ -32,10 +32,8 @@ use semver::Version;
 use crate::Result;
 use crate::source::parse_release_version;
 
-/// The longest notes a release manifest may carry (`manifest::MAX_NOTES_BYTES`).
-pub const MAX_NOTES_BYTES: usize = 16 * 1024;
-/// The longest `imageRequired` message (`manifest::MAX_IMAGE_REASON_BYTES`).
-pub const MAX_REASON_BYTES: usize = 1024;
+/// The longest notes a release manifest may carry, and the longest `imageRequired` message.
+pub use loreforge_release::manifest::{MAX_IMAGE_REASON_BYTES as MAX_REASON_BYTES, MAX_NOTES_BYTES};
 
 /// How one build of a release reaches installs.
 #[derive(Debug, Clone, PartialEq, Eq)]

@@ -27,10 +27,12 @@ use std::fs::{self, File, OpenOptions};
 use std::io::{self, BufReader, Cursor, Read, Write};
 use std::path::{Path, PathBuf};
 
-use base64::prelude::*;
 use flate2::Compression;
 use flate2::read::GzDecoder;
 use flate2::write::GzEncoder;
+use loreforge_release::keys::{KeyId, ReleaseKey, TrustRoots};
+use loreforge_release::manifest::{self, Asset, Target, Variant};
+use loreforge_release::signature::{Signature, signer, trust_set};
 use minisign::{KeyPair, PublicKey, SecretKey, SignatureBox};
 use semver::Version;
 use serde::{Deserialize, Serialize};
@@ -52,29 +54,25 @@ pub const PUBLIC_KEY_FILE: &str = "loreforge-release.pub";
 pub const SECRET_KEY_SECRET: &str = "RELEASE_KEY";
 pub const PASSWORD_SECRET: &str = "RELEASE_KEY_PASSWORD";
 
-/// The manifest's `format`, `formatVersion` and the trusted comment's first word
-/// (`update::manifest`).
-pub const FORMAT: &str = "loreforge-release";
-pub const FORMAT_VERSION: u64 = 1;
+/// What the manifest and its signature must look like, and the caps an install applies: the very
+/// code installs check a release with.
+pub use loreforge_release::manifest::{
+    FORMAT, FORMAT_VERSION, MAX_ASSET_BYTES, MAX_BINARY_BYTES, MAX_ENDORSEMENTS, MAX_MANIFEST_BYTES,
+    MAX_SIGNATURE_BYTES,
+};
+pub use loreforge_release::signature::{ENDORSEMENT_CONTEXT, Endorsement};
+
 /// What `SHA256SUMS.minisig`'s trusted comment starts with: never a manifest's.
 pub const SUMS_COMMENT: &str = "loreforge-sha256sums";
-/// What a key endorsement signs, before the endorsed key (`manifest::ENDORSEMENT_CONTEXT`).
-pub const ENDORSEMENT_CONTEXT: &str = "loreforge-key-endorsement-v1\n";
 const UNTRUSTED_COMMENT: &str = "signature from the Loreforge release key";
 
-/// Caps an install applies (`update::manifest`).
-pub const MAX_MANIFEST_BYTES: usize = 64 * 1024;
-pub const MAX_SIGNATURE_BYTES: u64 = 4 * 1024;
-pub const MAX_ENDORSEMENTS: usize = 16;
-pub const MAX_ASSET_BYTES: u64 = 256 * 1024 * 1024;
-pub const MAX_BINARY_BYTES: u64 = 512 * 1024 * 1024;
 /// The shortest password `release-keygen` accepts.
 pub const MIN_PASSWORD_CHARS: usize = 12;
 
 /// The release targets (`version::TARGET`) and variants (`version::VARIANT`): a closed set in
 /// manifest format 1.
-pub const TARGETS: [&str; 2] = ["x86_64-linux-gnu", "aarch64-linux-gnu"];
-pub const VARIANTS: [&str; 2] = ["base", "rag"];
+pub const TARGETS: [&str; 2] = [Target::ALL[0].name(), Target::ALL[1].name()];
+pub const VARIANTS: [&str; 2] = [Variant::ALL[0].name(), Variant::ALL[1].name()];
 
 /// An image digest's file as `release-manifest` reads it: `x86_64-linux-gnu-base`.
 pub fn image_digest_name(target: &str, variant: &str) -> String {
@@ -111,13 +109,6 @@ pub fn sums_comment(version: &Version) -> String {
     format!("{SUMS_COMMENT} {version}")
 }
 
-/// A key ID as minisign prints it: 16 upper-case hex digits.
-pub fn key_id(keynum: &[u8]) -> String {
-    let mut bytes = [0_u8; 8];
-    bytes.copy_from_slice(&keynum[..8]);
-    format!("{:016X}", u64::from_le_bytes(bytes))
-}
-
 pub fn sha256_hex(bytes: &[u8]) -> String {
     hex(&Sha256::digest(bytes))
 }
@@ -150,99 +141,40 @@ fn read_capped(path: &Path, cap: u64) -> Result<Vec<u8>> {
 }
 
 // ---------------------------------------------------------------------------------------------
-// Keys and signatures, read as strictly as installs read them
+// Keys and signatures, read by the code installs read them with
 
-/// A minisign public key as installs take it (`keys::ReleaseKey::parse`): the canonical base64 of
-/// the `Ed` tag, the 8-byte key ID and the 32-byte Ed25519 key.
-pub fn parse_public_key(text: &str) -> Result<PublicKey> {
-    let bytes = BASE64_STANDARD
-        .decode(text)
-        .map_err(|_| "not a minisign public key (canonical base64)".to_owned())?;
-    if bytes.len() != 42 || &bytes[..2] != b"Ed" {
-        return Err("not a minisign Ed25519 public key".to_owned());
+/// The keys a check starts from, as installs built with these `TRUSTED_KEYS` and `REVOKED_KEY_IDS`
+/// have them. Stricter than an install, which leaves out a trusted key it can't read, and every key
+/// when it can't read a revoked ID: either is a mistake to fix before a release.
+pub fn trust_roots(trusted: &[String], revoked: &[String]) -> Result<TrustRoots> {
+    let mut ids = Vec::new();
+    for id in revoked {
+        ids.push(KeyId::parse(id).map_err(|_| {
+            format!(
+                "REVOKED_KEY_IDS: `{id}` is not a key ID (16 upper-case hex digits), so installs trust no key at all"
+            )
+        })?);
     }
-    PublicKey::from_base64(text).map_err(|err| err.to_string())
+    let mut keys = Vec::new();
+    for key in trusted {
+        keys.push(ReleaseKey::parse(key).map_err(|err| format!("TRUSTED_KEYS: `{key}`: {err}"))?);
+    }
+    Ok(TrustRoots::new(keys, ids))
 }
 
-/// A key ID as `REVOKED_KEY_IDS` lists it and installs read it (`keys::KeyId::parse`): 16
-/// upper-case hex digits.
-pub fn is_key_id(text: &str) -> bool {
-    text.len() == 16 && text.bytes().all(|byte| matches!(byte, b'0'..=b'9' | b'A'..=b'F'))
-}
-
-/// A signature as installs take it (`manifest::parse_signature`): at most 4 KiB; four lines (the
-/// last line break optional) without carriage returns; the untrusted and trusted comment lines;
-/// the canonical base64 of a prehashed signature and of the global signature.
-pub fn parse_signature(text: &str) -> Result<SignatureBox> {
-    if text.len() as u64 > MAX_SIGNATURE_BYTES {
-        return Err(format!("larger than {MAX_SIGNATURE_BYTES} bytes"));
-    }
+/// A signature as installs take it ([`Signature::parse`]), with a hint at the likeliest mistake.
+pub fn parse_signature(text: &str) -> Result<Signature> {
     if text.contains('\r') {
         return Err("it has carriage returns (Windows line ends), which installs refuse".to_owned());
     }
-    let body = text.strip_suffix('\n').unwrap_or(text);
-    let lines: Vec<&str> = body.split('\n').collect();
-    let [untrusted, signature, trusted, global] = lines.as_slice() else {
-        return Err("not the four lines of a minisign signature".to_owned());
-    };
-    if !untrusted.starts_with("untrusted comment: ") || !trusted.starts_with("trusted comment: ") {
-        return Err("not the comment lines of a minisign signature".to_owned());
-    }
-    let (Ok(signature), Ok(global)) = (BASE64_STANDARD.decode(signature), BASE64_STANDARD.decode(global))
-    else {
-        return Err("not the canonical base64 of a minisign signature".to_owned());
-    };
-    if signature.len() != 74 || global.len() != 64 {
-        return Err("not a minisign signature".to_owned());
-    }
-    match &signature[..2] {
-        b"ED" => {}
-        b"Ed" => return Err("a legacy signature, which installs refuse".to_owned()),
-        _ => return Err("not a minisign signature".to_owned()),
-    }
-    SignatureBox::from_string(text).map_err(|err| err.to_string())
+    Signature::parse(text.as_bytes()).map_err(|err| err.to_string())
 }
 
-/// The keys installs trust for a manifest carrying `endorsements` (`manifest::trust_set`): the
-/// `trusted` keys whose ID isn't `revoked`, then, in order, each endorsed key that a key already
-/// in the set signed, unless it is revoked or there already. An endorsement installs can't read is
-/// skipped, as installs skip it. Fails on a trusted key or a revoked ID that isn't one (installs
-/// would leave out the key, or every key).
-pub fn trust_set(
-    trusted: &[String],
-    revoked: &[String],
-    endorsements: &[Endorsement],
-) -> Result<Vec<PublicKey>> {
-    if let Some(bad) = revoked.iter().find(|id| !is_key_id(id)) {
-        return Err(format!(
-            "REVOKED_KEY_IDS: `{bad}` is not a key ID (16 upper-case hex digits), so installs trust no key at all"
-        ));
-    }
-    let revoked: BTreeSet<&str> = revoked.iter().map(String::as_str).collect();
-    let mut keys: Vec<PublicKey> = Vec::new();
-    for key in trusted {
-        let key = parse_public_key(key).map_err(|err| format!("TRUSTED_KEYS: `{key}`: {err}"))?;
-        if !revoked.contains(key_id(key.keynum()).as_str()) {
-            keys.push(key);
-        }
-    }
-    for endorsement in endorsements {
-        let (Ok(key), Ok(signature)) = (
-            parse_public_key(&endorsement.public_key),
-            parse_signature(&endorsement.signature),
-        ) else {
-            continue;
-        };
-        let id = key_id(key.keynum());
-        if revoked.contains(id.as_str()) || keys.iter().any(|known| key_id(known.keynum()) == id) {
-            continue;
-        }
-        let message = format!("{ENDORSEMENT_CONTEXT}{}", endorsement.public_key);
-        if signed_by(&keys, &signature, message.as_bytes()).is_ok() {
-            keys.push(key);
-        }
-    }
-    Ok(keys)
+/// The ID of a key pair's public key.
+fn key_id(key: &PublicKey) -> Result<String> {
+    ReleaseKey::parse(&key.to_base64())
+        .map(|key| key.id().to_string())
+        .map_err(|err| err.to_string())
 }
 
 // ---------------------------------------------------------------------------------------------
@@ -286,7 +218,7 @@ pub fn keygen(repo: &Path, dir: &Path, password: String) -> Result<GeneratedKey>
     }
     let KeyPair { pk, sk } = KeyPair::generate_encrypted_keypair(Some(password))
         .map_err(|err| format!("creating the key: {err}"))?;
-    let key_id = key_id(pk.keynum());
+    let key_id = key_id(&pk)?;
     let secret = sk
         .to_box(Some(&format!("Loreforge release key {key_id}")))
         .map_err(|err| format!("encoding the secret key: {err}"))?
@@ -351,18 +283,6 @@ fn refuse_tracked_place(repo: &Path, dir: &Path) -> Result {
 // ---------------------------------------------------------------------------------------------
 // release-manifest
 
-/// One key endorsing the next (ADR-140), as `docs/release-key-endorsements.json` lists them and
-/// each manifest carries them.
-#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
-#[serde(rename_all = "camelCase", deny_unknown_fields)]
-pub struct Endorsement {
-    /// The endorsed key, as `minisign -P` takes it.
-    pub public_key: String,
-    /// The whole minisign signature (four lines) of [`ENDORSEMENT_CONTEXT`] followed by
-    /// `public_key`, by a key already trusted.
-    pub signature: String,
-}
-
 /// What a release takes from the repository besides its binaries and notes.
 #[derive(Debug, Clone, PartialEq, Eq)]
 pub struct ReleaseFacts {
@@ -411,10 +331,16 @@ impl ReleaseFacts {
 }
 
 /// `docs/release-key-endorsements.json`: at most 16, each a public key and a prehashed signature in
-/// the exact form installs read ([`parse_public_key`], [`parse_signature`]): an install skips an
-/// endorsement it can't read, so one written otherwise would only fail on installs.
+/// the exact form installs read ([`ReleaseKey::parse`], [`parse_signature`]), and nothing else: an
+/// install skips an endorsement it can't read, so one written otherwise would only fail on installs.
 pub fn parse_endorsements(text: &str) -> Result<Vec<Endorsement>> {
-    let endorsements: Vec<Endorsement> = serde_json::from_str(text).map_err(|err| {
+    #[derive(Deserialize)]
+    #[serde(rename_all = "camelCase", deny_unknown_fields)]
+    struct Listed {
+        public_key: String,
+        signature: String,
+    }
+    let endorsements: Vec<Listed> = serde_json::from_str(text).map_err(|err| {
         format!(
             "{} is not a JSON array of {{\"publicKey\", \"signature\"}}: {err}",
             source::ENDORSEMENTS
@@ -427,12 +353,18 @@ pub fn parse_endorsements(text: &str) -> Result<Vec<Endorsement>> {
         ));
     }
     for (index, endorsement) in endorsements.iter().enumerate() {
-        parse_public_key(&endorsement.public_key)
+        ReleaseKey::parse(&endorsement.public_key)
             .map_err(|err| format!("{} entry {index}: publicKey: {err}", source::ENDORSEMENTS))?;
         parse_signature(&endorsement.signature)
             .map_err(|err| format!("{} entry {index}: signature: {err}", source::ENDORSEMENTS))?;
     }
-    Ok(endorsements)
+    Ok(endorsements
+        .into_iter()
+        .map(|listed| Endorsement {
+            public_key: listed.public_key,
+            signature: listed.signature,
+        })
+        .collect())
 }
 
 /// What `release-manifest` is asked to make.
@@ -451,7 +383,7 @@ pub struct ManifestRequest<'a> {
     pub facts: &'a ReleaseFacts,
 }
 
-/// The manifest as format 1 writes it (`update::manifest`), field by field in this order.
+/// The manifest as format 1 writes it ([`manifest`]), field by field in this order.
 #[derive(Serialize)]
 #[serde(rename_all = "camelCase")]
 struct ManifestOut<'a> {
@@ -812,14 +744,17 @@ pub fn sign(dir: &Path, key_file: &Path, password: String) -> Result<Signed> {
         )
         .map_err(|err| format!("signing {}: {err}", path.display()))?;
         let text = signature.into_string();
-        let check = parse_signature(&text).map_err(|err| format!("signing {}: {err}", path.display()))?;
+        parse_signature(&text).map_err(|err| format!("signing {}: {err}", path.display()))?;
+        // With the minisign crate as well, which people check a release with by hand.
+        let check =
+            SignatureBox::from_string(&text).map_err(|err| format!("signing {}: {err}", path.display()))?;
         minisign::verify(&public, &check, Cursor::new(bytes), true, false, false)
             .map_err(|err| format!("the signature of {} doesn't verify: {err}", path.display()))?;
         write_new(&signature_path(path), text.as_bytes())?;
     }
     Ok(Signed {
         version,
-        key_id: key_id(public.keynum()),
+        key_id: key_id(&public)?,
         public_key: public.to_base64(),
     })
 }
@@ -852,36 +787,26 @@ pub struct Verified {
     pub assets: usize,
 }
 
-/// The manifest as `release-verify` reads it.
+/// What `release-verify` reads of the manifest itself: installs ignore the images' digests.
 #[derive(Deserialize)]
 #[serde(rename_all = "camelCase")]
 struct ManifestIn {
-    format: String,
-    format_version: u64,
-    version: String,
-    tag: String,
     #[serde(default)]
     key_endorsements: Vec<Endorsement>,
     assets: Vec<AssetIn>,
 }
 
 #[derive(Deserialize)]
-#[serde(rename_all = "camelCase")]
 struct AssetIn {
-    target: String,
-    variant: String,
     file: String,
-    size: u64,
-    sha256: String,
-    binary_size: u64,
-    binary_sha256: String,
     image: String,
 }
 
 /// Checks a release in `dir` as installs will: both signatures against `trusted` (the keys compiled
 /// into the server, without `revoked` ones) and the keys they endorse in the manifest, in order;
-/// the trusted comments; every file in `SHA256SUMS`; each binary, gzipped and unpacked, against the
-/// manifest; and that each names the digest of its image. Fails closed when no key is trusted.
+/// the trusted comments; the manifest, with the code installs read it with; every file in
+/// `SHA256SUMS`; each binary, gzipped and unpacked, against the manifest; and that each names the
+/// digest of its image. Fails closed when no key is trusted.
 pub fn verify(dir: &Path, trusted: &[String], revoked: &[String]) -> Result<Verified> {
     if trusted.is_empty() {
         return Err(format!(
@@ -889,40 +814,39 @@ pub fn verify(dir: &Path, trusted: &[String], revoked: &[String]) -> Result<Veri
             source::KEYS_RS
         ));
     }
+    let roots = trust_roots(trusted, revoked)?;
+    if roots.is_empty() {
+        return Err("no release key configured: every key in TRUSTED_KEYS is revoked".to_owned());
+    }
     let manifest_path = dir.join(MANIFEST_FILE);
     let manifest_bytes = read_capped(&manifest_path, MAX_MANIFEST_BYTES as u64)?;
-    let manifest: ManifestIn = serde_json::from_slice(&manifest_bytes)
+    let listed: ManifestIn = serde_json::from_slice(&manifest_bytes)
         .map_err(|err| format!("{MANIFEST_FILE} is not a release manifest: {err}"))?;
-    if manifest.key_endorsements.len() > MAX_ENDORSEMENTS {
+    if listed.key_endorsements.len() > MAX_ENDORSEMENTS {
         return Err(format!(
             "{MANIFEST_FILE} has more than {MAX_ENDORSEMENTS} endorsements"
         ));
     }
-    let keys = trust_set(trusted, revoked, &manifest.key_endorsements)?;
-    if keys.is_empty() {
-        return Err("no release key configured: every key in TRUSTED_KEYS is revoked".to_owned());
-    }
-
-    let version = parse_release_version(&manifest.version)
-        .ok_or_else(|| format!("{MANIFEST_FILE}: `version` is not a release version"))?;
+    let keys = trust_set(&roots, &listed.key_endorsements);
+    let version = manifest_version(&manifest_bytes)?;
+    // First the signature alone, which names the key when it isn't trusted; then the whole check
+    // installs make.
     let signer = check_signature(
         &keys,
         &manifest_path,
         &manifest_bytes,
         &manifest_comment(&version),
     )?;
-    if manifest.format != FORMAT || manifest.format_version != FORMAT_VERSION {
-        return Err(format!("{MANIFEST_FILE} is not format {FORMAT} {FORMAT_VERSION}"));
-    }
-    if manifest.tag != format!("v{version}") {
-        return Err(format!("{MANIFEST_FILE}: `tag` is not v{version}"));
-    }
+    let signature = read_capped(&signature_path(&manifest_path), MAX_SIGNATURE_BYTES as u64)?;
+    let verified = manifest::verify(&manifest_bytes, &signature, &roots)
+        .map_err(|err| format!("{MANIFEST_FILE}: installs would refuse it: {err}"))?;
+    let manifest = verified.manifest();
 
     let sums_path = dir.join(SUMS_FILE);
     let sums_bytes = read_capped(&sums_path, MAX_MANIFEST_BYTES as u64)?;
     check_signature(&keys, &sums_path, &sums_bytes, &sums_comment(&version))?;
     let sums = String::from_utf8(sums_bytes).map_err(|_| format!("{SUMS_FILE} is not text"))?;
-    let mut listed = BTreeSet::new();
+    let mut summed = BTreeSet::new();
     for line in sums.lines() {
         let (digest, name) = line
             .split_once("  ")
@@ -934,29 +858,24 @@ pub fn verify(dir: &Path, trusted: &[String], revoked: &[String]) -> Result<Veri
         if actual != digest {
             return Err(format!("{name}: its SHA-256 isn't the one {SUMS_FILE} lists"));
         }
-        listed.insert(name.to_owned());
+        summed.insert(name.to_owned());
     }
-    if !listed.contains(MANIFEST_FILE) {
+    if !summed.contains(MANIFEST_FILE) {
         return Err(format!("{SUMS_FILE} doesn't list {MANIFEST_FILE}"));
     }
 
-    let mut builds = BTreeSet::new();
+    // The manifest's check has seen to it that no build and no file is listed twice.
     for asset in &manifest.assets {
-        if !TARGETS.contains(&asset.target.as_str()) || !VARIANTS.contains(&asset.variant.as_str()) {
-            return Err(format!("{}: unknown target or variant", asset.file));
-        }
-        if !builds.insert((asset.target.as_str(), asset.variant.as_str())) {
-            return Err(format!("two binaries for {} {}", asset.target, asset.variant));
-        }
-        if !listed.contains(&asset.file) {
+        if !summed.contains(&asset.file) {
             return Err(format!("{SUMS_FILE} doesn't list {}", asset.file));
         }
-        if !is_image_digest(&asset.image) {
+        let image = listed.assets.iter().find(|entry| entry.file == asset.file);
+        if !image.is_some_and(|entry| is_image_digest(&entry.image)) {
             return Err(format!("{}: `image` is not an image digest", asset.file));
         }
         check_asset(dir, asset)?;
     }
-    if builds.len() != TARGETS.len() * VARIANTS.len() {
+    if manifest.assets.len() != TARGETS.len() * VARIANTS.len() {
         return Err("the manifest doesn't list a binary for every target and variant".to_owned());
     }
     Ok(Verified {
@@ -968,42 +887,20 @@ pub fn verify(dir: &Path, trusted: &[String], revoked: &[String]) -> Result<Veri
 
 /// Verifies the signature beside `path` over `bytes` with one of `keys`, prehashed and with the
 /// trusted comment `comment`: the key ID that signed.
-fn check_signature(keys: &[PublicKey], path: &Path, bytes: &[u8], comment: &str) -> Result<String> {
+fn check_signature(keys: &[ReleaseKey], path: &Path, bytes: &[u8], comment: &str) -> Result<String> {
     let signature_path = signature_path(path);
-    let text = read_capped(&signature_path, MAX_SIGNATURE_BYTES)?;
-    let text = String::from_utf8(text).map_err(|_| format!("{} is not text", signature_path.display()))?;
-    let signature = parse_signature(&text).map_err(|err| format!("{}: {err}", signature_path.display()))?;
-    let signer =
-        signed_by(keys, &signature, bytes).map_err(|err| format!("{}: {err}", signature_path.display()))?;
-    let trusted = signature
-        .trusted_comment()
-        .map_err(|err| format!("{}: {err}", signature_path.display()))?;
+    let refused = |err: String| format!("{}: {err}", signature_path.display());
+    let text = read_capped(&signature_path, MAX_SIGNATURE_BYTES as u64)?;
+    let text = String::from_utf8(text).map_err(|_| refused("not text".to_owned()))?;
+    let signature = parse_signature(&text).map_err(refused)?;
+    let signer = signer(keys, bytes, &signature).map_err(|err| refused(err.to_string()))?;
+    let trusted = signature.trusted_comment();
     if trusted != comment {
-        return Err(format!(
-            "{}: the trusted comment is `{trusted}`, not `{comment}`",
-            signature_path.display()
-        ));
+        return Err(refused(format!(
+            "the trusted comment is `{trusted}`, not `{comment}`"
+        )));
     }
-    Ok(signer)
-}
-
-/// The ID of the key among `keys` that made `signature` over `bytes`: prehashed signatures only.
-fn signed_by(keys: &[PublicKey], signature: &SignatureBox, bytes: &[u8]) -> Result<String> {
-    if !signature.is_prehashed() {
-        return Err("a legacy signature, which installs refuse".to_owned());
-    }
-    let key = keys
-        .iter()
-        .find(|key| key.keynum() == signature.keynum())
-        .ok_or_else(|| {
-            format!(
-                "signed by key {}, which is not trusted",
-                key_id(signature.keynum())
-            )
-        })?;
-    minisign::verify(key, signature, Cursor::new(bytes), true, false, false)
-        .map_err(|err| err.to_string())?;
-    Ok(key_id(key.keynum()))
+    Ok(signer.to_string())
 }
 
 fn file_sha256(path: &Path) -> Result<String> {
@@ -1014,7 +911,7 @@ fn file_sha256(path: &Path) -> Result<String> {
 }
 
 /// A binary's gzip file against its size and SHA-256, and what it unpacks to against the binary's.
-fn check_asset(dir: &Path, asset: &AssetIn) -> Result {
+fn check_asset(dir: &Path, asset: &Asset) -> Result {
     let path = dir.join(&asset.file);
     let size = fs::metadata(&path)
         .map_err(|err| format!("{}: {err}", path.display()))?
@@ -1022,7 +919,7 @@ fn check_asset(dir: &Path, asset: &AssetIn) -> Result {
     if size != asset.size || size > MAX_ASSET_BYTES {
         return Err(format!("{}: {size} bytes, not {}", asset.file, asset.size));
     }
-    if file_sha256(&path)? != asset.sha256 {
+    if file_sha256(&path)? != asset.sha256.to_string() {
         return Err(format!("{}: its SHA-256 isn't the manifest's", asset.file));
     }
     let file = File::open(&path).map_err(|err| format!("reading {}: {err}", path.display()))?;
@@ -1035,7 +932,7 @@ fn check_asset(dir: &Path, asset: &AssetIn) -> Result {
             asset.file, binary.count, asset.binary_size
         ));
     }
-    if hex(&binary.hasher.finalize()) != asset.binary_sha256 {
+    if hex(&binary.hasher.finalize()) != asset.binary_sha256.to_string() {
         return Err(format!(
             "{}: the binary's SHA-256 isn't the manifest's",
             asset.file
@@ -1098,6 +995,10 @@ mod tests {
     /// A release made, then signed with a fresh key: the directory holding the release (in
     /// `release/`) and the key's.
     fn made_and_signed() -> (tempfile::TempDir, tempfile::TempDir, GeneratedKey) {
+        made_and_signed_with(&facts())
+    }
+
+    fn made_and_signed_with(facts: &ReleaseFacts) -> (tempfile::TempDir, tempfile::TempDir, GeneratedKey) {
         let keys = tempfile::tempdir().unwrap();
         let key = keygen(
             Path::new("/nonexistent-repository"),
@@ -1117,7 +1018,7 @@ mod tests {
             changelog: CHANGELOG,
             out: &release,
             published_at: 1_766_534_400_000,
-            facts: &facts(),
+            facts,
         })
         .unwrap();
         let signed = sign(&release, &key.secret_key_file, PASSWORD.to_owned()).unwrap();
@@ -1249,6 +1150,20 @@ mod tests {
             verify(&release, &trusted, &[])
                 .unwrap_err()
                 .contains("verification failed")
+        );
+    }
+
+    /// A manifest that is signed, and whose files match, but that installs don't take.
+    #[test]
+    fn verify_refuses_what_installs_refuse() {
+        let (out, _keys, key) = made_and_signed_with(&ReleaseFacts {
+            launcher_format: 0,
+            ..facts()
+        });
+        let err = verify(&out.path().join("release"), &[key.public_key], &[]).unwrap_err();
+        assert!(
+            err.contains("installs would refuse it") && err.contains("`requiresLauncher` is 0"),
+            "{err}"
         );
     }
 

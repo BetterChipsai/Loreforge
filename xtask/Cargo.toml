@@ -18,6 +18,7 @@ name = "xtask"
 path = "src/main.rs"
 
 [dependencies]
+loreforge-release.workspace = true
 base64.workspace = true
 flate2.workspace = true
 minisign.workspace = true

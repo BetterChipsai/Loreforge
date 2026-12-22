@@ -119,7 +119,7 @@ Before the first release, and step 1 before you merge anything on github.com:
    cargo xtask release-keygen --out <directory>
    ```
    It asks for a password of at least 12 characters, writes `loreforge-release.key` (the secret key, encrypted with it) and `loreforge-release.pub`, and prints what comes next:
-   - Commit the public key, and nothing else: in `TRUSTED_KEYS` in `crates/server/src/update/keys.rs`, and as a `key <key ID> <public key>` line in `docs/release-key.pub`, where it replaces the paragraph that says there is no release key yet. A test checks that the two agree.
+   - Commit the public key, and nothing else: in `TRUSTED_KEYS` in `crates/release/src/keys.rs`, and as a `key <key ID> <public key>` line in `docs/release-key.pub`, where it replaces the paragraph that says there is no release key yet. A test checks that the two agree.
    - Keep the secret key and its password offline too, for example in a password manager and on a medium kept apart. A new key reaches installs only through a release signed with the old one (ADR-140), so a lost key can't simply be replaced.
 
    Until the public key is committed, `release-check` refuses every tag, and every install refuses updates from the app: the Updates page says the build trusts no release key, and the server's log says "no release key configured".

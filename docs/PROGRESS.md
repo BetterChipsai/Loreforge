@@ -330,3 +330,13 @@ ADR-161, the owner's request (2026-12-20, built into PR 27): a dropdown of local
 - [x] Sourcebooks uses the same model (owner, 2026-12-21; ADR-161 point 6): service contract v2 (`llm` in the chat, `?model=` and `model_ready` in the status), no model in `config.yaml`, the gateway names the Assistant's model, a Sourcebooks install downloads it, the clean-up on the manager's server whichever module installed it, the Sourcebooks page and card say when its server lacks the model; Python, Rust and web tests, the e2e fake, the user guide
 - [ ] CI green
 - [ ] Tried on the owner's server: each model installed and chatting, a Sourcebooks question with each, the clean-up after a change, a model server on another computer
+
+## New modules without a rebuild
+ADR-163: later releases list their modules in the signed release file, and the module manager runs them after checking the signature itself. Seven steps, each its own pull request; the speech-to-text module follows once they are done.
+- [x] Step 1, with no change for users: `crates/release` holds the release keys and the check of a signed release for the server and the release tooling (and the manager from step 3)
+- [ ] Step 2: the module list in the signed release file
+- [ ] Step 3: the manager checks the file and runs listed modules
+- [ ] Step 4: Loreforge hands the file over, and the cards under Modules work for any listed module
+- [ ] Step 5: Sourcebooks, the Assistant and the model server move to the list
+- [ ] Step 6: releases publish the module images
+- [ ] Step 7: README, user guide and changelog, and a live check on the owner's server
