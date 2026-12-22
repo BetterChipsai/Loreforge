@@ -1622,6 +1622,22 @@ dependencies = [
 ]
 
 [[package]]
+name = "loreforge-release"
+version = "0.2.0"
+dependencies = [
+ "base64 0.23.1",
+ "getrandom 0.4.3",
+ "minisign",
+ "minisign-verify",
+ "proptest",
+ "ring",
+ "semver",
+ "serde",
+ "serde_json",
+ "thiserror",
+]
+
+[[package]]
 name = "loreforge-server"
 version = "0.2.0"
 dependencies = [
@@ -1638,12 +1654,11 @@ dependencies = [
  "image",
  "ipnet",
  "loreforge-domain",
+ "loreforge-release",
  "minisign",
- "minisign-verify",
  "proptest",
  "rcgen",
  "reqwest",
- "ring",
  "rmcp",
  "rpassword",
  "rust-embed",
@@ -3948,6 +3963,7 @@ version = "0.2.0"
 dependencies = [
  "base64 0.23.1",
  "flate2",
+ "loreforge-release",
  "minisign",
  "pulldown-cmark",
  "rpassword",

@@ -516,7 +516,7 @@ impl Context {
             launched,
             running,
             host: Host::this(),
-            roots: TrustRoots::embedded(),
+            roots: super::keys::trust_roots(),
             now_ms,
         }
     }
