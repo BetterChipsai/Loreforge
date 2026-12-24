@@ -32,6 +32,8 @@ pub enum AssistantProvider {
 pub enum LocalSource {
     /// The host set `OLLAMA_URL`.
     Env,
+    /// A DM gave the address of a model server on another computer (ADR-161).
+    Remote,
     /// The module manager installed it.
     Manager,
     /// Not set up.
@@ -58,6 +60,31 @@ pub struct AssistantLocalView {
     pub tools_supported: Option<bool>,
     /// Whether the model is downloaded on the server.
     pub model_ready: Option<bool>,
+    /// The id of the model in use from [`crate::local_models`]; `None` when the host set
+    /// `ASSISTANT_MODEL` to a model that isn't in the list.
+    pub model_id: Option<String>,
+    /// The host set `ASSISTANT_MODEL`, which wins over the DM's pick.
+    pub model_set_by_host: bool,
+    /// The model the DM picked is no longer in this version's list: the default answers.
+    pub choice_removed: bool,
+    /// The models a DM can pick from (ADR-161).
+    pub models: Vec<crate::local_models::LocalModelOptionView>,
+    /// The address a DM saved for a model server on another computer, such as
+    /// `http://192.168.1.50:11434/`; `None` for this server's own.
+    pub remote_url: Option<String>,
+}
+
+/// Which model the Assistant asks for, and where (ADR-161). Both fields are set each time.
+#[derive(Debug, Clone, Deserialize)]
+#[cfg_attr(feature = "openapi", derive(utoipa::ToSchema))]
+#[serde(rename_all = "camelCase", deny_unknown_fields)]
+pub struct SetAssistantLocalRequest {
+    /// An id from the model list.
+    pub model: String,
+    /// A model server on another computer: an IP address or host name, with a port when it isn't
+    /// Ollama's 11434, such as `192.168.1.50` or `http://gpu-box.lan:11434`. `null` for this
+    /// server's own.
+    pub remote_url: Option<String>,
 }
 
 /// The state the cloud section shows.

@@ -1,8 +1,9 @@
 //! The release tooling (`xtask`, ADR-142) and the server agree: a release made by
 //! `release-manifest` and signed by `release-sign` with a throwaway key verifies with
 //! `update::manifest::verify` and installs on every host it was built for, a key endorsement means
-//! the same to both, and the constants and caps the tooling reads from the sources or keeps a copy
-//! of are the ones this server compiles.
+//! the same to both, and the constants the tooling reads from the sources are the ones this server
+//! compiles. What a manifest must look like is one piece of code for both (`loreforge_release`,
+//! ADR-163).
 
 #![allow(clippy::unwrap_used)]
 
@@ -10,6 +11,7 @@ use std::fs;
 use std::io::Read;
 use std::path::Path;
 
+use loreforge_release::modules::{Entry, OWN_REPOSITORY};
 use loreforge_server::update::keys::{ReleaseKey, TrustRoots};
 use loreforge_server::update::manifest::{
     self, Blocked, Host, ManifestError, Target, Variant, VerifiedManifest,
@@ -55,6 +57,17 @@ impl Release {
         keys: tempfile::TempDir,
         key: GeneratedKey,
     ) -> Self {
+        Self::signed_with_modules(version, changelog, facts, None, keys, key)
+    }
+
+    fn signed_with_modules(
+        version: &Version,
+        changelog: &str,
+        facts: &ReleaseFacts,
+        module_images: Option<&Path>,
+        keys: tempfile::TempDir,
+        key: GeneratedKey,
+    ) -> Self {
         let artifacts = tempfile::tempdir().unwrap();
         for target in release::TARGETS {
             for variant in release::VARIANTS {
@@ -82,6 +95,7 @@ impl Release {
             version,
             artifacts: artifacts.path(),
             images: images.path(),
+            module_images,
             changelog,
             out: out.path(),
             published_at: 1_766_534_400_000,
@@ -179,29 +193,6 @@ fn the_tooling_reads_what_the_server_compiles() {
     assert_eq!(sha256_hex(stage.as_bytes()), version::RUNTIME_STAGE_SHA256);
 }
 
-#[test]
-fn the_tooling_s_caps_and_names_are_the_server_s() {
-    assert_eq!(release::FORMAT, manifest::FORMAT);
-    assert_eq!(release::FORMAT_VERSION, manifest::FORMAT_VERSION);
-    assert_eq!(release::FORMAT, manifest::TRUSTED_COMMENT_PREFIX);
-    assert_eq!(release::ENDORSEMENT_CONTEXT, manifest::ENDORSEMENT_CONTEXT);
-    assert_eq!(release::MAX_MANIFEST_BYTES, manifest::MAX_MANIFEST_BYTES);
-    assert_eq!(release::MAX_SIGNATURE_BYTES, manifest::MAX_SIGNATURE_BYTES as u64);
-    assert_eq!(release::MAX_ENDORSEMENTS, manifest::MAX_ENDORSEMENTS);
-    assert_eq!(release::MAX_ASSET_BYTES, manifest::MAX_ASSET_BYTES);
-    assert_eq!(release::MAX_BINARY_BYTES, manifest::MAX_BINARY_BYTES);
-    assert_eq!(xtask::changelog::MAX_NOTES_BYTES, manifest::MAX_NOTES_BYTES);
-    assert_eq!(
-        xtask::changelog::MAX_REASON_BYTES,
-        manifest::MAX_IMAGE_REASON_BYTES
-    );
-    assert_eq!(release::TARGETS.to_vec(), Target::ALL.map(Target::name).to_vec());
-    assert_eq!(
-        release::VARIANTS.to_vec(),
-        Variant::ALL.map(Variant::name).to_vec()
-    );
-}
-
 /// Every release entry of the committed `CHANGELOG.md` (none before the first release) makes
 /// notes and an `imageRequired` that installs accept.
 #[test]
@@ -292,6 +283,55 @@ fn an_endorsed_key_signs_for_the_tooling_and_the_server_alike() {
             assert_eq!(server.unwrap().signer().to_string(), new.key_id);
         }
     }
+}
+
+/// The module list (ADR-163) travels under the same signature, and doesn't change whether Loreforge
+/// itself can be updated to the release.
+#[test]
+fn a_release_with_modules_verifies_and_installs() {
+    let images = tempfile::tempdir().unwrap();
+    for target in release::TARGETS {
+        fs::write(
+            images.path().join(release::module_image_name("speech", target)),
+            format!(
+                r#"{{"image": "{OWN_REPOSITORY}@sha256:{}", "downloadSize": 1500, "diskSize": 3500}}"#,
+                "cd".repeat(32)
+            ),
+        )
+        .unwrap();
+    }
+    let facts = ReleaseFacts {
+        modules: release::parse_modules(
+            r#"[{ "format": 1, "key": "speech", "kind": "service", "version": "1.0.0",
+                  "targets": ["x86_64-linux-gnu", "aarch64-linux-gnu"], "gpu": true }]"#,
+        )
+        .unwrap(),
+        ..ReleaseFacts::read(&Tree::working(&xtask::root())).unwrap()
+    };
+    let keys = tempfile::tempdir().unwrap();
+    let key = new_key(&keys);
+    let made = Release::signed_with_modules(
+        &Version::parse(VERSION).unwrap(),
+        IN_APP,
+        &facts,
+        Some(images.path()),
+        keys,
+        key,
+    );
+    let verified = made.verified();
+    let list = verified.modules().unwrap();
+    assert!(matches!(list.get("speech"), Some(Entry::Module(module)) if module.gpu));
+    manifest::installability(&verified, &host(Target::X86_64LinuxGnu, Variant::Base)).unwrap();
+
+    // An entry changed after signing.
+    let manifest = String::from_utf8(made.file(release::MANIFEST_FILE)).unwrap();
+    let changed = manifest.replacen(&"cd".repeat(32), &"ce".repeat(32), 1);
+    assert_ne!(changed, manifest);
+    let signature = made.file("loreforge-release.json.minisig");
+    assert_eq!(
+        manifest::verify(changed.as_bytes(), &signature, &made.roots()),
+        Err(ManifestError::BadSignature)
+    );
 }
 
 #[test]

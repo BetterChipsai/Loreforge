@@ -21,19 +21,27 @@
 //! each is a file named `<target>-<variant>` ([`image_digest_name`]) holding `sha256:<hex>`. The
 //! manifest lists each image's digest beside its binary (`image`), so the release key signs the
 //! images too (ADR-143): installs ignore the field, and an operator pins or checks an image by it.
+//!
+//! The manifest also lists the modules the release brings (ADR-163), from `modules/release.json`
+//! ([`parse_modules`]). The image a release builds for a module, and its sizes, come from a third
+//! directory, in files named `<key>-<target>.json` ([`module_image_name`]).
 
 use std::collections::{BTreeMap, BTreeSet};
 use std::fs::{self, File, OpenOptions};
 use std::io::{self, BufReader, Cursor, Read, Write};
 use std::path::{Path, PathBuf};
 
-use base64::prelude::*;
 use flate2::Compression;
 use flate2::read::GzDecoder;
 use flate2::write::GzEncoder;
+use loreforge_release::keys::{KeyId, ReleaseKey, TrustRoots};
+use loreforge_release::manifest::{self, Asset, Target, Variant};
+use loreforge_release::modules::{Entry, ModuleList, OWN_REPOSITORY};
+use loreforge_release::signature::{Signature, signer, trust_set};
 use minisign::{KeyPair, PublicKey, SecretKey, SignatureBox};
 use semver::Version;
 use serde::{Deserialize, Serialize};
+use serde_json::{Value, json};
 use sha2::{Digest, Sha256};
 
 use crate::changelog;
@@ -52,33 +60,34 @@ pub const PUBLIC_KEY_FILE: &str = "loreforge-release.pub";
 pub const SECRET_KEY_SECRET: &str = "RELEASE_KEY";
 pub const PASSWORD_SECRET: &str = "RELEASE_KEY_PASSWORD";
 
-/// The manifest's `format`, `formatVersion` and the trusted comment's first word
-/// (`update::manifest`).
-pub const FORMAT: &str = "loreforge-release";
-pub const FORMAT_VERSION: u64 = 1;
+/// What the manifest and its signature must look like, and the caps an install applies: the very
+/// code installs check a release with.
+pub use loreforge_release::manifest::{
+    FORMAT, FORMAT_VERSION, MAX_ASSET_BYTES, MAX_BINARY_BYTES, MAX_ENDORSEMENTS, MAX_MANIFEST_BYTES,
+    MAX_SIGNATURE_BYTES,
+};
+pub use loreforge_release::signature::{ENDORSEMENT_CONTEXT, Endorsement};
+
 /// What `SHA256SUMS.minisig`'s trusted comment starts with: never a manifest's.
 pub const SUMS_COMMENT: &str = "loreforge-sha256sums";
-/// What a key endorsement signs, before the endorsed key (`manifest::ENDORSEMENT_CONTEXT`).
-pub const ENDORSEMENT_CONTEXT: &str = "loreforge-key-endorsement-v1\n";
 const UNTRUSTED_COMMENT: &str = "signature from the Loreforge release key";
 
-/// Caps an install applies (`update::manifest`).
-pub const MAX_MANIFEST_BYTES: usize = 64 * 1024;
-pub const MAX_SIGNATURE_BYTES: u64 = 4 * 1024;
-pub const MAX_ENDORSEMENTS: usize = 16;
-pub const MAX_ASSET_BYTES: u64 = 256 * 1024 * 1024;
-pub const MAX_BINARY_BYTES: u64 = 512 * 1024 * 1024;
 /// The shortest password `release-keygen` accepts.
 pub const MIN_PASSWORD_CHARS: usize = 12;
 
 /// The release targets (`version::TARGET`) and variants (`version::VARIANT`): a closed set in
 /// manifest format 1.
-pub const TARGETS: [&str; 2] = ["x86_64-linux-gnu", "aarch64-linux-gnu"];
-pub const VARIANTS: [&str; 2] = ["base", "rag"];
+pub const TARGETS: [&str; 2] = [Target::ALL[0].name(), Target::ALL[1].name()];
+pub const VARIANTS: [&str; 2] = [Variant::ALL[0].name(), Variant::ALL[1].name()];
 
 /// An image digest's file as `release-manifest` reads it: `x86_64-linux-gnu-base`.
 pub fn image_digest_name(target: &str, variant: &str) -> String {
     format!("{target}-{variant}")
+}
+
+/// A module's image file as `release-manifest` reads it: `sourcebooks-x86_64-linux-gnu.json`.
+pub fn module_image_name(key: &str, target: &str) -> String {
+    format!("{key}-{target}.json")
 }
 
 /// Whether `text` is an OCI digest as the release names images by: `sha256:` and 64 lower-case hex
@@ -109,13 +118,6 @@ pub fn manifest_comment(version: &Version) -> String {
 
 pub fn sums_comment(version: &Version) -> String {
     format!("{SUMS_COMMENT} {version}")
-}
-
-/// A key ID as minisign prints it: 16 upper-case hex digits.
-pub fn key_id(keynum: &[u8]) -> String {
-    let mut bytes = [0_u8; 8];
-    bytes.copy_from_slice(&keynum[..8]);
-    format!("{:016X}", u64::from_le_bytes(bytes))
 }
 
 pub fn sha256_hex(bytes: &[u8]) -> String {
@@ -150,99 +152,40 @@ fn read_capped(path: &Path, cap: u64) -> Result<Vec<u8>> {
 }
 
 // ---------------------------------------------------------------------------------------------
-// Keys and signatures, read as strictly as installs read them
+// Keys and signatures, read by the code installs read them with
 
-/// A minisign public key as installs take it (`keys::ReleaseKey::parse`): the canonical base64 of
-/// the `Ed` tag, the 8-byte key ID and the 32-byte Ed25519 key.
-pub fn parse_public_key(text: &str) -> Result<PublicKey> {
-    let bytes = BASE64_STANDARD
-        .decode(text)
-        .map_err(|_| "not a minisign public key (canonical base64)".to_owned())?;
-    if bytes.len() != 42 || &bytes[..2] != b"Ed" {
-        return Err("not a minisign Ed25519 public key".to_owned());
+/// The keys a check starts from, as installs built with these `TRUSTED_KEYS` and `REVOKED_KEY_IDS`
+/// have them. Stricter than an install, which leaves out a trusted key it can't read, and every key
+/// when it can't read a revoked ID: either is a mistake to fix before a release.
+pub fn trust_roots(trusted: &[String], revoked: &[String]) -> Result<TrustRoots> {
+    let mut ids = Vec::new();
+    for id in revoked {
+        ids.push(KeyId::parse(id).map_err(|_| {
+            format!(
+                "REVOKED_KEY_IDS: `{id}` is not a key ID (16 upper-case hex digits), so installs trust no key at all"
+            )
+        })?);
     }
-    PublicKey::from_base64(text).map_err(|err| err.to_string())
+    let mut keys = Vec::new();
+    for key in trusted {
+        keys.push(ReleaseKey::parse(key).map_err(|err| format!("TRUSTED_KEYS: `{key}`: {err}"))?);
+    }
+    Ok(TrustRoots::new(keys, ids))
 }
 
-/// A key ID as `REVOKED_KEY_IDS` lists it and installs read it (`keys::KeyId::parse`): 16
-/// upper-case hex digits.
-pub fn is_key_id(text: &str) -> bool {
-    text.len() == 16 && text.bytes().all(|byte| matches!(byte, b'0'..=b'9' | b'A'..=b'F'))
-}
-
-/// A signature as installs take it (`manifest::parse_signature`): at most 4 KiB; four lines (the
-/// last line break optional) without carriage returns; the untrusted and trusted comment lines;
-/// the canonical base64 of a prehashed signature and of the global signature.
-pub fn parse_signature(text: &str) -> Result<SignatureBox> {
-    if text.len() as u64 > MAX_SIGNATURE_BYTES {
-        return Err(format!("larger than {MAX_SIGNATURE_BYTES} bytes"));
-    }
+/// A signature as installs take it ([`Signature::parse`]), with a hint at the likeliest mistake.
+pub fn parse_signature(text: &str) -> Result<Signature> {
     if text.contains('\r') {
         return Err("it has carriage returns (Windows line ends), which installs refuse".to_owned());
     }
-    let body = text.strip_suffix('\n').unwrap_or(text);
-    let lines: Vec<&str> = body.split('\n').collect();
-    let [untrusted, signature, trusted, global] = lines.as_slice() else {
-        return Err("not the four lines of a minisign signature".to_owned());
-    };
-    if !untrusted.starts_with("untrusted comment: ") || !trusted.starts_with("trusted comment: ") {
-        return Err("not the comment lines of a minisign signature".to_owned());
-    }
-    let (Ok(signature), Ok(global)) = (BASE64_STANDARD.decode(signature), BASE64_STANDARD.decode(global))
-    else {
-        return Err("not the canonical base64 of a minisign signature".to_owned());
-    };
-    if signature.len() != 74 || global.len() != 64 {
-        return Err("not a minisign signature".to_owned());
-    }
-    match &signature[..2] {
-        b"ED" => {}
-        b"Ed" => return Err("a legacy signature, which installs refuse".to_owned()),
-        _ => return Err("not a minisign signature".to_owned()),
-    }
-    SignatureBox::from_string(text).map_err(|err| err.to_string())
+    Signature::parse(text.as_bytes()).map_err(|err| err.to_string())
 }
 
-/// The keys installs trust for a manifest carrying `endorsements` (`manifest::trust_set`): the
-/// `trusted` keys whose ID isn't `revoked`, then, in order, each endorsed key that a key already
-/// in the set signed, unless it is revoked or there already. An endorsement installs can't read is
-/// skipped, as installs skip it. Fails on a trusted key or a revoked ID that isn't one (installs
-/// would leave out the key, or every key).
-pub fn trust_set(
-    trusted: &[String],
-    revoked: &[String],
-    endorsements: &[Endorsement],
-) -> Result<Vec<PublicKey>> {
-    if let Some(bad) = revoked.iter().find(|id| !is_key_id(id)) {
-        return Err(format!(
-            "REVOKED_KEY_IDS: `{bad}` is not a key ID (16 upper-case hex digits), so installs trust no key at all"
-        ));
-    }
-    let revoked: BTreeSet<&str> = revoked.iter().map(String::as_str).collect();
-    let mut keys: Vec<PublicKey> = Vec::new();
-    for key in trusted {
-        let key = parse_public_key(key).map_err(|err| format!("TRUSTED_KEYS: `{key}`: {err}"))?;
-        if !revoked.contains(key_id(key.keynum()).as_str()) {
-            keys.push(key);
-        }
-    }
-    for endorsement in endorsements {
-        let (Ok(key), Ok(signature)) = (
-            parse_public_key(&endorsement.public_key),
-            parse_signature(&endorsement.signature),
-        ) else {
-            continue;
-        };
-        let id = key_id(key.keynum());
-        if revoked.contains(id.as_str()) || keys.iter().any(|known| key_id(known.keynum()) == id) {
-            continue;
-        }
-        let message = format!("{ENDORSEMENT_CONTEXT}{}", endorsement.public_key);
-        if signed_by(&keys, &signature, message.as_bytes()).is_ok() {
-            keys.push(key);
-        }
-    }
-    Ok(keys)
+/// The ID of a key pair's public key.
+fn key_id(key: &PublicKey) -> Result<String> {
+    ReleaseKey::parse(&key.to_base64())
+        .map(|key| key.id().to_string())
+        .map_err(|err| err.to_string())
 }
 
 // ---------------------------------------------------------------------------------------------
@@ -286,7 +229,7 @@ pub fn keygen(repo: &Path, dir: &Path, password: String) -> Result<GeneratedKey>
     }
     let KeyPair { pk, sk } = KeyPair::generate_encrypted_keypair(Some(password))
         .map_err(|err| format!("creating the key: {err}"))?;
-    let key_id = key_id(pk.keynum());
+    let key_id = key_id(&pk)?;
     let secret = sk
         .to_box(Some(&format!("Loreforge release key {key_id}")))
         .map_err(|err| format!("encoding the secret key: {err}"))?
@@ -351,18 +294,6 @@ fn refuse_tracked_place(repo: &Path, dir: &Path) -> Result {
 // ---------------------------------------------------------------------------------------------
 // release-manifest
 
-/// One key endorsing the next (ADR-140), as `docs/release-key-endorsements.json` lists them and
-/// each manifest carries them.
-#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
-#[serde(rename_all = "camelCase", deny_unknown_fields)]
-pub struct Endorsement {
-    /// The endorsed key, as `minisign -P` takes it.
-    pub public_key: String,
-    /// The whole minisign signature (four lines) of [`ENDORSEMENT_CONTEXT`] followed by
-    /// `public_key`, by a key already trusted.
-    pub signature: String,
-}
-
 /// What a release takes from the repository besides its binaries and notes.
 #[derive(Debug, Clone, PartialEq, Eq)]
 pub struct ReleaseFacts {
@@ -375,6 +306,8 @@ pub struct ReleaseFacts {
     /// `rag::CONTRACT_VERSION`.
     pub sourcebooks_contract: u32,
     pub endorsements: Vec<Endorsement>,
+    /// `modules/release.json`, as [`parse_modules`] gives it.
+    pub modules: Vec<Value>,
 }
 
 impl ReleaseFacts {
@@ -406,15 +339,110 @@ impl ReleaseFacts {
             launcher_format,
             sourcebooks_contract,
             endorsements,
+            modules: read_modules(tree)?,
         })
     }
 }
 
+/// The modules `tree` lists: none without the file.
+pub fn read_modules(tree: &Tree) -> Result<Vec<Value>> {
+    match tree.read(source::MODULES)? {
+        None => Ok(Vec::new()),
+        Some(text) => parse_modules(&text),
+    }
+}
+
+/// `modules/release.json`: a JSON array of the entries of the manifest's module list
+/// ([`loreforge_release::modules`]), each as the manifest will carry it, with one difference. A
+/// module whose image the release builds (`"kind": "service"`) has `targets`, the platforms it is
+/// built for, in place of `images`, which [`write_manifest`] fills in. The entries are checked as
+/// installs will read them, with images made up for the check.
+pub fn parse_modules(text: &str) -> Result<Vec<Value>> {
+    let refused = |err: String| format!("{}: {err}", source::MODULES);
+    let entries: Vec<Value> =
+        serde_json::from_str(text).map_err(|err| refused(format!("not a JSON array: {err}")))?;
+    let made_up = json!({
+        "image": format!("{OWN_REPOSITORY}@sha256:{}", "0".repeat(64)),
+        "downloadSize": 1,
+        "diskSize": 1,
+    });
+    let filled = with_images(&entries, |_, _| Ok(made_up.clone())).map_err(refused)?;
+    check_modules(&json!({ "modules": filled }).to_string().into_bytes()).map_err(refused)?;
+    Ok(entries)
+}
+
+/// `entries` as the manifest carries them: the `targets` of each built module replaced by `images`,
+/// what `image` gives for its key and each target.
+fn with_images(
+    entries: &[Value],
+    mut image: impl FnMut(&str, &'static str) -> Result<Value>,
+) -> Result<Vec<Value>> {
+    let mut filled = entries.to_vec();
+    for (index, entry) in filled.iter_mut().enumerate() {
+        let entry = entry
+            .as_object_mut()
+            .ok_or_else(|| format!("module {index} is not an object"))?;
+        if entry.get("kind") != Some(&json!("service")) {
+            continue;
+        }
+        if entry.contains_key("images") {
+            return Err(format!(
+                "module {index} has `images`: the release builds them, so it has `targets` instead"
+            ));
+        }
+        let key = entry
+            .get("key")
+            .and_then(Value::as_str)
+            .ok_or_else(|| format!("module {index} has no `key`"))?
+            .to_owned();
+        let targets: Vec<Target> = entry
+            .remove("targets")
+            .and_then(|targets| {
+                targets
+                    .as_array()?
+                    .iter()
+                    .map(|target| Target::from_name(target.as_str()?))
+                    .collect()
+            })
+            .ok_or_else(|| format!("module {index}: `targets` is not a list of release targets"))?;
+        let images: Vec<Value> = targets
+            .into_iter()
+            .map(|target| {
+                let mut image = image(&key, target.name())?;
+                image["target"] = json!(target.name());
+                Ok(image)
+            })
+            .collect::<Result<_>>()?;
+        entry.insert("images".to_owned(), Value::Array(images));
+    }
+    Ok(filled)
+}
+
+/// Reads the module list of an unsigned manifest as installs will, and refuses what this version
+/// can't check. Returns how many modules it has.
+fn check_modules(manifest: &[u8]) -> Result<usize> {
+    let list = ModuleList::from_unsigned(manifest).map_err(|err| err.to_string())?;
+    for entry in list.entries() {
+        if let Entry::Newer { key, format } = entry {
+            return Err(format!(
+                "module {key} has entry format {format}, which this version doesn't know"
+            ));
+        }
+    }
+    Ok(list.entries().len())
+}
+
 /// `docs/release-key-endorsements.json`: at most 16, each a public key and a prehashed signature in
-/// the exact form installs read ([`parse_public_key`], [`parse_signature`]): an install skips an
-/// endorsement it can't read, so one written otherwise would only fail on installs.
+/// the exact form installs read ([`ReleaseKey::parse`], [`parse_signature`]), and nothing else: an
+/// install skips an endorsement it can't read, so one written otherwise would only fail on installs.
 pub fn parse_endorsements(text: &str) -> Result<Vec<Endorsement>> {
-    let endorsements: Vec<Endorsement> = serde_json::from_str(text).map_err(|err| {
+    #[derive(Deserialize)]
+    #[serde(rename_all = "camelCase", deny_unknown_fields)]
+    struct Listed {
+        public_key: String,
+        signature: String,
+    }
+    let endorsements: Vec<Listed> = serde_json::from_str(text).map_err(|err| {
         format!(
             "{} is not a JSON array of {{\"publicKey\", \"signature\"}}: {err}",
             source::ENDORSEMENTS
@@ -427,12 +455,18 @@ pub fn parse_endorsements(text: &str) -> Result<Vec<Endorsement>> {
         ));
     }
     for (index, endorsement) in endorsements.iter().enumerate() {
-        parse_public_key(&endorsement.public_key)
+        ReleaseKey::parse(&endorsement.public_key)
             .map_err(|err| format!("{} entry {index}: publicKey: {err}", source::ENDORSEMENTS))?;
         parse_signature(&endorsement.signature)
             .map_err(|err| format!("{} entry {index}: signature: {err}", source::ENDORSEMENTS))?;
     }
-    Ok(endorsements)
+    Ok(endorsements
+        .into_iter()
+        .map(|listed| Endorsement {
+            public_key: listed.public_key,
+            signature: listed.signature,
+        })
+        .collect())
 }
 
 /// What `release-manifest` is asked to make.
@@ -442,6 +476,9 @@ pub struct ManifestRequest<'a> {
     pub artifacts: &'a Path,
     /// The digest of each binary's runtime image, in files named by [`image_digest_name`].
     pub images: &'a Path,
+    /// The images the release built for its modules, in files named by [`module_image_name`].
+    /// Needed once it builds one.
+    pub module_images: Option<&'a Path>,
     /// The text of `CHANGELOG.md`.
     pub changelog: &'a str,
     /// Where the release's files go: missing or empty.
@@ -451,7 +488,7 @@ pub struct ManifestRequest<'a> {
     pub facts: &'a ReleaseFacts,
 }
 
-/// The manifest as format 1 writes it (`update::manifest`), field by field in this order.
+/// The manifest as format 1 writes it ([`manifest`]), field by field in this order.
 #[derive(Serialize)]
 #[serde(rename_all = "camelCase")]
 struct ManifestOut<'a> {
@@ -467,6 +504,7 @@ struct ManifestOut<'a> {
     sourcebooks_contract: u32,
     image_required: ImageRequiredOut<'a>,
     assets: Vec<AssetOut>,
+    modules: Vec<Value>,
     key_endorsements: &'a [Endorsement],
 }
 
@@ -493,8 +531,8 @@ struct AssetOut {
 
 /// Makes a release's unsigned files in `request.out`: each binary gzipped, the manifest, the
 /// notes and `SHA256SUMS`. Every binary of [`TARGETS`] × [`VARIANTS`] must be there, and nothing
-/// else, and so must the digest of its image; the changelog must have the version's entry with its
-/// marker. Returns the files written.
+/// else, and so must the digest of its image and every image a module of the release needs; the
+/// changelog must have the version's entry with its marker. Returns the files written.
 pub fn write_manifest(request: &ManifestRequest) -> Result<Vec<PathBuf>> {
     let version = request.version;
     let changelog = changelog::parse(request.changelog)?;
@@ -512,6 +550,7 @@ pub fn write_manifest(request: &ManifestRequest) -> Result<Vec<PathBuf>> {
 
     let binaries = find_artifacts(request.artifacts)?;
     let mut images = find_images(request.images)?;
+    let modules = find_modules(&request.facts.modules, request.module_images)?;
     match fs::read_dir(request.out) {
         Ok(mut entries) => {
             if entries.next().is_some() {
@@ -577,6 +616,7 @@ pub fn write_manifest(request: &ManifestRequest) -> Result<Vec<PathBuf>> {
             rag: update.rag.image_required(),
         },
         assets,
+        modules,
         key_endorsements: &request.facts.endorsements,
     };
     let mut bytes =
@@ -588,6 +628,7 @@ pub fn write_manifest(request: &ManifestRequest) -> Result<Vec<PathBuf>> {
             bytes.len()
         ));
     }
+    check_modules(&bytes).map_err(|err| format!("the modules of the release: {err}"))?;
     let manifest_path = request.out.join(MANIFEST_FILE);
     write_new(&manifest_path, &bytes)?;
     written.push(manifest_path);
@@ -705,6 +746,56 @@ fn find_images(dir: &Path) -> Result<BTreeMap<(&'static str, &'static str), Stri
     Ok(found)
 }
 
+/// The release's modules with the images built for them, from `dir`: a file for every target of
+/// every built module, and nothing else.
+fn find_modules(entries: &[Value], dir: Option<&Path>) -> Result<Vec<Value>> {
+    /// What the build says of an image it pushed.
+    #[derive(Deserialize, Serialize)]
+    #[serde(rename_all = "camelCase", deny_unknown_fields)]
+    struct Built {
+        /// `<repository>@sha256:<hex>`.
+        image: String,
+        download_size: u64,
+        disk_size: u64,
+    }
+    let mut read = BTreeSet::new();
+    let modules = with_images(entries, |key, target| {
+        let dir =
+            dir.ok_or_else(|| format!("module {key} needs its images: give `--module-images <dir>`"))?;
+        let name = module_image_name(key, target);
+        let path = dir.join(&name);
+        let text = fs::read_to_string(&path).map_err(|err| {
+            format!(
+                "reading {}: {err}; a release has every image its modules name",
+                path.display()
+            )
+        })?;
+        let built: Built = serde_json::from_str(&text).map_err(|err| format!("{}: {err}", path.display()))?;
+        read.insert(name);
+        serde_json::to_value(built).map_err(|err| err.to_string())
+    })?;
+    if let Some(dir) = dir {
+        let entries = fs::read_dir(dir).map_err(|err| format!("reading {}: {err}", dir.display()))?;
+        let mut unexpected = Vec::new();
+        for entry in entries {
+            let entry = entry.map_err(|err| format!("reading {}: {err}", dir.display()))?;
+            let name = entry.file_name().to_string_lossy().into_owned();
+            if !read.contains(&name) {
+                unexpected.push(name);
+            }
+        }
+        if !unexpected.is_empty() {
+            unexpected.sort();
+            return Err(format!(
+                "{} holds more than the images of the release's modules: {}",
+                dir.display(),
+                unexpected.join(", ")
+            ));
+        }
+    }
+    Ok(modules)
+}
+
 /// Gzips `binary` into a new file at `gz`: the binary's size and SHA-256, then the gzip file's.
 fn gzip(binary: &Path, gz: &Path) -> Result<(u64, String, u64, String)> {
     let input = File::open(binary).map_err(|err| format!("reading {}: {err}", binary.display()))?;
@@ -812,14 +903,17 @@ pub fn sign(dir: &Path, key_file: &Path, password: String) -> Result<Signed> {
         )
         .map_err(|err| format!("signing {}: {err}", path.display()))?;
         let text = signature.into_string();
-        let check = parse_signature(&text).map_err(|err| format!("signing {}: {err}", path.display()))?;
+        parse_signature(&text).map_err(|err| format!("signing {}: {err}", path.display()))?;
+        // With the minisign crate as well, which people check a release with by hand.
+        let check =
+            SignatureBox::from_string(&text).map_err(|err| format!("signing {}: {err}", path.display()))?;
         minisign::verify(&public, &check, Cursor::new(bytes), true, false, false)
             .map_err(|err| format!("the signature of {} doesn't verify: {err}", path.display()))?;
         write_new(&signature_path(path), text.as_bytes())?;
     }
     Ok(Signed {
         version,
-        key_id: key_id(public.keynum()),
+        key_id: key_id(&public)?,
         public_key: public.to_base64(),
     })
 }
@@ -850,38 +944,30 @@ pub struct Verified {
     /// The key that signed the manifest.
     pub signer: String,
     pub assets: usize,
+    pub modules: usize,
 }
 
-/// The manifest as `release-verify` reads it.
+/// What `release-verify` reads of the manifest itself: installs ignore the images' digests.
 #[derive(Deserialize)]
 #[serde(rename_all = "camelCase")]
 struct ManifestIn {
-    format: String,
-    format_version: u64,
-    version: String,
-    tag: String,
     #[serde(default)]
     key_endorsements: Vec<Endorsement>,
     assets: Vec<AssetIn>,
 }
 
 #[derive(Deserialize)]
-#[serde(rename_all = "camelCase")]
 struct AssetIn {
-    target: String,
-    variant: String,
     file: String,
-    size: u64,
-    sha256: String,
-    binary_size: u64,
-    binary_sha256: String,
     image: String,
 }
 
 /// Checks a release in `dir` as installs will: both signatures against `trusted` (the keys compiled
 /// into the server, without `revoked` ones) and the keys they endorse in the manifest, in order;
-/// the trusted comments; every file in `SHA256SUMS`; each binary, gzipped and unpacked, against the
-/// manifest; and that each names the digest of its image. Fails closed when no key is trusted.
+/// the trusted comments; the manifest, with the code installs read it with; every file in
+/// `SHA256SUMS`; each binary, gzipped and unpacked, against the manifest; that each names the
+/// digest of its image; and the list of modules, which an update of Loreforge doesn't depend on, so
+/// installs would take the release without it. Fails closed when no key is trusted.
 pub fn verify(dir: &Path, trusted: &[String], revoked: &[String]) -> Result<Verified> {
     if trusted.is_empty() {
         return Err(format!(
@@ -889,40 +975,44 @@ pub fn verify(dir: &Path, trusted: &[String], revoked: &[String]) -> Result<Veri
             source::KEYS_RS
         ));
     }
+    let roots = trust_roots(trusted, revoked)?;
+    if roots.is_empty() {
+        return Err("no release key configured: every key in TRUSTED_KEYS is revoked".to_owned());
+    }
     let manifest_path = dir.join(MANIFEST_FILE);
     let manifest_bytes = read_capped(&manifest_path, MAX_MANIFEST_BYTES as u64)?;
-    let manifest: ManifestIn = serde_json::from_slice(&manifest_bytes)
+    let listed: ManifestIn = serde_json::from_slice(&manifest_bytes)
         .map_err(|err| format!("{MANIFEST_FILE} is not a release manifest: {err}"))?;
-    if manifest.key_endorsements.len() > MAX_ENDORSEMENTS {
+    if listed.key_endorsements.len() > MAX_ENDORSEMENTS {
         return Err(format!(
             "{MANIFEST_FILE} has more than {MAX_ENDORSEMENTS} endorsements"
         ));
     }
-    let keys = trust_set(trusted, revoked, &manifest.key_endorsements)?;
-    if keys.is_empty() {
-        return Err("no release key configured: every key in TRUSTED_KEYS is revoked".to_owned());
-    }
-
-    let version = parse_release_version(&manifest.version)
-        .ok_or_else(|| format!("{MANIFEST_FILE}: `version` is not a release version"))?;
+    let keys = trust_set(&roots, &listed.key_endorsements);
+    let version = manifest_version(&manifest_bytes)?;
+    // First the signature alone, which names the key when it isn't trusted; then the whole check
+    // installs make.
     let signer = check_signature(
         &keys,
         &manifest_path,
         &manifest_bytes,
         &manifest_comment(&version),
     )?;
-    if manifest.format != FORMAT || manifest.format_version != FORMAT_VERSION {
-        return Err(format!("{MANIFEST_FILE} is not format {FORMAT} {FORMAT_VERSION}"));
-    }
-    if manifest.tag != format!("v{version}") {
-        return Err(format!("{MANIFEST_FILE}: `tag` is not v{version}"));
-    }
+    let signature = read_capped(&signature_path(&manifest_path), MAX_SIGNATURE_BYTES as u64)?;
+    let verified = manifest::verify(&manifest_bytes, &signature, &roots)
+        .map_err(|err| format!("{MANIFEST_FILE}: installs would refuse it: {err}"))?;
+    let manifest = verified.manifest();
+    let modules = verified
+        .modules()
+        .map_err(|err| format!("{MANIFEST_FILE}: no install could use its modules: {err}"))?
+        .entries()
+        .len();
 
     let sums_path = dir.join(SUMS_FILE);
     let sums_bytes = read_capped(&sums_path, MAX_MANIFEST_BYTES as u64)?;
     check_signature(&keys, &sums_path, &sums_bytes, &sums_comment(&version))?;
     let sums = String::from_utf8(sums_bytes).map_err(|_| format!("{SUMS_FILE} is not text"))?;
-    let mut listed = BTreeSet::new();
+    let mut summed = BTreeSet::new();
     for line in sums.lines() {
         let (digest, name) = line
             .split_once("  ")
@@ -934,76 +1024,50 @@ pub fn verify(dir: &Path, trusted: &[String], revoked: &[String]) -> Result<Veri
         if actual != digest {
             return Err(format!("{name}: its SHA-256 isn't the one {SUMS_FILE} lists"));
         }
-        listed.insert(name.to_owned());
+        summed.insert(name.to_owned());
     }
-    if !listed.contains(MANIFEST_FILE) {
+    if !summed.contains(MANIFEST_FILE) {
         return Err(format!("{SUMS_FILE} doesn't list {MANIFEST_FILE}"));
     }
 
-    let mut builds = BTreeSet::new();
+    // The manifest's check has seen to it that no build and no file is listed twice.
     for asset in &manifest.assets {
-        if !TARGETS.contains(&asset.target.as_str()) || !VARIANTS.contains(&asset.variant.as_str()) {
-            return Err(format!("{}: unknown target or variant", asset.file));
-        }
-        if !builds.insert((asset.target.as_str(), asset.variant.as_str())) {
-            return Err(format!("two binaries for {} {}", asset.target, asset.variant));
-        }
-        if !listed.contains(&asset.file) {
+        if !summed.contains(&asset.file) {
             return Err(format!("{SUMS_FILE} doesn't list {}", asset.file));
         }
-        if !is_image_digest(&asset.image) {
+        let image = listed.assets.iter().find(|entry| entry.file == asset.file);
+        if !image.is_some_and(|entry| is_image_digest(&entry.image)) {
             return Err(format!("{}: `image` is not an image digest", asset.file));
         }
         check_asset(dir, asset)?;
     }
-    if builds.len() != TARGETS.len() * VARIANTS.len() {
+    if manifest.assets.len() != TARGETS.len() * VARIANTS.len() {
         return Err("the manifest doesn't list a binary for every target and variant".to_owned());
     }
     Ok(Verified {
         version,
         signer,
         assets: manifest.assets.len(),
+        modules,
     })
 }
 
 /// Verifies the signature beside `path` over `bytes` with one of `keys`, prehashed and with the
 /// trusted comment `comment`: the key ID that signed.
-fn check_signature(keys: &[PublicKey], path: &Path, bytes: &[u8], comment: &str) -> Result<String> {
+fn check_signature(keys: &[ReleaseKey], path: &Path, bytes: &[u8], comment: &str) -> Result<String> {
     let signature_path = signature_path(path);
-    let text = read_capped(&signature_path, MAX_SIGNATURE_BYTES)?;
-    let text = String::from_utf8(text).map_err(|_| format!("{} is not text", signature_path.display()))?;
-    let signature = parse_signature(&text).map_err(|err| format!("{}: {err}", signature_path.display()))?;
-    let signer =
-        signed_by(keys, &signature, bytes).map_err(|err| format!("{}: {err}", signature_path.display()))?;
-    let trusted = signature
-        .trusted_comment()
-        .map_err(|err| format!("{}: {err}", signature_path.display()))?;
+    let refused = |err: String| format!("{}: {err}", signature_path.display());
+    let text = read_capped(&signature_path, MAX_SIGNATURE_BYTES as u64)?;
+    let text = String::from_utf8(text).map_err(|_| refused("not text".to_owned()))?;
+    let signature = parse_signature(&text).map_err(refused)?;
+    let signer = signer(keys, bytes, &signature).map_err(|err| refused(err.to_string()))?;
+    let trusted = signature.trusted_comment();
     if trusted != comment {
-        return Err(format!(
-            "{}: the trusted comment is `{trusted}`, not `{comment}`",
-            signature_path.display()
-        ));
+        return Err(refused(format!(
+            "the trusted comment is `{trusted}`, not `{comment}`"
+        )));
     }
-    Ok(signer)
-}
-
-/// The ID of the key among `keys` that made `signature` over `bytes`: prehashed signatures only.
-fn signed_by(keys: &[PublicKey], signature: &SignatureBox, bytes: &[u8]) -> Result<String> {
-    if !signature.is_prehashed() {
-        return Err("a legacy signature, which installs refuse".to_owned());
-    }
-    let key = keys
-        .iter()
-        .find(|key| key.keynum() == signature.keynum())
-        .ok_or_else(|| {
-            format!(
-                "signed by key {}, which is not trusted",
-                key_id(signature.keynum())
-            )
-        })?;
-    minisign::verify(key, signature, Cursor::new(bytes), true, false, false)
-        .map_err(|err| err.to_string())?;
-    Ok(key_id(key.keynum()))
+    Ok(signer.to_string())
 }
 
 fn file_sha256(path: &Path) -> Result<String> {
@@ -1014,7 +1078,7 @@ fn file_sha256(path: &Path) -> Result<String> {
 }
 
 /// A binary's gzip file against its size and SHA-256, and what it unpacks to against the binary's.
-fn check_asset(dir: &Path, asset: &AssetIn) -> Result {
+fn check_asset(dir: &Path, asset: &Asset) -> Result {
     let path = dir.join(&asset.file);
     let size = fs::metadata(&path)
         .map_err(|err| format!("{}: {err}", path.display()))?
@@ -1022,7 +1086,7 @@ fn check_asset(dir: &Path, asset: &AssetIn) -> Result {
     if size != asset.size || size > MAX_ASSET_BYTES {
         return Err(format!("{}: {size} bytes, not {}", asset.file, asset.size));
     }
-    if file_sha256(&path)? != asset.sha256 {
+    if file_sha256(&path)? != asset.sha256.to_string() {
         return Err(format!("{}: its SHA-256 isn't the manifest's", asset.file));
     }
     let file = File::open(&path).map_err(|err| format!("reading {}: {err}", path.display()))?;
@@ -1035,7 +1099,7 @@ fn check_asset(dir: &Path, asset: &AssetIn) -> Result {
             asset.file, binary.count, asset.binary_size
         ));
     }
-    if hex(&binary.hasher.finalize()) != asset.binary_sha256 {
+    if hex(&binary.hasher.finalize()) != asset.binary_sha256.to_string() {
         return Err(format!(
             "{}: the binary's SHA-256 isn't the manifest's",
             asset.file
@@ -1060,6 +1124,7 @@ mod tests {
             launcher_format: 1,
             sourcebooks_contract: 1,
             endorsements: Vec::new(),
+            modules: Vec::new(),
         }
     }
 
@@ -1098,6 +1163,13 @@ mod tests {
     /// A release made, then signed with a fresh key: the directory holding the release (in
     /// `release/`) and the key's.
     fn made_and_signed() -> (tempfile::TempDir, tempfile::TempDir, GeneratedKey) {
+        made_and_signed_with(&facts(), None)
+    }
+
+    fn made_and_signed_with(
+        facts: &ReleaseFacts,
+        module_images: Option<&Path>,
+    ) -> (tempfile::TempDir, tempfile::TempDir, GeneratedKey) {
         let keys = tempfile::tempdir().unwrap();
         let key = keygen(
             Path::new("/nonexistent-repository"),
@@ -1114,10 +1186,11 @@ mod tests {
             version: &version,
             artifacts: artifacts.path(),
             images: images.path(),
+            module_images,
             changelog: CHANGELOG,
             out: &release,
             published_at: 1_766_534_400_000,
-            facts: &facts(),
+            facts,
         })
         .unwrap();
         let signed = sign(&release, &key.secret_key_file, PASSWORD.to_owned()).unwrap();
@@ -1179,6 +1252,7 @@ mod tests {
                 "{asset}"
             );
         }
+        assert_eq!(manifest["modules"], serde_json::json!([]));
         assert_eq!(manifest["keyEndorsements"], serde_json::json!([]));
         assert_eq!(
             fs::read_to_string(release.join(NOTES_FILE)).unwrap(),
@@ -1198,7 +1272,148 @@ mod tests {
         let verified = verify(&release, std::slice::from_ref(&key.public_key), &[]).unwrap();
         assert_eq!(verified.version, Version::parse("0.3.0").unwrap());
         assert_eq!(verified.signer, key.key_id);
-        assert_eq!(verified.assets, 4);
+        assert_eq!((verified.assets, verified.modules), (4, 0));
+    }
+
+    /// `modules/release.json` with a module the release builds for both targets, and the language
+    /// model server, whose image it only names.
+    const MODULES: &str = r#"[
+        { "format": 1, "key": "speech", "kind": "service", "version": "1.2.0",
+          "targets": ["x86_64-linux-gnu", "aarch64-linux-gnu"],
+          "volumes": [{ "name": "recordings", "path": "/data/recordings", "holds": "library" }],
+          "gpu": true, "needs": ["ollama"] },
+        { "format": 1, "key": "ollama", "kind": "modelServer", "version": "0.40.22",
+          "images": [{ "target": "x86_64-linux-gnu",
+                       "image": "docker.io/ollama/ollama@sha256:cdcdcdcdcdcdcdcdcdcdcdcdcdcdcdcdcdcdcdcdcdcdcdcdcdcdcdcdcdcdcdcd",
+                       "downloadSize": 2000000000, "diskSize": 4000000000 }],
+          "volumes": [{ "name": "models", "path": "/root/.ollama", "holds": "models" }] }
+    ]"#;
+
+    /// The images of [`MODULES`]' `speech`, as the build leaves them for `release-manifest`.
+    fn module_images() -> tempfile::TempDir {
+        let dir = tempfile::tempdir().unwrap();
+        for (index, target) in TARGETS.iter().enumerate() {
+            let built = json!({
+                "image": format!("{OWN_REPOSITORY}@sha256:{}", format!("e{index}").repeat(32)),
+                "downloadSize": 1_500_000_000 + index,
+                "diskSize": 3_500_000_000_u64,
+            });
+            fs::write(
+                dir.path().join(module_image_name("speech", target)),
+                built.to_string(),
+            )
+            .unwrap();
+        }
+        dir
+    }
+
+    fn with_modules() -> ReleaseFacts {
+        ReleaseFacts {
+            modules: parse_modules(MODULES).unwrap(),
+            ..facts()
+        }
+    }
+
+    #[test]
+    fn a_release_lists_its_modules_with_the_images_built_for_them() {
+        let images = module_images();
+        let (out, _keys, key) = made_and_signed_with(&with_modules(), Some(images.path()));
+        let release = out.path().join("release");
+        let manifest = fs::read(release.join(MANIFEST_FILE)).unwrap();
+        let list = ModuleList::from_unsigned(&manifest).unwrap();
+        let Some(Entry::Module(speech)) = list.get("speech") else {
+            panic!("speech is listed");
+        };
+        assert_eq!(speech.images.len(), 2);
+        let image = speech.image(Target::Aarch64LinuxGnu).unwrap();
+        assert_eq!(
+            image.image.to_string(),
+            format!("{OWN_REPOSITORY}@sha256:{}", "e1".repeat(32))
+        );
+        assert_eq!(
+            (image.download_size, image.disk_size),
+            (1_500_000_001, 3_500_000_000)
+        );
+        assert!(!String::from_utf8(manifest).unwrap().contains("targets"));
+        let verified = verify(&release, std::slice::from_ref(&key.public_key), &[]).unwrap();
+        assert_eq!(verified.modules, 2);
+    }
+
+    #[test]
+    fn a_module_needs_every_image_and_nothing_else() {
+        let make = |module_images: Option<&Path>| {
+            let (artifacts, images) = (artifacts(), images());
+            let out = tempfile::tempdir().unwrap();
+            write_manifest(&ManifestRequest {
+                version: &Version::parse("0.3.0").unwrap(),
+                artifacts: artifacts.path(),
+                images: images.path(),
+                module_images,
+                changelog: CHANGELOG,
+                out: out.path(),
+                published_at: 0,
+                facts: &with_modules(),
+            })
+            .map(|_| ())
+        };
+        let err = make(None).unwrap_err();
+        assert!(err.contains("--module-images"), "{err}");
+        let images = module_images();
+        make(Some(images.path())).unwrap();
+        let arm = images.path().join("speech-aarch64-linux-gnu.json");
+        let built = fs::read_to_string(&arm).unwrap();
+        for (wrong, why) in [
+            ("{}".to_owned(), "missing field"),
+            (built.replace("diskSize", "size"), "unknown field"),
+            (
+                built.replace(OWN_REPOSITORY, "ghcr.io/someone/else"),
+                "not from the repository",
+            ),
+            (built.replace("3500000000", "0"), "a size is 0"),
+        ] {
+            fs::write(&arm, wrong).unwrap();
+            let err = make(Some(images.path())).unwrap_err();
+            assert!(err.contains(why), "{err}");
+        }
+        fs::remove_file(&arm).unwrap();
+        let err = make(Some(images.path())).unwrap_err();
+        assert!(err.contains("every image its modules name"), "{err}");
+        fs::write(&arm, built).unwrap();
+        fs::write(images.path().join("test-module-x86_64-linux-gnu.json"), "{}").unwrap();
+        let err = make(Some(images.path())).unwrap_err();
+        assert!(err.contains("test-module"), "{err}");
+    }
+
+    #[test]
+    fn the_repositorys_modules_are_read_as_installs_will() {
+        assert_eq!(parse_modules("[]").unwrap(), Vec::<Value>::new());
+        for (from, to, why) in [
+            (r#""key": "speech""#, r#""key": "Speech""#, "plain name"),
+            (r#""targets": ["#, r#""images": ["#, "`targets` instead"),
+            (r#""aarch64-linux-gnu""#, r#""riscv64-linux-gnu""#, "`targets`"),
+            (
+                r#""x86_64-linux-gnu", "aarch64-linux-gnu""#,
+                "",
+                "its `kind` needs",
+            ),
+            (
+                r#""gpu": true"#,
+                r#""privileged": true"#,
+                "not the fields of entry format 1",
+            ),
+            (r#""needs": ["ollama"]"#, r#""needs": ["other"]"#, "`needs`"),
+            (
+                r#""format": 1, "key": "ollama""#,
+                r#""format": 2, "key": "ollama""#,
+                "entry format 2",
+            ),
+        ] {
+            assert_eq!(MODULES.matches(from).count(), 1, "{from}");
+            let err = parse_modules(&MODULES.replace(from, to)).unwrap_err();
+            assert!(err.starts_with(source::MODULES) && err.contains(why), "{err}");
+        }
+        assert!(parse_modules("{}").unwrap_err().contains("not a JSON array"));
+        assert!(parse_modules("[1]").unwrap_err().contains("not an object"));
     }
 
     #[test]
@@ -1252,6 +1467,23 @@ mod tests {
         );
     }
 
+    /// A manifest that is signed, and whose files match, but that installs don't take.
+    #[test]
+    fn verify_refuses_what_installs_refuse() {
+        let (out, _keys, key) = made_and_signed_with(
+            &ReleaseFacts {
+                launcher_format: 0,
+                ..facts()
+            },
+            None,
+        );
+        let err = verify(&out.path().join("release"), &[key.public_key], &[]).unwrap_err();
+        assert!(
+            err.contains("installs would refuse it") && err.contains("`requiresLauncher` is 0"),
+            "{err}"
+        );
+    }
+
     #[test]
     fn a_wrong_password_or_a_signed_release_is_refused() {
         let (out, _keys, key) = made_and_signed();
@@ -1280,6 +1512,7 @@ mod tests {
                 version: &version,
                 artifacts,
                 images: images.path(),
+                module_images: None,
                 changelog,
                 out: out.path(),
                 published_at: 0,
@@ -1318,6 +1551,7 @@ mod tests {
             version: &version,
             artifacts: artifacts.path(),
             images: images.path(),
+            module_images: None,
             changelog: CHANGELOG,
             out: out.path(),
             published_at: 0,
@@ -1333,6 +1567,7 @@ mod tests {
                 version: &version,
                 artifacts: artifacts.path(),
                 images,
+                module_images: None,
                 changelog: CHANGELOG,
                 out: out.path(),
                 published_at: 0,

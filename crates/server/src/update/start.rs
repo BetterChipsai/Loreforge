@@ -77,7 +77,7 @@ pub fn launch(args: &[OsString], mode: Mode) -> Launch {
     };
     let layout = super::layout::Layout::new(&data_dir);
     let host = super::manifest::Host::this();
-    let roots = super::keys::TrustRoots::embedded();
+    let roots = super::keys::trust_roots();
     // What a started version starts again to restart: this binary, by a path that names it.
     let own_path = std::env::current_exe().ok().or_else(|| {
         std::env::args_os()

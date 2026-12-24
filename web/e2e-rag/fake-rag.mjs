@@ -116,6 +116,9 @@ function entity(id) {
   return view
 }
 
+/** A model name as Ollama spells it, as the service checks it. */
+const MODEL_NAME = /^[A-Za-z0-9][A-Za-z0-9._:/+-]{0,199}$/
+
 /** The chat answer, by the message's words. */
 function turn(message) {
   const text = message.toLowerCase()
@@ -142,7 +145,15 @@ async function chat(request, response) {
   const body = await readJson(request)
   const session = String(body.session_id ?? '')
   const message = String(body.message ?? '')
-  if (!/^[0-9a-f]{12,64}$/.test(session) || message.length < 1 || message.length > 2000) {
+  // Loreforge names the model with every question (ADR-161): the service has none of its own.
+  const model = body.llm?.model
+  if (
+    !/^[0-9a-f]{12,64}$/.test(session) ||
+    message.length < 1 ||
+    message.length > 2000 ||
+    typeof model !== 'string' ||
+    !MODEL_NAME.test(model)
+  ) {
     return error(response, 400, 'invalid')
   }
   if (answering.has(session)) return error(response, 429, 'busy')
@@ -200,6 +211,10 @@ async function handle(request, response) {
 
   if (request.method === 'GET' && area === 'status' && !id) {
     const status = fixture('status.json')
+    const model = url.searchParams.get('model')
+    if (model !== null && !MODEL_NAME.test(model)) return error(response, 400, 'invalid')
+    // Every model counts as downloaded here; without `?model=` the service can't say.
+    status.llm.model_ready = model === null ? null : true
     const running = uploads.map(jobView).find((job) => job.status === 'running')
     status.ingest = {
       running: running?.id ?? null,

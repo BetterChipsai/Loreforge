@@ -4,6 +4,7 @@
 pub mod admin;
 pub mod api_tokens;
 pub mod assets;
+pub mod assistant_local;
 pub mod audience;
 pub mod chat;
 pub mod derived;

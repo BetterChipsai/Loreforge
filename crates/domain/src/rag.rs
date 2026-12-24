@@ -118,6 +118,10 @@ pub struct RagLlmView {
     pub model: Option<String>,
     /// Whether the model answered recently.
     pub available: bool,
+    /// Whether the model is downloaded on Sourcebooks' model server (ADR-161); absent while it
+    /// can't be told.
+    #[serde(skip_serializing_if = "Option::is_none")]
+    pub model_ready: Option<bool>,
 }
 
 #[derive(Debug, Clone, PartialEq, Eq, Default, Serialize)]

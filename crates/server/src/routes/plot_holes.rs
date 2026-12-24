@@ -241,7 +241,7 @@ pub async fn delete_plot_hole_check(
     Ok(NoContent::new())
 }
 
-/// Stops a running check after the page it is reading; what it found so far is kept. A check that
+/// Stops a running check and drops the page it is reading; what it found so far is kept. A check that
 /// already ended is returned as it is (DM only).
 #[utoipa::path(
     post, path = "/plot-holes/checks/{id}/stop", tag = "plotHoles", operation_id = "stopPlotHoleCheck",

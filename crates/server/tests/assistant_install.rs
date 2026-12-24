@@ -63,10 +63,15 @@ async fn assistant_install_end_to_end() {
     assert_eq!(started["state"], "installing");
     assert_eq!(started["job"]["action"], "install");
     assert_eq!(rag.assistant_row().await.as_deref(), Some("installing"));
-    // The Assistant sends no token, and Sourcebooks' row and token file are not touched.
+    // The Assistant sends no token, only the model to download (ADR-161: the default until a DM
+    // picks another, with its size since no model server lists it), and Sourcebooks' row and token
+    // file are not touched.
     let installs = rag.fake.calls_to(Method::POST, "/modules/assistant/install");
     assert_eq!(installs.len(), 1);
-    assert_eq!(installs[0].body, Some(json!({})));
+    assert_eq!(
+        installs[0].body,
+        Some(json!({"model": "inkling-2-mini:26b-a5b", "modelBytes": 19_u64 << 30}))
+    );
     assert_eq!(installs[0].bearer.as_deref(), Some(MANAGER_TOKEN));
     assert_eq!(rag.row().await, None);
     // While it runs there is no model.

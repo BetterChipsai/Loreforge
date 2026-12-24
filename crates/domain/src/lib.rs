@@ -20,6 +20,7 @@ pub mod graph;
 pub mod home;
 pub mod kinds;
 pub mod labels;
+pub mod local_models;
 pub mod maps;
 pub mod module_install;
 pub mod oauth;

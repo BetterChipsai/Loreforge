@@ -11,7 +11,7 @@ import pytest
 from src.api.app import create_app
 from src.api.errors import ApiError, error_response, invalid, not_found
 from src.api.state import NotReady
-from tests._api import SID, api_config, con_app, library, make_app, serve
+from tests._api import LLM, SID, api_config, con_app, library, make_app, serve
 
 
 def _whole(r) -> tuple:
@@ -56,7 +56,7 @@ def test_an_api_error_is_its_status_code_and_sentence():
 def test_the_services_own_errors_carry_no_extra_header(client):
     _expect(client.get("/api/entities/Not_An_Id"), 400, "invalid", "Malformed entity id.")
     _expect(client.get("/api/jobs/0123456789ab"), 404, "not_found", "No job with this id.")
-    _expect(client.post("/api/chat", json={"session_id": SID, "message": "   "}),
+    _expect(client.post("/api/chat", json={"session_id": SID, "message": "   ", "llm": LLM}),
             400, "invalid", "The message is empty.")
     _expect(client.post("/api/books/preflight", json={"name": "Big.pdf", "size": 2 ** 21}),
             413, "too_large", "The upload exceeds the limit of 1 MiB.")
@@ -92,7 +92,7 @@ def test_a_second_export_and_a_busy_session_are_plain_errors_too(tmp_path, monke
         finally:
             rag.export._lock.release()
         with rag.sessions.turn(SID):
-            _expect(c.post("/api/chat", json={"session_id": SID, "message": "roll a d6"}),
+            _expect(c.post("/api/chat", json={"session_id": SID, "message": "roll a d6", "llm": LLM}),
                     429, "busy", "This chat session is still answering the previous message.")
 
 

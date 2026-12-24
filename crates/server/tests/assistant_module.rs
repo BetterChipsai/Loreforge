@@ -17,6 +17,7 @@ use common::{Actor, World, assert_error, body_json};
 use loreforge_server::chat::fake::{Beat, ScriptedModel};
 use loreforge_server::chat::provider::ModelMessage;
 use loreforge_server::chat::{Active, ActiveSource, CLOUD_NUM_CTX, ChatLimits};
+use loreforge_server::config::DEFAULT_ASSISTANT_MODEL;
 use serde_json::{Value, json};
 use tokio::net::TcpListener;
 use tokio::sync::{Notify, Semaphore};
@@ -122,7 +123,7 @@ async fn switching_on_needs_a_model() {
 
 #[tokio::test]
 async fn a_hand_set_url_without_a_row_is_on() {
-    let ollama = Ollama::start("0.9.1", &["qwen2.5:14b-instruct-q4_K_M"]).await;
+    let ollama = Ollama::start("0.40.22", &[DEFAULT_ASSISTANT_MODEL]).await;
     let world = World::with_env(&[("OLLAMA_URL", &ollama.url)]).await;
     let on = view(&world).await;
     assert_eq!(on["enabled"], true);
@@ -194,7 +195,7 @@ async fn a_turn_that_waited_while_the_assistant_was_switched_off_ends_as_unavail
 
 #[tokio::test]
 async fn the_view_reports_what_the_model_server_says() {
-    let model = "qwen2.5:14b-instruct-q4_K_M";
+    let model = DEFAULT_ASSISTANT_MODEL;
     let ollama = Ollama::start("0.5.4", &[]).await;
     let world = World::with_env(&[("OLLAMA_URL", &ollama.url)]).await;
     let local = view(&world).await["local"].clone();

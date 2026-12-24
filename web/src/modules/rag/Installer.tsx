@@ -7,11 +7,12 @@ import { assistantModuleQuery } from '@/api/assistantModule'
 import { useViewerScope } from '@/api/viewer'
 import { Failure, Progress } from '@/components/admin/InstallProgress'
 import { ManagerUnreachable } from '@/components/admin/ManagerUnreachable'
+import { UpgradeCommand } from '@/components/admin/UpgradeCommand'
 import { Alert } from '@/components/ui/alert'
 import { Button } from '@/components/ui/button'
 import { Dialog, DialogClose, DialogContent } from '@/components/ui/dialog'
 import { useBytes } from '@/lib/bytes'
-import { useInstallErrorMessage } from '@/lib/installErrors'
+import { needsUpgrade, useInstallErrorMessage } from '@/lib/installErrors'
 
 import {
   installRagModule,
@@ -27,7 +28,14 @@ import { useApplyModule } from './useApplyModule'
  * Installing and uninstalling Sourcebooks with the module manager (ADR-153): what the manager shows,
  * the progress of a running job step by step, why the last one failed, and the buttons.
  */
-export function RagInstallerPanel({ installer }: { installer: RagInstaller }) {
+export function RagInstallerPanel({
+  installer,
+  missingModel,
+}: {
+  installer: RagInstaller
+  /** The Assistant's model, when Sourcebooks' model server doesn't have it yet (ADR-161). */
+  missingModel?: string | undefined
+}) {
   const { t } = useTranslation('rag')
   const { t: tc } = useTranslation()
   const scope = useViewerScope()
@@ -66,7 +74,11 @@ export function RagInstallerPanel({ installer }: { installer: RagInstaller }) {
       </p>
       {working && job ? <Progress job={job} texts={progress} /> : null}
       {!working && job?.state === 'failed' ? <Failure job={job} texts={failure} /> : null}
+      {!working && job?.state === 'failed' && needsUpgrade(job.error?.code) ? <UpgradeCommand /> : null}
       {install.error && !installing ? <Alert tone="error">{toMessage(install.error)}</Alert> : null}
+      {!working && state === 'installed' && missingModel ? (
+        <Alert>{t('install.modelMissing', { model: missingModel })}</Alert>
+      ) : null}
       {!working ? (
         <div className="flex flex-wrap gap-2">
           {state === 'notInstalled' ? (
@@ -74,7 +86,7 @@ export function RagInstallerPanel({ installer }: { installer: RagInstaller }) {
               {t('install.install')}
             </Button>
           ) : null}
-          {state === 'failed' ? (
+          {state === 'failed' || (state === 'installed' && missingModel) ? (
             <Button onClick={() => install.mutate()} disabled={install.isPending}>
               {tc('admin.modules.install.installAgain')}
             </Button>

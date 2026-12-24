@@ -65,6 +65,7 @@ const OPERATIONS: &[(&str, Access)] = &[
     ("installAssistant", Access::Dm),
     ("uninstallAssistant", Access::Dm),
     ("setAssistantModule", Access::Dm),
+    ("setAssistantLocal", Access::Dm),
     ("setAssistantCloud", Access::Dm),
     ("deleteAssistantCloudKey", Access::Dm),
     ("testAssistantCloud", Access::Dm),

@@ -50,8 +50,11 @@ pub struct Module {
     /// "Also delete the models": downloads that can be fetched again.
     pub models: &'static [&'static Volume],
     pub fetch: Option<ModelFetch>,
-    /// The model it pulls into its components' model volumes, compiled in: nothing from a request
-    /// names it.
+    /// The model it pulls into its components' model volumes when a request names none. A module
+    /// with one also takes the model an install request names (ADR-161): the DM's choice from the
+    /// list compiled into Loreforge, which the Assistant and Sourcebooks share, so a Loreforge
+    /// update can offer a new model without a new manager. The name is checked by
+    /// [`crate::parse::model_name`].
     pub language_model: Option<&'static str>,
     /// Components (keys) that an install checks when their container already exists: the image
     /// must not be older than [`MIN_OLLAMA`] and the container must be on `ollama-gateway`.
@@ -82,19 +85,23 @@ pub struct Manifest {
 
 const GIB: u64 = 1024 * 1024 * 1024;
 
-/// The language model server, as `docker-compose.yml` names its image. The Assistant streams
-/// tool calls, which needs Ollama [`MIN_OLLAMA`] or later.
-pub const OLLAMA_IMAGE: &str = "ollama/ollama:0.40.17";
-/// The oldest Ollama an Assistant install accepts on an existing container.
-pub const MIN_OLLAMA: (u32, u32, u32) = (0, 8, 0);
+/// The language model server, as `docker-compose.yml` names its image. The default model needs
+/// Ollama [`MIN_OLLAMA`] or later (ADR-159).
+pub const OLLAMA_IMAGE: &str = "ollama/ollama:0.40.22";
+/// The oldest Ollama an Assistant install accepts on an existing container: the first that runs
+/// Inkling 2 Mini on Linux (its manifest requires 0.40.18; older servers refuse the download).
+pub const MIN_OLLAMA: (u32, u32, u32) = (0, 40, 18);
 /// The compose network that joins Loreforge and the language model server, and the name the
 /// server has on it.
 pub const OLLAMA_NETWORK: &str = "ollama-gateway";
 pub const OLLAMA_ALIAS: &str = "ollama";
-/// The model Sourcebooks answers with (`modules/dnd-rag/config.yaml`).
-pub const LANGUAGE_MODEL: &str = "qwen2.5:14b-instruct-q4_K_M";
-/// The model the Assistant chats with (`DEFAULT_ASSISTANT_MODEL` of the server).
-pub const ASSISTANT_MODEL: &str = "qwen2.5:14b-instruct-q4_K_M";
+/// The model a Sourcebooks install downloads when the request names none: Inkling 2 Mini, IQ4_NL,
+/// about 19 GB with its vision and draft parts (ADR-159). Since ADR-161 Loreforge names the model
+/// the Assistant uses, which Sourcebooks' service is asked for with every question.
+pub const LANGUAGE_MODEL: &str = "inkling-2-mini:26b-a5b";
+/// The model the Assistant chats with when an install names none (`DEFAULT_ASSISTANT_MODEL` of the
+/// server). Loreforge names the DM's choice in every install since ADR-161.
+pub const ASSISTANT_MODEL: &str = "inkling-2-mini:26b-a5b";
 
 static RAG_PDFS: Volume = Volume {
     name: "rag-pdfs",
@@ -137,7 +144,9 @@ pub static MANIFEST: Manifest = Manifest {
                 command: &["python", "-m", "scripts.fetch_models"],
             }),
             language_model: Some(LANGUAGE_MODEL),
-            requires_current: &[],
+            // Its model needs a newer Ollama too since ADR-159, so an install over an old model
+            // server stops at the check instead of failing the download after the build.
+            requires_current: &["ollama"],
             // The service image is mostly CUDA wheels; the build cache holds them once more.
             disk: Disk {
                 image: 16 * GIB,
@@ -167,9 +176,10 @@ pub static MANIFEST: Manifest = Manifest {
         image: OLLAMA_IMAGE,
         models: &[&RAG_OLLAMA],
         model_target: Some("/root/.ollama"),
+        // Inkling 2 Mini is about 19 GB; an old model the volume still holds is not counted.
         disk: Disk {
             image: 4 * GIB,
-            models: 10 * GIB,
+            models: 22 * GIB,
         },
     }],
 };
@@ -353,9 +363,12 @@ pub(crate) mod tests {
     }
 
     #[test]
-    fn the_language_model_is_the_one_the_service_asks_for() {
+    fn sourcebooks_has_no_model_of_its_own() {
+        // Its service asks for the model Loreforge names, the Assistant's (ADR-161), so both
+        // download the same one when a request names none.
         let config = include_str!("../../../modules/dnd-rag/config.yaml");
-        assert!(config.contains(&format!("model: {LANGUAGE_MODEL} ")));
+        assert!(!config.contains("\n    model:"));
+        assert_eq!(LANGUAGE_MODEL, ASSISTANT_MODEL);
         let fetch = include_str!("../../../modules/dnd-rag/scripts/fetch_models.py");
         assert!(fetch.contains("ALLOW_NETWORK=1 HF_HUB_OFFLINE=0 TRANSFORMERS_OFFLINE=0"));
     }

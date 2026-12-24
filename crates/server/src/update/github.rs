@@ -217,7 +217,7 @@ impl ReleaseSource {
             proxy: true,
             caps: Caps::DEFAULT,
             download_read_timeout: DOWNLOAD_READ_TIMEOUT,
-            roots: TrustRoots::embedded(),
+            roots: super::keys::trust_roots(),
             client: OnceLock::new(),
         }
     }

@@ -226,8 +226,9 @@ pub async fn get_rag_install_check(
     current: CurrentViewer,
 ) -> Result<Reply<ModulePreflightView>, ApiError> {
     let grant = grant(&current)?;
+    let (_, bytes) = module_manager::model_download(&state).await?;
     let preflight = installer(&state)?
-        .preflight(Managed::Sourcebooks)
+        .preflight_for(Managed::Sourcebooks, bytes)
         .await
         .map_err(Failure::into_api)?;
     Ok(Reply::ok(project_rag(&grant, preflight.into_view())))
@@ -259,6 +260,8 @@ pub async fn install_rag_module(
         .rag
         .service_token()
         .ok_or_else(module_manager::manager_unavailable)?;
+    // The model the Assistant uses, which Sourcebooks shares (ADR-161), read before the lock.
+    let (model, bytes) = module_manager::model_download(&state).await?;
     // The row and the job start together: under the write lock, and only once the manager has
     // accepted the job (it answers at once).
     let mut tx = begin_dm_write(&state, &auth).await?;
@@ -266,7 +269,11 @@ pub async fn install_rag_module(
         return Err(module_manager::busy());
     }
     let job = installer
-        .install(Managed::Sourcebooks, Some(token.expose()))
+        .install_with(
+            Managed::Sourcebooks,
+            Some(token.expose()),
+            Some(module_manager::ModelDownload { name: &model, bytes }),
+        )
         .await
         .map_err(Failure::into_api)?;
     modules::set_state(
@@ -366,7 +373,12 @@ pub async fn get_rag_status(
     current: CurrentViewer,
 ) -> Result<Reply<RagStatusView>, ApiError> {
     let grant = open(&state, &current).await?;
-    Ok(Reply::ok(project_rag(&grant, state.rag.status().await)))
+    // Unreadable, the page shows the service's own answer without a model.
+    let model = module::model(&state).await.ok();
+    Ok(Reply::ok(project_rag(
+        &grant,
+        state.rag.status(model.as_ref()).await,
+    )))
 }
 
 // ---- lookup and entities ------------------------------------------------------------------------
@@ -624,7 +636,8 @@ pub async fn send_rag_message(
     let grant = open(&state, &current).await?;
     let message = input::message(&request.message)?;
     let session = ids::session_id(auth.user_id, conversation);
-    let turn = state.rag.chat(&session, message).await?;
+    let model = module::model(&state).await?;
+    let turn = state.rag.chat(&session, message, &model).await?;
     Ok(Reply::ok(project_rag(&grant, turn)))
 }
 

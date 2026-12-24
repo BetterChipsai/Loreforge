@@ -18,16 +18,19 @@
 //! The previous release is `--since <tag>` when given (the release workflow passes GitHub's latest
 //! published release), else the newest `vX.Y.Z` tag below this one: pre-release tags never count.
 //!
-//! `release-check --consistency` checks what holds at any commit: the versions agree, and
-//! `CHANGELOG.md` parses. `cargo xtask ci --quick` runs it.
+//! `release-check --consistency` checks what holds at any commit: the versions agree,
+//! `CHANGELOG.md` parses, and so does the list of modules (`modules/release.json`), when there is
+//! one. `cargo xtask ci --quick` runs it.
 
 use std::cmp::Ordering;
 use std::path::Path;
 
+use loreforge_release::keys::{KeyId, ReleaseKey};
+use loreforge_release::signature::trust_set;
 use semver::Version;
 
 use crate::changelog::{self, Delivery};
-use crate::release::{self, key_id};
+use crate::release;
 use crate::source::{self, Tree, UpdateConstants, parse_release_version};
 use crate::{Result, authors, git, git_answers};
 
@@ -38,6 +41,7 @@ pub const MAIN: &str = "refs/remotes/origin/main";
 pub fn consistency(tree: &Tree) -> Result<Version> {
     let version = source::agreed_version(tree)?;
     changelog::parse(&tree.require(source::CHANGELOG)?)?;
+    release::read_modules(tree)?;
     Ok(version)
 }
 
@@ -247,13 +251,13 @@ fn key_problems(repo: &Path, tree: &Tree, previous: Option<&str>) -> Vec<String>
     }
     let mut readable = true;
     for key in &trusted {
-        if release::parse_public_key(key).is_err() {
+        if ReleaseKey::parse(key).is_err() {
             problems.push(format!("TRUSTED_KEYS: `{key}` is not a minisign public key"));
             readable = false;
         }
     }
     for id in &revoked {
-        if !release::is_key_id(id) {
+        if KeyId::parse(id).is_err() {
             problems.push(format!(
                 "REVOKED_KEY_IDS: `{id}` is not a key ID (16 upper-case hex digits)"
             ));
@@ -282,17 +286,17 @@ fn key_problems(repo: &Path, tree: &Tree, previous: Option<&str>) -> Vec<String>
             return problems;
         }
     };
-    let reached = match release::trust_set(&before, &before_revoked, &endorsements) {
-        Ok(keys) => keys,
+    let reached = match release::trust_roots(&before, &before_revoked) {
+        Ok(roots) => trust_set(&roots, &endorsements),
         // The previous release's own keys are its business; installs on it skip what they can't read.
         Err(_) => return problems,
     };
-    for key in trusted
+    for id in trusted
         .iter()
-        .filter_map(|key| release::parse_public_key(key).ok())
+        .filter_map(|key| ReleaseKey::parse(key).ok())
+        .map(|key| key.id())
     {
-        let id = key_id(key.keynum());
-        if revoked.contains(&id) || reached.iter().any(|known| key_id(known.keynum()) == id) {
+        if revoked.contains(&id.to_string()) || reached.iter().any(|known| known.id() == id) {
             continue;
         }
         problems.push(format!(
@@ -502,14 +506,14 @@ mod tests {
         text
     }
 
-    /// The files of release 0.2.0.
+    /// The files of release 0.2.0, whose keys are where they were before `crates/release`.
     fn released_files() -> Vec<(&'static str, String)> {
         vec![
             ("Cargo.toml", cargo_toml("0.2.0")),
             ("Cargo.lock", cargo_lock("0.2.0")),
             ("web/package.json", package_json("0.2.0")),
             ("web/package-lock.json", package_lock("0.2.0")),
-            ("crates/server/src/update/keys.rs", keys_rs(&[KEY])),
+            (source::OLD_KEYS_RS, keys_rs(&[KEY])),
             ("crates/server/src/version.rs", version_rs(1)),
             ("crates/server/src/rag/mod.rs", rag_rs(1)),
             ("Dockerfile", DOCKERFILE.to_owned()),
@@ -856,20 +860,15 @@ mod tests {
         let dir = repo();
         let mut files = released_files();
         let trusted_old = keys_rs(&[&old.public_key]);
-        files.retain(|(path, _)| *path != "crates/server/src/update/keys.rs");
-        files.push(("crates/server/src/update/keys.rs", trusted_old));
+        files.retain(|(path, _)| *path != source::OLD_KEYS_RS);
+        files.push((source::OLD_KEYS_RS, trusted_old));
         let files: Vec<(&str, &str)> = files.iter().map(|(path, text)| (*path, text.as_str())).collect();
         commit(dir.path(), "chore(release): 0.2.0", &files);
         git(dir.path(), &["tag", "v0.2.0"]);
 
         // Rotated without an endorsement: installs on 0.2.0 would refuse what the new key signs.
         let both = keys_rs(&[&old.public_key, &new.public_key]);
-        bump(
-            dir.path(),
-            "0.2.1",
-            "Update: in-app",
-            &[("crates/server/src/update/keys.rs", &both)],
-        );
+        bump(dir.path(), "0.2.1", "Update: in-app", &[(source::KEYS_RS, &both)]);
         publish(dir.path());
         refused(
             dir.path(),
@@ -908,10 +907,7 @@ mod tests {
             dir.path(),
             "0.2.1",
             "Update: in-app",
-            &[
-                ("crates/server/src/update/keys.rs", &both),
-                (source::ENDORSEMENTS, &good),
-            ],
+            &[(source::KEYS_RS, &both), (source::ENDORSEMENTS, &good)],
         );
         publish(dir.path());
         assert_eq!(problems(dir.path(), "v0.2.1"), Vec::<String>::new());
@@ -922,10 +918,7 @@ mod tests {
             dir.path(),
             "0.2.1",
             "Update: in-app",
-            &[
-                ("crates/server/src/update/keys.rs", &both),
-                (source::ENDORSEMENTS, &crlf),
-            ],
+            &[(source::KEYS_RS, &both), (source::ENDORSEMENTS, &crlf)],
         );
         publish(dir.path());
         refused(dir.path(), "v0.2.1", "carriage returns");
@@ -978,7 +971,7 @@ mod tests {
             dir.path(),
             "0.2.1",
             "Update: in-app",
-            &[("crates/server/src/update/keys.rs", &keys_rs(&[]))],
+            &[(source::KEYS_RS, &keys_rs(&[]))],
         );
         publish(dir.path());
         refused(dir.path(), "v0.2.1", "no release key configured");
@@ -986,7 +979,7 @@ mod tests {
             dir.path(),
             "0.2.1",
             "Update: in-app",
-            &[("crates/server/src/update/keys.rs", &keys_rs(&["not a key"]))],
+            &[(source::KEYS_RS, &keys_rs(&["not a key"]))],
         );
         publish(dir.path());
         refused(dir.path(), "v0.2.1", "`not a key` is not a minisign public key");
@@ -998,7 +991,7 @@ mod tests {
             dir.path(),
             "0.2.1",
             "Update: in-app",
-            &[("crates/server/src/update/keys.rs", &keys_rs(&[&odd]))],
+            &[(source::KEYS_RS, &keys_rs(&[&odd]))],
         );
         publish(dir.path());
         refused(dir.path(), "v0.2.1", "is not a minisign public key");
@@ -1007,7 +1000,7 @@ mod tests {
             dir.path(),
             "0.2.1",
             "Update: in-app",
-            &[("crates/server/src/update/keys.rs", &revoked)],
+            &[(source::KEYS_RS, &revoked)],
         );
         publish(dir.path());
         refused(dir.path(), "v0.2.1", "`0123456789abcdef` is not a key ID");

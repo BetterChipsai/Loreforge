@@ -269,8 +269,19 @@ ADR-156: from a highlighted passage, the checks and DCs that fit a player's atte
 - [x] Web: the selection menu and the page tools button, the dialog, the Modules card, en and de
 - [x] Tests: `tests/suggestions.rs` (prompt canary included), actor matrix and canary guard rows, domain unit tests, Vitest
 - [x] Docs: ADR-156, README, CLAUDE.md, changelog, and the user guide's `DM-suggestions.md` with two screenshots
+- [x] Prompt review (2026-12-16, ADR-156 amendment): the character's quick facts, personality and appearance go in, most telling first (`page_markdown_in_order`); a roll after "Enter the roll" sends that check's DC steps, and the prompt says which step the total reaches
 - [ ] CI green
 - [ ] Tried with a real Ollama model
+
+## After M8: Inkling 2 Mini as the language model (product owner request)
+ADR-159: Sourcebooks, the Assistant and DM suggestions move from Qwen 2.5 14B to Inkling 2 Mini, which thinks before it answers by default.
+- [x] Server: `DEFAULT_ASSISTANT_MODEL`, `ASSISTANT_THINK` (`Thinking`, on for the default model) sent as Ollama's `think`; suggestions may take 300 s
+- [x] Sourcebooks: the model, `/api/chat` instead of `/api/generate`, `think` (on), `num_ctx` 16384, `num_predict` 4096
+- [x] Module manager: both models, Ollama 0.40.22, `MIN_OLLAMA` 0.40.18, Sourcebooks checks the model server too, 22 GiB for models
+- [x] Web: the upgrade command on both cards (`UpgradeCommand.tsx`), **Install again** when the managed model is missing, texts in en and de
+- [x] Docs: ADR-159, README (settings, memory, disk, "Moving to Inkling 2 Mini"), changelog, the user guide's Self-hosting, Sourcebooks, Assistant and DM suggestions pages, the Assistant install screenshot
+- [ ] CI green
+- [ ] Live on the owner's GPU box: the upgrade command and the move steps; a Sourcebooks answer; an Assistant turn with a write and a confirm card; DM suggestions in English and German; how long each takes with thinking on, and whether `low` is the better default
 
 ## After M8: DM recovery key (product owner request)
 ADR-157: a DM who forgot their password sets a new one with a key shown once at setup. DM reset links for any account and `loreforge reset-password` already existed (M2).
@@ -308,6 +319,18 @@ ADR-160, from the owner's first live chat (2026-12-19): a Thai line above an Eng
 - [ ] CI green
 - [ ] Tried with the real model on the owner's server
 
+## Local model picker, a model server on another computer, and clean-up
+ADR-161, the owner's request (2026-12-20, built into PR 27): a dropdown of local models (Inkling 2 Mini, Gemma 4 12B, Qwen 4 35B-A3B) that updates can extend or retire, an Ollama server on another computer by IP address, and replaced models deleted.
+- [x] Domain: `local_models` (the list, retiring, `may_pick`, the option view), the Assistant's view and request
+- [x] Server: migration 0018 `assistant_local`, `PUT /admin/modules/assistant/local`, `LocalRemote` in the source order, the picked model's tuning, the install naming the model, `chat::cleanup` after a pick and after an install; OpenAPI and `.sqlx` regenerated
+- [x] Module manager: a checked model name and size in the Assistant's install and check
+- [x] Web: model list, where it runs, the address, warnings, **Install again** after saving; en and de
+- [x] Tests: `tests/assistant_local.rs`, the manager's tests, actor matrix, canary guard, domain and config unit tests, Vitest
+- [x] Docs: ADR-161 and the ADR-152 note, README, CONTRIBUTING, changelog, the user guide's Assistant and Self-hosting pages
+- [x] Sourcebooks uses the same model (owner, 2026-12-21; ADR-161 point 6): service contract v2 (`llm` in the chat, `?model=` and `model_ready` in the status), no model in `config.yaml`, the gateway names the Assistant's model, a Sourcebooks install downloads it, the clean-up on the manager's server whichever module installed it, the Sourcebooks page and card say when its server lacks the model; Python, Rust and web tests, the e2e fake, the user guide
+- [ ] CI green
+- [ ] Tried on the owner's server: each model installed and chatting, a Sourcebooks question with each, the clean-up after a change, a model server on another computer
+
 ## After M8: the Plothole finder (product owner request)
 ADR-162, asked 2026-12-20: a DM presses "Plothole finder" on the Assistant page, and the Assistant checks the changed pages of a universe in the background and lists what doesn't fit.
 - [x] Migration 0019 (`plot_hole_checks`, `plot_hole_findings`), `repo/plot_holes.rs`, `.sqlx/`
@@ -318,3 +341,13 @@ ADR-162, asked 2026-12-20: a DM presses "Plothole finder" on the Assistant page,
 - [x] Docs: ADR-162, CLAUDE.md, changelog, the user guide's Assistant page and a screenshot
 - [ ] CI green
 - [ ] Tried with the real model on the owner's server (expect false positives from a small model)
+
+## New modules without a rebuild
+ADR-163: later releases list their modules in the signed release file, and the module manager runs them after checking the signature itself. Seven steps, each its own pull request; the speech-to-text module follows once they are done.
+- [x] Step 1, with no change for users: `crates/release` holds the release keys and the check of a signed release for the server and the release tooling (and the manager from step 3)
+- [x] Step 2, with no change for users: the release file can list modules (`modules`, read by `crates/release/src/modules.rs`), and the release tooling fills the list from `modules/release.json`, which comes with the first module in step 5
+- [ ] Step 3: the manager checks the file and runs listed modules
+- [ ] Step 4: Loreforge hands the file over, and the cards under Modules work for any listed module
+- [ ] Step 5: Sourcebooks, the Assistant and the model server move to the list
+- [ ] Step 6: releases publish the module images
+- [ ] Step 7: README, user guide and changelog, and a live check on the owner's server

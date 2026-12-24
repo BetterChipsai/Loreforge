@@ -301,7 +301,7 @@ def test_a_top_table_with_gaps_is_rolled_and_a_gap_says_so(make_con):
 
 def test_api_chat_returns_the_cards_and_the_roll(make_con, tmp_path, monkeypatch):
     import src.answer.suggest as suggest
-    from tests._api import SID, api_config, con_app, serve
+    from tests._api import LLM, SID, api_config, con_app, serve
 
     tavern, jungle, junk = _rumours(TAVERN, "-a"), _rumours(JUNGLE, "-b"), _junk()
     con = make_con([tavern, jungle, junk])
@@ -311,7 +311,8 @@ def test_api_chat_returns_the_cards_and_the_roll(make_con, tmp_path, monkeypatch
     monkeypatch.setattr(R.secrets, "SystemRandom", lambda: FixedRng(37))
     with serve(con_app(api_config(tmp_path), con)) as client:
         def say(message: str, sid: str) -> dict:
-            return client.post("/api/chat", json={"session_id": sid, "message": message}).json()
+            body = {"session_id": sid, "message": message, "llm": LLM}
+            return client.post("/api/chat", json=body).json()
 
         out = say(S2, SID)
         assert out["mode"] == "suggestion" and len(out["suggestions"]) == 3

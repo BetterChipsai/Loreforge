@@ -24,6 +24,13 @@ import { useErrorMessage } from '@/lib/errors'
 
 import type { CapturedSelection, SuggestionMode } from './selection'
 
+/** What a checks suggestion was asked for. */
+interface AskedFor {
+  selection: string
+  playerId: string
+  approach: string
+}
+
 const CONTROL = 'rounded-sm border border-control-border bg-surface px-2 text-sm font-normal'
 const ABILITIES: readonly Skill[] = [
   'strength',
@@ -77,6 +84,8 @@ export function SuggestionDialog({
   const [skill, setSkill] = useState<Skill>('investigation')
   const [roll, setRoll] = useState('')
   const [checks, setChecks] = useState<CheckSuggestions | null>(null)
+  // What the shown checks were asked for: their DC steps go with a roll only while that still holds.
+  const [checksFor, setChecksFor] = useState<AskedFor | null>(null)
   const [knowledge, setKnowledge] = useState<KnowledgeSuggestion | null>(null)
   const [text, setText] = useState('')
   const [label, setLabel] = useState('')
@@ -107,15 +116,26 @@ export function SuggestionDialog({
     language: currentLanguage(),
   })
 
+  // The DC steps the DM was shown for the rolled skill, for this passage, player and approach.
+  const shownSteps = () => {
+    const same =
+      checksFor?.selection === passage && checksFor.playerId === playerId && checksFor.approach === approach
+    return same ? checks?.checks.find((check) => check.skill === skill)?.steps : undefined
+  }
+
   const suggestChecksMutation = useMutation({
-    mutationFn: () => suggestChecks(base(), signal()),
-    onSuccess: (view) => {
+    mutationFn: (body: ReturnType<typeof base>) => suggestChecks(body, signal()),
+    onSuccess: (view, body) => {
       setChecks(view)
+      setChecksFor({ selection: body.selection, playerId: body.playerId, approach: body.approach })
       requestAnimationFrame(() => checksHeading.current?.focus())
     },
   })
   const suggestKnowledgeMutation = useMutation({
-    mutationFn: () => suggestKnowledge({ ...base(), skill, roll: rollValue }, signal()),
+    mutationFn: () => {
+      const steps = shownSteps()
+      return suggestKnowledge({ ...base(), skill, roll: rollValue, ...(steps ? { steps } : {}) }, signal())
+    },
     onSuccess: (view) => {
       setKnowledge(view)
       setText(view.text)
@@ -153,7 +173,7 @@ export function SuggestionDialog({
     suggestChecksMutation.reset()
     suggestKnowledgeMutation.reset()
     reveal.reset()
-    if (mode === 'checks') suggestChecksMutation.mutate()
+    if (mode === 'checks') suggestChecksMutation.mutate(base())
     else suggestKnowledgeMutation.mutate()
   }
 

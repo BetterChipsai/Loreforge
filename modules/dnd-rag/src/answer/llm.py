@@ -10,8 +10,14 @@ The LLM only ever works on retrieved text:
 With `models.llm.enabled` off, the server unreachable or a call failing, the three calls return
 None and their caller falls back to retrieval only.
 
-Backend: Ollama's HTTP API (`/api/tags`, `/api/generate`) at `models.llm.base_url`, on
-localhost/LAN only.
+Backend: Ollama's HTTP API (`/api/tags`, `/api/chat`) at `models.llm.base_url`, on
+localhost/LAN only. The service has no model of its own (ADR-161): the caller names one for each
+chat turn with `use_model(model, think)`, which Loreforge takes from the model its DM picked for
+the Assistant, so both always use the same one. A call outside `use_model` fails like an
+unreachable server. `think` is sent as Ollama's `think` (unless it is None): a model that thinks
+writes its thinking apart from the answer, and only the answer is read; the thinking takes time
+and counts against `num_predict`, which leaves room for it. `/api/chat` honours `think` for every
+model; `/api/generate` ignored it for some.
 
 Turn budget: a chat turn may call the LLM more than once (a suggestion turn condenses the
 follow-up, then selects). `turn_budget(seconds)` gives every call inside it one shared deadline:
@@ -29,6 +35,7 @@ import textwrap
 import time
 from collections.abc import Iterator
 from contextlib import contextmanager
+from dataclasses import dataclass
 
 import httpx
 
@@ -41,6 +48,47 @@ log = get_logger(__name__)
 _clock = time.monotonic                      # module-level so tests can drive the budget
 _deadline: contextvars.ContextVar[float | None] = contextvars.ContextVar(
     "llm_turn_deadline", default=None)
+
+
+@dataclass(frozen=True)
+class Choice:
+    """The model a chat turn asks for, and Ollama's `think` for it (None: send nothing)."""
+    model: str
+    think: bool | str | None
+
+
+_choice: contextvars.ContextVar[Choice | None] = contextvars.ContextVar("llm_choice", default=None)
+
+# What a caller may name: an Ollama model name with an optional tag (`inkling-2-mini:26b-a5b`,
+# `hf.co/someone/model:Q4_K_M`), and a `think` level such as `low`.
+MODEL_NAME = re.compile(r"^[A-Za-z0-9][A-Za-z0-9._:/+-]{0,199}$")
+THINK_LEVEL = re.compile(r"^[a-z][a-z-]{0,15}$")
+
+
+class NoModel(RuntimeError):
+    """No model was named for this call; the caller falls back as if no LLM were running."""
+
+
+@contextmanager
+def use_model(model: str, think: bool | str | None) -> Iterator[None]:
+    """Ask `model` (with `think`) in every LLM call made inside the block."""
+    token = _choice.set(Choice(model, think))
+    try:
+        yield
+    finally:
+        _choice.reset(token)
+
+
+def chosen() -> Choice | None:
+    """The model named for the current call, if any."""
+    return _choice.get()
+
+
+def same_model(a: str, b: str) -> bool:
+    """Whether two Ollama names mean one model: a name without a tag is `:latest`."""
+    def full(name: str) -> str:
+        return name if ":" in name.rsplit("/", 1)[-1] else f"{name}:latest"
+    return full(a) == full(b)
 
 
 class BudgetExhausted(RuntimeError):
@@ -90,13 +138,24 @@ _REFUSAL = "Not found in your library."
 
 def is_available(cfg: Config) -> bool:
     """Whether the backend answers within 2 s (less when the turn's budget has less left)."""
+    return installed_models(cfg) is not None
+
+
+def installed_models(cfg: Config) -> list[str] | None:
+    """The models the backend has downloaded, or None when it doesn't answer within 2 s (less
+    when the turn's budget has less left) or `models.llm.enabled` is off."""
     if not cfg.models.llm.enabled:
-        return False
+        return None
     try:
         r = httpx.get(cfg.models.llm.base_url.rstrip("/") + "/api/tags", timeout=_timeout(2.0))
-        return r.status_code == 200
+        if r.status_code != 200:
+            return None
+        models = r.json().get("models")
     except Exception:
-        return False
+        return None
+    if not isinstance(models, list):
+        return []
+    return [m["name"] for m in models if isinstance(m, dict) and isinstance(m.get("name"), str)]
 
 
 def guarded_answer(cfg: Config, query: str, spans: list[str]) -> str:
@@ -120,17 +179,22 @@ def guarded_answer(cfg: Config, query: str, spans: list[str]) -> str:
 
 def _call_ollama(cfg: Config, prompt: str, system: str | None = None,
                  fmt: str | None = None) -> str:
-    url = cfg.models.llm.base_url.rstrip("/") + "/api/generate"
+    choice = _choice.get()
+    if choice is None:
+        raise NoModel("no language model was named for this call")
+    url = cfg.models.llm.base_url.rstrip("/") + "/api/chat"
     payload = {
-        "model": cfg.models.llm.model,
-        "system": system or _SYSTEM,
-        "prompt": prompt,
+        "model": choice.model,
+        "messages": [{"role": "system", "content": system or _SYSTEM},
+                     {"role": "user", "content": prompt}],
         "stream": False,
         "keep_alive": cfg.models.llm.keep_alive,
         "options": {"temperature": cfg.models.llm.temperature,
                     "num_ctx": cfg.models.llm.num_ctx,
                     "num_predict": cfg.models.llm.num_predict},
     }
+    if choice.think is not None:
+        payload["think"] = choice.think
     if fmt:
         payload["format"] = fmt          # e.g. "json" -> Ollama constrains output to JSON
     r = httpx.post(url, json=payload, timeout=_timeout(cfg.models.llm.timeout_s))
@@ -140,7 +204,11 @@ def _call_ollama(cfg: Config, prompt: str, system: str | None = None,
     if used >= cfg.models.llm.num_ctx - 8:   # Ollama silently drops the prompt's start
         log.warning("LLM context full (%d/%d tokens) — sources may have been cut; raise "
                     "models.llm.num_ctx", used, cfg.models.llm.num_ctx)
-    return data.get("response", "")
+    if data.get("done_reason") == "length":   # thinking counts against num_predict too
+        log.warning("LLM answer cut at num_predict (%d tokens); raise models.llm.num_predict",
+                    cfg.models.llm.num_predict)
+    message = data.get("message") or {}
+    return message.get("content", "") if isinstance(message, dict) else ""
 
 
 def complete_json(cfg: Config, system: str, prompt: str):

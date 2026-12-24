@@ -8,6 +8,9 @@
 //! - [`CLOUD_KEY`]: the cloud model. `installed` is on. It is written only by the cloud routes
 //!   and never changes the master switch.
 //!
+//! The DM's choice of local model and of a model server on another computer (ADR-161) is the
+//! `assistant_local` row ([`crate::repo::assistant_local`]).
+//!
 //! [`select`] turns the rows, the key file and the configuration into the [`Active`] model; it is
 //! pure. [`refresh`] reads them and installs the result, and every writer of an input calls it.
 
@@ -19,8 +22,11 @@ use super::cloud::{self, ClaudeProvider, CloudFile, FileError};
 use super::spend::CloudSpend;
 use super::{Active, ActiveSource, CLOUD_CONCURRENCY, CLOUD_NUM_CTX, ChatLimits, ChatProvider, ollama};
 use crate::app::AppState;
+use loreforge_domain::local_models::{self, Resolved};
+
 use crate::config::{AssistantSettings, AssistantTuning, Config};
-use crate::repo::modules;
+use crate::repo::assistant_local::LocalChoice;
+use crate::repo::{assistant_local, modules};
 
 /// The master switch's key in the `modules` table.
 pub const KEY: &str = "assistant";
@@ -75,6 +81,10 @@ pub struct Inputs {
     /// Where the cloud provider connects instead of the API: tests, and `LOREFORGE_DEV_CLOUD_URL`
     /// in `dev-tools` builds. Never set in a release.
     pub cloud_base: Option<url::Url>,
+    /// The model a DM picked and the model server on another computer they named (ADR-161).
+    pub local_choice: LocalChoice,
+    /// Where the module manager's model server is reached: [`MANAGED_URL`] but in tests.
+    pub managed_url: url::Url,
 }
 
 impl Inputs {
@@ -92,7 +102,25 @@ impl Inputs {
             cloud_allowed: config.assistant_cloud_allowed,
             spend,
             cloud_base: None,
+            local_choice: LocalChoice::default(),
+            managed_url: managed_url(),
         }
+    }
+
+    /// The model the DM picked from the list, or the default (ADR-161).
+    pub fn picked(&self) -> Resolved {
+        local_models::resolve(self.local_choice.model.as_deref())
+    }
+
+    /// The `ASSISTANT_*` settings with the picked model, unless the host named one.
+    pub fn tuning_now(&self) -> AssistantTuning {
+        self.tuning.for_model(self.picked().model())
+    }
+
+    /// The model server on another computer a DM named; an address that no longer reads as one is
+    /// ignored (it was checked when it was saved).
+    pub fn remote(&self) -> Option<url::Url> {
+        parse_remote_url(self.local_choice.remote_url.as_deref()?).ok()
     }
 
     /// The cloud file, when the cloud is on: the row says so, the host allows it and the key is
@@ -113,20 +141,88 @@ impl Inputs {
             || (waiting(self.row.as_deref()) && self.on_before_job && self.cloud_on().is_some())
     }
 
-    /// The local model server, if one is set up, and who set it up. A hand-set URL wins over the
-    /// module manager's.
+    /// The local model server, if one is set up, and who set it up, with the picked model. A
+    /// hand-set URL wins over a DM's server on another computer, which wins over the module
+    /// manager's.
     pub fn local(&self) -> Option<(ActiveSource, AssistantSettings)> {
+        let tuning = self.tuning_now();
         if let Some(settings) = &self.manual {
-            return Some((ActiveSource::LocalEnv, settings.clone()));
+            return Some((ActiveSource::LocalEnv, tuning.with_url(settings.url.clone())));
+        }
+        if let Some(url) = self.remote() {
+            return Some((ActiveSource::LocalRemote, tuning.with_url(url)));
         }
         if self.managed && self.managed_installed {
-            let url = MANAGED_URL
-                .parse::<url::Url>()
-                .and_then(|url| url.join("/"))
-                .expect("the managed URL is a URL");
-            return Some((ActiveSource::LocalManaged, self.tuning.with_url(url)));
+            return Some((
+                ActiveSource::LocalManaged,
+                tuning.with_url(self.managed_url.clone()),
+            ));
         }
         None
+    }
+}
+
+/// The module manager's model server, as a base URL.
+pub fn managed_url() -> url::Url {
+    MANAGED_URL
+        .parse::<url::Url>()
+        .and_then(|url| url.join("/"))
+        .expect("the managed URL is a URL")
+}
+
+/// Why an address for a model server on another computer was refused.
+#[derive(Debug, Clone, Copy, PartialEq, Eq, thiserror::Error)]
+#[error("expected an address such as 192.168.1.50, 192.168.1.50:11434 or http://gpu-box.lan:11434")]
+pub struct RemoteUrlError;
+
+/// Ollama's own port, for an address typed without a scheme or a port.
+pub const OLLAMA_PORT: u16 = 11434;
+/// The longest address a DM may save.
+pub const MAX_REMOTE_URL: usize = 255;
+
+/// The address of a model server on another computer (ADR-161), as a DM types it: an IP address or
+/// host name with an optional port (`192.168.1.50`, `gpu-box.lan:11434`, `[fd00::5]`), or a URL
+/// with `http` or `https`. Without a scheme it is `http` on Ollama's port 11434, as Ollama's own
+/// `OLLAMA_HOST` reads it; with one, the scheme's port unless one is given. No credentials, path,
+/// query or fragment. Returns the base URL, such as `http://192.168.1.50:11434/`.
+pub fn parse_remote_url(raw: &str) -> Result<url::Url, RemoteUrlError> {
+    let raw = raw.trim();
+    if raw.is_empty()
+        || raw.len() > MAX_REMOTE_URL
+        || raw.chars().any(|c| c.is_whitespace() || c.is_control())
+    {
+        return Err(RemoteUrlError);
+    }
+    let with_scheme = raw.contains("://");
+    let text = if with_scheme {
+        raw.to_owned()
+    } else {
+        format!("http://{raw}")
+    };
+    let mut url = url::Url::parse(&text).map_err(|_| RemoteUrlError)?;
+    if !matches!(url.scheme(), "http" | "https")
+        || url.host().is_none()
+        || !url.username().is_empty()
+        || url.password().is_some()
+        || url.query().is_some()
+        || url.fragment().is_some()
+        || !matches!(url.path(), "" | "/")
+    {
+        return Err(RemoteUrlError);
+    }
+    if !with_scheme && !has_port(raw) {
+        url.set_port(Some(OLLAMA_PORT)).map_err(|_| RemoteUrlError)?;
+    }
+    url.set_path("/");
+    Ok(url)
+}
+
+/// Whether `host[:port][/]` names a port (an IPv6 address is in brackets).
+fn has_port(authority: &str) -> bool {
+    let authority = authority.trim_end_matches('/');
+    match authority.rsplit_once(']') {
+        Some((_, rest)) => rest.starts_with(':'),
+        None => authority.contains(':'),
     }
 }
 
@@ -212,6 +308,8 @@ pub async fn load_inputs(state: &AppState) -> Result<Inputs, sqlx::Error> {
     inputs.on_before_job = chat.on_before_job();
     inputs.cloud_file = cloud::read(&state.config.data_dir);
     inputs.cloud_base = chat.cloud_base();
+    inputs.local_choice = assistant_local::find(&state.db.reader).await?;
+    inputs.managed_url = chat.managed_url();
     Ok(inputs)
 }
 
@@ -276,6 +374,8 @@ mod tests {
             cloud_allowed: true,
             spend: Arc::default(),
             cloud_base: None,
+            local_choice: LocalChoice::default(),
+            managed_url: managed_url(),
         }
     }
 
@@ -291,6 +391,93 @@ mod tests {
             for state in crate::repo::modules::STATES {
                 assert_eq!(decide(Some(state), manual), state == "installed", "{state}");
             }
+        }
+    }
+
+    /// ADR-161: a DM's server on another computer answers with the picked model; a hand-set
+    /// `OLLAMA_URL` still wins, and the managed server comes last.
+    #[test]
+    fn a_remote_server_and_a_picked_model() {
+        let mut inputs = inputs();
+        inputs.managed = true;
+        inputs.managed_installed = true;
+        inputs.row = Some("installed".to_owned());
+        inputs.local_choice = LocalChoice {
+            model: Some("gemma-4-12b".to_owned()),
+            remote_url: Some("http://192.168.1.50:11434/".to_owned()),
+        };
+        let (source, settings) = inputs.local().expect("set up");
+        assert_eq!(source, ActiveSource::LocalRemote);
+        assert_eq!(settings.url.as_str(), "http://192.168.1.50:11434/");
+        assert_eq!(settings.model, "gemma4:12b-it-q4_K_M");
+        assert_eq!(select(&inputs, None).source, ActiveSource::LocalRemote);
+        // During a job no local model is chosen, the remote one included.
+        inputs.row = Some("installing".to_owned());
+        assert_eq!(source_of(&inputs), ActiveSource::None);
+        inputs.row = Some("installed".to_owned());
+
+        inputs.manual = Some(manual());
+        let (source, settings) = inputs.local().expect("set up");
+        assert_eq!(source, ActiveSource::LocalEnv);
+        assert_eq!(settings.url.as_str(), "http://ollama.example:11434/");
+        assert_eq!(settings.model, "gemma4:12b-it-q4_K_M");
+
+        inputs.manual = None;
+        inputs.local_choice.remote_url = None;
+        let (source, settings) = inputs.local().expect("set up");
+        assert_eq!(source, ActiveSource::LocalManaged);
+        assert_eq!(settings.url.as_str(), "http://ollama:11434/");
+
+        // A key this version no longer lists: the default model.
+        inputs.local_choice.model = Some("gone-1b".to_owned());
+        assert_eq!(
+            inputs.local().expect("set up").1.model,
+            crate::config::DEFAULT_ASSISTANT_MODEL
+        );
+        assert!(matches!(inputs.picked(), Resolved::Removed(_)));
+    }
+
+    fn source_of(inputs: &Inputs) -> ActiveSource {
+        select(inputs, None).source
+    }
+
+    #[test]
+    fn remote_addresses_as_a_dm_types_them() {
+        for (raw, expected) in [
+            ("192.168.1.50", "http://192.168.1.50:11434/"),
+            (" 192.168.1.50:8080 ", "http://192.168.1.50:8080/"),
+            ("gpu-box.lan", "http://gpu-box.lan:11434/"),
+            ("gpu-box.lan/", "http://gpu-box.lan:11434/"),
+            ("[fd00::5]", "http://[fd00::5]:11434/"),
+            ("[fd00::5]:9000", "http://[fd00::5]:9000/"),
+            ("http://192.168.1.50:11434", "http://192.168.1.50:11434/"),
+            ("http://gpu-box.lan", "http://gpu-box.lan/"),
+            ("https://ollama.example.com", "https://ollama.example.com/"),
+            ("HTTP://Host:11434/", "http://host:11434/"),
+        ] {
+            assert_eq!(
+                parse_remote_url(raw).map(String::from).as_deref(),
+                Ok(expected),
+                "{raw}"
+            );
+        }
+        for raw in [
+            "",
+            "   ",
+            "ftp://host",
+            "file:///etc/passwd",
+            "http://user:pass@host:11434",
+            "user@host",
+            "http://host:11434/api",
+            "host/api",
+            "http://host?x=1",
+            "http://host#x",
+            "host:99999",
+            "host name",
+            "http://",
+            &"a".repeat(MAX_REMOTE_URL + 1),
+        ] {
+            assert_eq!(parse_remote_url(raw), Err(RemoteUrlError), "{raw:?}");
         }
     }
 

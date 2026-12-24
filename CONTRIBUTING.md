@@ -58,6 +58,14 @@ Every hideable field needs a sentinel in the leak-canary fixtures (`crates/serve
 - Commits follow [Conventional Commits](https://www.conventionalcommits.org/): `feat(web): …`, `fix(server): …`, `test: …`, `docs: …`.
 - [CLAUDE.md](CLAUDE.md) has the remaining conventions: storage, transactions, library versions, and how to add a page kind step by step.
 
+## Adding or retiring a local model
+
+The models a DM can pick for the Assistant are a list in `crates/domain/src/local_models.rs` (ADR-161). The in-app update brings the list along, and the module manager downloads whichever model Loreforge names, so a model change needs no new image.
+
+- **Add one:** append an entry with a new key, a pinned tag (never `latest`), the download size and memory as Ollama's library page and a test run show them, whether it thinks, and the oldest Ollama that runs it. Try it first: it must call tools.
+- **Retire one:** set its status to `Retired` with the key of the model to use instead. Remove the entry a release or more later, and put its tag in `FORMER_TAGS`, so Loreforge may still delete it from DMs' model servers.
+- Add a changelog line, and run `cargo test -p loreforge-domain local_models`.
+
 ## Making a release
 
 Releases are what installs update to (README, "Upgrades"). Anyone can prepare one in a pull request, but only the owner can publish it: the release key and the GitHub environment that signs with it are theirs (ADR-140, ADR-142). The images on GHCR are the exception: anyone with write access can push them (step 8 of the one-time setup), so the signed manifest names each one by its digest (ADR-143). Versions are SemVer `x.y.z`, tagged `vx.y.z`, and only go up.
@@ -111,7 +119,7 @@ Before the first release, and step 1 before you merge anything on github.com:
    cargo xtask release-keygen --out <directory>
    ```
    It asks for a password of at least 12 characters, writes `loreforge-release.key` (the secret key, encrypted with it) and `loreforge-release.pub`, and prints what comes next:
-   - Commit the public key, and nothing else: in `TRUSTED_KEYS` in `crates/server/src/update/keys.rs`, and as a `key <key ID> <public key>` line in `docs/release-key.pub`, where it replaces the paragraph that says there is no release key yet. A test checks that the two agree.
+   - Commit the public key, and nothing else: in `TRUSTED_KEYS` in `crates/release/src/keys.rs`, and as a `key <key ID> <public key>` line in `docs/release-key.pub`, where it replaces the paragraph that says there is no release key yet. A test checks that the two agree.
    - Keep the secret key and its password offline too, for example in a password manager and on a medium kept apart. A new key reaches installs only through a release signed with the old one (ADR-140), so a lost key can't simply be replaced.
 
    Until the public key is committed, `release-check` refuses every tag, and every install refuses updates from the app: the Updates page says the build trusts no release key, and the server's log says "no release key configured".

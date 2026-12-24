@@ -16,7 +16,9 @@ use tower::ServiceExt;
 use crate::api;
 use crate::auth::Token;
 use crate::docker::{Context, Invocation, LineSink, Output, RunError, Runner, Secret};
-use crate::manager::{Error, Gpu, JobState, Manager, ModuleState, Settings, StepState};
+use crate::manager::{
+    Error, Gpu, JobState, MAX_MODEL_BYTES, Manager, ModelRequest, ModuleState, Settings, StepState,
+};
 use crate::manifest::{MANIFEST, Manifest, OLLAMA_IMAGE};
 
 const GIB: u64 = 1024 * 1024 * 1024;
@@ -616,7 +618,7 @@ async fn not_enough_space_stops_before_anything_changes() {
     let fake = FakeDocker::default();
     let manager = manager_with(&fake, &MANIFEST, settings(Some(20 * GIB)));
     let preflight = manager.preflight("sourcebooks").await.expect("preflight");
-    assert_eq!(preflight.needed_bytes, (16 + 6 + 4 + 10 + 2) * GIB);
+    assert_eq!(preflight.needed_bytes, (16 + 6 + 4 + 22 + 2) * GIB);
     assert!(!preflight.enough_space);
     assert!(!preflight.existing.containers && !preflight.existing.image);
     manager
@@ -625,7 +627,7 @@ async fn not_enough_space_stops_before_anything_changes() {
     let job = finished(&manager).await;
     let error = job.error.expect("an error");
     assert_eq!((error.step, error.code), ("check", "insufficient_disk"));
-    assert_eq!(error.detail, ["needs about 38 GiB, 20 GiB free"]);
+    assert_eq!(error.detail, ["needs about 50 GiB, 20 GiB free"]);
     assert!(fake.changes().is_empty());
 
     // What is there already counts: an adopted install needs only the margin.
@@ -914,6 +916,75 @@ async fn assistant_install_from_nothing() {
     );
 }
 
+/// The model the DM picked in Loreforge (ADR-161): the install pulls it instead of the default,
+/// as an argument of the script, and its size counts toward the space even with the volume there.
+#[tokio::test]
+async fn assistant_install_pulls_the_model_loreforge_names() {
+    let fake = FakeDocker::installed();
+    let manager = manage(&fake);
+    let gemma = ModelRequest::new("gemma4:12b-it-q4_K_M", Some(8 * GIB)).expect("a library name");
+    manager
+        .install_with("assistant", None, Some(gemma))
+        .expect("started");
+    let job = finished(&manager).await;
+    assert_eq!(job.state, JobState::Succeeded, "{job:?}");
+    let pull = fake.call("pull_model").argv;
+    assert_eq!(pull.last().map(String::as_str), Some("gemma4:12b-it-q4_K_M"));
+    assert!(!pull[pull.len() - 2].contains("gemma"));
+    // The volume is there, but the new model isn't: its size is counted.
+    let preflight = manager
+        .preflight_for("assistant", Some(8 * GIB))
+        .await
+        .expect("preflight");
+    assert_eq!(preflight.needed_bytes, 10 * GIB);
+    // Without a size the old rule holds: a volume that is there needs nothing more.
+    assert_eq!(
+        manager
+            .preflight("assistant")
+            .await
+            .expect("preflight")
+            .needed_bytes,
+        2 * GIB
+    );
+}
+
+#[tokio::test]
+async fn sourcebooks_install_pulls_the_model_loreforge_names_too() {
+    // Sourcebooks asks for the Assistant's model since ADR-161, so its install downloads that one.
+    let fake = FakeDocker::default();
+    let manager = manage(&fake);
+    let qwen = ModelRequest::new("qwen4:35b-a3b-q4_K_M", Some(37 * GIB)).expect("a library name");
+    assert!(manager.preflight_for("sourcebooks", Some(37 * GIB)).await.is_ok());
+    manager
+        .install_with("sourcebooks", Some(&module_token()), Some(qwen))
+        .expect("started");
+    let job = finished(&manager).await;
+    assert_eq!(job.state, JobState::Succeeded, "{job:?}");
+    let pull = fake.call("pull_model").argv;
+    assert_eq!(pull.last().map(String::as_str), Some("qwen4:35b-a3b-q4_K_M"));
+}
+
+#[tokio::test]
+async fn a_model_name_or_size_out_of_bounds_is_refused() {
+    assert!(matches!(
+        ModelRequest::new("hf.co/someone/model:q4", None),
+        Err(Error::InvalidModel)
+    ));
+    assert!(matches!(
+        ModelRequest::new("gemma4:12b", Some(MAX_MODEL_BYTES + 1)),
+        Err(Error::InvalidModel)
+    ));
+    let fake = FakeDocker::default();
+    let manager = manage(&fake);
+    assert!(matches!(
+        manager
+            .preflight_for("sourcebooks", Some(MAX_MODEL_BYTES + 1))
+            .await,
+        Err(Error::InvalidModel)
+    ));
+    assert!(fake.changes().is_empty());
+}
+
 #[tokio::test]
 async fn assistant_install_leaves_a_running_ollama_alone() {
     let fake = FakeDocker::installed();
@@ -963,7 +1034,7 @@ async fn assistant_install_starts_a_stopped_ollama_without_recreating_it() {
 }
 
 #[tokio::test]
-async fn assistant_install_refuses_an_outdated_ollama() {
+async fn installs_refuse_an_outdated_ollama() {
     let fake = FakeDocker::installed().with(|w| w.ollama_image = Some("ollama/ollama:0.5.4".into()));
     let manager = manage(&fake);
     let component = manager
@@ -980,18 +1051,20 @@ async fn assistant_install_refuses_an_outdated_ollama() {
     assert!(error.detail[0].contains("0.5.4"));
     // Nothing was created, pulled or removed.
     assert!(fake.changes().is_empty());
-    // Sourcebooks doesn't care which version it has.
+    // Sourcebooks' model needs the newer Ollama too (ADR-159): refused the same way.
     manager
         .install("sourcebooks", Some(&module_token()))
         .expect("started");
-    assert_eq!(finished(&manager).await.state, JobState::Succeeded);
+    let error = finished(&manager).await.error.expect("an error");
+    assert_eq!((error.step, error.code), ("check", "ollama_outdated"));
+    assert!(fake.changes().is_empty());
 }
 
 #[tokio::test]
 async fn inspect_tag_parsing_decides_what_blocks_an_install() {
     for (image, outcome) in [
-        ("docker.io/ollama/ollama:0.9.1", None),
-        ("ollama/ollama:0.8.0", None),
+        ("docker.io/ollama/ollama:0.40.22", None),
+        ("ollama/ollama:0.40.18", None),
         ("ollama/ollama@sha256:0123456789abcdef", Some("image_unverified")),
         ("ollama/ollama:latest", Some("image_unverified")),
     ] {
@@ -1234,6 +1307,40 @@ async fn the_api_starts_jobs() {
     }
     let (status, _) = send(&app, "POST", install, Some(&secret), &" ".repeat(5000)).await;
     assert_eq!(status, StatusCode::PAYLOAD_TOO_LARGE);
+    // Only a library name, for either module (ADR-161).
+    let assistant = "/v1/modules/assistant/install";
+    for (path, body, code) in [
+        (
+            install,
+            r#"{"token":"x","model":"hf.co/a/b:q4"}"#,
+            "invalid_model",
+        ),
+        (assistant, r#"{"model":"hf.co/a/b:q4"}"#, "invalid_model"),
+        (
+            assistant,
+            r#"{"model":"gemma4:12b","modelBytes":2199023255553}"#,
+            "invalid_model",
+        ),
+        (assistant, r#"{"modelBytes":5}"#, "bad_request"),
+        (assistant, r#"{"model":7}"#, "bad_request"),
+    ] {
+        let (status, reply) = send(&app, "POST", path, Some(&secret), body).await;
+        assert_eq!(status, StatusCode::BAD_REQUEST, "{body}");
+        assert_eq!(reply["error"]["code"], code, "{body}");
+    }
+    for (query, status) in [
+        ("?modelBytes=1024", StatusCode::OK),
+        ("?modelBytes=lots", StatusCode::BAD_REQUEST),
+        ("?other=1", StatusCode::BAD_REQUEST),
+    ] {
+        let path = format!("/v1/modules/assistant/preflight{query}");
+        assert_eq!(
+            send(&app, "GET", &path, Some(&secret), "").await.0,
+            status,
+            "{query}"
+        );
+    }
+    assert!(fake.changes().is_empty());
     let (status, _) = send(&app, "POST", "/v1/modules/nope/install", Some(&secret), "").await;
     assert_eq!(status, StatusCode::NOT_FOUND);
 

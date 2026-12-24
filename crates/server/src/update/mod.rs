@@ -6,8 +6,8 @@
 //!   minute, the daily check, and what DMs see (ADR-139).
 //! - [`github`]: asking GitHub for the latest release and reading its signed manifest (ADR-139).
 //! - [`space`]: the disk space an update needs.
-//! - [`keys`]: the release keys compiled into this binary (ADR-140).
-//! - [`manifest`]: the signed release manifest, its trust chain, and whether a release can be
+//! - [`keys`]: the release keys this binary trusts (ADR-140).
+//! - [`manifest`]: the signed release manifest (`loreforge_release`), and whether a release can be
 //!   installed here (ADR-140).
 //! - [`layout`]: `DATA_DIR/updates`, its names, and how an installed release is checked (ADR-141).
 //! - [`launch_state`]: `updates/launch.json`, the launcher's frozen state (ADR-141).
@@ -825,7 +825,7 @@ fn initial_source() -> ReleaseSource {
 #[cfg(feature = "dev-tools")]
 mod dev {
     use super::github::ReleaseSource;
-    use super::keys::TrustRoots;
+    use super::keys::trust_roots;
 
     pub(super) const ENV_SOURCE: &str = "LOREFORGE_DEV_UPDATE_SOURCE";
 
@@ -834,7 +834,7 @@ mod dev {
         let parsed = raw
             .to_str()
             .ok_or_else(|| "it is not valid UTF-8".to_owned())
-            .and_then(|base| ReleaseSource::serving(base.trim(), TrustRoots::embedded()));
+            .and_then(|base| ReleaseSource::serving(base.trim(), trust_roots()));
         Some(match parsed {
             Ok(source) => {
                 tracing::warn!(

@@ -77,7 +77,9 @@ pub async fn instance(
         trusted_proxies: config.trusted_proxies.len(),
         update_check: config.update_check,
         assistant_provider: match state.chat.active().answering_source() {
-            ActiveSource::LocalEnv | ActiveSource::LocalManaged => AssistantProvider::Local,
+            ActiveSource::LocalEnv | ActiveSource::LocalRemote | ActiveSource::LocalManaged => {
+                AssistantProvider::Local
+            }
             ActiveSource::Cloud => AssistantProvider::Cloud,
             ActiveSource::None => AssistantProvider::None,
         },

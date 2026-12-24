@@ -49,7 +49,7 @@ test('a DM uninstalls Sourcebooks and installs it again', async ({ page }, testI
     // Install: the check first, then the steps, then on.
     await card.getByRole('button', { name: 'Install Sourcebooks' }).click()
     const install = page.getByRole('dialog', { name: 'Install Sourcebooks?' })
-    await expect(install).toContainText('Needs about 40 GB of disk space; 120 GB is free.')
+    await expect(install).toContainText('Needs about 50 GB of disk space; 120 GB is free.')
     await expect(install).toContainText('The library already on this server is kept as it is.')
     await install.getByRole('button', { name: 'Install' }).click()
     await expect(install).toBeHidden()

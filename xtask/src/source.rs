@@ -20,12 +20,18 @@ pub const PACKAGE_LOCK: &str = "web/package-lock.json";
 pub const CHANGELOG: &str = "CHANGELOG.md";
 pub const DOCKERFILE: &str = "Dockerfile";
 pub const BRAND: &str = "brand.json";
-pub const KEYS_RS: &str = "crates/server/src/update/keys.rs";
+pub const KEYS_RS: &str = "crates/release/src/keys.rs";
+/// Where the release keys were up to 0.2.0, before `crates/release` (ADR-163). Older tags are still
+/// read: what their installs trust.
+pub const OLD_KEYS_RS: &str = "crates/server/src/update/keys.rs";
 pub const VERSION_RS: &str = "crates/server/src/version.rs";
 pub const RAG_RS: &str = "crates/server/src/rag/mod.rs";
 /// Key endorsements every release carries (ADR-140), when the owner has rotated the key: a JSON
 /// array of `{"publicKey", "signature"}`. Missing until then.
 pub const ENDORSEMENTS: &str = "docs/release-key-endorsements.json";
+/// The modules every release lists (ADR-163), as [`crate::release::parse_modules`] reads them.
+/// Missing until the first module moves to the list.
+pub const MODULES: &str = "modules/release.json";
 
 /// The repository's files in the working tree, or as a revision has them.
 pub struct Tree<'a> {
@@ -273,13 +279,7 @@ fn json(text: &str, path: &str) -> Result<serde_json::Value> {
     serde_json::from_str(text).map_err(|err| format!("{path} is not JSON: {err}"))
 }
 
-/// A release version: stable SemVer `x.y.z`, written the one way SemVer writes it (the server's
-/// `manifest::parse_release_version`).
-pub fn parse_release_version(text: &str) -> Option<Version> {
-    Version::parse(text)
-        .ok()
-        .filter(|version| version.pre.is_empty() && version.build.is_empty() && version.to_string() == text)
-}
+pub use loreforge_release::manifest::parse_release_version;
 
 /// The constants a release is judged by, as `tree` has them.
 #[derive(Debug, Clone, PartialEq, Eq)]
@@ -308,14 +308,20 @@ impl UpdateConstants {
     }
 }
 
-/// The release keys compiled into the server (`TRUSTED_KEYS`, `REVOKED_KEY_IDS` in
-/// `crates/server/src/update/keys.rs`), as `tree` has them.
+/// The release keys compiled into what `tree` builds (`TRUSTED_KEYS`, `REVOKED_KEY_IDS`): in
+/// [`KEYS_RS`], or in [`OLD_KEYS_RS`] in a tree that doesn't have that file yet.
 pub fn release_keys(tree: &Tree) -> Result<(Vec<String>, Vec<String>)> {
-    let keys_rs = tree.require(KEYS_RS)?;
+    let (path, keys_rs) = match tree.read(KEYS_RS)? {
+        Some(keys_rs) => (KEYS_RS, keys_rs),
+        None => match tree.read(OLD_KEYS_RS)? {
+            Some(keys_rs) => (OLD_KEYS_RS, keys_rs),
+            None => return Err(format!("{KEYS_RS} is missing in {}", tree.describe())),
+        },
+    };
     let trusted = rust_str_list(&keys_rs, "TRUSTED_KEYS")
-        .ok_or_else(|| format!("{KEYS_RS} has no `pub const TRUSTED_KEYS: &[&str] = &[...];`"))?;
+        .ok_or_else(|| format!("{path} has no `pub const TRUSTED_KEYS: &[&str] = &[...];`"))?;
     let revoked = rust_str_list(&keys_rs, "REVOKED_KEY_IDS")
-        .ok_or_else(|| format!("{KEYS_RS} has no `pub const REVOKED_KEY_IDS: &[&str] = &[...];`"))?;
+        .ok_or_else(|| format!("{path} has no `pub const REVOKED_KEY_IDS: &[&str] = &[...];`"))?;
     Ok((trusted, revoked))
 }
 
@@ -378,6 +384,37 @@ mod tests {
         assert!(constants.sourcebooks_contract.unwrap() >= 1);
         assert!(constants.runtime_stage.unwrap().starts_with("FROM debian:"));
         release_keys(&tree).unwrap();
+    }
+
+    /// Releases up to 0.2.0 have the keys in the server's own file, which now only passes the shared
+    /// crate's on: a tree is read where it has them.
+    #[test]
+    fn older_trees_keep_their_keys_where_they_had_them() {
+        let keys = |key: &str| {
+            format!(
+                "pub const TRUSTED_KEYS: &[&str] = &[\"{key}\"];\npub const REVOKED_KEY_IDS: &[&str] = &[];\n"
+            )
+        };
+        let dir = tempfile::tempdir().unwrap();
+        let write = |path: &str, text: &str| {
+            let path = dir.path().join(path);
+            fs::create_dir_all(path.parent().unwrap()).unwrap();
+            fs::write(path, text).unwrap();
+        };
+        let tree = Tree::working(dir.path());
+        let missing = release_keys(&tree).unwrap_err();
+        assert!(missing.contains(KEYS_RS), "{missing}");
+        write(OLD_KEYS_RS, &keys("old"));
+        assert_eq!(release_keys(&tree).unwrap().0, ["old"]);
+        write(KEYS_RS, &keys("new"));
+        assert_eq!(release_keys(&tree).unwrap().0, ["new"]);
+        // A new file without the lists is a mistake, not a reason to read the old one.
+        write(KEYS_RS, "");
+        let empty = release_keys(&tree).unwrap_err();
+        assert!(
+            empty.contains(KEYS_RS) && empty.contains("TRUSTED_KEYS"),
+            "{empty}"
+        );
     }
 
     #[test]

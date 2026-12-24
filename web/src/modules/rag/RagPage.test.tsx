@@ -72,13 +72,26 @@ describe('the status card', () => {
     const ready = screen.getByRole('region', { name: 'Library status' })
     expect(ready).toHaveTextContent('The library is ready.')
     expect(ready).toHaveTextContent('5 entries · 2 books · 24 passages')
-    expect(ready).toHaveTextContent('Model: qwen2.5:14b-instruct-q4_K_M · Service version 0.1.0')
+    expect(ready).toHaveTextContent('Model: inkling-2-mini:26b-a5b · Service version 0.1.0')
     expect(ready).not.toHaveTextContent('language model')
   })
 
   it('says when answers come without the language model', () => {
-    card({ data: { ...status, llm: { enabled: true, model: 'qwen', available: false } } })
+    card({ data: { ...status, llm: { enabled: true, model: 'inkling', available: false } } })
     expect(screen.getByText(/Answers come straight from the books, without the model\./)).toBeInTheDocument()
+  })
+
+  it('says when its model server doesn’t have the Assistant’s model yet', () => {
+    card({
+      data: {
+        ...status,
+        llm: { enabled: true, model: 'gemma4:12b-it-q4_K_M', available: true, modelReady: false },
+      },
+    })
+    expect(
+      screen.getByText(/model server doesn’t have gemma4:12b-it-q4_K_M, the Assistant’s model, yet\./),
+    ).toBeInTheDocument()
+    expect(screen.getByText(/installs Sourcebooks again under Game master → Modules/)).toBeInTheDocument()
   })
 
   it('says when there is no language model at all', () => {

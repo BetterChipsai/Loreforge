@@ -1,0 +1,12 @@
+{
+  "db_name": "SQLite",
+  "query": "INSERT INTO assistant_local (id, model, remote_url, updated_at) VALUES (1, ?, ?, ?)\n           ON CONFLICT (id) DO UPDATE SET model = excluded.model, remote_url = excluded.remote_url,\n               updated_at = excluded.updated_at",
+  "describe": {
+    "columns": [],
+    "parameters": {
+      "Right": 3
+    },
+    "nullable": []
+  },
+  "hash": "0002c680f84e538b8dbb378bf8aa199fb51bfd5ddbc8fb7cab44e9e53ff8585e"
+}

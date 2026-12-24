@@ -65,9 +65,16 @@ MAX_MESSAGE = 2000
 
 
 # --- request bodies -----------------------------------------------------------------------
+class ChatLlm(BaseModel):
+    """The language model for a turn (ADR-161): the service has none of its own."""
+    model: str
+    think: bool | str | None = None
+
+
 class ChatRequest(BaseModel):
     session_id: str
     message: str
+    llm: ChatLlm
 
 
 class PreflightRequest(BaseModel):
@@ -92,28 +99,43 @@ def entity_summary(ent: Entity) -> dict:
 
 
 class LlmProbe:
-    """Whether Ollama answers (2 s timeout), cached for LLM_PROBE_TTL_S; one probe at a time."""
+    """Whether Ollama answers (2 s timeout) and which models it has, cached for LLM_PROBE_TTL_S;
+    one probe at a time. A probe returns the model names, None when Ollama doesn't answer, or
+    (tests) a bool: it answers, with no models known."""
 
-    def __init__(self, cfg: Config, probe: Callable[[], bool] | None = None,
+    def __init__(self, cfg: Config, probe: Callable[[], list[str] | bool | None] | None = None,
                  ttl_s: float = LLM_PROBE_TTL_S, clock: Callable[[], float] = time.monotonic):
         from src.answer import llm
 
-        self._probe = probe or (lambda: llm.is_available(cfg))
+        self._probe = probe or (lambda: llm.installed_models(cfg))
         self._ttl, self._clock = ttl_s, clock
         self._lock = threading.Lock()
         self._at: float | None = None
-        self._value = False
+        self._value: list[str] | bool | None = None
 
-    def available(self) -> bool:
+    def _current(self) -> list[str] | bool | None:
         with self._lock:
             now = self._clock()
             if self._at is None or now - self._at >= self._ttl:
                 try:
-                    self._value = bool(self._probe())
+                    self._value = self._probe()
                 except Exception:  # noqa: BLE001 — unreachable is just "not available"
-                    self._value = False
+                    self._value = None
                 self._at = self._clock()
             return self._value
+
+    def available(self) -> bool:
+        value = self._current()
+        return value is not None and value is not False
+
+    def has(self, model: str) -> bool | None:
+        """Whether Ollama has `model` downloaded; None when it doesn't answer or can't say."""
+        from src.answer import llm
+
+        value = self._current()
+        if not isinstance(value, list):
+            return None
+        return any(llm.same_model(model, name) for name in value)
 
 
 def _pdf_path(cfg: Config, rel: str) -> Path:
@@ -300,7 +322,11 @@ def create_app(cfg: Config | None = None, *,
         return {"status": "ok"}
 
     @app.get("/api/status")
-    def status() -> dict:
+    def status(model: Annotated[str | None, Query(max_length=200)] = None) -> dict:
+        from src.answer import llm
+
+        if model is not None and not llm.MODEL_NAME.fullmatch(model):
+            raise invalid("The model name is not one Ollama uses.")
         stats = None
         if holder.ready:
             try:
@@ -310,10 +336,11 @@ def create_app(cfg: Config | None = None, *,
                     stats = db.stats(snap.index.con)
             except ApiError:
                 stats = None
-        llm_cfg = cfg.models.llm
+        enabled = cfg.models.llm.enabled
+        available = probe.available() if enabled else False
         return {"version": VERSION, "ready": holder.ready,
-                "llm": {"enabled": llm_cfg.enabled, "model": llm_cfg.model,
-                        "available": probe.available() if llm_cfg.enabled else False},
+                "llm": {"enabled": enabled, "available": available,
+                        "model_ready": probe.has(model) if available and model else None},
                 "stats": stats,
                 "ingest": {"running": jobs.running_id(), "queued": jobs.queued()},
                 "max_upload_mb": cfg.server.max_upload_mb}
@@ -408,9 +435,15 @@ def create_app(cfg: Config | None = None, *,
             raise invalid("The message is empty.")
         if len(req.message) > MAX_MESSAGE:
             raise invalid(f"The message is longer than {MAX_MESSAGE} characters.")
+        if not llm.MODEL_NAME.fullmatch(req.llm.model):
+            raise invalid("The model name is not one Ollama uses.")
+        think = req.llm.think
+        if isinstance(think, str) and not llm.THINK_LEVEL.fullmatch(think):
+            raise invalid("think is true, false, null or a level such as low.")
         with holder.use() as snap:
             try:
-                with sessions.turn(sid) as session, llm.turn_budget(TURN_BUDGET_S):
+                with (sessions.turn(sid) as session, llm.turn_budget(TURN_BUDGET_S),
+                      llm.use_model(req.llm.model, think)):
                     out = _chat_turn(cfg, snap, session, message)
             except SessionBusy:
                 raise ApiError(429, "busy", "This chat session is still answering the "

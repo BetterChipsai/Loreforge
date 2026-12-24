@@ -112,7 +112,11 @@ async fn table_on(world: World, model: Option<ScriptedModel>, enabled: bool) -> 
                 "quickFacts": {
                     "characterType": {"value": {"key": "playerCharacter"}},
                     "playerAccount": {"value": world.a.id},
+                    "languages": {"value": ["zqdraconiczq Draconic"]},
+                    "occupation": {"value": "zqoccupationzq Archivist"},
                 },
+                "personality": {"savviesIneptitudes": {"value": doc(vec![paragraph("zqsavvyzq Reads old scripts")])}},
+                "appearance": {"specialAbilities": {"value": doc(vec![paragraph("zqdarkvisionzq Darkvision")])}},
                 "possessions": {"skillsStats": {"value": doc(vec![paragraph("zqarcanazq Arcana +7")])}},
                 "dm": {"secrets": {"value": doc(vec![paragraph("zqpcsecretzq She is a changeling.")])}},
             }),
@@ -393,10 +397,19 @@ async fn the_model_reads_the_passage_and_only_what_the_player_can_see() {
         "zqopenzq",
         "zqaknowszq",
         "zqarcanazq",
+        "zqdraconiczq",
+        "zqoccupationzq",
+        "zqsavvyzq",
+        "zqdarkvisionzq",
         "German",
     ] {
         assert!(text.contains(expected), "{expected} is missing from:\n{text}");
     }
+    // The most telling parts of the character come first, so a cut for length takes the rest.
+    let at = |needle: &str| text.find(needle).unwrap_or_default();
+    assert!(at("zqdraconiczq") < at("zqarcanazq"), "{text}");
+    assert!(at("zqarcanazq") < at("zqsavvyzq"), "{text}");
+    assert!(at("zqsavvyzq") < at("zqdarkvisionzq"), "{text}");
     // The DM's text reaches the model only as the highlighted passage: never the rest of the DM's
     // block, another player's block, the character's DM group, another character or a hidden page.
     for leak in [
@@ -477,6 +490,25 @@ async fn knowledge_is_the_tools_text_or_the_models_plain_answer() {
 }
 
 #[tokio::test]
+async fn the_steps_the_dm_was_shown_decide_what_the_roll_earns() {
+    let t = table(Some(answers(vec![knowledge_call("You recall the cult.")])), true).await;
+    let mut ask = t.ask(t.temple, &t.world.a);
+    ask["skill"] = json!("history");
+    ask["roll"] = json!(16);
+    ask["steps"] = json!([
+        {"dc": 20, "learns": "zqstep20zq A demon sleeps below."},
+        {"dc": 10, "learns": "zqstep10zq The carvings bind something."},
+    ]);
+    let response = t.knowledge(&t.world.dm, ask).await;
+    assert_eq!(response.status(), StatusCode::OK);
+    let text = prompt(&t.model.requests()[0]);
+    let low = text.find("zqstep10zq").expect("the low step is in the prompt");
+    let high = text.find("zqstep20zq").expect("the high step is in the prompt");
+    assert!(low < high, "lowest first: {text}");
+    assert!(text.contains("The total 16 reaches DC 10"), "{text}");
+}
+
+#[tokio::test]
 async fn bad_input_is_refused_before_the_model_is_asked() {
     let t = table(Some(answers(vec![checks_call()])), true).await;
     let dm = &t.world.dm;
@@ -511,6 +543,16 @@ async fn bad_input_is_refused_before_the_model_is_asked() {
         t.knowledge(dm, ask).await,
         StatusCode::UNPROCESSABLE_ENTITY,
         "invalid_roll",
+    )
+    .await;
+    let mut ask = t.ask(t.temple, &t.world.a);
+    ask["skill"] = json!("arcana");
+    ask["roll"] = json!(12);
+    ask["steps"] = json!([{"dc": 99, "learns": "Everything."}]);
+    assert_error(
+        t.knowledge(dm, ask).await,
+        StatusCode::UNPROCESSABLE_ENTITY,
+        "invalid_body",
     )
     .await;
     let mut ask = t.ask(t.temple, &t.world.a);

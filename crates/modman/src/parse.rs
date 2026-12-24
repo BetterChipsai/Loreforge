@@ -149,6 +149,43 @@ pub fn inspected(text: &str) -> Option<Inspected> {
     })
 }
 
+/// The longest model name a request may give.
+pub const MAX_MODEL_NAME: usize = 128;
+
+/// A language model a request names (ADR-161), if it is a name from the Ollama library: an
+/// optional namespace (`user/`), a name and an optional tag (`:26b-a5b`), each of letters, digits
+/// and `.`, `_`, `-`, and starting with a letter or digit. A registry host (`hf.co/…`,
+/// `registry:5000/…`) is refused: the namespace may not hold a dot or a colon, so a pull only ever
+/// reaches Ollama's own registry. The name is passed to `ollama pull` as an argument, never as
+/// part of a script.
+pub fn model_name(raw: &str) -> Option<&str> {
+    if raw.is_empty() || raw.len() > MAX_MODEL_NAME {
+        return None;
+    }
+    let part = |text: &str, extra: &[u8]| {
+        let bytes = text.as_bytes();
+        !bytes.is_empty()
+            && bytes[0].is_ascii_alphanumeric()
+            && bytes
+                .iter()
+                .all(|b| b.is_ascii_alphanumeric() || extra.contains(b))
+    };
+    let (path, tag) = match raw.split_once(':') {
+        Some((path, tag)) => (path, Some(tag)),
+        None => (raw, None),
+    };
+    let (namespace, name) = match path.split_once('/') {
+        Some((namespace, name)) => (Some(namespace), name),
+        None => (None, path),
+    };
+    let ok = namespace.is_none_or(|ns| part(ns, b"_-"))
+        && part(name, b"._-")
+        && tag.is_none_or(|tag| part(tag, b"._-"))
+        // Names are lower case in the library; a tag may not be.
+        && !path.bytes().any(|b| b.is_ascii_uppercase());
+    ok.then_some(raw)
+}
+
 /// The last percentage in a progress line, such as `pulling 6e4c38e1172f...  45% ▕██  ▏ 4.1 GB`.
 pub fn percent(line: &str) -> Option<u8> {
     let bytes = line.as_bytes();
@@ -236,12 +273,15 @@ mod tests {
     fn inspect_tag_parsing() {
         use OllamaTag::*;
         for (image, expected) in [
-            ("ollama/ollama:0.9.1", Current),
-            ("docker.io/ollama/ollama:0.9.1", Current),
-            ("ollama/ollama:0.8.0", Current),
-            ("ollama/ollama:0.40.17", Current),
+            ("ollama/ollama:0.40.22", Current),
+            ("docker.io/ollama/ollama:0.40.22", Current),
+            ("ollama/ollama:0.40.18", Current),
+            ("ollama/ollama:0.41", Current),
             ("ollama/ollama:1.0", Current),
-            ("ollama/ollama:0.9.1-rocm", Current),
+            ("ollama/ollama:0.40.22-rocm", Current),
+            // Older than Inkling 2 Mini needs (ADR-159), though new enough for tool calls.
+            ("ollama/ollama:0.40.17", Outdated),
+            ("ollama/ollama:0.9.1", Outdated),
             ("ollama/ollama:0.5.4", Outdated),
             ("ollama/ollama:0.7.99", Outdated),
             ("registry:5000/ollama/ollama:0.5.4", Outdated),
@@ -285,5 +325,39 @@ mod tests {
         assert_eq!(percent("1000% nonsense"), None);
         assert_eq!(percent("no number %"), None);
         assert_eq!(percent("#5 DONE 0.3s"), None);
+    }
+
+    #[test]
+    fn model_names_from_the_library_only() {
+        for good in [
+            "inkling-2-mini:26b-a5b",
+            "gemma4:12b-it-q4_K_M",
+            "qwen4:35b-a3b-q4_K_M",
+            "qwen2.5:14b-instruct-q4_K_M",
+            "llama3.2",
+            "someone/model:v1",
+        ] {
+            assert_eq!(model_name(good), Some(good), "{good}");
+        }
+        for bad in [
+            "",
+            "hf.co/user/model:q4",
+            "registry:5000/model:tag",
+            "a/b/c:tag",
+            "model:",
+            ":tag",
+            "-model:tag",
+            "model:-tag",
+            "Model:tag",
+            "model:tag:more",
+            "model tag",
+            "model;rm -rf /",
+            "model:$(id)",
+            "../model",
+            "model:tag\n",
+            &"m".repeat(MAX_MODEL_NAME + 1),
+        ] {
+            assert_eq!(model_name(bad), None, "{bad:?}");
+        }
     }
 }

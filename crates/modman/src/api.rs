@@ -2,8 +2,11 @@
 //!
 //! - `GET /v1/health` (no token): the container's health check.
 //! - `GET /v1/modules`, `GET /v1/modules/{key}`: state, containers, data, the current or last job.
-//! - `GET /v1/modules/{key}/preflight`: Docker, GPU, the space an install needs.
-//! - `POST /v1/modules/{key}/install` `{ "token"?: string }`: 202 with the job.
+//! - `GET /v1/modules/{key}/preflight[?modelBytes=n]`: Docker, GPU, the space an install needs.
+//! - `POST /v1/modules/{key}/install` `{ "token"?: string, "model"?: string, "modelBytes"?: n }`:
+//!   202 with the job. `model` names the language model to download instead of the module's
+//!   default (ADR-161: the one the Assistant and Sourcebooks share); `modelBytes` is its size, sent
+//!   when Loreforge knows it is missing.
 //! - `POST /v1/modules/{key}/uninstall` `{ "deleteLibrary": bool, "deleteModels": bool }`: 202.
 //!
 //! Errors are `{ "error": { "code", "message" } }`.
@@ -19,7 +22,8 @@
 use std::sync::Arc;
 
 use axum::body::Bytes;
-use axum::extract::{DefaultBodyLimit, Path, Request, State};
+use axum::extract::rejection::QueryRejection;
+use axum::extract::{DefaultBodyLimit, Path, Query, Request, State};
 use axum::http::{HeaderMap, StatusCode, header};
 use axum::middleware::{self, Next};
 use axum::response::{IntoResponse, Response};
@@ -31,7 +35,7 @@ use serde_json::json;
 
 use crate::auth::Token;
 use crate::docker::Runner;
-use crate::manager::{Error, Manager};
+use crate::manager::{Error, Manager, ModelRequest};
 
 struct Api<R> {
     manager: Arc<Manager<R>>,
@@ -51,7 +55,9 @@ impl IntoResponse for Error {
         let status = match self {
             Self::UnknownModule => StatusCode::NOT_FOUND,
             Self::Busy => StatusCode::CONFLICT,
-            Self::TokenRequired | Self::InvalidToken => StatusCode::BAD_REQUEST,
+            Self::TokenRequired | Self::InvalidToken | Self::ModelNotAllowed | Self::InvalidModel => {
+                StatusCode::BAD_REQUEST
+            }
             Self::Docker(_) | Self::ProjectUnknown => StatusCode::SERVICE_UNAVAILABLE,
         };
         error(status, self.code(), &self.to_string())
@@ -62,6 +68,14 @@ impl IntoResponse for Error {
 #[serde(deny_unknown_fields, rename_all = "camelCase")]
 struct InstallBody {
     token: Option<String>,
+    model: Option<String>,
+    model_bytes: Option<u64>,
+}
+
+#[derive(Debug, Default, Deserialize)]
+#[serde(deny_unknown_fields, rename_all = "camelCase")]
+struct PreflightQuery {
+    model_bytes: Option<u64>,
 }
 
 #[derive(Debug, Default, Deserialize)]
@@ -137,8 +151,12 @@ async fn status<R: Runner>(
 async fn preflight<R: Runner>(
     State(api): State<Arc<Api<R>>>,
     Path(key): Path<String>,
+    query: Result<Query<PreflightQuery>, QueryRejection>,
 ) -> Result<Response, Error> {
-    Ok(Json(api.manager.preflight(&key).await?).into_response())
+    let Ok(Query(query)) = query else {
+        return Ok(bad_request("the query isn't valid"));
+    };
+    Ok(Json(api.manager.preflight_for(&key, query.model_bytes).await?).into_response())
 }
 
 async fn install<R: Runner>(
@@ -150,7 +168,15 @@ async fn install<R: Runner>(
         Ok(request) => request,
         Err(message) => return bad_request(&message),
     };
-    match api.manager.install(&key, request.token.as_deref()) {
+    let model = match (request.model.as_deref(), request.model_bytes) {
+        (Some(name), bytes) => match ModelRequest::new(name, bytes) {
+            Ok(model) => Some(model),
+            Err(err) => return err.into_response(),
+        },
+        (None, None) => None,
+        (None, Some(_)) => return bad_request("modelBytes needs a model"),
+    };
+    match api.manager.install_with(&key, request.token.as_deref(), model) {
         Ok(job) => (StatusCode::ACCEPTED, Json(job)).into_response(),
         Err(err) => err.into_response(),
     }

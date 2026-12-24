@@ -78,7 +78,7 @@ export function useStartPlotHoleCheck(scope: Scoped) {
   })
 }
 
-/** Stops a running check after the page it is reading; the reply is the check as it is now. */
+/** Stops a running check and drops the page it is reading; the reply is the check as it is now. */
 export function useStopPlotHoleCheck(scope: Scoped) {
   const { queryClient, overview } = useRefresh()
   return useMutation({

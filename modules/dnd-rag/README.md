@@ -52,6 +52,15 @@ written for an earlier version still loads. The language model has one switch,
 `models.llm.enabled`: when it is `false` the service never contacts Ollama, and chat answers
 come from retrieval alone. The checks on what the model writes are always on.
 
+The service has no model of its own (ADR-161): Loreforge names the model and its `think` with
+every chat turn, the one its DM picked for the Assistant (Inkling 2 Mini until then), so the
+Assistant and Sourcebooks always use the same model. It is asked through `/api/chat` with
+`num_ctx` 16384, the same as Loreforge's Assistant, so the one model they share stays loaded.
+`think` is sent as Ollama's `think`: `true` lets the model think its own amount before it
+answers (slower, and the thinking counts against `num_predict`, 4096, which leaves room for it),
+a level such as `low` thinks less, `false` keeps a model that always thinks to its shortest
+plan, and `null` sends nothing. On the command line, `rag ask --llm --model <name>` names it.
+
 The image also sets `HF_HUB_OFFLINE=1`, `TRANSFORMERS_OFFLINE=1`, `HF_HOME=/models/hf`,
 `TORCH_HOME=/models/torch`, and keeps the Triton/Inductor kernel caches under
 `/data/state/.triton` and `/data/state/.inductor`.

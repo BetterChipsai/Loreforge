@@ -60,9 +60,14 @@ def test_budget_leaves_the_answer_room_in_the_llm_window():
     assert prompt <= m.num_ctx - m.num_predict + 1e-6
     prose = (PROSE * 10)[:chars]                       # the default char budget of prose fits
     assert _tokens(prose) + 12 * _header_tokens("[A Long Book Title.pdf p.123]", 12) < tokens
-    assert _tokens((PRICES * 14)[:chars]) > tokens     # ... a price table that long does not
+    # a price table that long is cut by the token budget, which leaves the thinking and the
+    # answer their num_predict ...
+    assert _tokens((PRICES * 14)[:chars]) > tokens
+    cfg.models.llm.num_ctx = 32768                     # ... and fits a larger window whole
+    assert _tokens((PRICES * 14)[:chars]) < context._budget(cfg, q)[1]
+    cfg.models.llm.num_ctx = 16384
     base = context._budget(cfg, "q")[1]
-    cfg.models.llm.num_predict = 1536                  # a longer answer cap: fewer tokens
+    cfg.models.llm.num_predict = 6144                  # a longer answer cap: fewer tokens
     longer = context._budget(cfg, "q")[1]
     assert longer < base
     cfg.models.llm.num_ctx = 2048
@@ -87,6 +92,7 @@ def test_a_price_table_context_stays_within_the_llm_window(tmp_path, monkeypatch
                     + "\n".join(f"Weapon {r}" for r in rows[:30])) for pg in range(1, 13)]
     idx = build_index(tmp_path, monkeypatch, ["weapon", "table"], book, max_context_chars=8000)
     idx.cfg.models.llm.num_ctx = 4096                      # the window of the original regression
+    idx.cfg.models.llm.num_predict = 800
     q = "What does each weapon cost?"
     chars, tokens = context._budget(idx.cfg, q)
     srcs = context.assemble(idx.cfg, idx, q)
