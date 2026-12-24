@@ -26,6 +26,8 @@ from tests._library import FakeEmb
 TOKEN = "test-token-0123456789abcdef-0123456789"
 AUTH = {"Authorization": f"Bearer {TOKEN}"}
 SID = "0123456789abcdef"
+# The model Loreforge names with every chat turn (ADR-161); no test reaches Ollama.
+LLM = {"model": "inkling-2-mini:26b-a5b", "think": True}
 
 BESTIARY = "Example Bestiary.pdf"
 ROADS = "Tables/Road Encounters.pdf"

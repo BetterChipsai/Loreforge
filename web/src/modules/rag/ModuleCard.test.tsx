@@ -200,6 +200,36 @@ describe('installing Sourcebooks with the module manager', () => {
     })
   })
 
+  it('offers to install again when its model server lacks the Assistant’s model', async () => {
+    const user = userEvent.setup()
+    const module = { enabled: true, configured: false, installer: installer('installed') }
+    GET.mockImplementation((path: string) =>
+      Promise.resolve(
+        path === '/api/v1/rag/status'
+          ? ok({
+              configured: true,
+              reachable: true,
+              ready: true,
+              llm: { enabled: true, model: 'qwen4:35b-a3b-q4_K_M', available: true, modelReady: false },
+              ingest: { running: null, queued: 0 },
+              maxUploadMb: 1536,
+            })
+          : ok(module),
+      ),
+    )
+    POST.mockResolvedValue(
+      ok({ enabled: false, configured: false, installer: installer('installing', runningInstall) }),
+    )
+    renderWithClient(<RagModuleCard />)
+    expect(
+      await screen.findByText(
+        'Sourcebooks’ model server doesn’t have qwen4:35b-a3b-q4_K_M, the Assistant’s model, yet. Choose “Install again” to download it.',
+      ),
+    ).toBeInTheDocument()
+    await user.click(screen.getByRole('button', { name: 'Install again' }))
+    expect(POST).toHaveBeenCalledWith(`${MODULE}/install`)
+  })
+
   it('never offers to delete a library kept in a folder on the server', async () => {
     const user = userEvent.setup()
     serve({ enabled: true, configured: false, installer: installer('installed', undefined, true) })
@@ -237,6 +267,34 @@ describe('installing Sourcebooks with the module manager', () => {
     expect(screen.getByRole('button', { name: 'Uninstall' })).toBeInTheDocument()
     // Not running, so not to be switched on.
     expect(screen.queryByRole('switch')).not.toBeInTheDocument()
+  })
+
+  it('shows the update command when the model server is too old for the language model', async () => {
+    serve({
+      enabled: false,
+      configured: false,
+      installer: installer('failed', {
+        action: 'install',
+        state: 'failed',
+        startedAt: '2026-12-07T10:00:00Z',
+        finishedAt: '2026-12-07T10:00:05Z',
+        steps: [],
+        error: {
+          code: 'ollamaOutdated',
+          step: 'check',
+          detail: ['rag-ollama runs ollama/ollama:0.40.17, which is older than Ollama 0.40.18'],
+        },
+      }),
+    })
+    renderWithClient(<RagModuleCard />)
+    expect(
+      await screen.findByText(/older than the language model needs \(Ollama 0.40.18\)/),
+    ).toBeInTheDocument()
+    expect(
+      screen.getByText(
+        'docker compose --profile rag up -d --build --no-deps module-manager rag-ollama loreforge',
+      ),
+    ).toBeInTheDocument()
   })
 
   it('tells how to start a module manager that doesn’t answer', async () => {

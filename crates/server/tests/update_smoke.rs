@@ -33,6 +33,12 @@ use loreforge_server::version::{TARGET, VARIANT};
 use serde_json::{Value, json};
 use sha2::{Digest, Sha256};
 
+/// The Sourcebooks contract this build speaks; the base build doesn't check it.
+#[cfg(feature = "rag")]
+const SOURCEBOOKS_CONTRACT: u32 = loreforge_server::rag::CONTRACT_VERSION;
+#[cfg(not(feature = "rag"))]
+const SOURCEBOOKS_CONTRACT: u32 = 1;
+
 /// The version the update is installed as.
 const UPDATE: &str = "9.9.9";
 /// The version of this build, which the image's binary reports.
@@ -122,7 +128,7 @@ fn manifest_of(version: &str, gz: (u64, &str), size: u64, sha256: &str) -> Vec<u
         "notes": "A release for the smoke test.",
         "runtime": loreforge_server::version::RUNTIME,
         "requiresLauncher": 1,
-        "sourcebooksContract": 1,
+        "sourcebooksContract": SOURCEBOOKS_CONTRACT,
         "imageRequired": { "base": null, "rag": null },
         "assets": [{
             "target": target,

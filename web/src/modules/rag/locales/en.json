@@ -11,6 +11,7 @@
     "unreachable": "The Sourcebooks service can’t be reached. Check that it is running and that both sides use the same RAG_TOKEN.",
     "indexLoading": "The library is still loading. Lookups and answers work once it is ready.",
     "llmUnavailable": "The language model isn’t answering right now. Answers come straight from the books, without the model.",
+    "modelMissing": "Sourcebooks’ model server doesn’t have {{model}}, the Assistant’s model, yet. Answers come straight from the books until a DM installs Sourcebooks again under Game master → Modules.",
     "llmOff": "No language model is set up. Answers come straight from the books.",
     "ready": "The library is ready.",
     "entities_one": "{{count}} entry",
@@ -36,6 +37,7 @@
   "install": {
     "unreachable": "Loreforge can’t reach the module manager on this server, so Sourcebooks can’t be installed or removed here. Start it on the server with:",
     "install": "Install Sourcebooks",
+    "modelMissing": "Sourcebooks’ model server doesn’t have {{model}}, the Assistant’s model, yet. Choose “Install again” to download it.",
     "intro": "This builds the Sourcebooks service on this server, downloads its search models and a language model, and starts it. The first install takes a while. Sourcebooks switches on once it has finished.",
     "check": {
       "title": "Install Sourcebooks?",

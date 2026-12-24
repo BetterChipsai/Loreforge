@@ -11,9 +11,9 @@ use std::time::Duration;
 
 use futures_util::StreamExt;
 use loreforge_domain::accounts::Role;
-use loreforge_domain::pages::page_markdown;
+use loreforge_domain::pages::{page_markdown, page_markdown_in_order};
 use loreforge_domain::suggestions::{
-    Ask, PromptInput, SuggestionLanguage, answer_tool, system_prompt, user_prompt,
+    Ask, DcStepView, PromptInput, SuggestionLanguage, answer_tool, system_prompt, user_prompt,
 };
 use loreforge_domain::viewer::Viewer;
 use serde_json::Value;
@@ -30,15 +30,27 @@ use crate::services::home::home_view;
 
 /// How long a suggestion waits for the model, behind chat turns and other suggestions.
 pub const QUEUE_WAIT: Duration = Duration::from_secs(60);
-/// The longest a suggestion may take once it holds the model, whatever the chat's budget.
-pub const MAX_BUDGET: Duration = Duration::from_secs(180);
+/// The longest a suggestion may take once it holds the model, whatever the chat's budget: the
+/// chat's default turn budget, because the model thinks before it answers (ADR-159).
+pub const MAX_BUDGET: Duration = Duration::from_secs(300);
 /// A prompt within this share of the context (1/16) may have been cut at its start by the model
 /// server (as in the chat).
 const CONTEXT_MARGIN_DIVISOR: usize = 16;
 /// The player's characters the model reads, at most.
 const MAX_CHARACTERS: usize = 2;
-/// The parts of a character sheet that say what the character knows and can do.
-const CHARACTER_SECTIONS: [&str; 4] = ["Overview", "mindHistory", "possessions", "social"];
+/// The parts of a character page that say who the character is and what they know and can do, most
+/// telling first: a long sheet is cut from the end to fit the prompt. Quick facts hold the
+/// languages, the species, the occupation and the level; Possessions the skills, stats and spells;
+/// Personality the savvies and ineptitudes; Appearance the special abilities and equipment.
+const CHARACTER_SECTIONS: [&str; 7] = [
+    "quickFacts",
+    "possessions",
+    "Overview",
+    "mindHistory",
+    "personality",
+    "social",
+    "appearance",
+];
 
 /// What the model is told about the player and the page.
 pub struct Context {
@@ -102,11 +114,10 @@ pub async fn context(
         .map(|character| character.id)
         .take(MAX_CHARACTERS)
         .collect();
-    let sections: Vec<String> = CHARACTER_SECTIONS.iter().map(|name| (*name).to_owned()).collect();
     let mut characters = Vec::new();
     for id in ids {
         match page_view(&mut tx, player, id).await {
-            Ok(view) => characters.push(page_markdown(&view, &no_names, Some(&sections))),
+            Ok(view) => characters.push(page_markdown_in_order(&view, &no_names, &CHARACTER_SECTIONS)),
             Err(err) if err.code() == "not_found" => {}
             Err(err) => return Err(err),
         }
@@ -120,12 +131,14 @@ pub async fn context(
 }
 
 /// Asks the model and returns the arguments of its answer (the tool's, or what its text meant).
+/// `steps` are the DC steps the DM was shown for a rolled check (knowledge only; may be empty).
 pub async fn ask(
     state: &AppState,
     ask: Ask,
     language: SuggestionLanguage,
     selection: &str,
     approach: &str,
+    steps: &[DcStepView],
     context: &Context,
 ) -> Result<Value, ApiError> {
     // One read: a refresh between here and the model call never mixes two models.
@@ -154,6 +167,7 @@ pub async fn ask(
             approach,
             known_page: context.known_page.as_deref(),
             characters: &context.characters,
+            steps,
         },
         budget,
     );

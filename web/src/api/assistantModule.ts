@@ -14,6 +14,8 @@ export type AssistantCloudSettings = Schemas['AssistantCloudView']
 export type AssistantCloudState = Schemas['AssistantCloudState']
 export type AssistantCloudTest = Schemas['AssistantCloudTestView']
 export type AssistantCloudChanges = Schemas['SetAssistantCloudRequest']
+export type LocalModelOption = Schemas['LocalModelOptionView']
+export type AssistantLocalChoice = Schemas['SetAssistantLocalRequest']
 
 type Scoped = Pick<ViewerScope, 'key'>
 
@@ -48,6 +50,22 @@ export function useSetAssistantModule() {
     onMutate: () => ({ sentAs: scope }),
     onSuccess: (data, _enabled, context) => apply(context?.sentAs ?? scope, data),
     onError: (_error, _enabled, context) => apply(context?.sentAs ?? scope, undefined),
+  })
+}
+
+/**
+ * Picks the model on a server of your own and where that server runs: this server's own
+ * (`remoteUrl: null`) or another computer (ADR-161).
+ */
+export function useSetAssistantLocal() {
+  const scope = useViewerScope()
+  const apply = useApplyAssistantModule()
+  return useMutation({
+    mutationFn: (body: AssistantLocalChoice) =>
+      unwrap(fetchClient.PUT('/api/v1/admin/modules/assistant/local', { body })),
+    onMutate: () => ({ sentAs: scope }),
+    onSuccess: (data, _body, context) => apply(context?.sentAs ?? scope, data),
+    onError: (_error, _body, context) => apply(context?.sentAs ?? scope, undefined),
   })
 }
 

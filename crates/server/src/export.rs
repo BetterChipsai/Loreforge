@@ -283,8 +283,10 @@ pub const EXPORTED: &[ExportedTable] = &[
 ];
 
 /// Tables the export leaves out: credentials and one-time tokens, sessions, each person's private
-/// assistant chats (not campaign content, ADR-149) and data derived from the content (rebuilt by
-/// `reindex`). Full-text tables are recognised by their virtual-table SQL.
+/// assistant chats (not campaign content, ADR-149), this server's module settings (`modules`, and
+/// the Assistant's model and model server address, ADR-161, which name this network's machines)
+/// and data derived from the content (rebuilt by `reindex`). Full-text tables are recognised by
+/// their virtual-table SQL.
 pub const EXCLUDED: &[&str] = &[
     "_sqlx_migrations",
     "instance_meta",
@@ -297,6 +299,7 @@ pub const EXCLUDED: &[&str] = &[
     "oauth_codes",
     "oauth_refresh_tokens",
     "modules",
+    "assistant_local",
     "conversations",
     "messages",
     "password_resets",

@@ -7,6 +7,7 @@
 //! answers in the conversation and tool results produced for the effective viewer in this turn.
 
 pub mod card;
+pub mod cleanup;
 pub mod cloud;
 pub mod fake;
 pub mod module;
@@ -122,6 +123,8 @@ pub enum ActiveSource {
     None,
     /// A model server the host named with `OLLAMA_URL`.
     LocalEnv,
+    /// A model server on another computer, whose address a DM saved (ADR-161).
+    LocalRemote,
     /// The model server the module manager installed.
     LocalManaged,
     /// The Claude API.
@@ -253,6 +256,8 @@ struct Inner {
     /// Where the cloud provider connects instead of the API (tests; `LOREFORGE_DEV_CLOUD_URL` in
     /// `dev-tools` builds).
     cloud_base: Mutex<Option<url::Url>>,
+    /// Where the module manager's model server is reached instead of `http://ollama:11434` (tests).
+    managed_base: Mutex<Option<url::Url>>,
     /// Lets one player's turn at a time stand in the model queue, so the DM's turn never waits
     /// behind more than one player (ADR-149).
     player_gate: Arc<Semaphore>,
@@ -294,6 +299,7 @@ impl Chat {
                 refresh_gate: tokio::sync::Mutex::new(()),
                 spend,
                 cloud_base: Mutex::new(dev_cloud_base()),
+                managed_base: Mutex::new(None),
                 player_gate: Arc::new(Semaphore::new(1)),
                 in_flight: Arc::default(),
                 line: Arc::default(),
@@ -362,6 +368,26 @@ impl Chat {
             .lock()
             .unwrap_or_else(PoisonError::into_inner)
             .clone()
+    }
+
+    /// Reaches the module manager's model server at `base` instead of `http://ollama:11434`, from
+    /// the next [`module::refresh`] on (tests: a fake Ollama on the loopback address).
+    pub fn use_managed_endpoint(&self, base: url::Url) {
+        *self
+            .inner
+            .managed_base
+            .lock()
+            .unwrap_or_else(PoisonError::into_inner) = Some(base);
+    }
+
+    /// Where the module manager's model server is reached.
+    pub fn managed_url(&self) -> url::Url {
+        self.inner
+            .managed_base
+            .lock()
+            .unwrap_or_else(PoisonError::into_inner)
+            .clone()
+            .unwrap_or_else(module::managed_url)
     }
 
     /// What the cloud has cost today.

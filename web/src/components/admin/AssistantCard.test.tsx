@@ -23,7 +23,12 @@ vi.mock('@/api/viewer', () => ({
 }))
 // A stub shows what the card hands the installer.
 vi.mock('./AssistantInstaller', () => ({
-  AssistantInstaller: ({ source }: { source: string }) => <div>Installer for source {source}</div>,
+  AssistantInstaller: ({ source, modelMissing }: { source: string; modelMissing?: boolean }) => (
+    <div>
+      Installer for source {source}
+      {modelMissing ? ', model missing' : ''}
+    </div>
+  ),
 }))
 
 const MODULE = '/api/v1/admin/modules/assistant'
@@ -70,7 +75,7 @@ describe('the Assistant card on Admin → Modules', () => {
     renderCard()
     expect(await screen.findByText('No model server is set up.')).toBeInTheDocument()
     expect(
-      screen.getByText(/Install one below with one click. Or the host points OLLAMA_URL at an Ollama server/),
+      screen.getByText(/Install one below with one click, or pick another computer in your network/),
     ).toBeInTheDocument()
     expect(screen.getByRole('switch', { name: 'Use the Assistant' })).toBeDisabled()
     expect(screen.queryByRole('button', { name: /Install/ })).not.toBeInTheDocument()
@@ -102,13 +107,29 @@ describe('the Assistant card on Admin → Modules', () => {
     expect(
       await screen.findByText('The host set OLLAMA_URL, so the Assistant uses ollama.lan:11434.'),
     ).toBeInTheDocument()
-    expect(screen.getByText('Installer for source env')).toBeInTheDocument()
+    expect(screen.getByText('Installer for source env, model missing')).toBeInTheDocument()
     expect(screen.getByText('The model server answers.')).toBeInTheDocument()
-    expect(screen.getByText('Ollama version 0.40.17.')).toBeInTheDocument()
+    expect(screen.getByText('Ollama version 0.40.22.')).toBeInTheDocument()
+    expect(screen.getByText(/The model Inkling 2 Mini is not downloaded yet/)).toBeInTheDocument()
+    expect(screen.getByText('ollama pull inkling-2-mini:26b-a5b')).toBeInTheDocument()
+  })
+
+  it('has a missing model of an installed server downloaded by installing again', async () => {
+    GET.mockResolvedValue(
+      ok(
+        assistantModule({
+          local: { ...handSetLocal, source: 'manager', host: 'ollama:11434', modelReady: false },
+        }),
+      ),
+    )
+    renderCard()
     expect(
-      screen.getByText(/The model qwen2.5:14b-instruct-q4_K_M is not downloaded yet/),
+      await screen.findByText(
+        'The model Inkling 2 Mini isn’t downloaded yet. Choose “Install again” below to download it. Once it is there, Loreforge deletes the model it replaced. Sourcebooks uses the same model.',
+      ),
     ).toBeInTheDocument()
-    expect(screen.getByText('ollama pull qwen2.5:14b-instruct-q4_K_M')).toBeInTheDocument()
+    expect(screen.queryByText(/^ollama pull/)).not.toBeInTheDocument()
+    expect(screen.getByText('Installer for source manager, model missing')).toBeInTheDocument()
   })
 
   it('warns about an old or silent model server', async () => {

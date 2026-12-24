@@ -12,7 +12,9 @@ use serde::Serialize;
 use tokio::sync::OnceCell;
 
 use crate::docker::{Context, Invocation, LineSink, Op, Output, Project, RunError, Runner, Secret};
-use crate::manifest::{Component, DISK_MARGIN, Manifest, Module, OLLAMA_ALIAS, OLLAMA_NETWORK, Volume};
+use crate::manifest::{
+    Component, DISK_MARGIN, MIN_OLLAMA, Manifest, Module, OLLAMA_ALIAS, OLLAMA_NETWORK, Volume,
+};
 use crate::parse::{self, Container, OllamaTag};
 
 /// Whether containers get the GPU override (`modules/dnd-rag/compose.gpu.yml`).
@@ -52,6 +54,12 @@ pub enum Error {
     Docker(String),
     #[error("the compose project of this container can't be told; set MODMAN_PROJECT")]
     ProjectUnknown,
+    #[error("this module downloads no language model")]
+    ModelNotAllowed,
+    #[error(
+        "the model must be a name from the Ollama library, such as gemma4:12b-it-q4_K_M, and its size at most 1 TiB"
+    )]
+    InvalidModel,
 }
 
 impl Error {
@@ -63,7 +71,38 @@ impl Error {
             Self::InvalidToken => "invalid_token",
             Self::Docker(_) => "docker_unavailable",
             Self::ProjectUnknown => "project_unknown",
+            Self::ModelNotAllowed => "model_not_allowed",
+            Self::InvalidModel => "invalid_model",
         }
+    }
+}
+
+/// The most a request may say a model takes on disk.
+pub const MAX_MODEL_BYTES: u64 = 1024 * 1024 * 1024 * 1024;
+
+/// The model an install names instead of the module's own (ADR-161), and the space its download
+/// takes when Loreforge knows it is not there yet.
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub struct ModelRequest {
+    name: String,
+    bytes: Option<u64>,
+}
+
+impl ModelRequest {
+    /// A checked request: a library name ([`parse::model_name`]) and at most [`MAX_MODEL_BYTES`].
+    pub fn new(name: &str, bytes: Option<u64>) -> Result<Self, Error> {
+        let name = parse::model_name(name).ok_or(Error::InvalidModel)?;
+        if bytes.is_some_and(|bytes| bytes > MAX_MODEL_BYTES) {
+            return Err(Error::InvalidModel);
+        }
+        Ok(Self {
+            name: name.to_owned(),
+            bytes,
+        })
+    }
+
+    pub fn name(&self) -> &str {
+        &self.name
     }
 }
 
@@ -590,7 +629,20 @@ impl<R: Runner> Manager<R> {
     }
 
     pub async fn preflight(&self, key: &str) -> Result<Preflight, Error> {
+        self.preflight_for(key, None).await
+    }
+
+    /// What an install of `key` needs, when the model to download takes `model_bytes` (ADR-161):
+    /// a size Loreforge sends only for a model it found missing, so it is counted even when the
+    /// model volume exists. Only a module with a language model takes one.
+    pub async fn preflight_for(&self, key: &str, model_bytes: Option<u64>) -> Result<Preflight, Error> {
         let module = self.module(key)?;
+        if model_bytes.is_some() && module.language_model.is_none() {
+            return Err(Error::ModelNotAllowed);
+        }
+        if model_bytes.is_some_and(|bytes| bytes > MAX_MODEL_BYTES) {
+            return Err(Error::InvalidModel);
+        }
         let project = self.project().await?;
         let info = parse::info(&self.ask(&Op::Info).await?)
             .ok_or_else(|| Error::Docker("docker info printed something unexpected".into()))?;
@@ -615,13 +667,19 @@ impl<R: Runner> Manager<R> {
             if !self.image_exists(component.image).await {
                 needed += component.disk.image;
             }
-            if component.model_target.is_some()
-                && !component
+            if component.model_target.is_none() {
+                continue;
+            }
+            match model_bytes {
+                Some(bytes) => needed += bytes,
+                None if !component
                     .models
                     .iter()
-                    .any(|v| self.volume_present(&project, &world, v))
-            {
-                needed += component.disk.models;
+                    .any(|v| self.volume_present(&project, &world, v)) =>
+                {
+                    needed += component.disk.models;
+                }
+                None => {}
             }
         }
         let free = (self.settings.free_space)();
@@ -768,7 +826,21 @@ impl<R: Runner> Manager<R> {
     /// Starts installing `key`. `token` is the module's secret; without it the manager's own
     /// (`RAG_TOKEN`) is used. A module without a `token_env` takes none, and ignores one.
     pub fn install(self: &Arc<Self>, key: &str, token: Option<&str>) -> Result<Job, Error> {
+        self.install_with(key, token, None)
+    }
+
+    /// Starts installing `key` with `model` in place of the module's own language model (ADR-161).
+    /// Only a module with a model choice takes one.
+    pub fn install_with(
+        self: &Arc<Self>,
+        key: &str,
+        token: Option<&str>,
+        model: Option<ModelRequest>,
+    ) -> Result<Job, Error> {
         let module = self.module(key)?;
+        if model.is_some() && module.language_model.is_none() {
+            return Err(Error::ModelNotAllowed);
+        }
         let token = match module.token_env {
             None => None,
             Some(var) => Some(match token {
@@ -786,7 +858,10 @@ impl<R: Runner> Manager<R> {
         let this = Arc::clone(self);
         let id = job.id;
         tokio::spawn(async move {
-            let failure = this.run_install(id, module, token.as_ref()).await.err();
+            let failure = this
+                .run_install(id, module, token.as_ref(), model.as_ref())
+                .await
+                .err();
             // A download stopped halfway leaves its temporary container behind.
             if failure.as_ref().is_some_and(|(step, _)| *step != "check") {
                 this.remove_helpers(module).await;
@@ -827,8 +902,8 @@ impl<R: Runner> Manager<R> {
                     return Err(StepFailure {
                         code: "ollama_outdated",
                         detail: vec![format!(
-                            "{} runs {}, which is older than Ollama 0.8.0",
-                            component.service, inspected.image
+                            "{} runs {}, which is older than Ollama {}.{}.{}",
+                            component.service, inspected.image, MIN_OLLAMA.0, MIN_OLLAMA.1, MIN_OLLAMA.2
                         )],
                     });
                 }
@@ -853,10 +928,12 @@ impl<R: Runner> Manager<R> {
         id: u64,
         module: &'static Module,
         token: Option<&Secret>,
+        model: Option<&ModelRequest>,
     ) -> Result<(), (&'static str, StepFailure)> {
         // check: Docker answers, and there is room.
         self.set_step(id, "check", StepState::Running, None);
-        let preflight = self.preflight(module.key).await.map_err(|err| {
+        let model_bytes = model.and_then(|model| model.bytes);
+        let preflight = self.preflight_for(module.key, model_bytes).await.map_err(|err| {
             (
                 "check",
                 StepFailure {
@@ -930,13 +1007,17 @@ impl<R: Runner> Manager<R> {
             module.fetch.as_ref().map(|_| Op::FetchModels { module }),
         )
         .await?;
-        let pulls: Vec<Op> = module
-            .language_model
+        let pulls: Vec<Op> = model
+            .map(ModelRequest::name)
+            .or(module.language_model)
             .map(|model| {
                 components
                     .iter()
                     .filter(|c| c.model_target.is_some())
-                    .map(|&component| Op::PullModel { component, model })
+                    .map(|&component| Op::PullModel {
+                        component,
+                        model: model.to_owned(),
+                    })
                     .collect()
             })
             .unwrap_or_default();

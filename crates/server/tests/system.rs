@@ -410,6 +410,12 @@ fn a_release_build_never_starts_an_update_signed_with_a_key_from_the_environment
     use loreforge_server::version::{RUNTIME, TARGET, VARIANT};
     use sha2::{Digest, Sha256};
 
+    // The Sourcebooks contract this build speaks; the base build doesn't check it.
+    #[cfg(feature = "rag")]
+    const SOURCEBOOKS_CONTRACT: u32 = loreforge_server::rag::CONTRACT_VERSION;
+    #[cfg(not(feature = "rag"))]
+    const SOURCEBOOKS_CONTRACT: u32 = 1;
+
     let Some(target) = TARGET else {
         return;
     };
@@ -428,7 +434,7 @@ fn a_release_build_never_starts_an_update_signed_with_a_key_from_the_environment
     let manifest = serde_json::to_vec(&serde_json::json!({
         "format": "loreforge-release", "formatVersion": 1, "product": "Loreforge",
         "version": "9.9.9", "tag": "v9.9.9", "publishedAt": 1, "notes": "",
-        "runtime": RUNTIME, "requiresLauncher": 1, "sourcebooksContract": 1,
+        "runtime": RUNTIME, "requiresLauncher": 1, "sourcebooksContract": SOURCEBOOKS_CONTRACT,
         "imageRequired": { "base": null, "rag": null },
         "assets": [{
             "target": target, "variant": VARIANT, "file": "loreforge.gz", "size": 1,

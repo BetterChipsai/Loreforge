@@ -859,20 +859,22 @@ def test_a_question_back_is_clarify_and_a_refusal_stays_not_found(make_con):
 
 
 def test_api_chat_dispatches_rolls_and_keeps_the_session(library, tmp_path):
-    from tests._api import SID, api_config, con_app, serve
+    from tests._api import LLM, SID, api_config, con_app, serve
 
     lib = library
     app = con_app(api_config(tmp_path), lib.con)
     with serve(app) as client:
         out = client.post("/api/chat", json={"session_id": SID,
-                                             "message": "roll on the desert weather table"})
+                                             "message": "roll on the desert weather table",
+                                             "llm": LLM})
         out = out.json()
         assert out["mode"] == "roll" and out["outcome"] == "hit" and out["value_source"] == "rng"
         assert out["table"]["id"] == lib.desert.id
         assert out["rows"][0]["text"].startswith("Weather ")
         assert out["source"] == {"entity_id": lib.desert.id, "page": 12}
         again = client.post("/api/chat", json={"session_id": SID,
-                                               "message": "I rolled a 3 on it"}).json()
+                                               "message": "I rolled a 3 on it",
+                                               "llm": LLM}).json()
         assert again["outcome"] == "hit" and again["rows"][0]["text"] == "Weather 3."
         with app.state.rag.sessions.turn(SID) as session:
             assert session.last_rolled_id == lib.desert.id

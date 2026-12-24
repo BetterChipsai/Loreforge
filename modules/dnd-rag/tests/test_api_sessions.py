@@ -8,7 +8,7 @@ import pytest
 
 from src.api.sessions import MAX_SESSIONS, SESSION_ID, TTL_S, SessionBusy, SessionStore
 from src.index import db
-from tests._api import SID, api_config, con_app, serve
+from tests._api import LLM, SID, api_config, con_app, serve
 
 
 class Clock:
@@ -117,16 +117,30 @@ def app_client(tmp_path):
     {"session_id": SID, "message": ""}, {"session_id": SID, "message": "   \n "},
     {"session_id": SID, "message": "x" * 2001}, {"session_id": SID},
     {"session_id": 1234567890123, "message": "roll it"},
+    # The model (ADR-161): always named, as an Ollama name, with a valid think.
+    {"session_id": SID, "message": "roll it", "llm": None},
+    {"session_id": SID, "message": "roll it", "llm": {"think": True}},
+    {"session_id": SID, "message": "roll it", "llm": {"model": "rm -rf /"}},
+    {"session_id": SID, "message": "roll it", "llm": {"model": "qwen4", "think": "HIGH!"}},
 ])
 def test_chat_rejects_malformed_bodies(app_client, body):
     _app, client, _clock = app_client
+    if "llm" not in body and "message" in body and body.get("session_id") == SID:
+        body = {**body, "llm": LLM}                 # each case has one fault: its own
     r = client.post("/api/chat", json=body)
     assert r.status_code == 400 and r.json()["error"] == "invalid", body
 
 
+def test_a_chat_without_a_model_is_refused(app_client):
+    _app, client, _clock = app_client
+    r = client.post("/api/chat", json={"session_id": SID, "message": "roll it"})
+    assert r.status_code == 400 and r.json() == {"error": "invalid",
+                                                 "message": "Invalid llm: field required."}
+
+
 def test_the_service_never_invents_a_session(app_client):
     app, client, _clock = app_client
-    r = client.post("/api/chat", json={"session_id": SID, "message": "roll it"})
+    r = client.post("/api/chat", json={"session_id": SID, "message": "roll it", "llm": LLM})
     assert r.status_code == 200 and r.json()["session_id"] == SID
     assert len(app.state.rag.sessions) == 1 and SID in app.state.rag.sessions
 
@@ -146,16 +160,16 @@ def test_a_second_message_while_a_turn_runs_is_busy(app_client, monkeypatch):
     monkeypatch.setattr(roll, "roll_turn", slow)
     results = {}
     t = threading.Thread(target=lambda: results.setdefault("first", client.post(
-        "/api/chat", json={"session_id": SID, "message": "roll it"})))
+        "/api/chat", json={"session_id": SID, "message": "roll it", "llm": LLM})))
     t.start()
     assert entered.wait(10)
-    r = client.post("/api/chat", json={"session_id": SID, "message": "roll it"})
+    r = client.post("/api/chat", json={"session_id": SID, "message": "roll it", "llm": LLM})
     assert r.status_code == 429 and r.json()["error"] == "busy"
     release.set()
     t.join(10)
     assert results["first"].status_code == 200
     monkeypatch.setattr(roll, "roll_turn", real)
-    assert client.post("/api/chat", json={"session_id": SID, "message": "roll it"}
+    assert client.post("/api/chat", json={"session_id": SID, "message": "roll it", "llm": LLM}
                        ).status_code == 200
 
 
@@ -172,13 +186,13 @@ def test_every_turn_runs_inside_one_llm_budget(app_client, monkeypatch):
         return real(cfg, con, session, message, rng)
 
     monkeypatch.setattr(roll, "roll_turn", spy)
-    client.post("/api/chat", json={"session_id": SID, "message": "roll it"})
+    client.post("/api/chat", json={"session_id": SID, "message": "roll it", "llm": LLM})
     assert seen and seen[0] is not None and 310 < seen[0] <= 320
 
 
 def test_delete_forgets_the_session(app_client):
     app, client, _clock = app_client
-    client.post("/api/chat", json={"session_id": SID, "message": "roll it"})
+    client.post("/api/chat", json={"session_id": SID, "message": "roll it", "llm": LLM})
     assert SID in app.state.rag.sessions
     assert client.delete(f"/api/chat/sessions/{SID}").status_code == 204
     assert SID not in app.state.rag.sessions
@@ -190,6 +204,6 @@ def test_delete_forgets_the_session(app_client):
 
 def test_sessions_expire_on_the_app_clock(app_client):
     app, client, clock = app_client
-    client.post("/api/chat", json={"session_id": SID, "message": "roll it"})
+    client.post("/api/chat", json={"session_id": SID, "message": "roll it", "llm": LLM})
     clock.now += TTL_S + 1
     assert SID not in app.state.rag.sessions

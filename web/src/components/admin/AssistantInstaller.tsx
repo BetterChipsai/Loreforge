@@ -10,35 +10,45 @@ import {
   useInstallAssistant,
   useUninstallAssistant,
 } from '@/api/assistantInstaller'
-import type { AssistantLocal } from '@/api/assistantModule'
+import type { AssistantLocal, LocalModelOption } from '@/api/assistantModule'
 import { ApiRequestError } from '@/api/client'
 import { useViewerScope } from '@/api/viewer'
 import { Alert } from '@/components/ui/alert'
 import { Button } from '@/components/ui/button'
 import { Dialog, DialogClose, DialogContent } from '@/components/ui/dialog'
 import { useBytes } from '@/lib/bytes'
-import { useInstallErrorMessage } from '@/lib/installErrors'
+import { needsUpgrade, useInstallErrorMessage } from '@/lib/installErrors'
 
 import { Failure, Progress } from './InstallProgress'
 import { ManagerUnreachable } from './ManagerUnreachable'
-
-/**
- * The one command an owner runs by hand to move an existing Sourcebooks install onto the shared model
- * server (ADR-155). It names the services and keeps `--no-deps`, so compose never recreates the
- * Sourcebooks service, whose token the module manager keeps. `xtask` checks that every copy of it
- * has both.
- */
-const UPGRADE = 'up -d --build --no-deps module-manager rag-ollama loreforge'
-const UPGRADE_COMMAND = `docker compose --profile rag ${UPGRADE}`
-const UPGRADE_COMMAND_GPU = `docker compose -f docker-compose.yml -f modules/dnd-rag/compose.gpu.yml --profile rag ${UPGRADE}`
+import { UpgradeCommand } from './UpgradeCommand'
 
 /**
  * Installing and removing the Assistant's model server with the module manager (ADR-155), inside
  * the Assistant's card. The model server is shared with Sourcebooks, so the card says who else uses
  * it and an uninstall keeps it while another module needs it. With `OLLAMA_URL` set by the host
- * there is nothing to install: the host's server is used as it is.
+ * there is nothing to install: the host's server is used as it is. Installing again over an
+ * install downloads a model that is missing (after the default model changed, ADR-159, or the DM
+ * picked another, ADR-161) and keeps everything else; once it is there, Loreforge deletes the
+ * model it replaced.
  */
-export function AssistantInstaller({ source }: { source: AssistantLocal['source'] }) {
+export function AssistantInstaller({
+  source,
+  modelMissing = false,
+  model,
+  unsaved = false,
+  remote = false,
+}: {
+  source: AssistantLocal['source']
+  /** The model server answers without the Assistant's model: installing again downloads it. */
+  modelMissing?: boolean
+  /** The picked model, from the list; `undefined` for a model the host named. */
+  model?: LocalModelOption | undefined
+  /** The DM changed the model or the server without saving: an install waits for the save. */
+  unsaved?: boolean
+  /** The Assistant uses a model server on another computer: nothing to install here. */
+  remote?: boolean
+}) {
   const { t } = useTranslation()
   const scope = useViewerScope()
   const queryClient = useQueryClient()
@@ -64,6 +74,14 @@ export function AssistantInstaller({ source }: { source: AssistantLocal['source'
 
   if (handSet) return <Alert>{t('admin.modules.assistant.installer.handSet')}</Alert>
   if (query.isPending) return null
+  // On another computer the Assistant needs nothing installed here; an install that is here
+  // already still shows, so it can be removed.
+  if (
+    remote &&
+    (query.error || !installer?.reachable || (installer.state ?? 'notInstalled') === 'notInstalled')
+  ) {
+    return null
+  }
 
   if (query.error || !installer || !installer.reachable) {
     const unreachable = !query.error || (query.error instanceof ApiRequestError && query.error.status === 503)
@@ -88,10 +106,8 @@ export function AssistantInstaller({ source }: { source: AssistantLocal['source'
   const others = (ollama?.usedBy ?? []).map((key) =>
     key === 'sourcebooks' ? t('admin.modules.assistant.installer.sourcebooks') : key,
   )
-  const needsUpgrade =
-    (ollama?.present && (ollama.outdated || !ollama.onGateway)) ||
-    job?.error?.code === 'ollamaOutdated' ||
-    job?.error?.code === 'ollamaNetwork'
+  const upgrade =
+    (ollama?.present && (ollama.outdated || !ollama.onGateway)) || needsUpgrade(job?.error?.code)
   return (
     <div className="flex flex-col gap-3">
       <p className="text-sm">
@@ -106,19 +122,22 @@ export function AssistantInstaller({ source }: { source: AssistantLocal['source'
       {ollama?.present && !ollama.gpu && state !== 'notInstalled' ? (
         <Alert tone="warning">{t('admin.modules.assistant.installer.gpuMissing')}</Alert>
       ) : null}
-      {needsUpgrade ? <UpgradeCommand /> : null}
+      {upgrade ? <UpgradeCommand /> : null}
       {working && job ? <Progress job={job} texts={progress} /> : null}
       {!working && job?.state === 'failed' ? <Failure job={job} texts={failure} /> : null}
       {install.error && !installing ? <Alert tone="error">{toMessage(install.error)}</Alert> : null}
+      {!working && unsaved ? (
+        <p className="text-sm text-muted">{t('admin.modules.assistant.installer.saveFirst')}</p>
+      ) : null}
       {!working ? (
         <div className="flex flex-wrap gap-2">
-          {state === 'notInstalled' ? (
-            <Button variant="primary" onClick={() => setInstalling(true)}>
+          {state === 'notInstalled' && !remote ? (
+            <Button variant="primary" onClick={() => setInstalling(true)} disabled={unsaved}>
               {t('admin.modules.assistant.installer.install')}
             </Button>
           ) : null}
-          {state === 'failed' ? (
-            <Button onClick={() => install.mutate()} disabled={install.isPending}>
+          {!remote && (state === 'failed' || (state === 'installed' && modelMissing)) ? (
+            <Button onClick={() => install.mutate()} disabled={install.isPending || unsaved}>
               {t('admin.modules.install.installAgain')}
             </Button>
           ) : null}
@@ -136,9 +155,12 @@ export function AssistantInstaller({ source }: { source: AssistantLocal['source'
       >
         <DialogContent
           title={t('admin.modules.assistant.installer.check.title')}
-          description={t('admin.modules.assistant.installer.check.intro')}
+          description={t('admin.modules.assistant.installer.check.intro', {
+            model: model?.name ?? t('admin.modules.assistant.installer.check.hostModel'),
+          })}
         >
           <InstallCheck
+            model={model}
             onConfirm={() => install.mutate(undefined, { onSuccess: () => setInstalling(false) })}
             pending={install.isPending}
             error={install.error ? toMessage(install.error) : undefined}
@@ -170,31 +192,14 @@ export function AssistantInstaller({ source }: { source: AssistantLocal['source'
   )
 }
 
-/** The one command the host runs once, when the model server is too old or off the Assistant's network. */
-function UpgradeCommand() {
-  const { t } = useTranslation()
-  return (
-    <Alert tone="warning">
-      <div className="flex min-w-0 flex-col gap-2">
-        <p>{t('admin.modules.install.outdated.body')}</p>
-        <code className="block max-w-full rounded-sm bg-bg px-2 py-1 text-sm break-all">
-          {UPGRADE_COMMAND}
-        </code>
-        <p>{t('admin.modules.install.outdated.gpu')}</p>
-        <code className="block max-w-full rounded-sm bg-bg px-2 py-1 text-sm break-all">
-          {UPGRADE_COMMAND_GPU}
-        </code>
-      </div>
-    </Alert>
-  )
-}
-
 /** The pre-check before an install: space, GPU and what is there already. */
 function InstallCheck({
+  model,
   onConfirm,
   pending,
   error,
 }: {
+  model: LocalModelOption | undefined
   onConfirm: () => void
   pending: boolean
   error: string | undefined
@@ -227,13 +232,29 @@ function InstallCheck({
                   free: bytes(data.freeBytes),
                 })}
           </li>
+          {model ? (
+            <li>
+              {t('admin.modules.assistant.installer.check.model', {
+                name: model.name,
+                download: bytes(model.downloadBytes),
+                memory: bytes(model.memoryBytes),
+              })}
+            </li>
+          ) : null}
           <li>{data.gpu ? t('admin.modules.install.check.gpu') : t('admin.modules.install.check.noGpu')}</li>
           {ollama?.present ? <li>{t('admin.modules.assistant.installer.adopted')}</li> : null}
           {data.existing.models ? <li>{t('admin.modules.install.check.existingModels')}</li> : null}
         </ul>
       ) : null}
       {data && !data.gpu ? (
-        <Alert tone="warning">{t('admin.modules.assistant.installer.cpuWarning')}</Alert>
+        <Alert tone="warning">
+          {model
+            ? t('admin.modules.assistant.installer.cpuWarning', {
+                model: model.name,
+                memory: bytes(model.memoryBytes),
+              })
+            : t('admin.modules.assistant.installer.cpuWarningHostModel')}
+        </Alert>
       ) : null}
       {data && data.gpu && ollama?.present && !ollama.gpu ? (
         <Alert tone="warning">{t('admin.modules.assistant.installer.gpuMissing')}</Alert>

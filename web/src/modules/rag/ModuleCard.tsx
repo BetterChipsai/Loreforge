@@ -6,7 +6,7 @@ import { useViewerScope } from '@/api/viewer'
 import { ModuleCard, ModuleSwitch } from '@/components/admin/ModuleCard'
 import { Alert } from '@/components/ui/alert'
 
-import { ragModuleQuery, setRagModule } from './api/client'
+import { ragModuleQuery, ragStatusQuery, setRagModule } from './api/client'
 import { useRagErrorMessage } from './errors'
 import { RagInstallerPanel } from './Installer'
 import { useApplyModule } from './useApplyModule'
@@ -38,6 +38,11 @@ export default function RagModuleCard() {
   const canSwitchOn = (data?.configured ?? false) || runs
   // With the manager and nothing installed, Install comes first; on, it can always be switched off.
   const showSwitch = !installer || canSwitchOn || enabled
+  // Sourcebooks asks for the Assistant's model (ADR-161): whether its model server has it. Its
+  // routes answer only while it is on.
+  const status = useQuery({ ...ragStatusQuery(scope), enabled: scope.isDm && enabled && runs })
+  const llm = status.data?.reachable ? status.data.llm : undefined
+  const missingModel = llm?.modelReady === false ? (llm.model ?? undefined) : undefined
   return (
     <ModuleCard title={t('name')}>
       {module.error ? (
@@ -57,7 +62,7 @@ export default function RagModuleCard() {
         />
       ) : null}
       {data && !data.configured && !installer ? <Alert>{t('module.notConfigured')}</Alert> : null}
-      {installer ? <RagInstallerPanel installer={installer} /> : null}
+      {installer ? <RagInstallerPanel installer={installer} missingModel={missingModel} /> : null}
     </ModuleCard>
   )
 }

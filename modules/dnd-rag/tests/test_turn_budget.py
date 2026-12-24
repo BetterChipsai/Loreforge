@@ -16,7 +16,7 @@ class Clock:
 
 
 class FakeOllama:
-    """httpx stand-in: /api/tags answers 200; each generate call takes `durations[i]` seconds
+    """httpx stand-in: /api/tags answers 200; each chat call takes `durations[i]` seconds
     of the fake clock and records the timeout it was given."""
 
     def __init__(self, clock: Clock, durations: list[float]):
@@ -26,7 +26,7 @@ class FakeOllama:
 
     def get(self, url, timeout=None):
         self.gets.append(timeout)
-        return type("R", (), {"status_code": 200})()
+        return type("R", (), {"status_code": 200, "json": lambda self: {"models": []}})()
 
     def post(self, url, json=None, timeout=None):
         self.posts.append(timeout)
@@ -41,7 +41,7 @@ class FakeOllama:
                 pass
 
             def json(self):
-                return {"response": '{"picks": []}'}
+                return {"message": {"role": "assistant", "content": '{"picks": []}'}}
 
         return _Resp()
 
@@ -57,7 +57,8 @@ def ollama(monkeypatch):
         monkeypatch.setattr(llm.httpx, "post", fake.post)
         return fake
 
-    return clock, make
+    with llm.use_model("inkling-2-mini:26b-a5b", True):    # as an API chat turn names it
+        yield clock, make
 
 
 def _cfg() -> Config:

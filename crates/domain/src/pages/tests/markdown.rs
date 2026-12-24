@@ -3,6 +3,7 @@
 use super::*;
 use crate::kinds::Sheet;
 use crate::relations::RelationCandidate;
+use crate::visibility::Projected;
 
 const HIDDEN_PAGE: u128 = 0x300;
 const OPEN_PAGE: u128 = 0x301;
@@ -86,6 +87,15 @@ fn markdown_of(
     relations: &[RelationCandidate],
     sections: Option<&[String]>,
 ) -> String {
+    page_markdown(&view_of(fixture, viewer, page, relations), &|_| None, sections)
+}
+
+fn view_of(
+    fixture: &Fixture,
+    viewer: &Viewer,
+    page: &PageRecord,
+    relations: &[RelationCandidate],
+) -> Projected<PageView> {
     let tree = PageTree::new(
         viewer,
         UNIVERSE,
@@ -107,8 +117,7 @@ fn markdown_of(
         map_refs: &fixture.map_refs,
         changed_at: None,
     };
-    let view = project_page(viewer, page, &ctx).unwrap();
-    page_markdown(&view, &|_| None, sections)
+    project_page(viewer, page, &ctx).unwrap()
 }
 
 #[test]
@@ -201,6 +210,31 @@ fn the_sections_filter_matches_headings_and_keys_and_ignores_unknown_names() {
     }
     let none = markdown_of(&fixture, &player(A), &page, &relations, Some(&[]));
     assert!(none.starts_with("# Page 1") && !none.contains("## "), "{none}");
+}
+
+#[test]
+fn sections_in_order_come_in_the_order_asked_and_only_once() {
+    let (fixture, page, relations) = world();
+    let view = view_of(&fixture, &player(A), &page, &relations);
+    let text = page_markdown_in_order(
+        &view,
+        &|_| None,
+        &["tags", "Appearance", "appearance", "quickFacts", "nonsense", "dm"],
+    );
+    assert!(text.starts_with("# Page 1"), "{text}");
+    assert!(text.contains("A summary"), "the head is always there: {text}");
+    let at = |heading: &str| {
+        text.find(heading)
+            .unwrap_or_else(|| panic!("{heading} in {text}"))
+    };
+    assert!(
+        at("## Tags") < at("## Appearance") && at("## Appearance") < at("## Quick"),
+        "{text}"
+    );
+    assert_eq!(text.matches("## Appearance").count(), 1, "{text}");
+    for skipped in ["## Overview", "## Relations", "## DM", "zqdmgroupzq"] {
+        assert!(!text.contains(skipped), "{skipped} in {text}");
+    }
 }
 
 #[test]

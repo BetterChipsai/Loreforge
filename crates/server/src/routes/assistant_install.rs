@@ -25,7 +25,8 @@ use crate::http::csrf::SameOriginFetch;
 use crate::http::view_as::CurrentViewer;
 use crate::http::{ApiError, ApiJson, Reply};
 use crate::module_manager::{
-    self, Failure, INSTALLING, Managed, UNINSTALLING, any_waiting, installer, observe, started,
+    self, Failure, INSTALLING, Managed, ModelDownload, UNINSTALLING, any_waiting, installer, model_download,
+    observe, started,
 };
 use crate::repo::modules;
 use crate::services::accounts::begin_dm_write;
@@ -99,15 +100,18 @@ pub async fn get_assistant_install_check(
     current: CurrentViewer,
 ) -> Result<Reply<ModulePreflightView>, ApiError> {
     let grant = grant(&current)?;
-    let preflight = installer(&state)?
-        .preflight(Managed::Assistant)
+    let installer = installer(&state)?;
+    let (_, bytes) = model_download(&state).await?;
+    let preflight = installer
+        .preflight_for(Managed::Assistant, bytes)
         .await
         .map_err(Failure::into_api)?;
     Ok(Reply::ok(project_module_install(&grant, preflight.into_view())))
 }
 
 /// Installs the Assistant's model server with the module manager (DM only): starts the shared
-/// model server if it isn't running, and downloads the language model unless it is there. An
+/// model server if it isn't running, and downloads the language model the DM picked (or the host
+/// named) unless it is there. Once it is, the models it replaced are deleted (ADR-161). An
 /// Assistant that is off stays off during the job, and is on once the install has succeeded (a
 /// failed install leaves it off). One that is on, powered by the cloud model, stays on during the
 /// job and after it, whatever the result; one that is on without the cloud model is off during the
@@ -131,6 +135,8 @@ pub async fn install_assistant(
 ) -> Result<Reply<ModuleInstallerView>, ApiError> {
     let grant = grant(&current)?;
     let installer = installer(&state)?;
+    // Asked before the write lock: the model server may take two seconds to answer.
+    let (model, bytes) = model_download(&state).await?;
     // The row and the job start together: under the write lock, and only once the manager has
     // accepted the job (it answers at once).
     let mut tx = begin_dm_write(&state, &auth).await?;
@@ -144,7 +150,11 @@ pub async fn install_assistant(
         state.config.assistant.is_some(),
     );
     let job = installer
-        .install(Managed::Assistant, None)
+        .install_with(
+            Managed::Assistant,
+            None,
+            Some(ModelDownload { name: &model, bytes }),
+        )
         .await
         .map_err(Failure::into_api)?;
     modules::set_state(
@@ -158,7 +168,7 @@ pub async fn install_assistant(
     tx.commit().await?;
     module_manager::follow(&state);
     crate::chat::module::refresh(&state).await;
-    tracing::info!(user = %auth.user_id, "the Assistant: install started");
+    tracing::info!(user = %auth.user_id, %model, "the Assistant: install started");
     Ok(Reply::ok(project_module_install(
         &grant,
         started(job, ModuleInstallState::Installing),

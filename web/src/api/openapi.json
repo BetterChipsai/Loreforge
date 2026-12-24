@@ -1604,7 +1604,7 @@
         "tags": [
           "assistant"
         ],
-        "summary": "Installs the Assistant's model server with the module manager (DM only): starts the shared\nmodel server if it isn't running, and downloads the language model unless it is there. An\nAssistant that is off stays off during the job, and is on once the install has succeeded (a\nfailed install leaves it off). One that is on, powered by the cloud model, stays on during the\njob and after it, whatever the result; one that is on without the cloud model is off during the\njob and after a failed one. The answer comes at once; the progress is in `job`.",
+        "summary": "Installs the Assistant's model server with the module manager (DM only): starts the shared\nmodel server if it isn't running, and downloads the language model the DM picked (or the host\nnamed) unless it is there. Once it is, the models it replaced are deleted (ADR-161). An\nAssistant that is off stays off during the job, and is on once the install has succeeded (a\nfailed install leaves it off). One that is on, powered by the cloud model, stays on during the\njob and after it, whatever the result; one that is on without the cloud model is off during the\njob and after a failed one. The answer comes at once; the progress is in `job`.",
         "operationId": "installAssistant",
         "parameters": [
           {
@@ -1827,6 +1827,124 @@
           },
           "503": {
             "description": "This server has no module manager.",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorEnvelope"
+                }
+              }
+            }
+          }
+        },
+        "security": [
+          {
+            "session": []
+          }
+        ]
+      }
+    },
+    "/api/v1/admin/modules/assistant/local": {
+      "put": {
+        "tags": [
+          "assistant"
+        ],
+        "summary": "Picks the model the Assistant and DM suggestions ask a model server of your own for, and where\nthat server runs: this server's own (`remoteUrl` null) or another computer, by its address\n(DM only, ADR-161). Neither switches the Assistant on or off. A model that isn't downloaded yet\nshows as such on the card: the module manager downloads it with **Install again**, and on\nanother computer the DM runs `ollama pull`. Once the module manager has downloaded the new\nmodel, Loreforge deletes the one it replaced from its own model server.",
+        "operationId": "setAssistantLocal",
+        "parameters": [
+          {
+            "name": "X-View-As",
+            "in": "header",
+            "description": "DMs only: the id of an active player to view the wiki as. Requests become read-only, except for the DM's own assistant chat (conversations, messages, stop and delete).",
+            "required": false,
+            "schema": {
+              "type": "string",
+              "format": "uuid"
+            }
+          }
+        ],
+        "requestBody": {
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/SetAssistantLocalRequest"
+              }
+            }
+          },
+          "required": true
+        },
+        "responses": {
+          "200": {
+            "description": "The module as it is now.",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/AssistantModuleView"
+                }
+              }
+            }
+          },
+          "400": {
+            "description": "The request body is not valid JSON. Also: `X-View-As` was sent by someone who isn't a DM, or doesn't name an active player.",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorEnvelope"
+                }
+              }
+            }
+          },
+          "401": {
+            "description": "Not signed in.",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorEnvelope"
+                }
+              }
+            }
+          },
+          "403": {
+            "description": "Only DMs set up the Assistant. Also: The request did not come from this site (its Origin doesn't match PUBLIC_URL), or a DM viewing as a player tried to change something (view-as is read-only).",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorEnvelope"
+                }
+              }
+            }
+          },
+          "409": {
+            "description": "The module manager is installing or removing a module (`busy`).",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorEnvelope"
+                }
+              }
+            }
+          },
+          "413": {
+            "description": "The request body is too large.",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorEnvelope"
+                }
+              }
+            }
+          },
+          "415": {
+            "description": "The request body is not JSON.",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorEnvelope"
+                }
+              }
+            }
+          },
+          "422": {
+            "description": "The model isn't in the list or is retired (`assistant_local_model_invalid`), or the address isn't one (`assistant_server_invalid`).",
             "content": {
               "application/json": {
                 "schema": {
@@ -12166,7 +12284,10 @@
         "required": [
           "source",
           "model",
-          "numCtx"
+          "numCtx",
+          "modelSetByHost",
+          "choiceRemoved",
+          "models"
         ],
         "properties": {
           "source": {
@@ -12215,6 +12336,35 @@
               "null"
             ],
             "description": "Whether the model is downloaded on the server."
+          },
+          "modelId": {
+            "type": [
+              "string",
+              "null"
+            ],
+            "description": "The id of the model in use from [`crate::local_models`]; `None` when the host set\n`ASSISTANT_MODEL` to a model that isn't in the list."
+          },
+          "modelSetByHost": {
+            "type": "boolean",
+            "description": "The host set `ASSISTANT_MODEL`, which wins over the DM's pick."
+          },
+          "choiceRemoved": {
+            "type": "boolean",
+            "description": "The model the DM picked is no longer in this version's list: the default answers."
+          },
+          "models": {
+            "type": "array",
+            "items": {
+              "$ref": "#/components/schemas/LocalModelOptionView"
+            },
+            "description": "The models a DM can pick from (ADR-161)."
+          },
+          "remoteUrl": {
+            "type": [
+              "string",
+              "null"
+            ],
+            "description": "The address a DM saved for a model server on another computer, such as\n`http://192.168.1.50:11434/`; `None` for this server's own."
           }
         }
       },
@@ -13834,6 +13984,25 @@
         },
         "additionalProperties": false
       },
+      "DcStepRequest": {
+        "type": "object",
+        "description": "One DC step as the checks suggestion gave it.",
+        "required": [
+          "dc",
+          "learns"
+        ],
+        "properties": {
+          "dc": {
+            "type": "integer",
+            "format": "int64"
+          },
+          "learns": {
+            "type": "string",
+            "description": "What the player learns on reaching this DC."
+          }
+        },
+        "additionalProperties": false
+      },
       "DcStepView": {
         "type": "object",
         "required": [
@@ -14057,6 +14226,8 @@
               "assistant_key_invalid",
               "assistant_model_invalid",
               "assistant_insecure_transport",
+              "assistant_local_model_invalid",
+              "assistant_server_invalid",
               "chat_cloud_daily_limit",
               "suggestions_unavailable",
               "suggestion_timeout",
@@ -14832,11 +15003,74 @@
           }
         }
       },
+      "LocalModelOptionView": {
+        "type": "object",
+        "description": "One entry of the model list, as a DM's card shows it.",
+        "required": [
+          "id",
+          "name",
+          "tag",
+          "downloadBytes",
+          "memoryBytes",
+          "recommended",
+          "retired",
+          "minOllama"
+        ],
+        "properties": {
+          "id": {
+            "type": "string",
+            "description": "The model's key in the list (`id`, so no answer carries a field named `key`: ADR-155's\ncheck for a leaked API key looks for one)."
+          },
+          "name": {
+            "type": "string"
+          },
+          "tag": {
+            "type": "string",
+            "description": "The Ollama library name: what `ollama pull` takes."
+          },
+          "downloadBytes": {
+            "type": "integer",
+            "format": "int64",
+            "minimum": 0
+          },
+          "memoryBytes": {
+            "type": "integer",
+            "format": "int64",
+            "minimum": 0
+          },
+          "recommended": {
+            "type": "boolean"
+          },
+          "retired": {
+            "type": "boolean",
+            "description": "No longer offered; the list carries it only while it is the one in use."
+          },
+          "useInstead": {
+            "type": [
+              "string",
+              "null"
+            ],
+            "description": "For a retired model, the id of the one to pick instead."
+          },
+          "minOllama": {
+            "type": "string",
+            "description": "The oldest Ollama it runs on."
+          },
+          "needsNewerOllama": {
+            "type": [
+              "boolean",
+              "null"
+            ],
+            "description": "Whether the model server is too old for it; `None` while its version is unknown."
+          }
+        }
+      },
       "LocalSource": {
         "type": "string",
         "description": "Where the local model's address comes from.",
         "enum": [
           "env",
+          "remote",
           "manager",
           "none"
         ]
@@ -15503,7 +15737,7 @@
           },
           "outdated": {
             "type": "boolean",
-            "description": "Its image is older than the Assistant accepts (0.8.0)."
+            "description": "Its image is older than the default language model needs (Ollama 0.40.18, ADR-159)."
           },
           "gpu": {
             "type": "boolean",
@@ -17821,6 +18055,27 @@
         },
         "additionalProperties": false
       },
+      "SetAssistantLocalRequest": {
+        "type": "object",
+        "description": "Which model the Assistant asks for, and where (ADR-161). Both fields are set each time.",
+        "required": [
+          "model"
+        ],
+        "properties": {
+          "model": {
+            "type": "string",
+            "description": "An id from the model list."
+          },
+          "remoteUrl": {
+            "type": [
+              "string",
+              "null"
+            ],
+            "description": "A model server on another computer: an IP address or host name, with a port when it isn't\nOllama's 11434, such as `192.168.1.50` or `http://gpu-box.lan:11434`. `null` for this\nserver's own."
+          }
+        },
+        "additionalProperties": false
+      },
       "SetAssistantModuleRequest": {
         "type": "object",
         "required": [
@@ -18506,6 +18761,16 @@
             "type": "integer",
             "format": "int64",
             "description": "The roll's total, -10 to 60."
+          },
+          "steps": {
+            "type": [
+              "array",
+              "null"
+            ],
+            "items": {
+              "$ref": "#/components/schemas/DcStepRequest"
+            },
+            "description": "The DC steps the DM was shown for this skill, when the roll follows suggested checks for the\nsame passage, player and approach: they decide what the total earns. At most 4, each a DC\nfrom 1 to 40 with 1 to 1200 characters of text."
           }
         },
         "additionalProperties": false

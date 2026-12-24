@@ -58,6 +58,14 @@ Every hideable field needs a sentinel in the leak-canary fixtures (`crates/serve
 - Commits follow [Conventional Commits](https://www.conventionalcommits.org/): `feat(web): …`, `fix(server): …`, `test: …`, `docs: …`.
 - [CLAUDE.md](CLAUDE.md) has the remaining conventions: storage, transactions, library versions, and how to add a page kind step by step.
 
+## Adding or retiring a local model
+
+The models a DM can pick for the Assistant are a list in `crates/domain/src/local_models.rs` (ADR-161). The in-app update brings the list along, and the module manager downloads whichever model Loreforge names, so a model change needs no new image.
+
+- **Add one:** append an entry with a new key, a pinned tag (never `latest`), the download size and memory as Ollama's library page and a test run show them, whether it thinks, and the oldest Ollama that runs it. Try it first: it must call tools.
+- **Retire one:** set its status to `Retired` with the key of the model to use instead. Remove the entry a release or more later, and put its tag in `FORMER_TAGS`, so Loreforge may still delete it from DMs' model servers.
+- Add a changelog line, and run `cargo test -p loreforge-domain local_models`.
+
 ## Making a release
 
 Releases are what installs update to (README, "Upgrades"). Anyone can prepare one in a pull request, but only the owner can publish it: the release key and the GitHub environment that signs with it are theirs (ADR-140, ADR-142). The images on GHCR are the exception: anyone with write access can push them (step 8 of the one-time setup), so the signed manifest names each one by its digest (ADR-143). Versions are SemVer `x.y.z`, tagged `vx.y.z`, and only go up.

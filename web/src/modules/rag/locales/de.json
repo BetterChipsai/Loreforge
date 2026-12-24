@@ -11,6 +11,7 @@
     "unreachable": "Der Quellenbücher-Dienst ist nicht erreichbar. Prüfe, ob er läuft und ob beide Seiten dasselbe RAG_TOKEN verwenden.",
     "indexLoading": "Die Bibliothek wird noch geladen. Nachschlagen und Antworten funktionieren, sobald sie bereit ist.",
     "llmUnavailable": "Das Sprachmodell antwortet gerade nicht. Antworten kommen direkt aus den Büchern, ohne das Modell.",
+    "modelMissing": "Der Modellserver der Quellenbücher hat {{model}}, das Modell des Assistenten, noch nicht. Antworten kommen direkt aus den Büchern, bis die SL die Quellenbücher unter Spielleitung → Module erneut installiert.",
     "llmOff": "Es ist kein Sprachmodell eingerichtet. Antworten kommen direkt aus den Büchern.",
     "ready": "Die Bibliothek ist bereit.",
     "entities_one": "{{count}} Eintrag",
@@ -36,6 +37,7 @@
   "install": {
     "unreachable": "Loreforge erreicht den Modulmanager auf diesem Server nicht, daher lassen sich Quellenbücher hier nicht installieren oder entfernen. Starte ihn auf dem Server mit:",
     "install": "Quellenbücher installieren",
+    "modelMissing": "Der Modellserver der Quellenbücher hat {{model}}, das Modell des Assistenten, noch nicht. Wähle „Noch einmal installieren“, um es herunterzuladen.",
     "intro": "Das baut den Quellenbücher-Dienst auf diesem Server, lädt seine Suchmodelle und ein Sprachmodell herunter und startet ihn. Die erste Installation dauert eine Weile. Danach sind Quellenbücher eingeschaltet.",
     "check": {
       "title": "Quellenbücher installieren?",

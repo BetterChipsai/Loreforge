@@ -21,6 +21,46 @@ line, which the Updates page wraps to its width.
 
 ## [Unreleased]
 
+### Added
+- DMs pick the Assistant's local model on its card under Admin → Modules: Inkling 2 Mini (the
+  recommended one, about 19 GB), Gemma 4 12B (about 8 GB, the smallest and fastest) or Qwen 4
+  35B-A3B (about 37 GB, needs about 40 GB of memory). **Install again** downloads the new one.
+  DM suggestions use the same model. The list comes with Loreforge, so later updates can add
+  models and retire old ones.
+- The model server can run on another computer in your network: enter its IP address or host
+  name on the Assistant card. Ollama must run there and accept connections from the network
+  (`OLLAMA_HOST=0.0.0.0`), and you download the model there yourself.
+- Sourcebooks always uses the Assistant's model, so the model server holds one model. Its service
+  no longer names a model of its own: Loreforge sends it with every question. When its model
+  server doesn't have that model yet, the Sourcebooks page says so and its card offers **Install
+  again**. This changes the service's contract with Loreforge (v2), so Sourcebooks has to be
+  installed again after this update (Uninstall with both boxes unticked, then Install), and the
+  image with Sourcebooks can't be installed from the app.
+- When you change the model, Loreforge deletes the one it replaced from the model server it
+  installed, once the new one is downloaded, so old models don't fill the disk. It keeps anything
+  you pulled by hand, and never deletes on another computer. The module manager needs one rebuild
+  for this (`docker compose up -d --build`, which this release asks for anyway).
+
+### Changed
+- DM suggestions read more of the player's character: its quick facts (languages, species,
+  occupation, level), personality and appearance, besides its story, history, social ties and
+  possessions. A long character sheet loses its least telling parts first.
+- After **Enter the roll** on a suggested check, the drafted knowledge follows that check's DCs:
+  the player gets what the highest DC they reached promises, and nothing from a higher one.
+- Sourcebooks, the Assistant and DM suggestions now use Inkling 2 Mini
+  (`inkling-2-mini:26b-a5b`, about 19 GB) instead of Qwen 2.5 14B. It needs Ollama 0.40.18 or
+  later and about 20 GB of memory (GPU memory, or RAM for what doesn't fit), so Sourcebooks now
+  asks for 50 GB of free disk and 32 GB of RAM. The model thinks before it answers, which makes
+  answers better but slower (much slower on a processor); `ASSISTANT_THINK=low` or `false` makes
+  it think less, and DM suggestions may now take up to five minutes. Sourcebooks asks for the same context size as the Assistant (16384), so the
+  shared model stays loaded. An existing install moves once by hand: see "Moving to Inkling 2
+  Mini" in the README. To keep Qwen for the Assistant, set
+  `ASSISTANT_MODEL=qwen2.5:14b-instruct-q4_K_M`.
+- The model server moves to Ollama 0.40.22. Installing Sourcebooks over an older model server
+  now stops at the check and shows the command that updates it, as the Assistant's card does.
+- When the Assistant's model isn't downloaded on a model server the app installed, its card
+  says so and offers **Install again**, which downloads it and keeps everything else.
+
 ### Fixed
 - The Assistant no longer shows the words its model writes before it looks something up. A local
   model sometimes wrote that line in another language, such as Thai above an English answer. Only

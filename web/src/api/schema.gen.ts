@@ -284,7 +284,8 @@ export interface paths {
         put?: never;
         /**
          * Installs the Assistant's model server with the module manager (DM only): starts the shared
-         *     model server if it isn't running, and downloads the language model unless it is there. An
+         *     model server if it isn't running, and downloads the language model the DM picked (or the host
+         *     named) unless it is there. Once it is, the models it replaced are deleted (ADR-161). An
          *     Assistant that is off stays off during the job, and is on once the install has succeeded (a
          *     failed install leaves it off). One that is on, powered by the cloud model, stays on during the
          *     job and after it, whatever the result; one that is on without the cloud model is off during the
@@ -330,6 +331,30 @@ export interface paths {
          */
         get: operations["getAssistantInstaller"];
         put?: never;
+        post?: never;
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/api/v1/admin/modules/assistant/local": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get?: never;
+        /**
+         * Picks the model the Assistant and DM suggestions ask a model server of your own for, and where
+         *     that server runs: this server's own (`remoteUrl` null) or another computer, by its address
+         *     (DM only, ADR-161). Neither switches the Assistant on or off. A model that isn't downloaded yet
+         *     shows as such on the card: the module manager downloads it with **Install again**, and on
+         *     another computer the DM runs `ollama pull`. Once the module manager has downloaded the new
+         *     model, Loreforge deletes the one it replaced from its own model server.
+         */
+        put: operations["setAssistantLocal"];
         post?: never;
         delete?: never;
         options?: never;
@@ -1994,6 +2019,22 @@ export interface components {
             toolsSupported?: boolean | null;
             /** @description Whether the model is downloaded on the server. */
             modelReady?: boolean | null;
+            /**
+             * @description The id of the model in use from [`crate::local_models`]; `None` when the host set
+             *     `ASSISTANT_MODEL` to a model that isn't in the list.
+             */
+            modelId?: string | null;
+            /** @description The host set `ASSISTANT_MODEL`, which wins over the DM's pick. */
+            modelSetByHost: boolean;
+            /** @description The model the DM picked is no longer in this version's list: the default answers. */
+            choiceRemoved: boolean;
+            /** @description The models a DM can pick from (ADR-161). */
+            models: components["schemas"]["LocalModelOptionView"][];
+            /**
+             * @description The address a DM saved for a model server on another computer, such as
+             *     `http://192.168.1.50:11434/`; `None` for this server's own.
+             */
+            remoteUrl?: string | null;
         };
         /** @description The Assistant module as a DM sees it. */
         AssistantModuleView: {
@@ -2498,6 +2539,13 @@ export interface components {
             /** Format: int64 */
             day?: number | null;
         };
+        /** @description One DC step as the checks suggestion gave it. */
+        DcStepRequest: {
+            /** Format: int64 */
+            dc: number;
+            /** @description What the player learns on reaching this DC. */
+            learns: string;
+        };
         DcStepView: {
             /** Format: int32 */
             dc: number;
@@ -2536,7 +2584,7 @@ export interface components {
              * @description Stable machine-readable code, e.g. `not_found`. Clients localize by code.
              * @enum {string}
              */
-            code: "not_found" | "method_not_allowed" | "unauthenticated" | "forbidden" | "csrf_rejected" | "invalid_credentials" | "rate_limited" | "busy" | "internal" | "unavailable" | "unsupported_media_type" | "invalid_json" | "invalid_body" | "payload_too_large" | "invalid_username" | "invalid_display_name" | "invalid_password" | "invalid_setup_token" | "already_set_up" | "username_taken" | "wrong_password" | "last_dm" | "user_inactive" | "reset_invalid" | "recovery_invalid" | "invite_invalid" | "invalid_token_name" | "invalid_token_expiry" | "invalid_token_scope" | "needs_publish_scope" | "unknown_audience_name" | "ambiguous_audience_name" | "agent_access_disabled" | "agent_token_limit" | "oauth_request_invalid" | "oauth_unavailable" | "oauth_grant_limit" | "invalid_title" | "invalid_summary" | "invalid_tag" | "invalid_universe_name" | "rich_text_invalid" | "rich_text_unsafe_link" | "rich_text_too_large" | "version_conflict" | "invalid_parent" | "invalid_universe" | "invalid_home_page" | "unknown_player" | "universe_not_empty" | "restore_widens" | "tag_exists" | "invalid_query" | "invalid_sheet" | "invalid_text" | "invalid_number" | "unknown_option" | "invalid_list" | "invalid_date" | "invalid_relation_page" | "relation_to_self" | "relation_source_kind" | "relation_target_kind" | "relation_target_rule" | "relation_cardinality" | "relation_exists" | "invalid_relation_label" | "invalid_descriptor" | "invalid_attitude" | "invalid_note" | "invalid_image" | "unknown_asset" | "invalid_upload" | "upload_too_large" | "unsupported_image" | "image_too_large" | "image_needs_too_much_memory" | "invalid_map_name" | "invalid_pin_label" | "invalid_base_label" | "invalid_position" | "invalid_opacity" | "invalid_scale" | "invalid_view" | "invalid_shape" | "invalid_depicts" | "invalid_floor" | "invalid_group" | "invalid_link" | "invalid_order" | "invalid_pin_selection" | "invalid_area_selection" | "map_has_no_image" | "unknown_map" | "map_image_too_large" | "map_image_interrupted" | "download_in_progress" | "update_checks_off" | "update_unverified" | "update_not_supported" | "update_in_progress" | "update_stale" | "update_restart_needed" | "update_needs_image" | "update_no_space" | "view_as_not_allowed" | "view_as_invalid" | "view_as_read_only" | "chat_unavailable" | "chat_turn_in_progress" | "chat_message_too_long" | "chat_timeout" | "chat_model_failed" | "chat_action_not_pending" | "chat_action_expired" | "assistant_not_set_up" | "assistant_cloud_off" | "assistant_cloud_unconfirmed" | "assistant_key_missing" | "assistant_key_invalid" | "assistant_model_invalid" | "assistant_insecure_transport" | "chat_cloud_daily_limit" | "suggestions_unavailable" | "suggestion_timeout" | "suggestion_failed" | "suggestion_page_hidden" | "invalid_selection" | "invalid_approach" | "invalid_roll" | "invalid_knowledge";
+            code: "not_found" | "method_not_allowed" | "unauthenticated" | "forbidden" | "csrf_rejected" | "invalid_credentials" | "rate_limited" | "busy" | "internal" | "unavailable" | "unsupported_media_type" | "invalid_json" | "invalid_body" | "payload_too_large" | "invalid_username" | "invalid_display_name" | "invalid_password" | "invalid_setup_token" | "already_set_up" | "username_taken" | "wrong_password" | "last_dm" | "user_inactive" | "reset_invalid" | "recovery_invalid" | "invite_invalid" | "invalid_token_name" | "invalid_token_expiry" | "invalid_token_scope" | "needs_publish_scope" | "unknown_audience_name" | "ambiguous_audience_name" | "agent_access_disabled" | "agent_token_limit" | "oauth_request_invalid" | "oauth_unavailable" | "oauth_grant_limit" | "invalid_title" | "invalid_summary" | "invalid_tag" | "invalid_universe_name" | "rich_text_invalid" | "rich_text_unsafe_link" | "rich_text_too_large" | "version_conflict" | "invalid_parent" | "invalid_universe" | "invalid_home_page" | "unknown_player" | "universe_not_empty" | "restore_widens" | "tag_exists" | "invalid_query" | "invalid_sheet" | "invalid_text" | "invalid_number" | "unknown_option" | "invalid_list" | "invalid_date" | "invalid_relation_page" | "relation_to_self" | "relation_source_kind" | "relation_target_kind" | "relation_target_rule" | "relation_cardinality" | "relation_exists" | "invalid_relation_label" | "invalid_descriptor" | "invalid_attitude" | "invalid_note" | "invalid_image" | "unknown_asset" | "invalid_upload" | "upload_too_large" | "unsupported_image" | "image_too_large" | "image_needs_too_much_memory" | "invalid_map_name" | "invalid_pin_label" | "invalid_base_label" | "invalid_position" | "invalid_opacity" | "invalid_scale" | "invalid_view" | "invalid_shape" | "invalid_depicts" | "invalid_floor" | "invalid_group" | "invalid_link" | "invalid_order" | "invalid_pin_selection" | "invalid_area_selection" | "map_has_no_image" | "unknown_map" | "map_image_too_large" | "map_image_interrupted" | "download_in_progress" | "update_checks_off" | "update_unverified" | "update_not_supported" | "update_in_progress" | "update_stale" | "update_restart_needed" | "update_needs_image" | "update_no_space" | "view_as_not_allowed" | "view_as_invalid" | "view_as_read_only" | "chat_unavailable" | "chat_turn_in_progress" | "chat_message_too_long" | "chat_timeout" | "chat_model_failed" | "chat_action_not_pending" | "chat_action_expired" | "assistant_not_set_up" | "assistant_cloud_off" | "assistant_cloud_unconfirmed" | "assistant_key_missing" | "assistant_key_invalid" | "assistant_model_invalid" | "assistant_insecure_transport" | "assistant_local_model_invalid" | "assistant_server_invalid" | "chat_cloud_daily_limit" | "suggestions_unavailable" | "suggestion_timeout" | "suggestion_failed" | "suggestion_page_hidden" | "invalid_selection" | "invalid_approach" | "invalid_roll" | "invalid_knowledge";
             /** @description Short English description. Never contains internals. */
             message: string;
             /** @description For validation errors: the request field at fault (camelCase). */
@@ -2849,11 +2897,35 @@ export interface components {
             image?: null | components["schemas"]["MapImageView"];
             dm?: null | components["schemas"]["SlotDmView"];
         };
+        /** @description One entry of the model list, as a DM's card shows it. */
+        LocalModelOptionView: {
+            /**
+             * @description The model's key in the list (`id`, so no answer carries a field named `key`: ADR-155's
+             *     check for a leaked API key looks for one).
+             */
+            id: string;
+            name: string;
+            /** @description The Ollama library name: what `ollama pull` takes. */
+            tag: string;
+            /** Format: int64 */
+            downloadBytes: number;
+            /** Format: int64 */
+            memoryBytes: number;
+            recommended: boolean;
+            /** @description No longer offered; the list carries it only while it is the one in use. */
+            retired: boolean;
+            /** @description For a retired model, the id of the one to pick instead. */
+            useInstead?: string | null;
+            /** @description The oldest Ollama it runs on. */
+            minOllama: string;
+            /** @description Whether the model server is too old for it; `None` while its version is unknown. */
+            needsNewerOllama?: boolean | null;
+        };
         /**
          * @description Where the local model's address comes from.
          * @enum {string}
          */
-        LocalSource: "env" | "manager" | "none";
+        LocalSource: "env" | "remote" | "manager" | "none";
         LoginRequest: {
             username: string;
             password: string;
@@ -3063,7 +3135,7 @@ export interface components {
             running: boolean;
             /** @description The image it was created from. */
             image?: string | null;
-            /** @description Its image is older than the Assistant accepts (0.8.0). */
+            /** @description Its image is older than the default language model needs (Ollama 0.40.18, ADR-159). */
             outdated: boolean;
             /** @description It was created with a GPU. */
             gpu: boolean;
@@ -3804,6 +3876,17 @@ export interface components {
             /** @description The DM's consent to what leaves the network, needed with every change that widens it. */
             acknowledge?: boolean | null;
         };
+        /** @description Which model the Assistant asks for, and where (ADR-161). Both fields are set each time. */
+        SetAssistantLocalRequest: {
+            /** @description An id from the model list. */
+            model: string;
+            /**
+             * @description A model server on another computer: an IP address or host name, with a port when it isn't
+             *     Ollama's 11434, such as `192.168.1.50` or `http://gpu-box.lan:11434`. `null` for this
+             *     server's own.
+             */
+            remoteUrl?: string | null;
+        };
         SetAssistantModuleRequest: {
             enabled: boolean;
         };
@@ -4038,6 +4121,12 @@ export interface components {
              * @description The roll's total, -10 to 60.
              */
             roll: number;
+            /**
+             * @description The DC steps the DM was shown for this skill, when the roll follows suggested checks for the
+             *     same passage, player and approach: they decide what the total earns. At most 4, each a DC
+             *     from 1 to 40 with 1 to 1200 characters of text.
+             */
+            steps?: components["schemas"]["DcStepRequest"][] | null;
         };
         /**
          * @description The language the DM reads the suggestion in (the UI's).
@@ -5812,6 +5901,96 @@ export interface operations {
             };
             /** @description This server has no module manager. */
             503: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorEnvelope"];
+                };
+            };
+        };
+    };
+    setAssistantLocal: {
+        parameters: {
+            query?: never;
+            header?: {
+                /** @description DMs only: the id of an active player to view the wiki as. Requests become read-only, except for the DM's own assistant chat (conversations, messages, stop and delete). */
+                "X-View-As"?: string;
+            };
+            path?: never;
+            cookie?: never;
+        };
+        requestBody: {
+            content: {
+                "application/json": components["schemas"]["SetAssistantLocalRequest"];
+            };
+        };
+        responses: {
+            /** @description The module as it is now. */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["AssistantModuleView"];
+                };
+            };
+            /** @description The request body is not valid JSON. Also: `X-View-As` was sent by someone who isn't a DM, or doesn't name an active player. */
+            400: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorEnvelope"];
+                };
+            };
+            /** @description Not signed in. */
+            401: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorEnvelope"];
+                };
+            };
+            /** @description Only DMs set up the Assistant. Also: The request did not come from this site (its Origin doesn't match PUBLIC_URL), or a DM viewing as a player tried to change something (view-as is read-only). */
+            403: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorEnvelope"];
+                };
+            };
+            /** @description The module manager is installing or removing a module (`busy`). */
+            409: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorEnvelope"];
+                };
+            };
+            /** @description The request body is too large. */
+            413: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorEnvelope"];
+                };
+            };
+            /** @description The request body is not JSON. */
+            415: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorEnvelope"];
+                };
+            };
+            /** @description The model isn't in the list or is retired (`assistant_local_model_invalid`), or the address isn't one (`assistant_server_invalid`). */
+            422: {
                 headers: {
                     [name: string]: unknown;
                 };

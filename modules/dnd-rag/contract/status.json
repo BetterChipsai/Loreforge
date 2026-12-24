@@ -3,8 +3,8 @@
   "ready": true,
   "llm": {
     "enabled": true,
-    "model": "qwen2.5:14b-instruct-q4_K_M",
-    "available": true
+    "available": true,
+    "model_ready": true
   },
   "stats": {
     "entities": 5,

@@ -12,7 +12,7 @@ from types import SimpleNamespace
 import pytest
 
 from src.api.state import NotReady, Snapshot, SnapshotHolder, build_snapshot
-from tests._api import library, make_app, serve
+from tests._api import LLM, library, make_app, serve
 
 
 class _Index:
@@ -204,7 +204,7 @@ def test_until_the_index_is_loaded_only_what_needs_it_is_503(tmp_path):
                 ("GET", f"/api/entities/{eid}/foundry", None),
                 ("GET", "/api/books/example-bestiary-a34e3167/pages/1", None),
                 ("GET", "/api/foundry/library.zip", None),
-                ("POST", "/api/chat", {"session_id": SID, "message": "roll it"})):
+                ("POST", "/api/chat", {"session_id": SID, "message": "roll it", "llm": LLM})):
             r = client.request(method, path, json=body)
             assert r.status_code == 503, path
             assert r.json() == {"error": "unavailable",

@@ -676,13 +676,59 @@ async fn the_status_reports_the_service() {
     assert_eq!(status["reachable"], true);
     assert_eq!(status["ready"], true);
     assert_eq!(status["version"], "0.1.0");
-    assert_eq!(status["llm"]["model"], "qwen2.5:14b-instruct-q4_K_M");
+    // The model Loreforge names (ADR-161), and whether the service has it.
+    assert_eq!(status["llm"]["model"], "inkling-2-mini:26b-a5b");
+    assert_eq!(status["llm"]["modelReady"], true);
     assert_eq!(status["stats"]["byKind"]["creature"], 3);
     assert_eq!(status["stats"]["needsReview"], 1);
     assert_eq!(status["ingest"]["queued"], 0);
     assert!(status["ingest"].get("running").is_none());
     // The smaller of the gateway's and the service's limits.
     assert_eq!(status["maxUploadMb"], 100);
+}
+
+#[tokio::test]
+async fn sourcebooks_asks_for_the_model_the_dm_picked() {
+    // The service has no model of its own (ADR-161): every question names the Assistant's.
+    let rag = setup().await;
+    let uri = format!("/api/v1/rag/conversations/{}/messages", Uuid::now_v7());
+    let ask = || async {
+        let response = rag
+            .app
+            .post(
+                &uri,
+                Some(&rag.dm.cookie),
+                json!({"message": "What does Cinder Breath do?"}),
+            )
+            .await;
+        assert_eq!(response.status(), StatusCode::OK);
+        let call = rag.fake.calls_to("/api/chat").pop().unwrap();
+        serde_json::from_slice::<Value>(call.body.as_deref().unwrap()).unwrap()["llm"].clone()
+    };
+    assert_eq!(
+        ask().await,
+        json!({"model": "inkling-2-mini:26b-a5b", "think": true})
+    );
+    let picked = rag
+        .app
+        .call(
+            Method::PUT,
+            "/api/v1/admin/modules/assistant/local",
+            Some(&rag.dm.cookie),
+            Some(json!({"model": "gemma-4-12b"})),
+        )
+        .await;
+    assert_eq!(picked.status(), StatusCode::OK);
+    assert_eq!(
+        ask().await,
+        json!({"model": "gemma4:12b-it-q4_K_M", "think": true})
+    );
+    // The status asks about that model, and names it.
+    let status = body_json(rag.app.get_as("/api/v1/rag/status", &rag.dm.cookie).await).await;
+    assert_eq!(status["llm"]["model"], "gemma4:12b-it-q4_K_M");
+    assert_eq!(status["llm"]["modelReady"], true);
+    let asked = rag.fake.calls_to("/api/status").pop().unwrap();
+    assert_eq!(asked.query.as_deref(), Some("model=gemma4%3A12b-it-q4_K_M"));
 }
 
 #[tokio::test]

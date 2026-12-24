@@ -4,15 +4,18 @@
 //! beside these.
 //!
 //! The switch is the `assistant` row of the `modules` table; the view reads the rows, the key
-//! file's non-secret fields and a two-second probe of the local model server.
+//! file's non-secret fields and a two-second probe of the local model server. The model a DM picks
+//! from the list compiled in, and a model server on another computer, are the `assistant_local`
+//! row (ADR-161).
 
 use axum::extract::State;
 use loreforge_domain::accounts::NotPermitted;
 use loreforge_domain::admin::{AdminGrant, authorize_admin};
 use loreforge_domain::assistant::{
     AssistantCloudState, AssistantCloudView, AssistantLocalView, AssistantModuleView, AssistantProvider,
-    LocalSource, project_assistant_module, tools_supported,
+    LocalSource, SetAssistantLocalRequest, project_assistant_module, tools_supported,
 };
+use loreforge_domain::local_models::{self, Resolved};
 use loreforge_domain::views::ErrorEnvelope;
 use serde::Deserialize;
 use utoipa::ToSchema;
@@ -29,7 +32,9 @@ use crate::http::{ApiError, ApiJson, Reply};
 use crate::services::accounts::begin_dm_write;
 
 pub fn router() -> OpenApiRouter<AppState> {
-    OpenApiRouter::new().routes(api_routes!(get_assistant_module, set_assistant_module))
+    OpenApiRouter::new()
+        .routes(api_routes!(get_assistant_module, set_assistant_module))
+        .routes(api_routes!(set_assistant_local))
 }
 
 #[derive(Debug, Deserialize, ToSchema)]
@@ -51,34 +56,43 @@ pub async fn module_view(
     let active = state.chat.active();
     let enabled = inputs.on();
 
-    let local = match inputs.local() {
-        Some((source, settings)) => {
-            let probe = ollama::probe(&settings).await;
-            AssistantLocalView {
-                source: if source == ActiveSource::LocalEnv {
-                    LocalSource::Env
-                } else {
-                    LocalSource::Manager
-                },
-                host: host_of(&settings.url),
-                model: settings.model,
-                num_ctx: settings.num_ctx,
-                reachable: Some(probe.reachable),
-                tools_supported: probe.version.as_deref().and_then(tools_supported),
-                version: probe.version,
-                model_ready: probe.model_ready,
-            }
-        }
-        None => AssistantLocalView {
-            source: LocalSource::None,
-            host: None,
-            model: inputs.tuning.model.clone(),
-            num_ctx: inputs.tuning.num_ctx,
-            reachable: None,
-            version: None,
-            tools_supported: None,
-            model_ready: None,
+    let tuning = inputs.tuning_now();
+    let picked = inputs.picked();
+    let saved_key = inputs.local_choice.model.as_deref();
+    let (source, url) = match inputs.local() {
+        Some((source, settings)) => (
+            match source {
+                ActiveSource::LocalEnv => LocalSource::Env,
+                ActiveSource::LocalRemote => LocalSource::Remote,
+                _ => LocalSource::Manager,
+            },
+            Some(settings.url),
+        ),
+        None => (LocalSource::None, None),
+    };
+    let probe = match &url {
+        Some(url) => Some(ollama::probe(&tuning.with_url(url.clone())).await),
+        None => None,
+    };
+    let version = probe.as_ref().and_then(|probe| probe.version.clone());
+    let local = AssistantLocalView {
+        source,
+        host: url.as_ref().and_then(host_of),
+        model_id: if tuning.model_set_by_host {
+            local_models::by_tag(&tuning.model).map(|model| model.key.to_owned())
+        } else {
+            Some(picked.model().key.to_owned())
         },
+        model_set_by_host: tuning.model_set_by_host,
+        choice_removed: !tuning.model_set_by_host && matches!(picked, Resolved::Removed(_)),
+        models: local_models::options(saved_key, version.as_deref()),
+        remote_url: inputs.local_choice.remote_url.clone(),
+        model: tuning.model,
+        num_ctx: tuning.num_ctx,
+        reachable: probe.as_ref().map(|probe| probe.reachable),
+        tools_supported: version.as_deref().and_then(tools_supported),
+        version,
+        model_ready: probe.and_then(|probe| probe.model_ready),
     };
 
     let file = inputs.cloud_file.as_ref().ok().and_then(Option::as_ref);
@@ -113,7 +127,9 @@ pub async fn module_view(
         budget_tokens: crate::chat::CLOUD_NUM_CTX,
     };
     let provider = match active.answering_source() {
-        ActiveSource::LocalEnv | ActiveSource::LocalManaged => AssistantProvider::Local,
+        ActiveSource::LocalEnv | ActiveSource::LocalRemote | ActiveSource::LocalManaged => {
+            AssistantProvider::Local
+        }
         ActiveSource::Cloud => AssistantProvider::Cloud,
         ActiveSource::None => AssistantProvider::None,
     };
@@ -193,6 +209,7 @@ pub async fn set_assistant_module(
     }
     if request.enabled
         && inputs.manual.is_none()
+        && inputs.remote().is_none()
         && inputs.cloud_on().is_none()
         && !state.chat.managed_installed()
     {
@@ -218,5 +235,61 @@ pub async fn set_assistant_module(
     }
     tracing::info!(user = %auth.user_id, enabled = request.enabled, "the Assistant was switched");
     module::refresh(&state).await;
+    module_view(&state, &grant).await
+}
+
+/// Picks the model the Assistant and DM suggestions ask a model server of your own for, and where
+/// that server runs: this server's own (`remoteUrl` null) or another computer, by its address
+/// (DM only, ADR-161). Neither switches the Assistant on or off. A model that isn't downloaded yet
+/// shows as such on the card: the module manager downloads it with **Install again**, and on
+/// another computer the DM runs `ollama pull`. Once the module manager has downloaded the new
+/// model, Loreforge deletes the one it replaced from its own model server.
+#[utoipa::path(
+    put, path = "/admin/modules/assistant/local", tag = "assistant", operation_id = "setAssistantLocal",
+    security(("session" = [])),
+    request_body = SetAssistantLocalRequest,
+    responses(
+        (status = 200, description = "The module as it is now.", body = AssistantModuleView),
+        (status = 401, description = "Not signed in.", body = ErrorEnvelope),
+        (status = 403, description = "Only DMs set up the Assistant.", body = ErrorEnvelope),
+        (status = 409, description = "The module manager is installing or removing a module (`busy`).", body = ErrorEnvelope),
+        (status = 422, description = "The model isn't in the list or is retired (`assistant_local_model_invalid`), or the address isn't one (`assistant_server_invalid`).", body = ErrorEnvelope),
+    ),
+)]
+pub async fn set_assistant_local(
+    State(state): State<AppState>,
+    RequireDm(auth): RequireDm,
+    ApiJson(request): ApiJson<SetAssistantLocalRequest>,
+) -> Result<Reply<AssistantModuleView>, ApiError> {
+    let grant = authorize_admin(&auth.viewer()).map_err(forbidden)?;
+    let remote = match request.remote_url.as_deref() {
+        Some(raw) => Some(module::parse_remote_url(raw).map_err(|_| ApiError::assistant_server_invalid())?),
+        None => None,
+    };
+    let mut tx = begin_dm_write(&state, &auth).await?;
+    // A job pulls the model that was picked when it started: the pick waits for it.
+    if crate::module_manager::any_waiting(&mut tx).await? {
+        return Err(crate::module_manager::busy());
+    }
+    let current = crate::repo::assistant_local::find(&mut *tx).await?;
+    if !local_models::may_pick(&request.model, current.model.as_deref()) {
+        return Err(ApiError::assistant_local_model_invalid());
+    }
+    crate::repo::assistant_local::save(
+        &mut tx,
+        &request.model,
+        remote.as_ref().map(url::Url::as_str),
+        state.clock.now_ms(),
+    )
+    .await?;
+    tx.commit().await?;
+    tracing::info!(
+        user = %auth.user_id,
+        model = %request.model,
+        remote = remote.is_some(),
+        "the Assistant's local model was set"
+    );
+    module::refresh(&state).await;
+    crate::chat::cleanup::start(&state);
     module_view(&state, &grant).await
 }
