@@ -5,10 +5,12 @@
 //! - [`signature`]: minisign signatures in the one form installs accept, and the trust set that key
 //!   endorsements add to.
 //! - [`manifest`]: the signed release manifest, `loreforge-release.json`.
+//! - [`modules`]: the modules a release brings, as the manifest lists them (ADR-163).
 //!
 //! What only the server decides (whether a verified release can replace the binary that runs) stays
 //! in `loreforge_server::update::manifest`.
 
 pub mod keys;
 pub mod manifest;
+pub mod modules;
 pub mod signature;

@@ -12,7 +12,9 @@
 //!    read: the signature's trusted comment must be exactly `loreforge-release <version>`, binding it
 //!    to this manifest's version, and a `formatVersion` other than 1 means the release needs a newer
 //!    image.
-//! 4. **Strict validation** of every field the updater uses (unknown fields are ignored).
+//! 4. **Strict validation** of every field the updater uses (unknown fields are ignored). The
+//!    release's modules are read by [`crate::modules`], and a list it refuses doesn't stop the
+//!    release itself from verifying: [`VerifiedManifest::modules`].
 //!
 //! `format`, `formatVersion` and `keyEndorsements` keep their shape in every format version, so an
 //! older Loreforge can still authenticate a newer manifest and say that it needs a newer image.
@@ -24,6 +26,7 @@ use semver::Version;
 use serde::{Deserialize, Deserializer, Serialize};
 
 use crate::keys::{KeyId, TrustRoots};
+use crate::modules::{self, InvalidModules, ModuleList};
 use crate::signature::{self, Endorsement, Signature, SignatureError, trust_set};
 
 pub use crate::signature::MAX_SIGNATURE_BYTES;
@@ -242,12 +245,19 @@ impl Manifest {
 #[derive(Debug, Clone, PartialEq, Eq)]
 pub struct VerifiedManifest {
     manifest: Manifest,
+    modules: Result<ModuleList, InvalidModules>,
     signer: KeyId,
 }
 
 impl VerifiedManifest {
     pub fn manifest(&self) -> &Manifest {
         &self.manifest
+    }
+
+    /// The modules the release brings, or why its list can't be used. An update of Loreforge
+    /// doesn't depend on it.
+    pub fn modules(&self) -> Result<&ModuleList, &InvalidModules> {
+        self.modules.as_ref()
     }
 
     /// The key that signed the manifest: an embedded one, or one they endorsed.
@@ -396,11 +406,16 @@ pub fn verify(
         });
     }
     let wire: WireManifest = serde_json::from_slice(manifest).map_err(json_error)?;
+    let modules = modules::read(manifest);
     let manifest = validate(wire)?;
     if signed_version != manifest.version.to_string() {
         return Err(ManifestError::TrustedComment);
     }
-    Ok(VerifiedManifest { manifest, signer })
+    Ok(VerifiedManifest {
+        manifest,
+        modules,
+        signer,
+    })
 }
 
 /// A release version: stable SemVer `x.y.z`, without pre-release or build metadata, written the one
@@ -732,6 +747,7 @@ mod tests {
             "sourcebooksContract": 1,
             "imageRequired": { "base": null, "rag": null },
             "assets": assets,
+            "modules": crate::modules::tests::entries(),
             "keyEndorsements": [],
             "future": { "anything": [1, 2, 3] },
         })
@@ -791,6 +807,47 @@ mod tests {
         assert_eq!(asset.binary_sha256.as_bytes(), &[7; 32]);
     }
 
+    /// The signature covers the module list like everything else, and only a verified manifest gives
+    /// it out. A list that breaks the rules is refused without taking the release with it.
+    #[test]
+    fn a_verified_manifest_lists_its_modules() {
+        let owner = Signer::new();
+        let release = manifest("1.2.3");
+        let verified = check(&owner, &release, &[&owner]).unwrap();
+        assert_eq!(verified.modules().unwrap().entries().len(), 3);
+
+        let (bytes, signature) = signed(&owner, &release);
+        let changed = String::from_utf8(bytes)
+            .unwrap()
+            .replacen("/data/pdfs", "/data/pdfz", 1);
+        assert_eq!(
+            verify(changed.as_bytes(), &signature, &roots(&[&owner])),
+            Err(ManifestError::BadSignature)
+        );
+
+        let mut without = release.clone();
+        without.as_object_mut().unwrap().remove("modules");
+        let verified = check(&owner, &without, &[&owner]).unwrap();
+        assert!(verified.modules().unwrap().entries().is_empty());
+
+        let mut broken = release;
+        broken["modules"][0]["privileged"] = json!(true);
+        let verified = check(&owner, &broken, &[&owner]).unwrap();
+        assert_eq!(verified.manifest().version, Version::new(1, 2, 3));
+        assert_eq!(
+            verified.modules(),
+            Err(&InvalidModules::Module {
+                index: 0,
+                problem: crate::modules::ModuleProblem::Fields
+            })
+        );
+        for not_a_list in [json!(null), json!({}), json!(7)] {
+            broken["modules"] = not_a_list;
+            let verified = check(&owner, &broken, &[&owner]).unwrap();
+            assert_eq!(verified.modules(), Err(&InvalidModules::List));
+        }
+    }
+
     #[test]
     fn a_verified_manifest_is_remembered_as_it_reads() {
         let owner = Signer::new();
@@ -798,7 +855,14 @@ mod tests {
         release["imageRequired"]["rag"] = json!("The Sourcebooks service changed.");
         let verified = check(&owner, &release, &[&owner]).unwrap();
         let stored = verified.manifest().to_stored();
-        for envelope in ["format", "formatVersion", "keyEndorsements", "product", "future"] {
+        for envelope in [
+            "format",
+            "formatVersion",
+            "keyEndorsements",
+            "modules",
+            "product",
+            "future",
+        ] {
             assert!(stored.get(envelope).is_none(), "{envelope}");
         }
         assert_eq!(

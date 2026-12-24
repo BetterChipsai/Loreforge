@@ -21,6 +21,10 @@
 //! each is a file named `<target>-<variant>` ([`image_digest_name`]) holding `sha256:<hex>`. The
 //! manifest lists each image's digest beside its binary (`image`), so the release key signs the
 //! images too (ADR-143): installs ignore the field, and an operator pins or checks an image by it.
+//!
+//! The manifest also lists the modules the release brings (ADR-163), from `modules/release.json`
+//! ([`parse_modules`]). The image a release builds for a module, and its sizes, come from a third
+//! directory, in files named `<key>-<target>.json` ([`module_image_name`]).
 
 use std::collections::{BTreeMap, BTreeSet};
 use std::fs::{self, File, OpenOptions};
@@ -32,10 +36,12 @@ use flate2::read::GzDecoder;
 use flate2::write::GzEncoder;
 use loreforge_release::keys::{KeyId, ReleaseKey, TrustRoots};
 use loreforge_release::manifest::{self, Asset, Target, Variant};
+use loreforge_release::modules::{Entry, ModuleList, OWN_REPOSITORY};
 use loreforge_release::signature::{Signature, signer, trust_set};
 use minisign::{KeyPair, PublicKey, SecretKey, SignatureBox};
 use semver::Version;
 use serde::{Deserialize, Serialize};
+use serde_json::{Value, json};
 use sha2::{Digest, Sha256};
 
 use crate::changelog;
@@ -77,6 +83,11 @@ pub const VARIANTS: [&str; 2] = [Variant::ALL[0].name(), Variant::ALL[1].name()]
 /// An image digest's file as `release-manifest` reads it: `x86_64-linux-gnu-base`.
 pub fn image_digest_name(target: &str, variant: &str) -> String {
     format!("{target}-{variant}")
+}
+
+/// A module's image file as `release-manifest` reads it: `sourcebooks-x86_64-linux-gnu.json`.
+pub fn module_image_name(key: &str, target: &str) -> String {
+    format!("{key}-{target}.json")
 }
 
 /// Whether `text` is an OCI digest as the release names images by: `sha256:` and 64 lower-case hex
@@ -295,6 +306,8 @@ pub struct ReleaseFacts {
     /// `rag::CONTRACT_VERSION`.
     pub sourcebooks_contract: u32,
     pub endorsements: Vec<Endorsement>,
+    /// `modules/release.json`, as [`parse_modules`] gives it.
+    pub modules: Vec<Value>,
 }
 
 impl ReleaseFacts {
@@ -326,8 +339,97 @@ impl ReleaseFacts {
             launcher_format,
             sourcebooks_contract,
             endorsements,
+            modules: read_modules(tree)?,
         })
     }
+}
+
+/// The modules `tree` lists: none without the file.
+pub fn read_modules(tree: &Tree) -> Result<Vec<Value>> {
+    match tree.read(source::MODULES)? {
+        None => Ok(Vec::new()),
+        Some(text) => parse_modules(&text),
+    }
+}
+
+/// `modules/release.json`: a JSON array of the entries of the manifest's module list
+/// ([`loreforge_release::modules`]), each as the manifest will carry it, with one difference. A
+/// module whose image the release builds (`"kind": "service"`) has `targets`, the platforms it is
+/// built for, in place of `images`, which [`write_manifest`] fills in. The entries are checked as
+/// installs will read them, with images made up for the check.
+pub fn parse_modules(text: &str) -> Result<Vec<Value>> {
+    let refused = |err: String| format!("{}: {err}", source::MODULES);
+    let entries: Vec<Value> =
+        serde_json::from_str(text).map_err(|err| refused(format!("not a JSON array: {err}")))?;
+    let made_up = json!({
+        "image": format!("{OWN_REPOSITORY}@sha256:{}", "0".repeat(64)),
+        "downloadSize": 1,
+        "diskSize": 1,
+    });
+    let filled = with_images(&entries, |_, _| Ok(made_up.clone())).map_err(refused)?;
+    check_modules(&json!({ "modules": filled }).to_string().into_bytes()).map_err(refused)?;
+    Ok(entries)
+}
+
+/// `entries` as the manifest carries them: the `targets` of each built module replaced by `images`,
+/// what `image` gives for its key and each target.
+fn with_images(
+    entries: &[Value],
+    mut image: impl FnMut(&str, &'static str) -> Result<Value>,
+) -> Result<Vec<Value>> {
+    let mut filled = entries.to_vec();
+    for (index, entry) in filled.iter_mut().enumerate() {
+        let entry = entry
+            .as_object_mut()
+            .ok_or_else(|| format!("module {index} is not an object"))?;
+        if entry.get("kind") != Some(&json!("service")) {
+            continue;
+        }
+        if entry.contains_key("images") {
+            return Err(format!(
+                "module {index} has `images`: the release builds them, so it has `targets` instead"
+            ));
+        }
+        let key = entry
+            .get("key")
+            .and_then(Value::as_str)
+            .ok_or_else(|| format!("module {index} has no `key`"))?
+            .to_owned();
+        let targets: Vec<Target> = entry
+            .remove("targets")
+            .and_then(|targets| {
+                targets
+                    .as_array()?
+                    .iter()
+                    .map(|target| Target::from_name(target.as_str()?))
+                    .collect()
+            })
+            .ok_or_else(|| format!("module {index}: `targets` is not a list of release targets"))?;
+        let images: Vec<Value> = targets
+            .into_iter()
+            .map(|target| {
+                let mut image = image(&key, target.name())?;
+                image["target"] = json!(target.name());
+                Ok(image)
+            })
+            .collect::<Result<_>>()?;
+        entry.insert("images".to_owned(), Value::Array(images));
+    }
+    Ok(filled)
+}
+
+/// Reads the module list of an unsigned manifest as installs will, and refuses what this version
+/// can't check. Returns how many modules it has.
+fn check_modules(manifest: &[u8]) -> Result<usize> {
+    let list = ModuleList::from_unsigned(manifest).map_err(|err| err.to_string())?;
+    for entry in list.entries() {
+        if let Entry::Newer { key, format } = entry {
+            return Err(format!(
+                "module {key} has entry format {format}, which this version doesn't know"
+            ));
+        }
+    }
+    Ok(list.entries().len())
 }
 
 /// `docs/release-key-endorsements.json`: at most 16, each a public key and a prehashed signature in
@@ -374,6 +476,9 @@ pub struct ManifestRequest<'a> {
     pub artifacts: &'a Path,
     /// The digest of each binary's runtime image, in files named by [`image_digest_name`].
     pub images: &'a Path,
+    /// The images the release built for its modules, in files named by [`module_image_name`].
+    /// Needed once it builds one.
+    pub module_images: Option<&'a Path>,
     /// The text of `CHANGELOG.md`.
     pub changelog: &'a str,
     /// Where the release's files go: missing or empty.
@@ -399,6 +504,7 @@ struct ManifestOut<'a> {
     sourcebooks_contract: u32,
     image_required: ImageRequiredOut<'a>,
     assets: Vec<AssetOut>,
+    modules: Vec<Value>,
     key_endorsements: &'a [Endorsement],
 }
 
@@ -425,8 +531,8 @@ struct AssetOut {
 
 /// Makes a release's unsigned files in `request.out`: each binary gzipped, the manifest, the
 /// notes and `SHA256SUMS`. Every binary of [`TARGETS`] × [`VARIANTS`] must be there, and nothing
-/// else, and so must the digest of its image; the changelog must have the version's entry with its
-/// marker. Returns the files written.
+/// else, and so must the digest of its image and every image a module of the release needs; the
+/// changelog must have the version's entry with its marker. Returns the files written.
 pub fn write_manifest(request: &ManifestRequest) -> Result<Vec<PathBuf>> {
     let version = request.version;
     let changelog = changelog::parse(request.changelog)?;
@@ -444,6 +550,7 @@ pub fn write_manifest(request: &ManifestRequest) -> Result<Vec<PathBuf>> {
 
     let binaries = find_artifacts(request.artifacts)?;
     let mut images = find_images(request.images)?;
+    let modules = find_modules(&request.facts.modules, request.module_images)?;
     match fs::read_dir(request.out) {
         Ok(mut entries) => {
             if entries.next().is_some() {
@@ -509,6 +616,7 @@ pub fn write_manifest(request: &ManifestRequest) -> Result<Vec<PathBuf>> {
             rag: update.rag.image_required(),
         },
         assets,
+        modules,
         key_endorsements: &request.facts.endorsements,
     };
     let mut bytes =
@@ -520,6 +628,7 @@ pub fn write_manifest(request: &ManifestRequest) -> Result<Vec<PathBuf>> {
             bytes.len()
         ));
     }
+    check_modules(&bytes).map_err(|err| format!("the modules of the release: {err}"))?;
     let manifest_path = request.out.join(MANIFEST_FILE);
     write_new(&manifest_path, &bytes)?;
     written.push(manifest_path);
@@ -635,6 +744,56 @@ fn find_images(dir: &Path) -> Result<BTreeMap<(&'static str, &'static str), Stri
         ));
     }
     Ok(found)
+}
+
+/// The release's modules with the images built for them, from `dir`: a file for every target of
+/// every built module, and nothing else.
+fn find_modules(entries: &[Value], dir: Option<&Path>) -> Result<Vec<Value>> {
+    /// What the build says of an image it pushed.
+    #[derive(Deserialize, Serialize)]
+    #[serde(rename_all = "camelCase", deny_unknown_fields)]
+    struct Built {
+        /// `<repository>@sha256:<hex>`.
+        image: String,
+        download_size: u64,
+        disk_size: u64,
+    }
+    let mut read = BTreeSet::new();
+    let modules = with_images(entries, |key, target| {
+        let dir =
+            dir.ok_or_else(|| format!("module {key} needs its images: give `--module-images <dir>`"))?;
+        let name = module_image_name(key, target);
+        let path = dir.join(&name);
+        let text = fs::read_to_string(&path).map_err(|err| {
+            format!(
+                "reading {}: {err}; a release has every image its modules name",
+                path.display()
+            )
+        })?;
+        let built: Built = serde_json::from_str(&text).map_err(|err| format!("{}: {err}", path.display()))?;
+        read.insert(name);
+        serde_json::to_value(built).map_err(|err| err.to_string())
+    })?;
+    if let Some(dir) = dir {
+        let entries = fs::read_dir(dir).map_err(|err| format!("reading {}: {err}", dir.display()))?;
+        let mut unexpected = Vec::new();
+        for entry in entries {
+            let entry = entry.map_err(|err| format!("reading {}: {err}", dir.display()))?;
+            let name = entry.file_name().to_string_lossy().into_owned();
+            if !read.contains(&name) {
+                unexpected.push(name);
+            }
+        }
+        if !unexpected.is_empty() {
+            unexpected.sort();
+            return Err(format!(
+                "{} holds more than the images of the release's modules: {}",
+                dir.display(),
+                unexpected.join(", ")
+            ));
+        }
+    }
+    Ok(modules)
 }
 
 /// Gzips `binary` into a new file at `gz`: the binary's size and SHA-256, then the gzip file's.
@@ -785,6 +944,7 @@ pub struct Verified {
     /// The key that signed the manifest.
     pub signer: String,
     pub assets: usize,
+    pub modules: usize,
 }
 
 /// What `release-verify` reads of the manifest itself: installs ignore the images' digests.
@@ -805,8 +965,9 @@ struct AssetIn {
 /// Checks a release in `dir` as installs will: both signatures against `trusted` (the keys compiled
 /// into the server, without `revoked` ones) and the keys they endorse in the manifest, in order;
 /// the trusted comments; the manifest, with the code installs read it with; every file in
-/// `SHA256SUMS`; each binary, gzipped and unpacked, against the manifest; and that each names the
-/// digest of its image. Fails closed when no key is trusted.
+/// `SHA256SUMS`; each binary, gzipped and unpacked, against the manifest; that each names the
+/// digest of its image; and the list of modules, which an update of Loreforge doesn't depend on, so
+/// installs would take the release without it. Fails closed when no key is trusted.
 pub fn verify(dir: &Path, trusted: &[String], revoked: &[String]) -> Result<Verified> {
     if trusted.is_empty() {
         return Err(format!(
@@ -841,6 +1002,11 @@ pub fn verify(dir: &Path, trusted: &[String], revoked: &[String]) -> Result<Veri
     let verified = manifest::verify(&manifest_bytes, &signature, &roots)
         .map_err(|err| format!("{MANIFEST_FILE}: installs would refuse it: {err}"))?;
     let manifest = verified.manifest();
+    let modules = verified
+        .modules()
+        .map_err(|err| format!("{MANIFEST_FILE}: no install could use its modules: {err}"))?
+        .entries()
+        .len();
 
     let sums_path = dir.join(SUMS_FILE);
     let sums_bytes = read_capped(&sums_path, MAX_MANIFEST_BYTES as u64)?;
@@ -882,6 +1048,7 @@ pub fn verify(dir: &Path, trusted: &[String], revoked: &[String]) -> Result<Veri
         version,
         signer,
         assets: manifest.assets.len(),
+        modules,
     })
 }
 
@@ -957,6 +1124,7 @@ mod tests {
             launcher_format: 1,
             sourcebooks_contract: 1,
             endorsements: Vec::new(),
+            modules: Vec::new(),
         }
     }
 
@@ -995,10 +1163,13 @@ mod tests {
     /// A release made, then signed with a fresh key: the directory holding the release (in
     /// `release/`) and the key's.
     fn made_and_signed() -> (tempfile::TempDir, tempfile::TempDir, GeneratedKey) {
-        made_and_signed_with(&facts())
+        made_and_signed_with(&facts(), None)
     }
 
-    fn made_and_signed_with(facts: &ReleaseFacts) -> (tempfile::TempDir, tempfile::TempDir, GeneratedKey) {
+    fn made_and_signed_with(
+        facts: &ReleaseFacts,
+        module_images: Option<&Path>,
+    ) -> (tempfile::TempDir, tempfile::TempDir, GeneratedKey) {
         let keys = tempfile::tempdir().unwrap();
         let key = keygen(
             Path::new("/nonexistent-repository"),
@@ -1015,6 +1186,7 @@ mod tests {
             version: &version,
             artifacts: artifacts.path(),
             images: images.path(),
+            module_images,
             changelog: CHANGELOG,
             out: &release,
             published_at: 1_766_534_400_000,
@@ -1080,6 +1252,7 @@ mod tests {
                 "{asset}"
             );
         }
+        assert_eq!(manifest["modules"], serde_json::json!([]));
         assert_eq!(manifest["keyEndorsements"], serde_json::json!([]));
         assert_eq!(
             fs::read_to_string(release.join(NOTES_FILE)).unwrap(),
@@ -1099,7 +1272,148 @@ mod tests {
         let verified = verify(&release, std::slice::from_ref(&key.public_key), &[]).unwrap();
         assert_eq!(verified.version, Version::parse("0.3.0").unwrap());
         assert_eq!(verified.signer, key.key_id);
-        assert_eq!(verified.assets, 4);
+        assert_eq!((verified.assets, verified.modules), (4, 0));
+    }
+
+    /// `modules/release.json` with a module the release builds for both targets, and the language
+    /// model server, whose image it only names.
+    const MODULES: &str = r#"[
+        { "format": 1, "key": "speech", "kind": "service", "version": "1.2.0",
+          "targets": ["x86_64-linux-gnu", "aarch64-linux-gnu"],
+          "volumes": [{ "name": "recordings", "path": "/data/recordings", "holds": "library" }],
+          "gpu": true, "needs": ["ollama"] },
+        { "format": 1, "key": "ollama", "kind": "modelServer", "version": "0.40.22",
+          "images": [{ "target": "x86_64-linux-gnu",
+                       "image": "docker.io/ollama/ollama@sha256:cdcdcdcdcdcdcdcdcdcdcdcdcdcdcdcdcdcdcdcdcdcdcdcdcdcdcdcdcdcdcdcd",
+                       "downloadSize": 2000000000, "diskSize": 4000000000 }],
+          "volumes": [{ "name": "models", "path": "/root/.ollama", "holds": "models" }] }
+    ]"#;
+
+    /// The images of [`MODULES`]' `speech`, as the build leaves them for `release-manifest`.
+    fn module_images() -> tempfile::TempDir {
+        let dir = tempfile::tempdir().unwrap();
+        for (index, target) in TARGETS.iter().enumerate() {
+            let built = json!({
+                "image": format!("{OWN_REPOSITORY}@sha256:{}", format!("e{index}").repeat(32)),
+                "downloadSize": 1_500_000_000 + index,
+                "diskSize": 3_500_000_000_u64,
+            });
+            fs::write(
+                dir.path().join(module_image_name("speech", target)),
+                built.to_string(),
+            )
+            .unwrap();
+        }
+        dir
+    }
+
+    fn with_modules() -> ReleaseFacts {
+        ReleaseFacts {
+            modules: parse_modules(MODULES).unwrap(),
+            ..facts()
+        }
+    }
+
+    #[test]
+    fn a_release_lists_its_modules_with_the_images_built_for_them() {
+        let images = module_images();
+        let (out, _keys, key) = made_and_signed_with(&with_modules(), Some(images.path()));
+        let release = out.path().join("release");
+        let manifest = fs::read(release.join(MANIFEST_FILE)).unwrap();
+        let list = ModuleList::from_unsigned(&manifest).unwrap();
+        let Some(Entry::Module(speech)) = list.get("speech") else {
+            panic!("speech is listed");
+        };
+        assert_eq!(speech.images.len(), 2);
+        let image = speech.image(Target::Aarch64LinuxGnu).unwrap();
+        assert_eq!(
+            image.image.to_string(),
+            format!("{OWN_REPOSITORY}@sha256:{}", "e1".repeat(32))
+        );
+        assert_eq!(
+            (image.download_size, image.disk_size),
+            (1_500_000_001, 3_500_000_000)
+        );
+        assert!(!String::from_utf8(manifest).unwrap().contains("targets"));
+        let verified = verify(&release, std::slice::from_ref(&key.public_key), &[]).unwrap();
+        assert_eq!(verified.modules, 2);
+    }
+
+    #[test]
+    fn a_module_needs_every_image_and_nothing_else() {
+        let make = |module_images: Option<&Path>| {
+            let (artifacts, images) = (artifacts(), images());
+            let out = tempfile::tempdir().unwrap();
+            write_manifest(&ManifestRequest {
+                version: &Version::parse("0.3.0").unwrap(),
+                artifacts: artifacts.path(),
+                images: images.path(),
+                module_images,
+                changelog: CHANGELOG,
+                out: out.path(),
+                published_at: 0,
+                facts: &with_modules(),
+            })
+            .map(|_| ())
+        };
+        let err = make(None).unwrap_err();
+        assert!(err.contains("--module-images"), "{err}");
+        let images = module_images();
+        make(Some(images.path())).unwrap();
+        let arm = images.path().join("speech-aarch64-linux-gnu.json");
+        let built = fs::read_to_string(&arm).unwrap();
+        for (wrong, why) in [
+            ("{}".to_owned(), "missing field"),
+            (built.replace("diskSize", "size"), "unknown field"),
+            (
+                built.replace(OWN_REPOSITORY, "ghcr.io/someone/else"),
+                "not from the repository",
+            ),
+            (built.replace("3500000000", "0"), "a size is 0"),
+        ] {
+            fs::write(&arm, wrong).unwrap();
+            let err = make(Some(images.path())).unwrap_err();
+            assert!(err.contains(why), "{err}");
+        }
+        fs::remove_file(&arm).unwrap();
+        let err = make(Some(images.path())).unwrap_err();
+        assert!(err.contains("every image its modules name"), "{err}");
+        fs::write(&arm, built).unwrap();
+        fs::write(images.path().join("test-module-x86_64-linux-gnu.json"), "{}").unwrap();
+        let err = make(Some(images.path())).unwrap_err();
+        assert!(err.contains("test-module"), "{err}");
+    }
+
+    #[test]
+    fn the_repositorys_modules_are_read_as_installs_will() {
+        assert_eq!(parse_modules("[]").unwrap(), Vec::<Value>::new());
+        for (from, to, why) in [
+            (r#""key": "speech""#, r#""key": "Speech""#, "plain name"),
+            (r#""targets": ["#, r#""images": ["#, "`targets` instead"),
+            (r#""aarch64-linux-gnu""#, r#""riscv64-linux-gnu""#, "`targets`"),
+            (
+                r#""x86_64-linux-gnu", "aarch64-linux-gnu""#,
+                "",
+                "its `kind` needs",
+            ),
+            (
+                r#""gpu": true"#,
+                r#""privileged": true"#,
+                "not the fields of entry format 1",
+            ),
+            (r#""needs": ["ollama"]"#, r#""needs": ["other"]"#, "`needs`"),
+            (
+                r#""format": 1, "key": "ollama""#,
+                r#""format": 2, "key": "ollama""#,
+                "entry format 2",
+            ),
+        ] {
+            assert_eq!(MODULES.matches(from).count(), 1, "{from}");
+            let err = parse_modules(&MODULES.replace(from, to)).unwrap_err();
+            assert!(err.starts_with(source::MODULES) && err.contains(why), "{err}");
+        }
+        assert!(parse_modules("{}").unwrap_err().contains("not a JSON array"));
+        assert!(parse_modules("[1]").unwrap_err().contains("not an object"));
     }
 
     #[test]
@@ -1156,10 +1470,13 @@ mod tests {
     /// A manifest that is signed, and whose files match, but that installs don't take.
     #[test]
     fn verify_refuses_what_installs_refuse() {
-        let (out, _keys, key) = made_and_signed_with(&ReleaseFacts {
-            launcher_format: 0,
-            ..facts()
-        });
+        let (out, _keys, key) = made_and_signed_with(
+            &ReleaseFacts {
+                launcher_format: 0,
+                ..facts()
+            },
+            None,
+        );
         let err = verify(&out.path().join("release"), &[key.public_key], &[]).unwrap_err();
         assert!(
             err.contains("installs would refuse it") && err.contains("`requiresLauncher` is 0"),
@@ -1195,6 +1512,7 @@ mod tests {
                 version: &version,
                 artifacts,
                 images: images.path(),
+                module_images: None,
                 changelog,
                 out: out.path(),
                 published_at: 0,
@@ -1233,6 +1551,7 @@ mod tests {
             version: &version,
             artifacts: artifacts.path(),
             images: images.path(),
+            module_images: None,
             changelog: CHANGELOG,
             out: out.path(),
             published_at: 0,
@@ -1248,6 +1567,7 @@ mod tests {
                 version: &version,
                 artifacts: artifacts.path(),
                 images,
+                module_images: None,
                 changelog: CHANGELOG,
                 out: out.path(),
                 published_at: 0,

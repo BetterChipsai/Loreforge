@@ -11,6 +11,7 @@ use std::fs;
 use std::io::Read;
 use std::path::Path;
 
+use loreforge_release::modules::{Entry, OWN_REPOSITORY};
 use loreforge_server::update::keys::{ReleaseKey, TrustRoots};
 use loreforge_server::update::manifest::{
     self, Blocked, Host, ManifestError, Target, Variant, VerifiedManifest,
@@ -56,6 +57,17 @@ impl Release {
         keys: tempfile::TempDir,
         key: GeneratedKey,
     ) -> Self {
+        Self::signed_with_modules(version, changelog, facts, None, keys, key)
+    }
+
+    fn signed_with_modules(
+        version: &Version,
+        changelog: &str,
+        facts: &ReleaseFacts,
+        module_images: Option<&Path>,
+        keys: tempfile::TempDir,
+        key: GeneratedKey,
+    ) -> Self {
         let artifacts = tempfile::tempdir().unwrap();
         for target in release::TARGETS {
             for variant in release::VARIANTS {
@@ -83,6 +95,7 @@ impl Release {
             version,
             artifacts: artifacts.path(),
             images: images.path(),
+            module_images,
             changelog,
             out: out.path(),
             published_at: 1_766_534_400_000,
@@ -270,6 +283,55 @@ fn an_endorsed_key_signs_for_the_tooling_and_the_server_alike() {
             assert_eq!(server.unwrap().signer().to_string(), new.key_id);
         }
     }
+}
+
+/// The module list (ADR-163) travels under the same signature, and doesn't change whether Loreforge
+/// itself can be updated to the release.
+#[test]
+fn a_release_with_modules_verifies_and_installs() {
+    let images = tempfile::tempdir().unwrap();
+    for target in release::TARGETS {
+        fs::write(
+            images.path().join(release::module_image_name("speech", target)),
+            format!(
+                r#"{{"image": "{OWN_REPOSITORY}@sha256:{}", "downloadSize": 1500, "diskSize": 3500}}"#,
+                "cd".repeat(32)
+            ),
+        )
+        .unwrap();
+    }
+    let facts = ReleaseFacts {
+        modules: release::parse_modules(
+            r#"[{ "format": 1, "key": "speech", "kind": "service", "version": "1.0.0",
+                  "targets": ["x86_64-linux-gnu", "aarch64-linux-gnu"], "gpu": true }]"#,
+        )
+        .unwrap(),
+        ..ReleaseFacts::read(&Tree::working(&xtask::root())).unwrap()
+    };
+    let keys = tempfile::tempdir().unwrap();
+    let key = new_key(&keys);
+    let made = Release::signed_with_modules(
+        &Version::parse(VERSION).unwrap(),
+        IN_APP,
+        &facts,
+        Some(images.path()),
+        keys,
+        key,
+    );
+    let verified = made.verified();
+    let list = verified.modules().unwrap();
+    assert!(matches!(list.get("speech"), Some(Entry::Module(module)) if module.gpu));
+    manifest::installability(&verified, &host(Target::X86_64LinuxGnu, Variant::Base)).unwrap();
+
+    // An entry changed after signing.
+    let manifest = String::from_utf8(made.file(release::MANIFEST_FILE)).unwrap();
+    let changed = manifest.replacen(&"cd".repeat(32), &"ce".repeat(32), 1);
+    assert_ne!(changed, manifest);
+    let signature = made.file("loreforge-release.json.minisig");
+    assert_eq!(
+        manifest::verify(changed.as_bytes(), &signature, &made.roots()),
+        Err(ManifestError::BadSignature)
+    );
 }
 
 #[test]

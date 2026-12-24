@@ -44,10 +44,11 @@
 //! cargo xtask release-keygen [--out <dir>] [--password-stdin]
 //!         create the owner's release key pair in <dir> (default: the home directory), outside
 //!         the repository; prints what to commit and what to store as the release secrets
-//! cargo xtask release-manifest --version <x.y.z> --artifacts <dir> --images <dir> --notes-from <CHANGELOG.md> --out <dir>
+//! cargo xtask release-manifest --version <x.y.z> --artifacts <dir> --images <dir> [--module-images <dir>] --notes-from <CHANGELOG.md> --out <dir>
 //!         gzip the binaries loreforge-<target>-<variant> found in --artifacts and write the
 //!         release's manifest (with each binary's image digest, from the files <target>-<variant>
-//!         in --images), notes.txt and SHA256SUMS into --out
+//!         in --images, and the modules of modules/release.json with their images, from the files
+//!         <key>-<target>.json in --module-images), notes.txt and SHA256SUMS into --out
 //! cargo xtask release-sign --dir <dir> --key <file>
 //!         sign the manifest and SHA256SUMS in <dir>; the key's password comes from
 //!         RELEASE_KEY_PASSWORD, else from stdin
@@ -81,7 +82,7 @@ const USAGE: &str = "usage: cargo xtask <command>
   check-authors [<rev>]
   release-check <tag> [--since <tag>] | --consistency
   release-keygen [--out <dir>] [--password-stdin]
-  release-manifest --version <x.y.z> --artifacts <dir> --images <dir> --notes-from <CHANGELOG.md> --out <dir>
+  release-manifest --version <x.y.z> --artifacts <dir> --images <dir> [--module-images <dir>] --notes-from <CHANGELOG.md> --out <dir>
   release-sign --dir <dir> --key <file>       (password: RELEASE_KEY_PASSWORD, else stdin)
   release-verify --dir <dir> [--since <tag>]";
 
@@ -123,7 +124,14 @@ fn main() -> ExitCode {
         }
         Some("release-manifest") => parse(
             rest,
-            &["--version", "--artifacts", "--images", "--notes-from", "--out"],
+            &[
+                "--version",
+                "--artifacts",
+                "--images",
+                "--module-images",
+                "--notes-from",
+                "--out",
+            ],
             &[],
             0,
         )
@@ -847,6 +855,7 @@ fn release_manifest(args: &Args) -> Result {
         .ok_or("--version is not a release version like 1.2.3")?;
     let artifacts = PathBuf::from(args.required("--artifacts")?);
     let images = PathBuf::from(args.required("--images")?);
+    let module_images = args.value("--module-images").map(PathBuf::from);
     let notes_from = PathBuf::from(args.required("--notes-from")?);
     let out = PathBuf::from(args.required("--out")?);
     let root = root();
@@ -868,6 +877,7 @@ fn release_manifest(args: &Args) -> Result {
         version: &version,
         artifacts: &artifacts,
         images: &images,
+        module_images: module_images.as_deref(),
         changelog: &changelog,
         out: &out,
         published_at: i64::try_from(published_at).map_err(|err| err.to_string())?,
@@ -921,8 +931,8 @@ fn release_verify(args: &Args) -> Result {
     let (trusted, revoked) = source::release_keys(&Tree::working(&root))?;
     let verified = release::verify(&dir, &trusted, &revoked)?;
     println!(
-        "Release {} verifies: signed by key {}; the manifest, SHA256SUMS and its {} binaries match.",
-        verified.version, verified.signer, verified.assets
+        "Release {} verifies: signed by key {}; the manifest, SHA256SUMS and its {} binaries match; modules: {}.",
+        verified.version, verified.signer, verified.assets, verified.modules
     );
     // Installs verify with the keys of the version they run, not this one's: a new key reaches them
     // only through an endorsement (ADR-140).

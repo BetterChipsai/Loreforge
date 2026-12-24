@@ -15,7 +15,8 @@ base64.workspace = true
 minisign-verify.workspace = true
 semver.workspace = true
 serde.workspace = true
-serde_json.workspace = true
+# raw_value: a module entry is read twice, its format first.
+serde_json = { workspace = true, features = ["raw_value"] }
 thiserror.workspace = true
 
 [dev-dependencies]
