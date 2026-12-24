@@ -1,7 +1,11 @@
 //! Reading what Docker printed.
 
-use serde::Deserialize;
+use std::collections::BTreeMap;
+
+use serde::{Deserialize, Deserializer};
 use serde_json::Value;
+
+use crate::rules::{LABEL_MODULE, LABEL_RUN, LABEL_VERSION};
 
 /// The compose project this container belongs to, from its labels.
 pub fn project_label(labels: &str) -> Option<String> {
@@ -147,6 +151,147 @@ pub fn inspected(text: &str) -> Option<Inspected> {
         gpu: value["gpu"].as_bool().unwrap_or(false),
         networks,
     })
+}
+
+/// `null` read as an empty map, as Docker prints one.
+fn or_empty<'de, D: Deserializer<'de>, T: Default + Deserialize<'de>>(
+    deserializer: D,
+) -> Result<T, D::Error> {
+    Ok(Option::deserialize(deserializer)?.unwrap_or_default())
+}
+
+#[derive(Debug, Clone, PartialEq, Eq, Deserialize)]
+#[serde(rename_all = "PascalCase")]
+struct RawState {
+    status: String,
+    health: Option<RawHealth>,
+}
+
+#[derive(Debug, Clone, PartialEq, Eq, Deserialize)]
+#[serde(rename_all = "PascalCase")]
+struct RawHealth {
+    status: String,
+}
+
+/// A container as [`crate::rules::INSPECT_FORMAT`] prints it: a listed module's, or Loreforge's.
+#[derive(Debug, Clone, PartialEq, Eq, Deserialize)]
+pub struct Placed {
+    pub id: String,
+    /// Docker prints a leading `/`.
+    #[serde(rename = "name")]
+    raw_name: String,
+    #[serde(deserialize_with = "or_empty")]
+    labels: BTreeMap<String, String>,
+    pub image: String,
+    state: RawState,
+    /// How often Docker started it again by itself.
+    pub restarts: u64,
+    #[serde(deserialize_with = "or_empty")]
+    networks: BTreeMap<String, Value>,
+}
+
+impl Placed {
+    pub fn name(&self) -> &str {
+        self.raw_name.trim_start_matches('/')
+    }
+
+    fn label(&self, name: &str) -> Option<&str> {
+        self.labels.get(name).map(String::as_str)
+    }
+
+    pub fn module(&self) -> Option<&str> {
+        self.label(LABEL_MODULE)
+    }
+
+    pub fn version(&self) -> Option<&str> {
+        self.label(LABEL_VERSION)
+    }
+
+    pub fn fingerprint(&self) -> Option<&str> {
+        self.label(LABEL_RUN)
+    }
+
+    pub fn on_network(&self, network: &str) -> bool {
+        self.networks.contains_key(network)
+    }
+
+    /// `created`, `running`, `restarting`, `exited`, `paused`, `dead`, `removing`.
+    pub fn state(&self) -> &str {
+        &self.state.status
+    }
+
+    /// `starting`, `healthy` or `unhealthy`; empty without a health check, for which Docker has
+    /// `none` too.
+    pub fn health(&self) -> &str {
+        match &self.state.health {
+            Some(health) if health.status != "none" => &health.status,
+            _ => "",
+        }
+    }
+
+    pub fn healthy(&self) -> bool {
+        self.state() == "running" && self.health() == "healthy"
+    }
+}
+
+/// One container a line.
+pub fn placed(text: &str) -> Option<Vec<Placed>> {
+    text.lines()
+        .filter(|line| !line.trim().is_empty())
+        .map(|line| serde_json::from_str(line).ok())
+        .collect()
+}
+
+/// A listed module's volume, as [`crate::rules::Op::Volumes`] prints it.
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub struct StoredVolume {
+    /// Docker's name for it.
+    pub name: String,
+    pub module: String,
+    /// Its name in the module.
+    pub volume: String,
+    /// It holds models, which can be downloaded again. Anything else counts as the DM's data.
+    pub models: bool,
+}
+
+pub fn stored_volumes(text: &str) -> Vec<StoredVolume> {
+    text.lines()
+        .filter_map(|line| {
+            let mut fields = line.trim_end_matches('\r').split('\t');
+            let (name, module, volume) = (fields.next()?, fields.next()?, fields.next()?);
+            (!name.is_empty()).then(|| StoredVolume {
+                name: name.to_owned(),
+                module: module.to_owned(),
+                volume: volume.to_owned(),
+                models: fields.next() == Some("models"),
+            })
+        })
+        .collect()
+}
+
+/// How far `docker image pull` is, from the lines it prints for each layer when it has no
+/// terminal: a layer counts half once downloaded and whole once unpacked.
+#[derive(Debug, Default)]
+pub struct PullProgress {
+    layers: BTreeMap<String, u8>,
+}
+
+impl PullProgress {
+    pub fn line(&mut self, line: &str) -> Option<u8> {
+        let (layer, status) = line.split_once(": ")?;
+        if !(layer.len() == 12 && layer.bytes().all(|b| b.is_ascii_hexdigit())) {
+            return None;
+        }
+        let done = match status.trim() {
+            "Pull complete" | "Already exists" => 2,
+            "Download complete" | "Verifying Checksum" | "Extracting" => 1,
+            _ => 0,
+        };
+        let reached = self.layers.entry(layer.to_owned()).or_default();
+        *reached = done.max(*reached);
+        let sum: usize = self.layers.values().map(|done| usize::from(*done)).sum();
+        u8::try_from(sum * 100 / (2 * self.layers.len())).ok()
+    }
 }
 
 /// The longest model name a request may give.
@@ -311,6 +456,50 @@ mod tests {
         assert!(bare.networks.is_empty() && !bare.gpu);
         assert_eq!(inspected("not json"), None);
         assert_eq!(inspected(r#"{"gpu":true}"#), None);
+    }
+
+    #[test]
+    fn a_listed_modules_container_and_volumes() {
+        let text = concat!(
+            r#"{"id":"4f2a","name":"/wiki-mod-speech","labels":{"loreforge.module":"speech","loreforge.version":"1.2.0"},"image":"x@sha256:ab","state":{"Status":"running","ExitCode":0,"Health":{"Status":"healthy","FailingStreak":0,"Log":[]}},"restarts":0,"networks":{"wiki-mod-speech":{"Aliases":null}}}"#,
+            "\n",
+            r#"{"id":"77","name":"/wiki-loreforge-1","labels":null,"image":"y","state":{"Status":"exited"},"restarts":3,"networks":null}"#,
+            "\n",
+        );
+        let found = placed(text).expect("parsed");
+        assert_eq!(found[0].name(), "wiki-mod-speech");
+        assert_eq!(
+            (found[0].module(), found[0].version()),
+            (Some("speech"), Some("1.2.0"))
+        );
+        assert!(found[0].healthy() && found[0].on_network("wiki-mod-speech"));
+        assert_eq!(found[0].fingerprint(), None);
+        assert_eq!((found[1].module(), found[1].restarts), (None, 3));
+        assert_eq!((found[1].state(), found[1].health()), ("exited", ""));
+        assert!(!found[1].healthy() && !found[1].on_network("wiki-mod-speech"));
+        assert_eq!(placed(""), Some(Vec::new()));
+        assert_eq!(placed("oops"), None);
+
+        let volumes = stored_volumes("a_x\tspeech\tx\tlibrary\na_y\tspeech\ty\tmodels\na_z\tspeech\tz\t\n\n");
+        assert_eq!(volumes.len(), 3);
+        assert_eq!((volumes[1].name.as_str(), volumes[1].models), ("a_y", true));
+        // Without a label that says otherwise it is the DM's.
+        assert!(!volumes[0].models && !volumes[2].models);
+    }
+
+    #[test]
+    fn a_pull_counts_its_layers() {
+        let mut progress = PullProgress::default();
+        assert_eq!(
+            progress.line("sha256:ab: Pulling from betterchipsai/loreforge"),
+            None
+        );
+        assert_eq!(progress.line("0123456789ab: Pulling fs layer"), Some(0));
+        assert_eq!(progress.line("ba9876543210: Already exists"), Some(50));
+        assert_eq!(progress.line("0123456789ab: Download complete"), Some(75));
+        assert_eq!(progress.line("0123456789ab: Waiting"), Some(75));
+        assert_eq!(progress.line("0123456789ab: Pull complete"), Some(100));
+        assert_eq!(progress.line("Status: Downloaded newer image"), None);
     }
 
     #[test]

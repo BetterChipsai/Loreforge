@@ -36,7 +36,7 @@ use flate2::read::GzDecoder;
 use flate2::write::GzEncoder;
 use loreforge_release::keys::{KeyId, ReleaseKey, TrustRoots};
 use loreforge_release::manifest::{self, Asset, Target, Variant};
-use loreforge_release::modules::{Entry, ModuleList, OWN_REPOSITORY};
+use loreforge_release::modules::{self, Entry, ModuleList};
 use loreforge_release::signature::{Signature, signer, trust_set};
 use minisign::{KeyPair, PublicKey, SecretKey, SignatureBox};
 use semver::Version;
@@ -361,61 +361,32 @@ pub fn parse_modules(text: &str) -> Result<Vec<Value>> {
     let refused = |err: String| format!("{}: {err}", source::MODULES);
     let entries: Vec<Value> =
         serde_json::from_str(text).map_err(|err| refused(format!("not a JSON array: {err}")))?;
-    let made_up = json!({
-        "image": format!("{OWN_REPOSITORY}@sha256:{}", "0".repeat(64)),
-        "downloadSize": 1,
-        "diskSize": 1,
-    });
-    let filled = with_images(&entries, |_, _| Ok(made_up.clone())).map_err(refused)?;
+    let filled = with_images(&entries, |_, _| Ok(modules::made_up_image())).map_err(refused)?;
     check_modules(&json!({ "modules": filled }).to_string().into_bytes()).map_err(refused)?;
     Ok(entries)
 }
 
-/// `entries` as the manifest carries them: the `targets` of each built module replaced by `images`,
-/// what `image` gives for its key and each target.
+/// `entries` as the manifest carries them ([`modules::with_images`]), with what `image` gives for a
+/// built module's key and each of its targets.
 fn with_images(
     entries: &[Value],
-    mut image: impl FnMut(&str, &'static str) -> Result<Value>,
+    mut image: impl FnMut(&str, Target) -> Result<Value>,
 ) -> Result<Vec<Value>> {
-    let mut filled = entries.to_vec();
-    for (index, entry) in filled.iter_mut().enumerate() {
-        let entry = entry
-            .as_object_mut()
-            .ok_or_else(|| format!("module {index} is not an object"))?;
-        if entry.get("kind") != Some(&json!("service")) {
-            continue;
+    /// A message of the tooling's own, or what the shared code found.
+    struct Problem(String);
+    impl From<modules::SourceProblem> for Problem {
+        fn from(problem: modules::SourceProblem) -> Self {
+            Self(problem.to_string())
         }
-        if entry.contains_key("images") {
-            return Err(format!(
-                "module {index} has `images`: the release builds them, so it has `targets` instead"
-            ));
-        }
-        let key = entry
-            .get("key")
-            .and_then(Value::as_str)
-            .ok_or_else(|| format!("module {index} has no `key`"))?
-            .to_owned();
-        let targets: Vec<Target> = entry
-            .remove("targets")
-            .and_then(|targets| {
-                targets
-                    .as_array()?
-                    .iter()
-                    .map(|target| Target::from_name(target.as_str()?))
-                    .collect()
-            })
-            .ok_or_else(|| format!("module {index}: `targets` is not a list of release targets"))?;
-        let images: Vec<Value> = targets
-            .into_iter()
-            .map(|target| {
-                let mut image = image(&key, target.name())?;
-                image["target"] = json!(target.name());
-                Ok(image)
-            })
-            .collect::<Result<_>>()?;
-        entry.insert("images".to_owned(), Value::Array(images));
     }
-    Ok(filled)
+    entries
+        .iter()
+        .enumerate()
+        .map(|(index, entry)| {
+            modules::with_images(entry, |key, target| image(key, target).map_err(Problem))
+                .map_err(|Problem(problem)| format!("module {index}: {problem}"))
+        })
+        .collect()
 }
 
 /// Reads the module list of an unsigned manifest as installs will, and refuses what this version
@@ -762,7 +733,7 @@ fn find_modules(entries: &[Value], dir: Option<&Path>) -> Result<Vec<Value>> {
     let modules = with_images(entries, |key, target| {
         let dir =
             dir.ok_or_else(|| format!("module {key} needs its images: give `--module-images <dir>`"))?;
-        let name = module_image_name(key, target);
+        let name = module_image_name(key, target.name());
         let path = dir.join(&name);
         let text = fs::read_to_string(&path).map_err(|err| {
             format!(
@@ -1111,6 +1082,8 @@ fn check_asset(dir: &Path, asset: &Asset) -> Result {
 #[cfg(test)]
 mod tests {
     #![allow(clippy::unwrap_used)]
+
+    use loreforge_release::modules::OWN_REPOSITORY;
 
     use super::*;
     use crate::changelog::{Delivery, Update};

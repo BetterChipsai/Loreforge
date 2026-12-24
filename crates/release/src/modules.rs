@@ -33,6 +33,7 @@ use std::fmt;
 use semver::Version;
 use serde::Deserialize;
 use serde_json::value::RawValue;
+use serde_json::{Value, json};
 
 use crate::manifest::{Sha256Digest, Target, parse_release_version};
 
@@ -282,6 +283,95 @@ pub enum ModuleProblem {
     Download,
     #[error("it has something its `kind` doesn't, or lacks something its `kind` needs")]
     Kind,
+}
+
+/// Why an entry of `modules/release.json` can't be turned into one a release carries.
+#[derive(Debug, Clone, Copy, PartialEq, Eq, thiserror::Error)]
+pub enum SourceProblem {
+    #[error("it is not an object with a `key`")]
+    Entry,
+    #[error("it has `images`: a release builds them, so it has `targets` instead")]
+    Images,
+    #[error("`targets` is not a list of release targets")]
+    Targets,
+}
+
+/// An entry as `modules/release.json` writes it, made into the one a release carries. A module
+/// whose image the release builds (`"kind": "service"`) names the `targets` it is built for; they
+/// are replaced by `images`, what `image` gives for the module's key and each target. Any other
+/// kind names its images itself and stays as it is.
+pub fn with_images<E: From<SourceProblem>>(
+    entry: &Value,
+    mut image: impl FnMut(&str, Target) -> Result<Value, E>,
+) -> Result<Value, E> {
+    let mut entry = entry.as_object().ok_or(SourceProblem::Entry)?.clone();
+    if entry.get("kind") != Some(&json!("service")) {
+        return Ok(Value::Object(entry));
+    }
+    if entry.contains_key("images") {
+        return Err(SourceProblem::Images.into());
+    }
+    let key = entry
+        .get("key")
+        .and_then(Value::as_str)
+        .ok_or(SourceProblem::Entry)?
+        .to_owned();
+    let targets: Vec<Target> = entry
+        .remove("targets")
+        .and_then(|targets| {
+            targets
+                .as_array()?
+                .iter()
+                .map(|target| Target::from_name(target.as_str()?))
+                .collect()
+        })
+        .ok_or(SourceProblem::Targets)?;
+    let images = targets
+        .into_iter()
+        .map(|target| {
+            let mut image = image(&key, target)?;
+            image["target"] = json!(target.name());
+            Ok(image)
+        })
+        .collect::<Result<Vec<Value>, E>>()?;
+    entry.insert("images".to_owned(), Value::Array(images));
+    Ok(Value::Object(entry))
+}
+
+/// An image in the form [`with_images`] takes, for an entry whose image isn't published: it passes
+/// the checks and names nothing.
+pub fn made_up_image() -> Value {
+    json!({
+        "image": format!("{OWN_REPOSITORY}@sha256:{}", "0".repeat(64)),
+        "downloadSize": 1,
+        "diskSize": 1,
+    })
+}
+
+/// What is wrong with a module that isn't published.
+#[derive(Debug, Clone, Copy, PartialEq, Eq, thiserror::Error)]
+pub enum UnpublishedProblem {
+    #[error("not JSON")]
+    Json,
+    #[error("{0}")]
+    Source(#[from] SourceProblem),
+    #[error("{0}")]
+    Module(ModuleProblem),
+    #[error("its entry format is newer than this version reads")]
+    Newer,
+}
+
+/// Reads one entry of `modules/release.json` whose image isn't published, for trying a module
+/// before a release lists it. Every rule of a listed module holds. Its [`Module::images`] say only
+/// which targets it is for: the image itself is up to the caller.
+pub fn unpublished(entry: &str) -> Result<Module, UnpublishedProblem> {
+    let entry: Value = serde_json::from_str(entry).map_err(|_| UnpublishedProblem::Json)?;
+    let entry = with_images(&entry, |_, _| Ok::<_, UnpublishedProblem>(made_up_image()))?;
+    let raw = RawValue::from_string(entry.to_string()).map_err(|_| UnpublishedProblem::Json)?;
+    match read_entry(&raw).map_err(UnpublishedProblem::Module)? {
+        Entry::Module(module) => Ok(*module),
+        Entry::Newer { .. } => Err(UnpublishedProblem::Newer),
+    }
 }
 
 /// Only the list, each entry still as it was written. Everything else in the manifest is
@@ -594,7 +684,6 @@ pub(crate) mod tests {
     #![allow(clippy::unwrap_used)]
 
     use proptest::prelude::*;
-    use serde_json::{Value, json};
 
     use super::*;
 
@@ -1072,6 +1161,43 @@ pub(crate) mod tests {
         };
         assert!(list(&many(MAX_MODULES)).is_ok());
         assert_eq!(list(&many(MAX_MODULES + 1)), Err(InvalidModules::TooMany));
+    }
+
+    #[test]
+    fn a_module_that_is_not_published_follows_the_same_rules() {
+        let source = json!({
+            "format": 1, "key": "speech", "kind": "service", "version": "0.1.0",
+            "targets": ["x86_64-linux-gnu"],
+            "volumes": [{ "name": "recordings", "path": "/data/recordings", "holds": "library" }],
+        });
+        let module = unpublished(&source.to_string()).unwrap();
+        assert_eq!(module.key.as_str(), "speech");
+        assert!(module.image(Target::X86_64LinuxGnu).is_some());
+        assert!(module.image(Target::Aarch64LinuxGnu).is_none());
+        let refused = |field: &str, value: Value| {
+            let mut entry = source.clone();
+            entry[field] = value;
+            unpublished(&entry.to_string()).unwrap_err()
+        };
+        assert_eq!(
+            refused("privileged", json!(true)),
+            UnpublishedProblem::Module(ModuleProblem::Fields)
+        );
+        assert_eq!(
+            refused("images", json!([])),
+            UnpublishedProblem::Source(SourceProblem::Images)
+        );
+        assert_eq!(
+            refused("targets", json!(["riscv64"])),
+            UnpublishedProblem::Source(SourceProblem::Targets)
+        );
+        assert_eq!(
+            refused("targets", json!([])),
+            UnpublishedProblem::Module(ModuleProblem::Kind)
+        );
+        assert_eq!(refused("format", json!(2)), UnpublishedProblem::Newer);
+        assert_eq!(unpublished("[]"), Err(SourceProblem::Entry.into()));
+        assert_eq!(unpublished("{"), Err(UnpublishedProblem::Json));
     }
 
     /// Any JSON value, a few levels deep.

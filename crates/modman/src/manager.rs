@@ -8,14 +8,18 @@ use std::sync::atomic::{AtomicU64, Ordering};
 use std::sync::{Arc, Mutex};
 use std::time::{SystemTime, UNIX_EPOCH};
 
+use loreforge_release::manifest::Target;
 use serde::Serialize;
 use tokio::sync::OnceCell;
 
 use crate::docker::{Context, Invocation, LineSink, Op, Output, Project, RunError, Runner, Secret};
+use crate::listed::{ListedView, Patience};
 use crate::manifest::{
     Component, DISK_MARGIN, MIN_OLLAMA, Manifest, Module, OLLAMA_ALIAS, OLLAMA_NETWORK, Volume,
 };
 use crate::parse::{self, Container, OllamaTag};
+use crate::rules::Folder;
+use crate::store::Store;
 
 /// Whether containers get the GPU override (`modules/dnd-rag/compose.gpu.yml`).
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
@@ -38,6 +42,14 @@ pub struct Settings {
     pub tokens: Vec<(&'static str, Secret)>,
     /// The free space where Docker keeps images and volumes, when it can be told.
     pub free_space: Box<dyn Fn() -> Option<u64> + Send + Sync>,
+    /// The accepted release, whose list says which other modules there are (ADR-163).
+    pub store: Store,
+    /// The owner's folders in place of listed modules' volumes (`MODULE_FOLDERS`).
+    pub folders: Vec<Folder>,
+    /// The platform whose images run here; `None` where a release has none.
+    pub target: Option<Target>,
+    /// How long a listed module may take to get healthy.
+    pub patience: Patience,
 }
 
 #[derive(Debug, thiserror::Error)]
@@ -60,6 +72,24 @@ pub enum Error {
         "the model must be a name from the Ollama library, such as gemma4:12b-it-q4_K_M, and its size at most 1 TiB"
     )]
     InvalidModel,
+    #[error("this module isn't installed")]
+    NotInstalled,
+    #[error("this module is up to date")]
+    UpToDate,
+    #[error("this module can't be installed: {0}")]
+    Unavailable(Problem),
+}
+
+/// Why a listed module can't be installed or updated here.
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize, thiserror::Error)]
+#[serde(rename_all = "snake_case")]
+pub enum Problem {
+    #[error("it needs a newer module manager")]
+    ManagerTooOld,
+    #[error("the release has no image for this server's processor")]
+    NoImage,
+    #[error("the release accepted last doesn't list it")]
+    NotListed,
 }
 
 impl Error {
@@ -73,6 +103,11 @@ impl Error {
             Self::ProjectUnknown => "project_unknown",
             Self::ModelNotAllowed => "model_not_allowed",
             Self::InvalidModel => "invalid_model",
+            Self::NotInstalled => "not_installed",
+            Self::UpToDate => "up_to_date",
+            Self::Unavailable(Problem::ManagerTooOld) => "manager_too_old",
+            Self::Unavailable(Problem::NoImage) => "no_image",
+            Self::Unavailable(Problem::NotListed) => "not_listed",
         }
     }
 }
@@ -110,6 +145,8 @@ impl ModelRequest {
 #[serde(rename_all = "snake_case")]
 pub enum Action {
     Install,
+    /// A listed module's newer version in place of the one that runs.
+    Update,
     Uninstall,
 }
 
@@ -139,8 +176,9 @@ pub struct Step {
     #[serde(skip_serializing_if = "Option::is_none")]
     pub percent: Option<u8>,
     /// Why it was skipped or what it left in place: `kept`, `host_folder_kept`, `shared`,
-    /// `image_kept`, or `image_unverified` (an existing model server whose version the check
-    /// couldn't read from its tag).
+    /// `image_kept`, `image_unverified` (an existing model server whose version the check couldn't
+    /// read from its tag), or `network_not_isolated` (a Docker before 28: a listed module could
+    /// reach what listens on the server).
     #[serde(skip_serializing_if = "Option::is_none")]
     pub note: Option<&'static str>,
 }
@@ -158,7 +196,7 @@ pub struct JobError {
 #[serde(rename_all = "camelCase")]
 pub struct Job {
     pub id: u64,
-    pub module: &'static str,
+    pub module: String,
     pub action: Action,
     pub state: JobState,
     pub steps: Vec<Step>,
@@ -174,6 +212,7 @@ pub struct Job {
 pub enum ModuleState {
     NotInstalled,
     Installing,
+    Updating,
     Uninstalling,
     /// Running, while a health check hasn't passed yet.
     Starting,
@@ -225,13 +264,16 @@ pub struct ComponentView {
 #[derive(Debug, Clone, Serialize)]
 #[serde(rename_all = "camelCase")]
 pub struct ModuleStatus {
-    pub key: &'static str,
+    pub key: String,
     pub state: ModuleState,
     pub containers: Vec<ContainerView>,
     pub library: DataView,
     pub models: DataView,
     /// The shared parts it needs, and who else uses them.
     pub components: Vec<ComponentView>,
+    /// Its version and where it runs, for a module that isn't built in.
+    #[serde(skip_serializing_if = "Option::is_none")]
+    pub listed: Option<ListedView>,
     /// The running job, or the last one, for this module.
     #[serde(skip_serializing_if = "Option::is_none")]
     pub job: Option<Job>,
@@ -240,7 +282,10 @@ pub struct ModuleStatus {
 #[derive(Debug, Clone, Serialize)]
 #[serde(rename_all = "camelCase")]
 pub struct Preflight {
-    pub key: &'static str,
+    pub key: String,
+    /// Why a listed module can't be installed here at all.
+    #[serde(skip_serializing_if = "Option::is_none")]
+    pub problem: Option<Problem>,
     pub docker_version: Option<String>,
     pub gpu: bool,
     /// `None` where the space can't be told; the install then doesn't refuse.
@@ -262,6 +307,24 @@ pub struct Existing {
     pub models: bool,
 }
 
+impl Preflight {
+    /// The `check` step's look at the free space.
+    pub(crate) fn refuse_without_space(&self) -> Result<(), StepFailure> {
+        if self.enough_space {
+            return Ok(());
+        }
+        let gib = |bytes: u64| bytes.div_ceil(1024 * 1024 * 1024);
+        Err(StepFailure {
+            code: "insufficient_disk",
+            detail: vec![format!(
+                "needs about {} GiB, {} GiB free",
+                gib(self.needed_bytes),
+                gib(self.free_bytes.unwrap_or_default())
+            )],
+        })
+    }
+}
+
 const INSTALL_STEPS: [&str; 7] = [
     "check",
     "build",
@@ -274,25 +337,25 @@ const INSTALL_STEPS: [&str; 7] = [
 const UNINSTALL_STEPS: [&str; 4] = ["stop", "library", "models", "images"];
 
 /// What a failed step reports.
-fn failure_code(action: Action, step: &str) -> &'static str {
+pub(crate) fn failure_code(action: Action, step: &str) -> &'static str {
     match (action, step) {
         (Action::Uninstall, _) => "remove_failed",
-        (Action::Install, "build") => "build_failed",
-        (Action::Install, "pull") => "pull_failed",
-        (Action::Install, "models") => "models_failed",
-        (Action::Install, "language_model") => "language_model_failed",
-        (Action::Install, _) => "start_failed",
+        (_, "build") => "build_failed",
+        (_, "pull") => "pull_failed",
+        (_, "models") => "models_failed",
+        (_, "language_model") => "language_model_failed",
+        _ => "start_failed",
     }
 }
 
 /// A step that failed, with the code and lines to report.
-struct StepFailure {
-    code: &'static str,
-    detail: Vec<String>,
+pub(crate) struct StepFailure {
+    pub(crate) code: &'static str,
+    pub(crate) detail: Vec<String>,
 }
 
 impl StepFailure {
-    fn of(code: &'static str, result: Result<Output, RunError>) -> Result<Output, Self> {
+    pub(crate) fn of(code: &'static str, result: Result<Output, RunError>) -> Result<Output, Self> {
         match result {
             Ok(output) if output.success() => Ok(output),
             Ok(output) => Err(Self {
@@ -314,12 +377,14 @@ struct World {
 }
 
 pub struct Manager<R> {
-    runner: R,
+    pub(crate) runner: R,
     manifest: &'static Manifest,
-    settings: Settings,
+    pub(crate) settings: Settings,
     project: OnceCell<Project>,
     job: Mutex<Option<Job>>,
     next_id: AtomicU64,
+    /// Held by whoever changes a listed module: a job, or the settling at the start.
+    pub(crate) turn: tokio::sync::Mutex<()>,
 }
 
 fn now_ms() -> u64 {
@@ -329,7 +394,7 @@ fn now_ms() -> u64 {
         .unwrap_or_default()
 }
 
-fn ignore_lines(_: &str) {}
+pub(crate) fn ignore_lines(_: &str) {}
 
 impl<R: Runner> Manager<R> {
     pub fn new(runner: R, manifest: &'static Manifest, settings: Settings) -> Arc<Self> {
@@ -340,6 +405,7 @@ impl<R: Runner> Manager<R> {
             project: OnceCell::new(),
             job: Mutex::new(None),
             next_id: AtomicU64::new(1),
+            turn: tokio::sync::Mutex::new(()),
         })
     }
 
@@ -349,6 +415,16 @@ impl<R: Runner> Manager<R> {
 
     pub fn manifest(&self) -> &'static Manifest {
         self.manifest
+    }
+
+    /// Whether `key` is a module compiled into the manager. Those win over a listed one.
+    pub fn is_built_in(&self, key: &str) -> bool {
+        self.manifest.module(key).is_some()
+    }
+
+    /// The accepted release and the modules being tried.
+    pub fn store(&self) -> &Store {
+        &self.settings.store
     }
 
     fn module(&self, key: &str) -> Result<&'static Module, Error> {
@@ -555,7 +631,7 @@ impl<R: Runner> Manager<R> {
         }
     }
 
-    fn job_for(&self, key: &str) -> Option<Job> {
+    pub(crate) fn job_for(&self, key: &str) -> Option<Job> {
         self.job
             .lock()
             .ok()
@@ -572,14 +648,22 @@ impl<R: Runner> Manager<R> {
             .collect()
     }
 
+    pub(crate) fn busy(&self) -> bool {
+        self.job
+            .lock()
+            .is_ok_and(|job| job.as_ref().is_some_and(|job| job.state == JobState::Running))
+    }
+
     pub async fn status(&self, key: &str) -> Result<ModuleStatus, Error> {
-        let module = self.module(key)?;
+        let Ok(module) = self.module(key) else {
+            return self.listed_status(key).await;
+        };
         let project = self.project().await?;
         let world = self.world().await?;
         let job = self.job_for(key);
         let state = match &job {
             Some(job) if job.state == JobState::Running => match job.action {
-                Action::Install => ModuleState::Installing,
+                Action::Install | Action::Update => ModuleState::Installing,
                 Action::Uninstall => ModuleState::Uninstalling,
             },
             _ => self.state(module, &world),
@@ -602,12 +686,13 @@ impl<R: Runner> Manager<R> {
                 .flat_map(|c| c.models.iter().copied()),
         );
         Ok(ModuleStatus {
-            key: module.key,
+            key: module.key.to_owned(),
             state,
             containers,
             library: self.data_view(&project, &world, module.library),
             models: self.data_view(&project, &world, &models),
             components: self.components(module, &project, &world).await,
+            listed: None,
             job,
         })
     }
@@ -617,10 +702,17 @@ impl<R: Runner> Manager<R> {
         for module in self.manifest.modules {
             all.push(self.status(module.key).await?);
         }
+        all.extend(self.listed_statuses().await?);
         Ok(all)
     }
 
-    async fn gpu(&self, info: &parse::Info) -> bool {
+    /// What `docker info` says.
+    pub(crate) async fn info(&self) -> Result<parse::Info, Error> {
+        parse::info(&self.ask(&Op::Info).await?)
+            .ok_or_else(|| Error::Docker("docker info printed something unexpected".into()))
+    }
+
+    pub(crate) fn gpu(&self, info: &parse::Info) -> bool {
         match self.settings.gpu {
             Gpu::Auto => info.gpu,
             Gpu::On => true,
@@ -636,7 +728,12 @@ impl<R: Runner> Manager<R> {
     /// a size Loreforge sends only for a model it found missing, so it is counted even when the
     /// model volume exists. Only a module with a language model takes one.
     pub async fn preflight_for(&self, key: &str, model_bytes: Option<u64>) -> Result<Preflight, Error> {
-        let module = self.module(key)?;
+        let Ok(module) = self.module(key) else {
+            return match model_bytes {
+                None => self.listed_preflight(key).await,
+                Some(_) => Err(Error::ModelNotAllowed),
+            };
+        };
         if model_bytes.is_some() && module.language_model.is_none() {
             return Err(Error::ModelNotAllowed);
         }
@@ -644,8 +741,7 @@ impl<R: Runner> Manager<R> {
             return Err(Error::InvalidModel);
         }
         let project = self.project().await?;
-        let info = parse::info(&self.ask(&Op::Info).await?)
-            .ok_or_else(|| Error::Docker("docker info printed something unexpected".into()))?;
+        let info = self.info().await?;
         let world = self.world().await?;
         let image = match module.image {
             Some(image) => self.image_exists(image).await,
@@ -685,9 +781,10 @@ impl<R: Runner> Manager<R> {
         let free = (self.settings.free_space)();
         let services = self.services(module);
         Ok(Preflight {
-            key: module.key,
+            key: module.key.to_owned(),
+            problem: None,
             docker_version: info.server_version.clone(),
-            gpu: self.gpu(&info).await,
+            gpu: self.gpu(&info),
             free_bytes: free,
             needed_bytes: needed,
             enough_space: free.is_none_or(|free| free >= needed),
@@ -705,21 +802,17 @@ impl<R: Runner> Manager<R> {
     }
 
     /// Takes the one job slot, or answers [`Error::Busy`].
-    fn begin(&self, module: &'static Module, action: Action) -> Result<Job, Error> {
+    pub(crate) fn begin(&self, module: &str, action: Action, steps: &[&'static str]) -> Result<Job, Error> {
         let mut slot = self.job.lock().map_err(|_| Error::Busy)?;
         if slot.as_ref().is_some_and(|job| job.state == JobState::Running) {
             return Err(Error::Busy);
         }
-        let names: &[&'static str] = match action {
-            Action::Install => &INSTALL_STEPS,
-            Action::Uninstall => &UNINSTALL_STEPS,
-        };
         let job = Job {
             id: self.next_id.fetch_add(1, Ordering::Relaxed),
-            module: module.key,
+            module: module.to_owned(),
             action,
             state: JobState::Running,
-            steps: names
+            steps: steps
                 .iter()
                 .map(|name| Step {
                     name,
@@ -736,7 +829,7 @@ impl<R: Runner> Manager<R> {
         Ok(job)
     }
 
-    fn update(&self, id: u64, change: impl FnOnce(&mut Job)) {
+    pub(crate) fn update(&self, id: u64, change: impl FnOnce(&mut Job)) {
         if let Ok(mut slot) = self.job.lock()
             && let Some(job) = slot.as_mut().filter(|job| job.id == id)
         {
@@ -744,7 +837,7 @@ impl<R: Runner> Manager<R> {
         }
     }
 
-    fn set_step(&self, id: u64, name: &str, state: StepState, note: Option<&'static str>) {
+    pub(crate) fn set_step(&self, id: u64, name: &str, state: StepState, note: Option<&'static str>) {
         self.update(id, |job| {
             if let Some(step) = job.steps.iter_mut().find(|s| s.name == name) {
                 step.state = state;
@@ -758,7 +851,20 @@ impl<R: Runner> Manager<R> {
         });
     }
 
-    fn finish(&self, id: u64, failure: Option<(&'static str, StepFailure)>, secret: Option<&Secret>) {
+    pub(crate) fn set_percent(&self, id: u64, name: &str, percent: u8) {
+        self.update(id, |job| {
+            if let Some(step) = job.steps.iter_mut().find(|s| s.name == name) {
+                step.percent = Some(percent);
+            }
+        });
+    }
+
+    pub(crate) fn finish(
+        &self,
+        id: u64,
+        failure: Option<(&'static str, StepFailure)>,
+        secret: Option<&Secret>,
+    ) {
         self.update(id, |job| {
             job.finished_at = Some(now_ms());
             match failure {
@@ -797,11 +903,7 @@ impl<R: Runner> Manager<R> {
         let on_line = |line: &str| {
             tracing::debug!(step, "{line}");
             if let Some(percent) = parse::percent(line) {
-                self.update(id, |job| {
-                    if let Some(s) = job.steps.iter_mut().find(|s| s.name == step) {
-                        s.percent = Some(percent);
-                    }
-                });
+                self.set_percent(id, step, percent);
             }
         };
         StepFailure::of(failure_code(action, step), self.run(op, &on_line).await)
@@ -854,7 +956,7 @@ impl<R: Runner> Manager<R> {
                     .ok_or(Error::TokenRequired)?,
             }),
         };
-        let job = self.begin(module, Action::Install)?;
+        let job = self.begin(module.key, Action::Install, &INSTALL_STEPS)?;
         let this = Arc::clone(self);
         let id = job.id;
         tokio::spawn(async move {
@@ -942,20 +1044,9 @@ impl<R: Runner> Manager<R> {
                 },
             )
         })?;
-        if !preflight.enough_space {
-            let gib = |bytes: u64| bytes.div_ceil(1024 * 1024 * 1024);
-            return Err((
-                "check",
-                StepFailure {
-                    code: "insufficient_disk",
-                    detail: vec![format!(
-                        "needs about {} GiB, {} GiB free",
-                        gib(preflight.needed_bytes),
-                        gib(preflight.free_bytes.unwrap_or_default())
-                    )],
-                },
-            ));
-        }
+        preflight
+            .refuse_without_space()
+            .map_err(|failure| ("check", failure))?;
         let note = self
             .check_current(module)
             .await
@@ -1055,7 +1146,7 @@ impl<R: Runner> Manager<R> {
         delete_models: bool,
     ) -> Result<Job, Error> {
         let module = self.module(key)?;
-        let job = self.begin(module, Action::Uninstall)?;
+        let job = self.begin(module.key, Action::Uninstall, &UNINSTALL_STEPS)?;
         let this = Arc::clone(self);
         let id = job.id;
         tokio::spawn(async move {

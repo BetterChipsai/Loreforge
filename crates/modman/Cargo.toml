@@ -16,6 +16,7 @@ name = "loreforge_modman"
 path = "src/lib.rs"
 
 [dependencies]
+loreforge-release.workspace = true
 axum.workspace = true
 tokio.workspace = true
 serde.workspace = true
@@ -25,11 +26,13 @@ clap.workspace = true
 tracing.workspace = true
 tracing-subscriber.workspace = true
 getrandom.workspace = true
+semver.workspace = true
 
 [target.'cfg(unix)'.dependencies]
 rustix.workspace = true
 
 [dev-dependencies]
+minisign.workspace = true
 tower.workspace = true
 http-body-util.workspace = true
 tempfile.workspace = true

@@ -1,0 +1,10 @@
+#!/bin/sh
+# The download on install. It writes down what it could see, for the test to read.
+set -eu
+{
+    echo "uid=$(id -u)"
+    echo "token=${MODULE_TOKEN:-none}"
+    echo "data=$(grep -c ' /data ' /proc/mounts || true)"
+    echo "route=$(ip route | grep -c '^default' || true)"
+} > /models/fetched
+echo "model: 100%"

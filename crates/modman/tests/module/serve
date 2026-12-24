@@ -1,0 +1,13 @@
+#!/bin/sh
+# The module: it needs its token and what `fetch` downloaded, and remembers every version that ran.
+set -eu
+[ -n "$MODULE_TOKEN" ]
+[ -s /models/fetched ]
+if [ "$BROKEN" = yes ]; then
+    echo "this version can't start with $MODULE_TOKEN"
+    exit 1
+fi
+echo "$VERSION" >> /data/versions
+mkdir -p /tmp/www
+echo "$VERSION" > /tmp/www/version
+exec httpd -f -p 8000 -h /tmp/www

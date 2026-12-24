@@ -335,7 +335,7 @@ ADR-161, the owner's request (2026-12-20, built into PR 27): a dropdown of local
 ADR-163: later releases list their modules in the signed release file, and the module manager runs them after checking the signature itself. Seven steps, each its own pull request; the speech-to-text module follows once they are done.
 - [x] Step 1, with no change for users: `crates/release` holds the release keys and the check of a signed release for the server and the release tooling (and the manager from step 3)
 - [x] Step 2, with no change for users: the release file can list modules (`modules`, read by `crates/release/src/modules.rs`), and the release tooling fills the list from `modules/release.json`, which comes with the first module in step 5
-- [ ] Step 3: the manager checks the file and runs listed modules
+- [x] Step 3, with no change for users: the module manager checks the signed file itself and installs, updates and uninstalls the modules it lists, by fixed rules of its own (`crates/modman/src/{store,rules,listed}.rs`); an update that doesn't work is undone. A test module goes through all of it on a real Docker in `cargo xtask rag-ci`. Modules that need the model server follow in step 5
 - [ ] Step 4: Loreforge hands the file over, and the cards under Modules work for any listed module
 - [ ] Step 5: Sourcebooks, the Assistant and the model server move to the list
 - [ ] Step 6: releases publish the module images
