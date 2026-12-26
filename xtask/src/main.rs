@@ -1206,6 +1206,21 @@ fn rag_ci(full: bool) -> Result {
             "module manager image and smoke test",
             Box::new(module_manager_smoke),
         ),
+        (
+            "listed modules on a real Docker",
+            Box::new(|| {
+                run(cargo().args([
+                    "test",
+                    "--package",
+                    "loreforge-modman",
+                    "--test",
+                    "docker",
+                    "--",
+                    "--ignored",
+                    "--nocapture",
+                ]))
+            }),
+        ),
     ];
     if full {
         steps.push((
@@ -1709,6 +1724,17 @@ fn module_manager_checks(
     if !joins_token_group(service) {
         return fail("doesn't join the token's group, so it can't give the token file to it");
     }
+    // The release it accepted, and with it which modules may run, is out of Loreforge's reach.
+    for (name, other) in config["services"].as_object().into_iter().flatten() {
+        let mounts = other["volumes"]
+            .as_array()
+            .is_some_and(|volumes| volumes.iter().any(|volume| volume["source"] == "modman-state"));
+        if mounts != (name == "module-manager") {
+            return fail(&format!(
+                "must be the only one that mounts modman-state, and {name} breaks that"
+            ));
+        }
+    }
     let mut socket = false;
     for volume in service["volumes"].as_array().into_iter().flatten() {
         match volume["type"].as_str() {
@@ -1832,6 +1858,26 @@ fn module_manager_smoke() -> Result {
                 .map_err(|err| format!("preflight of the assistant printed no JSON: {err}"))?;
         if !preflight["dockerVersion"].is_string() || preflight["components"][0]["key"] != "ollama" {
             return Err(format!("unexpected preflight of the assistant: {preflight}"));
+        }
+        // It can keep a release on its own volume, with a read-only root and no capabilities:
+        // a module being tried is kept there too.
+        let entry = r#"{"format":1,"key":"smoke","kind":"service","version":"0.1.0","targets":["x86_64-linux-gnu","aarch64-linux-gnu"]}"#;
+        run(compose()
+            .args(["exec", "-T", "module-manager", "sh", "-c"])
+            .arg(format!(
+                "echo '{entry}' | loreforge-modman try --image smoke:none"
+            )))?;
+        let status: serde_json::Value =
+            serde_json::from_str(&exec(&["loreforge-modman", "status", "smoke"])?)
+                .map_err(|err| format!("status of the tried module printed no JSON: {err}"))?;
+        if status["state"] != "not_installed" || status["listed"]["trial"] != true {
+            return Err(format!("unexpected status of the tried module: {status}"));
+        }
+        exec(&["loreforge-modman", "try", "--remove", "smoke"])?;
+        let release: serde_json::Value = serde_json::from_str(&exec(&["loreforge-modman", "release"])?)
+            .map_err(|err| format!("release printed no JSON: {err}"))?;
+        if !release["release"].is_null() {
+            return Err(format!("a new manager has accepted a release: {release}"));
         }
         Ok(())
     };

@@ -9,6 +9,8 @@ use std::time::Duration;
 use axum::body::Body;
 use axum::http::{Request, StatusCode, header};
 use http_body_util::BodyExt;
+use loreforge_release::keys::TrustRoots;
+use loreforge_release::manifest::Target;
 use serde_json::Value;
 use tokio::sync::Notify;
 use tower::ServiceExt;
@@ -16,10 +18,12 @@ use tower::ServiceExt;
 use crate::api;
 use crate::auth::Token;
 use crate::docker::{Context, Invocation, LineSink, Output, RunError, Runner, Secret};
+use crate::listed::Patience;
 use crate::manager::{
     Error, Gpu, JobState, MAX_MODEL_BYTES, Manager, ModelRequest, ModuleState, Settings, StepState,
 };
 use crate::manifest::{MANIFEST, Manifest, OLLAMA_IMAGE};
+use crate::store::Store;
 
 const GIB: u64 = 1024 * 1024 * 1024;
 const RAG_IMAGE: &str = "loreforge-rag:local";
@@ -199,6 +203,8 @@ impl Runner for FakeDocker {
                 }
                 ok(String::new())
             }
+            // No listed module is here: `listed_tests.rs` has a fake that knows them.
+            "mod_containers" | "mod_volumes" => ok(String::new()),
             "remove_helper" => ok(String::new()),
             "remove_volume" => {
                 world.volumes.remove(&last);
@@ -246,7 +252,14 @@ impl FakeDocker {
             .filter(|kind| {
                 !matches!(
                     *kind,
-                    "labels" | "info" | "ps" | "volumes" | "image_exists" | "inspect"
+                    "labels"
+                        | "info"
+                        | "ps"
+                        | "volumes"
+                        | "image_exists"
+                        | "inspect"
+                        | "mod_containers"
+                        | "mod_volumes"
                 )
             })
             .collect()
@@ -302,7 +315,16 @@ fn settings(free: Option<u64>) -> Settings {
         },
         tokens: Vec::new(),
         free_space: Box::new(move || free),
+        store: no_releases(),
+        folders: Vec::new(),
+        target: Some(Target::X86_64LinuxGnu),
+        patience: Patience::default(),
     }
+}
+
+/// A store in a place that isn't there: nothing was accepted, and nothing can be.
+fn no_releases() -> Store {
+    Store::new(PathBuf::from("/dev/null/modman"), TrustRoots::new([], []))
 }
 
 fn manage(fake: &FakeDocker) -> Arc<Manager<FakeDocker>> {
@@ -1130,7 +1152,7 @@ async fn status_reports_components_and_used_by() {
     let manager = manage(&fake);
     let all = manager.statuses().await.expect("statuses");
     assert_eq!(
-        all.iter().map(|s| s.key).collect::<Vec<_>>(),
+        all.iter().map(|s| s.key.as_str()).collect::<Vec<_>>(),
         ["sourcebooks", "assistant"]
     );
     assert_eq!(all[1].state, ModuleState::NotInstalled);

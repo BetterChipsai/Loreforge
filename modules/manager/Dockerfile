@@ -7,7 +7,8 @@
 #
 # It holds the Docker socket, so it runs nothing but its own fixed commands: the Docker CLI with
 # the Compose and Buildx plugins, on the compose file and module sources it was built with (in
-# /opt/loreforge/compose), so the services it starts are those of this checkout.
+# /opt/loreforge/compose), so the services it starts are those of this checkout. Modules that come
+# with a release it runs from the signed list only, by the rules built into it (ADR-163).
 
 # --- 1. The manager ----------------------------------------------------------------------------
 FROM rust:1.98.1-slim-trixie@sha256:4cd829461bd5c4d511c32e269da9cb8929223b666519d8004e35fc8d1d771ab7 AS build
@@ -40,7 +41,7 @@ RUN apt-get update \
         docker-buildx-plugin=0.39.1-1~debian.13~trixie \
         docker-compose-plugin=5.8.1-1~debian.13~trixie \
     && rm -rf /var/lib/apt/lists/* \
-    && mkdir -p /run/modman
+    && mkdir -p /run/modman /var/lib/modman
 COPY --from=build /usr/local/bin/loreforge-modman /usr/local/bin/loreforge-modman
 # What `docker compose` runs: this checkout's compose file and the module sources it builds.
 COPY docker-compose.yml /opt/loreforge/compose/docker-compose.yml
@@ -48,11 +49,12 @@ COPY modules/dnd-rag /opt/loreforge/compose/modules/dnd-rag
 # The root file system is read-only in compose; the Docker CLI keeps its settings in /tmp.
 ENV MODMAN_BIND=0.0.0.0:8090 \
     MODMAN_COMPOSE_DIR=/opt/loreforge/compose \
+    MODMAN_STATE_DIR=/var/lib/modman \
     MODMAN_TOKEN_FILE=/run/modman/token \
     DOCKER_CONFIG=/tmp/docker \
     HOME=/tmp \
     RUST_LOG=info
-VOLUME ["/run/modman"]
+VOLUME ["/run/modman", "/var/lib/modman"]
 HEALTHCHECK --interval=30s --timeout=5s --start-period=10s --start-interval=2s --retries=3 \
     CMD ["/usr/local/bin/loreforge-modman", "health"]
 # Root, for the Docker socket; compose drops every capability (see docker-compose.yml).

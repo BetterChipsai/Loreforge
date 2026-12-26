@@ -224,10 +224,17 @@ services:
       RAG_PDF_DIR: ${RAG_PDF_DIR:-}
       RAG_MODELS_DIR: ${RAG_MODELS_DIR:-}
       RAG_MAX_UPLOAD_MB: ${RAG_MAX_UPLOAD_MB:-1536}
+      # Folders of this server in place of data folders of modules that come with a release
+      # (ADR-163): <module>/<data folder>=<absolute path>, separated by commas. They must belong to
+      # user 10001. The manager never deletes them.
+      MODULE_FOLDERS: ${MODULE_FOLDERS:-}
       RUST_LOG: ${RUST_LOG:-info}
     volumes:
       - /var/run/docker.sock:/var/run/docker.sock
       - modman-auth:/run/modman
+      # The signed release it accepted last, whose list says which modules it may install. Only the
+      # manager mounts it.
+      - modman-state:/var/lib/modman
     networks:
       - modman
 
@@ -258,3 +265,4 @@ volumes:
   rag-models:
   rag-ollama:
   modman-auth:
+  modman-state:
