@@ -5,10 +5,10 @@ import { useTranslation } from 'react-i18next'
 
 import type { ChatMessage } from '@/api/assistant'
 
+import { AnswerParts } from './AnswerParts'
 import { ConfirmCard } from './ConfirmCard'
 import { plainText } from './plainText'
 import { StepLine } from './StepLine'
-import { TargetLink } from './TargetLink'
 import type { LiveTurn } from './useTurn'
 
 /** What shows in the thread: the stored messages, then the turn being streamed. */
@@ -229,17 +229,7 @@ function Answer({
     <div className="flex max-w-[85%] flex-col gap-1">
       <p className="text-xs font-medium text-muted">{t('assistant')}</p>
       <p className="break-words whitespace-pre-wrap">
-        {parts
-          ? parts.map((part, index) =>
-              part.type === 'link' ? (
-                <TargetLink key={index} link={part.link}>
-                  {part.text}
-                </TargetLink>
-              ) : (
-                <Fragment key={index}>{part.text}</Fragment>
-              ),
-            )
-          : plainText(text, streaming)}
+        {parts ? <AnswerParts parts={parts} /> : plainText(text, streaming)}
       </p>
     </div>
   )

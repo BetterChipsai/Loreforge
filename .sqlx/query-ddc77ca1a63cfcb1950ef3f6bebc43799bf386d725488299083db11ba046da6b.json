@@ -1,0 +1,12 @@
+{
+  "db_name": "SQLite",
+  "query": "UPDATE plot_hole_findings\n           SET dismissed_at = CASE WHEN ?1 IS NULL THEN NULL ELSE coalesce(dismissed_at, ?1) END\n           WHERE id = ?2",
+  "describe": {
+    "columns": [],
+    "parameters": {
+      "Right": 2
+    },
+    "nullable": []
+  },
+  "hash": "ddc77ca1a63cfcb1950ef3f6bebc43799bf386d725488299083db11ba046da6b"
+}

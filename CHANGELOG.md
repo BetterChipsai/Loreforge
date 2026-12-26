@@ -22,6 +22,12 @@ line, which the Updates page wraps to its width.
 ## [Unreleased]
 
 ### Added
+- The Assistant has a Plothole finder for DMs. Press "Plothole finder" on the Assistant page, pick
+  the pages to check (those changed since the last check, or every page), and the Assistant reads
+  them one by one, each with the pages connected to it. It lists contradictions, impossible
+  timelines, characters who know what they couldn't, and loose ends, with links to the pages. The
+  check keeps running on the server, so you can leave the page; dismissed plot holes aren't
+  reported again (ADR-162).
 - DMs pick the Assistant's local model on its card under Admin → Modules: Inkling 2 Mini (the
   recommended one, about 19 GB), Gemma 4 12B (about 8 GB, the smallest and fastest) or Qwen 4
   35B-A3B (about 37 GB, needs about 40 GB of memory). **Install again** downloads the new one.

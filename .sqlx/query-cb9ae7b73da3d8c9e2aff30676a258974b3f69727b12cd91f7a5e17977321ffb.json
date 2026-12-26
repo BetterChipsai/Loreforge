@@ -1,0 +1,196 @@
+{
+  "db_name": "SQLite",
+  "query": "SELECT c.id AS \"id: Uuid\", c.universe_id AS \"universe_id: Uuid\", u.name AS universe_name,\n                  us.display_name AS \"started_by?\", c.scope, c.since, c.status, c.reason,\n                  c.pages_total, c.pages_done, c.pages_failed, c.pages_left_out, c.started_at,\n                  c.finished_at,\n                  (SELECT count(*) FROM plot_hole_findings f WHERE f.check_id = c.id) AS \"found!: i64\",\n                  (SELECT count(*) FROM plot_hole_findings f\n                    WHERE f.check_id = c.id AND f.dismissed_at IS NULL) AS \"open!: i64\"\n           FROM plot_hole_checks c\n           JOIN universes u ON u.id = c.universe_id\n           LEFT JOIN users us ON us.id = c.started_by\n           WHERE c.id = ?",
+  "describe": {
+    "columns": [
+      {
+        "name": "id: Uuid",
+        "ordinal": 0,
+        "type_info": "Blob",
+        "origin": {
+          "Table": {
+            "table": "plot_hole_checks",
+            "name": "id"
+          }
+        }
+      },
+      {
+        "name": "universe_id: Uuid",
+        "ordinal": 1,
+        "type_info": "Blob",
+        "origin": {
+          "Table": {
+            "table": "plot_hole_checks",
+            "name": "universe_id"
+          }
+        }
+      },
+      {
+        "name": "universe_name",
+        "ordinal": 2,
+        "type_info": "Text",
+        "origin": {
+          "Table": {
+            "table": "universes",
+            "name": "name"
+          }
+        }
+      },
+      {
+        "name": "started_by?",
+        "ordinal": 3,
+        "type_info": "Text",
+        "origin": {
+          "Table": {
+            "table": "users",
+            "name": "display_name"
+          }
+        }
+      },
+      {
+        "name": "scope",
+        "ordinal": 4,
+        "type_info": "Text",
+        "origin": {
+          "Table": {
+            "table": "plot_hole_checks",
+            "name": "scope"
+          }
+        }
+      },
+      {
+        "name": "since",
+        "ordinal": 5,
+        "type_info": "Integer",
+        "origin": {
+          "Table": {
+            "table": "plot_hole_checks",
+            "name": "since"
+          }
+        }
+      },
+      {
+        "name": "status",
+        "ordinal": 6,
+        "type_info": "Text",
+        "origin": {
+          "Table": {
+            "table": "plot_hole_checks",
+            "name": "status"
+          }
+        }
+      },
+      {
+        "name": "reason",
+        "ordinal": 7,
+        "type_info": "Text",
+        "origin": {
+          "Table": {
+            "table": "plot_hole_checks",
+            "name": "reason"
+          }
+        }
+      },
+      {
+        "name": "pages_total",
+        "ordinal": 8,
+        "type_info": "Integer",
+        "origin": {
+          "Table": {
+            "table": "plot_hole_checks",
+            "name": "pages_total"
+          }
+        }
+      },
+      {
+        "name": "pages_done",
+        "ordinal": 9,
+        "type_info": "Integer",
+        "origin": {
+          "Table": {
+            "table": "plot_hole_checks",
+            "name": "pages_done"
+          }
+        }
+      },
+      {
+        "name": "pages_failed",
+        "ordinal": 10,
+        "type_info": "Integer",
+        "origin": {
+          "Table": {
+            "table": "plot_hole_checks",
+            "name": "pages_failed"
+          }
+        }
+      },
+      {
+        "name": "pages_left_out",
+        "ordinal": 11,
+        "type_info": "Integer",
+        "origin": {
+          "Table": {
+            "table": "plot_hole_checks",
+            "name": "pages_left_out"
+          }
+        }
+      },
+      {
+        "name": "started_at",
+        "ordinal": 12,
+        "type_info": "Integer",
+        "origin": {
+          "Table": {
+            "table": "plot_hole_checks",
+            "name": "started_at"
+          }
+        }
+      },
+      {
+        "name": "finished_at",
+        "ordinal": 13,
+        "type_info": "Integer",
+        "origin": {
+          "Table": {
+            "table": "plot_hole_checks",
+            "name": "finished_at"
+          }
+        }
+      },
+      {
+        "name": "found!: i64",
+        "ordinal": 14,
+        "type_info": "Integer",
+        "origin": "Expression"
+      },
+      {
+        "name": "open!: i64",
+        "ordinal": 15,
+        "type_info": "Integer",
+        "origin": "Expression"
+      }
+    ],
+    "parameters": {
+      "Right": 1
+    },
+    "nullable": [
+      false,
+      false,
+      false,
+      true,
+      false,
+      true,
+      false,
+      true,
+      false,
+      false,
+      false,
+      false,
+      false,
+      true,
+      false,
+      false
+    ]
+  },
+  "hash": "cb9ae7b73da3d8c9e2aff30676a258974b3f69727b12cd91f7a5e17977321ffb"
+}

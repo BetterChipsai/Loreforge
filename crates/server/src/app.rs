@@ -58,6 +58,8 @@ pub struct AppState {
     pub updates: Updates,
     /// The assistant chat: its model and limits (off unless `OLLAMA_URL` is set, ADR-149).
     pub chat: crate::chat::Chat,
+    /// The Plothole finder's running check, if any (ADR-162).
+    pub plot_holes: crate::plot_holes::PlotHoles,
     /// The client for the module manager, which installs the Assistant's model server and
     /// Sourcebooks (`MODMAN_URL`, ADR-158). Read it with [`AppState::installer`].
     modman: Option<Arc<crate::module_manager::Installer>>,
@@ -99,6 +101,7 @@ impl AppState {
             admin_downloads: Arc::new(Semaphore::new(1)),
             updates,
             chat,
+            plot_holes: crate::plot_holes::PlotHoles::default(),
             config: Arc::new(config),
             db,
             shutdown,

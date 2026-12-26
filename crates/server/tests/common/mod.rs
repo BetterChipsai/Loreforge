@@ -263,6 +263,8 @@ impl TestApp {
             "SELECT hex(id) || '|' || hex(map_id) || '|' || coalesce(hex(layer_id), '') || '|' || status || '|' || coalesce(format, '') FROM map_images ORDER BY id",
             "SELECT hex(id) || '|' || hex(user_id) || '|' || coalesce(hex(bound_viewer), '') || '|' || title || '|' || updated_at FROM conversations ORDER BY id",
             "SELECT hex(id) || '|' || hex(conversation_id) || '|' || seq || '|' || role || '|' || text || '|' || status || '|' || coalesce(tool, '') || '|' || coalesce(label, '') || '|' || coalesce(hex(target_id), '') FROM messages ORDER BY id",
+            "SELECT hex(id) || '|' || hex(universe_id) || '|' || scope || '|' || status || '|' || pages_done FROM plot_hole_checks ORDER BY id",
+            "SELECT hex(id) || '|' || hex(check_id) || '|' || title || '|' || coalesce(dismissed_at, '') FROM plot_hole_findings ORDER BY id",
         ] {
             let found: Vec<String> = sqlx::query_scalar(sqlx::AssertSqlSafe(query))
                 .fetch_all(&self.db.reader)

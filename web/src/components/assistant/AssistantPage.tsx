@@ -22,13 +22,19 @@ import { useErrorMessage } from '@/lib/errors'
 
 import { Composer } from './Composer'
 import { ConversationList } from './ConversationList'
+import { PlotHolePanel } from './PlotHolePanel'
 import { Thread } from './Thread'
 import { useTurn } from './useTurn'
 
-/** Where the page is: a chat (`c`), a new one (`composing`), or on phones the list. */
+/**
+ * Where the page is: a chat (`c`), a new one (`composing`), the Plothole finder (`holes`, with the
+ * check it shows in `check`), or on phones the list.
+ */
 export interface AssistantLocation {
   c?: string | undefined
   composing?: boolean | undefined
+  holes?: boolean | undefined
+  check?: string | undefined
 }
 
 /**
@@ -39,6 +45,8 @@ export interface AssistantLocation {
 export function AssistantPage({
   conversationId,
   composing,
+  holes,
+  check,
   onNavigate,
 }: AssistantLocation & { conversationId?: string | undefined; onNavigate: (to: AssistantLocation) => void }) {
   const { t } = useTranslation('assistant')
@@ -87,7 +95,9 @@ export function AssistantPage({
 
   const maxChars = status.data.maxMessageChars
   const items = list.data?.items ?? []
-  const open = Boolean(conversationId) || composing === true
+  // The Plothole finder is a DM's, in their own view (ADR-162).
+  const finder = scope.isDm && holes === true
+  const open = Boolean(conversationId) || composing === true || finder
   const missing =
     !liveHere &&
     detail.error instanceof ApiRequestError &&
@@ -148,15 +158,17 @@ export function AssistantPage({
         <div className={cn(open && 'hidden md:block')}>
           <ConversationList
             items={items}
-            currentId={conversationId}
+            currentId={finder ? undefined : conversationId}
             onOpen={(id) => onNavigate({ c: id })}
             onNew={() => onNavigate({ composing: true })}
             onDelete={setDeleting}
+            onPlotHoles={scope.isDm ? () => onNavigate({ holes: true }) : undefined}
+            plotHolesOpen={finder}
           />
         </div>
 
         <section
-          aria-label={t('thread')}
+          aria-label={finder ? t('plotHoles.title') : t('thread')}
           className={cn('flex min-w-0 flex-col gap-4', !open && 'hidden md:flex')}
         >
           <Button size="sm" variant="ghost" className="self-start md:hidden" onClick={() => onNavigate({})}>
@@ -164,7 +176,9 @@ export function AssistantPage({
             {t('back')}
           </Button>
 
-          {missing ? (
+          {finder ? (
+            <PlotHolePanel checkId={check} onOpenCheck={(id) => onNavigate({ holes: true, check: id })} />
+          ) : missing ? (
             <div className="flex flex-col items-start gap-3">
               <Alert tone="error">{t('notFound')}</Alert>
               <Button size="sm" onClick={() => onNavigate({ composing: true })}>

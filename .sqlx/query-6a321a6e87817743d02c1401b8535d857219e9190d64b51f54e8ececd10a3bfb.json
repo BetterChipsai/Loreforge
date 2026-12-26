@@ -1,0 +1,12 @@
+{
+  "db_name": "SQLite",
+  "query": "INSERT INTO plot_hole_findings (id, check_id, seq, kind, title, detail, pages)\n           SELECT ?, id, ?, ?, ?, ?, ? FROM plot_hole_checks WHERE id = ? AND status = 'running'",
+  "describe": {
+    "columns": [],
+    "parameters": {
+      "Right": 7
+    },
+    "nullable": []
+  },
+  "hash": "6a321a6e87817743d02c1401b8535d857219e9190d64b51f54e8ececd10a3bfb"
+}

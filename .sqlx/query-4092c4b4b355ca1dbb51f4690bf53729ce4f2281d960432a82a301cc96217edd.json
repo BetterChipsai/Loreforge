@@ -1,0 +1,50 @@
+{
+  "db_name": "SQLite",
+  "query": "SELECT f.kind, f.title, f.pages\n           FROM plot_hole_findings f JOIN plot_hole_checks c ON c.id = f.check_id\n           WHERE c.universe_id = ? AND f.dismissed_at IS NOT NULL",
+  "describe": {
+    "columns": [
+      {
+        "name": "kind",
+        "ordinal": 0,
+        "type_info": "Text",
+        "origin": {
+          "Table": {
+            "table": "plot_hole_findings",
+            "name": "kind"
+          }
+        }
+      },
+      {
+        "name": "title",
+        "ordinal": 1,
+        "type_info": "Text",
+        "origin": {
+          "Table": {
+            "table": "plot_hole_findings",
+            "name": "title"
+          }
+        }
+      },
+      {
+        "name": "pages",
+        "ordinal": 2,
+        "type_info": "Text",
+        "origin": {
+          "Table": {
+            "table": "plot_hole_findings",
+            "name": "pages"
+          }
+        }
+      }
+    ],
+    "parameters": {
+      "Right": 1
+    },
+    "nullable": [
+      false,
+      false,
+      false
+    ]
+  },
+  "hash": "4092c4b4b355ca1dbb51f4690bf53729ce4f2281d960432a82a301cc96217edd"
+}

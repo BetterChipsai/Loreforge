@@ -598,16 +598,16 @@
           "switch": "Use the Claude API",
           "hint": "Answers come from Claude instead of a model on your server. This is off by default.",
           "blocked": "The host turned the cloud model off (ASSISTANT_CLOUD), so it cannot be used here.",
-          "warning": "Turning this on sends text outside your network to Anthropic. Every Assistant chat goes there: what each person types, and the wiki text the Assistant looks up for them, including what a DM can see. DM suggestions on pages go there too. Players are told on the chat page. Anthropic’s terms and your own Anthropic account apply. Leave this off to keep everything on your server.",
+          "warning": "Turning this on sends text outside your network to Anthropic. Every Assistant chat goes there: what each person types, and the wiki text the Assistant looks up for them, including what a DM can see. DM suggestions on pages and the pages a Plothole finder check reads go there too. Players are told on the chat page. Anthropic’s terms and your own Anthropic account apply. Leave this off to keep everything on your server.",
           "badge": "Cloud: chats go to Anthropic",
           "assistantOff": "The Assistant is off. Turn it on to use the cloud model.",
           "localUnused": "A model on your server is set up but not used while the cloud model is on.",
           "confirm": {
             "title": "Send chats to Anthropic?",
-            "body": "From now on, Assistant chats and DM suggestions are processed by Anthropic outside this server.",
+            "body": "From now on, Assistant chats, DM suggestions and Plothole finder checks are processed by Anthropic outside this server.",
             "assistantOn": "The Assistant is on for all players, so they use the cloud model at once.",
             "assistantOff": "The Assistant is off. Nobody can chat until you turn it on.",
-            "checkbox": "I understand that the Assistant’s chats and DM suggestions are processed by Anthropic outside this server.",
+            "checkbox": "I understand that the Assistant’s chats, DM suggestions and Plothole finder checks are processed by Anthropic outside this server.",
             "button": "Send chats to Anthropic",
             "keyTitle": "Replace the key while the cloud model is on?",
             "keyBody": "The new key belongs to an Anthropic account that then receives every chat.",
@@ -918,7 +918,10 @@
     "invalid_selection": "Highlight between 1 and 4,000 characters of text.",
     "invalid_approach": "Describe the approach in at most 1,000 characters.",
     "invalid_roll": "Enter a whole number from −10 to 60.",
-    "invalid_knowledge": "The text must be 1 to 4,000 characters, and the label at most 100."
+    "invalid_knowledge": "The text must be 1 to 4,000 characters, and the label at most 100.",
+    "plot_holes_unavailable": "The Plothole finder needs the Assistant, and it isn’t available right now.",
+    "plot_holes_running": "A plot hole check is running. Wait for it to finish, or stop it.",
+    "plot_holes_nothing_to_check": "Nothing to check: no page changed since the last check, or the universe has no pages yet."
   },
   "universe": {
     "openHome": "Open the home page: {{title}}",

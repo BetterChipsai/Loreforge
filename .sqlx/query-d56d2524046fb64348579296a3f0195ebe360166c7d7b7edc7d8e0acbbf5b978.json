@@ -1,0 +1,12 @@
+{
+  "db_name": "SQLite",
+  "query": "UPDATE plot_hole_checks SET status = 'interrupted', finished_at = ?1\n           WHERE status = 'running'",
+  "describe": {
+    "columns": [],
+    "parameters": {
+      "Right": 1
+    },
+    "nullable": []
+  },
+  "hash": "d56d2524046fb64348579296a3f0195ebe360166c7d7b7edc7d8e0acbbf5b978"
+}

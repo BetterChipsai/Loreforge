@@ -331,6 +331,17 @@ ADR-161, the owner's request (2026-12-20, built into PR 27): a dropdown of local
 - [ ] CI green
 - [ ] Tried on the owner's server: each model installed and chatting, a Sourcebooks question with each, the clean-up after a change, a model server on another computer
 
+## After M8: the Plothole finder (product owner request)
+ADR-162, asked 2026-12-20: a DM presses "Plothole finder" on the Assistant page, and the Assistant checks the changed pages of a universe in the background and lists what doesn't fit.
+- [x] Migration 0019 (`plot_hole_checks`, `plot_hole_findings`), `repo/plot_holes.rs`, `.sqlx/`
+- [x] Domain: `plot_holes.rs` (prompt, the `report_plot_holes` tool, answer cleaning, repeats, views and projection)
+- [x] Server: the check job (`plot_holes.rs`: one at a time, stop, restart, three failures, the Assistant switch and the cloud ceiling) and six DM-only routes; OpenAPI regenerated
+- [x] Web: the button beside New chat, the finder (start form, progress, cards with links, dismiss, earlier checks), en and de
+- [x] Tests: domain unit tests, `tests/plot_holes.rs`, actor matrix, canary guard, Vitest, e2e `plot-holes.spec.ts`
+- [x] Docs: ADR-162, CLAUDE.md, changelog, the user guide's Assistant page and a screenshot
+- [ ] CI green
+- [ ] Tried with the real model on the owner's server (expect false positives from a small model)
+
 ## New modules without a rebuild
 ADR-163: later releases list their modules in the signed release file, and the module manager runs them after checking the signature itself. Seven steps, each its own pull request; the speech-to-text module follows once they are done.
 - [x] Step 1, with no change for users: `crates/release` holds the release keys and the check of a signed release for the server and the release tooling (and the manager from step 3)

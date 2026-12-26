@@ -19,6 +19,7 @@ pub mod mcp;
 pub mod module_manager;
 pub mod net;
 pub mod openapi;
+pub mod plot_holes;
 #[cfg(feature = "rag")]
 pub mod rag;
 pub mod repo;

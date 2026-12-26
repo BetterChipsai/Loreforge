@@ -166,6 +166,10 @@ pub const ERROR_CODES: &[&str] = &[
     "invalid_approach",
     "invalid_roll",
     "invalid_knowledge",
+    // The Plothole finder (ADR-162).
+    "plot_holes_unavailable",
+    "plot_holes_running",
+    "plot_holes_nothing_to_check",
 ];
 
 #[derive(Debug)]
@@ -232,6 +236,32 @@ impl ApiError {
             StatusCode::CONFLICT,
             "suggestion_page_hidden",
             "That player can't see this page yet. Share the page with them first.",
+        )
+    }
+
+    /// The Plothole finder needs the Assistant: switched on, with a model.
+    pub const fn plot_holes_unavailable() -> Self {
+        Self::new(
+            StatusCode::SERVICE_UNAVAILABLE,
+            "plot_holes_unavailable",
+            "The Plothole finder needs the Assistant, and it is not available right now.",
+        )
+    }
+
+    /// A plot hole check is running already: one at a time.
+    pub const fn plot_holes_running() -> Self {
+        Self::conflict(
+            "plot_holes_running",
+            "A plot hole check is running. Wait for it to finish, or stop it.",
+        )
+    }
+
+    /// No page to read: none changed since the last check, or the universe has none.
+    pub fn plot_holes_nothing_to_check() -> Self {
+        Self::invalid_field(
+            "plot_holes_nothing_to_check",
+            "No page changed since the last check.",
+            "scope",
         )
     }
 

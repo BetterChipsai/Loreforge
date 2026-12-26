@@ -1,0 +1,12 @@
+{
+  "db_name": "SQLite",
+  "query": "UPDATE plot_hole_checks SET pages_done = ?, pages_failed = ? WHERE id = ? AND status = 'running'",
+  "describe": {
+    "columns": [],
+    "parameters": {
+      "Right": 3
+    },
+    "nullable": []
+  },
+  "hash": "b0fc1be23299b1a0aebb3ec52c538df0cadd0fb942b1b4f58155e452cd54b93b"
+}
