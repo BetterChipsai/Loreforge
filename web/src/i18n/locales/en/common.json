@@ -702,6 +702,7 @@
         "state": {
           "notInstalled": "Not installed on this server.",
           "installing": "Installing …",
+          "updating": "Updating …",
           "uninstalling": "Uninstalling …",
           "starting": "Installed. The service is starting.",
           "installed": "Installed.",
@@ -758,7 +759,8 @@
           "shared": "kept, another module uses it",
           "imageKept": "kept, still in use",
           "hostFolderKept": "kept, a folder on the server",
-          "imageUnverified": "used as it is, its version couldn’t be read"
+          "imageUnverified": "used as it is, its version couldn’t be read",
+          "networkNotIsolated": "Docker is too old to keep the module apart from the rest of the server"
         },
         "failedAt": "It stopped at: {{step}}.",
         "details": "What Docker printed",
@@ -774,11 +776,80 @@
           "projectUnknown": "The module manager can’t tell which Compose project it belongs to. Set MODMAN_PROJECT for it.",
           "other": "Something went wrong.",
           "ollamaOutdated": "The model server on this server is older than the language model needs (Ollama 0.40.18).",
-          "ollamaNetwork": "The model server isn’t on the Assistant’s network yet."
+          "ollamaNetwork": "The model server isn’t on the Assistant’s network yet.",
+          "folderUnknown": "MODULE_FOLDERS on the server names a folder that this module doesn’t have.",
+          "updateRolledBack": "The new version didn’t start properly, so the version before it runs again.",
+          "rollbackFailed": "The new version didn’t start, and the version before it couldn’t be brought back. Install the module again."
         },
         "outdated": {
           "body": "The model server was made before the Assistant, or its Ollama is too old for the language model. Update it once by hand on the server, in the folder of Loreforge, after pulling the new version. This keeps its models and does not touch Sourcebooks itself:",
           "gpu": "If the server uses the GPU file, name it with this form instead:"
+        }
+      },
+      "listed": {
+        "unreachable": "Loreforge can’t reach the module manager on this server, so this module can’t be installed or removed here. Start it on the server with:",
+        "versionInstalled": "Version {{version}} is installed.",
+        "versionAvailable": "Version {{version}} is available.",
+        "trial": "This module is on trial: whoever runs this server put it here, and it isn’t part of a release.",
+        "notInUse": "Loreforge isn’t using this module. Install it again to connect it.",
+        "notIsolated": "Docker on this server is older than version 28, so this module can reach other services on the server. To change that, update Docker, then uninstall the module and install it again.",
+        "install": "Install",
+        "update": "Update module",
+        "checkNewer": "Check for a newer version",
+        "updateCommand": "On the server, in the folder of Loreforge, get the new version with “git pull”, then run:",
+        "problems": {
+          "managerTooOld": "This module needs a newer module manager than the one on this server.",
+          "noImage": "This release has no version of the module for this server’s processor.",
+          "notListed": "This version of Loreforge doesn’t come with this module.",
+          "checksOff": "The host set UPDATE_CHECK=off, so Loreforge doesn’t ask GitHub for the list of modules, and this module can’t be installed or updated here.",
+          "noRelease": "This Loreforge isn’t a published release, so there is no list of modules for it.",
+          "other": "This module can’t be installed or updated on this server."
+        },
+        "check": {
+          "installTitle": "Install {{name}}?",
+          "updateTitle": "Update {{name}}?",
+          "installIntro": "This downloads the module and starts it on this server. The first install can take a while.",
+          "updateIntro": "This downloads the new version and replaces the one that runs. The module is off until that has finished. Its data stays.",
+          "version": "Version {{version}}.",
+          "newest": "You have the newest version, {{version}}.",
+          "newestUnknown": "There is no newer version.",
+          "gpu": "An NVIDIA GPU was found. A module that can use it does.",
+          "noGpu": "No NVIDIA GPU was found. A module that wants one runs slower without it.",
+          "existingLibrary": "The module’s data already on this server is kept.",
+          "update": "Update"
+        },
+        "uninstall": {
+          "title": "Uninstall {{name}}?",
+          "body": "This stops and removes the module. Its data and its downloaded models stay unless you choose otherwise.",
+          "deleteLibrary": "Also delete the module’s data. This can’t be undone.",
+          "hostFolder": "The data is in a folder on the server, which is never deleted.",
+          "modelsHostFolder": "The models are in a folder on the server, which is never deleted."
+        },
+        "progress": {
+          "install": "Installing the module. You can leave this page: the install goes on.",
+          "update": "Updating the module. You can leave this page: the update goes on.",
+          "uninstall": "Uninstalling the module."
+        },
+        "failed": {
+          "install": "The last install failed.",
+          "update": "The last update failed.",
+          "uninstall": "The last uninstall failed."
+        },
+        "steps": {
+          "pull": "Download the module",
+          "create": "Set up its network and storage",
+          "models": "Download its models",
+          "start": "Start the module",
+          "stop": "Stop and remove the module",
+          "library": "Delete its data",
+          "images": "Remove the downloaded module"
+        },
+        "removeModels": "Delete its models",
+        "errors": {
+          "pullFailed": "The module couldn’t be downloaded.",
+          "modelsFailed": "Its models couldn’t be downloaded.",
+          "startFailed": "The module couldn’t be started.",
+          "removeFailed": "The module couldn’t be removed completely."
         }
       }
     }
@@ -921,7 +992,10 @@
     "invalid_knowledge": "The text must be 1 to 4,000 characters, and the label at most 100.",
     "plot_holes_unavailable": "The Plothole finder needs the Assistant, and it isn’t available right now.",
     "plot_holes_running": "A plot hole check is running. Wait for it to finish, or stop it.",
-    "plot_holes_nothing_to_check": "Nothing to check: no page changed since the last check, or the universe has no pages yet."
+    "plot_holes_nothing_to_check": "Nothing to check: no page changed since the last check, or the universe has no pages yet.",
+    "module_list_unavailable": "GitHub can’t be reached right now, so there is no list of this version’s modules. Check the server’s internet connection, or try again later.",
+    "module_list_invalid": "The list of this version’s modules couldn’t be verified, so nothing was installed.",
+    "module_not_available": "That isn’t possible right now. Reload the page to see how the module stands."
   },
   "universe": {
     "openHome": "Open the home page: {{title}}",

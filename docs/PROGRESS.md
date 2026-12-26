@@ -347,7 +347,7 @@ ADR-163: later releases list their modules in the signed release file, and the m
 - [x] Step 1, with no change for users: `crates/release` holds the release keys and the check of a signed release for the server and the release tooling (and the manager from step 3)
 - [x] Step 2, with no change for users: the release file can list modules (`modules`, read by `crates/release/src/modules.rs`), and the release tooling fills the list from `modules/release.json`, which comes with the first module in step 5
 - [x] Step 3, with no change for users: the module manager checks the signed file itself and installs, updates and uninstalls the modules it lists, by fixed rules of its own (`crates/modman/src/{store,rules,listed}.rs`); an update that doesn't work is undone. A test module goes through all of it on a real Docker in `cargo xtask rag-ci`. Modules that need the model server follow in step 5
-- [ ] Step 4: Loreforge hands the file over, and the cards under Modules work for any listed module
+- [x] Step 4, with no change for users until a release lists a module: Loreforge hands the signed file over, and one card under Modules installs, updates and uninstalls any listed module (`crates/server/src/module_manager/listed.rs`, `ListedModuleCard.tsx`)
 - [ ] Step 5: Sourcebooks, the Assistant and the model server move to the list
 - [ ] Step 6: releases publish the module images
 - [ ] Step 7: README, user guide and changelog, and a live check on the owner's server

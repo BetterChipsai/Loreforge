@@ -268,7 +268,7 @@ pub async fn set_assistant_local(
     };
     let mut tx = begin_dm_write(&state, &auth).await?;
     // A job pulls the model that was picked when it started: the pick waits for it.
-    if crate::module_manager::any_waiting(&mut tx).await? {
+    if crate::module_manager::any_waiting(&state, &mut tx).await? {
         return Err(crate::module_manager::busy());
     }
     let current = crate::repo::assistant_local::find(&mut *tx).await?;

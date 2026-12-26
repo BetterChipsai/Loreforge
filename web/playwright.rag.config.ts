@@ -71,6 +71,8 @@ export default defineConfig({
         RAG_MAX_UPLOAD_MB: '64',
         MODMAN_URL: `http://127.0.0.1:${modmanPort}`,
         MODMAN_TOKEN_FILE: modmanTokenFile,
+        // A module no release has, shown only by a `dev-tools` build (listed-module.spec.ts).
+        LOREFORGE_DEV_MODULE: 'test-module',
       },
     },
   ],

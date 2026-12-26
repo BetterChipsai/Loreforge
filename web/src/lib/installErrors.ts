@@ -17,8 +17,8 @@ export const START_MANAGER = 'docker compose up -d --build'
 export const MANAGER_LOGS = 'docker compose logs --tail 40 module-manager loreforge'
 
 /**
- * Why starting an install or uninstall failed (shared by the Assistant's model server and
- * Sourcebooks). `fallback` words every other error; without it the app's own messages are used.
+ * Why checking for, or starting, an install, update or uninstall failed (shared by every module the
+ * manager installs). `fallback` words every other error; without it the app's own messages are used.
  */
 export function useInstallErrorMessage(fallback?: (error: unknown) => string): (error: unknown) => string {
   const { t } = useTranslation()
@@ -26,7 +26,16 @@ export function useInstallErrorMessage(fallback?: (error: unknown) => string): (
   return (error) => {
     if (error instanceof ApiRequestError) {
       if (error.status === 409 && error.code === 'busy') return t('admin.modules.install.busy')
-      if (error.status === 503) return t('admin.modules.install.managerUnavailable')
+      if (error.status === 429 && error.code === 'rate_limited') {
+        // Only the check before an install asks GitHub for something (ADR-163).
+        return error.retryAfter === undefined
+          ? t('admin.updates.errors.rateLimitedLater')
+          : t('admin.updates.errors.rateLimited', { count: Math.max(1, Math.ceil(error.retryAfter / 60)) })
+      }
+      // The other 503 is GitHub's: the app's own message says so.
+      if (error.status === 503 && error.code !== 'module_list_unavailable') {
+        return t('admin.modules.install.managerUnavailable')
+      }
     }
     return fallback ? fallback(error) : generic(error).message
   }

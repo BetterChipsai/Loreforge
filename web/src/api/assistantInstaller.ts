@@ -7,7 +7,10 @@ import { useViewerScope, type ViewerScope } from './viewer'
 
 type Schemas = components['schemas']
 
-/** What the module manager shows of a module's install: the Assistant's model server here (ADR-155, ADR-158). */
+/**
+ * What the module manager shows of a module's install: the Assistant's model server here (ADR-155,
+ * ADR-158), a module that comes with the releases in `listedModules.ts` (ADR-163).
+ */
 export type ModuleInstaller = Schemas['ModuleInstallerView']
 export type ModuleInstallJob = Schemas['ModuleInstallJobView']
 export type ModuleInstallCheck = Schemas['ModulePreflightView']
@@ -15,17 +18,18 @@ export type ModuleComponent = Schemas['ModuleComponentView']
 
 type Scoped = Pick<ViewerScope, 'key'>
 
-/** Whether the module manager is installing or removing the module. */
+/** Whether the module manager is installing, updating or removing the module. */
 export function installerWorking(installer: ModuleInstaller | null | undefined): boolean {
   return (
     installer?.job?.state === 'running' ||
     installer?.state === 'installing' ||
+    installer?.state === 'updating' ||
     installer?.state === 'uninstalling'
   )
 }
 
 /** How often the installer is asked again: every 2 s while a job runs, 5 s while the service starts. */
-function installerInterval(installer: ModuleInstaller | undefined): number | false {
+export function installerInterval(installer: ModuleInstaller | undefined): number | false {
   if (installerWorking(installer)) return 2_000
   if (installer?.state === 'starting') return 5_000
   return false

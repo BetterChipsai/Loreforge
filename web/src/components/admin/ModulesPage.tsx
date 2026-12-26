@@ -10,8 +10,10 @@ import {
   revokeAnyAgentToken,
   setAgentAccess,
 } from '@/api/agents'
+import { listedModulesQuery } from '@/api/listedModules'
 import { useViewerScope } from '@/api/viewer'
 import { AssistantCard } from '@/components/admin/AssistantCard'
+import { ListedModuleCard } from '@/components/admin/ListedModuleCard'
 import { ModuleCard, ModuleSwitch } from '@/components/admin/ModuleCard'
 import { SuggestionsCard } from '@/components/suggestions/SuggestionsCard'
 import { Alert } from '@/components/ui/alert'
@@ -25,6 +27,8 @@ import { useDocumentTitle } from '@/lib/useDocumentTitle'
 export function ModulesPage() {
   const { t } = useTranslation()
   useDocumentTitle(t('admin.modules.title'))
+  const scope = useViewerScope()
+  const listed = useQuery({ ...listedModulesQuery(scope), enabled: scope.isDm })
 
   return (
     <div className="flex max-w-3xl flex-col gap-6">
@@ -45,6 +49,12 @@ export function ModulesPage() {
             <RagModuleCard />
           </li>
         ) : null}
+        {/* No release lists a module yet, so only a development module shows, under its key. */}
+        {(listed.data?.modules ?? []).map((key) => (
+          <li key={key}>
+            <ListedModuleCard moduleKey={key} name={key} />
+          </li>
+        ))}
       </ul>
     </div>
   )

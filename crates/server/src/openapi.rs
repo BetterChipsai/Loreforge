@@ -36,6 +36,7 @@ pub const SESSION_SCHEME: &str = "session";
         (name = "maps", description = "Maps, their floors, overlays, pin groups, pins and areas, and their image files."),
         (name = "chat", description = "The built-in assistant chat: conversations, and the answer as a server-sent event stream."),
         (name = "assistant", description = "The Assistant module: its switch, the local model server and the cloud model (ADR-155)."),
+        (name = "modules", description = "The modules that come with the releases: their check, install, update and uninstall (ADR-163)."),
         (name = "agents", description = "AI agent tokens and the agent-access switch."),
         (name = "suggestions", description = "DM suggestions: checks and knowledge from a highlighted passage, and its reveal to one player (ADR-156)."),
         (name = "plotHoles", description = "The Plothole finder: checks of a universe's pages for plot holes, run in the background, and what they found (ADR-162)."),
