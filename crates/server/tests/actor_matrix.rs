@@ -64,6 +64,13 @@ const OPERATIONS: &[(&str, Access)] = &[
     ("getAssistantInstallCheck", Access::Dm),
     ("installAssistant", Access::Dm),
     ("uninstallAssistant", Access::Dm),
+    // The modules that come with the releases (ADR-163): DMs only, own view only.
+    ("listModules", Access::Dm),
+    ("getModuleInstaller", Access::Dm),
+    ("checkModule", Access::Dm),
+    ("installModule", Access::Dm),
+    ("updateModule", Access::Dm),
+    ("uninstallModule", Access::Dm),
     ("setAssistantModule", Access::Dm),
     ("setAssistantLocal", Access::Dm),
     ("setAssistantCloud", Access::Dm),
@@ -212,6 +219,7 @@ impl Operation {
             .replace("{revisionId}", &id.to_string())
             .replace("{actionId}", &id.to_string())
             .replace("{variant}", "display")
+            .replace("{key}", "speech")
             .replace("{z}", "0")
             .replace("{x}", "0")
             .replace("{y}", "0")

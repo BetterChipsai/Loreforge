@@ -18,6 +18,7 @@
 //! - [`preflight`]: a release's check of a copy of the database before it is started (ADR-141).
 //! - [`command_lock`]: `DATA_DIR/.cli.lock`, which keeps commands that have the database open and a
 //!   rollback apart (ADR-141).
+//! - [`own_release`]: the signed file of the version that runs, for its module list (ADR-163).
 //! - [`status`]: `updates/status.json`, what the server remembers for DMs.
 //! - [`apply`]: the install job, from a DM's "Install update" to the restart into the new version
 //!   (ADR-141).
@@ -30,6 +31,7 @@ pub mod launch_state;
 pub mod launcher;
 pub mod layout;
 pub mod manifest;
+pub mod own_release;
 pub mod preflight;
 pub mod space;
 pub mod start;
@@ -57,7 +59,7 @@ use tokio::sync::{OwnedSemaphorePermit, Semaphore};
 use tokio_util::sync::CancellationToken;
 
 use self::apply::{JobLimits, Prepared};
-use self::github::{CheckError, Checked, Found, ReleaseSource, Remember};
+use self::github::{CheckError, Checked, Found, ReleaseSource, Remember, SignedRelease};
 use self::layout::Layout;
 use self::manifest::{Blocked, Host, Manifest};
 use self::status::{Available, CheckOutcome, LastCheck, ResultKind, Status};
@@ -165,6 +167,8 @@ struct State {
     /// Until when GitHub said to wait, after a rate limit: no request goes out before then.
     blocked_until: Option<Instant>,
     min_interval: Duration,
+    /// The running version's own signed file, once it was downloaded ([`own_release`]).
+    own: Option<SignedRelease>,
 }
 
 type SharedCheck = Shared<BoxFuture<'static, Result<Found, CheckError>>>;
@@ -200,6 +204,7 @@ impl Updates {
                     last: None,
                     blocked_until: None,
                     min_interval: MIN_CHECK_INTERVAL,
+                    own: None,
                 }),
                 writing: Mutex::new(()),
                 next_daily: Mutex::new(None),
@@ -228,6 +233,7 @@ impl Updates {
         state.running = None;
         state.last = None;
         state.blocked_until = None;
+        state.own = None;
     }
 
     /// How long the last check's result is reused, [`MIN_CHECK_INTERVAL`] unless a test changes it.

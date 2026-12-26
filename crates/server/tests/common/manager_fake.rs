@@ -52,6 +52,13 @@ pub struct Fake {
     pub unknown: Mutex<Option<String>>,
     /// The shared parts the assistant's status and preflight show.
     pub components: Mutex<Value>,
+    /// The version whose module list it has (`Some(None)`: it has none yet). `None` answers as a
+    /// manager from before ADR-163, which has no such endpoint.
+    pub list: Mutex<Option<Option<String>>>,
+    /// The modules the next list it is handed brings, with their versions.
+    pub brings: Mutex<Vec<(String, String)>>,
+    /// Refuse a module list that is handed over, with this error.
+    pub refuses_list: Mutex<Option<(StatusCode, &'static str)>>,
     /// Holds the next status request about a module until released (see [`Fake::hold_next_status`]).
     gate: Mutex<Option<(String, Arc<Gate>)>>,
 }
@@ -73,6 +80,9 @@ impl Fake {
             busy: Mutex::new(false),
             unknown: Mutex::new(None),
             components: Mutex::new(json!([])),
+            list: Mutex::new(Some(None)),
+            brings: Mutex::new(Vec::new()),
+            refuses_list: Mutex::new(None),
             gate: Mutex::new(None),
         }
     }
@@ -107,10 +117,18 @@ impl Fake {
         self.statuses.lock().unwrap().insert(key.to_owned(), status);
     }
 
-    pub fn status_of(&self, key: &str) -> Value {
-        let mut status = self.statuses.lock().unwrap().get(key).cloned().unwrap();
-        status["components"] = self.components.lock().unwrap().clone();
-        status
+    /// `None` for a module it doesn't know.
+    pub fn status_of(&self, key: &str) -> Option<Value> {
+        let mut status = self.statuses.lock().unwrap().get(key).cloned()?;
+        if status.get("listed").is_none() {
+            status["components"] = self.components.lock().unwrap().clone();
+        }
+        Some(status)
+    }
+
+    /// Changes what it says of a listed module's versions.
+    pub fn set_listed(&self, key: &str, name: &str, value: Value) {
+        self.statuses.lock().unwrap().get_mut(key).unwrap()["listed"][name] = value;
     }
 
     /// Ends the running job.
@@ -136,7 +154,9 @@ impl Fake {
 }
 
 pub fn job(key: &str, action: &str) -> Value {
-    let steps: &[&str] = if action == "install" {
+    let steps: &[&str] = if action == "update" {
+        &["check", "pull", "create", "models", "start"]
+    } else if action == "install" {
         &[
             "check",
             "build",
@@ -185,6 +205,25 @@ pub fn assistant_status(state: &str, job: Option<Value>) -> Value {
     })
 }
 
+/// A module a release lists, which is in `state` with `installed`.
+pub fn listed_status(key: &str, state: &str, installed: Option<&str>, listed: &str) -> Value {
+    json!({
+        "key": key,
+        "state": state,
+        "containers": [],
+        "library": {"present": installed.is_some(), "hostFolder": false},
+        "models": {"present": installed.is_some(), "hostFolder": false},
+        "components": [],
+        "listed": {
+            "installedVersion": installed,
+            "listedVersion": listed,
+            "updateAvailable": installed.is_some_and(|installed| installed != listed),
+            "trial": false,
+            "connected": installed.is_some(),
+        },
+    })
+}
+
 /// A shared model server as the manager's status shows it.
 pub fn ollama(image: &str, outdated: bool, used_by: &[&str]) -> Value {
     json!([{
@@ -230,7 +269,9 @@ pub async fn get_status(
     if fake.unknown.lock().unwrap().as_deref() == Some(key.as_str()) {
         return refused(StatusCode::NOT_FOUND, "unknown_module");
     }
-    let answer = fake.status_of(&key);
+    let Some(answer) = fake.status_of(&key) else {
+        return refused(StatusCode::NOT_FOUND, "unknown_module");
+    };
     let gate = {
         let mut held = fake.gate.lock().unwrap();
         if held.as_ref().is_some_and(|(held_key, _)| *held_key == key) {
@@ -284,21 +325,85 @@ pub async fn start_job(fake: &Fake, action: &str, key: &str, headers: &HeaderMap
     if fake.unknown.lock().unwrap().as_deref() == Some(key) {
         return refused(StatusCode::NOT_FOUND, "unknown_module");
     }
+    let Some(mut now) = fake.status_of(key) else {
+        return refused(StatusCode::NOT_FOUND, "unknown_module");
+    };
     let job = job(key, action);
-    let state = if action == "install" {
-        "installing"
-    } else {
-        "uninstalling"
+    let state = match action {
+        "install" => "installing",
+        "update" => "updating",
+        _ => "uninstalling",
     };
     fake.set_for(
         key,
-        if key == "assistant" {
+        if now.get("listed").is_some() {
+            now["state"] = json!(state);
+            now["job"] = job.clone();
+            now
+        } else if key == "assistant" {
             assistant_status(state, Some(job.clone()))
         } else {
             status(state, true, Some(job.clone()))
         },
     );
     (StatusCode::ACCEPTED, Json(job)).into_response()
+}
+
+pub async fn get_release(State(fake): State<Arc<Fake>>, headers: HeaderMap) -> Response {
+    if !record(
+        &fake,
+        Method::GET,
+        "/v1/release".to_owned(),
+        &headers,
+        &Bytes::new(),
+    ) {
+        return refused(StatusCode::UNAUTHORIZED, "unauthorized");
+    }
+    match &*fake.list.lock().unwrap() {
+        None => refused(StatusCode::NOT_FOUND, "not_found"),
+        Some(None) => Json(json!({"release": null})).into_response(),
+        Some(Some(version)) => {
+            Json(json!({"release": {"version": version, "publishedAt": 1, "modules": []}})).into_response()
+        }
+    }
+}
+
+pub async fn put_release(State(fake): State<Arc<Fake>>, headers: HeaderMap, body: Bytes) -> Response {
+    if !record(&fake, Method::PUT, "/v1/release".to_owned(), &headers, &body) {
+        return refused(StatusCode::UNAUTHORIZED, "unauthorized");
+    }
+    if fake.list.lock().unwrap().is_none() {
+        return refused(StatusCode::NOT_FOUND, "not_found");
+    }
+    if let Some((status, code)) = *fake.refuses_list.lock().unwrap() {
+        return refused(status, code);
+    }
+    let body: Value = serde_json::from_slice(&body).unwrap();
+    let manifest: Value = serde_json::from_str(body["manifest"].as_str().unwrap()).unwrap();
+    let version = manifest["version"].as_str().unwrap().to_owned();
+    *fake.list.lock().unwrap() = Some(Some(version.clone()));
+    for (key, listed) in fake.brings.lock().unwrap().drain(..) {
+        let now = fake.status_of(&key);
+        let installed = now
+            .as_ref()
+            .and_then(|now| now["listed"]["installedVersion"].as_str());
+        let state = if installed.is_some() {
+            "installed"
+        } else {
+            "not_installed"
+        };
+        fake.set_for(&key, listed_status(&key, state, installed, &listed));
+    }
+    Json(json!({"release": {"version": version, "publishedAt": 1, "modules": []}})).into_response()
+}
+
+pub async fn post_update(
+    State(fake): State<Arc<Fake>>,
+    Path(key): Path<String>,
+    headers: HeaderMap,
+    body: Bytes,
+) -> Response {
+    start_job(&fake, "update", &key, &headers, &body).await
 }
 
 pub async fn post_install(
@@ -327,6 +432,8 @@ pub async fn start(fake: Arc<Fake>) -> String {
         .route("/v1/modules/{key}/preflight", get(get_preflight))
         .route("/v1/modules/{key}/install", post(post_install))
         .route("/v1/modules/{key}/uninstall", post(post_uninstall))
+        .route("/v1/modules/{key}/update", post(post_update))
+        .route("/v1/release", get(get_release).put(put_release))
         .with_state(fake);
     tokio::spawn(async move { axum::serve(listener, router).await.unwrap() });
     format!("http://{address}")

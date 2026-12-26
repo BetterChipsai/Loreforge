@@ -1,7 +1,8 @@
 //! The module manager's client (ADR-152) and the one-click installs it serves (ADR-153,
 //! ADR-155, ADR-158): the Assistant's model server in every build, and Sourcebooks in a build
-//! with the module (feature `rag`). [`follow`] settles the `assistant` and `sourcebooks` rows when
-//! the manager's install or uninstall ends.
+//! with the module (feature `rag`), and in every build the modules that come with the releases
+//! (ADR-163, [`listed`]). [`follow`] settles a module's row when the manager's install, update or
+//! uninstall ends.
 //!
 //! The manager answers on the internal network `modman` with a bearer token it keeps in a file on
 //! the volume both containers mount (`MODMAN_TOKEN_FILE`). The file is read for every call, since
@@ -9,8 +10,8 @@
 //! field by field into the module's views; anything unknown becomes `other`.
 //!
 //! The row is the module's switch ([`crate::chat::module`], `rag::module`): an install sets it to
-//! `installing` and an uninstall to `uninstalling` (both off), in the same write as the manager
-//! accepts the job. The follower then asks the manager until the job has ended and sets
+//! `installing`, an update too, and an uninstall to `uninstalling` (both off), in the same write
+//! as the manager accepts the job. The follower then asks the manager until the job has ended and sets
 //! `installed`, `failed` or `not_installed`. It runs once per server, starts with the job and
 //! again at startup, and gives way to a DM's own change of the row. The manager runs one job at a
 //! time, so one follower serves every module.
@@ -21,6 +22,8 @@
 
 pub mod config;
 mod follow;
+pub mod listed;
+pub mod token;
 
 pub use follow::{follow, settle};
 
@@ -43,6 +46,7 @@ use time::OffsetDateTime;
 use url::Url;
 
 use self::config::InstallerSettings;
+use self::listed::Listed;
 use crate::app::AppState;
 use crate::http::ApiError;
 use crate::repo::modules;
@@ -162,19 +166,26 @@ fn manager_too_old() -> ApiError {
 }
 
 /// The modules the manager installs for Loreforge: the Assistant's model server in every build,
-/// Sourcebooks in a build with the module.
+/// Sourcebooks in a build with the module, and the ones that come with the releases.
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
 pub enum Managed {
     #[cfg(feature = "rag")]
     Sourcebooks,
     Assistant,
+    Listed(Listed),
 }
 
 impl Managed {
     #[cfg(feature = "rag")]
-    pub const ALL: [Self; 2] = [Self::Sourcebooks, Self::Assistant];
+    const BUILT_IN: [Self; 2] = [Self::Sourcebooks, Self::Assistant];
     #[cfg(not(feature = "rag"))]
-    pub const ALL: [Self; 1] = [Self::Assistant];
+    const BUILT_IN: [Self; 1] = [Self::Assistant];
+
+    /// Every module this server knows.
+    pub fn all(state: &AppState) -> Vec<Self> {
+        let listed = listed::known(state).into_iter().map(Self::Listed);
+        Self::BUILT_IN.into_iter().chain(listed).collect()
+    }
 
     /// The module's key at the manager.
     pub const fn key(self) -> &'static str {
@@ -182,6 +193,7 @@ impl Managed {
             #[cfg(feature = "rag")]
             Self::Sourcebooks => crate::rag::module::KEY,
             Self::Assistant => crate::chat::module::KEY,
+            Self::Listed(listed) => listed.key(),
         }
     }
 
@@ -192,8 +204,8 @@ impl Managed {
 }
 
 /// Whether the manager is at work on any module: it runs one job at a time.
-pub async fn any_waiting(conn: &mut sqlx::SqliteConnection) -> Result<bool, sqlx::Error> {
-    for managed in Managed::ALL {
+pub async fn any_waiting(state: &AppState, conn: &mut sqlx::SqliteConnection) -> Result<bool, sqlx::Error> {
+    for managed in Managed::all(state) {
         if waiting(modules::find_state(&mut *conn, managed.row()).await?.as_deref()) {
             return Ok(true);
         }
@@ -214,6 +226,13 @@ pub async fn observe(
     installer: &Installer,
     managed: Managed,
 ) -> Result<ModuleInstallerView, ApiError> {
+    Ok(ask(state, installer, managed)
+        .await?
+        .map_or_else(ModuleInstallerView::unreachable, shown))
+}
+
+/// The manager's status of a module, with its row settled; `None` when it doesn't answer.
+async fn ask(state: &AppState, installer: &Installer, managed: Managed) -> Result<Option<Status>, ApiError> {
     // Asking and settling are one turn, so an answer is never applied after a newer one.
     let turn = installer.turn().await;
     let status = match installer.status(managed).await {
@@ -221,7 +240,7 @@ pub async fn observe(
         Err(err) => {
             drop(turn);
             tracing::warn!(error = %err, "the module manager is unavailable");
-            return Ok(ModuleInstallerView::unreachable());
+            return Ok(None);
         }
     };
     let waits = settle(state, managed, &status).await;
@@ -229,10 +248,14 @@ pub async fn observe(
     if waits? {
         follow(state);
     }
-    Ok(status.into_view().unwrap_or_else(|err| {
+    Ok(Some(status))
+}
+
+fn shown(status: Status) -> ModuleInstallerView {
+    status.into_view().unwrap_or_else(|err| {
         tracing::warn!(error = %err, "the module manager's status isn't understood");
         ModuleInstallerView::unreachable()
-    }))
+    })
 }
 
 /// The installer as a job has just started.
@@ -245,6 +268,7 @@ pub fn started(job: Job, state: ModuleInstallState) -> ModuleInstallerView {
             models: None,
             job: Some(job),
             components: Vec::new(),
+            listed: None,
         },
         Err(err) => {
             tracing::warn!(error = %err, "the module manager's job isn't understood");
@@ -273,6 +297,8 @@ pub struct Status {
     job: Option<Job>,
     #[serde(default)]
     components: Vec<Component>,
+    /// Only for a module that comes with the releases.
+    listed: Option<listed::ListedStatus>,
 }
 
 /// A shared part (the model server) as the manager shows it.
@@ -446,6 +472,7 @@ fn install_state(state: &str) -> Result<ModuleInstallState, Failure> {
     Ok(match state {
         "not_installed" => ModuleInstallState::NotInstalled,
         "installing" => ModuleInstallState::Installing,
+        "updating" => ModuleInstallState::Updating,
         "uninstalling" => ModuleInstallState::Uninstalling,
         "starting" => ModuleInstallState::Starting,
         "installed" => ModuleInstallState::Installed,
@@ -489,6 +516,7 @@ fn note(note: &str) -> ModuleInstallNote {
         "image_unverified" => ModuleInstallNote::ImageUnverified,
         "image_kept" => ModuleInstallNote::ImageKept,
         "host_folder_kept" => ModuleInstallNote::HostFolderKept,
+        "network_not_isolated" => ModuleInstallNote::NetworkNotIsolated,
         _ => ModuleInstallNote::Other,
     }
 }
@@ -506,6 +534,9 @@ fn error_code(code: &str) -> ModuleInstallError {
         "project_unknown" => ModuleInstallError::ProjectUnknown,
         "ollama_outdated" => ModuleInstallError::OllamaOutdated,
         "ollama_network" => ModuleInstallError::OllamaNetwork,
+        "folder_unknown" => ModuleInstallError::FolderUnknown,
+        "update_rolled_back" => ModuleInstallError::UpdateRolledBack,
+        "rollback_failed" => ModuleInstallError::RollbackFailed,
         _ => ModuleInstallError::Other,
     }
 }
@@ -521,6 +552,7 @@ impl Job {
     fn action(&self) -> Option<ModuleInstallAction> {
         match self.action.as_str() {
             "install" => Some(ModuleInstallAction::Install),
+            "update" => Some(ModuleInstallAction::Update),
             "uninstall" => Some(ModuleInstallAction::Uninstall),
             _ => None,
         }
@@ -607,6 +639,8 @@ impl Status {
             models: Some(self.models.view()),
             job: self.job.map(Job::into_view).transpose()?,
             components: components(self.components),
+            // It needs more than the status: see `listed::observe`.
+            listed: None,
         })
     }
 
@@ -647,7 +681,8 @@ impl Preflight {
 /// cloud model powers it) leaves the Assistant on after a removal that worked and after a failed
 /// install or uninstall: the row stays `installed` and the failure shows in the installer view's
 /// job. Started while off, a failure ends `failed` and a removal `not_installed`; an install that
-/// worked ends `installed` either way.
+/// worked ends `installed` either way. A module that comes with the releases may still run after a
+/// job that failed (the manager brings the version before back): it is `installed` then.
 pub fn settled_for(managed: Managed, row: &str, status: &Status, keep_on: bool) -> Option<&'static str> {
     if status.job_running() {
         return None;
@@ -656,15 +691,23 @@ pub fn settled_for(managed: Managed, row: &str, status: &Status, keep_on: bool) 
         .job
         .as_ref()
         .and_then(|job| Some((job.action()?, job.job_state()?)));
+    let listed = matches!(managed, Managed::Listed(_));
     match row {
         INSTALLING => Some(match last {
-            Some((ModuleInstallAction::Install, ModuleInstallJobState::Succeeded)) => "installed",
-            Some((ModuleInstallAction::Install, ModuleInstallJobState::Failed)) => failed(managed, keep_on),
+            Some((
+                ModuleInstallAction::Install | ModuleInstallAction::Update,
+                ModuleInstallJobState::Succeeded,
+            )) => "installed",
+            Some((ModuleInstallAction::Install, ModuleInstallJobState::Failed)) if !listed => {
+                failed(managed, keep_on)
+            }
             _ if status.runs() => "installed",
             _ => failed(managed, keep_on),
         }),
         UNINSTALLING => Some(if removal_worked(status) {
             removed(managed, keep_on)
+        } else if listed && status.runs() {
+            "installed"
         } else {
             failed(managed, keep_on)
         }),
@@ -722,6 +765,13 @@ pub struct Installer {
     wake: tokio::sync::Notify,
     /// Held while one answer is fetched and settled (see [`Installer::turn`]).
     turn: tokio::sync::Mutex<()>,
+    /// The modules that come with the releases and that this Loreforge has pages for.
+    listed: std::sync::Mutex<Vec<Listed>>,
+    /// Whether the running version's module list may still have to go to the manager.
+    list_due: AtomicBool,
+    /// The listed modules the manager was asked about since the start: the question has it put
+    /// Loreforge's container, which may be a new one, on the module's network again.
+    joined: std::sync::Mutex<Vec<Listed>>,
 }
 
 impl fmt::Debug for Installer {
@@ -744,8 +794,12 @@ impl Installer {
             .user_agent(format!("loreforge-installer/{}", crate::version::current()))
             .build()
             .expect("the installer's client always builds");
+        let listed = Listed::known();
         Self {
             http,
+            list_due: AtomicBool::new(!listed.is_empty()),
+            listed: std::sync::Mutex::new(listed),
+            joined: std::sync::Mutex::new(Vec::new()),
             base: settings.url.clone(),
             token_file: settings.token_file.clone(),
             following: Arc::new(AtomicBool::new(false)),
@@ -781,14 +835,37 @@ impl Installer {
             .unwrap_or_else(std::sync::PoisonError::into_inner)
     }
 
-    fn url(&self, managed: Managed, tail: &[&str]) -> Url {
+    /// Whether the manager was asked about `listed` since the start.
+    fn has_joined(&self, listed: Listed) -> bool {
+        self.joined
+            .lock()
+            .unwrap_or_else(std::sync::PoisonError::into_inner)
+            .contains(&listed)
+    }
+
+    fn note_joined(&self, listed: Listed) {
+        let mut joined = self
+            .joined
+            .lock()
+            .unwrap_or_else(std::sync::PoisonError::into_inner);
+        if !joined.contains(&listed) {
+            joined.push(listed);
+        }
+    }
+
+    /// The address of `/v1/<path>`.
+    fn endpoint(&self, path: &[&str]) -> Url {
         let mut url = self.base.clone();
-        if let Ok(mut path) = url.path_segments_mut() {
-            path.pop_if_empty()
-                .extend(["v1", "modules", managed.key()])
-                .extend(tail);
+        if let Ok(mut segments) = url.path_segments_mut() {
+            segments.pop_if_empty().push("v1").extend(path);
         }
         url
+    }
+
+    fn url(&self, managed: Managed, tail: &[&str]) -> Url {
+        let mut path = vec!["modules", managed.key()];
+        path.extend(tail);
+        self.endpoint(&path)
     }
 
     async fn token(&self) -> Result<String, Failure> {
@@ -817,11 +894,12 @@ impl Installer {
         managed: Managed,
         tail: &[&str],
     ) -> Result<RequestBuilder, Failure> {
+        self.authorized(method, self.url(managed, tail)).await
+    }
+
+    async fn authorized(&self, method: Method, url: Url) -> Result<RequestBuilder, Failure> {
         let token = self.token().await?;
-        Ok(self
-            .http
-            .request(method, self.url(managed, tail))
-            .bearer_auth(token))
+        Ok(self.http.request(method, url).bearer_auth(token))
     }
 
     /// Sends a request and reads its JSON answer within `timeout`.
@@ -862,10 +940,18 @@ impl Installer {
         serde_json::from_slice(&bytes).map_err(|err| Failure::Malformed(err.to_string()))
     }
 
-    /// What the manager shows of a module.
+    /// What the manager shows of a module. One that comes with the releases and that it doesn't
+    /// know, because its list doesn't name it, isn't installed.
     pub async fn status(&self, managed: Managed) -> Result<Status, Failure> {
         let request = self.request(Method::GET, managed, &[]).await?;
-        self.call(request, STATUS_TIMEOUT).await
+        match self.call(request, STATUS_TIMEOUT).await {
+            Err(Failure::Refused { code, .. })
+                if code == "unknown_module" && matches!(managed, Managed::Listed(_)) =>
+            {
+                Ok(Status::absent())
+            }
+            answer => answer,
+        }
     }
 
     /// What an install needs and would take over.
@@ -884,8 +970,7 @@ impl Installer {
             url.query_pairs_mut()
                 .append_pair("modelBytes", &bytes.to_string());
         }
-        let token = self.token().await?;
-        let request = self.http.request(Method::GET, url).bearer_auth(token);
+        let request = self.authorized(Method::GET, url).await?;
         self.call(request, PREFLIGHT_TIMEOUT).await
     }
 
@@ -908,6 +993,19 @@ impl Installer {
         };
         let request = self.request(Method::POST, managed, &["install"]).await?;
         self.call(with_json(request, &body)?, START_TIMEOUT).await
+    }
+
+    /// Starts an update of a module that comes with the releases, which keeps its token.
+    pub async fn update(&self, listed: Listed, token: &str) -> Result<Job, Failure> {
+        #[derive(Serialize)]
+        struct UpdateRequest<'a> {
+            token: &'a str,
+        }
+        let request = self
+            .request(Method::POST, Managed::Listed(listed), &["update"])
+            .await?;
+        self.call(with_json(request, &UpdateRequest { token })?, START_TIMEOUT)
+            .await
     }
 
     /// Starts an uninstall. The library and the models stay unless asked for.

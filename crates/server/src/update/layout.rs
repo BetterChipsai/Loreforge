@@ -35,6 +35,7 @@ use semver::Version;
 use serde::{Deserialize, Deserializer, Serialize, Serializer};
 use sha2::{Digest, Sha256};
 
+use super::github::SignedRelease;
 use super::keys::TrustRoots;
 use super::manifest::{self, Asset, Host, Manifest, ManifestError, Variant, VerifiedManifest};
 use crate::config::DATABASE_FILE;
@@ -530,16 +531,7 @@ fn verify_dir(
         Ok(meta) if !meta.file_type().is_dir() => return Err(DirProblem::NotADirectory),
         Ok(_) => {}
     }
-    let release = read_capped(
-        &dir.join(RELEASE_FILE),
-        RELEASE_FILE,
-        manifest::MAX_MANIFEST_BYTES,
-    )?;
-    let signature = read_capped(
-        &dir.join(SIGNATURE_FILE),
-        SIGNATURE_FILE,
-        manifest::MAX_SIGNATURE_BYTES,
-    )?;
+    let (release, signature) = signed_files(dir)?;
     let verified = manifest::verify(&release, &signature, roots)?;
     let release = verified.manifest();
     if release.version != *version.as_version() {
@@ -565,6 +557,43 @@ fn verify_dir(
         checked => checked?,
     };
     Ok((verified, binary))
+}
+
+/// A release's signed manifest and its signature as they lie in its directory `dir`, not verified.
+fn signed_files(dir: &Path) -> Result<(Vec<u8>, Vec<u8>), DirProblem> {
+    let release = read_capped(
+        &dir.join(RELEASE_FILE),
+        RELEASE_FILE,
+        manifest::MAX_MANIFEST_BYTES,
+    )?;
+    let signature = read_capped(
+        &dir.join(SIGNATURE_FILE),
+        SIGNATURE_FILE,
+        manifest::MAX_SIGNATURE_BYTES,
+    )?;
+    Ok((release, signature))
+}
+
+/// The signed manifest of the installed release `version` and its signature, for its module list
+/// (ADR-163): `None` when that version isn't installed here. Its binary isn't looked at.
+pub fn signed_release(
+    layout: &Layout,
+    version: &ReleaseVersion,
+    roots: &TrustRoots,
+) -> Result<Option<SignedRelease>, DirProblem> {
+    let dir = layout.version_dir(version);
+    if !is_real_dir(&dir).map_err(|err| DirProblem::Read {
+        file: "directory",
+        error: err.to_string(),
+    })? {
+        return Ok(None);
+    }
+    let (release, signature) = signed_files(&dir)?;
+    let release = SignedRelease::verify(release, signature, roots)?;
+    if release.manifest().version != *version.as_version() {
+        return Err(DirProblem::OtherVersion);
+    }
+    Ok(Some(release))
 }
 
 /// [`DirProblem::OtherVariant`] when the binary that didn't match is the one `release` lists for
