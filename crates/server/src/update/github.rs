@@ -356,6 +356,16 @@ pub struct SignedRelease {
 }
 
 impl SignedRelease {
+    /// Verifies `manifest` with `signature`, and keeps both as they are.
+    pub fn verify(manifest: Vec<u8>, signature: Vec<u8>, roots: &TrustRoots) -> Result<Self, ManifestError> {
+        let verified = manifest::verify(&manifest, &signature, roots)?;
+        Ok(Self {
+            verified,
+            manifest,
+            signature,
+        })
+    }
+
     pub fn manifest(&self) -> &Manifest {
         self.verified.manifest()
     }
@@ -527,39 +537,18 @@ async fn newer_release(source: &ReleaseSource, current: &Version, tag: &str) -> 
         tag: tag.to_owned(),
         reason,
     };
-    if source.roots.is_empty() {
-        return Err(unverified(ManifestError::NoReleaseKey.to_string()));
-    }
-    let client = source.client()?;
-    let manifest = fetch(
-        client,
-        &source.download_url(tag, MANIFEST_FILE),
-        source.caps.manifest,
-        MANIFEST_FILE,
-    )
-    .await
-    .map_err(|err| err.for_tag(tag))?;
-    let signature = fetch(
-        client,
-        &source.download_url(tag, SIGNATURE_FILE),
-        source.caps.signature,
-        SIGNATURE_FILE,
-    )
-    .await
-    .map_err(|err| err.for_tag(tag))?;
-    match manifest::verify(&manifest, &signature, &source.roots) {
-        Ok(verified) => {
-            if verified.manifest().tag != tag {
+    let Some((manifest, signature)) = signed_files(source, tag).await? else {
+        return Err(unverified(format!("the release has no {MANIFEST_FILE}")));
+    };
+    match SignedRelease::verify(manifest, signature, &source.roots) {
+        Ok(release) => {
+            if release.manifest().tag != tag {
                 return Err(unverified(format!(
                     "its signed manifest is the one of {}",
-                    verified.manifest().tag
+                    release.manifest().tag
                 )));
             }
-            Ok(Found::Available(Box::new(SignedRelease {
-                verified,
-                manifest,
-                signature,
-            })))
+            Ok(Found::Available(Box::new(release)))
         }
         // Authentic, but whether it is this release's only its trusted comment says: the tag
         // came from the API, which anyone who can publish a release controls.
@@ -575,6 +564,64 @@ async fn newer_release(source: &ReleaseSource, current: &Version, tag: &str) -> 
         }
         Err(err) => Err(unverified(err.to_string())),
     }
+}
+
+/// The signed manifest of the release tagged `tag` and its signature, not verified yet: `None` when
+/// there is no such release, or it has no manifest.
+async fn signed_files(source: &ReleaseSource, tag: &str) -> Result<Option<(Vec<u8>, Vec<u8>)>, CheckError> {
+    if source.roots.is_empty() {
+        return Err(CheckError::Unverified {
+            tag: tag.to_owned(),
+            reason: ManifestError::NoReleaseKey.to_string(),
+        });
+    }
+    let client = source.client()?;
+    let fetched = fetch(
+        client,
+        &source.download_url(tag, MANIFEST_FILE),
+        source.caps.manifest,
+        MANIFEST_FILE,
+    )
+    .await;
+    let manifest = match fetched {
+        Ok(manifest) => manifest,
+        Err(FetchError::Missing(_)) => return Ok(None),
+        Err(err) => return Err(err.for_tag(tag)),
+    };
+    let signature = fetch(
+        client,
+        &source.download_url(tag, SIGNATURE_FILE),
+        source.caps.signature,
+        SIGNATURE_FILE,
+    )
+    .await
+    .map_err(|err| err.for_tag(tag))?;
+    Ok(Some((manifest, signature)))
+}
+
+/// The signed release of `version`, the one that runs, for its module list (ADR-163): `None` when
+/// that version isn't published.
+pub async fn own_release(
+    source: &ReleaseSource,
+    version: &Version,
+) -> Result<Option<SignedRelease>, CheckError> {
+    let tag = format!("v{version}");
+    let Some((manifest, signature)) = signed_files(source, &tag).await? else {
+        return Ok(None);
+    };
+    let unverified = |reason: String| CheckError::Unverified {
+        tag: tag.clone(),
+        reason,
+    };
+    let release = SignedRelease::verify(manifest, signature, &source.roots)
+        .map_err(|err| unverified(err.to_string()))?;
+    if release.manifest().version != *version {
+        return Err(unverified(format!(
+            "its signed manifest is the one of {}",
+            release.manifest().tag
+        )));
+    }
+    Ok(Some(release))
 }
 
 /// Why fetching a release file failed, before the tag is known to the error.

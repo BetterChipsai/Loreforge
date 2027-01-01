@@ -64,7 +64,7 @@ pub async fn run(state: &AppState) -> Vec<String> {
 
 /// The model server and the models on it to delete; `None` when nothing may be deleted now.
 async fn doomed(state: &AppState) -> Result<Option<(url::Url, Vec<String>)>, sqlx::Error> {
-    for managed in Managed::ALL {
+    for managed in Managed::all(state) {
         if waiting(
             modules::find_state(&state.db.reader, managed.row())
                 .await?

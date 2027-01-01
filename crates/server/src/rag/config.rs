@@ -5,13 +5,12 @@
 //! - By the module manager (ADR-152, ADR-153): `MODMAN_URL` (read by
 //!   [`crate::module_manager::config`]) names the manager, which installs the service as
 //!   `http://rag:8000`; Loreforge makes the service's token itself and keeps it in `DATA_DIR`
-//!   ([`TOKEN_FILE`]).
+//!   ([`token_in`]).
 //!
 //! With neither, the rest of the server runs exactly as without the module.
 
 use std::fmt;
-use std::fs::{self, OpenOptions};
-use std::io::{self, Write};
+use std::io;
 use std::path::Path;
 use std::time::Duration;
 
@@ -29,8 +28,6 @@ pub const ENV_VARS: &[&str] = &[
 
 /// Where the module manager installs the service: its compose service on `rag-gateway`.
 pub const MANAGED_URL: &str = "http://rag:8000";
-/// The service's token when the manager installs it, made on first start, inside `DATA_DIR`.
-pub const TOKEN_FILE: &str = "sourcebooks.token";
 
 const MB: u64 = 1024 * 1024;
 
@@ -105,47 +102,10 @@ pub fn from_lookup(var: &impl Fn(&str) -> Option<String>) -> Result<Option<RagSe
     }))
 }
 
-/// 64 hexadecimal characters, as Loreforge makes them.
-fn made_token(token: &str) -> bool {
-    token.len() == 64 && token.bytes().all(|b| b.is_ascii_hexdigit())
-}
-
-/// The service's token when the module manager installs it: read from [`TOKEN_FILE`] in
-/// `data_dir`, or made there (mode 0600) on first start. A damaged file is an error, never
-/// replaced: the installed service still expects the token it holds.
+/// The service's token when the module manager installs it, kept in `data_dir`
+/// ([`crate::module_manager::token`]).
 pub fn token_in(data_dir: &Path) -> io::Result<RagToken> {
-    let path = data_dir.join(TOKEN_FILE);
-    match fs::read_to_string(&path) {
-        Ok(text) if made_token(text.trim()) => return Ok(RagToken(text.trim().to_owned())),
-        Ok(_) => {
-            return Err(io::Error::new(
-                io::ErrorKind::InvalidData,
-                format!("{} doesn't hold a token", path.display()),
-            ));
-        }
-        Err(err) if err.kind() == io::ErrorKind::NotFound => {}
-        Err(err) => return Err(err),
-    }
-    let mut bytes = [0u8; 32];
-    getrandom::fill(&mut bytes).map_err(|err| io::Error::other(err.to_string()))?;
-    let token: String = bytes.iter().map(|b| format!("{b:02x}")).collect();
-    let partial = data_dir.join(format!("{TOKEN_FILE}.partial"));
-    let _ = fs::remove_file(&partial);
-    let mut options = OpenOptions::new();
-    options.write(true).create_new(true);
-    #[cfg(unix)]
-    {
-        use std::os::unix::fs::OpenOptionsExt;
-        options.mode(0o600);
-    }
-    let mut file = options.open(&partial)?;
-    file.write_all(token.as_bytes())?;
-    file.write_all(b"\n")?;
-    file.sync_all()?;
-    drop(file);
-    fs::rename(&partial, &path)?;
-    tracing::info!(path = %path.display(), "made the Sourcebooks service's token");
-    Ok(RagToken(token))
+    crate::module_manager::token::service_token(data_dir, super::module::KEY).map(RagToken)
 }
 
 fn parse_url(raw: &str) -> Result<Url, ConfigError> {
@@ -262,23 +222,14 @@ mod tests {
         assert!(both.managed);
     }
 
+    /// The name of the file is fixed: installs have it.
     #[test]
-    fn the_made_token_is_kept_and_a_damaged_one_is_an_error() {
+    fn the_made_token_is_kept_in_the_data_folder() {
         let dir = tempfile::tempdir().expect("temp dir");
         let made = token_in(dir.path()).expect("made");
-        assert!(made_token(made.expose()));
+        let kept = std::fs::read_to_string(dir.path().join("sourcebooks.token")).expect("the file");
+        assert_eq!(kept.trim(), made.expose());
         assert_eq!(token_in(dir.path()).expect("read"), made);
-        #[cfg(unix)]
-        {
-            use std::os::unix::fs::PermissionsExt;
-            let mode = fs::metadata(dir.path().join(TOKEN_FILE))
-                .expect("there")
-                .permissions()
-                .mode();
-            assert_eq!(mode & 0o777, 0o600);
-        }
-        fs::write(dir.path().join(TOKEN_FILE), "short").expect("written");
-        assert!(token_in(dir.path()).is_err());
     }
 
     #[test]

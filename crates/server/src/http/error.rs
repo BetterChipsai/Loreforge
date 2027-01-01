@@ -124,6 +124,10 @@ pub const ERROR_CODES: &[&str] = &[
     "map_image_interrupted",
     // Admin (M8).
     "download_in_progress",
+    // Modules that come with the releases (ADR-163).
+    "module_list_unavailable",
+    "module_list_invalid",
+    "module_not_available",
     // Updates (ADR-139, ADR-141).
     "update_checks_off",
     "update_unverified",

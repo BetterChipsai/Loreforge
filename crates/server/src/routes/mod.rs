@@ -18,6 +18,7 @@ pub mod chat;
 pub mod health;
 pub mod home;
 pub mod invites;
+pub mod listed_modules;
 pub mod maps;
 pub mod oauth;
 pub mod pages;
@@ -44,6 +45,7 @@ fn v1() -> OpenApiRouter<AppState> {
         .merge(assistant::router())
         .merge(assistant_cloud::router())
         .merge(assistant_install::router())
+        .merge(listed_modules::router())
         .merge(chat::router())
         .merge(suggestions::router())
         .merge(plot_holes::router())

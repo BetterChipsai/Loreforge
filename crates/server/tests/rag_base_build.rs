@@ -21,11 +21,16 @@ async fn base_build_has_no_sourcebooks_routes_or_operations() {
         (Method::GET, "/api/v1/rag/status"),
         (Method::GET, "/api/v1/rag/lookup?q=ash"),
         (Method::GET, "/api/v1/admin/modules/sourcebooks"),
-        (Method::GET, "/api/v1/admin/modules/sourcebooks/install-check"),
+        // The routes for the modules a release lists take any key; Sourcebooks isn't one of them.
+        (Method::GET, "/api/v1/admin/modules/sourcebooks/installer"),
+        (Method::POST, "/api/v1/admin/modules/sourcebooks/install-check"),
         (Method::POST, "/api/v1/admin/modules/sourcebooks/install"),
         (Method::POST, "/api/v1/admin/modules/sourcebooks/uninstall"),
     ] {
-        let response = app.call(method, path, Some(&dm.cookie), None).await;
+        let body = path
+            .ends_with("/uninstall")
+            .then(|| serde_json::json!({"deleteLibrary": false, "deleteModels": false}));
+        let response = app.call(method, path, Some(&dm.cookie), body).await;
         assert_eq!(response.status(), StatusCode::NOT_FOUND, "{path}");
     }
     let document = openapi::document();

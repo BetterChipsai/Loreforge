@@ -140,7 +140,7 @@ pub async fn install_assistant(
     // The row and the job start together: under the write lock, and only once the manager has
     // accepted the job (it answers at once).
     let mut tx = begin_dm_write(&state, &auth).await?;
-    if any_waiting(&mut tx).await? {
+    if any_waiting(&state, &mut tx).await? {
         return Err(module_manager::busy());
     }
     let on_now = crate::chat::module::decide(
@@ -203,7 +203,7 @@ pub async fn uninstall_assistant(
     let grant = grant(&current)?;
     let installer = installer(&state)?;
     let mut tx = begin_dm_write(&state, &auth).await?;
-    if any_waiting(&mut tx).await? {
+    if any_waiting(&state, &mut tx).await? {
         return Err(module_manager::busy());
     }
     let on_now = crate::chat::module::decide(

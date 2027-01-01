@@ -1,9 +1,10 @@
 // A fake of the module manager (crates/modman, ADR-152) for the end-to-end tests
-// (playwright.rag.config.ts): a dependency-free Node HTTP server with the manager's API for two
-// modules, `sourcebooks` and `assistant` (ADR-155, which share the model server), behind its bearer
-// token, which it writes to a file at start as the real manager does. Sourcebooks adopts the
-// hand-made setup the suite runs (installed), the Assistant starts uninstalled, and every install
-// or uninstall moves through its steps in a few seconds (see durations) and succeeds.
+// (playwright.rag.config.ts): a dependency-free Node HTTP server with the manager's API for
+// `sourcebooks` and `assistant` (ADR-155, which share the model server) and for `test-module`, a
+// module on trial (ADR-163), behind its bearer token, which it writes to a file at start as the real
+// manager does. Sourcebooks adopts the hand-made setup the suite runs (installed), the others start
+// uninstalled, and every job moves through its steps in a few seconds (see durations) and succeeds.
+// Once `test-module` 1.0.0 is installed, 1.1.0 is there to update to.
 //
 //   FAKE_MODMAN_PORT        the port on 127.0.0.1 (default 18282)
 //   FAKE_MODMAN_TOKEN_FILE  where it writes its token (Loreforge's MODMAN_TOKEN_FILE)
@@ -20,14 +21,20 @@ const token = randomBytes(32).toString('hex')
 mkdirSync(dirname(tokenFile), { recursive: true })
 writeFileSync(tokenFile, `${token}\n`, { mode: 0o640 })
 
+/** The module that comes the way a release's modules do: with versions, and an update. */
+const LISTED = 'test-module'
+const FIRST = '1.0.0'
+const NEWER = '1.1.0'
+
 const STEP_MS = 500
 /**
  * How long each step of a job takes. The page asks every 2 s while a job runs, so what a spec must
- * see lasts longer than that: the Assistant's language model download (its percent), and every step
- * of its uninstall (the shared note on the first step).
+ * see lasts longer than that: the Assistant's language model download (its percent), every step
+ * of its uninstall (the shared note on the first step), and the test module's first long step.
  */
 function durations(key, action) {
   return STEPS[key][action].map((name) => {
+    if (key === LISTED) return name === 'pull' || name === 'stop' ? 2500 : STEP_MS
     if (key !== 'assistant') return STEP_MS
     if (action === 'uninstall') return 1500
     return name === 'language_model' ? 2500 : STEP_MS
@@ -45,6 +52,11 @@ const STEPS = {
     install: ['check', 'build', 'pull', 'create', 'models', 'language_model', 'start'],
     uninstall: ['stop', 'library', 'models', 'images'],
   },
+  [LISTED]: {
+    install: ['check', 'pull', 'create', 'models', 'start'],
+    update: ['check', 'pull', 'create', 'models', 'start'],
+    uninstall: ['stop', 'library', 'models', 'images'],
+  },
 }
 /** What Loreforge's install sends: the service's token. */
 const SERVICE_TOKEN = /^[A-Za-z0-9._~-]{32,256}$/
@@ -53,6 +65,7 @@ const SERVICE_TOKEN = /^[A-Za-z0-9._~-]{32,256}$/
 const modules = {
   sourcebooks: { installed: true, library: true, models: true, job: null, nextId: 1 },
   assistant: { installed: false, library: false, models: false, job: null, nextId: 1 },
+  [LISTED]: { installed: false, library: false, models: false, job: null, nextId: 1, version: FIRST },
 }
 
 /** The notes the real manager puts on a step (modules/manager, ADR-155). */
@@ -84,8 +97,13 @@ function currentJob(key) {
   if (job.state === 'running' && done >= names.length) {
     job.state = 'succeeded'
     job.finishedAt = job.startedAt + total
-    module.installed = job.action === 'install'
+    module.installed = job.action !== 'uninstall'
     if (job.action === 'install') module.models = true
+    if (key === LISTED) {
+      if (job.action === 'install') module.library = true
+      // What an install would bring next: the first version again after an uninstall.
+      module.version = job.action === 'update' ? NEWER : FIRST
+    }
     if (job.deleteLibrary) module.library = false
     if (job.deleteModels) module.models = false
   }
@@ -106,7 +124,9 @@ function currentJob(key) {
           ? { name, state: 'running', percent: 50 }
           : { name, state: 'running' }
       }
-      return name === 'build' ? { name, state: 'running', percent: 50 } : { name, state: 'running' }
+      return name === 'build' || name === 'pull'
+        ? { name, state: 'running', percent: 50 }
+        : { name, state: 'running' }
     }),
     startedAt: job.startedAt,
     ...(job.finishedAt ? { finishedAt: job.finishedAt } : {}),
@@ -130,20 +150,34 @@ function components(key) {
   ]
 }
 
+/** What the manager says of a listed module besides what every module has. */
+function versions(module) {
+  const listed = module.installed ? NEWER : FIRST
+  return {
+    ...(module.installed ? { installedVersion: module.version } : {}),
+    listedVersion: listed,
+    updateAvailable: module.installed && module.version !== listed,
+    trial: true,
+    connected: module.installed,
+  }
+}
+
 function status(key) {
   const module = modules[key]
   const current = currentJob(key)
   const running = current?.state === 'running'
   let state = module.installed ? 'installed' : 'not_installed'
-  if (running) state = current.action === 'install' ? 'installing' : 'uninstalling'
+  if (running)
+    state = { install: 'installing', update: 'updating', uninstall: 'uninstalling' }[current.action]
   return {
     key,
     state,
     containers: [],
     library: { present: module.library, hostFolder: false },
     models: { present: module.models, hostFolder: false },
-    components: components(key),
+    components: key === LISTED ? [] : components(key),
     ...(current ? { job: current } : {}),
+    ...(key === LISTED ? { listed: versions(module) } : {}),
   }
 }
 
@@ -179,7 +213,9 @@ async function handle(request, response) {
   const path = new URL(request.url ?? '/', 'http://fake').pathname
   if (request.method === 'GET' && path === '/v1/health') return send(response, 200, { ok: true })
   if (!authorized(request)) return error(response, 401, 'unauthorized')
-  const match = /^\/v1\/modules\/([a-z]+)(?:\/([a-z]+))?$/.exec(path)
+  // It never got a release's module list: a trial needs none.
+  if (request.method === 'GET' && path === '/v1/release') return send(response, 200, { release: null })
+  const match = /^\/v1\/modules\/([a-z][a-z0-9-]*)(?:\/([a-z]+))?$/.exec(path)
   const key = match?.[1]
   if (!key || !(key in modules)) return error(response, 404, 'unknown_module')
   const module = modules[key]
@@ -191,19 +227,20 @@ async function handle(request, response) {
       dockerVersion: '27.3.1',
       gpu: false,
       freeBytes: 120 * 1024 ** 3,
-      neededBytes: (key === 'assistant' ? 28 : 50) * 1024 ** 3,
+      neededBytes: { sourcebooks: 50, assistant: 28, [LISTED]: 3 }[key] * 1024 ** 3,
       enoughSpace: true,
       existing: { containers: module.installed, image: true, library: module.library, models: module.models },
-      components: components(key),
+      components: key === LISTED ? [] : components(key),
     })
   }
-  if (request.method === 'POST' && action === 'install') {
+  if (request.method === 'POST' && (action === 'install' || (action === 'update' && key === LISTED))) {
     const body = await readJson(request)
-    // Sourcebooks needs the service's token; the Assistant has none.
-    if (key === 'sourcebooks' && (typeof body.token !== 'string' || !SERVICE_TOKEN.test(body.token))) {
+    // A service needs its token; the Assistant has none.
+    if (key !== 'assistant' && (typeof body.token !== 'string' || !SERVICE_TOKEN.test(body.token))) {
       return error(response, 400, 'invalid_token')
     }
-    const started = start(key, 'install', {})
+    if (action === 'update' && !versions(module).updateAvailable) return error(response, 409, 'up_to_date')
+    const started = start(key, action, {})
     return started ? send(response, 202, started) : error(response, 409, 'busy')
   }
   if (request.method === 'POST' && action === 'uninstall') {

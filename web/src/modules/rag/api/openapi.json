@@ -1151,6 +1151,74 @@
         ]
       }
     },
+    "/api/v1/admin/modules": {
+      "get": {
+        "tags": [
+          "modules"
+        ],
+        "summary": "The modules that come with the releases and that this Loreforge has pages for (DM only). Never\nasks the module manager.",
+        "operationId": "listModules",
+        "parameters": [
+          {
+            "name": "X-View-As",
+            "in": "header",
+            "description": "DMs only: the id of an active player to view the wiki as. Requests become read-only, except for the DM's own assistant chat (conversations, messages, stop and delete).",
+            "required": false,
+            "schema": {
+              "type": "string",
+              "format": "uuid"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "description": "Their keys.",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ListedModulesView"
+                }
+              }
+            }
+          },
+          "400": {
+            "description": "`X-View-As` was sent by someone who isn't a DM, or doesn't name an active player.",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorEnvelope"
+                }
+              }
+            }
+          },
+          "401": {
+            "description": "Not signed in.",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorEnvelope"
+                }
+              }
+            }
+          },
+          "403": {
+            "description": "Only DMs set up modules.",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorEnvelope"
+                }
+              }
+            }
+          }
+        },
+        "security": [
+          {
+            "session": []
+          }
+        ]
+      }
+    },
     "/api/v1/admin/modules/assistant": {
       "get": {
         "tags": [
@@ -2725,6 +2793,581 @@
           },
           "422": {
             "description": "A field is missing, has the wrong type, or is invalid.",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorEnvelope"
+                }
+              }
+            }
+          },
+          "503": {
+            "description": "This server has no module manager, or it doesn't answer.",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorEnvelope"
+                }
+              }
+            }
+          }
+        },
+        "security": [
+          {
+            "session": []
+          }
+        ]
+      }
+    },
+    "/api/v1/admin/modules/{key}/install": {
+      "post": {
+        "tags": [
+          "modules"
+        ],
+        "summary": "Installs the module with the module manager (DM only): the version its list names, with a token\nof its own. An installed one is started anew. The module is off until the install has\nsucceeded. The answer comes at once; the progress is in `job`.",
+        "operationId": "installModule",
+        "parameters": [
+          {
+            "name": "key",
+            "in": "path",
+            "description": "The module's key.",
+            "required": true,
+            "schema": {
+              "type": "string"
+            }
+          },
+          {
+            "name": "X-View-As",
+            "in": "header",
+            "description": "DMs only: the id of an active player to view the wiki as. Requests become read-only, except for the DM's own assistant chat (conversations, messages, stop and delete).",
+            "required": false,
+            "schema": {
+              "type": "string",
+              "format": "uuid"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "description": "The install has started.",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ModuleInstallerView"
+                }
+              }
+            }
+          },
+          "400": {
+            "description": "`X-View-As` was sent by someone who isn't a DM, or doesn't name an active player.",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorEnvelope"
+                }
+              }
+            }
+          },
+          "401": {
+            "description": "Not signed in.",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorEnvelope"
+                }
+              }
+            }
+          },
+          "403": {
+            "description": "Only DMs set up modules. Also: The request did not come from this site (its Origin doesn't match PUBLIC_URL), or a DM viewing as a player tried to change something (view-as is read-only).",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorEnvelope"
+                }
+              }
+            }
+          },
+          "404": {
+            "description": "There is no such module.",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorEnvelope"
+                }
+              }
+            }
+          },
+          "409": {
+            "description": "A module is being installed, updated or removed (`busy`), or this one can't be installed now (`module_not_available`).",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorEnvelope"
+                }
+              }
+            }
+          },
+          "503": {
+            "description": "This server has no module manager, or it doesn't answer.",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorEnvelope"
+                }
+              }
+            }
+          }
+        },
+        "security": [
+          {
+            "session": []
+          }
+        ]
+      }
+    },
+    "/api/v1/admin/modules/{key}/install-check": {
+      "post": {
+        "tags": [
+          "modules"
+        ],
+        "summary": "The check before an install or update (DM only): the version it brings and what it needs, or why\nit can't be (`problem`). It first sees to it that the module manager has the module list of the\nrunning version. When Loreforge came as an image, that means downloading the version's signed\nrelease file from GitHub, once; with `UPDATE_CHECK=off` it never does (`checksOff`).",
+        "operationId": "checkModule",
+        "parameters": [
+          {
+            "name": "key",
+            "in": "path",
+            "description": "The module's key.",
+            "required": true,
+            "schema": {
+              "type": "string"
+            }
+          },
+          {
+            "name": "X-View-As",
+            "in": "header",
+            "description": "DMs only: the id of an active player to view the wiki as. Requests become read-only, except for the DM's own assistant chat (conversations, messages, stop and delete).",
+            "required": false,
+            "schema": {
+              "type": "string",
+              "format": "uuid"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "description": "Whether it can be installed or updated, and what that takes.",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ModuleCheckView"
+                }
+              }
+            }
+          },
+          "400": {
+            "description": "`X-View-As` was sent by someone who isn't a DM, or doesn't name an active player.",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorEnvelope"
+                }
+              }
+            }
+          },
+          "401": {
+            "description": "Not signed in.",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorEnvelope"
+                }
+              }
+            }
+          },
+          "403": {
+            "description": "Only DMs set up modules. Also: The request did not come from this site (its Origin doesn't match PUBLIC_URL), or a DM viewing as a player tried to change something (view-as is read-only).",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorEnvelope"
+                }
+              }
+            }
+          },
+          "404": {
+            "description": "There is no such module.",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorEnvelope"
+                }
+              }
+            }
+          },
+          "429": {
+            "description": "GitHub refused: too many requests from this server's address. `Retry-After` says when to try again.",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorEnvelope"
+                }
+              }
+            }
+          },
+          "502": {
+            "description": "The version's module list doesn't verify or can't be used (`module_list_invalid`).",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorEnvelope"
+                }
+              }
+            }
+          },
+          "503": {
+            "description": "This server has no module manager, or it doesn't answer (`unavailable`), or GitHub couldn't be asked for the version's module list (`module_list_unavailable`).",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorEnvelope"
+                }
+              }
+            }
+          }
+        },
+        "security": [
+          {
+            "session": []
+          }
+        ]
+      }
+    },
+    "/api/v1/admin/modules/{key}/installer": {
+      "get": {
+        "tags": [
+          "modules"
+        ],
+        "summary": "What the module manager shows of the module, with its row settled if its job has ended (DM\nonly). `reachable` is false while the manager doesn't answer.",
+        "operationId": "getModuleInstaller",
+        "parameters": [
+          {
+            "name": "key",
+            "in": "path",
+            "description": "The module's key.",
+            "required": true,
+            "schema": {
+              "type": "string"
+            }
+          },
+          {
+            "name": "X-View-As",
+            "in": "header",
+            "description": "DMs only: the id of an active player to view the wiki as. Requests become read-only, except for the DM's own assistant chat (conversations, messages, stop and delete).",
+            "required": false,
+            "schema": {
+              "type": "string",
+              "format": "uuid"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "description": "The install, its job and its versions.",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ModuleInstallerView"
+                }
+              }
+            }
+          },
+          "400": {
+            "description": "`X-View-As` was sent by someone who isn't a DM, or doesn't name an active player.",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorEnvelope"
+                }
+              }
+            }
+          },
+          "401": {
+            "description": "Not signed in.",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorEnvelope"
+                }
+              }
+            }
+          },
+          "403": {
+            "description": "Only DMs set up modules.",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorEnvelope"
+                }
+              }
+            }
+          },
+          "404": {
+            "description": "There is no such module.",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorEnvelope"
+                }
+              }
+            }
+          },
+          "503": {
+            "description": "This server has no module manager.",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorEnvelope"
+                }
+              }
+            }
+          }
+        },
+        "security": [
+          {
+            "session": []
+          }
+        ]
+      }
+    },
+    "/api/v1/admin/modules/{key}/uninstall": {
+      "post": {
+        "tags": [
+          "modules"
+        ],
+        "summary": "Uninstalls the module with the module manager (DM only). What the DM put into it and its\ndownloaded models stay unless asked for. The answer comes at once; the progress is in `job`.",
+        "operationId": "uninstallModule",
+        "parameters": [
+          {
+            "name": "key",
+            "in": "path",
+            "description": "The module's key.",
+            "required": true,
+            "schema": {
+              "type": "string"
+            }
+          },
+          {
+            "name": "X-View-As",
+            "in": "header",
+            "description": "DMs only: the id of an active player to view the wiki as. Requests become read-only, except for the DM's own assistant chat (conversations, messages, stop and delete).",
+            "required": false,
+            "schema": {
+              "type": "string",
+              "format": "uuid"
+            }
+          }
+        ],
+        "requestBody": {
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/UninstallModuleRequest"
+              }
+            }
+          },
+          "required": true
+        },
+        "responses": {
+          "200": {
+            "description": "The uninstall has started.",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ModuleInstallerView"
+                }
+              }
+            }
+          },
+          "400": {
+            "description": "The request body is not valid JSON. Also: `X-View-As` was sent by someone who isn't a DM, or doesn't name an active player.",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorEnvelope"
+                }
+              }
+            }
+          },
+          "401": {
+            "description": "Not signed in.",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorEnvelope"
+                }
+              }
+            }
+          },
+          "403": {
+            "description": "Only DMs set up modules. Also: The request did not come from this site (its Origin doesn't match PUBLIC_URL), or a DM viewing as a player tried to change something (view-as is read-only).",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorEnvelope"
+                }
+              }
+            }
+          },
+          "404": {
+            "description": "There is no such module.",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorEnvelope"
+                }
+              }
+            }
+          },
+          "409": {
+            "description": "A module is being installed, updated or removed (`busy`), or this one isn't there (`module_not_available`).",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorEnvelope"
+                }
+              }
+            }
+          },
+          "413": {
+            "description": "The request body is too large.",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorEnvelope"
+                }
+              }
+            }
+          },
+          "415": {
+            "description": "The request body is not JSON.",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorEnvelope"
+                }
+              }
+            }
+          },
+          "422": {
+            "description": "A field is missing, has the wrong type, or is invalid.",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorEnvelope"
+                }
+              }
+            }
+          },
+          "503": {
+            "description": "This server has no module manager, or it doesn't answer.",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorEnvelope"
+                }
+              }
+            }
+          }
+        },
+        "security": [
+          {
+            "session": []
+          }
+        ]
+      }
+    },
+    "/api/v1/admin/modules/{key}/update": {
+      "post": {
+        "tags": [
+          "modules"
+        ],
+        "summary": "Updates the module to the version the manager's list names (DM only). It is off meanwhile. If\nthe new version doesn't start properly, the manager brings the one before back. The answer\ncomes at once; the progress is in `job`.",
+        "operationId": "updateModule",
+        "parameters": [
+          {
+            "name": "key",
+            "in": "path",
+            "description": "The module's key.",
+            "required": true,
+            "schema": {
+              "type": "string"
+            }
+          },
+          {
+            "name": "X-View-As",
+            "in": "header",
+            "description": "DMs only: the id of an active player to view the wiki as. Requests become read-only, except for the DM's own assistant chat (conversations, messages, stop and delete).",
+            "required": false,
+            "schema": {
+              "type": "string",
+              "format": "uuid"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "description": "The update has started.",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ModuleInstallerView"
+                }
+              }
+            }
+          },
+          "400": {
+            "description": "`X-View-As` was sent by someone who isn't a DM, or doesn't name an active player.",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorEnvelope"
+                }
+              }
+            }
+          },
+          "401": {
+            "description": "Not signed in.",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorEnvelope"
+                }
+              }
+            }
+          },
+          "403": {
+            "description": "Only DMs set up modules. Also: The request did not come from this site (its Origin doesn't match PUBLIC_URL), or a DM viewing as a player tried to change something (view-as is read-only).",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorEnvelope"
+                }
+              }
+            }
+          },
+          "404": {
+            "description": "There is no such module.",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorEnvelope"
+                }
+              }
+            }
+          },
+          "409": {
+            "description": "A module is being installed, updated or removed (`busy`), or there is nothing to update (`module_not_available`).",
             "content": {
               "application/json": {
                 "schema": {
@@ -16862,6 +17505,9 @@
               "map_image_too_large",
               "map_image_interrupted",
               "download_in_progress",
+              "module_list_unavailable",
+              "module_list_invalid",
+              "module_not_available",
               "update_checks_off",
               "update_unverified",
               "update_not_supported",
@@ -17667,6 +18313,73 @@
           }
         }
       },
+      "ListedModuleView": {
+        "type": "object",
+        "description": "The versions of a module that comes with the releases: the one that is installed, and the one\nin the newest module list the manager accepted.",
+        "required": [
+          "updateAvailable",
+          "trial",
+          "listOutdated",
+          "inUse"
+        ],
+        "properties": {
+          "installedVersion": {
+            "type": [
+              "string",
+              "null"
+            ]
+          },
+          "listedVersion": {
+            "type": [
+              "string",
+              "null"
+            ],
+            "description": "The version an install or update brings."
+          },
+          "updateAvailable": {
+            "type": "boolean"
+          },
+          "problem": {
+            "oneOf": [
+              {
+                "type": "null"
+              },
+              {
+                "$ref": "#/components/schemas/ModuleProblem",
+                "description": "Why it can't be installed or updated, when that is known already."
+              }
+            ]
+          },
+          "trial": {
+            "type": "boolean",
+            "description": "It isn't published: whoever runs the server is trying it."
+          },
+          "listOutdated": {
+            "type": "boolean",
+            "description": "The manager's module list is older than the Loreforge that runs, so there may be a newer\nversion. The check before an install or update fetches the current list."
+          },
+          "inUse": {
+            "type": "boolean",
+            "description": "Whether Loreforge uses the module as it is installed. When not (its data folder is newer\nthan the module, say), installing the module again fixes that."
+          }
+        }
+      },
+      "ListedModulesView": {
+        "type": "object",
+        "description": "The modules that come with the releases and that this Loreforge has pages for (ADR-163).",
+        "required": [
+          "modules"
+        ],
+        "properties": {
+          "modules": {
+            "type": "array",
+            "items": {
+              "type": "string"
+            },
+            "description": "Their keys, such as `sourcebooks`."
+          }
+        }
+      },
       "LocalModelOptionView": {
         "type": "object",
         "description": "One entry of the model list, as a DM's card shows it.",
@@ -18369,6 +19082,47 @@
           }
         }
       },
+      "ModuleCheckView": {
+        "type": "object",
+        "description": "The check before an install or update of a module that comes with the releases.",
+        "required": [
+          "updateAvailable"
+        ],
+        "properties": {
+          "problem": {
+            "oneOf": [
+              {
+                "type": "null"
+              },
+              {
+                "$ref": "#/components/schemas/ModuleProblem",
+                "description": "Why it can't be installed or updated. Without one, `needs` says what it takes."
+              }
+            ]
+          },
+          "version": {
+            "type": [
+              "string",
+              "null"
+            ],
+            "description": "The version an install or update brings."
+          },
+          "updateAvailable": {
+            "type": "boolean",
+            "description": "Whether that differs from what is installed. False when nothing is."
+          },
+          "needs": {
+            "oneOf": [
+              {
+                "type": "null"
+              },
+              {
+                "$ref": "#/components/schemas/ModulePreflightView"
+              }
+            ]
+          }
+        }
+      },
       "ModuleComponentView": {
         "type": "object",
         "description": "A part several modules share, as Docker shows it: the language model server.",
@@ -18447,6 +19201,7 @@
         "type": "string",
         "enum": [
           "install",
+          "update",
           "uninstall"
         ]
       },
@@ -18464,12 +19219,15 @@
           "projectUnknown",
           "ollamaOutdated",
           "ollamaNetwork",
+          "folderUnknown",
+          "updateRolledBack",
+          "rollbackFailed",
           "other"
         ]
       },
       "ModuleInstallErrorView": {
         "type": "object",
-        "description": "Why an install or uninstall failed, with the last lines Docker printed.",
+        "description": "Why an install, update or uninstall failed, with the last lines Docker printed.",
         "required": [
           "code",
           "step",
@@ -18500,7 +19258,7 @@
       },
       "ModuleInstallJobView": {
         "type": "object",
-        "description": "An install or uninstall, with its steps.",
+        "description": "An install, update or uninstall, with its steps.",
         "required": [
           "action",
           "state",
@@ -18552,6 +19310,7 @@
           "imageKept",
           "hostFolderKept",
           "imageUnverified",
+          "networkNotIsolated",
           "other"
         ]
       },
@@ -18561,6 +19320,7 @@
         "enum": [
           "notInstalled",
           "installing",
+          "updating",
           "uninstalling",
           "starting",
           "installed",
@@ -18631,7 +19391,7 @@
       },
       "ModuleInstallerView": {
         "type": "object",
-        "description": "What the module manager shows of a module's install: Sourcebooks's or the Assistant's model server.",
+        "description": "What the module manager shows of a module's install: Sourcebooks's, the Assistant's model\nserver's, or that of a module a release lists.",
         "required": [
           "reachable"
         ],
@@ -18679,7 +19439,7 @@
               },
               {
                 "$ref": "#/components/schemas/ModuleInstallJobView",
-                "description": "The install or uninstall running now, or the last one since the manager started."
+                "description": "The install, update or uninstall running now, or the last one since the manager started."
               }
             ]
           },
@@ -18689,6 +19449,17 @@
               "$ref": "#/components/schemas/ModuleComponentView"
             },
             "description": "The shared parts the module needs, such as the language model server, and who else uses\nthem. Empty when the manager says nothing of them."
+          },
+          "listed": {
+            "oneOf": [
+              {
+                "type": "null"
+              },
+              {
+                "$ref": "#/components/schemas/ListedModuleView",
+                "description": "Its versions, for a module that comes with the releases (ADR-163)."
+              }
+            ]
           }
         }
       },
@@ -18743,6 +19514,18 @@
             "description": "The shared parts the module needs, and who else uses them."
           }
         }
+      },
+      "ModuleProblem": {
+        "type": "string",
+        "description": "Why a module that comes with the releases can't be installed or updated here.",
+        "enum": [
+          "managerTooOld",
+          "noImage",
+          "notListed",
+          "checksOff",
+          "noRelease",
+          "other"
+        ]
       },
       "ModuleStoredView": {
         "type": "object",
@@ -22864,6 +23647,24 @@
         },
         "additionalProperties": false
       },
+      "UninstallModuleRequest": {
+        "type": "object",
+        "required": [
+          "deleteLibrary",
+          "deleteModels"
+        ],
+        "properties": {
+          "deleteLibrary": {
+            "type": "boolean",
+            "description": "Also delete what the DM put into the module and what it made from that."
+          },
+          "deleteModels": {
+            "type": "boolean",
+            "description": "Also delete the module's downloaded models."
+          }
+        },
+        "additionalProperties": false
+      },
       "UninstallRagModuleRequest": {
         "type": "object",
         "required": [
@@ -24120,6 +24921,10 @@
     {
       "name": "assistant",
       "description": "The Assistant module: its switch, the local model server and the cloud model (ADR-155)."
+    },
+    {
+      "name": "modules",
+      "description": "The modules that come with the releases: their check, install, update and uninstall (ADR-163)."
     },
     {
       "name": "agents",

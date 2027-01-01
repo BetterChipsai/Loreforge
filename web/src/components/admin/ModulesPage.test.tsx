@@ -35,11 +35,16 @@ const tokenRow = {
   owner: { id: '0190c0de-0000-7000-8000-0000000000aa', username: 'mira', displayName: 'Mira' },
 }
 
-/** Each card reads its own path: the agents card and the Assistant's card. */
-function serve(agents: unknown) {
-  GET.mockImplementation((path: string) =>
-    Promise.resolve(ok(path === '/api/v1/admin/modules/assistant' ? assistantModule() : agents)),
-  )
+/** Each card reads its own path: the agents card, the Assistant's, and those a release lists. */
+function serve(agents: unknown, listed: string[] = []) {
+  GET.mockImplementation((path: string) => {
+    if (path === '/api/v1/admin/modules/assistant') return Promise.resolve(ok(assistantModule()))
+    if (path === '/api/v1/admin/modules') return Promise.resolve(ok({ modules: listed }))
+    if (path === '/api/v1/admin/modules/{key}/installer') {
+      return Promise.resolve(ok({ reachable: true, state: 'notInstalled' }))
+    }
+    return Promise.resolve(ok(agents))
+  })
 }
 
 function renderPage() {
@@ -70,6 +75,19 @@ describe('ModulesPage', () => {
     await waitFor(() =>
       expect(PUT).toHaveBeenCalledWith('/api/v1/admin/agent-access', { body: { enabled: true } }),
     )
+  })
+
+  it('has a card for each module that comes with the releases, and none otherwise', async () => {
+    serve({ enabled: false, tokens: [] })
+    const { unmount } = renderPage()
+    await screen.findByRole('switch', { name: /Allow AI agents/ })
+    expect(GET).not.toHaveBeenCalledWith('/api/v1/admin/modules/{key}/installer', expect.anything())
+    unmount()
+    serve({ enabled: false, tokens: [] }, ['speech', 'maps'])
+    renderPage()
+    const card = await screen.findByRole('region', { name: 'speech' })
+    expect(within(card).getByRole('button', { name: 'Install' })).toBeInTheDocument()
+    expect(await screen.findByRole('region', { name: 'maps' })).toBeInTheDocument()
   })
 
   it('lists every token with its owner and revokes by id', async () => {
