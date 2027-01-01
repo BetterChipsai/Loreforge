@@ -1,6 +1,7 @@
 """Error responses, whole: the status, the exact body and the complete header set of every way
 a request fails — the service's own errors (which carry no header of their own), a wrong method
-(which names the allowed one), an unknown path, and a body the framework itself refuses."""
+(which names the allowed one), an unknown path, and a body the framework itself refuses. Every
+answer also names the contract's version (`src/api/contract.py`)."""
 from __future__ import annotations
 
 import sqlite3
@@ -9,6 +10,7 @@ import threading
 import pytest
 
 from src.api.app import create_app
+from src.api.contract import CONTRACT_VERSION, HEADER
 from src.api.errors import ApiError, error_response, invalid, not_found
 from src.api.state import NotReady
 from tests._api import LLM, SID, api_config, con_app, library, make_app, serve
@@ -22,13 +24,17 @@ def _json_headers(body: bytes) -> dict:
     return {"content-length": str(len(body)), "content-type": "application/json"}
 
 
+def _served_headers(body: bytes) -> dict:
+    return {**_json_headers(body), HEADER.lower(): str(CONTRACT_VERSION)}
+
+
 def _expect(r, status: int, code: str, message: str, **extra_headers) -> None:
     assert r.status_code == status, r.text
     assert r.json() == {"error": code, "message": message}
     # JSONResponse's compact separators; non-ASCII stays as it is
     body = f'{{"error":"{code}","message":"{message}"}}'.encode()
     assert r.content == body
-    assert dict(r.headers) == {**_json_headers(body), **extra_headers}
+    assert dict(r.headers) == {**_served_headers(body), **extra_headers}
 
 
 @pytest.fixture
@@ -134,7 +140,7 @@ def test_validation_errors_are_400_invalid_without_extra_headers(client):
             400, "invalid", "The request body is not valid JSON.")
     r = client.get("/api/ask")
     assert r.status_code == 400 and r.json()["error"] == "invalid"
-    assert dict(r.headers) == _json_headers(r.content)
+    assert dict(r.headers) == _served_headers(r.content)
 
 
 def test_error_response_passes_headers_through_and_defaults_to_none():
