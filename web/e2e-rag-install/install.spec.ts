@@ -51,7 +51,7 @@ test('a DM installs Sourcebooks and the Assistant, which share the model server,
       await books.getByRole('button', { name: 'Install Sourcebooks' }).click()
       const install = page.getByRole('dialog', { name: 'Install Sourcebooks?' })
       await expect(install).toContainText('Version 1.0.0.')
-      await expect(install).toContainText('Needs about 50 GB of disk space; 120 GB is free.')
+      await expect(install).toContainText('Needs about 44 GB of disk space; 120 GB is free.')
       await expectAccessible(page)
       await install.getByRole('button', { name: 'Install', exact: true }).click()
       await expect(install).toBeHidden()

@@ -36,7 +36,7 @@ Docker pulls the published image for your machine, x86-64 or ARM64 (see [Images 
 
 The first `up` also builds the module manager from your checkout, which takes a few minutes once. It is a small helper that lets a DM install the optional modules, Sourcebooks and the Assistant's model server, with one click each under **Game master → Modules** (see [The module manager](#the-module-manager)). There is nothing to add to `.env` for either, and nothing else runs until a DM clicks. To not run the manager, set `MODULE_MANAGER_SCALE=0` in `.env`.
 
-Then go to **Admin → Players & invites**, create an invite and send the link to a player. They open it, choose a username and password, and they're in. New pages start out visible only to DMs; publish them with the audience control or **Reveal to all players**.
+Then go to **Game master → Players & invites**, create an invite and send the link to a player. They open it, choose a username and password, and they're in. New pages start out visible only to DMs; publish them with the audience control or **Reveal to all players**.
 
 ## Run it on a server with HTTPS
 
@@ -74,7 +74,7 @@ With an `https` `PUBLIC_URL`, session cookies are marked `Secure` and the server
 
 Loreforge has an MCP server, so AI agents (Claude Code, other MCP clients, local models) can read your wiki, and DMs can let an agent help write it. A token can only read unless a DM gives it the write scope (and, to show or hide things, the publish scope). An agent sees exactly what the person whose token it uses sees, and no more.
 
-1. A DM turns it on in Admin → Modules → AI agent access. It is off until then, and `/mcp` doesn't exist while it is off.
+1. A DM turns it on in Game master → Modules → AI agent access. It is off until then, and `/mcp` doesn't exist while it is off.
 2. Each person who wants to connect an agent opens Account → AI agents, names a token, picks how long it lasts (30, 90 or 365 days), a tool set and, for DMs, what the token may do (read, write, publish), and copies the token. It is shown once. Each person can hold up to 20 tokens.
 3. The address is `<PUBLIC_URL>/mcp`, for example `https://wiki.example.com/mcp`. The token goes in an `Authorization: Bearer <token>` header.
 
@@ -113,7 +113,7 @@ claude mcp add --transport http loreforge <PUBLIC_URL>/mcp --header "Authorizati
 
 **Be careful with the content.** What an agent reads goes to the model behind it, so a cloud model receives your campaign text. Use a local model if that matters to you.
 
-**Revoking.** Delete a token in Account → AI agents, and it stops working at once (apps connected with OAuth are listed there too, see [Connect claude.ai](#connect-claudeai-and-other-oauth-clients)). DMs can revoke anyone's token in Admin → Modules. A token also stops when it expires, when its person is deactivated or demoted, and whenever its person's password is reset or changed. Turning AI agent access off in Admin → Modules stops every token until it is turned on again.
+**Revoking.** Delete a token in Account → AI agents, and it stops working at once (apps connected with OAuth are listed there too, see [Connect claude.ai](#connect-claudeai-and-other-oauth-clients)). DMs can revoke anyone's token in Game master → Modules. A token also stops when it expires, when its person is deactivated or demoted, and whenever its person's password is reset or changed. Turning AI agent access off in Game master → Modules stops every token until it is turned on again.
 
 **Behind a proxy.** Requests to `/mcp` must reach Loreforge. The bundled Caddy setup (`deploy/Caddyfile`) forwards every path to Loreforge, so it needs nothing more. Another proxy needs the same: forward `/mcp` like everything else (and `/.well-known/` and `/oauth/` for claude.ai), don't strip the `Authorization` header, and keep `PUBLIC_URL` equal to the address people use (Loreforge answers only to that host). A token is a bearer secret: anyone who has it reads what its person reads, so serve Loreforge over HTTPS when it is reachable from the internet, and don't paste tokens into chats or commit them to files.
 
@@ -123,7 +123,7 @@ claude.ai and the Claude mobile apps connect to custom connectors through OAuth,
 
 **What you need.**
 - Loreforge on HTTPS at the address in `PUBLIC_URL` (the [Caddy setup](#run-it-on-a-server-with-https) gives you that). claude.ai calls your server from Anthropic's servers, so an instance reachable only on your home network can't connect. With an `http://` `PUBLIC_URL` (other than localhost) the OAuth endpoints are off; use a token as above.
-- A DM has turned on Admin → Modules → AI agent access.
+- A DM has turned on Game master → Modules → AI agent access.
 
 **Connect.**
 1. In Claude, open Settings → Connectors → Add custom connector, and enter `https://<your host>/mcp`.
@@ -132,7 +132,7 @@ claude.ai and the Claude mobile apps connect to custom connectors through OAuth,
 
 The connector sees exactly what you see, like a token does, and its changes appear in page history as "via <app name>".
 
-**Revoke.** Account → AI agents → Connected apps lists your apps; Revoke stops one at once. DMs can also revoke any grant in Admin → Modules. An access token lasts an hour and is renewed in the background; a connection that goes 90 days unused ends. A grant also ends when you are deactivated or demoted, or your password changes or is reset, and turning AI agent access off stops all of them until it is back on. A new access token replaces the old one, which keeps working for five more minutes so that several workers of one app don't trip over each other. If a client keeps a refresh token that was already used, Loreforge ends that connection as a precaution, and you connect again (this can also happen after a network failure at the wrong moment). Restoring a backup also ends every connected app.
+**Revoke.** Account → AI agents → Connected apps lists your apps; Revoke stops one at once. DMs can also revoke any grant in Game master → Modules. An access token lasts an hour and is renewed in the background; a connection that goes 90 days unused ends. A grant also ends when you are deactivated or demoted, or your password changes or is reset, and turning AI agent access off stops all of them until it is back on. A new access token replaces the old one, which keeps working for five more minutes so that several workers of one app don't trip over each other. If a client keeps a refresh token that was already used, Loreforge ends that connection as a precaution, and you connect again (this can also happen after a network failure at the wrong moment). Restoring a backup also ends every connected app.
 
 **Behind a proxy.** Forward `/.well-known/` and `/oauth/` to Loreforge as well as `/mcp`, and don't strip `Authorization`. The bundled Caddyfile forwards every path already.
 
@@ -163,7 +163,7 @@ To leave out the `-f` options, add `COMPOSE_FILE=docker-compose.yml;docker-compo
 
 ## Configuration
 
-All settings are environment variables. In Docker, set them in `.env` or in `docker-compose.yml`. **Admin → Settings** shows the values in use.
+All settings are environment variables. In Docker, set them in `.env` or in `docker-compose.yml`. **Game master → Settings** shows the values in use.
 
 | Variable | Default | Meaning |
 |---|---|---|
@@ -197,7 +197,7 @@ When the server is asked to stop (`SIGTERM` or Ctrl+C), requests in flight get u
 
 A backup is one `.tar` file holding a consistent snapshot of the database and every image and map tile. You can make one while the server runs.
 
-- **From the browser:** go to **Admin → Backup & export** and choose **Download backup**.
+- **From the browser:** go to **Game master → Backup & export** and choose **Download backup**.
 - **From the command line**, the backup is written into the data volume:
 
   ```sh
@@ -240,7 +240,7 @@ The restore checks the archive and brings the database up to the current version
 
 ### Export
 
-**Admin → Backup & export → Download export** gives you the whole campaign as one JSON document. You can read it or move it to another tool. It contains every universe, page (with revisions), relation, tag, map, layer, pin group, pin and area as stored, plus the accounts' names and roles. Passwords, sessions and invite links are left out. Images and tiles are only in the backup.
+**Game master → Backup & export → Download export** gives you the whole campaign as one JSON document. You can read it or move it to another tool. It contains every universe, page (with revisions), relation, tag, map, layer, pin group, pin and area as stored, plus the accounts' names and roles. Passwords, sessions and invite links are left out. Images and tiles are only in the backup.
 
 ## Upgrades
 
@@ -252,7 +252,7 @@ Installs on 0.1.0 have no Updates page. Move them to the published image once: r
 
 ### From the app
 
-1. A DM opens **Admin → Updates** and chooses **Check for updates**. If a newer release is out, the page shows its version, what's new, a link to its release page, and how much free disk space the install needs.
+1. A DM opens **Game master → Updates** and chooses **Check for updates**. If a newer release is out, the page shows its version, what's new, a link to its release page, and how much free disk space the install needs.
 2. **Install update** asks for confirmation. From then on Loreforge works by itself, and the page shows each step:
    1. It downloads the new version into the data volume and checks it against the release's signature.
    2. It tests the new version on a copy of the database: the migration must succeed, and every page and map must still read.
@@ -448,7 +448,7 @@ docker compose exec loreforge loreforge create-user --username <name> --role dm
 
 `reset-password` works for every account, DMs and players, active or not; the link needs an active account, `--password-stdin` doesn't. A reset ends all of that account's sessions and agent tokens, and removes a DM's recovery key. The first account created this way must be a DM, and `create-user --role dm` prints the new DM's recovery key. `loreforge --help` lists every command, including `reindex`, which rebuilds search and the "New for you" feed.
 
-**Recovery keys** (ADR-157). Every DM can have a recovery key: first-run setup shows it once, and a DM can create a new one under Account → Recovery key (the old one stops working). A DM who forgot their password chooses **Forgot your password?** on the sign-in page and sets a new one with the key; the key then works no more and a new one is shown. Players ask a DM for a reset link (Admin → Players).
+**Recovery keys** (ADR-157). Every DM can have a recovery key: first-run setup shows it once, and a DM can create a new one under Account → Recovery key (the old one stops working). A DM who forgot their password chooses **Forgot your password?** on the sign-in page and sets a new one with the key; the key then works no more and a new one is shown. Players ask a DM for a reset link (Game master → Players).
 
 ## AI assistant
 
@@ -483,7 +483,7 @@ Steps for a server you run yourself:
 
 **View as a player.** A DM who is viewing as a player chats with that player's view, and the chat is kept apart: it shows up only while the DM views as that player. It changes nothing in the wiki.
 
-**What a DM's assistant can do (ADR-150).** In your own view (not while viewing as a player, and never for players) the assistant can also create and edit pages, sheet fields, tags and relations, put pins and areas on maps, move pages to the trash, list a page's revisions and restore one, and list what is still hidden. New pages and map items start hidden from players, like everything else. Changes made this way appear in the page history as "via Assistant". It uses your session, so it can do only what you can, and it stops working the moment you are signed out or no longer a DM. It doesn't need the AI agents switch in Admin → Modules, which is only for `/mcp` tokens.
+**What a DM's assistant can do (ADR-150).** In your own view (not while viewing as a player, and never for players) the assistant can also create and edit pages, sheet fields, tags and relations, put pins and areas on maps, move pages to the trash, list a page's revisions and restore one, and list what is still hidden. New pages and map items start hidden from players, like everything else. Changes made this way appear in the page history as "via Assistant". It uses your session, so it can do only what you can, and it stops working the moment you are signed out or no longer a DM. It doesn't need the AI agents switch in Game master → Modules, which is only for `/mcp` tokens.
 
 **The confirm rule.** Nothing the assistant does changes what players see until you click. Any change that would show something to players, hide something from them, or edit something they can already read (a live page), is not made. The chat shows a card instead that says what would change, from which audience to which, and who it reaches, with **Confirm** and **Decline**. Confirming makes that one change once; a card can't be used twice. A card expires after 15 minutes, or when you send your next message in that conversation, and then nothing happens. The card says which: "Replaced by a newer message" or "Not confirmed in time" (it also switches to that on screen when its time passes). If the server stops right after you click Confirm, the card says the result is unknown: check the page before asking again. Every `set_audience` that would change something shows a card, even when it only narrows; a call that changes nothing, or is invalid, gets a plain answer. The assistant is told afterwards whether you confirmed, declined or let it expire, and doesn't repeat it. Cards live only in your own chat; players never see them.
 

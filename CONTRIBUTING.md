@@ -79,18 +79,40 @@ A pull request that changes a module or the module manager also builds the image
 
 ### Trying modules from your checkout
 
-A build of a commit that isn't a release has no signed list, so the install buttons say so. Whoever runs the server can offer a module on trial instead, from an image built there. It runs by the same rules:
+A build of a commit that isn't a release has no signed list, so the install buttons say so. Whoever runs the server can offer the modules on trial instead, with images built there. They run by the same rules. The commands work in a Linux or macOS shell and in PowerShell:
 
 ```sh
 docker build -t sourcebooks:try modules/dnd-rag
-entry() { jq ".[] | select(.key == \"$1\")" modules/release.json; }
-modman() { docker compose exec -T module-manager loreforge-modman "$@"; }
-entry ollama | modman try
-entry assistant | modman try
-entry sourcebooks | modman try --image sourcebooks:try
+cat modules/release.json | docker compose exec -T module-manager loreforge-modman try --image sourcebooks=sourcebooks:try
 ```
 
-Then install them under **Admin → Modules**. `modman try --remove sourcebooks` stops offering one.
+Then install them under **Game master → Modules**. `docker compose exec module-manager loreforge-modman try --remove sourcebooks` stops offering one.
+
+**Beside the wiki your group uses.** A second copy in a folder of its own has its own containers and data, so it can't change the first one. Only the GPU and the disk are shared: plan for about 60 GB of free space with both modules.
+
+1. Get the copy:
+   ```sh
+   git clone https://github.com/BetterChipsai/Loreforge.git loreforge-test
+   cd loreforge-test
+   ```
+2. In that folder, create `.env`. To open the copy from another computer, put the server's address in `PUBLIC_URL` instead of `localhost`:
+   ```sh
+   LOREFORGE_PORT=8081
+   PUBLIC_URL=http://localhost:8081
+   LOREFORGE_SUBNET=172.29.0.0/24
+   ```
+3. Build and start it, then open the setup link from the log:
+   ```sh
+   docker compose -f docker-compose.yml -f docker-compose.build.yml up -d --build
+   docker compose logs loreforge
+   ```
+4. Offer the modules with the two commands above and install them in the copy. Signing in there signs you out of a wiki at the same address with another port, because browsers don't keep their cookies apart.
+5. When you're done, uninstall both modules in the copy with every box ticked. Then, in its folder:
+   ```sh
+   docker compose down -v
+   docker image rm loreforge:local sourcebooks:try
+   ```
+   `down -v` deletes the copy's data for good, so check that you are in `loreforge-test`. `docker builder prune` also frees what the builds left behind.
 
 ## Making a release
 

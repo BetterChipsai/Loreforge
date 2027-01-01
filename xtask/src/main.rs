@@ -1700,18 +1700,16 @@ fn module_manager_smoke() -> Result {
         let list: Vec<serde_json::Value> =
             serde_json::from_str(&list).map_err(|err| format!("the module list isn't JSON: {err}"))?;
         let key = |entry: &serde_json::Value| entry["key"].as_str().unwrap_or_default().to_owned();
-        for entry in &list {
-            let image = if entry["kind"] == "service" {
-                "--image smoke:none"
-            } else {
-                ""
-            };
-            run(compose()
-                .args(["exec", "-T", "--env"])
-                .arg(format!("ENTRY={entry}"))
-                .args(["module-manager", "sh", "-c"])
-                .arg(format!("printf '%s' \"$ENTRY\" | loreforge-modman try {image}")))?;
-        }
+        let images: String = list
+            .iter()
+            .filter(|entry| entry["kind"] == "service")
+            .map(|entry| format!(" --image {}=smoke:none", key(entry)))
+            .collect();
+        run(compose()
+            .args(["exec", "-T", "--env"])
+            .arg(format!("LIST={}", serde_json::json!(list)))
+            .args(["module-manager", "sh", "-c"])
+            .arg(format!("printf '%s' \"$LIST\" | loreforge-modman try{images}")))?;
         for key in list
             .iter()
             .filter(|entry| entry["kind"] != "modelServer")

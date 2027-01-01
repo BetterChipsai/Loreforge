@@ -25,21 +25,20 @@ line, which the Updates page wraps to its width.
 Update: image: modules install in a new way, which needs a new module manager and compose file once: git pull, then docker compose pull loreforge and docker compose up -d --build --remove-orphans (the README's Upgrades section). Install the Assistant's model server and Sourcebooks again after that.
 
 ### Added
-- Modules come with the release. The module manager downloads Sourcebooks and the Assistant's
-  model server ready-made instead of building them on your server, and installs only what the
-  signed release lists. From this version on, a new module or a newer Sourcebooks no longer needs
-  a rebuild on the server: when there is a newer version, the card under Admin → Modules offers
-  **Update module**, and if the new version doesn't work, the old one comes back by itself. Every
-  module runs on its own private network, without internet, and can't touch the server's files.
-  Sourcebooks gets PyTorch and NVIDIA's libraries from the Python package index while it installs
-  (ADR-163).
+- Modules come with the release. The module manager downloads Sourcebooks and the Assistant's model
+  server ready-made instead of building them on your server, and installs only what the signed
+  release lists. From this version on, a new module or a newer Sourcebooks no longer needs a rebuild
+  on the server: when there is a newer version, the card under Game master → Modules offers **Update
+  module**, and if the new version doesn't work, the old one comes back by itself. Every module runs
+  on its own private network, without internet, and can't touch the server's files. Sourcebooks gets
+  PyTorch and NVIDIA's libraries from the Python package index while it installs (ADR-163).
 - The Assistant has a Plothole finder for DMs. Press "Plothole finder" on the Assistant page, pick
   the pages to check (those changed since the last check, or every page), and the Assistant reads
   them one by one, each with the pages connected to it. It lists contradictions, impossible
   timelines, characters who know what they couldn't, and loose ends, with links to the pages. The
   check keeps running on the server, so you can leave the page; dismissed plot holes aren't
   reported again (ADR-162).
-- DMs pick the Assistant's local model on its card under Admin → Modules: Inkling 2 Mini (the
+- DMs pick the Assistant's local model on its card under Game master → Modules: Inkling 2 Mini (the
   recommended one, about 19 GB), Gemma 4 12B (about 8 GB, the smallest and fastest) or Qwen 4
   35B-A3B (about 37 GB, needs about 40 GB of memory). **Install again** downloads the new one.
   DM suggestions use the same model. The list comes with Loreforge, so later updates can add
@@ -56,7 +55,7 @@ Update: image: modules install in a new way, which needs a new module manager an
   you pulled by hand, and never deletes on another computer.
 
 ### Changed
-- Sourcebooks and the Assistant's model server have to be installed again once, under Admin →
+- Sourcebooks and the Assistant's model server have to be installed again once, under Game master →
   Modules. They start empty: upload your books again. The old books and models stay on the
   server's disk until the host deletes them (the README's "With a new image" has the command).
 - The `rag` and `assistant` profiles and the file `modules/dnd-rag/compose.gpu.yml` are gone from
@@ -68,13 +67,13 @@ Update: image: modules install in a new way, which needs a new module manager an
   possessions. A long character sheet loses its least telling parts first.
 - After **Enter the roll** on a suggested check, the drafted knowledge follows that check's DCs:
   the player gets what the highest DC they reached promises, and nothing from a higher one.
-- Sourcebooks, the Assistant and DM suggestions now use Inkling 2 Mini
-  (`inkling-2-mini:26b-a5b`, about 19 GB) instead of Qwen 2.5 14B. It needs Ollama 0.40.18 or
-  later and about 20 GB of memory (GPU memory, or RAM for what doesn't fit), so Sourcebooks now
-  asks for 50 GB of free disk and 32 GB of RAM. The model thinks before it answers, which makes
-  answers better but slower (much slower on a processor); `ASSISTANT_THINK=low` or `false` makes
-  it think less, and DM suggestions may now take up to five minutes. Sourcebooks asks for the same context size as the Assistant (16384), so the
-  shared model stays loaded. To keep Qwen for all three, set
+- Sourcebooks, the Assistant and DM suggestions now use Inkling 2 Mini (`inkling-2-mini:26b-a5b`,
+  about 19 GB) instead of Qwen 2.5 14B. It needs Ollama 0.40.18 or later and about 20 GB of memory
+  (GPU memory, or RAM for what doesn't fit), so Sourcebooks now asks for 45 GB of free disk and 32
+  GB of RAM. The model thinks before it answers, which makes answers better but slower (much slower
+  on a processor); `ASSISTANT_THINK=low` or `false` makes it think less, and DM suggestions may now
+  take up to five minutes. Sourcebooks asks for the same context size as the Assistant (16384), so
+  the shared model stays loaded. To keep Qwen for all three, set
   `ASSISTANT_MODEL=qwen2.5:14b-instruct-q4_K_M`.
 - The model server moves to Ollama 0.40.22.
 - When the Assistant's model isn't downloaded on a model server the app installed, its card
@@ -86,11 +85,10 @@ Update: image: modules install in a new way, which needs a new module manager an
   the answer after the last lookup is kept (ADR-160).
 - Pages and maps named in an Assistant answer are now links you can open, and only while you can
   see them. Before, the model could write a made-up web address that showed as raw text.
-- The install buttons under Admin → Modules never appeared: both cards said the module manager
+- The install buttons under Game master → Modules never appeared: both cards said the module manager
   wasn't running, even while it ran. Loreforge wasn't in the group of the manager's token file, so
-  it couldn't read it. The compose file now adds it to that group. To get the fix, run `git pull`,
-  then `docker compose up -d`. The cards now say Loreforge can't reach the manager, and also show
-  the command for the logs that say why.
+  it couldn't read it. The new compose file adds it to that group. The cards now say Loreforge
+  can't reach the manager, and also show the command for the logs that say why.
 
 ## [0.2.0] - 2026-12-08
 

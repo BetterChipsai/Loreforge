@@ -208,7 +208,7 @@ async function handle(request, response) {
       dockerVersion: '27.3.1',
       gpu: false,
       freeBytes: 120 * 1024 ** 3,
-      neededBytes: { sourcebooks: 50, assistant: 28, [TRIAL]: 3 }[key] * 1024 ** 3,
+      neededBytes: { sourcebooks: 44, assistant: 29, [TRIAL]: 3 }[key] * 1024 ** 3,
       enoughSpace: true,
       existing: {
         containers: module.installed,
