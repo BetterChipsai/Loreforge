@@ -25,6 +25,8 @@ requires every dependency to allow private self-hosted use; all of the below do.
 | Marker (`marker-pdf`, optional) | Apache-2.0 code / AI Pubs Open Rail-M weights | Optional alternative parser. Weights free for personal use. VLM mode PINNED to local Ollama; startup fails loudly if any cloud service is configured. |
 | Ollama (service) | MIT | Optional local LLM + Marker vision backend. localhost/in-network only. |
 | Qwen2.5-14B-Instruct (GGUF, optional) | Apache-2.0 (Qwen licence) | Optional guarded text LLM. Off by default. |
+| PyTorch, torchvision, Triton | BSD-3-Clause / MIT | Run the models. torchvision and Triton contain files of NVIDIA, so they stay out of the published image with NVIDIA's packages (`src/gpu_packages.py`). |
+| NVIDIA CUDA libraries, cuDNN | NVIDIA's own agreements | PyTorch needs them, with or without a GPU. They may not be published with AGPL code, so each server downloads them from the Python package index on install. |
 | build-essential (apt) | GPL (toolchain, not linked) | RUNTIME requirement of Triton (torch GPU kernel JIT) so the granite-docling VLM runs on the GPU. Approved by the user after the Phase-1 bake-off surfaced the need. |
 
 Version pinning: direct deps use conservative ranges in `pyproject.toml`; exact

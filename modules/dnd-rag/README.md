@@ -22,7 +22,8 @@ browser ──▶ Loreforge  /api/v1/rag/*  (DMs only) ──▶ mod-sourcebooks
   the single source of truth; `tests/test_api_contract.py` checks the real app against them,
   and the Rust gateway tests and the e2e fake serve the same files.
 - Every request except `GET /health` needs `Authorization: Bearer <RAG_TOKEN>`.
-- **Loreforge's module manager installs it** (ADR-163): its entry is in `modules/release.json`, and
+- **Loreforge's module manager installs it** (ADR-163): its entry is in `modules/release.json`, a
+  release builds and publishes the image, and
   the manager runs the image by fixed rules: user 10001, a read-only system with a 1 GB `/tmp` in
   memory, no way out to the internet, the token in `MODULE_TOKEN`. So the service must write only
   to its volumes, and a new version must be able to use the data of the one before.
@@ -64,6 +65,12 @@ Assistant and Sourcebooks always use the same model. It is asked through `/api/c
 answers (slower, and the thinking counts against `num_predict`, 4096, which leaves room for it),
 a level such as `low` thinks less, `false` keeps a model that always thinks to its shortest
 plan, and `null` sends nothing. On the command line, `rag ask --llm --model <name>` names it.
+
+**PyTorch and NVIDIA's libraries are not in the image,** because their licences don't allow them in a
+published image with AGPL code. `scripts/fetch_models.py` downloads them with the models, in the
+versions and with the hashes of `uv.lock`, into `/models/python/<hash>` (`src/gpu_packages.py`,
+about 5 GB). Without them the service starts, but can't read or search books. If you keep the models
+in a folder of your own, it must allow programs to run from it (no `noexec` mount).
 
 The image also sets `HF_HUB_OFFLINE=1`, `TRANSFORMERS_OFFLINE=1`, `HF_HOME=/models/hf`,
 `TORCH_HOME=/models/torch`, and keeps the Triton/Inductor kernel caches under
@@ -157,9 +164,9 @@ volumes:
 1. In `.env`, set `RAG_URL=http://rag:8000` and `RAG_TOKEN` to 64 random hex characters
    (`openssl rand -hex 32`). `OLLAMA_URL=http://ollama:11434` lets the Assistant use this model
    server too.
-2. Build the service and download the models, in temporary containers because the services have no
-   internet. The language model is the one picked on the Assistant's card, Inkling 2 Mini by
-   default:
+2. Build the service and download the models and PyTorch, in temporary containers because the
+   services have no internet. The language model is the one picked on the Assistant's card, Inkling
+   2 Mini by default:
 
    ```sh
    docker compose build rag
@@ -193,9 +200,9 @@ docker build --target test -t loreforge-rag:test modules/dnd-rag
 docker run --rm --network none loreforge-rag:test
 ```
 
-The `test` image installs the dev dependencies without torch, torchvision, triton and the CUDA
-packages. The default (`runtime`) target is the service image; it pulls the GPU-enabled torch
-wheels from `uv.lock` (several GB).
+The default (`runtime`) target is the service image. `cargo xtask rag-ci --full` builds it and starts
+it under the module manager's rules, with PyTorch downloaded; so does a pull request that changes
+this folder (`module-images-trial.yml`). Neither target has PyTorch in it.
 
 ## How it works
 

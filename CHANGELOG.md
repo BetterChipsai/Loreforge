@@ -30,7 +30,8 @@ Update: image: modules install in a new way, which needs a new module manager an
   signed release lists. From this version on, a new module or a newer Sourcebooks no longer needs
   a rebuild on the server: when there is a newer version, the card under Admin → Modules offers
   **Update module**, and if the new version doesn't work, the old one comes back by itself. Every
-  module runs on its own private network, without internet, and can't touch the server's files
+  module runs on its own private network, without internet, and can't touch the server's files.
+  Sourcebooks gets PyTorch and NVIDIA's libraries from the Python package index while it installs
   (ADR-163).
 - The Assistant has a Plothole finder for DMs. Press "Plothole finder" on the Assistant page, pick
   the pages to check (those changed since the last check, or every page), and the Assistant reads

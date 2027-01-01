@@ -7,13 +7,15 @@ name: Release
 #   ci       the whole definition of done on the tagged commit (ci.yml)
 #   build    per platform and build: the binary from the Dockerfile's `artifact` stage, and the
 #            runtime image pushed by digest, whose binary must be the very same bytes
-#   publish  after the owner's approval: each binary taken from its image again, manifest,
-#            signature and verification, a draft release, the image tags, then the release goes
-#            public
+#   modules  the image of every module the release lists, pushed by digest and started under the
+#            module manager's rules (module-images.yml, ADR-163)
+#   publish  after the owner's approval: each binary taken from its image again, each module's
+#            image checked, manifest, signature and verification, a draft release, the image tags,
+#            then the release goes public
 #
 # Nothing is tagged or published before `publish`, which waits for everything else and for the
-# owner, and the release stays a draft until its files and images are all in place. `build`
-# pushes its images by digest only, before that: once the package is public, anyone can pull such
+# owner, and the release stays a draft until its files and images are all in place. `build` and
+# `modules` push their images by digest only, before that: once the package is public, anyone can pull such
 # an untagged image by its digest, also from a run that failed or was never approved, but nothing
 # names it, and no release lists or signs it.
 #
@@ -24,7 +26,8 @@ name: Release
 # out (a job's outputs are its own), and takes each binary it signs out of the image `build`
 # pushed: an image whose labels name this commit, this version, its target and build, of the
 # right architecture, and whose binary must also be the artifact `build` uploaded, byte for byte.
-# In this run only `build` can push (packages: write), but GHCR can't limit pushes to a workflow,
+# A module's image must carry the same kind of labels. In this run only `build` and the build job of
+# `modules` can push (packages: write), but GHCR can't limit pushes to a workflow,
 # ref or environment: any workflow of this repository that asks for packages: write, on any
 # branch, and anyone with write access and a token can push to the package too (ADR-143). So the
 # manifest the release key signs lists each image's digest beside its binary (`image`), and
@@ -299,9 +302,20 @@ jobs:
         if: always()
         run: docker logout ghcr.io
 
+  modules:
+    name: Modules
+    # Beside `ci`, as `build`.
+    needs: check
+    permissions:
+      contents: read # check out the repository
+      packages: write # push the modules' images to ghcr.io, by digest only
+    uses: ./.github/workflows/module-images.yml
+    with:
+      publish: true
+
   publish:
     name: Publish
-    needs: [check, ci, build]
+    needs: [check, ci, build, modules]
     runs-on: ubuntu-24.04
     timeout-minutes: 30
     # The protected environment: the owner approves each run (required reviewer, `v*` tags only),
@@ -412,6 +426,18 @@ jobs:
           name: release-aarch64-linux-gnu-rag
           path: ${{ runner.temp }}/release/legs/aarch64-linux-gnu-rag
 
+      - name: Fetch the Sourcebooks image's digest, x86_64-linux-gnu
+        uses: actions/download-artifact@9000827ccba6bdab643e8b6fd33ac0654aef8333 # v8.0.2
+        with:
+          name: module-sourcebooks-x86_64-linux-gnu
+          path: ${{ runner.temp }}/release/legs/module-sourcebooks-x86_64-linux-gnu
+
+      - name: Fetch the Sourcebooks image's digest, aarch64-linux-gnu
+        uses: actions/download-artifact@9000827ccba6bdab643e8b6fd33ac0654aef8333 # v8.0.2
+        with:
+          name: module-sourcebooks-aarch64-linux-gnu
+          path: ${{ runner.temp }}/release/legs/module-sourcebooks-aarch64-linux-gnu
+
       - name: Log in to ghcr.io
         env:
           REGISTRY_TOKEN: ${{ github.token }}
@@ -458,16 +484,51 @@ jobs:
             done
           done
 
+      # As for the binaries' images: what the registry has under the digest must be this commit's
+      # image of that module, version and target. The sizes only tell an install how much room it
+      # needs.
+      - name: Check each module's image
+        run: |
+          mkdir -p "$RUNNER_TEMP/release/modules"
+          jq -r '.[] | select(.kind == "service") | .key as $key | .version as $version
+            | .targets[] | "\($key) \($version) \(.)"' modules/release.json > "$RUNNER_TEMP/modules"
+          while read -r key version target; do
+            case "$target" in
+              x86_64-linux-gnu) arch=amd64 ;;
+              aarch64-linux-gnu) arch=arm64 ;;
+            esac
+            leg="$RUNNER_TEMP/release/legs/module-$key-$target/$key-$target.json"
+            image=$(jq -r .image "$leg")
+            if [[ ! "$image" =~ ^"$IMAGE"@sha256:[0-9a-f]{64}$ ]]; then
+              echo "::error::no image digest for $key on $target"
+              exit 1
+            fi
+            docker buildx imagetools inspect --format '{{json .Image}}' "$image" > "$RUNNER_TEMP/image.json"
+            found=$(jq -r '[.os, .architecture,
+              (.config.Labels["org.opencontainers.image.revision"] // ""),
+              (.config.Labels["org.opencontainers.image.version"] // ""),
+              (.config.Labels["io.github.betterchipsai.loreforge.build"] // "")] | join(" ")' \
+              "$RUNNER_TEMP/image.json")
+            expected="linux $arch $GITHUB_SHA $version module-$key-$target"
+            if [ "$found" != "$expected" ]; then
+              echo "::error::$image is not the $key image of $GITHUB_SHA for $target: $found"
+              exit 1
+            fi
+            cp "$leg" "$RUNNER_TEMP/release/modules/"
+            echo "$key $version, $target: $image"
+          done < "$RUNNER_TEMP/modules"
+
       # The four binaries gzipped, loreforge-release.json (the version, notes and marker from
-      # CHANGELOG.md; runtime, launcher format and Sourcebooks contract from the sources; and each
-      # binary's image digest, checked above, so the signature covers the images too), notes.txt
-      # and SHA256SUMS. It refuses a version that isn't the repository's.
+      # CHANGELOG.md; runtime, launcher format and Sourcebooks contract from the sources; each
+      # binary's image digest and each module's image, checked above, so the signature covers the
+      # images too), notes.txt and SHA256SUMS. It refuses a version that isn't the repository's.
       - name: Write the release's files
         run: |
           "$XTASK" release-manifest \
             --version "$VERSION" \
             --artifacts "$RUNNER_TEMP/release/binaries" \
             --images "$RUNNER_TEMP/release/digests" \
+            --module-images "$RUNNER_TEMP/release/modules" \
             --notes-from CHANGELOG.md \
             --out "$RUNNER_TEMP/release/files"
 
@@ -547,6 +608,20 @@ jobs:
               "$IMAGE@${digests[aarch64-linux-gnu-$variant]}"
             docker buildx imagetools inspect "$IMAGE:$tag"
           done
+
+      # Installs pull a module by the digest in the signed file. The tag X.Y.Z-module-<key> only
+      # says what the image is, so that nobody deletes it as an untagged leftover.
+      - name: Tag the modules' images
+        run: |
+          jq -r '.[] | select(.kind == "service") | .key' modules/release.json > "$RUNNER_TEMP/keys"
+          while read -r key; do
+            mapfile -t images < <(jq -r .image "$RUNNER_TEMP/release/modules/$key"-*-linux-gnu.json)
+            docker buildx imagetools create --tag "$IMAGE:$VERSION-module-$key" \
+              --annotation "index:org.opencontainers.image.source=$GITHUB_SERVER_URL/$GITHUB_REPOSITORY" \
+              --annotation "index:org.opencontainers.image.revision=$GITHUB_SHA" \
+              "${images[@]}"
+            docker buildx imagetools inspect "$IMAGE:$VERSION-module-$key"
+          done < "$RUNNER_TEMP/keys"
 
       # `latest` is only ever the highest stable version that is published: a release that a newer
       # one overtook while this run waited for approval is published, but stays out of the way. Only

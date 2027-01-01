@@ -1,0 +1,26 @@
+name: Module images (trial)
+
+# What a release does with the modules' images, for a pull request that changes a module or how it
+# is run: built on both processor types and started under the module manager's rules. Nothing is
+# published, and no job can (module-images.yml).
+
+on:
+  pull_request:
+    paths:
+      - 'modules/**'
+      - 'crates/modman/**'
+      - '.github/workflows/module-images*.yml'
+
+permissions:
+  contents: read
+
+concurrency:
+  group: module-images-trial-${{ github.ref }}
+  cancel-in-progress: true
+
+jobs:
+  images:
+    name: Module images
+    uses: ./.github/workflows/module-images.yml
+    with:
+      publish: false

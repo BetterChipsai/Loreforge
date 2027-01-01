@@ -46,6 +46,7 @@ def test_fetch_models_refuses_without_the_network_flag(monkeypatch, capsys, valu
         raise AssertionError("the refusal comes before anything is loaded or fetched")
 
     monkeypatch.setattr(fetch_models, "load_config", never)
+    monkeypatch.setattr(fetch_models.gpu_packages, "install", never)
     monkeypatch.setattr(fetch_models, "fetch_st_model", never)
     monkeypatch.setattr(fetch_models, "fetch_docling_models", never)
     with pytest.raises(SystemExit) as exc:
@@ -63,6 +64,8 @@ def test_fetch_models_runs_with_the_network_flag(monkeypatch, capsys, tmp_path):
     fetched: list[tuple] = []
     monkeypatch.setenv("ALLOW_NETWORK", "1")
     monkeypatch.setattr(fetch_models, "load_config", lambda: cfg)
+    monkeypatch.setattr(fetch_models.gpu_packages, "install",
+                        lambda models_dir: fetched.append(("PyTorch", models_dir)))
     monkeypatch.setattr(fetch_models, "fetch_st_model",
                         lambda repo, dest: fetched.append((repo, dest)))
     monkeypatch.setattr(fetch_models, "fetch_docling_models",
@@ -70,7 +73,9 @@ def test_fetch_models_runs_with_the_network_flag(monkeypatch, capsys, tmp_path):
     assert fetch_models.main() == 0
     models = tmp_path / "models"
     assert models.is_dir()
-    assert fetched == [("BAAI/bge-m3", models / "bge-m3"),
+    # PyTorch first: docling's downloader can't be imported without it.
+    assert fetched == [("PyTorch", models),
+                       ("BAAI/bge-m3", models / "bge-m3"),
                        ("BAAI/bge-reranker-v2-m3", models / "bge-reranker-v2-m3"),
                        ("docling", models)]
     captured = capsys.readouterr()

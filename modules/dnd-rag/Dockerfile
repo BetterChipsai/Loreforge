@@ -5,13 +5,13 @@
 # user, with a read-only system and no way to the internet.
 #
 #   base     system packages + uv (shared)
-#   test     dev dependencies without torch/CUDA; runs ruff + pytest   (docker build --target test)
+#   test     dev dependencies; runs ruff + pytest                      (docker build --target test)
 #   runtime  the service: rag serve on :8000, internal network only    (the default target)
 #
 # Dependencies come from the committed uv.lock (`uv sync --frozen`; the lock is never
 # re-resolved at build time). Source is baked in; nothing is bind-mounted. The runtime is
-# offline (HF_HUB_OFFLINE / TRANSFORMERS_OFFLINE): models are fetched once, beforehand, with
-# scripts/fetch_models.py — the only step that needs the network.
+# offline (HF_HUB_OFFLINE / TRANSFORMERS_OFFLINE): models, PyTorch and NVIDIA's libraries are
+# fetched once, beforehand, with scripts/fetch_models.py — the only step that needs the network.
 # ---------------------------------------------------------------------------------------------
 FROM python:3.11-slim-bookworm AS base
 
@@ -46,25 +46,14 @@ RUN groupadd -g ${APP_GID} app && useradd -m -u ${APP_UID} -g ${APP_GID} -s /usr
 WORKDIR /app
 
 
-# --- test: ruff + pytest, offline, no GPU stack ------------------------------------------------
+# --- test: ruff + pytest, offline --------------------------------------------------------------
 FROM base AS test
 
 COPY pyproject.toml uv.lock README.md ./
-# torch and the CUDA stack are several GB and no test needs them (models are never loaded).
+COPY src/gpu_packages.py ./src/
+# No test loads a model, so none needs PyTorch.
 RUN --mount=type=cache,target=/root/.cache/uv \
-    uv sync --frozen --group dev --no-install-project \
-        --no-install-package torch --no-install-package torchvision \
-        --no-install-package triton \
-        --no-install-package cuda-bindings --no-install-package cuda-pathfinder \
-        --no-install-package cuda-toolkit \
-        --no-install-package nvidia-cublas --no-install-package nvidia-cuda-cupti \
-        --no-install-package nvidia-cuda-nvrtc --no-install-package nvidia-cuda-runtime \
-        --no-install-package nvidia-cudnn-cu13 --no-install-package nvidia-cufft \
-        --no-install-package nvidia-cufile --no-install-package nvidia-curand \
-        --no-install-package nvidia-cusolver --no-install-package nvidia-cusparse \
-        --no-install-package nvidia-cusparselt-cu13 --no-install-package nvidia-nccl-cu13 \
-        --no-install-package nvidia-nvjitlink --no-install-package nvidia-nvshmem-cu13 \
-        --no-install-package nvidia-nvtx
+    uv sync --frozen --group dev --no-install-project $(python src/gpu_packages.py options)
 
 COPY config.yaml aliases.yaml ./
 COPY src ./src
@@ -82,15 +71,20 @@ CMD ["sh", "-c", "ruff check --no-cache src tests && pytest -q -o addopts= -p no
 # --- runtime -----------------------------------------------------------------------------------
 FROM base AS runtime
 
+# PyTorch and NVIDIA's libraries stay out: their licences don't allow them in this image, so
+# scripts/fetch_models.py downloads them with the models (src/gpu_packages.py says why).
 COPY pyproject.toml uv.lock README.md ./
+COPY src/gpu_packages.py ./src/
 RUN --mount=type=cache,target=/root/.cache/uv \
-    uv sync --frozen --no-dev --no-install-project
+    uv sync --frozen --no-dev --no-install-project $(python src/gpu_packages.py options)
 
 COPY config.yaml aliases.yaml ./
 COPY src ./src
 COPY scripts ./scripts
+# `link` fails the build if a file of NVIDIA got in after all.
 RUN --mount=type=cache,target=/root/.cache/uv \
-    uv sync --frozen --no-dev
+    uv sync --frozen --no-dev $(python src/gpu_packages.py options) \
+    && python src/gpu_packages.py link /models
 
 # The container layout (see README): PDFs, index state and models are volumes. The image owns
 # their mount points as uid 10001 so fresh named volumes inherit that owner. Nothing else can be

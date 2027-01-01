@@ -15,7 +15,7 @@ gateway calls over an internal Docker network. See `README.md`; history in `UPST
   and `...\.venv\Scripts\ruff.exe check src tests`. `src` imports from the cwd.
 - Linux, offline: `docker build --target test -t loreforge-rag:test modules/dnd-rag` then
   `docker run --rm --network none loreforge-rag:test` (ruff + pytest).
-- Don't build the `runtime` target casually: it downloads several GB of CUDA wheels.
+- The image itself: `cargo xtask rag-ci --full`, or `docker build -t sourcebooks:try modules/dnd-rag`.
 - Dependencies: `uv.lock` is committed; builds use `uv sync --frozen`. After editing deps run
   `uv lock` and commit both files.
 
@@ -32,4 +32,7 @@ gateway calls over an internal Docker network. See `README.md`; history in `UPST
 - The image runs under the module manager's rules (ADR-163, `crates/modman/src/rules.rs`): user
   10001, a read-only system, 1 GB of `/tmp` in memory without exec, no internet. Write only under
   `/data` and `/models`.
+- The image is published, so nothing of NVIDIA may be in it, and no package that contains its files
+  (`torch`, `torchvision`, `triton`, `nvidia-*`, `cuda-*`): `src/gpu_packages.py` downloads them on
+  install, and its `link` fails the build on a file of NVIDIA. Check the licence of any new dependency.
 - Conventional commits (`feat(rag): …`); append every adaptation to `UPSTREAM.md`.
