@@ -1,0 +1,43 @@
+[project]
+name = "loreforge-speech-to-text"
+version = "1.0.0"
+description = "Turns session recordings into transcripts, on your own server."
+readme = "README.md"
+requires-python = "==3.12.*"
+license = "AGPL-3.0-or-later"
+
+# The exact versions are in uv.lock (run `uv lock` after a change here).
+dependencies = [
+    "av>=19,<20",              # reads recordings; brings FFmpeg's libraries along
+    "jinja2>=3.1,<4",          # the model's prompt template
+    "numpy>=2,<3",
+    "starlette>=0.50",
+    "torch>=2.16,<2.17",       # not in the image: src/gpu_packages.py
+    "torchaudio>=2.11,<3",     # times the words; not in the image either
+    "transformers>=5.27,<6",
+    "uvicorn>=0.50,<1",
+]
+
+[dependency-groups]
+dev = [
+    "httpx>=0.28,<1",
+    "pytest>=9,<10",
+    "ruff>=0.14,<1",
+]
+
+[tool.uv]
+package = false
+environments = [
+    "sys_platform == 'linux' and platform_machine == 'x86_64'",
+    "sys_platform == 'linux' and platform_machine == 'aarch64'",
+]
+
+[tool.ruff]
+line-length = 100
+target-version = "py312"
+
+[tool.ruff.lint]
+select = ["E", "F", "I", "UP", "B"]
+
+[tool.pytest.ini_options]
+testpaths = ["tests"]

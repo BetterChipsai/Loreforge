@@ -1,0 +1,5 @@
+# Only what the image and its tests need.
+.venv
+**/__pycache__
+.pytest_cache
+.ruff_cache

@@ -18,6 +18,8 @@
 //!                                Docker, the default-feature test suite, e2e-rag, the rag image,
 //!                                the compose files and the module manager's image (--full: the
 //!                                service's runtime image too)
+//! cargo xtask speech-ci          the speech-to-text module's checks: its Python tests in Docker with
+//!                                no network, and its image
 //! cargo xtask prune             remove stale build artifacts (ci runs it first)
 //! cargo xtask wiki-html [--check] write docs/user-guide.html, the user guide in docs/wiki as one
 //!                                file that opens offline (--check: fail if it is out of date)
@@ -76,7 +78,8 @@ mod wiki;
 type Result<T = ()> = std::result::Result<T, String>;
 
 const USAGE: &str = "usage: cargo xtask <command>
-  openapi | sqlx-prepare | ci [--quick] | e2e | e2e-rag | rag-ci [--full] | prune | perf [--reuse]
+  openapi | sqlx-prepare | ci [--quick] | e2e | e2e-rag | rag-ci [--full] | speech-ci | prune
+  perf [--reuse]
   wiki-html [--check]
   update-smoke --docker
   check-authors [<rev>]
@@ -97,6 +100,7 @@ fn main() -> ExitCode {
         Some("e2e") => web_build().and_then(|()| e2e()),
         Some("e2e-rag") => e2e_rag(),
         Some("rag-ci") => rag_ci(flag("--full")),
+        Some("speech-ci") => speech_ci(),
         Some("prune") => prune(),
         Some("wiki-html") => parse(rest, &[], &["--check"], 0).and_then(|args| {
             wiki_html(if args.flag("--check") {
@@ -1272,6 +1276,39 @@ fn rag_ci(full: bool) -> Result {
             " (without --full: the service's runtime image was not built)"
         },
     )
+}
+
+/// The speech-to-text module's checks: the service's Python tests in its Docker test image with no
+/// network, and the image itself, whose build refuses NVIDIA's files. The real model is tried by
+/// `.github/workflows/speech-model.yml`.
+fn speech_ci() -> Result {
+    let build = |target: &'static str| {
+        run(cmd("docker", &root()).args([
+            "build",
+            "--target",
+            target,
+            "--tag",
+            &format!("loreforge-speech:{target}"),
+            "modules/speech-to-text",
+        ]))
+    };
+    let steps: Vec<Step> = vec![
+        (
+            "speech-to-text tests (Docker, no network)",
+            Box::new(move || {
+                build("test")?;
+                run(cmd("docker", &root()).args([
+                    "run",
+                    "--rm",
+                    "--network",
+                    "none",
+                    "loreforge-speech:test",
+                ]))
+            }),
+        ),
+        ("speech-to-text image", Box::new(move || build("runtime"))),
+    ];
+    run_steps(&steps, "")
 }
 
 /// The image `docker-compose.yml` runs, which the release workflow publishes (ADR-142).

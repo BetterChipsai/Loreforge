@@ -353,6 +353,14 @@ ADR-163: later releases list their modules in the signed release file, and the m
 - [x] Step 6: a release builds the Sourcebooks image for x86-64 and ARM64, starts it under the manager's rules and puts its digest into the signed file (`module-images.yml`); a pull request that changes a module does the same without publishing. PyTorch and NVIDIA's libraries aren't in the image, for their licences, but are downloaded on install (`modules/dnd-rag/src/gpu_packages.py`)
 - [ ] Step 7: a last pass over README, user guide and changelog (done; `loreforge-modman try` takes the whole list, and CONTRIBUTING has the steps for a test copy beside a running wiki), and a live check on the owner's server with the real language model and the GPU (open)
 
+## Speech to text (product owner request)
+ADR-164: a module that turns session recordings into transcripts, in a folder of its own and independent of the others. Five steps, each its own pull request.
+- [ ] Step 1, with no change for users: the service in `modules/speech-to-text` with its contract, `cargo xtask speech-ci`, and a check with the real model (`speech-model.yml`)
+- [ ] Step 2: its entry in `modules/release.json`, its image in every release, and a start under the module manager's rules
+- [ ] Step 3: Loreforge's side: uploads, the queue, transcripts in the database, for DMs only
+- [ ] Step 4: the pages and the user guide
+- [ ] Step 5: a draft of the recap from a transcript
+
 ## After M8: the Discord recorder (product owner request)
 ADR-165, asked 2027-01-01: a bot of the group's own records the voice channel, one file per person, to Loreforge's disk. The speech-to-text module will read the files.
 - [x] `crates/recorder`: gateway, voice call with end-to-end encryption, one Ogg Opus file per person, `/record` and `/stop`, restarts, a full disk, strangers' servers; tests against a stand-in for Discord
@@ -360,5 +368,5 @@ ADR-165, asked 2027-01-01: a bot of the group's own records the voice channel, o
 - [x] Web: the card with the steps, the invitation and the servers; the Recordings page (live view, listen, download, delete); en and de
 - [x] Tests: `tests/recorder.rs`, actor matrix, canary guard, backups, Vitest, e2e `recordings.spec.ts`; tried in a browser with sound from the stand-in
 - [x] Docs: ADR-165, CLAUDE.md, README, changelog, the user guide's page with screenshots
-- [ ] CI green
+- [x] CI green
 - [ ] Tried on the real Discord by the owner (Discord can't be reached from where this was built)

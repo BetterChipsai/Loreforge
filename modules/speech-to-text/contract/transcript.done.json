@@ -1,0 +1,18 @@
+{
+  "status": "done",
+  "language": "de",
+  "position_ms": 14400000,
+  "error": null,
+  "lines": [
+    {
+      "start_ms": 1240,
+      "end_ms": 4870,
+      "text": "Ihr steht vor dem alten Leuchtturm, und die Tür ist offen."
+    },
+    {
+      "start_ms": 5310,
+      "end_ms": 7020,
+      "text": "Ich gehe vor. Leise."
+    }
+  ]
+}
