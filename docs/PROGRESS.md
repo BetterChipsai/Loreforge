@@ -352,3 +352,11 @@ ADR-163: later releases list their modules in the signed release file, and the m
 - [x] Step 5: Sourcebooks, the Assistant and the model server are on the list (`modules/release.json`) and share one installer; the built-in way is gone from the manager, the compose file and the web app. Existing installs start fresh: their old containers are removed, their volumes kept
 - [x] Step 6: a release builds the Sourcebooks image for x86-64 and ARM64, starts it under the manager's rules and puts its digest into the signed file (`module-images.yml`); a pull request that changes a module does the same without publishing. PyTorch and NVIDIA's libraries aren't in the image, for their licences, but are downloaded on install (`modules/dnd-rag/src/gpu_packages.py`)
 - [ ] Step 7: a last pass over README, user guide and changelog (done; `loreforge-modman try` takes the whole list, and CONTRIBUTING has the steps for a test copy beside a running wiki), and a live check on the owner's server with the real language model and the GPU (open)
+
+## Speech to text (product owner request)
+ADR-164: a module that turns session recordings into transcripts, in a folder of its own and independent of the others. Five steps, each its own pull request.
+- [ ] Step 1, with no change for users: the service in `modules/speech-to-text` with its contract, `cargo xtask speech-ci`, and a check with the real model (`speech-model.yml`)
+- [ ] Step 2: its entry in `modules/release.json`, its image in every release, and a start under the module manager's rules
+- [ ] Step 3: Loreforge's side: uploads, the queue, transcripts in the database, for DMs only
+- [ ] Step 4: the pages and the user guide
+- [ ] Step 5: a draft of the recap from a transcript
