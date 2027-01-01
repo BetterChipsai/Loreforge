@@ -760,6 +760,61 @@ async fn sourcebooks_starts_under_the_rules() {
     assert!(bench.project.volumes().is_empty());
 }
 
+/// The real image of the speech-to-text module gets healthy under the rules, and downloads and loads
+/// PyTorch. Its model is left out: it needs that to transcribe, not to start.
+#[tokio::test(flavor = "multi_thread")]
+#[ignore = "needs a Docker daemon and the image; `cargo xtask speech-ci` builds it"]
+async fn speech_to_text_starts_under_the_rules() {
+    let Ok(image) = std::env::var("SPEECH_TO_TEXT_IMAGE") else {
+        println!("SPEECH_TO_TEXT_IMAGE names no image: skipped");
+        return;
+    };
+    let entries: Vec<Value> =
+        serde_json::from_str(include_str!("../../../modules/release.json")).expect("the module list");
+    let mut entry = entries
+        .into_iter()
+        .find(|entry| entry["key"] == "speech-to-text")
+        .expect("listed");
+    entry["download"]["command"] = json!(["python", "-m", "src.gpu_packages", "install", "/models"]);
+    let bench = Bench::start("speech");
+    let manager = bench.manager(Vec::new());
+    manager
+        .store()
+        .try_module(&entry.to_string(), Some(&image))
+        .expect("kept");
+    let started = manager.install("speech-to-text", Some(&token()), None).await;
+    let (job, _) = done(&manager, started).await;
+    assert_eq!(job.state, JobState::Succeeded, "{:?}", job.error);
+    let ask = |authorization: &str| {
+        let url = format!("http://mod-speech-to-text:{}/api/status", rules::PORT);
+        let header = ["--header", authorization];
+        let command = [
+            &["wget", "-q", "-T", "5", "-O", "-"][..],
+            &header,
+            &[url.as_str()],
+        ];
+        bench.exec(&bench.loreforge(), &command.concat())
+    };
+    assert!(ask("Authorization: Bearer wrong").is_err());
+    // PyTorch works in the running service, which has no internet and can't write to its own system:
+    // it has said what the service runs on.
+    let mut status = Value::Null;
+    for _ in 0..120 {
+        let answer = ask(&format!("Authorization: Bearer {}", token())).expect("a status");
+        status = serde_json::from_str(&answer).expect("JSON");
+        if !status["device"].is_null() {
+            break;
+        }
+        tokio::time::sleep(Duration::from_millis(500)).await;
+    }
+    assert!(["cpu", "gpu"].contains(&status["device"].as_str().unwrap_or("nothing")));
+    assert_eq!(status["ready"], false);
+    let started = manager.uninstall("speech-to-text", true, true).await;
+    let (job, _) = done(&manager, started).await;
+    assert_eq!(job.state, JobState::Succeeded, "{:?}", job.error);
+    assert!(bench.project.volumes().is_empty());
+}
+
 /// An uninstall that deletes everything.
 async fn done_and_gone(manager: &Manager<LocalRegistry>, started: Result<Job, Error>) {
     let (job, status) = done(manager, started).await;

@@ -438,6 +438,18 @@ jobs:
           name: module-sourcebooks-aarch64-linux-gnu
           path: ${{ runner.temp }}/release/legs/module-sourcebooks-aarch64-linux-gnu
 
+      - name: Fetch the speech-to-text image's digest, x86_64-linux-gnu
+        uses: actions/download-artifact@9000827ccba6bdab643e8b6fd33ac0654aef8333 # v8.0.2
+        with:
+          name: module-speech-to-text-x86_64-linux-gnu
+          path: ${{ runner.temp }}/release/legs/module-speech-to-text-x86_64-linux-gnu
+
+      - name: Fetch the speech-to-text image's digest, aarch64-linux-gnu
+        uses: actions/download-artifact@9000827ccba6bdab643e8b6fd33ac0654aef8333 # v8.0.2
+        with:
+          name: module-speech-to-text-aarch64-linux-gnu
+          path: ${{ runner.temp }}/release/legs/module-speech-to-text-aarch64-linux-gnu
+
       - name: Log in to ghcr.io
         env:
           REGISTRY_TOKEN: ${{ github.token }}

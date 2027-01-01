@@ -68,12 +68,12 @@ The models a DM can pick for the Assistant are a list in `crates/domain/src/loca
 
 ## Modules
 
-`modules/release.json` lists the modules that come with a release (ADR-163): Sourcebooks, the Assistant and the model server they share. The release puts the list, with each image's digest, into its signed file, and the module manager installs nothing else. `cargo xtask release-check --consistency` checks it on every commit.
+`modules/release.json` lists the modules that come with a release (ADR-163): Sourcebooks, the Assistant, the model server they share, and speech to text. The release puts the list, with each image's digest, into its signed file, and the module manager installs nothing else. `cargo xtask release-check --consistency` checks it on every commit.
 
-- **A changed module** (`modules/dnd-rag`) needs a new `version` in its entry, or installs never get it. The new version must be able to use the data of the one before, because an update that fails goes back.
+- **A changed module** (`modules/dnd-rag`, `modules/speech-to-text`) needs a new `version` in its entry, or installs never get it. The new version must be able to use the data of the one before, because an update that fails goes back.
 - **A newer Ollama:** change the entry `ollama`: its `version`, and for both targets the `image` by digest (`docker buildx imagetools inspect ollama/ollama:<version>`) and the sizes. Run the tests in `crates/modman` and `cargo test -p loreforge-release`.
 - **A new module** also needs its pages in Loreforge, and its key in `LISTED` (`crates/server/src/module_manager/listed.rs`). For its image, add it to both matrices in `.github/workflows/module-images.yml` and its two files to `release.yml`, and write a test `<key>_starts_under_the_rules` in `crates/modman/tests/docker.rs`.
-- **What may be in an image:** it is published, so check the licence of everything in it. NVIDIA's libraries and packages that contain them may not be: Sourcebooks downloads them on install (`modules/dnd-rag/src/gpu_packages.py`).
+- **What may be in an image:** it is published, so check the licence of everything in it. NVIDIA's libraries and packages that contain them may not be: Sourcebooks and speech to text download them on install (`src/gpu_packages.py` in each).
 
 A pull request that changes a module or the module manager also builds the images on x86-64 and ARM64 and starts them under the manager's rules, as a release does, without publishing anything (`module-images-trial.yml`).
 
@@ -83,12 +83,13 @@ A build of a commit that isn't a release has no signed list, so the install butt
 
 ```sh
 docker build -t sourcebooks:try modules/dnd-rag
-cat modules/release.json | docker compose exec -T module-manager loreforge-modman try --image sourcebooks=sourcebooks:try
+docker build -t speech-to-text:try modules/speech-to-text
+cat modules/release.json | docker compose exec -T module-manager loreforge-modman try --image sourcebooks=sourcebooks:try --image speech-to-text=speech-to-text:try
 ```
 
 Then install them under **Game master → Modules**. `docker compose exec module-manager loreforge-modman try --remove sourcebooks` stops offering one.
 
-**Beside the wiki your group uses.** A second copy in a folder of its own has its own containers and data, so it can't change the first one. Only the GPU and the disk are shared: plan for about 60 GB of free space with both modules.
+**Beside the wiki your group uses.** A second copy in a folder of its own has its own containers and data, so it can't change the first one. Only the GPU and the disk are shared: plan for about 75 GB of free space with every module.
 
 1. Get the copy:
    ```sh
@@ -106,11 +107,11 @@ Then install them under **Game master → Modules**. `docker compose exec module
    docker compose -f docker-compose.yml -f docker-compose.build.yml up -d --build
    docker compose logs loreforge
    ```
-4. Offer the modules with the two commands above and install them in the copy. Signing in there signs you out of a wiki at the same address with another port, because browsers don't keep their cookies apart.
-5. When you're done, uninstall both modules in the copy with every box ticked. Then, in its folder:
+4. Offer the modules with the three commands above and install them in the copy. Signing in there signs you out of a wiki at the same address with another port, because browsers don't keep their cookies apart.
+5. When you're done, uninstall the modules in the copy with every box ticked. Then, in its folder:
    ```sh
    docker compose down -v
-   docker image rm loreforge:local sourcebooks:try
+   docker image rm loreforge:local sourcebooks:try speech-to-text:try
    ```
    `down -v` deletes the copy's data for good, so check that you are in `loreforge-test`. `docker builder prune` also frees what the builds left behind.
 
