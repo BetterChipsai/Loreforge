@@ -143,7 +143,7 @@ services:
     networks: [rag]
     # gpus: all        # with an NVIDIA GPU, here and for ollama
   ollama:
-    image: ollama/ollama:0.40.22
+    image: ollama/ollama:0.40.26
     restart: unless-stopped
     environment:
       OLLAMA_FLASH_ATTENTION: "1"
@@ -172,7 +172,7 @@ volumes:
    docker compose build rag
    docker run --rm -e ALLOW_NETWORK=1 -e HF_HUB_OFFLINE=0 -e TRANSFORMERS_OFFLINE=0 \
      -v loreforge_my-rag-models:/models my-rag python -m scripts.fetch_models
-   docker run -d --name rag-pull -v loreforge_my-rag-ollama:/root/.ollama ollama/ollama:0.40.22
+   docker run -d --name rag-pull -v loreforge_my-rag-ollama:/root/.ollama ollama/ollama:0.40.26
    docker exec rag-pull ollama pull inkling-2-mini:26b-a5b
    docker rm -f rag-pull
    ```

@@ -23,6 +23,7 @@ const LOCAL: &str = "/api/v1/admin/modules/assistant/local";
 const INKLING: &str = "inkling-2-mini:26b-a5b";
 const GEMMA: &str = "gemma4:12b-it-q4_K_M";
 const QWEN4: &str = "qwen4:35b-a3b-q4_K_M";
+const GLIMMER: &str = "muse-glimmer-1.5:30b-q4_K";
 const QWEN25: &str = "qwen2.5:14b-instruct-q4_K_M";
 
 // ---- a fake Ollama: its version, its models, and deleting one ------------------------------------
@@ -125,7 +126,7 @@ async fn a_dm_picks_a_model_from_the_list() {
         .iter()
         .map(|model| model["tag"].as_str().unwrap())
         .collect();
-    assert_eq!(tags, [INKLING, GEMMA, QWEN4]);
+    assert_eq!(tags, [INKLING, GEMMA, QWEN4, GLIMMER]);
     assert_eq!(local["models"][0]["recommended"], true);
     assert_eq!(local["models"][1]["name"], "Gemma 4 12B");
     assert_eq!(local["models"][2]["downloadBytes"], 37_u64 << 30);

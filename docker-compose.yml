@@ -2,8 +2,8 @@
 #
 #   docker compose up -d                   # http://localhost:8080
 #   docker compose --profile tls up -d     # adds Caddy with automatic HTTPS for LOREFORGE_DOMAIN
-#   docker compose pull && docker compose up -d   # a new image (Admin -> Updates installs most
-#                                                 # releases in the app instead)
+#   docker compose pull && docker compose up -d   # a new image (Game master -> Updates installs
+#                                                 # most releases in the app instead)
 #
 # LOREFORGE_TAG picks the release: `latest` (the default) or a version such as 0.2.0. To build
 # Loreforge from this checkout instead, add docker-compose.build.yml:
@@ -18,9 +18,9 @@
 #   LOREFORGE_PORT=127.0.0.1:8080          # keep the plain-http port off the network
 #
 # Optional modules (ADR-158, ADR-163): the module manager starts with every `up`, and a DM installs
-# Sourcebooks and the Assistant under Admin -> Modules. They aren't in this file: the manager runs
-# what the signed release lists, in containers named <project>-mod-<module>. It is built from this
-# checkout, so after a `git pull`:
+# Sourcebooks and the Assistant under Game master -> Modules. They aren't in this file: the manager
+# runs what the signed release lists, in containers named <project>-mod-<module>. It is built from
+# this checkout, so after a `git pull`:
 #   docker compose up -d --build
 # LOREFORGE_FEATURES= (empty) in .env picks the base image without Sourcebooks; the Assistant
 # installs in either. MODULE_MANAGER_SCALE=0 in .env keeps the manager from running (0 or 1).

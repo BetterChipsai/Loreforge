@@ -328,6 +328,7 @@ ADR-161, the owner's request (2026-12-20, built into PR 27): a dropdown of local
 - [x] Tests: `tests/assistant_local.rs`, the manager's tests, actor matrix, canary guard, domain and config unit tests, Vitest
 - [x] Docs: ADR-161 and the ADR-152 note, README, CONTRIBUTING, changelog, the user guide's Assistant and Self-hosting pages
 - [x] Sourcebooks uses the same model (owner, 2026-12-21; ADR-161 point 6): service contract v2 (`llm` in the chat, `?model=` and `model_ready` in the status), no model in `config.yaml`, the gateway names the Assistant's model, a Sourcebooks install downloads it, the clean-up on the manager's server whichever module installed it, the Sourcebooks page and card say when its server lacks the model; Python, Rust and web tests, the e2e fake, the user guide
+- [x] Muse Glimmer 1.5 in the list, thinking at `medium`, and Ollama 0.40.26 for it (owner, 2027-01-01; ADR-161 point 7); not tried with the real model yet
 - [ ] CI green
 - [ ] Tried on the owner's server: each model installed and chatting, a Sourcebooks question with each, the clean-up after a change, a model server on another computer
 
@@ -350,4 +351,4 @@ ADR-163: later releases list their modules in the signed release file, and the m
 - [x] Step 4, with no change for users until a release lists a module: Loreforge hands the signed file over, and one card under Modules installs, updates and uninstalls any listed module (`crates/server/src/module_manager/listed.rs`, `ListedModuleCard.tsx`)
 - [x] Step 5: Sourcebooks, the Assistant and the model server are on the list (`modules/release.json`) and share one installer; the built-in way is gone from the manager, the compose file and the web app. Existing installs start fresh: their old containers are removed, their volumes kept
 - [x] Step 6: a release builds the Sourcebooks image for x86-64 and ARM64, starts it under the manager's rules and puts its digest into the signed file (`module-images.yml`); a pull request that changes a module does the same without publishing. PyTorch and NVIDIA's libraries aren't in the image, for their licences, but are downloaded on install (`modules/dnd-rag/src/gpu_packages.py`)
-- [ ] Step 7: a last pass over README, user guide and changelog, and a live check on the owner's server: install from the signed release, with the real language model and the GPU
+- [ ] Step 7: a last pass over README, user guide and changelog (done; `loreforge-modman try` takes the whole list, and CONTRIBUTING has the steps for a test copy beside a running wiki), and a live check on the owner's server with the real language model and the GPU (open)

@@ -8,7 +8,7 @@ use std::time::Duration;
 
 use ipnet::IpNet;
 use loreforge_domain::admin::UpdateCheckMode;
-use loreforge_domain::local_models::{self, LocalModel};
+use loreforge_domain::local_models::{self, LocalModel, Think};
 use tracing_subscriber::EnvFilter;
 use url::Url;
 
@@ -478,14 +478,14 @@ fn tuning_from_lookup(var: &impl Fn(&str) -> Option<String>) -> Result<Assistant
     })
 }
 
-/// What a model is asked about thinking when the host set nothing: `true` for a model whose entry
-/// in the model list says it thinks (ADR-161; the default model among them, ADR-159), and nothing
-/// for any other, because Ollama refuses `think: true` for a model that can't think.
+/// What a model is asked about thinking when the host set nothing: what its entry in the model list
+/// says (ADR-161; `true` for the default model, ADR-159), and nothing for any other, because Ollama
+/// refuses `think: true` for a model that can't think.
 fn thinking_of(model: &str) -> Thinking {
-    if local_models::by_tag(model).is_some_and(|entry| entry.thinks) {
-        Thinking::On
-    } else {
-        Thinking::ModelDefault
+    match local_models::by_tag(model).map(|entry| entry.think) {
+        Some(Think::Default) => Thinking::On,
+        Some(Think::Level(level)) => Thinking::Level(level.to_owned()),
+        Some(Think::Never) | None => Thinking::ModelDefault,
     }
 }
 
@@ -898,6 +898,12 @@ mod tests {
         assert_eq!(
             (picked.model.as_str(), &picked.think),
             ("gemma4:12b-it-q4_K_M", &Thinking::On)
+        );
+        // A model whose own default is too much names a level.
+        let glimmer = local_models::find("muse-glimmer-1-5").expect("listed");
+        assert_eq!(
+            tuning.for_model(glimmer).think,
+            Thinking::Level("medium".to_owned())
         );
         let host = config(&[("ASSISTANT_MODEL", "qwen3:8b"), ("MODMAN_URL", "http://m:8090")])
             .expect("valid")

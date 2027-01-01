@@ -31,6 +31,7 @@ This is for DMs. Open **Game master → Modules** and find the **Assistant** car
    - **Inkling 2 Mini** (recommended): about 19 GB to download, needs about 20 GB of memory.
    - **Gemma 4 12B**: about 8 GB, needs about 10 GB. The fastest, and the one for a smaller GPU or no GPU.
    - **Qwen 4 35B-A3B**: about 37 GB, needs about 40 GB.
+   - **Muse Glimmer 1.5**: about 19 GB, needs about 22 GB. For a GPU with 24 GB: on a smaller one, or without one, it is much slower than Inkling 2 Mini.
 
    "Memory" means GPU memory, or RAM for what doesn't fit on the GPU. DM suggestions and [Sourcebooks](Sourcebooks.md) use the same model. Updates of Loreforge can add models to the list or retire one; if yours is retired, the card asks you to pick another.
 
@@ -93,4 +94,4 @@ While you view as a player, the Assistant answers as that player and changes not
 - A message can be up to 2,000 characters.
 - It answers in the language you write in. Small models sometimes slip into another one; ask again, or write in the language you want.
 - Models can get tool calls wrong. Read what it says it did, and check the page history.
-- The model on your server is Inkling 2 Mini unless a DM picked another one. All three think before they answer, so the first words can take a while to appear. Inkling 2 Mini writes English best; its answers in German are weaker. Without a GPU an answer can take a few minutes; Gemma 4 12B is the quickest.
+- The model on your server is Inkling 2 Mini unless a DM picked another one. All of them think before they answer, so the first words can take a while to appear. Inkling 2 Mini writes English best; its answers in German are weaker. Without a GPU an answer can take a few minutes; Gemma 4 12B is the quickest.

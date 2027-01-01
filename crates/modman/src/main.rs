@@ -79,14 +79,15 @@ enum Command {
         #[arg(long)]
         forget: bool,
     },
-    /// Try a module that isn't published: read its entry, as modules/release.json has it, from
-    /// standard input, and offer it with an image that was built on this server. It runs by the
-    /// same rules as every module.
+    /// Try modules that aren't published: read the whole of modules/release.json, or one entry of
+    /// it, from standard input, and offer them with images that were built on this server. They run
+    /// by the same rules as every module.
     Try {
-        /// The image to run, such as speech-to-text:try1. Without it the model server runs the
-        /// image its entry names; a part of Loreforge itself, such as the assistant, has none.
-        #[arg(long)]
-        image: Option<String>,
+        /// The image a module runs: sourcebooks=sourcebooks:try for the whole list (once for each
+        /// module), sourcebooks:try for a single entry. Without it the model server runs the image
+        /// its entry names; a part of Loreforge itself, such as the assistant, has none.
+        #[arg(long, value_name = "[MODULE=]IMAGE")]
+        image: Vec<String>,
         /// Stop offering this module. What was installed stays until it is uninstalled or updated.
         #[arg(long, value_name = "MODULE", conflicts_with = "image")]
         remove: Option<String>,
@@ -246,7 +247,7 @@ async fn run(command: Command) -> Result<ExitCode, String> {
             );
             Ok(ExitCode::SUCCESS)
         }
-        Command::Try { image, remove } => try_module(image.as_deref(), remove.as_deref()),
+        Command::Try { image, remove } => try_modules(&image, remove.as_deref()),
         Command::Uninstall {
             module,
             delete_library,
@@ -278,7 +279,7 @@ fn apply_body(token_stdin: bool, model: Option<&str>) -> Result<String, String> 
     Ok(Value::Object(body).to_string())
 }
 
-fn try_module(image: Option<&str>, remove: Option<&str>) -> Result<ExitCode, String> {
+fn try_modules(images: &[String], remove: Option<&str>) -> Result<ExitCode, String> {
     if let Some(key) = remove {
         let key = Key::parse(key).ok_or_else(|| format!("{key:?} isn't a module key"))?;
         let there = store()
@@ -296,25 +297,45 @@ fn try_module(image: Option<&str>, remove: Option<&str>) -> Result<ExitCode, Str
     }
     let entry = std::io::read_to_string(std::io::stdin().take(MAX_ENTRY_BYTES))
         .map_err(|err| format!("could not read the module's entry: {err}"))?;
-    let trial = store().try_module(&entry, image).map_err(|err| err.to_string())?;
-    let (key, version) = (&trial.module.key, &trial.module.version);
-    println!(
-        "{}",
-        match trial.module.kind {
-            Kind::Service => format!(
-                "{key} {version} is offered; install it in Loreforge or with \
-                 `loreforge-modman install {key} --token-stdin`"
-            ),
-            Kind::Feature => format!("{key} is offered; install it in Loreforge"),
-            Kind::ModelServer => {
-                format!("{key} {version} comes with the next install or update of a module that needs it")
+    // Windows PowerShell may put a byte order mark before what it pipes.
+    let entry = entry.trim_start_matches('\u{feff}');
+    let trials = if let Ok(list) = serde_json::from_str::<Vec<Value>>(entry) {
+        let images = images
+            .iter()
+            .map(|image| match image.split_once('=') {
+                Some((key, image)) => Ok((key.to_owned(), image.to_owned())),
+                None => Err(format!("say which module runs it: --image <module>={image}")),
+            })
+            .collect::<Result<_, _>>()?;
+        store().try_list(&list, images)
+    } else if let [] | [_] = images {
+        store()
+            .try_module(entry, images.first().map(String::as_str))
+            .map(|trial| vec![trial])
+    } else {
+        return Err("a single entry runs one image".to_owned());
+    }
+    .map_err(|err| err.to_string())?;
+    for trial in &trials {
+        let (key, version) = (&trial.module.key, &trial.module.version);
+        println!(
+            "{}",
+            match trial.module.kind {
+                Kind::Service => format!(
+                    "{key} {version} is offered; install it in Loreforge or with \
+                     `loreforge-modman install {key} --token-stdin`"
+                ),
+                Kind::Feature => format!("{key} is offered; install it in Loreforge"),
+                Kind::ModelServer => {
+                    format!("{key} {version} comes with the next install or update of a module that needs it")
+                }
             }
-        }
-    );
+        );
+    }
     Ok(ExitCode::SUCCESS)
 }
 
-/// The most bytes read of a module's entry.
+/// The most bytes read of a module's entry, or of the whole list.
 const MAX_ENTRY_BYTES: u64 = 64 * 1024;
 
 fn path_segment(key: &str) -> Result<&str, String> {

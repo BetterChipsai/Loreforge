@@ -61,7 +61,7 @@ const fresh = (version) => ({
 const modules = {
   sourcebooks: fresh('1.0.0'),
   // The Assistant has no service of its own: its version is the model server's.
-  assistant: fresh('0.40.22'),
+  assistant: fresh('0.40.26'),
   [TRIAL]: fresh('1.0.0'),
 }
 
@@ -208,7 +208,7 @@ async function handle(request, response) {
       dockerVersion: '27.3.1',
       gpu: false,
       freeBytes: 120 * 1024 ** 3,
-      neededBytes: { sourcebooks: 50, assistant: 28, [TRIAL]: 3 }[key] * 1024 ** 3,
+      neededBytes: { sourcebooks: 44, assistant: 29, [TRIAL]: 3 }[key] * 1024 ** 3,
       enoughSpace: true,
       existing: {
         containers: module.installed,

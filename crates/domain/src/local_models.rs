@@ -4,7 +4,7 @@
 //! Assistant asks the server for the model's tag.
 //!
 //! **Adding a model:** append a [`LocalModel`] with a pinned tag (never `latest`), its download
-//! size and the memory it needs as Ollama's library page and a test run show them, whether it
+//! size and the memory it needs as Ollama's library page and a test run show them, how much it
 //! thinks, and the oldest Ollama that runs it. It must call tools.
 //!
 //! **Retiring a model:** set its status to [`Status::Retired`] with the key of the model that
@@ -31,6 +31,17 @@ pub enum Status {
     Retired { use_instead: &'static str },
 }
 
+/// What a model is asked about thinking before it answers, unless the host set `ASSISTANT_THINK`.
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub enum Think {
+    /// It can't think: nothing is sent, because Ollama refuses `think: true` for it.
+    Never,
+    /// `think: true`: its own default amount.
+    Default,
+    /// A level it names, for a model whose own default is too much for an answer's time and length.
+    Level(&'static str),
+}
+
 /// One model the DM can pick.
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
 pub struct LocalModel {
@@ -45,9 +56,7 @@ pub struct LocalModel {
     /// About how much memory it needs at the Assistant's context size: GPU memory, or RAM for
     /// what doesn't fit.
     pub memory_bytes: u64,
-    /// Whether it is asked to think before it answers (`think: true`) unless the host set
-    /// `ASSISTANT_THINK`. Only a model that can think may say yes: Ollama refuses it otherwise.
-    pub thinks: bool,
+    pub think: Think,
     /// The oldest Ollama it is offered for: what it needs, or the oldest it was tried with.
     pub min_ollama: (u32, u32, u32),
     pub status: Status,
@@ -66,7 +75,7 @@ pub static LOCAL_MODELS: &[LocalModel] = &[
         name: "Inkling 2 Mini",
         download_bytes: 19 * GIB,
         memory_bytes: 20 * GIB,
-        thinks: true,
+        think: Think::Default,
         // The first Ollama with its architecture on Linux.
         min_ollama: (0, 40, 18),
         status: Status::Recommended,
@@ -77,7 +86,7 @@ pub static LOCAL_MODELS: &[LocalModel] = &[
         name: "Gemma 4 12B",
         download_bytes: 8 * GIB,
         memory_bytes: 10 * GIB,
-        thinks: true,
+        think: Think::Default,
         min_ollama: (0, 40, 18),
         status: Status::Offered,
     },
@@ -87,9 +96,22 @@ pub static LOCAL_MODELS: &[LocalModel] = &[
         name: "Qwen 4 35B-A3B",
         download_bytes: 37 * GIB,
         memory_bytes: 40 * GIB,
-        thinks: true,
+        think: Think::Default,
         // The first release that names Qwen 4.
         min_ollama: (0, 40, 22),
+        status: Status::Offered,
+    },
+    LocalModel {
+        key: "muse-glimmer-1-5",
+        tag: "muse-glimmer-1.5:30b-q4_K",
+        name: "Muse Glimmer 1.5",
+        download_bytes: 19 * GIB,
+        // The weights, its image part and its draft model, and the buffers Meta counts.
+        memory_bytes: 22 * GIB,
+        // Its own default is `xhigh`, which can use up an answer before its first word.
+        think: Think::Level("medium"),
+        // 0.40.25 runs it; its tool calls are reliable from the next release on.
+        min_ollama: (0, 40, 26),
         status: Status::Offered,
     },
 ];
@@ -280,14 +302,15 @@ mod tests {
     }
 
     #[test]
-    fn the_first_three_are_the_owners_picks() {
+    fn the_list_is_the_owners_picks() {
         let tags: Vec<_> = LOCAL_MODELS.iter().map(|m| m.tag).collect();
         assert_eq!(
             tags,
             [
                 "inkling-2-mini:26b-a5b",
                 "gemma4:12b-it-q4_K_M",
-                "qwen4:35b-a3b-q4_K_M"
+                "qwen4:35b-a3b-q4_K_M",
+                "muse-glimmer-1.5:30b-q4_K",
             ]
         );
     }

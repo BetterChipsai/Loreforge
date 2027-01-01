@@ -8,6 +8,7 @@
 //!
 //! What is installed isn't here: Docker says that.
 
+use std::collections::BTreeMap;
 use std::fs::{self, File};
 use std::io::{self, Write};
 use std::path::{Path, PathBuf};
@@ -84,12 +85,16 @@ pub enum TrialError {
     Entry(#[from] UnpublishedProblem),
     #[error("{0:?} isn't the name of an image on this server, such as speech-to-text:try1")]
     Image(String),
-    #[error("name the image on this server it runs")]
+    #[error("name the image on this server it runs, with --image")]
     NoImage,
     #[error("it is a part of Loreforge itself and runs no image")]
     NeedsNoImage,
     #[error("could not keep the module: {0}")]
     Storage(#[from] io::Error),
+    #[error("{key}: {problem}")]
+    InList { key: String, problem: Box<TrialError> },
+    #[error("the list has no module {0}")]
+    NotInList(String),
 }
 
 pub struct Store {
@@ -190,6 +195,32 @@ impl Store {
         };
         write_json(&self.trial_file(&trial.module.key), &file)?;
         Ok(trial)
+    }
+
+    /// [`Self::try_module`] for every module of `list`, the whole of `modules/release.json`, with the
+    /// images in `images` by module. Nothing is kept unless all of it can be.
+    pub fn try_list(
+        &self,
+        list: &[Value],
+        mut images: BTreeMap<String, String>,
+    ) -> Result<Vec<Trial>, TrialError> {
+        let mut entries = Vec::with_capacity(list.len());
+        for entry in list {
+            let key = entry["key"].as_str().unwrap_or_default().to_owned();
+            let (text, image) = (entry.to_string(), images.remove(&key));
+            trial(&text, image.clone()).map_err(|problem| TrialError::InList {
+                key,
+                problem: Box::new(problem),
+            })?;
+            entries.push((text, image));
+        }
+        if let Some((key, _)) = images.pop_first() {
+            return Err(TrialError::NotInList(key));
+        }
+        entries
+            .iter()
+            .map(|(text, image)| self.try_module(text, image.as_deref()))
+            .collect()
     }
 
     /// Ends a trial. What it installed stays until it is uninstalled. Returns whether there was one.
@@ -506,5 +537,37 @@ mod tests {
             .expect("replaced");
         assert_eq!(own.image.as_deref(), Some("ollama-fake:try"));
         assert_eq!(store.trials().len(), 2);
+    }
+
+    #[test]
+    fn the_whole_list_is_tried_at_once_or_not_at_all() {
+        let owner = Signer::new();
+        let (_dir, store) = store(&owner);
+        let list: Vec<Value> =
+            serde_json::from_str(include_str!("../../../modules/release.json")).expect("the list");
+        let images = |images: &[(&str, &str)]| {
+            images
+                .iter()
+                .map(|(key, image)| ((*key).to_owned(), (*image).to_owned()))
+                .collect::<BTreeMap<_, _>>()
+        };
+        let refused = |given: &[(&str, &str)]| {
+            store
+                .try_list(&list, images(given))
+                .expect_err("refused")
+                .to_string()
+        };
+        assert!(refused(&[]).starts_with("sourcebooks: name the image"));
+        let good = ("sourcebooks", "sourcebooks:try");
+        assert!(refused(&[("sourcebooks", "ghcr.io/x@sha256:12")]).starts_with("sourcebooks: "));
+        assert!(refused(&[good, ("assistant", "assistant:try")]).starts_with("assistant: "));
+        assert_eq!(
+            refused(&[good, ("speech", "speech:try")]),
+            "the list has no module speech"
+        );
+        assert_eq!(store.trials(), []);
+        let kept = store.try_list(&list, images(&[good])).expect("kept");
+        assert_eq!(kept.len(), list.len());
+        assert_eq!(store.trials().len(), list.len());
     }
 }

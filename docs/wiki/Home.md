@@ -32,3 +32,6 @@ The server decides what each person may see before anything leaves it. A player'
 These are being built and aren't in a release yet:
 - [DM suggestions](DM-suggestions.md): highlight text, and get a skill and DC for a check, then what the player learns after the roll.
 - A [recovery key](Running-your-group.md#your-recovery-key) for DMs: set a new password yourself from the sign-in page.
+- The [Plothole finder](Assistant.md#plothole-finder): the Assistant reads your pages and lists what doesn't fit together.
+- A [choice of models](Assistant.md#set-up-the-assistant) for the Assistant, and a model server on another computer.
+- [Modules](Self-hosting.md#optional-parts) that install ready-made and update with a click. The first time, the host follows [these steps](Self-hosting.md#updates) once.
