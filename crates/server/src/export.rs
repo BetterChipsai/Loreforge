@@ -284,7 +284,8 @@ pub const EXPORTED: &[ExportedTable] = &[
 
 /// Tables the export leaves out: credentials and one-time tokens, sessions, each person's private
 /// assistant chats (not campaign content, ADR-149), the Plothole finder's checks (the model's notes
-/// for DMs, ADR-162), this server's module settings (`modules`, and the Assistant's model and model
+/// for DMs, ADR-162), transcripts of sessions (what people said at the table, ADR-164), this
+/// server's module settings (`modules`, and the Assistant's model and model
 /// server address, ADR-161, which name this network's machines) and data derived from the content
 /// (rebuilt by `reindex`). Full-text tables are recognised by their virtual-table SQL.
 pub const EXCLUDED: &[&str] = &[
@@ -304,6 +305,9 @@ pub const EXCLUDED: &[&str] = &[
     "messages",
     "plot_hole_checks",
     "plot_hole_findings",
+    "transcripts",
+    "transcript_recordings",
+    "transcript_lines",
     "password_resets",
     "page_refs",
     "page_map_refs",

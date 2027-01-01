@@ -36,6 +36,7 @@ pub mod relations;
 pub mod richtext;
 pub mod sheets;
 pub mod suggestions;
+pub mod transcripts;
 pub mod universes;
 pub mod viewer;
 pub mod views;

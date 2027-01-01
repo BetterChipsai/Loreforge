@@ -1,0 +1,98 @@
+{
+  "db_name": "SQLite",
+  "query": "SELECT t.id AS \"id: Uuid\", t.title, p.id AS \"page_id?: Uuid\", p.title AS \"page_title?\",\n                  t.language, t.keep_audio AS \"keep_audio: bool\", t.created_at\n           FROM transcripts t\n           LEFT JOIN pages p ON p.id = t.page_id AND p.deleted_at IS NULL\n           WHERE ?1 IS NULL OR t.id = ?1\n           ORDER BY t.created_at DESC, t.id DESC",
+  "describe": {
+    "columns": [
+      {
+        "name": "id: Uuid",
+        "ordinal": 0,
+        "type_info": "Blob",
+        "origin": {
+          "Table": {
+            "table": "transcripts",
+            "name": "id"
+          }
+        }
+      },
+      {
+        "name": "title",
+        "ordinal": 1,
+        "type_info": "Text",
+        "origin": {
+          "Table": {
+            "table": "transcripts",
+            "name": "title"
+          }
+        }
+      },
+      {
+        "name": "page_id?: Uuid",
+        "ordinal": 2,
+        "type_info": "Blob",
+        "origin": {
+          "Table": {
+            "table": "pages",
+            "name": "id"
+          }
+        }
+      },
+      {
+        "name": "page_title?",
+        "ordinal": 3,
+        "type_info": "Text",
+        "origin": {
+          "Table": {
+            "table": "pages",
+            "name": "title"
+          }
+        }
+      },
+      {
+        "name": "language",
+        "ordinal": 4,
+        "type_info": "Text",
+        "origin": {
+          "Table": {
+            "table": "transcripts",
+            "name": "language"
+          }
+        }
+      },
+      {
+        "name": "keep_audio: bool",
+        "ordinal": 5,
+        "type_info": "Integer",
+        "origin": {
+          "Table": {
+            "table": "transcripts",
+            "name": "keep_audio"
+          }
+        }
+      },
+      {
+        "name": "created_at",
+        "ordinal": 6,
+        "type_info": "Integer",
+        "origin": {
+          "Table": {
+            "table": "transcripts",
+            "name": "created_at"
+          }
+        }
+      }
+    ],
+    "parameters": {
+      "Right": 1
+    },
+    "nullable": [
+      false,
+      false,
+      true,
+      true,
+      false,
+      false,
+      false
+    ]
+  },
+  "hash": "7878180c60d1e06104606141d482e19a9cc9516f1e5456e97bd86cade1cb3c22"
+}

@@ -1,0 +1,12 @@
+{
+  "db_name": "SQLite",
+  "query": "UPDATE transcripts SET title = ?, page_id = ?, language = ?, keep_audio = ? WHERE id = ?",
+  "describe": {
+    "columns": [],
+    "parameters": {
+      "Right": 5
+    },
+    "nullable": []
+  },
+  "hash": "f16b8109069e3ba417ffde4f15128f1a82d8f512cfeb44209e0963785fd56abc"
+}

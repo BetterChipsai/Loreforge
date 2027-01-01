@@ -1,0 +1,12 @@
+{
+  "db_name": "SQLite",
+  "query": "UPDATE transcript_recordings SET status = ?, position_ms = ?\n         WHERE id = ? AND status IN ('queued', 'running')",
+  "describe": {
+    "columns": [],
+    "parameters": {
+      "Right": 3
+    },
+    "nullable": []
+  },
+  "hash": "079c5ef86714ad71a5fc285f845b92067a0c74bc37aa70a900ee07789b543820"
+}

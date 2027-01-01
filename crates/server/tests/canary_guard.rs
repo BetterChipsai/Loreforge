@@ -79,6 +79,11 @@ const CANARY_COVERED_OPERATIONS: &[&str] = &[
     "listRecordings",
     "playRecordingTrack",
     "downloadRecording",
+    // Transcripts of sessions (ADR-164): DM only (a player and view-as get 403). What was said at
+    // the table; tests/transcripts.rs plants words in it and looks for them everywhere else.
+    "getTranscripts",
+    "getTranscript",
+    "playTranscriptRecording",
 ];
 
 /// The Sourcebooks module's GET operations (feature `rag`): DM only, so a player gets 403 and no
@@ -549,6 +554,10 @@ fn by_rule(property: &str, sections: &BTreeSet<String>) -> Option<&'static str> 
         .iter()
         .any(|name| owner.starts_with(name))
     {
+        return Some(DM_ONLY_OPERATION);
+    }
+    // Transcripts of sessions (ADR-164): only their DM-only operations return them.
+    if owner.starts_with("Transcript") || owner == "SpeechModuleView" {
         return Some(DM_ONLY_OPERATION);
     }
     // The Sourcebooks module's views (feature `rag`): only its DM-only operations return them.

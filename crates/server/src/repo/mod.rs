@@ -21,5 +21,6 @@ pub mod resets;
 pub mod revisions;
 pub mod sessions;
 pub mod tags;
+pub mod transcripts;
 pub mod universes;
 pub mod users;

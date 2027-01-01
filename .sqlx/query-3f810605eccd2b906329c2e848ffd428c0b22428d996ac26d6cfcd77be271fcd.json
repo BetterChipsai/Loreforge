@@ -1,0 +1,12 @@
+{
+  "db_name": "SQLite",
+  "query": "INSERT INTO transcript_recordings\n             (id, transcript_id, speaker, file_name, status, duration_ms, added_at)\n         VALUES (?, ?, ?, ?, 'queued', ?, ?)",
+  "describe": {
+    "columns": [],
+    "parameters": {
+      "Right": 6
+    },
+    "nullable": []
+  },
+  "hash": "3f810605eccd2b906329c2e848ffd428c0b22428d996ac26d6cfcd77be271fcd"
+}

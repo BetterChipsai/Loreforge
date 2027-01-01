@@ -1,0 +1,12 @@
+{
+  "db_name": "SQLite",
+  "query": "UPDATE transcript_recordings\n         SET status = ?1, problem = ?2, position_ms = coalesce(?3, position_ms),\n             duration_ms = coalesce(?3, duration_ms), finished_at = ?4,\n             has_audio = CASE WHEN ?5 THEN 0 ELSE has_audio END\n         WHERE id = ?6 AND status IN ('queued', 'running')",
+  "describe": {
+    "columns": [],
+    "parameters": {
+      "Right": 6
+    },
+    "nullable": []
+  },
+  "hash": "60953bef5b6a68d751cd4a40b72109d8e7642f4d85e7677a4ead7bc73a74cbe6"
+}

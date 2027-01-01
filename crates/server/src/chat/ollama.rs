@@ -335,6 +335,8 @@ pub async fn probe(settings: &AssistantSettings) -> Probe {
 
 /// How long deleting one model may take: Ollama removes the files it alone uses.
 const DELETE_TIMEOUT: Duration = Duration::from_secs(60);
+/// How long unloading may take: it waits for an answer that is being written.
+const UNLOAD_TIMEOUT: Duration = Duration::from_secs(60);
 
 fn admin_client(timeout: Duration) -> Option<Client> {
     crate::net::client_builder()
@@ -392,6 +394,24 @@ pub async fn delete_model(base: &Url, model: &str) -> bool {
     };
     let body = json!({ "model": model }).to_string();
     http.delete(url)
+        .header(CONTENT_TYPE, "application/json")
+        .body(body)
+        .send()
+        .await
+        .is_ok_and(|response| response.status().is_success())
+}
+
+/// Takes a model out of memory once it has answered what it was asked. The next question loads it
+/// again. Nothing happens if the server doesn't answer.
+pub async fn unload_model(base: &Url, model: &str) -> bool {
+    let Some(http) = admin_client(UNLOAD_TIMEOUT) else {
+        return false;
+    };
+    let Ok(url) = base.join("api/generate") else {
+        return false;
+    };
+    let body = json!({ "model": model, "keep_alive": 0 }).to_string();
+    http.post(url)
         .header(CONTENT_TYPE, "application/json")
         .body(body)
         .send()

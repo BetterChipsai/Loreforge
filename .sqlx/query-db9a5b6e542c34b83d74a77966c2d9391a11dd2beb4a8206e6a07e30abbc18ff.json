@@ -1,0 +1,12 @@
+{
+  "db_name": "SQLite",
+  "query": "UPDATE transcript_recordings SET has_audio = 0 WHERE id = ?",
+  "describe": {
+    "columns": [],
+    "parameters": {
+      "Right": 1
+    },
+    "nullable": []
+  },
+  "hash": "db9a5b6e542c34b83d74a77966c2d9391a11dd2beb4a8206e6a07e30abbc18ff"
+}

@@ -62,6 +62,8 @@ pub struct AppState {
     pub plot_holes: crate::plot_holes::PlotHoles,
     /// The Discord recorder: its bot while it is on, and the recordings (ADR-165).
     pub recorder: crate::recorder::DiscordRecorder,
+    /// Speech to text: the client for the module's service (ADR-164).
+    pub speech: crate::speech::Speech,
     /// The client for the module manager, which installs the Assistant's model server and
     /// Sourcebooks (`MODMAN_URL`, ADR-158). Read it with [`AppState::installer`].
     modman: Option<Arc<crate::module_manager::Installer>>,
@@ -87,6 +89,7 @@ impl AppState {
         let updates = Updates::new(&config);
         let chat = crate::chat::Chat::new(&config);
         let recorder = crate::recorder::DiscordRecorder::new(&config, &updates);
+        let speech = crate::speech::Speech::new(&config.data_dir, config.modman.is_some());
         let modman = config
             .modman
             .as_ref()
@@ -106,6 +109,7 @@ impl AppState {
             chat,
             plot_holes: crate::plot_holes::PlotHoles::default(),
             recorder,
+            speech,
             config: Arc::new(config),
             db,
             shutdown,
@@ -119,6 +123,7 @@ impl AppState {
         // The workers for map uploads and derived data; they stop with the server.
         MapJobs::start(&state);
         DeriveJobs::start(&state);
+        crate::speech::work::start(&state);
         // An install or uninstall that was running when the server stopped.
         crate::module_manager::follow(&state);
         // The Assistant's switch and cloud model are rows: the chat is settled from them once the

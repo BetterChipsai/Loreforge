@@ -182,6 +182,18 @@ pub const ERROR_CODES: &[&str] = &[
     "recorder_insecure_transport",
     "recorder_discord_unreachable",
     "recording_in_progress",
+    // Speech to text (ADR-164).
+    "speech_unavailable",
+    "recording_not_audio",
+    "recording_broke_off",
+    "recording_no_space",
+    "transcription_running",
+    "too_many_recordings",
+    "invalid_recording",
+    "invalid_range",
+    "invalid_session_log",
+    "invalid_speaker",
+    "invalid_line",
 ];
 
 #[derive(Debug)]
@@ -275,6 +287,83 @@ impl ApiError {
             "No page changed since the last check.",
             "scope",
         )
+    }
+
+    /// The speech-to-text module isn't installed, or its service doesn't answer.
+    pub const fn speech_unavailable() -> Self {
+        Self::new(
+            StatusCode::SERVICE_UNAVAILABLE,
+            "speech_unavailable",
+            "Speech to text is not available right now.",
+        )
+    }
+
+    pub fn recording_not_audio() -> Self {
+        Self::invalid_field(
+            "recording_not_audio",
+            "That is not a recording. Use an MP3, WAV, FLAC, AAC, Ogg, M4A or WebM file.",
+            "file",
+        )
+    }
+
+    /// The browser stopped sending, or sent another length than it said.
+    pub const fn recording_broke_off() -> Self {
+        Self::bad_request(
+            "recording_broke_off",
+            "The upload broke off. Add the recording again.",
+        )
+    }
+
+    pub const fn recording_no_space() -> Self {
+        Self::new(
+            StatusCode::INSUFFICIENT_STORAGE,
+            "recording_no_space",
+            "The server has too little free disk space for this recording.",
+        )
+    }
+
+    /// It is being transcribed already.
+    pub const fn transcription_running() -> Self {
+        Self::conflict(
+            "transcription_running",
+            "This recording is being transcribed. Wait for it to finish.",
+        )
+    }
+
+    pub const fn too_many_recordings() -> Self {
+        Self::conflict("too_many_recordings", "A transcript has at most 16 recordings.")
+    }
+
+    /// An upload without its `Content-Length`, or with an unreadable query.
+    pub const fn invalid_recording() -> Self {
+        Self::bad_request(
+            "invalid_recording",
+            "Send the recording as the request body, with its length and who speaks.",
+        )
+    }
+
+    pub const fn invalid_range() -> Self {
+        Self::new(
+            StatusCode::RANGE_NOT_SATISFIABLE,
+            "invalid_range",
+            "The recording has no such part.",
+        )
+    }
+
+    pub fn invalid_session_log() -> Self {
+        Self::invalid_field("invalid_session_log", "Choose a session log.", "pageId")
+    }
+
+    pub fn invalid_speaker() -> Self {
+        Self::invalid_field(
+            "invalid_speaker",
+            "Say who speaks, in at most 80 characters.",
+            "speaker",
+        )
+    }
+
+    pub fn invalid_line() -> Self {
+        Self::invalid_field("invalid_line", "A line has 1 to 2,000 characters.", "text")
     }
 
     /// The person already has an answer being written.
