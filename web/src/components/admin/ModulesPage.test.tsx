@@ -5,6 +5,8 @@ import { render, screen, waitFor, within } from '@testing-library/react'
 import userEvent from '@testing-library/user-event'
 import { beforeEach, describe, expect, it, vi } from 'vitest'
 
+import { recorderModule } from '@/components/recorder/fixtures'
+
 import { assistantModule } from './assistantFixtures'
 import { ModulesPage } from './ModulesPage'
 
@@ -39,6 +41,7 @@ const tokenRow = {
 function serve(agents: unknown, listed: string[] = []) {
   GET.mockImplementation((path: string) => {
     if (path === '/api/v1/admin/modules/assistant') return Promise.resolve(ok(assistantModule()))
+    if (path === '/api/v1/admin/modules/discord-recorder') return Promise.resolve(ok(recorderModule()))
     if (path === '/api/v1/admin/modules') return Promise.resolve(ok({ modules: listed }))
     if (path === '/api/v1/admin/modules/{key}/installer') {
       return Promise.resolve(ok({ reachable: true, state: 'notInstalled' }))

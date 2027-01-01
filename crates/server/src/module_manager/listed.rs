@@ -521,7 +521,12 @@ mod tests {
             let key = listed.key();
             assert!(loreforge_release::modules::Key::parse(key).is_some(), "{key}");
             assert!(
-                ![modules::AGENT_ACCESS, modules::DM_SUGGESTIONS].contains(&key),
+                ![
+                    modules::AGENT_ACCESS,
+                    modules::DM_SUGGESTIONS,
+                    modules::DISCORD_RECORDER
+                ]
+                .contains(&key),
                 "{key}"
             );
         }

@@ -23,6 +23,7 @@ import { setCurrentUniverse, useCurrentUniverse } from '@/lib/currentUniverse'
 import { AssistantNavLink } from './nav/AssistantNavLink'
 import { CharacterList, SessionList } from './nav/PageLists'
 import { PageTree } from './nav/PageTree'
+import { RecorderNavLink } from './nav/RecorderNavLink'
 import { navLinkClass as linkClass } from './nav/styles'
 import { UpdatesNavLink } from './nav/UpdatesNavLink'
 import { NewPageButton } from './NewPageButton'
@@ -151,6 +152,7 @@ export function SidebarNav({ onNavigate }: { onNavigate?: () => void }) {
       ) : null}
       <AssistantNavLink onNavigate={onNavigate} />
       {scope.isDm ? <RagNavLink onNavigate={onNavigate} /> : null}
+      {scope.isDm ? <RecorderNavLink onNavigate={onNavigate} /> : null}
 
       {scope.isDm ? (
         <section aria-labelledby={ids.admin} className="flex flex-col gap-1">

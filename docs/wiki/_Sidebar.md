@@ -8,6 +8,7 @@
 - [Secrets and reveals](Secrets-and-reveals.md)
 - [Maps](Maps.md)
 - [Running your group](Running-your-group.md)
+- [Recording on Discord](Discord-recording.md)
 
 **AI**
 - [Assistant](Assistant.md)

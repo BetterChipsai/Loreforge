@@ -8,6 +8,7 @@ pub mod download;
 pub mod error;
 pub mod json;
 pub mod mcp;
+pub mod media;
 pub mod middleware;
 pub mod oauth;
 pub mod path;

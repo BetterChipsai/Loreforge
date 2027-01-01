@@ -22,6 +22,7 @@ pub mod maps;
 pub mod oauth;
 pub mod pages;
 pub mod plot_holes;
+pub mod recorder;
 pub mod relations;
 pub mod search;
 pub mod suggestions;
@@ -47,6 +48,7 @@ fn v1() -> OpenApiRouter<AppState> {
         .merge(chat::router())
         .merge(suggestions::router())
         .merge(plot_holes::router())
+        .merge(recorder::router())
         .merge(oauth::router())
         .merge(users::router())
         .merge(invites::router())

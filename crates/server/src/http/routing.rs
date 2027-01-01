@@ -9,6 +9,7 @@ use std::future::Future;
 use super::chat_stream::ChatStream;
 use super::download::Download;
 use super::error::ApiError;
+use super::media::{AudioFile, TrackArchive};
 use super::reply::{AssetFile, NoContent, Reply};
 
 mod sealed {
@@ -29,6 +30,11 @@ impl sealed::Sealed for ChatStream {}
 impl ApiResponse for ChatStream {}
 impl sealed::Sealed for Download {}
 impl ApiResponse for Download {}
+// Recordings of the Discord recorder, made only with a DM's grant (ADR-165).
+impl sealed::Sealed for AudioFile {}
+impl ApiResponse for AudioFile {}
+impl sealed::Sealed for TrackArchive {}
+impl ApiResponse for TrackArchive {}
 // Files from the Sourcebooks module's service, made only with its grant (feature `rag`).
 #[cfg(feature = "rag")]
 impl sealed::Sealed for crate::rag::reply::RagFile {}

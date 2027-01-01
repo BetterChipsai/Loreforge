@@ -146,6 +146,8 @@ pub enum InstallError {
     InProgress,
     #[error("a backup or export is being prepared")]
     DownloadInProgress,
+    #[error("the Discord recorder is recording")]
+    Recording,
     #[error("{0} is not the latest release that verifies")]
     Stale(ReleaseVersion),
     /// `launch.json` doesn't name the running release as active (the image's binary runs while
@@ -285,6 +287,10 @@ pub async fn install(state: &AppState, requested: &ReleaseVersion) -> Result<(),
         Busy::Installing => InstallError::InProgress,
         Busy::Downloading => InstallError::DownloadInProgress,
     })?;
+    // An install ends in a restart, which would cut a recording. None begins while this job runs.
+    if state.recorder.recording() {
+        return Err(InstallError::Recording);
+    }
     // What the commit will want, known now: not only after the job, once the server has stopped.
     let layout = Layout::new(&data_dir);
     let (read, from) = (layout.clone(), guard.from.clone());

@@ -1045,6 +1045,9 @@ impl Fixture {
                     .flat_map(|uri| ["display", "thumb"].map(|variant| uri.replace("{variant}", variant)))
                     .collect();
             }
+            if path.contains("{track}") {
+                uris = uris.iter().map(|uri| uri.replace("{track}", "1")).collect();
+            }
             if path.contains("{z}") {
                 uris = uris
                     .iter()

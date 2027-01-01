@@ -174,6 +174,14 @@ pub const ERROR_CODES: &[&str] = &[
     "plot_holes_unavailable",
     "plot_holes_running",
     "plot_holes_nothing_to_check",
+    // The Discord recorder (ADR-165).
+    "recorder_off",
+    "recorder_token_missing",
+    "recorder_token_invalid",
+    "recorder_token_refused",
+    "recorder_insecure_transport",
+    "recorder_discord_unreachable",
+    "recording_in_progress",
 ];
 
 #[derive(Debug)]

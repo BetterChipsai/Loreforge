@@ -1,0 +1,120 @@
+{
+  "module": {
+    "title": "Discord-Aufnahme",
+    "intro": "Ein eigener Discord-Bot, der dein Spiel in einem Sprachkanal aufnimmt, mit einer Datei pro Person. Die Dateien gehen direkt auf diesen Server.",
+    "consent": "Frag alle, bevor du aufnimmst. In vielen Ländern, auch in Österreich und Deutschland, ist es verboten, Leute ohne ihr Wissen oder ihre Zustimmung aufzunehmen. Der Bot sagt im Kanal, dass er aufnimmt.",
+    "switch": "Auf Discord aufnehmen",
+    "on": "An",
+    "off": "Aus",
+    "hint": "Solange das an ist, ist der Bot bei Discord angemeldet und wartet auf /record. Wenn du es ausschaltest, endet eine laufende Aufnahme und bleibt erhalten.",
+    "state": {
+      "connecting": "Meldet sich bei Discord an …",
+      "unreachable": "Discord ist gerade nicht erreichbar. Der Bot versucht es weiter. Bleibt das so, prüfe die Internetverbindung des Servers.",
+      "online": "Bei Discord angemeldet als",
+      "token_refused": "Discord nimmt das Token des Bots nicht mehr an. Setze es auf der Seite „Bot“ deines Bots zurück und speichere hier das neue.",
+      "refused": "Discord weist den Bot ab. Der Grund steht im Log des Servers.",
+      "token_unreadable": "Das gespeicherte Token ist nicht lesbar. Speichere es noch einmal."
+    },
+    "setup": {
+      "title": "Einrichten",
+      "insecure": "Richte zuerst https für dieses Wiki ein. Über einfaches http wird kein Bot-Token gespeichert, weil andere im Netzwerk es mitlesen könnten.",
+      "create": "Öffne <portal/>, wähle „New Application“ und gib ihr einen Namen. Unter diesem Namen sehen deine Spieler den Bot.",
+      "portal": "die Entwicklerseite von Discord",
+      "token": "Geh dort auf die Seite „Bot“, wähle „Reset Token“ und kopiere das Token.",
+      "paste": "Füge das Token hier ein. Danach bekommst du einen Knopf, der den Bot auf deinen Server einlädt."
+    },
+    "token": {
+      "label": "Token des Bots",
+      "hint": "Wer das Token hat, steuert den Bot. Es bleibt auf diesem Server und wird nie wieder angezeigt.",
+      "save": "Speichern und einschalten",
+      "saving": "Wird bei Discord geprüft …",
+      "saved": "Das Token mit dem Ende {{hint}} ist gespeichert.",
+      "replace": "Token ersetzen",
+      "cancel": "Gespeichertes Token behalten",
+      "remove": "Token entfernen",
+      "removeTitle": "Token des Bots entfernen?",
+      "removeBody": "Die Aufnahme wird ausgeschaltet und das Token von diesem Server gelöscht. Deine Aufnahmen bleiben. Den Bot selbst löschst du auf der Entwicklerseite von Discord.",
+      "removeConfirm": "Entfernen"
+    },
+    "codeGrant": "Discord lässt niemanden diesen Bot einladen: Schalte auf seiner Seite „Bot“ die Option „Requires OAuth2 Code Grant“ aus. Schalte die Aufnahme danach hier aus und wieder ein.",
+    "servers": {
+      "title": "Discord-Server",
+      "none": "Der Bot ist noch auf keinem Server.",
+      "invite": "Auf Discord einladen",
+      "copy": "Link kopieren",
+      "copied": "Link kopiert",
+      "link": "Einladungslink",
+      "hint": "Discord fragt, auf welchen Server der Bot soll. Dort brauchst du das Recht „Server verwalten“, oder du schickst den Link jemandem, der es hat. Er gilt eine Stunde lang, nachdem du einen der beiden Knöpfe gewählt hast.",
+      "open": "Der Bot kann bis {{time}} zu einem Server hinzugefügt werden.",
+      "noCommands": "/record geht hier noch nicht. Der Bot versucht es jede Minute wieder. Bleibt das so, entferne den Bot und lade ihn neu ein.",
+      "leave": "Entfernen",
+      "leaveLabel": "Den Bot von {{name}} entfernen",
+      "leaveTitle": "Den Bot von {{name}} entfernen?",
+      "leaveBody": "Er verlässt den Server. Du kannst ihn später wieder einladen.",
+      "turnedAway": "Jemand hat den Bot am {{time}} ohne Einladung von hier zu einem anderen Server hinzugefügt, deshalb hat er ihn wieder verlassen:",
+      "turnedAwayHint": "Falls du das warst, wähle zuerst „Auf Discord einladen“."
+    },
+    "failure": {
+      "no_answer": "Die letzte Aufnahme ist nicht gestartet: Der Bot konnte den Sprachkanal nicht betreten. Prüfe, ob er den Kanal sehen und sich verbinden darf und ob der Kanal nicht voll ist.",
+      "no_udp": "Die letzte Aufnahme ist nicht gestartet: Bei diesem Server kommt kein Ton an. Seine Firewall muss ihn UDP-Pakete ins Internet senden und die Antworten empfangen lassen.",
+      "disk": "Die letzte Aufnahme ist nicht gestartet: Es ist nicht genug Speicherplatz frei.",
+      "other": "Die letzte Aufnahme ist nicht gestartet. Der Grund steht im Log des Servers."
+    },
+    "use": "Zum Aufnehmen gehst du auf Discord in einen Sprachkanal und tippst in einem Textkanal /record. /stop beendet die Aufnahme.",
+    "recordings": "Zu den Aufnahmen"
+  },
+  "nav": "Aufnahmen",
+  "page": {
+    "title": "Aufnahmen",
+    "intro": "Was der Discord-Bot aufgenommen hat, mit einer Datei pro Person. Nur die Spielleitung kann sie hören.",
+    "off": "Die Discord-Aufnahme ist ausgeschaltet.",
+    "toModules": "Zu den Modulen",
+    "empty": "Noch keine Aufnahmen. Geh auf Discord in einen Sprachkanal und tippe in einem Textkanal /record.",
+    "emptyOff": "Noch keine Aufnahmen.",
+    "free": "{{size}} frei auf diesem Server",
+    "notInBackups": "Aufnahmen sind nicht in den Backups. Lade herunter, was du behalten willst.",
+    "deleted": "Die Aufnahme wurde gelöscht.",
+    "ended": "Die Aufnahme ist beendet. Du kannst sie unten anhören.",
+    "endedEmpty": "Die Aufnahme ist beendet. Wenn niemand gesprochen hat, wurde nichts gespeichert."
+  },
+  "live": {
+    "title": "Läuft gerade",
+    "joining": "Betritt den Kanal …",
+    "ending": "Die Dateien werden fertiggestellt …",
+    "since": "seit {{time}}",
+    "people_one": "{{count}} Person im Kanal",
+    "people_other": "{{count}} Personen im Kanal",
+    "nobody": "Es hat noch niemand gesprochen.",
+    "spoken": "hat {{duration}} gesprochen",
+    "stop": "Aufnahme beenden",
+    "stopping": "Wird beendet …"
+  },
+  "recording": {
+    "where": "<channel/> auf <server/>",
+    "startedBy": "Gestartet von",
+    "show": "Anhören",
+    "hide": "Ausblenden",
+    "showLabel": "Die Aufnahme vom {{time}} anhören",
+    "hideLabel": "Die Aufnahme vom {{time}} ausblenden",
+    "download": "Alles herunterladen",
+    "downloadLabel": "Alle Dateien der Aufnahme vom {{time}} herunterladen",
+    "fileName": "Aufnahme {{date}}",
+    "delete": "Löschen",
+    "deleteLabel": "Die Aufnahme vom {{time}} löschen",
+    "deleteTitle": "Diese Aufnahme löschen?",
+    "deleteBody": "Die Aufnahme vom {{time}} und alle ihre Dateien werden endgültig gelöscht.",
+    "deleteConfirm": "Löschen",
+    "play": "{{name}} abspielen",
+    "downloadTrack": "{{name}} herunterladen",
+    "people_one": "{{count}} Person",
+    "people_other": "{{count}} Personen",
+    "playHint": "Jede Datei ist so lang wie die ganze Aufnahme. Zusammen geöffnet passen sie also genau übereinander.",
+    "ended": {
+      "too_long": "Nach 12 Stunden beendet, länger geht eine Aufnahme nicht.",
+      "disk": "Vorzeitig beendet, weil die Festplatte fast voll war.",
+      "removed": "Beendet, weil der Bot aus dem Kanal entfernt wurde.",
+      "lost": "Vorzeitig beendet, weil die Verbindung zu Discord abgerissen ist.",
+      "interrupted": "Vorzeitig beendet, weil dieser Server gestoppt wurde."
+    }
+  }
+}

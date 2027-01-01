@@ -81,6 +81,10 @@ fn install_failed(err: InstallError) -> ApiError {
             "download_in_progress",
             "A backup or export is being prepared. Try again when it has finished.",
         ),
+        InstallError::Recording => ApiError::conflict(
+            "recording_in_progress",
+            "A recording is running. Try again when it has ended.",
+        ),
         InstallError::Stale(_) => ApiError::conflict(
             "update_stale",
             "This version is no longer the latest release. Check for updates again.",
@@ -175,7 +179,7 @@ pub async fn check_for_updates(
         (status = 202, description = "The install runs; what is known about updates now.", body = UpdateStatusView),
         (status = 401, description = "Not signed in.", body = ErrorEnvelope),
         (status = 403, description = "Only DMs administer the instance.", body = ErrorEnvelope),
-        (status = 409, description = "Update checks are off (`update_checks_off`), this server can't install updates in the app (`update_not_supported`), an install, backup or export runs (`update_in_progress`, `download_in_progress`), the server isn't running the update it installed last and needs a restart first (`update_restart_needed`), the version is no longer the latest release (`update_stale`), or the release needs a new image (`update_needs_image`).", body = ErrorEnvelope),
+        (status = 409, description = "Update checks are off (`update_checks_off`), this server can't install updates in the app (`update_not_supported`), an install, backup or export runs (`update_in_progress`, `download_in_progress`), the Discord recorder is recording (`recording_in_progress`), the server isn't running the update it installed last and needs a restart first (`update_restart_needed`), the version is no longer the latest release (`update_stale`), or the release needs a new image (`update_needs_image`).", body = ErrorEnvelope),
         (status = 422, description = "The body has no valid release version like 1.2.3 (`invalid_body`, with `field` `version` when the version is there but isn't one).", body = ErrorEnvelope),
         (status = 429, description = "GitHub refused: too many requests from this server's address. `Retry-After` says when to try again.", body = ErrorEnvelope),
         (status = 502, description = "The release's signed manifest is missing or doesn't verify.", body = ErrorEnvelope),

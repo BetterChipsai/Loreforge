@@ -103,6 +103,11 @@ MODULE_FOLDERS=sourcebooks/pdfs=/srv/books   # keep a module's data in a folder 
 
 An NVIDIA GPU is found by itself if Docker can use it (the NVIDIA Container Toolkit). Details: [The module manager](https://github.com/BetterChipsai/Loreforge#the-module-manager).
 
+**The Discord recorder** needs nothing installed either: a DM enters a bot's token under **Game master → Modules** (see [Recording on Discord](Discord-recording.md)). Three things to know as the host:
+- **Network.** While it is on, Loreforge stays connected to Discord. It needs outgoing TCP (port 443, and for the call also higher ports) and, while it records, outgoing UDP to any port, with the answers let back in. Most home routers and servers allow that already. No port has to be opened from outside. A web proxy (`HTTPS_PROXY`) can't carry the call.
+- **Disk.** Recordings are in `recordings/` in the data volume, a few hundred megabytes for an evening. No recording starts with less than 1 GB free, and a running one ends below 512 MB. They aren't in backups.
+- **The token** is in a file in the data volume, so a snapshot of the volume contains it. It isn't in backups, and a DM has to enter it again after a restore.
+
 **AI agents** need nothing installed. For claude.ai, Loreforge must be on HTTPS and reachable from the internet. A reverse proxy must pass `/mcp`, `/.well-known/` and `/oauth/` through, with the `Authorization` header; the bundled Caddy does.
 
 ## Settings

@@ -9,6 +9,9 @@ pub const AGENT_ACCESS: &str = "agent_access";
 /// The module key for DM suggestions (ADR-156): `installed` is on, anything else is off.
 pub const DM_SUGGESTIONS: &str = "dm_suggestions";
 
+/// The module key for the Discord recorder (ADR-165): `installed` is on, anything else is off.
+pub const DISCORD_RECORDER: &str = "discord_recorder";
+
 /// The module states the table allows.
 pub const STATES: [&str; 5] = [
     "not_installed",
@@ -83,6 +86,21 @@ pub async fn set_suggestions(
     set_state(
         conn,
         DM_SUGGESTIONS,
+        if enabled { "installed" } else { "not_installed" },
+        now,
+    )
+    .await
+}
+
+/// Whether the Discord recorder is switched on (ADR-165). Off by default.
+pub async fn recorder_enabled(exec: impl SqliteExecutor<'_>) -> Result<bool, sqlx::Error> {
+    Ok(get_state(exec, DISCORD_RECORDER).await? == "installed")
+}
+
+pub async fn set_recorder(conn: &mut SqliteConnection, enabled: bool, now: i64) -> Result<(), sqlx::Error> {
+    set_state(
+        conn,
+        DISCORD_RECORDER,
         if enabled { "installed" } else { "not_installed" },
         now,
     )

@@ -108,6 +108,7 @@ pub async fn serve(config: Config, lock: &Acquired) -> Result<Served, CommandErr
     warn_if_unlocked(lock, &config);
     // A cloud key file left half written by a crash holds a key: it goes before anything is served.
     crate::chat::cloud::remove_stale_partial(&config.data_dir);
+    crate::recorder::token::remove_stale_partial(&config.data_dir);
     // Made by the server's user before any command could make it as another.
     if let Err(err) = command_lock::create(&config.data_dir) {
         tracing::warn!(error = %err, "could not create the lock commands hold while they use the database");
@@ -169,6 +170,8 @@ pub async fn serve(config: Config, lock: &Acquired) -> Result<Served, CommandErr
     }
     let updates = state.updates.clone();
     let chat = state.chat.clone();
+    let recorder = state.recorder.clone();
+    recorder.begin(&state);
     spawn_housekeeping(state);
     // The address actually bound: with port 0 the system picks the port.
     let addr = listener.local_addr().unwrap_or(bind_addr);
@@ -214,8 +217,15 @@ pub async fn serve(config: Config, lock: &Acquired) -> Result<Served, CommandErr
 
     shutdown.cancel();
     // Turns whose client left are not held back by the drain: they store their partial answer
-    // before the database closes.
-    chat.finish_turns(TURN_DRAIN_TIMEOUT).await;
+    // before the database closes. The recorder's bot has been signing out since the stop was asked
+    // for: a recording that runs is written out, to go on with after a restart.
+    let (_, recorder_done) = tokio::join!(
+        chat.finish_turns(TURN_DRAIN_TIMEOUT),
+        tokio::time::timeout(RECORDER_TIMEOUT, recorder.finish()),
+    );
+    if recorder_done.is_err() {
+        tracing::warn!("the Discord recorder was still signing out at shutdown");
+    }
     if let Some(prepared) = updates.take_prepared() {
         if result.is_ok() && matches!(cause.await, Ok(true)) {
             return Ok(match update::apply::finish(prepared, &db, &stop_asked).await {
@@ -355,6 +365,9 @@ pub const DRAIN_TIMEOUT: Duration = Duration::from_secs(10);
 
 /// How long a shutdown waits for chat turns to store their interrupted answers.
 const TURN_DRAIN_TIMEOUT: Duration = Duration::from_secs(5);
+
+/// How long a shutdown waits for the Discord recorder's bot to sign out, after the drain.
+const RECORDER_TIMEOUT: Duration = Duration::from_secs(5);
 
 /// How long closing the database waits for connections still in use after the drain.
 const DB_CLOSE_TIMEOUT: Duration = Duration::from_secs(5);

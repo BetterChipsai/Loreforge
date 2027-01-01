@@ -1785,6 +1785,419 @@
         ]
       }
     },
+    "/api/v1/admin/modules/discord-recorder": {
+      "get": {
+        "tags": [
+          "recorder"
+        ],
+        "summary": "The Discord recorder's set-up and what its bot is doing (DM only).",
+        "operationId": "getRecorderModule",
+        "parameters": [
+          {
+            "name": "X-View-As",
+            "in": "header",
+            "description": "DMs only: the id of an active player to view the wiki as. Requests become read-only, except for the DM's own assistant chat (conversations, messages, stop and delete).",
+            "required": false,
+            "schema": {
+              "type": "string",
+              "format": "uuid"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "description": "The recorder.",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/RecorderModuleView"
+                }
+              }
+            }
+          },
+          "400": {
+            "description": "`X-View-As` was sent by someone who isn't a DM, or doesn't name an active player.",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorEnvelope"
+                }
+              }
+            }
+          },
+          "401": {
+            "description": "Not signed in.",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorEnvelope"
+                }
+              }
+            }
+          },
+          "403": {
+            "description": "Only DMs set up the recorder.",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorEnvelope"
+                }
+              }
+            }
+          }
+        },
+        "security": [
+          {
+            "session": []
+          }
+        ]
+      },
+      "put": {
+        "tags": [
+          "recorder"
+        ],
+        "summary": "Saves the bot's token, and switches the recorder on or off (DM only). A new token is checked\nwith Discord before it is saved, and switches the recorder on unless `enabled` is `false`. It is\nnever returned. Switching off, or another token, ends a recording that runs and keeps it.",
+        "operationId": "setRecorderModule",
+        "parameters": [
+          {
+            "name": "X-View-As",
+            "in": "header",
+            "description": "DMs only: the id of an active player to view the wiki as. Requests become read-only, except for the DM's own assistant chat (conversations, messages, stop and delete).",
+            "required": false,
+            "schema": {
+              "type": "string",
+              "format": "uuid"
+            }
+          }
+        ],
+        "requestBody": {
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/SetRecorderRequest"
+              }
+            }
+          },
+          "required": true
+        },
+        "responses": {
+          "200": {
+            "description": "The recorder as it is now.",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/RecorderModuleView"
+                }
+              }
+            }
+          },
+          "400": {
+            "description": "The request body is not valid JSON. Also: `X-View-As` was sent by someone who isn't a DM, or doesn't name an active player.",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorEnvelope"
+                }
+              }
+            }
+          },
+          "401": {
+            "description": "Not signed in.",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorEnvelope"
+                }
+              }
+            }
+          },
+          "403": {
+            "description": "Only DMs set up the recorder. Also: The request did not come from this site (its Origin doesn't match PUBLIC_URL), or a DM viewing as a player tried to change something (view-as is read-only).",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorEnvelope"
+                }
+              }
+            }
+          },
+          "409": {
+            "description": "Switching on needs a token (`recorder_token_missing`).",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorEnvelope"
+                }
+              }
+            }
+          },
+          "413": {
+            "description": "The request body is too large.",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorEnvelope"
+                }
+              }
+            }
+          },
+          "415": {
+            "description": "The request body is not JSON.",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorEnvelope"
+                }
+              }
+            }
+          },
+          "422": {
+            "description": "That isn't a bot's token (`recorder_token_invalid`), Discord doesn't accept it (`recorder_token_refused`), or it would travel over plain http (`recorder_insecure_transport`).",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorEnvelope"
+                }
+              }
+            }
+          },
+          "502": {
+            "description": "Discord can't be reached, so the token can't be checked (`recorder_discord_unreachable`).",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorEnvelope"
+                }
+              }
+            }
+          }
+        },
+        "security": [
+          {
+            "session": []
+          }
+        ]
+      }
+    },
+    "/api/v1/admin/modules/discord-recorder/invitation": {
+      "post": {
+        "tags": [
+          "recorder"
+        ],
+        "summary": "Lets the bot be added to servers for the next hour (DM only). Added at any other time, it leaves\nagain at once, so nobody else can use the bot with its invitation.",
+        "operationId": "inviteRecorder",
+        "parameters": [
+          {
+            "name": "X-View-As",
+            "in": "header",
+            "description": "DMs only: the id of an active player to view the wiki as. Requests become read-only, except for the DM's own assistant chat (conversations, messages, stop and delete).",
+            "required": false,
+            "schema": {
+              "type": "string",
+              "format": "uuid"
+            }
+          }
+        ],
+        "responses": {
+          "204": {
+            "description": "The bot stays where it is added within the hour."
+          },
+          "400": {
+            "description": "`X-View-As` was sent by someone who isn't a DM, or doesn't name an active player.",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorEnvelope"
+                }
+              }
+            }
+          },
+          "401": {
+            "description": "Not signed in.",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorEnvelope"
+                }
+              }
+            }
+          },
+          "403": {
+            "description": "Only DMs set up the recorder. Also: The request did not come from this site (its Origin doesn't match PUBLIC_URL), or a DM viewing as a player tried to change something (view-as is read-only).",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorEnvelope"
+                }
+              }
+            }
+          },
+          "409": {
+            "description": "The recorder is switched off (`recorder_off`).",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorEnvelope"
+                }
+              }
+            }
+          }
+        },
+        "security": [
+          {
+            "session": []
+          }
+        ]
+      }
+    },
+    "/api/v1/admin/modules/discord-recorder/servers/{server}": {
+      "delete": {
+        "tags": [
+          "recorder"
+        ],
+        "summary": "Takes the bot off a server (DM only).",
+        "operationId": "leaveRecorderServer",
+        "parameters": [
+          {
+            "name": "server",
+            "in": "path",
+            "description": "The server's id on Discord.",
+            "required": true,
+            "schema": {
+              "type": "string"
+            }
+          },
+          {
+            "name": "X-View-As",
+            "in": "header",
+            "description": "DMs only: the id of an active player to view the wiki as. Requests become read-only, except for the DM's own assistant chat (conversations, messages, stop and delete).",
+            "required": false,
+            "schema": {
+              "type": "string",
+              "format": "uuid"
+            }
+          }
+        ],
+        "responses": {
+          "204": {
+            "description": "The bot leaves."
+          },
+          "400": {
+            "description": "`X-View-As` was sent by someone who isn't a DM, or doesn't name an active player.",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorEnvelope"
+                }
+              }
+            }
+          },
+          "401": {
+            "description": "Not signed in.",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorEnvelope"
+                }
+              }
+            }
+          },
+          "403": {
+            "description": "Only DMs set up the recorder. Also: The request did not come from this site (its Origin doesn't match PUBLIC_URL), or a DM viewing as a player tried to change something (view-as is read-only).",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorEnvelope"
+                }
+              }
+            }
+          },
+          "404": {
+            "description": "The bot isn't there.",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorEnvelope"
+                }
+              }
+            }
+          }
+        },
+        "security": [
+          {
+            "session": []
+          }
+        ]
+      }
+    },
+    "/api/v1/admin/modules/discord-recorder/token": {
+      "delete": {
+        "tags": [
+          "recorder"
+        ],
+        "summary": "Removes the bot's token and switches the recorder off (DM only). A recording that runs is ended\nand kept. The bot stays a member of its servers until somebody removes it there.",
+        "operationId": "deleteRecorderToken",
+        "parameters": [
+          {
+            "name": "X-View-As",
+            "in": "header",
+            "description": "DMs only: the id of an active player to view the wiki as. Requests become read-only, except for the DM's own assistant chat (conversations, messages, stop and delete).",
+            "required": false,
+            "schema": {
+              "type": "string",
+              "format": "uuid"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "description": "The recorder as it is now.",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/RecorderModuleView"
+                }
+              }
+            }
+          },
+          "400": {
+            "description": "`X-View-As` was sent by someone who isn't a DM, or doesn't name an active player.",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorEnvelope"
+                }
+              }
+            }
+          },
+          "401": {
+            "description": "Not signed in.",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorEnvelope"
+                }
+              }
+            }
+          },
+          "403": {
+            "description": "Only DMs set up the recorder. Also: The request did not come from this site (its Origin doesn't match PUBLIC_URL), or a DM viewing as a player tried to change something (view-as is read-only).",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorEnvelope"
+                }
+              }
+            }
+          }
+        },
+        "security": [
+          {
+            "session": []
+          }
+        ]
+      }
+    },
     "/api/v1/admin/modules/dm-suggestions": {
       "get": {
         "tags": [
@@ -2781,7 +3194,7 @@
             }
           },
           "409": {
-            "description": "Update checks are off (`update_checks_off`), this server can't install updates in the app (`update_not_supported`), an install, backup or export runs (`update_in_progress`, `download_in_progress`), the server isn't running the update it installed last and needs a restart first (`update_restart_needed`), the version is no longer the latest release (`update_stale`), or the release needs a new image (`update_needs_image`).",
+            "description": "Update checks are off (`update_checks_off`), this server can't install updates in the app (`update_not_supported`), an install, backup or export runs (`update_in_progress`, `download_in_progress`), the Discord recorder is recording (`recording_in_progress`), the server isn't running the update it installed last and needs a restart first (`update_restart_needed`), the version is no longer the latest release (`update_stale`), or the release needs a new image (`update_needs_image`).",
             "content": {
               "application/json": {
                 "schema": {
@@ -9718,6 +10131,439 @@
         ]
       }
     },
+    "/api/v1/recordings": {
+      "get": {
+        "tags": [
+          "recorder"
+        ],
+        "summary": "The recordings, the newest first, and the one that runs (DM only). They are also there while the\nrecorder is switched off.",
+        "operationId": "listRecordings",
+        "parameters": [
+          {
+            "name": "X-View-As",
+            "in": "header",
+            "description": "DMs only: the id of an active player to view the wiki as. Requests become read-only, except for the DM's own assistant chat (conversations, messages, stop and delete).",
+            "required": false,
+            "schema": {
+              "type": "string",
+              "format": "uuid"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "description": "The recordings.",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/RecordingsView"
+                }
+              }
+            }
+          },
+          "400": {
+            "description": "`X-View-As` was sent by someone who isn't a DM, or doesn't name an active player.",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorEnvelope"
+                }
+              }
+            }
+          },
+          "401": {
+            "description": "Not signed in.",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorEnvelope"
+                }
+              }
+            }
+          },
+          "403": {
+            "description": "Only DMs hear recordings.",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorEnvelope"
+                }
+              }
+            }
+          }
+        },
+        "security": [
+          {
+            "session": []
+          }
+        ]
+      }
+    },
+    "/api/v1/recordings/stop": {
+      "post": {
+        "tags": [
+          "recorder"
+        ],
+        "summary": "Ends the recording that runs, like `/stop` on Discord, and answers when its files are finished\nor after a few seconds (DM only). Without one, nothing happens.",
+        "operationId": "stopRecording",
+        "parameters": [
+          {
+            "name": "X-View-As",
+            "in": "header",
+            "description": "DMs only: the id of an active player to view the wiki as. Requests become read-only, except for the DM's own assistant chat (conversations, messages, stop and delete).",
+            "required": false,
+            "schema": {
+              "type": "string",
+              "format": "uuid"
+            }
+          }
+        ],
+        "responses": {
+          "204": {
+            "description": "No recording runs any more, or it is being finished."
+          },
+          "400": {
+            "description": "`X-View-As` was sent by someone who isn't a DM, or doesn't name an active player.",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorEnvelope"
+                }
+              }
+            }
+          },
+          "401": {
+            "description": "Not signed in.",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorEnvelope"
+                }
+              }
+            }
+          },
+          "403": {
+            "description": "Only DMs stop recordings here. Also: The request did not come from this site (its Origin doesn't match PUBLIC_URL), or a DM viewing as a player tried to change something (view-as is read-only).",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorEnvelope"
+                }
+              }
+            }
+          }
+        },
+        "security": [
+          {
+            "session": []
+          }
+        ]
+      }
+    },
+    "/api/v1/recordings/{id}": {
+      "delete": {
+        "tags": [
+          "recorder"
+        ],
+        "summary": "Deletes a recording and its files for good (DM only).",
+        "operationId": "deleteRecording",
+        "parameters": [
+          {
+            "name": "id",
+            "in": "path",
+            "description": "The recording.",
+            "required": true,
+            "schema": {
+              "type": "string",
+              "format": "uuid"
+            }
+          },
+          {
+            "name": "X-View-As",
+            "in": "header",
+            "description": "DMs only: the id of an active player to view the wiki as. Requests become read-only, except for the DM's own assistant chat (conversations, messages, stop and delete).",
+            "required": false,
+            "schema": {
+              "type": "string",
+              "format": "uuid"
+            }
+          }
+        ],
+        "responses": {
+          "204": {
+            "description": "It is gone."
+          },
+          "400": {
+            "description": "`X-View-As` was sent by someone who isn't a DM, or doesn't name an active player.",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorEnvelope"
+                }
+              }
+            }
+          },
+          "401": {
+            "description": "Not signed in.",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorEnvelope"
+                }
+              }
+            }
+          },
+          "403": {
+            "description": "Only DMs delete recordings. Also: The request did not come from this site (its Origin doesn't match PUBLIC_URL), or a DM viewing as a player tried to change something (view-as is read-only).",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorEnvelope"
+                }
+              }
+            }
+          },
+          "404": {
+            "description": "No such recording.",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorEnvelope"
+                }
+              }
+            }
+          },
+          "409": {
+            "description": "It is still running (`recording_in_progress`).",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorEnvelope"
+                }
+              }
+            }
+          }
+        },
+        "security": [
+          {
+            "session": []
+          }
+        ]
+      }
+    },
+    "/api/v1/recordings/{id}/archive": {
+      "get": {
+        "tags": [
+          "recorder"
+        ],
+        "summary": "A recording as a ZIP file with one Ogg Opus file per person, all of the same length (DM only).",
+        "operationId": "downloadRecording",
+        "parameters": [
+          {
+            "name": "id",
+            "in": "path",
+            "description": "The recording.",
+            "required": true,
+            "schema": {
+              "type": "string",
+              "format": "uuid"
+            }
+          },
+          {
+            "name": "X-View-As",
+            "in": "header",
+            "description": "DMs only: the id of an active player to view the wiki as. Requests become read-only, except for the DM's own assistant chat (conversations, messages, stop and delete).",
+            "required": false,
+            "schema": {
+              "type": "string",
+              "format": "uuid"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "description": "The archive.",
+            "content": {
+              "application/zip": {
+                "schema": {
+                  "type": "array",
+                  "items": {
+                    "type": "integer",
+                    "format": "int32",
+                    "minimum": 0
+                  }
+                }
+              }
+            }
+          },
+          "400": {
+            "description": "`X-View-As` was sent by someone who isn't a DM, or doesn't name an active player.",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorEnvelope"
+                }
+              }
+            }
+          },
+          "401": {
+            "description": "Not signed in.",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorEnvelope"
+                }
+              }
+            }
+          },
+          "403": {
+            "description": "Only DMs download recordings.",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorEnvelope"
+                }
+              }
+            }
+          },
+          "404": {
+            "description": "No such recording.",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorEnvelope"
+                }
+              }
+            }
+          }
+        },
+        "security": [
+          {
+            "session": []
+          }
+        ]
+      }
+    },
+    "/api/v1/recordings/{id}/tracks/{track}": {
+      "get": {
+        "tags": [
+          "recorder"
+        ],
+        "summary": "What one person said in a recording, as an Ogg Opus file to play or save (DM only). `Range`\nrequests are answered, so a player can jump.",
+        "operationId": "playRecordingTrack",
+        "parameters": [
+          {
+            "name": "id",
+            "in": "path",
+            "description": "The recording.",
+            "required": true,
+            "schema": {
+              "type": "string",
+              "format": "uuid"
+            }
+          },
+          {
+            "name": "track",
+            "in": "path",
+            "description": "The person's id on Discord.",
+            "required": true,
+            "schema": {
+              "type": "string"
+            }
+          },
+          {
+            "name": "X-View-As",
+            "in": "header",
+            "description": "DMs only: the id of an active player to view the wiki as. Requests become read-only, except for the DM's own assistant chat (conversations, messages, stop and delete).",
+            "required": false,
+            "schema": {
+              "type": "string",
+              "format": "uuid"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "description": "The whole file.",
+            "content": {
+              "audio/ogg": {
+                "schema": {
+                  "type": "array",
+                  "items": {
+                    "type": "integer",
+                    "format": "int32",
+                    "minimum": 0
+                  }
+                }
+              }
+            }
+          },
+          "206": {
+            "description": "The part that was asked for.",
+            "content": {
+              "audio/ogg": {
+                "schema": {
+                  "type": "array",
+                  "items": {
+                    "type": "integer",
+                    "format": "int32",
+                    "minimum": 0
+                  }
+                }
+              }
+            }
+          },
+          "400": {
+            "description": "`X-View-As` was sent by someone who isn't a DM, or doesn't name an active player.",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorEnvelope"
+                }
+              }
+            }
+          },
+          "401": {
+            "description": "Not signed in.",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorEnvelope"
+                }
+              }
+            }
+          },
+          "403": {
+            "description": "Only DMs hear recordings.",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorEnvelope"
+                }
+              }
+            }
+          },
+          "404": {
+            "description": "No such recording or person in it.",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorEnvelope"
+                }
+              }
+            }
+          },
+          "416": {
+            "description": "The part that was asked for is beyond the end."
+          }
+        },
+        "security": [
+          {
+            "session": []
+          }
+        ]
+      }
+    },
     "/api/v1/relations": {
       "post": {
         "tags": [
@@ -15142,7 +15988,14 @@
               "invalid_knowledge",
               "plot_holes_unavailable",
               "plot_holes_running",
-              "plot_holes_nothing_to_check"
+              "plot_holes_nothing_to_check",
+              "recorder_off",
+              "recorder_token_missing",
+              "recorder_token_invalid",
+              "recorder_token_refused",
+              "recorder_insecure_transport",
+              "recorder_discord_unreachable",
+              "recording_in_progress"
             ]
           },
           "message": {
@@ -15973,6 +16826,84 @@
               "type": "string"
             },
             "description": "Their keys, such as `sourcebooks`."
+          }
+        }
+      },
+      "LiveRecordingState": {
+        "type": "string",
+        "enum": [
+          "joining",
+          "recording",
+          "ending"
+        ]
+      },
+      "LiveRecordingView": {
+        "type": "object",
+        "description": "The recording that runs.",
+        "required": [
+          "id",
+          "state",
+          "server",
+          "channel",
+          "startedAt",
+          "people",
+          "speakers"
+        ],
+        "properties": {
+          "id": {
+            "type": "string",
+            "format": "uuid"
+          },
+          "state": {
+            "$ref": "#/components/schemas/LiveRecordingState"
+          },
+          "server": {
+            "type": "string",
+            "description": "The server's name on Discord."
+          },
+          "channel": {
+            "type": "string",
+            "description": "The voice channel's name."
+          },
+          "startedAt": {
+            "type": "integer",
+            "format": "int64",
+            "description": "Unix milliseconds."
+          },
+          "people": {
+            "type": "integer",
+            "format": "int32",
+            "description": "How many people are in the channel.",
+            "minimum": 0
+          },
+          "speakers": {
+            "type": "array",
+            "items": {
+              "$ref": "#/components/schemas/LiveSpeakerView"
+            },
+            "description": "Who has spoken so far."
+          }
+        }
+      },
+      "LiveSpeakerView": {
+        "type": "object",
+        "required": [
+          "id",
+          "name",
+          "spokenMs"
+        ],
+        "properties": {
+          "id": {
+            "type": "string",
+            "description": "Their id on Discord."
+          },
+          "name": {
+            "type": "string"
+          },
+          "spokenMs": {
+            "type": "integer",
+            "format": "int64",
+            "minimum": 0
           }
         }
       },
@@ -18302,6 +19233,315 @@
           }
         }
       },
+      "RecorderBotView": {
+        "type": "object",
+        "description": "The bot on Discord.",
+        "required": [
+          "id",
+          "name",
+          "inviteUrl",
+          "needsCodeGrant"
+        ],
+        "properties": {
+          "id": {
+            "type": "string"
+          },
+          "name": {
+            "type": "string"
+          },
+          "inviteUrl": {
+            "type": "string",
+            "description": "Where somebody adds the bot to their server on Discord."
+          },
+          "needsCodeGrant": {
+            "type": "boolean",
+            "description": "\"Requires OAuth2 Code Grant\" is on in the bot's settings, with which Discord refuses every\ninvitation."
+          }
+        }
+      },
+      "RecorderFailure": {
+        "type": "string",
+        "enum": [
+          "no_answer",
+          "no_udp",
+          "disk",
+          "other"
+        ]
+      },
+      "RecorderModuleView": {
+        "type": "object",
+        "description": "The recorder's set-up, for its card on the modules page.",
+        "required": [
+          "enabled",
+          "state",
+          "servers",
+          "recording",
+          "hasRecordings"
+        ],
+        "properties": {
+          "enabled": {
+            "type": "boolean",
+            "description": "The switch."
+          },
+          "state": {
+            "$ref": "#/components/schemas/RecorderState"
+          },
+          "tokenHint": {
+            "type": [
+              "string",
+              "null"
+            ],
+            "description": "The last four characters of the saved token. Absent when none is saved."
+          },
+          "bot": {
+            "oneOf": [
+              {
+                "type": "null"
+              },
+              {
+                "$ref": "#/components/schemas/RecorderBotView",
+                "description": "The bot, once Discord said who it is."
+              }
+            ]
+          },
+          "servers": {
+            "type": "array",
+            "items": {
+              "$ref": "#/components/schemas/RecorderServerView"
+            },
+            "description": "The servers it is a member of, by name."
+          },
+          "invitingUntil": {
+            "type": [
+              "integer",
+              "null"
+            ],
+            "format": "int64",
+            "description": "Until when the bot stays on a server it is added to, in Unix milliseconds."
+          },
+          "turnedAway": {
+            "oneOf": [
+              {
+                "type": "null"
+              },
+              {
+                "$ref": "#/components/schemas/RecorderTurnedAwayView",
+                "description": "The last server it was added to without an invitation from here, and left again."
+              }
+            ]
+          },
+          "lastFailure": {
+            "oneOf": [
+              {
+                "type": "null"
+              },
+              {
+                "$ref": "#/components/schemas/RecorderFailure",
+                "description": "Why the last recording didn't start, when that is something to look into."
+              }
+            ]
+          },
+          "recording": {
+            "type": "boolean",
+            "description": "Whether a recording is running."
+          },
+          "hasRecordings": {
+            "type": "boolean",
+            "description": "Whether there are recordings, which stay when the recorder is switched off."
+          }
+        }
+      },
+      "RecorderServerView": {
+        "type": "object",
+        "description": "A server on Discord.",
+        "required": [
+          "id",
+          "name"
+        ],
+        "properties": {
+          "id": {
+            "type": "string"
+          },
+          "name": {
+            "type": "string"
+          },
+          "commands": {
+            "type": [
+              "boolean",
+              "null"
+            ],
+            "description": "Whether `/record` and `/stop` work there. Absent while that isn't known."
+          }
+        }
+      },
+      "RecorderState": {
+        "type": "string",
+        "enum": [
+          "off",
+          "token_unreadable",
+          "connecting",
+          "unreachable",
+          "online",
+          "token_refused",
+          "refused"
+        ]
+      },
+      "RecorderTurnedAwayView": {
+        "type": "object",
+        "required": [
+          "name",
+          "at"
+        ],
+        "properties": {
+          "name": {
+            "type": "string"
+          },
+          "at": {
+            "type": "integer",
+            "format": "int64",
+            "description": "Unix milliseconds."
+          }
+        }
+      },
+      "RecordingEnd": {
+        "type": "string",
+        "enum": [
+          "stopped",
+          "empty",
+          "too_long",
+          "disk",
+          "removed",
+          "lost",
+          "interrupted"
+        ]
+      },
+      "RecordingTrackView": {
+        "type": "object",
+        "description": "What one person said.",
+        "required": [
+          "id",
+          "name",
+          "sizeBytes",
+          "spokenMs"
+        ],
+        "properties": {
+          "id": {
+            "type": "string",
+            "description": "Their id on Discord."
+          },
+          "name": {
+            "type": "string",
+            "description": "The name they had on the server."
+          },
+          "sizeBytes": {
+            "type": "integer",
+            "format": "int64",
+            "minimum": 0
+          },
+          "spokenMs": {
+            "type": "integer",
+            "format": "int64",
+            "minimum": 0
+          }
+        }
+      },
+      "RecordingView": {
+        "type": "object",
+        "description": "A finished recording: one file per person, all of the same length.",
+        "required": [
+          "id",
+          "server",
+          "channel",
+          "startedAt",
+          "startedBy",
+          "durationMs",
+          "ended",
+          "sizeBytes",
+          "tracks"
+        ],
+        "properties": {
+          "id": {
+            "type": "string",
+            "format": "uuid"
+          },
+          "server": {
+            "type": "string",
+            "description": "The server's name on Discord."
+          },
+          "channel": {
+            "type": "string",
+            "description": "The voice channel's name."
+          },
+          "startedAt": {
+            "type": "integer",
+            "format": "int64",
+            "description": "Unix milliseconds."
+          },
+          "startedBy": {
+            "type": "string",
+            "description": "Who started it."
+          },
+          "durationMs": {
+            "type": "integer",
+            "format": "int64",
+            "minimum": 0
+          },
+          "ended": {
+            "$ref": "#/components/schemas/RecordingEnd",
+            "description": "Why it ended."
+          },
+          "sizeBytes": {
+            "type": "integer",
+            "format": "int64",
+            "minimum": 0
+          },
+          "tracks": {
+            "type": "array",
+            "items": {
+              "$ref": "#/components/schemas/RecordingTrackView"
+            }
+          }
+        }
+      },
+      "RecordingsView": {
+        "type": "object",
+        "description": "The recordings, the newest first, and the one that runs.",
+        "required": [
+          "enabled",
+          "recordings"
+        ],
+        "properties": {
+          "enabled": {
+            "type": "boolean",
+            "description": "Whether the recorder is on, so that new ones can be made."
+          },
+          "live": {
+            "oneOf": [
+              {
+                "type": "null"
+              },
+              {
+                "$ref": "#/components/schemas/LiveRecordingView"
+              }
+            ]
+          },
+          "recordings": {
+            "type": "array",
+            "items": {
+              "$ref": "#/components/schemas/RecordingView"
+            }
+          },
+          "freeBytes": {
+            "type": [
+              "integer",
+              "null"
+            ],
+            "format": "int64",
+            "description": "Free bytes on the disk they are on, if that is known.",
+            "minimum": 0
+          }
+        }
+      },
       "RecoverRequest": {
         "type": "object",
         "required": [
@@ -19336,6 +20576,27 @@
         "properties": {
           "enabled": {
             "type": "boolean"
+          }
+        },
+        "additionalProperties": false
+      },
+      "SetRecorderRequest": {
+        "type": "object",
+        "description": "Changes to the recorder. What is left out stays as it is.",
+        "properties": {
+          "enabled": {
+            "type": [
+              "boolean",
+              "null"
+            ],
+            "description": "Switches the bot on or off. Needs a token to switch on."
+          },
+          "token": {
+            "type": [
+              "string",
+              "null"
+            ],
+            "description": "The bot's token from Discord's developer page. Saving one also switches the bot on, unless\n`enabled` is `false`. Write only: no response carries it."
           }
         },
         "additionalProperties": false
@@ -21467,6 +22728,10 @@
     {
       "name": "plotHoles",
       "description": "The Plothole finder: checks of a universe's pages for plot holes, run in the background, and what they found (ADR-162)."
+    },
+    {
+      "name": "recorder",
+      "description": "The Discord recorder: its bot, and the recordings it made, one file per person (ADR-165)."
     },
     {
       "name": "oauth",
