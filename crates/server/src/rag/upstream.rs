@@ -249,6 +249,7 @@ impl Status {
             configured: true,
             reachable: true,
             ready: self.ready,
+            outdated: false,
             version: capped_opt(self.version),
             llm: match capped_opt(self.llm.model) {
                 // Its own model: it can't say whether the named one is there, nor use it.
@@ -287,11 +288,21 @@ pub fn unreachable_status(max_upload_mb: u64) -> RagStatusView {
         configured: true,
         reachable: false,
         ready: false,
+        outdated: false,
         version: None,
         llm: RagLlmView::default(),
         stats: None,
         ingest: RagIngestView::default(),
         max_upload_mb,
+    }
+}
+
+/// The status view while the service speaks another version of the contract.
+pub fn outdated_status(max_upload_mb: u64) -> RagStatusView {
+    RagStatusView {
+        reachable: true,
+        outdated: true,
+        ..unreachable_status(max_upload_mb)
     }
 }
 
@@ -301,6 +312,7 @@ pub fn unconfigured_status() -> RagStatusView {
         configured: false,
         reachable: false,
         ready: false,
+        outdated: false,
         version: None,
         llm: RagLlmView::default(),
         stats: None,

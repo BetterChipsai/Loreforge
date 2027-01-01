@@ -67,6 +67,11 @@ describe('the status card', () => {
     expect(screen.getByRole('status')).toHaveTextContent('The library is still loading.')
   })
 
+  it('says that it waits for its update when it doesn’t fit this Loreforge', () => {
+    card({ data: { ...status, ready: false, outdated: true, stats: null } })
+    expect(screen.getByRole('status')).toHaveTextContent('Sourcebooks is waiting for its own update.')
+  })
+
   it('shows what a ready library holds', () => {
     card({ data: status })
     const ready = screen.getByRole('region', { name: 'Library status' })
@@ -135,6 +140,17 @@ describe('the Sourcebooks page', () => {
     expect(GET).toHaveBeenCalledTimes(1)
     expect(GET).toHaveBeenCalledWith(MODULE)
     expect(chatStatus).not.toHaveBeenCalled()
+  })
+
+  it('has no tabs while the service waits for its update', async () => {
+    GET.mockImplementation((path: string) =>
+      Promise.resolve(
+        path === MODULE ? ok(on) : ok({ ...status, ready: false, outdated: true, stats: null }),
+      ),
+    )
+    renderWithClient(<RagPage />)
+    expect(await screen.findByText(/waiting for its own update/)).toBeInTheDocument()
+    expect(screen.queryByRole('tablist')).not.toBeInTheDocument()
   })
 
   it('shows the tabs only when the service can be used', async () => {

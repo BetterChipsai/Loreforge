@@ -17,7 +17,9 @@ use loreforge_release::keys::TrustRoots;
 use loreforge_release::manifest::{
     MAX_MANIFEST_BYTES, MAX_SIGNATURE_BYTES, ManifestError, parse_release_version, verify,
 };
-use loreforge_release::modules::{InvalidModules, Key, Module, ModuleList, UnpublishedProblem, unpublished};
+use loreforge_release::modules::{
+    InvalidModules, Key, Kind, Module, ModuleList, UnpublishedProblem, unpublished,
+};
 use semver::Version;
 use serde::{Deserialize, Serialize};
 use serde_json::Value;
@@ -58,11 +60,13 @@ pub enum Refused {
     Storage(io::Error),
 }
 
-/// A module that isn't published, and the image on this server it runs.
+/// A module that isn't published, or the model server modules share.
 #[derive(Debug, Clone, PartialEq, Eq)]
 pub struct Trial {
     pub module: Module,
-    pub image: String,
+    /// The image on this server it runs. A module's service always has one. The model server may
+    /// run the published image its entry names instead, and a part of Loreforge itself has none.
+    pub image: Option<String>,
 }
 
 #[derive(Serialize, Deserialize)]
@@ -70,7 +74,8 @@ pub struct Trial {
 struct TrialFile {
     /// The entry as `modules/release.json` writes it.
     entry: Value,
-    image: String,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    image: Option<String>,
 }
 
 #[derive(Debug, thiserror::Error)]
@@ -79,6 +84,10 @@ pub enum TrialError {
     Entry(#[from] UnpublishedProblem),
     #[error("{0:?} isn't the name of an image on this server, such as speech-to-text:try1")]
     Image(String),
+    #[error("name the image on this server it runs")]
+    NoImage,
+    #[error("it is a part of Loreforge itself and runs no image")]
+    NeedsNoImage,
     #[error("could not keep the module: {0}")]
     Storage(#[from] io::Error),
 }
@@ -173,20 +182,14 @@ impl Store {
     /// Keeps `entry` (as `modules/release.json` writes one) as the definition of its module, which
     /// runs `image`, an image on this server. It wins over a listed module with the same key. For
     /// the command line only.
-    pub fn try_module(&self, entry: &str, image: &str) -> Result<Trial, TrialError> {
-        let module = unpublished(entry)?;
-        if !is_local_image(image) {
-            return Err(TrialError::Image(image.to_owned()));
-        }
+    pub fn try_module(&self, entry: &str, image: Option<&str>) -> Result<Trial, TrialError> {
+        let trial = trial(entry, image.map(str::to_owned))?;
         let file = TrialFile {
             entry: serde_json::from_str(entry).map_err(|_| UnpublishedProblem::Json)?,
-            image: image.to_owned(),
+            image: trial.image.clone(),
         };
-        write_json(&self.trial_file(&module.key), &file)?;
-        Ok(Trial {
-            module,
-            image: image.to_owned(),
-        })
+        write_json(&self.trial_file(&trial.module.key), &file)?;
+        Ok(trial)
     }
 
     /// Ends a trial. What it installed stays until it is uninstalled. Returns whether there was one.
@@ -207,15 +210,20 @@ impl Store {
 
 fn read_trial(path: &Path) -> Option<Trial> {
     let file: TrialFile = read_json(path)?;
-    match unpublished(&file.entry.to_string()) {
-        Ok(module) if is_local_image(&file.image) => Some(Trial {
-            module,
-            image: file.image,
-        }),
-        _ => {
-            tracing::warn!(path = %path.display(), "a module being tried can't be read any more");
-            None
-        }
+    trial(&file.entry.to_string(), file.image)
+        .inspect_err(
+            |err| tracing::warn!(path = %path.display(), error = %err, "a module being tried can't be read any more"),
+        )
+        .ok()
+}
+
+fn trial(entry: &str, image: Option<String>) -> Result<Trial, TrialError> {
+    let module = unpublished(entry)?;
+    match (module.kind, &image) {
+        (_, Some(image)) if !is_local_image(image) => Err(TrialError::Image(image.clone())),
+        (Kind::Feature, Some(_)) => Err(TrialError::NeedsNoImage),
+        (Kind::Service, None) => Err(TrialError::NoImage),
+        _ => Ok(Trial { module, image }),
     }
 }
 
@@ -418,13 +426,15 @@ mod tests {
             "format": 1, "key": "speech", "kind": "service", "version": "0.1.0",
             "targets": ["x86_64-linux-gnu"],
         });
-        let trial = store.try_module(&entry.to_string(), "speech:try1").expect("kept");
-        assert_eq!(trial.image, "speech:try1");
+        let trial = store
+            .try_module(&entry.to_string(), Some("speech:try1"))
+            .expect("kept");
+        assert_eq!(trial.image.as_deref(), Some("speech:try1"));
         assert_eq!(store.trials().as_slice(), std::slice::from_ref(&trial));
         store
-            .try_module(&entry.to_string(), "speech:try2")
+            .try_module(&entry.to_string(), Some("speech:try2"))
             .expect("replaced");
-        assert_eq!(store.trials()[0].image, "speech:try2");
+        assert_eq!(store.trials()[0].image.as_deref(), Some("speech:try2"));
         assert!(store.end_trial(&trial.module.key).expect("removed"));
         assert!(!store.end_trial(&trial.module.key).expect("nothing left"));
         assert!(store.trials().is_empty());
@@ -442,7 +452,7 @@ mod tests {
         ] {
             assert!(
                 matches!(
-                    store.try_module(&entry.to_string(), bad),
+                    store.try_module(&entry.to_string(), Some(bad)),
                     Err(TrialError::Image(_))
                 ),
                 "{bad:?}"
@@ -451,9 +461,50 @@ mod tests {
         let mut wrong = entry;
         wrong["ports"] = json!(["80:80"]);
         assert!(matches!(
-            store.try_module(&wrong.to_string(), "speech:try1"),
+            store.try_module(&wrong.to_string(), Some("speech:try1")),
             Err(TrialError::Entry(_))
         ));
         assert!(store.trials().is_empty());
+    }
+
+    #[test]
+    fn a_trial_has_an_image_where_its_kind_runs_one() {
+        let owner = Signer::new();
+        let (_dir, store) = store(&owner);
+        let service = json!({
+            "format": 1, "key": "speech", "kind": "service", "version": "0.1.0",
+            "targets": ["x86_64-linux-gnu"],
+        })
+        .to_string();
+        assert!(matches!(
+            store.try_module(&service, None),
+            Err(TrialError::NoImage)
+        ));
+        let feature = json!({
+            "format": 1, "key": "assistant", "kind": "feature", "version": "1.0.0", "needs": ["ollama"],
+        })
+        .to_string();
+        assert!(matches!(
+            store.try_module(&feature, Some("assistant:try")),
+            Err(TrialError::NeedsNoImage)
+        ));
+        assert_eq!(store.try_module(&feature, None).expect("kept").image, None);
+        // The model server runs the image its entry names, or one built here.
+        let server = json!({
+            "format": 1, "key": "ollama", "kind": "modelServer", "version": "0.40.22",
+            "images": [{
+                "target": "x86_64-linux-gnu",
+                "image": format!("docker.io/ollama/ollama@sha256:{}", "cd".repeat(32)),
+                "downloadSize": 1, "diskSize": 1,
+            }],
+            "volumes": [{ "name": "models", "path": "/root/.ollama", "holds": "models" }],
+        })
+        .to_string();
+        assert_eq!(store.try_module(&server, None).expect("kept").image, None);
+        let own = store
+            .try_module(&server, Some("ollama-fake:try"))
+            .expect("replaced");
+        assert_eq!(own.image.as_deref(), Some("ollama-fake:try"));
+        assert_eq!(store.trials().len(), 2);
     }
 }

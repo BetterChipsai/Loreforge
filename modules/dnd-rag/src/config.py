@@ -15,6 +15,7 @@ Environment overrides (applied by `load_config` after the YAML; see `apply_env`)
 | `RAG_TMP_DIR`       | `paths.tmp_dir` (scratch space for exports; default: system temp) |
 | `OLLAMA_BASE_URL`   | `models.llm.base_url`                                             |
 | `RAG_TOKEN`         | `server.token` (the API's bearer token; never written anywhere)  |
+| `MODULE_TOKEN`      | the same, as Loreforge's module manager sets it; `RAG_TOKEN` wins |
 | `RAG_MAX_UPLOAD_MB` | `server.max_upload_mb` (default 1536)                             |
 
 An empty variable counts as unset.
@@ -211,7 +212,7 @@ class Tables(BaseModel):
 class Server(BaseModel):
     host: str = "0.0.0.0"
     port: int = 8000
-    # The API's bearer token. Only ever set from RAG_TOKEN; excluded from every dump.
+    # The API's bearer token. Only ever set from RAG_TOKEN or MODULE_TOKEN; excluded from every dump.
     token: str | None = Field(default=None, exclude=True, repr=False)
     max_upload_mb: int = 1536         # largest accepted PDF upload (RAG_MAX_UPLOAD_MB)
 
@@ -292,7 +293,7 @@ def apply_env(cfg: Config, environ: Mapping[str, str] | None = None) -> Config:
         cfg.paths.cache_dir = str(Path(cfg.paths.index_dir) / "cache")
     if (url := get("OLLAMA_BASE_URL")) is not None:
         cfg.models.llm.base_url = url
-    if (token := get("RAG_TOKEN")) is not None:
+    if (token := get("RAG_TOKEN") or get("MODULE_TOKEN")) is not None:
         cfg.server.token = token
     if (mb := get("RAG_MAX_UPLOAD_MB")) is not None:
         value = int(mb.strip())

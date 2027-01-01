@@ -6,13 +6,19 @@ import userEvent from '@testing-library/user-event'
 import type { ReactNode } from 'react'
 import { beforeEach, describe, expect, it, vi } from 'vitest'
 
+import type { ModuleCheck, ModuleInstaller } from '@/api/listedModules'
+
 import { RagNavLink } from './index'
-import type { RagInstaller, RagModule } from './api/client'
+import type { RagModule, RagStatus } from './api/client'
 import RagModuleCard from './ModuleCard'
-import { ok, renderWithClient } from './testing'
+import { fail, ok, renderWithClient, status } from './testing'
 
 const { GET, PUT, POST } = vi.hoisted(() => ({ GET: vi.fn(), PUT: vi.fn(), POST: vi.fn() }))
 vi.mock('./api/fetch', () => ({ ragFetch: { GET, PUT, POST, DELETE: vi.fn() } }))
+vi.mock('@/api/client', async (original) => ({
+  ...(await original<typeof import('@/api/client')>()),
+  fetchClient: { GET, PUT, POST, DELETE: vi.fn() },
+}))
 vi.mock('@/api/viewer', () => ({
   useViewerScope: () => ({ key: 'dm', headers: {}, isDm: true, viewingAs: null }),
 }))
@@ -21,65 +27,54 @@ vi.mock('@tanstack/react-router', () => ({
 }))
 
 const MODULE = '/api/v1/admin/modules/sourcebooks'
-const CHECK = `${MODULE}/install-check`
+const BASE = '/api/v1/admin/modules/{key}'
+const KEY = { params: { path: { key: 'sourcebooks' } } }
 
-const stored = (present: boolean, hostFolder = false) => ({ present, hostFolder })
+const installer = (
+  state: ModuleInstaller['state'],
+  extra: Partial<ModuleInstaller> = {},
+): ModuleInstaller => ({
+  reachable: true,
+  state,
+  library: { present: true, hostFolder: false },
+  models: { present: false, hostFolder: false },
+  listed: { listedVersion: '1.0.0', updateAvailable: false, trial: false, listOutdated: false, inUse: true },
+  ...extra,
+})
 
-function installer(
-  state: RagInstaller['state'],
-  job?: RagInstaller['job'],
-  libraryOnHost = false,
-): RagInstaller {
-  return {
-    reachable: true,
-    state,
-    library: stored(true, libraryOnHost),
-    models: stored(false),
-    ...(job ? { job } : {}),
-  }
+const check: ModuleCheck = {
+  version: '1.0.0',
+  updateAvailable: false,
+  needs: {
+    gpu: false,
+    freeBytes: 120 * 1024 ** 3,
+    neededBytes: 40 * 1024 ** 3,
+    enoughSpace: true,
+    existing: { containers: false, image: false, library: true, models: false },
+  },
 }
 
-const runningInstall: RagInstaller['job'] = {
-  action: 'install',
-  state: 'running',
-  startedAt: '2026-12-07T10:00:00Z',
-  steps: [
-    { name: 'check', state: 'done' },
-    { name: 'build', state: 'running', percent: 42 },
-    { name: 'pull', state: 'pending' },
-    { name: 'languageModel', state: 'pending' },
-  ],
+/** Answers the module, its installer and its status, each by its path. */
+function serve(module: RagModule, of?: unknown, library: Partial<RagStatus> = {}) {
+  GET.mockImplementation((path: string) => {
+    if (path === MODULE) return Promise.resolve(ok(module))
+    if (path === `${BASE}/installer`) return Promise.resolve(of)
+    return Promise.resolve(ok({ ...status, ...library }))
+  })
 }
 
-/** Answers the module's GET with `module`, and the pre-check with a server that has room. */
-function serve(module: RagModule) {
-  GET.mockImplementation((path: string) =>
-    Promise.resolve(
-      path === CHECK
-        ? ok({
-            dockerVersion: '27.3.1',
-            gpu: false,
-            freeBytes: 120 * 1024 ** 3,
-            neededBytes: 40 * 1024 ** 3,
-            enoughSpace: true,
-            existing: { containers: false, image: false, library: true, models: false },
-          })
-        : ok(module),
-    ),
-  )
-}
+beforeEach(() => {
+  vi.clearAllMocks()
+})
 
 describe('the Sourcebooks card on Admin → Modules', () => {
-  beforeEach(() => {
-    GET.mockReset()
-    PUT.mockReset()
-    POST.mockReset()
-  })
-
-  it('switches the module off and shows the answer', async () => {
+  it('switches a service set up by hand off, and has nothing to install', async () => {
     const user = userEvent.setup()
-    GET.mockResolvedValue(ok({ enabled: true, configured: true }))
-    PUT.mockResolvedValue(ok({ enabled: false, configured: true }))
+    serve({ enabled: true, configured: true })
+    PUT.mockImplementation(() => {
+      serve({ enabled: false, configured: true })
+      return Promise.resolve(ok({ enabled: false, configured: true }))
+    })
     renderWithClient(<RagModuleCard />)
     const toggle = await screen.findByRole('switch', { name: 'Use Sourcebooks' })
     await waitFor(() => expect(toggle).toHaveAttribute('aria-checked', 'true'))
@@ -89,10 +84,12 @@ describe('the Sourcebooks card on Admin → Modules', () => {
     expect(PUT).toHaveBeenCalledWith(MODULE, { body: { enabled: false } })
     await waitFor(() => expect(toggle).toHaveAttribute('aria-checked', 'false'))
     expect(screen.getByText('Off')).toBeInTheDocument()
+    expect(screen.queryByRole('button')).not.toBeInTheDocument()
+    expect(GET).not.toHaveBeenCalledWith(`${BASE}/installer`, KEY)
   })
 
-  it('can’t be switched on before the service is set up', async () => {
-    GET.mockResolvedValue(ok({ enabled: false, configured: false }))
+  it('can’t be switched on without a module manager or a service', async () => {
+    serve({ enabled: false, configured: false }, fail(503, 'unavailable'))
     renderWithClient(<RagModuleCard />)
     expect(
       await screen.findByText(/isn’t set up on this server, so the module can’t be switched on/),
@@ -101,25 +98,44 @@ describe('the Sourcebooks card on Admin → Modules', () => {
   })
 
   it('can still be switched off when the service is gone', async () => {
-    GET.mockResolvedValue(ok({ enabled: true, configured: false }))
+    serve({ enabled: true, configured: false }, ok(installer('notInstalled')))
     renderWithClient(<RagModuleCard />)
     const toggle = await screen.findByRole('switch', { name: 'Use Sourcebooks' })
     await waitFor(() => expect(toggle).toBeEnabled())
   })
+
+  it('tells how to start a module manager that doesn’t answer', async () => {
+    serve({ enabled: false, configured: false }, ok({ reachable: false }))
+    renderWithClient(<RagModuleCard />)
+    expect(
+      await screen.findByText(/Loreforge can’t reach the module manager on this server/),
+    ).toBeInTheDocument()
+    expect(screen.queryByRole('button')).not.toBeInTheDocument()
+  })
 })
 
-describe('installing Sourcebooks with the module manager', () => {
-  beforeEach(() => {
-    GET.mockReset()
-    PUT.mockReset()
-    POST.mockReset()
-  })
-
+describe('installing Sourcebooks', () => {
   it('checks the server, installs, and shows the progress', async () => {
     const user = userEvent.setup()
-    serve({ enabled: false, configured: false, installer: installer('notInstalled') })
-    POST.mockResolvedValue(
-      ok({ enabled: false, configured: false, installer: installer('installing', runningInstall) }),
+    serve({ enabled: false, configured: false }, ok(installer('notInstalled')))
+    POST.mockImplementation((path: string) =>
+      Promise.resolve(
+        ok(
+          path.endsWith('check')
+            ? check
+            : installer('installing', {
+                job: {
+                  action: 'install',
+                  state: 'running',
+                  startedAt: '2027-01-01T10:00:00Z',
+                  steps: [
+                    { name: 'pull', state: 'running', percent: 42 },
+                    { name: 'languageModel', state: 'pending' },
+                  ],
+                },
+              }),
+        ),
+      ),
     )
     renderWithClient(<RagModuleCard />)
     expect(await screen.findByText('Not installed on this server.')).toBeInTheDocument()
@@ -128,190 +144,81 @@ describe('installing Sourcebooks with the module manager', () => {
 
     await user.click(screen.getByRole('button', { name: 'Install Sourcebooks' }))
     const dialog = await screen.findByRole('dialog', { name: 'Install Sourcebooks?' })
+    expect(within(dialog).getByText(/This downloads Sourcebooks with its search models/)).toBeInTheDocument()
     expect(
       await within(dialog).findByText('Needs about 40 GB of disk space; 120 GB is free.'),
     ).toBeInTheDocument()
-    expect(within(dialog).getByText(/No NVIDIA GPU was found/)).toBeInTheDocument()
-    expect(
-      within(dialog).getByText('The library already on this server is kept as it is.'),
-    ).toBeInTheDocument()
-    expect(GET).toHaveBeenCalledWith(CHECK)
-
-    // The next answers show the install running.
-    serve({ enabled: false, configured: false, installer: installer('installing', runningInstall) })
     await user.click(within(dialog).getByRole('button', { name: 'Install' }))
-    expect(POST).toHaveBeenCalledWith(`${MODULE}/install`)
-    await waitFor(() => expect(screen.queryByRole('dialog')).not.toBeInTheDocument())
+    expect(POST).toHaveBeenLastCalledWith(`${BASE}/install`, KEY)
     const steps = await screen.findByRole('list', { name: 'Steps' })
-    expect(within(steps).getByText('Build the service')).toBeInTheDocument()
     expect(within(steps).getByText('running 42%')).toBeInTheDocument()
     expect(within(steps).getByText('Download the language model')).toBeInTheDocument()
-    expect(screen.getByText('Installing …')).toBeInTheDocument()
-    expect(screen.queryByRole('button', { name: 'Uninstall' })).not.toBeInTheDocument()
   })
 
-  it('won’t install without the space it needs', async () => {
+  it('uninstalls, deleting the library only when that was ticked', async () => {
     const user = userEvent.setup()
-    GET.mockImplementation((path: string) =>
-      Promise.resolve(
-        path === CHECK
-          ? ok({
-              gpu: true,
-              freeBytes: 5 * 1024 ** 3,
-              neededBytes: 40 * 1024 ** 3,
-              enoughSpace: false,
-              existing: { containers: false, image: false, library: false, models: false },
-            })
-          : ok({ enabled: false, configured: false, installer: installer('notInstalled') }),
-      ),
-    )
+    serve({ enabled: true, configured: false }, ok(installer('installed')))
+    POST.mockResolvedValue(ok(installer('uninstalling')))
     renderWithClient(<RagModuleCard />)
-    await user.click(await screen.findByRole('button', { name: 'Install Sourcebooks' }))
-    const dialog = await screen.findByRole('dialog')
-    expect(await within(dialog).findByText(/There isn’t enough free disk space/)).toBeInTheDocument()
-    expect(within(dialog).getByRole('button', { name: 'Install' })).toBeDisabled()
-  })
-
-  it('switches an installed module and uninstalls it, deleting only what was ticked', async () => {
-    const user = userEvent.setup()
-    serve({ enabled: true, configured: false, installer: installer('installed') })
-    POST.mockResolvedValue(
-      ok({
-        enabled: false,
-        configured: false,
-        installer: installer('uninstalling', { ...runningInstall, action: 'uninstall', steps: [] }),
-      }),
-    )
-    renderWithClient(<RagModuleCard />)
-    const toggle = await screen.findByRole('switch', { name: 'Use Sourcebooks' })
-    await waitFor(() => expect(toggle).toBeEnabled())
-    expect(screen.getByText('Installed.')).toBeInTheDocument()
-
-    await user.click(screen.getByRole('button', { name: 'Uninstall' }))
+    await user.click(await screen.findByRole('button', { name: 'Uninstall' }))
     const dialog = await screen.findByRole('dialog', { name: 'Uninstall Sourcebooks?' })
     const library = within(dialog).getByRole('checkbox', { name: /Also delete the library/ })
-    const models = within(dialog).getByRole('checkbox', { name: /Also delete the downloaded models/ })
     expect(library).not.toBeChecked()
-    expect(models).not.toBeChecked()
     await user.click(library)
     await user.click(within(dialog).getByRole('button', { name: 'Uninstall' }))
-    expect(POST).toHaveBeenCalledWith(`${MODULE}/uninstall`, {
+    expect(POST).toHaveBeenCalledWith(`${BASE}/uninstall`, {
+      ...KEY,
       body: { deleteLibrary: true, deleteModels: false },
     })
+    // Not to be switched while it goes.
+    await waitFor(() => expect(screen.getByRole('switch')).toBeDisabled())
   })
 
   it('offers to install again when its model server lacks the Assistant’s model', async () => {
-    const user = userEvent.setup()
-    const module = { enabled: true, configured: false, installer: installer('installed') }
-    GET.mockImplementation((path: string) =>
-      Promise.resolve(
-        path === '/api/v1/rag/status'
-          ? ok({
-              configured: true,
-              reachable: true,
-              ready: true,
-              llm: { enabled: true, model: 'qwen4:35b-a3b-q4_K_M', available: true, modelReady: false },
-              ingest: { running: null, queued: 0 },
-              maxUploadMb: 1536,
-            })
-          : ok(module),
-      ),
-    )
-    POST.mockResolvedValue(
-      ok({ enabled: false, configured: false, installer: installer('installing', runningInstall) }),
-    )
+    serve({ enabled: true, configured: false }, ok(installer('installed')), {
+      llm: { enabled: true, model: 'qwen4:35b-a3b-q4_K_M', available: true, modelReady: false },
+    })
     renderWithClient(<RagModuleCard />)
     expect(
       await screen.findByText(
         'Sourcebooks’ model server doesn’t have qwen4:35b-a3b-q4_K_M, the Assistant’s model, yet. Choose “Install again” to download it.',
       ),
     ).toBeInTheDocument()
-    await user.click(screen.getByRole('button', { name: 'Install again' }))
-    expect(POST).toHaveBeenCalledWith(`${MODULE}/install`)
+    expect(await screen.findByRole('button', { name: 'Install again' })).toBeEnabled()
   })
 
-  it('never offers to delete a library kept in a folder on the server', async () => {
-    const user = userEvent.setup()
-    serve({ enabled: true, configured: false, installer: installer('installed', undefined, true) })
-    renderWithClient(<RagModuleCard />)
-    await user.click(await screen.findByRole('button', { name: 'Uninstall' }))
-    const dialog = await screen.findByRole('dialog')
-    expect(within(dialog).getByRole('checkbox', { name: /Also delete the library/ })).toBeDisabled()
-    expect(within(dialog).getByText(/a folder on the server, which is never deleted/)).toBeInTheDocument()
-  })
-
-  it('says why the last install failed, with what Docker printed', async () => {
-    serve({
-      enabled: false,
-      configured: false,
-      installer: installer('failed', {
-        action: 'install',
-        state: 'failed',
-        startedAt: '2026-12-07T10:00:00Z',
-        finishedAt: '2026-12-07T10:05:00Z',
-        steps: [],
-        error: {
-          code: 'languageModelFailed',
-          step: 'languageModel',
-          detail: ['pull model manifest: timeout'],
-        },
-      }),
-    })
-    renderWithClient(<RagModuleCard />)
-    expect(
-      await screen.findByText(/The last install failed. The language model couldn’t be downloaded./),
-    ).toBeInTheDocument()
-    expect(screen.getByText('It stopped at: Download the language model.')).toBeInTheDocument()
-    expect(screen.getByText('pull model manifest: timeout')).toBeInTheDocument()
-    expect(screen.getByRole('button', { name: 'Install again' })).toBeInTheDocument()
-    expect(screen.getByRole('button', { name: 'Uninstall' })).toBeInTheDocument()
-    // Not running, so not to be switched on.
-    expect(screen.queryByRole('switch')).not.toBeInTheDocument()
-  })
-
-  it('shows the update command when the model server is too old for the language model', async () => {
-    serve({
-      enabled: false,
-      configured: false,
-      installer: installer('failed', {
-        action: 'install',
-        state: 'failed',
-        startedAt: '2026-12-07T10:00:00Z',
-        finishedAt: '2026-12-07T10:00:05Z',
-        steps: [],
-        error: {
-          code: 'ollamaOutdated',
-          step: 'check',
-          detail: ['rag-ollama runs ollama/ollama:0.40.17, which is older than Ollama 0.40.18'],
-        },
-      }),
-    })
-    renderWithClient(<RagModuleCard />)
-    expect(
-      await screen.findByText(/older than the language model needs \(Ollama 0.40.18\)/),
-    ).toBeInTheDocument()
-    expect(
-      screen.getByText(
-        'docker compose --profile rag up -d --build --no-deps module-manager rag-ollama loreforge',
+  it('says that it waits for its update when it doesn’t fit this Loreforge', async () => {
+    serve(
+      { enabled: true, configured: false },
+      ok(
+        installer('installed', {
+          listed: {
+            installedVersion: '1.0.0',
+            listedVersion: '2.0.0',
+            updateAvailable: true,
+            trial: false,
+            listOutdated: false,
+            inUse: true,
+          },
+        }),
       ),
-    ).toBeInTheDocument()
+      { ready: false, outdated: true },
+    )
+    renderWithClient(<RagModuleCard />)
+    expect(await screen.findByText(/so Sourcebooks is paused\. Choose “Update module”/)).toBeInTheDocument()
+    expect(screen.getByRole('button', { name: 'Update module' })).toBeEnabled()
   })
 
-  it('tells how to start a module manager that doesn’t answer', async () => {
-    serve({ enabled: false, configured: false, installer: { reachable: false } })
+  it('asks the host to update a service set up by hand', async () => {
+    serve({ enabled: true, configured: true }, undefined, { ready: false, outdated: true })
     renderWithClient(<RagModuleCard />)
     expect(
-      await screen.findByText(/Loreforge can’t reach the module manager on this server/),
+      await screen.findByText(/The Sourcebooks service you run yourself doesn’t fit/),
     ).toBeInTheDocument()
-    expect(screen.getByText('docker compose up -d --build')).toBeInTheDocument()
-    expect(screen.getByText('docker compose logs --tail 40 module-manager loreforge')).toBeInTheDocument()
-    expect(screen.queryByRole('button')).not.toBeInTheDocument()
   })
 })
 
 describe('the sidebar link', () => {
-  beforeEach(() => GET.mockReset())
-
   it('is there while the module is on', async () => {
     GET.mockResolvedValue(ok({ enabled: true, configured: true }))
     renderWithClient(<RagNavLink />)

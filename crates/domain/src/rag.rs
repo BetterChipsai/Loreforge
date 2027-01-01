@@ -15,7 +15,6 @@ use serde::Serialize;
 use time::OffsetDateTime;
 
 use crate::accounts::NotPermitted;
-use crate::module_install::{ModuleInstallerView, ModulePreflightView};
 use crate::viewer::Viewer;
 use crate::visibility::Projected;
 
@@ -49,7 +48,6 @@ macro_rules! rag_views {
 
 rag_views!(
     RagModuleView,
-    ModulePreflightView,
     RagStatusView,
     RagLookupView,
     RagEntityView,
@@ -63,11 +61,10 @@ pub fn project_rag<T: RagView>(_grant: &RagGrant, view: T) -> Projected<T> {
     Projected::new(view)
 }
 
-// ---- the module switch and its install ---------------------------------------------------------
+// ---- the module switch --------------------------------------------------------------------------
 
-/// Whether Sourcebooks is switched on (Admin → Modules, ADR-147), and what the module manager shows
-/// of its install where this server has one (ADR-153). While it is off, every `/api/v1/rag` route
-/// answers 404, as in a build without the module.
+/// Whether Sourcebooks is switched on (Admin → Modules, ADR-147). While it is off, every
+/// `/api/v1/rag` route answers 404, as in a build without the module.
 #[derive(Debug, Clone, PartialEq, Eq, Serialize)]
 #[cfg_attr(feature = "openapi", derive(utoipa::ToSchema))]
 #[serde(rename_all = "camelCase")]
@@ -77,9 +74,6 @@ pub struct RagModuleView {
     /// Whether `RAG_URL` and `RAG_TOKEN` are set by hand. Then the module can always be switched
     /// on; otherwise only once the module manager has installed it.
     pub configured: bool,
-    /// The module manager, where this server has one (`MODMAN_URL`).
-    #[serde(skip_serializing_if = "Option::is_none")]
-    pub installer: Option<ModuleInstallerView>,
 }
 
 // ---- status -------------------------------------------------------------------------------------
@@ -95,6 +89,9 @@ pub struct RagStatusView {
     pub reachable: bool,
     /// Whether the service has loaded its index. Until it has, lookups and chat answer 503.
     pub ready: bool,
+    /// Whether the service speaks another version of the contract than this Loreforge, so it
+    /// isn't used until one of them is updated (ADR-163). Then nothing below is known.
+    pub outdated: bool,
     /// The service's version.
     #[serde(skip_serializing_if = "Option::is_none")]
     pub version: Option<String>,

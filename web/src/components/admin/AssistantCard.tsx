@@ -2,13 +2,19 @@ import { useQuery } from '@tanstack/react-query'
 import { useState } from 'react'
 import { useTranslation } from 'react-i18next'
 
-import { type AssistantModule, assistantModuleQuery, useSetAssistantModule } from '@/api/assistantModule'
+import {
+  type AssistantLocal,
+  type AssistantModule,
+  assistantModuleQuery,
+  useSetAssistantModule,
+} from '@/api/assistantModule'
 import { useViewerScope } from '@/api/viewer'
 import { AssistantCloud } from '@/components/admin/AssistantCloud'
-import { AssistantInstaller } from '@/components/admin/AssistantInstaller'
 import { AssistantLocalSetup } from '@/components/admin/AssistantLocalSetup'
 import { ModuleCard, ModuleSwitch } from '@/components/admin/ModuleCard'
+import { ModuleInstallPanel } from '@/components/admin/ModuleInstallPanel'
 import { Alert } from '@/components/ui/alert'
+import { useBytes } from '@/lib/bytes'
 import { useErrorMessage } from '@/lib/errors'
 
 /**
@@ -134,13 +140,63 @@ function LocalModel({ module }: { module: AssistantModule }) {
           ) : null}
         </>
       )}
-      <AssistantInstaller
-        source={local.source}
-        modelMissing={modelMissing}
-        model={local.models.find((option) => option.id === local.modelId)}
-        unsaved={dirty}
-        remote={Boolean(local.remoteUrl)}
-      />
+      {local.source === 'env' ? (
+        <Alert>{t('admin.modules.assistant.installer.handSet')}</Alert>
+      ) : (
+        <ModelServer local={local} modelMissing={modelMissing} unsaved={dirty} />
+      )}
     </section>
+  )
+}
+
+/**
+ * The Assistant's model server, installed here by the module manager (ADR-155, ADR-163). Sourcebooks
+ * shares it. Installing again over an install downloads a model that is missing (after the default
+ * model changed, ADR-159, or the DM picked another, ADR-161) and keeps everything else; once it is
+ * there, Loreforge deletes the model it replaced. While the model runs on another computer there is
+ * nothing to install, only something to remove.
+ */
+function ModelServer({
+  local,
+  modelMissing,
+  unsaved,
+}: {
+  local: AssistantLocal
+  modelMissing: boolean
+  unsaved: boolean
+}) {
+  const { t } = useTranslation()
+  const bytes = useBytes()
+  // The picked model, from the list; none for a model the host named.
+  const model = local.models.find((option) => option.id === local.modelId)
+  const name = model?.name ?? t('admin.modules.assistant.installer.hostModel')
+  return (
+    <ModuleInstallPanel
+      moduleKey="assistant"
+      name={t('admin.modules.assistant.installer.name')}
+      texts={{
+        unreachable: t('admin.modules.assistant.installer.unreachable'),
+        install: t('admin.modules.assistant.installer.install'),
+        installIntro: t('admin.modules.assistant.installer.intro', { model: name }),
+        uninstallBody: t('admin.modules.assistant.installer.uninstallBody'),
+        languageModel: model
+          ? t('admin.modules.assistant.installer.model', {
+              name: model.name,
+              download: bytes(model.downloadBytes),
+              memory: bytes(model.memoryBytes),
+            })
+          : undefined,
+        noGpu: model
+          ? t('admin.modules.assistant.installer.cpuWarning', {
+              model: model.name,
+              memory: bytes(model.memoryBytes),
+            })
+          : t('admin.modules.assistant.installer.cpuWarningHostModel'),
+      }}
+      ownData={false}
+      modelMissing={modelMissing}
+      waitFor={unsaved ? t('admin.modules.assistant.installer.saveFirst') : undefined}
+      removeOnly={Boolean(local.remoteUrl)}
+    />
   )
 }

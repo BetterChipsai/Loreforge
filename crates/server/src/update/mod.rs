@@ -794,7 +794,6 @@ fn available_view(
         Some(Blocked::ImageRequired(reason)) => (Some(UpdateBlocker::Image), Some(reason)),
         Some(Blocked::Runtime) => (Some(UpdateBlocker::Runtime), None),
         Some(Blocked::LauncherTooOld) => (Some(UpdateBlocker::Launcher), None),
-        Some(Blocked::SourcebooksContract) => (Some(UpdateBlocker::Sourcebooks), None),
         Some(Blocked::NoAsset) => (Some(UpdateBlocker::Platform), None),
     };
     let (download, binary) = host

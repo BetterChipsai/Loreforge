@@ -71,8 +71,8 @@ models:
     local_dir: bge-reranker-v2-m3
   # The docling_vlm parser always uses Docling's granite-docling model; it is not configurable.
   llm:
-    # Guarded text LLM (local Ollama; Loreforge's compose runs it as `rag-ollama` in the `rag`
-    # profile). When the server is unreachable every feature degrades to retrieval-only, so
+    # Guarded text LLM (a local Ollama; Loreforge's module manager runs one and sets
+    # OLLAMA_BASE_URL). When the server is unreachable every feature degrades to retrieval-only, so
     # enabling it is always safe. Only Ollama's HTTP API is implemented.
     # `enabled` is the ONLY switch for the LLM, for suggestions and Q&A alike:
     # false = no request is ever sent to Ollama (chat answers with retrieval only).
@@ -184,8 +184,8 @@ tables:
 
 # ---------------------------------------------------------------------------
 # Server: the HTTP service for Loreforge's gateway (contract/README.md). Internal network
-# only — never publish its port. The bearer token comes from RAG_TOKEN (required, 32+ chars),
-# the upload limit from RAG_MAX_UPLOAD_MB.
+# only — never publish its port. The bearer token comes from RAG_TOKEN or MODULE_TOKEN (required,
+# 32+ chars), the upload limit from RAG_MAX_UPLOAD_MB.
 # ---------------------------------------------------------------------------
 server:
   host: 0.0.0.0

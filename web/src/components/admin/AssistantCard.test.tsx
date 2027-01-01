@@ -21,11 +21,11 @@ vi.mock('@/api/client', async (original) => ({
 vi.mock('@/api/viewer', () => ({
   useViewerScope: () => ({ key: 'dm', headers: {}, isDm: true, viewingAs: null }),
 }))
-// A stub shows what the card hands the installer.
-vi.mock('./AssistantInstaller', () => ({
-  AssistantInstaller: ({ source, modelMissing }: { source: string; modelMissing?: boolean }) => (
+// A stub shows what the card hands the installer (AssistantModelServer.test.tsx has the real one).
+vi.mock('./ModuleInstallPanel', () => ({
+  ModuleInstallPanel: ({ moduleKey, modelMissing }: { moduleKey: string; modelMissing?: boolean }) => (
     <div>
-      Installer for source {source}
+      Installer of {moduleKey}
       {modelMissing ? ', model missing' : ''}
     </div>
   ),
@@ -78,9 +78,7 @@ describe('the Assistant card on Admin → Modules', () => {
       screen.getByText(/Install one below with one click, or pick another computer in your network/),
     ).toBeInTheDocument()
     expect(screen.getByRole('switch', { name: 'Use the Assistant' })).toBeDisabled()
-    expect(screen.queryByRole('button', { name: /Install/ })).not.toBeInTheDocument()
-    // The module's installer (a stub here) is told there is no source.
-    expect(screen.getByText('Installer for source none')).toBeInTheDocument()
+    expect(screen.getByText('Installer of assistant')).toBeInTheDocument()
   })
 
   it('can be switched on with a saved key and the cloud model on, whatever the last error', async () => {
@@ -92,7 +90,7 @@ describe('the Assistant card on Admin → Modules', () => {
     expect(screen.getByRole('switch', { name: 'Use the Assistant' })).toBeEnabled()
   })
 
-  it('tells the installer where the model server comes from, and shows what the probe found', async () => {
+  it('installs nothing next to the host’s own model server, and shows what the probe found', async () => {
     GET.mockResolvedValue(
       ok(
         assistantModule({
@@ -107,7 +105,8 @@ describe('the Assistant card on Admin → Modules', () => {
     expect(
       await screen.findByText('The host set OLLAMA_URL, so the Assistant uses ollama.lan:11434.'),
     ).toBeInTheDocument()
-    expect(screen.getByText('Installer for source env, model missing')).toBeInTheDocument()
+    expect(screen.getByText(/the module manager does not install one/)).toBeInTheDocument()
+    expect(screen.queryByText(/^Installer of/)).not.toBeInTheDocument()
     expect(screen.getByText('The model server answers.')).toBeInTheDocument()
     expect(screen.getByText('Ollama version 0.40.22.')).toBeInTheDocument()
     expect(screen.getByText(/The model Inkling 2 Mini is not downloaded yet/)).toBeInTheDocument()
@@ -118,7 +117,7 @@ describe('the Assistant card on Admin → Modules', () => {
     GET.mockResolvedValue(
       ok(
         assistantModule({
-          local: { ...handSetLocal, source: 'manager', host: 'ollama:11434', modelReady: false },
+          local: { ...handSetLocal, source: 'manager', host: 'mod-ollama:11434', modelReady: false },
         }),
       ),
     )
@@ -129,7 +128,7 @@ describe('the Assistant card on Admin → Modules', () => {
       ),
     ).toBeInTheDocument()
     expect(screen.queryByText(/^ollama pull/)).not.toBeInTheDocument()
-    expect(screen.getByText('Installer for source manager, model missing')).toBeInTheDocument()
+    expect(screen.getByText('Installer of assistant, model missing')).toBeInTheDocument()
   })
 
   it('warns about an old or silent model server', async () => {

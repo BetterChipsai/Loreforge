@@ -77,17 +77,14 @@ describe('ModulesPage', () => {
     )
   })
 
-  it('has a card for each module that comes with the releases, and none otherwise', async () => {
-    serve({ enabled: false, tokens: [] })
-    const { unmount } = renderPage()
-    await screen.findByRole('switch', { name: /Allow AI agents/ })
-    expect(GET).not.toHaveBeenCalledWith('/api/v1/admin/modules/{key}/installer', expect.anything())
-    unmount()
-    serve({ enabled: false, tokens: [] }, ['speech', 'maps'])
+  it('has a plain card for each module that comes with the releases and has none of its own', async () => {
+    serve({ enabled: false, tokens: [] }, ['assistant', 'sourcebooks', 'speech', 'maps'])
     renderPage()
     const card = await screen.findByRole('region', { name: 'speech' })
-    expect(within(card).getByRole('button', { name: 'Install' })).toBeInTheDocument()
+    expect(await within(card).findByRole('button', { name: 'Install' })).toBeInTheDocument()
     expect(await screen.findByRole('region', { name: 'maps' })).toBeInTheDocument()
+    expect(screen.queryByRole('region', { name: 'assistant' })).not.toBeInTheDocument()
+    expect(screen.queryByRole('region', { name: 'sourcebooks' })).not.toBeInTheDocument()
   })
 
   it('lists every token with its owner and revokes by id', async () => {

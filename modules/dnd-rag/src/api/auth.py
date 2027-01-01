@@ -1,6 +1,7 @@
 """Bearer-token authentication for the whole API (service contract: "Authentication").
 
-Every request except `GET /health` must carry `Authorization: Bearer <RAG_TOKEN>`; the token is
+Every request except `GET /health` must carry `Authorization: Bearer <RAG_TOKEN>` (or
+`MODULE_TOKEN`, as Loreforge's module manager names it); the token is
 compared in constant time. This is a pure ASGI middleware: it answers before routing (so an
 unknown path without a token is a 401, not a 404) and never touches a request body, which can be
 a 1.5 GB upload stream.

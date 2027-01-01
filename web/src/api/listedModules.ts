@@ -1,13 +1,19 @@
 import { queryOptions, useMutation, useQueryClient } from '@tanstack/react-query'
 
-import { installerInterval, type ModuleInstaller } from './assistantInstaller'
+import { assistantKeys } from './assistant'
 import { fetchClient, unwrap } from './client'
 import type { components } from './schema.gen'
 import { useViewerScope, type ViewerScope } from './viewer'
 
 type Schemas = components['schemas']
 
-/** The modules that come with the releases (DM only, ADR-163): one set of calls for all, by key. */
+/**
+ * The modules that come with the releases, the Assistant's model server and Sourcebooks among them
+ * (DM only, ADR-163): one set of calls for all, by key.
+ */
+export type ModuleInstaller = Schemas['ModuleInstallerView']
+export type ModuleInstallJob = Schemas['ModuleInstallJobView']
+export type ModuleNeeds = Schemas['ModulePreflightView']
 export type ModuleCheck = Schemas['ModuleCheckView']
 export type ModuleProblem = Schemas['ModuleProblem']
 export type UninstallChoices = Schemas['UninstallModuleRequest']
@@ -18,6 +24,23 @@ const listedModulesKeys = {
   all: (scope: Scoped) => ['v', scope.key, 'listedModules'] as const,
   list: (scope: Scoped) => [...listedModulesKeys.all(scope), 'list'] as const,
   installer: (scope: Scoped, key: string) => [...listedModulesKeys.all(scope), 'installer', key] as const,
+}
+
+/** Whether the module manager is installing, updating or removing the module. */
+export function installerWorking(installer: ModuleInstaller | null | undefined): boolean {
+  return (
+    installer?.job?.state === 'running' ||
+    installer?.state === 'installing' ||
+    installer?.state === 'updating' ||
+    installer?.state === 'uninstalling'
+  )
+}
+
+/** How often the installer is asked again: every 2 s while a job runs, 5 s while the service starts. */
+function installerInterval(installer: ModuleInstaller | undefined): number | false {
+  if (installerWorking(installer)) return 2_000
+  if (installer?.state === 'starting') return 5_000
+  return false
 }
 
 /** The keys of the modules this Loreforge has pages for. They change only with its version. */
@@ -57,15 +80,35 @@ export function useCheckModule(key: string) {
 }
 
 /**
+ * Reads again what a job of `key` changes when it starts and when it ends: the module's own switch,
+ * and what the modules that share the model server show of it. Not the installer of `key`: its
+ * newest state is what the caller has.
+ */
+export function useModuleChanged(key: string) {
+  const queryClient = useQueryClient()
+  return (scope: Scoped) => {
+    void queryClient.invalidateQueries({ queryKey: assistantKeys.all(scope) })
+    // The Sourcebooks module (an optional build) keeps its queries under this key.
+    void queryClient.invalidateQueries({ queryKey: ['v', scope.key, 'rag'] })
+    void queryClient.invalidateQueries({
+      queryKey: [...listedModulesKeys.all(scope), 'installer'],
+      predicate: (query) => query.queryKey[4] !== key,
+    })
+  }
+}
+
+/**
  * Keeps the reply of a job that started under the scope its request was sent as. An answer still on
  * its way (from the check, say) is older than the job: arriving later, it would hide it.
  */
 function useApply(key: string) {
   const queryClient = useQueryClient()
+  const changed = useModuleChanged(key)
   return async (scope: Scoped, installer: ModuleInstaller) => {
     const queryKey = listedModulesKeys.installer(scope, key)
     await queryClient.cancelQueries({ queryKey })
     queryClient.setQueryData(queryKey, installer)
+    changed(scope)
   }
 }
 

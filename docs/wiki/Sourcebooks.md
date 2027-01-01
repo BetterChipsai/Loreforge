@@ -20,7 +20,7 @@ The host doesn't have to set anything up (see [Self-hosting](Self-hosting.md#opt
 
    ![The check before installing](images/sourcebooks-install.png)
 
-3. Click **Install**. It builds the service and downloads its models, showing each step. This takes a while the first time, and you can leave the page meanwhile. If a step fails, it says which one and why; installing again carries on from there.
+3. Click **Install**. It downloads the service and its models, showing each step. This takes a while the first time, and you can leave the page meanwhile. If a step fails, it says which one and why; installing again carries on from there.
 
 When it's done, **Sourcebooks** appears in the sidebar. Upload your PDFs under **Library**. Each book is read in the background; a scanned book goes through text recognition and can take a while.
 
@@ -33,6 +33,10 @@ When it's done, **Sourcebooks** appears in the sidebar. Upload your PDFs under *
 ## When the model changes
 
 Sourcebooks asks its model server for the Assistant's model. After a DM picks another model, the Sourcebooks page says when that server doesn't have it yet, and answers come straight from the books until it does. Click **Install again** on the Sourcebooks card (or on the Assistant's card, when the Assistant uses the same server) to download it. Once it is there, Loreforge deletes the model it replaced.
+
+## Update it
+
+After an update of Loreforge, the Sourcebooks card may offer **Update module**. Click it to get the new version; your library stays. Until then Sourcebooks sometimes has to pause, and its page says so. If the new version doesn't start, the old one comes back by itself.
 
 ## Switch it off, or remove it
 

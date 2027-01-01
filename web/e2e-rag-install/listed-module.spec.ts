@@ -4,8 +4,8 @@ import { expect, expectAccessible, test } from '../e2e/fixtures'
 import { invitePlayer } from '../e2e/players'
 
 // Admin → Modules installs, updates and uninstalls a module the way the ones in a release's list
-// come (ADR-163). No release has one yet, so the server shows a development module
-// (LOREFORGE_DEV_MODULE) that the fake manager (e2e-rag/fake-modman.mjs) has on trial.
+// come (ADR-163). One without a card of its own is in no release yet, so the server shows a
+// development module (LOREFORGE_DEV_MODULE) that the fake manager (fake-modman.mjs) has on trial.
 
 const KEY = 'test-module'
 const MODULE = `/api/v1/admin/modules/${KEY}`

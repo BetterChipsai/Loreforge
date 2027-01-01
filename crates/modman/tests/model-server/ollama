@@ -1,0 +1,24 @@
+#!/bin/sh
+# What the manager uses of Ollama: `serve`, `list` and `pull`. A pulled model is a file that says
+# how it was pulled, for the test to read.
+set -eu
+models=/root/.ollama/models
+case "$1" in
+serve)
+    mkdir -p /tmp/www/api "$models"
+    echo "{\"version\":\"$VERSION\"}" > /tmp/www/api/version
+    exec httpd -f -p 11434 -h /tmp/www
+    ;;
+list)
+    wget -q -O /dev/null http://127.0.0.1:11434/api/version
+    echo "NAME ID SIZE MODIFIED"
+    for file in "$models"/*; do
+        [ -e "$file" ] && echo "$(basename "$file") 6e4c38e1172f 1 GB now"
+    done
+    exit 0
+    ;;
+pull)
+    echo "pulling 6e4c38e1172f... 100%"
+    echo "route=$(ip route | grep -c '^default' || true) by=$VERSION" >> "$models/$2"
+    ;;
+esac

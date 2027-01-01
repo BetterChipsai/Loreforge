@@ -123,6 +123,7 @@ impl World {
             .unwrap()
             .set_follow_interval(Duration::from_millis(20));
         setup.app.state.installer().unwrap().add_listed("speech");
+        *setup.fake.list.lock().unwrap() = Some(None);
         *setup.fake.brings.lock().unwrap() = vec![("speech".to_owned(), "1.0.0".to_owned())];
         Self {
             setup,
@@ -205,18 +206,29 @@ impl World {
     }
 }
 
+/// The listed modules this build has pages for.
+fn own_modules() -> Vec<&'static str> {
+    let mut own = vec!["assistant"];
+    if cfg!(feature = "rag") {
+        own.push("sourcebooks");
+    }
+    own
+}
+
 #[tokio::test]
 async fn a_server_shows_only_the_modules_it_has_pages_for() {
     let app = TestApp::new().await;
     let dm = app.setup_dm("gamemaster").await;
     let list = app.get_as("/api/v1/admin/modules", &dm.cookie).await;
     assert_eq!(list.status(), StatusCode::OK);
-    assert_eq!(body_json(list).await, json!({"modules": []}));
+    let own = own_modules();
+    assert_eq!(body_json(list).await, json!({"modules": own}));
 
     let world = World::new().await;
     let Setup { app, dm, fake, .. } = &world.setup;
     let list = app.get_as("/api/v1/admin/modules", &dm.cookie).await;
-    assert_eq!(body_json(list).await, json!({"modules": ["speech"]}));
+    let all = [own, vec!["speech"]].concat();
+    assert_eq!(body_json(list).await, json!({"modules": all}));
     // Whatever the manager has: another key doesn't exist here, and it isn't asked.
     fake.set_for("lights", listed_status("lights", "not_installed", None, "1.0.0"));
     for (method, action) in [

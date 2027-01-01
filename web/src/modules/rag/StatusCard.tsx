@@ -8,8 +8,8 @@ import type { RagStatus } from './api/client'
 import { useRagErrorMessage } from './errors'
 
 /**
- * Whether Sourcebooks can be used now: not set up, its service away, its index still loading, or
- * ready (then with what the library holds, and whether the language model answers). The model is
+ * Whether Sourcebooks can be used now: not set up, its service away or of another version than this
+ * Loreforge works with (ADR-163), its index still loading, or ready (then with what the library holds, and whether the language model answers). The model is
  * the Assistant's (ADR-161): when Sourcebooks' model server doesn't have it yet, the card says so.
  */
 export function StatusCard({ status }: { status: UseQueryResult<RagStatus> }) {
@@ -27,6 +27,7 @@ export function StatusCard({ status }: { status: UseQueryResult<RagStatus> }) {
   if (!data) return <Alert>{t('status.checking')}</Alert>
   if (!data.configured) return <Alert>{t('status.notConfigured')}</Alert>
   if (!data.reachable) return <Alert tone="error">{t('status.unreachable')}</Alert>
+  if (data.outdated) return <Alert>{t('status.outdated')}</Alert>
   if (!data.ready) return <Alert>{t('status.indexLoading')}</Alert>
 
   const { stats, llm, ingest } = data

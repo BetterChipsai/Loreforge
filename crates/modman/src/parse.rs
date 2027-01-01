@@ -2,10 +2,11 @@
 
 use std::collections::BTreeMap;
 
+use loreforge_release::modules::Key;
 use serde::{Deserialize, Deserializer};
 use serde_json::Value;
 
-use crate::rules::{LABEL_MODULE, LABEL_RUN, LABEL_VERSION};
+use crate::rules::{LABEL_KIND, LABEL_MODULE, LABEL_NEEDS, LABEL_RUN, LABEL_VERSION, MARKER, MODEL_SERVER};
 
 /// The compose project this container belongs to, from its labels.
 pub fn project_label(labels: &str) -> Option<String> {
@@ -36,120 +37,6 @@ pub fn info(text: &str) -> Option<Info> {
     Some(Info {
         server_version: info["ServerVersion"].as_str().map(str::to_owned),
         gpu: runtime || cdi,
-    })
-}
-
-/// One container of the project, as `docker compose ps` lists it.
-#[derive(Debug, Clone, PartialEq, Eq, Deserialize)]
-pub struct Container {
-    #[serde(rename = "Service")]
-    pub service: String,
-    /// The container's name, for `docker inspect`. Empty when Compose didn't print one.
-    #[serde(rename = "Name", default)]
-    pub name: String,
-    /// `created`, `running`, `restarting`, `exited`, `paused`, `dead`, `removing`.
-    #[serde(rename = "State")]
-    pub state: String,
-    /// Empty without a health check; else `starting`, `healthy` or `unhealthy`.
-    #[serde(rename = "Health", default)]
-    pub health: String,
-}
-
-/// `docker compose ps --format json`: one object per line (Compose 2.21 and later) or one array.
-pub fn containers(text: &str) -> Option<Vec<Container>> {
-    let text = text.trim();
-    if text.is_empty() {
-        return Some(Vec::new());
-    }
-    if text.starts_with('[') {
-        return serde_json::from_str(text).ok();
-    }
-    text.lines()
-        .filter(|line| !line.trim().is_empty())
-        .map(|line| serde_json::from_str(line).ok())
-        .collect()
-}
-
-/// How an existing language model server's image tag compares with [`crate::manifest::MIN_OLLAMA`].
-#[derive(Debug, Clone, Copy, PartialEq, Eq)]
-pub enum OllamaTag {
-    /// A version tag at or above the minimum.
-    Current,
-    /// A version tag below the minimum.
-    Outdated,
-    /// No version tag (`latest`, a digest pin, a custom tag): Loreforge's own probe decides.
-    Unknown,
-}
-
-/// The tag of an image reference such as `docker.io/ollama/ollama:0.9.1`, read as a version.
-pub fn ollama_tag(image: &str) -> OllamaTag {
-    let reference = image.split('@').next().unwrap_or(image);
-    let name = reference.rsplit('/').next().unwrap_or(reference);
-    let Some((_, tag)) = name.split_once(':') else {
-        return OllamaTag::Unknown;
-    };
-    let mut numbers = tag.split('.').map(|part| {
-        let digits: String = part.chars().take_while(char::is_ascii_digit).collect();
-        digits.parse::<u32>().ok()
-    });
-    let (Some(Some(major)), Some(Some(minor))) = (numbers.next(), numbers.next()) else {
-        return OllamaTag::Unknown;
-    };
-    let patch = numbers.next().flatten().unwrap_or(0);
-    if (major, minor, patch) < crate::manifest::MIN_OLLAMA {
-        OllamaTag::Outdated
-    } else {
-        OllamaTag::Current
-    }
-}
-
-/// What `docker inspect` says of a container, through the fixed template of
-/// [`crate::docker::INSPECT_FORMAT`].
-#[derive(Debug, Clone, PartialEq, Eq)]
-pub struct Inspected {
-    /// The image reference the container was created from.
-    pub image: String,
-    /// Whether it has GPU device requests.
-    pub gpu: bool,
-    /// Each network the container is on, with its aliases there.
-    pub networks: Vec<(String, Vec<String>)>,
-}
-
-impl Inspected {
-    /// Whether the container is on `network` with the alias `alias`.
-    pub fn has_alias(&self, network: &str, alias: &str) -> bool {
-        self.networks
-            .iter()
-            .any(|(name, aliases)| name == network && aliases.iter().any(|a| a == alias))
-    }
-}
-
-pub fn inspected(text: &str) -> Option<Inspected> {
-    let value: Value = serde_json::from_str(text.trim()).ok()?;
-    let networks = value["networks"]
-        .as_object()
-        .map(|networks| {
-            networks
-                .iter()
-                .map(|(name, network)| {
-                    let aliases = network["Aliases"]
-                        .as_array()
-                        .map(|aliases| {
-                            aliases
-                                .iter()
-                                .filter_map(|a| a.as_str().map(str::to_owned))
-                                .collect()
-                        })
-                        .unwrap_or_default();
-                    (name.clone(), aliases)
-                })
-                .collect()
-        })
-        .unwrap_or_default();
-    Some(Inspected {
-        image: value["image"].as_str()?.to_owned(),
-        gpu: value["gpu"].as_bool().unwrap_or(false),
-        networks,
     })
 }
 
@@ -184,6 +71,9 @@ pub struct Placed {
     labels: BTreeMap<String, String>,
     pub image: String,
     state: RawState,
+    /// It was started with a GPU.
+    #[serde(default)]
+    pub gpu: bool,
     /// How often Docker started it again by itself.
     pub restarts: u64,
     #[serde(deserialize_with = "or_empty")]
@@ -211,6 +101,16 @@ impl Placed {
         self.label(LABEL_RUN)
     }
 
+    /// The shared parts its module needs.
+    pub fn needs(&self) -> Vec<Key> {
+        keys(self.label(LABEL_NEEDS).unwrap_or_default())
+    }
+
+    /// It is the language model server, which is no module of its own.
+    pub fn is_model_server(&self) -> bool {
+        self.label(LABEL_KIND) == Some(MODEL_SERVER)
+    }
+
     pub fn on_network(&self, network: &str) -> bool {
         self.networks.contains_key(network)
     }
@@ -234,6 +134,11 @@ impl Placed {
     }
 }
 
+/// The keys in a [`LABEL_NEEDS`].
+fn keys(needs: &str) -> Vec<Key> {
+    needs.split(',').filter_map(Key::parse).collect()
+}
+
 /// One container a line.
 pub fn placed(text: &str) -> Option<Vec<Placed>> {
     text.lines()
@@ -242,7 +147,7 @@ pub fn placed(text: &str) -> Option<Vec<Placed>> {
         .collect()
 }
 
-/// A listed module's volume, as [`crate::rules::Op::Volumes`] prints it.
+/// A module's volume, or the model server's, as [`crate::rules::Op::Volumes`] prints it.
 #[derive(Debug, Clone, PartialEq, Eq)]
 pub struct StoredVolume {
     /// Docker's name for it.
@@ -250,8 +155,22 @@ pub struct StoredVolume {
     pub module: String,
     /// Its name in the module.
     pub volume: String,
-    /// It holds models, which can be downloaded again. Anything else counts as the DM's data.
-    pub models: bool,
+    pub holds: Stored,
+    /// What the part of Loreforge that a [`Stored::Nothing`] volume stands for needs.
+    pub needs: Vec<Key>,
+    /// It belongs to the language model server, which is no module of its own.
+    pub model_server: bool,
+}
+
+/// What a volume holds.
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub enum Stored {
+    /// The DM's own data. A volume whose label says nothing known counts as this.
+    Library,
+    /// Models, which can be downloaded again.
+    Models,
+    /// Nothing: it only says that a part of Loreforge itself is installed.
+    Nothing,
 }
 
 pub fn stored_volumes(text: &str) -> Vec<StoredVolume> {
@@ -259,11 +178,20 @@ pub fn stored_volumes(text: &str) -> Vec<StoredVolume> {
         .filter_map(|line| {
             let mut fields = line.trim_end_matches('\r').split('\t');
             let (name, module, volume) = (fields.next()?, fields.next()?, fields.next()?);
+            let holds = match fields.next() {
+                Some("models") => Stored::Models,
+                Some(MARKER) => Stored::Nothing,
+                _ => Stored::Library,
+            };
+            let needs = keys(fields.next().unwrap_or_default());
+            let model_server = fields.next() == Some(MODEL_SERVER);
             (!name.is_empty()).then(|| StoredVolume {
                 name: name.to_owned(),
                 module: module.to_owned(),
                 volume: volume.to_owned(),
-                models: fields.next() == Some("models"),
+                holds,
+                needs,
+                model_server,
             })
         })
         .collect()
@@ -383,82 +311,6 @@ mod tests {
     }
 
     #[test]
-    fn compose_ps_in_both_shapes() {
-        let lines = "{\"Service\":\"rag\",\"State\":\"running\",\"Health\":\"healthy\",\"Name\":\"x\"}\n\
-                     {\"Service\":\"rag-ollama\",\"State\":\"exited\",\"Health\":\"\"}\n";
-        let array = r#"[{"Service":"rag","Name":"x","State":"running","Health":"healthy"},{"Service":"rag-ollama","State":"exited"}]"#;
-        let expected = vec![
-            Container {
-                service: "rag".into(),
-                name: "x".into(),
-                state: "running".into(),
-                health: "healthy".into(),
-            },
-            Container {
-                service: "rag-ollama".into(),
-                name: String::new(),
-                state: "exited".into(),
-                health: String::new(),
-            },
-        ];
-        assert_eq!(containers(lines), Some(expected.clone()));
-        assert_eq!(containers(array), Some(expected));
-        assert_eq!(containers(""), Some(Vec::new()));
-        assert_eq!(containers("[]"), Some(Vec::new()));
-        assert_eq!(containers("oops"), None);
-    }
-
-    #[test]
-    fn the_array_shape_has_no_names_to_read() {
-        let array = r#"[{"Service":"rag","State":"running"}]"#;
-        assert_eq!(containers(array).expect("parsed")[0].name, "");
-    }
-
-    #[test]
-    fn inspect_tag_parsing() {
-        use OllamaTag::*;
-        for (image, expected) in [
-            ("ollama/ollama:0.40.22", Current),
-            ("docker.io/ollama/ollama:0.40.22", Current),
-            ("ollama/ollama:0.40.18", Current),
-            ("ollama/ollama:0.41", Current),
-            ("ollama/ollama:1.0", Current),
-            ("ollama/ollama:0.40.22-rocm", Current),
-            // Older than Inkling 2 Mini needs (ADR-159), though new enough for tool calls.
-            ("ollama/ollama:0.40.17", Outdated),
-            ("ollama/ollama:0.9.1", Outdated),
-            ("ollama/ollama:0.5.4", Outdated),
-            ("ollama/ollama:0.7.99", Outdated),
-            ("registry:5000/ollama/ollama:0.5.4", Outdated),
-            ("ollama/ollama:latest", Unknown),
-            ("ollama/ollama", Unknown),
-            ("registry:5000/ollama/ollama", Unknown),
-            ("ollama/ollama@sha256:abcdef", Unknown),
-            ("ollama/ollama:rocm", Unknown),
-            ("ollama/ollama:0", Unknown),
-        ] {
-            assert_eq!(ollama_tag(image), expected, "{image}");
-        }
-    }
-
-    #[test]
-    fn inspect_output_in_the_fixed_shape() {
-        let text = r#"{"image":"ollama/ollama:0.9.1","gpu":true,"networks":{
-            "wiki_rag-internal":{"Aliases":["rag-ollama","abc"]},
-            "wiki_ollama-gateway":{"Aliases":["rag-ollama","ollama"]}}}"#;
-        let found = inspected(text).expect("parsed");
-        assert_eq!(found.image, "ollama/ollama:0.9.1");
-        assert!(found.gpu);
-        assert!(found.has_alias("wiki_ollama-gateway", "ollama"));
-        assert!(!found.has_alias("wiki_rag-internal", "ollama"));
-        assert!(!found.has_alias("wiki_other", "ollama"));
-        let bare = inspected(r#"{"image":"x","gpu":false,"networks":null}"#).expect("parsed");
-        assert!(bare.networks.is_empty() && !bare.gpu);
-        assert_eq!(inspected("not json"), None);
-        assert_eq!(inspected(r#"{"gpu":true}"#), None);
-    }
-
-    #[test]
     fn a_listed_modules_container_and_volumes() {
         let text = concat!(
             r#"{"id":"4f2a","name":"/wiki-mod-speech","labels":{"loreforge.module":"speech","loreforge.version":"1.2.0"},"image":"x@sha256:ab","state":{"Status":"running","ExitCode":0,"Health":{"Status":"healthy","FailingStreak":0,"Log":[]}},"restarts":0,"networks":{"wiki-mod-speech":{"Aliases":null}}}"#,
@@ -480,11 +332,48 @@ mod tests {
         assert_eq!(placed(""), Some(Vec::new()));
         assert_eq!(placed("oops"), None);
 
-        let volumes = stored_volumes("a_x\tspeech\tx\tlibrary\na_y\tspeech\ty\tmodels\na_z\tspeech\tz\t\n\n");
-        assert_eq!(volumes.len(), 3);
-        assert_eq!((volumes[1].name.as_str(), volumes[1].models), ("a_y", true));
-        // Without a label that says otherwise it is the DM's.
-        assert!(!volumes[0].models && !volumes[2].models);
+        assert!(!found[0].gpu && found[0].needs().is_empty() && !found[0].is_model_server());
+
+        let server = r#"{"id":"5","name":"/wiki-mod-ollama","labels":{"loreforge.module":"ollama","loreforge.kind":"modelServer"},"image":"z","state":{"Status":"running"},"gpu":true,"restarts":0,"networks":null}"#;
+        let server = &placed(server).expect("parsed")[0];
+        assert!(server.gpu && server.is_model_server());
+        let books = r#"{"id":"6","name":"/wiki-mod-books","labels":{"loreforge.module":"books","loreforge.needs":"ollama,other, no key"},"image":"z","state":{"Status":"running"},"gpu":false,"restarts":0,"networks":null}"#;
+        let needs = placed(books).expect("parsed")[0].needs();
+        assert_eq!(
+            needs.iter().map(Key::as_str).collect::<Vec<_>>(),
+            ["ollama", "other"]
+        );
+    }
+
+    #[test]
+    fn volumes_and_what_they_hold() {
+        let volumes = stored_volumes(
+            "a_x\tspeech\tx\tlibrary\t\t\na_y\tspeech\ty\tmodels\t\t\na_z\tspeech\tz\t\t\t\n\n\
+             a_m\tollama\tmodels\tmodels\t\tmodelServer\n\
+             a_i\tassistant\t\tnothing\tollama\t\n",
+        );
+        let holds: Vec<(&str, Stored)> = volumes.iter().map(|v| (v.name.as_str(), v.holds)).collect();
+        assert_eq!(
+            holds,
+            [
+                ("a_x", Stored::Library),
+                ("a_y", Stored::Models),
+                // Without a label that says otherwise it is the DM's.
+                ("a_z", Stored::Library),
+                ("a_m", Stored::Models),
+                ("a_i", Stored::Nothing),
+            ]
+        );
+        assert_eq!(
+            volumes.iter().map(|v| v.model_server).collect::<Vec<_>>(),
+            [false, false, false, true, false]
+        );
+        assert_eq!(volumes[4].needs, [Key::parse("ollama").expect("a key")]);
+        // Lines of a manager that printed only the first four fields.
+        assert_eq!(
+            stored_volumes("a_x\tspeech\tx\tmodels\n")[0].holds,
+            Stored::Models
+        );
     }
 
     #[test]

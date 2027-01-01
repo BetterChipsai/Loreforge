@@ -582,6 +582,15 @@ fn e2e_rag_steps() -> Result {
     run(cmd("npx", &web())
         .args(["playwright", "test", "--config", "playwright.rag.config.ts"])
         .env("LOREFORGE_BIN", &binary))?;
+    // Installing modules (ADR-163) needs a server on which nothing is set up by hand.
+    run(cmd("npx", &web())
+        .args([
+            "playwright",
+            "test",
+            "--config",
+            "playwright.rag-install.config.ts",
+        ])
+        .env("LOREFORGE_BIN", &binary))?;
     // Sourcebooks in the Assistant (ADR-154) needs both fakes and its own server: with the
     // Assistant set up the Sourcebooks page has no Ask tab, which the suite above uses.
     run(cmd("npx", &web())
@@ -1165,7 +1174,8 @@ fn run_steps(steps: &[Step], note: &str) -> Result {
 /// network, the test suite of the default build (`ci` tests with every feature), the browser tests
 /// with the module, the Loreforge image with the module, the compose files, and the module manager's
 /// image started against this Docker (ADR-152).
-/// `--full` also builds the service's runtime image (several GB of CUDA wheels).
+/// `--full` also builds the service's runtime image (several GB of CUDA wheels) and starts it as the
+/// module manager does.
 fn rag_ci(full: bool) -> Result {
     let mut steps: Vec<Step> = vec![
         ("prune the build cache", Box::new(prune)),
@@ -1236,6 +1246,22 @@ fn rag_ci(full: bool) -> Result {
                 ]))
             }),
         ));
+        steps.push((
+            "Sourcebooks under the module manager's rules",
+            Box::new(|| {
+                run(cargo().env("SOURCEBOOKS_IMAGE", "loreforge-rag:ci").args([
+                    "test",
+                    "--package",
+                    "loreforge-modman",
+                    "--test",
+                    "docker",
+                    "--",
+                    "--ignored",
+                    "--nocapture",
+                    "sourcebooks_starts_under_the_rules",
+                ]))
+            }),
+        ));
     }
     steps.push(("prune the build cache again", Box::new(prune)));
     run_steps(
@@ -1267,16 +1293,12 @@ const COMPOSE_SETUPS: [&[&str]; 2] = [
 /// - Either way it restarts by itself (an update that fails relies on that to be rolled back,
 ///   ADR-141), stops gracefully, keeps its data volume and gets `UPDATE_CHECK`.
 /// - A plain `up` starts Loreforge and the module manager (scale 1, `MODULE_MANAGER_SCALE=0`
-///   keeps it from running). The rag profile's services publish no port and sit on
-///   internal networks only, and the service is built from `modules/dnd-rag`; the GPU file adds on.
-/// - The Assistant (ADR-155): the assistant profile runs exactly Loreforge, the marker `assistant`
-///   (no network at all) and the shared model server `rag-ollama`. Loreforge reaches that server
-///   only over the internal `ollama-gateway`, whose members are exactly those two.
+///   keeps it from running). No profile runs a module: the manager does, from the signed list
+///   (ADR-163), and it joins Loreforge to their networks.
 ///
 /// A `.env` here and the shell's settings don't count: compose reads an empty env file instead,
 /// with only the variables each case sets.
 fn compose_checks() -> Result {
-    upgrade_command_check()?;
     let env_file = target_dir().join("compose-checks.env");
     fs::create_dir_all(target_dir())
         .and_then(|()| fs::write(&env_file, ""))
@@ -1331,18 +1353,14 @@ fn compose_checks() -> Result {
                 "{setup}: without a profile, compose would run {services:?}, not loreforge and module-manager"
             ));
         }
-        let base = compose(files, &[], &["config"])?;
-        for module_only in [
-            "loreforge-rag",
-            "rag-pdfs",
-            "rag-state",
-            "rag-models",
-            "rag-ollama",
-            "rag-internal",
-        ] {
-            if base.contains(module_only) {
-                return Err(format!("{setup}: the base configuration mentions {module_only}"));
-            }
+        let all = compose(files, &[], &["--profile", "*", "config", "--services"])?;
+        let mut all: Vec<&str> = all.lines().map(str::trim).filter(|l| !l.is_empty()).collect();
+        all.sort_unstable();
+        if all != ["caddy", "loreforge", "module-manager"] {
+            return Err(format!(
+                "{setup}: the services are {all:?}, not caddy, loreforge and module-manager: modules run \
+                 from the signed list, not from the compose file"
+            ));
         }
 
         for (vars, tag, features, update_check) in [
@@ -1452,13 +1470,6 @@ fn compose_checks() -> Result {
                     "it doesn't join group {TOKEN_GROUP}, so it can't read the module manager's token"
                 ));
             }
-            // The way to the shared model server (ADR-155): an internal network, empty until the
-            // rag or assistant profile runs.
-            if service["networks"].get("ollama-gateway").is_none()
-                || config["networks"]["ollama-gateway"]["internal"] != true
-            {
-                return fail("it isn't on the internal network ollama-gateway".to_owned());
-            }
             if service["environment"]["MODMAN_URL"] != "http://module-manager:8090" {
                 return fail(format!(
                     "MODMAN_URL is {}, not http://module-manager:8090",
@@ -1467,52 +1478,6 @@ fn compose_checks() -> Result {
             }
         }
 
-        let rag_services = compose(files, &[], &["--profile", "rag", "config", "--services"])?;
-        for service in ["loreforge", "rag", "rag-ollama"] {
-            if !rag_services.lines().any(|line| line.trim() == service) {
-                return Err(format!("{setup}: the rag profile has no {service} service"));
-            }
-        }
-        let module = config(files, &[], &["--profile", "rag", "config", "rag", "rag-ollama"])?;
-        if module["services"]["rag"]["image"] != "loreforge-rag:local"
-            || !builds(&module["services"]["rag"], "modules/dnd-rag")
-        {
-            return Err(format!(
-                "{setup}: the Sourcebooks service isn't built from modules/dnd-rag as loreforge-rag:local"
-            ));
-        }
-        for name in ["rag", "rag-ollama"] {
-            let service = &module["services"][name];
-            if service["ports"].as_array().is_some_and(|ports| !ports.is_empty()) {
-                return Err(format!("{setup}: {name} publishes a port"));
-            }
-            let networks = service["networks"].as_object().cloned().unwrap_or_default();
-            if networks.is_empty()
-                || networks
-                    .keys()
-                    .any(|network| module["networks"][network]["internal"] != true)
-            {
-                return Err(format!(
-                    "{setup}: {name} must sit on internal networks only, not {:?}",
-                    networks.keys().collect::<Vec<_>>()
-                ));
-            }
-        }
-        compose(
-            &[files, &["modules/dnd-rag/compose.gpu.yml"]].concat(),
-            &[],
-            &["--profile", "rag", "config", "--quiet"],
-        )?;
-        compose(
-            &[files, &["modules/dnd-rag/compose.gpu.yml"]].concat(),
-            &[],
-            &["--profile", "assistant", "config", "--quiet"],
-        )?;
-        assistant_checks(
-            &setup,
-            &compose(files, &[], &["--profile", "assistant", "config", "--services"])?,
-            &config(files, &[], &["--profile", "assistant", "config"])?,
-        )?;
         module_manager_checks(
             &setup,
             &config(files, &[], &["config", "module-manager"])?,
@@ -1524,134 +1489,20 @@ fn compose_checks() -> Result {
             builds,
         )?;
         // Only the module manager mounts the Docker socket, whatever profiles run.
-        for profiles in [
-            &[][..],
-            &["--profile", "rag"][..],
-            &["--profile", "assistant"][..],
-            &["--profile", "tls"][..],
-            &["--profile", "rag", "--profile", "assistant", "--profile", "tls"][..],
-        ] {
-            let everything = config(files, &[], &[profiles, &["config"]].concat())?;
-            for (name, service) in everything["services"].as_object().into_iter().flatten() {
-                if name != "module-manager" && mounts_docker_socket(service) {
-                    return Err(format!("{setup}: {name} mounts the Docker socket"));
-                }
+        let everything = config(files, &[], &["--profile", "*", "config"])?;
+        for (name, service) in everything["services"].as_object().into_iter().flatten() {
+            if name != "module-manager" && mounts_docker_socket(service) {
+                return Err(format!("{setup}: {name} mounts the Docker socket"));
             }
         }
     }
     println!(
         "Compose: Loreforge runs {IMAGE} (or a local build with docker-compose.build.yml) and restarts \
          by itself, with Sourcebooks compiled in by default (an empty LOREFORGE_FEATURES picks the base \
-         image); a plain up runs loreforge and the module manager (MODULE_MANAGER_SCALE=0 stops it); Sourcebooks publishes no port and has no route out; \
-         the Assistant's marker has no network and the shared model server is reached only over the \
-         internal ollama-gateway (Loreforge and the server, nothing else); only the module manager \
-         has the Docker socket, locked down and on an internal network that Loreforge joins with its \
-         token read-only."
+         image); a plain up runs loreforge and the module manager (MODULE_MANAGER_SCALE=0 stops it); no \
+         profile runs a module; only the module manager has the Docker socket, locked down and on an \
+         internal network that Loreforge joins with its token read-only."
     );
-    Ok(())
-}
-
-/// The Assistant's part of the compose file (ADR-155), from `docker compose --profile assistant
-/// config`: the profile runs exactly Loreforge, the module manager, the marker and the model server; the marker and the
-/// server publish no port; the marker has no network at all and the server only internal ones; and
-/// Loreforge and the server are the only members of `ollama-gateway`, which is internal.
-fn assistant_checks(setup: &str, services: &str, config: &serde_json::Value) -> Result {
-    let mut listed: Vec<&str> = services
-        .lines()
-        .map(str::trim)
-        .filter(|l| !l.is_empty())
-        .collect();
-    listed.sort_unstable();
-    if listed != ["assistant", "loreforge", "module-manager", "rag-ollama"] {
-        return Err(format!(
-            "{setup}: the assistant profile runs {listed:?}, not assistant, loreforge, module-manager and rag-ollama"
-        ));
-    }
-    for name in ["assistant", "rag-ollama"] {
-        let service = &config["services"][name];
-        if service["ports"].as_array().is_some_and(|ports| !ports.is_empty()) {
-            return Err(format!("{setup}: {name} publishes a port"));
-        }
-    }
-    let marker = &config["services"]["assistant"];
-    if marker["network_mode"] != "none" || marker["networks"].as_object().is_some_and(|n| !n.is_empty()) {
-        return Err(format!(
-            "{setup}: the assistant marker must have no network (network_mode: none)"
-        ));
-    }
-    let ollama = &config["services"]["rag-ollama"];
-    let networks = ollama["networks"].as_object().cloned().unwrap_or_default();
-    if networks.is_empty()
-        || networks
-            .keys()
-            .any(|network| config["networks"][network]["internal"] != true)
-    {
-        return Err(format!(
-            "{setup}: rag-ollama must sit on internal networks only, not {:?}",
-            networks.keys().collect::<Vec<_>>()
-        ));
-    }
-    let alias_ok = ollama["networks"]["ollama-gateway"]["aliases"]
-        .as_array()
-        .is_some_and(|aliases| aliases.iter().any(|a| a == "ollama"));
-    if !alias_ok {
-        return Err(format!("{setup}: rag-ollama isn't on ollama-gateway as `ollama`"));
-    }
-    if config["networks"]["ollama-gateway"]["internal"] != true {
-        return Err(format!("{setup}: ollama-gateway isn't an internal network"));
-    }
-    let mut members: Vec<&str> = config["services"]
-        .as_object()
-        .into_iter()
-        .flatten()
-        .filter(|(_, service)| service["networks"].get("ollama-gateway").is_some())
-        .map(|(name, _)| name.as_str())
-        .collect();
-    members.sort_unstable();
-    if members != ["loreforge", "rag-ollama"] {
-        return Err(format!(
-            "{setup}: ollama-gateway has {members:?} as members, not exactly loreforge and rag-ollama"
-        ));
-    }
-    Ok(())
-}
-
-/// The one command an owner runs by hand to move to the shared model server (ADR-155) names the
-/// services and keeps `--no-deps`, so compose never recreates `rag` with an empty token. Wherever
-/// the docs, the changelog or the web app print that line, it must have both.
-fn upgrade_command_check() -> Result {
-    let mut files = vec![root().join("README.md"), root().join("CHANGELOG.md")];
-    let mut dirs = vec![root().join("web/src")];
-    while let Some(dir) = dirs.pop() {
-        for entry in fs::read_dir(&dir).into_iter().flatten().flatten() {
-            let path = entry.path();
-            if path.is_dir() {
-                dirs.push(path);
-            } else if path
-                .extension()
-                .is_some_and(|ext| matches!(ext.to_str(), Some("ts" | "tsx" | "json" | "md")))
-            {
-                files.push(path);
-            }
-        }
-    }
-    for file in files {
-        let Ok(text) = fs::read_to_string(&file) else {
-            continue;
-        };
-        for line in text
-            .lines()
-            .filter(|l| l.contains("module-manager rag-ollama loreforge"))
-        {
-            if !line.contains("--no-deps") || !line.contains("up -d") {
-                return Err(format!(
-                    "{}: the upgrade command must contain `up -d` and `--no-deps` before the services: {}",
-                    file.display(),
-                    line.trim()
-                ));
-            }
-        }
-    }
     Ok(())
 }
 
@@ -1766,8 +1617,7 @@ fn joins_token_group(service: &serde_json::Value) -> bool {
 
 /// The module manager's image, started from the compose file in a throwaway project: it finds its
 /// project from its own labels, makes its token for Loreforge's group, and reads Docker's state
-/// with a read-only root and no capabilities. Installing a module is left to the live check: the
-/// service image alone is several GB.
+/// with a read-only root and no capabilities. `crates/modman/tests/docker.rs` installs modules.
 fn module_manager_smoke() -> Result {
     const PROJECT: &str = "loreforge-modman-ci";
     /// Built by the step before (`docker build with Sourcebooks`).
@@ -1787,13 +1637,7 @@ fn module_manager_smoke() -> Result {
             "--file",
             "docker-compose.yml",
         ]);
-        for name in [
-            "COMPOSE_FILE",
-            "COMPOSE_PROFILES",
-            "RAG_TOKEN",
-            "RAG_PDF_DIR",
-            "RAG_MODELS_DIR",
-        ] {
+        for name in ["COMPOSE_FILE", "COMPOSE_PROFILES", "MODULE_FOLDERS"] {
             command.env_remove(name);
         }
         command
@@ -1838,42 +1682,56 @@ fn module_manager_smoke() -> Result {
         if read.trim().len() != 64 || !read.trim().bytes().all(|b| b.is_ascii_hexdigit()) {
             return Err("Loreforge read something other than a token from /run/modman/token".to_owned());
         }
-        let status: serde_json::Value = serde_json::from_str(&exec(&["loreforge-modman", "status"])?)
-            .map_err(|err| format!("status printed no JSON: {err}"))?;
-        if status["modules"][0]["key"] != "sourcebooks" || status["modules"][0]["state"] != "not_installed" {
-            return Err(format!("unexpected status: {status}"));
+        let json = |args: &[&str]| {
+            let text = exec(&[&["loreforge-modman"], args].concat())?;
+            serde_json::from_str::<serde_json::Value>(&text)
+                .map_err(|err| format!("{} printed no JSON: {err}", args.join(" ")))
+        };
+        // Without a release there is nothing to install.
+        let status = json(&["status"])?;
+        if status["modules"] != serde_json::json!([]) {
+            return Err(format!("a new manager offers modules: {status}"));
         }
-        let preflight: serde_json::Value =
-            serde_json::from_str(&exec(&["loreforge-modman", "preflight", "sourcebooks"])?)
-                .map_err(|err| format!("preflight printed no JSON: {err}"))?;
-        if !preflight["dockerVersion"].is_string() || !preflight["freeBytes"].is_u64() {
-            return Err(format!("unexpected preflight: {preflight}"));
+        // It can keep a release on its own volume, with a read-only root and no capabilities: a
+        // module being tried is kept there too. So it gets the modules of this checkout, as a
+        // release will list them: it reads every entry, and can tell for each what it needs here.
+        let list = fs::read_to_string(root().join(source::MODULES))
+            .map_err(|err| format!("could not read the module list: {err}"))?;
+        let list: Vec<serde_json::Value> =
+            serde_json::from_str(&list).map_err(|err| format!("the module list isn't JSON: {err}"))?;
+        let key = |entry: &serde_json::Value| entry["key"].as_str().unwrap_or_default().to_owned();
+        for entry in &list {
+            let image = if entry["kind"] == "service" {
+                "--image smoke:none"
+            } else {
+                ""
+            };
+            run(compose()
+                .args(["exec", "-T", "--env"])
+                .arg(format!("ENTRY={entry}"))
+                .args(["module-manager", "sh", "-c"])
+                .arg(format!("printf '%s' \"$ENTRY\" | loreforge-modman try {image}")))?;
         }
-        // The Assistant is the second module: read only here too, and it needs no secret.
-        if status["modules"][1]["key"] != "assistant" || status["modules"][1]["state"] != "not_installed" {
-            return Err(format!("unexpected status of the assistant: {status}"));
+        for key in list
+            .iter()
+            .filter(|entry| entry["kind"] != "modelServer")
+            .map(key)
+        {
+            let status = json(&["status", &key])?;
+            if status["state"] != "not_installed" || status["listed"]["trial"] != true {
+                return Err(format!("unexpected status of {key}: {status}"));
+            }
+            let preflight = json(&["preflight", &key])?;
+            if !preflight["dockerVersion"].is_string()
+                || !preflight["freeBytes"].is_u64()
+                || !preflight["problem"].is_null()
+            {
+                return Err(format!("unexpected preflight of {key}: {preflight}"));
+            }
         }
-        let preflight: serde_json::Value =
-            serde_json::from_str(&exec(&["loreforge-modman", "preflight", "assistant"])?)
-                .map_err(|err| format!("preflight of the assistant printed no JSON: {err}"))?;
-        if !preflight["dockerVersion"].is_string() || preflight["components"][0]["key"] != "ollama" {
-            return Err(format!("unexpected preflight of the assistant: {preflight}"));
+        for key in list.iter().map(key) {
+            exec(&["loreforge-modman", "try", "--remove", &key])?;
         }
-        // It can keep a release on its own volume, with a read-only root and no capabilities:
-        // a module being tried is kept there too.
-        let entry = r#"{"format":1,"key":"smoke","kind":"service","version":"0.1.0","targets":["x86_64-linux-gnu","aarch64-linux-gnu"]}"#;
-        run(compose()
-            .args(["exec", "-T", "module-manager", "sh", "-c"])
-            .arg(format!(
-                "echo '{entry}' | loreforge-modman try --image smoke:none"
-            )))?;
-        let status: serde_json::Value =
-            serde_json::from_str(&exec(&["loreforge-modman", "status", "smoke"])?)
-                .map_err(|err| format!("status of the tried module printed no JSON: {err}"))?;
-        if status["state"] != "not_installed" || status["listed"]["trial"] != true {
-            return Err(format!("unexpected status of the tried module: {status}"));
-        }
-        exec(&["loreforge-modman", "try", "--remove", "smoke"])?;
         let release: serde_json::Value = serde_json::from_str(&exec(&["loreforge-modman", "release"])?)
             .map_err(|err| format!("release printed no JSON: {err}"))?;
         if !release["release"].is_null() {

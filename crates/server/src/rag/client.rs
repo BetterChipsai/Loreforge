@@ -163,6 +163,11 @@ pub enum Failure {
     Timeout,
     #[error("the RAG service refused RAG_TOKEN: set the same token on both sides")]
     Unauthorized,
+    #[error(
+        "the RAG service speaks version {0} of its contract, not {ours}: update Loreforge and Sourcebooks",
+        ours = super::CONTRACT_VERSION
+    )]
+    OtherContract(String),
     #[error("the RAG service answered {status} ({code})")]
     Status { status: StatusCode, code: String },
     #[error(transparent)]
@@ -242,7 +247,8 @@ impl Failure {
     pub fn into_api(self, call: Call) -> ApiError {
         let (status, code) = match self {
             Self::Status { status, code } => (status, code),
-            // `unavailable` logs the source at error level: a wrong token says so.
+            // `unavailable` logs the source at error level: a wrong token, or a service that
+            // waits for its update, says so.
             other => return ApiError::unavailable(other),
         };
         match (status.as_u16(), call) {
@@ -384,6 +390,10 @@ impl Gateway {
         .await;
         match fetched {
             Ok(Ok(status)) => status.into_view(max_upload_mb, model.map(|model| model.name.as_str())),
+            Ok(Err(err @ Failure::OtherContract(_))) => {
+                tracing::warn!(error = %err, "Sourcebooks is paused");
+                upstream::outdated_status(max_upload_mb)
+            }
             Ok(Err(Failure::Unauthorized)) => {
                 tracing::error!("the RAG service refused RAG_TOKEN: set the same token on both sides");
                 upstream::unreachable_status(max_upload_mb)
@@ -665,6 +675,9 @@ impl Inner {
     /// Sends a request; a success is returned as is, anything else becomes a [`Failure`].
     async fn send(&self, request: RequestBuilder) -> Result<Response, Failure> {
         let response = request.send().await.map_err(Failure::transport)?;
+        if let Some(theirs) = other_contract(&response) {
+            return Err(Failure::OtherContract(theirs));
+        }
         let status = response.status();
         if status.is_success() {
             return Ok(response);
@@ -718,6 +731,25 @@ impl Inner {
             .map(drop)
             .map_err(|err| err.into_api(Call::Upload))
     }
+}
+
+/// The contract version of an answer, when it isn't the gateway's own.
+fn other_contract(response: &Response) -> Option<String> {
+    let theirs = response.headers().get(super::CONTRACT_HEADER);
+    let version = theirs.map_or(Some(super::CONTRACT_WITHOUT_HEADER), |value| {
+        value.to_str().ok()?.parse().ok()
+    });
+    (version != Some(super::CONTRACT_VERSION)).then(|| {
+        theirs.map_or_else(
+            || super::CONTRACT_WITHOUT_HEADER.to_string(),
+            |value| {
+                String::from_utf8_lossy(value.as_bytes())
+                    .chars()
+                    .take(20)
+                    .collect()
+            },
+        )
+    })
 }
 
 /// Reads a whole answer of at most `cap` bytes.

@@ -7,8 +7,9 @@
     "label": "Library status",
     "checking": "Checking the library…",
     "loadFailed": "The library’s status couldn’t be loaded.",
-    "notConfigured": "Sourcebooks isn’t set up on this server. Start the Sourcebooks service and set RAG_URL and RAG_TOKEN to use it.",
+    "notConfigured": "Sourcebooks isn’t set up on this server. A DM can install it under Game master → Modules.",
     "unreachable": "The Sourcebooks service can’t be reached. Check that it is running and that both sides use the same RAG_TOKEN.",
+    "outdated": "Sourcebooks is waiting for its own update. Under Game master → Modules, choose “Update module”. If there is none, update Loreforge first. Your books stay as they are.",
     "indexLoading": "The library is still loading. Lookups and answers work once it is ready.",
     "llmUnavailable": "The language model isn’t answering right now. Answers come straight from the books, without the model.",
     "modelMissing": "Sourcebooks’ model server doesn’t have {{model}}, the Assistant’s model, yet. Answers come straight from the books until a DM installs Sourcebooks again under Game master → Modules.",
@@ -35,29 +36,14 @@
     "loadFailed": "Whether Sourcebooks is on couldn’t be loaded."
   },
   "install": {
-    "unreachable": "Loreforge can’t reach the module manager on this server, so Sourcebooks can’t be installed or removed here. Start it on the server with:",
     "install": "Install Sourcebooks",
+    "intro": "This downloads Sourcebooks with its search models, and the Assistant’s language model unless it is there already, and starts it. The first install takes a while. Sourcebooks switches on once it has finished.",
     "modelMissing": "Sourcebooks’ model server doesn’t have {{model}}, the Assistant’s model, yet. Choose “Install again” to download it.",
-    "intro": "This builds the Sourcebooks service on this server, downloads its search models and a language model, and starts it. The first install takes a while. Sourcebooks switches on once it has finished.",
-    "check": {
-      "title": "Install Sourcebooks?",
-      "existingService": "The Sourcebooks service already on this server is taken over.",
-      "existingLibrary": "The library already on this server is kept as it is."
-    },
-    "remove": {
-      "title": "Uninstall Sourcebooks?",
-      "description": "This stops and removes the Sourcebooks service. The module is off for every DM until it is installed again. Your books stay unless you choose otherwise.",
-      "deleteLibrary": "Also delete the library: every book and its index",
-      "libraryOnHost": "The books are in a folder on the server, which is never deleted.",
-      "assistantShares": "The Assistant uses the same model server, so the server and its language model stay.",
-      "assistantUsesIt": "The Assistant reaches this model server through OLLAMA_URL, so deleting the models would break it. Switch the Assistant off, or point OLLAMA_URL elsewhere, before you delete them."
-    },
-    "progress": {
-      "install": "Installing Sourcebooks. You can leave this page: the install goes on.",
-      "uninstall": "Uninstalling Sourcebooks."
-    },
-    "installFailed": "The last install failed.",
-    "uninstallFailed": "The last uninstall failed."
+    "outdated": "Loreforge and the installed Sourcebooks don’t fit together, so Sourcebooks is paused. Choose “Update module”, or update Loreforge first if there is none. Your books stay as they are.",
+    "outdatedByHand": "The Sourcebooks service you run yourself doesn’t fit this version of Loreforge, so Sourcebooks is paused. Update the service, or Loreforge, until both fit.",
+    "uninstallBody": "This stops and removes the Sourcebooks service. The module is off for every DM until it is installed again. Your books stay unless you choose otherwise.",
+    "deleteLibrary": "Also delete the library: every book and its index",
+    "libraryOnHost": "The books are in a folder on the server, which is never deleted."
   },
   "off": {
     "title": "Sourcebooks is switched off",

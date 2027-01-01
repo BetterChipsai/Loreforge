@@ -32,8 +32,8 @@ use crate::repo::{assistant_local, modules};
 pub const KEY: &str = "assistant";
 /// The cloud model's key in the `modules` table.
 pub const CLOUD_KEY: &str = "assistant_cloud";
-/// Where the module manager installs the model server: its alias on the `ollama-gateway` network.
-pub const MANAGED_URL: &str = "http://ollama:11434";
+/// Where the module manager runs the model server: its name on the modules' networks (ADR-163).
+pub const MANAGED_URL: &str = "http://mod-ollama:11434";
 
 /// Whether the Assistant is switched on: a row decides, and without one the hand-set URL does.
 pub fn decide(stored: Option<&str>, manual: bool) -> bool {
@@ -426,7 +426,7 @@ mod tests {
         inputs.local_choice.remote_url = None;
         let (source, settings) = inputs.local().expect("set up");
         assert_eq!(source, ActiveSource::LocalManaged);
-        assert_eq!(settings.url.as_str(), "http://ollama:11434/");
+        assert_eq!(settings.url.as_str(), "http://mod-ollama:11434/");
 
         // A key this version no longer lists: the default model.
         inputs.local_choice.model = Some("gone-1b".to_owned());

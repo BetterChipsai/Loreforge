@@ -7,8 +7,9 @@
     "label": "Zustand der Bibliothek",
     "checking": "Bibliothek wird geprüft …",
     "loadFailed": "Der Zustand der Bibliothek konnte nicht geladen werden.",
-    "notConfigured": "Quellenbücher sind auf diesem Server nicht eingerichtet. Starte den Quellenbücher-Dienst und setze RAG_URL und RAG_TOKEN, um sie zu nutzen.",
+    "notConfigured": "Quellenbücher sind auf diesem Server nicht eingerichtet. Die Spielleitung kann sie unter Spielleitung → Module installieren.",
     "unreachable": "Der Quellenbücher-Dienst ist nicht erreichbar. Prüfe, ob er läuft und ob beide Seiten dasselbe RAG_TOKEN verwenden.",
+    "outdated": "Quellenbücher warten auf ihre eigene Aktualisierung. Wähle unter Spielleitung → Module „Modul aktualisieren“. Gibt es keine, aktualisiere zuerst Loreforge. Deine Bücher bleiben, wie sie sind.",
     "indexLoading": "Die Bibliothek wird noch geladen. Nachschlagen und Antworten funktionieren, sobald sie bereit ist.",
     "llmUnavailable": "Das Sprachmodell antwortet gerade nicht. Antworten kommen direkt aus den Büchern, ohne das Modell.",
     "modelMissing": "Der Modellserver der Quellenbücher hat {{model}}, das Modell des Assistenten, noch nicht. Antworten kommen direkt aus den Büchern, bis die SL die Quellenbücher unter Spielleitung → Module erneut installiert.",
@@ -35,29 +36,14 @@
     "loadFailed": "Ob Sourcebooks eingeschaltet ist, konnte nicht geladen werden."
   },
   "install": {
-    "unreachable": "Loreforge erreicht den Modulmanager auf diesem Server nicht, daher lassen sich Quellenbücher hier nicht installieren oder entfernen. Starte ihn auf dem Server mit:",
     "install": "Quellenbücher installieren",
+    "intro": "Das lädt Quellenbücher mit ihren Suchmodellen herunter, dazu das Sprachmodell des Assistenten, sofern es nicht schon da ist, und startet sie. Die erste Installation dauert eine Weile. Danach sind Quellenbücher eingeschaltet.",
     "modelMissing": "Der Modellserver der Quellenbücher hat {{model}}, das Modell des Assistenten, noch nicht. Wähle „Noch einmal installieren“, um es herunterzuladen.",
-    "intro": "Das baut den Quellenbücher-Dienst auf diesem Server, lädt seine Suchmodelle und ein Sprachmodell herunter und startet ihn. Die erste Installation dauert eine Weile. Danach sind Quellenbücher eingeschaltet.",
-    "check": {
-      "title": "Quellenbücher installieren?",
-      "existingService": "Der Quellenbücher-Dienst, der schon auf diesem Server läuft, wird übernommen.",
-      "existingLibrary": "Die Bibliothek auf diesem Server bleibt, wie sie ist."
-    },
-    "remove": {
-      "title": "Quellenbücher deinstallieren?",
-      "description": "Das hält den Quellenbücher-Dienst an und entfernt ihn. Das Modul ist für alle DMs aus, bis es wieder installiert wird. Deine Bücher bleiben, wenn du nichts anderes wählst.",
-      "deleteLibrary": "Auch die Bibliothek löschen: alle Bücher und ihren Index",
-      "libraryOnHost": "Die Bücher liegen in einem Ordner auf dem Server, der nie gelöscht wird.",
-      "assistantShares": "Der Assistent nutzt denselben Modellserver, daher bleiben der Server und sein Sprachmodell.",
-      "assistantUsesIt": "Der Assistent erreicht diesen Modellserver über OLLAMA_URL, das Löschen der Modelle würde ihn also lahmlegen. Schalte den Assistenten aus oder richte OLLAMA_URL woanders hin, bevor du sie löschst."
-    },
-    "progress": {
-      "install": "Quellenbücher werden installiert. Du kannst diese Seite verlassen, die Installation läuft weiter.",
-      "uninstall": "Quellenbücher werden deinstalliert."
-    },
-    "installFailed": "Die letzte Installation ist fehlgeschlagen.",
-    "uninstallFailed": "Die letzte Deinstallation ist fehlgeschlagen."
+    "outdated": "Loreforge und die installierten Quellenbücher passen nicht zusammen, daher pausieren Quellenbücher. Wähle „Modul aktualisieren“, oder aktualisiere zuerst Loreforge, wenn es keine gibt. Deine Bücher bleiben, wie sie sind.",
+    "outdatedByHand": "Der Quellenbücher-Dienst, den du selbst betreibst, passt nicht zu dieser Version von Loreforge, daher pausieren Quellenbücher. Aktualisiere den Dienst oder Loreforge, bis beide zusammenpassen.",
+    "uninstallBody": "Das hält den Quellenbücher-Dienst an und entfernt ihn. Das Modul ist für alle DMs aus, bis es wieder installiert wird. Deine Bücher bleiben, wenn du nichts anderes wählst.",
+    "deleteLibrary": "Auch die Bibliothek löschen: alle Bücher und ihren Index",
+    "libraryOnHost": "Die Bücher liegen in einem Ordner auf dem Server, der nie gelöscht wird."
   },
   "off": {
     "title": "Sourcebooks ist ausgeschaltet",

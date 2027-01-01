@@ -12,7 +12,6 @@ pub mod agents;
 pub mod assets;
 pub mod assistant;
 pub mod assistant_cloud;
-pub mod assistant_install;
 pub mod auth;
 pub mod chat;
 pub mod health;
@@ -44,7 +43,6 @@ fn v1() -> OpenApiRouter<AppState> {
         .merge(agents::router())
         .merge(assistant::router())
         .merge(assistant_cloud::router())
-        .merge(assistant_install::router())
         .merge(listed_modules::router())
         .merge(chat::router())
         .merge(suggestions::router())

@@ -49,7 +49,9 @@ docker compose pull
 docker compose up -d        # add --profile tls if you use it
 ```
 
-`UPDATE_CHECK` decides whether Loreforge looks for releases by itself (`daily`), only when a DM asks (`manual`, the default) or never (`off`).
+Coming from 0.2.0 or earlier, follow [the steps in the README](https://github.com/BetterChipsai/Loreforge#with-a-new-image) once instead. Modules install in a new way since then, so Sourcebooks and the Assistant's model server have to be installed again, and books uploaded again.
+
+`UPDATE_CHECK` decides whether Loreforge looks for releases by itself (`daily`), only when a DM asks (`manual`, the default) or never (`off`). With `off`, modules can't be installed or updated from the browser either.
 
 ## Backups
 
@@ -82,29 +84,24 @@ Either way the account is signed out everywhere, and a DM's recovery key stops w
 ## Optional parts
 
 **Assistant.** A DM sets it up under **Game master → Modules → Assistant** (see [Assistant](Assistant.md#set-up-the-assistant)), and picks the model there. Four ways to give it a model:
-- **One click.** The module manager (below) starts with `docker compose up -d`, so a DM can click **Install the model server**. It uses the Ollama that Sourcebooks shares and needs no setting. If you installed Sourcebooks before the Assistant existed, or before the move to Inkling 2 Mini, its model server is older than the model needs (Ollama 0.40.18 or newer), and the oldest ones have no `ollama` name for Loreforge to reach. After `git pull`, run this once in the folder with your compose file (put `-f docker-compose.yml -f modules/dnd-rag/compose.gpu.yml` in front if you use the GPU file):
-
-  ```sh
-  docker compose --profile rag up -d --build --no-deps module-manager rag-ollama loreforge
-  ```
-
-  Never use a bare `docker compose up -d` for this: it would restart the Sourcebooks service without the token Loreforge made for it. The command keeps your library and models, and Sourcebooks pauses for a few minutes while the model server is recreated. Then, if Sourcebooks is installed, uninstall it (keeping the library and models) and install it again: this release changes how Loreforge and the Sourcebooks service talk, and Sourcebooks now uses the Assistant's model; if the Assistant's card says the model isn't downloaded yet, click **Install again** there. The README's "Moving to Inkling 2 Mini" has the details, and how to keep Qwen instead.
+- **One click.** A DM clicks **Install the model server**. The module manager (below) does the rest, and there is nothing to set.
 - **Ollama on another computer.** A computer in your network with a big GPU can run the model. Install [Ollama](https://ollama.com) 0.40.18 or newer there and make it listen on the network: set `OLLAMA_HOST=0.0.0.0` for the Ollama service (Ollama's FAQ shows how on each system) and allow port 11434 in its firewall. Pull the model the DM picked (the card shows the command), for example `ollama pull inkling-2-mini:26b-a5b`. The DM then enters that computer's IP address on the card. Ollama has no password, so keep that port inside your network.
 - **Your own Ollama.** Run [Ollama](https://ollama.com) where the container can reach it, ideally on a machine with a GPU, and pull a model that can call tools. The default is Inkling 2 Mini (`ollama pull inkling-2-mini:26b-a5b`, about 19 GB, needs Ollama 0.40.18 or newer and about 20 GB of memory); for another model, set `ASSISTANT_MODEL` in `.env` (Ollama 0.8 or newer). Then set `OLLAMA_URL` in `.env`, for example `http://host.docker.internal:11434`, and run `docker compose up -d`. On Linux the container also needs `extra_hosts: ["host.docker.internal:host-gateway"]` to reach the host. A value set here always wins over the one-click install.
 - **The Claude API.** Nothing to install: a DM adds an API key on the card. It sends chats to Anthropic, so it is off until a DM confirms it, and you can forbid it with `ASSISTANT_CLOUD=off` in `.env`. Behind a proxy, `api.anthropic.com` must be let through without TLS inspection, and the proxy's operator could read the key. The key is kept in a file in the data volume, so a snapshot of the volume contains it.
 
 Details: [AI assistant](https://github.com/BetterChipsai/Loreforge#ai-assistant).
 
-**Sourcebooks and the module manager.** There is nothing to set up in `.env`. `docker compose up -d` runs the image with the Sourcebooks code (Sourcebooks stays off) and starts the module manager, a small helper that installs Sourcebooks when a DM clicks **Install Sourcebooks** (see [Sourcebooks](Sourcebooks.md)) and the Assistant's model server when a DM clicks **Install the model server**. The first `up` builds the manager from your checkout, which takes a few minutes; run `docker compose up -d --build` again after each `git pull`. No image of the Sourcebooks service is published, so it is built from your checkout too.
+**Sourcebooks and the module manager.** There is nothing to set up. `docker compose up -d` also starts the module manager, a small helper that downloads and starts a module when a DM clicks **Install** under **Game master → Modules** (see [Sourcebooks](Sourcebooks.md)). Later releases can bring new modules and newer versions, and a DM installs those with a click too. The manager itself is built from your checkout, which takes a few minutes the first time. When a card says it is too old, run `git pull` and `docker compose up -d --build`.
 
-The manager is the only container with access to Docker, and it runs only its own fixed commands. If Loreforge were taken over, an attacker could ask it to install or remove those two modules, not to run other Docker commands. You can change two things in `.env`:
+The manager is the only container with access to Docker. It installs only the modules in the release's signed list, each on a private network without internet and without access to your server's files. You can change these in `.env`:
 
 ```sh
 MODULE_MANAGER_SCALE=0   # don't run the module manager (0 or 1 only)
 LOREFORGE_FEATURES=      # empty: run the image without Sourcebooks
+MODULE_FOLDERS=sourcebooks/pdfs=/srv/books   # keep a module's data in a folder of yours
 ```
 
-An install that has `LOREFORGE_FEATURES=rag` or `COMPOSE_PROFILES=modules` from earlier can remove those lines. To update such an install, run `git pull` and `docker compose up -d --build` once.
+An NVIDIA GPU is found by itself if Docker can use it (the NVIDIA Container Toolkit). Details: [The module manager](https://github.com/BetterChipsai/Loreforge#the-module-manager).
 
 **AI agents** need nothing installed. For claude.ai, Loreforge must be on HTTPS and reachable from the internet. A reverse proxy must pass `/mcp`, `/.well-known/` and `/oauth/` through, with the `Authorization` header; the bundled Caddy does.
 

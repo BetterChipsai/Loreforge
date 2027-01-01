@@ -66,6 +66,29 @@ The models a DM can pick for the Assistant are a list in `crates/domain/src/loca
 - **Retire one:** set its status to `Retired` with the key of the model to use instead. Remove the entry a release or more later, and put its tag in `FORMER_TAGS`, so Loreforge may still delete it from DMs' model servers.
 - Add a changelog line, and run `cargo test -p loreforge-domain local_models`.
 
+## Modules
+
+`modules/release.json` lists the modules that come with a release (ADR-163): Sourcebooks, the Assistant and the model server they share. The release puts the list, with each image's digest, into its signed file, and the module manager installs nothing else. `cargo xtask release-check --consistency` checks it on every commit.
+
+- **A changed module** (`modules/dnd-rag`) needs a new `version` in its entry, or installs never get it. The new version must be able to use the data of the one before, because an update that fails goes back.
+- **A newer Ollama:** change the entry `ollama`: its `version`, and for both targets the `image` by digest (`docker buildx imagetools inspect ollama/ollama:<version>`) and the sizes. Run the tests in `crates/modman` and `cargo test -p loreforge-release`.
+- **A new module** also needs its pages in Loreforge, and its key in `LISTED` (`crates/server/src/module_manager/listed.rs`).
+
+### Trying modules from your checkout
+
+A build of a commit that isn't a release has no signed list, so the install buttons say so. Whoever runs the server can offer a module on trial instead, from an image built there. It runs by the same rules:
+
+```sh
+docker build -t sourcebooks:try modules/dnd-rag
+entry() { jq ".[] | select(.key == \"$1\")" modules/release.json; }
+modman() { docker compose exec -T module-manager loreforge-modman "$@"; }
+entry ollama | modman try
+entry assistant | modman try
+entry sourcebooks | modman try --image sourcebooks:try
+```
+
+Then install them under **Admin → Modules**. `modman try --remove sourcebooks` stops offering one.
+
 ## Making a release
 
 Releases are what installs update to (README, "Upgrades"). Anyone can prepare one in a pull request, but only the owner can publish it: the release key and the GitHub environment that signs with it are theirs (ADR-140, ADR-142). The images on GHCR are the exception: anyone with write access can push them (step 8 of the one-time setup), so the signed manifest names each one by its digest (ADR-143). Versions are SemVer `x.y.z`, tagged `vx.y.z`, and only go up.
@@ -78,7 +101,7 @@ Releases are what installs update to (README, "Upgrades"). Anyone can prepare on
 2. **Write the CHANGELOG entry.** Move the notes under `## [Unreleased]` in `CHANGELOG.md` into a new `## [x.y.z] - YYYY-MM-DD`. DMs read this entry on the Updates page as plain text (at most 16 KiB), so write it for them. On a line of its own, say how the release reaches installs:
    - `Update: in-app`: both builds install it from the app.
    - `Update: image: <why>`: both builds need the new image. Required when the Dockerfile's runtime stage or `version::LAUNCHER_FORMAT` changed since the last release. `<why>` is one line, which DMs read on the Updates page.
-   - `Update: image (rag): <why>`: only the build with Sourcebooks needs the new image, because `rag::CONTRACT_VERSION` changed; the base build installs from the app. `Update: image (base): <why>` is the other way round.
+   - `Update: image (rag): <why>`: only the build with Sourcebooks needs the new image; the base build installs from the app. Required when `rag::CONTRACT_VERSION` changed since a release that lists no modules (0.2.0). After a release that does, a changed contract needs no image: Sourcebooks pauses until a DM updates the module. `Update: image (base): <why>` is the other way round.
 
    `release-check` refuses `in-app` when one of those changed, and a changed runtime stage whose `version::RUNTIME` didn't count up: every later release names that runtime, which keeps it off older images. Independently of the marker, a release never rewrites, moves or deletes a file under `assets/` or `maps/` that the version before reads, since a rollback restores only the database (expand, then contract: ADR-142).
 3. **Set the version everywhere**: in `Cargo.toml` (`[workspace.package]`), then the rest follows:

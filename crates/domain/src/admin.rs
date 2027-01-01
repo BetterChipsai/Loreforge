@@ -286,8 +286,6 @@ pub enum UpdateBlocker {
     Runtime,
     /// It needs a newer launcher, which comes with a newer image.
     Launcher,
-    /// It speaks another version of the Sourcebooks service's contract.
-    Sourcebooks,
     /// It has no binary for this platform and build.
     Platform,
 }

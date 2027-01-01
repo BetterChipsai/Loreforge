@@ -1,6 +1,5 @@
 import { queryOptions } from '@tanstack/react-query'
 
-import { installerWorking } from '@/api/assistantInstaller'
 import { ApiRequestError, unwrap } from '@/api/client'
 import type { ViewerScope } from '@/api/viewer'
 
@@ -23,8 +22,6 @@ export type RagRoll = Schemas['RagRoll']
 export type RagRollOutcome = Schemas['RagRollOutcome']
 export type RagRollRow = Schemas['RagRollRow']
 export type RagJob = Schemas['RagJobView']
-export type RagInstaller = Schemas['ModuleInstallerView']
-export type RagInstallCheck = Schemas['ModulePreflightView']
 
 const API = '/api/v1/rag'
 
@@ -35,7 +32,6 @@ const API = '/api/v1/rag'
 export const ragKeys = {
   all: (scope: ViewerScope) => ['v', scope.key, 'rag'] as const,
   module: (scope: ViewerScope) => ['v', scope.key, 'rag', 'module'] as const,
-  installCheck: (scope: ViewerScope) => ['v', scope.key, 'rag', 'module', 'check'] as const,
   status: (scope: ViewerScope) => ['v', scope.key, 'rag', 'status'] as const,
   lookup: (scope: ViewerScope, q: string) => ['v', scope.key, 'rag', 'lookup', q] as const,
   entity: (scope: ViewerScope, id: string) => ['v', scope.key, 'rag', 'entity', id] as const,
@@ -43,48 +39,16 @@ export const ragKeys = {
   job: (scope: ViewerScope, id: string) => ['v', scope.key, 'rag', 'job', id] as const,
 }
 
-/** How often the module is asked again: every 2 s while it is installed or removed. */
-function moduleInterval(module: RagModule | undefined): number | false {
-  if (installerWorking(module?.installer)) return 2_000
-  if (module?.installer?.state === 'starting') return 5_000
-  return false
-}
-
-/**
- * Whether Sourcebooks is switched on (Admin → Modules, ADR-147) and, where the server has the module
- * manager, what it shows of the install (ADR-153).
- */
+/** Whether Sourcebooks is switched on (Admin → Modules, ADR-147), and whether it was set up by hand. */
 export const ragModuleQuery = (scope: ViewerScope) =>
   queryOptions({
     queryKey: ragKeys.module(scope),
     queryFn: () => unwrap(ragFetch.GET('/api/v1/admin/modules/sourcebooks')),
-    refetchInterval: (query) => moduleInterval(query.state.data),
   })
 
 /** Switches Sourcebooks on or off; the reply is the module as it is now. */
 export const setRagModule = (enabled: boolean) =>
   unwrap(ragFetch.PUT('/api/v1/admin/modules/sourcebooks', { body: { enabled } }))
-
-/** What an install needs (space, GPU) and what it would take over. Asked each time it is shown. */
-export const ragInstallCheckQuery = (scope: ViewerScope) =>
-  queryOptions({
-    queryKey: ragKeys.installCheck(scope),
-    queryFn: () => unwrap(ragFetch.GET('/api/v1/admin/modules/sourcebooks/install-check')),
-    staleTime: 0,
-    gcTime: 0,
-  })
-
-/** Starts installing Sourcebooks; the reply is the module with the install's first progress. */
-export const installRagModule = () => unwrap(ragFetch.POST('/api/v1/admin/modules/sourcebooks/install'))
-
-export interface UninstallChoices {
-  deleteLibrary: boolean
-  deleteModels: boolean
-}
-
-/** Starts removing Sourcebooks, deleting only what was chosen. */
-export const uninstallRagModule = (choices: UninstallChoices) =>
-  unwrap(ragFetch.POST('/api/v1/admin/modules/sourcebooks/uninstall', { body: choices }))
 
 /** How often the status is asked again: often while something is changing, otherwise not. */
 function statusInterval(status: RagStatus | undefined): number | false {

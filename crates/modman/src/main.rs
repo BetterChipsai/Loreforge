@@ -1,9 +1,8 @@
 //! `loreforge-modman`: the module manager's server and its command line (ADR-152, ADR-163).
 //!
 //! In the container, `docker compose exec module-manager loreforge-modman <command>`:
-//! `status`, `preflight sourcebooks`, `install sourcebooks`, `uninstall sourcebooks
-//! [--delete-library] [--delete-models]`; the modules are `sourcebooks` and `assistant` (the
-//! Assistant's model server, shared with Sourcebooks, ADR-155), and those a release lists.
+//! `status`, `preflight sourcebooks`, `install assistant --model <name>`, `uninstall sourcebooks
+//! [--delete-library] [--delete-models]`, for the modules the accepted release lists.
 //!
 //! Two commands work on what the manager remembers and have no counterpart in its API, so that
 //! only whoever runs the server can use them: `try` runs a module that isn't published, from an
@@ -17,14 +16,13 @@ use std::time::Duration;
 
 use clap::{Parser, Subcommand};
 use loreforge_modman::auth::Token;
-use loreforge_modman::docker::{Context, DockerCli, HostDir, Project, Secret};
+use loreforge_modman::docker::{DockerCli, Project};
 use loreforge_modman::listed::{Patience, host_target};
 use loreforge_modman::manager::{Gpu, Manager, Settings};
-use loreforge_modman::manifest::MANIFEST;
 use loreforge_modman::store::Store;
 use loreforge_modman::{api, client, rules};
 use loreforge_release::keys::TrustRoots;
-use loreforge_release::modules::Key;
+use loreforge_release::modules::{Key, Kind};
 use serde_json::Value;
 
 #[derive(Parser)]
@@ -48,20 +46,23 @@ enum Command {
     Status { module: Option<String> },
     /// Print what installing a module needs: Docker, a GPU, free space.
     Preflight { module: String },
-    /// Install a module and follow its progress: sourcebooks, assistant or one that comes with a
-    /// release. Sourcebooks takes its token from RAG_TOKEN here unless --token-stdin is given, the
-    /// assistant has none, and any other module needs --token-stdin.
+    /// Install a module that the accepted release lists, and follow its progress. A module with a
+    /// service of its own needs --token-stdin; the assistant has none.
     Install {
         module: String,
-        /// Read the module's token from standard input.
+        /// Read the module's token from standard input. Loreforge keeps the one it sends in its
+        /// data folder, in <module>.token.
         #[arg(long)]
         token_stdin: bool,
+        /// The language model to download, from the Ollama library, for a module that uses one.
+        #[arg(long)]
+        model: Option<String>,
         /// Start it and return at once.
         #[arg(long)]
         no_wait: bool,
     },
-    /// Update a module that comes with a release to the version the release lists, and follow its
-    /// progress. When the new version doesn't work, the old one comes back.
+    /// Update a module, and the model server it needs, to what the accepted release lists, and
+    /// follow its progress. When a new version doesn't work, the old one comes back.
     Update {
         module: String,
         /// Read the module's token from standard input.
@@ -81,20 +82,20 @@ enum Command {
     /// Try a module that isn't published: read its entry, as modules/release.json has it, from
     /// standard input, and offer it with an image that was built on this server. It runs by the
     /// same rules as every module.
-    #[command(group = clap::ArgGroup::new("what").required(true).args(["image", "remove"]))]
     Try {
-        /// The image to run, such as speech-to-text:try1.
+        /// The image to run, such as speech-to-text:try1. Without it the model server runs the
+        /// image its entry names; a part of Loreforge itself, such as the assistant, has none.
         #[arg(long)]
         image: Option<String>,
         /// Stop offering this module. What was installed stays until it is uninstalled or updated.
-        #[arg(long, value_name = "MODULE")]
+        #[arg(long, value_name = "MODULE", conflicts_with = "image")]
         remove: Option<String>,
     },
     /// Uninstall a module. The library and the models stay unless asked for, and so does the
     /// model server while another module still uses it.
     Uninstall {
         module: String,
-        /// Also delete the PDFs and the index.
+        /// Also delete what was put into the module and what it made from that.
         #[arg(long)]
         delete_library: bool,
         /// Also delete the downloaded models.
@@ -105,9 +106,6 @@ enum Command {
         no_wait: bool,
     },
 }
-
-/// The variables of `docker-compose.yml` the manager passes on to Compose.
-const COMPOSE_VARS: [&str; 3] = ["RAG_PDF_DIR", "RAG_MODELS_DIR", "RAG_MAX_UPLOAD_MB"];
 
 fn env(name: &str) -> Option<String> {
     std::env::var(name).ok().filter(|value| !value.trim().is_empty())
@@ -141,33 +139,10 @@ fn settings() -> Result<Settings, String> {
         "off" => Gpu::Off,
         other => return Err(format!("MODMAN_GPU must be auto, on or off, not {other:?}")),
     };
-    let mut vars = Vec::new();
-    for name in COMPOSE_VARS {
-        let Some(value) = env(name) else { continue };
-        if name.ends_with("_DIR") {
-            HostDir::new(&value).map_err(|err| format!("{name}: {err}"))?;
-        } else if !value.bytes().all(|b| b.is_ascii_digit()) {
-            return Err(format!("{name} must be a whole number, not {value:?}"));
-        }
-        vars.push((name, value));
-    }
-    let mut tokens = Vec::new();
-    if let Some(value) = env("RAG_TOKEN") {
-        let secret = Secret::new(&value)
-            .ok_or("RAG_TOKEN must be 32 to 256 characters from A-Z, a-z, 0-9, '.', '_', '~' and '-'")?;
-        tokens.push(("RAG_TOKEN", secret));
-    }
     Ok(Settings {
         project,
         hostname: env("HOSTNAME"),
         gpu,
-        ctx: Context {
-            compose_dir: PathBuf::from(
-                env("MODMAN_COMPOSE_DIR").unwrap_or_else(|| "/opt/loreforge/compose".to_owned()),
-            ),
-            vars,
-        },
-        tokens,
         free_space: Box::new(free_space),
         store: store(),
         folders: rules::folders(&env("MODULE_FOLDERS").unwrap_or_default())
@@ -238,9 +213,10 @@ async fn run(command: Command) -> Result<ExitCode, String> {
         Command::Install {
             module,
             token_stdin,
+            model,
             no_wait,
         } => {
-            let body = token_body(token_stdin)?;
+            let body = apply_body(token_stdin, model.as_deref())?;
             let key = path_segment(&module)?;
             let reply = call(port, "POST", &format!("/v1/modules/{key}/install"), Some(&body)).await?;
             start_and_follow(port, key, reply, no_wait).await
@@ -250,7 +226,7 @@ async fn run(command: Command) -> Result<ExitCode, String> {
             token_stdin,
             no_wait,
         } => {
-            let body = token_body(token_stdin)?;
+            let body = apply_body(token_stdin, None)?;
             let key = path_segment(&module)?;
             let reply = call(port, "POST", &format!("/v1/modules/{key}/update"), Some(&body)).await?;
             start_and_follow(port, key, reply, no_wait).await
@@ -287,15 +263,19 @@ async fn run(command: Command) -> Result<ExitCode, String> {
 }
 
 /// The body of an install or update, with the module's token when it comes from standard input.
-fn token_body(from_stdin: bool) -> Result<String, String> {
-    if !from_stdin {
-        return Ok("{}".to_owned());
+fn apply_body(token_stdin: bool, model: Option<&str>) -> Result<String, String> {
+    let mut body = serde_json::Map::new();
+    if token_stdin {
+        let mut token = String::new();
+        std::io::stdin()
+            .read_line(&mut token)
+            .map_err(|err| format!("could not read the token: {err}"))?;
+        body.insert("token".to_owned(), token.trim().into());
     }
-    let mut token = String::new();
-    std::io::stdin()
-        .read_line(&mut token)
-        .map_err(|err| format!("could not read the token: {err}"))?;
-    Ok(serde_json::json!({ "token": token.trim() }).to_string())
+    if let Some(model) = model {
+        body.insert("model".to_owned(), model.into());
+    }
+    Ok(Value::Object(body).to_string())
 }
 
 fn try_module(image: Option<&str>, remove: Option<&str>) -> Result<ExitCode, String> {
@@ -314,19 +294,22 @@ fn try_module(image: Option<&str>, remove: Option<&str>) -> Result<ExitCode, Str
         );
         return Ok(ExitCode::SUCCESS);
     }
-    let image = image.ok_or("name an image")?;
     let entry = std::io::read_to_string(std::io::stdin().take(MAX_ENTRY_BYTES))
         .map_err(|err| format!("could not read the module's entry: {err}"))?;
     let trial = store().try_module(&entry, image).map_err(|err| err.to_string())?;
-    let key = &trial.module.key;
-    if MANIFEST.module(key.as_str()).is_some() {
-        let _ = store().end_trial(key);
-        return Err(format!("{key} is built into the manager and can't be tried"));
-    }
+    let (key, version) = (&trial.module.key, &trial.module.version);
     println!(
-        "{key} {} is offered from {image}; install it in Loreforge or with \
-         `loreforge-modman install {key} --token-stdin`",
-        trial.module.version
+        "{}",
+        match trial.module.kind {
+            Kind::Service => format!(
+                "{key} {version} is offered; install it in Loreforge or with \
+                 `loreforge-modman install {key} --token-stdin`"
+            ),
+            Kind::Feature => format!("{key} is offered; install it in Loreforge"),
+            Kind::ModelServer => {
+                format!("{key} {version} comes with the next install or update of a module that needs it")
+            }
+        }
     );
     Ok(ExitCode::SUCCESS)
 }
@@ -463,7 +446,7 @@ async fn serve() -> Result<ExitCode, String> {
     };
     let token = Token::load_or_create(&token_file(), group)
         .map_err(|err| format!("could not make or read {}: {err}", token_file().display()))?;
-    let manager = Manager::new(DockerCli::from_env(), &MANIFEST, settings);
+    let manager = Manager::new(DockerCli::from_env(), settings);
     {
         let manager = std::sync::Arc::clone(&manager);
         tokio::spawn(async move {

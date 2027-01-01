@@ -12,7 +12,7 @@ service over SQLite FTS5 + LanceDB, bge-m3 embeddings and an optional Ollama mod
 ## How Loreforge uses it
 
 ```
-browser ──▶ Loreforge  /api/v1/rag/*  (DMs only) ──▶ rag:8000  (internal network only)
+browser ──▶ Loreforge  /api/v1/rag/*  (DMs only) ──▶ mod-sourcebooks:8000  (private network only)
                          the gateway                    this service
 ```
 
@@ -22,6 +22,10 @@ browser ──▶ Loreforge  /api/v1/rag/*  (DMs only) ──▶ rag:8000  (inte
   the single source of truth; `tests/test_api_contract.py` checks the real app against them,
   and the Rust gateway tests and the e2e fake serve the same files.
 - Every request except `GET /health` needs `Authorization: Bearer <RAG_TOKEN>`.
+- **Loreforge's module manager installs it** (ADR-163): its entry is in `modules/release.json`, and
+  the manager runs the image by fixed rules: user 10001, a read-only system with a 1 GB `/tmp` in
+  memory, no way out to the internet, the token in `MODULE_TOKEN`. So the service must write only
+  to its volumes, and a new version must be able to use the data of the one before.
 
 > **Never expose this service directly.** Don't publish its port, don't put it on a network
 > that anything but the Loreforge server can reach. It trusts its one client with every book
@@ -36,7 +40,7 @@ on top of it (`src/config.py`):
 
 | Variable | Overrides | Container default |
 |---|---|---|
-| `RAG_TOKEN` | the bearer token (required, 32+ characters) | — (set by compose) |
+| `RAG_TOKEN`, or `MODULE_TOKEN` | the bearer token (required, 32+ characters). The module manager sets `MODULE_TOKEN`; `RAG_TOKEN` wins | — |
 | `RAG_CONFIG` | which config.yaml to load | `/app/config.yaml` |
 | `RAG_PDF_DIR` | `paths.pdf_dir` | `/data/pdfs` |
 | `RAG_INDEX_DIR` | `paths.index_dir` (and the cache dir, unless set) | `/data/state/index` |
@@ -76,23 +80,24 @@ The image also sets `HF_HUB_OFFLINE=1`, `TRANSFORMERS_OFFLINE=1`, `HF_HOME=/mode
 | `/models` | `bge-m3/`, `bge-reranker-v2-m3/`, `docling/`, `hf/` | yes |
 | `/app` | source, `config.yaml`, `aliases.yaml` (read-only, baked into the image) | no |
 
-The process runs as uid/gid 1000; the volumes must be owned by it. Models are fetched once,
+The process runs as uid/gid 10001; the volumes must be owned by it. Temporary files and caches
+go to `/data/state/tmp` and `/data/state/.cache`, since `/tmp` is small. Models are fetched once,
 with network, by `scripts/fetch_models.py` — **the only step that ever needs the network**
 (it refuses to run unless `ALLOW_NETWORK=1`); afterwards everything runs airgapped.
 
 ## Running it
 
-Loreforge's `docker-compose.yml` runs this service in the `rag` profile next to Ollama, on an
-internal network. CLI commands run in a one-off container with the same volumes:
+Installed from **Game master → Modules**, the service is the container `<project>-mod-sourcebooks`
+(`<project>` is the compose project, `loreforge` in the examples). CLI commands run inside it:
 
 ```bash
-docker compose --profile rag run --rm rag rag stats
-docker compose --profile rag run --rm rag rag ingest                 # new/changed PDFs only
-docker compose --profile rag run --rm rag rag ingest --prune         # drop deleted PDFs
-docker compose --profile rag run --rm rag rag ingest --rebuild       # clean slate (keeps the parse cache)
-docker compose --profile rag run --rm rag rag ask "ash wyrmling"
-docker compose --profile rag run --rm rag rag chat "how does exhaustion work?"
-docker compose --profile rag run --rm rag rag eval
+docker exec loreforge-mod-sourcebooks rag stats
+docker exec loreforge-mod-sourcebooks rag ingest                 # new/changed PDFs only
+docker exec loreforge-mod-sourcebooks rag ingest --prune         # drop deleted PDFs
+docker exec loreforge-mod-sourcebooks rag ingest --rebuild       # clean slate (keeps the parse cache)
+docker exec loreforge-mod-sourcebooks rag ask "ash wyrmling"
+docker exec loreforge-mod-sourcebooks rag chat "how does exhaustion work?"
+docker exec loreforge-mod-sourcebooks rag eval
 ```
 
 Every command takes `--json`. An upload through Loreforge (`PUT /api/books/{name}`) is ingested
@@ -107,6 +112,67 @@ hand), at most four waiting at a time so uploads keep room in the queue; a suppr
 is known to the index and isn't re-queued. A book whose ingest fails is moved to
 `/data/pdfs/.failed/<job id>/`, so its name can be uploaded again; the job's `error` says what
 failed. Delete it there, or repair it and upload it again.
+
+### Running it by hand
+
+Loreforge can use a service that you run yourself instead of the one the manager installs. Put this
+in `docker-compose.override.yml` next to Loreforge's `docker-compose.yml`:
+
+```yaml
+services:
+  loreforge:
+    networks: [default, modman, rag]
+  rag:
+    build: ./modules/dnd-rag
+    image: my-rag
+    restart: unless-stopped
+    environment:
+      RAG_TOKEN: ${RAG_TOKEN}
+      RAG_MAX_UPLOAD_MB: ${RAG_MAX_UPLOAD_MB:-1536}
+    volumes:
+      - my-rag-pdfs:/data/pdfs
+      - my-rag-state:/data/state
+      - my-rag-models:/models
+    networks: [rag]
+    # gpus: all        # with an NVIDIA GPU, here and for ollama
+  ollama:
+    image: ollama/ollama:0.40.22
+    restart: unless-stopped
+    environment:
+      OLLAMA_FLASH_ATTENTION: "1"
+      OLLAMA_KV_CACHE_TYPE: q8_0
+    volumes:
+      - my-rag-ollama:/root/.ollama
+    networks: [rag]
+networks:
+  rag:
+    internal: true
+volumes:
+  my-rag-pdfs:
+  my-rag-state:
+  my-rag-models:
+  my-rag-ollama:
+```
+
+1. In `.env`, set `RAG_URL=http://rag:8000` and `RAG_TOKEN` to 64 random hex characters
+   (`openssl rand -hex 32`). `OLLAMA_URL=http://ollama:11434` lets the Assistant use this model
+   server too.
+2. Build the service and download the models, in temporary containers because the services have no
+   internet. The language model is the one picked on the Assistant's card, Inkling 2 Mini by
+   default:
+
+   ```sh
+   docker compose build rag
+   docker run --rm -e ALLOW_NETWORK=1 -e HF_HUB_OFFLINE=0 -e TRANSFORMERS_OFFLINE=0 \
+     -v loreforge_my-rag-models:/models my-rag python -m scripts.fetch_models
+   docker run -d --name rag-pull -v loreforge_my-rag-ollama:/root/.ollama ollama/ollama:0.40.22
+   docker exec rag-pull ollama pull inkling-2-mini:26b-a5b
+   docker rm -f rag-pull
+   ```
+
+3. Start it with `docker compose up -d`. After an update of Loreforge, build it again from the same
+   release (`git pull`, then `docker compose up -d --build`): both must speak the same version of
+   the contract.
 
 For local development without Docker: `RAG_TOKEN=… rag serve --host 127.0.0.1`, or
 `rag serve --insecure-no-auth --host 127.0.0.1` (loopback only, never anywhere else).

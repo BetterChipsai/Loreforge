@@ -7,6 +7,8 @@
 //!   start, once the update is confirmed. For a version that came with the image it is downloaded
 //!   when a DM opens the check, never in the background and never with `UPDATE_CHECK=off`.
 //! - A module being tried (`loreforge-modman try`) needs no list.
+//! - The Assistant and Sourcebooks are such modules too. What sets them apart is here: they have a
+//!   switch, and both ask the shared model server for the model the DM picked.
 
 use std::cmp::Ordering;
 
@@ -16,7 +18,9 @@ use loreforge_domain::module_install::{
 use semver::Version;
 use serde::{Deserialize, Serialize};
 
-use super::{Failure, Installer, Managed, START_TIMEOUT, STATUS_TIMEOUT, Status, waiting, with_json};
+use super::{
+    Failure, Installer, START_TIMEOUT, STATUS_TIMEOUT, Status, Supplies, model_download, waiting, with_json,
+};
 use crate::app::AppState;
 use crate::http::ApiError;
 use crate::repo::modules;
@@ -31,11 +35,69 @@ use crate::version;
 pub struct Listed(&'static str);
 
 /// Every one of them. A key the manager or a release names counts for nothing unless it is here.
-const LISTED: [Listed; 0] = [];
+const LISTED: &[Listed] = &[
+    Listed::ASSISTANT,
+    #[cfg(feature = "rag")]
+    Listed::SOURCEBOOKS,
+];
 
 impl Listed {
+    /// The Assistant on a model server of its own: no service, only the shared model server.
+    pub const ASSISTANT: Self = Self(crate::chat::module::KEY);
+    #[cfg(feature = "rag")]
+    pub const SOURCEBOOKS: Self = Self(crate::rag::module::KEY);
+
     pub const fn key(self) -> &'static str {
         self.0
+    }
+
+    #[cfg(feature = "rag")]
+    fn is_sourcebooks(self) -> bool {
+        self == Self::SOURCEBOOKS
+    }
+
+    #[cfg(not(feature = "rag"))]
+    fn is_sourcebooks(self) -> bool {
+        false
+    }
+
+    /// Whether it asks the shared model server for the model the DM picked (ADR-161).
+    pub fn uses_language_model(self) -> bool {
+        self == Self::ASSISTANT || self.is_sourcebooks()
+    }
+
+    /// Whether a DM switches it on and off besides installing it.
+    pub fn has_switch(self) -> bool {
+        self == Self::ASSISTANT || self.is_sourcebooks()
+    }
+
+    /// Whether the host set the service up by hand, so the module works without the manager.
+    pub(super) fn is_by_hand(self, state: &AppState) -> bool {
+        #[cfg(feature = "rag")]
+        if self.is_sourcebooks() {
+            return state.rag.is_manual();
+        }
+        self == Self::ASSISTANT && state.config.assistant.is_some()
+    }
+
+    /// What its install or update gets. Made or asked for before the write lock.
+    pub async fn supplies(self, state: &AppState) -> Result<Supplies, ApiError> {
+        let token = if self == Self::ASSISTANT {
+            None
+        } else {
+            let data_dir = state.config.data_dir.clone();
+            let token =
+                tokio::task::spawn_blocking(move || super::token::service_token(&data_dir, self.key()))
+                    .await
+                    .map_err(ApiError::internal)?
+                    .map_err(ApiError::internal)?;
+            Some(token)
+        };
+        let model = match self.uses_language_model() {
+            true => Some(model_download(state).await?),
+            false => None,
+        };
+        Ok(Supplies { token, model })
     }
 
     /// The ones this binary knows: [`LISTED`], and in `dev-tools` builds the one
@@ -333,23 +395,28 @@ pub async fn check(
     installer: &Installer,
     listed: Listed,
 ) -> Result<ModuleCheckView, ApiError> {
-    let managed = Managed::Listed(listed);
-    let mut status = installer.status(managed).await.map_err(Failure::into_api)?;
+    let mut status = installer.status(listed).await.map_err(Failure::into_api)?;
     let mut problem = None;
     if !status.is_trial() {
         problem = bring_list(state, installer).await?;
-        status = installer.status(managed).await.map_err(Failure::into_api)?;
+        status = installer.status(listed).await.map_err(Failure::into_api)?;
     }
     let problem = problem.or_else(|| status.problem());
     let needs = match problem {
         Some(_) => None,
-        None => Some(
-            installer
-                .preflight(managed)
-                .await
-                .map_err(Failure::into_api)?
-                .into_view(),
-        ),
+        None => {
+            let model_bytes = match listed.uses_language_model() {
+                true => model_download(state).await?.bytes,
+                false => None,
+            };
+            Some(
+                installer
+                    .preflight(listed, model_bytes)
+                    .await
+                    .map_err(Failure::into_api)?
+                    .into_view(),
+            )
+        }
     };
     Ok(ModuleCheckView {
         problem,
@@ -369,8 +436,7 @@ pub async fn observe(
     installer: &Installer,
     listed: Listed,
 ) -> Result<ModuleInstallerView, ApiError> {
-    let managed = Managed::Listed(listed);
-    let Some(status) = super::ask(state, installer, managed).await? else {
+    let Some(status) = super::ask(state, installer, listed).await? else {
         return Ok(ModuleInstallerView::unreachable());
     };
     let list = match installer.list().await {
@@ -380,7 +446,7 @@ pub async fn observe(
             return Ok(ModuleInstallerView::unreachable());
         }
     };
-    let row = modules::find_state(&state.db.reader, managed.row()).await?;
+    let row = modules::find_state(&state.db.reader, listed.key()).await?;
     let trial = status.is_trial();
     let known = status.listed.clone();
     let problem = match (list, &known) {

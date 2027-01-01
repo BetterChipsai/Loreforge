@@ -2,12 +2,15 @@
 docs, and `rag serve` refusing to start without a token."""
 from __future__ import annotations
 
+from pathlib import Path
+
 import pytest
 from typer.testing import CliRunner
 
 from src.api import auth
 from src.api.app import create_app
 from src.api.auth import AuthConfigError, serve_token, token_matches
+from src.api.contract import CONTRACT_VERSION, HEADER
 from src.config import Config
 from src.index import db
 from tests._api import AUTH, TOKEN, api_config, con_app, serve
@@ -43,6 +46,15 @@ def test_a_missing_or_wrong_token_is_401(client, headers):
         assert r.json() == {"error": "unauthorized",
                             "message": "A valid bearer token is required."}
         assert r.headers["www-authenticate"].startswith("Bearer")
+
+
+def test_every_answer_carries_the_contract_version(client):
+    readme = (Path(__file__).parents[1] / "contract" / "README.md").read_text(encoding="utf-8")
+    assert readme.startswith(f"# Service contract v{CONTRACT_VERSION} ")
+    for path, headers in (("/health", {}), ("/api/status", AUTH), ("/api/status", {}),
+                          ("/no/such/path", AUTH), ("/api/ask", AUTH)):
+        r = client.get(path, headers=headers)
+        assert r.headers[HEADER] == str(CONTRACT_VERSION), (path, r.status_code)
 
 
 def test_the_token_in_a_query_string_does_not_count(client):

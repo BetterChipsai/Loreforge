@@ -14,14 +14,24 @@ its own, how the release reaches existing installs (ADR-142):
   previous release; `cargo xtask release-check` refuses `in-app` then.
 - `Update: image (base): <why>` or `Update: image (rag): <why>`: only that build needs the new
   image (the base one, or the one with Sourcebooks); the other installs in the app. A change to
-  the Sourcebooks service contract alone needs `Update: image (rag): <why>` (or `image`).
+  the Sourcebooks service contract needs `Update: image (rag): <why>` (or `image`) after a release
+  that lists no modules (0.2.0). After one that does, Sourcebooks has an update of its own.
 
 A list item or paragraph may be wrapped over several lines: the notes join it back into one
 line, which the Updates page wraps to its width.
 
 ## [Unreleased]
 
+Update: image: modules install in a new way, which needs a new module manager and compose file once: git pull, then docker compose pull loreforge and docker compose up -d --build --remove-orphans (the README's Upgrades section). Install the Assistant's model server and Sourcebooks again after that.
+
 ### Added
+- Modules come with the release. The module manager downloads Sourcebooks and the Assistant's
+  model server ready-made instead of building them on your server, and installs only what the
+  signed release lists. From this version on, a new module or a newer Sourcebooks no longer needs
+  a rebuild on the server: when there is a newer version, the card under Admin → Modules offers
+  **Update module**, and if the new version doesn't work, the old one comes back by itself. Every
+  module runs on its own private network, without internet, and can't touch the server's files
+  (ADR-163).
 - The Assistant has a Plothole finder for DMs. Press "Plothole finder" on the Assistant page, pick
   the pages to check (those changed since the last check, or every page), and the Assistant reads
   them one by one, each with the pages connected to it. It lists contradictions, impossible
@@ -39,15 +49,19 @@ line, which the Updates page wraps to its width.
 - Sourcebooks always uses the Assistant's model, so the model server holds one model. Its service
   no longer names a model of its own: Loreforge sends it with every question. When its model
   server doesn't have that model yet, the Sourcebooks page says so and its card offers **Install
-  again**. This changes the service's contract with Loreforge (v2), so Sourcebooks has to be
-  installed again after this update (Uninstall with both boxes unticked, then Install), and the
-  image with Sourcebooks can't be installed from the app.
+  again**.
 - When you change the model, Loreforge deletes the one it replaced from the model server it
   installed, once the new one is downloaded, so old models don't fill the disk. It keeps anything
-  you pulled by hand, and never deletes on another computer. The module manager needs one rebuild
-  for this (`docker compose up -d --build`, which this release asks for anyway).
+  you pulled by hand, and never deletes on another computer.
 
 ### Changed
+- Sourcebooks and the Assistant's model server have to be installed again once, under Admin →
+  Modules. They start empty: upload your books again. The old books and models stay on the
+  server's disk until the host deletes them (the README's "With a new image" has the command).
+- The `rag` and `assistant` profiles and the file `modules/dnd-rag/compose.gpu.yml` are gone from
+  the compose setup. A GPU is found by itself. A Sourcebooks service or an Ollama that the host
+  runs by hand still works with `RAG_URL` and `RAG_TOKEN`, or `OLLAMA_URL`. To keep a module's data
+  in a folder of the server, `MODULE_FOLDERS` replaces `RAG_PDF_DIR` and `RAG_MODELS_DIR`.
 - DM suggestions read more of the player's character: its quick facts (languages, species,
   occupation, level), personality and appearance, besides its story, history, social ties and
   possessions. A long character sheet loses its least telling parts first.
@@ -59,11 +73,9 @@ line, which the Updates page wraps to its width.
   asks for 50 GB of free disk and 32 GB of RAM. The model thinks before it answers, which makes
   answers better but slower (much slower on a processor); `ASSISTANT_THINK=low` or `false` makes
   it think less, and DM suggestions may now take up to five minutes. Sourcebooks asks for the same context size as the Assistant (16384), so the
-  shared model stays loaded. An existing install moves once by hand: see "Moving to Inkling 2
-  Mini" in the README. To keep Qwen for the Assistant, set
+  shared model stays loaded. To keep Qwen for all three, set
   `ASSISTANT_MODEL=qwen2.5:14b-instruct-q4_K_M`.
-- The model server moves to Ollama 0.40.22. Installing Sourcebooks over an older model server
-  now stops at the check and shows the command that updates it, as the Assistant's card does.
+- The model server moves to Ollama 0.40.22.
 - When the Assistant's model isn't downloaded on a model server the app installed, its card
   says so and offers **Install again**, which downloads it and keeps everything else.
 

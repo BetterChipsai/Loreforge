@@ -39,6 +39,7 @@ export const status: RagStatus = {
   configured: true,
   reachable: true,
   ready: true,
+  outdated: false,
   version: '0.1.0',
   llm: { enabled: true, model: 'inkling-2-mini:26b-a5b', available: true },
   stats: { entities: 5, byKind: { creature: 3, spell: 1, table: 2 }, files: 2, needsReview: 1, passages: 24 },

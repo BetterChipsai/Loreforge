@@ -31,18 +31,12 @@ pub struct Host {
     pub runtime: String,
     /// The format of the launcher that starts the next version: the image binary's.
     pub launcher_format: u32,
-    /// The Sourcebooks service contract this build speaks (`rag` builds only).
-    pub sourcebooks_contract: Option<u32>,
 }
 
 impl Host {
     /// This binary, from [`version`], with the launcher format [`launcher_format`] reads from the
     /// environment: only the image's launcher ever starts the next version.
     pub fn this() -> Self {
-        #[cfg(feature = "rag")]
-        let sourcebooks_contract = Some(crate::rag::CONTRACT_VERSION);
-        #[cfg(not(feature = "rag"))]
-        let sourcebooks_contract = None;
         Self {
             current: Version::parse(version::current()).expect("the reported version is a SemVer version"),
             target: version::TARGET.and_then(Target::from_name),
@@ -52,7 +46,6 @@ impl Host {
                 is_launched(std::env::var_os(ENV_LAUNCHED).as_deref()),
                 std::env::var_os(ENV_LAUNCHER_FORMAT).as_deref(),
             ),
-            sourcebooks_contract,
         }
     }
 }
@@ -85,15 +78,14 @@ pub enum Blocked {
     Runtime,
     #[error("the release needs a newer launcher, which comes with a newer image")]
     LauncherTooOld,
-    #[error("the release speaks another version of the Sourcebooks service contract")]
-    SourcebooksContract,
     #[error("the release has no binary for this platform and variant")]
     NoAsset,
 }
 
 /// The asset `host` would install from `release`, or the first reason it can't, in this order: not
-/// newer, an image required for this variant, another runtime, a newer launcher needed, another
-/// Sourcebooks contract (`rag` only), no binary for this target and variant.
+/// newer, an image required for this variant, another runtime, a newer launcher needed, no binary
+/// for this target and variant. Another Sourcebooks contract is no reason: the service is a module
+/// with an update of its own, and Sourcebooks waits for that (`rag::CONTRACT_VERSION`).
 pub fn installability<'a>(release: &'a VerifiedManifest, host: &Host) -> Result<&'a Asset, Blocked> {
     shown_installability(release.manifest(), host)
 }
@@ -112,9 +104,6 @@ pub fn shown_installability<'a>(manifest: &'a Manifest, host: &Host) -> Result<&
     }
     if manifest.requires_launcher > host.launcher_format {
         return Err(Blocked::LauncherTooOld);
-    }
-    if host.variant == Variant::Rag && host.sourcebooks_contract != Some(manifest.sourcebooks_contract) {
-        return Err(Blocked::SourcebooksContract);
     }
     host.target
         .and_then(|target| manifest.asset(target, host.variant))
@@ -198,7 +187,6 @@ mod tests {
             variant,
             runtime: "debian-trixie".to_owned(),
             launcher_format: 1,
-            sourcebooks_contract: (variant == Variant::Rag).then_some(1),
         }
     }
 
@@ -313,18 +301,9 @@ mod tests {
             blocked(&|release| release["requiresLauncher"] = json!(2), &newer_launcher),
             None
         );
+        // The Sourcebooks service has an update of its own, so its contract blocks nothing.
         let contract = |release: &mut Value| release["sourcebooksContract"] = json!(2);
-        assert_eq!(blocked(&contract, &rag), Some(Blocked::SourcebooksContract));
-        assert_eq!(
-            blocked(&contract, &base),
-            None,
-            "a base build has no Sourcebooks service"
-        );
-        let no_contract = Host {
-            sourcebooks_contract: None,
-            ..rag.clone()
-        };
-        assert_eq!(blocked(&|_| {}, &no_contract), Some(Blocked::SourcebooksContract));
+        assert_eq!(blocked(&contract, &rag), None);
         assert_eq!(
             blocked(&|release| release["assets"] = json!([]), &base),
             Some(Blocked::NoAsset)
@@ -356,7 +335,6 @@ mod tests {
         assert_eq!(host.variant == Variant::Rag, cfg!(feature = "rag"));
         assert_eq!(host.runtime, version::RUNTIME);
         assert_eq!(host.launcher_format, version::LAUNCHER_FORMAT);
-        assert_eq!(host.sourcebooks_contract.is_some(), cfg!(feature = "rag"));
         if cfg!(all(
             target_os = "linux",
             target_env = "gnu",
