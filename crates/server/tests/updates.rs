@@ -452,19 +452,8 @@ mod checks {
         }
     }
 
-    fn sourcebooks_contract() -> u32 {
-        #[cfg(feature = "rag")]
-        {
-            loreforge_server::rag::CONTRACT_VERSION
-        }
-        #[cfg(not(feature = "rag"))]
-        {
-            1
-        }
-    }
-
-    /// The manifest of a release this server could install: every target and variant, its runtime
-    /// and contract.
+    /// The manifest of a release this server could install: every target and variant, and its
+    /// runtime.
     fn release(version: &str) -> Value {
         let assets: Vec<Value> = [
             ("x86_64-linux-gnu", "base"),
@@ -487,7 +476,7 @@ mod checks {
             "format": "loreforge-release", "formatVersion": 1, "product": "Loreforge",
             "version": version, "tag": format!("v{version}"), "publishedAt": 1_764_400_000_000_i64,
             "notes": NOTES, "runtime": version::RUNTIME, "requiresLauncher": 1,
-            "sourcebooksContract": sourcebooks_contract(),
+            "sourcebooksContract": 1,
             "imageRequired": {"base": null, "rag": null},
             "assets": assets, "keyEndorsements": [],
         })

@@ -1,4 +1,4 @@
-//! The one-click install of the Assistant's model server (ADR-155, ADR-158) against a fake module
+//! The one-click install of the Assistant's model server (ADR-155, ADR-163) against a fake module
 //! manager (`common::manager_fake`). The module manager is in every build, so these run in the
 //! base build too; the cases that also need Sourcebooks are in `rag_install.rs`.
 
@@ -48,14 +48,21 @@ async fn assistant_install_end_to_end() {
             "state": "notInstalled",
             "library": {"present": false, "hostFolder": false},
             "models": {"present": true, "hostFolder": false},
+            "listed": {
+                "listedVersion": "1.0.0", "updateAvailable": false, "trial": false,
+                "listOutdated": false, "inUse": false,
+            },
         })
     );
-    let check = rag
-        .app
-        .get_as(&format!("{ASSISTANT}/install-check"), &rag.dm.cookie)
-        .await;
-    assert_eq!(check.status(), StatusCode::OK);
-    assert_eq!(body_json(check).await["dockerVersion"], "27.3.1");
+    let check = rag.check_of("assistant").await;
+    assert_eq!(check["needs"]["dockerVersion"], "27.3.1");
+    // The model's size counts while the model server doesn't have it.
+    assert!(
+        rag.fake
+            .calls()
+            .iter()
+            .any(|call| call.path.ends_with("/preflight?modelBytes=20401094656"))
+    );
 
     let started = rag.install_assistant().await;
     assert_eq!(started.status(), StatusCode::OK);
@@ -221,7 +228,7 @@ async fn a_failed_uninstall_with_the_cloud_on_keeps_the_assistant_on_and_shows_t
     rag.fake.finish_for(
         "assistant",
         "installed",
-        Some(json!({"code": "ollama_network", "step": "stop"})),
+        Some(json!({"code": "remove_failed", "step": "stop"})),
     );
     let view = rag.installer().await;
     assert_eq!(view["state"], "installed");
@@ -266,7 +273,7 @@ async fn an_older_answer_is_never_applied_after_a_newer_one() {
         rag.fake.finish_for(
             "assistant",
             "installed",
-            Some(json!({"code": "ollama_network", "step": "stop"})),
+            Some(json!({"code": "remove_failed", "step": "stop"})),
         );
         let look = async {
             let view = rag.installer().await;
@@ -281,7 +288,7 @@ async fn an_older_answer_is_never_applied_after_a_newer_one() {
     };
     tokio::join!(first, second);
     // The newer answer was applied last: the model server runs and the row says so.
-    assert_eq!(rag.assistant_row().await.as_deref(), Some("failed"));
+    assert_eq!(rag.assistant_row().await.as_deref(), Some("installed"));
     assert!(rag.app.state.chat.managed_installed());
 }
 
@@ -360,36 +367,63 @@ async fn uninstall_without_the_cloud_switches_the_assistant_off() {
 }
 
 #[tokio::test]
-async fn adopted_old_ollama_reports_outdated() {
+async fn an_update_sends_the_model_and_leaves_an_assistant_that_is_off_off() {
     let rag = setup(false).await;
-    *rag.fake.components.lock().unwrap() = ollama("ollama/ollama:0.5.4", true, &["sourcebooks"]);
-    let check = rag
-        .app
-        .get_as(&format!("{ASSISTANT}/install-check"), &rag.dm.cookie)
-        .await;
-    let check = body_json(check).await;
-    assert_eq!(check["components"][0]["key"], "ollama");
-    assert_eq!(check["components"][0]["outdated"], true);
-    assert_eq!(check["components"][0]["image"], "ollama/ollama:0.5.4");
-    assert_eq!(check["components"][0]["usedBy"], json!(["sourcebooks"]));
-
-    // The install stops at its first step, and says why.
-    assert_eq!(rag.install_assistant().await.status(), StatusCode::OK);
-    rag.fake.finish_for(
-        "assistant",
-        "failed",
-        Some(json!({"code": "ollama_outdated", "step": "check", "detail": ["rag-ollama runs 0.5.4"]})),
-    );
+    rag.fake.set_for("assistant", assistant_status("installed", None));
+    rag.fake.set_listed("assistant", "listedVersion", json!("1.1.0"));
+    rag.fake.set_listed("assistant", "updateAvailable", json!(true));
+    *rag.fake.components.lock().unwrap() = ollama(&["sourcebooks"]);
+    // Installed, and switched off.
+    rag.set_row_of("assistant", "not_installed").await;
     let view = rag.installer().await;
-    assert_eq!(view["job"]["error"]["code"], "ollamaOutdated");
-    assert_eq!(view["job"]["error"]["step"], "check");
-    assert_eq!(rag.assistant_row().await.as_deref(), Some("failed"));
-    rag.fake.finish_for(
-        "assistant",
-        "failed",
-        Some(json!({"code": "ollama_network", "step": "check"})),
+    assert_eq!(view["listed"]["updateAvailable"], true);
+    assert_eq!(
+        view["components"],
+        json!([{"key": "ollama", "present": true, "running": true, "gpu": true, "usedBy": ["sourcebooks"]}])
     );
-    assert_eq!(rag.installer().await["job"]["error"]["code"], "ollamaNetwork");
+    let update = async || {
+        let path = format!("{ASSISTANT}/update");
+        let response = rag
+            .app
+            .call(Method::POST, &path, Some(&rag.dm.cookie), None)
+            .await;
+        assert_eq!(response.status(), StatusCode::OK);
+        assert_eq!(body_json(response).await["state"], "updating");
+    };
+    update().await;
+    let sent = rag.fake.calls_to(Method::POST, "/modules/assistant/update");
+    assert_eq!(
+        sent[0].body,
+        Some(json!({"model": "inkling-2-mini:26b-a5b", "modelBytes": 19_u64 << 30}))
+    );
+    rag.fake.finish_for("assistant", "installed", None);
+    rag.installer().await;
+    assert_eq!(rag.assistant_row().await.as_deref(), Some("not_installed"));
+    assert!(!rag.app.state.chat.available());
+
+    // On, it is on again afterwards.
+    rag.set_row_of("assistant", "installed").await;
+    update().await;
+    assert_eq!(rag.assistant_row().await.as_deref(), Some("installing"));
+    rag.fake.finish_for("assistant", "installed", None);
+    rag.installer().await;
+    assert_eq!(rag.assistant_row().await.as_deref(), Some("installed"));
+    assert!(rag.app.state.chat.available());
+}
+
+/// After the upgrade that moved the model server to the module list (ADR-163) nothing is
+/// installed any more: the switch stays as it is, and the card offers the install.
+#[tokio::test]
+async fn an_assistant_whose_model_server_is_gone_has_no_model_and_can_be_installed() {
+    let rag = setup(false).await;
+    rag.set_row_of("assistant", "installed").await;
+    loreforge_server::module_manager::follow(&rag.app.state);
+    eventually("the manager is asked", || async { probes(&rag) > 0 }).await;
+    assert_eq!(rag.installer().await["state"], "notInstalled");
+    assert_eq!(rag.assistant_row().await.as_deref(), Some("installed"));
+    assert_eq!(rag.source(), ActiveSource::None);
+    assert!(!rag.app.state.chat.available());
+    assert_eq!(rag.install_assistant().await.status(), StatusCode::OK);
 }
 
 #[tokio::test]
@@ -446,28 +480,11 @@ async fn startup_asks_the_manager_whether_the_assistant_is_set_up() {
 }
 
 #[tokio::test]
-async fn unknown_module_from_an_old_manager_maps_to_a_rebuild_hint() {
+async fn a_manager_from_before_the_module_list_is_too_old() {
     let rag = setup(false).await;
-    *rag.fake.unknown.lock().unwrap() = Some("assistant".to_owned());
-    for response in [
-        rag.install_assistant().await,
-        rag.uninstall_assistant(false).await,
-        rag.app
-            .get_as(&format!("{ASSISTANT}/install-check"), &rag.dm.cookie)
-            .await,
-    ] {
-        let status = response.status();
-        assert_eq!(status, StatusCode::SERVICE_UNAVAILABLE);
-        let body = body_json(response).await;
-        assert_eq!(body["error"]["code"], "unavailable");
-        assert!(
-            body["error"]["message"].as_str().unwrap().contains("too old"),
-            "{body}"
-        );
-    }
-    assert_eq!(rag.assistant_row().await, None);
-    // Looking at it just says the manager can't be read.
-    assert_eq!(rag.installer().await, json!({"reachable": false}));
+    *rag.fake.list.lock().unwrap() = None;
+    assert_eq!(rag.check_of("assistant").await["problem"], "managerTooOld");
+    assert_eq!(rag.installer().await["listed"]["problem"], "managerTooOld");
 }
 
 #[tokio::test]
@@ -480,45 +497,48 @@ async fn only_a_dm_s_own_session_uses_the_assistant_installer() {
         } else {
             (StatusCode::UNAUTHORIZED, "unauthenticated")
         };
-        for path in ["installer", "install-check"] {
+        let look = rag
+            .app
+            .call(Method::GET, &format!("{ASSISTANT}/installer"), cookie, None)
+            .await;
+        assert_error(look, status, code).await;
+        for action in ["install-check", "install", "update"] {
             let response = rag
                 .app
-                .call(Method::GET, &format!("{ASSISTANT}/{path}"), cookie, None)
+                .call(Method::POST, &format!("{ASSISTANT}/{action}"), cookie, None)
                 .await;
             assert_error(response, status, code).await;
         }
-        let install = rag
-            .app
-            .call(Method::POST, &format!("{ASSISTANT}/install"), cookie, None)
-            .await;
-        assert_error(install, status, code).await;
         let remove = rag
             .app
             .call(
                 Method::POST,
                 &format!("{ASSISTANT}/uninstall"),
                 cookie,
-                Some(json!({"deleteModels": true})),
+                Some(json!({"deleteLibrary": false, "deleteModels": true})),
             )
             .await;
         assert_error(remove, status, code).await;
     }
-    for path in ["installer", "install-check"] {
-        let response = rag
-            .app
-            .call_viewing_as(
-                Method::GET,
-                &format!("{ASSISTANT}/{path}"),
-                Some(&rag.dm.cookie),
-                &player,
-                None,
-            )
-            .await;
-        assert_error(response, StatusCode::FORBIDDEN, "forbidden").await;
-    }
+    let look = rag
+        .app
+        .call_viewing_as(
+            Method::GET,
+            &format!("{ASSISTANT}/installer"),
+            Some(&rag.dm.cookie),
+            &player,
+            None,
+        )
+        .await;
+    assert_error(look, StatusCode::FORBIDDEN, "forbidden").await;
     for (path, body) in [
+        ("install-check", None),
         ("install", None),
-        ("uninstall", Some(json!({"deleteModels": true}))),
+        ("update", None),
+        (
+            "uninstall",
+            Some(json!({"deleteLibrary": false, "deleteModels": true})),
+        ),
     ] {
         let response = rag
             .app
@@ -533,7 +553,7 @@ async fn only_a_dm_s_own_session_uses_the_assistant_installer() {
         assert_error(response, StatusCode::FORBIDDEN, "view_as_read_only").await;
     }
     // An uninstall says what to delete.
-    for bad in [json!({}), json!({"deleteModels": true, "deleteLibrary": true})] {
+    for bad in [json!({}), json!({"deleteModels": true})] {
         assert_eq!(
             rag.app
                 .post(&format!("{ASSISTANT}/uninstall"), Some(&rag.dm.cookie), bad)
@@ -550,10 +570,8 @@ async fn only_a_dm_s_own_session_uses_the_assistant_installer() {
 async fn without_a_module_manager_the_assistant_installer_is_unavailable() {
     let app = TestApp::new().await;
     let dm = app.setup_dm("gamemaster").await;
-    for path in ["installer", "install-check"] {
-        let response = app.get_as(&format!("{ASSISTANT}/{path}"), &dm.cookie).await;
-        assert_error(response, StatusCode::SERVICE_UNAVAILABLE, "unavailable").await;
-    }
+    let look = app.get_as(&format!("{ASSISTANT}/installer"), &dm.cookie).await;
+    assert_error(look, StatusCode::SERVICE_UNAVAILABLE, "unavailable").await;
     let install = app
         .call(
             Method::POST,
@@ -591,7 +609,7 @@ async fn an_unanswered_probe_with_no_job_is_asked_less_and_less_often() {
         .unwrap()
         .set_follow_interval(Duration::from_millis(20));
     rag.set_row_of("assistant", "installed").await;
-    *rag.fake.unknown.lock().unwrap() = Some("assistant".to_owned());
+    *rag.fake.silent.lock().unwrap() = Some("assistant".to_owned());
     loreforge_server::module_manager::follow(&rag.app.state);
     tokio::time::sleep(Duration::from_millis(1500)).await;
     // Asked every 20 ms it would be about 75 times; doubling from 20 ms it is about 7.

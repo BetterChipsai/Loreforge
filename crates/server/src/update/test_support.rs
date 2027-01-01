@@ -54,7 +54,6 @@ pub(crate) fn host(image: &str) -> Host {
         variant: Variant::Base,
         runtime: "debian-trixie".to_owned(),
         launcher_format: 1,
-        sourcebooks_contract: None,
     }
 }
 

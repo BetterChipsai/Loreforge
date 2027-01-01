@@ -41,6 +41,7 @@ from pydantic import BaseModel, Field
 
 from src.api import errors
 from src.api.auth import MIN_TOKEN_LEN, AuthConfigError, BearerAuth
+from src.api.contract import ContractHeader
 from src.api.errors import ApiError, invalid, not_found
 from src.api.exports import LibraryExport, sweep_leftovers
 from src.api.jobs import JOB_ID, Job, JobFailed, JobQueue
@@ -315,6 +316,7 @@ def create_app(cfg: Config | None = None, *,
         app.add_middleware(BearerAuth, token=token)
     else:
         log.warning("AUTHENTICATION IS DISABLED (--insecure-no-auth); never expose this server")
+    app.add_middleware(ContractHeader)                 # outermost: a 401 carries it too
 
     # --- status ------------------------------------------------------------------------
     @app.api_route("/health", methods=["GET", "HEAD"])      # FastAPI adds no HEAD itself

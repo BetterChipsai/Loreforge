@@ -68,7 +68,7 @@ def test_a_body_the_framework_cannot_parse_is_a_400_invalid(client, body):
     r = client.post("/api/chat", content=body, headers=JSON)
     assert r.status_code == 400, r.text
     assert r.json() == {"error": "invalid", "message": "The request body could not be read."}
-    assert set(r.headers) == {"content-length", "content-type"}
+    assert set(r.headers) == {"content-length", "content-type", "x-sourcebooks-contract"}
 
 
 def test_an_unparsable_preflight_body_is_a_400_invalid_too(client):

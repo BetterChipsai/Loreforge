@@ -1,83 +1,83 @@
-// A fake of the module manager (crates/modman, ADR-152) for the end-to-end tests
-// (playwright.rag.config.ts): a dependency-free Node HTTP server with the manager's API for
-// `sourcebooks` and `assistant` (ADR-155, which share the model server) and for `test-module`, a
-// module on trial (ADR-163), behind its bearer token, which it writes to a file at start as the real
-// manager does. Sourcebooks adopts the hand-made setup the suite runs (installed), the others start
-// uninstalled, and every job moves through its steps in a few seconds (see durations) and succeeds.
-// Once `test-module` 1.0.0 is installed, 1.1.0 is there to update to.
+// A fake of the module manager (crates/modman, ADR-152, ADR-163) for the end-to-end tests
+// (playwright.rag-install.config.ts): a dependency-free Node HTTP server with the manager's API,
+// behind its bearer token, which it writes to a file at start as the real manager does. It has the
+// module list of the version under test, with Sourcebooks and the Assistant, which share the model
+// server, and `test-module` on trial. All start uninstalled, and every job moves through its steps
+// in a few seconds (see durations) and succeeds. Once `test-module` 1.0.0 is installed, 1.1.0 is
+// there to update to.
 //
-//   FAKE_MODMAN_PORT        the port on 127.0.0.1 (default 18282)
+//   FAKE_MODMAN_PORT        the port on 127.0.0.1 (default 18289)
 //   FAKE_MODMAN_TOKEN_FILE  where it writes its token (Loreforge's MODMAN_TOKEN_FILE)
 
 import { randomBytes, timingSafeEqual } from 'node:crypto'
-import { mkdirSync, writeFileSync } from 'node:fs'
+import { mkdirSync, readFileSync, writeFileSync } from 'node:fs'
 import { createServer } from 'node:http'
 import { dirname } from 'node:path'
 
-const port = Number(process.env.FAKE_MODMAN_PORT ?? 18282)
+const port = Number(process.env.FAKE_MODMAN_PORT ?? 18289)
 const tokenFile = process.env.FAKE_MODMAN_TOKEN_FILE ?? ''
 if (!tokenFile) throw new Error('Set FAKE_MODMAN_TOKEN_FILE.')
 const token = randomBytes(32).toString('hex')
 mkdirSync(dirname(tokenFile), { recursive: true })
 writeFileSync(tokenFile, `${token}\n`, { mode: 0o640 })
 
-/** The module that comes the way a release's modules do: with versions, and an update. */
-const LISTED = 'test-module'
-const FIRST = '1.0.0'
+/** The version of Loreforge under test, whose module list this manager has. */
+const workspace = readFileSync(new URL('../../Cargo.toml', import.meta.url), 'utf8')
+const LOREFORGE = /^version = "([^"]+)"$/m.exec(workspace)?.[1]
+if (!LOREFORGE) throw new Error('Cargo.toml has no version.')
+
+/** The module on trial, which gets an update. */
+const TRIAL = 'test-module'
 const NEWER = '1.1.0'
 
 const STEP_MS = 500
 /**
- * How long each step of a job takes. The page asks every 2 s while a job runs, so what a spec must
- * see lasts longer than that: the Assistant's language model download (its percent), every step
- * of its uninstall (the shared note on the first step), and the test module's first long step.
+ * How long a step takes. The page asks every 2 s while a job runs, so what a spec must see lasts
+ * longer than that: the long downloads (their percent) and the first step of an uninstall (its note).
  */
-function durations(key, action) {
-  return STEPS[key][action].map((name) => {
-    if (key === LISTED) return name === 'pull' || name === 'stop' ? 2500 : STEP_MS
-    if (key !== 'assistant') return STEP_MS
-    if (action === 'uninstall') return 1500
-    return name === 'language_model' ? 2500 : STEP_MS
-  })
+const duration = (step) => (LONG.includes(step) ? 2500 : STEP_MS)
+const LONG = ['pull', 'language_model', 'library']
+
+/** The modules that need the shared model server, and with it a language model. */
+const SHARES = ['sourcebooks', 'assistant']
+function steps(key, action) {
+  if (action === 'uninstall') return ['stop', 'library', 'models', 'images']
+  return ['check', 'pull', 'create', 'models', ...(SHARES.includes(key) ? ['language_model'] : []), 'start']
 }
-const STEPS = {
-  sourcebooks: {
-    install: ['check', 'build', 'pull', 'create', 'models', 'language_model', 'start'],
-    uninstall: ['stop', 'library', 'models', 'images'],
-  },
-  // The Assistant (ADR-155) shares the model server with Sourcebooks: it builds nothing (the
-  // step is skipped), fetches no model files and downloads only its language model. Every install
-  // has the manager's seven steps.
-  assistant: {
-    install: ['check', 'build', 'pull', 'create', 'models', 'language_model', 'start'],
-    uninstall: ['stop', 'library', 'models', 'images'],
-  },
-  [LISTED]: {
-    install: ['check', 'pull', 'create', 'models', 'start'],
-    update: ['check', 'pull', 'create', 'models', 'start'],
-    uninstall: ['stop', 'library', 'models', 'images'],
-  },
-}
+
 /** What Loreforge's install sends: the service's token. */
 const SERVICE_TOKEN = /^[A-Za-z0-9._~-]{32,256}$/
 
-/** Each module, as the manager would show it: Sourcebooks adopts the hand-made setup the suite runs. */
+/** Each module, as the manager would show it. */
+const fresh = (version) => ({
+  installed: false,
+  library: false,
+  models: false,
+  job: null,
+  nextId: 1,
+  first: version,
+  version,
+})
 const modules = {
-  sourcebooks: { installed: true, library: true, models: true, job: null, nextId: 1 },
-  assistant: { installed: false, library: false, models: false, job: null, nextId: 1 },
-  [LISTED]: { installed: false, library: false, models: false, job: null, nextId: 1, version: FIRST },
+  sourcebooks: fresh('1.0.0'),
+  // The Assistant has no service of its own: its version is the model server's.
+  assistant: fresh('0.40.22'),
+  [TRIAL]: fresh('1.0.0'),
 }
 
-/** The notes the real manager puts on a step (modules/manager, ADR-155). */
+/** The other installed module that needs the model server `key` needs. */
+const sharedWith = (key) =>
+  SHARES.includes(key) ? SHARES.filter((other) => other !== key && modules[other].installed) : []
+
+/** What the real manager notes on a step. */
 function noteFor(key, job, name) {
-  if (key !== 'assistant') return undefined
-  if (job.action === 'install') {
-    if (name === 'build' || name === 'models') return { state: 'skipped', note: 'not_needed' }
-  } else if (modules.sourcebooks.installed) {
-    // The model server stays for Sourcebooks: the stop step, and the models step if asked to delete them.
-    if (name === 'stop' || (name === 'models' && job.deleteModels)) return { note: 'shared' }
+  if (job.action !== 'uninstall') {
+    return key === 'assistant' && name === 'models' ? { state: 'skipped', note: 'not_needed' } : undefined
   }
-  return undefined
+  if (name === 'library' && !job.deleteLibrary) return { state: 'skipped', note: 'kept' }
+  if (name === 'models' && !job.deleteModels) return { state: 'skipped', note: 'kept' }
+  const shared = name === 'stop' || name === 'models'
+  return shared && sharedWith(key).length > 0 ? { note: 'shared' } : undefined
 }
 
 /** The job as it stands now; a job past its last step has succeeded. */
@@ -85,25 +85,23 @@ function currentJob(key) {
   const module = modules[key]
   const job = module.job
   if (!job) return null
-  const names = STEPS[key][job.action]
+  const names = steps(key, job.action)
   // The steps whose time is over.
   const elapsed = Date.now() - job.startedAt
   let done = 0
   let total = 0
-  for (const ms of durations(key, job.action)) {
-    total += ms
+  for (const name of names) {
+    total += duration(name)
     if (total <= elapsed) done += 1
   }
   if (job.state === 'running' && done >= names.length) {
     job.state = 'succeeded'
     job.finishedAt = job.startedAt + total
     module.installed = job.action !== 'uninstall'
-    if (job.action === 'install') module.models = true
-    if (key === LISTED) {
-      if (job.action === 'install') module.library = true
-      // What an install would bring next: the first version again after an uninstall.
-      module.version = job.action === 'update' ? NEWER : FIRST
-    }
+    if (module.installed) module.models = true
+    if (module.installed && key !== 'assistant') module.library = true
+    // What an install would bring next: the first version again after an uninstall.
+    module.version = job.action === 'update' ? NEWER : module.first
     if (job.deleteLibrary) module.library = false
     if (job.deleteModels) module.models = false
   }
@@ -116,48 +114,30 @@ function currentJob(key) {
       const extra = noteFor(key, job, name)
       if (job.state !== 'running' || index < done) return { name, state: 'done', ...extra }
       if (index > done) return { name, state: 'pending' }
-      // The Assistant's skipped steps are never running; its language model is the download that
-      // shows progress. Sourcebooks' build shows progress, as the real manager's does.
-      if (key === 'assistant') {
-        if (extra?.state === 'skipped') return { name, ...extra }
-        return name === 'language_model'
-          ? { name, state: 'running', percent: 50 }
-          : { name, state: 'running' }
-      }
-      return name === 'build' || name === 'pull'
-        ? { name, state: 'running', percent: 50 }
-        : { name, state: 'running' }
+      if (extra?.state === 'skipped') return { name, ...extra }
+      return { name, state: 'running', ...(LONG.includes(name) ? { percent: 50 } : {}) }
     }),
     startedAt: job.startedAt,
     ...(job.finishedAt ? { finishedAt: job.finishedAt } : {}),
   }
 }
 
-/** The shared model server, with the installed modules that need it. */
+/** The shared model server, with the other installed modules that need it. */
 function components(key) {
-  const other = key === 'assistant' ? 'sourcebooks' : 'assistant'
-  return [
-    {
-      key: 'ollama',
-      present: true,
-      running: true,
-      image: 'ollama/ollama:0.40.22',
-      outdated: false,
-      gpu: false,
-      onGateway: true,
-      usedBy: modules[other].installed ? [other] : [],
-    },
-  ]
+  if (!SHARES.includes(key)) return []
+  const running = SHARES.some((name) => modules[name].installed)
+  return [{ key: 'ollama', present: running, running, gpu: false, usedBy: sharedWith(key) }]
 }
 
-/** What the manager says of a listed module besides what every module has. */
-function versions(module) {
-  const listed = module.installed ? NEWER : FIRST
+/** What the manager says of a module's versions. */
+function versions(key) {
+  const module = modules[key]
+  const listed = key === TRIAL && module.installed ? NEWER : module.first
   return {
     ...(module.installed ? { installedVersion: module.version } : {}),
     listedVersion: listed,
     updateAvailable: module.installed && module.version !== listed,
-    trial: true,
+    trial: key === TRIAL,
     connected: module.installed,
   }
 }
@@ -175,9 +155,9 @@ function status(key) {
     containers: [],
     library: { present: module.library, hostFolder: false },
     models: { present: module.models, hostFolder: false },
-    components: key === LISTED ? [] : components(key),
+    components: components(key),
+    listed: versions(key),
     ...(current ? { job: current } : {}),
-    ...(key === LISTED ? { listed: versions(module) } : {}),
   }
 }
 
@@ -213,8 +193,9 @@ async function handle(request, response) {
   const path = new URL(request.url ?? '/', 'http://fake').pathname
   if (request.method === 'GET' && path === '/v1/health') return send(response, 200, { ok: true })
   if (!authorized(request)) return error(response, 401, 'unauthorized')
-  // It never got a release's module list: a trial needs none.
-  if (request.method === 'GET' && path === '/v1/release') return send(response, 200, { release: null })
+  if (request.method === 'GET' && path === '/v1/release') {
+    return send(response, 200, { release: { version: LOREFORGE, publishedAt: 1, modules: [] } })
+  }
   const match = /^\/v1\/modules\/([a-z][a-z0-9-]*)(?:\/([a-z]+))?$/.exec(path)
   const key = match?.[1]
   if (!key || !(key in modules)) return error(response, 404, 'unknown_module')
@@ -227,19 +208,24 @@ async function handle(request, response) {
       dockerVersion: '27.3.1',
       gpu: false,
       freeBytes: 120 * 1024 ** 3,
-      neededBytes: { sourcebooks: 50, assistant: 28, [LISTED]: 3 }[key] * 1024 ** 3,
+      neededBytes: { sourcebooks: 50, assistant: 28, [TRIAL]: 3 }[key] * 1024 ** 3,
       enoughSpace: true,
-      existing: { containers: module.installed, image: true, library: module.library, models: module.models },
-      components: key === LISTED ? [] : components(key),
+      existing: {
+        containers: module.installed,
+        image: module.installed,
+        library: module.library,
+        models: module.models,
+      },
+      components: components(key),
     })
   }
-  if (request.method === 'POST' && (action === 'install' || (action === 'update' && key === LISTED))) {
+  if (request.method === 'POST' && (action === 'install' || action === 'update')) {
     const body = await readJson(request)
     // A service needs its token; the Assistant has none.
     if (key !== 'assistant' && (typeof body.token !== 'string' || !SERVICE_TOKEN.test(body.token))) {
       return error(response, 400, 'invalid_token')
     }
-    if (action === 'update' && !versions(module).updateAvailable) return error(response, 409, 'up_to_date')
+    if (action === 'update' && !versions(key).updateAvailable) return error(response, 409, 'up_to_date')
     const started = start(key, action, {})
     return started ? send(response, 202, started) : error(response, 409, 'busy')
   }

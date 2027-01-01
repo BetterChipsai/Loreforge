@@ -28,5 +28,8 @@ gateway calls over an internal Docker network. See `README.md`; history in `UPST
   for running the tests. Open files in binary mode, never rely on `os.open` text defaults.
 - Never write into `reports/` from the API (exports go to `RAG_TMP_DIR`); never build a file
   path from a request (books resolve through the index's `files` table).
-- `rag serve` must keep refusing to start without `RAG_TOKEN` (32+ chars).
+- `rag serve` must keep refusing to start without `RAG_TOKEN` or `MODULE_TOKEN` (32+ chars).
+- The image runs under the module manager's rules (ADR-163, `crates/modman/src/rules.rs`): user
+  10001, a read-only system, 1 GB of `/tmp` in memory without exec, no internet. Write only under
+  `/data` and `/models`.
 - Conventional commits (`feat(rag): …`); append every adaptation to `UPSTREAM.md`.

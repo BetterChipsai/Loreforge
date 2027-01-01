@@ -8,7 +8,8 @@ import pytest
 from src.config import Config, apply_env, load_config
 
 _VARS = ("RAG_CONFIG", "RAG_PDF_DIR", "RAG_INDEX_DIR", "RAG_CACHE_DIR", "RAG_MODELS_DIR",
-         "RAG_REPORTS_DIR", "RAG_TMP_DIR", "OLLAMA_BASE_URL", "RAG_TOKEN", "RAG_MAX_UPLOAD_MB")
+         "RAG_REPORTS_DIR", "RAG_TMP_DIR", "OLLAMA_BASE_URL", "RAG_TOKEN", "MODULE_TOKEN",
+         "RAG_MAX_UPLOAD_MB")
 
 
 @pytest.fixture
@@ -87,6 +88,13 @@ def test_the_token_is_never_dumped(clean_env):
     cfg = apply_env(Config(), {"RAG_TOKEN": "s3cret-" * 6})
     assert "s3cret" not in cfg.model_dump_json()
     assert "s3cret" not in repr(cfg)
+
+
+def test_the_module_managers_token(clean_env):
+    assert apply_env(Config(), {"MODULE_TOKEN": "m" * 40}).server.token == "m" * 40
+    both = {"MODULE_TOKEN": "m" * 40, "RAG_TOKEN": "r" * 40}
+    assert apply_env(Config(), both).server.token == "r" * 40
+    assert apply_env(Config(), {"MODULE_TOKEN": "m" * 40, "RAG_TOKEN": ""}).server.token == "m" * 40
 
 
 @pytest.mark.parametrize("value", ["abc", "0", "-5"])

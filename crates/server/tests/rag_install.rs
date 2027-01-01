@@ -12,8 +12,7 @@ use std::time::Duration;
 
 use axum::http::{Method, StatusCode};
 use common::manager_fake::{
-    ASSISTANT, MANAGER_TOKEN, MODULE, RAG_TOKEN, assistant_status, eventually, job, ollama, probes, setup,
-    setup_with, status,
+    ASSISTANT, MANAGER_TOKEN, MODULE, assistant_status, eventually, job, ollama, probes, setup, status,
 };
 use common::{TestApp, assert_error, body_json};
 use serde_json::json;
@@ -36,33 +35,33 @@ const INKLING_BYTES: u64 = 19 << 30;
 #[tokio::test]
 async fn a_dm_installs_and_uninstalls_sourcebooks_with_one_click() {
     let rag = setup(false).await;
+    assert_eq!(rag.module().await, json!({"enabled": false, "configured": false}));
     assert_eq!(
-        rag.module().await,
+        rag.installer_of("sourcebooks").await,
         json!({
-            "enabled": false,
-            "configured": false,
-            "installer": {
-                "reachable": true,
-                "state": "notInstalled",
-                "library": {"present": false, "hostFolder": false},
-                "models": {"present": false, "hostFolder": false},
+            "reachable": true,
+            "state": "notInstalled",
+            "library": {"present": false, "hostFolder": false},
+            "models": {"present": false, "hostFolder": false},
+            "listed": {
+                "listedVersion": "1.0.0", "updateAvailable": false, "trial": false,
+                "listOutdated": false, "inUse": false,
             },
         })
     );
-    let check = rag
-        .app
-        .get_as(&format!("{MODULE}/install-check"), &rag.dm.cookie)
-        .await;
-    assert_eq!(check.status(), StatusCode::OK);
     assert_eq!(
-        body_json(check).await,
+        rag.check_of("sourcebooks").await,
         json!({
-            "dockerVersion": "27.3.1",
-            "gpu": true,
-            "freeBytes": 120_000_000_000_u64,
-            "neededBytes": 40_000_000_000_u64,
-            "enoughSpace": true,
-            "existing": {"containers": false, "image": true, "library": true, "models": false},
+            "version": "1.0.0",
+            "updateAvailable": false,
+            "needs": {
+                "dockerVersion": "27.3.1",
+                "gpu": true,
+                "freeBytes": 120_000_000_000_u64,
+                "neededBytes": 40_000_000_000_u64,
+                "enoughSpace": true,
+                "existing": {"containers": false, "image": true, "library": true, "models": false},
+            },
         })
     );
     // Not installed, it can't be switched on.
@@ -82,11 +81,10 @@ async fn a_dm_installs_and_uninstalls_sourcebooks_with_one_click() {
     let started = rag.install().await;
     assert_eq!(started.status(), StatusCode::OK);
     let started = body_json(started).await;
-    assert_eq!(started["enabled"], false);
-    assert_eq!(started["installer"]["state"], "installing");
-    assert_eq!(started["installer"]["job"]["action"], "install");
-    assert_eq!(started["installer"]["job"]["state"], "running");
-    assert_eq!(started["installer"]["job"]["steps"][5]["name"], "languageModel");
+    assert_eq!(started["state"], "installing");
+    assert_eq!(started["job"]["action"], "install");
+    assert_eq!(started["job"]["state"], "running");
+    assert_eq!(started["job"]["steps"][4]["name"], "languageModel");
     let installs = rag.fake.calls_to(Method::POST, "/install");
     assert_eq!(installs.len(), 1);
     let token = made_token(&rag.app);
@@ -100,9 +98,8 @@ async fn a_dm_installs_and_uninstalls_sourcebooks_with_one_click() {
     assert_eq!(rag.row().await.as_deref(), Some("installing"));
 
     // While it runs: off, and nothing else starts.
-    let module = rag.module().await;
-    assert_eq!(module["enabled"], false);
-    assert_eq!(module["installer"]["job"]["state"], "running");
+    assert_eq!(rag.installer_of("sourcebooks").await["job"]["state"], "running");
+    assert_eq!(rag.module().await["enabled"], false);
     assert_error(rag.install().await, StatusCode::CONFLICT, "busy").await;
     let switch = rag
         .app
@@ -127,10 +124,11 @@ async fn a_dm_installs_and_uninstalls_sourcebooks_with_one_click() {
 
     // Done: on.
     rag.fake.finish("installed", None);
-    let module = rag.module().await;
-    assert_eq!(module["enabled"], true);
-    assert_eq!(module["installer"]["state"], "installed");
-    assert_eq!(module["installer"]["job"]["state"], "succeeded");
+    let view = rag.installer_of("sourcebooks").await;
+    assert_eq!(view["state"], "installed");
+    assert_eq!(view["job"]["state"], "succeeded");
+    assert_eq!(view["listed"]["inUse"], true);
+    assert_eq!(rag.module().await["enabled"], true);
     assert_eq!(rag.row().await.as_deref(), Some("installed"));
     // The DM can switch it off and on again while it stays installed.
     let off = rag
@@ -159,9 +157,8 @@ async fn a_dm_installs_and_uninstalls_sourcebooks_with_one_click() {
         .uninstall(json!({"deleteLibrary": true, "deleteModels": false}))
         .await;
     assert_eq!(removing.status(), StatusCode::OK);
-    let removing = body_json(removing).await;
-    assert_eq!(removing["enabled"], false);
-    assert_eq!(removing["installer"]["state"], "uninstalling");
+    assert_eq!(body_json(removing).await["state"], "uninstalling");
+    assert_eq!(rag.module().await["enabled"], false);
     let uninstalls = rag.fake.calls_to(Method::POST, "/uninstall");
     assert_eq!(
         uninstalls[0].body,
@@ -169,9 +166,8 @@ async fn a_dm_installs_and_uninstalls_sourcebooks_with_one_click() {
     );
     assert_eq!(rag.row().await.as_deref(), Some("uninstalling"));
     rag.fake.finish("not_installed", None);
-    let module = rag.module().await;
-    assert_eq!(module["enabled"], false);
-    assert_eq!(module["installer"]["state"], "notInstalled");
+    assert_eq!(rag.installer_of("sourcebooks").await["state"], "notInstalled");
+    assert_eq!(rag.module().await["enabled"], false);
     assert_eq!(rag.row().await.as_deref(), Some("not_installed"));
 
     // An install again hands over the same token.
@@ -188,14 +184,14 @@ async fn a_failed_install_leaves_the_module_off_and_says_why() {
         "failed",
         Some(json!({"code": "insufficient_disk", "step": "check", "detail": ["needs about 50 GiB, 12 GiB free"]})),
     );
-    let module = rag.module().await;
-    assert_eq!(module["enabled"], false);
-    assert_eq!(module["installer"]["state"], "failed");
+    let view = rag.installer_of("sourcebooks").await;
+    assert_eq!(view["state"], "failed");
     assert_eq!(
-        module["installer"]["job"]["error"],
+        view["job"]["error"],
         json!({"code": "insufficientDisk", "step": "check", "detail": ["needs about 50 GiB, 12 GiB free"]})
     );
     assert_eq!(rag.row().await.as_deref(), Some("failed"));
+    assert_eq!(rag.module().await["enabled"], false);
     // It can't be switched on, but installed again.
     let on = rag
         .app
@@ -239,47 +235,62 @@ async fn a_job_the_manager_forgot_is_settled_by_what_docker_shows() {
     let rag = setup(false).await;
     rag.set_row("installing").await;
     rag.fake.set(status("installed", true, None));
+    rag.installer_of("sourcebooks").await;
     assert_eq!(rag.module().await["enabled"], true);
     assert_eq!(rag.row().await.as_deref(), Some("installed"));
 
     rag.set_row("uninstalling").await;
     rag.fake.set(status("failed", true, None));
+    rag.installer_of("sourcebooks").await;
     assert_eq!(rag.module().await["enabled"], false);
     assert_eq!(rag.row().await.as_deref(), Some("failed"));
 }
 
+/// After the upgrade that moved Sourcebooks to the module list (ADR-163) the old service is gone:
+/// the module is off, without anyone looking, until a DM installs it again.
 #[tokio::test]
-async fn a_hand_made_setup_hands_over_its_own_token() {
-    let rag = setup(true).await;
-    // No row: set up by hand, so on, and the manager shows the install it adopted.
-    rag.fake.set(status("installed", true, None));
-    let module = rag.module().await;
-    assert_eq!(module["enabled"], true);
-    assert_eq!(module["configured"], true);
-    assert_eq!(module["installer"]["state"], "installed");
-
-    rag.fake.set(status("not_installed", true, None));
-    assert_eq!(rag.install().await.status(), StatusCode::OK);
-    let installs = rag.fake.calls_to(Method::POST, "/install");
-    assert_eq!(
-        installs[0].body,
-        Some(json!({"token": RAG_TOKEN, "model": INKLING, "modelBytes": INKLING_BYTES}))
-    );
-    assert!(!rag.app.state.config.data_dir.join("sourcebooks.token").exists());
-    // Set up by hand, it can be switched on whatever the manager shows, once the install ended.
-    rag.fake
-        .finish("failed", Some(json!({"code": "start_failed", "step": "start"})));
+async fn a_module_that_is_gone_is_switched_off() {
+    let rag = setup(false).await;
+    rag.set_row("installed").await;
+    assert_eq!(rag.module().await["enabled"], true);
+    loreforge_server::module_manager::follow(&rag.app.state);
+    eventually("the module is off", || async {
+        rag.row().await.as_deref() == Some("not_installed")
+    })
+    .await;
     assert_eq!(rag.module().await["enabled"], false);
-    let on = rag
-        .app
-        .call(
-            Method::PUT,
-            MODULE,
-            Some(&rag.dm.cookie),
-            Some(json!({"enabled": true})),
-        )
-        .await;
-    assert_eq!(body_json(on).await["enabled"], true);
+    assert_eq!(rag.install().await.status(), StatusCode::OK);
+
+    // While the manager works on it, or doesn't answer, nothing is judged.
+    for row in ["installed", "installing"] {
+        rag.set_row(row).await;
+        *rag.fake.silent.lock().unwrap() = Some("sourcebooks".to_owned());
+        assert_eq!(rag.installer_of("sourcebooks").await, json!({"reachable": false}));
+        assert_eq!(rag.row().await.as_deref(), Some(row));
+    }
+}
+
+#[tokio::test]
+async fn a_service_run_by_hand_works_without_the_manager_s_install() {
+    let rag = setup(true).await;
+    // No row: set up by hand, so on.
+    assert_eq!(rag.module().await, json!({"enabled": true, "configured": true}));
+    // Switched on again, it stays on although the manager has installed nothing.
+    rag.set_row("installed").await;
+    assert_eq!(rag.installer_of("sourcebooks").await["state"], "notInstalled");
+    assert_eq!(rag.row().await.as_deref(), Some("installed"));
+    for enabled in [false, true] {
+        let switched = rag
+            .app
+            .call(
+                Method::PUT,
+                MODULE,
+                Some(&rag.dm.cookie),
+                Some(json!({"enabled": enabled})),
+            )
+            .await;
+        assert_eq!(body_json(switched).await["enabled"], enabled);
+    }
 }
 
 // ---- failures -----------------------------------------------------------------------------------
@@ -304,7 +315,7 @@ async fn a_manager_that_is_gone_or_refuses_its_token_is_unavailable() {
     let rag = setup(false).await;
     // Its token file holds another token.
     std::fs::write(rag.token_file(), "0".repeat(64)).unwrap();
-    assert_eq!(rag.module().await["installer"], json!({"reachable": false}));
+    assert_eq!(rag.installer_of("sourcebooks").await, json!({"reachable": false}));
     assert_error(
         rag.install().await,
         StatusCode::SERVICE_UNAVAILABLE,
@@ -316,10 +327,15 @@ async fn a_manager_that_is_gone_or_refuses_its_token_is_unavailable() {
     // No token file: the manager never started.
     std::fs::remove_file(rag.token_file()).unwrap();
     rag.fake.calls.lock().unwrap().clear();
-    assert_eq!(rag.module().await["installer"], json!({"reachable": false}));
+    assert_eq!(rag.installer_of("sourcebooks").await, json!({"reachable": false}));
     let check = rag
         .app
-        .get_as(&format!("{MODULE}/install-check"), &rag.dm.cookie)
+        .call(
+            Method::POST,
+            &format!("{MODULE}/install-check"),
+            Some(&rag.dm.cookie),
+            None,
+        )
         .await;
     assert_error(check, StatusCode::SERVICE_UNAVAILABLE, "unavailable").await;
     assert_error(
@@ -339,7 +355,7 @@ async fn without_a_module_manager_there_is_nothing_to_install() {
     let module = body_json(app.get_as(MODULE, &dm.cookie).await).await;
     assert_eq!(module, json!({"enabled": false, "configured": false}));
     for response in [
-        app.get_as(&format!("{MODULE}/install-check"), &dm.cookie).await,
+        app.get_as(&format!("{MODULE}/installer"), &dm.cookie).await,
         app.call(Method::POST, &format!("{MODULE}/install"), Some(&dm.cookie), None)
             .await,
         app.post(
@@ -353,81 +369,7 @@ async fn without_a_module_manager_there_is_nothing_to_install() {
     }
 }
 
-// ---- access -------------------------------------------------------------------------------------
-
-#[tokio::test]
-async fn only_a_dm_s_own_session_installs_or_uninstalls() {
-    let rag = setup(false).await;
-    let uninstall = json!({"deleteLibrary": true, "deleteModels": true});
-    for cookie in [None, Some(rag.player.cookie.as_str())] {
-        let (status, code) = if cookie.is_some() {
-            (StatusCode::FORBIDDEN, "forbidden")
-        } else {
-            (StatusCode::UNAUTHORIZED, "unauthenticated")
-        };
-        let check = rag
-            .app
-            .call(Method::GET, &format!("{MODULE}/install-check"), cookie, None)
-            .await;
-        assert_error(check, status, code).await;
-        let install = rag
-            .app
-            .call(Method::POST, &format!("{MODULE}/install"), cookie, None)
-            .await;
-        assert_error(install, status, code).await;
-        let remove = rag
-            .app
-            .call(
-                Method::POST,
-                &format!("{MODULE}/uninstall"),
-                cookie,
-                Some(uninstall.clone()),
-            )
-            .await;
-        assert_error(remove, status, code).await;
-    }
-    let player = rag.player.id.to_string();
-    let check = rag
-        .app
-        .call_viewing_as(
-            Method::GET,
-            &format!("{MODULE}/install-check"),
-            Some(&rag.dm.cookie),
-            &player,
-            None,
-        )
-        .await;
-    assert_error(check, StatusCode::FORBIDDEN, "forbidden").await;
-    for (path, body) in [("install", None), ("uninstall", Some(uninstall.clone()))] {
-        let viewing_as = rag
-            .app
-            .call_viewing_as(
-                Method::POST,
-                &format!("{MODULE}/{path}"),
-                Some(&rag.dm.cookie),
-                &player,
-                body,
-            )
-            .await;
-        assert_error(viewing_as, StatusCode::FORBIDDEN, "view_as_read_only").await;
-    }
-    assert!(rag.fake.calls().is_empty(), "{:?}", rag.fake.calls());
-    assert_eq!(rag.row().await, None);
-}
-
-#[tokio::test]
-async fn an_uninstall_says_what_to_delete() {
-    let rag = setup(false).await;
-    for bad in [
-        json!({}),
-        json!({"deleteLibrary": true}),
-        json!({"deleteLibrary": true, "deleteModels": false, "deleteEverything": true}),
-    ] {
-        let response = rag.uninstall(bad.clone()).await;
-        assert_eq!(response.status(), StatusCode::UNPROCESSABLE_ENTITY, "{bad}");
-    }
-    assert!(rag.fake.calls_to(Method::POST, "/uninstall").is_empty());
-}
+// ---- both modules -------------------------------------------------------------------------------
 
 #[tokio::test]
 async fn busy_while_either_module_installs() {
@@ -443,6 +385,7 @@ async fn busy_while_either_module_installs() {
     );
     assert_eq!(rag.assistant_row().await, None);
     rag.fake.finish("installed", None);
+    rag.installer_of("sourcebooks").await;
     assert_eq!(rag.module().await["enabled"], true);
 
     assert_eq!(rag.install_assistant().await.status(), StatusCode::OK);
@@ -478,8 +421,9 @@ async fn busy_while_either_module_installs() {
 async fn uninstall_with_sourcebooks_keeps_ollama() {
     let rag = setup(false).await;
     rag.set_row("installed").await;
+    rag.fake.set(status("installed", true, None));
     rag.set_row_of("assistant", "installed").await;
-    *rag.fake.components.lock().unwrap() = ollama("ollama/ollama:0.40.22", false, &["sourcebooks"]);
+    *rag.fake.components.lock().unwrap() = ollama(&["sourcebooks"]);
     // Uninstalling the Assistant leaves the model server to Sourcebooks: the manager says so.
     assert_eq!(rag.uninstall_assistant(true).await.status(), StatusCode::OK);
     let mut done = assistant_status("not_installed", Some(job("assistant", "uninstall")));
@@ -490,16 +434,14 @@ async fn uninstall_with_sourcebooks_keeps_ollama() {
         {"name": "models", "state": "skipped", "note": "shared"},
         {"name": "images", "state": "skipped", "note": "image_kept"},
     ]);
+    done["listed"]["connected"] = json!(false);
     rag.fake.set_for("assistant", done);
     let view = rag.installer().await;
     assert_eq!(view["job"]["steps"][1]["note"], "shared");
     assert_eq!(view["job"]["steps"][2]["note"], "imageKept");
     assert_eq!(
         view["components"],
-        json!([{
-            "key": "ollama", "present": true, "running": true, "image": "ollama/ollama:0.40.22",
-            "outdated": false, "gpu": true, "onGateway": true, "usedBy": ["sourcebooks"],
-        }])
+        json!([{"key": "ollama", "present": true, "running": true, "gpu": true, "usedBy": ["sourcebooks"]}])
     );
     assert_eq!(rag.assistant_row().await.as_deref(), Some("not_installed"));
     // Sourcebooks stays installed and on.
@@ -529,34 +471,29 @@ async fn follower_settles_both_rows_after_restart() {
 }
 
 #[tokio::test]
-async fn install_sends_no_token_for_the_assistant() {
-    // Set up by hand, Sourcebooks hands over its token; the Assistant never does.
-    let rag = setup(true).await;
-    assert_eq!(rag.install().await.status(), StatusCode::OK);
-    rag.fake.finish("installed", None);
-    rag.module().await;
-    assert_eq!(rag.install_assistant().await.status(), StatusCode::OK);
-    let sent = rag.fake.calls_to(Method::POST, "/install");
-    assert_eq!(
-        sent[0].body,
-        Some(json!({"token": RAG_TOKEN, "model": INKLING, "modelBytes": INKLING_BYTES}))
-    );
-    // The Assistant's install names only the model to download (ADR-161).
-    assert_eq!(
-        sent[1].body,
-        Some(json!({"model": INKLING, "modelBytes": INKLING_BYTES}))
-    );
-    assert!(!format!("{:?}", sent[1]).contains(RAG_TOKEN));
-}
-
-#[tokio::test]
-async fn sourcebooks_uninstall_warns_when_the_assistant_url_is_the_managed_alias() {
-    // `OLLAMA_URL` set by hand to the managed alias: no marker holds the model server, so the
-    // Sourcebooks dialog must know the Assistant's host to warn.
-    let rag = setup_with(false, &[("OLLAMA_URL", "http://ollama:11434")]).await;
-    let module = body_json(rag.app.get_as(ASSISTANT, &rag.dm.cookie).await).await;
-    assert_eq!(module["local"]["source"], "env");
-    assert_eq!(module["local"]["host"], "ollama:11434");
+async fn an_update_keeps_a_sourcebooks_that_is_off_off() {
+    let rag = setup(false).await;
+    rag.fake.set(status("installed", true, None));
+    for row in ["not_installed", "installed"] {
+        rag.set_row(row).await;
+        let path = format!("{MODULE}/update");
+        let response = rag
+            .app
+            .call(Method::POST, &path, Some(&rag.dm.cookie), None)
+            .await;
+        assert_eq!(response.status(), StatusCode::OK);
+        assert_eq!(rag.row().await.as_deref(), Some("installing"));
+        rag.fake.finish("installed", None);
+        rag.installer_of("sourcebooks").await;
+        assert_eq!(rag.row().await.as_deref(), Some(row));
+    }
+    let token = made_token(&rag.app);
+    for sent in rag.fake.calls_to(Method::POST, "/modules/sourcebooks/update") {
+        assert_eq!(
+            sent.body,
+            Some(json!({"token": token, "model": INKLING, "modelBytes": INKLING_BYTES}))
+        );
+    }
 }
 
 #[tokio::test]
@@ -569,7 +506,7 @@ async fn an_unanswered_assistant_probe_does_not_delay_the_sourcebooks_row() {
         .set_follow_interval(Duration::from_millis(20));
     // The Assistant's row is on and the manager can't answer about it; Sourcebooks' job runs.
     rag.set_row_of("assistant", "installed").await;
-    *rag.fake.unknown.lock().unwrap() = Some("assistant".to_owned());
+    *rag.fake.silent.lock().unwrap() = Some("assistant".to_owned());
     assert_eq!(rag.install().await.status(), StatusCode::OK);
     loreforge_server::module_manager::follow(&rag.app.state);
     // Long enough for a backoff, which doubles each failed pass, to have grown past the check.
@@ -597,7 +534,7 @@ async fn a_job_started_in_a_probe_pause_is_followed_at_once() {
         .unwrap()
         .set_follow_interval(Duration::from_millis(300));
     rag.set_row_of("assistant", "installed").await;
-    *rag.fake.unknown.lock().unwrap() = Some("assistant".to_owned());
+    *rag.fake.silent.lock().unwrap() = Some("assistant".to_owned());
     loreforge_server::module_manager::follow(&rag.app.state);
     // Asked at 0, 300 and 900 ms; the next ask is 1200 ms after the third.
     eventually("the third probe", || async { probes(&rag) >= 3 }).await;

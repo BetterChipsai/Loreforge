@@ -3,8 +3,8 @@
 //! - By hand: `RAG_URL` and `RAG_TOKEN` name a service someone started (ADR-133). Setting only one
 //!   is a mistake and fails startup, naming the missing variable.
 //! - By the module manager (ADR-152, ADR-153): `MODMAN_URL` (read by
-//!   [`crate::module_manager::config`]) names the manager, which installs the service as
-//!   `http://rag:8000`; Loreforge makes the service's token itself and keeps it in `DATA_DIR`
+//!   [`crate::module_manager::config`]) names the manager, which installs the service at
+//!   [`MANAGED_URL`]; Loreforge makes the service's token itself and keeps it in `DATA_DIR`
 //!   ([`token_in`]).
 //!
 //! With neither, the rest of the server runs exactly as without the module.
@@ -26,8 +26,8 @@ pub const ENV_VARS: &[&str] = &[
     "RAG_CHAT_TIMEOUT_SECS",
 ];
 
-/// Where the module manager installs the service: its compose service on `rag-gateway`.
-pub const MANAGED_URL: &str = "http://rag:8000";
+/// Where the module manager installs the service: its name on the module's network (ADR-163).
+pub const MANAGED_URL: &str = "http://mod-sourcebooks:8000";
 
 const MB: u64 = 1024 * 1024;
 
@@ -205,7 +205,7 @@ mod tests {
         let rag = settings(&[("MODMAN_URL", "http://module-manager:8090")])
             .expect("valid")
             .expect("set up");
-        assert_eq!(rag.url.as_str(), "http://rag:8000/");
+        assert_eq!(rag.url.as_str(), "http://mod-sourcebooks:8000/");
         assert_eq!(rag.token, None);
         assert!(rag.managed);
 

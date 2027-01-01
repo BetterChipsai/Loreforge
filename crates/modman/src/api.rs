@@ -1,24 +1,21 @@
 //! The manager's HTTP API, for Loreforge only: on an internal network, with a bearer token.
 //!
 //! - `GET /v1/health` (no token): the container's health check.
-//! - `GET /v1/modules`, `GET /v1/modules/{key}`: state, containers, data, the current or last job.
-//! - `GET /v1/modules/{key}/preflight[?modelBytes=n]`: Docker, GPU, the space an install needs.
-//! - `POST /v1/modules/{key}/install` `{ "token"?: string, "model"?: string, "modelBytes"?: n }`:
-//!   202 with the job. `model` names the language model to download instead of the module's
-//!   default (ADR-161: the one the Assistant and Sourcebooks share); `modelBytes` is its size, sent
-//!   when Loreforge knows it is missing.
-//! - `POST /v1/modules/{key}/uninstall` `{ "deleteLibrary": bool, "deleteModels": bool }`: 202.
-//!
-//! For the modules a release lists (ADR-163):
-//!
 //! - `PUT /v1/release` `{ "manifest": string, "signature": string }`: hands over the signed release
-//!   file as it was downloaded. Its list says from now on which modules can be installed. 200 with
-//!   the release, 422 when it isn't signed by a release key or its list can't be used, 409 when a
-//!   newer one was accepted before.
+//!   file as it was downloaded (ADR-163). Its list says from now on which modules can be installed.
+//!   200 with the release, 422 when it isn't signed by a release key or its list can't be used, 409
+//!   when a newer one was accepted before.
 //! - `GET /v1/release`: the release accepted last.
-//! - `POST /v1/modules/{key}/update` `{ "token": string }`: 202 with the job, 409 when there is
-//!   nothing to update.
-//! - An install of a listed module needs the `token` Loreforge will send it, and takes no `model`.
+//! - `GET /v1/modules`, `GET /v1/modules/{key}`: state, containers, data, versions, the current or
+//!   last job.
+//! - `GET /v1/modules/{key}/preflight[?modelBytes=n]`: Docker, GPU, the space an install needs.
+//! - `POST /v1/modules/{key}/install`, `…/update` `{ "token"?: string, "model"?: string,
+//!   "modelBytes"?: n }`: 202 with the job, 409 when there is nothing to update. `token` is what
+//!   Loreforge will send the module's service with every request; a part of Loreforge itself, such
+//!   as the Assistant, has no service and takes none. `model` names the language model to download
+//!   for a module that uses one (ADR-161); `modelBytes` is its size, sent when Loreforge knows it is
+//!   missing.
+//! - `POST /v1/modules/{key}/uninstall` `{ "deleteLibrary": bool, "deleteModels": bool }`: 202.
 //!
 //! Errors are `{ "error": { "code", "message" } }`.
 
@@ -95,14 +92,8 @@ impl IntoResponse for Refused {
 }
 
 #[derive(Debug, Default, Deserialize)]
-#[serde(deny_unknown_fields)]
-struct UpdateBody {
-    token: Option<String>,
-}
-
-#[derive(Debug, Default, Deserialize)]
 #[serde(deny_unknown_fields, rename_all = "camelCase")]
-struct InstallBody {
+struct ApplyBody {
     token: Option<String>,
     model: Option<String>,
     model_bytes: Option<u64>,
@@ -220,7 +211,18 @@ async fn preflight<R: Runner>(
     let Ok(Query(query)) = query else {
         return Ok(bad_request("the query isn't valid"));
     };
-    Ok(Json(api.manager.preflight_for(&key, query.model_bytes).await?).into_response())
+    Ok(Json(api.manager.preflight(&key, query.model_bytes).await?).into_response())
+}
+
+/// What an install or update asks for.
+fn apply_body(bytes: &Bytes) -> Result<(Option<String>, Option<ModelRequest>), Box<Response>> {
+    let request: ApplyBody = body(bytes).map_err(|message| bad_request(&message))?;
+    let model = match (request.model.as_deref(), request.model_bytes) {
+        (Some(name), bytes) => Some(ModelRequest::new(name, bytes).map_err(IntoResponse::into_response)?),
+        (None, None) => None,
+        (None, Some(_)) => return Err(bad_request("modelBytes needs a model").into()),
+    };
+    Ok((request.token, model))
 }
 
 async fn install<R: Runner>(
@@ -228,25 +230,10 @@ async fn install<R: Runner>(
     Path(key): Path<String>,
     bytes: Bytes,
 ) -> Response {
-    let request: InstallBody = match body(&bytes) {
-        Ok(request) => request,
-        Err(message) => return bad_request(&message),
-    };
-    if !api.manager.is_built_in(&key) {
-        if request.model.is_some() || request.model_bytes.is_some() {
-            return Error::ModelNotAllowed.into_response();
-        }
-        return started(api.manager.install_listed(&key, request.token.as_deref()).await);
+    match apply_body(&bytes) {
+        Ok((token, model)) => started(api.manager.install(&key, token.as_deref(), model).await),
+        Err(refused) => *refused,
     }
-    let model = match (request.model.as_deref(), request.model_bytes) {
-        (Some(name), bytes) => match ModelRequest::new(name, bytes) {
-            Ok(model) => Some(model),
-            Err(err) => return err.into_response(),
-        },
-        (None, None) => None,
-        (None, Some(_)) => return bad_request("modelBytes needs a model"),
-    };
-    started(api.manager.install_with(&key, request.token.as_deref(), model))
 }
 
 async fn update<R: Runner>(
@@ -254,15 +241,10 @@ async fn update<R: Runner>(
     Path(key): Path<String>,
     bytes: Bytes,
 ) -> Response {
-    let request: UpdateBody = match body(&bytes) {
-        Ok(request) => request,
-        Err(message) => return bad_request(&message),
-    };
-    if api.manager.is_built_in(&key) {
-        // It comes with the manager's own image.
-        return Error::UpToDate.into_response();
+    match apply_body(&bytes) {
+        Ok((token, model)) => started(api.manager.update(&key, token.as_deref(), model).await),
+        Err(refused) => *refused,
     }
-    started(api.manager.update_listed(&key, request.token.as_deref()).await)
 }
 
 async fn release<R: Runner>(State(api): State<Arc<Api<R>>>) -> Response {
@@ -297,9 +279,5 @@ async fn uninstall<R: Runner>(
         Err(message) => return bad_request(&message),
     };
     let (library, models) = (request.delete_library, request.delete_models);
-    started(if api.manager.is_built_in(&key) {
-        api.manager.uninstall(&key, library, models)
-    } else {
-        api.manager.uninstall_listed(&key, library, models).await
-    })
+    started(api.manager.uninstall(&key, library, models).await)
 }

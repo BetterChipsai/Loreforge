@@ -108,12 +108,14 @@ export default defineConfig([
       'e2e-perf/**/*.ts',
       'e2e-rag/**/*.ts',
       'e2e-rag-assistant/**/*.ts',
+      'e2e-rag-install/**/*.ts',
       'e2e-updates/**/*.ts',
       'playwright.assistant.config.ts',
       'playwright.config.ts',
       'playwright.perf.config.ts',
       'playwright.rag.config.ts',
       'playwright.rag-assistant.config.ts',
+      'playwright.rag-install.config.ts',
       'playwright.updates.config.ts',
       'vite.config.ts',
     ],
@@ -122,7 +124,7 @@ export default defineConfig([
   {
     // The fakes of the end-to-end tests (the RAG service, GitHub's releases, Ollama): plain Node, no
     // TypeScript.
-    files: ['e2e-assistant/**/*.mjs', 'e2e-rag/**/*.mjs', 'e2e-updates/**/*.mjs'],
+    files: ['e2e-assistant/**/*.mjs', 'e2e-rag/**/*.mjs', 'e2e-rag-install/**/*.mjs', 'e2e-updates/**/*.mjs'],
     extends: [js.configs.recommended],
     languageOptions: { globals: globals.node },
   },

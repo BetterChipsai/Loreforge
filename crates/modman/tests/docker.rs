@@ -1,5 +1,6 @@
 //! Listed modules on a real Docker (ADR-163): a tiny test module (`tests/module`) goes through
-//! install, update, a failed update and uninstall, by the manager's own commands.
+//! install, update, a failed update and uninstall, by the manager's own commands, and then shares
+//! a stand-in for the language model server (`tests/model-server`) with a part of Loreforge.
 //!
 //! It needs a Docker daemon on this machine, so it is ignored by default; `cargo xtask rag-ci` runs
 //! it, and by hand:
@@ -7,24 +8,25 @@
 //! `cargo test -p loreforge-modman --test docker -- --ignored --nocapture`
 //!
 //! The manager runs images from Loreforge's repository only, and there is no setting for another
-//! one. Here a wrapper around the Docker CLI puts a registry on this machine in its place, in the
-//! commands and in what they print. Everything the test makes carries its own project name and is
+//! one. Here a wrapper around the Docker CLI puts a registry on this machine in its place, and in
+//! that of the official Ollama image, in the commands and in what they print. Everything the test makes carries its own project name and is
 //! removed at the end.
 
 use std::io::{Read, Write};
-use std::path::{Path, PathBuf};
+use std::path::Path;
 use std::process::{Command, Stdio};
 use std::sync::Arc;
 use std::time::Duration;
 
-use loreforge_modman::docker::{Context, DockerCli, Invocation, LineSink, Output, Project, RunError, Runner};
+use loreforge_modman::docker::{DockerCli, Invocation, LineSink, Output, Project, RunError, Runner};
 use loreforge_modman::listed::{Patience, host_target};
-use loreforge_modman::manager::{Error, Gpu, Job, JobState, Manager, ModuleState, ModuleStatus, Settings};
-use loreforge_modman::manifest::MANIFEST;
+use loreforge_modman::manager::{
+    Error, Gpu, Job, JobState, Manager, ModelRequest, ModuleState, ModuleStatus, Settings,
+};
 use loreforge_modman::rules::{self, Folder};
 use loreforge_modman::store::{self, Refused, SignedFile, Store};
 use loreforge_release::manifest::Target;
-use loreforge_release::modules::OWN_REPOSITORY;
+use loreforge_release::modules::{OLLAMA_REPOSITORY, OWN_REPOSITORY};
 use serde_json::{Value, json};
 
 #[path = "support/signer.rs"]
@@ -56,22 +58,34 @@ fn docker(args: &[&str]) -> String {
     }
 }
 
-/// The Docker CLI with the registry of the test in place of Loreforge's repository.
+/// The Docker CLI with the registry of the test in place of the repositories a release may name.
 struct LocalRegistry {
     docker: DockerCli,
-    repository: String,
+    /// `<host>:<port>`
+    registry: String,
+}
+
+/// What stands for a repository in the test's registry.
+fn repositories(registry: &str) -> [(&'static str, String); 2] {
+    [
+        (OWN_REPOSITORY, format!("{registry}/loreforge")),
+        (OLLAMA_REPOSITORY, format!("{registry}/ollama")),
+    ]
 }
 
 impl Runner for LocalRegistry {
     async fn run(&self, invocation: &Invocation, on_line: LineSink<'_>) -> Result<Output, RunError> {
         let mut invocation = invocation.clone();
+        let repositories = repositories(&self.registry);
         for arg in &mut invocation.argv {
-            *arg = arg.replace(&format!("{OWN_REPOSITORY}@"), &format!("{}@", self.repository));
+            for (real, local) in &repositories {
+                *arg = arg.replace(&format!("{real}@"), &format!("{local}@"));
+            }
         }
         let mut output = self.docker.run(&invocation, on_line).await?;
-        output.stdout = output
-            .stdout
-            .replace(&format!("{}@", self.repository), &format!("{OWN_REPOSITORY}@"));
+        for (real, local) in &repositories {
+            output.stdout = output.stdout.replace(&format!("{local}@"), &format!("{real}@"));
+        }
         Ok(output)
     }
 }
@@ -125,14 +139,14 @@ impl Drop for Leftovers {
 
 struct Bench {
     project: Leftovers,
-    repository: String,
+    registry: String,
     owner: Signer,
     state: tempfile::TempDir,
 }
 
 impl Bench {
-    fn start() -> Self {
-        let name = format!("lf-modman-test-{}", std::process::id());
+    fn start(test: &str) -> Self {
+        let name = format!("lf-modman-{test}-{}", std::process::id());
         let project = Leftovers {
             name: name.clone(),
             images: Vec::new(),
@@ -151,10 +165,10 @@ impl Bench {
             REGISTRY_IMAGE,
         ]);
         let port = docker(&["container", "port", &format!("{name}-registry"), "5000/tcp"]);
-        let repository = format!("{}/loreforge", port.lines().next().expect("a port"));
+        let registry = port.lines().next().expect("a port").to_owned();
         let bench = Self {
             project,
-            repository,
+            registry,
             owner: Signer::new(),
             state: tempfile::tempdir().expect("a directory"),
         };
@@ -191,8 +205,17 @@ impl Bench {
     /// Builds a version of the module and pushes it. Returns the image as a release names it; no
     /// copy stays outside the registry.
     fn publish(&mut self, version: &str, broken: bool) -> String {
-        let tag = format!("{}:{version}", self.repository);
-        let context = Path::new(env!("CARGO_MANIFEST_DIR")).join("tests/module");
+        self.publish_to(OWN_REPOSITORY, "tests/module", version, broken)
+    }
+
+    fn publish_to(&mut self, repository: &str, folder: &str, version: &str, broken: bool) -> String {
+        let local = repositories(&self.registry)
+            .into_iter()
+            .find(|(real, _)| *real == repository)
+            .expect("a repository")
+            .1;
+        let tag = format!("{local}:{version}");
+        let context = Path::new(env!("CARGO_MANIFEST_DIR")).join(folder);
         docker(&[
             "build",
             "--build-arg",
@@ -210,8 +233,8 @@ impl Bench {
             .expect("a digest")
             .to_owned();
         docker(&["image", "rm", "--force", &tag]);
-        self.project.images.push(format!("{}@{digest}", self.repository));
-        format!("{OWN_REPOSITORY}@{digest}")
+        self.project.images.push(format!("{local}@{digest}"));
+        format!("{repository}@{digest}")
     }
 
     fn manager(&self, folders: Vec<Folder>) -> Arc<Manager<LocalRegistry>> {
@@ -219,11 +242,6 @@ impl Bench {
             project: Project::new(&self.project.name),
             hostname: None,
             gpu: Gpu::Off,
-            ctx: Context {
-                compose_dir: PathBuf::from("/nonexistent"),
-                vars: Vec::new(),
-            },
-            tokens: Vec::new(),
             free_space: Box::new(|| None),
             store: Store::new(self.state.path().join("modman"), self.owner.roots()),
             folders,
@@ -235,9 +253,9 @@ impl Bench {
         };
         let runner = LocalRegistry {
             docker: DockerCli::from_env(),
-            repository: self.repository.clone(),
+            registry: self.registry.clone(),
         };
-        Manager::new(runner, &MANIFEST, settings)
+        Manager::new(runner, settings)
     }
 
     fn container(&self, key: &str) -> String {
@@ -301,14 +319,13 @@ async fn done(manager: &Manager<LocalRegistry>, started: Result<Job, Error>) -> 
 }
 
 fn version(status: &ModuleStatus) -> String {
-    let listed = status.listed.as_ref().expect("a listed module");
-    listed.installed_version.clone().unwrap_or_default()
+    status.listed.installed_version.clone().unwrap_or_default()
 }
 
 #[tokio::test(flavor = "multi_thread")]
 #[ignore = "needs a Docker daemon; `cargo xtask rag-ci` runs it"]
 async fn a_module_goes_through_its_whole_life() {
-    let mut bench = Bench::start();
+    let mut bench = Bench::start("life");
     let one = bench.publish("1.0.0", false);
     let two = bench.publish("1.1.0", false);
     let broken = bench.publish("1.2.0", true);
@@ -330,20 +347,20 @@ async fn a_module_goes_through_its_whole_life() {
         ));
     }
     assert!(matches!(
-        manager.install_listed("smoke", Some(&token())).await,
+        manager.install("smoke", Some(&token()), None).await,
         Err(Error::UnknownModule)
     ));
     manager.store().accept(&first).expect("accepted");
 
     // Install: pulled by digest, downloaded, started, and Loreforge reaches it.
-    let started = manager.install_listed("smoke", Some(&token())).await;
+    let started = manager.install("smoke", Some(&token()), None).await;
     let (job, status) = done(&manager, started).await;
     assert_eq!(job.state, JobState::Succeeded, "{:?}", job.error);
     assert_eq!(
         (status.state, version(&status).as_str()),
         (ModuleState::Installed, "1.0.0")
     );
-    let listed = status.listed.expect("a listed module");
+    let listed = status.listed;
     assert!(listed.connected && !listed.update_available, "{listed:?}");
     assert_eq!(bench.served("smoke").as_deref(), Ok("1.0.0"));
 
@@ -415,7 +432,7 @@ async fn a_module_goes_through_its_whole_life() {
         .store()
         .accept(&bench.owner.release("1.0.1", &both))
         .expect("accepted");
-    let started = manager.install_listed("other", Some(&token())).await;
+    let started = manager.install("other", Some(&token()), None).await;
     let (job, _) = done(&manager, started).await;
     assert_eq!(job.state, JobState::Succeeded, "{:?}", job.error);
     assert_eq!(bench.served("other").as_deref(), Ok("1.0.0"));
@@ -434,7 +451,7 @@ async fn a_module_goes_through_its_whole_life() {
         );
         assert!(reached.is_err(), "{host}: {reached:?}");
     }
-    let started = manager.uninstall_listed("other", true, true).await;
+    let started = manager.uninstall("other", true, true).await;
     done_and_gone(&manager, started).await;
 
     // Compose replaces Loreforge's container: the next status joins it again.
@@ -452,7 +469,7 @@ async fn a_module_goes_through_its_whole_life() {
         manager.store().accept(&first),
         Err(Refused::Older { .. })
     ));
-    let started = manager.update_listed("smoke", Some(&token())).await;
+    let started = manager.update("smoke", Some(&token()), None).await;
     let (job, status) = done(&manager, started).await;
     assert_eq!(job.state, JobState::Succeeded, "{:?}", job.error);
     assert_eq!(version(&status), "1.1.0");
@@ -461,7 +478,7 @@ async fn a_module_goes_through_its_whole_life() {
         bench.exec(&smoke, &["cat", "/data/versions"]).as_deref(),
         Ok("1.0.0\n1.1.0")
     );
-    let local = |image: &str| image.replace(OWN_REPOSITORY, &bench.repository);
+    let local = |image: &str| image.replace(OWN_REPOSITORY, &format!("{}/loreforge", bench.registry));
     assert!(try_docker(&["image", "inspect", &local(&one)]).is_err());
     let running = docker(&["container", "inspect", "--format", "{{.Id}}", &smoke]);
 
@@ -470,7 +487,7 @@ async fn a_module_goes_through_its_whole_life() {
         .store()
         .accept(&bench.owner.release("1.2.0", &list(&broken, "1.2.0")))
         .expect("accepted");
-    let started = manager.update_listed("smoke", Some(&token())).await;
+    let started = manager.update("smoke", Some(&token()), None).await;
     let (job, _) = done(&manager, started).await;
     let error = job.error.expect("an error");
     assert_eq!(error.code, "update_rolled_back");
@@ -509,14 +526,14 @@ async fn a_module_goes_through_its_whole_life() {
         .store()
         .accept(&bench.owner.release("2.0.0", &json!([])))
         .expect("accepted");
-    let started = manager.uninstall_listed("smoke", false, true).await;
+    let started = manager.uninstall("smoke", false, true).await;
     let (job, status) = done(&manager, started).await;
     assert_eq!(job.state, JobState::Succeeded, "{:?}", job.error);
     assert_eq!(status.state, ModuleState::NotInstalled);
     assert!(status.library.present && !status.models.present);
     assert_eq!(bench.project.volumes(), [format!("{smoke}_data")]);
     assert!(bench.project.networks().is_empty());
-    let started = manager.uninstall_listed("smoke", true, true).await;
+    let started = manager.uninstall("smoke", true, true).await;
     done_and_gone(&manager, started).await;
 
     // A folder of the server's in place of the data, which no uninstall deletes.
@@ -529,11 +546,11 @@ async fn a_module_goes_through_its_whole_life() {
         .store()
         .accept(&bench.owner.release("2.0.1", &list(&two, "1.1.0")))
         .expect("accepted");
-    let started = manager.install_listed("smoke", Some(&token())).await;
+    let started = manager.install("smoke", Some(&token()), None).await;
     let (job, status) = done(&manager, started).await;
     assert_eq!(job.state, JobState::Succeeded, "{:?}", job.error);
     assert!(status.library.host_folder);
-    let started = manager.uninstall_listed("smoke", true, true).await;
+    let started = manager.uninstall("smoke", true, true).await;
     done(&manager, started).await;
     assert_eq!(
         std::fs::read_to_string(folder.join("versions")).expect("kept"),
@@ -551,6 +568,185 @@ async fn a_module_goes_through_its_whole_life() {
     for image in &bench.project.images {
         assert!(try_docker(&["image", "inspect", image]).is_err(), "{image}");
     }
+}
+
+/// The language model server: it comes with the first module that needs it, each module reaches it
+/// and no other module, and it goes with the last.
+#[tokio::test(flavor = "multi_thread")]
+#[ignore = "needs a Docker daemon; `cargo xtask rag-ci` runs it"]
+async fn modules_share_a_model_server() {
+    let mut bench = Bench::start("shared");
+    let image = bench.publish("1.0.0", false);
+    let server = bench.publish_to(OLLAMA_REPOSITORY, "tests/model-server", "0.40.0", false);
+    let newer = bench.publish_to(OLLAMA_REPOSITORY, "tests/model-server", "0.41.0", false);
+    let manager = bench.manager(Vec::new());
+    let list = |server: &str, version: &str| {
+        let mut smoke = entry("smoke", "1.0.0", &image);
+        smoke["needs"] = json!(["ollama"]);
+        let mut ollama = entry("ollama", version, server);
+        ollama["kind"] = json!("modelServer");
+        ollama["volumes"] = json!([{ "name": "models", "path": "/root/.ollama", "holds": "models" }]);
+        ollama.as_object_mut().expect("an object").remove("download");
+        json!([
+            smoke,
+            { "format": 1, "key": "assistant", "kind": "feature", "version": "1.0.0", "needs": ["ollama"] },
+            ollama,
+        ])
+    };
+    manager
+        .store()
+        .accept(&bench.owner.release("1.0.0", &list(&server, "0.40.0")))
+        .expect("accepted");
+    let (ollama, smoke) = (bench.container("ollama"), bench.container("smoke"));
+    // What the manager of release 0.2.0 left: it goes when this one starts.
+    let old = format!("{}-rag-ollama-1", bench.project.name);
+    docker(&[
+        "container",
+        "run",
+        "--detach",
+        "--init",
+        "--name",
+        &old,
+        "--label",
+        &format!("com.docker.compose.project={}", bench.project.name),
+        "--label",
+        &format!(
+            "com.docker.compose.project.working_dir={}",
+            rules::OLD_COMPOSE_DIR
+        ),
+        BUSYBOX,
+        "sleep",
+        "3600",
+    ]);
+    manager.tidy().await.expect("settled");
+    assert!(!bench.project.containers().contains(&old));
+    assert!(bench.project.containers().contains(&bench.loreforge()));
+
+    let model = || Some(ModelRequest::new("inkling:1b", Some(1)).expect("a model"));
+    let started = manager.install("assistant", None, model()).await;
+    let (job, status) = done(&manager, started).await;
+    assert_eq!(job.state, JobState::Succeeded, "{:?}", job.error);
+    assert_eq!(
+        (status.state, version(&status).as_str()),
+        (ModuleState::Installed, "0.40.0")
+    );
+    let answers = |container: &str| {
+        let url = "http://mod-ollama:11434/api/version";
+        bench.exec(container, &["wget", "-q", "-T", "5", "-O", "-", url])
+    };
+    assert_eq!(
+        answers(&bench.loreforge()).as_deref(),
+        Ok(r#"{"version":"0.40.0"}"#)
+    );
+    // The model was pulled with a way to the internet; the server itself has none.
+    let pulled = ["cat", "/root/.ollama/models/inkling:1b"];
+    assert_eq!(bench.exec(&ollama, &pulled).as_deref(), Ok("route=1 by=0.40.0"));
+    let routes = bench.exec(&ollama, &["ip", "route"]).expect("routes");
+    assert!(!routes.contains("default"), "{routes}");
+    let capabilities = bench.exec(&ollama, &["grep", "CapBnd", "/proc/self/status"]);
+    assert_eq!(capabilities.as_deref(), Ok("CapBnd:\t0000000000000000"));
+    assert!(bench.exec(&ollama, &["sh", "-c", "echo x > /x"]).is_err());
+
+    // A second module finds the server running, and the model there.
+    let running = docker(&["container", "inspect", "--format", "{{.Id}}", &ollama]);
+    let started = manager.install("smoke", Some(&token()), model()).await;
+    let (job, status) = done(&manager, started).await;
+    assert_eq!(job.state, JobState::Succeeded, "{:?}", job.error);
+    assert_eq!(status.components[0].used_by, ["assistant"]);
+    assert_eq!(
+        docker(&["container", "inspect", "--format", "{{.Id}}", &ollama]),
+        running
+    );
+    assert_eq!(bench.exec(&ollama, &pulled).as_deref(), Ok("route=1 by=0.40.0"));
+    assert_eq!(answers(&smoke).as_deref(), Ok(r#"{"version":"0.40.0"}"#));
+    assert_eq!(bench.served("smoke").as_deref(), Ok("1.0.0"));
+
+    // A newer server comes with either of them, and stays reachable for both.
+    manager
+        .store()
+        .accept(&bench.owner.release("1.1.0", &list(&newer, "0.41.0")))
+        .expect("accepted");
+    let started = manager.update("assistant", None, None).await;
+    let (job, _) = done(&manager, started).await;
+    assert_eq!(job.state, JobState::Succeeded, "{:?}", job.error);
+    for container in [&smoke, &bench.loreforge()] {
+        assert_eq!(answers(container).as_deref(), Ok(r#"{"version":"0.41.0"}"#));
+    }
+    let status = manager.status("smoke").await.expect("a status");
+    assert!(!status.listed.update_available && status.state == ModuleState::Installed);
+
+    // It stays while one of them needs it, and goes with the last.
+    let started = manager.uninstall("assistant", true, true).await;
+    let (job, _) = done(&manager, started).await;
+    assert_eq!(job.state, JobState::Succeeded, "{:?}", job.error);
+    assert_eq!(answers(&smoke).as_deref(), Ok(r#"{"version":"0.41.0"}"#));
+    let started = manager.uninstall("smoke", true, true).await;
+    done_and_gone(&manager, started).await;
+    assert!(bench.project.volumes().is_empty() && bench.project.networks().is_empty());
+    assert_eq!(bench.project.containers().len(), 2);
+    for image in &bench.project.images {
+        assert!(try_docker(&["image", "inspect", image]).is_err(), "{image}");
+    }
+}
+
+/// The real image of Sourcebooks gets healthy under the rules and keeps its data. Its models and
+/// the model server, gigabytes each, are left out: it needs them to answer, not to start.
+#[tokio::test(flavor = "multi_thread")]
+#[ignore = "needs a Docker daemon and the image; `cargo xtask rag-ci --full` builds it"]
+async fn sourcebooks_starts_under_the_rules() {
+    let Ok(image) = std::env::var("SOURCEBOOKS_IMAGE") else {
+        println!("SOURCEBOOKS_IMAGE names no image: skipped");
+        return;
+    };
+    let entries: Vec<Value> =
+        serde_json::from_str(include_str!("../../../modules/release.json")).expect("the module list");
+    let mut sourcebooks = entries
+        .into_iter()
+        .find(|entry| entry["key"] == "sourcebooks")
+        .expect("listed");
+    let entry = sourcebooks.as_object_mut().expect("an object");
+    entry.remove("download");
+    entry.remove("needs");
+    let bench = Bench::start("sourcebooks");
+    let manager = bench.manager(Vec::new());
+    manager
+        .store()
+        .try_module(&sourcebooks.to_string(), Some(&image))
+        .expect("kept");
+    let started = manager.install("sourcebooks", Some(&token()), None).await;
+    let (job, _) = done(&manager, started).await;
+    assert_eq!(job.state, JobState::Succeeded, "{:?}", job.error);
+    let ask = |authorization: &str| {
+        let url = format!("http://mod-sourcebooks:{}/api/status", rules::PORT);
+        bench.exec(
+            &bench.loreforge(),
+            &[
+                "wget",
+                "-q",
+                "-T",
+                "5",
+                "-O",
+                "-",
+                "--header",
+                authorization,
+                &url,
+            ],
+        )
+    };
+    let status = ask(&format!("Authorization: Bearer {}", token())).expect("a status");
+    let status: Value = serde_json::from_str(&status).expect("JSON");
+    assert_eq!(status["max_upload_mb"], 8192);
+    assert!(ask("Authorization: Bearer wrong").is_err());
+    // Large temporary files go to the volume, not to the memory behind /tmp.
+    let temporary = ["python", "-c", "import tempfile; print(tempfile.gettempdir())"];
+    assert_eq!(
+        bench.exec(&bench.container("sourcebooks"), &temporary).as_deref(),
+        Ok("/data/state/tmp")
+    );
+    let started = manager.uninstall("sourcebooks", true, true).await;
+    let (job, _) = done(&manager, started).await;
+    assert_eq!(job.state, JobState::Succeeded, "{:?}", job.error);
+    assert!(bench.project.volumes().is_empty());
 }
 
 /// An uninstall that deletes everything.

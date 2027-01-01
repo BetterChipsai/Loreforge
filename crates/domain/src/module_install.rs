@@ -1,8 +1,8 @@
-//! What the module manager shows of a module's install (ADR-152, ADR-153, ADR-155, ADR-158): the
-//! install's state, its job and steps, the parts modules share, and what an install needs. The
-//! same views serve every module the manager installs, in every build, the ones a release lists
-//! included (ADR-163). DM only: a handler needs an [`AdminGrant`], which only a DM's own session
-//! gets (never a player, never a DM viewing as one).
+//! What the module manager shows of a module's install (ADR-152, ADR-163): the install's state, its
+//! job and steps, its versions, the model server modules share, and what an install needs. The
+//! same views serve every module, the Assistant's model server and Sourcebooks included. DM only: a
+//! handler needs an [`AdminGrant`], which only a DM's own session gets (never a player, never a DM
+//! viewing as one).
 //!
 //! The views mirror the manager's answers in camelCase. The server converts them field by field,
 //! so nothing the manager adds can pass through.
@@ -41,8 +41,7 @@ pub fn project_module_install<T: ModuleInstallView>(_grant: &AdminGrant, view: T
     Projected::new(view)
 }
 
-/// What the module manager shows of a module's install: Sourcebooks's, the Assistant's model
-/// server's, or that of a module a release lists.
+/// What the module manager shows of a module's install.
 #[derive(Debug, Clone, PartialEq, Eq, Serialize)]
 #[cfg_attr(feature = "openapi", derive(utoipa::ToSchema))]
 #[serde(rename_all = "camelCase")]
@@ -51,7 +50,7 @@ pub struct ModuleInstallerView {
     pub reachable: bool,
     #[serde(skip_serializing_if = "Option::is_none")]
     pub state: Option<ModuleInstallState>,
-    /// The books and their index.
+    /// What the DM put into the module and what it made from that: Sourcebooks' books, say.
     #[serde(skip_serializing_if = "Option::is_none")]
     pub library: Option<ModuleStoredView>,
     /// The downloaded models, the language model included.
@@ -64,7 +63,7 @@ pub struct ModuleInstallerView {
     /// them. Empty when the manager says nothing of them.
     #[serde(skip_serializing_if = "Vec::is_empty")]
     pub components: Vec<ModuleComponentView>,
-    /// Its versions, for a module that comes with the releases (ADR-163).
+    /// Its versions (ADR-163); absent just after a job has started.
     #[serde(skip_serializing_if = "Option::is_none")]
     pub listed: Option<ListedModuleView>,
 }
@@ -149,15 +148,8 @@ pub struct ModuleComponentView {
     /// Its container exists.
     pub present: bool,
     pub running: bool,
-    /// The image it was created from.
-    #[serde(skip_serializing_if = "Option::is_none")]
-    pub image: Option<String>,
-    /// Its image is older than the default language model needs (Ollama 0.40.18, ADR-159).
-    pub outdated: bool,
     /// It was created with a GPU.
     pub gpu: bool,
-    /// It is reachable by the alias `ollama` on the Assistant's network.
-    pub on_gateway: bool,
     /// The other installed modules that need it.
     pub used_by: Vec<String>,
 }
@@ -200,8 +192,7 @@ pub enum ModuleInstallState {
 pub struct ModuleStoredView {
     /// Whether it is there.
     pub present: bool,
-    /// Whether it is a folder on the host (`RAG_PDF_DIR`, `RAG_MODELS_DIR`), which an uninstall
-    /// never deletes.
+    /// Whether it is a folder on the host (`MODULE_FOLDERS`), which an uninstall never deletes.
     pub host_folder: bool,
 }
 
@@ -262,7 +253,6 @@ pub struct ModuleInstallStepView {
 #[serde(rename_all = "camelCase")]
 pub enum ModuleInstallStep {
     Check,
-    Build,
     Pull,
     Create,
     Models,
@@ -300,8 +290,6 @@ pub enum ModuleInstallNote {
     ImageKept,
     /// A folder on the host, which is never deleted.
     HostFolderKept,
-    /// An existing model server whose version couldn't be read from its tag.
-    ImageUnverified,
     /// Docker is older than 28, so the module can reach other services on the server.
     NetworkNotIsolated,
     Other,
@@ -321,7 +309,6 @@ pub struct ModuleInstallErrorView {
 #[cfg_attr(feature = "openapi", derive(utoipa::ToSchema))]
 #[serde(rename_all = "camelCase")]
 pub enum ModuleInstallError {
-    BuildFailed,
     PullFailed,
     ModelsFailed,
     LanguageModelFailed,
@@ -331,10 +318,6 @@ pub enum ModuleInstallError {
     DockerUnavailable,
     /// The manager can't tell its Compose project (`MODMAN_PROJECT`).
     ProjectUnknown,
-    /// The model server that is there is older than the Assistant needs (0.8.0).
-    OllamaOutdated,
-    /// The model server that is there isn't on the Assistant's network under the alias `ollama`.
-    OllamaNetwork,
     /// `MODULE_FOLDERS` names a data folder the module doesn't have.
     FolderUnknown,
     /// The new version didn't start properly, and the one before runs again.

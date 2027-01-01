@@ -256,7 +256,7 @@ struct Inner {
     /// Where the cloud provider connects instead of the API (tests; `LOREFORGE_DEV_CLOUD_URL` in
     /// `dev-tools` builds).
     cloud_base: Mutex<Option<url::Url>>,
-    /// Where the module manager's model server is reached instead of `http://ollama:11434` (tests).
+    /// Where the module manager's model server is reached instead of `http://mod-ollama:11434` (tests).
     managed_base: Mutex<Option<url::Url>>,
     /// Lets one player's turn at a time stand in the model queue, so the DM's turn never waits
     /// behind more than one player (ADR-149).
@@ -370,7 +370,7 @@ impl Chat {
             .clone()
     }
 
-    /// Reaches the module manager's model server at `base` instead of `http://ollama:11434`, from
+    /// Reaches the module manager's model server at `base` instead of `http://mod-ollama:11434`, from
     /// the next [`module::refresh`] on (tests: a fake Ollama on the loopback address).
     pub fn use_managed_endpoint(&self, base: url::Url) {
         *self

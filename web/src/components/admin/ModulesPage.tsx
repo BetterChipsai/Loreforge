@@ -23,6 +23,9 @@ import { useErrorMessage } from '@/lib/errors'
 import { useDateTime } from '@/lib/format'
 import { useDocumentTitle } from '@/lib/useDocumentTitle'
 
+/** The modules with a card of their own, which installs them too. Every other one gets a plain card. */
+const OWN_CARD = ['assistant', 'sourcebooks']
+
 /** Admin → Modules (ADR-144): one card for each optional capability of this wiki. */
 export function ModulesPage() {
   const { t } = useTranslation()
@@ -49,12 +52,14 @@ export function ModulesPage() {
             <RagModuleCard />
           </li>
         ) : null}
-        {/* No release lists a module yet, so only a development module shows, under its key. */}
-        {(listed.data?.modules ?? []).map((key) => (
-          <li key={key}>
-            <ListedModuleCard moduleKey={key} name={key} />
-          </li>
-        ))}
+        {/* No release has another module yet: a development module shows under its key. */}
+        {(listed.data?.modules ?? [])
+          .filter((key) => !OWN_CARD.includes(key))
+          .map((key) => (
+            <li key={key}>
+              <ListedModuleCard moduleKey={key} name={key} />
+            </li>
+          ))}
       </ul>
     </div>
   )

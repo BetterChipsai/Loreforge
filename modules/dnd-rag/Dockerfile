@@ -1,6 +1,8 @@
 # syntax=docker/dockerfile:1
 # ---------------------------------------------------------------------------------------------
-# Loreforge Sourcebooks service (the DnD RAG). Linux only (Debian bookworm), non-root uid 1000.
+# Loreforge Sourcebooks service (the DnD RAG). Linux only (Debian bookworm), non-root uid 10001.
+# Loreforge's module manager runs it from modules/release.json by fixed rules (ADR-163): as that
+# user, with a read-only system and no way to the internet.
 #
 #   base     system packages + uv (shared)
 #   test     dev dependencies without torch/CUDA; runs ruff + pytest   (docker build --target test)
@@ -36,8 +38,9 @@ RUN apt-get update && apt-get install -y --no-install-recommends \
 
 RUN pip install --no-cache-dir "uv==0.13.0"
 
-ARG APP_UID=1000
-ARG APP_GID=1000
+# The user every module of Loreforge runs as.
+ARG APP_UID=10001
+ARG APP_GID=10001
 RUN groupadd -g ${APP_GID} app && useradd -m -u ${APP_UID} -g ${APP_GID} -s /usr/sbin/nologin app
 
 WORKDIR /app
@@ -90,13 +93,17 @@ RUN --mount=type=cache,target=/root/.cache/uv \
     uv sync --frozen --no-dev
 
 # The container layout (see README): PDFs, index state and models are volumes. The image owns
-# their mount points as uid 1000 so fresh named volumes inherit that owner.
+# their mount points as uid 10001 so fresh named volumes inherit that owner. Nothing else can be
+# written to but /tmp, which is small and in memory, so every temporary file and cache goes to the
+# state volume (TMPDIR, XDG_CACHE_HOME).
 ENV RAG_CONFIG=/app/config.yaml \
     RAG_PDF_DIR=/data/pdfs \
     RAG_INDEX_DIR=/data/state/index \
     RAG_CACHE_DIR=/data/state/index/cache \
     RAG_REPORTS_DIR=/data/state/reports \
     RAG_TMP_DIR=/data/state/tmp \
+    TMPDIR=/data/state/tmp \
+    XDG_CACHE_HOME=/data/state/.cache \
     RAG_MODELS_DIR=/models \
     RAG_MAX_UPLOAD_MB=1536 \
     OLLAMA_BASE_URL=http://ollama:11434 \
@@ -107,7 +114,7 @@ ENV RAG_CONFIG=/app/config.yaml \
 
 RUN mkdir -p /data/pdfs /data/state/index/cache /data/state/index/lancedb \
              /data/state/reports /data/state/tmp /data/state/.triton /data/state/.inductor \
-             /models \
+             /data/state/.cache /models \
     && chown -R app:app /data /models
 
 USER app
@@ -117,5 +124,6 @@ HEALTHCHECK --interval=30s --timeout=5s --start-period=30s --retries=3 \
     CMD ["python", "-c", "import sys, urllib.request; sys.exit(0 if urllib.request.urlopen('http://127.0.0.1:8000/health', timeout=4).status == 200 else 1)"]
 
 ENTRYPOINT ["tini", "--"]
-# rag serve refuses to start without RAG_TOKEN (32+ characters), which the compose file sets
+# rag serve refuses to start without a token (32+ characters): MODULE_TOKEN, which the module
+# manager sets, or RAG_TOKEN
 CMD ["rag", "serve", "--host", "0.0.0.0", "--port", "8000"]

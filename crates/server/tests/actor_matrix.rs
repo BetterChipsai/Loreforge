@@ -60,11 +60,7 @@ const OPERATIONS: &[(&str, Access)] = &[
     ("declineChatAction", Access::Dm),
     // The Assistant module (ADR-155): DMs only, own view only.
     ("getAssistantModule", Access::Dm),
-    ("getAssistantInstaller", Access::Dm),
-    ("getAssistantInstallCheck", Access::Dm),
-    ("installAssistant", Access::Dm),
-    ("uninstallAssistant", Access::Dm),
-    // The modules that come with the releases (ADR-163): DMs only, own view only.
+    // Installing modules, the Assistant's model server included (ADR-163): DMs only, own view only.
     ("listModules", Access::Dm),
     ("getModuleInstaller", Access::Dm),
     ("checkModule", Access::Dm),
@@ -178,9 +174,6 @@ const VIEW_AS_WRITES: &[&str] = &[
 const RAG_OPERATIONS: &[(&str, Access)] = &[
     ("getRagModule", Access::Dm),
     ("setRagModule", Access::Dm),
-    ("getRagInstallCheck", Access::Dm),
-    ("installRagModule", Access::Dm),
-    ("uninstallRagModule", Access::Dm),
     ("getRagStatus", Access::Dm),
     ("lookupRag", Access::Dm),
     ("getRagEntity", Access::Dm),

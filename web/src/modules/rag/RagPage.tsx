@@ -73,7 +73,7 @@ export default function RagPage({ entity, q }: { entity?: string | undefined; q?
       ) : (
         <StatusCard status={status} />
       )}
-      {on && data?.configured && data.reachable ? (
+      {on && data?.configured && data.reachable && !data.outdated ? (
         <Workbench
           status={data}
           ready={ready}

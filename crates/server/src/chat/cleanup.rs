@@ -24,7 +24,7 @@ use tokio::sync::Mutex;
 use super::module::{self, waiting};
 use super::ollama;
 use crate::app::AppState;
-use crate::module_manager::Managed;
+use crate::module_manager::listed::{self, Listed};
 use crate::repo::modules;
 
 /// One cleanup at a time.
@@ -64,9 +64,9 @@ pub async fn run(state: &AppState) -> Vec<String> {
 
 /// The model server and the models on it to delete; `None` when nothing may be deleted now.
 async fn doomed(state: &AppState) -> Result<Option<(url::Url, Vec<String>)>, sqlx::Error> {
-    for managed in Managed::all(state) {
+    for installed in listed::known(state) {
         if waiting(
-            modules::find_state(&state.db.reader, managed.row())
+            modules::find_state(&state.db.reader, installed.key())
                 .await?
                 .as_deref(),
         ) {
@@ -106,7 +106,7 @@ async fn doomed(state: &AppState) -> Result<Option<(url::Url, Vec<String>)>, sql
 
 /// The module manager's answer about its model server; `None` when it can't be asked.
 async fn server_status(state: &AppState) -> Option<crate::module_manager::Status> {
-    state.installer()?.status(Managed::Assistant).await.ok()
+    state.installer()?.status(Listed::ASSISTANT).await.ok()
 }
 
 /// The models Sourcebooks may ask the manager's model server for besides `in_use`: none when it

@@ -26,8 +26,6 @@ export const assistantKeys = {
   /** The Assistant module on Admin → Modules (DM only, ADR-155). */
   module: (scope: Pick<ViewerScope, 'key'>) => [...assistantKeys.all(scope), 'module'] as const,
   /** The model server as the module manager shows it (DM only, ADR-155). */
-  installer: (scope: Pick<ViewerScope, 'key'>) => [...assistantKeys.all(scope), 'installer'] as const,
-  installCheck: (scope: Pick<ViewerScope, 'key'>) => [...assistantKeys.all(scope), 'installCheck'] as const,
   conversations: (scope: Pick<ViewerScope, 'key'>) => [...assistantKeys.all(scope), 'conversations'] as const,
   conversation: (scope: Pick<ViewerScope, 'key'>, id: string) =>
     [...assistantKeys.all(scope), 'conversation', id] as const,

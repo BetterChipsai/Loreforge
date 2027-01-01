@@ -5,8 +5,8 @@ use std::sync::Arc;
 use std::sync::atomic::{AtomicBool, Ordering};
 use std::time::Duration;
 
-use super::listed::hand_over_installed;
-use super::{INSTALLING, Installer, Managed, Status, UNINSTALLING, removal_worked, settled_for, waiting};
+use super::listed::{self, Listed, hand_over_installed};
+use super::{INSTALLING, Installer, Status, UNINSTALLING, removal_worked, settled, waiting};
 use crate::app::AppState;
 use crate::repo::modules;
 
@@ -15,55 +15,60 @@ pub(super) const FOLLOW_EVERY: Duration = Duration::from_secs(2);
 const FOLLOW_BACKOFF_MAX: Duration = Duration::from_secs(60);
 
 /// Sets the module's row to what the manager's `status` says, if it waits for a job that has
-/// ended. Returns whether it still waits. For the Assistant it also records whether the manager
-/// has the model server set up, and has the chat choose its model again.
-pub async fn settle(state: &AppState, managed: Managed, status: &Status) -> Result<bool, sqlx::Error> {
-    let row = modules::find_state(&state.db.reader, managed.row()).await?;
+/// ended. Returns whether it still waits. A module that is on but that the manager no longer has is
+/// switched off: installing it again is what helps. For the Assistant, which also runs on other
+/// models, that stays the chat's choice: it learns whether the manager has the model server set up
+/// and picks its model again.
+pub async fn settle(state: &AppState, module: Listed, status: &Status) -> Result<bool, sqlx::Error> {
+    let row = modules::find_state(&state.db.reader, module.key()).await?;
     let mut waits = waiting(row.as_deref());
     let mut removed = false;
     let mut installed_now = false;
     if let Some(row) = row.as_deref()
         && waits
     {
-        let keep_on = managed == Managed::Assistant && {
+        let keep_on = module == Listed::ASSISTANT && {
             let inputs = crate::chat::module::load_inputs(state).await?;
             inputs.on_before_job && inputs.cloud_on().is_some()
         };
-        if let Some(next) = settled_for(managed, row, status, keep_on) {
-            let mut tx = state.db.write().await?;
-            // Unless a DM changed it meanwhile.
-            if modules::find_state(&mut *tx, managed.row()).await?.as_deref() == Some(row) {
-                modules::set_state(&mut tx, managed.row(), next, crate::clock::now_ms()).await?;
-                tx.commit().await?;
-                tracing::info!(module = managed.key(), from = %row, to = next, "the module manager's job ended");
+        let was_on = state.installer().is_none_or(|installer| installer.was_on(module));
+        if let Some(next) = settled(row, status, was_on, keep_on) {
+            if change(state, module, row, next).await? {
+                tracing::info!(module = module.key(), from = %row, to = next, "the module manager's job ended");
                 removed = row == UNINSTALLING && removal_worked(status);
-                installed_now = row == INSTALLING && next == "installed";
+                installed_now = row == INSTALLING && status.runs();
             }
             waits = false;
         }
+    } else if row.as_deref() == Some("installed")
+        && module != Listed::ASSISTANT
+        && !module.is_by_hand(state)
+        && status.is_gone()
+        && change(state, module, "installed", "not_installed").await?
+    {
+        tracing::warn!(
+            module = module.key(),
+            "the module is no longer installed, so it is off: install it again under Admin → Modules"
+        );
     }
-    if managed == Managed::Assistant {
+    if module == Listed::ASSISTANT {
         // A removal that worked leaves nothing, whatever a stale answer shows.
         let installed = status.runs() && !removed;
         if state.chat.managed_installed() != installed {
             state.chat.set_managed_installed(installed);
-        }
-        if let Some(installer) = state.installer() {
-            installer.managed_known.store(true, Ordering::Release);
         }
         // Always, not only on a change: another caller (the follower) may have made the change
         // and still be waiting for its turn, and an answer must not outrun the chat's choice.
         // It is one read; the refresh gate orders the callers.
         crate::chat::module::refresh(state).await;
     }
-    if let Managed::Listed(listed) = managed {
-        // While a job runs the manager only looks; without one it has joined the network.
-        if let Some(installer) = state.installer()
-            && !status.job_running()
-        {
-            installer.note_joined(listed);
-        }
-    } else if installed_now {
+    // While a job runs the manager only looks; without one it has joined the network.
+    if let Some(installer) = state.installer()
+        && !status.job_running()
+    {
+        installer.note_joined(module);
+    }
+    if installed_now && module.uses_language_model() {
         // A download that ended may have replaced a model, for either module: the old one goes
         // (ADR-161).
         crate::chat::cleanup::start(state);
@@ -71,28 +76,29 @@ pub async fn settle(state: &AppState, managed: Managed, status: &Status) -> Resu
     Ok(waits)
 }
 
-/// Whether a module's row waits for the manager, or the manager still has to be asked once: about
-/// the Assistant's model server, to decide whether it is set up, and about an installed module
-/// that comes with the releases, so it puts this server on the module's network.
-async fn wanted(state: &AppState, managed: Managed) -> Result<bool, sqlx::Error> {
-    let row = modules::find_state(&state.db.reader, managed.row()).await?;
-    if waiting(row.as_deref()) {
-        return Ok(true);
+/// Sets the module's row to `to`, unless a DM changed it from `from` meanwhile.
+async fn change(state: &AppState, module: Listed, from: &str, to: &str) -> Result<bool, sqlx::Error> {
+    let mut tx = state.db.write().await?;
+    if modules::find_state(&mut *tx, module.key()).await?.as_deref() != Some(from) {
+        return Ok(false);
     }
-    if let Managed::Listed(listed) = managed {
-        return Ok(row.as_deref() == Some("installed")
+    modules::set_state(&mut tx, module.key(), to, crate::clock::now_ms()).await?;
+    tx.commit().await?;
+    Ok(true)
+}
+
+/// Whether a module's row waits for the manager, or the manager still has to be asked once since
+/// the start: about every module that is on, so it puts this server on the module's network, and
+/// so the chat knows whether the Assistant's model server is set up. One the host set up by hand
+/// needs no word of the manager's.
+async fn wanted(state: &AppState, module: Listed) -> Result<bool, sqlx::Error> {
+    let row = modules::find_state(&state.db.reader, module.key()).await?;
+    Ok(waiting(row.as_deref())
+        || (row.as_deref() == Some("installed")
+            && !module.is_by_hand(state)
             && state
                 .installer()
-                .is_some_and(|installer| !installer.has_joined(listed)));
-    }
-    // A hand-set `OLLAMA_URL` always wins in the chat, so the manager's word is not needed.
-    Ok(managed == Managed::Assistant
-        && row.as_deref() == Some("installed")
-        && state.config.assistant.is_none()
-        && state.config.assistant_managed_possible
-        && state
-            .installer()
-            .is_some_and(|installer| !installer.managed_known.load(Ordering::Acquire)))
+                .is_some_and(|installer| !installer.has_joined(module))))
 }
 
 async fn wanted_any(state: &AppState) -> Result<bool, sqlx::Error> {
@@ -102,8 +108,8 @@ async fn wanted_any(state: &AppState) -> Result<bool, sqlx::Error> {
     {
         return Ok(true);
     }
-    for managed in Managed::all(state) {
-        if wanted(state, managed).await? {
+    for module in listed::known(state) {
+        if wanted(state, module).await? {
             return Ok(true);
         }
     }
@@ -117,8 +123,8 @@ struct Pass {
     job_waits: bool,
     /// The manager didn't answer for a module whose row waits for a job.
     job_failure: Option<String>,
-    /// Only something no job waits for went unanswered: the question about the Assistant's model
-    /// server or an installed module, or the handover of the module list.
+    /// Only something no job waits for went unanswered: the question about a module that is on, or
+    /// the handover of the module list.
     probe_failed: bool,
 }
 
@@ -132,21 +138,21 @@ async fn follow_once(state: &AppState, installer: &Installer) -> Result<Pass, St
             pass.probe_failed = true;
         }
     }
-    for managed in Managed::all(state) {
-        if !wanted(state, managed).await.map_err(|err| err.to_string())? {
+    for module in listed::known(state) {
+        if !wanted(state, module).await.map_err(|err| err.to_string())? {
             continue;
         }
         // Whether a job is what the row waits for, or only a passive question.
         let job = waiting(
-            modules::find_state(&state.db.reader, managed.row())
+            modules::find_state(&state.db.reader, module.key())
                 .await
                 .map_err(|err| err.to_string())?
                 .as_deref(),
         );
         // Asking and settling are one turn (see `Installer::turn`).
         let turn = installer.turn().await;
-        let outcome = match installer.status(managed).await {
-            Ok(status) => settle(state, managed, &status)
+        let outcome = match installer.status(module).await {
+            Ok(status) => settle(state, module, &status)
                 .await
                 .map_err(|err| err.to_string()),
             Err(err) => Err(err.to_string()),
@@ -162,7 +168,7 @@ async fn follow_once(state: &AppState, installer: &Installer) -> Result<Pass, St
             Err(err) => {
                 pass.probe_failed = true;
                 if !installer.probe_logged.swap(true, Ordering::AcqRel) {
-                    tracing::debug!(module = managed.key(), error = %err, "the module manager doesn't answer yet");
+                    tracing::debug!(module = module.key(), error = %err, "the module manager doesn't answer yet");
                 }
             }
         }
@@ -172,8 +178,7 @@ async fn follow_once(state: &AppState, installer: &Installer) -> Result<Pass, St
 
 /// Starts following the manager's jobs until the rows are settled, unless a follower runs already.
 /// Called when a job starts, at startup, and whenever a DM sees a job running. At startup it also
-/// asks once whether the Assistant's model server is set up and about each installed module that
-/// comes with the releases, and hands the running version's module list over.
+/// asks once about each module that is on, and hands the running version's module list over.
 pub fn follow(state: &AppState) {
     let Some(installer) = state.installer() else {
         return;

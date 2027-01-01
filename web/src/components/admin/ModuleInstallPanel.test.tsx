@@ -1,14 +1,13 @@
 import '@/i18n'
 
 import { QueryClient, QueryClientProvider } from '@tanstack/react-query'
-import { render, screen, waitFor, within } from '@testing-library/react'
+import { act, render, screen, waitFor, within } from '@testing-library/react'
 import userEvent from '@testing-library/user-event'
 import { beforeEach, describe, expect, it, vi } from 'vitest'
 
-import type { ModuleInstaller } from '@/api/assistantInstaller'
-import type { ModuleCheck } from '@/api/listedModules'
+import type { ModuleCheck, ModuleInstaller } from '@/api/listedModules'
 
-import { ListedModuleCard } from './ListedModuleCard'
+import { type ModuleInstallProps, ModuleInstallPanel } from './ModuleInstallPanel'
 
 const { GET, POST } = vi.hoisted(() => ({ GET: vi.fn(), POST: vi.fn() }))
 vi.mock('@/api/client', async (original) => ({
@@ -84,16 +83,28 @@ function answer(replies: Record<string, unknown>) {
   POST.mockImplementation((path: string) => Promise.resolve(replies[path.slice(BASE.length + 1)]))
 }
 
-function renderCard() {
-  const client = new QueryClient({ defaultOptions: { queries: { retry: false } } })
+/** The shared model server, as a module that needs it shows it. */
+const server = (extra: Partial<NonNullable<ModuleInstaller['components']>[number]> = {}) => ({
+  key: 'ollama',
+  present: true,
+  running: true,
+  gpu: true,
+  usedBy: [],
+  ...extra,
+})
+
+function renderPanel(
+  props: Partial<ModuleInstallProps> = {},
+  client = new QueryClient({ defaultOptions: { queries: { retry: false } } }),
+) {
   return render(
     <QueryClientProvider client={client}>
-      <ListedModuleCard moduleKey="speech" name="Speech" />
+      <ModuleInstallPanel moduleKey="speech" name="Speech" {...props} />
     </QueryClientProvider>,
   )
 }
 
-describe('ListedModuleCard', () => {
+describe('ModuleInstallPanel', () => {
   beforeEach(() => {
     vi.clearAllMocks()
   })
@@ -105,9 +116,8 @@ describe('ListedModuleCard', () => {
       'install-check': ok(check()),
       install: ok({ reachable: true, state: 'installing', job: job('install', 'running') }),
     })
-    renderCard()
+    renderPanel()
     const button = await screen.findByRole('button', { name: 'Install' })
-    expect(screen.getByRole('heading', { name: 'Speech' })).toBeInTheDocument()
     expect(POST).not.toHaveBeenCalled()
 
     await user.click(button)
@@ -132,7 +142,7 @@ describe('ListedModuleCard', () => {
       'install-check': ok(check({ version: '1.1.0', updateAvailable: true })),
       update: ok({ reachable: true, state: 'updating', job: job('update', 'running') }),
     })
-    renderCard()
+    renderPanel()
     expect(
       await screen.findByText('Version 1.0.0 is installed. Version 1.1.0 is available.'),
     ).toBeInTheDocument()
@@ -149,7 +159,7 @@ describe('ListedModuleCard', () => {
     const user = userEvent.setup()
     serve(installer('installed', { listed: installed({ listOutdated: true }) }))
     answer({ 'install-check': ok(check()) })
-    renderCard()
+    renderPanel()
     await user.click(await screen.findByRole('button', { name: 'Check for a newer version' }))
     const dialog = await screen.findByRole('dialog')
     expect(await within(dialog).findByText('You have the newest version, 1.0.0.')).toBeInTheDocument()
@@ -159,14 +169,14 @@ describe('ListedModuleCard', () => {
 
   it('offers neither an update nor a check when the module is current', async () => {
     serve(installer('installed', { listed: installed() }))
-    renderCard()
+    renderPanel()
     expect(await screen.findByText('Version 1.0.0 is installed.')).toBeInTheDocument()
     expect(screen.getAllByRole('button').map((button) => button.textContent)).toEqual(['Uninstall'])
   })
 
   it('shows the command for a manager that is too old, and nothing to install', async () => {
     serve(installer('notInstalled', { listed: versions({ problem: 'managerTooOld' }) }))
-    renderCard()
+    renderPanel()
     expect(await screen.findByText(/needs a newer module manager/)).toBeInTheDocument()
     expect(screen.getByText('docker compose up -d --build')).toBeInTheDocument()
     expect(screen.queryByRole('button')).not.toBeInTheDocument()
@@ -181,7 +191,7 @@ describe('ListedModuleCard', () => {
     const user = userEvent.setup()
     serve(installer('notInstalled', { listed: versions({ listOutdated: true }) }))
     answer({ 'install-check': ok({ problem, updateAvailable: false } satisfies ModuleCheck) })
-    renderCard()
+    renderPanel()
     await user.click(await screen.findByRole('button', { name: 'Install' }))
     const dialog = await screen.findByRole('dialog')
     expect(await within(dialog).findByText(text)).toBeInTheDocument()
@@ -197,7 +207,7 @@ describe('ListedModuleCard', () => {
     const user = userEvent.setup()
     serve(installer('notInstalled'))
     answer({ 'install-check': reply })
-    renderCard()
+    renderPanel()
     await user.click(await screen.findByRole('button', { name: 'Install' }))
     const dialog = await screen.findByRole('dialog')
     expect(await within(dialog).findByText(text)).toBeInTheDocument()
@@ -208,7 +218,7 @@ describe('ListedModuleCard', () => {
     const user = userEvent.setup()
     serve(installer('notInstalled'))
     answer({ 'install-check': ok(check({}, { enoughSpace: false, freeBytes: 1024 ** 3 })) })
-    renderCard()
+    renderPanel()
     await user.click(await screen.findByRole('button', { name: 'Install' }))
     const dialog = await screen.findByRole('dialog')
     expect(await within(dialog).findByText(/isn’t enough free disk space/)).toBeInTheDocument()
@@ -219,7 +229,7 @@ describe('ListedModuleCard', () => {
     const user = userEvent.setup()
     serve(installer('notInstalled'))
     answer({ 'install-check': ok(check()), install: fail(409, 'busy') })
-    renderCard()
+    renderPanel()
     await user.click(await screen.findByRole('button', { name: 'Install' }))
     const dialog = await screen.findByRole('dialog')
     await within(dialog).findByText('Version 1.0.0.')
@@ -236,7 +246,7 @@ describe('ListedModuleCard', () => {
         }),
       }),
     )
-    renderCard()
+    renderPanel()
     expect(await screen.findByText(/The last update failed\..*runs again/)).toBeInTheDocument()
     expect(screen.getByText('It stopped at: Start the module.')).toBeInTheDocument()
     expect(screen.getByRole('button', { name: 'Update module' })).toBeEnabled()
@@ -253,7 +263,7 @@ describe('ListedModuleCard', () => {
         check({}, { existing: { containers: true, image: true, library: true, models: true } }),
       ),
     })
-    renderCard()
+    renderPanel()
     await user.click(await screen.findByRole('button', { name: 'Install again' }))
     const dialog = await screen.findByRole('dialog', { name: 'Install Speech?' })
     expect(await within(dialog).findByText(/already on this server is kept/)).toBeInTheDocument()
@@ -268,7 +278,7 @@ describe('ListedModuleCard', () => {
         }),
       }),
     )
-    renderCard()
+    renderPanel()
     expect(await screen.findByText(/older than version 28/)).toBeInTheDocument()
   })
 
@@ -284,7 +294,7 @@ describe('ListedModuleCard', () => {
     answer({
       uninstall: ok({ reachable: true, state: 'uninstalling', job: job('uninstall', 'running') }),
     })
-    renderCard()
+    renderPanel()
     await user.click(await screen.findByRole('button', { name: 'Uninstall' }))
     const dialog = await screen.findByRole('dialog', { name: 'Uninstall Speech?' })
     expect(within(dialog).getByRole('checkbox', { name: /delete the module’s data/ })).toBeDisabled()
@@ -301,17 +311,84 @@ describe('ListedModuleCard', () => {
 
   it('says how to start the manager when it can’t be reached, or when there is none', async () => {
     serve({ reachable: false })
-    const { unmount } = renderCard()
+    const { unmount } = renderPanel()
     expect(await screen.findByText(/can’t reach the module manager/)).toBeInTheDocument()
     unmount()
     GET.mockResolvedValue(fail(503, 'unavailable'))
-    renderCard()
+    renderPanel()
     expect(await screen.findByText('docker compose up -d --build')).toBeInTheDocument()
+  })
+
+  it('has an update when only the model server it needs has a newer version', async () => {
+    serve(installer('installed', { listed: installed({ updateAvailable: true }), components: [server()] }))
+    renderPanel()
+    expect(await screen.findByText('Version 1.0.0 is installed. An update is available.')).toBeInTheDocument()
+    expect(screen.getByRole('button', { name: 'Update module' })).toBeEnabled()
+  })
+
+  it('says who shares its model server, before and after an install and on an uninstall', async () => {
+    const user = userEvent.setup()
+    const components = [server({ usedBy: ['assistant', 'other'] })]
+    serve(installer('installed', { listed: installed({ updateAvailable: true }), components }))
+    answer({ 'install-check': ok(check({ updateAvailable: true }, { components })) })
+    renderPanel()
+    expect(
+      await screen.findByText(/shared with other modules: Assistant and other\. It stays/),
+    ).toBeInTheDocument()
+    await user.click(screen.getByRole('button', { name: 'Update module' }))
+    let dialog = await screen.findByRole('dialog')
+    expect(
+      await within(dialog).findByText('The model server is shared with other modules: Assistant and other.'),
+    ).toBeInTheDocument()
+    expect(within(dialog).getByText(/so chat answers come quickly/)).toBeInTheDocument()
+    expect(within(dialog).getByText(/^The module stays at version 1\.0\.0\./)).toBeInTheDocument()
+    await user.click(within(dialog).getByRole('button', { name: 'Cancel' }))
+    await user.click(screen.getByRole('button', { name: 'Uninstall' }))
+    dialog = await screen.findByRole('dialog')
+    expect(within(dialog).getByText(/its language model stay/)).toBeInTheDocument()
+    // Its own models can go all the same.
+    expect(within(dialog).getByRole('checkbox', { name: /downloaded models/ })).toBeEnabled()
+  })
+
+  it('offers to install again when its model server runs without a GPU', async () => {
+    serve(installer('installed', { listed: installed(), components: [server({ gpu: false })] }))
+    renderPanel()
+    expect(await screen.findByText(/The model server runs without a GPU/)).toBeInTheDocument()
+    expect(screen.getByRole('button', { name: 'Install again' })).toBeEnabled()
+  })
+
+  it('offers to install again when its language model is missing', async () => {
+    serve(installer('installed', { listed: installed({ updateAvailable: true }) }))
+    renderPanel({ modelMissing: true })
+    expect(await screen.findByRole('button', { name: 'Install again' })).toBeEnabled()
+    expect(screen.queryByRole('button', { name: 'Update module' })).not.toBeInTheDocument()
+  })
+
+  it('reads what shares the model server again when a job ends', async () => {
+    const client = new QueryClient({ defaultOptions: { queries: { retry: false } } })
+    const mine = ['v', 'dm', 'listedModules', 'installer', 'speech']
+    const others = [
+      ['v', 'dm', 'assistant', 'module'],
+      ['v', 'dm', 'rag', 'module'],
+      ['v', 'dm', 'listedModules', 'installer', 'other'],
+    ]
+    for (const key of others) client.setQueryData(key, {})
+    const stale = (key: string[]) => client.getQueryState(key)?.isInvalidated
+    serve(installer('installing', { job: job('install', 'running') }))
+    renderPanel({}, client)
+    await screen.findByRole('list', { name: 'Steps' })
+    expect(others.map(stale)).toEqual([false, false, false])
+    act(() => {
+      client.setQueryData(mine, installer('installed', { listed: installed() }))
+    })
+    await screen.findByText('Installed.')
+    expect(others.map(stale)).toEqual([true, true, true])
+    expect(stale(mine)).toBe(false)
   })
 
   it('says when a module is a trial', async () => {
     serve(installer('installed', { listed: installed({ trial: true }) }))
-    renderCard()
+    renderPanel()
     expect(await screen.findByText(/This module is on trial/)).toBeInTheDocument()
   })
 })

@@ -16,6 +16,9 @@ test('a DM switches Sourcebooks off and on again', async ({ page, isMobile }, te
     await page.goto('/admin/modules')
     const toggle = page.getByRole('switch', { name: 'Use Sourcebooks' })
     await expect(toggle).toHaveAttribute('aria-checked', 'true')
+    // The service was set up by hand, so there is nothing to install or uninstall here.
+    const card = page.getByRole('region', { name: 'Sourcebooks' })
+    await expect(card.getByRole('button', { name: /install/i })).toHaveCount(0)
 
     await toggle.click()
     await expect(toggle).toHaveAttribute('aria-checked', 'false')

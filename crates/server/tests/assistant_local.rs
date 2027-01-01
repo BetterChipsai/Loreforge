@@ -12,7 +12,7 @@ use axum::extract::State;
 use axum::http::{Method, StatusCode};
 use axum::routing::{delete, get};
 use axum::{Json, Router};
-use common::manager_fake::{ASSISTANT, assistant_status, eventually, ollama as model_server, setup};
+use common::manager_fake::{assistant_status, eventually, ollama as model_server, setup};
 use common::{World, assert_error, body_json};
 use loreforge_server::chat::ActiveSource;
 use serde_json::{Value, json};
@@ -281,11 +281,9 @@ async fn an_install_downloads_the_picked_model() {
         )
         .await;
     assert_eq!(response.status(), StatusCode::OK);
-    let check = rag
-        .app
-        .get_as(&format!("{ASSISTANT}/install-check"), &rag.dm.cookie)
-        .await;
-    assert_eq!(check.status(), StatusCode::OK);
+    rag.check_of("assistant").await;
+    let preflights = rag.fake.calls_to(Method::GET, "?modelBytes=39728447488");
+    assert_eq!(preflights.len(), 1);
     assert_eq!(rag.install_assistant().await.status(), StatusCode::OK);
     let install = rag.fake.calls_to(Method::POST, "/assistant/install");
     assert_eq!(
@@ -319,7 +317,7 @@ async fn a_change_of_model_deletes_the_ones_it_replaced() {
         .chat
         .use_managed_endpoint(format!("{}/", ollama.url).parse().unwrap());
     rag.fake.set_for("assistant", assistant_status("installed", None));
-    *rag.fake.components.lock().unwrap() = model_server("ollama/ollama:0.40.22", false, &[]);
+    *rag.fake.components.lock().unwrap() = model_server(&[]);
     rag.set_row_of("assistant", "installed").await;
     rag.installer().await;
     assert_eq!(rag.source(), ActiveSource::LocalManaged);
@@ -365,7 +363,7 @@ async fn a_change_of_model_deletes_the_ones_it_replaced() {
         .lock()
         .unwrap()
         .extend([INKLING.to_owned(), QWEN25.to_owned(), QWEN4.to_owned()]);
-    *rag.fake.components.lock().unwrap() = model_server("ollama/ollama:0.40.22", false, &["sourcebooks"]);
+    *rag.fake.components.lock().unwrap() = model_server(&["sourcebooks"]);
     let deleted = loreforge_server::chat::cleanup::run(&rag.app.state).await;
     assert_eq!(deleted, [QWEN4]);
     assert!(ollama.models().contains(&INKLING.to_owned()));
@@ -385,7 +383,7 @@ async fn the_managers_server_is_cleaned_while_the_assistant_uses_another_compute
         .use_managed_endpoint(format!("{}/", managed.url).parse().unwrap());
     rag.fake
         .set_for("assistant", assistant_status("not_installed", None));
-    *rag.fake.components.lock().unwrap() = model_server("ollama/ollama:0.40.22", false, &["sourcebooks"]);
+    *rag.fake.components.lock().unwrap() = model_server(&["sourcebooks"]);
     rag.installer().await;
     let response = rag
         .app

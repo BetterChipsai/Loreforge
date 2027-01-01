@@ -57,17 +57,6 @@ impl Release {
         keys: tempfile::TempDir,
         key: GeneratedKey,
     ) -> Self {
-        Self::signed_with_modules(version, changelog, facts, None, keys, key)
-    }
-
-    fn signed_with_modules(
-        version: &Version,
-        changelog: &str,
-        facts: &ReleaseFacts,
-        module_images: Option<&Path>,
-        keys: tempfile::TempDir,
-        key: GeneratedKey,
-    ) -> Self {
         let artifacts = tempfile::tempdir().unwrap();
         for target in release::TARGETS {
             for variant in release::VARIANTS {
@@ -90,12 +79,29 @@ impl Release {
                 .unwrap();
             }
         }
+        // The images built for the modules the release lists.
+        let module_images = tempfile::tempdir().unwrap();
+        for module in facts
+            .modules
+            .iter()
+            .filter(|module| module.get("targets").is_some())
+        {
+            for target in module["targets"].as_array().unwrap() {
+                let name =
+                    release::module_image_name(module["key"].as_str().unwrap(), target.as_str().unwrap());
+                let built = format!(
+                    r#"{{"image": "{OWN_REPOSITORY}@sha256:{}", "downloadSize": 1500, "diskSize": 3500}}"#,
+                    "cd".repeat(32)
+                );
+                fs::write(module_images.path().join(name), built).unwrap();
+            }
+        }
         let out = tempfile::tempdir().unwrap();
         release::write_manifest(&ManifestRequest {
             version,
             artifacts: artifacts.path(),
             images: images.path(),
-            module_images,
+            module_images: Some(module_images.path()),
             changelog,
             out: out.path(),
             published_at: 1_766_534_400_000,
@@ -135,8 +141,8 @@ fn new_key(dir: &tempfile::TempDir) -> GeneratedKey {
     release::keygen(&xtask::root(), dir.path(), PASSWORD.to_owned()).unwrap()
 }
 
-/// An install of an older version on `target`, built as `variant`, with this server's runtime,
-/// launcher and Sourcebooks contract.
+/// An install of an older version on `target`, built as `variant`, with this server's runtime and
+/// launcher.
 fn host(target: Target, variant: Variant) -> Host {
     Host {
         current: Version::parse("0.1.0").unwrap(),
@@ -144,22 +150,7 @@ fn host(target: Target, variant: Variant) -> Host {
         variant,
         runtime: version::RUNTIME.to_owned(),
         launcher_format: version::LAUNCHER_FORMAT,
-        sourcebooks_contract: (variant == Variant::Rag).then_some(sourcebooks_contract()),
     }
-}
-
-#[cfg(feature = "rag")]
-fn sourcebooks_contract() -> u32 {
-    loreforge_server::rag::CONTRACT_VERSION
-}
-
-/// Without the module the constant isn't compiled; the tooling's value stands in, and the build
-/// with every feature checks it.
-#[cfg(not(feature = "rag"))]
-fn sourcebooks_contract() -> u32 {
-    ReleaseFacts::read(&Tree::working(&xtask::root()))
-        .unwrap()
-        .sourcebooks_contract
 }
 
 fn sha256_hex(bytes: &[u8]) -> String {
@@ -288,39 +279,20 @@ fn an_endorsed_key_signs_for_the_tooling_and_the_server_alike() {
 /// The module list (ADR-163) travels under the same signature, and doesn't change whether Loreforge
 /// itself can be updated to the release.
 #[test]
-fn a_release_with_modules_verifies_and_installs() {
-    let images = tempfile::tempdir().unwrap();
-    for target in release::TARGETS {
-        fs::write(
-            images.path().join(release::module_image_name("speech", target)),
-            format!(
-                r#"{{"image": "{OWN_REPOSITORY}@sha256:{}", "downloadSize": 1500, "diskSize": 3500}}"#,
-                "cd".repeat(32)
-            ),
-        )
-        .unwrap();
-    }
-    let facts = ReleaseFacts {
-        modules: release::parse_modules(
-            r#"[{ "format": 1, "key": "speech", "kind": "service", "version": "1.0.0",
-                  "targets": ["x86_64-linux-gnu", "aarch64-linux-gnu"], "gpu": true }]"#,
-        )
-        .unwrap(),
-        ..ReleaseFacts::read(&Tree::working(&xtask::root())).unwrap()
-    };
-    let keys = tempfile::tempdir().unwrap();
-    let key = new_key(&keys);
-    let made = Release::signed_with_modules(
-        &Version::parse(VERSION).unwrap(),
-        IN_APP,
-        &facts,
-        Some(images.path()),
-        keys,
-        key,
-    );
+fn a_release_with_this_repository_s_modules_verifies_and_installs() {
+    let made = Release::make(IN_APP);
     let verified = made.verified();
     let list = verified.modules().unwrap();
-    assert!(matches!(list.get("speech"), Some(Entry::Module(module)) if module.gpu));
+    let Some(Entry::Module(sourcebooks)) = list.get("sourcebooks") else {
+        panic!("no Sourcebooks in {list:?}");
+    };
+    assert!(sourcebooks.gpu);
+    for target in [Target::X86_64LinuxGnu, Target::Aarch64LinuxGnu] {
+        assert!(sourcebooks.image(target).is_some());
+    }
+    for key in ["assistant", "ollama"] {
+        assert!(matches!(list.get(key), Some(Entry::Module(_))), "{key}");
+    }
     manifest::installability(&verified, &host(Target::X86_64LinuxGnu, Variant::Base)).unwrap();
 
     // An entry changed after signing.

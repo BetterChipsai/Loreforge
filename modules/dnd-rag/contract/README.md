@@ -1,6 +1,6 @@
 # Service contract v2 (Loreforge gateway ↔ RAG service)
 
-Loreforge's gateway (`crates/server/src/rag/`, built with `--features rag`) is the only client of this service. Browsers never reach it: it listens on the internal compose network only, and Loreforge publishes its data to DMs through `/api/v1/rag/*`.
+Loreforge's gateway (`crates/server/src/rag/`, built with `--features rag`) is the only client of this service. Browsers never reach it: it listens on an internal Docker network only, and Loreforge publishes its data to DMs through `/api/v1/rag/*`.
 
 This folder is the single source of truth for that interface.
 - `README.md` (this file) describes every endpoint.
@@ -10,6 +10,9 @@ Three test suites use the same fixtures, so the three sides can't drift apart:
 - `tests/test_api_contract.py` checks that the real app answers with these shapes (see "Fixtures" below).
 - `crates/server/tests/rag.rs` serves the fixtures from a fake upstream.
 - `web/e2e-rag/fake-rag.mjs` serves them for the end-to-end tests.
+
+### Versions
+Every answer, errors included, carries the contract's version as `X-Sourcebooks-Contract: 2` (`src/api/contract.py`). Loreforge and this service are updated one after the other: while the version isn't the one the gateway speaks, it uses nothing of the answer and Sourcebooks pauses. An answer without the header counts as version 2. Bump it with this file's heading and `rag::CONTRACT_VERSION` for a change both sides must have.
 
 All JSON is UTF-8 with snake_case keys. Unknown keys must be ignored by the client, so the service can add fields without breaking it.
 

@@ -30,7 +30,7 @@ pub const RAG_RS: &str = "crates/server/src/rag/mod.rs";
 /// array of `{"publicKey", "signature"}`. Missing until then.
 pub const ENDORSEMENTS: &str = "docs/release-key-endorsements.json";
 /// The modules every release lists (ADR-163), as [`crate::release::parse_modules`] reads them.
-/// Missing until the first module moves to the list.
+/// Releases up to 0.2.0 have none.
 pub const MODULES: &str = "modules/release.json";
 
 /// The repository's files in the working tree, or as a revision has them.
@@ -290,6 +290,9 @@ pub struct UpdateConstants {
     pub launcher_format: Option<u32>,
     /// `rag::CONTRACT_VERSION`.
     pub sourcebooks_contract: Option<u32>,
+    /// Whether [`MODULES`] lists Sourcebooks, so that its installs get a new service from the
+    /// module manager (ADR-163).
+    pub sourcebooks_listed: bool,
     /// The Dockerfile's runtime stage ([`runtime_stage`]).
     pub runtime_stage: Option<String>,
 }
@@ -303,6 +306,10 @@ impl UpdateConstants {
             runtime: rust_const(&version_rs, "RUNTIME"),
             launcher_format: rust_const(&version_rs, "LAUNCHER_FORMAT").and_then(|n| n.parse().ok()),
             sourcebooks_contract: rust_const(&rag_rs, "CONTRACT_VERSION").and_then(|n| n.parse().ok()),
+            sourcebooks_listed: tree
+                .read(MODULES)?
+                .and_then(|text| serde_json::from_str::<Vec<serde_json::Value>>(&text).ok())
+                .is_some_and(|modules| modules.iter().any(|module| module["key"] == "sourcebooks")),
             runtime_stage: runtime_stage(&dockerfile),
         })
     }
@@ -382,6 +389,7 @@ mod tests {
         assert!(constants.runtime.unwrap().starts_with("debian-"));
         assert!(constants.launcher_format.unwrap() >= 1);
         assert!(constants.sourcebooks_contract.unwrap() >= 1);
+        assert!(constants.sourcebooks_listed);
         assert!(constants.runtime_stage.unwrap().starts_with("FROM debian:"));
         release_keys(&tree).unwrap();
     }

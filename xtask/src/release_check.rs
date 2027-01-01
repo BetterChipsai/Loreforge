@@ -8,8 +8,8 @@
 //!   the previous release is endorsed for the installs that run that one;
 //! - `CHANGELOG.md` has the version's entry with its `Update:` marker, and `in-app` is refused for
 //!   a build when, since the previous release, something changed that only an image brings: the
-//!   Dockerfile's runtime stage or `LAUNCHER_FORMAT` (both builds), `rag::CONTRACT_VERSION` (the
-//!   Sourcebooks build);
+//!   Dockerfile's runtime stage or `LAUNCHER_FORMAT` (both builds), or `rag::CONTRACT_VERSION` after
+//!   a release that doesn't list Sourcebooks as a module (the Sourcebooks build);
 //! - a changed runtime stage came with a new `version::RUNTIME`, which keeps every later release
 //!   off the older images;
 //! - every commit email is a noreply address ([`crate::authors`]), and so is the tagger of an
@@ -50,7 +50,8 @@ pub fn consistency(tree: &Tree) -> Result<Version> {
 pub struct ImageChanges {
     /// The Dockerfile's runtime stage, or `LAUNCHER_FORMAT`: every build needs the new image.
     pub both: Vec<String>,
-    /// `rag::CONTRACT_VERSION`: the Sourcebooks build needs the new image.
+    /// `rag::CONTRACT_VERSION`, after a release that doesn't list Sourcebooks as a module: such an
+    /// install refuses the update, and its service comes only with new images.
     pub rag: Vec<String>,
 }
 
@@ -66,7 +67,11 @@ pub fn image_changes(previous: &UpdateConstants, now: &UpdateConstants) -> Image
             .both
             .push("the launcher format (version::LAUNCHER_FORMAT)".to_owned());
     }
-    if previous.sourcebooks_contract.is_none() || previous.sourcebooks_contract != now.sourcebooks_contract {
+    // A listed Sourcebooks waits for its own update instead (ADR-163).
+    if !previous.sourcebooks_listed
+        && (previous.sourcebooks_contract.is_none()
+            || previous.sourcebooks_contract != now.sourcebooks_contract)
+    {
         changes
             .rag
             .push("the Sourcebooks service contract (rag::CONTRACT_VERSION)".to_owned());
@@ -711,7 +716,7 @@ mod tests {
             "installs the base build in the app, but since v0.2.0 the launcher format",
         );
 
-        // The Sourcebooks contract: the rag build only.
+        // The Sourcebooks contract, after a release that lists no modules: the rag build only.
         let dir = released();
         bump(
             dir.path(),
@@ -951,17 +956,31 @@ mod tests {
             runtime: None,
             launcher_format: None,
             sourcebooks_contract: None,
+            sourcebooks_listed: false,
             runtime_stage: None,
         };
         let now = UpdateConstants {
             runtime: Some("debian-trixie.1".to_owned()),
             launcher_format: Some(1),
             sourcebooks_contract: Some(1),
+            sourcebooks_listed: false,
             runtime_stage: Some("FROM debian AS runtime\n".to_owned()),
         };
         let changes = image_changes(&missing, &now);
         assert_eq!((changes.both.len(), changes.rag.len()), (2, 1));
         assert_eq!(image_changes(&now, &now), ImageChanges::default());
+        // Once the previous release lists Sourcebooks, its service updates on its own.
+        let next = UpdateConstants {
+            sourcebooks_contract: Some(2),
+            sourcebooks_listed: true,
+            ..now.clone()
+        };
+        assert_eq!(image_changes(&now, &next).rag.len(), 1);
+        let listed = UpdateConstants {
+            sourcebooks_listed: true,
+            ..now
+        };
+        assert_eq!(image_changes(&listed, &next), ImageChanges::default());
     }
 
     #[test]

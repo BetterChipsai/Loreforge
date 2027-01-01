@@ -53,10 +53,6 @@ const CANARY_COVERED_OPERATIONS: &[&str] = &[
     "getUpdateStatus",
     // The Assistant module (ADR-155): DM only, what the host and the DM configured; no world content.
     "getAssistantModule",
-    // The Assistant's model server (ADR-155, ADR-158): the module manager's views, DM only, in
-    // every build.
-    "getAssistantInstaller",
-    "getAssistantInstallCheck",
     // The modules that come with the releases (ADR-163): DM only (a player and view-as get 403).
     // Their keys and versions, and the module manager's views; no world content.
     "listModules",
@@ -84,7 +80,6 @@ const CANARY_COVERED_OPERATIONS: &[&str] = &[
 #[cfg(feature = "rag")]
 const RAG_OPERATIONS: &[&str] = &[
     "getRagModule",
-    "getRagInstallCheck",
     "getRagStatus",
     "lookupRag",
     "getRagEntity",
@@ -547,8 +542,8 @@ fn by_rule(property: &str, sections: &BTreeSet<String>) -> Option<&'static str> 
     if owner.starts_with("Rag") {
         return Some(DM_ONLY_OPERATION);
     }
-    // What the module manager shows of an install (ADR-155, ADR-158, ADR-163), in every build: only
-    // the DM-only installer operations (and the Sourcebooks module's, with the module) return it.
+    // What the module manager shows of an install (ADR-163), in every build: only the DM-only
+    // installer operations return it.
     if owner.starts_with("ModuleInstall")
         || matches!(
             owner,

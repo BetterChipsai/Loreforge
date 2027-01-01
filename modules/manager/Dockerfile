@@ -5,10 +5,8 @@
 #
 #   docker compose up -d --build
 #
-# It holds the Docker socket, so it runs nothing but its own fixed commands: the Docker CLI with
-# the Compose and Buildx plugins, on the compose file and module sources it was built with (in
-# /opt/loreforge/compose), so the services it starts are those of this checkout. Modules that come
-# with a release it runs from the signed list only, by the rules built into it (ADR-163).
+# It holds the Docker socket, so it runs nothing but its own fixed commands, with the Docker CLI:
+# the modules the signed release lists, by the rules built into it (ADR-163).
 
 # --- 1. The manager ----------------------------------------------------------------------------
 FROM rust:1.98.1-slim-trixie@sha256:4cd829461bd5c4d511c32e269da9cb8929223b666519d8004e35fc8d1d771ab7 AS build
@@ -28,8 +26,8 @@ RUN --mount=type=cache,target=/usr/local/cargo/registry \
 
 # --- 2. Runtime --------------------------------------------------------------------------------
 FROM debian:trixie-slim AS runtime
-# Docker's CLI and plugins from Docker's own apt repository, at fixed versions, checked against
-# the committed key (fingerprint 9DC8 5822 9FC7 DD38 854A E2D8 8D81 803C 0EBF CD88).
+# Docker's CLI from Docker's own apt repository, at a fixed version, checked against the
+# committed key (fingerprint 9DC8 5822 9FC7 DD38 854A E2D8 8D81 803C 0EBF CD88).
 COPY modules/manager/docker.asc /etc/apt/keyrings/docker.asc
 RUN apt-get update \
     && apt-get install -y --no-install-recommends ca-certificates \
@@ -38,17 +36,11 @@ RUN apt-get update \
     && apt-get update \
     && apt-get install -y --no-install-recommends \
         docker-ce-cli=5:29.10.1-1~debian.13~trixie \
-        docker-buildx-plugin=0.39.1-1~debian.13~trixie \
-        docker-compose-plugin=5.8.1-1~debian.13~trixie \
     && rm -rf /var/lib/apt/lists/* \
     && mkdir -p /run/modman /var/lib/modman
 COPY --from=build /usr/local/bin/loreforge-modman /usr/local/bin/loreforge-modman
-# What `docker compose` runs: this checkout's compose file and the module sources it builds.
-COPY docker-compose.yml /opt/loreforge/compose/docker-compose.yml
-COPY modules/dnd-rag /opt/loreforge/compose/modules/dnd-rag
 # The root file system is read-only in compose; the Docker CLI keeps its settings in /tmp.
 ENV MODMAN_BIND=0.0.0.0:8090 \
-    MODMAN_COMPOSE_DIR=/opt/loreforge/compose \
     MODMAN_STATE_DIR=/var/lib/modman \
     MODMAN_TOKEN_FILE=/run/modman/token \
     DOCKER_CONFIG=/tmp/docker \

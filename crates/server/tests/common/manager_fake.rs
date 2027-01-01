@@ -1,4 +1,4 @@
-//! A fake module manager for the one-click install tests (ADR-153, ADR-155, ADR-158): it speaks
+//! A fake module manager for the one-click install tests (ADR-153, ADR-155, ADR-163): it speaks
 //! the manager's API (`crates/modman/src/api.rs`) and records every request it gets. A server
 //! under test points at it with `MODMAN_URL`; [`setup`] builds that world.
 
@@ -16,7 +16,7 @@ use std::sync::{Arc, Mutex};
 use std::time::Duration;
 
 use axum::body::Bytes;
-use axum::extract::{Path, State};
+use axum::extract::{Path, RawQuery, State};
 use axum::http::{HeaderMap, Method, StatusCode, header};
 use axum::response::{IntoResponse, Response};
 use axum::routing::{get, post};
@@ -48,12 +48,13 @@ pub struct Fake {
     pub statuses: Mutex<HashMap<String, Value>>,
     /// Answer install and uninstall with 409 `busy`.
     pub busy: Mutex<bool>,
-    /// Answer every request about this module as an older manager would: 404 `unknown_module`.
-    pub unknown: Mutex<Option<String>>,
-    /// The shared parts the assistant's status and preflight show.
+    /// Answer every request about this module with 503 `docker_unavailable`.
+    pub silent: Mutex<Option<String>>,
+    /// The shared model server, as the Assistant's and Sourcebooks' status and preflight show it.
     pub components: Mutex<Value>,
-    /// The version whose module list it has (`Some(None)`: it has none yet). `None` answers as a
-    /// manager from before ADR-163, which has no such endpoint.
+    /// The version whose module list it has: the running one unless a test changes it
+    /// (`Some(None)`: it has none yet). `None` answers as a manager from before ADR-163, which has
+    /// no such endpoint.
     pub list: Mutex<Option<Option<String>>>,
     /// The modules the next list it is handed brings, with their versions.
     pub brings: Mutex<Vec<(String, String)>>,
@@ -78,9 +79,9 @@ impl Fake {
                 ("assistant".to_owned(), assistant_status("not_installed", None)),
             ])),
             busy: Mutex::new(false),
-            unknown: Mutex::new(None),
+            silent: Mutex::new(None),
             components: Mutex::new(json!([])),
-            list: Mutex::new(Some(None)),
+            list: Mutex::new(Some(Some(loreforge_server::version::current().to_owned()))),
             brings: Mutex::new(Vec::new()),
             refuses_list: Mutex::new(None),
             gate: Mutex::new(None),
@@ -120,7 +121,7 @@ impl Fake {
     /// `None` for a module it doesn't know.
     pub fn status_of(&self, key: &str) -> Option<Value> {
         let mut status = self.statuses.lock().unwrap().get(key).cloned()?;
-        if status.get("listed").is_none() {
+        if uses_model_server(key) {
             status["components"] = self.components.lock().unwrap().clone();
         }
         Some(status)
@@ -150,24 +151,28 @@ impl Fake {
         }
         status["state"] = json!(module_state);
         status["job"] = job;
+        match module_state {
+            "not_installed" => status["listed"]["installedVersion"] = json!(null),
+            "installed" | "starting" if status["listed"]["installedVersion"].is_null() => {
+                status["listed"]["installedVersion"] = status["listed"]["listedVersion"].clone();
+            }
+            _ => {}
+        }
     }
 }
 
+/// The modules that need the shared model server.
+fn uses_model_server(key: &str) -> bool {
+    matches!(key, "assistant" | "sourcebooks")
+}
+
 pub fn job(key: &str, action: &str) -> Value {
-    let steps: &[&str] = if action == "update" {
-        &["check", "pull", "create", "models", "start"]
-    } else if action == "install" {
-        &[
-            "check",
-            "build",
-            "pull",
-            "create",
-            "models",
-            "language_model",
-            "start",
-        ]
-    } else {
+    let steps: &[&str] = if action == "uninstall" {
         &["stop", "library", "models", "images"]
+    } else if uses_model_server(key) {
+        &["check", "pull", "create", "models", "language_model", "start"]
+    } else {
+        &["check", "pull", "create", "models", "start"]
     };
     json!({
         "id": 1,
@@ -183,26 +188,24 @@ pub fn job(key: &str, action: &str) -> Value {
     })
 }
 
+/// Sourcebooks in `state`.
 pub fn status(state: &str, library: bool, job: Option<Value>) -> Value {
-    json!({
-        "key": "sourcebooks",
-        "state": state,
-        "containers": [],
-        "library": {"present": library, "hostFolder": false},
-        "models": {"present": false, "hostFolder": false},
-        "job": job,
-    })
+    let installed = (state != "not_installed").then_some("1.0.0");
+    let mut status = listed_status("sourcebooks", state, installed, "1.0.0");
+    status["library"]["present"] = json!(library);
+    status["models"]["present"] = json!(false);
+    status["job"] = json!(job);
+    status
 }
 
+/// The Assistant's model server in `state`, with its models there.
 pub fn assistant_status(state: &str, job: Option<Value>) -> Value {
-    json!({
-        "key": "assistant",
-        "state": state,
-        "containers": [],
-        "library": {"present": false, "hostFolder": false},
-        "models": {"present": true, "hostFolder": false},
-        "job": job,
-    })
+    let installed = (state != "not_installed").then_some("1.0.0");
+    let mut status = listed_status("assistant", state, installed, "1.0.0");
+    status["library"]["present"] = json!(false);
+    status["models"]["present"] = json!(true);
+    status["job"] = json!(job);
+    status
 }
 
 /// A module a release lists, which is in `state` with `installed`.
@@ -224,12 +227,9 @@ pub fn listed_status(key: &str, state: &str, installed: Option<&str>, listed: &s
     })
 }
 
-/// A shared model server as the manager's status shows it.
-pub fn ollama(image: &str, outdated: bool, used_by: &[&str]) -> Value {
-    json!([{
-        "key": "ollama", "present": true, "running": true, "image": image,
-        "outdated": outdated, "gpu": true, "onGateway": true, "usedBy": used_by,
-    }])
+/// The shared model server as the manager's status shows it.
+pub fn ollama(used_by: &[&str]) -> Value {
+    json!([{"key": "ollama", "present": true, "running": true, "gpu": true, "usedBy": used_by}])
 }
 
 pub fn refused(status: StatusCode, code: &str) -> Response {
@@ -266,8 +266,8 @@ pub async fn get_status(
     ) {
         return refused(StatusCode::UNAUTHORIZED, "unauthorized");
     }
-    if fake.unknown.lock().unwrap().as_deref() == Some(key.as_str()) {
-        return refused(StatusCode::NOT_FOUND, "unknown_module");
+    if fake.silent.lock().unwrap().as_deref() == Some(key.as_str()) {
+        return refused(StatusCode::SERVICE_UNAVAILABLE, "docker_unavailable");
     }
     let Some(answer) = fake.status_of(&key) else {
         return refused(StatusCode::NOT_FOUND, "unknown_module");
@@ -290,14 +290,16 @@ pub async fn get_status(
 pub async fn get_preflight(
     State(fake): State<Arc<Fake>>,
     Path(key): Path<String>,
+    RawQuery(query): RawQuery,
     headers: HeaderMap,
 ) -> Response {
-    let path = format!("/v1/modules/{key}/preflight");
+    let query = query.map(|query| format!("?{query}")).unwrap_or_default();
+    let path = format!("/v1/modules/{key}/preflight{query}");
     if !record(&fake, Method::GET, path, &headers, &Bytes::new()) {
         return refused(StatusCode::UNAUTHORIZED, "unauthorized");
     }
-    if fake.unknown.lock().unwrap().as_deref() == Some(key.as_str()) {
-        return refused(StatusCode::NOT_FOUND, "unknown_module");
+    if fake.silent.lock().unwrap().as_deref() == Some(key.as_str()) {
+        return refused(StatusCode::SERVICE_UNAVAILABLE, "docker_unavailable");
     }
     let mut view = json!({
         "key": key,
@@ -308,7 +310,7 @@ pub async fn get_preflight(
         "enoughSpace": true,
         "existing": {"containers": false, "image": true, "library": true, "models": false},
     });
-    if key == "assistant" {
+    if uses_model_server(&key) {
         view["components"] = fake.components.lock().unwrap().clone();
     }
     Json(view).into_response()
@@ -322,8 +324,8 @@ pub async fn start_job(fake: &Fake, action: &str, key: &str, headers: &HeaderMap
     if *fake.busy.lock().unwrap() {
         return refused(StatusCode::CONFLICT, "busy");
     }
-    if fake.unknown.lock().unwrap().as_deref() == Some(key) {
-        return refused(StatusCode::NOT_FOUND, "unknown_module");
+    if fake.silent.lock().unwrap().as_deref() == Some(key) {
+        return refused(StatusCode::SERVICE_UNAVAILABLE, "docker_unavailable");
     }
     let Some(mut now) = fake.status_of(key) else {
         return refused(StatusCode::NOT_FOUND, "unknown_module");
@@ -334,18 +336,9 @@ pub async fn start_job(fake: &Fake, action: &str, key: &str, headers: &HeaderMap
         "update" => "updating",
         _ => "uninstalling",
     };
-    fake.set_for(
-        key,
-        if now.get("listed").is_some() {
-            now["state"] = json!(state);
-            now["job"] = job.clone();
-            now
-        } else if key == "assistant" {
-            assistant_status(state, Some(job.clone()))
-        } else {
-            status(state, true, Some(job.clone()))
-        },
-    );
+    now["state"] = json!(state);
+    now["job"] = job.clone();
+    fake.set_for(key, now);
     (StatusCode::ACCEPTED, Json(job)).into_response()
 }
 
@@ -479,11 +472,25 @@ impl Setup {
         conn.commit().await.unwrap();
     }
 
-    /// The Assistant's model server as the manager shows it; its row is settled on the way.
+    /// What the card of `key` shows of its install; its row is settled on the way.
+    pub async fn installer_of(&self, key: &str) -> Value {
+        let path = format!("/api/v1/admin/modules/{key}/installer");
+        let response = self.app.get_as(&path, &self.dm.cookie).await;
+        assert_eq!(response.status(), StatusCode::OK);
+        body_json(response).await
+    }
+
+    /// [`Setup::installer_of`] the Assistant.
     pub async fn installer(&self) -> Value {
+        self.installer_of("assistant").await
+    }
+
+    /// The check before an install or update of `key`.
+    pub async fn check_of(&self, key: &str) -> Value {
+        let path = format!("/api/v1/admin/modules/{key}/install-check");
         let response = self
             .app
-            .get_as(&format!("{ASSISTANT}/installer"), &self.dm.cookie)
+            .call(Method::POST, &path, Some(&self.dm.cookie), None)
             .await;
         assert_eq!(response.status(), StatusCode::OK);
         body_json(response).await
@@ -508,7 +515,7 @@ impl Setup {
             .post(
                 &format!("{ASSISTANT}/uninstall"),
                 Some(&self.dm.cookie),
-                json!({"deleteModels": delete_models}),
+                json!({"deleteLibrary": false, "deleteModels": delete_models}),
             )
             .await
     }
@@ -517,6 +524,7 @@ impl Setup {
         self.app.state.chat.active().source
     }
 
+    /// Sourcebooks' switch.
     pub async fn module(&self) -> Value {
         let response = self.app.get_as(MODULE, &self.dm.cookie).await;
         assert_eq!(response.status(), StatusCode::OK);

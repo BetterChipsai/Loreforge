@@ -1,6 +1,6 @@
 //! A base build (no `rag` feature) has no Sourcebooks: no `/api/v1/rag` route and no Sourcebooks
-//! operation in the OpenAPI document. The Assistant's installer is in every build (ADR-158): its
-//! four operations exist, and without a module manager they answer 503 `unavailable`.
+//! operation in the OpenAPI document. Modules are installed in every build (ADR-158): the
+//! Assistant's routes exist, and without a module manager they answer 503 `unavailable`.
 
 #![cfg(not(feature = "rag"))]
 #![allow(clippy::unwrap_used, clippy::disallowed_methods)]
@@ -35,15 +35,7 @@ async fn base_build_has_no_sourcebooks_routes_or_operations() {
     }
     let document = openapi::document();
     let text = serde_json::to_string(&document).unwrap();
-    for id in [
-        "getRagModule",
-        "setRagModule",
-        "getRagInstallCheck",
-        "installRagModule",
-        "uninstallRagModule",
-        "getRagStatus",
-        "lookupRag",
-    ] {
+    for id in ["getRagModule", "setRagModule", "getRagStatus", "lookupRag"] {
         assert!(!text.contains(id), "{id}");
     }
     assert!(!text.contains("/api/v1/rag/"));
@@ -57,26 +49,15 @@ async fn base_build_has_the_assistant_installer_and_answers_unavailable_without_
     let dm = app.setup_dm("gamemaster").await;
     for (method, path) in [
         (Method::GET, "installer"),
-        (Method::GET, "install-check"),
+        (Method::POST, "install-check"),
         (Method::POST, "install"),
         (Method::POST, "uninstall"),
     ] {
         let body = (method == Method::POST && path == "uninstall")
-            .then(|| serde_json::json!({"deleteModels": false}));
+            .then(|| serde_json::json!({"deleteLibrary": false, "deleteModels": false}));
         let response = app
             .call(method, &format!("{ASSISTANT}/{path}"), Some(&dm.cookie), body)
             .await;
         assert_error(response, StatusCode::SERVICE_UNAVAILABLE, "unavailable").await;
-    }
-    let text = serde_json::to_string(&openapi::document()).unwrap();
-    for id in [
-        "installAssistant",
-        "uninstallAssistant",
-        "getAssistantInstaller",
-        "getAssistantInstallCheck",
-        "ModuleInstallerView",
-        "ModulePreflightView",
-    ] {
-        assert!(text.contains(id), "{id}");
     }
 }

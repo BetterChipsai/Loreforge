@@ -450,12 +450,11 @@
         "image": "This release needs a new image: it changes more than the program inside it.",
         "runtime": "This release is built for a newer image.",
         "launcher": "This release needs a newer launcher, which comes with the new image.",
-        "sourcebooks": "This release works with another version of the Sourcebooks service. The service is built from your copy of the repository: check out the new release there (git checkout) and rebuild the service too (docker compose --profile rag up -d --build).",
         "platform": "This release has no program for this server's platform and build.",
         "fromRelease": "The release says:",
         "pull": "To update, pull the new image and restart the server. With Docker Compose:",
         "pullCommand": "docker compose pull\ndocker compose up -d",
-        "readme": "If LOREFORGE_TAG names a version, set it to the new one first. With Sourcebooks, check out the new release and rebuild the service as well. The README's Upgrades section has every step."
+        "readme": "If LOREFORGE_TAG names a version, set it to the new one first. The README’s Upgrades section has every step."
       },
       "notSupported": {
         "platform": "Updates can be installed in the app only in the Docker image on Linux, on x86-64 or ARM64. Update this server the way you installed it.",
@@ -669,33 +668,21 @@
         },
         "installer": {
           "handSet": "The host set OLLAMA_URL, so the Assistant uses that server and the module manager does not install one.",
-          "unreachable": "Loreforge can’t reach the module manager on this server, or the manager is older than this version, so the Assistant’s model server can’t be installed or removed here. Start or rebuild the manager on the server with:",
+          "unreachable": "Loreforge can’t reach the module manager on this server, so the Assistant’s model server can’t be installed or removed here. Start it on the server with:",
+          "name": "the Assistant’s model server",
           "install": "Install the model server",
           "saveFirst": "Save your choice of model first.",
-          "sharedWith": "The model server is shared with {{modules}}. It stays installed while they use it.",
-          "adopted": "A model server that runs on this server already is used as it is, with the models it has.",
-          "gpuMissing": "The model server runs without the GPU, so chat answers will be slow. Recreate it with the command below, using the form that names the GPU file.",
+          "intro": "This starts a model server on this server, which Sourcebooks can share, and downloads {{model}} unless it is there already. The Assistant switches on once it has finished.",
+          "hostModel": "the model the host set",
+          "model": "{{name}}: about {{download}} to download, and about {{memory}} of memory to run.",
           "cpuWarning": "Without an NVIDIA GPU, the model runs on the processor. {{model}} needs about {{memory}} of free memory, and chat answers can take minutes. A smaller model, such as Gemma 4 12B, answers faster.",
           "cpuWarningHostModel": "Without an NVIDIA GPU, the model runs on the processor, and chat answers can take minutes.",
-          "sourcebooks": "Sourcebooks",
-          "check": {
-            "title": "Install the Assistant’s model server?",
-            "intro": "This starts the model server that Sourcebooks can share and downloads {{model}} unless it is there already. The Assistant switches on once it has finished.",
-            "hostModel": "the model the host set",
-            "model": "{{name}}: about {{download}} to download, and about {{memory}} of memory to run."
-          },
-          "uninstall": {
-            "title": "Uninstall the Assistant’s model server?",
-            "body": "This removes the Assistant’s part of the model server. The Assistant is off from now on, unless the cloud model is on. Your downloaded models stay unless you choose otherwise.",
-            "modelShared": "Sourcebooks still uses the model server, so the server and its models stay."
-          },
-          "progress": {
-            "install": "Installing the Assistant’s model server. You can leave this page: the install goes on.",
-            "uninstall": "Uninstalling the Assistant’s model server."
-          },
-          "installFailed": "The last install failed.",
-          "uninstallFailed": "The last uninstall failed."
+          "uninstallBody": "This removes the Assistant’s part of the model server. The Assistant is off from now on, unless the cloud model is on. Your downloaded models stay unless you choose otherwise."
         }
+      },
+      "names": {
+        "assistant": "Assistant",
+        "sourcebooks": "Sourcebooks"
       },
       "install": {
         "label": "Install:",
@@ -708,44 +695,92 @@
           "installed": "Installed.",
           "failed": "Installed, but not running properly. Install it again to repair it, or uninstall it."
         },
+        "versionInstalled": "Version {{version}} is installed.",
+        "versionAvailable": "Version {{version}} is available.",
+        "updateAvailable": "An update is available.",
+        "trial": "This module is on trial: whoever runs this server put it here, and it isn’t part of a release.",
+        "notInUse": "Loreforge isn’t using this module. Install it again to connect it.",
+        "notIsolated": "Docker on this server is older than version 28, so this module can reach other services on the server. To change that, update Docker, then uninstall the module and install it again.",
+        "sharedWith": "The model server is shared with other modules: {{modules}}. It stays as long as one of them needs it.",
+        "gpuMissing": "The model server runs without a GPU, so chat answers will be slow. If this server has an NVIDIA GPU, set it up for Docker, then install again.",
+        "install": "Install",
+        "update": "Update module",
+        "checkNewer": "Check for a newer version",
+        "installAgain": "Install again",
+        "uninstall": "Uninstall",
+        "unreachable": "Loreforge can’t reach the module manager on this server, so this module can’t be installed or removed here. Start it on the server with:",
         "managerUnavailable": "Loreforge can’t reach the module manager on this server. Start it, then try again.",
         "stillUnreachable": "If this message stays after that, the logs say why:",
         "busy": "A module is being installed or removed. Wait until that has finished.",
-        "installAgain": "Install again",
-        "uninstall": "Uninstall",
+        "updateCommand": "On the server, in the folder of Loreforge, get the new version with “git pull”, then run:",
+        "problems": {
+          "managerTooOld": "This module needs a newer module manager than the one on this server.",
+          "noImage": "This release has no version of the module for this server’s processor.",
+          "notListed": "This version of Loreforge doesn’t come with this module.",
+          "checksOff": "The host set UPDATE_CHECK=off, so Loreforge doesn’t ask GitHub for the list of modules, and this module can’t be installed or updated here.",
+          "noRelease": "This Loreforge isn’t a published release, so there is no list of modules for it.",
+          "other": "This module can’t be installed or updated on this server."
+        },
         "check": {
           "loading": "Checking the server …",
           "failed": "The server couldn’t be checked.",
+          "installTitle": "Install {{name}}?",
+          "updateTitle": "Update {{name}}?",
+          "installIntro": "This downloads the module and starts it on this server. The first install can take a while.",
+          "updateIntro": "This downloads the new version and replaces the one that runs. The module is off until that has finished. Its data stays.",
+          "version": "Version {{version}}.",
+          "sameVersion": "The module stays at version {{version}}. The model server it uses gets a newer one.",
+          "newest": "You have the newest version, {{version}}.",
+          "newestUnknown": "There is no newer version.",
           "space": "Needs about {{needed}} of disk space; {{free}} is free.",
           "spaceUnknown": "Needs about {{needed}} of disk space. How much is free can’t be told.",
           "notEnoughSpace": "There isn’t enough free disk space. Free up space on the server, then try again.",
-          "gpu": "An NVIDIA GPU was found, so chat answers come quickly.",
-          "noGpu": "No NVIDIA GPU was found, so chat answers will be slow. Lookups are just as fast.",
+          "gpu": "An NVIDIA GPU was found. A module that can use it does.",
+          "noGpu": "No NVIDIA GPU was found. A module that wants one runs slower without it.",
+          "gpuChat": "An NVIDIA GPU was found, so chat answers come quickly.",
+          "noGpuChat": "No NVIDIA GPU was found, so chat answers will be slow.",
+          "sharedWith": "The model server is shared with other modules: {{modules}}.",
+          "existingLibrary": "The module’s data already on this server is kept.",
           "existingModels": "Models already downloaded are used again.",
-          "confirm": "Install"
+          "confirm": "Install",
+          "update": "Update"
         },
         "remove": {
+          "title": "Uninstall {{name}}?",
+          "body": "This stops and removes the module. Its data and its downloaded models stay unless you choose otherwise.",
           "legend": "What else to delete",
+          "deleteLibrary": "Also delete the module’s data. This can’t be undone.",
+          "libraryOnHost": "The data is in a folder on the server, which is never deleted.",
           "deleteModels": "Also delete the downloaded models. The next install downloads them again.",
+          "modelsOnHost": "The models are in a folder on the server, which is never deleted.",
+          "shared": "The model server and its language model stay, because other modules need them: {{modules}}.",
           "confirm": "Uninstall"
         },
         "progress": {
+          "install": "Installing the module. You can leave this page: the install goes on.",
+          "update": "Updating the module. You can leave this page: the update goes on.",
+          "uninstall": "Uninstalling the module.",
           "steps": "Steps",
           "percent": "{{percent}}%"
         },
+        "failed": {
+          "install": "The last install failed.",
+          "update": "The last update failed.",
+          "uninstall": "The last uninstall failed."
+        },
         "steps": {
           "check": "Check Docker and disk space",
-          "build": "Build the service",
-          "pull": "Download the model server",
-          "create": "Create the containers",
-          "models": "Download the search models",
+          "pull": "Download the module",
+          "create": "Set up its network and storage",
+          "models": "Download its models",
           "languageModel": "Download the language model",
-          "start": "Start the service",
-          "stop": "Stop and remove the service",
-          "library": "Delete the library",
-          "images": "Remove the service’s image",
+          "start": "Start the module",
+          "stop": "Stop and remove the module",
+          "library": "Delete its data",
+          "images": "Remove the downloaded module",
           "other": "Another step"
         },
+        "removeModels": "Delete its models",
         "stepStates": {
           "pending": "waiting",
           "running": "running",
@@ -759,97 +794,23 @@
           "shared": "kept, another module uses it",
           "imageKept": "kept, still in use",
           "hostFolderKept": "kept, a folder on the server",
-          "imageUnverified": "used as it is, its version couldn’t be read",
           "networkNotIsolated": "Docker is too old to keep the module apart from the rest of the server"
         },
         "failedAt": "It stopped at: {{step}}.",
         "details": "What Docker printed",
         "errors": {
-          "buildFailed": "The service couldn’t be built.",
-          "pullFailed": "The model server couldn’t be downloaded.",
-          "modelsFailed": "The search models couldn’t be downloaded.",
+          "pullFailed": "The module couldn’t be downloaded.",
+          "modelsFailed": "Its models couldn’t be downloaded.",
           "languageModelFailed": "The language model couldn’t be downloaded.",
-          "startFailed": "The service couldn’t be started.",
-          "removeFailed": "The service couldn’t be removed completely.",
+          "startFailed": "The module couldn’t be started.",
+          "removeFailed": "The module couldn’t be removed completely.",
           "insufficientDisk": "There isn’t enough free disk space.",
           "dockerUnavailable": "Docker couldn’t be reached.",
           "projectUnknown": "The module manager can’t tell which Compose project it belongs to. Set MODMAN_PROJECT for it.",
           "other": "Something went wrong.",
-          "ollamaOutdated": "The model server on this server is older than the language model needs (Ollama 0.40.18).",
-          "ollamaNetwork": "The model server isn’t on the Assistant’s network yet.",
           "folderUnknown": "MODULE_FOLDERS on the server names a folder that this module doesn’t have.",
           "updateRolledBack": "The new version didn’t start properly, so the version before it runs again.",
           "rollbackFailed": "The new version didn’t start, and the version before it couldn’t be brought back. Install the module again."
-        },
-        "outdated": {
-          "body": "The model server was made before the Assistant, or its Ollama is too old for the language model. Update it once by hand on the server, in the folder of Loreforge, after pulling the new version. This keeps its models and does not touch Sourcebooks itself:",
-          "gpu": "If the server uses the GPU file, name it with this form instead:"
-        }
-      },
-      "listed": {
-        "unreachable": "Loreforge can’t reach the module manager on this server, so this module can’t be installed or removed here. Start it on the server with:",
-        "versionInstalled": "Version {{version}} is installed.",
-        "versionAvailable": "Version {{version}} is available.",
-        "trial": "This module is on trial: whoever runs this server put it here, and it isn’t part of a release.",
-        "notInUse": "Loreforge isn’t using this module. Install it again to connect it.",
-        "notIsolated": "Docker on this server is older than version 28, so this module can reach other services on the server. To change that, update Docker, then uninstall the module and install it again.",
-        "install": "Install",
-        "update": "Update module",
-        "checkNewer": "Check for a newer version",
-        "updateCommand": "On the server, in the folder of Loreforge, get the new version with “git pull”, then run:",
-        "problems": {
-          "managerTooOld": "This module needs a newer module manager than the one on this server.",
-          "noImage": "This release has no version of the module for this server’s processor.",
-          "notListed": "This version of Loreforge doesn’t come with this module.",
-          "checksOff": "The host set UPDATE_CHECK=off, so Loreforge doesn’t ask GitHub for the list of modules, and this module can’t be installed or updated here.",
-          "noRelease": "This Loreforge isn’t a published release, so there is no list of modules for it.",
-          "other": "This module can’t be installed or updated on this server."
-        },
-        "check": {
-          "installTitle": "Install {{name}}?",
-          "updateTitle": "Update {{name}}?",
-          "installIntro": "This downloads the module and starts it on this server. The first install can take a while.",
-          "updateIntro": "This downloads the new version and replaces the one that runs. The module is off until that has finished. Its data stays.",
-          "version": "Version {{version}}.",
-          "newest": "You have the newest version, {{version}}.",
-          "newestUnknown": "There is no newer version.",
-          "gpu": "An NVIDIA GPU was found. A module that can use it does.",
-          "noGpu": "No NVIDIA GPU was found. A module that wants one runs slower without it.",
-          "existingLibrary": "The module’s data already on this server is kept.",
-          "update": "Update"
-        },
-        "uninstall": {
-          "title": "Uninstall {{name}}?",
-          "body": "This stops and removes the module. Its data and its downloaded models stay unless you choose otherwise.",
-          "deleteLibrary": "Also delete the module’s data. This can’t be undone.",
-          "hostFolder": "The data is in a folder on the server, which is never deleted.",
-          "modelsHostFolder": "The models are in a folder on the server, which is never deleted."
-        },
-        "progress": {
-          "install": "Installing the module. You can leave this page: the install goes on.",
-          "update": "Updating the module. You can leave this page: the update goes on.",
-          "uninstall": "Uninstalling the module."
-        },
-        "failed": {
-          "install": "The last install failed.",
-          "update": "The last update failed.",
-          "uninstall": "The last uninstall failed."
-        },
-        "steps": {
-          "pull": "Download the module",
-          "create": "Set up its network and storage",
-          "models": "Download its models",
-          "start": "Start the module",
-          "stop": "Stop and remove the module",
-          "library": "Delete its data",
-          "images": "Remove the downloaded module"
-        },
-        "removeModels": "Delete its models",
-        "errors": {
-          "pullFailed": "The module couldn’t be downloaded.",
-          "modelsFailed": "Its models couldn’t be downloaded.",
-          "startFailed": "The module couldn’t be started.",
-          "removeFailed": "The module couldn’t be removed completely."
         }
       }
     }

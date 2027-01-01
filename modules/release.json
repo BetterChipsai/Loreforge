@@ -1,0 +1,63 @@
+[
+  {
+    "format": 1,
+    "key": "sourcebooks",
+    "kind": "service",
+    "version": "1.0.0",
+    "targets": ["x86_64-linux-gnu", "aarch64-linux-gnu"],
+    "volumes": [
+      { "name": "pdfs", "path": "/data/pdfs", "holds": "library" },
+      { "name": "state", "path": "/data/state", "holds": "library" },
+      { "name": "models", "path": "/models", "holds": "models" }
+    ],
+    "env": {
+      "OLLAMA_BASE_URL": "http://mod-ollama:11434",
+      "RAG_MAX_UPLOAD_MB": "8192"
+    },
+    "download": {
+      "volume": "models",
+      "command": ["python", "-m", "scripts.fetch_models"],
+      "env": {
+        "ALLOW_NETWORK": "1",
+        "HF_HUB_OFFLINE": "0",
+        "TRANSFORMERS_OFFLINE": "0"
+      },
+      "size": 6442450944
+    },
+    "gpu": true,
+    "needs": ["ollama"]
+  },
+  {
+    "format": 1,
+    "key": "assistant",
+    "kind": "feature",
+    "version": "1.0.0",
+    "needs": ["ollama"]
+  },
+  {
+    "format": 1,
+    "key": "ollama",
+    "kind": "modelServer",
+    "version": "0.40.22",
+    "images": [
+      {
+        "target": "x86_64-linux-gnu",
+        "image": "docker.io/ollama/ollama@sha256:427a038b83452dcc780021326c41efad71d50a025602bb2afa61d7551948a3fd",
+        "downloadSize": 3456273571,
+        "diskSize": 5099819260
+      },
+      {
+        "target": "aarch64-linux-gnu",
+        "image": "docker.io/ollama/ollama@sha256:14ba5b5d249fbd8d1dc80f588765c4a44d5dd45efe6d958b887c437450e220fc",
+        "downloadSize": 2573047618,
+        "diskSize": 4000000000
+      }
+    ],
+    "volumes": [{ "name": "models", "path": "/root/.ollama", "holds": "models" }],
+    "env": {
+      "OLLAMA_FLASH_ATTENTION": "1",
+      "OLLAMA_KV_CACHE_TYPE": "q8_0"
+    },
+    "gpu": true
+  }
+]

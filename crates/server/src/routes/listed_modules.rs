@@ -2,8 +2,10 @@
 //! them, by their key. What the module manager shows of one, the check before an install or
 //! update, and starting an install, update or uninstall. DM only, never under view-as.
 //!
-//! The keys are the ones this Loreforge has pages for ([`crate::module_manager::listed`]); any
-//! other is 404. Without a module manager every route but the list answers 503 `unavailable`.
+//! The Assistant's model server and Sourcebooks are such modules: their switches
+//! (`routes/assistant.rs`, `rag/routes.rs`) sit beside these. The keys are the ones this Loreforge
+//! has pages for ([`crate::module_manager::listed`]); any other is 404. Without a module manager
+//! every route but the list answers 503 `unavailable`.
 
 use axum::extract::State;
 use loreforge_domain::accounts::NotPermitted;
@@ -25,7 +27,7 @@ use crate::http::view_as::CurrentViewer;
 use crate::http::{ApiError, ApiJson, Reply};
 use crate::module_manager::listed::{self, Listed, start_failed};
 use crate::module_manager::{
-    self, Failure, INSTALLING, Installer, Job, Managed, UNINSTALLING, any_waiting, installer, started,
+    self, Failure, INSTALLING, Installer, Job, UNINSTALLING, any_waiting, installer, started,
 };
 use crate::repo::modules;
 use crate::services::accounts::begin_dm_write;
@@ -45,7 +47,8 @@ pub fn router() -> OpenApiRouter<AppState> {
 pub struct UninstallModuleRequest {
     /// Also delete what the DM put into the module and what it made from that.
     pub delete_library: bool,
-    /// Also delete the module's downloaded models.
+    /// Also delete the module's downloaded models. The language models stay while another module
+    /// uses the model server.
     pub delete_models: bool,
 }
 
@@ -158,31 +161,30 @@ async fn start(
     if any_waiting(state, &mut tx).await? {
         return Err(module_manager::busy());
     }
+    let before = modules::find_state(&mut *tx, module.key()).await?;
     let job = job(installer).await.map_err(start_failed)?;
-    modules::set_state(
-        &mut tx,
-        Managed::Listed(module).row(),
-        row,
-        crate::clock::now_ms(),
-    )
-    .await?;
+    modules::set_state(&mut tx, module.key(), row, crate::clock::now_ms()).await?;
+    // Before the commit: whoever sees the new row may ask at once how it was before.
+    let on = before.as_deref() == Some("installed");
+    installer.note_before_job(module, on || !module.has_switch());
+    if module == Listed::ASSISTANT {
+        let on = crate::chat::module::decide(before.as_deref(), state.config.assistant.is_some());
+        state.chat.set_on_before_job(on);
+    }
     tx.commit().await?;
     module_manager::follow(state);
+    if module == Listed::ASSISTANT {
+        crate::chat::module::refresh(state).await;
+    }
     Ok(job)
-}
-
-/// The token the module's service gets, made the first time.
-async fn token(state: &AppState, module: Listed) -> Result<String, ApiError> {
-    let data_dir = state.config.data_dir.clone();
-    tokio::task::spawn_blocking(move || module_manager::token::service_token(&data_dir, module.key()))
-        .await
-        .map_err(ApiError::internal)?
-        .map_err(ApiError::internal)
 }
 
 /// Installs the module with the module manager (DM only): the version its list names, with a token
 /// of its own. An installed one is started anew. The module is off until the install has
-/// succeeded. The answer comes at once; the progress is in `job`.
+/// succeeded; then it is on. The Assistant and Sourcebooks bring the shared model server along, and
+/// the language model the DM picked unless it is there (ADR-161); once it is, the models it
+/// replaced are deleted. An Assistant that is on, powered by the cloud model, stays on during the
+/// job and after it, whatever the result. The answer comes at once; the progress is in `job`.
 #[utoipa::path(
     post, path = "/admin/modules/{key}/install", tag = "modules", operation_id = "installModule",
     security(("session" = [])),
@@ -205,9 +207,10 @@ pub async fn install_module(
 ) -> Result<Reply<ModuleInstallerView>, ApiError> {
     let grant = grant(&current)?;
     let module = listed::find(&state, &key)?;
-    let token = token(&state, module).await?;
+    installer(&state)?;
+    let supplies = module.supplies(&state).await?;
     let job = start(&state, &auth, module, INSTALLING, async |installer| {
-        installer.install(Managed::Listed(module), Some(&token)).await
+        installer.install(module, &supplies).await
     })
     .await?;
     tracing::info!(user = %auth.user_id, module = module.key(), "a module's install started");
@@ -218,8 +221,8 @@ pub async fn install_module(
 }
 
 /// Updates the module to the version the manager's list names (DM only). It is off meanwhile. If
-/// the new version doesn't start properly, the manager brings the one before back. The answer
-/// comes at once; the progress is in `job`.
+/// the new version doesn't start properly, the manager brings the one before back. One that is
+/// switched off stays off. The answer comes at once; the progress is in `job`.
 #[utoipa::path(
     post, path = "/admin/modules/{key}/update", tag = "modules", operation_id = "updateModule",
     security(("session" = [])),
@@ -242,9 +245,10 @@ pub async fn update_module(
 ) -> Result<Reply<ModuleInstallerView>, ApiError> {
     let grant = grant(&current)?;
     let module = listed::find(&state, &key)?;
-    let token = token(&state, module).await?;
+    installer(&state)?;
+    let supplies = module.supplies(&state).await?;
     let job = start(&state, &auth, module, INSTALLING, async |installer| {
-        installer.update(module, &token).await
+        installer.update(module, &supplies).await
     })
     .await?;
     tracing::info!(user = %auth.user_id, module = module.key(), "a module's update started");
@@ -255,7 +259,9 @@ pub async fn update_module(
 }
 
 /// Uninstalls the module with the module manager (DM only). What the DM put into it and its
-/// downloaded models stay unless asked for. The answer comes at once; the progress is in `job`.
+/// downloaded models stay unless asked for, and the shared model server stays while another module
+/// needs it. An Assistant that is on with the cloud model stays on. The answer comes at once; the
+/// progress is in `job`.
 #[utoipa::path(
     post, path = "/admin/modules/{key}/uninstall", tag = "modules", operation_id = "uninstallModule",
     security(("session" = [])),
@@ -282,11 +288,7 @@ pub async fn uninstall_module(
     let module = listed::find(&state, &key)?;
     let job = start(&state, &auth, module, UNINSTALLING, async |installer| {
         installer
-            .uninstall(
-                Managed::Listed(module),
-                request.delete_library,
-                request.delete_models,
-            )
+            .uninstall(module, request.delete_library, request.delete_models)
             .await
     })
     .await?;

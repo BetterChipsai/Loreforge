@@ -60,6 +60,8 @@ struct Fake {
     unauthorized: Mutex<bool>,
     /// Answer every request with broken JSON.
     malformed: Mutex<bool>,
+    /// The contract version every answer names, if any.
+    contract: Mutex<Option<&'static str>>,
     /// Hold chat answers until notified.
     hold_chat: Mutex<Option<Arc<Notify>>>,
     /// Chat requests the fake has answered.
@@ -255,11 +257,26 @@ async fn serve(State(fake): State<Arc<Fake>>, request: Request) -> Response {
     }
 }
 
+async fn name_contract(State(fake): State<Arc<Fake>>, mut response: Response) -> Response {
+    if let Some(version) = *fake.contract.lock().unwrap() {
+        response
+            .headers_mut()
+            .insert("x-sourcebooks-contract", HeaderValue::from_static(version));
+    }
+    response
+}
+
 /// Starts the fake service on a free local port and returns its URL.
 async fn start(fake: Arc<Fake>) -> String {
     let listener = tokio::net::TcpListener::bind("127.0.0.1:0").await.unwrap();
     let address = listener.local_addr().unwrap();
-    let router = Router::new().fallback(serve).with_state(fake);
+    let router = Router::new()
+        .fallback(serve)
+        .layer(axum::middleware::map_response_with_state(
+            fake.clone(),
+            name_contract,
+        ))
+        .with_state(fake);
     tokio::spawn(async move { axum::serve(listener, router).await.unwrap() });
     format!("http://{address}")
 }
@@ -675,6 +692,7 @@ async fn the_status_reports_the_service() {
     assert_eq!(status["configured"], true);
     assert_eq!(status["reachable"], true);
     assert_eq!(status["ready"], true);
+    assert_eq!(status["outdated"], false);
     assert_eq!(status["version"], "0.1.0");
     // The model Loreforge names (ADR-161), and whether the service has it.
     assert_eq!(status["llm"]["model"], "inkling-2-mini:26b-a5b");
@@ -899,6 +917,43 @@ async fn a_token_the_service_refuses_makes_it_unavailable() {
         "unavailable",
     )
     .await;
+}
+
+/// Loreforge and the service are updated one after the other (ADR-163): while they speak different
+/// versions of the contract, Sourcebooks pauses and the status says why.
+#[tokio::test]
+async fn a_service_with_another_contract_waits_for_its_update() {
+    let rag = setup().await;
+    for version in ["1", "3", "two"] {
+        *rag.fake.contract.lock().unwrap() = Some(version);
+        let status = body_json(rag.app.get_as("/api/v1/rag/status", &rag.dm.cookie).await).await;
+        assert_eq!(
+            (&status["reachable"], &status["ready"], &status["outdated"]),
+            (&json!(true), &json!(false), &json!(true)),
+            "{version}"
+        );
+        assert!(status.get("version").is_none(), "{status}");
+        for uri in [
+            "/api/v1/rag/lookup?q=ash".to_owned(),
+            // Not "no such entity": the answer isn't read at all.
+            "/api/v1/rag/entities/nothing-here".to_owned(),
+            "/api/v1/rag/jobs".to_owned(),
+        ] {
+            assert_error(
+                rag.app.get_as(&uri, &rag.dm.cookie).await,
+                StatusCode::SERVICE_UNAVAILABLE,
+                "unavailable",
+            )
+            .await;
+        }
+    }
+    // Updated, it works again; so does a service that names the gateway's own version.
+    *rag.fake.contract.lock().unwrap() = Some("2");
+    let status = body_json(rag.app.get_as("/api/v1/rag/status", &rag.dm.cookie).await).await;
+    assert_eq!(
+        (&status["ready"], &status["outdated"]),
+        (&json!(true), &json!(false))
+    );
 }
 
 #[tokio::test]

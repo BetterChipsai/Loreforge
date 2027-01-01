@@ -63,7 +63,7 @@ def _merge(base: dict, extra: dict) -> dict:
 def clean_env(monkeypatch):
     for var in ("RAG_CONFIG", "RAG_PDF_DIR", "RAG_INDEX_DIR", "RAG_CACHE_DIR", "RAG_MODELS_DIR",
                 "RAG_REPORTS_DIR", "RAG_TMP_DIR", "OLLAMA_BASE_URL", "RAG_TOKEN",
-                "RAG_MAX_UPLOAD_MB"):
+                "MODULE_TOKEN", "RAG_MAX_UPLOAD_MB"):
         monkeypatch.delenv(var, raising=False)
     load_config.cache_clear()
     yield
