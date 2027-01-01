@@ -1,5 +1,5 @@
-"""Fetch all model weights into the models dir (RAG_MODELS_DIR, `/models` in the container)
-for airgapped use.
+"""Fetch all model weights, and PyTorch with NVIDIA's libraries, into the models dir
+(RAG_MODELS_DIR, `/models` in the container) for airgapped use.
 
 This is the ONLY step of the service that needs the network. Run it once, e.g. in a
 one-off container that has network access and the models volume mounted:
@@ -8,6 +8,9 @@ one-off container that has network access and the models volume mounted:
 
 After this the service runs fully offline (the image sets HF_HUB_OFFLINE=1 and
 TRANSFORMERS_OFFLINE=1).
+
+PyTorch comes first, since docling's downloader needs it, and only where Python doesn't have it
+yet: the image leaves it out (src/gpu_packages.py).
 
 Weights fetched:
   - BAAI/bge-m3                (dense multilingual embeddings)
@@ -22,6 +25,7 @@ from __future__ import annotations
 import sys
 from pathlib import Path
 
+from src import gpu_packages
 from src.config import load_config
 from src.offline import network_allowed
 
@@ -72,8 +76,9 @@ def main() -> int:
     cfg = load_config()
     models_dir = cfg.models_dir
     models_dir.mkdir(parents=True, exist_ok=True)
-    print(f"Fetching models into {models_dir} ...")
+    print(f"Fetching models into {models_dir} ...", flush=True)
 
+    gpu_packages.install(models_dir)
     fetch_st_model(cfg.models.embedding.repo, cfg.model_path(cfg.models.embedding.local_dir))
     fetch_st_model(cfg.models.reranker.repo, cfg.model_path(cfg.models.reranker.local_dir))
     fetch_docling_models(cfg.models_dir)

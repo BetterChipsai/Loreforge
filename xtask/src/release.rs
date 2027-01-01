@@ -1357,6 +1357,27 @@ mod tests {
         assert!(err.contains("test-module"), "{err}");
     }
 
+    /// A module that the workflows leave out would only be missed once the owner has approved the
+    /// release, when `release-manifest` asks for its image.
+    #[test]
+    fn the_release_workflow_builds_every_module_of_the_list() {
+        let read = |path: &str| fs::read_to_string(crate::root().join(path)).unwrap();
+        let images = read(".github/workflows/module-images.yml");
+        let release = read(".github/workflows/release.yml");
+        let entries: Vec<Value> = serde_json::from_str(&read("modules/release.json")).unwrap();
+        for entry in entries.iter().filter(|entry| entry["kind"] == "service") {
+            let key = entry["key"].as_str().unwrap();
+            let jobs = images.matches(&format!("- key: {key}\n")).count();
+            assert_eq!(jobs, 2, "module-images.yml builds and tries {key}");
+            for target in entry["targets"].as_array().unwrap() {
+                let target = target.as_str().unwrap();
+                assert!(images.contains(&format!("target: {target}\n")), "{target}");
+                let artifact = format!("name: module-{key}-{target}\n");
+                assert!(release.contains(&artifact), "release.yml fetches {artifact}");
+            }
+        }
+    }
+
     #[test]
     fn the_repositorys_modules_are_read_as_installs_will() {
         assert_eq!(parse_modules("[]").unwrap(), Vec::<Value>::new());

@@ -89,3 +89,7 @@ R6 — installed by Loreforge's module manager (ADR-163):
 - **The container fits the manager's rules.** It runs as uid 10001, on a read-only system with a small `/tmp` in memory, so temporary files and caches go to the state volume (`TMPDIR`, `XDG_CACHE_HOME`).
 - **`MODULE_TOKEN`** is accepted for the bearer token, as the manager names it. `RAG_TOKEN` wins when both are set.
 - **Every answer names the contract.** `src/api/contract.py` adds `x-sourcebooks-contract: <version>` to every response, also to a 401, so Loreforge notices a service of another version and waits for its update.
+
+R7 — a published image (ADR-163):
+
+- **PyTorch and NVIDIA's libraries left the image,** because their licences don't allow them in a published one with AGPL code. `src/gpu_packages.py` downloads them from the Python package index on install, in the versions and with the hashes of `uv.lock`, into a folder of the models volume; `scripts/fetch_models.py` calls it first. `rag serve` says so when they are missing.

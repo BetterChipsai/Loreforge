@@ -689,8 +689,9 @@ async fn modules_share_a_model_server() {
     }
 }
 
-/// The real image of Sourcebooks gets healthy under the rules and keeps its data. Its models and
-/// the model server, gigabytes each, are left out: it needs them to answer, not to start.
+/// The real image of Sourcebooks gets healthy under the rules, downloads PyTorch and NVIDIA's
+/// libraries, which its image may not contain, and keeps its data. Its models and the model server
+/// are left out: it needs them to answer, not to start.
 #[tokio::test(flavor = "multi_thread")]
 #[ignore = "needs a Docker daemon and the image; `cargo xtask rag-ci --full` builds it"]
 async fn sourcebooks_starts_under_the_rules() {
@@ -705,8 +706,8 @@ async fn sourcebooks_starts_under_the_rules() {
         .find(|entry| entry["key"] == "sourcebooks")
         .expect("listed");
     let entry = sourcebooks.as_object_mut().expect("an object");
-    entry.remove("download");
     entry.remove("needs");
+    entry["download"]["command"] = json!(["python", "-m", "src.gpu_packages", "install", "/models"]);
     let bench = Bench::start("sourcebooks");
     let manager = bench.manager(Vec::new());
     manager
@@ -742,6 +743,16 @@ async fn sourcebooks_starts_under_the_rules() {
     assert_eq!(
         bench.exec(&bench.container("sourcebooks"), &temporary).as_deref(),
         Ok("/data/state/tmp")
+    );
+    // What was downloaded works in the running service, which has no internet and can't write to
+    // its own system.
+    let libraries = "import docling.document_converter, sentence_transformers, torch, torchvision; \
+                     print(torch.ones(2).sum().item())";
+    assert_eq!(
+        bench
+            .exec(&bench.container("sourcebooks"), &["python", "-c", libraries])
+            .as_deref(),
+        Ok("2.0")
     );
     let started = manager.uninstall("sourcebooks", true, true).await;
     let (job, _) = done(&manager, started).await;

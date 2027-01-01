@@ -11,6 +11,7 @@ import typer
 from rich.console import Console
 from rich.markup import escape
 
+from src import gpu_packages
 from src.config import load_config
 from src.logging_setup import setup_logging
 
@@ -548,6 +549,11 @@ def serve(
     if token is None:
         err_console.print("[yellow]Authentication is disabled (--insecure-no-auth). Never "
                           "expose this server.[/]")
+    if gpu_packages.available():
+        gpu_packages.mark_used(cfg.models_dir)
+    else:
+        err_console.print("[yellow]PyTorch is missing, so nothing can be indexed or searched. "
+                          "Run scripts/fetch_models.py first.[/]")
     from src.api.app import create_app
 
     uvicorn.run(
