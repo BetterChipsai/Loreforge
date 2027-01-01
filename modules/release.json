@@ -38,19 +38,19 @@
     "format": 1,
     "key": "ollama",
     "kind": "modelServer",
-    "version": "0.40.22",
+    "version": "0.40.26",
     "images": [
       {
         "target": "x86_64-linux-gnu",
-        "image": "docker.io/ollama/ollama@sha256:427a038b83452dcc780021326c41efad71d50a025602bb2afa61d7551948a3fd",
-        "downloadSize": 3456273571,
-        "diskSize": 5099819260
+        "image": "docker.io/ollama/ollama@sha256:e9bc8a42cd42adeb2b53c7d8d0da89044b8f70e4a77980a6cf8093d0f61a96d0",
+        "downloadSize": 3514417214,
+        "diskSize": 5138133240
       },
       {
         "target": "aarch64-linux-gnu",
-        "image": "docker.io/ollama/ollama@sha256:14ba5b5d249fbd8d1dc80f588765c4a44d5dd45efe6d958b887c437450e220fc",
-        "downloadSize": 2573047618,
-        "diskSize": 4000000000
+        "image": "docker.io/ollama/ollama@sha256:ba838de995923de91839eac2209a38dafe5d72e38802e7de948564c3c4344544",
+        "downloadSize": 2638507884,
+        "diskSize": 4100000000
       }
     ],
     "volumes": [{ "name": "models", "path": "/root/.ollama", "holds": "models" }],

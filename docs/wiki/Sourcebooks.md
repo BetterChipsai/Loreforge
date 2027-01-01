@@ -26,7 +26,7 @@ When it's done, **Sourcebooks** appears in the sidebar. Upload your PDFs under *
 
 ## What it needs
 
-- About 45 GB of free disk space for the service and its models, plus room for your PDFs. The language model, Inkling 2 Mini, is about 19 GB of that (Gemma 4 12B about 8 GB, Qwen 4 about 37 GB).
+- About 45 GB of free disk space for the service and its models, plus room for your PDFs. The language model, Inkling 2 Mini, is about 19 GB of that (Gemma 4 12B about 8 GB, Qwen 4 about 37 GB, Muse Glimmer 1.5 about 19 GB).
 - 32 GB of RAM, because the language model takes about 20 GB when it doesn't fit on a GPU.
 - An NVIDIA GPU is optional. With 24 GB the whole model fits on it and answers come quickly; a smaller one (8 GB or more) still helps. Without a GPU, answers can take several minutes. Lookups and rolls are quick either way.
 

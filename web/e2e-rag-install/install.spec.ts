@@ -74,7 +74,7 @@ test('a DM installs Sourcebooks and the Assistant, which share the model server,
       await expectAccessible(page)
       await install.getByRole('button', { name: 'Install', exact: true }).click()
       await expect(install).toBeHidden()
-      await expect(assistant.getByText('Version 0.40.22 is installed.')).toBeVisible({ timeout: 15_000 })
+      await expect(assistant.getByText('Version 0.40.26 is installed.')).toBeVisible({ timeout: 15_000 })
       await expect(assistantOn).toHaveAttribute('aria-checked', 'true')
       await expect(assistant.getByText(/The module manager installed the model server at/)).toBeVisible()
       await expect.poll(async () => await available(page)).toBe(true)

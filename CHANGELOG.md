@@ -39,10 +39,10 @@ Update: image: modules install in a new way, which needs a new module manager an
   check keeps running on the server, so you can leave the page; dismissed plot holes aren't
   reported again (ADR-162).
 - DMs pick the Assistant's local model on its card under Game master → Modules: Inkling 2 Mini (the
-  recommended one, about 19 GB), Gemma 4 12B (about 8 GB, the smallest and fastest) or Qwen 4
-  35B-A3B (about 37 GB, needs about 40 GB of memory). **Install again** downloads the new one.
-  DM suggestions use the same model. The list comes with Loreforge, so later updates can add
-  models and retire old ones.
+  recommended one, about 19 GB), Gemma 4 12B (about 8 GB, the smallest and fastest), Qwen 4
+  35B-A3B (about 37 GB, needs about 40 GB of memory) or Muse Glimmer 1.5 (about 19 GB, for a GPU
+  with 24 GB). **Install again** downloads the new one. DM suggestions use the same model. The
+  list comes with Loreforge, so later updates can add models and retire old ones.
 - The model server can run on another computer in your network: enter its IP address or host
   name on the Assistant card. Ollama must run there and accept connections from the network
   (`OLLAMA_HOST=0.0.0.0`), and you download the model there yourself.
@@ -75,7 +75,7 @@ Update: image: modules install in a new way, which needs a new module manager an
   take up to five minutes. Sourcebooks asks for the same context size as the Assistant (16384), so
   the shared model stays loaded. To keep Qwen for all three, set
   `ASSISTANT_MODEL=qwen2.5:14b-instruct-q4_K_M`.
-- The model server moves to Ollama 0.40.22.
+- The model server moves to Ollama 0.40.26.
 - When the Assistant's model isn't downloaded on a model server the app installed, its card
   says so and offers **Install again**, which downloads it and keeps everything else.
 

@@ -35,6 +35,16 @@ export const LOCAL_MODELS: AssistantModule['local']['models'] = [
     retired: false,
     minOllama: '0.40.22',
   },
+  {
+    id: 'muse-glimmer-1-5',
+    name: 'Muse Glimmer 1.5',
+    tag: 'muse-glimmer-1.5:30b-q4_K',
+    downloadBytes: 19 * 1024 ** 3,
+    memoryBytes: 22 * 1024 ** 3,
+    recommended: false,
+    retired: false,
+    minOllama: '0.40.26',
+  },
 ]
 
 /** The module as a base install with no model server and no cloud key: nothing is set up. */

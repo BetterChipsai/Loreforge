@@ -61,7 +61,7 @@ const fresh = (version) => ({
 const modules = {
   sourcebooks: fresh('1.0.0'),
   // The Assistant has no service of its own: its version is the model server's.
-  assistant: fresh('0.40.22'),
+  assistant: fresh('0.40.26'),
   [TRIAL]: fresh('1.0.0'),
 }
 

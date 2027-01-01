@@ -62,7 +62,7 @@ Every hideable field needs a sentinel in the leak-canary fixtures (`crates/serve
 
 The models a DM can pick for the Assistant are a list in `crates/domain/src/local_models.rs` (ADR-161). The in-app update brings the list along, and the module manager downloads whichever model Loreforge names, so a model change needs no new image.
 
-- **Add one:** append an entry with a new key, a pinned tag (never `latest`), the download size and memory as Ollama's library page and a test run show them, whether it thinks, and the oldest Ollama that runs it. Try it first: it must call tools.
+- **Add one:** append an entry with a new key, a pinned tag (never `latest`), the download size and memory as Ollama's library page and a test run show them, how much it thinks (a level, if its own default is too much for an answer), and the oldest Ollama that runs it. Try it first: it must call tools.
 - **Retire one:** set its status to `Retired` with the key of the model to use instead. Remove the entry a release or more later, and put its tag in `FORMER_TAGS`, so Loreforge may still delete it from DMs' model servers.
 - Add a changelog line, and run `cargo test -p loreforge-domain local_models`.
 
