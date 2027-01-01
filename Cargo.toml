@@ -1,7 +1,7 @@
 [workspace]
 resolver = "3"
-members = ["crates/domain", "crates/release", "crates/server", "crates/modman", "xtask"]
-default-members = ["crates/domain", "crates/release", "crates/server", "crates/modman"]
+members = ["crates/domain", "crates/release", "crates/recorder", "crates/server", "crates/modman", "xtask"]
+default-members = ["crates/domain", "crates/release", "crates/recorder", "crates/server", "crates/modman"]
 
 [workspace.package]
 version = "0.2.0"
@@ -13,6 +13,7 @@ publish = false
 [workspace.dependencies]
 loreforge-domain = { path = "crates/domain" }
 loreforge-release = { path = "crates/release" }
+loreforge-recorder = { path = "crates/recorder" }
 
 axum = { version = "0.8.9", features = ["macros", "multipart"] }
 tower = { version = "0.5.3", features = ["util"] }
@@ -99,6 +100,20 @@ ring = "0.17.14"
 # statelessly behind our own bearer-token middleware. Never the `reqwest` feature (it pulls aws-lc,
 # banned by deny.toml); the tests' client uses `transport-streamable-http-client-reqwest` instead.
 rmcp = { version = "3.12.0", default-features = false, features = ["server", "transport-streamable-http-server"] }
+
+# The Discord recorder (ADR-165). Voice calls are end-to-end encrypted (DAVE): davey is the MLS and
+# frame encryption, without its optional aws-lc. The WebSockets run over net.rs's TLS configuration,
+# so tokio-tungstenite is built without TLS of its own. The two ciphers are those of Discord's
+# transport encryption, in the versions davey's tree already has.
+davey = "0.4.0"
+tokio-rustls = { version = "0.26", default-features = false }
+tokio-tungstenite = { version = "0.30.0", default-features = false, features = ["handshake"] }
+aes-gcm = "0.11"
+chacha20poly1305 = "0.11"
+# Tests only: the group management of Discord's voice server. The versions davey uses.
+openmls = "0.10.0"
+openmls_basic_credential = "0.7.0"
+openmls_rust_crypto = "0.7.0"
 
 [workspace.lints.rust]
 unsafe_code = "forbid"
