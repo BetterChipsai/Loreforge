@@ -9,6 +9,7 @@
 - [Maps](Maps.md)
 - [Running your group](Running-your-group.md)
 - [Recording on Discord](Discord-recording.md)
+- [Transcripts](Transcripts.md)
 
 **AI**
 - [Assistant](Assistant.md)

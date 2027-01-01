@@ -157,6 +157,38 @@ struct Inner {
     on_its_way: Mutex<HashSet<Uuid>>,
     wake: Notify,
     poll: Mutex<Duration>,
+    /// Whether the service is a development one, which nobody installs ([`development_service`]).
+    development: bool,
+}
+
+/// `LOREFORGE_DEV_SPEECH_URL`, in `dev-tools` builds only (development and end-to-end tests, never
+/// the release image): a service at this `http` address counts as the installed module. Its token
+/// is [`DEVELOPMENT_TOKEN`].
+#[cfg(feature = "dev-tools")]
+fn development_service() -> Option<Service> {
+    const ENV: &str = "LOREFORGE_DEV_SPEECH_URL";
+    let raw = std::env::var(ENV).ok()?;
+    match Url::parse(raw.trim()) {
+        Ok(base) if base.scheme() == "http" && base.host_str().is_some() => {
+            tracing::warn!("speech to text uses a development service ({ENV})");
+            Some(Service {
+                base,
+                token: DEVELOPMENT_TOKEN.to_owned(),
+            })
+        }
+        _ => {
+            tracing::warn!("{ENV} is not an http address; ignoring it");
+            None
+        }
+    }
+}
+
+#[cfg(feature = "dev-tools")]
+const DEVELOPMENT_TOKEN: &str = "development-speech-to-text-token";
+
+#[cfg(not(feature = "dev-tools"))]
+fn development_service() -> Option<Service> {
+    None
 }
 
 impl std::fmt::Debug for Speech {
@@ -186,16 +218,23 @@ impl Speech {
             .user_agent(format!("loreforge-speech/{}", crate::version::current()))
             .build()
             .expect("the speech client always builds");
+        let service = development_service();
+        let development = service.is_some();
         Self {
             inner: Arc::new(Inner {
                 http,
                 data_dir: managed.then(|| data_dir.to_owned()),
-                service: OnceCell::new(),
+                service: OnceCell::new_with(service),
                 uploads: Semaphore::new(UPLOADS),
                 playbacks: Arc::new(Semaphore::new(PLAYBACKS)),
                 on_its_way: Mutex::default(),
                 wake: Notify::new(),
-                poll: Mutex::new(super::work::POLL),
+                // A fake is done at once, so the browser tests needn't wait.
+                poll: Mutex::new(match development {
+                    true => Duration::from_millis(250),
+                    false => super::work::POLL,
+                }),
+                development,
             }),
         }
     }
@@ -205,6 +244,11 @@ impl Speech {
     pub fn serve_from(&self, base: Url, token: &str) {
         let token = token.to_owned();
         let _ = self.inner.service.set(Service { base, token });
+    }
+
+    /// Whether the service is there without having been installed.
+    pub(super) fn is_development(&self) -> bool {
+        self.inner.development
     }
 
     /// How often the background work asks while something is being transcribed (tests shorten it).

@@ -1,0 +1,146 @@
+{
+  "title": "Transcripts",
+  "intro": "Add the recordings of a session, one file for each player, and read who said what. Only DMs see transcripts.",
+  "nav": "Transcripts",
+  "back": "All transcripts",
+  "loading": "Loading…",
+  "notFound": "There is no such transcript. It may have been deleted.",
+  "module": {
+    "notInstalled": "Speech to text isn’t installed, so recordings can’t be added now.",
+    "install": "Install it under Modules",
+    "unavailable": "Speech to text isn’t answering right now. Recordings can be added again once it does, and waiting ones go on by themselves."
+  },
+  "list": {
+    "label": "All transcripts",
+    "empty": "There are no transcripts yet.",
+    "new": "New transcript"
+  },
+  "status": {
+    "empty": "No recordings yet",
+    "working": "{{done}} of {{count}} recordings transcribed",
+    "done_one": "{{count}} recording",
+    "done_other": "{{count}} recordings",
+    "failed_one": "{{count}} recording failed",
+    "failed_other": "{{count}} recordings failed"
+  },
+  "form": {
+    "newTitle": "New transcript",
+    "name": "Title",
+    "nameHint": "For example the number or date of the session.",
+    "page": "Session log",
+    "noPage": "None",
+    "language": "Language of the session",
+    "languages": {
+      "de": "German",
+      "en": "English"
+    },
+    "languageHint": "Recordings that are already transcribed keep their text.",
+    "keepAudio": "Keep the recordings",
+    "keepAudioHint": "Otherwise each is deleted a week after it was transcribed. The text always stays.",
+    "create": "Create transcript",
+    "save": "Save",
+    "cancel": "Cancel"
+  },
+  "one": {
+    "edit": "Edit",
+    "editTitle": "Edit transcript",
+    "editBody": "The title, the session log and what happens to the recordings.",
+    "delete": "Delete",
+    "deleteTitle": "Delete “{{title}}”?",
+    "deleteBody": "The text and the recordings are deleted for good.",
+    "deleteConfirm": "Delete transcript",
+    "sessionLog": "Session log:",
+    "language": "Language:"
+  },
+  "recordings": {
+    "title": "Recordings",
+    "none": "Add the first recording to begin.",
+    "play": "Play",
+    "playLabel": "Play {{speaker}}",
+    "rename": "Change who speaks: {{speaker}}",
+    "speaker": "Who speaks",
+    "save": "Save",
+    "cancel": "Cancel",
+    "again": "Transcribe again",
+    "againLabel": "Transcribe {{speaker}} again",
+    "againTitle": "Transcribe {{speaker}} again?",
+    "againBody": "The text of this recording is replaced, with the corrections you made in it.",
+    "remove": "Delete the recording of {{speaker}}",
+    "removeTitle": "Delete the recording of {{speaker}}?",
+    "removeBody": "The recording is deleted for good, and what was said in it leaves the transcript.",
+    "removeConfirm": "Delete recording",
+    "state": {
+      "queued": "Waiting to be transcribed",
+      "running": "Transcribed {{position}} of {{duration}}",
+      "runningUnknown": "Transcribed {{position}}",
+      "until": "The recording is deleted on {{date}}.",
+      "kept": "The recording is kept.",
+      "gone": "The recording is deleted."
+    },
+    "problem": {
+      "unreadable": "This file couldn’t be read to its end. Add it again, or save it in another format first.",
+      "gpuMemory": "The graphics card had too little free memory. Transcribe it again when nothing else uses it.",
+      "gone": "The module lost this recording, for example because it was installed anew. Add it again.",
+      "internal": "Something went wrong while transcribing. Transcribe it again. If that doesn’t help, the module’s log says more."
+    },
+    "leaveHint": "You can leave this page while recordings are transcribed."
+  },
+  "add": {
+    "title": "Add recordings",
+    "hint": "One file for each player, as MP3, WAV, FLAC, AAC, Ogg, M4A or WebM. All files of a session must begin at the same moment.",
+    "consent": "Everyone who can be heard should have agreed to being recorded.",
+    "choose": "Choose files",
+    "who": "Who speaks in {{file}}",
+    "start_one": "Add {{count}} recording",
+    "start_other": "Add {{count}} recordings",
+    "remove": "Leave out {{file}}",
+    "stop": "Stop",
+    "stopLabel": "Stop uploading {{file}}",
+    "waiting": "Waiting",
+    "sending": "{{sent}} of {{size}}",
+    "stay": "Stay on this page until the files are uploaded.",
+    "stopped": "Stopped",
+    "noName": "Say who speaks in this file.",
+    "empty": "This file is empty.",
+    "tooLarge": "This file is larger than the {{size}} a recording can have.",
+    "full": "A transcript has at most {{max}} recordings.",
+    "retry": "Try again"
+  },
+  "lines": {
+    "title": "What was said",
+    "none": "Nothing yet. The text appears here as each recording is done.",
+    "silent": "Nothing was said in these recordings.",
+    "search": "Search in this transcript",
+    "who": "Who",
+    "everyone": "Everyone",
+    "noMatch": "No line matches.",
+    "count_one": "{{count}} line",
+    "count_other": "{{count}} lines",
+    "playFrom": "Play {{speaker}} from {{time}}",
+    "edit": "Correct this line of {{speaker}}",
+    "text": "What {{speaker}} said",
+    "save": "Save",
+    "cancel": "Cancel",
+    "delete": "Delete line",
+    "edited": "corrected",
+    "more": "Show more lines",
+    "download": "Save as text file"
+  },
+  "player": {
+    "label": "Recording of {{speaker}}",
+    "failed": "This browser can’t play this recording."
+  },
+  "page": {
+    "add": "Add recordings",
+    "open": "Transcript"
+  },
+  "card": {
+    "title": "Speech to text",
+    "intro": "Turns the recordings of a session into a transcript, one file for each player. Everything stays on this server, and only DMs see it.",
+    "open": "Open transcripts",
+    "installIntro": "Loreforge installs the module and downloads its speech model. That takes a few minutes and needs the internet once.",
+    "uninstallBody": "Transcripts stay in Loreforge and can still be read.",
+    "deleteLibrary": "Also delete the recordings",
+    "noGpu": "This server has no graphics card that the module can use. It works without one, but much more slowly: a long session can take hours."
+  }
+}

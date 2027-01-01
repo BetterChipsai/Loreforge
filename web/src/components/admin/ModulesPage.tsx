@@ -11,12 +11,14 @@ import {
   setAgentAccess,
 } from '@/api/agents'
 import { listedModulesQuery } from '@/api/listedModules'
+import { SPEECH_MODULE } from '@/api/transcripts'
 import { useViewerScope } from '@/api/viewer'
 import { AssistantCard } from '@/components/admin/AssistantCard'
 import { ListedModuleCard } from '@/components/admin/ListedModuleCard'
 import { ModuleCard, ModuleSwitch } from '@/components/admin/ModuleCard'
 import { RecorderCard } from '@/components/recorder/RecorderCard'
 import { SuggestionsCard } from '@/components/suggestions/SuggestionsCard'
+import { SpeechCard } from '@/components/transcripts/SpeechCard'
 import { Alert } from '@/components/ui/alert'
 import { Button } from '@/components/ui/button'
 import { ConfirmDialog } from '@/components/ui/dialog'
@@ -25,7 +27,7 @@ import { useDateTime } from '@/lib/format'
 import { useDocumentTitle } from '@/lib/useDocumentTitle'
 
 /** The modules with a card of their own, which installs them too. Every other one gets a plain card. */
-const OWN_CARD = ['assistant', 'sourcebooks']
+const OWN_CARD = ['assistant', 'sourcebooks', SPEECH_MODULE]
 
 /** Admin → Modules (ADR-144): one card for each optional capability of this wiki. */
 export function ModulesPage() {
@@ -54,6 +56,11 @@ export function ModulesPage() {
         {ragEnabled ? (
           <li>
             <RagModuleCard />
+          </li>
+        ) : null}
+        {listed.data?.modules.includes(SPEECH_MODULE) ? (
+          <li>
+            <SpeechCard />
           </li>
         ) : null}
         {/* No release has another module yet: a development module shows under its key. */}

@@ -18,6 +18,7 @@ import { Route as AppAdminRouteRouteImport } from './routes/_app/admin/route'
 import { Route as AppAssistantRouteImport } from './routes/_app/assistant'
 import { Route as AppRecordingsRouteImport } from './routes/_app/recordings'
 import { Route as AppSourcebooksRouteImport } from './routes/_app/sourcebooks'
+import { Route as AppTranscriptsRouteImport } from './routes/_app/transcripts'
 import { Route as AuthForgotPasswordRouteImport } from './routes/_auth/forgot-password'
 import { Route as AuthInviteRouteImport } from './routes/_auth/invite'
 import { Route as AuthLoginRouteImport } from './routes/_auth/login'
@@ -79,6 +80,11 @@ const AppRecordingsRoute = AppRecordingsRouteImport.update({
 const AppSourcebooksRoute = AppSourcebooksRouteImport.update({
   id: '/sourcebooks',
   path: '/sourcebooks',
+  getParentRoute: () => AppRoute,
+} as any)
+const AppTranscriptsRoute = AppTranscriptsRouteImport.update({
+  id: '/transcripts',
+  path: '/transcripts',
   getParentRoute: () => AppRoute,
 } as any)
 const AuthForgotPasswordRoute = AuthForgotPasswordRouteImport.update({
@@ -190,6 +196,7 @@ export interface FileRoutesByFullPath {
   '/assistant': typeof AppAssistantRoute
   '/recordings': typeof AppRecordingsRoute
   '/sourcebooks': typeof AppSourcebooksRoute
+  '/transcripts': typeof AppTranscriptsRoute
   '/forgot-password': typeof AuthForgotPasswordRoute
   '/invite': typeof AuthInviteRoute
   '/login': typeof AuthLoginRoute
@@ -218,6 +225,7 @@ export interface FileRoutesByTo {
   '/assistant': typeof AppAssistantRoute
   '/recordings': typeof AppRecordingsRoute
   '/sourcebooks': typeof AppSourcebooksRoute
+  '/transcripts': typeof AppTranscriptsRoute
   '/forgot-password': typeof AuthForgotPasswordRoute
   '/invite': typeof AuthInviteRoute
   '/login': typeof AuthLoginRoute
@@ -249,6 +257,7 @@ export interface FileRoutesById {
   '/_app/assistant': typeof AppAssistantRoute
   '/_app/recordings': typeof AppRecordingsRoute
   '/_app/sourcebooks': typeof AppSourcebooksRoute
+  '/_app/transcripts': typeof AppTranscriptsRoute
   '/_auth/forgot-password': typeof AuthForgotPasswordRoute
   '/_auth/invite': typeof AuthInviteRoute
   '/_auth/login': typeof AuthLoginRoute
@@ -280,6 +289,7 @@ export interface FileRouteTypes {
     | '/assistant'
     | '/recordings'
     | '/sourcebooks'
+    | '/transcripts'
     | '/forgot-password'
     | '/invite'
     | '/login'
@@ -308,6 +318,7 @@ export interface FileRouteTypes {
     | '/assistant'
     | '/recordings'
     | '/sourcebooks'
+    | '/transcripts'
     | '/forgot-password'
     | '/invite'
     | '/login'
@@ -338,6 +349,7 @@ export interface FileRouteTypes {
     | '/_app/assistant'
     | '/_app/recordings'
     | '/_app/sourcebooks'
+    | '/_app/transcripts'
     | '/_auth/forgot-password'
     | '/_auth/invite'
     | '/_auth/login'
@@ -430,6 +442,13 @@ declare module '@tanstack/react-router' {
       path: '/sourcebooks'
       fullPath: '/sourcebooks'
       preLoaderRoute: typeof AppSourcebooksRouteImport
+      parentRoute: typeof AppRoute
+    }
+    '/_app/transcripts': {
+      id: '/_app/transcripts'
+      path: '/transcripts'
+      fullPath: '/transcripts'
+      preLoaderRoute: typeof AppTranscriptsRouteImport
       parentRoute: typeof AppRoute
     }
     '/_auth/forgot-password': {
@@ -607,6 +626,7 @@ interface AppRouteChildren {
   AppAssistantRoute: typeof AppAssistantRoute
   AppRecordingsRoute: typeof AppRecordingsRoute
   AppSourcebooksRoute: typeof AppSourcebooksRoute
+  AppTranscriptsRoute: typeof AppTranscriptsRoute
   AppIndexRoute: typeof AppIndexRoute
   AppEditPageIdRoute: typeof AppEditPageIdRoute
   AppMapsMapIdRoute: typeof AppMapsMapIdRoute
@@ -622,6 +642,7 @@ const AppRouteChildren: AppRouteChildren = {
   AppAssistantRoute: AppAssistantRoute,
   AppRecordingsRoute: AppRecordingsRoute,
   AppSourcebooksRoute: AppSourcebooksRoute,
+  AppTranscriptsRoute: AppTranscriptsRoute,
   AppIndexRoute: AppIndexRoute,
   AppEditPageIdRoute: AppEditPageIdRoute,
   AppMapsMapIdRoute: AppMapsMapIdRoute,

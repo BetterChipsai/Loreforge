@@ -19,6 +19,7 @@ import deRecorder from './locales/de/recorder.json'
 import deRelations from './locales/de/relations.json'
 import deSearch from './locales/de/search.json'
 import deSuggestions from './locales/de/suggestions.json'
+import deTranscripts from './locales/de/transcripts.json'
 import enAssets from './locales/en/assets.json'
 import enAssistant from './locales/en/assistant.json'
 import enCommon from './locales/en/common.json'
@@ -36,6 +37,7 @@ import enRecorder from './locales/en/recorder.json'
 import enRelations from './locales/en/relations.json'
 import enSearch from './locales/en/search.json'
 import enSuggestions from './locales/en/suggestions.json'
+import enTranscripts from './locales/en/transcripts.json'
 
 export const defaultNS = 'common'
 export const supportedLanguages = ['en', 'de'] as const
@@ -47,8 +49,8 @@ export const LANGUAGE_STORAGE_KEY = 'lf-lang'
  * (`relations`), the page image with the image library (`assets`), the built-in assistant chat (`assistant`), and maps: what the viewer and
  * the editor share (`maps`), the viewer (`mapViewer`), the DM's editor (`mapEditor`) and its panels
  * (`mapSettings`), the search palette (`search`), the home screen (`home`), DM suggestions
- * (`suggestions`) and the Discord recorder (`recorder`). Kind files are owned by their kind's
- * module.
+ * (`suggestions`), the Discord recorder (`recorder`) and transcripts of sessions (`transcripts`).
+ * Kind files are owned by their kind's module.
  */
 export const resources = {
   en: {
@@ -71,6 +73,7 @@ export const resources = {
     home: enHome,
     suggestions: enSuggestions,
     recorder: enRecorder,
+    transcripts: enTranscripts,
   },
   de: {
     common: deCommon,
@@ -92,6 +95,7 @@ export const resources = {
     home: deHome,
     suggestions: deSuggestions,
     recorder: deRecorder,
+    transcripts: deTranscripts,
   },
 } as const
 
@@ -115,6 +119,7 @@ void i18n
       'home',
       'suggestions',
       'recorder',
+      'transcripts',
     ],
     fallbackLng: 'en',
     supportedLngs: supportedLanguages,

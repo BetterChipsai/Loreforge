@@ -38,6 +38,12 @@ Update: image: modules install in a new way, which needs a new module manager an
   module**, and if the new version doesn't work, the old one comes back by itself. Every module runs
   on its own private network, without internet, and can't touch the server's files. Sourcebooks gets
   PyTorch and NVIDIA's libraries from the Python package index while it installs (ADR-163).
+- Transcripts of your sessions: a DM adds one recording for each player, and the new module Speech
+  to text writes down who said what, on your own server, in German or English. Click a line's time
+  to hear it, correct what it misheard, search it, or save it as a text file. Recordings are
+  deleted after a week unless you keep them. Only DMs see transcripts, and no AI can read them.
+  Install it under Game master → Modules; it needs about 11 GB of disk space, and a GPU makes it
+  much faster (ADR-164).
 - The Assistant has a Plothole finder for DMs. Press "Plothole finder" on the Assistant page, pick
   the pages to check (those changed since the last check, or every page), and the Assistant reads
   them one by one, each with the pages connected to it. It lists contradictions, impossible

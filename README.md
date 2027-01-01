@@ -10,6 +10,7 @@ A self-hosted, open-source campaign wiki for one tabletop group. The DM document
 - **English and German**, dark and light themes, and phone-friendly.
 - **Updates from the app.** A DM installs a new release with one click. It is verified against its signature, tested on a copy of the database, and rolled back by itself if it doesn't start.
 - **Optional: Sourcebooks**, a DM-only assistant for your own D&D PDF library (see below).
+- **Optional: Speech to text**, which turns the recordings of a session into a transcript on your own server, for DMs only (see below).
 
 The server checks every visibility rule before anything leaves it. A player's browser never receives text that player isn't allowed to read.
 
@@ -582,6 +583,16 @@ To also leave out the Sourcebooks code, put `LOREFORGE_FEATURES=` (empty) in `.e
 - Sourcebooks and the assistant share one model server and one model (the one picked on the Assistant's card, `inkling-2-mini:26b-a5b` by default), with the same context size (16384), so Ollama keeps it loaded between them. Don't run another copy of the DnD RAG on the same GPU at the same time: the model alone is larger than an 8 GB GPU.
 - On Windows, Docker Desktop's disk image doesn't shrink by itself when you delete volumes.
 
+## Optional: Speech to text, transcripts of your sessions
+
+A DM adds the recordings of a session, one file for each player, and reads who said what. Everything stays on your server, and players never see any of it. How to use it is in the [user guide](docs/wiki/Transcripts.md).
+
+**What it needs:** about 11 GB of disk space for the speech model and its libraries, plus room for recordings (an hour of Ogg Opus has about 15 to 60 MB, an hour of WAV several hundred). An NVIDIA GPU with about 5 GB of free memory makes it fast. Without one it takes up to 10 GB of RAM and runs at a few times the speed of speech on 4 cores.
+
+**Install it** under **Game master → Modules → Speech to text**, with the [module manager](#the-module-manager) running. There is nothing to set.
+
+**What is kept where.** Transcripts are in Loreforge's database, so they are in its backups; the JSON export leaves them out. Recordings stay with the module, in the volume `loreforge-mod-speech-to-text_recordings`, and each is deleted a week after it was transcribed unless a DM keeps it. They are in no backup.
+
 ## The module manager
 
 A small helper container that installs, updates and uninstalls the optional modules when a DM clicks (ADR-152, ADR-163). It starts with `docker compose up -d`, so there is nothing to add to `.env`.
@@ -605,7 +616,7 @@ With a Docker older than version 28, a module can also reach services that liste
 MODULE_FOLDERS=sourcebooks/pdfs=/srv/books,ollama/models=/srv/ollama
 ```
 
-Sourcebooks has the folders `pdfs`, `state` and `models`; the model server has `models`. A folder must belong to user 10001 (`sudo chown -R 10001:10001 /srv/books`), the model server's to root. The manager never deletes it.
+Sourcebooks has the folders `pdfs`, `state` and `models`, speech to text has `recordings` and `models`, and the model server has `models`. A folder must belong to user 10001 (`sudo chown -R 10001:10001 /srv/books`), the model server's to root. The manager never deletes it.
 
 **From a terminal.** `docker compose exec module-manager loreforge-modman status` shows every module, and `… uninstall sourcebooks` removes one (`--delete-library` and `--delete-models` delete its data too). `--help` lists the rest.
 

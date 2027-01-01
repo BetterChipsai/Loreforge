@@ -21,7 +21,7 @@ There are five kinds of page:
 | Region | Kingdoms, provinces, wilderness | Land, people, power, economy and travel, lore, at the table |
 | Site | Towns, taverns, dungeons, ruins | General, settlement, structure, adventure site |
 | Character | Player characters and NPCs | Names, appearance, personality, history, social ties, possessions |
-| Session log | One game session | The session, what happened, your prep and notes |
+| Session log | One game session | The session, what happened, your prep and notes (and a [transcript](Transcripts.md), for DMs) |
 | Article | Anything else: factions, gods, house rules | Text only |
 
 Every kind with a sheet also has a **DM** section that players never see.
