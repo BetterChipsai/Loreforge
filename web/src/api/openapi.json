@@ -11672,6 +11672,1352 @@
         ]
       }
     },
+    "/api/v1/transcripts": {
+      "get": {
+        "tags": [
+          "transcripts"
+        ],
+        "summary": "Every transcript, and whether recordings can be added now (DM only).",
+        "operationId": "getTranscripts",
+        "parameters": [
+          {
+            "name": "X-View-As",
+            "in": "header",
+            "description": "DMs only: the id of an active player to view the wiki as. Requests become read-only, except for the DM's own assistant chat (conversations, messages, stop and delete).",
+            "required": false,
+            "schema": {
+              "type": "string",
+              "format": "uuid"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "description": "The module's state and the transcripts, newest first.",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/TranscriptsView"
+                }
+              }
+            }
+          },
+          "400": {
+            "description": "`X-View-As` was sent by someone who isn't a DM, or doesn't name an active player.",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorEnvelope"
+                }
+              }
+            }
+          },
+          "401": {
+            "description": "Not signed in.",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorEnvelope"
+                }
+              }
+            }
+          },
+          "403": {
+            "description": "Only DMs use transcripts.",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorEnvelope"
+                }
+              }
+            }
+          }
+        },
+        "security": [
+          {
+            "session": []
+          }
+        ]
+      },
+      "post": {
+        "tags": [
+          "transcripts"
+        ],
+        "summary": "Starts a transcript. Its recordings follow, one request each (DM only).",
+        "operationId": "createTranscript",
+        "parameters": [
+          {
+            "name": "X-View-As",
+            "in": "header",
+            "description": "DMs only: the id of an active player to view the wiki as. Requests become read-only, except for the DM's own assistant chat (conversations, messages, stop and delete).",
+            "required": false,
+            "schema": {
+              "type": "string",
+              "format": "uuid"
+            }
+          }
+        ],
+        "requestBody": {
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/CreateTranscriptRequest"
+              }
+            }
+          },
+          "required": true
+        },
+        "responses": {
+          "201": {
+            "description": "The transcript, still empty.",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/TranscriptView"
+                }
+              }
+            }
+          },
+          "400": {
+            "description": "The request body is not valid JSON. Also: `X-View-As` was sent by someone who isn't a DM, or doesn't name an active player.",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorEnvelope"
+                }
+              }
+            }
+          },
+          "401": {
+            "description": "Not signed in.",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorEnvelope"
+                }
+              }
+            }
+          },
+          "403": {
+            "description": "Only DMs use transcripts. Also: The request did not come from this site (its Origin doesn't match PUBLIC_URL), or a DM viewing as a player tried to change something (view-as is read-only).",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorEnvelope"
+                }
+              }
+            }
+          },
+          "413": {
+            "description": "The request body is too large.",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorEnvelope"
+                }
+              }
+            }
+          },
+          "415": {
+            "description": "The request body is not JSON.",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorEnvelope"
+                }
+              }
+            }
+          },
+          "422": {
+            "description": "The title is invalid, or the page is no session log.",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorEnvelope"
+                }
+              }
+            }
+          }
+        },
+        "security": [
+          {
+            "session": []
+          }
+        ]
+      }
+    },
+    "/api/v1/transcripts/{id}": {
+      "get": {
+        "tags": [
+          "transcripts"
+        ],
+        "summary": "One transcript, with what was said so far (DM only).",
+        "operationId": "getTranscript",
+        "parameters": [
+          {
+            "name": "id",
+            "in": "path",
+            "description": "Transcript id",
+            "required": true,
+            "schema": {
+              "type": "string",
+              "format": "uuid"
+            }
+          },
+          {
+            "name": "X-View-As",
+            "in": "header",
+            "description": "DMs only: the id of an active player to view the wiki as. Requests become read-only, except for the DM's own assistant chat (conversations, messages, stop and delete).",
+            "required": false,
+            "schema": {
+              "type": "string",
+              "format": "uuid"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "description": "The transcript, its recordings and their lines in the order they were said.",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/TranscriptView"
+                }
+              }
+            }
+          },
+          "400": {
+            "description": "`X-View-As` was sent by someone who isn't a DM, or doesn't name an active player.",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorEnvelope"
+                }
+              }
+            }
+          },
+          "401": {
+            "description": "Not signed in.",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorEnvelope"
+                }
+              }
+            }
+          },
+          "403": {
+            "description": "Only DMs use transcripts.",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorEnvelope"
+                }
+              }
+            }
+          },
+          "404": {
+            "description": "No such transcript.",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorEnvelope"
+                }
+              }
+            }
+          }
+        },
+        "security": [
+          {
+            "session": []
+          }
+        ]
+      },
+      "put": {
+        "tags": [
+          "transcripts"
+        ],
+        "summary": "Changes a transcript's title, session log or language, or whether its recordings stay (DM only).",
+        "operationId": "updateTranscript",
+        "parameters": [
+          {
+            "name": "id",
+            "in": "path",
+            "description": "Transcript id",
+            "required": true,
+            "schema": {
+              "type": "string",
+              "format": "uuid"
+            }
+          },
+          {
+            "name": "X-View-As",
+            "in": "header",
+            "description": "DMs only: the id of an active player to view the wiki as. Requests become read-only, except for the DM's own assistant chat (conversations, messages, stop and delete).",
+            "required": false,
+            "schema": {
+              "type": "string",
+              "format": "uuid"
+            }
+          }
+        ],
+        "requestBody": {
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/UpdateTranscriptRequest"
+              }
+            }
+          },
+          "required": true
+        },
+        "responses": {
+          "200": {
+            "description": "The transcript.",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/TranscriptView"
+                }
+              }
+            }
+          },
+          "400": {
+            "description": "The request body is not valid JSON. Also: `X-View-As` was sent by someone who isn't a DM, or doesn't name an active player.",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorEnvelope"
+                }
+              }
+            }
+          },
+          "401": {
+            "description": "Not signed in.",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorEnvelope"
+                }
+              }
+            }
+          },
+          "403": {
+            "description": "Only DMs use transcripts. Also: The request did not come from this site (its Origin doesn't match PUBLIC_URL), or a DM viewing as a player tried to change something (view-as is read-only).",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorEnvelope"
+                }
+              }
+            }
+          },
+          "404": {
+            "description": "No such transcript.",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorEnvelope"
+                }
+              }
+            }
+          },
+          "413": {
+            "description": "The request body is too large.",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorEnvelope"
+                }
+              }
+            }
+          },
+          "415": {
+            "description": "The request body is not JSON.",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorEnvelope"
+                }
+              }
+            }
+          },
+          "422": {
+            "description": "The title is invalid, or the page is no session log.",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorEnvelope"
+                }
+              }
+            }
+          }
+        },
+        "security": [
+          {
+            "session": []
+          }
+        ]
+      },
+      "delete": {
+        "tags": [
+          "transcripts"
+        ],
+        "summary": "Deletes a transcript with its recordings, and stops what is being transcribed (DM only).",
+        "operationId": "deleteTranscript",
+        "parameters": [
+          {
+            "name": "id",
+            "in": "path",
+            "description": "Transcript id",
+            "required": true,
+            "schema": {
+              "type": "string",
+              "format": "uuid"
+            }
+          },
+          {
+            "name": "X-View-As",
+            "in": "header",
+            "description": "DMs only: the id of an active player to view the wiki as. Requests become read-only, except for the DM's own assistant chat (conversations, messages, stop and delete).",
+            "required": false,
+            "schema": {
+              "type": "string",
+              "format": "uuid"
+            }
+          }
+        ],
+        "responses": {
+          "204": {
+            "description": "Deleted."
+          },
+          "400": {
+            "description": "`X-View-As` was sent by someone who isn't a DM, or doesn't name an active player.",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorEnvelope"
+                }
+              }
+            }
+          },
+          "401": {
+            "description": "Not signed in.",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorEnvelope"
+                }
+              }
+            }
+          },
+          "403": {
+            "description": "Only DMs use transcripts. Also: The request did not come from this site (its Origin doesn't match PUBLIC_URL), or a DM viewing as a player tried to change something (view-as is read-only).",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorEnvelope"
+                }
+              }
+            }
+          },
+          "404": {
+            "description": "No such transcript.",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorEnvelope"
+                }
+              }
+            }
+          }
+        },
+        "security": [
+          {
+            "session": []
+          }
+        ]
+      }
+    },
+    "/api/v1/transcripts/{id}/recordings": {
+      "post": {
+        "tags": [
+          "transcripts"
+        ],
+        "summary": "Adds one player's recording and has it transcribed in the background. All recordings of a\nsession begin at the same moment. Send it with its Content-Length (DM only).",
+        "operationId": "addTranscriptRecording",
+        "parameters": [
+          {
+            "name": "id",
+            "in": "path",
+            "description": "Transcript id",
+            "required": true,
+            "schema": {
+              "type": "string",
+              "format": "uuid"
+            }
+          },
+          {
+            "name": "speaker",
+            "in": "query",
+            "description": "Who speaks in it, in 1 to 80 characters.",
+            "required": true,
+            "schema": {
+              "type": "string"
+            }
+          },
+          {
+            "name": "fileName",
+            "in": "query",
+            "description": "The name of the file, to recognize it by.",
+            "required": false,
+            "schema": {
+              "type": "string"
+            }
+          },
+          {
+            "name": "X-View-As",
+            "in": "header",
+            "description": "DMs only: the id of an active player to view the wiki as. Requests become read-only, except for the DM's own assistant chat (conversations, messages, stop and delete).",
+            "required": false,
+            "schema": {
+              "type": "string",
+              "format": "uuid"
+            }
+          }
+        ],
+        "requestBody": {
+          "content": {
+            "application/octet-stream": {
+              "schema": {
+                "$ref": "#/components/schemas/RecordingFile"
+              }
+            }
+          },
+          "required": true
+        },
+        "responses": {
+          "201": {
+            "description": "The transcript with the new recording.",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/TranscriptView"
+                }
+              }
+            }
+          },
+          "400": {
+            "description": "No Content-Length or speaker, or the upload broke off. Also: `X-View-As` was sent by someone who isn't a DM, or doesn't name an active player.",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorEnvelope"
+                }
+              }
+            }
+          },
+          "401": {
+            "description": "Not signed in.",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorEnvelope"
+                }
+              }
+            }
+          },
+          "403": {
+            "description": "Only DMs use transcripts. Also: The request did not come from this site (its Origin doesn't match PUBLIC_URL), or a DM viewing as a player tried to change something (view-as is read-only).",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorEnvelope"
+                }
+              }
+            }
+          },
+          "404": {
+            "description": "No such transcript.",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorEnvelope"
+                }
+              }
+            }
+          },
+          "409": {
+            "description": "The transcript has as many recordings as it can.",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorEnvelope"
+                }
+              }
+            }
+          },
+          "413": {
+            "description": "The recording is larger than the module takes.",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorEnvelope"
+                }
+              }
+            }
+          },
+          "422": {
+            "description": "The name of who speaks is invalid, or the file is no recording.",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorEnvelope"
+                }
+              }
+            }
+          },
+          "503": {
+            "description": "The module isn't there, or too many uploads run.",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorEnvelope"
+                }
+              }
+            }
+          },
+          "507": {
+            "description": "Too little free disk space.",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorEnvelope"
+                }
+              }
+            }
+          }
+        },
+        "security": [
+          {
+            "session": []
+          }
+        ]
+      }
+    },
+    "/api/v1/transcripts/{id}/recordings/{recordingId}": {
+      "put": {
+        "tags": [
+          "transcripts"
+        ],
+        "summary": "Changes who speaks in a recording (DM only).",
+        "operationId": "updateTranscriptRecording",
+        "parameters": [
+          {
+            "name": "id",
+            "in": "path",
+            "description": "Transcript id",
+            "required": true,
+            "schema": {
+              "type": "string",
+              "format": "uuid"
+            }
+          },
+          {
+            "name": "recordingId",
+            "in": "path",
+            "description": "Recording id",
+            "required": true,
+            "schema": {
+              "type": "string",
+              "format": "uuid"
+            }
+          },
+          {
+            "name": "X-View-As",
+            "in": "header",
+            "description": "DMs only: the id of an active player to view the wiki as. Requests become read-only, except for the DM's own assistant chat (conversations, messages, stop and delete).",
+            "required": false,
+            "schema": {
+              "type": "string",
+              "format": "uuid"
+            }
+          }
+        ],
+        "requestBody": {
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/UpdateRecordingRequest"
+              }
+            }
+          },
+          "required": true
+        },
+        "responses": {
+          "200": {
+            "description": "The transcript.",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/TranscriptView"
+                }
+              }
+            }
+          },
+          "400": {
+            "description": "The request body is not valid JSON. Also: `X-View-As` was sent by someone who isn't a DM, or doesn't name an active player.",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorEnvelope"
+                }
+              }
+            }
+          },
+          "401": {
+            "description": "Not signed in.",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorEnvelope"
+                }
+              }
+            }
+          },
+          "403": {
+            "description": "Only DMs use transcripts. Also: The request did not come from this site (its Origin doesn't match PUBLIC_URL), or a DM viewing as a player tried to change something (view-as is read-only).",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorEnvelope"
+                }
+              }
+            }
+          },
+          "404": {
+            "description": "No such recording.",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorEnvelope"
+                }
+              }
+            }
+          },
+          "413": {
+            "description": "The request body is too large.",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorEnvelope"
+                }
+              }
+            }
+          },
+          "415": {
+            "description": "The request body is not JSON.",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorEnvelope"
+                }
+              }
+            }
+          },
+          "422": {
+            "description": "The name is invalid.",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorEnvelope"
+                }
+              }
+            }
+          }
+        },
+        "security": [
+          {
+            "session": []
+          }
+        ]
+      },
+      "delete": {
+        "tags": [
+          "transcripts"
+        ],
+        "summary": "Deletes a recording with its lines (DM only).",
+        "operationId": "deleteTranscriptRecording",
+        "parameters": [
+          {
+            "name": "id",
+            "in": "path",
+            "description": "Transcript id",
+            "required": true,
+            "schema": {
+              "type": "string",
+              "format": "uuid"
+            }
+          },
+          {
+            "name": "recordingId",
+            "in": "path",
+            "description": "Recording id",
+            "required": true,
+            "schema": {
+              "type": "string",
+              "format": "uuid"
+            }
+          },
+          {
+            "name": "X-View-As",
+            "in": "header",
+            "description": "DMs only: the id of an active player to view the wiki as. Requests become read-only, except for the DM's own assistant chat (conversations, messages, stop and delete).",
+            "required": false,
+            "schema": {
+              "type": "string",
+              "format": "uuid"
+            }
+          }
+        ],
+        "responses": {
+          "204": {
+            "description": "Deleted."
+          },
+          "400": {
+            "description": "`X-View-As` was sent by someone who isn't a DM, or doesn't name an active player.",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorEnvelope"
+                }
+              }
+            }
+          },
+          "401": {
+            "description": "Not signed in.",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorEnvelope"
+                }
+              }
+            }
+          },
+          "403": {
+            "description": "Only DMs use transcripts. Also: The request did not come from this site (its Origin doesn't match PUBLIC_URL), or a DM viewing as a player tried to change something (view-as is read-only).",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorEnvelope"
+                }
+              }
+            }
+          },
+          "404": {
+            "description": "No such recording.",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorEnvelope"
+                }
+              }
+            }
+          }
+        },
+        "security": [
+          {
+            "session": []
+          }
+        ]
+      }
+    },
+    "/api/v1/transcripts/{id}/recordings/{recordingId}/audio": {
+      "get": {
+        "tags": [
+          "transcripts"
+        ],
+        "summary": "Plays a recording, or the part the `Range` header names (DM only).",
+        "operationId": "playTranscriptRecording",
+        "parameters": [
+          {
+            "name": "id",
+            "in": "path",
+            "description": "Transcript id",
+            "required": true,
+            "schema": {
+              "type": "string",
+              "format": "uuid"
+            }
+          },
+          {
+            "name": "recordingId",
+            "in": "path",
+            "description": "Recording id",
+            "required": true,
+            "schema": {
+              "type": "string",
+              "format": "uuid"
+            }
+          },
+          {
+            "name": "X-View-As",
+            "in": "header",
+            "description": "DMs only: the id of an active player to view the wiki as. Requests become read-only, except for the DM's own assistant chat (conversations, messages, stop and delete).",
+            "required": false,
+            "schema": {
+              "type": "string",
+              "format": "uuid"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "description": "The recording.",
+            "content": {
+              "application/octet-stream": {
+                "schema": {
+                  "$ref": "#/components/schemas/RecordingFile"
+                }
+              }
+            }
+          },
+          "206": {
+            "description": "The part that was asked for.",
+            "content": {
+              "application/octet-stream": {
+                "schema": {
+                  "$ref": "#/components/schemas/RecordingFile"
+                }
+              }
+            }
+          },
+          "400": {
+            "description": "`X-View-As` was sent by someone who isn't a DM, or doesn't name an active player.",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorEnvelope"
+                }
+              }
+            }
+          },
+          "401": {
+            "description": "Not signed in.",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorEnvelope"
+                }
+              }
+            }
+          },
+          "403": {
+            "description": "Only DMs use transcripts.",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorEnvelope"
+                }
+              }
+            }
+          },
+          "404": {
+            "description": "No such recording, or its sound is deleted.",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorEnvelope"
+                }
+              }
+            }
+          },
+          "416": {
+            "description": "The recording has no such part.",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorEnvelope"
+                }
+              }
+            }
+          },
+          "503": {
+            "description": "The module isn't there, or too many recordings are played.",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorEnvelope"
+                }
+              }
+            }
+          }
+        },
+        "security": [
+          {
+            "session": []
+          }
+        ]
+      }
+    },
+    "/api/v1/transcripts/{id}/recordings/{recordingId}/lines/{seq}": {
+      "put": {
+        "tags": [
+          "transcripts"
+        ],
+        "summary": "Corrects a line (DM only).",
+        "operationId": "updateTranscriptLine",
+        "parameters": [
+          {
+            "name": "id",
+            "in": "path",
+            "description": "Transcript id",
+            "required": true,
+            "schema": {
+              "type": "string",
+              "format": "uuid"
+            }
+          },
+          {
+            "name": "recordingId",
+            "in": "path",
+            "description": "Recording id",
+            "required": true,
+            "schema": {
+              "type": "string",
+              "format": "uuid"
+            }
+          },
+          {
+            "name": "seq",
+            "in": "path",
+            "description": "The line's number in its recording",
+            "required": true,
+            "schema": {
+              "type": "integer",
+              "format": "int64"
+            }
+          },
+          {
+            "name": "X-View-As",
+            "in": "header",
+            "description": "DMs only: the id of an active player to view the wiki as. Requests become read-only, except for the DM's own assistant chat (conversations, messages, stop and delete).",
+            "required": false,
+            "schema": {
+              "type": "string",
+              "format": "uuid"
+            }
+          }
+        ],
+        "requestBody": {
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/UpdateTranscriptLineRequest"
+              }
+            }
+          },
+          "required": true
+        },
+        "responses": {
+          "204": {
+            "description": "Corrected."
+          },
+          "400": {
+            "description": "The request body is not valid JSON. Also: `X-View-As` was sent by someone who isn't a DM, or doesn't name an active player.",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorEnvelope"
+                }
+              }
+            }
+          },
+          "401": {
+            "description": "Not signed in.",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorEnvelope"
+                }
+              }
+            }
+          },
+          "403": {
+            "description": "Only DMs use transcripts. Also: The request did not come from this site (its Origin doesn't match PUBLIC_URL), or a DM viewing as a player tried to change something (view-as is read-only).",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorEnvelope"
+                }
+              }
+            }
+          },
+          "404": {
+            "description": "No such line.",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorEnvelope"
+                }
+              }
+            }
+          },
+          "413": {
+            "description": "The request body is too large.",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorEnvelope"
+                }
+              }
+            }
+          },
+          "415": {
+            "description": "The request body is not JSON.",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorEnvelope"
+                }
+              }
+            }
+          },
+          "422": {
+            "description": "The text is empty or too long.",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorEnvelope"
+                }
+              }
+            }
+          }
+        },
+        "security": [
+          {
+            "session": []
+          }
+        ]
+      },
+      "delete": {
+        "tags": [
+          "transcripts"
+        ],
+        "summary": "Deletes a line (DM only).",
+        "operationId": "deleteTranscriptLine",
+        "parameters": [
+          {
+            "name": "id",
+            "in": "path",
+            "description": "Transcript id",
+            "required": true,
+            "schema": {
+              "type": "string",
+              "format": "uuid"
+            }
+          },
+          {
+            "name": "recordingId",
+            "in": "path",
+            "description": "Recording id",
+            "required": true,
+            "schema": {
+              "type": "string",
+              "format": "uuid"
+            }
+          },
+          {
+            "name": "seq",
+            "in": "path",
+            "description": "The line's number in its recording",
+            "required": true,
+            "schema": {
+              "type": "integer",
+              "format": "int64"
+            }
+          },
+          {
+            "name": "X-View-As",
+            "in": "header",
+            "description": "DMs only: the id of an active player to view the wiki as. Requests become read-only, except for the DM's own assistant chat (conversations, messages, stop and delete).",
+            "required": false,
+            "schema": {
+              "type": "string",
+              "format": "uuid"
+            }
+          }
+        ],
+        "responses": {
+          "204": {
+            "description": "Deleted."
+          },
+          "400": {
+            "description": "`X-View-As` was sent by someone who isn't a DM, or doesn't name an active player.",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorEnvelope"
+                }
+              }
+            }
+          },
+          "401": {
+            "description": "Not signed in.",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorEnvelope"
+                }
+              }
+            }
+          },
+          "403": {
+            "description": "Only DMs use transcripts. Also: The request did not come from this site (its Origin doesn't match PUBLIC_URL), or a DM viewing as a player tried to change something (view-as is read-only).",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorEnvelope"
+                }
+              }
+            }
+          },
+          "404": {
+            "description": "No such line.",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorEnvelope"
+                }
+              }
+            }
+          }
+        },
+        "security": [
+          {
+            "session": []
+          }
+        ]
+      }
+    },
+    "/api/v1/transcripts/{id}/recordings/{recordingId}/transcribe": {
+      "post": {
+        "tags": [
+          "transcripts"
+        ],
+        "summary": "Transcribes a recording again, in the transcript's language. Its lines are deleted, with what was\ncorrected in them (DM only).",
+        "operationId": "transcribeTranscriptRecording",
+        "parameters": [
+          {
+            "name": "id",
+            "in": "path",
+            "description": "Transcript id",
+            "required": true,
+            "schema": {
+              "type": "string",
+              "format": "uuid"
+            }
+          },
+          {
+            "name": "recordingId",
+            "in": "path",
+            "description": "Recording id",
+            "required": true,
+            "schema": {
+              "type": "string",
+              "format": "uuid"
+            }
+          },
+          {
+            "name": "X-View-As",
+            "in": "header",
+            "description": "DMs only: the id of an active player to view the wiki as. Requests become read-only, except for the DM's own assistant chat (conversations, messages, stop and delete).",
+            "required": false,
+            "schema": {
+              "type": "string",
+              "format": "uuid"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "description": "The transcript, with the recording queued.",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/TranscriptView"
+                }
+              }
+            }
+          },
+          "400": {
+            "description": "`X-View-As` was sent by someone who isn't a DM, or doesn't name an active player.",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorEnvelope"
+                }
+              }
+            }
+          },
+          "401": {
+            "description": "Not signed in.",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorEnvelope"
+                }
+              }
+            }
+          },
+          "403": {
+            "description": "Only DMs use transcripts. Also: The request did not come from this site (its Origin doesn't match PUBLIC_URL), or a DM viewing as a player tried to change something (view-as is read-only).",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorEnvelope"
+                }
+              }
+            }
+          },
+          "404": {
+            "description": "No such recording, or its sound is deleted.",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorEnvelope"
+                }
+              }
+            }
+          },
+          "409": {
+            "description": "It is being transcribed already.",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorEnvelope"
+                }
+              }
+            }
+          },
+          "503": {
+            "description": "The module isn't there.",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorEnvelope"
+                }
+              }
+            }
+          }
+        },
+        "security": [
+          {
+            "session": []
+          }
+        ]
+      }
+    },
     "/api/v1/trash": {
       "get": {
         "tags": [
@@ -15596,6 +16942,33 @@
         },
         "additionalProperties": false
       },
+      "CreateTranscriptRequest": {
+        "type": "object",
+        "description": "A new transcript, still without recordings.",
+        "required": [
+          "title",
+          "language"
+        ],
+        "properties": {
+          "title": {
+            "type": "string",
+            "description": "1 to 200 characters."
+          },
+          "pageId": {
+            "type": [
+              "string",
+              "null"
+            ],
+            "format": "uuid",
+            "description": "The session log it belongs to."
+          },
+          "language": {
+            "$ref": "#/components/schemas/SpokenLanguage",
+            "description": "The language the session was held in."
+          }
+        },
+        "additionalProperties": false
+      },
       "CreateUniverseRequest": {
         "type": "object",
         "required": [
@@ -15995,7 +17368,18 @@
               "recorder_token_refused",
               "recorder_insecure_transport",
               "recorder_discord_unreachable",
-              "recording_in_progress"
+              "recording_in_progress",
+              "speech_unavailable",
+              "recording_not_audio",
+              "recording_broke_off",
+              "recording_no_space",
+              "transcription_running",
+              "too_many_recordings",
+              "invalid_recording",
+              "invalid_range",
+              "invalid_session_log",
+              "invalid_speaker",
+              "invalid_line"
             ]
           },
           "message": {
@@ -19415,6 +20799,31 @@
           "interrupted"
         ]
       },
+      "RecordingFile": {
+        "type": "string",
+        "format": "binary",
+        "description": "The recording's bytes."
+      },
+      "RecordingProblem": {
+        "type": "string",
+        "description": "Why a recording has no lines: a fixed code, never text from the module.",
+        "enum": [
+          "unreadable",
+          "gpuMemory",
+          "gone",
+          "internal"
+        ]
+      },
+      "RecordingStatus": {
+        "type": "string",
+        "description": "How far a recording is.",
+        "enum": [
+          "queued",
+          "running",
+          "done",
+          "failed"
+        ]
+      },
       "RecordingTrackView": {
         "type": "object",
         "description": "What one person said.",
@@ -21065,6 +22474,48 @@
           }
         }
       },
+      "SpeechModuleState": {
+        "type": "string",
+        "description": "Whether recordings can be added now.",
+        "enum": [
+          "notInstalled",
+          "unavailable",
+          "ready"
+        ]
+      },
+      "SpeechModuleView": {
+        "type": "object",
+        "required": [
+          "state",
+          "maxUploadBytes"
+        ],
+        "properties": {
+          "state": {
+            "$ref": "#/components/schemas/SpeechModuleState"
+          },
+          "gpu": {
+            "type": [
+              "boolean",
+              "null"
+            ],
+            "description": "Whether it runs on a GPU; none until it has looked."
+          },
+          "maxUploadBytes": {
+            "type": "integer",
+            "format": "int64",
+            "description": "The largest recording it takes, in bytes.",
+            "minimum": 0
+          }
+        }
+      },
+      "SpokenLanguage": {
+        "type": "string",
+        "description": "The language a session is held in. The module's model knows more; these are tried.",
+        "enum": [
+          "de",
+          "en"
+        ]
+      },
       "StartPlotHoleCheckRequest": {
         "type": "object",
         "description": "What to check.",
@@ -21379,6 +22830,232 @@
               "boolean",
               "null"
             ]
+          }
+        }
+      },
+      "TranscriptLineView": {
+        "type": "object",
+        "required": [
+          "recordingId",
+          "seq",
+          "startMs",
+          "endMs",
+          "text",
+          "edited"
+        ],
+        "properties": {
+          "recordingId": {
+            "type": "string",
+            "format": "uuid"
+          },
+          "seq": {
+            "type": "integer",
+            "format": "int64",
+            "description": "The line's number in its recording."
+          },
+          "startMs": {
+            "type": "integer",
+            "format": "int64"
+          },
+          "endMs": {
+            "type": "integer",
+            "format": "int64"
+          },
+          "text": {
+            "type": "string"
+          },
+          "edited": {
+            "type": "boolean",
+            "description": "Whether a DM corrected it."
+          }
+        }
+      },
+      "TranscriptPageView": {
+        "type": "object",
+        "description": "The session log a transcript belongs to, while it isn't in the trash.",
+        "required": [
+          "id",
+          "title"
+        ],
+        "properties": {
+          "id": {
+            "type": "string",
+            "format": "uuid"
+          },
+          "title": {
+            "type": "string"
+          }
+        }
+      },
+      "TranscriptRecordingView": {
+        "type": "object",
+        "required": [
+          "id",
+          "speaker",
+          "fileName",
+          "status",
+          "positionMs",
+          "hasAudio"
+        ],
+        "properties": {
+          "id": {
+            "type": "string",
+            "format": "uuid"
+          },
+          "speaker": {
+            "type": "string",
+            "description": "Who speaks in it."
+          },
+          "fileName": {
+            "type": "string"
+          },
+          "status": {
+            "$ref": "#/components/schemas/RecordingStatus"
+          },
+          "problem": {
+            "oneOf": [
+              {
+                "type": "null"
+              },
+              {
+                "$ref": "#/components/schemas/RecordingProblem"
+              }
+            ]
+          },
+          "positionMs": {
+            "type": "integer",
+            "format": "int64",
+            "description": "How far the transcription has come."
+          },
+          "durationMs": {
+            "type": [
+              "integer",
+              "null"
+            ],
+            "format": "int64"
+          },
+          "hasAudio": {
+            "type": "boolean",
+            "description": "Whether it can be played."
+          },
+          "audioUntil": {
+            "type": [
+              "integer",
+              "null"
+            ],
+            "format": "int64",
+            "description": "When its sound is deleted; none while it is being transcribed, or when a DM keeps it."
+          }
+        }
+      },
+      "TranscriptStatus": {
+        "type": "string",
+        "description": "How far a whole transcript is.",
+        "enum": [
+          "empty",
+          "working",
+          "done",
+          "failed"
+        ]
+      },
+      "TranscriptSummaryView": {
+        "type": "object",
+        "required": [
+          "id",
+          "title",
+          "language",
+          "keepAudio",
+          "createdAt",
+          "status",
+          "recordings"
+        ],
+        "properties": {
+          "id": {
+            "type": "string",
+            "format": "uuid"
+          },
+          "title": {
+            "type": "string"
+          },
+          "page": {
+            "oneOf": [
+              {
+                "type": "null"
+              },
+              {
+                "$ref": "#/components/schemas/TranscriptPageView",
+                "description": "The session log it belongs to."
+              }
+            ]
+          },
+          "language": {
+            "$ref": "#/components/schemas/SpokenLanguage"
+          },
+          "keepAudio": {
+            "type": "boolean",
+            "description": "Whether the recordings stay after they were transcribed."
+          },
+          "createdAt": {
+            "type": "integer",
+            "format": "int64"
+          },
+          "status": {
+            "$ref": "#/components/schemas/TranscriptStatus"
+          },
+          "durationMs": {
+            "type": [
+              "integer",
+              "null"
+            ],
+            "format": "int64",
+            "description": "How long the session is: its longest recording."
+          },
+          "recordings": {
+            "type": "array",
+            "items": {
+              "$ref": "#/components/schemas/TranscriptRecordingView"
+            }
+          }
+        }
+      },
+      "TranscriptView": {
+        "allOf": [
+          {
+            "$ref": "#/components/schemas/TranscriptSummaryView"
+          },
+          {
+            "type": "object",
+            "required": [
+              "lines"
+            ],
+            "properties": {
+              "lines": {
+                "type": "array",
+                "items": {
+                  "$ref": "#/components/schemas/TranscriptLineView"
+                },
+                "description": "What was said, by all players, in the order it was said."
+              }
+            }
+          }
+        ]
+      },
+      "TranscriptsView": {
+        "type": "object",
+        "required": [
+          "module",
+          "transcripts"
+        ],
+        "properties": {
+          "module": {
+            "$ref": "#/components/schemas/SpeechModuleView"
+          },
+          "transcripts": {
+            "type": "array",
+            "items": {
+              "$ref": "#/components/schemas/TranscriptSummaryView"
+            },
+            "description": "Newest first."
           }
         }
       },
@@ -22274,6 +23951,19 @@
         },
         "additionalProperties": false
       },
+      "UpdateRecordingRequest": {
+        "type": "object",
+        "required": [
+          "speaker"
+        ],
+        "properties": {
+          "speaker": {
+            "type": "string",
+            "description": "Who speaks in it, in 1 to 80 characters."
+          }
+        },
+        "additionalProperties": false
+      },
       "UpdateRelationRequest": {
         "type": "object",
         "required": [
@@ -22510,6 +24200,49 @@
               "null"
             ],
             "description": "Whether players see this tag on the pages they can see."
+          }
+        },
+        "additionalProperties": false
+      },
+      "UpdateTranscriptLineRequest": {
+        "type": "object",
+        "required": [
+          "text"
+        ],
+        "properties": {
+          "text": {
+            "type": "string",
+            "description": "1 to 2,000 characters."
+          }
+        },
+        "additionalProperties": false
+      },
+      "UpdateTranscriptRequest": {
+        "type": "object",
+        "required": [
+          "title",
+          "language",
+          "keepAudio"
+        ],
+        "properties": {
+          "title": {
+            "type": "string",
+            "description": "1 to 200 characters."
+          },
+          "pageId": {
+            "type": [
+              "string",
+              "null"
+            ],
+            "format": "uuid"
+          },
+          "language": {
+            "$ref": "#/components/schemas/SpokenLanguage",
+            "description": "For recordings that are transcribed from now on."
+          },
+          "keepAudio": {
+            "type": "boolean",
+            "description": "Whether the recordings stay. Otherwise each goes a week after it was transcribed."
           }
         },
         "additionalProperties": false

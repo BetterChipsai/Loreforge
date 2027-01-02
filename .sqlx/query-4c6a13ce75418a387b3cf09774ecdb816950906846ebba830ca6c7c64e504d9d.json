@@ -1,0 +1,12 @@
+{
+  "db_name": "SQLite",
+  "query": "DELETE FROM transcript_recordings WHERE id = ? AND transcript_id = ?",
+  "describe": {
+    "columns": [],
+    "parameters": {
+      "Right": 2
+    },
+    "nullable": []
+  },
+  "hash": "4c6a13ce75418a387b3cf09774ecdb816950906846ebba830ca6c7c64e504d9d"
+}

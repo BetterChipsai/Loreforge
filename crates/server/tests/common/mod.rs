@@ -17,6 +17,7 @@ pub mod oauth;
 pub mod process;
 #[cfg(feature = "rag")]
 pub mod rag_fake;
+pub mod speech_fake;
 
 use std::collections::HashMap;
 use std::net::SocketAddr;
@@ -267,6 +268,9 @@ impl TestApp {
             "SELECT hex(id) || '|' || hex(conversation_id) || '|' || seq || '|' || role || '|' || text || '|' || status || '|' || coalesce(tool, '') || '|' || coalesce(label, '') || '|' || coalesce(hex(target_id), '') FROM messages ORDER BY id",
             "SELECT hex(id) || '|' || hex(universe_id) || '|' || scope || '|' || status || '|' || pages_done FROM plot_hole_checks ORDER BY id",
             "SELECT hex(id) || '|' || hex(check_id) || '|' || title || '|' || coalesce(dismissed_at, '') FROM plot_hole_findings ORDER BY id",
+            "SELECT hex(id) || '|' || title || '|' || coalesce(hex(page_id), '') || '|' || language || '|' || keep_audio FROM transcripts ORDER BY id",
+            "SELECT hex(id) || '|' || hex(transcript_id) || '|' || speaker || '|' || status || '|' || has_audio FROM transcript_recordings ORDER BY id",
+            "SELECT hex(recording_id) || '|' || seq || '|' || text || '|' || edited FROM transcript_lines ORDER BY recording_id, seq",
         ] {
             let found: Vec<String> = sqlx::query_scalar(sqlx::AssertSqlSafe(query))
                 .fetch_all(&self.db.reader)

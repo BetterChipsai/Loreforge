@@ -1,0 +1,134 @@
+{
+  "db_name": "SQLite",
+  "query": "SELECT id AS \"id: Uuid\", transcript_id AS \"transcript_id: Uuid\", speaker, file_name,\n                      status, problem, position_ms, duration_ms, has_audio AS \"has_audio: bool\",\n                      finished_at\n               FROM transcript_recordings\n               WHERE ?1 IS NULL OR transcript_id = ?1\n               ORDER BY added_at, id",
+  "describe": {
+    "columns": [
+      {
+        "name": "id: Uuid",
+        "ordinal": 0,
+        "type_info": "Blob",
+        "origin": {
+          "Table": {
+            "table": "transcript_recordings",
+            "name": "id"
+          }
+        }
+      },
+      {
+        "name": "transcript_id: Uuid",
+        "ordinal": 1,
+        "type_info": "Blob",
+        "origin": {
+          "Table": {
+            "table": "transcript_recordings",
+            "name": "transcript_id"
+          }
+        }
+      },
+      {
+        "name": "speaker",
+        "ordinal": 2,
+        "type_info": "Text",
+        "origin": {
+          "Table": {
+            "table": "transcript_recordings",
+            "name": "speaker"
+          }
+        }
+      },
+      {
+        "name": "file_name",
+        "ordinal": 3,
+        "type_info": "Text",
+        "origin": {
+          "Table": {
+            "table": "transcript_recordings",
+            "name": "file_name"
+          }
+        }
+      },
+      {
+        "name": "status",
+        "ordinal": 4,
+        "type_info": "Text",
+        "origin": {
+          "Table": {
+            "table": "transcript_recordings",
+            "name": "status"
+          }
+        }
+      },
+      {
+        "name": "problem",
+        "ordinal": 5,
+        "type_info": "Text",
+        "origin": {
+          "Table": {
+            "table": "transcript_recordings",
+            "name": "problem"
+          }
+        }
+      },
+      {
+        "name": "position_ms",
+        "ordinal": 6,
+        "type_info": "Integer",
+        "origin": {
+          "Table": {
+            "table": "transcript_recordings",
+            "name": "position_ms"
+          }
+        }
+      },
+      {
+        "name": "duration_ms",
+        "ordinal": 7,
+        "type_info": "Integer",
+        "origin": {
+          "Table": {
+            "table": "transcript_recordings",
+            "name": "duration_ms"
+          }
+        }
+      },
+      {
+        "name": "has_audio: bool",
+        "ordinal": 8,
+        "type_info": "Integer",
+        "origin": {
+          "Table": {
+            "table": "transcript_recordings",
+            "name": "has_audio"
+          }
+        }
+      },
+      {
+        "name": "finished_at",
+        "ordinal": 9,
+        "type_info": "Integer",
+        "origin": {
+          "Table": {
+            "table": "transcript_recordings",
+            "name": "finished_at"
+          }
+        }
+      }
+    ],
+    "parameters": {
+      "Right": 1
+    },
+    "nullable": [
+      false,
+      false,
+      false,
+      false,
+      false,
+      true,
+      false,
+      true,
+      false,
+      true
+    ]
+  },
+  "hash": "7b1f00c77d944e9a1e2ca6510b3cbc1b9ae509d317c8053d77b38e532eb0d91b"
+}

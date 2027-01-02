@@ -1,0 +1,12 @@
+{
+  "db_name": "SQLite",
+  "query": "UPDATE transcript_lines SET text = ?1, edited = 1\n                 WHERE recording_id = ?2 AND seq = ?3 AND EXISTS\n                     (SELECT 1 FROM transcript_recordings WHERE id = ?2 AND transcript_id = ?4)",
+  "describe": {
+    "columns": [],
+    "parameters": {
+      "Right": 4
+    },
+    "nullable": []
+  },
+  "hash": "10eaab0334e0cc784625a175e3ec52a1f75d13705137be068894b09559334ed9"
+}

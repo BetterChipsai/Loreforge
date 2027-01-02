@@ -1,0 +1,38 @@
+{
+  "db_name": "SQLite",
+  "query": "SELECT r.id AS \"id: Uuid\", t.language\n           FROM transcript_recordings r JOIN transcripts t ON t.id = r.transcript_id\n           WHERE r.status IN ('queued', 'running')\n           ORDER BY r.added_at, r.id",
+  "describe": {
+    "columns": [
+      {
+        "name": "id: Uuid",
+        "ordinal": 0,
+        "type_info": "Blob",
+        "origin": {
+          "Table": {
+            "table": "transcript_recordings",
+            "name": "id"
+          }
+        }
+      },
+      {
+        "name": "language",
+        "ordinal": 1,
+        "type_info": "Text",
+        "origin": {
+          "Table": {
+            "table": "transcripts",
+            "name": "language"
+          }
+        }
+      }
+    ],
+    "parameters": {
+      "Right": 0
+    },
+    "nullable": [
+      false,
+      false
+    ]
+  },
+  "hash": "e2769fb2b6dd4e1fbc38ac9f8a33551eaddba5dc25ae81858ade8a267dce640c"
+}

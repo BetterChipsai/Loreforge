@@ -1,0 +1,86 @@
+{
+  "db_name": "SQLite",
+  "query": "SELECT l.recording_id AS \"recording: Uuid\", l.seq, l.start_ms, l.end_ms, l.text,\n                  l.edited AS \"edited: bool\"\n           FROM transcript_lines l JOIN transcript_recordings r ON r.id = l.recording_id\n           WHERE r.transcript_id = ?",
+  "describe": {
+    "columns": [
+      {
+        "name": "recording: Uuid",
+        "ordinal": 0,
+        "type_info": "Blob",
+        "origin": {
+          "Table": {
+            "table": "transcript_lines",
+            "name": "recording_id"
+          }
+        }
+      },
+      {
+        "name": "seq",
+        "ordinal": 1,
+        "type_info": "Integer",
+        "origin": {
+          "Table": {
+            "table": "transcript_lines",
+            "name": "seq"
+          }
+        }
+      },
+      {
+        "name": "start_ms",
+        "ordinal": 2,
+        "type_info": "Integer",
+        "origin": {
+          "Table": {
+            "table": "transcript_lines",
+            "name": "start_ms"
+          }
+        }
+      },
+      {
+        "name": "end_ms",
+        "ordinal": 3,
+        "type_info": "Integer",
+        "origin": {
+          "Table": {
+            "table": "transcript_lines",
+            "name": "end_ms"
+          }
+        }
+      },
+      {
+        "name": "text",
+        "ordinal": 4,
+        "type_info": "Text",
+        "origin": {
+          "Table": {
+            "table": "transcript_lines",
+            "name": "text"
+          }
+        }
+      },
+      {
+        "name": "edited: bool",
+        "ordinal": 5,
+        "type_info": "Integer",
+        "origin": {
+          "Table": {
+            "table": "transcript_lines",
+            "name": "edited"
+          }
+        }
+      }
+    ],
+    "parameters": {
+      "Right": 1
+    },
+    "nullable": [
+      false,
+      false,
+      false,
+      false,
+      false,
+      false
+    ]
+  },
+  "hash": "9432f1e7351b279b75b10848469f94671b96783eea021671d2169cb974cf45fa"
+}
