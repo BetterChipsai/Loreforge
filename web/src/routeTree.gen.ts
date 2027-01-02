@@ -16,6 +16,7 @@ import { Route as AppIndexRouteImport } from './routes/_app/index'
 import { Route as AppAccountRouteImport } from './routes/_app/account'
 import { Route as AppAdminRouteRouteImport } from './routes/_app/admin/route'
 import { Route as AppAssistantRouteImport } from './routes/_app/assistant'
+import { Route as AppRecordingsRouteImport } from './routes/_app/recordings'
 import { Route as AppSourcebooksRouteImport } from './routes/_app/sourcebooks'
 import { Route as AuthForgotPasswordRouteImport } from './routes/_auth/forgot-password'
 import { Route as AuthInviteRouteImport } from './routes/_auth/invite'
@@ -68,6 +69,11 @@ const AppAdminRouteRoute = AppAdminRouteRouteImport.update({
 const AppAssistantRoute = AppAssistantRouteImport.update({
   id: '/assistant',
   path: '/assistant',
+  getParentRoute: () => AppRoute,
+} as any)
+const AppRecordingsRoute = AppRecordingsRouteImport.update({
+  id: '/recordings',
+  path: '/recordings',
   getParentRoute: () => AppRoute,
 } as any)
 const AppSourcebooksRoute = AppSourcebooksRouteImport.update({
@@ -182,6 +188,7 @@ export interface FileRoutesByFullPath {
   '/admin': typeof AppAdminRouteRouteWithChildren
   '/account': typeof AppAccountRoute
   '/assistant': typeof AppAssistantRoute
+  '/recordings': typeof AppRecordingsRoute
   '/sourcebooks': typeof AppSourcebooksRoute
   '/forgot-password': typeof AuthForgotPasswordRoute
   '/invite': typeof AuthInviteRoute
@@ -209,6 +216,7 @@ export interface FileRoutesByTo {
   '/admin': typeof AppAdminRouteRouteWithChildren
   '/account': typeof AppAccountRoute
   '/assistant': typeof AppAssistantRoute
+  '/recordings': typeof AppRecordingsRoute
   '/sourcebooks': typeof AppSourcebooksRoute
   '/forgot-password': typeof AuthForgotPasswordRoute
   '/invite': typeof AuthInviteRoute
@@ -239,6 +247,7 @@ export interface FileRoutesById {
   '/_app/admin': typeof AppAdminRouteRouteWithChildren
   '/_app/account': typeof AppAccountRoute
   '/_app/assistant': typeof AppAssistantRoute
+  '/_app/recordings': typeof AppRecordingsRoute
   '/_app/sourcebooks': typeof AppSourcebooksRoute
   '/_auth/forgot-password': typeof AuthForgotPasswordRoute
   '/_auth/invite': typeof AuthInviteRoute
@@ -269,6 +278,7 @@ export interface FileRouteTypes {
     | '/admin'
     | '/account'
     | '/assistant'
+    | '/recordings'
     | '/sourcebooks'
     | '/forgot-password'
     | '/invite'
@@ -296,6 +306,7 @@ export interface FileRouteTypes {
     | '/admin'
     | '/account'
     | '/assistant'
+    | '/recordings'
     | '/sourcebooks'
     | '/forgot-password'
     | '/invite'
@@ -325,6 +336,7 @@ export interface FileRouteTypes {
     | '/_app/admin'
     | '/_app/account'
     | '/_app/assistant'
+    | '/_app/recordings'
     | '/_app/sourcebooks'
     | '/_auth/forgot-password'
     | '/_auth/invite'
@@ -404,6 +416,13 @@ declare module '@tanstack/react-router' {
       path: '/assistant'
       fullPath: '/assistant'
       preLoaderRoute: typeof AppAssistantRouteImport
+      parentRoute: typeof AppRoute
+    }
+    '/_app/recordings': {
+      id: '/_app/recordings'
+      path: '/recordings'
+      fullPath: '/recordings'
+      preLoaderRoute: typeof AppRecordingsRouteImport
       parentRoute: typeof AppRoute
     }
     '/_app/sourcebooks': {
@@ -586,6 +605,7 @@ interface AppRouteChildren {
   AppAdminRouteRoute: typeof AppAdminRouteRouteWithChildren
   AppAccountRoute: typeof AppAccountRoute
   AppAssistantRoute: typeof AppAssistantRoute
+  AppRecordingsRoute: typeof AppRecordingsRoute
   AppSourcebooksRoute: typeof AppSourcebooksRoute
   AppIndexRoute: typeof AppIndexRoute
   AppEditPageIdRoute: typeof AppEditPageIdRoute
@@ -600,6 +620,7 @@ const AppRouteChildren: AppRouteChildren = {
   AppAdminRouteRoute: AppAdminRouteRouteWithChildren,
   AppAccountRoute: AppAccountRoute,
   AppAssistantRoute: AppAssistantRoute,
+  AppRecordingsRoute: AppRecordingsRoute,
   AppSourcebooksRoute: AppSourcebooksRoute,
   AppIndexRoute: AppIndexRoute,
   AppEditPageIdRoute: AppEditPageIdRoute,

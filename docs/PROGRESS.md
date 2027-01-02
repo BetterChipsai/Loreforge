@@ -360,3 +360,13 @@ ADR-164: a module that turns session recordings into transcripts, in a folder of
 - [ ] Step 3: Loreforge's side: uploads, the queue, transcripts in the database, for DMs only
 - [ ] Step 4: the pages and the user guide
 - [ ] Step 5: a draft of the recap from a transcript
+
+## After M8: the Discord recorder (product owner request)
+ADR-165, asked 2027-01-01: a bot of the group's own records the voice channel, one file per person, to Loreforge's disk. The speech-to-text module will read the files.
+- [x] `crates/recorder`: gateway, voice call with end-to-end encryption, one Ogg Opus file per person, `/record` and `/stop`, restarts, a full disk, strangers' servers; tests against a stand-in for Discord
+- [x] Server: the token file, the module's routes, the recordings' routes (ranges, a ZIP made while it is sent), DM only; an update waits for the recording
+- [x] Web: the card with the steps, the invitation and the servers; the Recordings page (live view, listen, download, delete); en and de
+- [x] Tests: `tests/recorder.rs`, actor matrix, canary guard, backups, Vitest, e2e `recordings.spec.ts`; tried in a browser with sound from the stand-in
+- [x] Docs: ADR-165, CLAUDE.md, README, changelog, the user guide's page with screenshots
+- [x] CI green
+- [ ] Tried on the real Discord by the owner (Discord can't be reached from where this was built)

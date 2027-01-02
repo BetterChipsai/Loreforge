@@ -31,6 +31,7 @@ pub mod policy;
 pub mod rag;
 #[cfg(feature = "rag")]
 pub mod rag_text;
+pub mod recorder;
 pub mod relations;
 pub mod richtext;
 pub mod sheets;

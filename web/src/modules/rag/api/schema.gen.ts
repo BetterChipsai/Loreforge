@@ -317,6 +317,85 @@ export interface paths {
         patch?: never;
         trace?: never;
     };
+    "/api/v1/admin/modules/discord-recorder": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        /** The Discord recorder's set-up and what its bot is doing (DM only). */
+        get: operations["getRecorderModule"];
+        /**
+         * Saves the bot's token, and switches the recorder on or off (DM only). A new token is checked
+         *     with Discord before it is saved, and switches the recorder on unless `enabled` is `false`. It is
+         *     never returned. Switching off, or another token, ends a recording that runs and keeps it.
+         */
+        put: operations["setRecorderModule"];
+        post?: never;
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/api/v1/admin/modules/discord-recorder/invitation": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get?: never;
+        put?: never;
+        /**
+         * Lets the bot be added to servers for the next hour (DM only). Added at any other time, it leaves
+         *     again at once, so nobody else can use the bot with its invitation.
+         */
+        post: operations["inviteRecorder"];
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/api/v1/admin/modules/discord-recorder/servers/{server}": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get?: never;
+        put?: never;
+        post?: never;
+        /** Takes the bot off a server (DM only). */
+        delete: operations["leaveRecorderServer"];
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/api/v1/admin/modules/discord-recorder/token": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get?: never;
+        put?: never;
+        post?: never;
+        /**
+         * Removes the bot's token and switches the recorder off (DM only). A recording that runs is ended
+         *     and kept. The bot stays a member of its servers until somebody removes it there.
+         */
+        delete: operations["deleteRecorderToken"];
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
     "/api/v1/admin/modules/dm-suggestions": {
         parameters: {
             query?: never;
@@ -1758,6 +1837,100 @@ export interface paths {
         patch?: never;
         trace?: never;
     };
+    "/api/v1/recordings": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        /**
+         * The recordings, the newest first, and the one that runs (DM only). They are also there while the
+         *     recorder is switched off.
+         */
+        get: operations["listRecordings"];
+        put?: never;
+        post?: never;
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/api/v1/recordings/stop": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get?: never;
+        put?: never;
+        /**
+         * Ends the recording that runs, like `/stop` on Discord, and answers when its files are finished
+         *     or after a few seconds (DM only). Without one, nothing happens.
+         */
+        post: operations["stopRecording"];
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/api/v1/recordings/{id}": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get?: never;
+        put?: never;
+        post?: never;
+        /** Deletes a recording and its files for good (DM only). */
+        delete: operations["deleteRecording"];
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/api/v1/recordings/{id}/archive": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        /** A recording as a ZIP file with one Ogg Opus file per person, all of the same length (DM only). */
+        get: operations["downloadRecording"];
+        put?: never;
+        post?: never;
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/api/v1/recordings/{id}/tracks/{track}": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        /**
+         * What one person said in a recording, as an Ogg Opus file to play or save (DM only). `Range`
+         *     requests are answered, so a player can jump.
+         */
+        get: operations["playRecordingTrack"];
+        put?: never;
+        post?: never;
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
     "/api/v1/relations": {
         parameters: {
             query?: never;
@@ -2983,7 +3156,7 @@ export interface components {
              * @description Stable machine-readable code, e.g. `not_found`. Clients localize by code.
              * @enum {string}
              */
-            code: "not_found" | "method_not_allowed" | "unauthenticated" | "forbidden" | "csrf_rejected" | "invalid_credentials" | "rate_limited" | "busy" | "internal" | "unavailable" | "unsupported_media_type" | "invalid_json" | "invalid_body" | "payload_too_large" | "invalid_username" | "invalid_display_name" | "invalid_password" | "invalid_setup_token" | "already_set_up" | "username_taken" | "wrong_password" | "last_dm" | "user_inactive" | "reset_invalid" | "recovery_invalid" | "invite_invalid" | "invalid_token_name" | "invalid_token_expiry" | "invalid_token_scope" | "needs_publish_scope" | "unknown_audience_name" | "ambiguous_audience_name" | "agent_access_disabled" | "agent_token_limit" | "oauth_request_invalid" | "oauth_unavailable" | "oauth_grant_limit" | "invalid_title" | "invalid_summary" | "invalid_tag" | "invalid_universe_name" | "rich_text_invalid" | "rich_text_unsafe_link" | "rich_text_too_large" | "version_conflict" | "invalid_parent" | "invalid_universe" | "invalid_home_page" | "unknown_player" | "universe_not_empty" | "restore_widens" | "tag_exists" | "invalid_query" | "invalid_sheet" | "invalid_text" | "invalid_number" | "unknown_option" | "invalid_list" | "invalid_date" | "invalid_relation_page" | "relation_to_self" | "relation_source_kind" | "relation_target_kind" | "relation_target_rule" | "relation_cardinality" | "relation_exists" | "invalid_relation_label" | "invalid_descriptor" | "invalid_attitude" | "invalid_note" | "invalid_image" | "unknown_asset" | "invalid_upload" | "upload_too_large" | "unsupported_image" | "image_too_large" | "image_needs_too_much_memory" | "invalid_map_name" | "invalid_pin_label" | "invalid_base_label" | "invalid_position" | "invalid_opacity" | "invalid_scale" | "invalid_view" | "invalid_shape" | "invalid_depicts" | "invalid_floor" | "invalid_group" | "invalid_link" | "invalid_order" | "invalid_pin_selection" | "invalid_area_selection" | "map_has_no_image" | "unknown_map" | "map_image_too_large" | "map_image_interrupted" | "download_in_progress" | "module_list_unavailable" | "module_list_invalid" | "module_not_available" | "update_checks_off" | "update_unverified" | "update_not_supported" | "update_in_progress" | "update_stale" | "update_restart_needed" | "update_needs_image" | "update_no_space" | "view_as_not_allowed" | "view_as_invalid" | "view_as_read_only" | "chat_unavailable" | "chat_turn_in_progress" | "chat_message_too_long" | "chat_timeout" | "chat_model_failed" | "chat_action_not_pending" | "chat_action_expired" | "assistant_not_set_up" | "assistant_cloud_off" | "assistant_cloud_unconfirmed" | "assistant_key_missing" | "assistant_key_invalid" | "assistant_model_invalid" | "assistant_insecure_transport" | "assistant_local_model_invalid" | "assistant_server_invalid" | "chat_cloud_daily_limit" | "suggestions_unavailable" | "suggestion_timeout" | "suggestion_failed" | "suggestion_page_hidden" | "invalid_selection" | "invalid_approach" | "invalid_roll" | "invalid_knowledge" | "plot_holes_unavailable" | "plot_holes_running" | "plot_holes_nothing_to_check";
+            code: "not_found" | "method_not_allowed" | "unauthenticated" | "forbidden" | "csrf_rejected" | "invalid_credentials" | "rate_limited" | "busy" | "internal" | "unavailable" | "unsupported_media_type" | "invalid_json" | "invalid_body" | "payload_too_large" | "invalid_username" | "invalid_display_name" | "invalid_password" | "invalid_setup_token" | "already_set_up" | "username_taken" | "wrong_password" | "last_dm" | "user_inactive" | "reset_invalid" | "recovery_invalid" | "invite_invalid" | "invalid_token_name" | "invalid_token_expiry" | "invalid_token_scope" | "needs_publish_scope" | "unknown_audience_name" | "ambiguous_audience_name" | "agent_access_disabled" | "agent_token_limit" | "oauth_request_invalid" | "oauth_unavailable" | "oauth_grant_limit" | "invalid_title" | "invalid_summary" | "invalid_tag" | "invalid_universe_name" | "rich_text_invalid" | "rich_text_unsafe_link" | "rich_text_too_large" | "version_conflict" | "invalid_parent" | "invalid_universe" | "invalid_home_page" | "unknown_player" | "universe_not_empty" | "restore_widens" | "tag_exists" | "invalid_query" | "invalid_sheet" | "invalid_text" | "invalid_number" | "unknown_option" | "invalid_list" | "invalid_date" | "invalid_relation_page" | "relation_to_self" | "relation_source_kind" | "relation_target_kind" | "relation_target_rule" | "relation_cardinality" | "relation_exists" | "invalid_relation_label" | "invalid_descriptor" | "invalid_attitude" | "invalid_note" | "invalid_image" | "unknown_asset" | "invalid_upload" | "upload_too_large" | "unsupported_image" | "image_too_large" | "image_needs_too_much_memory" | "invalid_map_name" | "invalid_pin_label" | "invalid_base_label" | "invalid_position" | "invalid_opacity" | "invalid_scale" | "invalid_view" | "invalid_shape" | "invalid_depicts" | "invalid_floor" | "invalid_group" | "invalid_link" | "invalid_order" | "invalid_pin_selection" | "invalid_area_selection" | "map_has_no_image" | "unknown_map" | "map_image_too_large" | "map_image_interrupted" | "download_in_progress" | "module_list_unavailable" | "module_list_invalid" | "module_not_available" | "update_checks_off" | "update_unverified" | "update_not_supported" | "update_in_progress" | "update_stale" | "update_restart_needed" | "update_needs_image" | "update_no_space" | "view_as_not_allowed" | "view_as_invalid" | "view_as_read_only" | "chat_unavailable" | "chat_turn_in_progress" | "chat_message_too_long" | "chat_timeout" | "chat_model_failed" | "chat_action_not_pending" | "chat_action_expired" | "assistant_not_set_up" | "assistant_cloud_off" | "assistant_cloud_unconfirmed" | "assistant_key_missing" | "assistant_key_invalid" | "assistant_model_invalid" | "assistant_insecure_transport" | "assistant_local_model_invalid" | "assistant_server_invalid" | "chat_cloud_daily_limit" | "suggestions_unavailable" | "suggestion_timeout" | "suggestion_failed" | "suggestion_page_hidden" | "invalid_selection" | "invalid_approach" | "invalid_roll" | "invalid_knowledge" | "plot_holes_unavailable" | "plot_holes_running" | "plot_holes_nothing_to_check" | "recorder_off" | "recorder_token_missing" | "recorder_token_invalid" | "recorder_token_refused" | "recorder_insecure_transport" | "recorder_discord_unreachable" | "recording_in_progress";
             /** @description Short English description. Never contains internals. */
             message: string;
             /** @description For validation errors: the request field at fault (camelCase). */
@@ -3323,6 +3496,37 @@ export interface components {
         ListedModulesView: {
             /** @description Their keys, such as `sourcebooks`. */
             modules: string[];
+        };
+        /** @enum {string} */
+        LiveRecordingState: "joining" | "recording" | "ending";
+        /** @description The recording that runs. */
+        LiveRecordingView: {
+            /** Format: uuid */
+            id: string;
+            state: components["schemas"]["LiveRecordingState"];
+            /** @description The server's name on Discord. */
+            server: string;
+            /** @description The voice channel's name. */
+            channel: string;
+            /**
+             * Format: int64
+             * @description Unix milliseconds.
+             */
+            startedAt: number;
+            /**
+             * Format: int32
+             * @description How many people are in the channel.
+             */
+            people: number;
+            /** @description Who has spoken so far. */
+            speakers: components["schemas"]["LiveSpeakerView"][];
+        };
+        LiveSpeakerView: {
+            /** @description Their id on Discord. */
+            id: string;
+            name: string;
+            /** Format: int64 */
+            spokenMs: number;
         };
         /** @description One entry of the model list, as a DM's card shows it. */
         LocalModelOptionView: {
@@ -4365,6 +4569,107 @@ export interface components {
             /** @description The start of the recap as plain text (the page holds all of it). */
             excerpt: string;
         };
+        /** @description The bot on Discord. */
+        RecorderBotView: {
+            id: string;
+            name: string;
+            /** @description Where somebody adds the bot to their server on Discord. */
+            inviteUrl: string;
+            /**
+             * @description "Requires OAuth2 Code Grant" is on in the bot's settings, with which Discord refuses every
+             *     invitation.
+             */
+            needsCodeGrant: boolean;
+        };
+        /** @enum {string} */
+        RecorderFailure: "no_answer" | "no_udp" | "disk" | "other";
+        /** @description The recorder's set-up, for its card on the modules page. */
+        RecorderModuleView: {
+            /** @description The switch. */
+            enabled: boolean;
+            state: components["schemas"]["RecorderState"];
+            /** @description The last four characters of the saved token. Absent when none is saved. */
+            tokenHint?: string | null;
+            bot?: null | components["schemas"]["RecorderBotView"];
+            /** @description The servers it is a member of, by name. */
+            servers: components["schemas"]["RecorderServerView"][];
+            /**
+             * Format: int64
+             * @description Until when the bot stays on a server it is added to, in Unix milliseconds.
+             */
+            invitingUntil?: number | null;
+            turnedAway?: null | components["schemas"]["RecorderTurnedAwayView"];
+            lastFailure?: null | components["schemas"]["RecorderFailure"];
+            /** @description Whether a recording is running. */
+            recording: boolean;
+            /** @description Whether there are recordings, which stay when the recorder is switched off. */
+            hasRecordings: boolean;
+        };
+        /** @description A server on Discord. */
+        RecorderServerView: {
+            id: string;
+            name: string;
+            /** @description Whether `/record` and `/stop` work there. Absent while that isn't known. */
+            commands?: boolean | null;
+        };
+        /** @enum {string} */
+        RecorderState: "off" | "token_unreadable" | "connecting" | "unreachable" | "online" | "token_refused" | "refused";
+        RecorderTurnedAwayView: {
+            name: string;
+            /**
+             * Format: int64
+             * @description Unix milliseconds.
+             */
+            at: number;
+        };
+        /** @enum {string} */
+        RecordingEnd: "stopped" | "empty" | "too_long" | "disk" | "removed" | "lost" | "interrupted";
+        /** @description What one person said. */
+        RecordingTrackView: {
+            /** @description Their id on Discord. */
+            id: string;
+            /** @description The name they had on the server. */
+            name: string;
+            /** Format: int64 */
+            sizeBytes: number;
+            /** Format: int64 */
+            spokenMs: number;
+        };
+        /** @description A finished recording: one file per person, all of the same length. */
+        RecordingView: {
+            /** Format: uuid */
+            id: string;
+            /** @description The server's name on Discord. */
+            server: string;
+            /** @description The voice channel's name. */
+            channel: string;
+            /**
+             * Format: int64
+             * @description Unix milliseconds.
+             */
+            startedAt: number;
+            /** @description Who started it. */
+            startedBy: string;
+            /** Format: int64 */
+            durationMs: number;
+            /** @description Why it ended. */
+            ended: components["schemas"]["RecordingEnd"];
+            /** Format: int64 */
+            sizeBytes: number;
+            tracks: components["schemas"]["RecordingTrackView"][];
+        };
+        /** @description The recordings, the newest first, and the one that runs. */
+        RecordingsView: {
+            /** @description Whether the recorder is on, so that new ones can be made. */
+            enabled: boolean;
+            live?: null | components["schemas"]["LiveRecordingView"];
+            recordings: components["schemas"]["RecordingView"][];
+            /**
+             * Format: int64
+             * @description Free bytes on the disk they are on, if that is known.
+             */
+            freeBytes?: number | null;
+        };
         RecoverRequest: {
             username: string;
             /** @description The DM's recovery key. Case, spaces and hyphens don't matter. */
@@ -4732,6 +5037,16 @@ export interface components {
         };
         SetRagModuleRequest: {
             enabled: boolean;
+        };
+        /** @description Changes to the recorder. What is left out stays as it is. */
+        SetRecorderRequest: {
+            /** @description Switches the bot on or off. Needs a token to switch on. */
+            enabled?: boolean | null;
+            /**
+             * @description The bot's token from Discord's developer page. Saving one also switches the bot on, unless
+             *     `enabled` is `false`. Write only: no response carries it.
+             */
+            token?: string | null;
         };
         SetSuggestionsModuleRequest: {
             enabled: boolean;
@@ -6730,6 +7045,322 @@ export interface operations {
             };
         };
     };
+    getRecorderModule: {
+        parameters: {
+            query?: never;
+            header?: {
+                /** @description DMs only: the id of an active player to view the wiki as. Requests become read-only, except for the DM's own assistant chat (conversations, messages, stop and delete). */
+                "X-View-As"?: string;
+            };
+            path?: never;
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description The recorder. */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["RecorderModuleView"];
+                };
+            };
+            /** @description `X-View-As` was sent by someone who isn't a DM, or doesn't name an active player. */
+            400: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorEnvelope"];
+                };
+            };
+            /** @description Not signed in. */
+            401: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorEnvelope"];
+                };
+            };
+            /** @description Only DMs set up the recorder. */
+            403: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorEnvelope"];
+                };
+            };
+        };
+    };
+    setRecorderModule: {
+        parameters: {
+            query?: never;
+            header?: {
+                /** @description DMs only: the id of an active player to view the wiki as. Requests become read-only, except for the DM's own assistant chat (conversations, messages, stop and delete). */
+                "X-View-As"?: string;
+            };
+            path?: never;
+            cookie?: never;
+        };
+        requestBody: {
+            content: {
+                "application/json": components["schemas"]["SetRecorderRequest"];
+            };
+        };
+        responses: {
+            /** @description The recorder as it is now. */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["RecorderModuleView"];
+                };
+            };
+            /** @description The request body is not valid JSON. Also: `X-View-As` was sent by someone who isn't a DM, or doesn't name an active player. */
+            400: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorEnvelope"];
+                };
+            };
+            /** @description Not signed in. */
+            401: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorEnvelope"];
+                };
+            };
+            /** @description Only DMs set up the recorder. Also: The request did not come from this site (its Origin doesn't match PUBLIC_URL), or a DM viewing as a player tried to change something (view-as is read-only). */
+            403: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorEnvelope"];
+                };
+            };
+            /** @description Switching on needs a token (`recorder_token_missing`). */
+            409: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorEnvelope"];
+                };
+            };
+            /** @description The request body is too large. */
+            413: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorEnvelope"];
+                };
+            };
+            /** @description The request body is not JSON. */
+            415: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorEnvelope"];
+                };
+            };
+            /** @description That isn't a bot's token (`recorder_token_invalid`), Discord doesn't accept it (`recorder_token_refused`), or it would travel over plain http (`recorder_insecure_transport`). */
+            422: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorEnvelope"];
+                };
+            };
+            /** @description Discord can't be reached, so the token can't be checked (`recorder_discord_unreachable`). */
+            502: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorEnvelope"];
+                };
+            };
+        };
+    };
+    inviteRecorder: {
+        parameters: {
+            query?: never;
+            header?: {
+                /** @description DMs only: the id of an active player to view the wiki as. Requests become read-only, except for the DM's own assistant chat (conversations, messages, stop and delete). */
+                "X-View-As"?: string;
+            };
+            path?: never;
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description The bot stays where it is added within the hour. */
+            204: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content?: never;
+            };
+            /** @description `X-View-As` was sent by someone who isn't a DM, or doesn't name an active player. */
+            400: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorEnvelope"];
+                };
+            };
+            /** @description Not signed in. */
+            401: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorEnvelope"];
+                };
+            };
+            /** @description Only DMs set up the recorder. Also: The request did not come from this site (its Origin doesn't match PUBLIC_URL), or a DM viewing as a player tried to change something (view-as is read-only). */
+            403: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorEnvelope"];
+                };
+            };
+            /** @description The recorder is switched off (`recorder_off`). */
+            409: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorEnvelope"];
+                };
+            };
+        };
+    };
+    leaveRecorderServer: {
+        parameters: {
+            query?: never;
+            header?: {
+                /** @description DMs only: the id of an active player to view the wiki as. Requests become read-only, except for the DM's own assistant chat (conversations, messages, stop and delete). */
+                "X-View-As"?: string;
+            };
+            path: {
+                /** @description The server's id on Discord. */
+                server: string;
+            };
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description The bot leaves. */
+            204: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content?: never;
+            };
+            /** @description `X-View-As` was sent by someone who isn't a DM, or doesn't name an active player. */
+            400: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorEnvelope"];
+                };
+            };
+            /** @description Not signed in. */
+            401: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorEnvelope"];
+                };
+            };
+            /** @description Only DMs set up the recorder. Also: The request did not come from this site (its Origin doesn't match PUBLIC_URL), or a DM viewing as a player tried to change something (view-as is read-only). */
+            403: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorEnvelope"];
+                };
+            };
+            /** @description The bot isn't there. */
+            404: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorEnvelope"];
+                };
+            };
+        };
+    };
+    deleteRecorderToken: {
+        parameters: {
+            query?: never;
+            header?: {
+                /** @description DMs only: the id of an active player to view the wiki as. Requests become read-only, except for the DM's own assistant chat (conversations, messages, stop and delete). */
+                "X-View-As"?: string;
+            };
+            path?: never;
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description The recorder as it is now. */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["RecorderModuleView"];
+                };
+            };
+            /** @description `X-View-As` was sent by someone who isn't a DM, or doesn't name an active player. */
+            400: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorEnvelope"];
+                };
+            };
+            /** @description Not signed in. */
+            401: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorEnvelope"];
+                };
+            };
+            /** @description Only DMs set up the recorder. Also: The request did not come from this site (its Origin doesn't match PUBLIC_URL), or a DM viewing as a player tried to change something (view-as is read-only). */
+            403: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorEnvelope"];
+                };
+            };
+        };
+    };
     getSuggestionsModule: {
         parameters: {
             query?: never;
@@ -7629,7 +8260,7 @@ export interface operations {
                     "application/json": components["schemas"]["ErrorEnvelope"];
                 };
             };
-            /** @description Update checks are off (`update_checks_off`), this server can't install updates in the app (`update_not_supported`), an install, backup or export runs (`update_in_progress`, `download_in_progress`), the server isn't running the update it installed last and needs a restart first (`update_restart_needed`), the version is no longer the latest release (`update_stale`), or the release needs a new image (`update_needs_image`). */
+            /** @description Update checks are off (`update_checks_off`), this server can't install updates in the app (`update_not_supported`), an install, backup or export runs (`update_in_progress`, `download_in_progress`), the Discord recorder is recording (`recording_in_progress`), the server isn't running the update it installed last and needs a restart first (`update_restart_needed`), the version is no longer the latest release (`update_stale`), or the release needs a new image (`update_needs_image`). */
             409: {
                 headers: {
                     [name: string]: unknown;
@@ -13864,6 +14495,315 @@ export interface operations {
                 content: {
                     "application/json": components["schemas"]["ErrorEnvelope"];
                 };
+            };
+        };
+    };
+    listRecordings: {
+        parameters: {
+            query?: never;
+            header?: {
+                /** @description DMs only: the id of an active player to view the wiki as. Requests become read-only, except for the DM's own assistant chat (conversations, messages, stop and delete). */
+                "X-View-As"?: string;
+            };
+            path?: never;
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description The recordings. */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["RecordingsView"];
+                };
+            };
+            /** @description `X-View-As` was sent by someone who isn't a DM, or doesn't name an active player. */
+            400: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorEnvelope"];
+                };
+            };
+            /** @description Not signed in. */
+            401: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorEnvelope"];
+                };
+            };
+            /** @description Only DMs hear recordings. */
+            403: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorEnvelope"];
+                };
+            };
+        };
+    };
+    stopRecording: {
+        parameters: {
+            query?: never;
+            header?: {
+                /** @description DMs only: the id of an active player to view the wiki as. Requests become read-only, except for the DM's own assistant chat (conversations, messages, stop and delete). */
+                "X-View-As"?: string;
+            };
+            path?: never;
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description No recording runs any more, or it is being finished. */
+            204: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content?: never;
+            };
+            /** @description `X-View-As` was sent by someone who isn't a DM, or doesn't name an active player. */
+            400: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorEnvelope"];
+                };
+            };
+            /** @description Not signed in. */
+            401: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorEnvelope"];
+                };
+            };
+            /** @description Only DMs stop recordings here. Also: The request did not come from this site (its Origin doesn't match PUBLIC_URL), or a DM viewing as a player tried to change something (view-as is read-only). */
+            403: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorEnvelope"];
+                };
+            };
+        };
+    };
+    deleteRecording: {
+        parameters: {
+            query?: never;
+            header?: {
+                /** @description DMs only: the id of an active player to view the wiki as. Requests become read-only, except for the DM's own assistant chat (conversations, messages, stop and delete). */
+                "X-View-As"?: string;
+            };
+            path: {
+                /** @description The recording. */
+                id: string;
+            };
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description It is gone. */
+            204: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content?: never;
+            };
+            /** @description `X-View-As` was sent by someone who isn't a DM, or doesn't name an active player. */
+            400: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorEnvelope"];
+                };
+            };
+            /** @description Not signed in. */
+            401: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorEnvelope"];
+                };
+            };
+            /** @description Only DMs delete recordings. Also: The request did not come from this site (its Origin doesn't match PUBLIC_URL), or a DM viewing as a player tried to change something (view-as is read-only). */
+            403: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorEnvelope"];
+                };
+            };
+            /** @description No such recording. */
+            404: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorEnvelope"];
+                };
+            };
+            /** @description It is still running (`recording_in_progress`). */
+            409: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorEnvelope"];
+                };
+            };
+        };
+    };
+    downloadRecording: {
+        parameters: {
+            query?: never;
+            header?: {
+                /** @description DMs only: the id of an active player to view the wiki as. Requests become read-only, except for the DM's own assistant chat (conversations, messages, stop and delete). */
+                "X-View-As"?: string;
+            };
+            path: {
+                /** @description The recording. */
+                id: string;
+            };
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description The archive. */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/zip": number[];
+                };
+            };
+            /** @description `X-View-As` was sent by someone who isn't a DM, or doesn't name an active player. */
+            400: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorEnvelope"];
+                };
+            };
+            /** @description Not signed in. */
+            401: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorEnvelope"];
+                };
+            };
+            /** @description Only DMs download recordings. */
+            403: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorEnvelope"];
+                };
+            };
+            /** @description No such recording. */
+            404: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorEnvelope"];
+                };
+            };
+        };
+    };
+    playRecordingTrack: {
+        parameters: {
+            query?: never;
+            header?: {
+                /** @description DMs only: the id of an active player to view the wiki as. Requests become read-only, except for the DM's own assistant chat (conversations, messages, stop and delete). */
+                "X-View-As"?: string;
+            };
+            path: {
+                /** @description The recording. */
+                id: string;
+                /** @description The person's id on Discord. */
+                track: string;
+            };
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description The whole file. */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "audio/ogg": number[];
+                };
+            };
+            /** @description The part that was asked for. */
+            206: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "audio/ogg": number[];
+                };
+            };
+            /** @description `X-View-As` was sent by someone who isn't a DM, or doesn't name an active player. */
+            400: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorEnvelope"];
+                };
+            };
+            /** @description Not signed in. */
+            401: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorEnvelope"];
+                };
+            };
+            /** @description Only DMs hear recordings. */
+            403: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorEnvelope"];
+                };
+            };
+            /** @description No such recording or person in it. */
+            404: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorEnvelope"];
+                };
+            };
+            /** @description The part that was asked for is beyond the end. */
+            416: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content?: never;
             };
         };
     };

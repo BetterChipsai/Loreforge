@@ -100,6 +100,8 @@ impl TestApp {
             AppState::with_rate_limits(config, db.clone(), CancellationToken::new(), options.rate_limits);
         // No test may reach GitHub: update checks go nowhere unless a test sets up its own source.
         state.updates.use_source(ReleaseSource::unreachable());
+        // Nor Discord: nothing listens there unless a test sets up its own stand-in.
+        state.recorder.use_discord("http://127.0.0.1:1");
         let router = build_router(state.clone()).layer(MockConnectInfo(options.peer));
         Self {
             router,

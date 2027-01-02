@@ -956,7 +956,14 @@
     "plot_holes_nothing_to_check": "Nichts zu prüfen: Seit der letzten Prüfung hat sich keine Seite geändert, oder das Universum hat noch keine Seiten.",
     "module_list_unavailable": "GitHub ist gerade nicht erreichbar, daher fehlt die Liste der Module dieser Version. Prüfe die Internetverbindung des Servers oder versuche es später noch einmal.",
     "module_list_invalid": "Die Liste der Module dieser Version ließ sich nicht bestätigen, daher wurde nichts installiert.",
-    "module_not_available": "Das geht gerade nicht. Lade die Seite neu, um zu sehen, wie es um das Modul steht."
+    "module_not_available": "Das geht gerade nicht. Lade die Seite neu, um zu sehen, wie es um das Modul steht.",
+    "recorder_off": "Schalte die Aufnahme zuerst ein.",
+    "recorder_token_missing": "Speichere zuerst das Token des Bots.",
+    "recorder_token_invalid": "Das ist kein Bot-Token. Wähle auf der Seite deines Bots bei Discord „Reset Token“ und kopiere die ganze Zeile.",
+    "recorder_token_refused": "Discord nimmt dieses Token nicht an. Wähle auf der Seite deines Bots „Reset Token“ und kopiere das neue.",
+    "recorder_insecure_transport": "Öffne dieses Wiki über https, um ein Token zu speichern, damit es unterwegs niemand lesen kann.",
+    "recorder_discord_unreachable": "Discord ist nicht erreichbar, daher ließ sich das Token nicht prüfen. Prüfe die Internetverbindung des Servers oder versuche es gleich noch einmal.",
+    "recording_in_progress": "Es läuft eine Aufnahme. Versuche es noch einmal, wenn sie beendet ist."
   },
   "universe": {
     "openHome": "Startseite öffnen: {{title}}",

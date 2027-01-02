@@ -25,6 +25,12 @@ line, which the Updates page wraps to its width.
 Update: image: modules install in a new way, which needs a new module manager and compose file once: git pull, then docker compose pull loreforge and docker compose up -d --build --remove-orphans (the README's Upgrades section). Install the Assistant's model server and Sourcebooks again after that.
 
 ### Added
+- A Discord recorder for groups that play over Discord. Make a bot on Discord's developer page,
+  paste its token under Game master → Modules and press **Invite to Discord**. Then `/record` in
+  Discord records the voice channel you are in, with one file per person, and `/stop` ends it. The
+  bot runs inside Loreforge, so the files go straight to your server. DMs listen to them and
+  download them under **Recordings**. The bot tells everyone in the channel that it is recording,
+  but ask your players first. Recordings aren't part of backups (ADR-165).
 - Modules come with the release. The module manager downloads Sourcebooks and the Assistant's model
   server ready-made instead of building them on your server, and installs only what the signed
   release lists. From this version on, a new module or a newer Sourcebooks no longer needs a rebuild

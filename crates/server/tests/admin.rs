@@ -315,6 +315,9 @@ async fn saved_backups_installed_updates_and_the_lock_stay_out_of_backups_export
         "updates/.staging-9.9.9-abc123/loreforge",
         "backups/loreforge-pre-update-0.1.0-20260101-000000.tar",
         "backups/loreforge-backup-20260101-000000.tar",
+        // The Discord recorder's (ADR-165).
+        "discord-recorder.json",
+        "recordings/0193f0c2a8e77d10b5c1e0a1b2c3d4e5/1.ogg",
     ];
     for path in planted {
         let path = data_dir.join(path);

@@ -73,6 +73,12 @@ const CANARY_COVERED_OPERATIONS: &[&str] = &[
     // is a DM's view of one universe, scanned in tests/plot_holes.rs; links follow the DM's view.
     "getPlotHoles",
     "getPlotHoleCheck",
+    // The Discord recorder (ADR-165): DM only (a player and view-as get 403), in
+    // tests/recorder.rs. What was said in a voice channel and who said it; no world content.
+    "getRecorderModule",
+    "listRecordings",
+    "playRecordingTrack",
+    "downloadRecording",
 ];
 
 /// The Sourcebooks module's GET operations (feature `rag`): DM only, so a player gets 403 and no
@@ -536,6 +542,13 @@ fn by_rule(property: &str, sections: &BTreeSet<String>) -> Option<&'static str> 
     }
     // The Plothole finder's views (ADR-162): only its DM-only operations return them.
     if owner.starts_with("PlotHole") {
+        return Some(DM_ONLY_OPERATION);
+    }
+    // The Discord recorder's views (ADR-165): only its DM-only operations return them.
+    if ["Recorder", "Recording", "LiveRecording", "LiveSpeaker"]
+        .iter()
+        .any(|name| owner.starts_with(name))
+    {
         return Some(DM_ONLY_OPERATION);
     }
     // The Sourcebooks module's views (feature `rag`): only its DM-only operations return them.

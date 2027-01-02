@@ -87,6 +87,16 @@ const OPERATIONS: &[(&str, Access)] = &[
     ("deletePlotHoleCheck", Access::Dm),
     ("stopPlotHoleCheck", Access::Dm),
     ("updatePlotHole", Access::Dm),
+    ("getRecorderModule", Access::Dm),
+    ("setRecorderModule", Access::Dm),
+    ("deleteRecorderToken", Access::Dm),
+    ("inviteRecorder", Access::Dm),
+    ("leaveRecorderServer", Access::Dm),
+    ("listRecordings", Access::Dm),
+    ("stopRecording", Access::Dm),
+    ("deleteRecording", Access::Dm),
+    ("playRecordingTrack", Access::Dm),
+    ("downloadRecording", Access::Dm),
     ("listUsers", Access::Dm),
     ("updateUser", Access::Dm),
     ("deactivateUser", Access::Dm),
@@ -213,6 +223,8 @@ impl Operation {
             .replace("{actionId}", &id.to_string())
             .replace("{variant}", "display")
             .replace("{key}", "speech")
+            .replace("{track}", "1")
+            .replace("{server}", "1")
             .replace("{z}", "0")
             .replace("{x}", "0")
             .replace("{y}", "0")

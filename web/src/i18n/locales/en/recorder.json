@@ -1,0 +1,120 @@
+{
+  "module": {
+    "title": "Discord recorder",
+    "intro": "A Discord bot of your own that records your game in a voice channel, with one file per person. The files go straight to this server.",
+    "consent": "Ask everyone before you record. In many countries it is against the law to record people who don’t know or don’t agree. The bot says in the channel that it is recording.",
+    "switch": "Record on Discord",
+    "on": "On",
+    "off": "Off",
+    "hint": "While this is on, the bot is signed in to Discord and waits for /record. Switching it off ends a recording that is running and keeps it.",
+    "state": {
+      "connecting": "Signing in to Discord…",
+      "unreachable": "Discord can’t be reached right now. The bot keeps trying. If this stays, check the server’s internet connection.",
+      "online": "Signed in to Discord as",
+      "token_refused": "Discord doesn’t accept the bot’s token any more. Reset it on the Bot page of your bot and save the new one here.",
+      "refused": "Discord refuses the bot. The server’s log says why.",
+      "token_unreadable": "The saved token can’t be read. Save it again."
+    },
+    "setup": {
+      "title": "Set it up",
+      "insecure": "Set up https for this wiki first. A bot’s token isn’t saved over plain http, because others on the network could read it.",
+      "create": "Open <portal/>, choose New Application and give it a name. Your players see the bot under that name.",
+      "portal": "Discord’s developer page",
+      "token": "Go to its Bot page, choose Reset Token and copy the token.",
+      "paste": "Paste the token here. Afterwards you get a button that invites the bot to your server."
+    },
+    "token": {
+      "label": "Bot token",
+      "hint": "Whoever has the token controls the bot. It stays on this server and is never shown again.",
+      "save": "Save and switch on",
+      "saving": "Checking with Discord…",
+      "saved": "The token ending in {{hint}} is saved.",
+      "replace": "Replace token",
+      "cancel": "Keep the saved token",
+      "remove": "Remove token",
+      "removeTitle": "Remove the bot’s token?",
+      "removeBody": "The recorder is switched off and the token is deleted from this server. Your recordings stay. To delete the bot itself, use Discord’s developer page.",
+      "removeConfirm": "Remove"
+    },
+    "codeGrant": "Discord won’t let anyone invite this bot: on its Bot page, switch off “Requires OAuth2 Code Grant”. Then switch the recorder off and on here.",
+    "servers": {
+      "title": "Discord servers",
+      "none": "The bot isn’t on a server yet.",
+      "invite": "Invite to Discord",
+      "copy": "Copy link",
+      "copied": "Link copied",
+      "link": "Invitation link",
+      "hint": "Discord asks which server to add the bot to. You need the “Manage Server” permission there, or send the link to someone who has it. It works for an hour after you choose one of these buttons.",
+      "open": "The bot can be added to a server until {{time}}.",
+      "noCommands": "/record doesn’t work here yet. The bot tries again every minute. If this stays, remove the bot and invite it again.",
+      "leave": "Remove",
+      "leaveLabel": "Remove the bot from {{name}}",
+      "leaveTitle": "Remove the bot from {{name}}?",
+      "leaveBody": "It leaves the server. You can invite it again later.",
+      "turnedAway": "Someone added the bot to another server on {{time}}, without an invitation from here, so it left again:",
+      "turnedAwayHint": "If that was you, choose Invite to Discord first."
+    },
+    "failure": {
+      "no_answer": "The last recording didn’t start: the bot couldn’t join the voice channel. Check that it may view the channel and connect to it, and that the channel isn’t full.",
+      "no_udp": "The last recording didn’t start: no sound reaches this server. Its firewall must let it send UDP packets to the internet and receive the answers.",
+      "disk": "The last recording didn’t start: there isn’t enough free disk space.",
+      "other": "The last recording didn’t start. The server’s log says why."
+    },
+    "use": "To record, join a voice channel on Discord and type /record in any text channel. /stop ends the recording.",
+    "recordings": "Go to the recordings"
+  },
+  "nav": "Recordings",
+  "page": {
+    "title": "Recordings",
+    "intro": "What the Discord recorder recorded, with one file per person. Only DMs can hear them.",
+    "off": "The Discord recorder is switched off.",
+    "toModules": "Go to Modules",
+    "empty": "No recordings yet. Join a voice channel on Discord and type /record in any text channel.",
+    "emptyOff": "No recordings yet.",
+    "free": "{{size}} free on this server",
+    "notInBackups": "Recordings aren’t part of backups. Download the ones you want to keep.",
+    "deleted": "The recording was deleted.",
+    "ended": "The recording ended. You can listen to it below.",
+    "endedEmpty": "The recording ended. If nobody spoke, nothing was kept."
+  },
+  "live": {
+    "title": "Recording now",
+    "joining": "Joining the channel…",
+    "ending": "Finishing the files…",
+    "since": "since {{time}}",
+    "people_one": "{{count}} person in the channel",
+    "people_other": "{{count}} people in the channel",
+    "nobody": "Nobody has spoken yet.",
+    "spoken": "spoke for {{duration}}",
+    "stop": "Stop recording",
+    "stopping": "Stopping…"
+  },
+  "recording": {
+    "where": "<channel/> on <server/>",
+    "startedBy": "Started by",
+    "show": "Listen",
+    "hide": "Hide",
+    "showLabel": "Listen to the recording of {{time}}",
+    "hideLabel": "Hide the recording of {{time}}",
+    "download": "Download all",
+    "downloadLabel": "Download all files of the recording of {{time}}",
+    "fileName": "Recording {{date}}",
+    "delete": "Delete",
+    "deleteLabel": "Delete the recording of {{time}}",
+    "deleteTitle": "Delete this recording?",
+    "deleteBody": "The recording of {{time}} and all its files are deleted for good.",
+    "deleteConfirm": "Delete",
+    "play": "Play {{name}}",
+    "downloadTrack": "Download {{name}}",
+    "people_one": "{{count}} person",
+    "people_other": "{{count}} people",
+    "playHint": "Every file is as long as the whole recording, so they line up when you open them together.",
+    "ended": {
+      "too_long": "Ended after 12 hours, the longest a recording can be.",
+      "disk": "Ended early because the disk was almost full.",
+      "removed": "Ended because the bot was removed from the channel.",
+      "lost": "Ended early because the connection to Discord was lost.",
+      "interrupted": "Ended early because this server was stopped."
+    }
+  }
+}

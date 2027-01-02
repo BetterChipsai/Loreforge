@@ -24,6 +24,7 @@ rag = ["loreforge-domain/rag"]
 
 [dependencies]
 loreforge-domain = { workspace = true, features = ["openapi"] }
+loreforge-recorder.workspace = true
 loreforge-release.workspace = true
 axum.workspace = true
 tower.workspace = true
@@ -70,6 +71,14 @@ rustix.workspace = true
 # The client side, for tests: plain HTTP to 127.0.0.1, no TLS and so no aws-lc.
 rmcp = { workspace = true, features = ["client", "transport-streamable-http-client-reqwest"] }
 minisign.workspace = true
+# The recorder's stand-in for Discord (crates/recorder/tests/fake) and the recorder's own tests use
+# the same.
+aes-gcm.workspace = true
+davey.workspace = true
+openmls.workspace = true
+openmls_basic_credential.workspace = true
+openmls_rust_crypto.workspace = true
+tokio-tungstenite.workspace = true
 proptest.workspace = true
 rcgen.workspace = true
 tempfile.workspace = true

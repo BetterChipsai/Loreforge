@@ -22,6 +22,7 @@ pub mod openapi;
 pub mod plot_holes;
 #[cfg(feature = "rag")]
 pub mod rag;
+pub mod recorder;
 pub mod repo;
 pub mod routes;
 #[cfg(feature = "dev-tools")]

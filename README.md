@@ -215,6 +215,8 @@ A backup is one `.tar` file holding a consistent snapshot of the database and ev
 
   Don't use the streaming form in Windows PowerShell 5: its `>` redirection rewrites binary data.
 
+[Discord recordings](#discord-recorder) aren't in a backup, because an evening takes a few hundred megabytes. DMs download the ones they want to keep under **Recordings**.
+
 Keep backups somewhere other than the server. Treat them like the server itself: they contain the whole campaign, every secret included, and the accounts' password hashes.
 
 Before an update from the app, Loreforge makes a backup of its own in the same folder (see [Upgrades](#upgrades)).
@@ -277,7 +279,7 @@ The new version lives in the data volume (`/data/updates`), so it survives resta
 |---|---|
 | `manual` (default) | Loreforge asks GitHub only when a DM chooses **Check for updates** or **Install update**. |
 | `daily` | Also once a day by itself, but never right after a start (at the soonest 10 to 70 minutes later). When a new release is out, DMs see a mark next to **Updates** in the sidebar. Nothing is installed without a DM. |
-| `off` | Loreforge never connects. The Updates page says that checks are off, and new versions come with the image. |
+| `off` | Loreforge never connects to GitHub. The Updates page says that checks are off, and new versions come with the image. |
 
 Set it in `.env`, then run `docker compose up -d`. (`docker compose restart` keeps the old value.)
 
@@ -411,9 +413,11 @@ The proxy must pass HTTPS through unchanged (`CONNECT`). **A proxy that inspects
 
 The cloud model of the assistant (below) uses the same proxy settings and reaches `api.anthropic.com`. Unlike the update check, that request carries your API key in a header, so whoever runs the proxy can read it unless the proxy only tunnels the connection. The same rule applies: a proxy that re-signs TLS makes the cloud model fail, and `api.anthropic.com` must be let through without inspection.
 
+The [Discord recorder](#discord-recorder) can't work through a proxy: a call needs a direct way out.
+
 ### Without internet access
 
-Set `UPDATE_CHECK=off`: Loreforge then never connects. Bring new images over by hand. On a machine with internet access, verify the release's files and take the digest it signed for the server's platform (see [Verifying a release by hand](#verifying-a-release-by-hand)). Pull the image by that digest, which Docker checks, name it, and save it to a file:
+Set `UPDATE_CHECK=off`: Loreforge then connects to nothing by itself (the assistant's cloud model and the Discord recorder do, if a DM switches them on). Bring new images over by hand. On a machine with internet access, verify the release's files and take the digest it signed for the server's platform (see [Verifying a release by hand](#verifying-a-release-by-hand)). Pull the image by that digest, which Docker checks, name it, and save it to a file:
 
 ```sh
 docker pull --platform linux/amd64 ghcr.io/betterchipsai/loreforge@sha256:<the digest of the rag image>
@@ -504,6 +508,16 @@ An optional module for the table (ADR-156). Turn it on under **Game master → M
 - **What the model reads:** the highlighted text, your note, the roll, and what that player can already see: their view of the page and of their own character. Nothing else from your notes is sent, so a suggestion can only repeat what you highlighted. Each suggestion is one call to the same model and queue as the Assistant.
 - **The player must see the page.** If they can't, you still get suggestions, but Reveal waits until you share the page with them.
 - Highlighting works with a mouse or touch; the **DM suggestions** button in the page tools opens the same dialog with your last highlight, or empty to paste the text.
+
+## Discord recorder
+
+For groups that play over Discord, a bot records the voice channel, one file per person, straight to Loreforge's data volume. There is nothing to install: a DM makes a bot on Discord's developer page, enters its token under **Game master → Modules** and invites it. The user guide has the steps: [Recording on Discord](docs/wiki/Discord-recording.md). It is off until then.
+
+- **Network.** While the recorder is on, Loreforge holds a connection to Discord: `discord.com` and `*.discord.gg` on port 443, and during a recording `*.discord.media` on port 443 or a higher TCP port and over UDP (Discord names the port for each call). All of it goes out; no port has to be open from the internet. It can't go through `HTTPS_PROXY`.
+- **Encryption.** Discord's calls are encrypted end to end, and the bot is one of the ends, like everyone else in the call. Loreforge stores the sound as it came, without encryption, in the data volume.
+- **The token** is in `discord-recorder.json` in the data volume, readable only by Loreforge. It isn't in backups, the export or the log, and Loreforge never shows it again. It is only accepted over HTTPS, or on `localhost`.
+- **The files** are in `recordings/`, each recording in a folder with a `session.json` and one Ogg Opus file per person, about 30 MB for an hour of speech. No recording starts with less than 1 GB free, and a running one ends below 512 MB. They aren't in backups.
+- **Consent.** The bot says in the channel that it is recording, and tells everyone who joins later. That doesn't replace asking: many countries forbid recording people who didn't agree.
 
 ## Optional: Sourcebooks, the D&D library assistant
 

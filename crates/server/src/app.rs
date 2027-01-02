@@ -60,6 +60,8 @@ pub struct AppState {
     pub chat: crate::chat::Chat,
     /// The Plothole finder's running check, if any (ADR-162).
     pub plot_holes: crate::plot_holes::PlotHoles,
+    /// The Discord recorder: its bot while it is on, and the recordings (ADR-165).
+    pub recorder: crate::recorder::DiscordRecorder,
     /// The client for the module manager, which installs the Assistant's model server and
     /// Sourcebooks (`MODMAN_URL`, ADR-158). Read it with [`AppState::installer`].
     modman: Option<Arc<crate::module_manager::Installer>>,
@@ -84,6 +86,7 @@ impl AppState {
         let map_store = MapStore::new(&config.data_dir);
         let updates = Updates::new(&config);
         let chat = crate::chat::Chat::new(&config);
+        let recorder = crate::recorder::DiscordRecorder::new(&config, &updates);
         let modman = config
             .modman
             .as_ref()
@@ -102,6 +105,7 @@ impl AppState {
             updates,
             chat,
             plot_holes: crate::plot_holes::PlotHoles::default(),
+            recorder,
             config: Arc::new(config),
             db,
             shutdown,

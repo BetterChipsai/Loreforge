@@ -61,11 +61,13 @@ pub fn apply<S: Clone + Send + Sync + 'static>(router: Router<S>, config: &Confi
             .layer(PropagateRequestIdLayer::x_request_id())
             // Backups are mostly JPEG and PNG files already: compressing them only costs CPU (ADR-128).
             // Zip archives (the Sourcebooks module's Foundry export) are compressed already.
+            // Recordings are compressed sound, sent in ranges of the file as it is.
             .layer(
                 CompressionLayer::new().compress_when(
                     DefaultPredicate::new()
                         .and(NotForContentType::const_new("application/x-tar"))
-                        .and(NotForContentType::const_new("application/zip")),
+                        .and(NotForContentType::const_new("application/zip"))
+                        .and(NotForContentType::const_new("audio/")),
                 ),
             )
             .layer(header_layer(header::X_CONTENT_TYPE_OPTIONS, "nosniff"))

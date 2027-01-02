@@ -956,7 +956,14 @@
     "plot_holes_nothing_to_check": "Nothing to check: no page changed since the last check, or the universe has no pages yet.",
     "module_list_unavailable": "GitHub can’t be reached right now, so there is no list of this version’s modules. Check the server’s internet connection, or try again later.",
     "module_list_invalid": "The list of this version’s modules couldn’t be verified, so nothing was installed.",
-    "module_not_available": "That isn’t possible right now. Reload the page to see how the module stands."
+    "module_not_available": "That isn’t possible right now. Reload the page to see how the module stands.",
+    "recorder_off": "Switch the recorder on first.",
+    "recorder_token_missing": "Save the bot’s token first.",
+    "recorder_token_invalid": "That isn’t a bot token. On your bot’s page on Discord, choose Reset Token and copy the whole line it shows.",
+    "recorder_token_refused": "Discord doesn’t accept this token. Choose Reset Token on your bot’s page and copy the new one.",
+    "recorder_insecure_transport": "Open this wiki over https to save a token, so nobody on the way can read it.",
+    "recorder_discord_unreachable": "Discord can’t be reached, so the token couldn’t be checked. Check the server’s internet connection, or try again in a moment.",
+    "recording_in_progress": "A recording is running. Try again when it has ended."
   },
   "universe": {
     "openHome": "Open the home page: {{title}}",

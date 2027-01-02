@@ -15,6 +15,7 @@ import deMapEditor from './locales/de/mapEditor.json'
 import deMapSettings from './locales/de/mapSettings.json'
 import deMaps from './locales/de/maps.json'
 import deMapViewer from './locales/de/mapViewer.json'
+import deRecorder from './locales/de/recorder.json'
 import deRelations from './locales/de/relations.json'
 import deSearch from './locales/de/search.json'
 import deSuggestions from './locales/de/suggestions.json'
@@ -31,6 +32,7 @@ import enMapEditor from './locales/en/mapEditor.json'
 import enMapSettings from './locales/en/mapSettings.json'
 import enMaps from './locales/en/maps.json'
 import enMapViewer from './locales/en/mapViewer.json'
+import enRecorder from './locales/en/recorder.json'
 import enRelations from './locales/en/relations.json'
 import enSearch from './locales/en/search.json'
 import enSuggestions from './locales/en/suggestions.json'
@@ -44,9 +46,9 @@ export const LANGUAGE_STORAGE_KEY = 'lf-lang'
  * UI copy (`common`), plus one file per page kind (`kinds`, ADR-082), the relation catalogue
  * (`relations`), the page image with the image library (`assets`), the built-in assistant chat (`assistant`), and maps: what the viewer and
  * the editor share (`maps`), the viewer (`mapViewer`), the DM's editor (`mapEditor`) and its panels
- * (`mapSettings`), the search palette (`search`), the home screen (`home`) and DM suggestions
- * (`suggestions`). Kind files are owned
- * by their kind's module.
+ * (`mapSettings`), the search palette (`search`), the home screen (`home`), DM suggestions
+ * (`suggestions`) and the Discord recorder (`recorder`). Kind files are owned by their kind's
+ * module.
  */
 export const resources = {
   en: {
@@ -68,6 +70,7 @@ export const resources = {
     search: enSearch,
     home: enHome,
     suggestions: enSuggestions,
+    recorder: enRecorder,
   },
   de: {
     common: deCommon,
@@ -88,6 +91,7 @@ export const resources = {
     search: deSearch,
     home: deHome,
     suggestions: deSuggestions,
+    recorder: deRecorder,
   },
 } as const
 
@@ -110,6 +114,7 @@ void i18n
       'search',
       'home',
       'suggestions',
+      'recorder',
     ],
     fallbackLng: 'en',
     supportedLngs: supportedLanguages,

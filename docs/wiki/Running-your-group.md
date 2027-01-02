@@ -36,7 +36,7 @@ A reset link from another DM, or a reset on the server, removes your key, so cre
 
 ## Backup & export
 
-**Download backup** gives you one file with the whole campaign: every page, image, map and account. Make one before big changes and keep it somewhere other than the server. It holds every secret and the password hashes, so treat it like the server itself. Restoring one is a server task (see [Self-hosting](Self-hosting.md#backups)).
+**Download backup** gives you one file with the whole campaign: every page, image, map and account. Make one before big changes and keep it somewhere other than the server. It holds every secret and the password hashes, so treat it like the server itself. [Discord recordings](Discord-recording.md) aren't in it, because they are large: download those on their own. Restoring one is a server task (see [Self-hosting](Self-hosting.md#backups)).
 
 **Download export** gives you the campaign as one JSON file, to read or move to another tool. It leaves out passwords and images.
 
@@ -54,4 +54,4 @@ If the new version doesn't start, the old one comes back by itself, with your da
 
 **Settings** shows how the server is set up, such as its address and whether HTTPS is on. It changes nothing; the host sets these.
 
-**Modules** switches the optional parts on and off: [AI agent access](AI-agents.md), the [Assistant](Assistant.md#set-up-the-assistant) (where its model runs, and the optional cloud model), [DM suggestions](DM-suggestions.md) and, where it's installed, [Sourcebooks](Sourcebooks.md).
+**Modules** switches the optional parts on and off: [AI agent access](AI-agents.md), the [Assistant](Assistant.md#set-up-the-assistant) (where its model runs, and the optional cloud model), [DM suggestions](DM-suggestions.md), the [Discord recorder](Discord-recording.md) and, where it's installed, [Sourcebooks](Sourcebooks.md).
