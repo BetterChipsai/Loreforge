@@ -52,7 +52,7 @@ pub async fn facts(state: &AppState) -> Result<ModuleFacts, sqlx::Error> {
 /// Whether the module is installed. Read it for every use: the row changes by itself when an
 /// install or uninstall ends.
 pub async fn installed(state: &AppState) -> Result<bool, sqlx::Error> {
-    Ok(modules::get_state(&state.db.reader, KEY).await? == "installed")
+    Ok(state.speech.is_development() || modules::get_state(&state.db.reader, KEY).await? == "installed")
 }
 
 /// Marks a recording as on its way for as long as it lives, so that the tidying doesn't take it for

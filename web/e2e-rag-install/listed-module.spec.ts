@@ -8,12 +8,12 @@ import { invitePlayer } from '../e2e/players'
 // development module (LOREFORGE_DEV_MODULE) that the fake manager (fake-modman.mjs) has on trial.
 
 const KEY = 'test-module'
-const MODULE = `/api/v1/admin/modules/${KEY}`
+const moduleAt = (key: string) => `/api/v1/admin/modules/${key}`
 
 /** Waits until no job runs, then leaves the module uninstalled, with nothing kept. */
-async function restore(page: Page, origin: string) {
+async function restore(page: Page, origin: string, key: string) {
   const settled = async () => {
-    const now = (await (await page.request.get(`${MODULE}/installer`)).json()) as {
+    const now = (await (await page.request.get(`${moduleAt(key)}/installer`)).json()) as {
       state?: string
       job?: { state: string }
     }
@@ -21,7 +21,7 @@ async function restore(page: Page, origin: string) {
   }
   await expect.poll(settled, { timeout: 20_000 }).not.toBe('running')
   if ((await settled()) !== 'notInstalled') {
-    await page.request.post(`${MODULE}/uninstall`, {
+    await page.request.post(`${moduleAt(key)}/uninstall`, {
       data: { deleteLibrary: true, deleteModels: true },
       headers: { Origin: origin },
     })
@@ -76,7 +76,7 @@ test('a DM installs, updates and uninstalls a module that comes with the release
     await card.getByRole('button', { name: 'Install', exact: true }).click()
     await expect(install).toContainText('The module’s data already on this server is kept.')
   } finally {
-    await restore(page, origin)
+    await restore(page, origin, KEY)
   }
 })
 
@@ -101,16 +101,50 @@ test('players and visitors who are not signed in get nothing of the modules', as
       [player.context, 403],
       [visitor, 401],
     ] as const) {
-      for (const path of ['/api/v1/admin/modules', `${MODULE}/installer`]) {
+      for (const path of ['/api/v1/admin/modules', `${moduleAt(KEY)}/installer`]) {
         const response = await who.request.get(path)
         expect(response.status(), path).toBe(status)
         expect(await response.text()).not.toContain(KEY)
       }
-      const install = await who.request.post(`${MODULE}/install`, { headers: { Origin: origin } })
+      const install = await who.request.post(`${moduleAt(KEY)}/install`, { headers: { Origin: origin } })
       expect(install.status()).toBe(status)
     }
   } finally {
     await player.context.close()
     await visitor.close()
   }
+})
+
+test('a DM installs speech to text on its own card, and Transcripts appears', async ({
+  page,
+  isMobile,
+}, testInfo) => {
+  test.setTimeout(60_000)
+  const origin = new URL(String(testInfo.project.use.baseURL)).origin
+  const transcripts = page.getByRole('link', { name: 'Transcripts', exact: true })
+  try {
+    await page.goto('/admin/modules')
+    const card = page.getByRole('region', { name: 'Speech to text' })
+    await expect(card.getByText('Not installed on this server.')).toBeVisible()
+    await card.getByRole('button', { name: 'Install', exact: true }).click()
+    const install = page.getByRole('dialog', { name: 'Install Speech to text?' })
+    await expect(install).toContainText('Needs about 11 GB of disk space; 120 GB is free.')
+    await expect(install).toContainText('This server has no graphics card that the module can use.')
+    await expectAccessible(page)
+    await install.getByRole('button', { name: 'Install', exact: true }).click()
+    await expect(card.getByText('Version 1.0.0 is installed.')).toBeVisible({ timeout: 15_000 })
+
+    // The manager is a fake, so no service answers: the page says so and offers no upload.
+    await card.getByRole('link', { name: 'Open transcripts' }).click()
+    await expect(page.getByRole('heading', { level: 1, name: 'Transcripts' })).toBeVisible()
+    await expect(page.getByText(/^Speech to text isn’t answering right now/)).toBeVisible()
+    if (isMobile) await page.getByRole('button', { name: 'Open navigation' }).click()
+    await expect(transcripts).toBeVisible()
+  } finally {
+    await restore(page, origin, 'speech-to-text')
+  }
+  await page.goto('/')
+  if (isMobile) await page.getByRole('button', { name: 'Open navigation' }).click()
+  await expect(page.getByRole('link', { name: 'Modules' })).toBeVisible()
+  await expect(transcripts).toHaveCount(0)
 })

@@ -38,7 +38,7 @@ export class ApiRequestError extends Error {
   }
 }
 
-function isEnvelope(value: unknown): value is ErrorEnvelope {
+export function isEnvelope(value: unknown): value is ErrorEnvelope {
   return (
     typeof value === 'object' &&
     value !== null &&

@@ -212,6 +212,7 @@ fn own_modules() -> Vec<&'static str> {
     if cfg!(feature = "rag") {
         own.push("sourcebooks");
     }
+    own.push("speech-to-text");
     own
 }
 

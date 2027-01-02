@@ -28,6 +28,7 @@ import { RichText, type RichTextContext } from '@/components/RichText'
 import type { CapturedSelection, SuggestionMode } from '@/components/suggestions/selection'
 import { SelectionMenu } from '@/components/suggestions/SelectionMenu'
 import { SuggestionDialog } from '@/components/suggestions/SuggestionDialog'
+import { SessionTranscript } from '@/components/transcripts/SessionTranscript'
 import { Alert } from '@/components/ui/alert'
 import { Button } from '@/components/ui/button'
 import { ConfirmDialog } from '@/components/ui/dialog'
@@ -234,14 +235,17 @@ export function PageDisplay({ page, scope }: { page: PageView; scope: ViewerScop
             names={names}
             onPublish={() => save.mutate({ audience: ALL_PLAYERS })}
             extra={
-              suggestionsOn ? (
-                <SuggestButton
-                  buttonRef={suggestButton}
-                  onClick={() =>
-                    suggest('checks', lastSelection.current ?? { text: '', blockIndex: undefined })
-                  }
-                />
-              ) : null
+              <>
+                {page.kind === 'sessionLog' ? <SessionTranscript pageId={page.id} /> : null}
+                {suggestionsOn ? (
+                  <SuggestButton
+                    buttonRef={suggestButton}
+                    onClick={() =>
+                      suggest('checks', lastSelection.current ?? { text: '', blockIndex: undefined })
+                    }
+                  />
+                ) : null}
+              </>
             }
           />
         ) : null}
@@ -400,7 +404,7 @@ function DmTools({
   dm: NonNullable<PageView['dm']>
   names: Map<string, string>
   onPublish: () => void
-  /** More page tools for DMs (DM suggestions). */
+  /** More page tools for DMs (a session's transcript, DM suggestions). */
   extra?: ReactNode
 }) {
   const { t } = useTranslation()

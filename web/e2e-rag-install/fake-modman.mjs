@@ -2,7 +2,7 @@
 // (playwright.rag-install.config.ts): a dependency-free Node HTTP server with the manager's API,
 // behind its bearer token, which it writes to a file at start as the real manager does. It has the
 // module list of the version under test, with Sourcebooks and the Assistant, which share the model
-// server, and `test-module` on trial. All start uninstalled, and every job moves through its steps
+// server, Speech to text, and `test-module` on trial. All start uninstalled, and every job moves through its steps
 // in a few seconds (see durations) and succeeds. Once `test-module` 1.0.0 is installed, 1.1.0 is
 // there to update to.
 //
@@ -62,6 +62,7 @@ const modules = {
   sourcebooks: fresh('1.0.0'),
   // The Assistant has no service of its own: its version is the model server's.
   assistant: fresh('0.40.26'),
+  'speech-to-text': fresh('1.0.0'),
   [TRIAL]: fresh('1.0.0'),
 }
 
@@ -208,7 +209,7 @@ async function handle(request, response) {
       dockerVersion: '27.3.1',
       gpu: false,
       freeBytes: 120 * 1024 ** 3,
-      neededBytes: { sourcebooks: 44, assistant: 29, [TRIAL]: 3 }[key] * 1024 ** 3,
+      neededBytes: { sourcebooks: 44, assistant: 29, 'speech-to-text': 11, [TRIAL]: 3 }[key] * 1024 ** 3,
       enoughSpace: true,
       existing: {
         containers: module.installed,

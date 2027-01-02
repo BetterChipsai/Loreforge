@@ -1,0 +1,146 @@
+{
+  "title": "Transkripte",
+  "intro": "Füge die Aufnahmen einer Sitzung hinzu, eine Datei pro Spieler, und lies nach, wer was gesagt hat. Nur die Spielleitung sieht Transkripte.",
+  "nav": "Transkripte",
+  "back": "Alle Transkripte",
+  "loading": "Wird geladen…",
+  "notFound": "Dieses Transkript gibt es nicht. Vielleicht wurde es gelöscht.",
+  "module": {
+    "notInstalled": "Die Spracherkennung ist nicht installiert, daher lassen sich gerade keine Aufnahmen hinzufügen.",
+    "install": "Installiere sie unter Module",
+    "unavailable": "Die Spracherkennung antwortet gerade nicht. Sobald sie es tut, lassen sich wieder Aufnahmen hinzufügen, und wartende laufen von selbst weiter."
+  },
+  "list": {
+    "label": "Alle Transkripte",
+    "empty": "Es gibt noch keine Transkripte.",
+    "new": "Neues Transkript"
+  },
+  "status": {
+    "empty": "Noch keine Aufnahmen",
+    "working": "{{done}} von {{count}} Aufnahmen verschriftlicht",
+    "done_one": "{{count}} Aufnahme",
+    "done_other": "{{count}} Aufnahmen",
+    "failed_one": "{{count}} Aufnahme fehlgeschlagen",
+    "failed_other": "{{count}} Aufnahmen fehlgeschlagen"
+  },
+  "form": {
+    "newTitle": "Neues Transkript",
+    "name": "Titel",
+    "nameHint": "Zum Beispiel die Nummer oder das Datum der Sitzung.",
+    "page": "Sitzungsprotokoll",
+    "noPage": "Keines",
+    "language": "Sprache der Sitzung",
+    "languages": {
+      "de": "Deutsch",
+      "en": "Englisch"
+    },
+    "languageHint": "Bereits verschriftlichte Aufnahmen behalten ihren Text.",
+    "keepAudio": "Aufnahmen behalten",
+    "keepAudioHint": "Sonst wird jede eine Woche nach dem Verschriftlichen gelöscht. Der Text bleibt immer.",
+    "create": "Transkript anlegen",
+    "save": "Speichern",
+    "cancel": "Abbrechen"
+  },
+  "one": {
+    "edit": "Bearbeiten",
+    "editTitle": "Transkript bearbeiten",
+    "editBody": "Der Titel, das Sitzungsprotokoll und was mit den Aufnahmen geschieht.",
+    "delete": "Löschen",
+    "deleteTitle": "„{{title}}“ löschen?",
+    "deleteBody": "Der Text und die Aufnahmen werden endgültig gelöscht.",
+    "deleteConfirm": "Transkript löschen",
+    "sessionLog": "Sitzungsprotokoll:",
+    "language": "Sprache:"
+  },
+  "recordings": {
+    "title": "Aufnahmen",
+    "none": "Füge die erste Aufnahme hinzu, um anzufangen.",
+    "play": "Abspielen",
+    "playLabel": "{{speaker}} abspielen",
+    "rename": "Ändern, wer spricht: {{speaker}}",
+    "speaker": "Wer spricht",
+    "save": "Speichern",
+    "cancel": "Abbrechen",
+    "again": "Noch einmal verschriftlichen",
+    "againLabel": "{{speaker}} noch einmal verschriftlichen",
+    "againTitle": "{{speaker}} noch einmal verschriftlichen?",
+    "againBody": "Der Text dieser Aufnahme wird ersetzt, auch das, was du darin berichtigt hast.",
+    "remove": "Aufnahme von {{speaker}} löschen",
+    "removeTitle": "Aufnahme von {{speaker}} löschen?",
+    "removeBody": "Die Aufnahme wird endgültig gelöscht, und was darin gesagt wurde, verschwindet aus dem Transkript.",
+    "removeConfirm": "Aufnahme löschen",
+    "state": {
+      "queued": "Wartet auf das Verschriftlichen",
+      "running": "{{position}} von {{duration}} verschriftlicht",
+      "runningUnknown": "{{position}} verschriftlicht",
+      "until": "Die Aufnahme wird am {{date}} gelöscht.",
+      "kept": "Die Aufnahme wird behalten.",
+      "gone": "Die Aufnahme ist gelöscht."
+    },
+    "problem": {
+      "unreadable": "Diese Datei ließ sich nicht bis zum Ende lesen. Füge sie noch einmal hinzu oder speichere sie vorher in einem anderen Format.",
+      "gpuMemory": "Die Grafikkarte hatte zu wenig freien Speicher. Versuche es noch einmal, wenn nichts anderes sie benutzt.",
+      "gone": "Das Modul hat diese Aufnahme nicht mehr, zum Beispiel weil es neu installiert wurde. Füge sie noch einmal hinzu.",
+      "internal": "Beim Verschriftlichen ging etwas schief. Versuche es noch einmal. Hilft das nicht, steht mehr im Protokoll des Moduls."
+    },
+    "leaveHint": "Du kannst diese Seite verlassen, während Aufnahmen verschriftlicht werden."
+  },
+  "add": {
+    "title": "Aufnahmen hinzufügen",
+    "hint": "Eine Datei pro Spieler, als MP3, WAV, FLAC, AAC, Ogg, M4A oder WebM. Alle Dateien einer Sitzung müssen im selben Moment beginnen.",
+    "consent": "Alle, die zu hören sind, sollten der Aufnahme zugestimmt haben.",
+    "choose": "Dateien wählen",
+    "who": "Wer spricht in {{file}}",
+    "start_one": "{{count}} Aufnahme hinzufügen",
+    "start_other": "{{count}} Aufnahmen hinzufügen",
+    "remove": "{{file}} weglassen",
+    "stop": "Anhalten",
+    "stopLabel": "Hochladen von {{file}} anhalten",
+    "waiting": "Wartet",
+    "sending": "{{sent}} von {{size}}",
+    "stay": "Bleib auf dieser Seite, bis die Dateien hochgeladen sind.",
+    "stopped": "Angehalten",
+    "noName": "Gib an, wer in dieser Datei spricht.",
+    "empty": "Diese Datei ist leer.",
+    "tooLarge": "Diese Datei ist größer als die {{size}}, die eine Aufnahme haben darf.",
+    "full": "Ein Transkript hat höchstens {{max}} Aufnahmen.",
+    "retry": "Noch einmal versuchen"
+  },
+  "lines": {
+    "title": "Was gesagt wurde",
+    "none": "Noch nichts. Der Text erscheint hier, sobald eine Aufnahme fertig ist.",
+    "silent": "In diesen Aufnahmen wurde nichts gesagt.",
+    "search": "In diesem Transkript suchen",
+    "who": "Wer",
+    "everyone": "Alle",
+    "noMatch": "Keine Zeile passt.",
+    "count_one": "{{count}} Zeile",
+    "count_other": "{{count}} Zeilen",
+    "playFrom": "{{speaker}} ab {{time}} abspielen",
+    "edit": "Diese Zeile von {{speaker}} berichtigen",
+    "text": "Was {{speaker}} gesagt hat",
+    "save": "Speichern",
+    "cancel": "Abbrechen",
+    "delete": "Zeile löschen",
+    "edited": "berichtigt",
+    "more": "Mehr Zeilen zeigen",
+    "download": "Als Textdatei speichern"
+  },
+  "player": {
+    "label": "Aufnahme von {{speaker}}",
+    "failed": "Dieser Browser kann die Aufnahme nicht abspielen."
+  },
+  "page": {
+    "add": "Aufnahmen hinzufügen",
+    "open": "Transkript"
+  },
+  "card": {
+    "title": "Spracherkennung",
+    "intro": "Macht aus den Aufnahmen einer Sitzung ein Transkript, mit einer Datei pro Spieler. Alles bleibt auf diesem Server, und nur die Spielleitung sieht es.",
+    "open": "Transkripte öffnen",
+    "installIntro": "Loreforge installiert das Modul und lädt sein Sprachmodell herunter. Das dauert ein paar Minuten und braucht einmal das Internet.",
+    "uninstallBody": "Transkripte bleiben in Loreforge und lassen sich weiter lesen.",
+    "deleteLibrary": "Auch die Aufnahmen löschen",
+    "noGpu": "Dieser Server hat keine Grafikkarte, die das Modul benutzen kann. Es geht auch ohne, aber viel langsamer: Eine lange Sitzung kann Stunden brauchen."
+  }
+}

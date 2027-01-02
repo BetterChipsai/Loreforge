@@ -358,7 +358,8 @@ ADR-164: a module that turns session recordings into transcripts, in a folder of
 - [x] Step 1, with no change for users: the service in `modules/speech-to-text` with its contract, `cargo xtask speech-ci`, and a check with the real model (`speech-model.yml`)
 - [x] Step 2, with no change for users: its entry in `modules/release.json`, its image in every release, and a start under the module manager's rules (`speech_to_text_starts_under_the_rules`). Loreforge offers it once it has pages
 - [x] Step 3, with no change for users: Loreforge's side (`/api/v1/transcripts`, migration 0020). A DM's recordings are passed on and transcribed in the background, lines can be corrected, sound goes after a week, and nobody but DMs gets any of it
-- [ ] Step 4: the pages and the user guide
+- [x] Step 4: the pages (`web/src/components/transcripts`), the module's card under Modules, the user guide's page Transcripts
+- [ ] Tried on the owner's server with a GPU and a real session
 - [ ] Step 5: a draft of the recap from a transcript
 
 ## After M8: the Discord recorder (product owner request)

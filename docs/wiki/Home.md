@@ -16,6 +16,7 @@ To read this guide without a connection, download [user-guide.html](https://gith
 3. [Maps](Maps.md): pins, areas, floors and overlays.
 4. [Running your group](Running-your-group.md): invites, accounts, tags, the trash, backups and updates.
 5. [Recording on Discord](Discord-recording.md): a bot of your own that records the evening, with one file per person.
+6. [Transcripts](Transcripts.md): turn the recordings of a session into text, for DMs only.
 
 **I want AI help.**
 - [Assistant](Assistant.md): a chat inside Loreforge that answers from your wiki, with a model on your server or, if a DM turns it on, in the cloud. DMs also get a Plothole finder that checks the campaign after a session.
@@ -36,4 +37,5 @@ These are being built and aren't in a release yet:
 - A [recovery key](Running-your-group.md#your-recovery-key) for DMs: set a new password yourself from the sign-in page.
 - The [Plothole finder](Assistant.md#plothole-finder): the Assistant reads your pages and lists what doesn't fit together.
 - A [choice of models](Assistant.md#set-up-the-assistant) for the Assistant, and a model server on another computer.
+- [Transcripts](Transcripts.md): add a recording of each player, and read who said what.
 - [Modules](Self-hosting.md#optional-parts) that install ready-made and update with a click. The first time, the host follows [these steps](Self-hosting.md#updates) once.

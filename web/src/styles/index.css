@@ -68,6 +68,11 @@
     text-rendering: optimizeLegibility;
   }
 
+  /* A player at the foot of the page never covers what gets the focus. */
+  html:has([data-page-player]) {
+    scroll-padding-bottom: 8rem;
+  }
+
   body {
     min-height: 100dvh;
   }

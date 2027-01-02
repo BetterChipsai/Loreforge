@@ -91,7 +91,7 @@ Either way the account is signed out everywhere, and a DM's recovery key stops w
 
 Details: [AI assistant](https://github.com/BetterChipsai/Loreforge#ai-assistant).
 
-**Sourcebooks and the module manager.** There is nothing to set up. `docker compose up -d` also starts the module manager, a small helper that downloads and starts a module when a DM clicks **Install** under **Game master → Modules** (see [Sourcebooks](Sourcebooks.md)). Later releases can bring new modules and newer versions, and a DM installs those with a click too. The manager itself is built from your checkout, which takes a few minutes the first time. When a card says it is too old, run `git pull` and `docker compose up -d --build`.
+**Sourcebooks, Speech to text and the module manager.** There is nothing to set up. `docker compose up -d` also starts the module manager, a small helper that downloads and starts a module when a DM clicks **Install** under **Game master → Modules** (see [Sourcebooks](Sourcebooks.md) and [Transcripts](Transcripts.md)). Later releases can bring new modules and newer versions, and a DM installs those with a click too. The manager itself is built from your checkout, which takes a few minutes the first time. When a card says it is too old, run `git pull` and `docker compose up -d --build`.
 
 The manager is the only container with access to Docker. It installs only the modules in the release's signed list, each on a private network without internet and without access to your server's files. You can change these in `.env`:
 

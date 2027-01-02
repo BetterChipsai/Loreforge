@@ -3,6 +3,7 @@ import { queryOptions, useMutation, useQueryClient } from '@tanstack/react-query
 import { assistantKeys } from './assistant'
 import { fetchClient, unwrap } from './client'
 import type { components } from './schema.gen'
+import { transcriptKeys } from './transcripts'
 import { useViewerScope, type ViewerScope } from './viewer'
 
 type Schemas = components['schemas']
@@ -90,6 +91,8 @@ export function useModuleChanged(key: string) {
     void queryClient.invalidateQueries({ queryKey: assistantKeys.all(scope) })
     // The Sourcebooks module (an optional build) keeps its queries under this key.
     void queryClient.invalidateQueries({ queryKey: ['v', scope.key, 'rag'] })
+    // Whether recordings can be added, and the sidebar's link to the transcripts.
+    void queryClient.invalidateQueries({ queryKey: transcriptKeys.all(scope) })
     void queryClient.invalidateQueries({
       queryKey: [...listedModulesKeys.all(scope), 'installer'],
       predicate: (query) => query.queryKey[4] !== key,

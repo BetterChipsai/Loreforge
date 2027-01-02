@@ -39,6 +39,8 @@ Open **Recordings** in the sidebar. **Listen** shows one player per person, and 
 
 Every file is as long as the whole recording, with silence where the person said nothing. So they line up when you open them together in an audio editor such as Audacity. The format is Ogg Opus, in the quality Discord sent.
 
+To read the evening as text, add the unpacked files to a [transcript](Transcripts.md).
+
 ## Good to know
 
 - **Recordings aren't in backups.** Download the ones you want to keep. An evening takes a few hundred megabytes, and the page shows how much space is free.

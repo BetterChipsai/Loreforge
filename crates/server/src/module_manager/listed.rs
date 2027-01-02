@@ -39,6 +39,7 @@ const LISTED: &[Listed] = &[
     Listed::ASSISTANT,
     #[cfg(feature = "rag")]
     Listed::SOURCEBOOKS,
+    Listed::SPEECH,
 ];
 
 impl Listed {
@@ -46,6 +47,8 @@ impl Listed {
     pub const ASSISTANT: Self = Self(crate::chat::module::KEY);
     #[cfg(feature = "rag")]
     pub const SOURCEBOOKS: Self = Self(crate::rag::module::KEY);
+    /// Speech to text (ADR-164): a service of its own, without a language model or a switch.
+    pub const SPEECH: Self = Self(crate::speech::KEY);
 
     pub const fn key(self) -> &'static str {
         self.0
