@@ -124,8 +124,12 @@ test('a DM turns a session’s recordings into a transcript; players learn nothi
     })
     expect(covered, (await button.getAttribute('aria-label')) ?? 'a button').toBe(false)
   }
-  await page.evaluate(() => window.scrollTo(0, document.documentElement.scrollHeight))
+  // The whole page at once: axe measures a button that is half scrolled away as a small one.
+  const size = page.viewportSize()!
+  const height = await page.evaluate(() => document.documentElement.scrollHeight)
+  await page.setViewportSize({ width: size.width, height })
   await expectAccessible(page)
+  await page.setViewportSize(size)
 
   // Correct a line, find it, and save everything as text.
   await spokenLines(page).nth(1).getByRole('button', { name: 'Correct this line of Tobin' }).click()
