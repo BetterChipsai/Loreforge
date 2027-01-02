@@ -2297,6 +2297,9 @@ What the Ollama library offered on 2026-12-20: Gemma 4 comes in E2B, E4B, 12B, 2
    - **A second of the recording stays around speech.** With a fifth of a second, the model took every click and knock for a word ("Thank you.", "So."). With a second it wrote nothing for any of them, and lost 4 of 24 words cut out of their sentences; with two seconds, more than half.
    - **PyTorch and NVIDIA's libraries are downloaded on install,** as in ADR-163, point 6.
    - **On a processor without a GPU** it calculates in the model's short numbers only where the processor has instructions for them: measured, they make it twice as fast with them and at least ten times slower without.
+2. **It is on the module list** (built): `modules/release.json`, with its image in every release and in the trial of every pull request that changes a module.
+   - **Format 1 of the list was enough.** The module needs no other part: no model server and no setting. Its recordings are its `library`, which an uninstall keeps unless the DM says otherwise.
+   - **Loreforge doesn't offer it yet.** Its key joins `LISTED` with its pages, since a module without them would be a button that leads nowhere. Until then, only a `dev-tools` build shows it (`LOREFORGE_DEV_MODULE=speech-to-text`).
 
 **Alternatives considered.**
 - **The model server Ollama,** which can transcribe too: only WAV, at most two hours, and the module would depend on a part it shares with others.

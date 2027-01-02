@@ -559,14 +559,16 @@ mod tests {
         };
         assert!(refused(&[]).starts_with("sourcebooks: name the image"));
         let good = ("sourcebooks", "sourcebooks:try");
+        let speech = ("speech-to-text", "speech-to-text:try");
+        assert!(refused(&[good]).starts_with("speech-to-text: name the image"));
         assert!(refused(&[("sourcebooks", "ghcr.io/x@sha256:12")]).starts_with("sourcebooks: "));
-        assert!(refused(&[good, ("assistant", "assistant:try")]).starts_with("assistant: "));
+        assert!(refused(&[good, speech, ("assistant", "assistant:try")]).starts_with("assistant: "));
         assert_eq!(
-            refused(&[good, ("speech", "speech:try")]),
+            refused(&[good, speech, ("speech", "speech:try")]),
             "the list has no module speech"
         );
         assert_eq!(store.trials(), []);
-        let kept = store.try_list(&list, images(&[good])).expect("kept");
+        let kept = store.try_list(&list, images(&[good, speech])).expect("kept");
         assert_eq!(kept.len(), list.len());
         assert_eq!(store.trials().len(), list.len());
     }

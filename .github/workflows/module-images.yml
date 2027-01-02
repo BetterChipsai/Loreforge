@@ -58,6 +58,8 @@ jobs:
         module:
           - key: sourcebooks
             context: modules/dnd-rag
+          - key: speech-to-text
+            context: modules/speech-to-text
     runs-on: ${{ matrix.platform.runner }}
     timeout-minutes: 60
     env:
@@ -204,6 +206,7 @@ jobs:
             target: aarch64-linux-gnu
         module:
           - key: sourcebooks
+          - key: speech-to-text
     runs-on: ${{ matrix.platform.runner }}
     timeout-minutes: 60
     env:

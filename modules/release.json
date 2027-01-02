@@ -29,6 +29,23 @@
   },
   {
     "format": 1,
+    "key": "speech-to-text",
+    "kind": "service",
+    "version": "1.0.0",
+    "targets": ["x86_64-linux-gnu", "aarch64-linux-gnu"],
+    "volumes": [
+      { "name": "recordings", "path": "/data/recordings", "holds": "library" },
+      { "name": "models", "path": "/models", "holds": "models" }
+    ],
+    "download": {
+      "volume": "models",
+      "command": ["python", "-m", "src.fetch"],
+      "size": 10737418240
+    },
+    "gpu": true
+  },
+  {
+    "format": 1,
     "key": "assistant",
     "kind": "feature",
     "version": "1.0.0",

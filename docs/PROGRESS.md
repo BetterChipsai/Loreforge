@@ -355,8 +355,8 @@ ADR-163: later releases list their modules in the signed release file, and the m
 
 ## Speech to text (product owner request)
 ADR-164: a module that turns session recordings into transcripts, in a folder of its own and independent of the others. Five steps, each its own pull request.
-- [ ] Step 1, with no change for users: the service in `modules/speech-to-text` with its contract, `cargo xtask speech-ci`, and a check with the real model (`speech-model.yml`)
-- [ ] Step 2: its entry in `modules/release.json`, its image in every release, and a start under the module manager's rules
+- [x] Step 1, with no change for users: the service in `modules/speech-to-text` with its contract, `cargo xtask speech-ci`, and a check with the real model (`speech-model.yml`)
+- [x] Step 2, with no change for users: its entry in `modules/release.json`, its image in every release, and a start under the module manager's rules (`speech_to_text_starts_under_the_rules`). Loreforge offers it once it has pages
 - [ ] Step 3: Loreforge's side: uploads, the queue, transcripts in the database, for DMs only
 - [ ] Step 4: the pages and the user guide
 - [ ] Step 5: a draft of the recap from a transcript

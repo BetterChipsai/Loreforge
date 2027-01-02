@@ -13,7 +13,10 @@ keeps its own until the update has worked.
     python src/gpu_packages.py options            for `uv sync`: leave these packages out
     python src/gpu_packages.py link <models dir>  on build: where Python finds them later
 
-`src/fetch.py` downloads them. This file runs before the service's packages are there, so it uses
+    python -m src.gpu_packages install <models dir>
+                                                  download them (src/fetch.py does)
+
+This file runs before the service's packages are there, so it uses
 nothing but the standard library.
 """
 
@@ -136,5 +139,7 @@ if __name__ == "__main__":
             print(" ".join(f"--no-install-package={name}" for name in names()))
         case ["link", models]:
             link(Path(models))
+        case ["install", models]:
+            install(Path(models))
         case _:
             raise SystemExit(__doc__)
